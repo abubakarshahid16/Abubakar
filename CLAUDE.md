@@ -5,6 +5,22 @@ Where this file and the standing order disagree, the standing order wins, EXCEPT
 they change only with the owner's written approval on #692 and #1584. The earlier, longer text of this file is kept for history
 only, not as an instruction, in `docs/claude-md-old.md`. Lessons learned: `REVIEW.md`; read it before a review or a push.
 
+## Who builds: one principal builder (owner, 30 Nov 2026)
+This replaces the lead / builders A to H / two-checker team wherever an older file still names it. The binding privacy
+and safety rules below are untouched by it.
+- ONE principal builder session plans, builds and installs. It makes routine technical decisions itself. It still asks the
+  owner first for: money above the cap, a new kind of paper to Claude, deleting real data.
+- No extra permanent sessions, no new planning documents, no new coordination systems. Helpers are short, for one bounded
+  job, and end with it. The work is building, not planning; no new whole-app audit unless the owner orders one.
+- Finished work is never restarted. Existing work and open pull requests are kept.
+- Independent review before an install: ONE fresh reviewer (a new session that did not write the change) for a normal
+  change, TWO for a risky change. The reviewer's yes counts only for the exact commit it read.
+- Risky (the builder's reading, until the owner words it otherwise): anything that guards the key, sends papers out,
+  spends money, writes live data, decides a verdict, or touches sign-off, the contractor copy or who may read what.
+- A change is installed only after its tests, its review and the safety checks pass (verified backup, the install
+  routine, the walk of the live app afterwards).
+- After each round of work the builder reports the result to the planner, in plain words.
+
 ## The goal
 The app reviews any contractor document against the standards we hold and writes a comment sheet a senior engineer of the
 client would sign. The owner is not a coder: write to the owner in plain everyday words. Product name everywhere: RAG
