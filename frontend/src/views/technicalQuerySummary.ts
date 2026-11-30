@@ -3,8 +3,12 @@
  * and the next thing to do, in everyday words, from the query's own fields. Never a claim the fields do not hold: no draft is "no
  * answer written yet", a quote not kept is "found", not "evidence".
  */
+import { NEEDS_PERSON, needsPerson } from "./technicalQueryQuestion";
+
 export interface QueryForSummary {
   status: string;
+  /** From the server: stored as "drafting", but nothing is queued or running and the next step is a person's. */
+  waiting_on_person?: boolean | null;
   confirmed_question?: string | null;
   proposed_question?: string | null;
   drafts?: unknown[] | null;
@@ -31,7 +35,7 @@ const STAGE: Record<string, string> = {
 const CLOSED = new Set(["resolved", "duplicate", "cancelled"]);
 
 export function querySummary(q: QueryForSummary, today: string = new Date().toISOString().slice(0, 10)): string {
-  const parts = [STAGE[q.status] ?? q.status.replaceAll("_", " ")];
+  const parts = [needsPerson(q.status, q.waiting_on_person) ? NEEDS_PERSON : STAGE[q.status] ?? q.status.replaceAll("_", " ")];
   if (!CLOSED.has(q.status)) {
     // the sources for the current wording only (ones found for an earlier wording are folded apart: builder A)
     const current = (q.evidence ?? []).filter((e) => e.for_current_question !== false);

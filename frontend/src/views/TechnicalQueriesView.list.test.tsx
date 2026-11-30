@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
 import { mostCommon } from "./TechnicalQueriesList";
 import { NEW_LOOK } from "../look";
-import { agoWords, countLine, mailboxChip, problemChips, queryTag, quickMatch, statusChip } from "./technicalQueryQuestion";
+import { agoWords, countLine, mailboxChip, partSays, problemChips, queryTag, quickMatch, statusChip } from "./technicalQueryQuestion";
 
 const base = { contractor_name: null, department: null, assignee_user_id: null, priority: "normal", received_at: "2026-01-01T00:00:00Z", due_at: null, can_review: true, messages: [], evidence: [] };
 const rows = [
@@ -214,6 +214,26 @@ describe("the list page's words", () => {
     for (const r of rows) expect(line.parts.filter((p) => quickMatch(p.view, r)).length).toBe(1);
     expect(line.ofThem).toEqual({ view: "person", n: statuses.length, words: "need a query number" });
   });
+  it("puts a drafting row that waits on a person in its own bucket, and only a drafting one (the chip and the count agree)", () => {
+    expect(statusChip("drafting", true)).toEqual({ words: "Needs a person", tone: "wait" });
+    expect(statusChip("drafting", false).words).toBe("In progress");
+    expect(statusChip("drafting").words).toBe("In progress"); // an older server that sends no flag: as before
+    for (const s of ["received", "triage", "awaiting_review", "changes_requested", "approved", "sent", "resolved", "failed"]) expect(statusChip(s, true)).toEqual(statusChip(s));
+    const rows = [
+      { status: "drafting", ref_type: "TQ", waiting_on_person: true }, { status: "drafting", ref_type: "TQ", waiting_on_person: false },
+      { status: "awaiting_review", ref_type: "TQ", waiting_on_person: true }, { status: "drafting", ref_type: null, needs_person: 1, waiting_on_person: true },
+    ];
+    const line = countLine(rows);
+    expect(line.parts.map((p) => `${p.n} ${p.words}`)).toEqual(["1 waiting for approval", "2 need a person", "1 in progress"]);
+    expect(countLine(rows.slice(0, 2)).parts.map((p) => `${p.n} ${p.words}`)).toEqual(["1 needs a person", "1 in progress"]);
+    expect(line.parts.reduce((sum, p) => sum + p.n, 0)).toBe(line.total);
+    for (const r of rows) {
+      const parts = line.parts.filter((p) => quickMatch(p.view, r));
+      expect(parts).toHaveLength(1);
+      expect(partSays(parts[0].view, statusChip(r.status, r.waiting_on_person).words)).toBe(true);
+    }
+    expect(partSays("person", "Needs a person")).toBe(false); // "need a query number" is a problem said apart, not a status bucket
+  });
   it("counts only the states that exist", () => {
     expect(countLine([]).parts).toEqual([]);
     expect(countLine([{ status: "approved", ref_type: "TQ" }]).parts.map((p) => `${p.n} ${p.words}`)).toEqual(["1 approved"]);
@@ -247,6 +267,19 @@ describe("easy to read (owner, 27 Nov 2026 12:32: 'hard to read, too much text')
     } else {
       expect(chips).toHaveLength(3); // the classic look keeps a chip on every row
     }
+  });
+
+  it("a drafting query the server marks as waiting on a person says 'Needs a person', on its chip and in the count line", async () => {
+    // q2 and q3 are stored as drafting; nothing runs for them and their reply is there, so the server marks them (TQ-90012 style rows)
+    api.list.mockResolvedValue({ ok: true, data: { items: rows.map((r) => ({ ...r, waiting_on_person: r.status === "drafting" })) } });
+    render(<TechnicalQueriesView />);
+    const line = await screen.findByTestId("count-line");
+    expect(line.textContent).toBe(`3 queries: 1 waiting for approval, 2 need a person${NEW_LOOK ? " (no label)" : ""}. 1 of them needs a query number`);
+    expect(line.textContent).not.toContain("in progress");
+    const chips = screen.getAllByTestId("status-chip").map((c) => c.textContent);
+    expect(chips).toEqual(NEW_LOOK ? ["Waiting for approval"] : ["Waiting for approval", "Needs a person", "Needs a person"]);
+    fireEvent.click(within(line).getByRole("button", { name: "2 need a person" }));
+    expect(within(screen.getByLabelText("Technical query list")).getAllByRole("button").length).toBe(2);
   });
 
   it("one shared state: no row repeats it (the count line says it once), and no extra line", async () => {

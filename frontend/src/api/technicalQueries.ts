@@ -16,6 +16,8 @@ export interface TechnicalQuery {
   title_short?: string | null;
   /** 1 when the subject carried no TQ/CFC number: kept, and flagged for a person. */
   needs_person?: number | null;
+  /** Worked out by the server at read time: the stored status says "drafting", nothing is queued or running, and a person is next. */
+  waiting_on_person?: boolean | null;
   routing_source?: string | null;
   assignee_user_id: string | null;
   /** The email's own question, as received. */

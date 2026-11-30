@@ -4,6 +4,14 @@ import { describe, expect, it } from "vitest";
 import { querySummary } from "./technicalQuerySummary";
 
 describe("querySummary", () => {
+  it("says a drafting query that waits on a person needs a person, and never for another status", () => {
+    expect(querySummary({ status: "drafting", waiting_on_person: true, confirmed_question: "Invented?", drafts: [{}] }, "2026-11-26"))
+      .toBe("Needs a person: no evidence found yet; an answer is written.");
+    expect(querySummary({ status: "drafting", waiting_on_person: false, confirmed_question: "Invented?", drafts: [{}] }, "2026-11-26"))
+      .toMatch(/^Being answered: /);
+    expect(querySummary({ status: "approved", waiting_on_person: true, confirmed_question: "Invented?", drafts: [{}] }, "2026-11-26"))
+      .toMatch(/^Answer approved, not sent yet: /);
+  });
   it("says where a query stands and what is missing, in plain words", () => {
     expect(querySummary({ status: "drafting", proposed_question: "Invented?", evidence: [{ evidence_state: "proposed" }, { evidence_state: "verified" }], drafts: [] }, "2026-11-26"))
       .toBe("Being answered: the question is proposed, not confirmed yet; 1 of 2 quotes found kept as evidence; no answer written yet.");

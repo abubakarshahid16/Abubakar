@@ -120,6 +120,27 @@ def latest(conn, query_id: str) -> dict | None:
     return dict(row) if row else None
 
 
+def waiting_on_person(conn, rows) -> set[str]:
+    """The ids, among `rows` (query rows as dicts), of the queries that WAIT FOR A PERSON although their stored status still says
+    `drafting`: no job of theirs is queued or running, and the system has done its part (a draft is held, or it noted why it wrote
+    none, or the query is marked as needing a person). Worked out at read time for the screen's words only: the stored status is
+    never changed. Reads only: a GET never creates the table."""
+    ids = [r["id"] for r in rows if r.get("status") == "drafting"]
+    if not ids:
+        return set()
+    marks = ",".join("?" * len(ids))
+    has_jobs = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (TABLE,)).fetchone()
+    busy = {
+        r[0] for r in conn.execute(f"SELECT DISTINCT query_id FROM {TABLE} WHERE state IN ('queued','running') AND query_id IN ({marks})", ids)
+    } if has_jobs else set()  # fmt: skip
+    drafted = {r[0] for r in conn.execute(f"SELECT DISTINCT query_id FROM query_drafts WHERE query_id IN ({marks})", ids)}
+    return {
+        r["id"]
+        for r in rows
+        if r["id"] in set(ids) - busy and (r["id"] in drafted or r.get("draft_note") or r.get("needs_person"))
+    }
+
+
 def _set(job_id: str, **fields) -> None:
     sets = ",".join(f"{k}=?" for k in fields) + ",updated_at=?"
     with connect() as conn:
