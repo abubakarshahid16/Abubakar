@@ -202,6 +202,19 @@ contractor copy issued only after that sign-off. Until then every file is the te
    `claude_api` review routes check the two egress flags but not
    `REASONING_PROVIDER` (audit 2026-09-25 finding 1). Call graph:
    `docs/architecture-call-graph.md`.
+   CLAUDE THROUGH MCP (owner, 30 Nov 2026, in session chat with the builder; the owner writes it on #1584): "Any client
+   document under review, and the standards and contracts it needs, may go to Claude through MCP. This replaces every
+   'valve datasheet only' limit in this package and the older API-only wording in the rule file." How it is built: a general
+   review whose plan puts it on Claude may be answered by a Claude app connected to this computer's MCP server
+   (`aim_review/host_model.py`, `aim_review/host_queue.py`, `scripts/mcp_review_server.py`) instead of the Claude API, behind
+   `AIM_MCP_HOST_ENABLED` (off by default, the way-back switch of this one lane). It opens no socket (files in the data folder
+   and the server's own standard input and output) and makes no Claude API call (USD 0). The review is still started with the
+   one Review button: the list of documents is shown first and stored with the run, and a step's material is written only after
+   `claude_approved.refusal` says yes for the documents it carries (the block list, the list shown, contracts). The client's
+   register and every blocked file stay blocked on this route too (rule 3). The server's read and check tools give text only of
+   documents on the stored list of a review that is running now. A step's material is removed from disk as soon as the step is
+   answered, failed or timed out. Chat, technical queries and every other workflow keep their own lanes: MCP is not opened for
+   them until the engineering review trial has passed.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
    Never put a token in a URL. Keys live only in `backend/.env`.
 3. **The client's register PDF (`Engineering Deliverables.pdf`) is confidential.**
