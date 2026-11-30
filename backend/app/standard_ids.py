@@ -140,7 +140,11 @@ def _arabic(token: str | None) -> str | None:
     if not token:
         return None
     token = token.upper()
-    return str(_ROMAN[token]) if token in _ROMAN else str(int(token))
+    if token in _ROMAN:
+        return str(_ROMAN[token])
+    # a part that is neither a listed Roman numeral nor a number ("Part XX" as a placeholder, "Part A"): no part is read; it
+    # never raises (1 Dec 2026: one such citation emptied a paper's whole list of documents before a review)
+    return str(int(token)) if token.isdigit() else None
 
 
 def _part(m: re.Match) -> str | None:
