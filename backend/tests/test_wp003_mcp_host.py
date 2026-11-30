@@ -52,7 +52,23 @@ def _host(root, answer, stop, seen=None, host="invented-host-model"):
 
 @pytest.fixture
 def open_gate(monkeypatch):
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     monkeypatch.setattr(host_model, "gate_refusal", lambda carries: None)
+
+
+def test_the_lane_switched_off_while_a_run_is_going_stops_the_next_step_and_writes_nothing(
+    tmp_path, open_gate, monkeypatch
+):
+    host_model.touch_alive(tmp_path)
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", False)
+    model = host_model.HostModel(root=tmp_path, timeout=1)
+    with pytest.raises(method_engine.StepFailed) as exc:
+        model.ask(**ASK)
+    assert (
+        "mcp_switched_off" in str(exc.value)
+        and exc.value.stops_run
+        and not (tmp_path / "requests").exists()
+    )
 
 
 def test_a_step_goes_to_the_connected_app_and_its_answer_comes_back_with_the_call_recorded(
@@ -142,6 +158,7 @@ def test_the_apps_own_send_gate_decides_before_anything_is_written(
         return ("NOT_APPROVED", "invented reason")
 
     monkeypatch.setattr(claude_approved, "refusal", refusal)
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     host_model.touch_alive(tmp_path)
     model = host_model.HostModel(root=tmp_path, timeout=1)
     with (
@@ -191,6 +208,9 @@ def test_the_job_takes_the_mcp_adapter_only_for_a_run_planned_on_claude_and_not_
     )
     plan = {"engine": review_engine.ON_CLAUDE}
     monkeypatch.setattr(
+        review_engine_general, "planned_on_mcp", lambda conn, run_id: False
+    )
+    monkeypatch.setattr(
         review_engine, "ai_review_engine", lambda conn, run_id: plan["engine"]
     )
     assert aim_review_jobs._prepare(None, "r", "p", frozenset(), None)[2] == "host"
@@ -206,6 +226,15 @@ def test_the_job_takes_the_mcp_adapter_only_for_a_run_planned_on_claude_and_not_
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", False)
     assert aim_review_jobs._prepare(None, "r", "p", frozenset(), None)[2] is None
     assert calls == ["claude_mcp"]
+    # a run PLANNED on MCP (its plan showed no Claude API cost) that finds the lane off does not start: never the Claude API
+    monkeypatch.setattr(
+        review_engine_general, "planned_on_mcp", lambda conn, run_id: True
+    )
+    got = aim_review_jobs._prepare(None, "r", "p", frozenset(), None)
+    assert got[2] is None and got[3] == aim_review_jobs.MCP_NOT_AVAILABLE_WORDS
+    assert aim_review_jobs._local_not_ready(got[3])["stop_reason"].startswith(
+        "mcp_not_available: "
+    )
 
 
 def test_an_answer_is_taken_only_for_a_waiting_step(tmp_path):

@@ -70,6 +70,19 @@ GENERAL_ON_CLAUDE_MCP = (
 )
 
 
+def planned_on_mcp(conn, run_id: str | None) -> bool:
+    """True when the run's STORED plan put its AI review on the connected Claude app (its part carries the MCP sentence)."""
+    from .review_engine import stored
+
+    parts = ((stored(conn, run_id) or {}).get("plan") or {}).get("parts") or []
+    return any(
+        isinstance(p, dict)
+        and p.get("name") == AI_REVIEW
+        and p.get("why") == GENERAL_ON_CLAUDE_MCP
+        for p in parts
+    )
+
+
 def _general_blocker(f: Facts) -> tuple[str, str] | None:
     """`_ai_blocker` for the general review: every kind is taken, so KIND_UNKNOWN and KIND_NOT_OFFERED do not apply; every other
     blocker stands as written. An unknown kind is not scored: Automatic does not send it (UNSCORED), an explicit Claude does."""

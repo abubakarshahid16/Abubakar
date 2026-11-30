@@ -391,10 +391,20 @@ def paper_tokens(conn, paper_id: str) -> int:
     return sum(context_budget.estimate_tokens(str(r["text"] or "")) + 20 for r in rows)
 
 
+#: The stop reason of a run that was planned on the connected Claude app (MCP) and found that lane switched off (or barred) when
+#: it was to start: it stops; it never moves to the Claude API, whose cost the plan did not show.
+MCP_NOT_AVAILABLE = "mcp_not_available"
+MCP_NOT_AVAILABLE_WORDS = (
+    "this review was planned on the Claude app connected to this computer (MCP) and that route is not open now: nothing was "
+    "sent and no Claude API call was made. Start the review again."
+)
+
+
 def _local_not_ready(words: str) -> dict:
+    code = MCP_NOT_AVAILABLE if words == MCP_NOT_AVAILABLE_WORDS else LOCAL_NOT_READY
     return {
         "status": "stopped",
-        "stop_reason": f"{LOCAL_NOT_READY}: {words}",
+        "stop_reason": f"{code}: {words}",
         "lines": [],
         "books": [],
         "usd": 0.0,
@@ -413,22 +423,25 @@ def _prepare(conn, run_id: str, paper_id: str, scope, model):
     if not on_local(conn, run_id):
         books = allowed_books(conn, run_id, paper_id, scope)
         claude_auto_approve.on_agent_standards(paper_id, sorted(books), run_id)
-        from . import review_engine
+        from . import review_engine, review_engine_general
 
         # only a run whose STORED PLAN puts the AI review on Claude, and that nothing has barred (a fail-closed bar raised for a
         # job with no readable choice stays a bar: such a run keeps the Claude API model, whose gate refuses it as before)
         planned = (
             review_engine.ai_review_engine(conn, run_id) == review_engine.ON_CLAUDE
         )
-        if (
-            model is None
-            and aim_review_gate.mcp_host_on()
+        open_now = (
+            aim_review_gate.mcp_host_on()
             and planned
             and not review_engine.claude_barred()
-        ):
+        )
+        if model is None and open_now:
             # CLAUDE THROUGH MCP (owner, 30 Nov 2026): the same run, list and gate; the connected Claude app answers the steps
             # instead of the Claude API (`aim_review.host_model`). Off by default (AIM_MCP_HOST_ENABLED).
             model = model_socket.model_for_run(model_socket.CLAUDE_MCP, run_id=run_id)
+        elif model is None and review_engine_general.planned_on_mcp(conn, run_id):
+            # planned on MCP (the plan showed "no Claude API cost") and the lane is not open now: stop, never the Claude API
+            return False, frozenset(), None, MCP_NOT_AVAILABLE_WORDS
         return False, books, model, None
     if model is None:
         tokens = paper_tokens(conn, paper_id)
