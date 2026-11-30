@@ -300,7 +300,7 @@ MAX_NAMED_TYPES = 4
 def first_page_types(conn, paper_id: str) -> list[str]:
     """The taxonomy ids of the equipment types the paper's FIRST PAGE names, by the app's own vocabulary, the most prominent
     first: the type named on the most lines, then the one named earliest (a sheet's own type stands in its title and its
-    headings; equipment it only mentions, "upstream pump", comes after it). No model; reads the stored page only. [] when it
+    headings; equipment it only mentions comes after it). No model; reads the stored page only. [] when it
     names none, or more than `MAX_NAMED_TYPES` (then the page is no evidence of one type)."""
     from app import subject_scope
 
@@ -377,7 +377,7 @@ def not_listed(
 ) -> list[dict]:
     """The exclusions of `plan_order`, for the record of the plan: [{"count": n, "why": WHY_NOT_LISTED}] when a first review's list
     leaves out books the list by kind alone would have held, else []. Counts only, and only books the caller may read
-    (`allowed`, rule 5: a filter narrows). No model, no write."""
+    (`allowed`, rule 5: it only narrows). No model, no write."""
     from . import library as L
 
     if type_id or not kind or not first_page_types(conn, paper_id):
