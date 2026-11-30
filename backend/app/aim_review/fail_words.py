@@ -52,6 +52,10 @@ def _fails_comment(
 
     (pv, pu), (rv, ru) = code_cmp["paper"], code_cmp["rule"]
     stated = f"{code_cmp.get('paper_op') or ''} {_num(pv)} {pu}".strip()  # "> 20 bar"
+    if code_cmp.get(
+        "paper_range"
+    ):  # both ends of the paper's range, as code compared them: "25 to 30 bar"
+        stated = f"{' to '.join(map(str, code_cmp['paper_range']))} {pu}".strip()
     rule = f"{_num(rv)} {ru}".strip() + (
         f" ({code_cmp['converted']})" if code_cmp.get("converted") else ""
     )

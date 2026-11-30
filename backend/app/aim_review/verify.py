@@ -192,101 +192,6 @@ def compare(
     }
 
 
-APPROXIMATE = "the paper's figure is written as approximate; code does not compare a value the paper does not state"
-UNIT_WORDS = "the figures are written in unit words code does not know, not the same on both sides; no conversion is guessed"
-_UPPER, _LOWER = ("<=", "<"), (">=", ">")
-
-
-def compare_quoted(paper: dict, rule: dict, rule_quote: str = "") -> dict:
-    """Code's comparison of the figure read from the verified paper quote with the limit read from the verified rule quote (both
-    `quoted_value`): Pass or Fail ONLY when it is sound, else "cannot" (a Question). Not sound, so "cannot": a paper figure
-    written as approximate; two figures in unit words code does not know and not the same on both sides ("30 HRB" against "22
-    HRC"; the same word on both sides is compared as written); a rule quote holding more than one limit of that quantity
-    (`code_numbers.several_limits`: code never passes or fails from one side). A paper figure with its own bound ("> 20 bar") is
-    decided only when every value that bound allows gives the same answer (`_bounded`)."""
-    from .code_numbers import SEVERAL_LIMITS, several_limits
-
-    if paper.get("approx"):
-        return _cannot(APPROXIMATE)
-    words = {str(x.get("word") or "").casefold() for x in (paper, rule)}
-    if not paper["unit"] and not rule["unit"] and len(words) > 1:
-        return _cannot(UNIT_WORDS)
-    if rule_quote and several_limits(rule_quote, rule):
-        return _cannot(SEVERAL_LIMITS)
-    if paper.get("op") in _UPPER + _LOWER:
-        return _bounded(paper, rule)
-    return compare(
-        paper["value"], paper["unit"], rule["op"], rule["value"], rule["unit"]
-    )
-
-
-def decide_quoted(
-    nums: dict, paper: dict, rule: dict, rule_quote: str, notes: list[str]
-) -> tuple[str, dict]:
-    """The label of a held item's numbers once code read the paper figure and the rule's limit from the verified quotes
-    (`steps._numbers`): code compares (`compare_quoted`) and its result decides; "cannot" is a Question, its reason in the
-    code note. (label, comparison)."""
-    told = tuple(
-        str(nums.get(k) or "") for k in ("paper_unit", "operator", "rule_unit")
-    )
-    if told != (paper["unit"], rule["op"], rule["unit"]):
-        notes.append(
-            "units and operator read from the quotes, not from the AI's answer"
-        )
-    code_cmp = compare_quoted(paper, rule, rule_quote)
-    code_cmp.update(read_from="verified quotes", op=rule["op"])
-    done = code_cmp["result"] != "cannot"
-    notes.append(
-        f"code {'compared' if done else 'could not compare'}: {code_cmp['why']}"
-    )
-    label = {"pass": "Met", "fail": "Not met"}.get(code_cmp["result"], "Question")
-    return label, code_cmp
-
-
-def _bounded(paper: dict, rule: dict) -> dict:
-    """A paper figure stated as a bound ("< 10 bar", ">= 10 bar", "> 20 bar"): the paper allows a whole range of values. Pass
-    when EVERY value it allows is within the rule's limit (bound and limit the same way: "< 10" within "at most 20"); Fail when
-    NONE is (opposite ways: "> 20" against "at most 20"); else "cannot". Code's one comparison (`compare`) decides each, at the
-    bound, with the operator that makes the boundary exact."""
-    pop, rop = paper["op"], rule["op"]
-    if rop not in _UPPER + _LOWER:
-        return _cannot(
-            f"the paper states a bound ({pop}) and the rule an exact value; code does not compare them"
-        )
-    up = pop in _UPPER
-    if up == (
-        rop in _UPPER
-    ):  # pass only when the paper's whole range is inside the rule's
-        strict = pop in ("<=", ">=") and rop in ("<", ">")
-        op, proves = (
-            (("<" if up else ">") if strict else ("<=" if up else ">=")),
-            "pass",
-        )
-    else:  # fail only when the paper's range and the rule's do not meet at all
-        closed = pop in ("<=", ">=") and rop in ("<=", ">=")
-        op, proves = (
-            (("<" if up else ">") if closed else ("<=" if up else ">=")),
-            "fail",
-        )
-    got = compare(paper["value"], paper["unit"], op, rule["value"], rule["unit"])
-    if got["result"] == "cannot":
-        return got
-    stated = f"{pop} {paper['value']} {paper['unit']}".strip()
-    limit = f"{rop} {rule['value']} {rule['unit']}".strip()
-    if got["result"] != "pass":
-        return _cannot(
-            f"the paper states only a bound ({stated}): it allows values on both sides of the rule's {limit}"
-        )
-    said = "within" if proves == "pass" else "outside"
-    return {
-        **got,
-        "result": proves,
-        "why": f"the paper states a bound ({stated}): every value it allows is {said} the rule's {limit} "
-        f"(at the bound, {got['why']})",
-        "paper_op": pop,
-    }
-
-
 def _read_as_gauge(paper_value: str, pu: str, rule_value: str, ru: str) -> str:
     """The app's unit code reads a pressure with no gauge or absolute mark as gauge when the other side is gauge (`claims`); the
     stored reason says so ("150 psi has no gauge or absolute mark and was read as gauge"), never silently. "" otherwise."""
@@ -372,26 +277,56 @@ def _span(quote: str, raw_value: str, raw_unit: str) -> tuple[int, int] | None:
     return m.span() if m else None
 
 
-#: An approximation written right before a figure ("approx. 20", "about 20", "~20", "ca. 20", "+/- 2") or right after it
-#: ("20 bar approx.", "20 +/- 2 bar"): the true value is not stated, so code never compares the figure.
-#: The approximation signs, by code point: tilde, almost equal, tilde operator, plus-minus.
+#: An approximation written right before a figure ("approx. 20", "about 20", "nominal 25", "typical 15", "~20", "ca. 20",
+#: "+/- 2") or right after it ("20 bar approx.", "20 bar (typ.)", "20 +/- 2 bar"): the true value is not stated, so code never
+#: compares the figure. The signs, by code point: tilde, almost equal, tilde operator, plus-minus.
 _APPROX_SIGNS = "~" + chr(0x2248) + chr(0x223C) + chr(0x00B1)
+_APPROX_WORDS = (
+    r"approx(?:imately)?|about|around|circa|ca|roughly|nom(?:inal(?:ly)?)?|typ(?:ical(?:ly)?)?|estimated|"
+    r"in\s+the\s+order\s+of|of\s+the\s+order\s+of"
+)
 _APPROX_BEFORE = re.compile(
-    r"(?:\b(?:approx(?:imately)?|about|around|circa|ca|roughly)\.?|["
-    + _APPROX_SIGNS
-    + r"]|\+/-|\+-)\s*$",
+    r"(?:\b(?:" + _APPROX_WORDS + r")\.?|[" + _APPROX_SIGNS + r"]|\+/-|\+-)\s*$",
     re.IGNORECASE,
 )
 _APPROX_AFTER = re.compile(
-    r"^\s*(?:\(?\s*approx(?:imately)?\b|[" + _APPROX_SIGNS + r"]|\+/-|\+-)",
+    r"^\s*(?:\(?\s*(?:approx(?:imately)?|nom(?:inal)?|typ(?:ical)?)\b|["
+    + _APPROX_SIGNS
+    + r"]|\+/-|\+-)",
+    re.IGNORECASE,
+)
+#: A paper's own bound written in words the rule vocabulary does not hold as a limit ("above 15 bar", "up to 25 bar", "from 10
+#: bar", "15 bar+"). Read on the PAPER side only (`code_numbers.compare_quoted`): in a rule such words name when a clause applies
+#: ("equipment above 85 dB(A) shall ..."), never a limit. Reading an exact value as a bound only ever loses a verdict.
+_BOUND_BEFORE = (
+    (
+        r"above|over|exceed(?:s|ing)?|in\s+excess\s+of|beyond|upwards\s+of|higher\s+than",
+        ">",
+    ),
+    (r"below|under|beneath|lower\s+than", "<"),
+    (r"up\s+to|until|as\s+much\s+as", "<="),
+    (r"from|starting\s+(?:at|from)", ">="),
+)
+_PLUS_AFTER = re.compile(r"^\s*\+(?![\d/-])")
+#: Two numbers joined as a range ("10-30", "10 - 30", "10 to 30", "10...30", an en dash).
+#: The dashes and the ellipsis by code point: en dash, em dash, horizontal ellipsis.
+_RANGE_JOIN = re.compile(
+    r"\s*(?:[-"
+    + chr(0x2013)
+    + chr(0x2014)
+    + r"]|\.{2,3}|"
+    + chr(0x2026)
+    + r"|\bto\b)\s*",
     re.IGNORECASE,
 )
 #: The inch mark straight after a number (2" is two inches): the straight mark, the double prime, the closing curly quote. A
-#: figure in quotation marks ("2") or a fraction (1/2") is not inches.
+#: figure in quotation marks ("2", `rated "PN 16"`) or a fraction (1/2") is not inches.
 _INCH_MARKS = ('"', chr(0x2033), chr(0x201D))
 _NOT_BEFORE_INCH = ('"', chr(0x201C), chr(0x201D), "/", "-", ".", ",")
 #: The word straight after a bare number: a unit word code does not know ("30 HRB") unless it is plain English.
 _WORD_AFTER = re.compile(r"^[ \t]?([A-Za-z][A-Za-z0-9]*)")
+#: A scale word in capitals straight before a bare number, after any comparator ("HRB: 30", "HRC max 22").
+_SCALE_BEFORE = re.compile(r"(?<![\w-])([A-Z][A-Z0-9]{1,5})\s*:?\s*$")
 # fmt: off
 _PLAIN_WORDS = frozenset({
     "a", "an", "the", "at", "in", "on", "of", "to", "for", "per", "by", "and", "or", "nor", "is", "are", "was", "be",
@@ -409,56 +344,129 @@ def _approx(quote: str, start: int | None, ends: tuple[int, ...]) -> bool:
     return any(_APPROX_AFTER.match(quote[e:]) for e in ends if e is not None)
 
 
-def _bare_number(quote: str, n) -> dict:
-    """A number with no unit the app's unit code reads: an inch mark straight after it is inches (2" is 2 in); else the word
-    straight after it is kept (a unit word code does not know, "30 HRB"), so two figures in different such words are never
-    compared as plain numbers."""
+def _bound(quote: str, start: int, ends: tuple[int, ...]) -> str | None:
+    """The bound the paper's own words put on the figure at `start` (`_BOUND_BEFORE`, or a "+" straight after it), else None."""
+    for words, op in _BOUND_BEFORE:
+        if re.search(r"\b(?:" + words + r")\s*$", quote[:start], re.IGNORECASE):
+            return op
+    return ">=" if any(_PLUS_AFTER.match(quote[e:]) for e in ends if e) else None
+
+
+def _range_end(quote: str, n, numbers) -> str:
+    """The other end when the number `n` is one end of a range in the quote ("10-30", "10 to 30"), else ""."""
+    for x in numbers:
+        if x is n or x.value is None:
+            continue
+        a, b = (n.end, x.start) if x.start >= n.end else (x.end, n.start)
+        if a <= b and _RANGE_JOIN.fullmatch(quote, a, b):
+            return quote[x.start : x.end].strip()
+    return ""
+
+
+def _inch(quote: str, n) -> bool:
+    """An inch mark straight after the number `n`, not a closing quotation mark: a straight mark closes a quotation when an
+    odd number of straight marks not after a digit stand before the number; a curly one when an opening curly mark is open."""
+    mark, before = quote[n.end : n.end + 1], quote[: n.start]
+    if mark not in _INCH_MARKS or before[-1:] in _NOT_BEFORE_INCH:
+        return False
+    if mark == '"':
+        opened = [
+            i
+            for i, c in enumerate(before)
+            if c == '"' and not before[i - 1 : i].isdigit()
+        ]
+        return len(opened) % 2 == 0
+    return mark != chr(0x201D) or before.count(chr(0x201C)) <= before.count(chr(0x201D))
+
+
+def _scale_before(quote: str, start: int) -> str:
+    """A scale word in capitals straight before the bare number at `start` ("HRB: 30"), past a comparator ("HRC max 22")."""
+    from app import claims
+
+    before = re.sub(
+        r"(?:" + claims._COMPARATOR_RE + r")\s*(?:of\s+)?$",
+        "",
+        quote[:start],
+        flags=re.IGNORECASE,
+    )
+    m = _SCALE_BEFORE.search(before)
+    return m.group(1) if m and m.group(1).casefold() not in _PLAIN_WORDS else ""
+
+
+def _bare_number(quote: str, n, numbers) -> dict:
+    """A number with no unit the app's unit code reads: an inch mark straight after it is inches (2" is 2 in); else its unit
+    word is kept, the word straight after it ("30 HRB") or a scale word straight before it ("HRB: 30"), so two figures in
+    different such words are never compared as plain numbers. A comparator after the word ("15 HRC min") is read too."""
     from app import claims
 
     words = claims.comparator_ending(quote[: n.start]) or ""
-    inch = (
-        quote[n.end : n.end + 1] in _INCH_MARKS
-        and quote[n.start - 1 : n.start] not in _NOT_BEFORE_INCH
+    inch = _inch(quote, n)
+    after = None if inch else _WORD_AFTER.match(quote[n.end :])
+    word = (
+        after.group(1)
+        if after and after.group(1).casefold() not in _PLAIN_WORDS
+        else ""
     )
-    after = _WORD_AFTER.match(quote[n.end :])
-    word = after.group(1) if after and not inch else ""
-    return {
+    end = n.end + (1 if inch else after.end() if word else 0)
+    figure = {
         "value": quote[n.start : n.end].strip(),
         "unit": "in" if inch else "",
-        "op": _OP_OF.get(words) or op_after(quote, n.end + (1 if inch else 0)),
-        "approx": _approx(quote, n.start, (n.end,)),
-        "word": "" if word.casefold() in _PLAIN_WORDS else word,
+        "op": _OP_OF.get(words) or op_after(quote, end),
+        "word": word or _scale_before(quote, n.start),
+    }
+    return _qualified(quote, n, numbers, figure, end)
+
+
+def _qualified(quote: str, n, numbers, figure: dict, end: int | None) -> dict:
+    """The figure with what its quote says around the number `n` (unit ending at `end`): "approx" (an approximation word or
+    sign), "bound" (the paper's own bound words, `_bound`), "range" (the other end of a range, `_range_end`)."""
+    if n is None:
+        return {**figure, "approx": False, "bound": None, "range": ""}
+    ends = (n.end, end)
+    return {
+        **figure,
+        "approx": _approx(quote, n.start, ends),
+        "bound": _bound(quote, n.start, ends),
+        "range": _range_end(quote, n, numbers),
     }
 
 
 def quoted_value(value, quote: str) -> dict | None:
-    """The number `value` as the verified `quote` itself states it: {"value", "unit", "op", "approx", "word"} read by code from
-    the quote's own words (`claims.extract_measurements` for a number with its unit, else `numparse.find_numbers` for a bare
-    number, `_bare_number`; the operator from the words before it, `claims.comparator_ending`, else the few words right after it,
-    `op_after`; "approx" when an approximation word or sign stands beside it). None when the quote does not state that number.
+    """The number `value` as the verified `quote` itself states it: {"value", "unit", "op", "word", "approx", "bound", "range"}
+    read by code from the quote's own words (`claims.extract_measurements` for a number with its unit, else
+    `numparse.find_numbers` for a bare number, `_bare_number`; the operator from the words before it, `claims.comparator_ending`,
+    else the few words right after it, `op_after`; the rest by `_qualified`). None when the quote does not state that number.
     Nothing is taken from the model here: a code stamp rests only on what the quotes say."""
     from app import claims, numparse
 
     target = numparse.parse_value(str(value if value is not None else ""))
     if target is None or not quote:
         return None
+    numbers = numparse.find_numbers(quote)
     for m in claims.extract_measurements(quote):
         got = numparse.parse_value(str(m.raw_value))
         if got is not None and abs(got - target) < 1e-9:
             span = _span(quote, m.raw_value, m.raw_unit or "")
             end = span[1] if span else None
-            return {
+            n = next(
+                (
+                    x
+                    for x in numbers
+                    if x.value is not None and abs(x.value - got) < 1e-9
+                ),
+                None,
+            )
+            figure = {
                 "value": str(m.raw_value),
                 "unit": str(m.raw_unit or ""),
                 "op": _OP_OF.get(str(m.comparator or ""))
                 or (op_after(quote, end) if end is not None else None),
-                "approx": bool(span)
-                and _approx(quote, span[0], (span[0] + len(str(m.raw_value)), end)),
                 "word": "",
             }
-    for n in numparse.find_numbers(quote):
+            return _qualified(quote, n, numbers, figure, end)
+    for n in numbers:
         if n.value is not None and abs(n.value - target) < 1e-9 and n.sign != "-":
-            return _bare_number(quote, n)
+            return _bare_number(quote, n, numbers)
     return None
 
 

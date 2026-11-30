@@ -31,8 +31,6 @@ from .fail_words import (  # noqa: F401 - one home: fail_words
     proven_fail,
 )
 from .verify import (
-    compare,
-    decide_quoted,
     find_page,
     loose_note,
     met_unproven,
@@ -288,7 +286,9 @@ def _paper_numbers(
         )
     if op is None:
         op, op_from = str(nums.get("operator") or ""), "the AI's answer"
-    code_cmp = compare(paper["value"], paper["unit"], op, limit["value"], limit["unit"])
+    code_cmp = CN.compare_quoted(
+        paper, {**limit, "op": op}
+    )  # the same soundness guards
     if code_cmp["result"] == "cannot":
         notes.append("code could not compare the two paper values: " + code_cmp["why"])
         return "Question", code_cmp
@@ -766,7 +766,7 @@ def _numbers(
 ) -> tuple[str, dict | None]:
     """A held item's numbers. A code stamp rests ONLY on the verified quotes (review R1, B1): the paper value and its unit are read
     by code from the verified paper quote, the rule value, its unit and the operator from the item's verified rule quote
-    (`verify.quoted_value`); the model's numbers only say WHICH value is meant. Then code compares (`verify.decide_quoted`: the
+    (`verify.quoted_value`); the model's numbers only say WHICH value is meant. Then code compares (`code_numbers.decide_quoted`: the
     app's unit code, Pass or Fail only when sound) and its result decides the label. Anything else is a Question. (label, comparison)."""
     # the judge may give a figure it converted: code then finds the quote's own printed figure and converts it itself
     paper = value_in(nums.get("paper_value"), nums.get("paper_unit"), quote)
@@ -784,4 +784,4 @@ def _numbers(
     if not rule["op"]:
         notes.append("the rule's verified words give no comparison code can read")
         return "Question", None
-    return decide_quoted(nums, paper, rule, rule_quote, notes)
+    return CN.decide_quoted(nums, paper, rule, rule_quote, notes)

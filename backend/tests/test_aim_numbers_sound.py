@@ -393,118 +393,19 @@ def test_c2_a_question_code_could_decide_is_still_decided():
 @pytest.mark.parametrize(
     "line, rule, pv, pu, rv, ru, op, label",
     [
-        (
-            "Working pressure of the invented item: 12 bar",
-            P_MAX,
-            "12",
-            "bar",
-            "20",
-            "bar",
-            "<=",
-            "Met",
-        ),
-        (
-            "Working pressure of the invented item: 25 bar",
-            P_MAX,
-            "25",
-            "bar",
-            "20",
-            "bar",
-            "<=",
-            "Not met",
-        ),
-        (
-            "Working pressure of the invented item: 20 bar",
-            P_MAX,
-            "20",
-            "bar",
-            "20",
-            "bar",
-            "<=",
-            "Met",
-        ),
-        (
-            "Working pressure of the invented item: 20 bar",
-            "The invented pressure shall be less than 20 bar.",
-            "20",
-            "bar",
-            "20",
-            "bar",
-            "<",
-            "Not met",
-        ),
-        (
-            "Working pressure of the invented item: 20 bar",
-            "The invented pressure shall be more than 20 bar.",
-            "20",
-            "bar",
-            "20",
-            "bar",
-            ">",
-            "Not met",
-        ),
-        (
-            "Working pressure of the invented item: 20 bar",
-            "The invented pressure shall be at least 20 bar.",
-            "20",
-            "bar",
-            "20",
-            "bar",
-            ">=",
-            "Met",
-        ),
-        (
-            "Working pressure of the invented item: 250 psi",
-            P_MAX,
-            "250",
-            "psi",
-            "20",
-            "bar",
-            "<=",
-            "Met",
-        ),
-        (
-            "Working pressure of the invented item: 3 MPa",
-            P_MAX,
-            "3",
-            "MPa",
-            "20",
-            "bar",
-            "<=",
-            "Not met",
-        ),
-        (
-            "Working pressure of the invented item: 1500 kPa",
-            P_MAX,
-            "1500",
-            "kPa",
-            "20",
-            "bar",
-            "<=",
-            "Met",
-        ),
-        (
-            "Wall of the invented item: 0.5 in",
-            "The invented wall shall be at least 10 mm.",
-            "0.5",
-            "in",
-            "10",
-            "mm",
-            ">=",
-            "Met",
-        ),
-        (
-            "Working pressure of the invented item: 20 bara",
-            "The invented pressure shall not exceed 25 barg.",
-            "20",
-            "bara",
-            "25",
-            "barg",
-            "<=",
-            "Met",
-        ),
+        ("Working pressure of the invented item: 12 bar", P_MAX, "12", "bar", "20", "bar", "<=", "Met"),
+        ("Working pressure of the invented item: 25 bar", P_MAX, "25", "bar", "20", "bar", "<=", "Not met"),
+        ("Working pressure of the invented item: 20 bar", P_MAX, "20", "bar", "20", "bar", "<=", "Met"),
+        ("Working pressure of the invented item: 20 bar", "The invented pressure shall be less than 20 bar.", "20", "bar", "20", "bar", "<", "Not met"),
+        ("Working pressure of the invented item: 20 bar", "The invented pressure shall be more than 20 bar.", "20", "bar", "20", "bar", ">", "Not met"),
+        ("Working pressure of the invented item: 20 bar", "The invented pressure shall be at least 20 bar.", "20", "bar", "20", "bar", ">=", "Met"),
+        ("Working pressure of the invented item: 250 psi", P_MAX, "250", "psi", "20", "bar", "<=", "Met"),
+        ("Working pressure of the invented item: 3 MPa", P_MAX, "3", "MPa", "20", "bar", "<=", "Not met"),
+        ("Working pressure of the invented item: 1500 kPa", P_MAX, "1500", "kPa", "20", "bar", "<=", "Met"),
+        ("Wall of the invented item: 0.5 in", "The invented wall shall be at least 10 mm.", "0.5", "in", "10", "mm", ">=", "Met"),
+        ("Working pressure of the invented item: 20 bara", "The invented pressure shall not exceed 25 barg.", "20", "bara", "25", "barg", "<=", "Met"),
     ],
-)
+)  # fmt: skip
 def test_sound_comparisons_keep_their_verdict(line, rule, pv, pu, rv, ru, op, label):
     d = _decide(line, rule, pv, pu, rv, ru, op)
     assert d["label"] == label
@@ -514,5 +415,359 @@ def test_sound_comparisons_keep_their_verdict(line, rule, pv, pu, rv, ru, op, la
 def test_a_missing_value_stays_a_question():
     d = _decide(
         "Working pressure of the invented item: TBA", P_MAX, "20", "bar", "20", "bar"
+    )
+    assert d["label"] == "Question" and d["code_compare"] is None
+
+
+# ================================================================== round 2: the independent reviewer's refusals
+# Each case reproduced first through `steps._decide` -> `steps._numbers` (or the paper-against-paper path). Invented values.
+
+P_MIN = "The invented pressure shall be not less than 20 bar."
+
+
+def _q(d: dict) -> bool:
+    """A Question with code's "cannot": no Pass and no Fail."""
+    return d["label"] == "Question" and _result(d) == "cannot"
+
+
+# ------------------------------------------------------------------ 1: a bare limit is a limit of the same quantity
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "The invented pressure minimum 10 and maximum 20 bar.",
+        "The invented pressure not less than 10, and not more than 20 bar.",
+    ],
+)
+def test_r1_a_bare_number_with_its_own_operator_counts_as_a_second_limit(rule):
+    d = _decide(
+        "Working pressure of the invented item: 5 bar", rule, "5", "bar", "20", "bar"
+    )
+    assert _q(d)
+    assert "more than one limit" in d["code"]
+
+
+# ------------------------------------------------------------------ 2: the paper's own comparator words
+
+
+@pytest.mark.parametrize(
+    "written, value, rule, op",
+    [
+        ("above 15", "15", P_MAX, "<="),
+        ("over 15", "15", P_MAX, "<="),
+        ("exceeding 15", "15", P_MAX, "<="),
+        ("below 25", "25", P_MIN, ">="),
+        ("up to 25", "25", P_MAX, "<="),
+        ("nominal 25", "25", P_MAX, "<="),
+        ("typical 15", "15", P_MAX, "<="),
+        ("typically 15", "15", P_MAX, "<="),
+    ],
+)
+def test_r2_a_paper_comparator_word_is_never_read_as_an_exact_value(
+    written, value, rule, op
+):
+    d = _decide(
+        f"Working pressure of the invented item: {written} bar",
+        rule,
+        value,
+        "bar",
+        "20",
+        "bar",
+        op,
+    )
+    assert _q(d)
+
+
+def test_r2_a_trailing_plus_is_a_lower_bound():
+    d = _decide(
+        "Working pressure of the invented item: 15 bar+",
+        P_MAX,
+        "15",
+        "bar",
+        "20",
+        "bar",
+    )
+    assert _q(d)
+
+
+@pytest.mark.parametrize(
+    "written, value, rule, op, label",
+    [
+        (
+            "above 25",
+            "25",
+            P_MAX,
+            "<=",
+            "Not met",
+        ),  # every value above 25 breaks a maximum of 20
+        (
+            "below 15",
+            "15",
+            P_MIN,
+            ">=",
+            "Not met",
+        ),  # every value below 15 breaks a minimum of 20
+        (
+            "up to 15",
+            "15",
+            P_MAX,
+            "<=",
+            "Met",
+        ),  # every value up to 15 is within a maximum of 20
+    ],
+)
+def test_r2_a_paper_comparator_word_is_decided_when_sound_whatever_the_true_value(
+    written, value, rule, op, label
+):
+    d = _decide(
+        f"Working pressure of the invented item: {written} bar",
+        rule,
+        value,
+        "bar",
+        "20",
+        "bar",
+        op,
+    )
+    assert d["label"] == label
+
+
+def test_r2_a_comparator_after_an_unknown_unit_word_is_read():
+    d = _decide(
+        "Hardness of the invented part: 15 HRC min", HARD_MAX, "15", "HRC", "22", "HRC"
+    )
+    assert _q(d)
+    sound = _decide(
+        "Hardness of the invented part: 25 HRC min", HARD_MAX, "25", "HRC", "22", "HRC"
+    )
+    assert sound["label"] == "Not met"
+
+
+def test_r2_a_count_with_minimum_after_its_word():
+    loose = _decide(
+        "Paint of the invented part: 4 coats minimum",
+        "There shall be at most 5 coats.",
+        "4",
+        "coats",
+        "5",
+        "coats",
+    )
+    assert _q(loose)
+    sound = _decide(
+        "Paint of the invented part: 4 coats minimum",
+        "There shall be at most 3 coats.",
+        "4",
+        "coats",
+        "3",
+        "coats",
+    )
+    assert sound["label"] == "Not met"
+
+
+# ------------------------------------------------------------------ 3: a scale word before the number
+
+HARD_BEFORE = "Hardness HRC max 22"
+
+
+@pytest.mark.parametrize("value", ["30", "20"])
+def test_r3_different_scale_words_before_the_numbers_are_not_compared(value):
+    d = _decide(f"Hardness HRB: {value}", HARD_BEFORE, value, "", "22", "")
+    assert _q(d)
+    assert "unit words" in d["code"]
+
+
+def test_r3_a_scale_word_before_against_a_unit_word_after():
+    assert _q(_decide("Hardness HRB: 20", HARD_MAX, "20", "", "22", "HRC"))
+
+
+@pytest.mark.parametrize("value, label", [("20", "Met"), ("25", "Not met")])
+def test_r3_the_same_scale_word_before_and_after_is_compared(value, label):
+    assert (
+        _decide(f"Hardness HRC: {value}", HARD_BEFORE, value, "", "22", "")["label"]
+        == label
+    )
+    assert (
+        _decide(f"Hardness HRC: {value}", HARD_MAX, value, "", "22", "HRC")["label"]
+        == label
+    )
+
+
+# ------------------------------------------------------------------ 4: one end of a paper range
+
+
+@pytest.mark.parametrize(
+    "written, value",
+    [
+        ("10-30", "10"),
+        ("10-30", "30"),
+        ("10 - 30", "10"),
+        ("10 to 30", "10"),
+        ("10...30", "10"),
+        ("10" + chr(0x2013) + "30", "10"),
+    ],
+)
+def test_r4_one_end_of_a_range_is_never_compared_alone(written, value):
+    assert _q(
+        _decide(
+            f"Working pressure of the invented item: {written} bar",
+            P_MAX,
+            value,
+            "bar",
+            "20",
+            "bar",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "written, value, label",
+    [("10-15", "10", "Met"), ("10-15", "15", "Met"), ("25-30", "25", "Not met")],
+)
+def test_r4_a_range_wholly_within_or_wholly_outside_is_decided(written, value, label):
+    d = _decide(
+        f"Working pressure of the invented item: {written} bar",
+        P_MAX,
+        value,
+        "bar",
+        "20",
+        "bar",
+    )
+    assert d["label"] == label
+
+
+# ------------------------------------------------------------------ 5: paper against paper
+
+PP_RULE = "The invented set pressure shall not exceed the allowed pressure of the invented item."
+PP_LIMIT = "Allowed pressure of the invented item: 20 bar"
+
+
+def _paper_pair(written: str, value: str) -> dict:
+    line = f"Set pressure of the invented valve: {written} bar"
+    paper = Paper(paper_id="doc_pp", pages={1: line + "\n", 2: PP_LIMIT + "\n"})
+    it = {
+        "id": "C001",
+        "book": "B01",
+        "clause": "4.1",
+        "source": S.HELD,
+        "topic": "t",
+        "kind": "limit",
+        "rule_quote": PP_RULE,
+    }
+    j = {"label": "Met", "quote": line, "page": 1, "comment": "the model's words",
+         "numbers": {"paper_value": value, "paper_unit": "bar", "operator": "<=", "rule_value": "20", "rule_unit": "bar",
+                     "limit_quote": PP_LIMIT, "limit_page": 2}}  # fmt: skip
+    return S._decide(it, j, paper, BOOKS, "")
+
+
+@pytest.mark.parametrize(
+    "written, value",
+    [("approx. 12", "12"), ("10-30", "10"), ("above 12", "12"), ("nominal 25", "25")],
+)
+def test_r5_an_unsound_paper_pair_neither_holds_back_nor_writes_codes_sentence(
+    written, value
+):
+    d = _paper_pair(written, value)
+    assert _q(d)
+    assert "paper_compare_passed" not in d["code"]
+    assert d["comment"] == "the model's words"
+
+
+def test_r5_different_unknown_words_on_a_paper_pair_are_not_compared():
+    line = "Allowed hardness of the invented item: 22 HRC"
+    paper = Paper(
+        paper_id="doc_pp",
+        pages={1: "Hardness of the invented valve: 30 HRB\n", 2: line + "\n"},
+    )
+    it = {"id": "C001", "book": "B01", "clause": "4.1", "source": S.HELD, "topic": "t", "kind": "limit",
+          "rule_quote": "The invented hardness shall not exceed the allowed hardness of the invented item."}  # fmt: skip
+    j = {"label": "Met", "quote": "Hardness of the invented valve: 30 HRB", "page": 1, "comment": "the model's words",
+         "numbers": {"paper_value": "30", "paper_unit": "HRB", "operator": "<=", "rule_value": "22", "rule_unit": "HRC",
+                     "limit_quote": line, "limit_page": 2}}  # fmt: skip
+    d = S._decide(it, j, paper, BOOKS, "")
+    assert _q(d) and d["comment"] == "the model's words"
+
+
+@pytest.mark.parametrize(
+    "written, value, result", [("12", "12", "pass"), ("25", "25", "fail")]
+)
+def test_r5_a_sound_paper_pair_is_unchanged(written, value, result):
+    d = _paper_pair(written, value)
+    assert d["label"] == "AI opinion" and _result(d) == result
+    assert ("paper_compare_passed" in d["code"]) == (result == "pass")
+
+
+# ------------------------------------------------------------------ 6: a closing quotation mark is not an inch mark
+
+
+def test_r6_a_number_that_ends_a_quotation_is_not_inches():
+    assert (
+        V.quoted_value("16", 'Invented flange rated "PN 16" by the vendor')["unit"]
+        != "in"
+    )
+    assert (
+        V.quoted_value("16", "Invented flange rated “PN 16” by the vendor")["unit"]
+        != "in"
+    )
+
+
+def test_r6_a_second_inch_mark_after_a_first_is_still_inches():
+    assert V.quoted_value("3", 'Invented pipes: 2" and 3" bore')["unit"] == "in"
+
+
+# ------------------------------------------------------------------ 7: a bare "max" on the paper against a field name
+
+
+def test_r7_a_paper_figure_labelled_max_above_a_maximum_is_a_question():
+    # "max 30 bar": the value is at most 30, so it may still be within 20: never a Fail
+    assert _q(
+        _decide(
+            "Working pressure of the invented item: max 30 bar",
+            P_MAX,
+            "30",
+            "bar",
+            "20",
+            "bar",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "line, value, label",
+    [
+        ("Max working pressure 30 bar", "30", "Not met"),
+        ("Max working pressure: 15 bar", "15", "Met"),
+    ],
+)
+def test_r7_a_field_name_with_max_is_a_stated_value_and_compared(line, value, label):
+    assert _decide(line, P_MAX, value, "bar", "20", "bar")["label"] == label
+
+
+# ------------------------------------------------------------------ sound cases of round 2 stay as they were
+
+
+@pytest.mark.parametrize(
+    "line, rule, pv, pu, rv, ru, op, label",
+    [
+        ("Working pressure of the invented item: 1,500 kPa", P_MAX, "1,500", "kPa", "20", "bar", "<=", "Met"),
+        ("Working pressure of the invented item: 2,5 bar", "The invented pressure shall not exceed 2 bar.", "2,5", "bar", "2", "bar", "<=", "Not met"),
+        ("Moisture of the invented item: 5 %", "Moisture shall not exceed 10 %.", "5", "%", "10", "%", "<=", "Met"),
+        ("Chloride of the invented item: 150 ppm", "Chloride shall not exceed 100 ppm.", "150", "ppm", "100", "ppm", "<=", "Not met"),
+        ("Design temperature of the invented item: -29 degC", "The temperature shall be not less than -46 degC.", "-29", "degC", "-46", "degC", ">=", "Met"),
+        ("Design temperature of the invented item: -50 degC", "The temperature shall be not less than -46 degC.", "-50", "degC", "-46", "degC", ">=", "Not met"),
+        ("Design temperature of the invented item: 150 degF", "The temperature shall not exceed 100 degC.", "150", "degF", "100", "degC", "<=", "Met"),
+    ],
+)  # fmt: skip
+def test_r_sound_cases_keep_their_verdict(line, rule, pv, pu, rv, ru, op, label):
+    assert _decide(line, rule, pv, pu, rv, ru, op)["label"] == label
+
+
+def test_r_a_rule_value_missing_from_the_rule_quote_stays_a_question():
+    d = _decide(
+        "Working pressure of the invented item: 12 bar",
+        "The invented pressure shall not exceed the rated value.",
+        "12",
+        "bar",
+        "20",
+        "bar",
     )
     assert d["label"] == "Question" and d["code_compare"] is None
