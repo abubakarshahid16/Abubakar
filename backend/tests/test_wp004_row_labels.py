@@ -160,7 +160,7 @@ def test_more_two_equipment_layouts_stay_two_items():
             1,
         )
         assert d["code"].startswith("different_items"), (h1, h2)
-    for t1, t2 in (("10-P-101", "10-P-102"), ("E-1", "E-2")):
+    for t1, t2 in (("3-GX-41", "3-GX-42"), ("E-1", "E-2")):
         d = _two({1: f"INVENTED LIST\n{t1}     4     300\nINVENTED OTHER PART\n{t2}     6     150\n"},
                  f"{t1}     4     300", f"{t2}     6     150", [t1, t2], 1, 1)  # fmt: skip
         assert d["code"].startswith("different_items"), (t1, t2)
