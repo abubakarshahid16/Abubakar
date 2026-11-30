@@ -356,3 +356,23 @@ def plan_order(conn, paper_id: str, kind, type_id, earlier, store):
     seen: set[str] = set()
     merged = [(d, w) for d, w in [*front, *rules] if not (d in seen or seen.add(d))]
     return merged, not_held
+
+
+#: Why a rule book of the paper's kind is NOT on a first review's list (recorded with the plan; a count, the books are not named).
+WHY_NOT_LISTED = (
+    "hold rules for this kind of paper but none for the equipment its first page names, or that equipment has its own governing "
+    "books: not listed"
+)
+
+
+def not_listed(conn, paper_id: str, kind, type_id, earlier, store) -> list[dict]:
+    """The exclusions of `plan_order`, for the record of the plan: [{"count": n, "why": WHY_NOT_LISTED}] when a first review's list
+    leaves out books the list by kind alone would have held, else []. Counts only. No model, no write."""
+    from . import library as L
+
+    if type_id or not kind or not first_page_types(conn, paper_id):
+        return []
+    by_kind = {d for d, _w in L._ordered_books(conn, paper_id, kind, None, earlier)[0]}
+    listed = {d for d, _w in plan_order(conn, paper_id, kind, None, earlier, store)[0]}
+    left_out = len(by_kind - listed)
+    return [{"count": left_out, "why": WHY_NOT_LISTED}] if left_out else []

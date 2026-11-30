@@ -141,3 +141,16 @@ def test_the_first_page_names_types_by_the_apps_own_vocabulary_and_many_types_na
         BN.first_page_types(_pages(many), "p") == []
     )  # a page naming many types is no evidence of one
     assert BN.first_page_types(_pages("x"), "no_such_paper") == []
+
+
+def test_the_books_a_first_review_does_not_list_are_counted_with_the_reason(world):
+    world.setattr(BN, "first_page_types", lambda conn, paper: ["type_a", "type_b"])
+    store = Store({"datasheet__type_a": {"books": [{"book": "saved_1"}]}})
+    got = BN.not_listed(None, "p", "datasheet", None, frozenset(), store)
+    # by kind alone the list held bulk_1 and bulk_2: neither is on the first review's list
+    assert got == [{"count": 2, "why": BN.WHY_NOT_LISTED}]
+    assert (
+        BN.not_listed(None, "p", "datasheet", "type_a", frozenset(), store) == []
+    )  # a stored type: nothing is left out
+    world.setattr(BN, "first_page_types", lambda conn, paper: [])
+    assert BN.not_listed(None, "p", "datasheet", None, frozenset(), store) == []
