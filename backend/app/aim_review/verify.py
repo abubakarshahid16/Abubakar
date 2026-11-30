@@ -347,11 +347,15 @@ _NEGATED = re.compile(
     r"\b(?:not|never|no)\s+(?:(?:be|been|fall|falls|drop|drops|go|goes|rise|rises|get|gets)\s+)?$",
     re.IGNORECASE,
 )
-_NEGATION_WORD = re.compile(r"\b(?:not|never|nor|neither|without|no|non)\b(?!\.)", re.IGNORECASE)
+_NEGATION_WORD = re.compile(
+    r"\b(?:not|never|nor|neither|without|no|non)\b(?!\.)", re.IGNORECASE
+)
 #: A negation or a spelt sign code does not read: straight before the figure ("not 25", "minus 40") or just after it ("25 bar,
 #: not more", "15 bar or not less"). Fail closed: the figure is never compared.
 _UNREAD_BEFORE = re.compile(r"\b(?:not|never|minus)\s*$", re.IGNORECASE)
-_UNREAD_AFTER = re.compile(r"^(?:\W*\w+){0,3}?\W*\b(?:not|never|nor|neither|no)\b(?!\.)", re.IGNORECASE)
+_UNREAD_AFTER = re.compile(
+    r"^(?:\W*\w+){0,3}?\W*\b(?:not|never|nor|neither|no)\b(?!\.)", re.IGNORECASE
+)
 #: The bound a negated bound word gives: "not above 25" is at most 25, "not below 15" at least 15. Any other: unread ("?").
 _FLIP = {">": "<=", "<": ">="}
 #: `_bound`'s answer for a negation code does not fully read ("not necessarily above", "never less than"): never compared.
@@ -376,14 +380,18 @@ def _bound(quote: str, start: int, ends: tuple[int, ...]) -> str | None:
         if m:
             head, op = before[: m.start()], b
             break
-    if _UNREAD_BEFORE.search(before) or any(_UNREAD_AFTER.match(quote[e:]) for e in ends if e):
+    if _UNREAD_BEFORE.search(before) or any(
+        _UNREAD_AFTER.match(quote[e:]) for e in ends if e
+    ):
         return UNREAD_NEGATION
     if op is None:
         return ">=" if any(_PLUS_AFTER.match(quote[e:]) for e in ends if e) else None
     if _NEGATED.search(head):
         return _FLIP.get(op, UNREAD_NEGATION)
     # any other negation in the words before, or one glued on ("non-exceeding", "neither above ... nor below ..."): unread
-    if _NEGATION_WORD.search(" ".join(head.split()[-3:])) or re.search(r"\bnon-?\s*$", head, re.IGNORECASE):
+    if _NEGATION_WORD.search(" ".join(head.split()[-3:])) or re.search(
+        r"\bnon-?\s*$", head, re.IGNORECASE
+    ):
         return UNREAD_NEGATION
     return op or None
 
