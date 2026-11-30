@@ -32,7 +32,11 @@ WHY_RULES = "rules of this kind"
 WHY_LAST = "applied in the last review of this paper"
 WHY_SAVED = "in the saved checklist"
 WHY_SERVICE = "required by the paper's service"  # update 13 (`service_books`)
-WHYS = (WHY_CITED, WHY_GOVERNS, WHY_METHOD, WHY_RULES, WHY_LAST, WHY_SAVED, WHY_SERVICE)
+#: A FIRST review has no stored equipment type yet (1 Dec 2026: a planted valve copy was listed 17 unrelated "rules of this kind"
+#: books and none of its governing books). The books governing an equipment type that the paper's first page names, by the app's
+#: own vocabulary (no model), are listed so that the run can use them once it has named the type.
+WHY_MAY_GOVERN = "may govern: the paper's first page names this equipment"
+WHYS = (WHY_CITED, WHY_GOVERNS, WHY_MAY_GOVERN, WHY_METHOD, WHY_RULES, WHY_LAST, WHY_SAVED, WHY_SERVICE)
 #: At most this many rule books on a plan's list.
 MAX_BOOKS = 20
 
@@ -218,6 +222,7 @@ __all__ = [
     "WHY_CITED",
     "WHY_GOVERNS",
     "WHY_LAST",
+    "WHY_MAY_GOVERN",
     "WHY_METHOD",
     "WHY_RULES",
     "WHY_SAVED",

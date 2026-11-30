@@ -692,7 +692,7 @@ def candidates(
     (resolved by code), then books holding the most rules labelled for the kind (and type). Intersected with `allowed` (rule 5):
     a book outside it is counted in `unreadable`, never named. A book is offered when it is public, one of the client's own
     standards (its recorded role) or cited by the paper (`usable`). At most MAX_CANDIDATES books."""
-    from . import Candidates
+    from . import Candidates, book_names
 
     paper_id = str(paper_id)
     kind, type_id, source = stored_reading(conn, paper_id, allowed)
@@ -702,7 +702,7 @@ def candidates(
     order, not_held = (
         _saved_order(conn, paper_id, saved, kind, type_id, earlier_unlisted)
         if saved is not None
-        else _ordered_books(conn, paper_id, kind, type_id, earlier_unlisted)
+        else book_names.plan_order(conn, paper_id, kind, type_id, earlier_unlisted, store)
     )
     # a book is used when it is public, one of the client's own standards (its recorded role), or cited by the paper
     by_id = {e["id"]: e for e in library(conn, exclude=frozenset({paper_id}))}
