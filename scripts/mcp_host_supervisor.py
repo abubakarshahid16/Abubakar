@@ -1,0 +1,463 @@
+"""THE PERMANENT CLAUDE CONNECTION (CLAUDE THROUGH MCP, owner, 30 Nov 2026): keeps ONE Claude host running on this computer.
+
+    <the app's python> scripts/mcp_host_supervisor.py [--repo R] [--data-dir D] [--claude PATH] [--model sonnet] [--once]
+
+WHAT IT DOES. A general review whose plan puts it on Claude is answered by the Claude Code program run headless on the owner's
+own subscription (the "host"), connected to the app's MCP server (`scripts/mcp_review_server.py`). This supervisor starts that
+host, starts it again when it ends, stops it when the app asks, and writes what it is doing to one small file the app reads:
+
+    <data>/mcp_host/host_status.json   {"state", "since", "detail", "restarts", "pid"}: a fixed sentence, never the host's output
+    <data>/mcp_host/disconnect         written by the app's "Disconnect": the host is stopped and is not started while it exists
+    <data>/mcp_host/connect_requested  written by the app's "Connect Claude": removed here; the failure count is reset; start now
+    <data>/mcp_host/mcp_config.json    the MCP config handed to the host (the app's python and the server's path; no secret)
+
+PRIVACY (CLAUDE.md rule 1, "CLAUDE THROUGH MCP"). Standard library only; this file opens no socket and makes no Claude API call.
+The host gets no ANTHROPIC_API_KEY and no ANTHROPIC_AUTH_TOKEN (never the paid API: it runs on the subscription's own sign-in).
+What the host prints is read in memory only to sort its ending into a few fixed classes (normal, sign-in expired, usage limit,
+failure); it is never printed, logged or stored. No token is printed or stored here.
+
+STATES: starting, running, disconnected, sign_in_needed, limit_reached, stopped_after_failures, claude_not_found.
+  - an unexpected end is started again after a growing wait, at most MAX_RESTARTS times within WINDOW seconds; beyond that it
+    waits for "Connect Claude" (stopped_after_failures);
+  - the host's own stop after a long idle run is no failure: it is started again at once (unless it ended within MIN_HEALTHY
+    seconds of its start, which counts as a failure, so a host that ends at once can never loop tightly);
+  - sign-in expired or usage limit: no tight retry; it waits for "Connect Claude", or tries again by itself after LONG_PAUSE;
+  - SIGTERM / SIGINT (the computer shutting down, launchd unloading it): the host is stopped; "disconnected" is NOT written;
+    the next launch writes "starting".
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+PROMPT_FILE = Path(__file__).resolve().parent / "mcp_host_prompt.txt"
+SERVER_NAME = "ragreview"
+TOOLS = ("review_next_step", "review_submit_answer", "review_status")
+
+MAX_RESTARTS = 5
+WINDOW = 600.0  # seconds
+LONG_PAUSE = (
+    1800.0  # seconds: sign-in expired or usage limit, before trying again by itself
+)
+FIRST_WAIT = 5.0  # seconds: the first wait after an unexpected end; doubled each time
+MAX_WAIT = 120.0
+MIN_HEALTHY = (
+    60.0  # seconds: a "normal" end sooner than this after the start counts as a failure
+)
+GRACE = 10.0  # seconds between asking the host to stop and making it stop
+POLL = 2.0  # seconds between looks at the files and the host
+#: Never handed to the host: the paid API's key and token (the host runs on the subscription's own sign-in).
+SECRET_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
+STATES = (
+    "starting",
+    "running",
+    "disconnected",
+    "sign_in_needed",
+    "limit_reached",
+    "stopped_after_failures",
+    "claude_not_found",
+)
+DETAIL = {
+    "starting": "Starting Claude on this computer.",
+    "restarting": "Claude stopped unexpectedly; it starts again shortly.",
+    "running": "Claude is running and asks the app for review steps.",
+    "disconnected": "Claude was disconnected on purpose; it waits for Connect Claude.",
+    "sign_in_needed": "Claude's sign-in has expired; sign in again in Terminal, then press Connect Claude.",
+    "limit_reached": "Claude's usage limit is reached; it tries again by itself in 30 minutes.",
+    "stopped_after_failures": "Claude stopped unexpectedly too many times in 10 minutes; it waits for Connect Claude.",
+    "claude_not_found": "The claude program was not found on this computer.",
+}
+
+#: Fixed patterns of the host's ending (lower case). Only the class is kept, never the text.
+SIGN_IN_PATTERNS = (
+    "failed to authenticate",
+    "oauth session expired",
+    "could not be refreshed",
+    "please run /login",
+    "not logged in",
+    "invalid api key",
+    "authentication_error",
+)
+LIMIT_PATTERNS = (
+    "usage limit",
+    "rate limit",
+    "rate_limit",
+    "limit reached",
+    "hit your limit",
+    "limit will reset",
+)
+
+
+def now_iso(t: float) -> str:
+    return datetime.fromtimestamp(t, tz=UTC).isoformat(timespec="seconds")
+
+
+def default_claude() -> str:
+    return shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude")
+
+
+def classify(returncode: int | None, stdout: str, stderr: str) -> str:
+    """The host's ending as one fixed class: "normal", "sign_in", "limit" or "failure". The texts are read, never kept."""
+    result, is_error = "", returncode not in (0, None)
+    for line in reversed((stdout or "").strip().splitlines()):
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            with contextlib.suppress(ValueError):
+                body = json.loads(line)
+                if isinstance(body, dict):
+                    result = (
+                        str(body.get("result") or "")
+                        + " "
+                        + str(body.get("terminal_reason") or "")
+                    )
+                    result += " " + str(body.get("subtype") or "")
+                    is_error = is_error or bool(body.get("is_error"))
+                    break
+    said = f"{result} {stderr or ''}".lower()
+    if any(p in said for p in SIGN_IN_PATTERNS):
+        return "sign_in"
+    if any(p in said for p in LIMIT_PATTERNS):
+        return "limit"
+    return "failure" if is_error else "normal"
+
+
+def child_env(claude: str, base: dict | None = None) -> dict:
+    """The host's environment: this one's, without the paid API's key and token, with the claude program's folder on PATH."""
+    env = {
+        k: v
+        for k, v in (os.environ if base is None else base).items()
+        if k not in SECRET_ENV
+    }
+    folder = str(Path(claude).parent)
+    parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+    if folder not in parts:
+        parts.insert(0, folder)
+    env["PATH"] = os.pathsep.join(parts)
+    return env
+
+
+def mcp_config(python: str, repo: Path, data_dir: Path) -> dict:
+    server = str(Path(repo) / "scripts" / "mcp_review_server.py")
+    return {
+        "mcpServers": {
+            SERVER_NAME: {
+                "command": python,
+                "args": [server, "--data-dir", str(data_dir)],
+            }
+        }
+    }
+
+
+def host_command(claude: str, prompt: str, config_path: Path, model: str) -> list[str]:
+    return [
+        claude, "-p", prompt, "--mcp-config", str(config_path), "--strict-mcp-config",
+        "--allowedTools", *(f"mcp__{SERVER_NAME}__{t}" for t in TOOLS),
+        "--model", model, "--output-format", "json",
+    ]  # fmt: skip
+
+
+def write_atomic(path: Path, body: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+class Supervisor:
+    """Keeps one host running. `tick()` makes one decision; `run()` repeats it until a stop signal. The command, the clock and
+    the sleep are given, so a test runs a fake host and no real waiting."""
+
+    def __init__(self, data_dir: Path, command: list[str], *, env: dict | None = None, now=time.time, sleep=time.sleep,
+                 poll: float = POLL, grace: float = GRACE, min_healthy: float = MIN_HEALTHY, cwd: Path | None = None,
+                 log=None) -> None:  # fmt: skip
+        self.root = Path(data_dir) / "mcp_host"
+        self.command = list(command)
+        self.env = env if env is not None else child_env(self.command[0])
+        self.now, self.sleep, self.poll, self.grace, self.min_healthy = (
+            now,
+            sleep,
+            poll,
+            grace,
+            min_healthy,
+        )
+        self.cwd = Path(cwd) if cwd is not None else self.root / "host_workdir"
+        self.log = log or (lambda line: print(line, flush=True))
+        self.proc: subprocess.Popen | None = None
+        self.reader: threading.Thread | None = None
+        self.output: tuple[str, str] = ("", "")
+        self.started_at = 0.0
+        self.failures: list[float] = []
+        self.restarts = 0
+        self.starts = 0
+        self.hold: str | None = (
+            None  # a state that waits for "Connect Claude" (or, for some, the long pause)
+        )
+        self.hold_until: float | None = None
+        self.next_start_at = 0.0
+        self.stopping = False
+        self._status: tuple | None = None
+        self._since = ""
+
+    # ------------------------------------------------------------------ the status file
+
+    @property
+    def status_path(self) -> Path:
+        return self.root / "host_status.json"
+
+    def set_state(self, state: str, detail_key: str | None = None) -> None:
+        assert state in STATES, state
+        detail = DETAIL[detail_key or state]
+        pid = (
+            self.proc.pid
+            if self.proc is not None and self.proc.poll() is None
+            else None
+        )
+        key = (state, detail, self.restarts, pid)
+        if key == self._status:
+            return
+        since_changed = self._status is None or self._status[0] != state
+        since = now_iso(self.now()) if since_changed else self._since
+        self._since, self._status = since, key
+        write_atomic(
+            self.status_path,
+            {
+                "state": state,
+                "since": since,
+                "detail": detail,
+                "restarts": self.restarts,
+                "pid": pid,
+            },
+        )
+        self.log(f"{now_iso(self.now())} {state}: {detail} (restarts {self.restarts})")
+
+    # ------------------------------------------------------------------ the host
+
+    def start_host(self) -> None:
+        if not Path(self.command[0]).exists() and shutil.which(self.command[0]) is None:
+            self.hold, self.hold_until = "claude_not_found", self.now() + LONG_PAUSE
+            self.set_state("claude_not_found")
+            return
+        self.cwd.mkdir(parents=True, exist_ok=True)
+        self.set_state("starting")
+        self.output = ("", "")
+        self.proc = subprocess.Popen(
+            self.command, env=self.env, cwd=str(self.cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, start_new_session=True,
+        )  # fmt: skip
+        proc = self.proc
+
+        def read() -> None:  # the host's output stays in memory: only its class is kept
+            out, err = proc.communicate()
+            self.output = (out or "", err or "")
+
+        self.reader = threading.Thread(target=read, daemon=True)
+        self.reader.start()
+        self.started_at = self.now()
+        self.starts += 1
+        self.set_state("running")
+
+    def _signal(self, sig) -> None:
+        if self.proc is None:
+            return
+        try:
+            os.killpg(self.proc.pid, sig)  # the host and the MCP server it started
+        except (ProcessLookupError, PermissionError, OSError):
+            with contextlib.suppress(ProcessLookupError, OSError):
+                self.proc.send_signal(sig)
+
+    def stop_host(self) -> None:
+        """Ask the host to stop; make it stop after the grace period."""
+        if self.proc is None:
+            return
+        if self.proc.poll() is None:
+            self._signal(signal.SIGTERM)
+            try:
+                self.proc.wait(timeout=self.grace)
+            except subprocess.TimeoutExpired:
+                self._signal(signal.SIGKILL)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self.proc.wait(timeout=self.grace)
+        if self.reader is not None:
+            self.reader.join(timeout=self.grace)
+        self.proc, self.reader = None, None
+        self.output = ("", "")
+
+    def _ended(self) -> None:
+        """The host ended by itself: sort the ending and decide what comes next."""
+        if self.reader is not None:
+            self.reader.join(timeout=self.grace)
+        code = self.proc.returncode if self.proc is not None else None
+        ran = self.now() - self.started_at
+        kind = classify(code, *self.output)
+        self.proc, self.reader, self.output = None, None, ("", "")
+        if kind == "normal" and ran >= self.min_healthy:
+            self.next_start_at = (
+                0.0  # the host's own stop after a long idle run: a fresh one at once
+            )
+            self.set_state("starting")
+            return
+        if kind in ("sign_in", "limit"):
+            self.hold, self.hold_until = (
+                ("sign_in_needed" if kind == "sign_in" else "limit_reached"),
+                self.now() + LONG_PAUSE,
+            )
+            self.set_state(self.hold)
+            return
+        t = self.now()
+        self.failures = [f for f in self.failures if t - f < WINDOW] + [t]
+        if len(self.failures) > MAX_RESTARTS:
+            self.hold, self.hold_until = "stopped_after_failures", None
+            self.set_state("stopped_after_failures")
+            return
+        self.restarts += 1
+        self.next_start_at = t + min(
+            MAX_WAIT, FIRST_WAIT * 2 ** (len(self.failures) - 1)
+        )
+        self.set_state("starting", "restarting")
+
+    # ------------------------------------------------------------------ one decision
+
+    def _flag(self, name: str) -> Path:
+        return self.root / name
+
+    def tick(self) -> None:
+        if self._flag("disconnect").exists():
+            self.stop_host()
+            self.hold = None
+            self.set_state("disconnected")
+            self.sleep(self.poll)
+            return
+        if self._flag("connect_requested").exists():
+            self._flag("connect_requested").unlink(missing_ok=True)
+            (
+                self.failures,
+                self.restarts,
+                self.hold,
+                self.hold_until,
+                self.next_start_at,
+            ) = [], 0, None, None, 0.0
+            if self.proc is None:
+                self.start_host()
+            return
+        if (
+            self._status is not None
+            and self._status[0] == "disconnected"
+            and self.proc is None
+            and self.hold is None
+        ):
+            self.next_start_at = 0.0  # the disconnect file was removed: start again
+        if self.hold is not None:
+            if self.hold_until is None or self.now() < self.hold_until:
+                self.sleep(self.poll)
+                return
+            self.hold, self.hold_until = None, None
+        if self.proc is None:
+            wait = self.next_start_at - self.now()
+            if wait > 0:
+                self.sleep(min(self.poll, wait))
+                return
+            self.start_host()
+            return
+        try:
+            self.proc.wait(timeout=self.poll)
+        except subprocess.TimeoutExpired:
+            return
+        self._ended()
+
+    def run(self, max_ticks: int | None = None) -> None:
+        ticks = 0
+        try:
+            while not self.stopping and (max_ticks is None or ticks < max_ticks):
+                self.tick()
+                ticks += 1
+        finally:
+            if (
+                self.stopping
+            ):  # a stop signal: the host is stopped, "disconnected" is not written
+                self.stop_host()
+
+    def once(self) -> str:
+        """Start the host once and wait for it to end (by hand, or a test). Returns the state written."""
+        self.start_host()
+        if self.proc is not None:
+            self.proc.wait()
+            self._ended()
+        return self._status[0] if self._status else "starting"
+
+
+def build(args: argparse.Namespace) -> Supervisor:
+    repo = Path(args.repo).resolve()
+    data_dir = Path(args.data_dir or repo / "backend" / "data").resolve()
+    claude = args.claude or default_claude()
+    root = data_dir / "mcp_host"
+    config_path = root / "mcp_config.json"
+    write_atomic(config_path, mcp_config(args.python, repo, data_dir))
+    prompt = Path(args.prompt_file).read_text(encoding="utf-8")
+    return Supervisor(
+        data_dir,
+        host_command(claude, prompt, config_path, args.model),
+        env=child_env(claude),
+    )
+
+
+def parse(argv: list[str] | None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        description="Keep one Claude host connected to the app's MCP server."
+    )
+    p.add_argument("--repo", default=str(REPO))
+    p.add_argument("--data-dir", default=None, help="default: <repo>/backend/data")
+    p.add_argument(
+        "--claude",
+        default=None,
+        help="the claude program (default: found on PATH or ~/.local/bin/claude)",
+    )
+    p.add_argument("--model", default="sonnet")
+    p.add_argument(
+        "--python",
+        default=sys.executable,
+        help="the python that runs the MCP server (default: this one)",
+    )
+    p.add_argument("--prompt-file", default=str(PROMPT_FILE))
+    p.add_argument(
+        "--once",
+        action="store_true",
+        help="start the host once, wait for it to end, then stop",
+    )
+    return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse(argv)
+    sup = build(args)
+
+    def stop(_signum, _frame) -> None:
+        sup.stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    if args.once:
+        sup.once()
+        return 0
+    sup.set_state(
+        "starting"
+    )  # every launch begins here (a shutdown never wrote "disconnected")
+    sup.run()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
