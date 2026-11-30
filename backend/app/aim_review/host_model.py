@@ -108,7 +108,8 @@ def gate_refusal(carries) -> tuple[str, str] | None:
     def ask():
         from app import claude_approved, review_engine
 
-        review_engine._BARRED.set(False)  # this copy only
+        if in_host_run():  # only the bar this run raised on itself; any other bar stays and the gate says "nothing is sent"
+            review_engine._BARRED.set(False)  # this copy only
         with claude_approved.carrying(sorted(str(c) for c in carries or ())):
             return claude_approved.refusal()
 

@@ -51,11 +51,11 @@ HEADERS = (
 )
 REASON_REJECTED = "rejected by the engineer"
 REASON_NOT_COMMENT = "points that need no comment (met, not applicable, not judged)"
-#: THE POINTS THAT NEED NO COMMENT, EACH UNDER ITS OWN TRUE REASON (owner, 30 Nov 2026: every count says what it counts). One
-#: lump "met, not applicable, not judged" also held questions the review answered itself or kept for the team: not one of the three.
-REASON_MET = "points the paper meets"
-REASON_NOT_APPLICABLE = "points that do not apply to this paper"
-REASON_KEPT = "points kept by the reviewer and not raised (answered by the paper, a repeat, or not checked)"
+#: THE POINTS IN NO COMMENT, UNDER REASONS THAT ARE TRUE (owner, 30 Nov 2026: every count says what it counts). The older lump
+#: "met, not applicable, not judged" also held questions the review kept back. Only what CODE compared is called met here: a point
+#: the review alone read as met, or set aside, is "no comment raised", never a statement to the contractor that the paper complies.
+REASON_MET_BY_CODE = "checked by calculation and within the limit"
+REASON_NO_COMMENT_RAISED = "with no comment raised by the review"
 REASON_REJECTED_BEFORE = "rejected before by an engineer on the same rule"
 #: What a contractor file must never carry: ids, the AI mark, model names, recorded code notes. A hit names the comment.
 INTERNAL = (
@@ -168,8 +168,11 @@ def counts_of(view: dict) -> dict:
 
 
 def _no_comment_reasons(view: dict, total: int) -> dict:
-    """The `total` points in no comment, each under its true reason, by the point's own label. The parts always add up to `total`
-    (M + K = N stays true): when the page's points cannot be told apart point by point, the one older sentence is kept."""
+    """The `total` points in no comment, under reasons that are true: the points code itself compared and passed, and the rest
+    (no comment raised). The parts always add up to `total` (M + K = N stays true): when the page's points cannot be told apart
+    point by point, the one older sentence is kept."""
+    from .aim_review_store import PASS_BY_CODE
+
     inside = {
         int(x)
         for group in (
@@ -182,16 +185,12 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
     }
     out = Counter()
     for p in view.get("points") or []:
-        if int(p.get("n") or 0) in inside:
-            continue
-        label = p.get("label")
-        out[
-            REASON_MET
-            if label == "Met"
-            else REASON_NOT_APPLICABLE
-            if label == "Does not apply"
-            else REASON_KEPT
-        ] += 1
+        if int(p.get("n") or 0) not in inside:
+            out[
+                REASON_MET_BY_CODE
+                if p.get("shown_label") == PASS_BY_CODE
+                else REASON_NO_COMMENT_RAISED
+            ] += 1
     return dict(out) if sum(out.values()) == total else {REASON_NOT_COMMENT: total}
 
 

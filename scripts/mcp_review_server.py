@@ -19,9 +19,12 @@ THE TOOLS
   verify_quote            code's check that a quote is on a page of one of those documents
   verify_numbers          code's comparison of a value against a limit, with units (pass / fail / cannot)
 
-PRIVACY (CLAUDE.md rule 1). Document text leaves this computer for Claude only through the review steps and `document_read`,
-only for documents on the list shown before the start of a review that is running now, and only after `claude_approved.refusal`
-(the block list, the listed documents, contracts) says yes. The client's register is blocked on every route. Tool errors and
+PRIVACY (CLAUDE.md rule 1). Document text leaves this computer for Claude only through the review steps and the read tools,
+only for documents on the STORED list of a review that is running now and whose stored plan puts it on Claude (a Local only review,
+or a run with no stored list, gives nothing, not even its paper), only while the MCP lane is switched on in the app's settings,
+and only after `claude_approved.refusal` (the block list, the listed documents, contracts) says yes. A waiting step of a review
+that is no longer running is removed, never handed over. On the LIVE data folder the app's own guard lets only the app's server
+open the database for its checks, so there the read and check tools refuse (fail closed); the review steps work. The client's register is blocked on every route. Tool errors and
 logs carry ids and counts only, never text. The queue functions are loaded from one standard-library file, so answering steps
 never loads the app's settings; the read and check tools import the app's own modules when they are first used.
 
@@ -66,11 +69,15 @@ class Server:
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
         self.root = self.data_dir / "mcp_host"
+        #: the app's database (read only here); RAG_DB_PATH or a test may name it when it is not the default file of the folder
+        self.db_path = Path(
+            os.environ.get("RAG_DB_PATH") or self.data_dir / "rag_intelligence.sqlite"
+        )
 
     # ------------------------------------------------------------------ the database, read only
 
     def _db(self) -> sqlite3.Connection:
-        path = self.data_dir / "rag_intelligence.sqlite"
+        path = self.db_path
         if not path.exists():
             raise Refused("the app's database was not found in the data folder")
         conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
@@ -82,22 +89,87 @@ class Server:
         rows = conn.execute(
             "SELECT review_run_id, document_id FROM jobs WHERE stage = 'aim_review' AND state IN ('queued', 'running')"
         ).fetchall()
-        return {str(r["review_run_id"]): str(r["document_id"]) for r in rows if r["review_run_id"]}
+        return {
+            str(r["review_run_id"]): str(r["document_id"])
+            for r in rows
+            if r["review_run_id"]
+        }
+
+    def _app(self):
+        """The app's own modules, for the read and check tools only. Refused unless the MCP lane is switched on in the app's
+        settings and the app's data folder is the one this server was started on (one database, never two)."""
+        if str(REPO / "backend") not in sys.path:
+            sys.path.insert(0, str(REPO / "backend"))
+        from app import review_engine
+        from app.config import settings
+
+        if not getattr(settings, "aim_mcp_host_enabled", False):
+            raise Refused(
+                "the MCP lane is switched off on this install (AIM_MCP_HOST_ENABLED)"
+            )
+        if (
+            Path(settings.data_dir).resolve() != self.data_dir.resolve()
+            or Path(settings.db_path).resolve() != self.db_path.resolve()
+        ):
+            raise Refused(
+                "this server was started on another data folder than the app's own: nothing is read"
+            )
+        return review_engine
 
     def _listed(self, conn, run_id: str | None = None) -> dict[str, set[str]]:
-        """{run id: the documents on its stored list} for the reviews running now (the paper included)."""
+        """{run id: the documents on its STORED list} for the reviews that are queued or running now AND whose stored plan puts the
+        AI review on Claude. A run with no stored list or plan (Local only, an older route) gives nothing: not even its paper."""
+        review_engine = self._app()
+        from app import review_shown
+
         out: dict[str, set[str]] = {}
-        for run, paper in self._active_runs(conn).items():
+        for run in self._active_runs(conn):
             if run_id and run != run_id:
                 continue
-            ids = {paper}
             try:
-                row = conn.execute("SELECT documents_json FROM review_shown WHERE run_id = ?", (run,)).fetchone()
-                ids |= {str(d) for d in json.loads(row["documents_json"] or "[]")} if row else set()
-            except (sqlite3.OperationalError, ValueError, TypeError):
-                pass
-            out[run] = ids
+                if review_engine.ai_review_engine(conn, run) != review_engine.ON_CLAUDE:
+                    continue
+                ids = {
+                    str(d) for d in (review_shown.shown_ids(conn, run) or ())
+                }  # the app's own reading of the stored list
+            except (sqlite3.Error, ValueError, TypeError):
+                continue  # a list or a plan that cannot be read gives nothing
+            if ids:
+                out[run] = ids
         return out
+
+    def _sweep(self) -> set[str]:
+        """The reviews queued or running now. A waiting step of any other run (its worker died, the run ended) is removed: its
+        material is never handed over later. Raises Refused when the app's database cannot be read (nothing is handed over)."""
+        try:
+            conn = self._db()
+            try:
+                active = set(self._active_runs(conn))
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            raise Refused(
+                "the app's database cannot be read: no step is handed over"
+            ) from None
+        for folder in ("requests", "answers"):
+            for path in (
+                (self.root / folder).glob("*.json")
+                if (self.root / folder).is_dir()
+                else ()
+            ):
+                run = (
+                    QUEUE._read(self.root / "requests" / path.name).get("run_id")
+                    if folder == "requests"
+                    else None
+                )
+                gone = (
+                    (run not in active)
+                    if folder == "requests"
+                    else not (self.root / "requests" / path.name).exists()
+                )
+                if gone:
+                    path.unlink(missing_ok=True)
+        return active
 
     def _allowed_document(self, conn, document_id: str) -> str:
         """The run whose stored list holds this document, after the app's own send gate says yes. Raises Refused."""
@@ -106,12 +178,16 @@ class Server:
             if doc in ids:
                 why = self._gate(run, doc)
                 if why:
-                    raise Refused(f"not sent: the app's send gate refused document {doc} ({why})")
+                    raise Refused(
+                        f"not sent: the app's send gate refused document {doc} ({why})"
+                    )
                 return run
-        raise Refused(f"not sent: document {doc} is not on the list of a review that is running now")
+        raise Refused(
+            f"not sent: document {doc} is not on the list of a review that is running now"
+        )
 
     def _gate(self, run_id: str, document_id: str) -> str | None:
-        sys.path.insert(0, str(REPO / "backend")) if str(REPO / "backend") not in sys.path else None
+        self._app()
         from app import claude_approved, claude_spend
         from app.aim_review import host_model
 
@@ -124,18 +200,15 @@ class Server:
     def review_next_step(self, run_id: str = "", wait_seconds: int = 0) -> dict:
         """`wait_seconds` (at most MAX_WAIT_SECONDS): wait that long for a step to arrive before answering "nothing waiting"."""
         deadline = time.time() + max(0, min(int(wait_seconds or 0), MAX_WAIT_SECONDS))
+        running = len(
+            self._sweep()
+        )  # only steps of reviews running now are ever handed over
         req = QUEUE.next_request(self.root, run_id or None)
         while req is None and time.time() < deadline:
             time.sleep(1.0)
+            running = len(self._sweep())
             req = QUEUE.next_request(self.root, run_id or None)
         if req is None:
-            running = None
-            with contextlib.suppress(Refused, sqlite3.Error):
-                conn = self._db()
-                try:
-                    running = len(self._active_runs(conn))
-                finally:
-                    conn.close()
             return {"waiting": 0, "reviews_running": running,
                     "message": "no review is queued or running: you may stop" if running == 0
                     else "nothing is waiting yet; a review is working: call review_next_step again with wait_seconds"}  # fmt: skip
@@ -150,10 +223,21 @@ class Server:
         }  # fmt: skip
 
     def review_submit_answer(self, request_id: str, answer, model: str = "") -> dict:
-        text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+        text = (
+            answer
+            if isinstance(answer, str)
+            else json.dumps(answer, ensure_ascii=False)
+        )
+        self._sweep()
         if not QUEUE.submit_answer(self.root, request_id, text, model):
-            raise Refused("no step with this request_id is waiting (it was answered, it timed out, or the id is wrong)")
-        return {"taken": True, "waiting": len(QUEUE.pending(self.root)), "next": "call review_next_step again"}
+            raise Refused(
+                "no step with this request_id is waiting (it was answered, it timed out, or the id is wrong)"
+            )
+        return {
+            "taken": True,
+            "waiting": len(QUEUE.pending(self.root)),
+            "next": "call review_next_step again",
+        }
 
     def review_status(self, run_id: str) -> dict:
         conn = self._db()
@@ -189,17 +273,28 @@ class Server:
             listed = self._listed(conn, run_id or None)
             out = []
             for run, ids in sorted(listed.items()):
-                paper = self._active_runs(conn).get(run)
+                paper = self._active_runs(conn).get(
+                    run
+                )  # the paper is on the list only when the list holds it
                 for doc in sorted(ids):
-                    row = conn.execute("SELECT page_count FROM documents WHERE id = ?", (doc,)).fetchone()
-                    kind = conn.execute("SELECT kind FROM document_kinds WHERE document_id = ?", (doc,)).fetchone()
+                    row = conn.execute(
+                        "SELECT page_count FROM documents WHERE id = ?", (doc,)
+                    ).fetchone()
+                    kind = conn.execute(
+                        "SELECT kind FROM document_kinds WHERE document_id = ?", (doc,)
+                    ).fetchone()
                     out.append({"run_id": run, "document_id": doc, "is_the_paper": doc == paper,
                                 "pages": row["page_count"] if row else None, "kind": kind["kind"] if kind else None})  # fmt: skip
         finally:
             conn.close()
-        return {"documents": out, "note": "only documents on the list shown before the start of a review that is running now"}
+        return {
+            "documents": out,
+            "note": "only documents on the list shown before the start of a review that is running now",
+        }
 
-    def document_read(self, document_id: str, first_page: int = 1, last_page: int | None = None) -> dict:
+    def document_read(
+        self, document_id: str, first_page: int = 1, last_page: int | None = None
+    ) -> dict:
         first = max(1, int(first_page or 1))
         last = min(int(last_page or first), first + MAX_PAGES_PER_READ - 1)
         conn = self._db()
@@ -225,7 +320,10 @@ class Server:
                 books |= ids - {self._active_runs(conn).get(run)}
             books = sorted(b for b in books if self._gate_ok(conn, b))
             if not books:
-                return {"requirements": [], "note": "no rule book is on the list of a review that is running now"}
+                return {
+                    "requirements": [],
+                    "note": "no rule book is on the list of a review that is running now",
+                }
             marks = ",".join("?" * len(books))
             sql = (f"SELECT standard_document_id, clause, page, requirement_text FROM standard_requirements"
                    f" WHERE standard_document_id IN ({marks})" + "".join(" AND lower(requirement_text) LIKE ?" for _ in terms)
@@ -248,26 +346,51 @@ class Server:
         conn = self._db()
         try:
             self._allowed_document(conn, document_id)
-            row = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_no = ?", (document_id, int(page))).fetchone()
+            row = conn.execute(
+                "SELECT text FROM pages WHERE document_id = ? AND page_no = ?",
+                (document_id, int(page)),
+            ).fetchone()
         finally:
             conn.close()
         from app.aim_review import verify
 
-        found = bool(row) and verify.quote_in(str(quote or ""), row["text"] or "", loose=False)
+        found = bool(row) and verify.quote_in(
+            str(quote or ""), row["text"] or "", loose=False
+        )
         return {"found": found, "checked_by": "code, word for word", "page": int(page),
                 "note": None if found else "not found on that page: a finding resting on this quote cannot be a firm verdict"}  # fmt: skip
 
-    def verify_numbers(self, paper_value: str, paper_unit: str, operator: str, rule_value: str, rule_unit: str) -> dict:
-        sys.path.insert(0, str(REPO / "backend")) if str(REPO / "backend") not in sys.path else None
+    def verify_numbers(
+        self,
+        paper_value: str,
+        paper_unit: str,
+        operator: str,
+        rule_value: str,
+        rule_unit: str,
+    ) -> dict:
+        sys.path.insert(0, str(REPO / "backend")) if str(
+            REPO / "backend"
+        ) not in sys.path else None
         from app.aim_review import verify
 
-        out = verify.compare(str(paper_value), str(paper_unit or ""), str(operator), str(rule_value), str(rule_unit or ""))
+        out = verify.compare(
+            str(paper_value),
+            str(paper_unit or ""),
+            str(operator),
+            str(rule_value),
+            str(rule_unit or ""),
+        )
         return {"result": out.get("result"), "why": out.get("why"), "checked_by": "code",
                 "note": "pass or fail only from this comparison; 'cannot' means it is a Question, never Pass or Fail"}  # fmt: skip
 
 
 def _schema(props: dict, required: list[str]) -> dict:
-    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+    return {
+        "type": "object",
+        "properties": props,
+        "required": required,
+        "additionalProperties": False,
+    }
 
 
 STR, INT = {"type": "string"}, {"type": "integer"}
@@ -302,12 +425,24 @@ def handle(server: Server, msg: dict) -> dict | None:
     if method == "ping":
         return {"jsonrpc": "2.0", "id": mid, "result": {}}
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": mid, "result": {"tools": [{"name": n, "description": d, "inputSchema": s} for n, d, s in TOOLS]}}
+        return {
+            "jsonrpc": "2.0",
+            "id": mid,
+            "result": {
+                "tools": [
+                    {"name": n, "description": d, "inputSchema": s} for n, d, s in TOOLS
+                ]
+            },
+        }
     if method == "tools/call":
         params = msg.get("params") or {}
         name, args = params.get("name"), params.get("arguments") or {}
         if name not in {n for n, _d, _s in TOOLS}:
-            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "no such tool"}}
+            return {
+                "jsonrpc": "2.0",
+                "id": mid,
+                "error": {"code": -32602, "message": "no such tool"},
+            }
         try:
             if name == "verify_numbers":
                 args = {"paper_unit": "", "rule_unit": "", **args}
@@ -317,12 +452,21 @@ def handle(server: Server, msg: dict) -> dict | None:
         except TypeError:
             result, is_error = {"refused": "wrong arguments for this tool"}, True
         except Exception as exc:  # noqa: BLE001 - the class only: an error never carries document text
-            result, is_error = {"refused": f"the tool failed ({type(exc).__name__})"}, True
+            result, is_error = (
+                {"refused": f"the tool failed ({type(exc).__name__})"},
+                True,
+            )
         return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
                                                         "isError": is_error}}  # fmt: skip
     if mid is None:
-        return None  # a notification (e.g. notifications/initialized): nothing to answer
-    return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found"}}
+        return (
+            None  # a notification (e.g. notifications/initialized): nothing to answer
+        )
+    return {
+        "jsonrpc": "2.0",
+        "id": mid,
+        "error": {"code": -32601, "message": "method not found"},
+    }
 
 
 def main(argv: list[str] | None = None) -> int:

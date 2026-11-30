@@ -413,7 +413,19 @@ def _prepare(conn, run_id: str, paper_id: str, scope, model):
     if not on_local(conn, run_id):
         books = allowed_books(conn, run_id, paper_id, scope)
         claude_auto_approve.on_agent_standards(paper_id, sorted(books), run_id)
-        if model is None and aim_review_gate.mcp_host_on():
+        from . import review_engine
+
+        # only a run whose STORED PLAN puts the AI review on Claude, and that nothing has barred (a fail-closed bar raised for a
+        # job with no readable choice stays a bar: such a run keeps the Claude API model, whose gate refuses it as before)
+        planned = (
+            review_engine.ai_review_engine(conn, run_id) == review_engine.ON_CLAUDE
+        )
+        if (
+            model is None
+            and aim_review_gate.mcp_host_on()
+            and planned
+            and not review_engine.claude_barred()
+        ):
             # CLAUDE THROUGH MCP (owner, 30 Nov 2026): the same run, list and gate; the connected Claude app answers the steps
             # instead of the Claude API (`aim_review.host_model`). Off by default (AIM_MCP_HOST_ENABLED).
             model = model_socket.model_for_run(model_socket.CLAUDE_MCP, run_id=run_id)

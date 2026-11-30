@@ -211,9 +211,11 @@ contractor copy issued only after that sign-off. Until then every file is the te
    and the server's own standard input and output) and makes no Claude API call (USD 0). The review is still started with the
    one Review button: the list of documents is shown first and stored with the run, and a step's material is written only after
    `claude_approved.refusal` says yes for the documents it carries (the block list, the list shown, contracts). The client's
-   register and every blocked file stay blocked on this route too (rule 3). The server's read and check tools give text only of
-   documents on the stored list of a review that is running now. A step's material is removed from disk as soon as the step is
-   answered, failed or timed out. Chat, technical queries and every other workflow keep their own lanes: MCP is not opened for
+   register and every blocked file stay blocked on this route too (rule 3). Only a run whose stored plan puts the AI review on
+   Claude, and that nothing has barred, takes this route. The server's read and check tools give text only of documents on the
+   stored list of such a review while it is running, only with the switch on, and never for a Local only review (not even its
+   paper). A step's material is removed from disk as soon as the step is answered, failed or timed out; a waiting step of a
+   review that is no longer running is removed by the server and never handed over. Chat, technical queries and every other workflow keep their own lanes: MCP is not opened for
    them until the engineering review trial has passed.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
    Never put a token in a URL. Keys live only in `backend/.env`.

@@ -162,6 +162,9 @@ def decide_general(choice: str, f: Facts) -> Plan:
 
 #: The cost basis the plan says for the general review (CONTRACT section 3).
 GENERAL_COST_BASIS = "at most {usd} for this review; a first review of a new type also writes its checklist"
+GENERAL_COST_MCP = (
+    "no Claude API cost: the Claude app connected to this computer answers (MCP)"
+)
 GENERAL_LEAVES = (
     "Text of this paper and of the listed rule books leaves this computer for Claude."
 )
@@ -274,6 +277,11 @@ def general_plan(
         "last_review_note": last_note if leaves else None,
         "exact": False,
     }
+    if (
+        leaves and facts.mcp_host
+    ):  # answered by the connected Claude app: no Claude API cost, so no cap is quoted as a cost
+        out["cost"] |= {"at_most_usd": 0.0, "by_part_at_most_usd": {"rule_check": None, "ai_review": 0.0},
+                        "basis": GENERAL_COST_MCP, "last_review_usd": None, "last_review_note": None}  # fmt: skip
     out["notes"] = _notes(plan, settings)
     if refusal := _recent_account_refusal(
         conn
@@ -293,8 +301,10 @@ def general_plan(
         out["sentence"] = (
             f"The general review runs on Claude. {GENERAL_LEAVES} {aim_review_gate.AI_MARK}."
         )
-        if leaves and (
-            pics := pictures.plan_block(conn, document_id)
+        if (
+            leaves
+            and not facts.mcp_host  # page pictures go through the Claude API only: an MCP run sends none (it is barred)
+            and (pics := pictures.plan_block(conn, document_id))
         ):  # switch on: the pages whose pictures leave
             out["page_pictures"], out["notes"] = pics, [*out["notes"], pics["sentence"]]
     return out
