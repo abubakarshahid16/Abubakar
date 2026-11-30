@@ -52,7 +52,7 @@ describe("answer first", () => {
     render(<GeneralResults review={review({ steps_not_applied: [{ step: "aim_edit", why: "timeout", sentence: "The editor did not run (timeout)." }] })}
       howTab={null} onViewPage={() => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: "see How this review was made" }));
-    expect(screen.getByTestId("how-summary")).toHaveTextContent("1 checking step did not run.");
+    expect(screen.getByTestId("how-summary")).toHaveTextContent("1 checking step did not run: it is listed under step 5.");
     fireEvent.click(screen.getByRole("button", { name: /Second look at the faults/ }));
     expect(screen.getByTestId("general-steps-not-applied")).toHaveTextContent("The editor did not run (timeout).");
   });

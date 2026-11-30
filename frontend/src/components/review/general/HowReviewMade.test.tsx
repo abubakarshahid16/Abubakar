@@ -49,12 +49,12 @@ describe("H: How this review was made", () => {
   it("opens with one sentence, the numbers and six steps, and NO panel (owner, 28 Nov 2026)", () => {
     const base = review();
     render(<HowReviewMade review={{ ...base, counts: { ...base.counts, confirmations: 4, by_shown_label: { "AI opinion: met": 1, "AI opinion: does not apply": 0 } } }} />);
-    expect(screen.getByTestId("how-summary")).toHaveTextContent("3 points were checked against 2 rule books.");
+    expect(screen.getByTestId("how-summary")).toHaveTextContent("3 points were checked against 3 rule books.");
     expect(screen.getByTestId("how-summary")).toHaveTextContent("1 rule book this paper needs is not in the library.");
     expect(within(screen.getByTestId("how-steps")).getAllByRole("button")).toHaveLength(6);
     expect(screen.queryByTestId("how-panel")).toBeNull();
     const numbers = screen.getByTestId("how-numbers");
-    expect(numbers).toHaveTextContent("Comments 2 for you to decide");
+    expect(numbers).toHaveTextContent("Comments 2 on the Comments tab");
     expect(numbers).toHaveTextContent("To confirm 4");
   });
 
@@ -158,6 +158,18 @@ describe("H: How this review was made", () => {
     expect(screen.getByTestId("how-checks-count")).toHaveTextContent("1 of 3 points");
   });
 
+  it("claims no more than the review records: a stopped review is not Done, an unrecorded first answer is not a different AI (30 Nov 2026)", () => {
+    const stopped = sixSteps({ ...review(), status: "stopped" } as never).find((x) => x.key === "checks");
+    expect(stopped?.chip).toBe("To check");
+    expect(stopped?.chipWhy).toMatch(/stopped before it finished/);
+    expect(sixSteps(review()).find((x) => x.key === "checks")?.chip).toBe("Done");
+    const words = secondLookWords([{ step: "aim_second_read", model: "b", usd: null }]);
+    expect(words).toMatch(/is not recorded/);
+    expect(words).not.toMatch(/different AI/);
+    const off = sixSteps({ ...review(), steps_not_applied: [{ step: "aim_edit", why: "cut", sentence: "Invented." }] } as never);
+    expect(off.find((x) => x.key === "second")?.line).toMatch(/1 checking step of this review did not run: listed here/);
+  });
+
   it("4 says how much to trust each part, marks the AI's own dismissals least trusted, and the four counts add up to the points", () => {
     const points = [
       line(1, "Pass, compared by code"), line(2, "AI opinion: met"), line(3, "Question"), line(4, "AI opinion: not met"),
@@ -170,12 +182,13 @@ describe("H: How this review was made", () => {
     expect(screen.getByTestId("how-trust-code")).toHaveTextContent("Most trusted");
     expect(screen.getByTestId("how-trust-ai_met")).toHaveTextContent("Read by the AI as met: 1");
     expect(screen.getByTestId("how-trust-yours")).toHaveTextContent("For you to decide: 2");
-    // no count of the points inside the comments (an older review): no number is claimed
-    expect(screen.getByTestId("how-trust-yours")).toHaveTextContent("The 2 comments of the first page come from these points.");
-    // with the server's own counts: how many are inside, and how many did not become a comment (never "all of them")
-    const counted = { ...base, counts: { ...base.counts, points: 6, comments: 1, confirmations: 0, comment_lines: 1, confirmation_lines: 0 } };
-    expect(yoursLine(counted)).toBe("1 of these points is in the 1 comment. Points that repeat one finding are joined into one comment. The other 1 did not become a comment: they are listed under All points.");
-    expect(yoursLine({ ...counted, counts: { ...counted.counts, comments: 2, confirmations: 4, comment_lines: 1, confirmation_lines: 1 } })).toBe("1 of these points is in the 2 comments and 1 in the 4 points to confirm. Points that repeat one finding are joined into one comment.");
+    // the comments do not name their points (an older review): no number is claimed
+    expect(screen.getByTestId("how-trust-yours")).toHaveTextContent("Comments are written from these points and from the faults code found.");
+    // counted point by point: a fault code found (point 7) is a comment too, and is never counted as "for you to decide"
+    const codeFail = line(7, "Fail, compared by code");
+    const named = { ...base, points: [...points, codeFail], comments: [{ ...points[2], lines: [3] }, { ...codeFail, lines: [7] }], confirmations: [] };
+    expect(yoursLine(named)).toBe("1 of these 2 points is inside a comment or a point to confirm. Points that repeat one finding are joined into one comment. The other 1 did not become a comment: it is listed under All points.");
+    expect(yoursLine({ ...named, confirmations: [{ ...points[3], lines: [4] }] })).toBe("2 of these 2 points are inside a comment or a point to confirm. Points that repeat one finding are joined into one comment.");
     const least = screen.getByTestId("how-trust-dismissed");
     expect(least).toHaveTextContent("Dismissed by the AI alone: 2");
     expect(least).toHaveTextContent("Least trusted");

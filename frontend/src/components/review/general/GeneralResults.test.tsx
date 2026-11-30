@@ -29,7 +29,7 @@ describe("GeneralResults: steps that did not run", () => {
     expect(screen.getByTestId("general-steps-pointer")).toHaveTextContent("2 checking steps did not run: see How this review was made.");  // visible at the top (E5)
     expect(screen.queryByTestId("general-steps-not-applied")).toBeNull();  // the detail is folded (E5)
     openHow();
-    expect(screen.getByTestId("how-summary")).toHaveTextContent("2 checking steps did not run.");  // said in the summary, first
+    expect(screen.getByTestId("how-summary")).toHaveTextContent("2 checking steps did not run: they are listed under step 5.");  // said in the summary, first
     expect(screen.queryByTestId("general-steps-not-applied")).toBeNull();  // no panel is open at the start
     fireEvent.click(screen.getByRole("button", { name: /Second look at the faults/ }));
     const note = screen.getByTestId("general-steps-not-applied");

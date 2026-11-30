@@ -131,7 +131,9 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
   onOpenRun?: (runId: string) => void;
 }) {
   const mark = review.mark || MARK_FALLBACK;
-  const [tab, setTab] = useState<Tab>("comments");
+  const [openTab, setTab] = useState<Tab>("comments");
+  // a review with no count of points to confirm has no such tab: an open "To confirm" falls back to the comments, never a blank page
+  const tab: Tab = openTab === "confirm" && review.counts.confirmations == null ? "comments" : openTab;
   const [pointsShown, setPointsShown] = useState(POINTS_PAGE);
   const [problem, setProblem] = useState<string | null>(null);
   const [askRough, setAskRough] = useState(false);

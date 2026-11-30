@@ -94,18 +94,19 @@ export function trustOf(shownLabel: string): TrustGroup {
 
 /** What the "for you to decide" points became. EVERY COUNT SAYS WHAT IT COUNTS (rule 4; found on a practice copy, 30 Nov 2026: only
  *  about half of these points sat inside a comment or a point to confirm, and the old line said all of them made up the comments).
- *  With the server's own two counts the line says how many are inside and how many are not; without them (an older review) it claims
- *  no number. */
+ *  Counted point by point from the server's own lists (each comment and each point to confirm names the points inside it), so a
+ *  fault that code found, which is a comment too but not in this group, is never counted here. Where a comment does not name its
+ *  points (an older review) the line claims no number. */
 export function yoursLine(r: GeneralReview): string {
-  const { comments, confirmations, comment_lines: inComments, confirmation_lines: inConfirmations } = r.counts;
-  const yours = r.points.filter((p) => trustOf(p.shown_label) === "yours").length;
   const joined = "Points that repeat one finding are joined into one comment.";
-  if (inComments == null) return `The ${plural(comments, "comment")} of the first page come from these points. ${joined}`;
-  const inside = inComments + (inConfirmations ?? 0);
-  const held = confirmations != null && inConfirmations ? ` and ${inConfirmations} in the ${plural(confirmations, "point")} to confirm` : "";
-  const first = `${inComments} of these points ${inComments === 1 ? "is" : "are"} in the ${plural(comments, "comment")}${held}. ${joined}`;
-  const rest = yours - inside;
-  return rest > 0 ? `${first} The other ${rest} did not become a comment: they are listed under All points.` : first;
+  const sent = [...r.comments, ...(r.confirmations ?? [])];
+  if (sent.some((c) => !Array.isArray(c.lines))) return `Comments are written from these points and from the faults code found. ${joined}`;
+  const inside = new Set(sent.flatMap((c) => c.lines ?? []));
+  const yours = r.points.filter((p) => trustOf(p.shown_label) === "yours");
+  const within = yours.filter((p) => inside.has(p.n)).length;
+  const rest = yours.length - within;
+  const first = `${within} of these ${plural(yours.length, "point")} ${within === 1 ? "is" : "are"} inside a comment or a point to confirm. ${joined}`;
+  return rest > 0 ? `${first} The other ${rest} did not become a comment: ${rest === 1 ? "it is" : "they are"} listed under All points.` : first;
 }
 
 const TRUST: { group: TrustGroup; name: string; chip: string; line: (r: GeneralReview) => string }[] = [
@@ -144,17 +145,20 @@ export function sixSteps(review: GeneralReview): Step[] {
     { key: "named", title: "Named the paper", line: named || "What the paper is was not recorded", chip: named ? "Done" : "Not recorded" },
     {
       key: "books", title: "Picked the rule books",
-      line: `${review.books.length} used${missing > 0 ? `, ${missing} needed but not in the library` : ""}`,
+      line: `${review.books.length + (review.books_not_readable ?? 0)} used${missing > 0 ? `, ${missing} needed but not in the library` : ""}`,
       chip: missing > 0 ? "Not held" : "Done", chipWhy: missing > 0 ? `${plural(missing, "rule book")} this paper needs ${missing === 1 ? "is" : "are"} not in the library` : undefined,
     },
     {
       key: "checks", title: "Checked each point",
       line: `${plural(review.counts.points, "point")}${byCode != null ? `, ${byCode} compared by code` : ""}`,
-      chip: review.counts.points > 0 ? "Done" : "Not recorded",
+      // a review that stopped part way keeps the points it had: never "Done" (the page's own verdict says it stopped)
+      chip: review.counts.points === 0 ? "Not recorded" : review.status === "stopped" ? "To check" : "Done",
+      chipWhy: review.counts.points > 0 && review.status === "stopped" ? "The review stopped before it finished: more points may be missing" : undefined,
     },
     {
       key: "second", title: "Second look at the faults",
-      line: secondCalls === 0 ? "No second look is recorded for this review" : differ > 0 ? `${plural(differ, "comment")} got a different answer` : "No comment got a different answer",
+      // the steps that did not run are of every kind (not only the second look); their list is in this step's panel, so the line says so
+      line: `${secondCalls === 0 ? "No second look is recorded for this review" : differ > 0 ? `${plural(differ, "comment")} got a different answer` : "No comment got a different answer"}${notApplied > 0 ? `. ${plural(notApplied, "checking step")} of this review did not run: listed here` : ""}`,
       chip: notApplied > 0 ? "To check" : secondCalls === 0 ? "Not recorded" : "Done",
       chipWhy: notApplied > 0 ? `${plural(notApplied, "checking step")} did not run` : undefined,
     },
@@ -233,7 +237,8 @@ export function secondLookWords(calls: GeneralCall[]): string | null {
   const second = models("aim_second_read");
   if (second.length === 0) return null;
   const first = models("aim_judge");
-  const same = first.length > 0 && second.every((m) => first.includes(m));
+  if (first.length === 0) return "We asked again about each fault. Which AI gave the first answer is not recorded, so this is not counted as a second reviewer.";
+  const same = second.every((m) => first.includes(m));
   return same
     ? "We asked again about each fault. The same AI was asked twice. This is not a second reviewer."
     : "We asked again about each fault. A different AI looked the second time. It is still not a person.";
@@ -473,7 +478,7 @@ export function HowReviewMade({ review, onOpenTab }: {
   const missing = review.not_held.length;
   const notRead = (review.pages_not_read ?? []).length;
   const notes = [
-    notApplied > 0 ? `${plural(notApplied, "checking step")} did not run.` : "",
+    notApplied > 0 ? `${plural(notApplied, "checking step")} did not run: ${notApplied === 1 ? "it is" : "they are"} listed under step 5.` : "",
     missing > 0 ? `${plural(missing, "rule book")} this paper needs ${missing === 1 ? "is" : "are"} not in the library.` : "",
     notRead > 0 ? `${plural(notRead, "part")} of this paper ${notRead === 1 ? "was" : "were"} not read.` : "",
   ].filter(Boolean).join(" ");
@@ -490,14 +495,14 @@ export function HowReviewMade({ review, onOpenTab }: {
     <div data-testid="how-made" className="space-y-4">
       <div data-testid="how-summary"><div data-testid="general-counts" className="space-y-1">
         <p className="text-base font-semibold text-slateish-100">
-          {review.counts.points === 0 ? "This review has no points." : `${plural(review.counts.points, "point")} ${review.counts.points === 1 ? "was" : "were"} checked against ${plural(review.books.length, "rule book")}.`}
+          {review.counts.points === 0 ? "This review has no points." : `${plural(review.counts.points, "point")} ${review.counts.points === 1 ? "was" : "were"} checked against ${plural(review.books.length + (review.books_not_readable ?? 0), "rule book")}.`}
         </p>
         {notes && <p className="text-sm text-slateish-200">{notes}</p>}
         <p className="text-xs text-slateish-300">{review.counts.boundary}. {review.counts.decided_by_code?.sentence}</p>
       </div></div>
 
       <Tiles label="The numbers of this review" testId="how-numbers">
-        <Tile name="Comments" number={review.counts.comments} label="for you to decide" onOpen={() => onOpenTab?.("comments")} />
+        <Tile name="Comments" number={review.counts.comments} label="on the Comments tab" onOpen={() => onOpenTab?.("comments")} />
         {review.counts.confirmations != null && <Tile name="To confirm" number={review.counts.confirmations} label="points, not sent" onOpen={() => onOpenTab?.("confirm")} />}
         {by["AI opinion: met"] != null && <Tile name="Met" number={by["AI opinion: met"]} label="the AI's view" onOpen={() => openChecks("ai_met")} />}
         {by["AI opinion: does not apply"] != null && <Tile name="Do not apply" number={by["AI opinion: does not apply"]} label="the AI's view, least trusted" onOpen={() => openChecks("dismissed")} />}

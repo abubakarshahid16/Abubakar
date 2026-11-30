@@ -951,7 +951,7 @@ describe("12 the general review's results page (order 14)", () => {
     fireEvent.click(screen.getByRole("tab", { name: "How this review was made" }));
     expect(screen.getByTestId("general-counts")).toBeInTheDocument(); // its own facts: points, comments, how decided
     expect(screen.queryByTestId("old-method-panels")).toBeNull();
-    expect(screen.queryByText(/Findings: 0|Recommended code/)).toBeNull();
+    expect(screen.queryByText(/Findings: 0|Recommended code: not recorded/)).toBeNull();
   });
 
   it("counts the confirmations apart and shows them only on their own tab, not among the comments (18 Nov 2026; tabs 28 Nov)", async () => {

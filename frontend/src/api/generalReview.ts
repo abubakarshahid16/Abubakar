@@ -7,6 +7,8 @@ import { BASE, failureOf, markSession, request, type Result } from "./core";
 
 export interface GeneralLine {
   n: number;
+  /** On a comment or a point to confirm: the numbers of the points inside it (absent on an older answer). */
+  lines?: number[];
   field: string;
   page: number | null;
   label: string;
