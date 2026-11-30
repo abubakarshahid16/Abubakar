@@ -61,4 +61,10 @@ describe("MeasuredBadge", () => {
     expect(screen.getByText("How this was measured")).toBeTruthy();
     expect(screen.getByTestId("general-measured-sentence").textContent).toContain("version 0000abcd");
   });
+
+  it("the current target decides and an older score says which target it was checked against (owner, 30 Nov 2026)", () => {
+    render(<MeasuredBadge measured={{ ...BELOW, found: 8, target: 9, measured_against: 7, verdict: "below target" }} />);
+    expect(screen.getByTestId("general-measured-plain")).toHaveTextContent("found 8 of 10 (target now 9; when it was checked the target was 7)");
+    expect(screen.getByTestId("general-measured-below")).toHaveTextContent("Below target");
+  });
 });

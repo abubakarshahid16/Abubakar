@@ -114,7 +114,7 @@ def test_the_shipped_file_is_valid_and_every_row_is_a_placeholder_or_a_real_scor
         for k in data["kinds"].values()
         for r in (k.get("equipment_types") or {}).values()
     ]
-    assert rows and data["target"] == 7.0 and data["out_of"] == 10
+    assert rows and data["target"] == 9.0 and data["earlier_target"] == 7.0 and data["out_of"] == 10
     for row in rows:
         mean = row["found_mean"]
         assert mean is None or 0 <= mean <= 10
@@ -126,7 +126,7 @@ def test_the_real_loader_reads_the_shipped_file(monkeypatch):
     monkeypatch.undo()
     M._table.cache_clear()
     got = M.for_run({"kind": "datasheet", "equipment_type": "pump"})
-    assert got["verdict"] in M.VERDICTS and got["target"] == 7.0
+    assert got["verdict"] in M.VERDICTS and got["target"] == 9.0 and got["measured_against"] == 7.0
     M._table.cache_clear()
 
 
@@ -370,3 +370,26 @@ def test_every_kind_says_the_newest_round_was_cut_short(shipped):
     for kind, equipment in (("datasheet", "relief valve"), ("study", None), ("contract", None)):
         assert _shipped(kind, equipment)["sentence"].endswith("Update 6 round cut short: 3 of 5 kinds measured.")
     assert _shipped("procedure")["sentence"] == "This kind has not been measured on test copies yet."  # a kind with no number says no number
+
+
+def test_the_current_target_decides_and_an_old_measurement_keeps_its_own_target(monkeypatch):
+    """Owner, 30 Nov 2026: the target is 9 of 10 (it was 7). A score measured against 7 says so and is never a pass against 9."""
+    table = {
+        "out_of": 10,
+        "target": 9.0,
+        "earlier_target": 7.0,
+        "kinds": {
+            "datasheet": {"label": "datasheet", "found_mean": 8.0, "copies": 1},  # measured against the earlier 7
+            "procedure": {"label": "procedure", "found_mean": 9.0, "copies": 2, "target": 9.0},  # a new evaluation
+            "study": {"label": "study", "found_mean": 9.5, "copies": 1, "target": 7.0},
+        },
+    }
+    monkeypatch.setattr(M, "_table", lambda: table)
+    old = M.for_run({"kind": "datasheet"})
+    assert old["verdict"] == "below target" and old["target"] == 9.0 and old["measured_against"] == 7.0
+    assert "(target 9; measured when the target was 7): below target." in old["sentence"]
+    new = M.for_run({"kind": "procedure"})
+    assert new["verdict"] == "at or above target" and new["measured_against"] == 9.0
+    assert "(target 9): at or above target." in new["sentence"]
+    high = M.for_run({"kind": "study"})  # above both: a pass, and it still says which target it was measured against
+    assert high["verdict"] == "at or above target" and "measured when the target was 7" in high["sentence"]

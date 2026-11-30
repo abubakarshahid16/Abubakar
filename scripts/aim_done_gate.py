@@ -44,7 +44,7 @@ import aim_app_score as driver
 
 PAPERS = driver.PAPERS
 SCORED_COPIES = ("A", "B", "C")
-MIN_FOUND = 7.0
+MIN_FOUND = 9.0  # the current target (owner, 30 Nov 2026); it was 7.0: an older report keeps the target printed in it
 MAX_WRONG_SHARE = (1, 10)  # at most 1 WRONG in 10 comments
 NM = "NOT MEASURED"
 MARKS = ("KEEP", "WEAK", "WRONG")

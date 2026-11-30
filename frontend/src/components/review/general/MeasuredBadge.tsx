@@ -10,6 +10,9 @@ export interface GeneralMeasured {
   kind_label: string;
   found: number | null;
   target: number;
+  /** The target this score was measured against, when the server says it (owner, 30 Nov 2026: the target is 9; older scores were
+   *  measured when it was 7). Absent on an older answer. */
+  measured_against?: number | null;
   verdict: "at or above target" | "below target" | "not measured";
   sentence: string;
   /** The strict reader's wrong-comment share, only when both counts were recorded (the sentence already says it in words). */
@@ -25,7 +28,9 @@ export function plainMeasured(m: GeneralMeasured): string {
   const copies = m.sentence.match(/(\d+) planted test cop(?:y|ies)/);
   // plain words (H's audit 57): "practice copy with known mistakes", not "test copy with planted mistakes"
   const on = copies ? `Checked on ${copies[1]} practice cop${copies[1] === "1" ? "y" : "ies"} with known mistakes` : "Checked on practice copies with known mistakes";
-  return `${on}: this kind of paper found ${found} of 10 (target ${m.target})${wrong}.`;
+  // the current target decides; a score measured against an earlier target says so (never shown as meeting today's target by silence)
+  const earlier = m.measured_against != null && m.measured_against !== m.target ? `; when it was checked the target was ${m.measured_against}` : "";
+  return `${on}: this kind of paper found ${found} of 10 (target ${earlier ? "now " : ""}${m.target}${earlier})${wrong}.`;
 }
 
 export function MeasuredBadge({ measured }: { measured: GeneralMeasured | null | undefined }) {
