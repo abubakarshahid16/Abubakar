@@ -1,0 +1,150 @@
+"""CLAUDE THROUGH MCP: one more adapter of the model socket (owner, 30 Nov 2026, #1584).
+
+The general review asks its model one step at a time (`engine.ClaudeModel.ask`'s contract). This adapter hands each step to a
+Claude app connected to this computer's MCP server (`scripts/mcp_review_server.py`) and waits for its answer. The method, the
+checklist, the code checks of quotes, clauses, numbers and units, the comment sheet and the counts are the SAME code: only who
+answers a step changes. No Claude API call is made by this adapter and no money is booked (USD 0).
+
+HOW A STEP TRAVELS (no socket: files in the data folder, `<data>/mcp_host/`):
+  requests/<id>.json   written here: the step's name, its instructions and its material (this holds document text: it is removed
+                       as soon as the step is answered, failed or timed out);
+  answers/<id>.json    written by the MCP server when the Claude app answers: {"text": ..., "host_model": ...};
+  alive                touched by the MCP server whenever the Claude app asks for work: a step is refused at once
+                       ("host_not_connected") when no app has asked within `ALIVE_SECONDS`.
+
+THE SEND GATE IS THE APP'S OWN (CLAUDE.md rule 1): before a step's material is written, `claude_approved.refusal()` is asked for
+the documents it carries: the block list (the register, any marked file), the list shown before the start, contracts without a
+recorded yes and the approved list all decide exactly as for the Claude API. A refused step writes nothing. The run itself is
+barred from the Claude API for its whole length (`review_engine.barring`, raised by the job), so no other step can spend API
+credit; the gate is asked in a copy of the context with that bar lifted, because the bar answers "nothing is sent" first.
+
+No document text is logged here. A request file is never left behind by a finished call.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import json
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from .engine import CallRecord, Meter, StepFailed
+from .host_queue import (  # noqa: F401 - the queue's two sides share one home; re-exported for the callers of this module
+    ALIVE_SECONDS,
+    _write_atomic,
+    host_alive,
+    next_request,
+    pending,
+    submit_answer,
+    touch_alive,
+)
+from .prompts import ANSWER_KEYS, parse_json
+
+ENGINE = "claude_mcp"
+#: The model name recorded when the Claude app did not say which model answered.
+UNNAMED_HOST = "claude (through MCP; model not reported)"
+NOTE = "answered by the Claude app through MCP: no Claude API call, USD 0"
+POLL_SECONDS = 0.5
+
+
+def queue_dir(data_dir=None) -> Path:
+    if data_dir is None:
+        from app.config import settings
+
+        data_dir = settings.data_dir
+    return Path(data_dir) / "mcp_host"
+
+
+def gate_refusal(carries) -> tuple[str, str] | None:
+    """The app's own send gate for these documents, asked with the run's API bar lifted in a COPY of the context (the bar itself
+    stays raised for the run). None: the material may go to the connected Claude app."""
+
+    def ask():
+        from app import claude_approved, review_engine
+
+        review_engine._BARRED.set(False)  # this copy only
+        with claude_approved.carrying(sorted(str(c) for c in carries or ())):
+            return claude_approved.refusal()
+
+    return contextvars.copy_context().run(ask)
+
+
+class HostModel:
+    """The general review's model when the Claude app connected through MCP answers. Same `ask` contract as `ClaudeModel`."""
+
+    dry = False
+    engine = ENGINE
+
+    def __init__(self, meter: Meter | None = None, *, root: Path | None = None, timeout: float | None = None,
+                 run_id: str = "") -> None:  # fmt: skip
+        self.meter = meter or Meter(cap=0.0)
+        self.root = Path(root) if root is not None else queue_dir()
+        if timeout is None:
+            from app.config import settings
+
+            timeout = float(getattr(settings, "aim_mcp_host_timeout_seconds", 1200) or 1200)
+        self.timeout = float(timeout)
+        self.run_id = str(run_id or "")
+        self._seq = 0
+        self._lock = threading.Lock()
+
+    def names(self) -> list[str]:
+        return sorted({c.model for c in self.meter.calls if c.engine == ENGINE and c.model})
+
+    def _fail(self, rec: CallRecord, step: str, code: str, t0: float):
+        rec.ok, rec.code, rec.seconds = False, code, round(time.time() - t0, 2)
+        self.meter.charge(rec)
+        raise StepFailed(f"{step}: {code}")
+
+    def ask(self, *, step: str, model: str, system: str, cached: str | None, prompt: str, carries: set[str],
+            max_tokens: int, effort: str | None = None):  # fmt: skip
+        del model, effort  # the connected app answers with its own model; its name is recorded from its answer
+        t0 = time.time()
+        chars = len(system) + len(cached or "") + len(prompt)
+        rec = CallRecord(step=step, model=UNNAMED_HOST, prompt_chars=chars, engine=ENGINE, note=NOTE)
+        if gate_refusal(carries) is not None:  # nothing was written: nothing left this computer
+            self._fail(rec, step, "gate_closed", t0)
+        if not host_alive(self.root):
+            self._fail(rec, step, "stop host_not_connected", t0)
+        with self._lock:
+            self._seq += 1
+            rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
+        request = self.root / "requests" / f"{rid}.json"
+        answer = self.root / "answers" / f"{rid}.json"
+        _write_atomic(request, {
+            "id": rid, "run_id": self.run_id, "step": step, "instructions": system, "material": cached or "",
+            "question": prompt, "max_tokens": int(max_tokens), "answer_keys": sorted(ANSWER_KEYS.get(step) or ()),
+        })  # fmt: skip
+        try:
+            body = self._wait(answer, t0)
+        finally:  # the step's material never stays on disk after the call
+            for f in (request, answer):
+                f.unlink(missing_ok=True)
+        if body is None:
+            self._fail(rec, step, "stop host_timeout", t0)
+        rec.model = str(body.get("host_model") or "").strip()[:80] or UNNAMED_HOST
+        rec.seconds = round(time.time() - t0, 2)
+        text = body.get("text")
+        text = text if isinstance(text, str) else json.dumps(text) if text is not None else ""
+        rec.output_tokens = max(1, len(text) // 4) if text else 0  # an estimate from the answer's length: the app reports none
+        out = parse_json(text, ANSWER_KEYS.get(step))
+        if out is None:
+            rec.ok, rec.code = False, "no_json"
+            self.meter.charge(rec)
+            raise StepFailed(f"{step}: no_json")
+        self.meter.charge(rec)
+        return out
+
+    def _wait(self, answer: Path, t0: float) -> dict | None:
+        while time.time() - t0 < self.timeout:
+            if answer.exists():
+                try:
+                    body = json.loads(answer.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    time.sleep(POLL_SECONDS)  # being written
+                    continue
+                return body if isinstance(body, dict) else {"text": body}
+            time.sleep(POLL_SECONDS)
+        return None

@@ -413,6 +413,10 @@ def _prepare(conn, run_id: str, paper_id: str, scope, model):
     if not on_local(conn, run_id):
         books = allowed_books(conn, run_id, paper_id, scope)
         claude_auto_approve.on_agent_standards(paper_id, sorted(books), run_id)
+        if model is None and aim_review_gate.mcp_host_on():
+            # CLAUDE THROUGH MCP (owner, 30 Nov 2026): the same run, list and gate; the connected Claude app answers the steps
+            # instead of the Claude API (`aim_review.host_model`). Off by default (AIM_MCP_HOST_ENABLED).
+            model = model_socket.model_for_run(model_socket.CLAUDE_MCP, run_id=run_id)
         return False, books, model, None
     if model is None:
         tokens = paper_tokens(conn, paper_id)
@@ -450,18 +454,27 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
     from . import review_engine
 
     store = aim_review_store.DbChecklistStore(conn)
-    with review_engine.barring() if local else nullcontext(), _unloading(model):
+    # A run answered through MCP is barred from the Claude API too (no step of it can spend API credit; its own send gate is
+    # asked by `host_model.gate_refusal`), and a checklist it writes is used for this run only, as on the local model.
+    apart = local or getattr(model, "engine", "") == model_socket_key_mcp()
+    with review_engine.barring() if apart else nullcontext(), _unloading(model):
         return aim_review.run(
             conn,
             run_id=run_id,
             paper_id=paper_id,
             allowed_books=books,
-            store=_ReadOnlyChecklists(store) if local else store,
+            store=_ReadOnlyChecklists(store) if apart else store,
             max_usd=aim_review_gate.max_usd(),
             progress=progress,
             cancelled=lambda: _cancel_requested(conn, job_id),
             model=model,
         )
+
+
+def model_socket_key_mcp() -> str:
+    from .aim_review import model_socket
+
+    return model_socket.CLAUDE_MCP
 
 
 @contextmanager

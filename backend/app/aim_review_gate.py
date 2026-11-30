@@ -112,6 +112,12 @@ def local_on() -> bool:
     return bool(getattr(settings, "general_review_local_enabled", True))
 
 
+def mcp_host_on() -> bool:
+    """True: a general review on Claude is answered by the Claude app connected through MCP, not by the Claude API
+    (`AIM_MCP_HOST_ENABLED`, default off)."""
+    return bool(getattr(settings, "aim_mcp_host_enabled", False))
+
+
 def old_engine_on() -> bool:
     """True: the old engine runs as before and the general review is not offered."""
     return bool(settings.review_old_engine_enabled)

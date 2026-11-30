@@ -110,6 +110,9 @@ class Facts:
     scored_allowed: bool = True  # kind scored, or the setting offers unscored kinds
     kind_scored: bool = True
     caps_ok: bool = True  # the USD caps leave room
+    #: AIM_MCP_HOST_ENABLED: a general review on Claude is answered by the Claude app connected through MCP, not by the Claude API
+    #: (no API setting, key or cap is needed for it; every other question of the plan stands)
+    mcp_host: bool = False
     books_ok: bool = (
         True  # the rule books may go (approved or joining by the automatic route)
     )
@@ -410,6 +413,7 @@ def read_facts(conn, document_id: str, allowed: frozenset[str]) -> tuple[Facts, 
         or bool(settings.review_unscored_kinds_for_claude_enabled),
         kind_scored=scored,
         caps_ok=room,
+        mcp_host=aim_review_gate.mcp_host_on(),
         local_ai=agent_review_local.switch_on(),
         rules_for_kind=agent_review_gate.rules_kind_enabled(kind),
         books_ok=bool(

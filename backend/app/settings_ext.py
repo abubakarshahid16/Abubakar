@@ -697,6 +697,15 @@ class SettingsExt(BaseModel):
     #: refused before the start, as before the local route, and a queued local run stops before it loads a model.
     #: Env: GENERAL_REVIEW_LOCAL_ENABLED.
     general_review_local_enabled: bool = True
+    #: CLAUDE THROUGH MCP (owner, 30 Nov 2026, #1584): with this on, a general review whose plan puts it on Claude is answered by
+    #: a Claude app connected to this computer's MCP server (`aim_review.host_model`, `scripts/mcp_review_server.py`), not by the
+    #: Claude API: no API call is made and USD 0 is booked. The same list shown before the start, the same send gate
+    #: (`claude_approved.refusal`: the block list, the listed documents, contracts) and the same code checks apply. OFF by
+    #: default: this is the way-back switch of this one lane. Env: AIM_MCP_HOST_ENABLED.
+    aim_mcp_host_enabled: bool = False
+    #: Seconds a review step waits for the connected Claude app to answer before the run stops with "host_timeout".
+    #: Env: AIM_MCP_HOST_TIMEOUT_SECONDS.
+    aim_mcp_host_timeout_seconds: int = 1200
     #: THE LEARNER, v1 (planner 26 Nov 2026 16:03): a comment an engineer rejected before on the same rule and kind of paper is
     #: moved to the team-only "Rejected before" section with its note, not raised again (`aim_review_learner`). OFF until a
     #: scored read says it helps. Env: LEARNER_REJECTED_BEFORE_ENABLED.
