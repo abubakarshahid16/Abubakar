@@ -61,6 +61,8 @@ GRACE = 10.0  # seconds between asking the host to stop and making it stop
 POLL = 2.0  # seconds between looks at the files and the host
 #: Never handed to the host: the paid API's key and token (the host runs on the subscription's own sign-in).
 SECRET_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+#: Never handed to the host either: anything that could point it at another endpoint or a paid cloud lane.
+SECRET_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_USE_", "AWS_", "GOOGLE_", "VERTEX_")
 
 STATES = (
     "starting",
@@ -70,8 +72,10 @@ STATES = (
     "limit_reached",
     "stopped_after_failures",
     "claude_not_found",
+    "stopped",
 )
 DETAIL = {
+    "stopped": "The helper that keeps Claude connected is not running on this computer.",
     "starting": "Starting Claude on this computer.",
     "restarting": "Claude stopped unexpectedly; it starts again shortly.",
     "running": "Claude is running and asks the app for review steps.",
@@ -155,7 +159,7 @@ def child_env(claude: str, base: dict | None = None) -> dict:
     env = {
         k: v
         for k, v in (os.environ if base is None else base).items()
-        if k not in SECRET_ENV
+        if k not in SECRET_ENV and not k.startswith(SECRET_PREFIXES)
     }
     folder = str(Path(claude).parent)
     parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
@@ -181,8 +185,25 @@ def host_command(claude: str, prompt: str, config_path: Path, model: str) -> lis
     return [
         claude, "-p", prompt, "--mcp-config", str(config_path), "--strict-mcp-config",
         "--allowedTools", *(f"mcp__{SERVER_NAME}__{t}" for t in TOOLS),
+        "--tools", "",  # no built-in tool at all (no command, no file, no web): only the three review tools above
         "--model", model, "--output-format", "json",
     ]  # fmt: skip
+
+
+def host_workdir() -> Path:
+    """Where the host runs: an empty folder OUTSIDE the repo, so no project instruction file or project setting is loaded."""
+    return Path.home() / "Library" / "Caches" / "rag-intelligence-mcp-host"
+
+
+def is_host(pid: int, marker: str) -> bool:
+    """Is this process a host this supervisor's kind started (its command line holds our MCP config's path)?"""
+    try:
+        out = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5, check=False
+        ).stdout  # fmt: skip
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return bool(marker) and marker in out
 
 
 def write_atomic(path: Path, body: dict) -> None:
@@ -255,6 +276,7 @@ class Supervisor:
                 "detail": detail,
                 "restarts": self.restarts,
                 "pid": pid,
+                "supervisor_pid": os.getpid(),
             },
         )
         self.log(f"{now_iso(self.now())} {state}: {detail} (restarts {self.restarts})")
@@ -269,10 +291,18 @@ class Supervisor:
         self.cwd.mkdir(parents=True, exist_ok=True)
         self.set_state("starting")
         self.output = ("", "")
-        self.proc = subprocess.Popen(
-            self.command, env=self.env, cwd=str(self.cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, start_new_session=True,
-        )  # fmt: skip
+        try:
+            self.proc = subprocess.Popen(
+                self.command, env=self.env, cwd=str(self.cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, start_new_session=True,
+            )  # fmt: skip
+        except (
+            OSError
+        ):  # the program is there but cannot be run: wait, never a crash loop
+            self.proc = None
+            self.hold, self.hold_until = "claude_not_found", self.now() + LONG_PAUSE
+            self.set_state("claude_not_found")
+            return
         proc = self.proc
 
         def read() -> None:  # the host's output stays in memory: only its class is kept
@@ -310,6 +340,28 @@ class Supervisor:
             self.reader.join(timeout=self.grace)
         self.proc, self.reader = None, None
         self.output = ("", "")
+
+    def stop_leftover(self, marker: str) -> bool:
+        """A host an earlier supervisor left behind (that supervisor was killed or crashed): stopped before anything starts, so
+        two hosts never run side by side and a Disconnect reaches it. Only a process whose command line holds our MCP config."""
+        try:
+            pid = int(
+                json.loads(self.status_path.read_text(encoding="utf-8")).get("pid")
+            )
+        except (OSError, ValueError, TypeError, AttributeError):
+            return False
+        if pid <= 1 or not is_host(pid, marker):
+            return False
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+                os.killpg(pid, sig)
+            deadline = time.time() + self.grace
+            while time.time() < deadline and is_host(pid, marker):
+                time.sleep(0.2)
+            if not is_host(pid, marker):
+                break
+        self.log(f"{now_iso(self.now())} a host left by an earlier run was stopped")
+        return True
 
     def _ended(self) -> None:
         """The host ended by itself: sort the ending and decide what comes next."""
@@ -404,11 +456,11 @@ class Supervisor:
             while not self.stopping and (max_ticks is None or ticks < max_ticks):
                 self.tick()
                 ticks += 1
-        finally:
-            if (
-                self.stopping
-            ):  # a stop signal: the host is stopped, "disconnected" is not written
-                self.stop_host()
+        finally:  # a stop signal or any error: the host never outlives its supervisor; "disconnected" is not written
+            self.stop_host()
+            if max_ticks is None and not self._flag("disconnect").exists():
+                with contextlib.suppress(OSError):
+                    self.set_state("stopped")
 
     def once(self) -> str:
         """Start the host once and wait for it to end (by hand, or a test). Returns the state written."""
@@ -431,6 +483,7 @@ def build(args: argparse.Namespace) -> Supervisor:
         data_dir,
         host_command(claude, prompt, config_path, args.model),
         env=child_env(claude),
+        cwd=host_workdir(),
     )
 
 
@@ -472,6 +525,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.once:
         sup.once()
         return 0
+    sup.stop_leftover(str(sup.root / "mcp_config.json"))
     sup.set_state(
         "starting"
     )  # every launch begins here (a shutdown never wrote "disconnected")

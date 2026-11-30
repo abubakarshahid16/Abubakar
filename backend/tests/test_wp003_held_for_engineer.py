@@ -71,3 +71,22 @@ def test_a_part_that_is_no_number_reads_no_part_and_never_raises():
         and standard_ids._arabic("3") == "3"
         and standard_ids._arabic(None) is None
     )
+
+
+def test_a_finding_or_a_request_for_a_missing_value_is_never_held_back():
+    """The fresh reviewer's cases (1 Dec 2026): only the AI's OWN question about a stated value is held for the engineer."""
+    loose = "Design pressure of the item is twelve bar"  # not on the page
+    not_met = S._decide(
+        ITEM,
+        {"label": "Not met", "quote": loose, "page": 1, "comment": "Too low."},
+        PAPER,
+        BOOKS,
+        "",
+    )
+    assert (
+        not_met["label"] == "Question"
+        and aim_review.STATED_NOT_VERIFIED not in not_met["code"]
+    )
+    missing = S._decide(ITEM, {"label": "Question", "quote": loose, "page": 1, "ask": "", "comment": "Please state it."},
+                        PAPER, BOOKS, "")  # fmt: skip
+    assert aim_review.STATED_NOT_VERIFIED not in missing["code"]

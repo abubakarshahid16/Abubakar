@@ -1054,7 +1054,12 @@ def generate_query_draft(
     from ..answer import query_reply
 
     try:
-        with claude_approved.technical_query_lane(chosen), query_reply():  # the query-reply prompt (no "Yes." / "No." opening)
+        # the query-reply prompt (no "Yes." / "No." opening); while it is written the query is not "waiting for a person"
+        with (
+            claude_approved.technical_query_lane(chosen),
+            query_reply(),
+            technical_query_jobs.drafting_now(query_id),
+        ):
             result = verified_passages.answer(
                 question,
                 evidence=usable_evidence,

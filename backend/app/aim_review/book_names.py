@@ -298,8 +298,10 @@ MAX_NAMED_TYPES = 4
 
 
 def first_page_types(conn, paper_id: str) -> list[str]:
-    """The taxonomy ids of the equipment types the paper's FIRST PAGE names, by the app's own vocabulary. No model; reads the
-    stored page only. [] when it names none, or more than `MAX_NAMED_TYPES` (then the page is no evidence of one type)."""
+    """The taxonomy ids of the equipment types the paper's FIRST PAGE names, by the app's own vocabulary, the most prominent
+    first: the type named on the most lines, then the one named earliest (a sheet's own type stands in its title and its
+    headings; equipment it only mentions, "upstream pump", comes after it). No model; reads the stored page only. [] when it
+    names none, or more than `MAX_NAMED_TYPES` (then the page is no evidence of one type)."""
     from app import subject_scope
 
     from . import library as L
@@ -308,8 +310,12 @@ def first_page_types(conn, paper_id: str) -> list[str]:
         "SELECT text FROM pages WHERE document_id = ? ORDER BY page_no LIMIT 1",
         (str(paper_id),),
     ).fetchone()
-    names = subject_scope.vocabulary().equipment_in(row["text"] or "") if row else set()
-    ids = sorted({t for t in (L.type_id_of(n) for n in names) if t})
+    named = subject_scope.vocabulary().equipment_in
+    seen: dict[str, list[int]] = {}  # type id -> the lines that name it
+    for i, line in enumerate(str(row["text"] or "").split("\n") if row else ()):
+        for t in {L.type_id_of(n) for n in named(line)} - {None, ""}:
+            seen.setdefault(t, []).append(i)
+    ids = sorted(seen, key=lambda t: (-len(seen[t]), seen[t][0], t))
     return ids if len(ids) <= MAX_NAMED_TYPES else []
 
 
@@ -317,8 +323,8 @@ def plan_order(conn, paper_id: str, kind, type_id, earlier, store):
     """`library._ordered_books` for the plan: ([(book id, why)], not held). With a stored equipment type, or no kind, exactly that.
     A FIRST review (a kind, no stored type): the books of each equipment type the first page names (`first_page_types`): its
     governing books (why WHY_MAY_GOVERN), method, service, earlier and cited books and the books of that type's saved checklist,
-    then, only when no named type has governing books or a saved checklist, the rule books holding rules of the kind TAGGED
-    for one of those types. The run names the type itself and then uses only the books
+    then, for a named type that has neither governing books nor a saved checklist, the rule books holding rules of the kind
+    TAGGED for that type (a type with only tagged rules never loses its own books to another named type). The run names the type itself and then uses only the books
     of that type; a book it needs that is not on this list is still not sent and is counted, as before. No type named on the
     first page: the list by kind alone, as before."""
     from . import WHY_GOVERNS, WHY_MAY_GOVERN, WHY_RULES, WHY_SAVED
@@ -339,20 +345,21 @@ def plan_order(conn, paper_id: str, kind, type_id, earlier, store):
             if c.get("tagged")
         }
         order = [(d, w) for d, w in order if w != WHY_RULES or d in tagged]
-        for doc_id, why in order:
-            (rules if why == WHY_RULES else front).append(
-                (doc_id, WHY_MAY_GOVERN if why == WHY_GOVERNS else why)
-            )
         saved = store.get(L.checklist_key(kind, t)) if store is not None else None
-        front += [(b, WHY_SAVED) for b in L.saved_books(saved) if b != str(paper_id)]
+        kept = [(b, WHY_SAVED) for b in L.saved_books(saved) if b != str(paper_id)]
+        # the books listed only for their tagged rules are this type's FALLBACK: once the type has governing books or a saved
+        # checklist, those are its rule books (as for a paper whose type is stored), and the list stays as short as that paper's
+        own = kept or any(w == WHY_GOVERNS for _d, w in order)
+        for doc_id, why in order:
+            if why == WHY_RULES:
+                rules += [] if own else [(doc_id, why)]
+            else:
+                front.append((doc_id, WHY_MAY_GOVERN if why == WHY_GOVERNS else why))
+        front += kept
         not_held += [
             {**r, "why": str(r.get("why") or "").replace(WHY_GOVERNS, WHY_MAY_GOVERN)}
             for r in missing
         ]
-    # the books listed only for their tagged rules are the FALLBACK: once a named type has governing books or a saved checklist,
-    # those are its rule books (as for a paper whose type is stored), and the list stays as short as that paper's
-    if any(w in (WHY_MAY_GOVERN, WHY_SAVED) for _d, w in front):
-        rules = []
     seen: set[str] = set()
     merged = [(d, w) for d, w in [*front, *rules] if not (d in seen or seen.add(d))]
     return merged, not_held
@@ -365,14 +372,18 @@ WHY_NOT_LISTED = (
 )
 
 
-def not_listed(conn, paper_id: str, kind, type_id, earlier, store) -> list[dict]:
+def not_listed(
+    conn, paper_id: str, kind, type_id, earlier, store, allowed=None
+) -> list[dict]:
     """The exclusions of `plan_order`, for the record of the plan: [{"count": n, "why": WHY_NOT_LISTED}] when a first review's list
-    leaves out books the list by kind alone would have held, else []. Counts only. No model, no write."""
+    leaves out books the list by kind alone would have held, else []. Counts only, and only books the caller may read
+    (`allowed`, rule 5: a filter narrows). No model, no write."""
     from . import library as L
 
     if type_id or not kind or not first_page_types(conn, paper_id):
         return []
     by_kind = {d for d, _w in L._ordered_books(conn, paper_id, kind, None, earlier)[0]}
     listed = {d for d, _w in plan_order(conn, paper_id, kind, None, earlier, store)[0]}
-    left_out = len(by_kind - listed)
+    left = by_kind - listed
+    left_out = len(left if allowed is None else left & {str(a) for a in allowed})
     return [{"count": left_out, "why": WHY_NOT_LISTED}] if left_out else []

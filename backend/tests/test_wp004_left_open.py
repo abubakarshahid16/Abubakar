@@ -36,3 +36,23 @@ def test_a_value_really_left_open_is_still_read_as_open(text):
 def test_a_figure_beside_a_who_supplies_note_is_still_a_stated_figure():
     assert B.value_left_open("Set pressure: 345 psig (By Contractor)") is False
     assert B.is_provisional_figure("Set pressure: 345 psig (By Contractor)") is True
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Design pressure of the invented item: 25 barg, subject to HOLD",
+        "Design pressure of the invented item: 35 barg, refer to HOLD 5",
+        "Value: 3 (to HOLD)",
+        "Rated capacity: will be provided by vendor",
+        "Rated capacity: to be verified by vendor",
+        "Rated capacity: shall be by vendor",
+        "Weight: by vendor (shall be confirmed)",
+        "Noise level: by vendor; should not exceed limit",
+        "Capacity: certified by vendor",
+        "Weight: to be approved by vendor",
+    ],
+)
+def test_a_hold_mark_and_a_who_supplies_note_still_leave_the_value_open(quote):
+    """The fresh reviewer's cases (1 Dec 2026): none of these may reach a code Pass or Fail."""
+    assert B.value_left_open(quote) is True

@@ -140,7 +140,8 @@ def check(d: dict, j: dict | None, paper) -> dict:
     first, second = _item(items[0], text1, head1), _item(items[1], text2, head2)
     if not first or not second:
         return _unverified(d, "an item name is not on its page")
-    if _row_label(first, text1, d["quote"]) and _row_label(second, text2, quote2):
+    labels = _row_label(first, text1, d["quote"]) and _row_label(second, text2, quote2)
+    if labels and not _two_items(items, head1, head2):
         return _unverified(d, "both names are the labels of the two value rows")
     if first in second or second in first:
         return _unverified(d, "the same item")
@@ -156,6 +157,22 @@ def _row_label(folded: str, page_text: str, quote: str) -> bool:
         return False
     line = str(page_text or "").split("\n")[where[0]]
     return any(norm(text) == folded for _, _, text in _runs(line))
+
+
+#: A name that reads as an equipment tag ("GX-1001", "P 2301A"): a row whose label is its tag IS that item's row.
+_TAG = re.compile(r"^[A-Za-z]{1,5}[\s-]?\d{2,}[A-Za-z]?(?:\s*/\s*[A-Za-z0-9]+)?$")
+
+
+def _two_items(items: list, head1: str, head2: str) -> bool:
+    """Two row labels still stand for two equipment items when a label is the row's own tag, or when the two rows stand under
+    headings that name different equipment by the app's own vocabulary ("MOTOR ..." against "PUMP ..."). Section titles of one
+    item's sheet (no equipment word, or the same one) are not two items."""
+    from app import subject_scope
+
+    if any(_TAG.match(str(x or "").strip()) for x in items):
+        return True
+    named = subject_scope.vocabulary().equipment_in
+    return head1 != head2 and named(head1) != named(head2)
 
 
 def _unverified(d: dict, why: str) -> dict:

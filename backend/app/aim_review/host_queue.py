@@ -26,6 +26,10 @@ def touch_alive(root: Path) -> None:
 
 
 def host_alive(root: Path, now: float | None = None) -> bool:
+    if (
+        root / "disconnect"
+    ).exists():  # "Disconnect" was pressed: no step is handed over, whatever still asks for work
+        return False
     try:
         seen = float((root / "alive").read_text(encoding="utf-8").strip())
     except (OSError, ValueError):

@@ -65,6 +65,56 @@ def test_a_quote_the_model_wrote_with_single_spaces_is_still_read_on_its_line():
     assert "different_items" not in d["code"]
 
 
+def _two(pages, q1, q2, names, p1=1, p2=2):
+    return I.check(
+        _line(p1, q1),
+        {"other": {"page": p2, "quote": q2}, "items": names},
+        Paper(paper_id="doc_two", pages=pages),
+    )
+
+
+def test_row_labels_under_headings_that_name_different_equipment_are_still_two_items():
+    """The fresh reviewer's case: the judge names the row labels, but one row is the driver's and one the main item's."""
+    pages = {
+        1: "MOTOR DATA\n20   Driver speed                   1480\n",
+        2: "PUMP DATA\n31   Rotor speed                    2950\n",
+    }
+    d = _two(
+        pages,
+        "20   Driver speed                   1480",
+        "31   Rotor speed                    2950",
+        ["Driver speed", "Rotor speed"],
+    )
+    assert d["code"].startswith("different_items") and not aim_review.sendable(
+        to_line(1, d)
+    )
+    one = {1: pages[1] + pages[2]}  # the two blocks on one page
+    d = _two(
+        one,
+        "20   Driver speed                   1480",
+        "31   Rotor speed                    2950",
+        ["Driver speed", "Rotor speed"],
+        1,
+        1,
+    )
+    assert d["code"].startswith("different_items")
+
+
+def test_two_tag_rows_are_two_items():
+    pages = {
+        1: "INVENTED LIST\nGX-1001     4     300\nINVENTED OTHER PART\nGX-1002     6     150\n"
+    }
+    d = _two(
+        pages,
+        "GX-1001     4     300",
+        "GX-1002     6     150",
+        ["GX-1001", "GX-1002"],
+        1,
+        1,
+    )
+    assert d["code"].startswith("different_items")
+
+
 def test_items_named_by_their_headings_are_still_two_items():
     d = I.check(
         _line(1, "20   Speed                          1480"),

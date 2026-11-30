@@ -81,3 +81,26 @@ def test_a_label_unit_lets_code_decide_what_was_a_question():
     assert (other["code_compare"] or {}).get("result") != "fail" and other[
         "label"
     ] == "Question"
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Wall thickness of the invented item (mm) SCH 80",
+        "Flange rating of the invented item (psi) Class 300",
+        "Test pressure of the invented item (barg) Test duration 30",
+        "Capacity (kg/h) see note 3",
+        "Thickness (mm) Rev 2",
+        "Nozzle size (in) Qty 2",
+        "Count (in) stock 4",
+        "Size (in): 4",
+    ],
+)
+def test_a_word_between_the_label_and_the_figure_reads_no_unit(quote):
+    """The fresh reviewer's cases (1 Dec 2026): the figure is something else (a schedule, a class, a note), never the label's unit."""
+    import re
+
+    from app.aim_review import verify
+
+    last = list(re.finditer(r"\d+(?:\.\d+)?", quote))[-1]
+    assert verify._label_unit(quote, last.start()) == ""

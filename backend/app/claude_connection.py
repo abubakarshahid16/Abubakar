@@ -16,6 +16,7 @@ for a review started with the one Review button. This module opens no socket and
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from . import aim_review_gate
@@ -30,6 +31,7 @@ STATES = (
     "limit_reached",
     "stopped_after_failures",
     "claude_not_found",
+    "stopped",
 )
 NOT_INSTALLED = "not_installed"
 
@@ -43,7 +45,21 @@ WORDS = {
     "claude_not_found": "Claude is not set up on this computer yet.",
     NOT_INSTALLED: "Claude is not set up on this computer yet.",
     "starting": "Claude is starting. This takes up to a few minutes.",
+    "stopped": "The helper that keeps Claude connected is not running on this computer.",
 }
+
+
+def _running(pid) -> bool:
+    """Does a process with this id exist (the supervisor that wrote the status)? Unknown counts as yes."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def root(data_dir=None) -> Path:
@@ -81,6 +97,10 @@ def state_of(data_dir=None, now: float | None = None) -> dict:
     state = str((body or {}).get("state") or "")
     if state not in STATES:
         state = NOT_INSTALLED
+    elif not _running((body or {}).get("supervisor_pid")):
+        state = "stopped"  # the status was written by a supervisor that is gone: never "starting" or "running" for ever
+    elif state in ("starting", "running") and (folder / "disconnect").exists():
+        state = "disconnected"
     since = (body or {}).get("since") if body is not None else None
     return {
         "enabled": enabled,

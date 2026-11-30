@@ -92,11 +92,14 @@ def test_a_first_review_lists_the_governing_and_saved_books_of_the_named_types_a
     )
     order, not_held = BN.plan_order(None, "p", "datasheet", None, frozenset(), store)
     # the governing book says MAY govern (the type is not decided yet); each book once; the paper itself is never a book
-    assert order == [("gov_a", MAY), ("cited_1", CITED), ("saved_1", SAVED)]
+    # type_a has governing books and a saved checklist: none of its bulk. type_b has neither: its own tagged-rule book stays
+    assert order == [
+        ("gov_a", MAY),
+        ("cited_1", CITED),
+        ("saved_1", SAVED),
+        ("bulk_b", RULES),
+    ]
     assert not_held == [{"name": "X-1", "why": f"{MAY}; not held"}]
-    assert not any(
-        w == RULES for _d, w in order
-    )  # a named type has governing books: the bulk by kind is not listed
 
 
 def test_without_governing_or_saved_books_only_books_with_rules_tagged_for_a_named_type_are_listed(
@@ -149,8 +152,23 @@ def test_the_books_a_first_review_does_not_list_are_counted_with_the_reason(worl
     got = BN.not_listed(None, "p", "datasheet", None, frozenset(), store)
     # by kind alone the list held bulk_1 and bulk_2: neither is on the first review's list
     assert got == [{"count": 2, "why": BN.WHY_NOT_LISTED}]
+    # only books the caller may read are counted (rule 5)
+    assert BN.not_listed(
+        None, "p", "datasheet", None, frozenset(), store, {"bulk_1"}
+    ) == [{"count": 1, "why": BN.WHY_NOT_LISTED}]
+    assert BN.not_listed(None, "p", "datasheet", None, frozenset(), store, set()) == []
     assert (
         BN.not_listed(None, "p", "datasheet", "type_a", frozenset(), store) == []
     )  # a stored type: nothing is left out
     world.setattr(BN, "first_page_types", lambda conn, paper: [])
     assert BN.not_listed(None, "p", "datasheet", None, frozenset(), store) == []
+
+
+def test_the_sheets_own_type_comes_before_equipment_it_only_mentions():
+    """The fresh reviewer's case (1 Dec 2026): alphabetical order put the real type last, where the cap could cut its books."""
+    page = (
+        "INVENTED PRESSURE RELIEF VALVE DATA SHEET\nRelief valve type: plain\nProtected equipment: pressure vessel\n"
+        "Upstream pump: none\nRelief valve inlet: 2 in\n"
+    )
+    got = BN.first_page_types(_pages(page), "p")
+    assert got[0] == "relief_valve" and len(got) >= 2

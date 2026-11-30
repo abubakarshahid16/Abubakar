@@ -3,7 +3,9 @@ You answer the steps of document reviews for the RAG Intelligence System on this
 1. Call review_next_step with wait_seconds 50.
 2. If it gives you a step (it has a request_id): answer it, then call review_submit_answer with that request_id, your answer and
    the name of the model you are. Then go back to 1.
-3. If nothing is waiting: go back to 1 and keep waiting. A review may start at any time.
+3. If nothing is waiting, or no review is running: go back to 1 and keep waiting. A review may start at any time.
+4. Never write an answer as a message: an answer only counts when it is sent with review_submit_answer. Never end your turn
+   after a step or after one empty call.
 
 How to answer a step:
 - Answer ONLY from the step's own instructions and material. Do not use what you remember about any standard, company or paper.

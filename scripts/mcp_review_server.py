@@ -210,7 +210,7 @@ class Server:
             req = QUEUE.next_request(self.root, run_id or None)
         if req is None:
             return {"waiting": 0, "reviews_running": running,
-                    "message": "no review is queued or running: you may stop" if running == 0
+                    "message": "no review is queued or running now; one may start at any time: call review_next_step again with wait_seconds" if running == 0
                     else "nothing is waiting yet; a review is working: call review_next_step again with wait_seconds"}  # fmt: skip
         keys = req.get("answer_keys") or []
         return {
@@ -219,7 +219,8 @@ class Server:
             "instructions": req.get("instructions", ""), "material": req.get("material", ""), "question": req.get("question", ""),
             "answer_format": "ONE JSON object, exactly as the instructions ask"
             + (f"; it must hold one of the keys: {', '.join(keys)}" if keys else ""),
-            "rule": "Answer only from the material. Do not use other tools to answer this step. Then call review_submit_answer.",
+            "rule": "Answer only from the material. Do not use other tools to answer this step. Your JSON answer is the `answer` "
+            "argument of review_submit_answer: call it now; never write the answer as a message, and do not end your turn.",
         }  # fmt: skip
 
     def review_submit_answer(self, request_id: str, answer, model: str = "") -> dict:

@@ -163,7 +163,14 @@ def test_unexpected_ends_restart_with_a_growing_wait_then_stop_after_the_limit(
     assert s.starts == sup_mod.MAX_RESTARTS + 1
     status = s.status_path.read_text(encoding="utf-8")
     assert LEAK not in status and "Traceback" not in status
-    assert set(_status(s)) == {"state", "since", "detail", "restarts", "pid"}
+    assert set(_status(s)) == {
+        "state",
+        "since",
+        "detail",
+        "restarts",
+        "pid",
+        "supervisor_pid",
+    }
 
 
 def test_a_connect_request_starts_again_at_once_and_resets_the_count(tmp_path, host):
@@ -198,8 +205,9 @@ def test_disconnect_stops_the_host_and_it_is_never_started_while_the_file_exists
     (s.root / "disconnect").write_text("x", encoding="utf-8")
     s.tick()
     assert proc.poll() is not None  # stopped
-    assert _status(s) | {"since": None} == {"state": "disconnected", "since": None, "detail": sup_mod.DETAIL["disconnected"],
-                                            "restarts": 0, "pid": None}  # fmt: skip
+    assert _status(s) | {"since": None, "supervisor_pid": 0} == {
+        "state": "disconnected", "since": None, "detail": sup_mod.DETAIL["disconnected"], "restarts": 0, "pid": None,
+        "supervisor_pid": 0}  # fmt: skip
     for _ in range(100):
         s.tick()
     assert s.starts == 1 and s.proc is None
@@ -266,7 +274,9 @@ def test_the_host_never_gets_the_paid_apis_key_or_token(tmp_path, host):
     assert str(Path(sys.executable).parent) in env["PATH"].split(":")
     s, _clock = _sup(tmp_path, host, "normal", env=env)
     assert s.once() == "starting"
-    assert json.loads(seen.read_text(encoding="utf-8")) == ["ANTHROPIC_MODEL_NOTE"]
+    assert (
+        json.loads(seen.read_text(encoding="utf-8")) == []
+    )  # nothing named ANTHROPIC_* reaches the host
     status = s.status_path.read_text(encoding="utf-8")
     assert (
         "sk-ant" not in status and "invented-token" not in status and LEAK not in status
@@ -289,8 +299,8 @@ def test_a_stop_signal_stops_the_host_and_does_not_write_disconnected(tmp_path, 
     s.stopping = True
     s.run()
     assert (
-        proc.poll() is not None and _status(s)["state"] == "running"
-    )  # not "disconnected"
+        proc.poll() is not None and _status(s)["state"] == "stopped"
+    )  # not "disconnected", and never left at "running" with nothing running
 
 
 def test_the_command_and_the_mcp_config_name_only_the_three_review_tools(tmp_path):
@@ -392,3 +402,95 @@ def test_uninstall_prints_the_unload_command_and_removes_the_file(tmp_path, caps
 def test_the_launch_agent_script_never_calls_launchctl_itself():
     src = (REPO / "scripts" / "mcp_host_launch_agent.py").read_text(encoding="utf-8")
     assert "subprocess" not in src and "os.system" not in src
+
+
+def test_nothing_that_points_the_host_elsewhere_is_handed_over():
+    M = sup_mod
+
+    env = M.child_env("/invented/bin/claude", {
+        "PATH": "/usr/bin", "HOME": "/invented", "ANTHROPIC_API_KEY": "sk-ant-invented", "ANTHROPIC_BASE_URL": "http://invented",
+        "CLAUDE_CODE_USE_BEDROCK": "1", "AWS_PROFILE": "invented",
+    })  # fmt: skip
+    assert set(env) == {"PATH", "HOME"}
+
+
+def test_the_host_gets_no_built_in_tool():
+    M = sup_mod
+
+    cmd = M.host_command(
+        "claude", "prompt", Path("/invented/mcp_config.json"), "sonnet"
+    )
+    assert cmd[cmd.index("--tools") + 1] == ""
+
+
+def test_a_host_left_by_a_killed_supervisor_is_stopped_before_a_new_one_starts(
+    tmp_path,
+):
+    import json
+    import subprocess
+    import sys
+    import time
+
+    M = sup_mod
+
+    marker = str(tmp_path / "mcp_host" / "mcp_config.json")
+    left = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)", marker],
+        start_new_session=True,
+    )
+    try:
+        sup = M.Supervisor(
+            tmp_path, ["invented-claude"], env={}, grace=3.0, log=lambda _l: None
+        )
+        sup.root.mkdir(parents=True, exist_ok=True)
+        sup.status_path.write_text(
+            json.dumps({"state": "running", "pid": left.pid}), encoding="utf-8"
+        )
+        assert sup.stop_leftover(marker) is True
+        assert left.wait(timeout=5) is not None
+        other = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            start_new_session=True,
+        )
+        sup.status_path.write_text(
+            json.dumps({"state": "running", "pid": other.pid}), encoding="utf-8"
+        )
+        assert sup.stop_leftover(marker) is False  # not a host of ours: never touched
+        time.sleep(0.2)
+        assert other.poll() is None
+        other.kill()
+    finally:
+        if left.poll() is None:
+            left.kill()
+
+
+def test_an_error_in_the_loop_never_leaves_the_host_running(tmp_path):
+    import sys
+
+    M = sup_mod
+
+    sup = M.Supervisor(tmp_path, [sys.executable, "-c", "import time; time.sleep(60)"], env={}, grace=3.0, poll=0.05,
+                       log=lambda _l: None)  # fmt: skip
+    sup.start_host()
+    proc = sup.proc
+
+    def boom():
+        raise RuntimeError("invented failure")
+
+    sup.tick = boom
+    try:
+        sup.run()
+    except RuntimeError:
+        pass
+    assert proc.poll() is not None
+    assert M.json.loads(sup.status_path.read_text())["state"] == "stopped"
+
+
+def test_a_claude_file_that_cannot_be_run_is_no_crash(tmp_path):
+    M = sup_mod
+
+    bad = tmp_path / "claude"
+    bad.write_text("not a program", encoding="utf-8")
+    sup = M.Supervisor(tmp_path, [str(bad)], env={}, log=lambda _l: None)
+    sup.start_host()
+    assert sup.proc is None and sup.hold == "claude_not_found"

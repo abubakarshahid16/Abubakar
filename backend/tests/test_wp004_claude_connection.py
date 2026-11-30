@@ -170,3 +170,45 @@ def test_a_signed_in_user_may_connect(data, monkeypatch):
 
 def test_an_unknown_parameter_is_refused(data):
     assert TestClient(app).get(f"{URL}?bogus=1").status_code == 422
+
+
+def test_a_status_left_by_a_supervisor_that_is_gone_never_says_starting_or_running(
+    tmp_path, monkeypatch
+):
+    import json
+    import subprocess
+    import sys
+
+    from app import claude_connection as C
+
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    folder = tmp_path / "mcp_host"
+    folder.mkdir()
+    (folder / "host_status.json").write_text(
+        json.dumps(
+            {
+                "state": "running",
+                "since": "2026-01-01T00:00:00+00:00",
+                "supervisor_pid": gone.pid,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(C.aim_review_gate, "mcp_host_on", lambda: True)
+    out = C.state_of(tmp_path)
+    assert out["state"] == "stopped" and out["connected"] is False
+    assert out["words"] == C.WORDS["stopped"]
+
+
+def test_disconnect_closes_the_queue_itself_whatever_still_asks_for_work(tmp_path):
+    import time
+
+    from app.aim_review import host_queue as Q
+
+    root = tmp_path / "mcp_host"
+    root.mkdir()
+    (root / "alive").write_text(str(time.time()), encoding="utf-8")
+    assert Q.host_alive(root)
+    (root / "disconnect").write_text("disconnect", encoding="utf-8")
+    assert not Q.host_alive(root)
