@@ -291,7 +291,9 @@ _PENDING = re.compile(
     r"|to\s+be\s+(?:advised|confirmed|determined|decided|specified|finali[sz]ed)"
     r"|(?:vendor|contractor|supplier|manufacturer|seller|bidder)\s+to\s+(?:confirm|determine|decide)"
     # "hold" anywhere, bracketed or not ("25 bar gauge (HOLD)"), but not a hold time, a hold-down bolt or a holding value
-    r"|hold(?![\s-]*(?:time|period|down|up|back|open|closed|pressure|test|point)\b)(?!-)"
+    # ... nor the verb of a sentence ("the supplier shall hold insurance of 2 million": a stated value was read as left open)
+    r"|(?<!shall )(?<!will )(?<!must )(?<!to )(?<!may )(?<!should )(?<!can )(?<!not )"
+    r"hold(?![\s-]*(?:time|period|down|up|back|open|closed|pressure|test|point)\b)(?!-)"
     # "later" anywhere ("later stage", "(later)", "to follow later"), but not a later revision or edition
     r"|later(?!\s+(?:revision|rev|edition|issue|version)\b))\b",
     re.IGNORECASE,
@@ -380,6 +382,14 @@ def states_value(quote: str | None, field: str | None) -> bool:
     )
 
 
+_STATEMENT = re.compile(r"\b(?:shall|will|must|should)\b", re.IGNORECASE)
+_ACTION_BY = re.compile(
+    r"\b(?:signed|approved|witnessed|checked|reviewed|issued|prepared|verified|inspected|certified|endorsed|accepted"
+    r"|authori[sz]ed)\s+by\b",
+    re.IGNORECASE,
+)
+
+
 def value_left_open(quote: str | None) -> bool:
     """THE general review's question "does this paper quote leave the value open?" (the lead's decision of 18 Nov 2026).
 
@@ -406,6 +416,11 @@ def value_left_open(quote: str | None) -> bool:
     blank = _WHOLE_CELL.match(value) or _PLACEHOLDER.match(value)
     if blank or is_whole_deferral(value, value_field=True) or star_fills_value(text):
         return True
+    # a who-supplies note is a note on a FIELD's value ("Rated capacity: by vendor"). In a sentence that states a requirement or
+    # an action ("the record shall be signed by the contractor and by the company witness") "by the contractor" names who acts:
+    # nothing is left open (1 Dec 2026: such a compliant statement was labelled "left open by the vendor")
+    if _STATEMENT.search(value) or _ACTION_BY.search(value):
+        return False
     return names_who_supplies(text) and not _has_standalone_figure(
         _BRACKETED_CLAUSE.sub(" ", value)
     )
