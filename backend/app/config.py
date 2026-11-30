@@ -83,8 +83,9 @@ def trusted_host_names(cfg: "Settings") -> frozenset[str]:
     bind = (cfg.host or "").strip().strip("[]").lower()
     if bind not in WILDCARD_BINDS:
         names.add(bind)
-    names.update(h.strip().lower() for h in (cfg.allowed_hosts or "").split(",")
-                 if h.strip())
+    names.update(
+        h.strip().lower() for h in (cfg.allowed_hosts or "").split(",") if h.strip()
+    )
     return frozenset(names)
 
 
@@ -190,7 +191,7 @@ def check_model_url(
         try:
             loopback = ipaddress.ip_address(host.strip("[]")).is_loopback
         except ValueError:
-            loopback = False   # a name that is not `localhost`: not loopback
+            loopback = False  # a name that is not `localhost`: not loopback
 
     base = f"{parts.scheme}://{parts.netloc}"
     if loopback:
@@ -212,6 +213,7 @@ def check_model_url(
             f"flag says this deployment may, the list says which."
         )
     return base, host
+
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_DIR = BACKEND_DIR.parent
@@ -236,12 +238,15 @@ def shared_backend_dir(backend: Path = BACKEND_DIR) -> Path:
         text = marker.read_text(encoding="utf-8").strip()
         if not text.startswith("gitdir:"):
             return backend
-        gitdir = Path(text[len("gitdir:"):].strip())
+        gitdir = Path(text[len("gitdir:") :].strip())
         if not gitdir.is_absolute():
             gitdir = (marker.parent / gitdir).resolve()
         common_file = gitdir / "commondir"
-        common = ((gitdir / common_file.read_text(encoding="utf-8").strip()).resolve()
-                  if common_file.is_file() else gitdir.parent.parent)
+        common = (
+            (gitdir / common_file.read_text(encoding="utf-8").strip()).resolve()
+            if common_file.is_file()
+            else gitdir.parent.parent
+        )
     except OSError:
         return backend
     candidate = common.parent / "backend"
@@ -465,6 +470,11 @@ class Settings(SettingsExt, BaseSettings):
     aim_u8_enabled: bool = False
     #: Update 13's method part (`aim_review.updates.u13`): the always-on items G2 and G3 read the app's own form and pair data.
     aim_u13_enabled: bool = False
+    #: THE SECOND READER CHALLENGES THE CHECKLIST (work package 004, 1 Dec 2026): besides wrong and foreign items it must name
+    #: every requirement of the clauses that no item covers, the relations between the paper's own values that an engineer
+    #: always checks, and the exceptions a clause states; it may not agree by silence. Off: the attack prompt is main's.
+    #: Measured before it is switched on. Env: AIM_CHALLENGE_ENABLED.
+    aim_challenge_enabled: bool = False
     #: The formula checks (`aim_review/formulas.py`), their own switch since update 9 (lead-4: proven by the free code-only replay,
     #: found unchanged, 3 new Not met lines all true, no comment duplicated). Off: no formula lines, as main 475adb91.
     aim_formula_checks_enabled: bool = True
@@ -489,7 +499,9 @@ class Settings(SettingsExt, BaseSettings):
     rule_proof_min_cases: int = 300
     rule_audit_rate: float = 0.03
     deferred_value_is_query_enabled: bool = True  # D2, #1475
-    rule_trust_reference_path: Path = BACKEND_DIR / "app" / "reference" / "rule_trust.json"
+    rule_trust_reference_path: Path = (
+        BACKEND_DIR / "app" / "reference" / "rule_trust.json"
+    )
 
     # Measured on the target CPU - see docs/benchmarks.md
     num_thread: int = 12
@@ -987,7 +999,7 @@ class Settings(SettingsExt, BaseSettings):
     # Retrieval. Defaults chosen from measurement on this CPU, not by guess:
     # reranking 30 candidates at 320 tokens costs ~1025ms, 20 at 256 costs
     # ~500ms, which is what keeps the Tier 1 answer inside its 1-2s budget.
-    search_candidates: int = 30       # retrieved from each side before fusion
+    search_candidates: int = 30  # retrieved from each side before fusion
     #: Dense-search backend (`vector_store.py`), env VECTOR_BACKEND:
     #:   auto        sqlite-vec when the extension loads, else exact numpy
     #:   sqlite_vec  asked for explicitly; still falls back, and says so
@@ -1109,7 +1121,9 @@ class Settings(SettingsExt, BaseSettings):
     #: in place of the local `num_ctx - max_output_tokens`. A CEILING on what
     #: one answer's evidence can cost, not a target.
     claude_context_tokens: int = 12000
-    running_line_threshold: float = 0.03   # fraction of pages; a running head repeats per chapter, not book-wide
+    running_line_threshold: float = (
+        0.03  # fraction of pages; a running head repeats per chapter, not book-wide
+    )
     # Only the top/bottom N lines of a page are considered for running
     # header/footer removal. NORSOK stacks four lines of furniture -
     # "NORSOK standard M-501" / "Rev. 5, June 2004" / "NORSOK standard" /
@@ -1132,7 +1146,7 @@ class Settings(SettingsExt, BaseSettings):
     quality_min_wordish_ratio: float = 0.45
     quality_min_avg_word_len: float = 2.5
     quality_max_unbroken_run: int = 45
-    quality_max_control_chars: int = 3      # only the top/bottom N lines of a page
+    quality_max_control_chars: int = 3  # only the top/bottom N lines of a page
 
     # ------------------------------------------- live public-market egress
     #: THE MASTER SWITCH, and it is OFF. With this false the product behaves
@@ -1462,13 +1476,17 @@ class Settings(SettingsExt, BaseSettings):
         """HOST=0.0.0.0 (or any LAN address) with AUTH_MODE=disabled serves
         every document to anyone who can reach the port. Refused at startup
         unless `allow_unauthenticated_network_bind` says it is deliberate."""
-        if (self.auth_mode == "disabled" and not is_loopback_bind(self.host)
-                and not self.allow_unauthenticated_network_bind):
+        if (
+            self.auth_mode == "disabled"
+            and not is_loopback_bind(self.host)
+            and not self.allow_unauthenticated_network_bind
+        ):
             raise UnsafeBindRefused(
                 f"HOST={self.host!r} is not loopback and AUTH_MODE=disabled: "
                 "every caller on the network would see every document. Set "
                 "AUTH_MODE=demo_required, bind 127.0.0.1, or set "
-                "ALLOW_UNAUTHENTICATED_NETWORK_BIND=true deliberately.")
+                "ALLOW_UNAUTHENTICATED_NETWORK_BIND=true deliberately."
+            )
         return self
 
     @model_validator(mode="after")
@@ -1476,7 +1494,9 @@ class Settings(SettingsExt, BaseSettings):
         """A zero or negative limit would skip every page silently (budget)
         or fail every call at once (timeout): refused at startup instead."""
         if self.datasheet_ai_timeout_seconds <= 0 or self.datasheet_ai_max_seconds <= 0:
-            raise ValueError("DATASHEET_AI_TIMEOUT_SECONDS and DATASHEET_AI_MAX_SECONDS must be positive")
+            raise ValueError(
+                "DATASHEET_AI_TIMEOUT_SECONDS and DATASHEET_AI_MAX_SECONDS must be positive"
+            )
         return self
 
     @model_validator(mode="after")
@@ -1490,7 +1510,11 @@ class Settings(SettingsExt, BaseSettings):
     @model_validator(mode="after")
     def _datasheet_reader_mode_is_known(self) -> Settings:
         """A misspelt mode would silently run the default reader instead."""
-        if str(self.datasheet_reader_mode).strip().lower() not in ("rules", "merge", "form"):
+        if str(self.datasheet_reader_mode).strip().lower() not in (
+            "rules",
+            "merge",
+            "form",
+        ):
             raise ValueError("DATASHEET_READER_MODE must be one of: rules, merge, form")
         return self
 
@@ -1499,28 +1523,33 @@ class Settings(SettingsExt, BaseSettings):
         """Fail closed when outbound notifications are explicitly enabled."""
         if not self.smtp_enabled:
             return self
-        missing = [name for name, value in (
-            ("SMTP_HOST", self.smtp_host),
-            ("SMTP_FROM", self.smtp_from),
-            ("SMTP_RECIPIENT", self.smtp_recipient),
-        ) if not str(value).strip()]
+        missing = [
+            name
+            for name, value in (
+                ("SMTP_HOST", self.smtp_host),
+                ("SMTP_FROM", self.smtp_from),
+                ("SMTP_RECIPIENT", self.smtp_recipient),
+            )
+            if not str(value).strip()
+        ]
         if missing:
             raise NotificationConfigError(
-                "SMTP notifications are enabled but missing: "
-                + ", ".join(missing))
+                "SMTP notifications are enabled but missing: " + ", ".join(missing)
+            )
         if not 1 <= self.smtp_port <= 65535:
             raise NotificationConfigError("SMTP_PORT must be between 1 and 65535")
         if bool(self.smtp_username) != bool(self.smtp_password):
             raise NotificationConfigError(
-                "SMTP_USERNAME and SMTP_PASSWORD must be provided together")
+                "SMTP_USERNAME and SMTP_PASSWORD must be provided together"
+            )
         if self.smtp_timeout_seconds <= 0:
             raise NotificationConfigError("SMTP_TIMEOUT_SECONDS must be positive")
         if not self.smtp_starttls and not self.smtp_ssl:
             raise SmtpTlsRefused(
-                "SMTP notifications need TLS: set SMTP_STARTTLS=true or SMTP_SSL=true")
+                "SMTP notifications need TLS: set SMTP_STARTTLS=true or SMTP_SSL=true"
+            )
         if self.smtp_starttls and self.smtp_ssl:
-            raise NotificationConfigError(
-                "set only one of SMTP_STARTTLS and SMTP_SSL")
+            raise NotificationConfigError("set only one of SMTP_STARTTLS and SMTP_SSL")
         return self
 
     def embed_intra_op_threads(self) -> int:
@@ -1546,23 +1575,43 @@ _numparse.LEADING_DOT_SWITCH = lambda: settings.leading_dot_decimal_enabled
 #: Deliberately excludes host, port, paths and auth: a report generated on a
 #: different port is not a different answer.
 ANSWER_AFFECTING_SETTINGS = (
-    "answer_model", "num_ctx", "max_output_tokens", "temperature",
-    "chat_max_output_tokens", "chat_temperature_document", "chat_temperature_general",
-    "chat_history_turns", "chat_history_token_budget", "chat_history_local_token_budget",
-    "chat_tool_max_calls", "chat_thinking_budget_tokens", "chat_vision_max_pages_per_answer",
-    "chunk_target_tokens", "chunk_overlap_tokens", "chunk_max_tokens",
-    "search_candidates", "rerank_candidates", "rerank_max_tokens",
-    "generated_context_chars", "answer_context_chars",
-    "answer_top_k", "generated_context_passages",
-    "claude_context_passages", "claude_context_chars", "claude_context_tokens",
-    "ocr_rec_model", "ocr_expected_script",
+    "answer_model",
+    "num_ctx",
+    "max_output_tokens",
+    "temperature",
+    "chat_max_output_tokens",
+    "chat_temperature_document",
+    "chat_temperature_general",
+    "chat_history_turns",
+    "chat_history_token_budget",
+    "chat_history_local_token_budget",
+    "chat_tool_max_calls",
+    "chat_thinking_budget_tokens",
+    "chat_vision_max_pages_per_answer",
+    "chunk_target_tokens",
+    "chunk_overlap_tokens",
+    "chunk_max_tokens",
+    "search_candidates",
+    "rerank_candidates",
+    "rerank_max_tokens",
+    "generated_context_chars",
+    "answer_context_chars",
+    "answer_top_k",
+    "generated_context_passages",
+    "claude_context_passages",
+    "claude_context_chars",
+    "claude_context_tokens",
+    "ocr_rec_model",
+    "ocr_expected_script",
     "local_num_ctx",
     # A8/#922: these change a REVIEW's verdict (which engine answered, which
     # reader read the sheet, whether applicability is decided by taxonomy or
     # by model reasoning), not only a chat answer; config_version is stamped
     # on every review run (review_jobs.py, submittal_review.py) as well as on
     # chat reports, so leaving them out hid a change of a run's AI settings.
-    "ai_task_model", "datasheet_ai_reader", "match_engine",
+    "ai_task_model",
+    "datasheet_ai_reader",
+    "match_engine",
     "applicability_reasoning_enabled",
     "ai_division_scope_enabled",
     "ai_answer_reuse_enabled",

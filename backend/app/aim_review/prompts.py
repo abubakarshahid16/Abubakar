@@ -142,6 +142,30 @@ Books: %(books)s
 THE CLAUSES:
 %(material)s"""
 
+#: THE CHALLENGE (work package 004, 1 Dec 2026; `updates.challenge`): what the second reader must also look for. Measured causes
+#: of missed defects: the relation was never asked (a working value against its set and allowed values, a rating against the
+#: pressure it must hold, a restricted material), and the second reader answered in a few words. General: no equipment, standard
+#: or paper is named.
+ATTACK_CHALLENGE = """ (4) UNCOVERED REQUIREMENTS: go through EVERY clause listed below; for each requirement in it that applies to
+this paper and that no checklist item checks, add an item (say in "why" which clause was not covered). Do not agree by silence: an
+empty answer means you checked every clause against every item. (5) RELATIONS between the paper's own values that a senior
+engineer always checks on this kind of paper, each as one "consistency" item when no item has it: a working value against the
+design, rated, set and allowed values of the same thing, with the margin a clause or good practice asks; a rating or class
+against the pressure and temperature it must hold; a chosen material against the stated service and against what a clause
+forbids or restricts; totals, counts and sheet numbers against their parts; a unit against the quantity it is given for.
+(6) EXCEPTIONS: where a clause states an exception, an alternative or a condition, the item's applies_when must say it; fix
+the item when it does not. (7) Never remove an item because the paper probably meets it: remove only for (2) and (3)."""
+#: `ATTACK_TASK` with the challenge, for a run with `updates.challenge` on.
+ATTACK_TASK_CHALLENGE = ATTACK_TASK.replace(
+    "or that this paper cannot show. Reply with ONE JSON object only:",
+    "or that this paper cannot show;"
+    + ATTACK_CHALLENGE
+    + "\nReply with ONE JSON object only:",
+)
+assert (
+    ATTACK_TASK_CHALLENGE != ATTACK_TASK
+)  # the anchor sentence is still in ATTACK_TASK
+
 #: The local model's attack (`attack_local`): one short fixed verdict per item, so no answer is cut (lead-4, 26 Nov 2026).
 ATTACK_LOCAL = """TASK - ATTACK THESE CHECKLIST ITEMS. You are a second, more senior engineer. The paper above was identified as:
 %(identity)s
