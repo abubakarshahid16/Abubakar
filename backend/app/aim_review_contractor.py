@@ -172,7 +172,11 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
     (M + K = N stays true): when the page's points cannot be told apart point by point, the one older sentence is kept."""
     inside = {
         int(x)
-        for group in (view.get("comments") or [], view.get("confirmations") or [], view.get("rejected_before") or [])
+        for group in (
+            view.get("comments") or [],
+            view.get("confirmations") or [],
+            view.get("rejected_before") or [],
+        )
         for c in group
         for x in (c.get("lines") or [c["n"]])
     }
@@ -181,7 +185,13 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
         if int(p.get("n") or 0) in inside:
             continue
         label = p.get("label")
-        out[REASON_MET if label == "Met" else REASON_NOT_APPLICABLE if label == "Does not apply" else REASON_KEPT] += 1
+        out[
+            REASON_MET
+            if label == "Met"
+            else REASON_NOT_APPLICABLE
+            if label == "Does not apply"
+            else REASON_KEPT
+        ] += 1
     return dict(out) if sum(out.values()) == total else {REASON_NOT_COMMENT: total}
 
 

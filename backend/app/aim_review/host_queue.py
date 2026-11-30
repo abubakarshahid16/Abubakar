@@ -41,7 +41,11 @@ def pending(root: Path, run_id: str | None = None) -> list[str]:
     folder = Path(root) / "requests"
     if not folder.is_dir():
         return []
-    ids = sorted(p.stem for p in folder.glob("*.json") if not (Path(root) / "answers" / p.name).exists())
+    ids = sorted(
+        p.stem
+        for p in folder.glob("*.json")
+        if not (Path(root) / "answers" / p.name).exists()
+    )
     if run_id:
         ids = [i for i in ids if _read(folder / f"{i}.json").get("run_id") == run_id]
     return ids
@@ -73,5 +77,8 @@ def submit_answer(root: Path, request_id: str, text, host_model: str = "") -> bo
     if not (Path(root) / "requests" / f"{rid}.json").exists():
         return False
     touch_alive(Path(root))
-    _write_atomic(Path(root) / "answers" / f"{rid}.json", {"text": text, "host_model": str(host_model or "")})
+    _write_atomic(
+        Path(root) / "answers" / f"{rid}.json",
+        {"text": text, "host_model": str(host_model or "")},
+    )
     return True

@@ -460,7 +460,11 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
     apart = local or host
     from .aim_review import host_model
 
-    with review_engine.barring() if apart else nullcontext(), host_model.host_run() if host else nullcontext(), _unloading(model):
+    with (
+        review_engine.barring() if apart else nullcontext(),
+        host_model.host_run() if host else nullcontext(),
+        _unloading(model),
+    ):
         return aim_review.run(
             conn,
             run_id=run_id,

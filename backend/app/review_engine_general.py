@@ -131,7 +131,14 @@ def decide_general(choice: str, f: Facts) -> Plan:
         return plan
     blocker = _general_blocker(f)
     if blocker is None:
-        plan.parts = [off, Part(AI_REVIEW, ON_CLAUDE, GENERAL_ON_CLAUDE_MCP if f.mcp_host else GENERAL_ON_CLAUDE)]
+        plan.parts = [
+            off,
+            Part(
+                AI_REVIEW,
+                ON_CLAUDE,
+                GENERAL_ON_CLAUDE_MCP if f.mcp_host else GENERAL_ON_CLAUDE,
+            ),
+        ]
         return plan
     code, words = blocker
     if (

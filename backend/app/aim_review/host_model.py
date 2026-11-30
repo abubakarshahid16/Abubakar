@@ -60,7 +60,9 @@ def queue_dir(data_dir=None) -> Path:
 
 #: True inside a run that the connected Claude app answers (`host_run`): the engine's own "may this book be sent" question
 #: (`engine.gate_checker`) is then asked through `gate_refusal`, because the run's API bar would answer "nothing is sent" for all.
-_HOST_RUN: contextvars.ContextVar[bool] = contextvars.ContextVar("aim_host_run", default=False)
+_HOST_RUN: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "aim_host_run", default=False
+)
 
 
 def in_host_run() -> bool:
@@ -126,14 +128,18 @@ class HostModel:
         if timeout is None:
             from app.config import settings
 
-            timeout = float(getattr(settings, "aim_mcp_host_timeout_seconds", 1200) or 1200)
+            timeout = float(
+                getattr(settings, "aim_mcp_host_timeout_seconds", 1200) or 1200
+            )
         self.timeout = float(timeout)
         self.run_id = str(run_id or "")
         self._seq = 0
         self._lock = threading.Lock()
 
     def names(self) -> list[str]:
-        return sorted({c.model for c in self.meter.calls if c.engine == ENGINE and c.model})
+        return sorted(
+            {c.model for c in self.meter.calls if c.engine == ENGINE and c.model}
+        )
 
     def _fail(self, rec: CallRecord, step: str, code: str, t0: float):
         rec.ok, rec.code, rec.seconds = False, code, round(time.time() - t0, 2)
@@ -142,11 +148,18 @@ class HostModel:
 
     def ask(self, *, step: str, model: str, system: str, cached: str | None, prompt: str, carries: set[str],
             max_tokens: int, effort: str | None = None):  # fmt: skip
-        del model, effort  # the connected app answers with its own model; its name is recorded from its answer
+        del (
+            model,
+            effort,
+        )  # the connected app answers with its own model; its name is recorded from its answer
         t0 = time.time()
         chars = len(system) + len(cached or "") + len(prompt)
-        rec = CallRecord(step=step, model=UNNAMED_HOST, prompt_chars=chars, engine=ENGINE, note=NOTE)
-        if gate_refusal(carries) is not None:  # nothing was written: nothing left this computer
+        rec = CallRecord(
+            step=step, model=UNNAMED_HOST, prompt_chars=chars, engine=ENGINE, note=NOTE
+        )
+        if (
+            gate_refusal(carries) is not None
+        ):  # nothing was written: nothing left this computer
             self._fail(rec, step, "gate_closed", t0)
         if not host_alive(self.root):
             self._fail(rec, step, "stop host_not_connected", t0)
@@ -169,8 +182,16 @@ class HostModel:
         rec.model = str(body.get("host_model") or "").strip()[:80] or UNNAMED_HOST
         rec.seconds = round(time.time() - t0, 2)
         text = body.get("text")
-        text = text if isinstance(text, str) else json.dumps(text) if text is not None else ""
-        rec.output_tokens = max(1, len(text) // 4) if text else 0  # an estimate from the answer's length: the app reports none
+        text = (
+            text
+            if isinstance(text, str)
+            else json.dumps(text)
+            if text is not None
+            else ""
+        )
+        rec.output_tokens = (
+            max(1, len(text) // 4) if text else 0
+        )  # an estimate from the answer's length: the app reports none
         out = parse_json(text, ANSWER_KEYS.get(step))
         if out is None:
             rec.ok, rec.code = False, "no_json"
