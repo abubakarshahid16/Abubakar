@@ -704,3 +704,36 @@ def test_r_a_rule_value_missing_from_the_rule_quote_stays_a_question():
         "bar",
     )
     assert d["label"] == "Question" and d["code_compare"] is None
+
+
+# ------------------------------------------------------------------ round 4 (reviewer, 30 Nov 2026): fail closed, never a false why
+
+P20 = "The invented pressure shall not exceed 20 bar."
+
+
+@pytest.mark.parametrize("line, pv, pu", [
+    ("Pressure of the invented part 2.5 MPa - 1500 kPa", "2.5", "MPa"),
+    ("Pressure of the invented part 10 bar to 3 MPa", "10", "bar"),
+    ("Pressure of the invented part 100 psi - 30 bar", "100", "psi"),
+    ("Pressure of the invented part non-exceeding 25 bar", "25", "bar"),
+    ("Pressure of the invented part neither above 25 bar nor below 10 bar", "25", "bar"),
+    ("Pressure of the invented part 25 bar, not more", "25", "bar"),
+    ("Pressure of the invented part 15 bar or not less", "15", "bar"),
+])  # fmt: skip
+def test_r4_a_range_in_two_units_or_a_negation_code_does_not_read_is_a_question(line, pv, pu):
+    d = _decide(line, P20, pv, pu, "20", "bar")
+    assert _q(d), (line, d["label"], _result(d))
+    why = str((d.get("code_compare") or {}).get("why") or "")
+    assert "range (" not in why and "(>" not in why and "(<" not in why  # no bound or range the paper does not state
+
+
+def test_r4_a_spelt_minus_is_never_read_as_a_positive_figure():
+    d = _decide("Temperature of the invented part minus 40 degC", "The invented temperature shall be at least -29 degC.",
+                "40", "degC", "-29", "degC", op=">=")  # fmt: skip
+    assert _q(d), (d["label"], _result(d))
+
+
+def test_r4_the_sound_readings_next_to_them_keep_their_verdicts():
+    assert _decide("Pressure of the invented part 10 bar to 15 bar", P20, "10", "bar", "20", "bar")["label"] == "Met"
+    assert _decide("Pressure of the invented part not above 15 bar", P20, "15", "bar", "20", "bar")["label"] == "Met"
+    assert _decide("Pressure of the invented part 25 bar at the inlet", P20, "25", "bar", "20", "bar")["label"] == "Not met"

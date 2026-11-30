@@ -137,6 +137,7 @@ APPROXIMATE = "the figure is written as approximate (approx., about, nominal, ty
 UNIT_WORDS = "the figures are written in unit words code does not know, not the same on both sides; no conversion is guessed"
 RULE_NOT_EXACT = "the limit is written as approximate or as one end of a range; code does not compare against it"
 NEGATION = "the paper's words negate the figure in a way code does not fully read; code does not compare it"
+RANGE_UNITS = "the figure is one end of a range whose ends are written in different units; code does not compare it"
 BOUND_AND_RANGE = (
     "the paper states a range together with a bound; code does not compare it"
 )
@@ -167,6 +168,8 @@ def compare_quoted(paper: dict, rule: dict, rule_quote: str = "") -> dict:
         return _cannot(SEVERAL_LIMITS)
     if paper.get("bound") == UNREAD_NEGATION:
         return _cannot(NEGATION)
+    if UNREAD_NEGATION in (paper.get("range"), rule.get("range")):
+        return _cannot(RANGE_UNITS)
     pop = paper.get("op") or paper.get("bound")
     if paper.get("range"):
         return _range(paper, rule) if pop is None else _cannot(BOUND_AND_RANGE)

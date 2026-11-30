@@ -347,7 +347,11 @@ _NEGATED = re.compile(
     r"\b(?:not|never|no)\s+(?:(?:be|been|fall|falls|drop|drops|go|goes|rise|rises|get|gets)\s+)?$",
     re.IGNORECASE,
 )
-_NEGATION_WORD = re.compile(r"\b(?:not|never|nor|without|no)\b(?!\.)", re.IGNORECASE)
+_NEGATION_WORD = re.compile(r"\b(?:not|never|nor|neither|without|no|non)\b(?!\.)", re.IGNORECASE)
+#: A negation or a spelt sign code does not read: straight before the figure ("not 25", "minus 40") or just after it ("25 bar,
+#: not more", "15 bar or not less"). Fail closed: the figure is never compared.
+_UNREAD_BEFORE = re.compile(r"\b(?:not|never|minus)\s*$", re.IGNORECASE)
+_UNREAD_AFTER = re.compile(r"^(?:\W*\w+){0,3}?\W*\b(?:not|never|nor|neither|no)\b(?!\.)", re.IGNORECASE)
 #: The bound a negated bound word gives: "not above 25" is at most 25, "not below 15" at least 15. Any other: unread ("?").
 _FLIP = {">": "<=", "<": ">="}
 #: `_bound`'s answer for a negation code does not fully read ("not necessarily above", "never less than"): never compared.
@@ -372,13 +376,14 @@ def _bound(quote: str, start: int, ends: tuple[int, ...]) -> str | None:
         if m:
             head, op = before[: m.start()], b
             break
+    if _UNREAD_BEFORE.search(before) or any(_UNREAD_AFTER.match(quote[e:]) for e in ends if e):
+        return UNREAD_NEGATION
     if op is None:
-        if re.search(r"\b(?:not|never)\s*$", before, re.IGNORECASE):
-            return UNREAD_NEGATION
         return ">=" if any(_PLUS_AFTER.match(quote[e:]) for e in ends if e) else None
     if _NEGATED.search(head):
         return _FLIP.get(op, UNREAD_NEGATION)
-    if _NEGATION_WORD.search(" ".join(head.split()[-3:])):
+    # any other negation in the words before, or one glued on ("non-exceeding", "neither above ... nor below ..."): unread
+    if _NEGATION_WORD.search(" ".join(head.split()[-3:])) or re.search(r"\bnon-?\s*$", head, re.IGNORECASE):
         return UNREAD_NEGATION
     return op or None
 
@@ -404,7 +409,10 @@ def _range_end(quote: str, n, numbers, unit: str = "") -> str:
         other = _UNIT_AT.match(quote, x.end) if after else None
         units = [m.group("u")] + ([other.group(1) if other else ""] if after else [])
         if all(claims.same_quantity(u, unit) for u in units):
-            return quote[x.start : x.end].strip()
+            # the ends are compared in the figure's own unit: ends written in different units of the quantity ("2.5 MPa to
+            # 1500 kPa") are a range code does not read (UNREAD_NEGATION's mark: never compared, no false range in the why)
+            same = all(u.casefold() == unit.casefold() for u in units if u)
+            return quote[x.start : x.end].strip() if same else UNREAD_NEGATION
     return ""
 
 
