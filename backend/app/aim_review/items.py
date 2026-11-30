@@ -160,19 +160,24 @@ def _row_label(folded: str, page_text: str, quote: str) -> bool:
 
 
 #: A name that reads as an equipment tag ("GX-1001", "P 2301A"): a row whose label is its tag IS that item's row.
-_TAG = re.compile(r"^[A-Za-z]{1,5}[\s-]?\d{2,}[A-Za-z]?(?:\s*/\s*[A-Za-z0-9]+)?$")
+_TAG = re.compile(
+    r"^(?:\d{1,3}[\s-])?[A-Za-z]{1,5}[\s-]?\d+[A-Za-z]?(?:\s*/\s*[A-Za-z0-9]+)?$"
+)
 
 
 def _two_items(items: list, head1: str, head2: str) -> bool:
-    """Two row labels still stand for two equipment items when a label is the row's own tag, or when the two rows stand under
-    headings that name different equipment by the app's own vocabulary ("MOTOR ..." against "PUMP ..."). Section titles of one
-    item's sheet (no equipment word, or the same one) are not two items."""
+    """Two row labels still stand for two equipment items when a label is the row's own tag, when the two rows stand under
+    different headings of which one names equipment by the app's own vocabulary, or when the two labels themselves name
+    different equipment. Section titles of one item's sheet that name no equipment are not two items."""
     from app import subject_scope
 
     if any(_TAG.match(str(x or "").strip()) for x in items):
         return True
     named = subject_scope.vocabulary().equipment_in
-    return head1 != head2 and named(head1) != named(head2)
+    if head1 != head2 and (named(head1) or named(head2)):
+        return True
+    one, two = named(str(items[0] or "")), named(str(items[1] or ""))
+    return bool(one and two and not one & two)
 
 
 def _unverified(d: dict, why: str) -> dict:

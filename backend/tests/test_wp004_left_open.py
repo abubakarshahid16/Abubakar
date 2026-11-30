@@ -13,7 +13,6 @@ from app import blank_markers as B
     "The invented supplier will hold the certificates for five years",
     "15 Records: the test record shall be signed by the contractor and by the company witness.",
     "The record is signed by the contractor",
-    "Drawings approved by the vendor",
     "The contractor shall submit the record within 7 days",
 ])  # fmt: skip
 def test_a_sentence_that_states_a_value_or_who_acts_leaves_nothing_open(text):
@@ -51,6 +50,16 @@ def test_a_figure_beside_a_who_supplies_note_is_still_a_stated_figure():
         "Noise level: by vendor; should not exceed limit",
         "Capacity: certified by vendor",
         "Weight: to be approved by vendor",
+        "Design pressure of the invented item: 25 barg, subject to HOLD until vendor data",
+        "Design pressure of the invented item: 35 barg, refer to HOLD No. 5",
+        "Design pressure of the invented item: 35 barg, refer to HOLD list",
+        "Design pressure: 25 barg, subject to HOLD by vendor",
+        "Relieving capacity of the invented item: By Contractor (approved by company)",
+        "Relieving capacity: by vendor, approved by company",
+        "Rated capacity: prepared by vendor",
+        "Calculation: issued by vendor",
+        "Rated capacity: shall be approved by vendor",
+        "Drawings approved by the vendor",
     ],
 )
 def test_a_hold_mark_and_a_who_supplies_note_still_leave_the_value_open(quote):

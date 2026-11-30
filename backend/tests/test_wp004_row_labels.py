@@ -138,3 +138,58 @@ def test_one_row_label_against_a_heading_changes_nothing():
         DOC,
     )
     assert d["code"].startswith("different_items")
+
+
+def test_more_two_equipment_layouts_stay_two_items():
+    """The fresh reviewer's second round (1 Dec 2026)."""
+    a, b = (
+        "20   Speed of this one              1480",
+        "31   Speed of that one              2950",
+    )
+    for h1, h2 in (
+        ("PUMP A DATA", "PUMP B DATA"),
+        ("INLET VALVE", "OUTLET VALVE"),
+        ("DRIVER DATA", "PUMP DATA"),
+    ):
+        d = _two(
+            {1: f"{h1}\n{a}\n{h2}\n{b}\n"},
+            a,
+            b,
+            ["Speed of this one", "Speed of that one"],
+            1,
+            1,
+        )
+        assert d["code"].startswith("different_items"), (h1, h2)
+    for t1, t2 in (("10-P-101", "10-P-102"), ("E-1", "E-2")):
+        d = _two({1: f"INVENTED LIST\n{t1}     4     300\nINVENTED OTHER PART\n{t2}     6     150\n"},
+                 f"{t1}     4     300", f"{t2}     6     150", [t1, t2], 1, 1)  # fmt: skip
+        assert d["code"].startswith("different_items"), (t1, t2)
+    p, m = (
+        "1   Feed pump speed                1480",
+        "2   Drive motor speed              2950",
+    )
+    d = _two(
+        {1: f"INVENTED PART\n{p}\nINVENTED OTHER PART\n{m}\n"},
+        p,
+        m,
+        ["Feed pump speed", "Drive motor speed"],
+        1,
+        1,
+    )
+    assert d["code"].startswith("different_items")
+
+
+def test_a_label_that_names_the_sheets_own_equipment_is_still_one_item():
+    v, o = (
+        "12   Valve type                     Plain, unbalanced",
+        "13   Outlet load  Steady/Changing     Changing",
+    )
+    d = _two(
+        {1: f"INVENTED PART\n{v}\nINVENTED DUTY PART\n{o}\n"},
+        v,
+        o,
+        ["Valve type", "Outlet load  Steady/Changing"],
+        1,
+        1,
+    )
+    assert "different_items" not in d["code"] and aim_review.sendable(to_line(1, d))
