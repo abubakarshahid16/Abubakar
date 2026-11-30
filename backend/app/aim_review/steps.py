@@ -32,6 +32,7 @@ from .fail_words import (  # noqa: F401 - one home: fail_words
 )
 from .verify import (
     compare,
+    decide_quoted,
     find_page,
     loose_note,
     met_unproven,
@@ -213,6 +214,9 @@ def _compare(
         ):
             notes.extend(tried)
             return new, cmp_
+        if not isinstance(cmp_, dict) or cmp_.get("result") == "cannot":
+            # why code compared nothing (C2): code's own fixed reasons and figures, never the quote's words
+            notes.extend(tried)
     if it["kind"] == "limit" and label in ("Met", "Not met") and held:
         notes.append("a limit with no numbers for code to compare")
         return "Question", None
@@ -762,8 +766,8 @@ def _numbers(
 ) -> tuple[str, dict | None]:
     """A held item's numbers. A code stamp rests ONLY on the verified quotes (review R1, B1): the paper value and its unit are read
     by code from the verified paper quote, the rule value, its unit and the operator from the item's verified rule quote
-    (`verify.quoted_value`); the model's numbers only say WHICH value is meant. Then code compares (`verify.compare`, the app's
-    unit code) and its result decides the label. Anything code cannot read from the quotes is a Question. (label, comparison)."""
+    (`verify.quoted_value`); the model's numbers only say WHICH value is meant. Then code compares (`verify.decide_quoted`: the
+    app's unit code, Pass or Fail only when sound) and its result decides the label. Anything else is a Question. (label, comparison)."""
     # the judge may give a figure it converted: code then finds the quote's own printed figure and converts it itself
     paper = value_in(nums.get("paper_value"), nums.get("paper_unit"), quote)
     if paper and paper.get("converted"):
@@ -780,21 +784,4 @@ def _numbers(
     if not rule["op"]:
         notes.append("the rule's verified words give no comparison code can read")
         return "Question", None
-    told = (
-        str(nums.get("paper_unit") or ""),
-        str(nums.get("operator") or ""),
-        str(nums.get("rule_unit") or ""),
-    )
-    if told != (paper["unit"], rule["op"], rule["unit"]):
-        notes.append(
-            "units and operator read from the quotes, not from the AI's answer"
-        )
-    code_cmp = compare(
-        paper["value"], paper["unit"], rule["op"], rule["value"], rule["unit"]
-    )
-    code_cmp["read_from"] = "verified quotes"
-    code_cmp["op"] = rule["op"]
-    notes.append("code compared: " + code_cmp["why"])
-    return {"pass": "Met", "fail": "Not met"}.get(
-        code_cmp["result"], "Question"
-    ), code_cmp
+    return decide_quoted(nums, paper, rule, rule_quote, notes)
