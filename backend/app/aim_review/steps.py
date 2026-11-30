@@ -647,6 +647,12 @@ def decided_as(it: dict, note: str, paper, books: dict) -> dict:
     return line
 
 
+def _stated_unverified(label, quote, page, deferred, code_cmp) -> list[str]:
+    """The AI says the paper states the value, code did not find its quote on any page: the engineer's to check."""
+    held = label == "Question" and quote and page is None and not deferred
+    return [STATED_NOT_VERIFIED] if held and code_cmp is None else []
+
+
 def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
     """Code's part of the judgment: the quote, the numbers, the deferred value, the knowledge-item limit."""
     b = books.get(it.get("book") or "")
@@ -703,16 +709,7 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
         label = "AI opinion" if label == "Not met" else "Does not apply"
         notes.append("not from a held standard: never Met or Not met")
     notes += met_unproven(j.get("label"), label, nums, deferred, code_cmp)
-    if (
-        label == "Question"
-        and quote
-        and page is None
-        and not deferred
-        and code_cmp is None
-    ):
-        notes.append(
-            STATED_NOT_VERIFIED
-        )  # the AI says the paper states it; code did not find the quote: the engineer's to check
+    notes += _stated_unverified(label, quote, page, deferred, code_cmp)
     code_note = _code_note(notes, code_cmp, j.get("label"))
     return {
         **base,

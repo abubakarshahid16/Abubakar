@@ -699,10 +699,11 @@ def candidates(
     cited = cited_company(conn, paper_id)
     key = cited_key(checklist_key(kind, type_id), cited)
     saved = store.get(key) if key and store is not None else None
+    a = (conn, paper_id, kind, type_id, earlier_unlisted)
     order, not_held = (
-        _saved_order(conn, paper_id, saved, kind, type_id, earlier_unlisted)
+        _saved_order(conn, paper_id, saved, *a[2:])
         if saved is not None
-        else book_names.plan_order(conn, paper_id, kind, type_id, earlier_unlisted, store)
+        else book_names.plan_order(*a, store)
     )
     # a book is used when it is public, one of the client's own standards (its recorded role), or cited by the paper
     by_id = {e["id"]: e for e in library(conn, exclude=frozenset({paper_id}))}
