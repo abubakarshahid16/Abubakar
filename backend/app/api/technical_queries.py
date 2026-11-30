@@ -249,6 +249,7 @@ LIST_COLUMNS = (
     "id", "subject", "status", "priority", "contractor_name", "department", "assignee_user_id",
     "received_at", "due_at", "routing_source", "confirmed_question_at",
     "ref_type", "ref_number", "discipline_code", "title_short", "needs_person", "contractor_code",
+    "waiting_on_person",
 )  # fmt: skip
 
 

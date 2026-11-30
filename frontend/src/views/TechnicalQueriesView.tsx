@@ -90,7 +90,7 @@ export function sourceLinkLabel(name?: string | null, kind?: string | null): str
   return name || kind ? `${name || "Unnamed document"}${kind ? ` (${kind})` : ""}` : "Open source";
 }
 
-const QUICK_VIEWS: readonly QuickView[] = ["waiting", "progress", "person", "approved", "sent", "closed", "stopped"];
+const QUICK_VIEWS: readonly QuickView[] = ["waiting", "needs", "progress", "person", "approved", "sent", "closed", "stopped"];
 /** The count line's filter named in the address, if it is one the page knows. */
 function readQuick(): QuickView | null {
   try {
@@ -589,7 +589,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {/* READ IN TEN SECONDS (owner, 26 Nov 2026 22:41): one plain sentence first, then where it stands as four marks */}
           <p data-testid="query-headline" className="text-xl font-semibold leading-snug text-slateish-100">{queryHeadline(selected, questionDraft)}</p>
           <h2 className="mt-1 text-sm font-medium text-slateish-400">{selected.subject}</h2>
-          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{plainStatus(selected.status, selected.priority)}</p>
+          <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
           {/* when NO listed query has a contractor, the list's own notice already says it once: not repeated here (Part 3 picture review) */}
           {problemChips(selected).filter((p) => !(p.words === "No contractor" && items.length > 0 && items.every((i) => !i.contractor_name))).map((p) => <p key={p.words} data-testid="query-problem" className="mt-1 text-sm text-warn-500"><strong className="font-semibold">{p.words}.</strong> {p.why}</p>)}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
