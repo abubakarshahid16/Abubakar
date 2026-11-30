@@ -140,9 +140,22 @@ def check(d: dict, j: dict | None, paper) -> dict:
     first, second = _item(items[0], text1, head1), _item(items[1], text2, head2)
     if not first or not second:
         return _unverified(d, "an item name is not on its page")
+    if _row_label(first, text1, d["quote"]) and _row_label(second, text2, quote2):
+        return _unverified(d, "both names are the labels of the two value rows")
     if first in second or second in first:
         return _unverified(d, "the same item")
     return _different(d, items, page2)
+
+
+def _row_label(folded: str, page_text: str, quote: str) -> bool:
+    """Is this name only the label of the value's own row (one whole run of words on the line the quote stands on)? Two fields of
+    ONE item ("type" against "back pressure" on a single sheet) are not two equipment items: a finding that rests on both is a
+    real finding. A name that stands in a heading above its value is not a row label."""
+    where = _place(str(page_text or ""), quote)
+    if where is None:
+        return False
+    line = str(page_text or "").split("\n")[where[0]]
+    return any(norm(text) == folded for _, _, text in _runs(line))
 
 
 def _unverified(d: dict, why: str) -> dict:
