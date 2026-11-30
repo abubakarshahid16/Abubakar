@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { GeneralLine, GeneralReview } from "../../../api/generalReview";
-import { HowReviewMade, secondLookWords, sixSteps, totalsByStep, trustOf } from "./HowReviewMade";
+import { HowReviewMade, secondLookWords, sixSteps, totalsByStep, trustOf, yoursLine } from "./HowReviewMade";
 
 const line = (n: number, shown: string, over: Partial<GeneralLine> = {}): GeneralLine => ({
   n, field: `Invented field ${n}`, page: n, label: shown, shown_label: shown, comment: `invented comment ${n}`, quote: `invented quote ${n}`,
@@ -170,7 +170,12 @@ describe("H: How this review was made", () => {
     expect(screen.getByTestId("how-trust-code")).toHaveTextContent("Most trusted");
     expect(screen.getByTestId("how-trust-ai_met")).toHaveTextContent("Read by the AI as met: 1");
     expect(screen.getByTestId("how-trust-yours")).toHaveTextContent("For you to decide: 2");
-    expect(screen.getByTestId("how-trust-yours")).toHaveTextContent("These points make up the 2 comments and the 4 points to confirm of the first page.");
+    // no count of the points inside the comments (an older review): no number is claimed
+    expect(screen.getByTestId("how-trust-yours")).toHaveTextContent("The 2 comments of the first page come from these points.");
+    // with the server's own counts: how many are inside, and how many did not become a comment (never "all of them")
+    const counted = { ...base, counts: { ...base.counts, points: 6, comments: 1, confirmations: 0, comment_lines: 1, confirmation_lines: 0 } };
+    expect(yoursLine(counted)).toBe("1 of these points is in the 1 comment. Points that repeat one finding are joined into one comment. The other 1 did not become a comment: they are listed under All points.");
+    expect(yoursLine({ ...counted, counts: { ...counted.counts, comments: 2, confirmations: 4, comment_lines: 1, confirmation_lines: 1 } })).toBe("1 of these points is in the 2 comments and 1 in the 4 points to confirm. Points that repeat one finding are joined into one comment.");
     const least = screen.getByTestId("how-trust-dismissed");
     expect(least).toHaveTextContent("Dismissed by the AI alone: 2");
     expect(least).toHaveTextContent("Least trusted");

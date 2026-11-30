@@ -92,12 +92,28 @@ export function trustOf(shownLabel: string): TrustGroup {
   return "yours";
 }
 
+/** What the "for you to decide" points became. EVERY COUNT SAYS WHAT IT COUNTS (rule 4; found on a practice copy, 30 Nov 2026: only
+ *  about half of these points sat inside a comment or a point to confirm, and the old line said all of them made up the comments).
+ *  With the server's own two counts the line says how many are inside and how many are not; without them (an older review) it claims
+ *  no number. */
+export function yoursLine(r: GeneralReview): string {
+  const { comments, confirmations, comment_lines: inComments, confirmation_lines: inConfirmations } = r.counts;
+  const yours = r.points.filter((p) => trustOf(p.shown_label) === "yours").length;
+  const joined = "Points that repeat one finding are joined into one comment.";
+  if (inComments == null) return `The ${plural(comments, "comment")} of the first page come from these points. ${joined}`;
+  const inside = inComments + (inConfirmations ?? 0);
+  const held = confirmations != null && inConfirmations ? ` and ${inConfirmations} in the ${plural(confirmations, "point")} to confirm` : "";
+  const first = `${inComments} of these points ${inComments === 1 ? "is" : "are"} in the ${plural(comments, "comment")}${held}. ${joined}`;
+  const rest = yours - inside;
+  return rest > 0 ? `${first} The other ${rest} did not become a comment: they are listed under All points.` : first;
+}
+
 const TRUST: { group: TrustGroup; name: string; chip: string; line: (r: GeneralReview) => string }[] = [
   { group: "code", name: "Decided by code", chip: "Most trusted", line: () => "Code compared two numbers. Check only that the right two were paired." },
   { group: "ai_met", name: "Read by the AI as met", chip: "Trust with care", line: () => "The AI said the rule is met. Where it gave a quote, code looked for it on the page. The AI can still misread." },
   {
     group: "yours", name: "For you to decide", chip: "Yours to decide",
-    line: (r) => `These points make up the ${plural(r.counts.comments, "comment")}${r.counts.confirmations != null ? ` and the ${plural(r.counts.confirmations, "point")} to confirm` : ""} of the first page. Points that repeat one finding are joined into one comment.`,
+    line: yoursLine,
   },
   { group: "dismissed", name: "Dismissed by the AI alone", chip: "Least trusted", line: () => "The AI said the rule does not apply. No code and no person checked it." },
 ];

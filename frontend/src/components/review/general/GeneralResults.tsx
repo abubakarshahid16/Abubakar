@@ -78,6 +78,14 @@ export function verdict(review: GeneralReview, signoff: GeneralReview["signoff"]
   if (signoff?.state === "changed") return "Changed since sign-off: sign it off again before the contractor copy.";
   if (signoff) {
     const todo = signoff.undecided_count;
+    // EVERY COUNT SAYS WHAT IT COUNTS (rule 4; found on a practice copy, 30 Nov 2026: the line counted points to confirm as
+    // comments, above a Comments tab with a smaller number). Same split as the sign-off box, from the server's own list.
+    const confirm = (signoff.undecided ?? []).filter((u) => u.part === "confirmation").length;
+    const comments = (signoff.undecided ?? []).filter((u) => u.part === "comment").length;
+    if (todo > 0 && confirm > 0 && comments + confirm === todo) {
+      const c = comments ? `${comments} comment${comments === 1 ? "" : "s"} and ` : "";
+      return `${c}${confirm} point${confirm === 1 ? "" : "s"} to confirm need${todo === 1 ? "s" : ""} your decision.`;
+    }
     if (todo > 0) return `${todo} comment${todo === 1 ? "" : "s"} need${todo === 1 ? "s" : ""} your decision.`;
     return "All comments are decided: ready to sign off.";
   }
