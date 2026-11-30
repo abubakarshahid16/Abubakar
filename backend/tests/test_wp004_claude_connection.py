@@ -1,0 +1,172 @@
+"""Is Claude connected to this computer, and Connect / Disconnect (CLAUDE THROUGH MCP, owner, 30 Nov 2026).
+
+Files only: the routes read the supervisor's status file and the queue's alive file, and write or remove two files. No document,
+no socket, no database row. Invented values only."""
+
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import access, claude_connection, db
+from app.aim_review import host_queue
+from app.config import settings
+from app.main import app
+
+URL = "/api/reviews/claude-connection"
+
+
+@pytest.fixture
+def data(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    monkeypatch.setattr(settings, "upload_dir", tmp_path / "u")
+    monkeypatch.setattr(settings, "db_path", tmp_path / "t.sqlite")
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    db.reset_connection()
+    db.init_db()
+    yield tmp_path / "data"
+    db.reset_connection()
+
+
+def _state(folder, state):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "host_status.json").write_text(json.dumps({"state": state, "since": "2026-12-01T08:00:00+00:00",
+                                                         "detail": "x", "restarts": 0, "pid": None}), encoding="utf-8")  # fmt: skip
+
+
+def _files(folder):
+    return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+
+@pytest.mark.parametrize(("state", "words"), [
+    ("disconnected", "Claude is disconnected. Press Connect Claude."),
+    ("sign_in_needed", "Claude's sign-in has expired. Open Terminal, run claude, and sign in; then press Connect Claude."),
+    ("limit_reached", "Claude's usage limit is reached. It will work again when the limit resets."),
+    ("stopped_after_failures", "Claude stopped several times. Press Connect Claude to try again."),
+    ("claude_not_found", "Claude is not set up on this computer yet."),
+])  # fmt: skip
+def test_each_state_not_connected_says_its_one_sentence(data, state, words):
+    _state(data / "mcp_host", state)
+    body = TestClient(app).get(URL).json()
+    assert body == {"enabled": True, "connected": False, "state": state, "words": words,
+                    "since": "2026-12-01T08:00:00+00:00"}  # fmt: skip
+
+
+def test_no_status_file_is_not_installed(data):
+    body = TestClient(app).get(URL).json()
+    assert (
+        body["state"] == "not_installed"
+        and body["words"] == "Claude is not set up on this computer yet."
+    )
+    assert (
+        body["since"] is None and not (data / "mcp_host").exists()
+    )  # a read writes nothing
+
+
+def test_a_fresh_ask_for_work_is_connected(data):
+    _state(data / "mcp_host", "running")
+    host_queue.touch_alive(data / "mcp_host")
+    body = TestClient(app).get(URL).json()
+    assert body["connected"] is True and body["words"] == "Claude is connected."
+
+
+def test_an_old_ask_for_work_is_not_connected(data):
+    _state(data / "mcp_host", "running")
+    (data / "mcp_host" / "alive").write_text(
+        str(time.time() - host_queue.ALIVE_SECONDS - 5), encoding="utf-8"
+    )
+    body = TestClient(app).get(URL).json()
+    assert body["connected"] is False and body["words"].startswith("Claude is starting")
+
+
+def test_the_switch_off_says_so(data, monkeypatch):
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", False)
+    host_queue.touch_alive(data / "mcp_host")
+    body = TestClient(app).get(URL).json()
+    assert (
+        body["enabled"] is False
+        and body["words"] == "Claude through this computer is switched off."
+    )
+
+
+def test_connect_removes_disconnect_and_writes_the_request_only(data):
+    folder = data / "mcp_host"
+    folder.mkdir()
+    (folder / "disconnect").write_text("x", encoding="utf-8")
+    (folder / "alive").write_text(str(time.time()), encoding="utf-8")
+    before = {
+        p.name: p.read_text(encoding="utf-8")
+        for p in folder.iterdir()
+        if p.name != "disconnect"
+    }
+    r = TestClient(app).post(f"{URL}/connect")
+    assert r.status_code == 200 and r.json()["connected"] is True
+    assert _files(folder) == ["alive", "connect_requested"]
+    assert {
+        k: (folder / k).read_text(encoding="utf-8") for k in before
+    } == before  # nothing else touched
+
+
+def test_disconnect_writes_the_file_only_and_is_not_connected_at_once(data):
+    folder = data / "mcp_host"
+    _state(folder, "running")
+    host_queue.touch_alive(folder)
+    (folder / "connect_requested").write_text("x", encoding="utf-8")
+    r = TestClient(app).post(f"{URL}/disconnect")
+    assert r.status_code == 200
+    assert (
+        r.json()["connected"] is False
+    )  # the last ask stays fresh a while; Disconnect is not shown as connected
+    assert _files(folder) == ["alive", "disconnect", "host_status.json"]
+
+
+def test_the_module_touches_only_its_two_files():
+    import inspect
+
+    src = inspect.getsource(claude_connection)
+    writes = [
+        line.strip()
+        for line in src.splitlines()
+        if ".write_text(" in line or ".unlink(" in line
+    ]
+    assert len(writes) == 4 and all(
+        '"disconnect"' in w or '"connect_requested"' in w for w in writes
+    ), writes
+    for banned in ("import socket", "httpx", "sqlite", "connect()", "document_id"):
+        assert banned not in src.split('"""', 2)[2], banned
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("get", URL), ("post", f"{URL}/connect"), ("post", f"{URL}/disconnect")],
+)
+def test_a_caller_who_is_not_signed_in_is_refused_and_nothing_is_written(
+    data, monkeypatch, method, path
+):
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
+    access.set_user_resolver(lambda _req: None)
+    try:
+        r = getattr(TestClient(app), method)(path)
+    finally:
+        access.set_user_resolver(None)
+    assert r.status_code == 401
+    assert not (data / "mcp_host").exists()
+
+
+def test_a_signed_in_user_may_connect(data, monkeypatch):
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
+    access.set_user_resolver(lambda _req: "invented-user")
+    try:
+        r = TestClient(app).post(
+            f"{URL}/connect", headers={"X-Requested-With": "rag-ui"}
+        )
+    finally:
+        access.set_user_resolver(None)
+    assert r.status_code == 200 and (data / "mcp_host" / "connect_requested").exists()
+
+
+def test_an_unknown_parameter_is_refused(data):
+    assert TestClient(app).get(f"{URL}?bogus=1").status_code == 422

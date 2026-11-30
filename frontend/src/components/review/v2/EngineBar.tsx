@@ -12,6 +12,7 @@ import { LeavingList } from "../panels/LeavingList";
 import { ENGINE_LABELS, NEEDS_YES, costWords, engineWords, wontRunWords } from "./words";
 import { usePlan } from "./usePoints";
 import { Button } from "../../kit/Kit";
+import { ClaudeConnection } from "../ClaudeConnection";
 
 /** The plan's refusal codes that choosing Claude explicitly lifts (the same list the server's `LIFTED_BY_CLAUDE` holds). */
 const LIFTED_BY_CLAUDE = ["NEEDS_YES", "NOT_APPROVED", "BOOKS_NOT_APPROVED", "UNSCORED"];
@@ -39,6 +40,9 @@ export function EngineBar({ documentId, isAdmin, onStarted }: {
     && ticked.every(id => (leaving ?? []).some(document => document.id === id));
   const canReview = local ? !ready?.refused : ready != null && !ready.refused && listKnown && selectionsReady;
   const contractLine = engine === "claude" && ready?.text_leaves === true && (leaving ?? []).some((d) => d.contract);
+  // Claude on this computer: shown when Claude is chosen, or when Automatic puts the AI review on Claude. Its own buttons only;
+  // the start below is unchanged (the line draws nothing when Claude through this computer is switched off)
+  const claudeAnswers = engine === "claude" || (engine === "automatic" && (ready?.parts ?? []).some((p) => p.name === "ai_review" && p.engine === "claude"));
 
   async function start(shown: string[], chosen: string[] = []) {
     if (!documentId) return;
@@ -79,6 +83,7 @@ export function EngineBar({ documentId, isAdmin, onStarted }: {
           </Button>
         ) : <span className="text-xs text-slateish-400">Only an administrator can start a review.</span>}
       </div>
+      {claudeAnswers && <div className="flex justify-end"><ClaudeConnection /></div>}
       {plan.state === "loading" && documentId && <p className="text-right text-xs text-slateish-400">Checking what this would do…</p>}
       {/* Automatic held this paper back for a reason the explicit choice of Claude lifts (not scored for Automatic, a contract, not approved):
           the way forward is ONE click, never a greyed-out button with no way out (first-time user, 19 Nov: the HAZOP plan) */}
