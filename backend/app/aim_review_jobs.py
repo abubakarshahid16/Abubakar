@@ -456,8 +456,11 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
     store = aim_review_store.DbChecklistStore(conn)
     # A run answered through MCP is barred from the Claude API too (no step of it can spend API credit; its own send gate is
     # asked by `host_model.gate_refusal`), and a checklist it writes is used for this run only, as on the local model.
-    apart = local or getattr(model, "engine", "") == model_socket_key_mcp()
-    with review_engine.barring() if apart else nullcontext(), _unloading(model):
+    host = getattr(model, "engine", "") == model_socket_key_mcp()
+    apart = local or host
+    from .aim_review import host_model
+
+    with review_engine.barring() if apart else nullcontext(), host_model.host_run() if host else nullcontext(), _unloading(model):
         return aim_review.run(
             conn,
             run_id=run_id,

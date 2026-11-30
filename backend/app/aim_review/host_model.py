@@ -23,6 +23,7 @@ No document text is logged here. A request file is never left behind by a finish
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import threading
@@ -55,6 +56,47 @@ def queue_dir(data_dir=None) -> Path:
 
         data_dir = settings.data_dir
     return Path(data_dir) / "mcp_host"
+
+
+#: True inside a run that the connected Claude app answers (`host_run`): the engine's own "may this book be sent" question
+#: (`engine.gate_checker`) is then asked through `gate_refusal`, because the run's API bar would answer "nothing is sent" for all.
+_HOST_RUN: contextvars.ContextVar[bool] = contextvars.ContextVar("aim_host_run", default=False)
+
+
+def in_host_run() -> bool:
+    return _HOST_RUN.get()
+
+
+@contextlib.contextmanager
+def host_run():
+    token = _HOST_RUN.set(True)
+    try:
+        yield
+    finally:
+        _HOST_RUN.reset(token)
+
+
+def book_gate():
+    """`engine.gate_checker`'s answer, `gate_ok(doc_id) -> None | refusal code`. On the local model nothing is sent, so every book
+    may be read. In a run the connected Claude app answers: the app's own send gate, asked with the run's API bar lifted in a copy
+    of the context (the bar would answer "nothing is sent" for every book, and the review would lose its rule books). Otherwise
+    the gate as it is (`claude_approved.refusal` for a prompt that carries that one book)."""
+    from app import claude_approved
+
+    from . import budget
+
+    if budget.is_local():
+        return lambda _doc_id: None
+
+    def gate_ok(doc_id: str) -> str | None:
+        if in_host_run():
+            r = gate_refusal([doc_id])
+        else:
+            with claude_approved.carrying([doc_id]):
+                r = claude_approved.refusal()
+        return None if r is None else r[0]
+
+    return gate_ok
 
 
 def gate_refusal(carries) -> tuple[str, str] | None:

@@ -202,18 +202,11 @@ def _models() -> tuple[str, str]:
 
 
 def gate_checker():
-    """`gate_ok(doc_id) -> None | refusal code`: what the send gate would say about a prompt that carries that one book."""
-    from app import claude_approved
+    """`gate_ok(doc_id) -> None | refusal code`: what the send gate would say about a prompt that carries that one book. On the local
+    model nothing is sent; in a run answered through MCP the same gate is asked with the API bar lifted (`host_model.book_gate`)."""
+    from .host_model import book_gate
 
-    if budget.is_local():  # nothing is sent on the local model
-        return lambda _doc_id: None
-
-    def gate_ok(doc_id: str) -> str | None:
-        with claude_approved.carrying([doc_id]):
-            r = claude_approved.refusal()
-        return None if r is None else r[0]
-
-    return gate_ok
+    return book_gate()
 
 
 def _stamp() -> str:

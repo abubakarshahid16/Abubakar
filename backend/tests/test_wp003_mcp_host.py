@@ -201,6 +201,10 @@ def test_a_whole_review_runs_through_the_app_with_the_connected_app_answering_an
     assert body["counts"]["points"] > 0
     calls = body.get("calls") or []
     assert calls and all(c.get("engine") == "claude_mcp" and not c.get("usd") for c in calls if c.get("model") != "code")
+    # the rule books on the list shown are carried: the run's API bar must not make the engine drop them (found on the first real
+    # trial, 30 Nov 2026: every book was dropped and the review ran on engineering knowledge alone)
+    assert body["books"], "no rule book was carried"
+    assert any(p.get("standard") for p in body["points"]), "no point rests on a held rule"
     assert _ledger_lines() == 0  # no Claude API spend line was written
     sheet = client.get(f"/api/reviews/papers/{paper}/general/sheet", headers=world["headers"])
     assert sheet.status_code == 200, sheet.text
