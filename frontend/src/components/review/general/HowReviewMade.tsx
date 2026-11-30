@@ -103,6 +103,7 @@ export function yoursLine(r: GeneralReview): string {
   if (sent.some((c) => !Array.isArray(c.lines))) return `Comments are written from these points and from the faults code found. ${joined}`;
   const inside = new Set(sent.flatMap((c) => c.lines ?? []));
   const yours = r.points.filter((p) => trustOf(p.shown_label) === "yours");
+  if (yours.length === 0) return "No point of this review is in this group.";
   const within = yours.filter((p) => inside.has(p.n)).length;
   const rest = yours.length - within;
   const first = `${within} of these ${plural(yours.length, "point")} ${within === 1 ? "is" : "are"} inside a comment or a point to confirm. ${joined}`;
@@ -145,7 +146,7 @@ export function sixSteps(review: GeneralReview): Step[] {
     { key: "named", title: "Named the paper", line: named || "What the paper is was not recorded", chip: named ? "Done" : "Not recorded" },
     {
       key: "books", title: "Picked the rule books",
-      line: `${review.books.length + (review.books_not_readable ?? 0)} used${missing > 0 ? `, ${missing} needed but not in the library` : ""}`,
+      line: `${review.books.length} used${review.books_not_readable ? `, and ${review.books_not_readable} you may not open` : ""}${missing > 0 ? `, ${missing} needed but not in the library` : ""}`,
       chip: missing > 0 ? "Not held" : "Done", chipWhy: missing > 0 ? `${plural(missing, "rule book")} this paper needs ${missing === 1 ? "is" : "are"} not in the library` : undefined,
     },
     {
@@ -503,7 +504,7 @@ export function HowReviewMade({ review, onOpenTab }: {
 
       <Tiles label="The numbers of this review" testId="how-numbers">
         <Tile name="Comments" number={review.counts.comments} label="on the Comments tab" onOpen={() => onOpenTab?.("comments")} />
-        {review.counts.confirmations != null && <Tile name="To confirm" number={review.counts.confirmations} label="points, not sent" onOpen={() => onOpenTab?.("confirm")} />}
+        {review.counts.confirmations != null && <Tile name="To confirm" number={review.counts.confirmations} label={review.counts.confirmation_lines != null ? `covering ${plural(review.counts.confirmation_lines, "point")}, not sent` : "not sent"} onOpen={() => onOpenTab?.("confirm")} />}
         {by["AI opinion: met"] != null && <Tile name="Met" number={by["AI opinion: met"]} label="the AI's view" onOpen={() => openChecks("ai_met")} />}
         {by["AI opinion: does not apply"] != null && <Tile name="Do not apply" number={by["AI opinion: does not apply"]} label="the AI's view, least trusted" onOpen={() => openChecks("dismissed")} />}
       </Tiles>

@@ -268,6 +268,16 @@ describe("H: How this review was made", () => {
     expect(steps[5].chip).toBe("Not recorded");
   });
 
+  it("the To confirm tile says what its number counts: confirmations, and the points they cover (30 Nov 2026)", () => {
+    const base = review();
+    const { unmount } = render(<HowReviewMade review={{ ...base, counts: { ...base.counts, confirmations: 4, confirmation_lines: 9 } }} />);
+    expect(screen.getByTestId("how-numbers")).toHaveTextContent("To confirm 4 covering 9 points, not sent");
+    unmount();
+    render(<HowReviewMade review={{ ...base, counts: { ...base.counts, confirmations: 4, confirmation_lines: undefined } }} />);
+    expect(screen.getByTestId("how-numbers")).toHaveTextContent("To confirm 4 not sent");
+    expect(screen.getByTestId("how-numbers")).not.toHaveTextContent("4 points");
+  });
+
   it("a review that recorded nothing says so and shows no zero", () => {
     render(<HowReviewMade review={review({
       identity: { kind: null, equipment_type: null, subject: null }, books: [], books_not_readable: 0, not_held: [],
