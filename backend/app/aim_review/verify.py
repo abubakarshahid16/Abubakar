@@ -286,11 +286,11 @@ _APPROX_WORDS = (
     r"in\s+the\s+order\s+of|of\s+the\s+order\s+of"
 )
 _APPROX_BEFORE = re.compile(
-    r"(?:\b(?:" + _APPROX_WORDS + r")\.?|[" + _APPROX_SIGNS + r"]|\+/-|\+-)\s*$",
+    r"(?:\b(?:" + _APPROX_WORDS + r")\.?\)?|[" + _APPROX_SIGNS + r"]|\+/-|\+-)\s*$",
     re.IGNORECASE,
 )
 _APPROX_AFTER = re.compile(
-    r"^\s*(?:\(?\s*(?:approx(?:imately)?|nom(?:inal)?|typ(?:ical)?)\b|["
+    r"^\s*(?:\(?\s*(?:approx(?:imately)?|nom(?:inal)?|typ(?:ical)?)\b(?!\.?\s*[-+]?\d)|["
     + _APPROX_SIGNS
     + r"]|\+/-|\+-)",
     re.IGNORECASE,
@@ -308,17 +308,15 @@ _BOUND_BEFORE = (
     (r"from|starting\s+(?:at|from)", ">="),
 )
 _PLUS_AFTER = re.compile(r"^\s*\+(?![\d/-])")
-#: Two numbers joined as a range ("10-30", "10 - 30", "10 to 30", "10...30", an en dash).
-#: The dashes and the ellipsis by code point: en dash, em dash, horizontal ellipsis.
-_RANGE_JOIN = re.compile(
-    r"\s*(?:[-"
-    + chr(0x2013)
-    + chr(0x2014)
-    + r"]|\.{2,3}|"
-    + chr(0x2026)
-    + r"|\bto\b)\s*",
-    re.IGNORECASE,
+#: Two numbers joined as a range ("10-30", "10 - 30", "10 to 30", "10...30", an en dash), and with the unit written on both
+#: ends ("10 bar to 30 bar"). The dashes and the ellipsis by code point: en dash, em dash, horizontal ellipsis.
+_JOIN = r"(?:[-" + chr(0x2013) + chr(0x2014) + r"]|\.{2,3}|" + chr(0x2026) + r"|\bto\b)"
+_RANGE_JOIN = re.compile(r"\s*" + _JOIN + r"\s*", re.IGNORECASE)
+_UNIT_WORD = r"[A-Za-z%" + chr(0x00B0) + chr(0x00B5) + r"][\w/%()" + chr(0x00B0) + r"]*"
+_UNIT_THEN_JOIN = re.compile(
+    r"\s?(?P<u>" + _UNIT_WORD + r")\s*" + _JOIN + r"\s*", re.IGNORECASE
 )
+_UNIT_AT = re.compile(r"\s?(" + _UNIT_WORD + r")")
 #: The inch mark straight after a number (2" is two inches): the straight mark, the double prime, the closing curly quote. A
 #: figure in quotation marks ("2", `rated "PN 16"`) or a fraction (1/2") is not inches.
 _INCH_MARKS = ('"', chr(0x2033), chr(0x201D))
@@ -344,21 +342,68 @@ def _approx(quote: str, start: int | None, ends: tuple[int, ...]) -> bool:
     return any(_APPROX_AFTER.match(quote[e:]) for e in ends if e is not None)
 
 
+#: A negation straight before a bound word, with an optional verb ("not below", "never exceeding", "shall not fall below").
+_NEGATED = re.compile(
+    r"\b(?:not|never|no)\s+(?:(?:be|been|fall|falls|drop|drops|go|goes|rise|rises|get|gets)\s+)?$",
+    re.IGNORECASE,
+)
+_NEGATION_WORD = re.compile(r"\b(?:not|never|nor|without|no)\b(?!\.)", re.IGNORECASE)
+#: The bound a negated bound word gives: "not above 25" is at most 25, "not below 15" at least 15. Any other: unread ("?").
+_FLIP = {">": "<=", "<": ">="}
+#: `_bound`'s answer for a negation code does not fully read ("not necessarily above", "never less than"): never compared.
+UNREAD_NEGATION = "?"
+
+
 def _bound(quote: str, start: int, ends: tuple[int, ...]) -> str | None:
-    """The bound the paper's own words put on the figure at `start` (`_BOUND_BEFORE`, or a "+" straight after it), else None."""
-    for words, op in _BOUND_BEFORE:
-        if re.search(r"\b(?:" + words + r")\s*$", quote[:start], re.IGNORECASE):
-            return op
-    return ">=" if any(_PLUS_AFTER.match(quote[e:]) for e in ends if e) else None
+    """The bound the paper's own words put on the figure at `start`: a bound word (`_BOUND_BEFORE`) or a "+" straight after it,
+    else None. A negation straight before the bound word flips it ("not below 15" is >= 15, "never exceeding 15" is <= 15,
+    `_FLIP`); a negation code does not fully read, near the comparison words or straight before the figure ("not necessarily
+    above 15", "never less than 15": the app's comparator words hold their negations whole, "not less than"), is
+    UNREAD_NEGATION, so the figure is never compared."""
+    from app import claims
+
+    before = quote[:start]
+    known = re.search(
+        r"(?:" + claims._COMPARATOR_RE + r")\s*(?:of\s+)?$", before, re.IGNORECASE
+    )
+    head, op = (before[: known.start()], "") if known else (before, None)
+    for words, b in () if known else _BOUND_BEFORE:
+        m = re.search(r"\b(?:" + words + r")\s*$", before, re.IGNORECASE)
+        if m:
+            head, op = before[: m.start()], b
+            break
+    if op is None:
+        if re.search(r"\b(?:not|never)\s*$", before, re.IGNORECASE):
+            return UNREAD_NEGATION
+        return ">=" if any(_PLUS_AFTER.match(quote[e:]) for e in ends if e) else None
+    if _NEGATED.search(head):
+        return _FLIP.get(op, UNREAD_NEGATION)
+    if _NEGATION_WORD.search(" ".join(head.split()[-3:])):
+        return UNREAD_NEGATION
+    return op or None
 
 
-def _range_end(quote: str, n, numbers) -> str:
-    """The other end when the number `n` is one end of a range in the quote ("10-30", "10 to 30"), else ""."""
+def _range_end(quote: str, n, numbers, unit: str = "") -> str:
+    """The other end when the number `n` is one end of a range in the quote ("10-30", "10 to 30"), else "". With the unit
+    written on both ends ("10 bar to 30 bar", "10 barg - 30 barg") only when every unit there is of the figure's quantity
+    (`unit`): "10 bar to 30 degC" is no range."""
+    from app import claims
+
     for x in numbers:
         if x is n or x.value is None:
             continue
-        a, b = (n.end, x.start) if x.start >= n.end else (x.end, n.start)
-        if a <= b and _RANGE_JOIN.fullmatch(quote, a, b):
+        after = x.start >= n.end
+        a, b = (n.end, x.start) if after else (x.end, n.start)
+        if a > b:
+            continue
+        if _RANGE_JOIN.fullmatch(quote, a, b):
+            return quote[x.start : x.end].strip()
+        m = _UNIT_THEN_JOIN.fullmatch(quote, a, b) if unit else None
+        if not m:
+            continue
+        other = _UNIT_AT.match(quote, x.end) if after else None
+        units = [m.group("u")] + ([other.group(1) if other else ""] if after else [])
+        if all(claims.same_quantity(u, unit) for u in units):
             return quote[x.start : x.end].strip()
     return ""
 
@@ -427,7 +472,7 @@ def _qualified(quote: str, n, numbers, figure: dict, end: int | None) -> dict:
         **figure,
         "approx": _approx(quote, n.start, ends),
         "bound": _bound(quote, n.start, ends),
-        "range": _range_end(quote, n, numbers),
+        "range": _range_end(quote, n, numbers, figure["unit"]),
     }
 
 

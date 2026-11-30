@@ -136,6 +136,7 @@ def decided(
 APPROXIMATE = "the figure is written as approximate (approx., about, nominal, typical, ~); code does not compare a value the quote does not state"
 UNIT_WORDS = "the figures are written in unit words code does not know, not the same on both sides; no conversion is guessed"
 RULE_NOT_EXACT = "the limit is written as approximate or as one end of a range; code does not compare against it"
+NEGATION = "the paper's words negate the figure in a way code does not fully read; code does not compare it"
 BOUND_AND_RANGE = (
     "the paper states a range together with a bound; code does not compare it"
 )
@@ -150,9 +151,10 @@ def compare_quoted(paper: dict, rule: dict, rule_quote: str = "") -> dict:
     ("30 HRB", "HRB: 30" against "22 HRC", "HRC max 22"; the same word on both sides is compared as written); a rule quote with
     more than one limit of that quantity (`several_limits`). A paper RANGE ("10-30 bar") is decided only when both ends give
     the same answer (`_range`); a paper BOUND ("> 20 bar", "above 15 bar", "up to 25 bar", "15 bar+", "max 30 bar") only when
-    every value it allows gives the same answer (`_bounded`). A field NAME holding "max" ("Max working pressure 30 bar") is a
+    every value it allows gives the same answer (`_bounded`); a negated bound word is read flipped ("not below 15" is >= 15),
+    and a negation code does not fully read is "cannot" (`verify._bound`). A field NAME holding "max" ("Max working pressure 30 bar") is a
     stated value, compared as written: the comparator words must stand right before (or right after) the number."""
-    from .verify import _cannot, compare
+    from .verify import UNREAD_NEGATION, _cannot, compare
 
     if paper.get("approx"):
         return _cannot(APPROXIMATE)
@@ -163,6 +165,8 @@ def compare_quoted(paper: dict, rule: dict, rule_quote: str = "") -> dict:
         return _cannot(UNIT_WORDS)
     if rule_quote and several_limits(rule_quote, rule):
         return _cannot(SEVERAL_LIMITS)
+    if paper.get("bound") == UNREAD_NEGATION:
+        return _cannot(NEGATION)
     pop = paper.get("op") or paper.get("bound")
     if paper.get("range"):
         return _range(paper, rule) if pop is None else _cannot(BOUND_AND_RANGE)

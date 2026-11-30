@@ -78,26 +78,15 @@ def test_d1_unknown_scales_are_never_compared_as_plain_numbers(line, pv, pu):
 
 
 def test_d1_a_bare_figure_against_a_unit_word_is_not_compared():
-    d = _decide(
-        "Hardness of the invented part: 30 at the face", HARD_MAX, "30", "", "22", "HRC"
-    )
+    d = _decide("Hardness of the invented part: 30 at the face", HARD_MAX, "30", "", "22", "HRC")  # fmt: skip
     assert d["label"] == "Question" and _result(d) == "cannot"
 
 
-@pytest.mark.parametrize(
-    "value, label", [("20", "Met"), ("25", "Not met"), ("22", "Met")]
-)
+@pytest.mark.parametrize("value, label", [("20", "Met"), ("25", "Not met"), ("22", "Met")])  # fmt: skip
 def test_d1_the_same_unknown_spelling_on_both_sides_is_still_compared_as_written(
     value, label
 ):
-    d = _decide(
-        f"Hardness of the invented part: {value} HRC at the face",
-        HARD_MAX,
-        value,
-        "HRC",
-        "22",
-        "HRC",
-    )
+    d = _decide(f"Hardness of the invented part: {value} HRC at the face", HARD_MAX, value, "HRC", "22", "HRC")  # fmt: skip
     assert d["label"] == label
     assert _result(d) in ("pass", "fail")
 
@@ -137,15 +126,7 @@ BAND = "The invented pressure shall be maximum 20 bar and minimum 10 bar."
     ],
 )
 def test_d2_a_rule_with_two_limits_never_passes_from_one_side(paper, rv, op):
-    d = _decide(
-        f"Working pressure of the invented item: {paper} bar",
-        BAND,
-        paper,
-        "bar",
-        rv,
-        "bar",
-        op,
-    )
+    d = _decide(f"Working pressure of the invented item: {paper} bar", BAND, paper, "bar", rv, "bar", op)  # fmt: skip
     assert d["label"] == "Question"
     assert _result(d) == "cannot"
     assert "more than one limit" in d["code"]
@@ -153,17 +134,13 @@ def test_d2_a_rule_with_two_limits_never_passes_from_one_side(paper, rv, op):
 
 def test_d2_a_two_limit_rule_written_after_the_numbers_is_also_seen():
     rule = "The invented pressure shall be 20 bar or less and 10 bar or more."
-    d = _decide(
-        "Working pressure of the invented item: 5 bar", rule, "5", "bar", "20", "bar"
-    )
+    d = _decide("Working pressure of the invented item: 5 bar", rule, "5", "bar", "20", "bar")  # fmt: skip
     assert d["label"] == "Question" and _result(d) == "cannot"
 
 
 def test_d2_one_limit_and_another_quantity_is_still_one_limit():
     rule = "The invented pressure shall not exceed 20 bar at a temperature of minimum 10 degC."
-    d = _decide(
-        "Working pressure of the invented item: 25 bar", rule, "25", "bar", "20", "bar"
-    )
+    d = _decide("Working pressure of the invented item: 25 bar", rule, "25", "bar", "20", "bar")  # fmt: skip
     assert d["label"] == "Not met" and _result(d) == "fail"
 
 
@@ -172,61 +149,29 @@ def test_d2_one_limit_and_another_quantity_is_still_one_limit():
 P_MAX = "The invented pressure shall not exceed 20 bar."
 
 
-@pytest.mark.parametrize(
-    "written", ["approx. 20", "about 20", "approximately 20", "~20", "ca. 20"]
-)
+@pytest.mark.parametrize("written", ["approx. 20", "about 20", "approximately 20", "~20", "ca. 20"])  # fmt: skip
 def test_d3_an_approximate_paper_figure_is_never_compared(written):
-    d = _decide(
-        f"Working pressure of the invented item: {written} bar",
-        P_MAX,
-        "20",
-        "bar",
-        "20",
-        "bar",
-    )
+    d = _decide(f"Working pressure of the invented item: {written} bar", P_MAX, "20", "bar", "20", "bar")  # fmt: skip
     assert d["label"] == "Question"
     assert _result(d) == "cannot"
     assert "approximate" in d["code"]
 
 
 def test_d3_a_paper_figure_above_a_maximum_can_never_pass():
-    d = _decide(
-        "Working pressure of the invented item: > 20 bar",
-        P_MAX,
-        "20",
-        "bar",
-        "20",
-        "bar",
-    )
+    d = _decide("Working pressure of the invented item: > 20 bar", P_MAX, "20", "bar", "20", "bar")  # fmt: skip
     assert d["label"] == "Not met" and _result(d) == "fail"
 
 
 def test_d3_a_paper_figure_below_a_bound_under_the_maximum_passes():
-    d = _decide(
-        "Working pressure of the invented item: < 10 bar",
-        P_MAX,
-        "10",
-        "bar",
-        "20",
-        "bar",
-    )
+    d = _decide("Working pressure of the invented item: < 10 bar", P_MAX, "10", "bar", "20", "bar")  # fmt: skip
     assert d["label"] == "Met" and _result(d) == "pass"
 
 
-@pytest.mark.parametrize(
-    "written, value", [("> 10", "10"), ("< 30", "30"), ("<= 20", "20")]
-)
+@pytest.mark.parametrize("written, value", [("> 10", "10"), ("< 30", "30"), ("<= 20", "20")])  # fmt: skip
 def test_d3_a_paper_bound_that_allows_values_on_both_sides_is_a_question(
     written, value
 ):
-    d = _decide(
-        f"Working pressure of the invented item: {written} bar",
-        P_MAX,
-        value,
-        "bar",
-        "20",
-        "bar",
-    )
+    d = _decide(f"Working pressure of the invented item: {written} bar", P_MAX, value, "bar", "20", "bar")  # fmt: skip
     if written == "<= 20":  # every value up to 20 is within a maximum of 20: sound
         assert d["label"] == "Met" and _result(d) == "pass"
         return
@@ -328,14 +273,7 @@ def test_c1_the_inch_mark_after_a_number_is_read_as_inches():
     assert under["label"] == "Met" and _result(under) == "pass"
 
 
-@pytest.mark.parametrize(
-    "quote",
-    [
-        'Invented class: "2" grade',
-        'Invented size: 1/2" bore',
-        'Invented size: 1-1/2" bore',
-    ],
-)
+@pytest.mark.parametrize("quote", ['Invented class: "2" grade', 'Invented size: 1/2" bore', 'Invented size: 1-1/2" bore'])  # fmt: skip
 def test_c1_a_quoted_number_or_a_fraction_is_never_read_as_whole_inches(quote):
     got = V.quoted_value("2", quote)
     assert got is None or got["unit"] != "in"
@@ -345,15 +283,7 @@ def test_c1_a_quoted_number_or_a_fraction_is_never_read_as_whole_inches(quote):
 
 
 def test_c2_a_question_code_could_not_compare_keeps_codes_reason():
-    d = _decide(
-        "Hardness of the invented part: 30 HRB at the face",
-        HARD_MAX,
-        "30",
-        "HRB",
-        "22",
-        "HRC",
-        label="Question",
-    )
+    d = _decide("Hardness of the invented part: 30 HRB at the face", HARD_MAX, "30", "HRB", "22", "HRC", label="Question")  # fmt: skip
     assert d["label"] == "Question"
     assert "code could not compare" in d["code"]
     assert "unit words" in d["code"]
@@ -361,29 +291,13 @@ def test_c2_a_question_code_could_not_compare_keeps_codes_reason():
 
 
 def test_c2_an_ai_opinion_whose_value_is_not_in_the_quote_keeps_the_reason():
-    d = _decide(
-        "Working pressure of the invented item: 12 bar",
-        P_MAX,
-        "15",
-        "bar",
-        "20",
-        "bar",
-        label="AI opinion",
-    )
+    d = _decide("Working pressure of the invented item: 12 bar", P_MAX, "15", "bar", "20", "bar", label="AI opinion")  # fmt: skip
     assert d["label"] == "AI opinion"
     assert "the paper value is not in the verified quote" in d["code"]
 
 
 def test_c2_a_question_code_could_decide_is_still_decided():
-    d = _decide(
-        "Working pressure of the invented item: 25 bar",
-        P_MAX,
-        "25",
-        "bar",
-        "20",
-        "bar",
-        label="Question",
-    )
+    d = _decide("Working pressure of the invented item: 25 bar", P_MAX, "25", "bar", "20", "bar", label="Question")  # fmt: skip
     assert d["label"] == "Not met" and _result(d) == "fail"
 
 
@@ -413,9 +327,7 @@ def test_sound_comparisons_keep_their_verdict(line, rule, pv, pu, rv, ru, op, la
 
 
 def test_a_missing_value_stays_a_question():
-    d = _decide(
-        "Working pressure of the invented item: TBA", P_MAX, "20", "bar", "20", "bar"
-    )
+    d = _decide("Working pressure of the invented item: TBA", P_MAX, "20", "bar", "20", "bar")  # fmt: skip
     assert d["label"] == "Question" and d["code_compare"] is None
 
 
@@ -439,11 +351,9 @@ def _q(d: dict) -> bool:
         "The invented pressure minimum 10 and maximum 20 bar.",
         "The invented pressure not less than 10, and not more than 20 bar.",
     ],
-)
+)  # fmt: skip
 def test_r1_a_bare_number_with_its_own_operator_counts_as_a_second_limit(rule):
-    d = _decide(
-        "Working pressure of the invented item: 5 bar", rule, "5", "bar", "20", "bar"
-    )
+    d = _decide("Working pressure of the invented item: 5 bar", rule, "5", "bar", "20", "bar")  # fmt: skip
     assert _q(d)
     assert "more than one limit" in d["code"]
 
@@ -463,31 +373,16 @@ def test_r1_a_bare_number_with_its_own_operator_counts_as_a_second_limit(rule):
         ("typical 15", "15", P_MAX, "<="),
         ("typically 15", "15", P_MAX, "<="),
     ],
-)
+)  # fmt: skip
 def test_r2_a_paper_comparator_word_is_never_read_as_an_exact_value(
     written, value, rule, op
 ):
-    d = _decide(
-        f"Working pressure of the invented item: {written} bar",
-        rule,
-        value,
-        "bar",
-        "20",
-        "bar",
-        op,
-    )
+    d = _decide(f"Working pressure of the invented item: {written} bar", rule, value, "bar", "20", "bar", op)  # fmt: skip
     assert _q(d)
 
 
 def test_r2_a_trailing_plus_is_a_lower_bound():
-    d = _decide(
-        "Working pressure of the invented item: 15 bar+",
-        P_MAX,
-        "15",
-        "bar",
-        "20",
-        "bar",
-    )
+    d = _decide("Working pressure of the invented item: 15 bar+", P_MAX, "15", "bar", "20", "bar")  # fmt: skip
     assert _q(d)
 
 
@@ -520,26 +415,14 @@ def test_r2_a_trailing_plus_is_a_lower_bound():
 def test_r2_a_paper_comparator_word_is_decided_when_sound_whatever_the_true_value(
     written, value, rule, op, label
 ):
-    d = _decide(
-        f"Working pressure of the invented item: {written} bar",
-        rule,
-        value,
-        "bar",
-        "20",
-        "bar",
-        op,
-    )
+    d = _decide(f"Working pressure of the invented item: {written} bar", rule, value, "bar", "20", "bar", op)  # fmt: skip
     assert d["label"] == label
 
 
 def test_r2_a_comparator_after_an_unknown_unit_word_is_read():
-    d = _decide(
-        "Hardness of the invented part: 15 HRC min", HARD_MAX, "15", "HRC", "22", "HRC"
-    )
+    d = _decide("Hardness of the invented part: 15 HRC min", HARD_MAX, "15", "HRC", "22", "HRC")  # fmt: skip
     assert _q(d)
-    sound = _decide(
-        "Hardness of the invented part: 25 HRC min", HARD_MAX, "25", "HRC", "22", "HRC"
-    )
+    sound = _decide("Hardness of the invented part: 25 HRC min", HARD_MAX, "25", "HRC", "22", "HRC")  # fmt: skip
     assert sound["label"] == "Not met"
 
 
@@ -569,7 +452,7 @@ def test_r2_a_count_with_minimum_after_its_word():
 HARD_BEFORE = "Hardness HRC max 22"
 
 
-@pytest.mark.parametrize("value", ["30", "20"])
+@pytest.mark.parametrize("value", ["30", "20"])  # fmt: skip
 def test_r3_different_scale_words_before_the_numbers_are_not_compared(value):
     d = _decide(f"Hardness HRB: {value}", HARD_BEFORE, value, "", "22", "")
     assert _q(d)
@@ -580,16 +463,10 @@ def test_r3_a_scale_word_before_against_a_unit_word_after():
     assert _q(_decide("Hardness HRB: 20", HARD_MAX, "20", "", "22", "HRC"))
 
 
-@pytest.mark.parametrize("value, label", [("20", "Met"), ("25", "Not met")])
+@pytest.mark.parametrize("value, label", [("20", "Met"), ("25", "Not met")])  # fmt: skip
 def test_r3_the_same_scale_word_before_and_after_is_compared(value, label):
-    assert (
-        _decide(f"Hardness HRC: {value}", HARD_BEFORE, value, "", "22", "")["label"]
-        == label
-    )
-    assert (
-        _decide(f"Hardness HRC: {value}", HARD_MAX, value, "", "22", "HRC")["label"]
-        == label
-    )
+    assert _decide(f"Hardness HRC: {value}", HARD_BEFORE, value, "", "22", "")["label"] == label  # fmt: skip
+    assert _decide(f"Hardness HRC: {value}", HARD_MAX, value, "", "22", "HRC")["label"] == label  # fmt: skip
 
 
 # ------------------------------------------------------------------ 4: one end of a paper range
@@ -603,35 +480,23 @@ def test_r3_the_same_scale_word_before_and_after_is_compared(value, label):
         ("10 - 30", "10"),
         ("10 to 30", "10"),
         ("10...30", "10"),
-        ("10" + chr(0x2013) + "30", "10"),
+        ("10" + chr(8211) + "30", "10"),
     ],
-)
+)  # fmt: skip
 def test_r4_one_end_of_a_range_is_never_compared_alone(written, value):
-    assert _q(
-        _decide(
-            f"Working pressure of the invented item: {written} bar",
-            P_MAX,
-            value,
-            "bar",
-            "20",
-            "bar",
-        )
-    )
+    assert _q(_decide(f"Working pressure of the invented item: {written} bar", P_MAX, value, "bar", "20", "bar"))  # fmt: skip
 
 
 @pytest.mark.parametrize(
     "written, value, label",
-    [("10-15", "10", "Met"), ("10-15", "15", "Met"), ("25-30", "25", "Not met")],
-)
+    [
+        ("10-15", "10", "Met"),
+        ("10-15", "15", "Met"),
+        ("25-30", "25", "Not met"),
+    ],
+)  # fmt: skip
 def test_r4_a_range_wholly_within_or_wholly_outside_is_decided(written, value, label):
-    d = _decide(
-        f"Working pressure of the invented item: {written} bar",
-        P_MAX,
-        value,
-        "bar",
-        "20",
-        "bar",
-    )
+    d = _decide(f"Working pressure of the invented item: {written} bar", P_MAX, value, "bar", "20", "bar")  # fmt: skip
     assert d["label"] == label
 
 
@@ -659,10 +524,7 @@ def _paper_pair(written: str, value: str) -> dict:
     return S._decide(it, j, paper, BOOKS, "")
 
 
-@pytest.mark.parametrize(
-    "written, value",
-    [("approx. 12", "12"), ("10-30", "10"), ("above 12", "12"), ("nominal 25", "25")],
-)
+@pytest.mark.parametrize("written, value", [("approx. 12", "12"), ("10-30", "10"), ("above 12", "12"), ("nominal 25", "25")])  # fmt: skip
 def test_r5_an_unsound_paper_pair_neither_holds_back_nor_writes_codes_sentence(
     written, value
 ):
@@ -674,10 +536,7 @@ def test_r5_an_unsound_paper_pair_neither_holds_back_nor_writes_codes_sentence(
 
 def test_r5_different_unknown_words_on_a_paper_pair_are_not_compared():
     line = "Allowed hardness of the invented item: 22 HRC"
-    paper = Paper(
-        paper_id="doc_pp",
-        pages={1: "Hardness of the invented valve: 30 HRB\n", 2: line + "\n"},
-    )
+    paper = Paper(paper_id="doc_pp", pages={1: "Hardness of the invented valve: 30 HRB\n", 2: line + "\n"})  # fmt: skip
     it = {"id": "C001", "book": "B01", "clause": "4.1", "source": S.HELD, "topic": "t", "kind": "limit",
           "rule_quote": "The invented hardness shall not exceed the allowed hardness of the invented item."}  # fmt: skip
     j = {"label": "Met", "quote": "Hardness of the invented valve: 30 HRB", "page": 1, "comment": "the model's words",
@@ -687,9 +546,7 @@ def test_r5_different_unknown_words_on_a_paper_pair_are_not_compared():
     assert _q(d) and d["comment"] == "the model's words"
 
 
-@pytest.mark.parametrize(
-    "written, value, result", [("12", "12", "pass"), ("25", "25", "fail")]
-)
+@pytest.mark.parametrize("written, value, result", [("12", "12", "pass"), ("25", "25", "fail")])  # fmt: skip
 def test_r5_a_sound_paper_pair_is_unchanged(written, value, result):
     d = _paper_pair(written, value)
     assert d["label"] == "AI opinion" and _result(d) == result
@@ -704,10 +561,7 @@ def test_r6_a_number_that_ends_a_quotation_is_not_inches():
         V.quoted_value("16", 'Invented flange rated "PN 16" by the vendor')["unit"]
         != "in"
     )
-    assert (
-        V.quoted_value("16", "Invented flange rated “PN 16” by the vendor")["unit"]
-        != "in"
-    )
+    assert V.quoted_value("16", "Invented flange rated “PN 16” by the vendor")["unit"] != "in"  # fmt: skip
 
 
 def test_r6_a_second_inch_mark_after_a_first_is_still_inches():
@@ -719,16 +573,7 @@ def test_r6_a_second_inch_mark_after_a_first_is_still_inches():
 
 def test_r7_a_paper_figure_labelled_max_above_a_maximum_is_a_question():
     # "max 30 bar": the value is at most 30, so it may still be within 20: never a Fail
-    assert _q(
-        _decide(
-            "Working pressure of the invented item: max 30 bar",
-            P_MAX,
-            "30",
-            "bar",
-            "20",
-            "bar",
-        )
-    )
+    assert _q(_decide("Working pressure of the invented item: max 30 bar", P_MAX, "30", "bar", "20", "bar"))  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -737,7 +582,7 @@ def test_r7_a_paper_figure_labelled_max_above_a_maximum_is_a_question():
         ("Max working pressure 30 bar", "30", "Not met"),
         ("Max working pressure: 15 bar", "15", "Met"),
     ],
-)
+)  # fmt: skip
 def test_r7_a_field_name_with_max_is_a_stated_value_and_compared(line, value, label):
     assert _decide(line, P_MAX, value, "bar", "20", "bar")["label"] == label
 
@@ -759,6 +604,94 @@ def test_r7_a_field_name_with_max_is_a_stated_value_and_compared(line, value, la
 )  # fmt: skip
 def test_r_sound_cases_keep_their_verdict(line, rule, pv, pu, rv, ru, op, label):
     assert _decide(line, rule, pv, pu, rv, ru, op)["label"] == label
+
+
+# ================================================================== round 3: negations, two-unit ranges, "nom."
+
+T_MIN = "The invented temperature shall be not less than -29 degC."
+
+
+@pytest.mark.parametrize(
+    "line, rule, pv, pu, rv, ru, op, label, bound",
+    [
+        ("Pressure not below 15 bar", P_MAX, "15", "bar", "20", "bar", "<=", "Question", ">= 15"),
+        ("Pressure never below 15 bar", P_MAX, "15", "bar", "20", "bar", "<=", "Question", ">= 15"),
+        ("Pressure not under 15 bar", P_MAX, "15", "bar", "20", "bar", "<=", "Question", ">= 15"),
+        ("Pressure not over 25 bar", P_MIN, "25", "bar", "20", "bar", ">=", "Question", "<= 25"),
+        ("Pressure not above 25 bar", P_MAX, "25", "bar", "20", "bar", "<=", "Question", "<= 25"),
+        ("Temperature not below -40 degC", T_MIN, "-40", "degC", "-29", "degC", ">=", "Question", ">= -40"),
+        # verdicts sound whatever the true value is, and the stored why states the true bound
+        ("Pressure not below 25 bar", P_MAX, "25", "bar", "20", "bar", "<=", "Not met", ">= 25"),
+        ("Pressure not over 15 bar", P_MIN, "15", "bar", "20", "bar", ">=", "Not met", "<= 15"),
+        ("Temperature not below -20 degC", T_MIN, "-20", "degC", "-29", "degC", ">=", "Met", ">= -20"),
+        ("Pressure never exceeding 15 bar", P_MAX, "15", "bar", "20", "bar", "<=", "Met", "<= 15"),
+        ("Pressure no more than 15 bar", P_MAX, "15", "bar", "20", "bar", "<=", "Met", "<= 15"),
+        ("Pressure no less than 25 bar", P_MAX, "25", "bar", "20", "bar", "<=", "Not met", ">= 25"),
+    ],
+)  # fmt: skip
+def test_r3_1_a_negation_flips_the_bound_and_the_why_states_it(
+    line, rule, pv, pu, rv, ru, op, label, bound
+):
+    d = _decide(line, rule, pv, pu, rv, ru, op)
+    assert d["label"] == label
+    if label == "Question":
+        assert _result(d) == "cannot"
+    assert f"({bound} " in d["code_compare"]["why"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    # each was a verdict on the bound word alone: above 25 -> Fail, less than 15 -> Pass, below 15 -> Pass
+    ["Pressure not necessarily above 25 bar", "Pressure never less than 15 bar", "Pressure not always below 15 bar"],
+)  # fmt: skip
+def test_r3_1_a_negation_code_does_not_fully_read_is_a_question(line):
+    value = "25" if "25" in line else "15"
+    assert _q(_decide(line, P_MAX, value, "bar", "20", "bar"))
+
+
+def test_r3_1_a_negated_paper_pair_never_holds_a_comment_back():
+    d = _paper_pair("not below 15", "15")
+    assert (
+        _q(d)
+        and "paper_compare_passed" not in d["code"]
+        and d["comment"] == "the model's words"
+    )
+
+
+@pytest.mark.parametrize(
+    "line, value",
+    [
+        ("Pressure 10 bar to 30 bar", "10"),
+        ("Pressure 10 bar - 30 bar", "10"),
+        ("Pressure 10 barg to 30 barg", "10"),
+        ("Pressure 10 bar to 30 bar", "30"),
+    ],
+)  # fmt: skip
+def test_r3_2_a_range_with_the_unit_on_both_ends_is_a_range(line, value):
+    unit = "barg" if "barg" in line else "bar"
+    assert _q(_decide(line, P_MAX, value, unit, "20", "bar"))
+
+
+@pytest.mark.parametrize("line, label", [("Pressure 10 bar to 15 bar", "Met"), ("Pressure 25 bar - 30 bar", "Not met")])  # fmt: skip
+def test_r3_2_a_two_unit_range_wholly_within_or_outside_is_decided(line, label):
+    value = line.split()[1]
+    assert _decide(line, P_MAX, value, "bar", "20", "bar")["label"] == label
+
+
+def test_r3_2_two_quantities_are_not_a_range():
+    d = _decide("Rated 10 bar to 30 degC", P_MAX, "10", "bar", "20", "bar")
+    assert d["label"] == "Met" and _result(d) == "pass"
+
+
+@pytest.mark.parametrize("line", ["Pressure (nom.) 18 bar", "Pressure nom. 18 bar"])  # fmt: skip
+def test_r3_3_nom_before_a_figure_is_approximate(line):
+    assert _q(_decide(line, P_MAX, "18", "bar", "20", "bar"))
+
+
+def test_r3_3_a_following_nominal_parenthetical_does_not_mark_the_limit():
+    rule = "The invented pressure shall not exceed 20 bar (nominal 18 bar)."
+    d = _decide("Working pressure of the invented item: 25 bar", rule, "25", "bar", "20", "bar")  # fmt: skip
+    assert d["label"] == "Not met" and _result(d) == "fail"
 
 
 def test_r_a_rule_value_missing_from_the_rule_quote_stays_a_question():
