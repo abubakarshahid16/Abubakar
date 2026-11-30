@@ -135,6 +135,21 @@ def classify(returncode: int | None, stdout: str, stderr: str) -> str:
     return "failure" if is_error else "normal"
 
 
+def ending_facts(stdout: str) -> str:
+    """How the host's session ended, as fixed fields only (never its words): "turns N, subtype S"; "" when it said nothing."""
+    for line in reversed((stdout or "").strip().splitlines()):
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            with contextlib.suppress(ValueError):
+                body = json.loads(line)
+                if isinstance(body, dict):
+                    turns = body.get("num_turns")
+                    subtype = str(body.get("subtype") or "")[:40]
+                    safe = subtype if subtype.replace("_", "").isalnum() else "other"
+                    return f"turns {turns if isinstance(turns, int) else '?'}, subtype {safe or 'none'}"
+    return ""
+
+
 def child_env(claude: str, base: dict | None = None) -> dict:
     """The host's environment: this one's, without the paid API's key and token, with the claude program's folder on PATH."""
     env = {
@@ -303,6 +318,11 @@ class Supervisor:
         code = self.proc.returncode if self.proc is not None else None
         ran = self.now() - self.started_at
         kind = classify(code, *self.output)
+        facts = ending_facts(self.output[0])
+        self.log(
+            f"{now_iso(self.now())} host ended: {kind}, exit code {code}, after {int(ran)} s"
+            + (f", {facts}" if facts else "")
+        )
         self.proc, self.reader, self.output = None, None, ("", "")
         if kind == "normal" and ran >= self.min_healthy:
             self.next_start_at = (
