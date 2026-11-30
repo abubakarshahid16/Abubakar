@@ -5,21 +5,63 @@ Where this file and the standing order disagree, the standing order wins, EXCEPT
 they change only with the owner's written approval on #692 and #1584. The earlier, longer text of this file is kept for history
 only, not as an instruction, in `docs/claude-md-old.md`. Lessons learned: `REVIEW.md`; read it before a review or a push.
 
-## Who builds: one principal builder (owner, 30 Nov 2026)
-This replaces the lead / builders A to H / two-checker team wherever an older file still names it. The binding privacy
-and safety rules below are untouched by it.
-- ONE principal builder session plans, builds and installs. It makes routine technical decisions itself. It still asks the
-  owner first for: money above the cap, a new kind of paper to Claude, deleting real data.
-- No extra permanent sessions, no new planning documents, no new coordination systems. Helpers are short, for one bounded
-  job, and end with it. The work is building, not planning; no new whole-app audit unless the owner orders one.
-- Finished work is never restarted. Existing work and open pull requests are kept.
-- Independent review before an install: ONE fresh reviewer (a new session that did not write the change) for a normal
-  change, TWO for a risky change. The reviewer's yes counts only for the exact commit it read.
-- Risky (the builder's reading, until the owner words it otherwise): anything that guards the key, sends papers out,
-  spends money, writes live data, decides a verdict, or touches sign-off, the contractor copy or who may read what.
-- A change is installed only after its tests, its review and the safety checks pass (verified backup, the install
-  routine, the walk of the live app afterwards).
-- After each round of work the builder reports the result to the planner, in plain words.
+## Permanent builder instructions (owner and master planner, 30 Nov 2026)
+These replace the lead / builders A to H / two-checker team wherever an older file still names it. The five binding privacy
+and safety rules below are untouched and always hold.
+
+ROLES
+- Owner: owns the product, the objectives and the money.
+- Master planner (an independent chat outside this repo): researches, plans, sets priorities and acceptance criteria.
+- Builder (the one principal Claude Code session): owns implementation, technical decisions, testing, integration and
+  installing. The builder is not another planner.
+- Second reviewer (an independent Claude chat): challenges plans and implementation.
+Workspace: `~/project/Abubakar` on the owner's Mac. Master plan: #805. Owner decisions: #1584.
+
+RULE PRECEDENCE
+1. The five binding privacy and safety rules in this file. 2. The newest authorized owner decision. 3. These builder
+instructions and Project Rules Version 4. 4. `REVIEW.md`. 5. Everything else (standing orders, PLAN ONE, older
+instructions) where it does not conflict.
+
+PRODUCT OBJECTIVES (target 4 Dec 2026; progress is never misstated to meet the date)
+1. Review any contractor document (datasheets, contracts, specifications, procedures, calculations, drawings, P&IDs,
+   pictures, unfamiliar kinds) against the relevant standards and contracts, and write a professional draft CRS.
+2. Receive TQ and CFC emails, read Word and PDF attachments, extract the questions, prepare verified answers from
+   project documents, and prepare replies for authorized sending.
+3. A Claude-like chat with controlled access to local databases, documents, drawings and pictures: answers,
+   recommendations, summaries of 10 to 20 documents together.
+4. Understand newly uploaded standards by itself (text, tables, figures, formulas) and use them in later reviews.
+5. Keep all 11 menus; easy for a non-technical manager.
+6. One common review method for Claude MCP, the Claude API, local models and other authorized AI providers.
+
+WORKING METHOD
+- One principal builder. At most three temporary helpers, for truly independent jobs, with no overlapping work. No
+  permanent planners, work leaders or coordination sessions. No new master plan. No repeated whole-app audit.
+- Only ONE local AI model run at a time on the Mac.
+- Check what exists before building; reuse it. General fixes only, never a patch for one document.
+- Write the technical tests against the planner's acceptance criteria before building.
+- A normal change needs one fresh independent reviewer; a risky change needs two. Risky includes verdict logic, live
+  data, external processing and money limits. A reviewer's yes counts only for the exact commit it read.
+- Install a finished fix once its tests, reviews and safety checks pass; then check it as a real user of the live app.
+- Go on to the next independent task without waiting. Update the existing status file after each finished or blocked task.
+- No needless reports and no repeated loading of context.
+
+ENGINEERING RULES
+- One Review button, one general review method. The obsolete review engine is not restored. The 35B model is not used.
+- Read the whole document and name its kind. Search the library; apply only the relevant standards and contract terms.
+- Write a checklist; a second reader challenges it. Judge the requirements that apply.
+- Code verifies quotations, clauses, numbers and units. Pass and Fail need a verified numerical comparison; any other AI
+  finding is qualified as such. A missing value is a Question.
+- A missing standard is disclosed and does not block a draft CRS. An unread page is never treated as the contractor's
+  omission. A failed AI step is disclosed and never raises confidence.
+- An applicable rule may be used before an engineer approved it, with its approval status disclosed.
+- An engineer's sign-off is mandatory before anything goes to the contractor.
+
+SAFETY AND OWNER APPROVAL
+- Never touch `backend/.env`; never read or print a credential file. A verified backup before a live-data change.
+- No confidential document content or client identifier in GitHub or in an outside report. All PDF work through pdf_guard.
+- No unauthorized email. No deletion of real data. Existing privacy controls stay.
+- Ask the owner only for: a new kind of client document going outside the Mac; raising a money cap; deleting real data;
+  anything irreversible. Every other routine technical decision is the builder's.
 
 ## The goal
 The app reviews any contractor document against the standards we hold and writes a comment sheet a senior engineer of the
@@ -160,6 +202,21 @@ contractor copy issued only after that sign-off. Until then every file is the te
    `claude_api` review routes check the two egress flags but not
    `REASONING_PROVIDER` (audit 2026-09-25 finding 1). Call graph:
    `docs/architecture-call-graph.md`.
+   CLAUDE THROUGH MCP (owner, 30 Nov 2026, in session chat with the builder; the owner writes it on #1584): "Any client
+   document under review, and the standards and contracts it needs, may go to Claude through MCP. This replaces every
+   'valve datasheet only' limit in this package and the older API-only wording in the rule file." How it is built: a general
+   review whose plan puts it on Claude may be answered by a Claude app connected to this computer's MCP server
+   (`aim_review/host_model.py`, `aim_review/host_queue.py`, `scripts/mcp_review_server.py`) instead of the Claude API, behind
+   `AIM_MCP_HOST_ENABLED` (off by default, the way-back switch of this one lane). It opens no socket (files in the data folder
+   and the server's own standard input and output) and makes no Claude API call (USD 0). The review is still started with the
+   one Review button: the list of documents is shown first and stored with the run, and a step's material is written only after
+   `claude_approved.refusal` says yes for the documents it carries (the block list, the list shown, contracts). The client's
+   register and every blocked file stay blocked on this route too (rule 3). Only a run whose stored plan puts the AI review on
+   Claude, and that nothing has barred, takes this route. The server's read and check tools give text only of documents on the
+   stored list of such a review while it is running, only with the switch on, and never for a Local only review (not even its
+   paper). A step's material is removed from disk as soon as the step is answered, failed or timed out; a waiting step of a
+   review that is no longer running is removed by the server and never handed over. Chat, technical queries and every other workflow keep their own lanes: MCP is not opened for
+   them until the engineering review trial has passed.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
    Never put a token in a URL. Keys live only in `backend/.env`.
 3. **The client's register PDF (`Engineering Deliverables.pdf`) is confidential.**

@@ -177,7 +177,11 @@ def compare(
         if pu and ru and pu != ru and not note
         else ""
     )
-    note = note or converted
+    note = "; ".join(
+        x
+        for x in (note or converted, _read_as_gauge(paper_value, pu, rule_value, ru))
+        if x
+    )
     why = f"{shown}: {'true' if ok else 'false'}" + (f" ({note})" if note else "")
     return {
         "result": "pass" if ok else "fail",
@@ -186,6 +190,26 @@ def compare(
         "rule": [rv, ru],
         **({"converted": converted} if converted else {}),
     }
+
+
+def _read_as_gauge(paper_value: str, pu: str, rule_value: str, ru: str) -> str:
+    """The app's unit code reads a pressure with no gauge or absolute mark as gauge when the other side is gauge (`claims`); the
+    stored reason says so ("150 psi has no gauge or absolute mark and was read as gauge"), never silently. "" otherwise."""
+    from app import claims
+
+    try:
+        p, r = (
+            claims.normalise(str(paper_value), pu),
+            claims.normalise(str(rule_value), ru),
+        )
+    except (TypeError, ValueError, AttributeError):
+        return ""
+    if p.dimension != "pressure" or r.dimension != "pressure":
+        return ""
+    if {p.reference, r.reference} != {"gauge", None}:
+        return ""
+    value, unit = (paper_value, pu) if p.reference is None else (rule_value, ru)
+    return f"{value} {unit} has no gauge or absolute mark and was read as gauge"
 
 
 def _converted(paper_value: str, pu: str, rule_value: str, ru: str) -> str:
@@ -244,43 +268,266 @@ def op_after(quote: str, end: int) -> str | None:
     return "<=" if (m.group("low") or m.group("max")) else ">="
 
 
-def _span_end(quote: str, raw_value: str, raw_unit: str) -> int | None:
-    """Where the number as written (with its unit) ends in the quote; None when it is not found as written."""
+def _span(quote: str, raw_value: str, raw_unit: str) -> tuple[int, int] | None:
+    """Where the number as written (with its unit) stands in the quote; None when it is not found as written."""
     pat = re.escape(str(raw_value)) + (
         r"\s?" + re.escape(str(raw_unit)) if raw_unit else ""
     )
     m = re.search(r"(?<![\w.,/])" + pat + r"(?![\w])", quote)
-    return m.end() if m else None
+    return m.span() if m else None
+
+
+#: An approximation written right before a figure ("approx. 20", "about 20", "nominal 25", "typical 15", "~20", "ca. 20",
+#: "+/- 2") or right after it ("20 bar approx.", "20 bar (typ.)", "20 +/- 2 bar"): the true value is not stated, so code never
+#: compares the figure. The signs, by code point: tilde, almost equal, tilde operator, plus-minus.
+_APPROX_SIGNS = "~" + chr(0x2248) + chr(0x223C) + chr(0x00B1)
+_APPROX_WORDS = (
+    r"approx(?:imately)?|about|around|circa|ca|roughly|nom(?:inal(?:ly)?)?|typ(?:ical(?:ly)?)?|estimated|"
+    r"in\s+the\s+order\s+of|of\s+the\s+order\s+of"
+)
+_APPROX_BEFORE = re.compile(
+    r"(?:\b(?:" + _APPROX_WORDS + r")\.?\)?|[" + _APPROX_SIGNS + r"]|\+/-|\+-)\s*$",
+    re.IGNORECASE,
+)
+_APPROX_AFTER = re.compile(
+    r"^\s*(?:\(?\s*(?:approx(?:imately)?|nom(?:inal)?|typ(?:ical)?)\b(?!\.?\s*[-+]?\d)|["
+    + _APPROX_SIGNS
+    + r"]|\+/-|\+-)",
+    re.IGNORECASE,
+)
+#: A paper's own bound written in words the rule vocabulary does not hold as a limit ("above 15 bar", "up to 25 bar", "from 10
+#: bar", "15 bar+"). Read on the PAPER side only (`code_numbers.compare_quoted`): in a rule such words name when a clause applies
+#: ("equipment above 85 dB(A) shall ..."), never a limit. Reading an exact value as a bound only ever loses a verdict.
+_BOUND_BEFORE = (
+    (
+        r"above|over|exceed(?:s|ing)?|in\s+excess\s+of|beyond|upwards\s+of|higher\s+than",
+        ">",
+    ),
+    (r"below|under|beneath|lower\s+than", "<"),
+    (r"up\s+to|until|as\s+much\s+as", "<="),
+    (r"from|starting\s+(?:at|from)", ">="),
+)
+_PLUS_AFTER = re.compile(r"^\s*\+(?![\d/-])")
+#: Two numbers joined as a range ("10-30", "10 - 30", "10 to 30", "10...30", an en dash), and with the unit written on both
+#: ends ("10 bar to 30 bar"). The dashes and the ellipsis by code point: en dash, em dash, horizontal ellipsis.
+_JOIN = r"(?:[-" + chr(0x2013) + chr(0x2014) + r"]|\.{2,3}|" + chr(0x2026) + r"|\bto\b)"
+_RANGE_JOIN = re.compile(r"\s*" + _JOIN + r"\s*", re.IGNORECASE)
+_UNIT_WORD = r"[A-Za-z%" + chr(0x00B0) + chr(0x00B5) + r"][\w/%()" + chr(0x00B0) + r"]*"
+_UNIT_THEN_JOIN = re.compile(
+    r"\s?(?P<u>" + _UNIT_WORD + r")\s*" + _JOIN + r"\s*", re.IGNORECASE
+)
+_UNIT_AT = re.compile(r"\s?(" + _UNIT_WORD + r")")
+#: The inch mark straight after a number (2" is two inches): the straight mark, the double prime, the closing curly quote. A
+#: figure in quotation marks ("2", `rated "PN 16"`) or a fraction (1/2") is not inches.
+_INCH_MARKS = ('"', chr(0x2033), chr(0x201D))
+_NOT_BEFORE_INCH = ('"', chr(0x201C), chr(0x201D), "/", "-", ".", ",")
+#: The word straight after a bare number: a unit word code does not know ("30 HRB") unless it is plain English.
+_WORD_AFTER = re.compile(r"^[ \t]?([A-Za-z][A-Za-z0-9]*)")
+#: A scale word in capitals straight before a bare number, after any comparator ("HRB: 30", "HRC max 22").
+_SCALE_BEFORE = re.compile(r"(?<![\w-])([A-Z][A-Z0-9]{1,5})\s*:?\s*$")
+# fmt: off
+_PLAIN_WORDS = frozenset({
+    "a", "an", "the", "at", "in", "on", "of", "to", "for", "per", "by", "and", "or", "nor", "is", "are", "was", "be",
+    "been", "shall", "must", "should", "will", "may", "with", "from", "as", "each", "than", "when", "where", "if",
+    "under", "over", "above", "below", "max", "min", "maximum", "minimum", "not", "no", "see", "note", "notes",
+    "approx", "approximately", "x", "times",
+})
+# fmt: on
+
+
+def _approx(quote: str, start: int | None, ends: tuple[int, ...]) -> bool:
+    """Is the figure at `start` (its number ending, and its unit ending, at `ends`) written as an approximation?"""
+    if start is not None and _APPROX_BEFORE.search(quote[:start]):
+        return True
+    return any(_APPROX_AFTER.match(quote[e:]) for e in ends if e is not None)
+
+
+#: A negation straight before a bound word, with an optional verb ("not below", "never exceeding", "shall not fall below").
+_NEGATED = re.compile(
+    r"\b(?:not|never|no)\s+(?:(?:be|been|fall|falls|drop|drops|go|goes|rise|rises|get|gets)\s+)?$",
+    re.IGNORECASE,
+)
+_NEGATION_WORD = re.compile(
+    r"\b(?:not|never|nor|neither|without|no|non)\b(?!\.)", re.IGNORECASE
+)
+#: A negation or a spelt sign code does not read: straight before the figure ("not 25", "minus 40") or just after it ("25 bar,
+#: not more", "15 bar or not less"). Fail closed: the figure is never compared.
+_UNREAD_BEFORE = re.compile(r"\b(?:not|never|minus)\s*$", re.IGNORECASE)
+_UNREAD_AFTER = re.compile(
+    r"^(?:\W*\w+){0,3}?\W*\b(?:not|never|nor|neither|no)\b(?!\.)", re.IGNORECASE
+)
+#: The bound a negated bound word gives: "not above 25" is at most 25, "not below 15" at least 15. Any other: unread ("?").
+_FLIP = {">": "<=", "<": ">="}
+#: `_bound`'s answer for a negation code does not fully read ("not necessarily above", "never less than"): never compared.
+UNREAD_NEGATION = "?"
+
+
+def _bound(quote: str, start: int, ends: tuple[int, ...]) -> str | None:
+    """The bound the paper's own words put on the figure at `start`: a bound word (`_BOUND_BEFORE`) or a "+" straight after it,
+    else None. A negation straight before the bound word flips it ("not below 15" is >= 15, "never exceeding 15" is <= 15,
+    `_FLIP`); a negation code does not fully read, near the comparison words or straight before the figure ("not necessarily
+    above 15", "never less than 15": the app's comparator words hold their negations whole, "not less than"), is
+    UNREAD_NEGATION, so the figure is never compared."""
+    from app import claims
+
+    before = quote[:start]
+    known = re.search(
+        r"(?:" + claims._COMPARATOR_RE + r")\s*(?:of\s+)?$", before, re.IGNORECASE
+    )
+    head, op = (before[: known.start()], "") if known else (before, None)
+    for words, b in () if known else _BOUND_BEFORE:
+        m = re.search(r"\b(?:" + words + r")\s*$", before, re.IGNORECASE)
+        if m:
+            head, op = before[: m.start()], b
+            break
+    if _UNREAD_BEFORE.search(before) or any(
+        _UNREAD_AFTER.match(quote[e:]) for e in ends if e
+    ):
+        return UNREAD_NEGATION
+    if op is None:
+        return ">=" if any(_PLUS_AFTER.match(quote[e:]) for e in ends if e) else None
+    if _NEGATED.search(head):
+        return _FLIP.get(op, UNREAD_NEGATION)
+    # any other negation in the words before, or one glued on ("non-exceeding", "neither above ... nor below ..."): unread
+    if _NEGATION_WORD.search(" ".join(head.split()[-3:])) or re.search(
+        r"\bnon-?\s*$", head, re.IGNORECASE
+    ):
+        return UNREAD_NEGATION
+    return op or None
+
+
+def _range_end(quote: str, n, numbers, unit: str = "") -> str:
+    """The other end when the number `n` is one end of a range in the quote ("10-30", "10 to 30"), else "". With the unit
+    written on both ends ("10 bar to 30 bar", "10 barg - 30 barg") only when every unit there is of the figure's quantity
+    (`unit`): "10 bar to 30 degC" is no range."""
+    from app import claims
+
+    for x in numbers:
+        if x is n or x.value is None:
+            continue
+        after = x.start >= n.end
+        a, b = (n.end, x.start) if after else (x.end, n.start)
+        if a > b:
+            continue
+        if _RANGE_JOIN.fullmatch(quote, a, b):
+            return quote[x.start : x.end].strip()
+        m = _UNIT_THEN_JOIN.fullmatch(quote, a, b) if unit else None
+        if not m:
+            continue
+        other = _UNIT_AT.match(quote, x.end) if after else None
+        units = [m.group("u")] + ([other.group(1) if other else ""] if after else [])
+        if all(claims.same_quantity(u, unit) for u in units):
+            # the ends are compared in the figure's own unit: ends written in different units of the quantity ("2.5 MPa to
+            # 1500 kPa") are a range code does not read (UNREAD_NEGATION's mark: never compared, no false range in the why)
+            same = all(u.casefold() == unit.casefold() for u in units if u)
+            return quote[x.start : x.end].strip() if same else UNREAD_NEGATION
+    return ""
+
+
+def _inch(quote: str, n) -> bool:
+    """An inch mark straight after the number `n`, not a closing quotation mark: a straight mark closes a quotation when an
+    odd number of straight marks not after a digit stand before the number; a curly one when an opening curly mark is open."""
+    mark, before = quote[n.end : n.end + 1], quote[: n.start]
+    if mark not in _INCH_MARKS or before[-1:] in _NOT_BEFORE_INCH:
+        return False
+    if mark == '"':
+        opened = [
+            i
+            for i, c in enumerate(before)
+            if c == '"' and not before[i - 1 : i].isdigit()
+        ]
+        return len(opened) % 2 == 0
+    return mark != chr(0x201D) or before.count(chr(0x201C)) <= before.count(chr(0x201D))
+
+
+def _scale_before(quote: str, start: int) -> str:
+    """A scale word in capitals straight before the bare number at `start` ("HRB: 30"), past a comparator ("HRC max 22")."""
+    from app import claims
+
+    before = re.sub(
+        r"(?:" + claims._COMPARATOR_RE + r")\s*(?:of\s+)?$",
+        "",
+        quote[:start],
+        flags=re.IGNORECASE,
+    )
+    m = _SCALE_BEFORE.search(before)
+    return m.group(1) if m and m.group(1).casefold() not in _PLAIN_WORDS else ""
+
+
+def _bare_number(quote: str, n, numbers) -> dict:
+    """A number with no unit the app's unit code reads: an inch mark straight after it is inches (2" is 2 in); else its unit
+    word is kept, the word straight after it ("30 HRB") or a scale word straight before it ("HRB: 30"), so two figures in
+    different such words are never compared as plain numbers. A comparator after the word ("15 HRC min") is read too."""
+    from app import claims
+
+    words = claims.comparator_ending(quote[: n.start]) or ""
+    inch = _inch(quote, n)
+    after = None if inch else _WORD_AFTER.match(quote[n.end :])
+    word = (
+        after.group(1)
+        if after and after.group(1).casefold() not in _PLAIN_WORDS
+        else ""
+    )
+    end = n.end + (1 if inch else after.end() if word else 0)
+    figure = {
+        "value": quote[n.start : n.end].strip(),
+        "unit": "in" if inch else "",
+        "op": _OP_OF.get(words) or op_after(quote, end),
+        "word": word or _scale_before(quote, n.start),
+    }
+    return _qualified(quote, n, numbers, figure, end)
+
+
+def _qualified(quote: str, n, numbers, figure: dict, end: int | None) -> dict:
+    """The figure with what its quote says around the number `n` (unit ending at `end`): "approx" (an approximation word or
+    sign), "bound" (the paper's own bound words, `_bound`), "range" (the other end of a range, `_range_end`)."""
+    if n is None:
+        return {**figure, "approx": False, "bound": None, "range": ""}
+    ends = (n.end, end)
+    return {
+        **figure,
+        "approx": _approx(quote, n.start, ends),
+        "bound": _bound(quote, n.start, ends),
+        "range": _range_end(quote, n, numbers, figure["unit"]),
+    }
 
 
 def quoted_value(value, quote: str) -> dict | None:
-    """The number `value` as the verified `quote` itself states it: {"value", "unit", "op"} read by code from the quote's own
-    words (`claims.extract_measurements` for a number with its unit, else `numparse.find_numbers` for a bare number; the operator
-    from the words before it, `claims.comparator_ending`, else the few words right after it, `op_after`). None when the quote does not state that number. Nothing is taken from
-    the model here: a code stamp rests only on what the quotes say."""
+    """The number `value` as the verified `quote` itself states it: {"value", "unit", "op", "word", "approx", "bound", "range"}
+    read by code from the quote's own words (`claims.extract_measurements` for a number with its unit, else
+    `numparse.find_numbers` for a bare number, `_bare_number`; the operator from the words before it, `claims.comparator_ending`,
+    else the few words right after it, `op_after`; the rest by `_qualified`). None when the quote does not state that number.
+    Nothing is taken from the model here: a code stamp rests only on what the quotes say."""
     from app import claims, numparse
 
     target = numparse.parse_value(str(value if value is not None else ""))
     if target is None or not quote:
         return None
+    numbers = numparse.find_numbers(quote)
     for m in claims.extract_measurements(quote):
         got = numparse.parse_value(str(m.raw_value))
         if got is not None and abs(got - target) < 1e-9:
-            end = _span_end(quote, m.raw_value, m.raw_unit or "")
-            return {
+            span = _span(quote, m.raw_value, m.raw_unit or "")
+            end = span[1] if span else None
+            n = next(
+                (
+                    x
+                    for x in numbers
+                    if x.value is not None and abs(x.value - got) < 1e-9
+                ),
+                None,
+            )
+            figure = {
                 "value": str(m.raw_value),
                 "unit": str(m.raw_unit or ""),
                 "op": _OP_OF.get(str(m.comparator or ""))
                 or (op_after(quote, end) if end is not None else None),
+                "word": "",
             }
-    for n in numparse.find_numbers(quote):
+            return _qualified(quote, n, numbers, figure, end)
+    for n in numbers:
         if n.value is not None and abs(n.value - target) < 1e-9 and n.sign != "-":
-            words = claims.comparator_ending(quote[: n.start]) or ""
-            return {
-                "value": quote[n.start : n.end].strip(),
-                "unit": "",
-                "op": _OP_OF.get(words) or op_after(quote, n.end),
-            }
+            return _bare_number(quote, n, numbers)
     return None
 
 

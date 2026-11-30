@@ -7,6 +7,8 @@ answer size -> the step's JSON answer, or `StepFailed` with a code). The method 
   * "claude": `engine.ClaudeModel`, the one approved Claude lane (`reader_transport`, `claude_spend`), as before;
   * "local": `local_model.LocalModel`, the local engine through `model_transport` only (Local only; nothing leaves this computer,
     USD 0);
+  * "claude_mcp": `host_model.HostModel`: a Claude app connected to this computer's MCP server answers the steps; no socket and
+    no API call here (files in the data folder), USD 0; the app's own send gate is asked before a step's material is written;
   * "openai_compatible": a SLOT ONLY. The owner has not approved any other vendor for document text (#1584), so it has no network
     code and no socket of its own: every call is refused with `NOT_APPROVED`, before anything is built or sent.
 
@@ -21,6 +23,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 CLAUDE, LOCAL, OPENAI_COMPATIBLE = "claude", "local", "openai_compatible"
+#: Claude answering through the MCP server on this computer (`host_model`): the vendor is Claude; no API call, USD 0.
+CLAUDE_MCP = "claude_mcp"
 
 NOT_APPROVED = (
     "not approved by the owner: no document text may go to this vendor (#1584)"
@@ -46,6 +50,13 @@ ADAPTERS = {
     ),
     LOCAL: Adapter(
         LOCAL, True, True, "the local model: nothing leaves this computer, USD 0"
+    ),
+    CLAUDE_MCP: Adapter(
+        CLAUDE_MCP,
+        True,
+        True,
+        "Claude through MCP: approved for the paper under review and the standards and contracts it needs (owner, 30 Nov 2026, "
+        "#1584); no Claude API call, USD 0",
     ),
     OPENAI_COMPATIBLE: Adapter(OPENAI_COMPATIBLE, False, False, NOT_APPROVED),
 }
@@ -80,7 +91,7 @@ class OpenAICompatibleModel:
         raise StepFailed(f"{step}: stop not_approved ({NOT_APPROVED})")
 
 
-def model_for_run(key: str, *, paper_tokens: int | None = None):
+def model_for_run(key: str, *, paper_tokens: int | None = None, run_id: str = ""):
     """The model object of a run on adapter `key`. A local run gets its window sized to the paper (`budget.for_paper`: the whole
     paper fits; never cut). Raises ValueError for an adapter that may not be chosen."""
     ok, words = selectable(key)
@@ -92,6 +103,10 @@ def model_for_run(key: str, *, paper_tokens: int | None = None):
         from .engine import ClaudeModel
 
         return ClaudeModel()
+    if key == CLAUDE_MCP:
+        from .host_model import HostModel
+
+        return HostModel(run_id=run_id)
     from .budget import LOCAL as BASE
     from .budget import for_paper
     from .local_model import LocalModel

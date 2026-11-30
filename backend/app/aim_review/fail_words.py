@@ -51,7 +51,11 @@ def _fails_comment(
     from app import blank_markers
 
     (pv, pu), (rv, ru) = code_cmp["paper"], code_cmp["rule"]
-    stated = f"{_num(pv)} {pu}".strip()
+    stated = f"{code_cmp.get('paper_op') or ''} {_num(pv)} {pu}".strip()  # "> 20 bar"
+    if code_cmp.get(
+        "paper_range"
+    ):  # both ends of the paper's range, as code compared them: "25 to 30 bar"
+        stated = f"{' to '.join(map(str, code_cmp['paper_range']))} {pu}".strip()
     rule = f"{_num(rv)} {ru}".strip() + (
         f" ({code_cmp['converted']})" if code_cmp.get("converted") else ""
     )
@@ -77,7 +81,7 @@ def _fails_comment(
     if firm:
         mixed = (
             " (gauge against absolute: the answer is the same for any atmospheric pressure)"
-            if "gauge" in str(code_cmp.get("why") or "")
+            if "gauge and absolute pressures" in str(code_cmp.get("why") or "")
             else ""
         )
         return f"{PROVEN_FAIL}: the stated {stated} {verb} the {rule} {noun} of {where}{mixed}; revise it to meet the rule."

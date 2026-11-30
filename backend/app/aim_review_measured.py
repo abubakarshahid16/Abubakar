@@ -184,10 +184,16 @@ def for_run(identity: dict | None) -> dict | None:
     found = _number((row or {}).get("found_mean"), top)
     if found is None:
         return _not_measured(label, target)
+    # THE CURRENT TARGET DECIDES (owner, 30 Nov 2026: 9 of 10; it was 7). A row keeps the target it was measured against (its own
+    # "target", else the table's "earlier_target") and the sentence says both: a score that met the earlier target and not the
+    # current one is "below target", never a pass.
+    against = _number(row.get("target"), top) or _number(_table().get("earlier_target"), top) or target
     verdict = AT_OR_ABOVE if found >= target else BELOW
+    short = lambda n: _fmt(n).rstrip("0").rstrip(".")  # noqa: E731
+    earlier = f"; measured when the target was {short(against)}" if against != target else ""
     sentence = (
-        f"Measured on {_copies_words(row)} of this kind{_when_words(row)}: {_fmt(found)} of {_fmt(top).rstrip('0').rstrip('.')} "
-        f"mistakes found (target {_fmt(target).rstrip('0').rstrip('.')}): {verdict}."
+        f"Measured on {_copies_words(row)} of this kind{_when_words(row)}: {_fmt(found)} of {short(top)} "
+        f"mistakes found (target {short(target)}{earlier}): {verdict}."
     )
     old = _number((row or {}).get("old_engine_mean"), top)
     if old is not None:
@@ -208,6 +214,7 @@ def for_run(identity: dict | None) -> dict | None:
         "kind_label": label,
         "found": found,
         "target": target,
+        "measured_against": against,
         "verdict": verdict,
         "sentence": sentence,
         "false_alarm": wrong,

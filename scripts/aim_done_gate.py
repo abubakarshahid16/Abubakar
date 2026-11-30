@@ -8,7 +8,7 @@
 
 report (DONE-MEANS "How every result is shown, below target included"): one table per paper, the same every run: copies A, B, C
   (found of 10 by code, chance hits, net, comments, WRONG n of N, the saved sheet's path) and the original (comments, sheet), then
-  the mean, the target 7.0, the old engine's number and false alarms as n of N, and ONE verdict word:
+  the mean, the target (9.0 now; 7.0 before 30 Nov 2026), the old engine's number and false alarms as n of N, and ONE verdict word:
   PASS; BELOW TARGET naming each missed check and the gap in numbers, never rounded in the method's favour ("valve: mean 6.66
   (20/3) of 10, target 7.0, short by 0.34"; "pump: 2 WRONG of 14 comments = 14.2%, limit 10%"); or NOT MEASURED naming the
   blocking step and the app's own sentence from the driver's run file ("valve-B: upload: HTTP 422 (<sentence>)"). Exit 0 only
@@ -21,7 +21,7 @@ switches (check 0): GET /api/reviews/method answers method "general", old_engine
   datasheet says method "general". HTTP to this machine only; the bearer token is read from a file and never printed.
 found (checks 1 and 2): reads the score command's output (the `--all` table, or one-copy reports). Per paper: each of copies
   A, B, C gives "found (proven by code)" minus its chance hits (the original paper's review against that copy's key); the mean of
-  the three must be >= 7.0. A copy with 0 comments, no row or no chance-hit count is NOT MEASURED. Then the new mean must be
+  the three must be >= the target (MIN_FOUND). A copy with 0 comments, no row or no chance-hit count is NOT MEASURED. Then the new mean must be
   strictly above the old engine's mean on the same paper (the copies the old engine was measured on; an old score with no chance
   count is taken as found, which can only raise the bar). An old review the app refused counts as 0 when its run file in
   --old-runs-dir says so, with the app's sentence.
@@ -44,7 +44,7 @@ import aim_app_score as driver
 
 PAPERS = driver.PAPERS
 SCORED_COPIES = ("A", "B", "C")
-MIN_FOUND = 7.0
+MIN_FOUND = 9.0  # the current target (owner, 30 Nov 2026); it was 7.0: an older report keeps the target printed in it
 MAX_WRONG_SHARE = (1, 10)  # at most 1 WRONG in 10 comments
 NM = "NOT MEASURED"
 MARKS = ("KEEP", "WEAK", "WRONG")

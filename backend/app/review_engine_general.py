@@ -63,6 +63,26 @@ def narrowed(choice: str, f: Facts) -> Facts:
     return f
 
 
+#: The AI review part's sentence when the connected Claude app answers through MCP (AIM_MCP_HOST_ENABLED).
+GENERAL_ON_CLAUDE_MCP = (
+    "the general review, answered by the Claude app connected to this computer (MCP): the listed documents leave this computer "
+    "for Claude; no Claude API cost"
+)
+
+
+def planned_on_mcp(conn, run_id: str | None) -> bool:
+    """True when the run's STORED plan put its AI review on the connected Claude app (its part carries the MCP sentence)."""
+    from .review_engine import stored
+
+    parts = ((stored(conn, run_id) or {}).get("plan") or {}).get("parts") or []
+    return any(
+        isinstance(p, dict)
+        and p.get("name") == AI_REVIEW
+        and p.get("why") == GENERAL_ON_CLAUDE_MCP
+        for p in parts
+    )
+
+
 def _general_blocker(f: Facts) -> tuple[str, str] | None:
     """`_ai_blocker` for the general review: every kind is taken, so KIND_UNKNOWN and KIND_NOT_OFFERED do not apply; every other
     blocker stands as written. An unknown kind is not scored: Automatic does not send it (UNSCORED), an explicit Claude does."""
@@ -70,14 +90,16 @@ def _general_blocker(f: Facts) -> tuple[str, str] | None:
         return "AI_OFF", "the AI review is switched off on this install"
     if f.is_contract and not f.contract_yes:
         return "NEEDS_YES", NEEDS_YES
-    if not (
+    # CLAUDE THROUGH MCP (owner, 30 Nov 2026): the connected Claude app answers, so the Claude API's own settings (provider, flags,
+    # key) and its money caps are not this run's questions. Every question about the PAPER and the BOOKS below stands unchanged.
+    if not f.mcp_host and not (
         f.provider == "claude" or (f.provider == "per_task" and f.agent_engine_claude)
     ):
         return (
             "CLAUDE_NOT_SET",
             "Claude is not switched on for the AI review on this install",
         )
-    if not f.lane_open:
+    if not f.mcp_host and not f.lane_open:
         return (
             "LANE_CLOSED",
             "the connection to Claude is closed on this install (flags or key)",
@@ -90,7 +112,7 @@ def _general_blocker(f: Facts) -> tuple[str, str] | None:
         return "BOOKS_NOT_APPROVED", "the rule books are not approved for Claude"
     if not f.scored_allowed:
         return "UNSCORED", UNKNOWN_CHOOSE if f.kind is None else unscored_choose_words()
-    if not f.caps_ok:
+    if not f.caps_ok and not f.mcp_host:
         return "CAPS", "the spending cap leaves no room today"
     return None
 
@@ -122,7 +144,14 @@ def decide_general(choice: str, f: Facts) -> Plan:
         return plan
     blocker = _general_blocker(f)
     if blocker is None:
-        plan.parts = [off, Part(AI_REVIEW, ON_CLAUDE, GENERAL_ON_CLAUDE)]
+        plan.parts = [
+            off,
+            Part(
+                AI_REVIEW,
+                ON_CLAUDE,
+                GENERAL_ON_CLAUDE_MCP if f.mcp_host else GENERAL_ON_CLAUDE,
+            ),
+        ]
         return plan
     code, words = blocker
     if (
@@ -146,6 +175,9 @@ def decide_general(choice: str, f: Facts) -> Plan:
 
 #: The cost basis the plan says for the general review (CONTRACT section 3).
 GENERAL_COST_BASIS = "at most {usd} for this review; a first review of a new type also writes its checklist"
+GENERAL_COST_MCP = (
+    "no Claude API cost: the Claude app connected to this computer answers (MCP)"
+)
 GENERAL_LEAVES = (
     "Text of this paper and of the listed rule books leaves this computer for Claude."
 )
@@ -258,6 +290,11 @@ def general_plan(
         "last_review_note": last_note if leaves else None,
         "exact": False,
     }
+    if (
+        leaves and facts.mcp_host
+    ):  # answered by the connected Claude app: no Claude API cost, so no cap is quoted as a cost
+        out["cost"] |= {"at_most_usd": 0.0, "by_part_at_most_usd": {"rule_check": None, "ai_review": 0.0},
+                        "basis": GENERAL_COST_MCP, "last_review_usd": None, "last_review_note": None}  # fmt: skip
     out["notes"] = _notes(plan, settings)
     if refusal := _recent_account_refusal(
         conn
@@ -277,8 +314,10 @@ def general_plan(
         out["sentence"] = (
             f"The general review runs on Claude. {GENERAL_LEAVES} {aim_review_gate.AI_MARK}."
         )
-        if leaves and (
-            pics := pictures.plan_block(conn, document_id)
+        if (
+            leaves
+            and not facts.mcp_host  # page pictures go through the Claude API only: an MCP run sends none (it is barred)
+            and (pics := pictures.plan_block(conn, document_id))
         ):  # switch on: the pages whose pictures leave
             out["page_pictures"], out["notes"] = pics, [*out["notes"], pics["sentence"]]
     return out

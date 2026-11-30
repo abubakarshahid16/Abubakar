@@ -1,7 +1,9 @@
 {
   "_about": "The general review's MEASURED score per paper kind (order 14, piece G). Read only by app/aim_review_measured.py and shown on the results page and in the Excel file. found_mean = planted mistakes found out of 'out_of' (10): found by code minus chance hits on the original, averaged over the planted copies. A row with found_mean null is a PLACEHOLDER: the page says 'has not been measured yet'. The lead fills in real numbers from the score files; never type a number here that no score file shows. Keys are the app's kind words (document_kinds.json); a datasheet may also have a row per equipment type under 'equipment_types'.",
   "out_of": 10,
-  "target": 7.0,
+  "target": 9.0,
+  "target_about": "The CURRENT target (owner, 30 Nov 2026): 9 of 10 found where the relevant rule is held. A row may carry its own \"target\": the target it was measured against. A measured row with none was measured against \"earlier_target\".",
+  "earlier_target": 7.0,
   "round_note": "update 6 round cut short: 3 of 5 kinds measured",
   "kinds": {
     "datasheet": {

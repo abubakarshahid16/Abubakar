@@ -89,6 +89,12 @@ def barring() -> Iterator[None]:
 # ----------------------------------------------------------------------------------------------- the facts
 
 
+def _mcp_host_on() -> bool:
+    from . import aim_review_gate
+
+    return aim_review_gate.mcp_host_on()
+
+
 @dataclass(frozen=True)
 class Facts:
     """Everything the resolver may look at. All plain values."""
@@ -110,6 +116,9 @@ class Facts:
     scored_allowed: bool = True  # kind scored, or the setting offers unscored kinds
     kind_scored: bool = True
     caps_ok: bool = True  # the USD caps leave room
+    #: AIM_MCP_HOST_ENABLED: a general review on Claude is answered by the Claude app connected through MCP, not by the Claude API
+    #: (no API setting, key or cap is needed for it; every other question of the plan stands)
+    mcp_host: bool = field(default_factory=lambda: _mcp_host_on())
     books_ok: bool = (
         True  # the rule books may go (approved or joining by the automatic route)
     )

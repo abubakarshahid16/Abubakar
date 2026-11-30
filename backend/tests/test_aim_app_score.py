@@ -32,6 +32,16 @@ def _load(name: str):
 driver = _load("aim_app_score")
 gate = _load("aim_done_gate")
 
+
+def test_the_default_target_of_a_new_evaluation_is_the_current_nine():
+    """Owner, 30 Nov 2026: a new evaluation uses 9 of 10 (it was 7). The cases below pin the arithmetic at the earlier 7."""
+    assert _load("aim_done_gate").MIN_FOUND == 9.0  # a fresh load: the fixture below sets 7 on the shared one
+
+
+@pytest.fixture(autouse=True)
+def _earlier_target(monkeypatch):
+    monkeypatch.setattr(gate, "MIN_FOUND", 7.0)
+
 TOKEN = "invented-test-token"
 
 

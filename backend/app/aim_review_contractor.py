@@ -51,6 +51,11 @@ HEADERS = (
 )
 REASON_REJECTED = "rejected by the engineer"
 REASON_NOT_COMMENT = "points that need no comment (met, not applicable, not judged)"
+#: THE POINTS IN NO COMMENT, UNDER REASONS THAT ARE TRUE (owner, 30 Nov 2026: every count says what it counts). The older lump
+#: "met, not applicable, not judged" also held questions the review kept back. Only what CODE compared is called met here: a point
+#: the review alone read as met, or set aside, is "no comment raised", never a statement to the contractor that the paper complies.
+REASON_MET_BY_CODE = "checked by calculation and within the limit"
+REASON_NO_COMMENT_RAISED = "with no comment raised by the review"
 REASON_REJECTED_BEFORE = "rejected before by an engineer on the same rule"
 #: What a contractor file must never carry: ids, the AI mark, model names, recorded code notes. A hit names the comment.
 INTERNAL = (
@@ -156,15 +161,37 @@ def counts_of(view: dict) -> dict:
     before = sum(
         len(c.get("lines") or [c["n"]]) for c in view.get("rejected_before") or []
     )
-    reasons = Counter(
-        {
-            REASON_REJECTED: covered - m,
-            REASON_REJECTED_BEFORE: before,
-            REASON_NOT_COMMENT: n - covered - before,
-        }
-    )
+    reasons = Counter({REASON_REJECTED: covered - m, REASON_REJECTED_BEFORE: before})
+    reasons.update(_no_comment_reasons(view, n - covered - before))
     return {"points": n, "in_file": m, "not_issued": n - m, "reasons": {k: v for k, v in reasons.items() if v},
             "comments": sum(1 for p, _ in mine if p == "comment"), "confirmations": sum(1 for p, _ in mine if p == "confirmation")}  # fmt: skip
+
+
+def _no_comment_reasons(view: dict, total: int) -> dict:
+    """The `total` points in no comment, under reasons that are true: the points code itself compared and passed, and the rest
+    (no comment raised). The parts always add up to `total` (M + K = N stays true): when the page's points cannot be told apart
+    point by point, the one older sentence is kept."""
+    from .aim_review_store import PASS_BY_CODE
+
+    inside = {
+        int(x)
+        for group in (
+            view.get("comments") or [],
+            view.get("confirmations") or [],
+            view.get("rejected_before") or [],
+        )
+        for c in group
+        for x in (c.get("lines") or [c["n"]])
+    }
+    out = Counter()
+    for p in view.get("points") or []:
+        if int(p.get("n") or 0) not in inside:
+            out[
+                REASON_MET_BY_CODE
+                if p.get("shown_label") == PASS_BY_CODE
+                else REASON_NO_COMMENT_RAISED
+            ] += 1
+    return dict(out) if sum(out.values()) == total else {REASON_NOT_COMMENT: total}
 
 
 def statement(counts: dict) -> str:
@@ -193,7 +220,10 @@ def build(
         ws, 1, 1, f"Comment sheet: signed off by {signed_by}, {signed_at[:10]}"
     ).font = Font(bold=True, size=13)
     lines = [("Review code", code), ("Points", statement(counts)),
-             ("Comments", f"{counts['comments']} comments" + (f" and {counts['confirmations']} to confirm" if counts["confirmations"] else ""))]  # fmt: skip
+             ("Comments", f"{counts['comments']} comments" + (f" and {counts['confirmations']} to confirm" if counts["confirmations"] else "")),
+             # a row can hold several points: the rows and the points are two counts, said together (owner, 30 Nov 2026)
+             ("Rows", f"{counts['comments'] + counts['confirmations']} rows in this file cover the {counts['in_file']} points:"
+                      " the column Places says how many points a row covers")]  # fmt: skip
     for r, (label, value) in enumerate(lines, 3):
         _put(ws, r, 1, label).font = Font(bold=True)
         _put(ws, r, 2, value)

@@ -271,10 +271,10 @@ describe("H: How this review was made", () => {
   it("the To confirm tile says what its number counts: confirmations, and the points they cover (30 Nov 2026)", () => {
     const base = review();
     const { unmount } = render(<HowReviewMade review={{ ...base, counts: { ...base.counts, confirmations: 4, confirmation_lines: 9 } }} />);
-    expect(screen.getByTestId("how-numbers")).toHaveTextContent("To confirm 4 covering 9 points, not sent");
+    expect(screen.getByTestId("how-numbers")).toHaveTextContent("To confirm 4 covering 9 points; issued only if you accept");
     unmount();
     render(<HowReviewMade review={{ ...base, counts: { ...base.counts, confirmations: 4, confirmation_lines: undefined } }} />);
-    expect(screen.getByTestId("how-numbers")).toHaveTextContent("To confirm 4 not sent");
+    expect(screen.getByTestId("how-numbers")).toHaveTextContent("To confirm 4 issued only if you accept");
     expect(screen.getByTestId("how-numbers")).not.toHaveTextContent("4 points");
   });
 

@@ -26,10 +26,12 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
   const todo = signoff.undecided_count;
   // EVERY COUNT SAYS WHAT IT COUNTS (rule 4; C's re-measure, 27 Nov 2026: "18 comments need your decision" beside "Comments (11)" — the 18
   // held 7 points to confirm, which are not comments). The server's own list says which part each one is; counted here, nothing decided.
+  // an entry of the server's list is one comment or one ITEM to confirm; an item can cover several points (30 Nov 2026: said as
+  // items, never as points)
   const todoComments = signoff.undecided.filter((u) => u.part === "comment").length;
   const todoConfirm = signoff.undecided.filter((u) => u.part === "confirmation").length;
   const todoWords = todoComments + todoConfirm === todo
-    ? [todoComments ? `${todoComments} comment${todoComments === 1 ? "" : "s"}` : "", todoConfirm ? `${todoConfirm} point${todoConfirm === 1 ? "" : "s"} to confirm` : ""].filter(Boolean).join(" and ")
+    ? [todoComments ? `${todoComments} comment${todoComments === 1 ? "" : "s"}` : "", todoConfirm ? `${todoConfirm} item${todoConfirm === 1 ? "" : "s"} to confirm` : ""].filter(Boolean).join(" and ")
     : `${todo} item${todo === 1 ? "" : "s"}`;
 
   async function acceptRest() {
