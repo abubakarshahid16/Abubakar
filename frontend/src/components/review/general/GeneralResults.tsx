@@ -84,7 +84,7 @@ export function verdict(review: GeneralReview, signoff: GeneralReview["signoff"]
     const comments = (signoff.undecided ?? []).filter((u) => u.part === "comment").length;
     if (todo > 0 && confirm > 0 && comments + confirm === todo) {
       const c = comments ? `${comments} comment${comments === 1 ? "" : "s"} and ` : "";
-      return `${c}${confirm} point${confirm === 1 ? "" : "s"} to confirm need${todo === 1 ? "s" : ""} your decision.`;
+      return `${c}${confirm} item${confirm === 1 ? "" : "s"} to confirm need${todo === 1 ? "s" : ""} your decision.`; // items: one can cover several points
     }
     if (todo > 0) return `${todo} comment${todo === 1 ? "" : "s"} need${todo === 1 ? "s" : ""} your decision.`;
     return "All comments are decided: ready to sign off.";

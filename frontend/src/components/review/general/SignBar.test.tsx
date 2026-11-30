@@ -40,8 +40,8 @@ describe("SignBar", () => {
       ...Array.from({ length: 7 }, (_, i) => ({ part: "confirmation" as const, n: i + 1, title: `P${i}` })),
     ];
     mount(status({ undecided_count: 18, undecided }));
-    expect(screen.getByTestId("sign-undecided")).toHaveTextContent("11 comments and 7 points to confirm still need your decision.");
-    expect(screen.getByRole("button", { name: "Accept the rest (11 comments and 7 points to confirm)" })).toBeTruthy();
+    expect(screen.getByTestId("sign-undecided")).toHaveTextContent("11 comments and 7 items to confirm still need your decision.");
+    expect(screen.getByRole("button", { name: "Accept the rest (11 comments and 7 items to confirm)" })).toBeTruthy();
   });
 
   it("a reader who is not a super user sees the sentence, no sign controls, no Accept the rest and no contractor download", () => {

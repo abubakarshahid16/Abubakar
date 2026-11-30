@@ -961,7 +961,7 @@ describe("12 the general review's results page (order 14)", () => {
     const results = await screen.findByTestId("general-results");
     fireEvent.click(screen.getByRole("tab", { name: "How this review was made" })); // E5: the counts are folded (answer first)
     expect(screen.getByTestId("general-counts")).toHaveTextContent("3 points were checked against");
-    expect(screen.getByTestId("how-numbers")).toHaveTextContent(/To confirm 1 (covering \d+ points?, )?not sent/);
+    expect(screen.getByTestId("how-numbers")).toHaveTextContent(/To confirm 1 (covering \d+ points?; )?issued only if you accept/);
     fireEvent.click(screen.getByRole("tab", { name: "To confirm (1)" }));
     const part = screen.getByTestId("general-confirmations");
     expect(within(part).getByText(/Points to confirm, not sent \(1\)/)).toBeInTheDocument();

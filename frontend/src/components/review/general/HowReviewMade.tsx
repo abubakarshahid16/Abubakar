@@ -504,7 +504,7 @@ export function HowReviewMade({ review, onOpenTab }: {
 
       <Tiles label="The numbers of this review" testId="how-numbers">
         <Tile name="Comments" number={review.counts.comments} label="on the Comments tab" onOpen={() => onOpenTab?.("comments")} />
-        {review.counts.confirmations != null && <Tile name="To confirm" number={review.counts.confirmations} label={review.counts.confirmation_lines != null ? `covering ${plural(review.counts.confirmation_lines, "point")}, not sent` : "not sent"} onOpen={() => onOpenTab?.("confirm")} />}
+        {review.counts.confirmations != null && <Tile name="To confirm" number={review.counts.confirmations} label={review.counts.confirmation_lines != null ? `covering ${plural(review.counts.confirmation_lines, "point")}; issued only if you accept` : "issued only if you accept"} onOpen={() => onOpenTab?.("confirm")} />}
         {by["AI opinion: met"] != null && <Tile name="Met" number={by["AI opinion: met"]} label="the AI's view" onOpen={() => openChecks("ai_met")} />}
         {by["AI opinion: does not apply"] != null && <Tile name="Do not apply" number={by["AI opinion: does not apply"]} label="the AI's view, least trusted" onOpen={() => openChecks("dismissed")} />}
       </Tiles>
