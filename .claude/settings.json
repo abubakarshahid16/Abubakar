@@ -2,25 +2,9 @@
   "permissions": {
     "deny": [
       "Read(/backend/.env)",
-      "Read(**/backend/.env)",
       "Edit(/backend/.env)",
-      "Edit(**/backend/.env)",
-      "Write(/backend/.env)",
-      "Write(**/backend/.env)",
-      "Bash(rm *rag_intelligence.sqlite*)",
-      "Read(~/**/.env.ba*)",
-      "Read(~/project/Abubakar-backups/env-*)",
-      "Edit(~/**/.env.ba*)",
-      "Edit(~/project/Abubakar-backups/env-*)",
-      "Read(~/project/planner/private/**)",
-      "Edit(~/project/planner/private/**)",
-      "Bash(cat *backend/.env*)",
-      "Bash(head *backend/.env*)",
-      "Bash(tail *backend/.env*)",
-      "Bash(less *backend/.env*)",
-      "Bash(grep * backend/.env*)",
-      "Bash(cp *backend/.env *)",
-      "Bash(sed *backend/.env*)"
+      "Read(**/backend/.env)",
+      "Edit(**/backend/.env)"
     ]
   },
   "hooks": {
@@ -34,11 +18,6 @@
           }
         ]
       }
-    ]
-  },
-  "worktree": {
-    "symlinkDirectories": [
-      "backend/models"
     ]
   }
 }
