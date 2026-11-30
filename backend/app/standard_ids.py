@@ -50,13 +50,27 @@ _DASHES = re.compile(r"[‐-―−]")
 #: A number ends here: no more digits, and no decimal point followed by a digit
 #: ("650.pdf" ends at 650; "16.5" does not end at 16).
 _END = r"(?!\d|\.\d)"
-_ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8,
-          "IX": 9, "X": 10, "XI": 11, "XII": 12}
+_ROMAN = {
+    "I": 1,
+    "II": 2,
+    "III": 3,
+    "IV": 4,
+    "V": 5,
+    "VI": 6,
+    "VII": 7,
+    "VIII": 8,
+    "IX": 9,
+    "X": 10,
+    "XI": 11,
+    "XII": 12,
+}
 
 #: "Part I", "Pt-1", "Pt 2", ", Part 1" after the number, or a bare "-1" / "-I".
 #: One or two digits only, so an edition year ("API 610-2010") is never a part.
-_PART = (r"(?:\s*,?\s*(?:PART|PT)\.?\s*-?\s*(?P<part>\d{1,2}|[IVX]{1,4})\b"
-         r"|-(?P<dpart>\d{1,2}|[IVX]{1,4})\b)?")
+_PART = (
+    r"(?:\s*,?\s*(?:PART|PT)\.?\s*-?\s*(?P<part>\d{1,2}|[IVX]{1,4})\b"
+    r"|-(?P<dpart>\d{1,2}|[IVX]{1,4})\b)?"
+)
 
 
 #: THE EDITABLE PART: which names are one standard, which body prefixes adopt
@@ -71,11 +85,15 @@ def vocabulary() -> dict:
     data = json.loads(VOCABULARY_PATH.read_text(encoding="utf-8"))
     return {
         "equivalent": [list(group) for group in data.get("equivalent") or []],
-        "body_aliases": {k.upper(): v.upper() for k, v in (data.get("body_aliases") or {}).items()},
+        "body_aliases": {
+            k.upper(): v.upper() for k, v in (data.get("body_aliases") or {}).items()
+        },
         "api_document_words": [w.upper() for w in data.get("api_document_words") or []],
         "citation_bodies": [b.upper() for b in data.get("citation_bodies") or []],
-        "class_designations": {k.upper(): [x.upper() for x in v]
-                               for k, v in (data.get("class_designations") or {}).items()},
+        "class_designations": {
+            k.upper(): [x.upper() for x in v]
+            for k, v in (data.get("class_designations") or {}).items()
+        },
     }
 
 
@@ -90,6 +108,7 @@ def reload_vocabulary() -> None:
 @dataclass(frozen=True)
 class StandardId:
     """A parsed standard identifier. `part` is a part or division number, or None."""
+
     family: str
     number: str
     part: str | None = None
@@ -100,12 +119,16 @@ class StandardId:
 
     def readings(self) -> tuple["StandardId", ...]:
         """This identifier, and its alternative reading when it has one."""
-        return (self,) if self.alt is None else (self, StandardId(self.family, self.alt))
+        return (
+            (self,) if self.alt is None else (self, StandardId(self.family, self.alt))
+        )
 
     @property
     def identity(self) -> tuple[str, str]:
         """(family, number), after the equivalences in the vocabulary file."""
-        return _equivalences().get((self.family, self.number), (self.family, self.number))
+        return _equivalences().get(
+            (self.family, self.number), (self.family, self.number)
+        )
 
     def key(self) -> str:
         """One stable comparison key, for de-duplicating and sorting."""
@@ -116,7 +139,9 @@ class StandardId:
         """The key WITHOUT the vocabulary's equivalences: two spellings of one
         identifier meet ("API 610", "API-610"), two equivalent standards do not
         ("NACE MR0175" and "ISO 15156" are both cited, so both are listed)."""
-        return f"{self.family} {self.number}" + (f" PART {self.part}" if self.part else "")
+        return f"{self.family} {self.number}" + (
+            f" PART {self.part}" if self.part else ""
+        )
 
 
 @lru_cache(maxsize=1)
@@ -163,7 +188,9 @@ def _asme_b(m: re.Match) -> StandardId:
 
 
 def _asme_section(m: re.Match) -> StandardId:
-    return StandardId("ASME BPVC", _arabic(m.group("sec")), _arabic(m.group("div") or m.group("ddiv")))
+    return StandardId(
+        "ASME BPVC", _arabic(m.group("sec")), _arabic(m.group("div") or m.group("ddiv"))
+    )
 
 
 def _iso(m: re.Match) -> StandardId:
@@ -171,7 +198,9 @@ def _iso(m: re.Match) -> StandardId:
 
 
 def _nace(m: re.Match) -> StandardId:
-    return StandardId("NACE", f"{m.group('series') or m.group('series_bare')}{m.group('num')}")
+    return StandardId(
+        "NACE", f"{m.group('series') or m.group('series_bare')}{m.group('num')}"
+    )
 
 
 def _saes(m: re.Match) -> StandardId:
@@ -190,20 +219,48 @@ def _specific() -> list[tuple[re.Pattern, object]]:
     no equivalence and no word list is written here (API's document words come
     from the vocabulary file). A number is read whole: it must not run on into
     more digits or a decimal point."""
-    api_words = "|".join(re.escape(w) for w in vocabulary()["api_document_words"]) or "(?!)"
+    api_words = (
+        "|".join(re.escape(w) for w in vocabulary()["api_document_words"]) or "(?!)"
+    )
     return [
-        (re.compile(r"\b(?P<cat>\d{2})[-\s]*SAMSS[-\s]*(?P<num>\d{1,4})(?!\d)"), _samss),
-        (re.compile(r"\bSAES[-\s]*(?P<letter>[A-Z])[-\s]*(?P<num>\d{1,4})(?!\d)"), _saes),
-        (re.compile(r"\b(?:NACE[-\s]*(?:STANDARD|STD\.?)?[-\s]*(?P<series>MR|TM|SP|RP)|(?P<series_bare>MR))"
-                    r"[-\s]?(?P<num>\d{4})(?!\d)"), _nace),
+        (
+            re.compile(r"\b(?P<cat>\d{2})[-\s]*SAMSS[-\s]*(?P<num>\d{1,4})(?!\d)"),
+            _samss,
+        ),
+        (
+            re.compile(r"\bSAES[-\s]*(?P<letter>[A-Z])[-\s]*(?P<num>\d{1,4})(?!\d)"),
+            _saes,
+        ),
+        (
+            re.compile(
+                r"\b(?:NACE[-\s]*(?:STANDARD|STD\.?)?[-\s]*(?P<series>MR|TM|SP|RP)|(?P<series_bare>MR))"
+                r"[-\s]?(?P<num>\d{4})(?!\d)"
+            ),
+            _nace,
+        ),
         (re.compile(r"\bISO[-\s]*(?P<num>\d{3,5})" + _END + _PART), _iso),
-        (re.compile(r"\b(?:ASME|ANSI)(?:\s*/\s*ANSI)?[-\s]*B[-\s]*(?P<num>\d{1,2}(?:(?:\.\d{1,3}){1,2}|[-_ ]\d{1,3}(?![\d.])))" + _END),
-         _asme_b),
-        (re.compile(r"\bASME[-\s]*(?:BPVC[-\s]*)?,?\s*(?:SEC(?:TION)?\.?[-\s]*)?"
-                    r"(?P<sec>XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)\b"
-                    r"(?:\s*,?\s*DIV(?:ISION)?\.?[-\s]*(?P<div>\d)\b|-(?P<ddiv>\d)\b)?"), _asme_section),
-        (re.compile(r"\bAPI[-\s]*(?:(?:" + api_words + r")\.?[-\s]*)?"
-                    r"(?P<num>\d{1,4}[A-Z]{0,2})" + _END + _PART), _api),
+        (
+            re.compile(
+                r"\b(?:ASME|ANSI)(?:\s*/\s*ANSI)?[-\s]*B[-\s]*(?P<num>\d{1,2}(?:(?:\.\d{1,3}){1,2}|[-_ ]\d{1,3}(?![\d.])))"
+                + _END
+            ),
+            _asme_b,
+        ),
+        (
+            re.compile(
+                r"\bASME[-\s]*(?:BPVC[-\s]*)?,?\s*(?:SEC(?:TION)?\.?[-\s]*)?"
+                r"(?P<sec>XII|XI|X|IX|VIII|VII|VI|V|IV|III|II|I)\b"
+                r"(?:\s*,?\s*DIV(?:ISION)?\.?[-\s]*(?P<div>\d)\b|-(?P<ddiv>\d)\b)?"
+            ),
+            _asme_section,
+        ),
+        (
+            re.compile(
+                r"\bAPI[-\s]*(?:(?:" + api_words + r")\.?[-\s]*)?"
+                r"(?P<num>\d{1,4}[A-Z]{0,2})" + _END + _PART
+            ),
+            _api,
+        ),
     ]
 
 
@@ -217,7 +274,8 @@ def _specific() -> list[tuple[re.Pattern, object]]:
 #: identifier, so a number later in a title is never taken.
 _GENERIC = re.compile(
     r"^\s*(?P<fam>[A-Z]{2,6}(?:/[A-Z]{2,6})?)(?P<series>(?:[-\s]*[A-Z]{1,4}(?=[-\s]*\d))?)[-\s]*"
-    r"(?P<num>\d{1,5}(?:\.\d{1,3})*[A-Z]?)" + _END + _PART)
+    r"(?P<num>\d{1,5}(?:\.\d{1,3})*[A-Z]?)" + _END + _PART
+)
 
 
 def _clean(text: str) -> str:
@@ -247,7 +305,11 @@ def parse_all(text: str) -> tuple[StandardId, ...]:
     if not found:
         m = _GENERIC.match(clean)
         if m:
-            family = m.group("fam") + (" " + re.sub(r"[-\s]", "", m.group("series")) if m.group("series").strip("- ") else "")
+            family = m.group("fam") + (
+                " " + re.sub(r"[-\s]", "", m.group("series"))
+                if m.group("series").strip("- ")
+                else ""
+            )
             # A national adoption is the adopted standard (BS EN 13445 = EN 13445):
             # the vocabulary file's body_aliases, never a list in code.
             family = vocabulary()["body_aliases"].get(family, family)
@@ -256,7 +318,11 @@ def parse_all(text: str) -> tuple[StandardId, ...]:
             # "ASME-B16-47" is read as B16 Part 47 by the part rule; the same
             # digits may equally be B16.47. Both readings are kept (`alt`).
             tail = _NUMBER_TAIL.match(clean, m.end("num"))
-            alt = (number + "." + ".".join(re.findall(r"\d+", tail.group(0)))) if tail else None
+            alt = (
+                (number + "." + ".".join(re.findall(r"\d+", tail.group(0))))
+                if tail
+                else None
+            )
             found.append((m.start(), StandardId(family, number, _part(m), alt)))
     return tuple(ident for _, ident in sorted(found, key=lambda pair: pair[0]))
 
@@ -282,8 +348,12 @@ def same_identifier(a: StandardId, b: StandardId) -> bool:
     """Same standard; a part or division must agree only when both state one.
     Each side's alternative reading is tried too ("ASME-B16-47" = "ASME B16.47");
     numbers are still whole, so API 65 is never API 650."""
-    return any(x.identity == y.identity and (x.part is None or y.part is None or x.part == y.part)
-               for x in a.readings() for y in b.readings())
+    return any(
+        x.identity == y.identity
+        and (x.part is None or y.part is None or x.part == y.part)
+        for x in a.readings()
+        for y in b.readings()
+    )
 
 
 def same_standard(cited: str, other: str) -> bool:
@@ -296,7 +366,9 @@ def same_standard(cited: str, other: str) -> bool:
 
 
 #: Families `_SPECIFIC` can find anywhere in running text.
-SPECIFIC_FAMILIES = frozenset({"API", "ASME B", "ASME BPVC", "ISO", "NACE", "SAES", "SAMSS"})
+SPECIFIC_FAMILIES = frozenset(
+    {"API", "ASME B", "ASME BPVC", "ISO", "NACE", "SAES", "SAMSS"}
+)
 
 
 def _token_pattern(identifier: str) -> re.Pattern | None:
@@ -367,7 +439,10 @@ def _short_api_is_a_quantity(text: str, m: re.Match) -> bool:
         return False
     word = nxt.group(1)
     from .claims import is_unit
+
     return word.lower() in _API_QUANTITY_WORDS or is_unit(word)
+
+
 _FOUR_DIGIT_YEAR_AFTER = re.compile(r"-\d{4}(?![\dA-Za-z])")
 #: One more level of part after a part: the "-1" of "IEC 60534-2-1".
 _SUB_PART = re.compile(r"-\d{1,2}(?![\dA-Za-z])")
@@ -396,11 +471,15 @@ _NOT_A_STANDARD_WORDS = frozenset({
 def company_family(identifier: str | None) -> str | None:
     """The family of a held company standard's identifier: its first word when the identifier is a FAMILY ... STD number
     ("XY-MECH-STD-102" -> "XY"); None for any other identifier."""
-    m = _COMPANY_STD.fullmatch(" ".join(_DASHES.sub("-", str(identifier or "")).upper().split()))
+    m = _COMPANY_STD.fullmatch(
+        " ".join(_DASHES.sub("-", str(identifier or "")).upper().split())
+    )
     return m.group("family") if m else None
 
 
-def company_citations(text: str, families: frozenset[str]) -> list[tuple[str, int, int]]:
+def company_citations(
+    text: str, families: frozenset[str]
+) -> list[tuple[str, int, int]]:
     """(name, start, end) of each company standard number the text cites whose FAMILY is in `families` (the families of the
     company standards the library holds, `company_family`), in reading order. A bare "STD" next to a size, schedule, material
     or maker word is never one; an unknown family is never one (it stays with the AI-read, quote-verified route)."""
@@ -408,17 +487,23 @@ def company_citations(text: str, families: frozenset[str]) -> list[tuple[str, in
     folded = _DASHES.sub("-", text)
     out: list[tuple[str, int, int]] = []
     pos = 0
-    for start in re.finditer(r"(?<![A-Za-z0-9-])[A-Z]", folded):  # never inside a dash-joined tag ("21-XY-STD-104-X")
+    for start in re.finditer(
+        r"(?<![A-Za-z0-9-])[A-Z]", folded
+    ):  # never inside a dash-joined tag ("21-XY-STD-104-X")
         if start.start() < pos:
             continue
         m = _COMPANY_STD.match(folded, start.start())
         if m is None or m.group("family") not in families:
             continue
         mid = set(re.findall(r"[A-Z0-9]+", m.group("mid")))
-        after = re.match(r"[- \t]+([A-Za-z]+)", folded[m.end():])  # the next word on the SAME line
-        if mid & _NOT_A_STANDARD_WORDS or (after and after.group(1).upper() in _NOT_A_STANDARD_AFTER):
+        after = re.match(
+            r"[- \t]+([A-Za-z]+)", folded[m.end() :]
+        )  # the next word on the SAME line
+        if mid & _NOT_A_STANDARD_WORDS or (
+            after and after.group(1).upper() in _NOT_A_STANDARD_AFTER
+        ):
             continue
-        out.append((" ".join(text[m.start():m.end()].split()), m.start(), m.end()))
+        out.append((" ".join(text[m.start() : m.end()].split()), m.start(), m.end()))
         pos = m.end()
     return out
 
@@ -429,16 +514,27 @@ def _citation_patterns() -> tuple[re.Pattern, list[re.Pattern]]:
     class-letter shapes for its `class_designations`. Bodies, never standards,
     and both from the editable file."""
     v = vocabulary()
-    bodies = sorted({b.upper() for b in v.get("citation_bodies") or []}, key=len, reverse=True)
+    bodies = sorted(
+        {b.upper() for b in v.get("citation_bodies") or []}, key=len, reverse=True
+    )
     alt = "|".join(re.escape(b) for b in bodies) or "(?!)"
     general = re.compile(
         r"(?P<body>(?:" + alt + r")(?:/(?:" + alt + r"))?)"
         r"(?P<series>(?:[-\s]+[A-Z]{1,4}(?=[-\s]*\d))?)[-\s]*"
-        r"(?P<num>\d{2,5}(?:\.\d{1,3})*[A-Z]?)" + _END + _PART_ANY_CASE
-        + r"(?P<year>:\d{4}(?!\d))?")
-    classes = [re.compile(re.escape(body.upper()) + r"[-\s]+(?:(?i:CLASS)[-\s]*)?(?:"
-                          + "|".join(re.escape(letter) for letter in letters) + r")\b")
-               for body, letters in (v.get("class_designations") or {}).items()]
+        r"(?P<num>\d{2,5}(?:\.\d{1,3})*[A-Z]?)"
+        + _END
+        + _PART_ANY_CASE
+        + r"(?P<year>:\d{4}(?!\d))?"
+    )
+    classes = [
+        re.compile(
+            re.escape(body.upper())
+            + r"[-\s]+(?:(?i:CLASS)[-\s]*)?(?:"
+            + "|".join(re.escape(letter) for letter in letters)
+            + r")\b"
+        )
+        for body, letters in (v.get("class_designations") or {}).items()
+    ]
     return general, classes
 
 
@@ -464,21 +560,31 @@ def _standalone(text: str, start: int, end: int) -> bool:
         after = text[end]
         if after.isalnum():
             return False
-        if after == "-" and end + 1 < len(text) and text[end + 1].isalnum() \
-                and not _FOUR_DIGIT_YEAR_AFTER.match(text, end):
+        if (
+            after == "-"
+            and end + 1 < len(text)
+            and text[end + 1].isalnum()
+            and not _FOUR_DIGIT_YEAR_AFTER.match(text, end)
+        ):
             return False
     return True
 
 
 def _strict_enough(build, m: re.Match, typed_question: bool = False) -> bool:
     if build is _api:
-        return bool((_API_IN_QUESTION if typed_question else _API_IN_TEXT).fullmatch(m.group("num")))
+        return bool(
+            (_API_IN_QUESTION if typed_question else _API_IN_TEXT).fullmatch(
+                m.group("num")
+            )
+        )
     if build in (_saes, _samss):
         return len(m.group("num")) >= 3
     return True
 
 
-def find_citations(text: str, *, typed_question: bool = False) -> list[tuple[str, int, int]]:
+def find_citations(
+    text: str, *, typed_question: bool = False
+) -> list[tuple[str, int, int]]:
     """Every standard identifier cited in running `text`: (spelling as printed,
     start, end), in reading order, never overlapping. The special shapes are
     read in any case; the general shape and class letters only for a body
@@ -494,7 +600,8 @@ def find_citations(text: str, *, typed_question: bool = False) -> list[tuple[str
     for pattern, build in _specific():
         for m in pattern.finditer(upper):
             if _strict_enough(build, m, typed_question) and not (
-                    typed_question and build is _api and _short_api_is_a_quantity(text, m)):
+                typed_question and build is _api and _short_api_is_a_quantity(text, m)
+            ):
                 found.append((m.start(), m.end()))
     general, classes = _citation_patterns()
     for pattern in [general, *classes]:

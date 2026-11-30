@@ -15,6 +15,7 @@ from . import (
     CONTRACTOR_FILLED,
     PAPER_COMPARE_PASSED,
     PROVISIONAL,
+    STATED_NOT_VERIFIED,
 )
 from . import code_numbers as CN
 from . import disciplines as D
@@ -702,6 +703,16 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
         label = "AI opinion" if label == "Not met" else "Does not apply"
         notes.append("not from a held standard: never Met or Not met")
     notes += met_unproven(j.get("label"), label, nums, deferred, code_cmp)
+    if (
+        label == "Question"
+        and quote
+        and page is None
+        and not deferred
+        and code_cmp is None
+    ):
+        notes.append(
+            STATED_NOT_VERIFIED
+        )  # the AI says the paper states it; code did not find the quote: the engineer's to check
     code_note = _code_note(notes, code_cmp, j.get("label"))
     return {
         **base,
