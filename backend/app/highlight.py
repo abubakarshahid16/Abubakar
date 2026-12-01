@@ -124,6 +124,23 @@ def locate(
     return [], None
 
 
+#: The chunk id a drawing tag's source carries: "drawing-tag:<page>:<tag>" (`chat_tools`, `drawing_tags`).
+TAG_CHUNK = "drawing-tag:"
+
+
+def for_tag(document_id: str, chunk_id: str) -> dict:
+    """The rectangles of a tag read on a drawing: where code read it on that page of the document's current file."""
+    from . import drawing_tags
+    from .db import connect
+
+    try:
+        page, tag = chunk_id[len(TAG_CHUNK):].split(":", 1)
+        rects = drawing_tags.rects_of(connect(), document_id, int(page), tag)
+    except ValueError:
+        rects = []
+    return {"rects": rects, "located": bool(rects), "note": None if rects else "the tag was not found on that page"}
+
+
 def for_chunk(document_id: str, chunk_id: str, question: str) -> dict:
     """Locate the answering span for a chunk, given the question.
 
@@ -136,6 +153,8 @@ def for_chunk(document_id: str, chunk_id: str, question: str) -> dict:
     from . import passages as passages_mod
     from .db import connect
 
+    if chunk_id.startswith(TAG_CHUNK):  # a tag found on a drawing (`drawing_tags`): its own stored rectangles, never a search
+        return for_tag(document_id, chunk_id)
     row = connect().execute(
         """SELECT c.text, c.page_start, d.stored_path
            FROM chunks c JOIN documents d ON d.id = c.document_id

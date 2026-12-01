@@ -18,6 +18,7 @@ Claude call, and it is charged the same way.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 
 from . import applicability, datasheets, standards, stored_paths
@@ -226,8 +227,11 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
         "text": h["text"], "score": h.get("score") or 0.0,
     } for h in hits]
     readings = picture_readings(scope, query=query)
-    note = f"{len(readings)} reading(s) of pictures, an AI's words to be checked" if readings else ""
-    return ToolRun("search_documents", input, "Searched your documents", True, sources + readings, note=note)
+    tags = drawing_tag_sources(query, scope)
+    notes = [f"{len(readings)} reading(s) of pictures, an AI's words to be checked" if readings else "",
+             f"{len(tags)} place(s) on drawings where a tag of the query stands, read from the text layer by code" if tags else ""]
+    return ToolRun("search_documents", input, "Searched your documents", True, sources + readings + tags,
+                   note="; ".join(n for n in notes if n))
 
 
 #: The most picture readings one search hands back (package 009: chat reads what was read from a paper's pictures).
@@ -243,6 +247,34 @@ def _reading_source(hit: dict) -> dict:
         "section": hit["label"], "text": f"{hit['label']} ({hit['status']})\n{hit['text']}", "score": float(hit.get("score") or 0.0),
         "origin": hit["origin"],
     }  # fmt: skip
+
+
+#: A word of a query that may be a tag on a drawing: letters and digits, with a hyphen or a size mark ("FIC-101", '6"-P-1001-A1A').
+_TAG_WORD = re.compile(r'(?<![\w"])(?:\d{1,2}(?:"|in)?-)?[A-Za-z]{1,4}-?\d{2,6}[A-Za-z]?(?:[-/][A-Za-z0-9]{1,8}){0,4}(?!\w)')
+MAX_TAG_PLACES = 6
+
+
+def drawing_tag_sources(query: str, allowed_document_ids: frozenset[str]) -> list[dict]:
+    """Where the tags a query names stand on the drawings the caller may read (`drawing_tags`): each place a source whose text says
+    the tag, its kind and where it was found, read from the drawing's own text layer by code (never an AI reading); its box is drawn
+    on the page (`highlight.for_tag`). Never stops the search: a fault gives nothing."""
+    from . import drawing_tags, highlight
+
+    if not drawing_tags.enabled():
+        return []
+    out: list[dict] = []
+    try:
+        conn = connect()
+        for word in dict.fromkeys(m.group(0) for m in _TAG_WORD.finditer(query or "")):
+            for hit in drawing_tags.find(conn, word, allowed_document_ids, limit=MAX_TAG_PLACES)["hits"]:
+                text = f"{hit['tag']} ({hit['kind']} tag) {drawing_tags.where_words(hit)}"
+                out.append({"chunk_id": f"{highlight.TAG_CHUNK}{hit['page_no']}:{hit['tag']}", "document_id": hit["document_id"],
+                            "filename": _filename(hit["document_id"]), "page_start": hit["page_no"], "page_end": hit["page_no"],
+                            "section": "tag on the drawing", "text": text, "score": 1.0, "highlight": [0, len(hit["tag"])]})  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - the tags are an extra; the search's own answer stands
+        log.info("chat tools: drawing tags not searched (%s)", type(exc).__name__)
+        return []
+    return out[:MAX_TAG_PLACES]
 
 
 def _filename(document_id: str) -> str:

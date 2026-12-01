@@ -174,6 +174,7 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_agent_enabled": False,
     "technical_query_agent_minutes": 15,
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
+    "drawing_tags_enabled": True,  # local only: tags on drawings read by code from the text layer; sends nothing out
     "search_holdout_policy": "normal",  # local only: which documents a benchmark keeps out of retrieval; sends nothing out
     "claude_host_task_timeout_seconds": 300,
     "anthropic_api_key": "",
