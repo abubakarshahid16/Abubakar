@@ -13,7 +13,8 @@ export interface TechnicalQuery {
   contractor_code?: string | null;
   /** Which engines may write a draft now; Claude with the plain reason when it cannot (no credit, switched off). */
   /** `via` "mcp": the Claude app connected to this computer writes the reply (no Claude API cost); `note` says so in words. */
-  draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null } } | null;
+  /** `look_minutes`: with nothing ticked, the Claude app first looks through the documents, up to this many minutes. */
+  draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null; look_minutes?: number | null } } | null;
   title_short?: string | null;
   /** 1 when the subject carried no TQ/CFC number: kept, and flagged for a person. */
   needs_person?: number | null;
@@ -217,6 +218,12 @@ export const technicalQueriesApi = {
   /** `engine: "claude"` sends only `documentIds` (the contract documents the engineer chose for this one query) and is refused while the server's draft engine is local. */
   generateDraft: (id: string, engine: "local" | "claude" = "local", documentIds: string[] = []): Promise<Result<TechnicalQuery>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/generate-draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ engine, document_ids: documentIds }) }),
+  /** Stop the Claude app's investigation of a query now: the reply is written from what it found (`technical_query_agent`). */
+  /** How far the Claude app's look-through of a query has got (counts only); `running` false when none runs. */
+  investigation: (id: string): Promise<Result<{ running: boolean; requests: number; sources: number; seconds: number }>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/investigation`),
+  stopInvestigation: (id: string): Promise<Result<{ stopped: boolean }>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/stop-investigation`, { method: "POST" }),
   /** A query entered by hand with its papers, so the feature works with no mailbox. */
   createByHand: (form: FormData): Promise<Result<{ item: TechnicalQuery; uploaded: number }>> =>
     request("/technical-queries/manual", { method: "POST", body: form }),

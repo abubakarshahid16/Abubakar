@@ -1589,82 +1589,11 @@ def prepare_evidence(
             if passage.get("document_id") in attachment_documents:
                 # A contractor's attachment is context, not an authority for any answer.
                 continue
-            # the quote is what stands VERBATIM on the passage's pages: the whole passage, else its longest verbatim run of words (a
-            # passage stored in another reading order than its page, a table or two columns, kept with the part that is on the page)
-            quote = _verbatim_quote(
-                conn,
-                passage["document_id"],
-                passage["page_start"],
-                passage["page_end"],
-                quote,
-            )
-            if not quote:
+            stored = store_found(conn, query_id, passage, terms=terms, found_for=found_for)
+            if stored is None:
                 continue
             listed += 1
-            import hashlib
-
-            sc = technical_query_match.score(terms, quote)
-            scores.append(sc)
-            # the clause holding the matched words wins over the clause the search named for the passage's start (review of evidence run 5: Q1)
-            locator = (  # a cited clause's passage is located at the cited clause
-                (passage.get("cited") and passage.get("locator")) or _matched_clause(conn, passage, quote, terms)
-                or passage.get("locator")
-                or _locator_of(conn, passage, quote, terms)
-            )
-            # never a bare "7.5" when its page names the clause (review of update 14)
-            locator = _titled(conn, passage, locator)
-            quote_hash = hashlib.sha256(quote.encode()).hexdigest()
-            known = conn.execute(
-                "SELECT id,supersession_state FROM query_evidence WHERE query_id=? "
-                "AND document_id=? AND quote_hash=? AND page_start IS ? AND page_end IS ?",
-                (
-                    query_id,
-                    passage["document_id"],
-                    quote_hash,
-                    passage.get("page_start"),
-                    passage.get("page_end"),
-                ),
-            ).fetchone()
-            if known:
-                # Preparing again must not stack up copies of the same passage, but the
-                # source's standing may have changed since the row was made: a newly
-                # superseded source is always recorded; "unknown" becomes "current" once
-                # an engineer has confirmed the document. Nothing else is overwritten.
-                standing = _source_supersession(conn, passage["document_id"])
-                if standing == "superseded" or (
-                    known["supersession_state"] == "unknown" and standing == "current"
-                ):
-                    conn.execute(
-                        "UPDATE query_evidence SET supersession_state=? WHERE id=?",
-                        (standing, known["id"]),
-                    )
-                conn.execute(  # the match for THIS question and a locator when there was none; never an overwrite of a locator
-                    "UPDATE query_evidence SET match_count=?,match_terms=?,match_ok=?,rank_score=?,locator=COALESCE(locator,?),found_for=?,item_no=? WHERE id=?",
-                    (sc["count"], sc["terms"], int(sc["matches"]), passage.get("rerank_score"), locator, found_for, passage.get("item"), known["id"]),
-                )
-                continue
-            evidence_id = str(uuid.uuid4())
-            conn.execute(
-                "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at,match_count,match_terms,match_ok,rank_score,found_for,item_no) VALUES (?,?,?,?,?,?,?,?,'proposed',?,?,?,?,?,?,?,?)",
-                (
-                    evidence_id,
-                    query_id,
-                    passage["document_id"],
-                    passage.get("page_start"),
-                    passage.get("page_end"),
-                    locator,
-                    quote,
-                    quote_hash,
-                    _source_supersession(conn, passage["document_id"]),
-                    now(),
-                    sc["count"],
-                    sc["terms"],
-                    int(sc["matches"]),
-                    passage.get("rerank_score"),
-                    found_for,
-                    passage.get("item"),
-                ),
-            )
+            scores.append(stored["score"])
         coverage.update(technical_query_match.coverage_of(terms, scores))  # counts, as information only
         note = technical_query_contracts.floor_note(hits, listed)
         coverage["line"] = (coverage.get("line") or "") + note
@@ -1679,6 +1608,74 @@ def prepare_evidence(
             f"passages={len(hits)}; {coverage['line']}",
         )
     return get(query_id, user_id, is_admin, unrestricted)
+
+
+def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str], found_for: str | None,
+                refresh: bool = True) -> dict[str, Any] | None:  # fmt: skip
+    """Keep one FOUND passage as a proposed source of the query (the evidence job, and the investigation through the connected Claude
+    app: `technical_query_agent`): its quote is what stands VERBATIM on its pages (the whole passage, else its longest verbatim run of
+    words), located at the clause holding the matched words; a passage already kept for this query is updated, never copied.
+    `refresh=False` (the investigation) leaves a passage already kept for the query exactly as it is (its score, item, wording).
+    Returns {"evidence_id", "score", "quote"}, or None when nothing of it stands on its pages. The caller checks read access."""
+    import hashlib
+
+    from . import technical_query_match
+
+    quote = _verbatim_quote(conn, passage["document_id"], passage["page_start"], passage["page_end"], (passage.get("text") or "").strip())
+    if not quote:
+        return None
+    sc = technical_query_match.score(terms, quote)
+    # the clause holding the matched words wins over the clause the search named for the passage's start (review of evidence run 5: Q1)
+    locator = (  # a cited clause's passage is located at the cited clause
+        (passage.get("cited") and passage.get("locator")) or _matched_clause(conn, passage, quote, terms)
+        or passage.get("locator")
+        or _locator_of(conn, passage, quote, terms)
+    )
+    locator = _titled(conn, passage, locator)  # never a bare "7.5" when its page names the clause (review of update 14)
+    quote_hash = hashlib.sha256(quote.encode()).hexdigest()
+    with _STORE_LOCK:  # two runs storing the same passage at once store it once (review A of b6afb313)
+        return _store_row(conn, query_id, passage, quote, quote_hash, sc, locator, found_for, refresh)
+
+
+#: One writer at a time decides "known or new" for a found passage, so the same passage is never inserted twice.
+_STORE_LOCK = __import__("threading").Lock()
+
+
+def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_hash: str, sc: dict, locator, found_for, refresh: bool):
+    known = conn.execute(
+        "SELECT id,supersession_state FROM query_evidence WHERE query_id=? AND document_id=? AND quote_hash=? AND page_start IS ? "
+        "AND page_end IS ?",
+        (query_id, passage["document_id"], quote_hash, passage.get("page_start"), passage.get("page_end")),
+    ).fetchone()
+    if known and not refresh:
+        return {"evidence_id": known["id"], "score": sc, "quote": quote}
+    if known:
+        # Preparing again must not stack up copies of the same passage, but the source's standing may have changed since the row was
+        # made: a newly superseded source is always recorded; "unknown" becomes "current" once an engineer has confirmed the document.
+        standing = _source_supersession(conn, passage["document_id"])
+        if standing == "superseded" or (known["supersession_state"] == "unknown" and standing == "current"):
+            conn.execute("UPDATE query_evidence SET supersession_state=? WHERE id=?", (standing, known["id"]))
+        conn.execute(  # the match for THIS question and a locator when there was none; never an overwrite of a locator
+            "UPDATE query_evidence SET match_count=?,match_terms=?,match_ok=?,rank_score=?,locator=COALESCE(locator,?),found_for=?,item_no=? WHERE id=?",
+            (sc["count"], sc["terms"], int(sc["matches"]), passage.get("rerank_score"), locator, found_for, passage.get("item"), known["id"]),
+        )
+        return {"evidence_id": known["id"], "score": sc, "quote": quote}
+    evidence_id = str(uuid.uuid4())
+    inserted = conn.execute(  # one statement that inserts only when no row of this passage exists yet (never a second copy)
+        "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at,match_count,match_terms,match_ok,rank_score,found_for,item_no) "
+        "SELECT ?,?,?,?,?,?,?,?,'proposed',?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM query_evidence WHERE query_id=? AND document_id=? "
+        "AND quote_hash=? AND page_start IS ? AND page_end IS ?)",
+        (evidence_id, query_id, passage["document_id"], passage.get("page_start"), passage.get("page_end"), locator, quote, quote_hash,
+         _source_supersession(conn, passage["document_id"]), now(), sc["count"], sc["terms"], int(sc["matches"]),
+         passage.get("rerank_score"), found_for, passage.get("item"),
+         query_id, passage["document_id"], quote_hash, passage.get("page_start"), passage.get("page_end")),
+    ).rowcount  # fmt: skip
+    if not inserted:
+        row = conn.execute("SELECT id FROM query_evidence WHERE query_id=? AND document_id=? AND quote_hash=? AND page_start IS ? "
+                           "AND page_end IS ?", (query_id, passage["document_id"], quote_hash, passage.get("page_start"),
+                                                 passage.get("page_end"))).fetchone()  # fmt: skip
+        evidence_id = row["id"]
+    return {"evidence_id": evidence_id, "score": sc, "quote": quote}
 
 
 def add_draft(

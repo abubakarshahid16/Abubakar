@@ -11,6 +11,7 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { Button, ButtonLink, Card, Fold, LinkButton, StatusChip } from "../components/kit/Kit";
+import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { splitMarks } from "./technicalQueryReadable";
 import { attachmentsRead, importDoneWords, isInlinePicture, notReadWhy, peopleLine, prepareAllWords, proposalNoteWords, type PrepareAll } from "../api/technicalQueries";
@@ -764,6 +765,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             <div className="mt-2">
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.generateDraft(selected.id, engine, engine === "claude" ? claudeDocs : []))}>Write the reply again</Button>
               <p className="mt-1 text-xs text-slateish-400">The AI chosen above writes a new reply. It replaces the one above.</p>
+              {engine === "claude" && selected.draft_engines?.claude?.look_minutes && !claudeDocs.length ? <p data-testid="look-first" className="mt-1 text-xs text-slateish-400">With nothing ticked, the Claude app first looks through the documents (up to {selected.draft_engines.claude.look_minutes} minutes), then writes the reply.</p> : null}
+              {busy && engine === "claude" && selected.draft_engines?.claude?.via === "mcp" && !claudeDocs.length && <LookThrough queryId={selected.id} />}
             </div>
             {/* not on the happy path (owner, 26 Nov 2026): the sources are found by themselves; this is for a query with none yet, or
                 when the ask was edited since they were found */}

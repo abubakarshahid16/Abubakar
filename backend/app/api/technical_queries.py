@@ -28,6 +28,7 @@ from .. import (
     gmail_sync,
     gmail_import_jobs,
     technical_queries,
+    technical_query_agent,
     technical_query_auto,
     technical_query_claude,
     technical_query_contracts,
@@ -100,6 +101,17 @@ class MailboxConnectedOut(BaseModel):
     mailbox_id: str
     email: str
     connection_state: str
+
+
+class StopOut(BaseModel):
+    stopped: bool
+
+
+class InvestigationOut(BaseModel):
+    running: bool
+    requests: int
+    sources: int
+    seconds: float
 
 
 class WebhookAckOut(BaseModel):
@@ -310,7 +322,8 @@ def _draft_engines() -> dict:
 
     via_app, app_why = claude_host.ready(claude_host.TECHNICAL_QUERY)
     if via_app:  # the Claude app connected to this computer writes it (USD 0)
-        return {"claude": {"available": True, "why": None, "via": "mcp", "note": CLAUDE_APP_NOTE}}
+        minutes = settings.technical_query_agent_minutes if technical_query_agent.enabled() else None
+        return {"claude": {"available": True, "why": None, "via": "mcp", "note": CLAUDE_APP_NOTE, "look_minutes": minutes}}
     if claude_host.lane_on(claude_host.TECHNICAL_QUERY) and settings.technical_query_draft_engine.strip().lower() != "claude":
         return {"claude": {"available": False, "why": app_why}}
     if settings.technical_query_draft_engine.strip().lower() != "claude":
@@ -1101,8 +1114,18 @@ def generate_query_draft(
     # the connected Claude app with nothing ticked: the best sources found for this question, chosen by the app's own rules (owner and
     # planner, 1 Dec 2026, goal-first direction: no mandatory manual source selection); ticks, when given, still narrow it
     automatic = via_app and not picked
+    investigated = None
     if automatic:
         usable_evidence = technical_query_auto.app_passages(current, scope.allowed_document_ids, attachment_documents)
+        if technical_query_agent.enabled():  # the app investigates first: searches, whole clauses, documents by number, challenge
+            with technical_query_jobs.drafting_now(query_id):  # the query is being worked on, never "waiting for a person"
+                investigated = technical_query_agent.investigate_for_draft(
+                    query_id, current, question, usable_evidence, allowed=scope.allowed_document_ids,
+                    attachment_documents=attachment_documents, user_id=scope.user_id)
+            if investigated.first_failed:  # the app did not answer the very first question: said now, no reply written
+                raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
+            current = technical_queries.get(query_id, *_visible(scope)) or current
+            usable_evidence = technical_query_agent.draft_evidence(current, investigated, usable_evidence)
     elif engine == "claude":  # the Claude lane: only kept, current passages: the contracts the engineer chooses and the held standards
         usable_evidence = _claude_usable(current, attachment_documents, scope.allowed_document_ids)
     else:  # the local model: the kept passages, else the best the system found for this wording (each draft says which)
@@ -1142,7 +1165,7 @@ def generate_query_draft(
     if engine == "claude":
         with connect() as conn:  # the files sent are recorded BEFORE anything can be sent: ids only
             technical_query_claude.record(conn, query_id, chosen | own, scope.user_id)
-    from ..answer import query_material, query_reply
+    from ..answer import app_passages_at_least, query_material, query_reply
 
     try:
         # the query-reply prompt (no "Yes." / "No." opening); while it is written the query is not "waiting for a person"
@@ -1151,6 +1174,7 @@ def generate_query_draft(
             # alone (claude_app_lane), never to the Claude API should the app drop after this point
             claude_approved.technical_query_lane(chosen | own, own_attachments=own | (chosen if automatic else frozenset())),
             query_reply(),
+            app_passages_at_least(len(usable_evidence) if investigated else 0),
             query_material(material, own),
             technical_query_jobs.drafting_now(query_id),
         ):
@@ -1191,6 +1215,7 @@ def generate_query_draft(
     if fault:  # a false quote, the first person or a source it was not given: never kept as a proposed reply
         raise _refuse(409, fault)
     unresolved = [result.get("reason")] if result.get("reason") else []
+    unresolved += investigated.marks() if investigated else []
     unresolved += technical_query_auto.reply_marks(result, advice)
     from ..technical_query_source_fit import marks as fit_marks
 
@@ -1212,6 +1237,23 @@ def generate_query_draft(
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")
     return _safe_item(item, scope)
+
+
+@router.post("/api/technical-queries/{query_id}/stop-investigation", response_model=StopOut)
+def stop_query_investigation(query_id: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """Stop the Claude app's investigation of this query now: the waiting request ends and the reply is written from what was found."""
+    _require_identity_to_write(scope)
+    if technical_queries.get(query_id, *_visible(scope)) is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    return {"stopped": technical_query_agent.stop(query_id)}
+
+
+@router.get("/api/technical-queries/{query_id}/investigation", response_model=InvestigationOut)
+def query_investigation(query_id: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """Whether the Claude app is looking through the documents for this query now, and how far it got (counts only)."""
+    if technical_queries.get(query_id, *_visible(scope)) is None:
+        raise HTTPException(status_code=404, detail="technical query not found")
+    return technical_query_agent.progress(query_id)
 
 
 @router.post("/api/technical-queries/{query_id}/evidence", response_model=QueryOut)
