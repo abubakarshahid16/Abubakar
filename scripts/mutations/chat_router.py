@@ -29,7 +29,7 @@ MUTATIONS: tuple[Mutation, ...] = (
              target=_T, keyword="quote_is_not_on_the_page", tags=("citation", "critical")),
     Mutation(id="M930", phase=81, description="claims: an uncited figure is shown",
              path=APP / "answer.py",
-             anchor="                if _CHECKABLE.search(bare) and not bare.rstrip().endswith(\":\"):\n",
+             anchor="                if checkable(bare, question) and not bare.rstrip().endswith(\":\"):  # answer_structure: headings, role words\n",
              replacement="                if False:\n",
              target=_T, keyword="uncited_figure", tags=("citation", "critical")),
     Mutation(id="M931", phase=81, description="claims: the Claude lane is never asked to quote",
