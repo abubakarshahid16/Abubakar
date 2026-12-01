@@ -1,0 +1,37 @@
+"""Owner's decision, 2 Dec 2026: a picture reading reaches chat's Claude only as CONTEXT under the AI mark, never as a numbered source
+it may cite, and never as a quote the claim check passes. Faked Claude transport (no network); synthetic documents only."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import chat_claude_first, db, document_parts as DP
+from app.main import app
+from tests.test_chat import temp_storage, upload  # noqa: F401 - the fixture is autouse
+from tests.test_chat_claude_first import _ask, _on, _scripted, _text, _tool_use
+
+pytestmark = pytest.mark.usefixtures("temp_storage")
+
+
+def test_a_reading_is_handed_over_as_context_and_never_becomes_a_source(monkeypatch, tmp_path):
+    _on(monkeypatch, tmp_path)
+    client = TestClient(app)
+    doc = upload(client)
+    with db.connect() as conn:
+        sha = conn.execute("SELECT sha256 FROM documents WHERE id = ?", (doc,)).fetchone()[0]
+        DP.put(conn, doc, "picture", 1, method=DP.CLAUDE_MCP, state=DP.READ, page_no=1, file_sha256=sha,
+               text="Invented sketch reading: the vent nozzle points east.")  # fmt: skip
+    calls: list = []
+    _scripted(monkeypatch, [
+        _tool_use("read_document", {"document_id": doc}),
+        _text('The coating is specified [S1 "shall have a NDFT nominal dry film thickness of 280 um"].'),
+    ], calls)
+    convo = client.post("/api/conversations").json()["id"]
+    body = _ask(client, convo, "tell me about this document", document_id=doc, tier="generated")
+    second = json.dumps(calls[1])
+    assert chat_claude_first.CONTEXT_HEAD.split(":")[0] in second and "the vent nozzle points east" in second
+    assert not any("vent nozzle" in (s.get("quote") or s.get("text") or "") for s in body["sources"])
+    assert "vent nozzle" not in json.dumps(body.get("passages") or [])

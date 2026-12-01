@@ -240,7 +240,7 @@ def test_a6_a_picked_paper_the_caller_may_not_read_stops_it_without_a_name():
 # ------------------------------------------------------------------ A7
 
 
-def test_a7_picture_readings_reach_the_material_labelled_and_can_be_quoted():
+def test_a7_picture_readings_reach_the_material_labelled_and_are_never_quoted_as_a_source():
     put("pa", {1: "General arrangement", 2: "Nozzle schedule"}, sha="sha-a")
     put("pb", {1: "The nozzle N4 faces north on the plan."})
     conn = db.connect()
@@ -254,7 +254,8 @@ def test_a7_picture_readings_reach_the_material_labelled_and_can_be_quoted():
     model = answer(points)
     result = cdc.compare("compare these", ids, allowed_document_ids=ids, generate=model)
     assert "AI, to be checked" in model.prompts[0]
-    assert result["document_comparison"]["points"]["agree"] == 1
+    # owner's decision of 2 Dec 2026: a reading is context, never a quoted source: the point resting on it is removed
+    assert result["document_comparison"]["points"]["agree"] == 0 and result["document_comparison"]["points"]["removed"] == 1
     assert {d["document_id"]: d["picture_readings"] for d in result["document_comparison"]["documents"]} == {"pa": 1, "pb": 0}
     assert any("an AI's words" in n for n in result["notices"])
 
@@ -359,9 +360,8 @@ def test_r_a2_a_picture_reading_is_never_page_text_in_the_values_nor_found_on_th
     model = answer(points)
     result = cdc.compare("compare these", ids, allowed_document_ids=ids, generate=model)
     assert "suction nozzle size" not in values(result)  # the 8 in is an AI's reading, never "page text" compared by code
-    assert result["verification"]["verified"] == 0  # a quote found only in a reading is not "found on the page"
-    reading = next(p for p in result["passages"] if p["document_id"] == "pa")
-    assert reading["text"].startswith("AI reading, to be checked:")
+    # a quote found only in a reading is no source at all (owner's decision of 2 Dec 2026): the point is removed, nothing cited
+    assert result["document_comparison"]["points"]["agree"] == 0 and not any(p["document_id"] == "pa" for p in result["passages"])
     assert "A loose sketch with no page." not in "".join(cdc.page_texts("pa").values())  # never put on the last page
     assert "A loose sketch with no page." in model.prompts[0] and "page not found" in model.prompts[0]
 

@@ -421,7 +421,7 @@ Every point quotes AT LEAST TWO documents: for each, the label ("D2"), the page 
 from that page (5 to 30 words). A quote that is not word for word on its page is removed, and so is a point left with fewer than two.
 Never say a document "does not mention" something: compare only what you can quote.
 Text under a label like "[picture 2, read from its picture ..., AI, to be checked]" is an AI's reading of a picture, not the
-author's words: you may quote it, and then say "(picture reading)" in the point. A reading whose page was not found cannot be quoted.
+author's words: read it to understand a drawing, but NEVER quote it; quote only the documents' own text.
 At most 12 points in each list. Plain words; name a document by its label (D1)."""
 
 _POINTS = {
@@ -475,8 +475,8 @@ def _locate(quote: str, pages: dict, page) -> object:
 def check_points(raw: list, papers_by_label: dict[str, dict], texts: dict[str, dict[int, str]],
                  read: dict[str, dict] | None = None) -> tuple[list[dict], dict[str, int]]:  # fmt: skip
     """The points whose quotes stand on their pages in two or more papers, with any page corrected by code; and what was dropped. A
-    quote found in the AUTHOR's page text is "page"; one found only in a picture reading of a page is "reading" (an AI's words, never
-    counted as found on the page); one found nowhere, or only in a reading with no page, is not a source."""
+    quote is a source only where it stands in the AUTHOR's page text; one found only in a picture reading (an AI's words, context
+    only: owner's decision of 2 Dec 2026), or nowhere, is not a source."""
     read = read or {}
     kept, dropped = [], {"quote_not_found": 0, "fewer_than_two": 0, "number_not_quoted": 0, "malformed": 0}
     for item in (raw or [])[:MAX_POINTS]:
@@ -495,9 +495,8 @@ def check_points(raw: list, papers_by_label: dict[str, dict], texts: dict[str, d
                 page = int(s.get("page"))
             except (TypeError, ValueError):
                 page = None
+            # only the AUTHOR's page text is a source: a picture reading is context, never quoted as a claim (owner, 2 Dec 2026)
             origin, found = "page", _locate(quote, texts.get(paper["id"], {}), page)
-            if found is None:
-                origin, found = "reading", _locate(quote, {p: t for p, t in read.get(paper["id"], {}).items() if p is not None}, page)
             if found is None:
                 continue
             if not any(g["document_id"] == paper["id"] and _squash(g["quote"]) == _squash(quote) for g in good):

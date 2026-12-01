@@ -156,6 +156,10 @@ class ToolRun:
     label: str
     ok: bool
     sources_added: list[dict] = field(default_factory=list)
+    #: CONTEXT, NEVER A SOURCE (owner's decision, 2 Dec 2026): the readings of pictures, each under its AI mark, handed to the model
+    #: to read and never numbered, cited or quoted as a claim; `context_documents` are the documents they come from (declared).
+    context: list[str] = field(default_factory=list)
+    context_documents: list[str] = field(default_factory=list)
     note: str = ""
 
 
@@ -228,25 +232,23 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
     } for h in hits]
     readings = picture_readings(scope, query=query)
     tags = drawing_tag_sources(query, scope)
-    notes = [f"{len(readings)} reading(s) of pictures, an AI's words to be checked" if readings else "",
+    notes = [f"{len(readings)} reading(s) of pictures, an AI's words to be checked, as context only" if readings else "",
              f"{len(tags)} place(s) on drawings where a tag of the query stands, read from the text layer by code" if tags else ""]
-    return ToolRun("search_documents", input, "Searched your documents", True, sources + readings + tags,
-                   note="; ".join(n for n in notes if n))
+    return ToolRun("search_documents", input, "Searched your documents", True, sources + tags,
+                   note="; ".join(n for n in notes if n), context=[r["text"] for r in readings],
+                   context_documents=[r["document_id"] for r in readings])
 
 
 #: The most picture readings one search hands back (package 009: chat reads what was read from a paper's pictures).
 MAX_READINGS = 3
 
 
-def _reading_source(hit: dict) -> dict:
-    """One stored reading (`part_search.as_hit`) as a chat source: its label says what it is, how it was read and that an AI's
-    reading is to be checked, so neither the model nor the reader can take it for the author's words."""
-    return {
-        "chunk_id": f"part-{hit['document_id']}-{hit['kind']}-{hit['part_no']}", "document_id": hit["document_id"],
-        "filename": _filename(hit["document_id"]), "page_start": hit.get("page_no"), "page_end": hit.get("page_no"),
-        "section": hit["label"], "text": f"{hit['label']} ({hit['status']})\n{hit['text']}", "score": float(hit.get("score") or 0.0),
-        "origin": hit["origin"],
-    }  # fmt: skip
+def _reading_context(hit: dict) -> dict:
+    """One stored reading (`part_search.as_hit`) as CONTEXT for the model: its label says what it is, how it was read and that an
+    AI's reading is to be checked; it is never a source the answer may cite or quote (owner's decision, 2 Dec 2026)."""
+    where = f"{_filename(hit['document_id'])}, page {hit.get('page_no')}"
+    return {"document_id": hit["document_id"], "page_no": hit.get("page_no"),
+            "text": f"{hit['label']} ({hit['status']}; {where}; context only, never cite or quote it)\n{hit['text']}"}  # fmt: skip
 
 
 #: A word of a query that may be a tag on a drawing: letters and digits, with a hyphen or a size mark ("FIC-101", '6"-P-1001-A1A').
@@ -301,7 +303,7 @@ def picture_readings(allowed_document_ids: frozenset[str], *, query: str | None 
         log.info("chat tools: picture readings not read (%s)", type(exc).__name__)
         return []
     # a reading whose page was not found is left out: every chat source names its page
-    return [_reading_source(h) for h in hits if h.get("page_no") is not None]
+    return [_reading_context(h) for h in hits if h.get("page_no") is not None]
 
 
 def run_read_document(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:
@@ -348,8 +350,9 @@ def run_read_document(input: dict, *, allowed_document_ids: frozenset[str]) -> T
         shown = None  # the whole document was read: all of its readings
     readings = picture_readings(allowed_document_ids, document_id=document_id, pages=shown)
     if readings:
-        note += f" picture_readings={len(readings)} (an AI's words, to be checked)"
-    return ToolRun("read_document", input, label, True, sources + readings, note=note)
+        note += f" picture_readings={len(readings)} (an AI's words, to be checked, as context only)"
+    return ToolRun("read_document", input, label, True, sources, note=note, context=[r["text"] for r in readings],
+                   context_documents=[r["document_id"] for r in readings])
 
 
 def run_get_datasheet_fields(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:
