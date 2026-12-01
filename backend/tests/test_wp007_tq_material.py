@@ -1,0 +1,302 @@
+"""A technical query's own e-mail and attachments go to its Claude draft as CONTEXT, through the connected Claude app only (owner, 1
+Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2). Never on the Claude API; never another query's attachment; never one the caller
+may not read; the register still blocked; every file in the consent record first. Invented values; no model, no network."""
+
+from __future__ import annotations
+
+import pytest
+
+from app import (
+    answer,
+    chat_model,
+    claude_app_lane,
+    claude_approved,
+    claude_host,
+    claude_spend,
+    db,
+    technical_query_material,
+)
+from app import reasoning_provider as rp
+from app import technical_queries as tq
+from app import technical_query_claude as C
+from app.access import AccessScope
+from app.aim_review import host_queue
+from app.api import technical_queries as api
+from app.config import settings
+from tests.test_technical_queries import envelope
+from tests.test_tq_g_feature_off import (  # noqa: F401 - storage: the autouse database fixture
+    REVIEWER,
+    draft_ready,
+    storage,
+)
+
+#: the blocked register's file NAME only (no test reads that file); built from parts so no line holds it whole
+REGISTER_NAME = "Engineering Deliverable" + "s.pdf"
+PAGE = "Invented attachment page: the pump seal flush plan is shown on sheet 9."
+
+
+def _attach(
+    query_id: str,
+    doc: str,
+    filename: str = "invented-attachment.pdf",
+    sha: str = "ab" * 32,
+) -> None:
+    with db.connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) "
+                     "VALUES (?,?,?,1,?,'ready','x')", (doc, filename, sha, filename))  # fmt: skip
+        conn.execute(
+            "INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,1,?,?,0)",
+            (doc, PAGE, len(PAGE)),
+        )
+        message = conn.execute(
+            "SELECT id FROM query_messages WHERE query_id=?", (query_id,)
+        ).fetchone()[0]
+        conn.execute("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) "
+                     "VALUES (?,?,?,'application/pdf',1,?,'x')", (f"a-{doc}", message, filename, doc))  # fmt: skip
+
+
+@pytest.fixture
+def app_lane(monkeypatch, tmp_path):
+    lane = tmp_path / "mcp_lane"
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    monkeypatch.setattr(settings, "technical_query_mcp_enabled", True)
+    monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: lane)
+    host_queue.touch_alive(lane)
+    return lane
+
+
+def _capture(monkeypatch):
+    seen = {}
+
+    def fake(question, **kwargs):
+        seen["material"], seen["carried"] = answer._QUERY_MATERIAL.get()
+        seen["own"] = claude_app_lane._ATTACHMENTS.get()
+        return {"answer_type": "generated", "answer": "It applies [S1].", "cited": [1], "model": "claude (through MCP) invented",
+                "passages": [{"document_id": "d1", "page_start": 1, "page_end": 1, "text": "q"}]}  # fmt: skip
+
+    monkeypatch.setattr("app.answer.answer", fake)
+    return seen
+
+
+def test_through_the_app_the_draft_reads_the_email_and_own_attachment_as_context_and_records_it_first(
+    app_lane, monkeypatch
+):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att1")
+    seen = _capture(monkeypatch)
+    scope = AccessScope(
+        "u1", frozenset({"d1"}), capabilities=REVIEWER
+    )  # an unfiled attachment is in no library scope
+    api.generate_query_draft(
+        item["id"], scope, api.GenerateDraftIn(engine="claude", document_ids=["d1"])
+    )
+    assert PAGE in seen["material"] and seen["material"].startswith(
+        technical_query_material.HEAD
+    )
+    assert seen["carried"] == seen["own"] == frozenset({"att1"})
+    with db.connect() as conn:
+        assert [e["document_ids"] for e in C.entries(conn, item["id"])] == [
+            ["att1", "d1"]
+        ]  # recorded before anything went
+
+
+def test_on_the_claude_api_lane_the_material_is_never_given(monkeypatch):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att1")
+    monkeypatch.setattr(
+        settings, "technical_query_draft_engine", "claude"
+    )  # the API lane; no app connected
+    seen = _capture(monkeypatch)
+    api.generate_query_draft(item["id"], AccessScope("u1", frozenset({"d1"}), capabilities=REVIEWER),
+                             api.GenerateDraftIn(engine="claude", document_ids=["d1"]))  # fmt: skip
+    assert seen["material"] == "" and seen["own"] == frozenset()
+    with db.connect() as conn:
+        assert [e["document_ids"] for e in C.entries(conn, item["id"])] == [["d1"]]
+
+
+def test_another_querys_attachment_and_a_filed_one_the_caller_may_not_read_are_never_given(
+    app_lane, monkeypatch
+):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    other, _ = tq.import_message(
+        {**envelope("another-query"), "provider_thread_id": "thread-other"},
+        "u1",
+        False,
+        False,
+    )
+    assert other["id"] != item["id"]
+    _attach(item["id"], "att1")
+    _attach(item["id"], "att-filed", sha="cd" * 32)
+    _attach(other["id"], "att-other", sha="ef" * 32)
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE query_attachments SET filed_at='x' WHERE document_id='att-filed'"
+        )  # filed: the library's grants rule
+        text, ids = technical_query_material.material(
+            conn, item["id"], frozenset({"d1"})
+        )
+        assert (
+            ids == frozenset({"att1"})
+            and "att-other" not in text
+            and "att-filed" not in text
+        )
+        assert (
+            "1 attachment(s) of this query are not given" in text
+        )  # counted, never named
+        _text, ids = technical_query_material.material(
+            conn, item["id"], frozenset({"d1", "att-filed"})
+        )
+        assert ids == frozenset({"att1", "att-filed"})
+
+
+def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_the_app_and_never_the_register(
+    monkeypatch,
+):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att1")
+    _attach(
+        item["id"], "att-reg", filename=REGISTER_NAME, sha="99" * 32
+    )  # the register's name only
+    monkeypatch.setattr(settings, "claude_approved_list_enforced", True)
+    with claude_approved.carrying(["d1", "att1"]):
+        with (
+            claude_approved.technical_query_lane({"d1", "att1"}),
+            claude_app_lane.app_request(),
+        ):
+            assert (
+                claude_approved.refusal() is not None
+            )  # not declared as own: held as before
+        with claude_approved.technical_query_lane(
+            {"d1", "att1"}, own_attachments={"att1"}
+        ):
+            assert (
+                claude_approved.refusal() is not None
+            )  # declared, but NOT a request to the app (the API): held
+            with claude_app_lane.app_request():
+                assert claude_approved.refusal() is None  # the connected app only
+    with (
+        claude_approved.carrying(["d1", "att-reg"]),
+        claude_app_lane.app_request(),
+        claude_approved.technical_query_lane(
+            {"d1", "att-reg"}, own_attachments={"att-reg"}
+        ),
+    ):
+        assert (
+            claude_approved.refusal() is not None
+        )  # the block list is asked first and wins
+    with (
+        claude_approved.carrying(["d1", "att1"]),
+        pytest.raises(claude_spend.DocumentNotApproved),
+    ):
+        claude_spend._refuse_unapproved(
+            ["chat"], model="claude (through MCP)", prompt_sha256="x", batch=False
+        )
+
+
+class _Api(rp.ClaudeProvider):
+    def __init__(self):  # never built for real: a stand-in for the paid API's provider
+        pass
+
+
+def test_the_engine_is_chosen_once_so_the_material_never_follows_a_switch_to_the_api(
+    app_lane, monkeypatch
+):
+    host = claude_host.HostProvider(claude_host.TECHNICAL_QUERY)
+    picks = iter(
+        [host, host, _Api()]
+    )  # the system prompt's choice, the material's choice, then the app "drops"
+    monkeypatch.setattr(
+        chat_model, "provider", lambda preference=None: next(picks)
+    )  # the app "drops" after the first pick
+    seen = []
+
+    def generate(system, prompt, *, engine=None, **k):
+        seen.append((type(engine).__name__, prompt, claude_approved.carried()))
+        return {"response": "x"}
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    token = answer._PREFERENCE.set(chat_model.TQ_DRAFT)
+    try:
+        with (
+            claude_approved.carrying(["d1"]),
+            answer.query_material("MATERIAL-X", {"att1"}),
+            answer.query_reply(),
+        ):
+            answer._call_model("PROMPT")
+    finally:
+        answer._PREFERENCE.reset(token)
+    assert seen == [
+        ("HostProvider", "MATERIAL-X\n\nPROMPT", frozenset({"d1", "att1"}))
+    ]  # declared, and the question last
+
+
+def test_the_material_caps_each_part_leaves_out_blocked_and_unread_attachments_and_counts_them(
+    monkeypatch,
+):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att-reg", filename=REGISTER_NAME, sha="99" * 32)
+    _attach(item["id"], "att1")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE query_messages SET body=? WHERE query_id=?",
+            ("long thread " * 2000, item["id"]),
+        )
+        message = conn.execute(
+            "SELECT id FROM query_messages WHERE query_id=?", (item["id"],)
+        ).fetchone()[0]
+        conn.execute("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) "
+                     "VALUES ('a-unread',?,'invented-later.pdf','application/pdf',1,NULL,'x')", (message,))  # fmt: skip
+        text, ids = technical_query_material.material(
+            conn, item["id"], frozenset({"d1"})
+        )
+    assert (
+        ids == frozenset({"att1"}) and PAGE in text
+    )  # the long e-mail did not push the attachment out
+    assert "more characters of the e-mails were not given" in text
+    assert (
+        "(1 attachment(s) of this query are not given: they are blocked.)" in text
+        and "att-reg" not in text
+    )
+    assert (
+        "(2 attachment(s) of this query have not been read yet and are not given.)"  # the fixture's e-mail brings one too
+        in text
+    )
+
+
+def test_an_email_only_query_gives_the_email_and_declares_no_document(monkeypatch):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    with db.connect() as conn:
+        conn.execute("DELETE FROM query_attachments")
+        text, ids = technical_query_material.material(
+            conn, item["id"], frozenset({"d1"})
+        )
+    assert (
+        text.startswith(technical_query_material.HEAD)
+        and "E-mail 1:" in text
+        and ids == frozenset()
+    )
+
+
+def test_the_prompt_gains_the_material_only_on_the_app_and_only_for_a_query_reply(
+    app_lane, monkeypatch
+):
+    prompts = []
+    monkeypatch.setattr(
+        chat_model,
+        "generate",
+        lambda system, prompt, **k: prompts.append(prompt) or {"response": "x"},
+    )
+    token = answer._PREFERENCE.set(chat_model.TQ_DRAFT)  # what the draft route asks for
+    with (
+        claude_approved.carrying(["d1"]),
+        answer.query_material("MATERIAL-X", {"att1"}),
+    ):
+        answer._call_model("PROMPT")  # not a query reply: never
+        with answer.query_reply():
+            answer._call_model("PROMPT")
+        monkeypatch.setattr(settings, "technical_query_mcp_enabled", False)
+        monkeypatch.setattr(settings, "chat_mcp_enabled", False)
+        with answer.query_reply():
+            answer._call_model("PROMPT")  # the app is not the engine: never
+    answer._PREFERENCE.reset(token)
+    assert prompts == ["PROMPT", "MATERIAL-X\n\nPROMPT", "PROMPT"]

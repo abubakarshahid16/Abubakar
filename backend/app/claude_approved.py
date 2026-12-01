@@ -64,6 +64,7 @@ import unicodedata
 from contextvars import ContextVar
 from pathlib import Path
 
+from . import claude_app_lane
 from .config import settings
 
 LIST_NAME = "claude_approved_documents.json"
@@ -123,13 +124,17 @@ def carrying(document_ids):
 
 
 @contextlib.contextmanager
-def technical_query_lane(document_ids):
+def technical_query_lane(document_ids, own_attachments=()):
     """The Claude draft of ONE technical query may carry exactly these documents (the engineer's choice, recorded first by
     `technical_query_claude.record`). Narrower than chat's lane: it consents to nothing else, and the client-register block and the
-    money caps still apply."""
-    token = _QUERY_CONSENT.set(frozenset(str(d) for d in (document_ids or ()) if d))
+    money caps still apply. `own_attachments`: that query's own attachments, given as context through the connected Claude app
+    only (they must also be in `document_ids`); they alone pass the unfiled-attachment hold."""
+    chosen = frozenset(str(d) for d in (document_ids or ()) if d)
+    own = frozenset(str(d) for d in own_attachments or ()) & chosen
+    token = _QUERY_CONSENT.set(chosen)
     try:
-        yield
+        with claude_app_lane.attachments(own):
+            yield
     finally:
         _QUERY_CONSENT.reset(token)
 
@@ -543,7 +548,7 @@ def _consented(ids) -> frozenset[str]:
     on the list the screen showed (`review_shown.consented_ids`; owner, 12 Nov 2026, #1584: "button is enough"). Never the block
     list (asked first, whatever this says), never a document the stored list does not name, never another run's consent."""
     # a technical query's own lane: the engineer's chosen documents only
-    chosen = _QUERY_CONSENT.get() & frozenset(ids or ())
+    chosen = (_QUERY_CONSENT.get() - claude_app_lane.held_back()) & frozenset(ids or ())
     run = review_run()
     if not run or not ids:
         return chosen
@@ -642,7 +647,7 @@ def refusal() -> tuple[str, str] | None:
         stopped = _block_stop(ids)
         if stopped is not None:
             return stopped
-        apart = _unfiled_attachments(ids)
+        apart = _unfiled_attachments(ids) - claude_app_lane.own()
         if apart:  # a technical-query attachment goes nowhere until an engineer files it into the library
             return NOT_APPROVED, (
                 f"{len(apart)} of {len(ids)} document(s) in this prompt are technical-query attachments not filed into the library "

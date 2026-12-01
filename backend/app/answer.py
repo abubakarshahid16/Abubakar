@@ -807,6 +807,23 @@ QUERY_REPLY_NUM_CTX = 12288
 QUERY_REPLY_MAX_OUTPUT = 1200
 
 
+#: The query's own e-mail and attachments (`technical_query_material`), added to a query draft's prompt as CONTEXT on the Claude lane
+#: only (the route sets it only when the connected Claude app writes the draft), with the attachment documents it carries.
+_QUERY_MATERIAL: contextvars.ContextVar[tuple[str, frozenset]] = contextvars.ContextVar(
+    "answer_query_material", default=("", frozenset())
+)
+
+
+@contextlib.contextmanager
+def query_material(text: str, document_ids):
+    """Inside this block a query draft written on the Claude lane also reads `text` (never a source) and declares `document_ids`."""
+    token = _QUERY_MATERIAL.set((str(text or ""), frozenset(str(d) for d in (document_ids or ()) if d)))
+    try:
+        yield
+    finally:
+        _QUERY_MATERIAL.reset(token)
+
+
 def query_reply_sizes() -> dict | None:
     """The local lane's window and output cap for a query draft, or None outside `query_reply()` (Chat's settings then)."""
     if not _QUERY_REPLY.get():
@@ -830,9 +847,20 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
     the system.
     """
     system = _fit(answer_prompts.pick(claude_lane(), SYSTEM_PROMPT, SYSTEM_PROMPT_VERIFIED))
-    return chat_model.generate(system, prompt,
-                               temperature=settings.chat_temperature_document,
-                               preference=_PREFERENCE.get(), timeout=timeout)
+    material, carried = _QUERY_MATERIAL.get()
+    from . import claude_approved
+    from .claude_host import HostProvider
+
+    # the query's own material: context, declared to the send gate, and ONLY to the connected Claude app (never the Claude API:
+    # the owner's authorization names the MCP connection), even when the app dropped after the route chose it. Without it no
+    # declaration is added here (an undeclared call stays undeclared: the gate refuses it).
+    # The engine is chosen ONCE and handed to `generate`: the one checked is the one that answers.
+    engine = chat_model.provider(_PREFERENCE.get()) if material and _QUERY_REPLY.get() else None
+    use = isinstance(engine, HostProvider)
+    with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
+        return chat_model.generate(system, f"{material}\n\n{prompt}" if use else prompt,  # the question stays last
+                                   temperature=settings.chat_temperature_document,
+                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine)
 
 
 def claude_lane() -> bool:

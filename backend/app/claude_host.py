@@ -173,11 +173,14 @@ class HostProvider(rp.ClaudeProvider):
                "images": len(packet.images), "ok": False}  # fmt: skip
         if not lane_on(self.feature):
             raise HostRefused(f"claude_mcp: {WHY['switched_off']}")
-        # the app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts)
-        claude_spend._refuse_unapproved(
-            [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
-        )
-        from . import claude_approved
+        from . import claude_app_lane, claude_approved
+
+        # the app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts); asked
+        # as a request to the connected app (a query's own attachments may pass only here, never on the Claude API)
+        with claude_app_lane.app_request():
+            claude_spend._refuse_unapproved(
+                [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
+            )
 
         # the audit line names what this request carries: document ids and file hashes, never a title (as the API lane's ledger)
         row["documents"] = claude_approved.carried_hashes()
