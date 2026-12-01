@@ -100,7 +100,9 @@ def _attachment(conn, doc: str, n: int, media_type: str) -> str:
     pages = conn.execute(
         "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
         (doc,),
-    ).fetchall() or merged_view.pages_through_parts(conn, doc, lambda part: not _blocked(conn, part))
+    ).fetchall() or merged_view.pages_through_parts(
+        conn, doc, lambda part: not _blocked(conn, part)
+    )
     body = "\n".join(
         f"[page {p[0]}] {str(p[1] or '').strip()}"
         for p in pages

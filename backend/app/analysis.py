@@ -884,7 +884,8 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             "pages_total": row["page_count"], "pages_unread": [],
             "pages_excluded": [],
         })
-    if merged_view.kept_apart(connect(), [d["document_id"] for d in boundary["documents"]]):
+    picked = [d["document_id"] for d in boundary["documents"]]
+    if merged_view.kept_apart(connect(), picked):
         # WP008: split, or being split: its parts carry its content
         return refused("This file was split into separate documents: pick those.")
     unfinished = [d for d in boundary["documents"] if d["status"] != states.READY]
