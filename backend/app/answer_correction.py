@@ -1,0 +1,74 @@
+"""ONE BOUNDED, EVIDENCE-BASED CORRECTION of a Claude query reply whose quotes failed the page check (owner's planner correction, 1 Dec
+2026, item 6: "a bounded evidence-based correction attempt when an answer fails verification. Do not weaken the quote check or
+fabricate evidence").
+
+When EVERY point of a Claude-lane query reply was removed by `answer.verify_claims` (its quoted words were not on the page it cited),
+the model is asked once more, with the same sources, told exactly which quotes were not found and why, and reminded of the rule. The new
+reply goes through the SAME unchanged check; it is used only if at least one of its points is verified, else the first refusal stands.
+Nothing is copied into the reply by code, no quote is relaxed, and the sources are the same ones the engineer kept.
+"""
+
+from __future__ import annotations
+
+import logging
+
+log = logging.getLogger(__name__)
+
+MAX_LISTED = 8
+CORRECTION = (
+    "\n\nCORRECTION NEEDED. Your previous reply was rejected: the quoted words of these points were not found on the page of the source "
+    "they cite:\n{failed}\n"
+    "Write the reply again from the SAME numbered sources. Rules: write each point as your own sentence, then cite it as "
+    '[S1 "exact words"] where the 5 to 20 words are copied character for character from that source (no paraphrase inside the quote '
+    "marks, no words from the question or from the contractor's material). A point no source states: write that the sources do not "
+    "state it, without a citation. Never cite a source for something it does not say."
+)
+
+
+def correction_prompt(prompt: str, dropped: list[dict]) -> str | None:
+    """The first prompt with the correction note, or None when nothing was dropped for a quote (no correction can help then)."""
+    failed = [
+        d
+        for d in dropped
+        if "quote" in str(d.get("why", "")) or "source number" in str(d.get("why", ""))
+    ]
+    if not failed:
+        return None
+    listed = "\n".join(f"- {d['text'][:240]} ({d['why']})" for d in failed[:MAX_LISTED])
+    more = (
+        f"\n- and {len(failed) - MAX_LISTED} more" if len(failed) > MAX_LISTED else ""
+    )
+    return prompt + CORRECTION.format(failed=listed + more)
+
+
+def corrected(prompt: str, dropped: list[dict], passages: list[dict], question: str):
+    """(the second raw reply, its verify_claims result, its milliseconds), or None: when the engine is not the connected Claude app,
+    when nothing was dropped for a quote, when the second call fails in any way (the first refusal stands; a refused model HOST, a
+    misconfigured privacy boundary, still propagates), or when the second reply verifies no point either. Its cut-off is checked as
+    the first reply's is."""
+    import time
+
+    from . import answer, chat_model, claude_approved, model_transport
+    from .claude_host import HostProvider
+
+    if not isinstance(chat_model.provider(answer._PREFERENCE.get()), HostProvider):
+        return None
+    again = correction_prompt(prompt, dropped)
+    if again is None:
+        return None
+    t0 = time.perf_counter()
+    try:
+        with claude_approved.carrying(p.get("document_id") for p in passages):
+            second = answer._call_model(again)
+    except model_transport.ModelHostRefused:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a failed correction is no correction: the first refusal is the honest answer
+        log.info("answer correction: not used (%s)", type(exc).__name__)
+        return None
+    text = (second.get("response") or "").strip()
+    if second.get("done_reason") == "length":
+        text = answer.strip_half_citation(text)
+    checked = answer.verify_claims(text, passages, question=question)
+    if not checked[1]["verified"]:
+        return None
+    return second, checked, (time.perf_counter() - t0) * 1000
