@@ -310,6 +310,7 @@ from .api import crs_archive as api_crs_archive  # noqa: E402
 from .api import deliverables as api_deliverables  # noqa: E402
 from .api import document_classification as api_document_classification  # noqa: E402
 from .api import document_files as api_document_files  # noqa: E402
+from .api import document_reading as api_document_reading  # noqa: E402
 from .api import documents as api_documents  # noqa: E402
 from .api import review_points as api_review_points  # noqa: E402
 from .api import review_start as api_review_start  # noqa: E402
@@ -321,7 +322,7 @@ from .api import technical_queries as api_technical_queries  # noqa: E402
 from . import technical_queries as technical_queries_mod
 
 # Order 73: the documents area's routes live in app/api/ (order 95: the run summary too).
-for _r in (api_documents, api_document_classification, api_document_files, api_admin):
+for _r in (api_documents, api_document_classification, api_document_files, api_document_reading, api_admin):
     app.include_router(_r.router)
 app.include_router(auth_session_mod.router)
 app.include_router(api_run_summary.router)

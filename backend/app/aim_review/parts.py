@@ -70,9 +70,10 @@ def _pictures(conn, paper_id: str, path, found: list[dict], model, sha: str) -> 
     """The file's pictures given to the connected Claude app, when this run is answered by it. {} when no picture was asked."""
     from . import host_model
 
-    if getattr(model, "engine", "") != host_model.ENGINE or not any(
-        p["kind"] == "picture" and p["target"] for p in found
-    ):
+    by_host = (
+        getattr(model, "engine", "") == host_model.ENGINE or host_model.in_host_run()
+    )  # the run's model is wrapped
+    if not by_host or not any(p["kind"] == "picture" and p["target"] for p in found):
         return {}
 
     def ask(png: bytes, name: str):
@@ -108,8 +109,13 @@ def _record(model, rows: list[dict], counts: dict) -> None:
                                         note="pictures asked in this run: " + (str(sum(counts.values())) if counts else "0")))  # fmt: skip
 
 
+#: The not-read reason of a picture that was asked or tried and has no reading (`unread.WHY_WORDS`), by its stored state.
+_WHY = {DP.NOT_READABLE: "picture_format", DP.REFUSED: "picture_reading_refused", DP.FAILED: "picture_reading_failed",
+        DP.NO_TEXT: "picture_reading_no_text"}  # fmt: skip
+
+
 def still_unread(paper, items: list[dict]) -> list[dict]:
-    """The not-read list without the parts that now have a reading; a part that was asked and not read keeps its own reason."""
+    """The not-read list without the parts that now have a reading; a part that was tried and not read says why."""
     rows = {
         (r["kind"], int(r["part_no"])): r for r in getattr(paper, "parts", None) or []
     }
@@ -119,8 +125,36 @@ def still_unread(paper, items: list[dict]) -> list[dict]:
         row = rows.get((kind, int(no))) if no.isdigit() else None
         if row is not None and row["state"] == DP.READ:
             continue
-        out.append(i)
+        out.append(
+            {**i, "why": _WHY.get(row["state"], i["why"])} if row is not None else i
+        )
     return out
+
+
+def plan_block(conn, paper_id: str) -> dict | None:
+    """{"pictures", "sentence"} for the plan of a run the connected Claude app answers: the paper's own pictures that will be
+    handed to it (those with no reading yet). None when there is none, the switch is off, or the file cannot be read."""
+    if not on():
+        return None
+    try:
+        from app import docx_unread, word_pictures
+
+        from . import unread
+
+        ref = unread._ref(conn, paper_id)
+        if ref is None or not ref["word"] or ref["path"] is None:
+            return None
+        done = DP.state_of(DP.of(conn, paper_id, word_pictures._sha256(ref["path"])))
+        nos = [p.no for p in docx_unread.parts(ref["path"]) if p.kind == "picture" and p.target
+               and done.get(("picture", p.no), {}).get("state") not in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)]  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - the plan never fails on this list; nothing is promised then
+        log.info("parts plan: not listed (%s)", type(exc).__name__)
+        return None
+    if not nos:
+        return None
+    nos = nos[: PR.MAX_PICTURES]
+    return {"pictures": nos, "sentence": f"Pictures inside this paper that the connected Claude will read: {len(nos)} "
+            f"(picture{'s' if len(nos) > 1 else ''} {', '.join(str(n) for n in nos)}). They go as images, with the paper."}  # fmt: skip
 
 
 def qualify(line: dict, paper) -> dict:

@@ -55,6 +55,7 @@ WHY_WORDS = {
     PICTURE_LINKED: "the image is linked from outside the file, so it is not in the file to read",
     PICTURE_NO_IMAGE: "it is a drawn shape, chart or object: it holds no image to read",
     TEXT_BOX_NOT_READ: "it is a text box: the words inside it were not read",
+    "picture_format": "its format cannot be opened on this computer (an old vector picture)",
     EQUATION_NOT_READ: "it is an equation: equations of a Word file are not read",
     NOTE_NOT_READ: "the body of a footnote or endnote of a Word file is not read",
     CAPPED: "it is past the limit of pages Claude reads as pictures in one review",

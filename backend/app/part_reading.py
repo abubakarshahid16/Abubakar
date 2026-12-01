@@ -164,11 +164,9 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
     counts: dict[str, int] = {}
     stopped = ""
 
-    def keep(
-        p: dict, state: str, text: str = "", reason: str = "", model: str = ""
-    ) -> None:
+    def keep(p: dict, state: str, text: str = "", reason: str = "", model: str = "", by: str = method) -> None:  # fmt: skip
         with conn:
-            DP.put(conn, document_id, "picture", p["no"], method=method, state=state, text=text, page_no=p.get("page"),
+            DP.put(conn, document_id, "picture", p["no"], method=by, state=state, text=text, page_no=p.get("page"),
                    model=model, reason=reason, file_sha256=sha)  # fmt: skip
         counts[state] = counts.get(state, 0) + 1
 
@@ -185,7 +183,9 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
             data, why = _image_bytes(zf, p["target"])
             png, why = to_png(data) if data is not None else (None, why or WHY_FORMAT)
             if png is None:
-                keep(p, DP.NOT_READABLE, reason=why)
+                keep(
+                    p, DP.NOT_READABLE, reason=why, by=DP.FILE
+                )  # never sent: the file could not give it
                 continue
             try:
                 answer, model = ask(png, f"picture {p['no']}")

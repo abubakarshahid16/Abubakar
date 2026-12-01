@@ -328,3 +328,83 @@ def test_the_server_hands_a_picture_step_over_as_image_content(tmp_path, monkeyp
     again = S.handle(server, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                               "params": {"name": "review_next_step", "arguments": {}}})  # fmt: skip
     assert again["result"]["isError"] is True
+
+
+# ------------------------------------------------------------------ the evidence of the reading, page by page (the viewer's route)
+
+
+def test_the_reading_route_shows_each_page_its_method_and_its_parts(aim_db):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    with aim_db:
+        _doc(
+            aim_db, "doc_r6", "invented.docx", "CONTRACTOR_SUBMITTAL", {1: FIRST, 2: ""}
+        )
+        DP.put(
+            aim_db,
+            "doc_r6",
+            "picture",
+            1,
+            method=DP.CLAUDE_MCP,
+            state=DP.READ,
+            text="what it is: table\nA | B",
+            page_no=1,
+            model="m",
+        )
+        DP.put(
+            aim_db,
+            "doc_r6",
+            "picture",
+            2,
+            method=DP.FILE,
+            state=DP.NOT_READABLE,
+            reason=PR.WHY_FORMAT,
+            page_no=1,
+        )
+        DP.put(
+            aim_db,
+            "doc_r6",
+            "footnote",
+            1,
+            method=DP.FILE,
+            state=DP.READ,
+            text="an invented note body",
+        )
+    body = TestClient(app).get("/api/documents/doc_r6/reading").json()
+    one, two = body["pages"]
+    assert body["total_pages"] == 2 and body["boundary"] == "this document"
+    assert one["method"] == "text in the file" and two["method"].startswith("not read")
+    assert [(p["kind"], p["number"], p["state"]) for p in one["parts"]] == [
+        ("picture", 1, "read"),
+        ("picture", 2, "not_readable"),
+    ]
+    assert (
+        "AI, to be checked" in one["parts"][0]["method"]
+        and one["parts"][1]["text"] == ""
+    )
+    assert body["parts_with_no_page"][0]["kind"] == "footnote"
+    assert body["part_counts"] == {
+        "picture": {"read": 1, "not_readable": 1},
+        "footnote": {"read": 1},
+    }
+
+
+def test_the_reading_route_hides_a_document_the_caller_may_not_read(aim_db):
+    from fastapi.testclient import TestClient
+
+    from app import access
+    from app.main import app
+
+    with aim_db:
+        _doc(aim_db, "doc_r6", "invented.docx", "CONTRACTOR_SUBMITTAL", {1: FIRST})
+    app.dependency_overrides[access.current_scope] = lambda: access.AccessScope(
+        user_id="someone", allowed_document_ids=frozenset()
+    )
+    try:
+        hidden = TestClient(app).get("/api/documents/doc_r6/reading")
+        unknown = TestClient(app).get("/api/documents/doc_nothing/reading")
+    finally:
+        app.dependency_overrides.pop(access.current_scope, None)
+    assert hidden.status_code == unknown.status_code == 404

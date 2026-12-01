@@ -11,6 +11,7 @@
  * rule count per book and the books not picked, the covered / not covered list of the second look, and the two note buttons.
  */
 import { plainAi } from "../how/howData";
+import { ReadingEvidence } from "./ReadingEvidence";
 import { type ReactNode, useMemo, useState } from "react";
 
 import type { GeneralCall, GeneralCompleteness, GeneralLine, GeneralReview } from "../../../api/generalReview";
@@ -181,6 +182,12 @@ function Fact({ label, value }: { label: string; value: string | number | null |
   );
 }
 
+/** Its content is made only once the fold it sits in was opened (nothing is fetched for a fold nobody opens). */
+function Opened({ children }: { children: () => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <div ref={(el) => { const d = el?.closest("details"); if (d && !open) { if (d.open) setOpen(true); else d.addEventListener("toggle", () => { if (d.open) setOpen(true); }, { once: true }); } }}>{open ? children() : null}</div>;
+}
+
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="space-y-1">
@@ -260,7 +267,10 @@ function PanelRead({ review }: { review: GeneralReview }) {
         ) : review.pages_not_read_record === "all_read" ? <p>Every page had text or a picture reading.</p>
           : <p data-testid="general-pages-not-recorded">Which pages were read is not recorded for this review.</p>}
       </Part>
-      <Part title="The proof"><p>Every comment names its page. Open the page from the comment to compare it with the paper.</p></Part>
+      <Part title="The proof">
+        <p>Every comment names its page. Open the page from the comment to compare it with the paper.</p>
+        <Fold title="See how each page was read" testId="general-reading-evidence"><Opened>{() => <ReadingEvidence documentId={review.paper_document_id} />}</Opened></Fold>
+      </Part>
     </>
   );
 }

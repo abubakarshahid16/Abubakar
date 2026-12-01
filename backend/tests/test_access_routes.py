@@ -113,6 +113,7 @@ DOCUMENT_ROUTES = [
     "/api/documents/{id}",
     "/api/documents/{id}/pages",
     "/api/documents/{id}/pages/1/image",
+    "/api/documents/{id}/reading",
     "/api/documents/{id}/chunks",
     "/api/documents/{id}/excluded",
 ]
