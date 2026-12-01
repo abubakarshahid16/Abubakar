@@ -288,16 +288,7 @@ def _paper_numbers(
         )
     if op is None:
         op, op_from = str(nums.get("operator") or ""), "the AI's answer"
-    if _plain_pair(paper, limit):
-        # two bare numbers of the paper, no unit and no unit word on either side: the AI paired them, and code cannot tell that
-        # they measure the same thing (1 Dec 2026: a count set against a different figure "passed" and a real finding was held
-        # back). Never compared; the line stays a Question with the AI's words.
-        from .verify import _cannot
-
-        code_cmp = _cannot(PLAIN_PAIR)
-        notes.append("code could not compare the two paper values: " + code_cmp["why"])
-        return "Question", code_cmp
-    code_cmp = CN.compare_quoted(
+    code_cmp = CN.plain_pair(paper, limit) or CN.compare_quoted(
         paper, {**limit, "op": op}
     )  # the same soundness guards
     if code_cmp["result"] == "cannot":
@@ -311,15 +302,6 @@ def _paper_numbers(
         "the AI chose which paper value is the limit: an AI opinion, never a code verdict"
     )
     return "AI opinion", code_cmp
-
-
-#: Why two bare numbers of the paper are not compared (`_paper_numbers`).
-PLAIN_PAIR = "both paper values are plain numbers with no unit: code cannot tell that they measure the same thing"
-
-
-def _plain_pair(paper: dict, limit: dict) -> bool:
-    """Two figures with no unit and no unit word on either side (a count against another count, a number against a number)."""
-    return not any(str(x.get(k) or "").strip() for x in (paper, limit) for k in ("unit", "word"))
 
 
 def _paper_compare(code_cmp, page: int | None) -> bool:

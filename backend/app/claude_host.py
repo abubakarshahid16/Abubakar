@@ -42,6 +42,8 @@ CHAT = "chat"
 _SWITCH = {TECHNICAL_QUERY: "technical_query_mcp_enabled", CHAT: "chat_mcp_enabled"}
 MODEL_PREFIX = "claude (through MCP)"
 POLL_SECONDS = 0.5
+#: The longest a feature's request may wait for the connected app, whatever the setting says (seconds).
+MAX_TIMEOUT = 900.0
 #: The answer of a free-text request comes back as {"text": ...}: the host answers ONE JSON object.
 TEXT_KEY = "text"
 FREE_TEXT_FORMAT = (
@@ -119,12 +121,19 @@ class HostProvider(rp.ClaudeProvider):
         super().__init__(MODEL_PREFIX, step=step)
         self.feature = feature
         self.root = Path(root) if root is not None else queue_dir()
-        self.timeout = float(timeout or getattr(settings, "claude_host_task_timeout_seconds", 300) or 300)
+        wanted = float(
+            timeout or getattr(settings, "claude_host_task_timeout_seconds", 300) or 300
+        )
+        self.timeout = min(
+            wanted, MAX_TIMEOUT
+        )  # a request (it may hold document text) never waits on disk longer than this
         self._lock = threading.Lock()
         self._seq = 0
 
     # the API's own paths are never used by this provider
-    def _send(self):  # pragma: no cover - a guard: nothing may reach the paid API through this class
+    def _send(
+        self,
+    ):  # pragma: no cover - a guard: nothing may reach the paid API through this class
         raise HostRefused("claude_mcp: the Claude API is never called by the MCP lane")
 
     def stream(self, packet: rp.Packet, on_text, cancel=None) -> rp.Response:
@@ -147,7 +156,12 @@ class HostProvider(rp.ClaudeProvider):
         if not lane_on(self.feature):
             raise HostRefused(f"claude_mcp: {WHY['switched_off']}")
         # the app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts)
-        claude_spend._refuse_unapproved([step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False)
+        claude_spend._refuse_unapproved(
+            [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
+        )
+        sweep_stale(
+            self.root
+        )  # a request left by a stopped app process is removed, never handed over later
         if not host_queue.host_alive(self.root):
             _usage({**row, "code": "not_connected"})
             raise HostRefused(f"claude_mcp: {WHY['not_connected']}")
@@ -158,17 +172,31 @@ class HostProvider(rp.ClaudeProvider):
             keys = [TEXT_KEY]
         else:
             material, pictures_png = packet.prompt, [_png(i) for i in packet.images]
-            keys = sorted((packet.json_schema or {}).get("required") or ()) if packet.json_schema else [TEXT_KEY]
+            keys = (
+                sorted((packet.json_schema or {}).get("required") or ())
+                if packet.json_schema
+                else [TEXT_KEY]
+            )
             system = packet.system + ("" if packet.json_schema else FREE_TEXT_FORMAT)
             if packet.json_schema:
-                system += "\n\nANSWER FORMAT: ONE JSON object matching this schema:\n" + json.dumps(packet.json_schema)
+                system += (
+                    "\n\nANSWER FORMAT: ONE JSON object matching this schema:\n"
+                    + json.dumps(packet.json_schema)
+                )
         with self._lock:
             self._seq += 1
             rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
         request = self.root / "requests" / f"{rid}.json"
         answer = self.root / "answers" / f"{rid}.json"
         deadline = t0 + self.timeout
-        pictures = host_queue.write_images(self.root, rid, pictures_png)
+        try:
+            pictures = host_queue.write_images(self.root, rid, pictures_png)
+        except (
+            ValueError
+        ) as exc:  # too many pictures or one too large: refused, nothing written
+            raise HostRefused(
+                "claude_mcp: a picture of this request is too large to hand over"
+            ) from exc
         try:
             host_queue._write_atomic(request, {
                 "id": rid, "run_id": "", "lane": LANE, "feature": self.feature, "deadline": deadline, "step": step,
@@ -185,24 +213,53 @@ class HostProvider(rp.ClaudeProvider):
             return self._response("", packet, "cancelled", MODEL_PREFIX, seconds)
         if body is None:
             _usage({**row, "seconds": seconds, "code": "timeout"})
-            raise HostRefused("claude_mcp: the connected Claude app did not answer in time")
+            raise HostRefused(
+                "claude_mcp: the connected Claude app did not answer in time"
+            )
         model = str(body.get("host_model") or "").strip()[:80]
         model_tag = f"{MODEL_PREFIX} {model}".strip() if model else MODEL_PREFIX
         if talk:
-            text, calls = tool_answer(body.get("text"), packet.tools if packet.tool_choice != {"type": "none"} else ())
+            text, calls = tool_answer(
+                body.get("text"),
+                packet.tools if packet.tool_choice != {"type": "none"} else (),
+            )
             _usage({**row, "seconds": seconds, "ok": bool(text or calls), "model": model_tag, "answer_chars": len(text),
                     "tool_calls": len(calls)})  # fmt: skip
             if not text and not calls:
-                raise HostRefused("claude_mcp: the connected Claude app gave an empty answer")
+                raise HostRefused(
+                    "claude_mcp: the connected Claude app gave an empty answer"
+                )
             blocks = ([{"type": "text", "text": text}] if text else []) + [
-                {"type": "tool_use", "id": f"toolu_mcp_{rid}_{n}", "name": c["name"], "input": c["input"]}
+                {
+                    "type": "tool_use",
+                    "id": f"toolu_mcp_{rid}_{n}",
+                    "name": c["name"],
+                    "input": c["input"],
+                }
                 for n, c in enumerate(calls, start=1)
             ]
-            return self._response(text, packet, "tool_use" if calls else "stop", model_tag, seconds, tuple(blocks))
+            return self._response(
+                text,
+                packet,
+                "tool_use" if calls else "stop",
+                model_tag,
+                seconds,
+                tuple(blocks),
+            )
         text = _answer_text(body.get("text"), bool(packet.json_schema))
-        _usage({**row, "seconds": seconds, "ok": bool(text), "model": model_tag, "answer_chars": len(text)})
+        _usage(
+            {
+                **row,
+                "seconds": seconds,
+                "ok": bool(text),
+                "model": model_tag,
+                "answer_chars": len(text),
+            }
+        )
         if not text:
-            raise HostRefused("claude_mcp: the connected Claude app gave an empty answer")
+            raise HostRefused(
+                "claude_mcp: the connected Claude app gave an empty answer"
+            )
         return self._response(text, packet, "stop", model_tag, seconds)
 
     def _response(self, text: str, packet: rp.Packet, finish: str, model_tag: str, seconds: float,
@@ -219,7 +276,9 @@ class HostProvider(rp.ClaudeProvider):
     def _wait(self, answer: Path, deadline: float, cancel) -> tuple[dict | None, bool]:
         from . import worker_review
 
-        with worker_review.keep_beating():  # a long wait beats the worker's heartbeat (it is working, not hung)
+        with (
+            worker_review.keep_beating()
+        ):  # a long wait beats the worker's heartbeat (it is working, not hung)
             while time.time() < deadline:
                 if cancel is not None and cancel.is_set():
                     return None, True
@@ -272,46 +331,58 @@ def conversation(messages) -> tuple[str, list[bytes]]:
             if t == "text":
                 lines.append(f"[{role}]\n{b.get('text') or ''}")
             elif t == "tool_use":
-                lines.append(f"[you called the tool {b.get('name')} (call {b.get('id')}) with {json.dumps(b.get('input') or {}, ensure_ascii=False)}]")
+                lines.append(
+                    f"[you called the tool {b.get('name')} (call {b.get('id')}) with {json.dumps(b.get('input') or {}, ensure_ascii=False)}]"
+                )
             elif t == "tool_result":
                 said = []
                 for c in b.get("content") or ():
                     if isinstance(c, dict) and c.get("type") == "image":
                         pictures.append(_png(_page_image(c)))
-                        said.append(f"[picture {len(pictures)} of this conversation: given with this request if it is among the newest]")
+                        said.append(
+                            f"[picture {len(pictures)} of this conversation: given with this request if it is among the newest]"
+                        )
                     elif isinstance(c, dict):
                         said.append(str(c.get("text") or ""))
                     else:
                         said.append(str(c))
                 flag = " (the tool reported an error)" if b.get("is_error") else ""
-                lines.append(f"[result of call {b.get('tool_use_id')}{flag}]\n" + "\n".join(said))
+                lines.append(
+                    f"[result of call {b.get('tool_use_id')}{flag}]\n" + "\n".join(said)
+                )
             elif t == "image":
                 pictures.append(_png(_page_image(b)))
                 lines.append(f"[picture {len(pictures)} of this conversation]")
     keep = pictures[-host_queue.MAX_IMAGES :]
     if len(pictures) > len(keep):
-        lines.append(f"[{len(pictures) - len(keep)} older picture(s) of this conversation are not handed over again]")
+        lines.append(
+            f"[{len(pictures) - len(keep)} older picture(s) of this conversation are not handed over again]"
+        )
     return "\n\n".join(lines), keep
 
 
 def _page_image(block: dict) -> rp.PageImage:
     src = block.get("source") or {}
-    return rp.PageImage(media_type=str(src.get("media_type") or "image/png"), data=str(src.get("data") or ""), width=0, height=0)
+    return rp.PageImage(
+        media_type=str(src.get("media_type") or "image/png"),
+        data=str(src.get("data") or ""),
+        width=0,
+        height=0,
+    )
 
 
 def tools_format(tools, tool_choice) -> str:
     """The answer format of a conversation round: the tools offered, each with its input shape, and how to call them."""
     if not tools or tool_choice == {"type": "none"}:
-        return (
-            '\n\nANSWER FORMAT: no tool may be called now. Reply with ONE JSON object {"text": "<your final answer>"}.'
-        )
+        return '\n\nANSWER FORMAT: no tool may be called now. Reply with ONE JSON object {"text": "<your final answer>"}.'
     listed = "\n".join(
         f"- {t.get('name')}: {t.get('description') or ''}\n  input: {json.dumps(t.get('input_schema') or {}, ensure_ascii=False)}"
         for t in tools
     )
     return (
-        "\n\nTOOLS you may call (the app runs them on this computer and asks you again with their results):\n" + listed +
-        '\n\nANSWER FORMAT: ONE JSON object. To call tools: {"text": "<what you say now, or empty>", "tool_calls": '
+        "\n\nTOOLS you may call (the app runs them on this computer and asks you again with their results):\n"
+        + listed
+        + '\n\nANSWER FORMAT: ONE JSON object. To call tools: {"text": "<what you say now, or empty>", "tool_calls": '
         '[{"name": "<tool>", "input": {...}}]}. When you have what you need: {"text": "<your final answer>"} with no tool_calls.'
     )
 
@@ -331,8 +402,29 @@ def tool_answer(raw, tools) -> tuple[str, list[dict]]:
     text = text.strip() if isinstance(text, str) else ""
     offered = {str(t.get("name")) for t in tools or ()}
     calls = [
-        {"name": str(c.get("name")), "input": c.get("input") if isinstance(c.get("input"), dict) else {}}
+        {
+            "name": str(c.get("name")),
+            "input": c.get("input") if isinstance(c.get("input"), dict) else {},
+        }
         for c in value.get("tool_calls") or ()
-        if isinstance(c, dict) and str(c.get("name")) in offered and isinstance(c.get("input", {}), dict)
+        if isinstance(c, dict)
+        and str(c.get("name")) in offered
+        and isinstance(c.get("input", {}), dict)
     ]
     return text, calls
+
+
+def sweep_stale(root: Path) -> int:
+    """Remove every task request whose deadline has passed (its caller stopped waiting, or the app process ended while it
+    waited), with its pictures. Review steps are the MCP server's to sweep. Returns how many were removed."""
+    folder = Path(root) / "requests"
+    gone = 0
+    for path in folder.glob("*.json") if folder.is_dir() else ():
+        body = host_queue._read(path)
+        if host_queue.is_task(body) and not host_queue.task_waiting(body):
+            path.unlink(missing_ok=True)
+            (Path(root) / "answers" / path.name).unlink(missing_ok=True)
+            gone += 1
+    if gone:
+        host_queue.sweep_images(Path(root))
+    return gone

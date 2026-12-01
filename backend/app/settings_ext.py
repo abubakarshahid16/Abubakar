@@ -715,9 +715,12 @@ class SettingsExt(BaseModel):
     #: query consent record and send gate; needs AIM_MCP_HOST_ENABLED too. OFF by default: CLAUDE.md rule 1 keeps technical queries
     #: off the MCP lane until the owner writes the decision on #1584; then this default is turned on. Env: TECHNICAL_QUERY_MCP_ENABLED.
     technical_query_mcp_enabled: bool = False
-    #: The same adapter for Chat (milestone 3). OFF until Chat's own work is reviewed. Env: CHAT_MCP_ENABLED.
+    #: The same adapter for Chat (milestone 3; it also reaches the Analysis Hub's summary of several documents, which uses
+    #: chat's engine). OFF: CLAUDE.md rule 1 keeps chat off the MCP lane until the engineering review trial has passed and the
+    #: owner writes the decision on #1584. Env: CHAT_MCP_ENABLED.
     chat_mcp_enabled: bool = False
-    #: Seconds a feature's request (not a review step) waits for the connected Claude app. Env: CLAUDE_HOST_TASK_TIMEOUT_SECONDS.
+    #: Seconds a feature's request (not a review step) waits for the connected Claude app (at most 900, `claude_host.MAX_TIMEOUT`).
+    #: Env: CLAUDE_HOST_TASK_TIMEOUT_SECONDS.
     claude_host_task_timeout_seconds: int = 300
     #: Chat in Claude mode may call the database tools (list documents, a paper's latest review, technical-query open items)
     #: whose answers go to Claude: titles, ids, counts and review comments of documents the caller may read; never the

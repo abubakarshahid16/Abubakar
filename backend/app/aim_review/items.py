@@ -214,7 +214,5 @@ def _unverified(d: dict, why: str) -> dict:
 
 
 def _different(d: dict, items: list, page2: int) -> dict:
-    note = (
-        f'{DIFFERENT_ITEMS_HELD}: page {d["page"]} "{items[0]}" / page {page2} "{items[1]}"'
-    )
+    note = f'{DIFFERENT_ITEMS_HELD}: page {d["page"]} "{items[0]}" / page {page2} "{items[1]}"'
     return {**d, "code": "; ".join(x for x in (d.get("code"), note) if x)}

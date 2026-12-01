@@ -48,7 +48,9 @@ def origin_of(method: str) -> str:
     return AUTHOR_FILE if method == DP.FILE else AI_INTERPRETATION
 
 
-def as_hit(document_id: str, part: dict, *, score: float = 0.0, sha: str | None = None) -> dict:
+def as_hit(
+    document_id: str, part: dict, *, score: float = 0.0, sha: str | None = None
+) -> dict:
     """One stored part as a labelled passage any feature can show or hand on."""
     origin = origin_of(part["method"])
     text = str(part.get("text") or "").strip()
@@ -63,9 +65,12 @@ def as_hit(document_id: str, part: dict, *, score: float = 0.0, sha: str | None 
         "how": DP.METHOD_WORDS.get(part["method"], part["method"]),
         "model": part.get("model") or "",
         "origin": origin,
-        "status": AI_STATUS if origin == AI_INTERPRETATION else DP.METHOD_WORDS[DP.FILE],
+        "status": AI_STATUS
+        if origin == AI_INTERPRETATION
+        else DP.METHOD_WORDS[DP.FILE],
         "label": DP.label(part),
-        "text": text[:MAX_TEXT] + (" [cut here: the reading is longer]" if len(text) > MAX_TEXT else ""),
+        "text": text[:MAX_TEXT]
+        + (" [cut here: the reading is longer]" if len(text) > MAX_TEXT else ""),
         "score": round(float(score), 3),
     }
 
@@ -100,7 +105,20 @@ def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins
         raise
     hits = []
     for r in rows:
-        doc, kind, no, page, method, model, _state, _reason, text, sha_part, _at, sha_doc = tuple(r)
+        (
+            doc,
+            kind,
+            no,
+            page,
+            method,
+            model,
+            _state,
+            _reason,
+            text,
+            sha_part,
+            _at,
+            sha_doc,
+        ) = tuple(r)
         if sha_part and sha_doc and sha_part != sha_doc:
             continue  # a reading of an older file of the document is never served
         if origin_of(method) not in origins:
@@ -112,7 +130,9 @@ def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins
         part = {"kind": kind, "part_no": no, "page_no": page, "method": method, "model": model, "text": text,
                 "file_sha256": sha_part}  # fmt: skip
         hits.append(as_hit(doc, part, score=got / total, sha=sha_doc))
-    hits.sort(key=lambda h: (-h["score"], h["document_id"], h["page_no"] or 0, h["part"]))
+    hits.sort(
+        key=lambda h: (-h["score"], h["document_id"], h["page_no"] or 0, h["part"])
+    )
     return hits[: max(0, int(limit))]
 
 
@@ -121,7 +141,11 @@ def readings_of(conn, document_id: str, allowed_document_ids) -> list[dict]:
     if str(document_id) not in frozenset(str(d) for d in (allowed_document_ids or ())):
         return []
     sha = DP.file_sha(conn, document_id)
-    return [as_hit(document_id, p, sha=sha) for p in DP.current(conn, document_id) if p["state"] == DP.READ and str(p["text"]).strip()]
+    return [
+        as_hit(document_id, p, sha=sha)
+        for p in DP.current(conn, document_id)
+        if p["state"] == DP.READ and str(p["text"]).strip()
+    ]
 
 
 def as_context(hits: list[dict]) -> str:
@@ -130,5 +154,7 @@ def as_context(hits: list[dict]) -> str:
     lines = []
     for h in hits:
         page = f"page {h['page_no']}" if h.get("page_no") else "page not found"
-        lines.append(f"{h['label']} (document {h['document_id']}, {page}; {h['status']})\n{h['text']}")
+        lines.append(
+            f"{h['label']} (document {h['document_id']}, {page}; {h['status']})\n{h['text']}"
+        )
     return "\n\n".join(lines)

@@ -27,31 +27,73 @@ def _parts(conn):
                file_sha256="an-older-file")  # fmt: skip
         DP.put(conn, "doc_b", "picture", 1, method=DP.CLAUDE_MCP, state=DP.READ, page_no=1, text="PSV-9 on another paper",
                file_sha256=_hex("doc_b"))  # fmt: skip
-        DP.put(conn, "doc_a", "picture", 3, method=DP.CLAUDE_MCP, state=DP.NOT_READABLE, page_no=1, reason="old format")
+        DP.put(
+            conn,
+            "doc_a",
+            "picture",
+            3,
+            method=DP.CLAUDE_MCP,
+            state=DP.NOT_READABLE,
+            page_no=1,
+            reason="old format",
+        )
 
 
 def test_a_hit_says_whether_it_is_the_authors_content_or_an_ai_interpretation(aim_db):
     _parts(aim_db)
     hits = part_search.search(aim_db, "Where is PSV-9 and its set pressure?", {"doc_a"})
-    assert [h["part"] for h in hits] == ["picture 1"]  # doc_b is not readable by this caller; the older file's reading is never served
+    assert [h["part"] for h in hits] == [
+        "picture 1"
+    ]  # doc_b is not readable by this caller; the older file's reading is never served
     h = hits[0]
-    assert h["origin"] == "ai_interpretation" and h["status"] == "AI, to be checked" and "through MCP" in h["label"]
-    assert h["file_sha256"] == _hex("doc_a") and h["page_no"] == 1 and h["model"] == "invented-model"
+    assert (
+        h["origin"] == "ai_interpretation"
+        and h["status"] == "AI, to be checked"
+        and "through MCP" in h["label"]
+    )
+    assert (
+        h["file_sha256"] == _hex("doc_a")
+        and h["page_no"] == 1
+        and h["model"] == "invented-model"
+    )
     eq = part_search.search(aim_db, "equation cp dT", {"doc_a"})
-    assert eq[0]["origin"] == "author_file" and eq[0]["status"] == "read from the file by code"
-    assert part_search.search(aim_db, "PSV-9", {"doc_a"}, origins=("author_file",)) == []
+    assert (
+        eq[0]["origin"] == "author_file"
+        and eq[0]["status"] == "read from the file by code"
+    )
+    assert (
+        part_search.search(aim_db, "PSV-9", {"doc_a"}, origins=("author_file",)) == []
+    )
 
 
-def test_permissions_only_narrow_and_a_part_with_none_of_the_words_is_not_returned(aim_db):
+def test_permissions_only_narrow_and_a_part_with_none_of_the_words_is_not_returned(
+    aim_db,
+):
     _parts(aim_db)
     assert part_search.search(aim_db, "PSV-9", set()) == []
-    assert {h["document_id"] for h in part_search.search(aim_db, "PSV-9", {"doc_a", "doc_b"})} == {"doc_a", "doc_b"}
-    assert {h["document_id"] for h in part_search.search(aim_db, "PSV-9", {"doc_a", "doc_b"}, document_ids={"doc_b"})} == {"doc_b"}
+    assert {
+        h["document_id"]
+        for h in part_search.search(aim_db, "PSV-9", {"doc_a", "doc_b"})
+    } == {"doc_a", "doc_b"}
+    assert {
+        h["document_id"]
+        for h in part_search.search(
+            aim_db, "PSV-9", {"doc_a", "doc_b"}, document_ids={"doc_b"}
+        )
+    } == {"doc_b"}
     assert part_search.search(aim_db, "nothing matches zebra", {"doc_a"}) == []
     assert part_search.readings_of(aim_db, "doc_a", {"doc_b"}) == []
-    assert {h["part"] for h in part_search.readings_of(aim_db, "doc_a", {"doc_a"})} == {"picture 1", "equation 1"}
+    assert {h["part"] for h in part_search.readings_of(aim_db, "doc_a", {"doc_a"})} == {
+        "picture 1",
+        "equation 1",
+    }
     text = part_search.as_context(part_search.search(aim_db, "PSV-9", {"doc_a"}))
-    assert text.startswith("[picture 1, read from its picture by Claude (through MCP), AI, to be checked]") and "AI, to be checked)" in text
+    assert (
+        text.startswith(
+            "[picture 1, read from its picture by Claude (through MCP), AI, to be checked]"
+        )
+        and "AI, to be checked)" in text
+    )
 
 
 def test_the_route_serves_only_documents_the_caller_may_read(aim_db, monkeypatch):
@@ -63,7 +105,13 @@ def test_the_route_serves_only_documents_the_caller_may_read(aim_db, monkeypatch
     scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset({"doc_b"}))
     app.dependency_overrides[access.current_scope] = lambda: scope
     try:
-        got = TestClient(app).get("/api/document-parts/search", params={"q": "PSV-9"}).json()
+        got = (
+            TestClient(app)
+            .get("/api/document-parts/search", params={"q": "PSV-9"})
+            .json()
+        )
     finally:
         app.dependency_overrides.pop(access.current_scope, None)
-    assert [h["document_id"] for h in got["hits"]] == ["doc_b"] and "may read" in got["boundary"]
+    assert [h["document_id"] for h in got["hits"]] == ["doc_b"] and "may read" in got[
+        "boundary"
+    ]

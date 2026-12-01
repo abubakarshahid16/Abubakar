@@ -203,5 +203,8 @@ def test_an_earlier_reviews_different_items_line_stays_where_it_was():
     """Old reviews unchanged: a line an earlier review marked "different_items" stays on All points, neither sent nor held."""
     old = {"label": "Not met", "code_note": 'different_items: page 3 "A" / page 2 "B"'}
     assert not aim_review.sendable(old) and not aim_review.held_for_engineer(old)
-    new = {"label": "Not met", "code_note": 'different_items_held: page 3 "A" / page 2 "B"'}
+    new = {
+        "label": "Not met",
+        "code_note": 'different_items_held: page 3 "A" / page 2 "B"',
+    }
     assert aim_review.sendable(new) and aim_review.held_for_engineer(new)

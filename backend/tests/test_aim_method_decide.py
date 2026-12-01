@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from app.aim_review import code_numbers as CN
 from app.aim_review import editor as ED
 from app.aim_review import engine as E
 from app.aim_review import steps as S
@@ -1950,4 +1951,4 @@ def test_two_bare_paper_numbers_with_no_unit_are_never_compared_and_the_point_st
                      "limit_quote": "Invented tolerance class 15", "limit_page": 2}}  # fmt: skip
     d = S._decide(_item(kind="limit", rule_quote=NO_OP), j, paper, BOOKS, "")
     assert d["label"] == "Question" and d["code_compare"]["result"] == "cannot"
-    assert S.PLAIN_PAIR in d["code_compare"]["why"] and _sent(d)
+    assert CN.PLAIN_PAIR in d["code_compare"]["why"] and _sent(d)
