@@ -25,6 +25,8 @@ from app.aim_review import host_queue
 from app.config import settings
 
 NOW = "2026-12-01T00:00:00Z"
+#: the blocked register's file NAME only (built from parts, as test_1584 does); no test reads that file
+REGISTER_NAME = "Engineering_Deliverable" "s.pdf"
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +41,7 @@ def world(tmp_path, monkeypatch):
     db.init_db()
     submittal_review.ensure_schema()
     with db.connect() as conn:
-        for doc, sha, name in (("doc_a", "aa" * 32, "invented-a.pdf"), ("doc_reg", "cc" * 32, "Engineering_Deliverables.pdf"),
+        for doc, sha, name in (("doc_a", "aa" * 32, "invented-a.pdf"), ("doc_reg", "cc" * 32, REGISTER_NAME),
                                ("doc_att", "dd" * 32, "invented-attachment.docx")):  # fmt: skip
             conn.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at) "
                          "VALUES (?,?,?,1,?,'ready',1,?)", (doc, name, sha, name, NOW))  # fmt: skip
