@@ -101,6 +101,21 @@ describe("the query page's lower half", () => {
     expect(claude.closest("label")?.textContent ?? "").not.toMatch(/\)\s*:/);
   });
 
+  it("the Claude panel offers only kept sources of a current revision, counts the others and says exactly what is sent", async () => {
+    // live walk, 1 Dec 2026: a kept source whose revision was not confirmed was offered, ticked, and then refused by the server
+    const evidence = [
+      { id: "e1", document_id: "doc-current", page_start: 4, exact_quote: "Invented quote one.", evidence_state: "verified", supersession_state: "current", for_current_question: true, source_name: "Invented current contract", source_kind: "contract document" },
+      { id: "e2", document_id: "doc-unconfirmed", page_start: 2, exact_quote: "Invented quote two.", evidence_state: "verified", supersession_state: "unknown", for_current_question: true, source_name: "Invented unconfirmed contract", source_kind: "contract document" },
+    ];
+    await open({ evidence, draft_engines: { claude: { available: true, why: null, via: "mcp", note: "invented" } } });
+    fireEvent.click(screen.getByLabelText(/^Claude, through the Claude app/));
+    const panel = screen.getByRole("group", { name: "Documents Claude may read for this query" });
+    expect(within(panel).getByLabelText(/Invented current contract/)).toBeTruthy();
+    expect(within(panel).queryByLabelText(/Invented unconfirmed contract/)).toBeNull();
+    expect(screen.getByTestId("claude-docs-waiting").textContent).toBe("1 kept document is not offered: confirm its latest revision first (Confirm source document, under the source).");
+    expect(screen.getByTestId("claude-sends").textContent).toMatch(/its e-mail and own attachments \(to understand the question, never as a source\)/);
+  });
+
   it("one form and one Save for who handles it: the routing fields, then the person", async () => {
     await open();
     const who = screen.getByLabelText("Who handles it");
