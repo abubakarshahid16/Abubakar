@@ -455,6 +455,7 @@ export function DocumentsView({
     onExtract: (doc) => void run(doc, "Extract", () => api.extract(doc.id)),
     onChunk: (doc) => void run(doc, "Split into parts", () => api.chunk(doc.id)),
     onEmbed: (doc) => void run(doc, "Embed", () => api.embed(doc.id)),
+    onSplit: (doc) => void run(doc, "Splitting into separate documents", () => api.split(doc.id)),
     onDelete: (doc) =>
       void run(doc, "Delete", async () => {
         const r = await api.remove(doc.id);

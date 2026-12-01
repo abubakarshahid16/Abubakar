@@ -24,6 +24,7 @@ from . import doc_router, document_kind, errors, intake, job_queue, page_ledger,
 from . import intake_blocks, merged_split, picture_stage
 from .chunker import chunk_document
 from . import reading_state, telemetry
+from .config import settings
 from .db import connect
 from . import fts_index
 from . import ocr
@@ -301,6 +302,11 @@ class IngestionWorker(ReviewDrain):
              " WHERE j.document_id = d.id AND j.stage IN ('extract', 'chunk')"
              " AND j.state = :retrying AND j.next_attempt_at <= :now)",
              {"failed": states.FAILED, "retrying": job_queue.RETRYING}),
+            # WP008: a merged file whose offer to split a person accepted, whatever its state (a failed split
+            # waits for its retry above; with the switch off nothing is taken)
+            ("d.status != :failed AND :split_on = 1 AND EXISTS (SELECT 1 FROM merged_pdf_plans m"
+             " WHERE m.document_id = d.id AND m.outcome = 'merged' AND m.finished_at IS NULL)",
+             {"failed": states.FAILED, "split_on": int(settings.merged_pdf_split_enabled)}),
         )
         for condition, extra in candidates:
             doc_id = self._claim(condition, extra)
@@ -519,16 +525,16 @@ class IngestionWorker(ReviewDrain):
                     result["stages"].append(f"unknown_status:{status}->extracting")
                     continue
 
-                if status in states.NOT_SEARCHABLE_STATES:  # failed, none, not indexed
-                    result["stages"].append(status)
-                    return result
-
-                # WP008: a merged PDF is split into its documents first
-                first_pass = status in (states.QUEUED, states.EXTRACTING)
-                if first_pass and merged_split.wanted(row):
+                # WP008: a new PDF is checked first; a split decided (automatic, or an offer a person accepted) is
+                # carried out from whatever state the merged file is in
+                if merged_split.wanted(row):
                     if self._split(doc_id, result):
                         return result
                     continue
+
+                if status in states.NOT_SEARCHABLE_STATES:  # failed, none, not indexed
+                    result["stages"].append(status)
+                    return result
 
                 if status == states.QUEUED:
                     self._set_state(doc_id, states.EXTRACTING)

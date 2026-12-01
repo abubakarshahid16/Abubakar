@@ -23,6 +23,7 @@ from .. import (
     access,
     document_refs,
     errors,
+    merged_split,
     merged_view,
     orphan_guard,
     reading_state,
@@ -432,7 +433,7 @@ def get_document(document_id: str, request: Request,
 def _refuse_split(doc) -> None:
     """WP008: a merged file split into its documents is kept as the original and never read in itself; its
     documents are. Reading it again would index every page twice."""
-    if doc["status"] == "split_into_parts":
+    if doc["status"] == "split_into_parts" or merged_split.unfinished(doc["id"]):
         raise HTTPException(
             status_code=409,
             detail=errors.safe_error(
@@ -440,6 +441,32 @@ def _refuse_split(doc) -> None:
                 "this file was split into separate documents; read those in instead",
             ),
         )
+
+
+@router.post(
+    "/api/documents/{document_id}/split",
+    response_model=schemas.SplitAccepted,
+    responses={**schemas.ERRORS_401, **schemas.ERRORS_404, **schemas.ERRORS_409, **schemas.ERRORS_422},
+)
+def split_document(
+    document_id: str,
+    request: Request,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """WP008: accept the offer to split a file that looks like several documents put together. An administrator or
+    the uploader; the worker splits it the same way as an automatic split. Nothing is deleted."""
+    reject_unknown_params(request, set())
+    _require_identity_to_write(scope)
+    require_document(document_id, scope)
+    if not merged_view.may_split(connect(), document_id, scope):
+        raise HTTPException(status_code=403, detail=errors.safe_error(
+            errors.INVALID_PARAMETER, "only an administrator or the person who uploaded it may split this file"))
+    try:
+        total = merged_split.accept_offer(document_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=409, detail=errors.safe_error(
+            errors.INVALID_PARAMETER, str(exc))) from exc
+    return {"document_id": document_id, "parts_total": total}
 
 
 @router.get(

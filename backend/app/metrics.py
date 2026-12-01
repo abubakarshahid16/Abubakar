@@ -97,9 +97,13 @@ def corpus(allowed: Allowed = None) -> dict:
     conn = connect()
     doc_where, doc_args = _where(allowed, "id")
     chunk_where, chunk_args = _where(allowed)
+    # WP008: a merged PDF split into its documents is kept as the original, never read in: its parts carry its pages,
+    # so it is counted apart (`merged_files_kept`), never in the documents or the declared pages.
     docs = conn.execute(
-        """SELECT COUNT(*) AS documents,
-                  COALESCE(SUM(page_count), 0) AS pages_declared,
+        """SELECT COUNT(CASE WHEN status != 'split_into_parts' THEN 1 END) AS documents,
+                  COUNT(CASE WHEN status = 'split_into_parts' THEN 1 END) AS merged_files_kept,
+                  COALESCE(SUM(CASE WHEN status != 'split_into_parts' THEN page_count END), 0)
+                      AS pages_declared,
                   COALESCE(SUM(chunk_count), 0) AS chunks_retrievable,
                   COALESCE(SUM(chunk_count_total), 0) AS chunks_total,
                   COALESCE(SUM(embedded_count), 0) AS embedded
@@ -122,6 +126,7 @@ def corpus(allowed: Allowed = None) -> dict:
     }
     return {
         "documents": docs["documents"],
+        "merged_files_kept": docs["merged_files_kept"],
         "by_status": by_status,
         # Declared by the PDF manifest vs actually extracted. They differ while
         # a document is still processing, and showing only one would hide that.

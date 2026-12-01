@@ -141,14 +141,23 @@ class ErrorEnvelope(BaseModel):
 
 
 class MergedSplit(BaseModel):
-    """WP008: on a merged PDF, its split into parts (`merged_view`). Counts only."""
+    """WP008: on a merged PDF, its split into parts, or the OFFER to split it (`merged_view`). Counts only."""
 
     method: Literal["outline", "footer"] = Field(
         description="outline: file-name bookmarks; footer: 'Page N of M' restarting at 1"
     )
+    offer: bool = Field(
+        False, description="read in whole; a person may choose to split it (POST /api/documents/{id}/split)"
+    )
+    may_split: bool = Field(
+        False, description="this caller may accept the offer: an administrator or the uploader"
+    )
     parts_total: int
     parts_done: int
     parts_added: int = Field(description="parts read in as their own documents")
+    parts_held_other_access: int = Field(
+        0, description="parts the library already holds where a reader of this file may not read them"
+    )
     parts_already_held: int = Field(
         description="parts the library already held (same bytes or same words)"
     )
@@ -180,7 +189,18 @@ class MergedPart(BaseModel):
     state: Literal["planned", "written", "duplicate"]
     document_id: str | None = None
     already_held_as: str | None = None
-    already_held_note: str | None = None
+    already_held_note: str | None = Field(
+        None, description="why it is held, or why it may be a new revision of a held document"
+    )
+    held_other_access: bool = False
+    may_be_revision_of: str | None = None
+
+
+class SplitAccepted(BaseModel):
+    """WP008: a person accepted the offer to split a merged PDF; the worker splits it."""
+
+    document_id: str
+    parts_total: int
 
 
 class SplitProgress(BaseModel):
@@ -3899,6 +3919,9 @@ class AskResult(AnswerResult):
 
 class CorpusMetrics(BaseModel):
     documents: int
+    #: WP008: merged PDFs split into their documents, kept as the original and never read in themselves; not in
+    #: `documents` nor in `pages_declared` (their parts are).
+    merged_files_kept: int = 0
     by_status: dict[str, int]
     pages_declared: int = Field(description="from the PDF manifest")
     pages_extracted: int = Field(description="actually extracted; differs while processing")

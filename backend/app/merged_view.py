@@ -20,10 +20,24 @@ def _marks(ids: list[str]) -> str:
     return ",".join("?" * len(ids))
 
 
-def _splits(conn, ids: list[str]) -> dict[str, dict]:
+def may_split(conn, document_id: str, scope: access.AccessScope) -> bool:
+    """An administrator, or the person who uploaded the file (the grants written at its upload carry their id)."""
+    if scope.is_admin:
+        return True
+    return (
+        scope.user_id is not None
+        and conn.execute(
+            "SELECT 1 FROM document_role_access WHERE document_id = ? AND granted_by = ?",
+            (document_id, scope.user_id),
+        ).fetchone()
+        is not None
+    )
+
+
+def _splits(conn, ids: list[str], scope: access.AccessScope) -> dict[str, dict]:
     plans = conn.execute(
-        f"SELECT document_id, method, parts_total, finished_at FROM merged_pdf_plans"
-        f" WHERE outcome = 'merged' AND document_id IN ({_marks(ids)})",
+        f"SELECT document_id, outcome, method, parts_total, finished_at FROM merged_pdf_plans"
+        f" WHERE outcome IN ('merged', 'offer') AND document_id IN ({_marks(ids)})",
         ids,
     ).fetchall()
     out: dict[str, dict] = {}
@@ -35,12 +49,20 @@ def _splits(conn, ids: list[str]) -> dict[str, dict]:
                 (plan["document_id"],),
             )
         }
+        elsewhere = conn.execute(
+            "SELECT COUNT(*) FROM merged_pdf_parts WHERE parent_id = ? AND held_other_access = 1",
+            (plan["document_id"],),
+        ).fetchone()[0]
+        offer = plan["outcome"] == "offer"
         out[plan["document_id"]] = {
             "method": plan["method"],
+            "offer": offer,
+            "may_split": offer and may_split(conn, plan["document_id"], scope),
             "parts_total": plan["parts_total"],
             "parts_done": counts.get(WRITTEN, 0) + counts.get(DUPLICATE, 0),
             "parts_added": counts.get(WRITTEN, 0),
             "parts_already_held": counts.get(DUPLICATE, 0),
+            "parts_held_other_access": elsewhere,
             "finished": plan["finished_at"] is not None,
         }
     return out
@@ -71,7 +93,7 @@ def fields_for(ids: list[str], scope: access.AccessScope) -> dict[str, dict]:
     if not ids:
         return {}
     conn = connect()
-    splits, parents = _splits(conn, ids), _parents(conn, ids, scope)
+    splits, parents = _splits(conn, ids, scope), _parents(conn, ids, scope)
     return {doc: {"split": splits.get(doc), "part_of": parents.get(doc)} for doc in ids}
 
 
@@ -87,6 +109,7 @@ def parts(parent_id: str, scope: access.AccessScope) -> list[dict]:
         .fetchall()
     ):
         held = row["duplicate_of"]
+        revised = row["revision_of"]
         out.append(
             {
                 "part_no": row["part_no"],
@@ -101,6 +124,25 @@ def parts(parent_id: str, scope: access.AccessScope) -> list[dict]:
                 else None,
                 "already_held_as": held if held and scope.may_read(held) else None,
                 "already_held_note": row["duplicate_note"],
+                "held_other_access": bool(row["held_other_access"]),
+                "may_be_revision_of": revised
+                if revised and scope.may_read(revised)
+                else None,
             }
         )
     return out
+
+
+def pages_through_parts(conn, parent_id: str) -> list[tuple[int, str]]:
+    """A merged file split by itself was never read in whole: its text is its parts' pages, numbered as pages of
+    the merged file (a part's page n is the merged file's page first_page + n - 1). Parts it WROTE only: each reads
+    exactly like the merged file. A technical query whose attachment is such a file reads it this way."""
+    return [
+        (int(r[0]), str(r[1] or ""))
+        for r in conn.execute(
+            "SELECT p.first_page + pg.page_no - 1, pg.text FROM merged_pdf_parts p"
+            " JOIN pages pg ON pg.document_id = p.child_id"
+            " WHERE p.parent_id = ? AND p.state = 'written' ORDER BY 1",
+            (parent_id,),
+        )
+    ]

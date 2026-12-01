@@ -382,6 +382,7 @@ def ingest(
     *,
     priority: int = job_queue.PRIORITY_INTERACTIVE,
     split_merged: bool = True,
+    split_part: tuple[str, int] | None = None,
 ) -> tuple[sqlite3.Row, str | None, str | None]:
     """Stream, validate, hash, dedupe, store, record.
 
@@ -502,8 +503,7 @@ def ingest(
                        VALUES (?, ?, 'extract', 'running', ?, ?, ?)""",
                     (job_id, doc_id, now, now, priority),
                 )
-            if not split_merged:  # WP008: read in whole, never split (`_read_in_whole`)
-                _read_in_whole(conn, doc_id)
+            _merged_pdf(conn, doc_id, sha256, split_merged, split_part)  # WP008
     except sqlite3.IntegrityError:
         # #479: TWO UPLOADS OF THE SAME FILE AT THE SAME MOMENT both passed `find_by_hash` above; this one
         # lost the race to `sha256 UNIQUE`. It is a duplicate, and gets the answer a duplicate uploaded a
@@ -528,14 +528,18 @@ def ingest(
     return row, (job_id if indexed else None), None
 
 
-def _read_in_whole(conn, doc_id: str) -> None:
-    """`ingest(..., split_merged=False)` (WP008): a merged PDF is read in as one document, never split into its
-    parts. A technical-query attachment is read as it was sent (`merged_split.keep_whole`)."""
+def _merged_pdf(conn, doc_id: str, sha256: str, split_merged: bool, split_part) -> None:
+    """WP008, inside the transaction that writes the row. `split_merged=False`: read in whole, never split (a
+    technical-query attachment is read as it was sent). `split_part`: this row is that part of a merged PDF, linked
+    with its parent's grants now, or the whole insert is rolled back (`merged_split.link_child`)."""
     from . import merged_split
 
-    merged_split.keep_whole(
-        conn, doc_id, "a technical-query attachment is read as it was sent"
-    )
+    if not split_merged:
+        merged_split.keep_whole(
+            conn, doc_id, "a technical-query attachment is read as it was sent"
+        )
+    if split_part is not None:
+        merged_split.link_child(conn, split_part, doc_id, sha256)
 
 
 def _refuse_unread_office(temp_path: Path) -> None:

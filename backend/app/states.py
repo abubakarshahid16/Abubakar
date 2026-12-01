@@ -107,8 +107,8 @@ def searchable_scope(allowed_document_ids: frozenset[str]) -> frozenset[str]:
 #: A document is only "ready" when embedding has finished. Anything earlier
 #: that can answer is "partially searchable" - never labelled ready.
 LEGAL_TRANSITIONS: dict[str, frozenset[str]] = {
-    QUEUED: frozenset({EXTRACTING, SPLIT_INTO_PARTS, FAILED}),
-    EXTRACTING: frozenset({EXTRACTING, CHUNKING, SPLIT_INTO_PARTS, FAILED}),
+    QUEUED: frozenset({EXTRACTING, FAILED}),
+    EXTRACTING: frozenset({EXTRACTING, CHUNKING, FAILED}),
     CHUNKING: frozenset({INDEXING_KEYWORD, FAILED}),
     INDEXING_KEYWORD: frozenset({PARTIALLY_SEARCHABLE, NO_SEARCHABLE_CONTENT, FAILED}),
     # embedding runs in the background from here; the document stays
@@ -134,6 +134,11 @@ LEGAL_TRANSITIONS: dict[str, frozenset[str]] = {
     SPLIT_INTO_PARTS: frozenset(),
     FAILED: frozenset({QUEUED, EXTRACTING, CHUNKING, FAILED}),
 }
+# WP008: a merged PDF is split from wherever it stands: at its first pass (automatic), or once read in, when a
+# person accepts the offer to split it. Its chunks and pages stay; the terminal state takes it out of search.
+for _state, _next in LEGAL_TRANSITIONS.items():
+    if _state not in (STORED_NOT_INDEXED, SPLIT_INTO_PARTS):
+        LEGAL_TRANSITIONS[_state] = _next | {SPLIT_INTO_PARTS}
 
 
 class IllegalTransition(ValueError):

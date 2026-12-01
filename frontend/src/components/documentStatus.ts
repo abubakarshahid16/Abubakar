@@ -27,7 +27,7 @@ const nf = new Intl.NumberFormat("en-GB");
 export function presentStatus(doc: DocumentRecord): StatusPresentation {
   switch (doc.status) {
     case "queued":
-      if (doc.split && !doc.split.finished) {
+      if (doc.split && !doc.split.finished && !doc.split.offer) {
         return { label: `splitting into ${nf.format(doc.split.parts_total)} documents`, tone: "progress", answerable: false };
       }
       return { label: "queued", tone: "neutral", answerable: false };
@@ -179,12 +179,18 @@ export function formatAge(seconds: number | null): string {
 /** WP008: the line a combined file, or one document split from it, carries on the Documents screen. Null otherwise. */
 export function mergedLine(doc: DocumentRecord): string | null {
   const split = doc.split;
+  if (split?.offer) {
+    const total = nf.format(split.parts_total);
+    return `This file looks like ${total} documents put together. Split it into ${total} documents?`;
+  }
   if (split) {
     const total = nf.format(split.parts_total);
     if (!split.finished) return `This file holds ${total} documents. ${nf.format(split.parts_done)} of ${total} are split off so far.`;
     const held = split.parts_already_held;
+    const elsewhere = split.parts_held_other_access ?? 0;
     return `This file held ${total} documents. ${nf.format(split.parts_added)} were added to the library`
-      + (held > 0 ? `; ${nf.format(held)} ${held === 1 ? "was" : "were"} already there.` : ".");
+      + (held > 0 ? `; ${nf.format(held)} ${held === 1 ? "was" : "were"} already there.` : ".")
+      + (elsewhere > 0 ? ` ${nf.format(elsewhere)} ${elsewhere === 1 ? "is" : "are"} already held under other access: ask an administrator.` : "");
   }
   const from = doc.part_of;
   if (!from) return null;
@@ -197,4 +203,10 @@ export function mergedPageLabel(doc: DocumentRecord, page: number): string | nul
   const from = doc.part_of;
   if (!from) return null;
   return `This is page ${nf.format(from.first_page + page - 1)} of the combined file ${from.parent_filename}.`;
+}
+
+/** WP008: the finished line of a combined file split into its documents, e.g. "Split into 12 documents". */
+export function splitLine(doc: DocumentRecord): string {
+  const total = doc.split?.parts_total;
+  return total != null ? `Split into ${nf.format(total)} document${total === 1 ? "" : "s"}` : "Split into separate documents";
 }

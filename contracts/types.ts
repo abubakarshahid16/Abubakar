@@ -183,6 +183,12 @@ export interface DocumentRecord {
 
 export interface MergedSplit {
   method: "outline" | "footer";
+  /** read in whole; a person may choose to split it */
+  offer?: boolean;
+  /** this reader may accept the offer: an administrator or the uploader */
+  may_split?: boolean;
+  /** parts the library already holds where a reader of this file may not read them */
+  parts_held_other_access?: number;
   parts_total: number;
   parts_done: number;
   parts_added: number;
@@ -2344,6 +2350,8 @@ export interface AskResult extends AnswerResult {
 
 export interface CorpusMetrics {
   documents: number;
+  /** WP008: merged PDFs split into their documents, kept as the original; not in `documents` nor `pages_declared` */
+  merged_files_kept?: number;
   by_status: Partial<Record<DocStatus, number>>;
   /** from the PDF manifest */
   pages_declared: number;

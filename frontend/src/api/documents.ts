@@ -395,6 +395,9 @@ export const documentsApi = {
     request<unknown>(`/documents/${encodeURIComponent(id)}/chunk`, { method: "POST" }),
   embed: (id: string) =>
     request<unknown>(`/documents/${encodeURIComponent(id)}/embed`, { method: "POST" }),
+  /** WP008: accept the offer to split a file that looks like several documents put together. */
+  split: (id: string) =>
+    request<unknown>(`/documents/${encodeURIComponent(id)}/split`, { method: "POST" }),
   remove: (id: string) =>
     request<DeletedDocument>(`/documents/${encodeURIComponent(id)}?confirm=true`, {
       method: "DELETE",

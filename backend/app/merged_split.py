@@ -1,27 +1,33 @@
 """A MERGED PDF IS SPLIT INTO ITS DOCUMENTS, inside the normal upload path (WP008, owner 2 Dec 2026).
 
 Before: a file holding many documents combined (a "combine files" export, a correspondence bundle) became ONE
-library document: one name, one page range, and a contract or a letter inside it could not be found as itself.
+library document: one name, one page range, and a letter inside it could not be found as itself.
 
 NOW, in the ingest worker (never in the upload request: a 4,600-page file must not hold it), at the first pass of a
-newly stored PDF (`ingest.IngestionWorker.process`, status queued, nothing read yet):
+newly stored PDF (`ingest.IngestionWorker.process`, nothing read yet):
 
   1. DETECT. Read every page's text once (under `pdf_guard`, a short batch at a time) and the file's outline;
      `merged_detect.plan` decides. Not merged: the plan says 'single' and the file is read in exactly as before.
-  2. PLAN. Every part with its page range IN THE PARENT, its method (outline, footer, gap), a name, an
-     incomplete note; and whether it is already held (`merged_dedupe`: the same words, other bytes). Stored once,
-     in one transaction (`merged_pdf_plans`, `merged_pdf_parts`), so a restart never plans twice.
-  3. SPLIT. Each part not already held is copied page for page into its own PDF (PyMuPDF `insert_pdf`; the
-     merged file is never rewritten) and goes through the SAME `upload.ingest` as a person's upload: SHA-256
-     dedupe, the classification suggestion and Claude auto-approval all apply, and the worker reads it in at
-     BACKFILL priority, so a person's own upload goes first. Each part gets EXACTLY its parent's read grants
-     (`access.copy_grants`: never wider) and its parent's recorded role (`pass_role`).
-  4. FINISH. The merged file is kept as the original evidence, NOT indexed a second time: status
-     `split_into_parts`, a terminal state the Documents screen words as "split into N parts".
+  2. AUTOMATIC OR OFFER. Only the combine-files signature (file-name bookmarks covering every page from page 1)
+     is split by itself. Anything else that looks merged (footer restarts, other bookmarks) is read in WHOLE as
+     before and its plan kept as an OFFER: the Documents card asks "Split it into N documents?", and an
+     administrator or the uploader may accept (`accept_offer`, POST /api/documents/{id}/split). The worker then
+     splits it the same way; the merged file moves to `split_into_parts`, so search and counts stop using it.
+     No chunk or row is deleted.
+  3. PLAN. Every part with its page range IN THE PARENT, its method, a name, an incomplete note; and whether the
+     library already holds it (`merged_dedupe`: every page with the same words) or holds an earlier revision.
+  4. SPLIT. Each part not already held is copied page for page (PyMuPDF `insert_pdf`; the merged file is never
+     rewritten) and goes through the SAME `upload.ingest` as a person's upload, at BACKFILL priority. `ingest`
+     links the new row to its part IN THE SAME TRANSACTION as the row is written (`link_child`), with exactly
+     its parent's read grants: a part is never a document this split did not create, never without grants, and
+     never wider than its parent. A file the library already held (same bytes) is recorded as held, never
+     adopted, never given a grant or a role; held under other access, it is counted, never named.
+  5. FINISH. The merged file is kept as the original evidence: status `split_into_parts`.
 
-RESUMABLE: a part's row is 'planned' until its child exists; the child's file hash is recorded before it is
-ingested, so a restart after the ingest adopts that child rather than making a second one. ONE SPLIT AT A TIME
-(`_ONE_SPLIT`). The way back: MERGED_PDF_SPLIT_ENABLED=false (a plan not finished is then read in whole).
+RESUMABLE: a part's row is 'planned' until its child is linked; a restart takes the next planned part. Deleting the
+merged file mid-split stops the split at the next part. ONE SPLIT AT A TIME (`_ONE_SPLIT`). The way back:
+MERGED_PDF_SPLIT_ENABLED=false. Reverting this code: a merged file already split stays `split_into_parts`, a status
+older code does not know, so its worker reads it in again WHOLE (its parts stay as their own documents).
 Nothing here sends anything or logs document text; the plan holds counts and page numbers.
 """
 
@@ -53,7 +59,7 @@ from .quality import normalise_text
 
 log = logging.getLogger(__name__)
 
-SINGLE, MERGED, KEPT_WHOLE = "single", "merged", "kept_whole"
+SINGLE, MERGED, OFFER, KEPT_WHOLE = "single", "merged", "offer", "kept_whole"
 PLANNED, WRITTEN, DUPLICATE = "planned", "written", "duplicate"
 #: Pages read, or copied, per hold of the PyMuPDF lock: short holds, so page images stay quick meanwhile.
 SCAN_BATCH = 32
@@ -61,6 +67,11 @@ COPY_BATCH = 64
 
 _ONE_SPLIT = threading.Lock()
 _progress: dict | None = None
+_Beat = Callable[[], None]
+
+
+class SplitStopped(Exception):
+    """The merged file, or this part's plan, is gone: the split stops and no row is left behind."""
 
 
 def _now() -> str:
@@ -80,6 +91,20 @@ def keep_whole(conn, document_id: str, reason: str) -> None:
     )
 
 
+def _plan_row(conn, document_id: str):
+    return conn.execute(
+        "SELECT * FROM merged_pdf_plans WHERE document_id = ?", (document_id,)
+    ).fetchone()
+
+
+def unfinished(document_id: str) -> bool:
+    """A split decided (automatic, or an accepted offer) and not yet carried out to its end."""
+    plan = _plan_row(connect(), document_id)
+    return (
+        plan is not None and plan["outcome"] == MERGED and plan["finished_at"] is None
+    )
+
+
 def _is_plain_pdf(stored: str) -> bool:
     from . import upload
 
@@ -93,17 +118,10 @@ def _is_plain_pdf(stored: str) -> bool:
 
 
 def wanted(row) -> bool:
-    """True when this document's pass must detect (a new PDF) or finish a split (a plan not yet carried out)."""
+    """True when this document's pass must detect (a new PDF) or carry out a split (decided, not finished)."""
     if not settings.merged_pdf_split_enabled:
         return False
-    plan = (
-        connect()
-        .execute(
-            "SELECT outcome, finished_at FROM merged_pdf_plans WHERE document_id = ?",
-            (row["id"],),
-        )
-        .fetchone()
-    )
+    plan = _plan_row(connect(), row["id"])
     if plan is not None:
         return plan["outcome"] == MERGED and plan["finished_at"] is None
     return (
@@ -116,7 +134,7 @@ def wanted(row) -> bool:
 # ------------------------------------------------------------------------------------------------ detect
 
 
-def scan(path: str, beat: Callable[[], None] = lambda: None) -> tuple[list, list, list]:
+def scan(path: str, beat: _Beat = lambda: None) -> tuple[list, list, list]:
     """The outline, each page's "Page N of M" marks and each page's text key. No page text is kept."""
     marks: list[list[tuple[int, int]]] = []
     keys: list[bytes | None] = []
@@ -165,28 +183,6 @@ def _library_comparable(conn, document_id: str) -> bool:
     )
 
 
-def _duplicates(
-    conn, parent_id: str, parts, keys, facts: dict
-) -> list[merged_dedupe.Match | None]:
-    """For each part: the held document or earlier part it repeats, or None."""
-    index = merged_dedupe.HeldIndex()
-    facts["library_compared"] = _library_comparable(conn, parent_id)
-    if facts["library_compared"]:
-        index = merged_dedupe.held_index(
-            conn, parent_id, {part.pages for part in parts}
-        )
-    found: list[merged_dedupe.Match | None] = []
-    for number, part in enumerate(parts, start=1):
-        part_keys = keys[part.first_page - 1 : part.last_page]
-        match = index.match(part_keys)
-        found.append(match)
-        if match is None:
-            index.add(f"part:{number}", part_keys)
-    facts["duplicate_parts"] = sum(1 for match in found if match is not None)
-    facts["pages_without_text"] = sum(1 for key in keys if key is None)
-    return found
-
-
 def part_name(part: merged_detect.Part, parent_name: str) -> str:
     """The bookmark's file name when it is one, else "<parent name> - pages a-b"."""
     if part.title and merged_detect.FILE_NAME.search(part.title):
@@ -194,61 +190,27 @@ def part_name(part: merged_detect.Part, parent_name: str) -> str:
     return f"{Path(parent_name).stem} - pages {part.first_page}-{part.last_page}.pdf"
 
 
-def _note(match: merged_dedupe.Match | None) -> str | None:
-    if match is None:
-        return None
-    if match.held.startswith("part:"):
-        return match.note.replace(
-            "a document already held", "an earlier part of this file"
-        )
-    return match.note
-
-
-def _record(conn, row, decided: merged_detect.Plan, found: list, facts: dict) -> None:
-    outcome = MERGED if decided.merged else SINGLE
+def _record(conn, row, decided: merged_detect.Plan, facts: dict) -> str:
+    outcome = SINGLE if not decided.merged else MERGED if decided.automatic else OFFER
     with conn:
         conn.execute(
             "INSERT INTO merged_pdf_plans (document_id, outcome, method, parts_total, facts_json, checked_at,"
             " finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                row["id"],
-                outcome,
-                decided.method,
-                len(decided.parts),
-                json.dumps(facts),
-                _now(),
-                None if decided.merged else _now(),
-            ),
-        )
-        for number, (part, match) in enumerate(
-            zip(decided.parts, found, strict=True), start=1
-        ):
-            held = match.held if match else None
+            (row["id"], outcome, decided.method, len(decided.parts), json.dumps(facts), _now(),
+             _now() if outcome == SINGLE else None),
+        )  # fmt: skip
+        for number, part in enumerate(decided.parts, start=1):
             conn.execute(
                 "INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title,"
-                " incomplete_note, state, duplicate_of, duplicate_of_part, duplicate_note, done_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    row["id"],
-                    number,
-                    part.first_page,
-                    part.last_page,
-                    part.method,
-                    part_name(part, row["filename"]),
-                    part.incomplete,
-                    DUPLICATE if match else PLANNED,
-                    held if held and not held.startswith("part:") else None,
-                    int(held.split(":")[1])
-                    if held and held.startswith("part:")
-                    else None,
-                    _note(match),
-                    _now() if match else None,
-                ),
-            )
+                " incomplete_note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (row["id"], number, part.first_page, part.last_page, part.method,
+                 part_name(part, row["filename"]), part.incomplete),
+            )  # fmt: skip
+    return outcome
 
 
-def _decide(conn, row, beat: Callable[[], None]) -> bool:
-    """Detect and store the plan. True when the file is merged."""
+def _decide(conn, row, beat: _Beat) -> bool:
+    """Detect and store the plan. True when the file is split now (the combine-files signature)."""
     if _is_query_attachment(conn, row["id"]):
         with conn:
             keep_whole(
@@ -259,25 +221,108 @@ def _decide(conn, row, beat: Callable[[], None]) -> bool:
     toc, marks, keys = scan(stored_paths.local(row["stored_path"]), beat)
     decided = merged_detect.plan(toc, marks)
     facts = {**decided.facts, "seconds": round(time.monotonic() - started, 1)}
-    found = (
-        _duplicates(conn, row["id"], decided.parts, keys, facts)
-        if decided.merged
-        else []
-    )
-    _record(conn, row, decided, found, facts)
+    outcome = _record(conn, row, decided, facts)
     log.info(
-        "merged pdf check: %s parts=%d method=%s",
+        "merged pdf check: %s parts=%d outcome=%s",
         row["id"],
         len(decided.parts),
-        decided.method,
+        outcome,
     )
-    return decided.merged
+    if outcome == MERGED:
+        _mark_duplicates(conn, row["id"], keys, beat)
+    return outcome == MERGED
+
+
+def accept_offer(document_id: str) -> int:
+    """A person accepted the offer: the worker splits the file the same way. Returns the number of parts.
+    Raises LookupError when the file holds no offer."""
+    conn = connect()
+    with conn:
+        changed = conn.execute(
+            "UPDATE merged_pdf_plans SET outcome = ?, finished_at = NULL WHERE document_id = ? AND outcome = ?",
+            (MERGED, document_id, OFFER),
+        ).rowcount
+    if not changed:
+        raise LookupError("this file holds no offer to split")
+    return _plan_row(conn, document_id)["parts_total"]
+
+
+# ------------------------------------------------------------------------------------------------ duplicates
+
+
+def _note(match: merged_dedupe.Match) -> str:
+    if match.held.startswith("part:"):
+        return match.note.replace(
+            "a document already held", "an earlier part of this file"
+        )
+    return match.note
+
+
+def _mark_duplicates(conn, parent_id: str, keys: list, beat: _Beat) -> None:
+    """Per part: already held (every page the same: not read in), or a possible new revision (read in, noted)."""
+    parts = conn.execute(
+        "SELECT * FROM merged_pdf_parts WHERE parent_id = ? ORDER BY part_no",
+        (parent_id,),
+    ).fetchall()
+    index = merged_dedupe.HeldIndex()
+    if _library_comparable(conn, parent_id):
+        sizes = {p["last_page"] - p["first_page"] + 1 for p in parts}
+        index = merged_dedupe.held_index(conn, parent_id, sizes, beat)
+    with conn:
+        for part in parts:
+            part_keys = keys[part["first_page"] - 1 : part["last_page"]]
+            match = index.match(part_keys)
+            if match is None or match.kind == merged_dedupe.REVISION:
+                index.add(f"part:{part['part_no']}", part_keys)
+            if match is None:
+                continue
+            sibling = (
+                int(match.held.split(":")[1])
+                if match.held.startswith("part:")
+                else None
+            )
+            held = None if sibling else match.held
+            if match.kind == merged_dedupe.REVISION:
+                conn.execute(
+                    "UPDATE merged_pdf_parts SET revision_of = ?, duplicate_note = ? WHERE parent_id = ? AND part_no = ?",
+                    (held, _note(match), parent_id, part["part_no"]),
+                )
+                continue
+            conn.execute(
+                "UPDATE merged_pdf_parts SET state = ?, duplicate_of = ?, duplicate_of_part = ?, duplicate_note = ?,"
+                " done_at = ? WHERE parent_id = ? AND part_no = ? AND state = ?",
+                (DUPLICATE, held, sibling, _note(match), _now(), parent_id, part["part_no"], PLANNED),
+            )  # fmt: skip
+
+
+def _held_elsewhere(conn, parent_id: str, held_id: str) -> bool:
+    """True when a reader of the merged file may not read the held twin: it is counted, never named or widened."""
+    if settings.auth_mode == access.AUTH_DISABLED:
+        return False
+    readers = merged_dedupe.readers_of(conn, [parent_id, held_id])
+    return not readers.get(parent_id, set()) <= readers.get(held_id, set())
+
+
+def _as_held(conn, parent_id: str, part_no: int, held_id: str) -> None:
+    """The same file is already held: never adopted, no grant, no role."""
+    elsewhere = _held_elsewhere(conn, parent_id, held_id)
+    note = "the same file is already held" + (
+        " under other access" if elsewhere else ""
+    )
+    with conn:
+        conn.execute(
+            "UPDATE merged_pdf_parts SET state = ?, duplicate_of = ?, held_other_access = ?, duplicate_note = ?,"
+            " done_at = ? WHERE parent_id = ? AND part_no = ? AND state = ?",
+            (DUPLICATE, held_id, int(elsewhere), note, _now(), parent_id, part_no, PLANNED),
+        )  # fmt: skip
 
 
 # ------------------------------------------------------------------------------------------------ split
 
 
-def _copy_pages(pdf, first_page: int, last_page: int, out_path: Path) -> None:
+def _copy_pages(
+    pdf, first_page: int, last_page: int, out_path: Path, beat: _Beat
+) -> None:
     """Pages first..last (1-based) of the open merged file into a new PDF; the merged file is only read."""
     with pdf_guard.held():
         out = pymupdf.open()
@@ -287,6 +332,7 @@ def _copy_pages(pdf, first_page: int, last_page: int, out_path: Path) -> None:
                 out.insert_pdf(
                     pdf, from_page=start, to_page=min(start + COPY_BATCH, last_page) - 1
                 )
+            beat()
         with pdf_guard.held():
             out.save(str(out_path), garbage=1, deflate=True, no_new_id=True)
     finally:
@@ -302,61 +348,61 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _settle(conn, parent_id: str, part_no: int, **values) -> None:
-    sets = ", ".join(f"{column} = ?" for column in values)
-    with conn:
-        conn.execute(
-            f"UPDATE merged_pdf_parts SET {sets}, done_at = ? WHERE parent_id = ? AND part_no = ?",
-            (*values.values(), _now(), parent_id, part_no),
-        )
-
-
-def _adopt(conn, parent_id: str, part_no: int, child_id: str) -> None:
-    """The part's own document: its child row, its parent's grants exactly, its parent's role."""
-    with conn:
-        conn.execute(
-            "UPDATE merged_pdf_parts SET state = ?, child_id = ?, done_at = ? WHERE parent_id = ? AND part_no = ?",
-            (WRITTEN, child_id, _now(), parent_id, part_no),
-        )
-        access.copy_grants(conn, parent_id, child_id)
-    pass_role(parent_id)
-
-
-def _one_part(conn, parent, part, pdf) -> None:
+def _held_copy(sha256: str):
+    """The document already holding these exact bytes, if any."""
     from . import upload
 
-    if part["child_sha256"]:
-        mine = upload.find_by_hash(part["child_sha256"])
-        if (
-            mine is not None
-        ):  # a restart after the ingest: this child is the one made then
-            _adopt(conn, parent["id"], part["part_no"], mine["id"])
-            return
+    return upload.find_by_hash(sha256)
+
+
+def link_child(conn, split_part: tuple[str, int], child_id: str, sha256: str) -> None:
+    """Called by `upload.ingest` INSIDE the transaction that writes the new row: the row becomes this part's child,
+    with exactly its parent's grants. A part no longer planned (its merged file deleted, or taken) raises
+    `SplitStopped`, and the new row is rolled back with it: no document is ever left unlinked or without grants."""
+    parent_id, part_no = split_part
+    linked = conn.execute(
+        "UPDATE merged_pdf_parts SET state = ?, child_id = ?, child_sha256 = ?, done_at = ?"
+        " WHERE parent_id = ? AND part_no = ? AND state = ? AND child_id IS NULL"
+        " AND EXISTS (SELECT 1 FROM documents WHERE id = ?)",
+        (WRITTEN, child_id, sha256, _now(), parent_id, part_no, PLANNED, parent_id),
+    ).rowcount
+    if not linked:
+        raise SplitStopped(
+            f"part {part_no} of {parent_id} is no longer waiting to be written"
+        )
+    access.copy_grants(conn, parent_id, child_id)
+
+
+def _one_part(conn, parent, part, pdf, beat: _Beat) -> None:
+    from . import upload
+
     temp = settings.upload_dir / f".split-{parent['id']}-{part['part_no']}.pdf"
+    sha = None
     try:
-        _copy_pages(pdf, part["first_page"], part["last_page"], temp)
+        _copy_pages(pdf, part["first_page"], part["last_page"], temp, beat)
         sha = _sha256(temp)
-        held = upload.find_by_hash(sha)
+        held = _held_copy(sha)
         if held is not None:
-            _settle(
-                conn,
-                parent["id"],
-                part["part_no"],
-                state=DUPLICATE,
-                duplicate_of=held["id"],
-                duplicate_note="the same file is already held",
-            )
+            _as_held(conn, parent["id"], part["part_no"], held["id"])
             return
-        with conn:
-            conn.execute(
-                "UPDATE merged_pdf_parts SET child_sha256 = ? WHERE parent_id = ? AND part_no = ?",
-                (sha, parent["id"], part["part_no"]),
-            )
         with temp.open("rb") as fh:
-            child, _job, _dup = upload.ingest(
-                fh, part["title"], priority=job_queue.PRIORITY_BACKFILL
+            child, _job, twin = upload.ingest(
+                fh,
+                part["title"],
+                priority=job_queue.PRIORITY_BACKFILL,
+                split_part=(parent["id"], part["part_no"]),
             )
-        _adopt(conn, parent["id"], part["part_no"], child["id"])
+        # the same bytes arrived meanwhile from another upload: never adopted
+        if twin is not None:
+            _as_held(conn, parent["id"], part["part_no"], child["id"])
+        else:
+            pass_role(parent["id"])
+    except SplitStopped:
+        if sha is not None and upload.find_by_hash(sha) is None:
+            (settings.upload_dir / f"{sha}.pdf").unlink(
+                missing_ok=True
+            )  # the stored copy of a rolled-back row
+        raise
     finally:
         temp.unlink(missing_ok=True)
 
@@ -366,16 +412,13 @@ def _finish(conn, parent_id: str) -> None:
         "SELECT status FROM documents WHERE id = ?", (parent_id,)
     ).fetchone()["status"]
     states.check_transition(status, states.SPLIT_INTO_PARTS)
-    facts = json.loads(
-        conn.execute(
-            "SELECT facts_json FROM merged_pdf_plans WHERE document_id = ?",
-            (parent_id,),
-        ).fetchone()[0]
-    )
+    facts = json.loads(_plan_row(conn, parent_id)["facts_json"])
     with conn:
+        # a repeat of an earlier part points at what that part became: its own document, or the document it repeats
         conn.execute(
-            "UPDATE merged_pdf_parts SET duplicate_of = (SELECT q.child_id FROM merged_pdf_parts q"
-            " WHERE q.parent_id = merged_pdf_parts.parent_id AND q.part_no = merged_pdf_parts.duplicate_of_part)"
+            "UPDATE merged_pdf_parts SET duplicate_of = (SELECT COALESCE(q.child_id, q.duplicate_of)"
+            " FROM merged_pdf_parts q WHERE q.parent_id = merged_pdf_parts.parent_id"
+            " AND q.part_no = merged_pdf_parts.duplicate_of_part)"
             " WHERE parent_id = ? AND duplicate_of_part IS NOT NULL",
             (parent_id,),
         )
@@ -391,18 +434,32 @@ def _finish(conn, parent_id: str) -> None:
             "UPDATE jobs SET state = 'done', updated_at = ? WHERE document_id = ? AND stage IN ('extract', 'chunk')",
             (_now(), parent_id),
         )
+    pass_role(parent_id)
 
 
-def _carry_out(
-    conn, row, beat: Callable[[], None], stopping: Callable[[], bool]
-) -> dict:
+def _parent_alive(conn, parent_id: str) -> bool:
+    return (
+        conn.execute("SELECT 1 FROM documents WHERE id = ?", (parent_id,)).fetchone()
+        is not None
+    )
+
+
+def _carry_out(conn, row, beat: _Beat, stopping: Callable[[], bool]) -> dict:
     global _progress
+    if not json.loads(_plan_row(conn, row["id"])["facts_json"] or "{}").get(
+        "duplicates_checked"
+    ):
+        _, _, keys = scan(
+            stored_paths.local(row["stored_path"]), beat
+        )  # an accepted offer: checked now
+        _mark_duplicates(conn, row["id"], keys, beat)
+    _mark_checked(conn, row["id"])
     parts = conn.execute(
         "SELECT * FROM merged_pdf_parts WHERE parent_id = ? ORDER BY part_no",
         (row["id"],),
     ).fetchall()
     _progress = {
-        "parts_done": sum(1 for part in parts if part["state"] != PLANNED),
+        "parts_done": sum(1 for p in parts if p["state"] != PLANNED),
         "parts_total": len(parts),
     }
     try:
@@ -410,9 +467,17 @@ def _carry_out(
             for part in parts:
                 if part["state"] != PLANNED:
                     continue
-                if stopping():
+                if stopping() or not _parent_alive(conn, row["id"]):
                     return {"merged": True, "finished": False, **_progress}
-                _one_part(conn, row, part, pdf)
+                try:
+                    _one_part(conn, row, part, pdf, beat)
+                except SplitStopped:
+                    return {
+                        "merged": True,
+                        "finished": False,
+                        "stopped": True,
+                        **_progress,
+                    }
                 _progress["parts_done"] += 1
                 beat()
         done = dict(_progress)
@@ -422,10 +487,20 @@ def _carry_out(
     return {"merged": True, "finished": True, **done}
 
 
+def _mark_checked(conn, parent_id: str) -> None:
+    facts = json.loads(_plan_row(conn, parent_id)["facts_json"] or "{}")
+    if not facts.get("duplicates_checked"):
+        with conn:
+            conn.execute(
+                "UPDATE merged_pdf_plans SET facts_json = ? WHERE document_id = ?",
+                (json.dumps({**facts, "duplicates_checked": True}), parent_id),
+            )
+
+
 def run(
     document_id: str,
     *,
-    beat: Callable[[], None] = lambda: None,
+    beat: _Beat = lambda: None,
     stopping: Callable[[], bool] = lambda: False,
 ) -> dict:
     """Detect (once), then split (resuming). {"merged": False} means: read the file in as before."""
@@ -434,12 +509,14 @@ def run(
         row = conn.execute(
             "SELECT * FROM documents WHERE id = ?", (document_id,)
         ).fetchone()
-        plan = conn.execute(
-            "SELECT outcome FROM merged_pdf_plans WHERE document_id = ?", (document_id,)
-        ).fetchone()
-        if plan is None and not _decide(conn, row, beat):
+        if row is None:
             return {"merged": False}
-        if plan is not None and plan["outcome"] != MERGED:
+        plan = _plan_row(conn, document_id)
+        if plan is None:
+            if not _decide(conn, row, beat):
+                return {"merged": False}
+            _mark_checked(conn, document_id)
+        elif plan["outcome"] != MERGED:
             return {"merged": False}
         return _carry_out(conn, row, beat, stopping)
 
@@ -448,11 +525,11 @@ def run(
 
 
 def pass_role(parent_id: str) -> None:
-    """The parent's recorded role reaches each written part whose role is unset or was given by this parent.
+    """The parent's recorded role reaches each part it WROTE whose role is unset or was given by this parent.
 
-    A role a person set on the part itself is kept. Called after a part is written and whenever the parent's
-    role is set (`classification.set_role`, `classification.confirm`); a part's own parts follow through
-    `set_role` in turn."""
+    A role a person set on the part itself is kept; a held document a part repeats is never touched. Called when a
+    split finishes and whenever the parent's role is set (`classification.set_role`, `classification.confirm`); a
+    part's own parts follow through `set_role` in turn."""
     from . import classification
 
     conn = connect()

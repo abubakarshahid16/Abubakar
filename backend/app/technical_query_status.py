@@ -81,7 +81,7 @@ def counts(conn) -> dict[str, Any]:
         ):
             if a["inline_picture"]:
                 pictures += 1
-            elif a["document_status"] == "ready":
+            elif a["document_status"] in ("ready", "split_into_parts"):  # WP008: a bundle read through its parts
                 read += 1
             elif a["scan_status"] == "static_check_flagged":
                 not_read["active content found"] += 1

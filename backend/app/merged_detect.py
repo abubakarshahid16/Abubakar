@@ -4,21 +4,24 @@ PURE: no database, no PDF library. The caller hands over the file's outline (`ge
 the "Page N of M" marks found in its text; this module returns a PLAN: the parts, each with its page range in
 the merged file and the METHOD that found it. `merged_split` reads the pages and acts on the plan.
 
-TWO SIGNALS, each strict enough that an ordinary standard with chapters is never split:
+ONE AUTOMATIC SIGNAL, THE COMBINE-FILES SIGNATURE (principal builder's decision after review A of #2051: footer
+restarts split ordinary single documents in invented probes, a standard with appendices, a contract with exhibits,
+a calculation with a cover). A "combine files" tool writes each file's NAME as a level-1 bookmark. The file is
+split AUTOMATICALLY only when EVERY level-1 bookmark is a file name (.pdf, .docx, .msg ...), there are at least
+two, the first starts on page 1 and they run in strictly increasing page order: so they cover every page, and a
+part is never a gap. Bookmarks only on round page numbers (every 50th page) mark merge parts, not documents.
 
-OUTLINE. A "combine files" tool writes each file's NAME as a level-1 bookmark. At least two level-1 bookmarks
-whose titles end in a file type (.pdf, .docx, .msg ...), on pages in strictly increasing order, make one part
-per bookmark. A chapter bookmark ("1 Scope") is not a file name and never splits. Bookmarks that only mark
-merge parts at round page numbers (every 50th page or a multiple of it) are not documents and do not split.
+EVERYTHING ELSE IS AN OFFER, never split by itself: the file is read in WHOLE exactly as before, and the plan is
+kept so a person can choose to split it (`merged_split.accept_offer`):
+  - file-name bookmarks that do not meet the signature (a spec with two attachment bookmarks after its body);
+  - FOOTER RESTARTS: a "Page N of M" footer (or "Page N/M", "Pg N of M") restarting at 1 at least twice (three
+    or more runs from page 1), with at least two runs reaching "M of M". A restart nested inside a declared run
+    stays in it when the outer numbering carries on; pages with no such footer between runs are their own
+    "pages a-b" parts (never dropped, never glued to a neighbour); a run declaring more pages than are present
+    is kept and marked incomplete ("1,586 of 3,486 pages present").
+"SHEET N OF M" IS NEVER A SIGNAL: drawings and datasheets number their sheets per tag or per drawing.
 
-FOOTER RESTARTS. A "Page N of M" footer (or "Page N/M", "Sheet N of M", "Pg N of M") whose numbering
-restarts at 1 at least twice (three or more runs that begin at page 1), with at least two runs that reach
-"M of M". One part per run. A restart nested inside a declared run stays in it when the outer numbering
-carries on afterwards. Pages carrying no such mark between runs become their own "pages a-b" parts: never
-dropped, never glued silently to a neighbour. A run that declares more pages than are present is kept and
-marked incomplete ("1,586 of 3,486 pages present").
-
-A file that fits neither signal is NOT merged and is read in exactly as before.
+A file that fits none of these is not merged and is read in exactly as before.
 """
 
 from __future__ import annotations
@@ -34,9 +37,9 @@ FILE_NAME = re.compile(
     r"\.(pdf|docx?|xlsx?|xlsm|msg|eml|pptx?|txt|csv|rtf|tiff?|jpe?g|png|dwg|dxf|zip)\s*$",
     re.IGNORECASE,
 )
-#: "Page 3 of 12", "PAGE: 3 OF 12", "Page 3/12", "Sheet 3 of 12", "Pg. 3 of 12"; line breaks allowed inside.
+#: "Page 3 of 12", "PAGE: 3 OF 12", "Page 3/12", "Pg. 3 of 12"; line breaks allowed inside. Never "Sheet".
 FOOTER_MARK = re.compile(
-    r"\b(?:page|pg\.?|sheet)\s*:?\s*(\d{1,5})\s*(?:of|/)\s*(\d{1,5})\b", re.IGNORECASE
+    r"\b(?:page|pg\.?)\s*:?\s*(\d{1,5})\s*(?:of|/)\s*(\d{1,5})\b", re.IGNORECASE
 )
 #: No real document declares more pages than this; a larger "of" is a date or a code, not a page count.
 MAX_DECLARED_PAGES = 20_000
@@ -66,12 +69,14 @@ class Part:
 
 @dataclass(frozen=True)
 class Plan:
-    """`merged` False means: read the file in as one document, exactly as before."""
+    """`merged` False: read the file in as one document, exactly as before. `merged` True and `automatic` False:
+    read it in whole as before, and keep the parts as an OFFER a person may accept."""
 
     merged: bool
     method: str | None
     parts: tuple[Part, ...] = ()
     facts: dict = field(default_factory=dict)
+    automatic: bool = False
 
 
 def footer_marks(text: str) -> list[tuple[int, int]]:
@@ -115,6 +120,7 @@ def outline_plan(toc: list, page_count: int) -> tuple[list[Part] | None, dict]:
             "outline": "bookmarks only mark merge parts at round page numbers",
         }
     parts: list[Part] = []
+    facts["outline_automatic"] = len(named) == len(level1) and starts[0] == 1
     if starts[0] > 1:
         parts.append(Part(1, starts[0] - 1, GAP))
     for index, (title, page) in enumerate(named):
@@ -279,4 +285,5 @@ def plan(toc: list, marks: list[list[tuple[int, int]]]) -> Plan:
         gap_parts=sum(1 for part in parts if part.method == GAP),
         incomplete_parts=sum(1 for part in parts if part.incomplete),
     )
-    return Plan(True, method, tuple(parts), facts)
+    automatic = method == OUTLINE and bool(facts.get("outline_automatic"))
+    return Plan(True, method, tuple(parts), facts, automatic)

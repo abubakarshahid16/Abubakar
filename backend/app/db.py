@@ -526,20 +526,45 @@ CREATE TABLE IF NOT EXISTS merged_pdf_parts (
     duplicate_of      TEXT REFERENCES documents(id) ON DELETE SET NULL,
     duplicate_of_part INTEGER,
     duplicate_note    TEXT,
+    -- a held document this part may be a new revision of (at least half its pages the same; read in all the same)
+    revision_of       TEXT REFERENCES documents(id) ON DELETE SET NULL,
+    -- 1: the same file is held where a reader of the merged file may not read it: counted, never named or widened
+    held_other_access INTEGER NOT NULL DEFAULT 0,
     -- the document role this part was given FROM its parent; a role a person set on the part differs and is kept
     role_inherited    TEXT,
     done_at           TEXT,
     PRIMARY KEY (parent_id, part_no)
 );
 CREATE INDEX IF NOT EXISTS idx_merged_parts_child ON merged_pdf_parts(child_id);
--- A grant written on a merged PDF AFTER its parts exist (the upload route grants right after the upload; the
--- split may already have run) reaches every part it made, by any path that writes a grant. Only parts this file
--- made (child_id), never a held document it duplicates: a part is never wider than its parent (rule 5).
+-- A part of a merged PDF reads EXACTLY like the file it came from (rule 5), whatever path writes or removes a grant.
+-- `trg_merged_part_grants`: a grant written on the merged file after its parts exist (the upload route grants right
+-- after the upload; the split may already have run) reaches its parts. `trg_merged_part_revokes`: a grant removed from
+-- the merged file is removed from its parts too. Only parts this file wrote (state 'written', child_id), never a held
+-- document it duplicates. Two levels (a part's own parts, when a part was split again), spelled out because SQLite
+-- allows no WITH inside a trigger and `recursive_triggers` is off here (a trigger's own writes do not fire it again;
+-- with it on, the same rows are reached twice and INSERT OR IGNORE / DELETE make that harmless).
+-- DELETING THE MERGED FILE ITSELF: its grant rows go by the cascade while its documents row is already gone, so the
+-- revoke trigger's WHEN does not hold and the parts KEEP their grants; they stay readable by the same roles.
 CREATE TRIGGER IF NOT EXISTS trg_merged_part_grants AFTER INSERT ON document_role_access
 BEGIN
     INSERT OR IGNORE INTO document_role_access (document_id, role_id, permission, granted_at, granted_by)
-    SELECT p.child_id, NEW.role_id, NEW.permission, NEW.granted_at, NEW.granted_by
-    FROM merged_pdf_parts p WHERE p.parent_id = NEW.document_id AND p.child_id IS NOT NULL;
+    SELECT kid, NEW.role_id, NEW.permission, NEW.granted_at, NEW.granted_by FROM (
+        SELECT p.child_id AS kid FROM merged_pdf_parts p
+        WHERE p.parent_id = NEW.document_id AND p.state = 'written' AND p.child_id IS NOT NULL
+        UNION SELECT q.child_id FROM merged_pdf_parts p JOIN merged_pdf_parts q ON q.parent_id = p.child_id
+        WHERE p.parent_id = NEW.document_id AND p.state = 'written' AND q.state = 'written'
+          AND q.child_id IS NOT NULL);
+END;
+CREATE TRIGGER IF NOT EXISTS trg_merged_part_revokes AFTER DELETE ON document_role_access
+WHEN EXISTS (SELECT 1 FROM documents WHERE id = OLD.document_id)
+BEGIN
+    DELETE FROM document_role_access
+    WHERE role_id = OLD.role_id AND permission = OLD.permission AND document_id IN (
+        SELECT p.child_id FROM merged_pdf_parts p
+        WHERE p.parent_id = OLD.document_id AND p.state = 'written' AND p.child_id IS NOT NULL
+        UNION SELECT q.child_id FROM merged_pdf_parts p JOIN merged_pdf_parts q ON q.parent_id = p.child_id
+        WHERE p.parent_id = OLD.document_id AND p.state = 'written' AND q.state = 'written'
+          AND q.child_id IS NOT NULL);
 END;
 
 -- #620: an administrator's confirmation that a Company standard uploaded by a

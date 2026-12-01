@@ -125,7 +125,7 @@ def test_file_name_bookmarks_make_one_part_each():
         [1, "third.msg", 5],
     ]
     plan = merged_detect.plan(toc, [[] for _ in range(6)])
-    assert plan.merged and plan.method == merged_detect.OUTLINE
+    assert plan.merged and plan.method == merged_detect.OUTLINE and plan.automatic
     assert [(p.first_page, p.last_page, p.title) for p in plan.parts] == [
         (1, 2, "first-letter.pdf"),
         (3, 4, "second-sheet.docx"),
@@ -155,7 +155,8 @@ def test_footer_restarts_with_a_gap_a_nested_restart_and_a_truncated_run():
     truncated_d = [(1, 9), (2, 9), (3, 9)]  # declares 9, three present
     spec = [*complete_a, *no_footer, *b_with_nested, *complete_c, *truncated_d]
     plan = merged_detect.plan([], _marks(spec))
-    assert plan.merged and plan.method == merged_detect.FOOTER
+    # footer restarts are only ever an OFFER: an ordinary document can restart its numbering (review A)
+    assert plan.merged and plan.method == merged_detect.FOOTER and not plan.automatic
     got = [(p.first_page, p.last_page, p.method, p.incomplete) for p in plan.parts]
     assert got == [
         (1, 3, "footer", None),
@@ -176,7 +177,9 @@ def test_one_numbering_or_a_cover_numbered_apart_is_not_merged():
 
 def test_footer_marks_read_close_variants_and_refuse_nonsense():
     assert merged_detect.footer_marks("PAGE: 3 OF 12") == [(3, 12)]
-    assert merged_detect.footer_marks("Page 3/12 and Sheet 1 of 2") == [(3, 12), (1, 2)]
+    assert merged_detect.footer_marks("Page 3/12 and Sheet 1 of 2") == [
+        (3, 12)
+    ]  # never "Sheet"
     assert merged_detect.footer_marks("Page\n4\nof\n9") == [(4, 9)]
     assert merged_detect.footer_marks("page 7 of 3") == []
     assert merged_detect.footer_marks("3 of 5 bolts") == []
@@ -277,10 +280,13 @@ def test_the_api_says_where_a_part_sits_in_the_merged_file(home):
         assert top["status"] == "split_into_parts"
         assert top["split"] == {
             "method": "outline",
+            "offer": False,
+            "may_split": False,
             "parts_total": 3,
             "parts_done": 3,
             "parts_added": 3,
             "parts_already_held": 0,
+            "parts_held_other_access": 0,
             "finished": True,
         }
         # The merged file is never read in itself: reading it again would index every page twice.
@@ -291,7 +297,9 @@ def test_the_api_says_where_a_part_sits_in_the_merged_file(home):
         ]
 
 
-def test_footer_parts_are_named_by_pages_and_keep_the_incomplete_note(home):
+def test_footer_restarts_are_read_in_whole_and_split_only_when_a_person_accepts(home):
+    from app.main import app
+
     pages = [
         *_numbered("one", 2),
         {"seed": "loose-1"},
@@ -301,17 +309,39 @@ def test_footer_parts_are_named_by_pages_and_keep_the_incomplete_note(home):
         *_numbered("four", 30, present=3),
     ]
     parent = _upload(_pdf(pages), "scan bundle.pdf")
-    _split(parent)
+    IngestionWorker().process(parent)
+    row = _doc(parent)
+    assert (
+        row["status"] in states.ANSWERABLE_STATES and row["chunk_count"] > 0
+    )  # read in whole, as before
     parts = _parts(parent)
-    assert [(p["method"], p["title"]) for p in parts] == [
-        ("footer", "scan bundle - pages 1-2.pdf"),
-        ("gap", "scan bundle - pages 3-4.pdf"),
-        ("footer", "scan bundle - pages 5-6.pdf"),
-        ("footer", "scan bundle - pages 7-8.pdf"),
-        ("footer", "scan bundle - pages 9-11.pdf"),
+    assert [(p["method"], p["title"], p["state"]) for p in parts] == [
+        ("footer", "scan bundle - pages 1-2.pdf", "planned"),
+        ("gap", "scan bundle - pages 3-4.pdf", "planned"),
+        ("footer", "scan bundle - pages 5-6.pdf", "planned"),
+        ("footer", "scan bundle - pages 7-8.pdf", "planned"),
+        ("footer", "scan bundle - pages 9-11.pdf", "planned"),
     ]
     assert parts[-1]["incomplete_note"] == "3 of 30 pages present"
-    assert all(p["state"] == "written" for p in parts)
+    chunks_before = row["chunk_count"]
+    with TestClient(app) as client:
+        offered = client.get(f"/api/documents/{parent}").json()["split"]
+        assert offered["offer"] and offered["may_split"] and offered["parts_total"] == 5
+        assert client.post(f"/api/documents/{parent}/split").json()["parts_total"] == 5
+        assert (
+            client.post(f"/api/documents/{parent}/extract").status_code == 409
+        )  # mid-split
+    worker = IngestionWorker()
+    assert (
+        worker._next_document() == parent
+    )  # the worker takes an accepted offer, whatever its state
+    worker.process(parent)
+    row = _doc(parent)
+    assert (
+        row["status"] == states.SPLIT_INTO_PARTS and row["chunk_count"] == chunks_before
+    )  # nothing deleted
+    assert [p["state"] for p in _parts(parent)] == ["written"] * 5
+    assert parent not in states.searchable_scope(frozenset({parent}))
 
 
 def test_an_ordinary_chaptered_pdf_is_read_in_exactly_as_before(home):
@@ -365,7 +395,10 @@ def test_a_part_already_held_in_other_bytes_is_not_read_in_again(home):
         and parts[1]["duplicate_of"] == held
         and parts[1]["child_id"] is None
     )
-    assert parts[1]["duplicate_note"].startswith("3 of 3 pages have the same words")
+    assert (
+        parts[1]["duplicate_note"]
+        == "all 3 pages with words are the same as a document already held"
+    )
     # A picture-only page has no words to compare: never a duplicate of anything.
     assert parts[3]["state"] == "written"
     assert [p["state"] for p in parts] == ["written", "duplicate", "written", "written"]
@@ -382,7 +415,7 @@ def test_a_part_repeated_inside_the_same_file_is_read_in_once(home):
         parts[2]["state"] == "duplicate"
         and parts[2]["duplicate_of"] == parts[0]["child_id"]
     )
-    note = "2 of 2 pages have the same words as an earlier part of this file"
+    note = "all 2 pages with words are the same as an earlier part of this file"
     assert parts[2]["duplicate_note"] == note
 
 
@@ -390,20 +423,20 @@ def test_a_restart_mid_split_makes_no_second_children(home, monkeypatch):
     data, _toc = _three_files()
     parent = _upload(data, "bundle.pdf")
     calls = {"n": 0}
-    real_adopt = merged_split._adopt
+    real_pass_role = merged_split.pass_role
 
-    def crash_after_the_second_ingest(conn, parent_id, part_no, child_id):
+    def crash_after_the_second_ingest(parent_id):
         calls["n"] += 1
         if calls["n"] == 2:
             raise RuntimeError(
                 "power cut"
-            )  # the child exists; its part row does not know it yet
-        real_adopt(conn, parent_id, part_no, child_id)
+            )  # the second child exists and is linked; the split stops here
+        real_pass_role(parent_id)
 
-    monkeypatch.setattr(merged_split, "_adopt", crash_after_the_second_ingest)
+    monkeypatch.setattr(merged_split, "pass_role", crash_after_the_second_ingest)
     IngestionWorker().process(parent)
     assert _doc(parent)["status"] == states.FAILED
-    monkeypatch.setattr(merged_split, "_adopt", real_adopt)
+    monkeypatch.setattr(merged_split, "pass_role", real_pass_role)
     with db.connect() as conn:  # the retry is due now
         conn.execute(
             "UPDATE documents SET status = ? WHERE id = ?", (states.EXTRACTING, parent)
