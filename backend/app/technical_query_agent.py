@@ -115,7 +115,17 @@ CHALLENGE = (
 )
 
 _STOPS: dict[str, threading.Event] = {}
+#: What a running investigation has done so far, for the query page (counts only): {query id: {...}}.
+_PROGRESS: dict[str, dict] = {}
 _STOPS_LOCK = threading.Lock()
+#: Characters of the material of ONE request (the sources shown in full, newest first) and of all of a query's requests together.
+ROUND_CHARS = 120_000
+TOTAL_CHARS = 1_500_000
+#: The longest clause number read ("7.3.2.1"): a longer text is no clause number.
+CLAUSE_NUMBER = re.compile(r"\d{1,4}(?:\.\d{1,4}){0,7}")
+#: The longest point kept from `finish`; a longer one is cut with a mark.
+POINT_CHARS = 400
+CONTEXT = "context, not an authority"
 
 
 def enabled() -> bool:
@@ -127,7 +137,8 @@ def enabled() -> bool:
 
 
 def stop(query_id: str) -> bool:
-    """The person stops a running investigation: the waiting request ends now; the reply is written from what was found."""
+    """The person stops a running investigation: the waiting request ends now; the reply is written from what was found. False:
+    nothing was running for this query."""
     with _STOPS_LOCK:
         event = _STOPS.get(str(query_id))
     if event is None:
@@ -136,9 +147,25 @@ def stop(query_id: str) -> bool:
     return True
 
 
+def progress(query_id: str) -> dict:
+    """{"running", "requests", "sources", "seconds"} of the query's investigation now (counts only; running False when none runs)."""
+    with _STOPS_LOCK:
+        now = dict(_PROGRESS.get(str(query_id)) or {})
+    return {"running": bool(now), "requests": now.get("requests", 0), "sources": now.get("sources", 0),
+            "seconds": round(time.monotonic() - now["began"], 0) if now else 0}  # fmt: skip
+
+
 def round_limit(points: int) -> int:
     """Rounds the loop may take: enough to search, read and follow references for every point, then a challenge."""
     return min(24, 6 + 3 * max(1, int(points)))
+
+
+def policy() -> str:
+    """The hold-out policy in force ("normal" outside a benchmark): `correspondence_store.policy` where it exists."""
+    from . import correspondence_store
+
+    reader = getattr(correspondence_store, "policy", None)
+    return str(reader()) if callable(reader) else "normal"
 
 
 @dataclass
@@ -150,18 +177,23 @@ class Result:
     seconds: float = 0.0
     stopped: str = "finished"
     tools: dict[str, int] = field(default_factory=dict)
+    context_read: int = 0
+    first_failed: bool = False  # the very first request failed (the app did not answer or could not be reached)
 
     def unanswered(self) -> list[str]:
         return [str(p.get("point") or "").strip() for p in self.points if not p.get("answered") and str(p.get("point") or "").strip()]
 
     def marks(self) -> list[str]:
         """The lines beside the reply: what the investigation did and what it left open (counts and the points' own words)."""
-        line = (f"Investigated through the Claude app: {self.requests} request(s) on the subscription (USD 0), {len(self.evidence_ids)} "
-                f"source(s) read, {self.seconds:.0f} s")  # fmt: skip
+        line = (f"Looked through the documents with the Claude app first: {self.requests} question(s) to the Claude app, no cost; "
+                f"{len(self.evidence_ids)} source(s) that may be cited, {self.context_read} passage(s) read as context only; "
+                f"{self.seconds:.0f} s")  # fmt: skip
         if self.stopped != "finished":
             line += f"; it stopped early: {self.stopped}"
         out = [line + "."]
-        out += [f"Still unanswered after the investigation: {p}" for p in self.unanswered()]
+        if not self.points:
+            out.append("No point-by-point check was made: the look-through ended before the Claude app listed the points.")
+        out += [f"Still unanswered after the look-through: {p}" for p in self.unanswered()]
         return out
 
 
@@ -176,31 +208,40 @@ def _norm(number: str) -> str:
 
 class Investigation:
     """One query's investigation. `provider` answers each round (the connected app; a test passes its own); `allowed` is what the person
-    may read; `own` the query's own attachments (context only); `material` the query's own mail and attachments as text."""
+    may read; `own` the query's own attachments (context only); `material` the query's own mail and attachments as text; `held` the
+    documents held out for this query (`technical_query_auto._held_out`); `excluded` more that never go (the query's own answer)."""
 
     def __init__(self, query_id: str, question: str, *, allowed, attachment_documents, own=frozenset(), material: str = "",
-                 user_id: str | None = None, provider=None, minutes: float | None = None, clock=time.monotonic) -> None:  # fmt: skip
-        from . import technical_query_auto
+                 user_id: str | None = None, provider=None, minutes: float | None = None, clock=time.monotonic,
+                 held=None, excluded=frozenset()) -> None:  # fmt: skip
+        from . import technical_query_auto, technical_query_contracts as C, technical_query_match
         from .config import settings
 
         self.query_id, self.question, self.user_id = str(query_id), question, user_id
-        held = technical_query_auto._held_out()
+        held = technical_query_auto._held_out() if held is None else frozenset(held)
         self.attachments = frozenset(attachment_documents)
-        self.readable = frozenset(allowed) - self.attachments - held
+        readable = frozenset(allowed) - self.attachments - held - frozenset(excluded)
+        with connect() as conn:
+            readable = frozenset(d for d in readable if not _blocked(conn, d))  # a blocked file: never read, never stored
+            replies = frozenset(C.approved_reply_ids(readable, conn))
+            unnumbered = _unnumbered_correspondence(conn, readable)
+        # what may be STORED and CITED: contracts, held standards and numbered, signed COMPANY replies (coordinator's decision on
+        # review A of b6afb313); everything else the person may open is read as context only. Under a benchmark policy only these.
+        self.authority = frozenset(C.contract_ids(readable)) | C.standard_ids(readable) | replies
+        self.readable = readable if policy() == "normal" else self.authority - unnumbered
         self.own, self.material = frozenset(own), material
         self.provider = provider
         self.clock = clock
         self.deadline = clock() + 60.0 * float(minutes if minutes is not None else getattr(settings, "technical_query_agent_minutes", 15))
-        self.sources: list[dict] = []  # numbered from 1: {"evidence_id", "document_id", "page_start", "page_end", "text", "label"}
+        self.sources: list[dict] = []  # S1.. citable: {"evidence_id", "document_id", "page_start", "page_end", "text", "label"}
+        self.context: list[dict] = []  # C1.. context only: never stored, never cited
+        self.named: set[str] = set()  # documents NAMED in a result (open_document's listing): declared like the ones read
         self.result = Result()
         self.consented: set[str] = set()
-        self.terms: list[str] = []
-        from . import technical_query_match
-
+        self.sent_chars = 0
         self.terms = technical_query_match.key_terms(question)
-        from .technical_query_auto import key
-
-        self.found_for = key(question)
+        self.found_for = technical_query_auto.key(question)  # the query's own wording, never the words Claude searched with
+        self.began = clock()
 
     # ------------------------------------------------------------ sources
 
@@ -210,50 +251,86 @@ class Investigation:
         kind, name = C.source_of(conn, document_id)
         return f"{kind}: {name}" if name else kind
 
-    def add(self, conn, passage: dict, *, limit: int = SOURCE_CHARS) -> int | None:
-        """Keep one passage as a proposed source of the query and number it (an already numbered one keeps its number). None: not
-        readable by the person, an attachment, or not verbatim on its pages."""
+    def add(self, conn, passage: dict, *, limit: int = SOURCE_CHARS) -> str | None:
+        """One passage handed over: an AUTHORITY's is kept as a proposed source of the query and numbered S (citable); any other
+        readable document's is numbered C and marked context (never stored, never cited). None: not readable, blocked, or (an
+        authority's) not verbatim on its pages."""
         from . import technical_queries
 
         doc = str(passage.get("document_id") or "")
         if doc not in self.readable or passage.get("page_start") is None or passage.get("page_end") is None:
             return None
+        text = (passage.get("text") or "").strip()
+        if doc not in self.authority:
+            for n, c in enumerate(self.context, 1):
+                if c["document_id"] == doc and c["page_start"] == passage["page_start"] and c["raw"] == text:
+                    return f"C{n}"
+            self.context.append({"document_id": doc, "page_start": passage["page_start"], "page_end": passage["page_end"], "raw": text,
+                                 "text": _cut(text, limit), "label": f"{self._label(conn, doc)} ({CONTEXT})",
+                                 "locator": passage.get("locator"), "seq": self._next()})  # fmt: skip
+            self.result.context_read += 1
+            return f"C{len(self.context)}"
         stored = technical_queries.store_found(conn, self.query_id, passage, terms=self.terms, found_for=self.found_for, refresh=False)
         if stored is None:
             return None
         for n, s in enumerate(self.sources, 1):
             if s["evidence_id"] == stored["evidence_id"]:
-                return n
+                return f"S{n}"
         self.sources.append({"evidence_id": stored["evidence_id"], "document_id": doc, "page_start": passage["page_start"],
                              "page_end": passage["page_end"], "text": _cut(stored["quote"], limit), "label": self._label(conn, doc),
-                             "locator": passage.get("locator")})  # fmt: skip
-        return len(self.sources)
+                             "locator": passage.get("locator"), "seq": self._next()})  # fmt: skip
+        return f"S{len(self.sources)}"
 
-    def number_row(self, conn, row: dict) -> int | None:
-        """Number a source the query already holds (the automatic selection), as it is: never stored again."""
+    def number_row(self, conn, row: dict) -> str | None:
+        """Number a source the query already holds (the automatic selection), as it is: never stored again. Only an authority's."""
         doc = str(row.get("document_id") or "")
-        if doc not in self.readable or not (row.get("exact_quote") or "").strip():
+        if doc not in self.authority or not (row.get("exact_quote") or "").strip():
             return None
         for n, s in enumerate(self.sources, 1):
             if s["evidence_id"] == row["id"]:
-                return n
+                return f"S{n}"
         self.sources.append({"evidence_id": row["id"], "document_id": doc, "page_start": row.get("page_start"),
                              "page_end": row.get("page_end"), "text": _cut(row["exact_quote"], SOURCE_CHARS),
-                             "label": self._label(conn, doc), "locator": row.get("locator")})  # fmt: skip
-        return len(self.sources)
+                             "label": self._label(conn, doc), "locator": row.get("locator"), "seq": self._next()})  # fmt: skip
+        return f"S{len(self.sources)}"
 
-    def shown(self, numbers: list[int]) -> str:
-        lines = []
-        for n in numbers:
-            s = self.sources[n - 1]
-            pages = f"page {s['page_start']}" if s["page_start"] == s["page_end"] else f"pages {s['page_start']}-{s['page_end']}"
-            where = f", {s['locator']}" if s.get("locator") else ""
-            lines.append(f"[S{n}] {s['label']} (document {s['document_id']}, {pages}{where})\n{s['text']}")
-        return "\n\n".join(lines) if lines else "(nothing new: no readable passage)"
+    def _next(self) -> int:
+        self._seq = getattr(self, "_seq", 0) + 1
+        return self._seq
+
+    def _entry(self, ref: str) -> dict:
+        return (self.sources if ref[0] == "S" else self.context)[int(ref[1:]) - 1]
+
+    def _head(self, ref: str) -> str:
+        s = self._entry(ref)
+        pages = f"page {s['page_start']}" if s["page_start"] == s["page_end"] else f"pages {s['page_start']}-{s['page_end']}"
+        where = f", {s['locator']}" if s.get("locator") else ""
+        return f"[{ref}] {s['label']} (document {s['document_id']}, {pages}{where})"
+
+    def shown(self, refs: list[str]) -> str:
+        """A tool's result names its sources by number only: their text is in the SOURCES block of the request, each source ONCE
+        (review B of b6afb313: no source sent twice, no old result carried in full)."""
+        lines = [self._head(ref) + " (in SOURCES)" for ref in dict.fromkeys(refs)]
+        return "\n".join(lines) if lines else "(nothing new: no readable passage)"
+
+    def sources_block(self, budget: int) -> str:
+        """Every source handed over so far, each once: S (may be cited) then C (context). The newest are given whole; when the
+        request would pass `budget` characters, an older one is named without its text, and says so."""
+        refs = [f"S{n}" for n in range(1, len(self.sources) + 1)] + [f"C{n}" for n in range(1, len(self.context) + 1)]
+        whole, used = set(), 0
+        for ref in sorted(refs, key=lambda r: -self._entry(r)["seq"]):  # newest first
+            size = len(self._head(ref)) + len(self._entry(ref)["text"]) + 2
+            if used + size <= budget:
+                whole.add(ref)
+                used += size
+        lines = [self._head(ref) + ("\n" + self._entry(ref)["text"] if ref in whole else
+                                    "\n(its text is left out of this request to keep it short: ask for it again to see it)")
+                 for ref in refs]  # fmt: skip
+        return "\n\n".join(lines) if lines else "(none yet)"
 
     # ------------------------------------------------------------ tools (local, within the person's access)
 
-    def _search(self, query: str, within: frozenset[str], kind: str = "") -> list[dict]:
+    def _search(self, query: str, within: frozenset[str]) -> list[dict]:
         from . import search, technical_query_contracts as C
 
         if not query.strip() or not within:
@@ -265,8 +342,7 @@ class Investigation:
     def tool_search(self, conn, inp: dict) -> str:
         ids = inp.get("document_ids")
         within = self.readable & frozenset(str(d) for d in ids) if isinstance(ids, list) and ids else self.readable
-        numbers = [n for h in self._search(str(inp.get("query") or ""), within) if (n := self.add(conn, h)) is not None]
-        return self.shown(list(dict.fromkeys(numbers)))
+        return self.shown([r for h in self._search(str(inp.get("query") or ""), within) if (r := self.add(conn, h)) is not None])
 
     def tool_clause(self, conn, inp: dict) -> str:
         from . import technical_query_cited as TC
@@ -274,7 +350,7 @@ class Investigation:
         doc, number = str(inp.get("document_id") or ""), str(inp.get("clause") or "").strip().rstrip(".")
         if doc not in self.readable:
             return "not found among the documents you may read"
-        if not re.fullmatch(r"\d+(?:\.\d+)*", number):
+        if len(number) > 24 or not CLAUSE_NUMBER.fullmatch(number):
             return "a clause is asked by its number, such as 7.3.2"
         pages = TC._part_pages(conn, doc)
         parts = number.split(".")
@@ -284,20 +360,20 @@ class Investigation:
         if int(parts[-1]) > 1:
             wanted.append(".".join([*parts[:-1], str(int(parts[-1]) - 1)]))  # the clause before
         wanted += [".".join([*parts[:-1], str(int(parts[-1]) + 1)]), f"{number}.1"]  # the clause after, the first sub-clause
-        numbers, said = [], []
+        refs, said = [], []
         for w in wanted:
             found = TC.find_clause(pages, w, max_chars=CLAUSE_CHARS)
             if found is None:
                 if w == number:
                     said.append(f"clause {number} was not found as a heading in this document")
                 continue
-            n = self.add(conn, {"document_id": doc, "page_start": found["page"], "page_end": found["page"], "text": found["text"],
-                                "locator": found["heading"], "cited": True}, limit=CLAUSE_CHARS)  # fmt: skip
-            if n is not None:
-                numbers.append(n)
+            ref = self.add(conn, {"document_id": doc, "page_start": found["page"], "page_end": found["page"], "text": found["text"],
+                                  "locator": found["heading"], "cited": True}, limit=CLAUSE_CHARS)  # fmt: skip
+            if ref is not None:
+                refs.append(ref)
                 if found["shortened"]:
-                    said.append(f"[S{n}] is the start of a longer clause: ask for its sub-clauses")
-        return "\n".join(said + [self.shown(list(dict.fromkeys(numbers)))])
+                    said.append(f"[{ref}] is the start of a longer clause: ask for its sub-clauses")
+        return "\n".join(said + [self.shown(refs)])
 
     def documents_numbered(self, conn, number: str) -> list[dict]:
         """The readable documents that carry `number` (their recorded number, a standard's identifier, or the file name)."""
@@ -315,18 +391,20 @@ class Investigation:
         return out
 
     def tool_open(self, conn, inp: dict) -> str:
-        number = str(inp.get("number") or "").strip()
-        found = self.documents_numbered(conn, number)
+        number = str(inp.get("number") or "")[:80].strip()
+        found = self.documents_numbered(conn, number)  # readable and not blocked only (`self.readable`)
         if not found:
             return f"no document you may read carries the number {number!r} (it may not be held here)"
         from .aim_review import library as L
 
-        listed = "\n".join(f"- document {e['id']}: {e.get('title') or L.identifier_of(e)} ({self._label(conn, e['id'])})" for e in found[:8])
-        ids = frozenset(e["id"] for e in found[:8])
+        shown = found[:8]
+        self.named |= {e["id"] for e in shown}  # NAMED in this result: declared and recorded before the request that carries it
+        listed = "\n".join(f"- document {e['id']}: {e.get('title') or L.identifier_of(e)} ({self._label(conn, e['id'])}"
+                           + ("" if e["id"] in self.authority else f", {CONTEXT}") + ")" for e in shown)  # fmt: skip
         looking = str(inp.get("looking_for") or "") or self.question
-        numbers = [n for h in self._search(looking, ids) if (n := self.add(conn, h)) is not None]
+        refs = [r for h in self._search(looking, frozenset(e["id"] for e in shown)) if (r := self.add(conn, h)) is not None]
         more = f"\n({len(found) - 8} more carry it)" if len(found) > 8 else ""
-        return f"Documents carrying {number}:\n{listed}{more}\n\nTheir best passages for this:\n{self.shown(list(dict.fromkeys(numbers)))}"
+        return f"Documents carrying {number}:\n{listed}{more}\n\nTheir best passages for this:\n{self.shown(refs)}"
 
     def tool_replies(self, conn, inp: dict) -> str:
         from . import technical_query_contracts as C
@@ -334,8 +412,8 @@ class Investigation:
         replies = frozenset(C.approved_reply_ids(self.readable, conn))
         if not replies:
             return "no earlier approved COMPANY reply with a number is held that you may read"
-        numbers = [n for h in self._search(str(inp.get("query") or ""), replies) if (n := self.add(conn, h)) is not None]
-        return "Earlier approved COMPANY replies (precedents, not authorities):\n" + self.shown(list(dict.fromkeys(numbers)))
+        refs = [r for h in self._search(str(inp.get("query") or ""), replies) if (r := self.add(conn, h)) is not None]
+        return "Earlier approved COMPANY replies (precedents, not authorities):\n" + self.shown(refs)
 
     def run_tool(self, name: str, inp: dict) -> str:
         self.result.tools[name] = self.result.tools.get(name, 0) + 1
@@ -353,10 +431,14 @@ class Investigation:
     # ------------------------------------------------------------ the loop
 
     def _first_message(self, start: list[dict]) -> str:
+        with connect() as conn:
+            for e in start:
+                self.number_row(conn, e)
+        return self._head_text()
+
+    def _head_text(self) -> str:
         from . import technical_query_auto
 
-        with connect() as conn:
-            numbers = [n for e in start if (n := self.number_row(conn, e)) is not None]
         items = technical_query_auto.items_of_question(self.question) or []
         listed = "\n".join(f"{i}. {t}" for i, t in enumerate(items, 1))
         parts = [f"THE QUERY:\n{self.question}"]
@@ -364,11 +446,27 @@ class Investigation:
             parts.append(f"ITS NUMBERED ITEMS:\n{listed}")
         if self.material:
             parts.append(f"THE QUERY'S OWN MAIL AND ATTACHMENTS (context, never an authority):\n{self.material}")
-        parts.append("SOURCES FOUND SO FAR:\n" + self.shown(list(dict.fromkeys(numbers))))
+        parts.append("Sources numbered S may be cited; passages numbered C are context, not an authority, and are never cited.")
         return "\n\n".join(parts)
 
     def _carried(self) -> frozenset[str]:
-        return frozenset(s["document_id"] for s in self.sources) | self.own
+        return frozenset(s["document_id"] for s in self.sources + self.context) | self.named | self.own
+
+    def _compact(self, messages: list[dict]) -> list[dict]:
+        """The rounds so far, kept short: results name sources by number (their text is in SOURCES); past ROUND_CHARS / 4 the
+        oldest results give way first."""
+        out = [dict(m) for m in messages]
+        size = len(json.dumps(out))
+        for m in out[:-1]:
+            if size <= ROUND_CHARS // 4:
+                break
+            if m["role"] == "user" and isinstance(m["content"], list):
+                before = len(json.dumps(m))
+                m["content"] = [{**b, "content": [{"type": "text", "text": "(an earlier result, left out to keep this request short; "
+                                                                             "its sources keep their numbers)"}]}
+                                for b in m["content"]]  # fmt: skip
+                size -= before - len(json.dumps(m))
+        return out
 
     def _ask(self, messages: list[dict], cancel) -> Any:
         """One request to the app, declared and recorded first (`technical_query_claude.record`), counted."""
@@ -381,13 +479,23 @@ class Investigation:
             with connect() as conn:
                 technical_query_claude.record(conn, self.query_id, carried, self.user_id)
             self.consented |= new
+        history = self._compact(messages[1:])
+        room = max(20_000, ROUND_CHARS - len(messages[0]["content"]) - len(json.dumps(history)))
+        first = {"role": "user", "content": messages[0]["content"] + "\n\nSOURCES (each once):\n" + self.sources_block(room)}
         packet = rp.Packet(prompt="", system=SYSTEM, num_ctx=200_000, num_predict=4000, temperature=0.0, step=STEP,
-                           prompt_version="tq-investigation-v1", messages=tuple(messages), tools=TOOLS,
+                           prompt_version="tq-investigation-v2", messages=(first, *history), tools=TOOLS,
                            tool_choice={"type": "auto"})  # fmt: skip
+        self.sent_chars += len(json.dumps(packet.messages))
         self.result.requests += 1
+        self._progress()
         # declared (the gate reads `carrying`) and consented to for the connected app only, as the route's automatic selection is
         with claude_approved.technical_query_lane(carried, own_attachments=carried), claude_approved.carrying(carried):
             return self.provider.reason(packet, cancel=cancel)
+
+    def _progress(self) -> None:
+        with _STOPS_LOCK:
+            if self.query_id in _PROGRESS:
+                _PROGRESS[self.query_id].update(requests=self.result.requests, sources=len(self.sources))
 
     def run(self, start: list[dict], cancel: threading.Event | None = None) -> Result:
         """The loop: Claude's tool calls answered here, until its second `finish`, the limits, a stop or a refusal. Never raises for the
@@ -396,33 +504,48 @@ class Investigation:
         cancel = cancel or threading.Event()
         with _STOPS_LOCK:
             _STOPS[self.query_id] = cancel
+            _PROGRESS[self.query_id] = {"requests": 0, "sources": 0, "began": time.monotonic()}
         try:
             self._loop(start, cancel)
         except Exception as exc:  # noqa: BLE001 - a refused or failed request ends the investigation, said beside the reply
             log.info("technical query investigation ended (%s)", type(exc).__name__)
             self.result.stopped = _why(exc)
+            self.result.first_failed = self.result.requests == 1 and self.result.stopped.startswith("the Claude app")
         finally:
-            with _STOPS_LOCK:
-                _STOPS.pop(self.query_id, None)
+            with _STOPS_LOCK:  # this run's own handle only: a newer run of the same query keeps its own
+                if _STOPS.get(self.query_id) is cancel:
+                    _STOPS.pop(self.query_id, None)
+                    _PROGRESS.pop(self.query_id, None)
             self.result.seconds = round(self.clock() - began, 1)
             self.result.evidence_ids = [s["evidence_id"] for s in self.sources]
         return self.result
 
+    def _over(self, cancel: threading.Event) -> str | None:
+        if cancel.is_set():
+            return "the person stopped it"
+        if self.clock() >= self.deadline:
+            return "its time ran out"
+        if self.sent_chars >= TOTAL_CHARS:
+            return "it reached its reading limit"
+        return None
+
     def _loop(self, start: list[dict], cancel: threading.Event) -> None:
-        from . import technical_query_auto
+        from . import claude_host, technical_query_auto
 
         messages: list[dict] = [{"role": "user", "content": self._first_message(start)}]
         limit = round_limit(len(technical_query_auto.items_of_question(self.question) or []))
         finished, idle = 0, 0
         while True:
-            if cancel.is_set():
-                self.result.stopped = "the person stopped it"
-                return
-            if self.clock() >= self.deadline:
-                self.result.stopped = "its time ran out"
+            over = self._over(cancel)
+            if over:
+                self.result.stopped = over
                 return
             if self.result.rounds >= limit:
                 self.result.stopped = f"it reached {limit} rounds"
+                return
+            root = getattr(self.provider, "root", None)
+            if self.result.rounds and root is not None and claude_host.busy_with_review(root):
+                self.result.stopped = "a review step needed the Claude app"
                 return
             self.result.rounds += 1
             response = self._ask(messages, cancel)
@@ -435,26 +558,52 @@ class Investigation:
             if not calls:  # an answer with no tool: the investigation ends with what was found
                 self.result.stopped = "the app answered without calling finish"
                 return
-            before = len(self.sources)
-            results = []
-            for n, call in enumerate(calls):
+            before = len(self.sources) + len(self.context)
+            results, finish_now, ran, late = [], False, 0, None
+            for call in calls:
                 name, inp = str(call.get("name")), call.get("input") or {}
                 if name == "finish":
                     self.result.points = _points(inp, len(self.sources))
-                    finished += 1
-                    text = CHALLENGE if finished == 1 else "Finished."
-                elif n >= CALLS_PER_ROUND:
+                    finish_now = True
+                    text = CHALLENGE if finished == 0 else "Finished."
+                elif late or (late := self._over(cancel)):  # the time is checked inside a round too
+                    text = f"not run: {late}"
+                elif ran >= CALLS_PER_ROUND:
                     text = f"not run in this round (at most {CALLS_PER_ROUND} a round): ask again"
                 else:
+                    ran += 1
                     text = self.run_tool(name, inp)
                 results.append({"type": "tool_result", "tool_use_id": call.get("id"), "content": [{"type": "text", "text": text}]})
-            if finished >= 2:
+            self._progress()
+            if finish_now:  # several finish calls in one round count once: the challenge round always comes
+                finished += 1
+                if finished >= 2:
+                    return
+            if late:
+                self.result.stopped = late
                 return
-            idle = idle + 1 if len(self.sources) == before and not any(c.get("name") == "finish" for c in calls) else 0
+            idle = idle + 1 if len(self.sources) + len(self.context) == before and not finish_now else 0
             if idle >= IDLE_ROUNDS:
                 self.result.stopped = "two rounds brought nothing new"
                 return
             messages.append({"role": "user", "content": results})
+
+
+def _blocked(conn, doc: str) -> bool:
+    from . import technical_query_material
+
+    return technical_query_material._blocked(conn, doc)
+
+
+def _unnumbered_correspondence(conn, ids: frozenset[str]) -> frozenset[str]:
+    """Recognised correspondence items with no number among `ids` (could be any query's answer): out under a benchmark policy."""
+    import sqlite3
+
+    try:
+        rows = conn.execute("SELECT document_id FROM correspondence_items WHERE reference IS NULL AND kind IS NOT NULL").fetchall()
+    except sqlite3.OperationalError:
+        return frozenset()
+    return frozenset(r[0] for r in rows) & ids
 
 
 def _points(inp: dict, count: int) -> list[dict]:
@@ -462,7 +611,9 @@ def _points(inp: dict, count: int) -> list[dict]:
     for p in inp.get("points") or []:
         if isinstance(p, dict) and str(p.get("point") or "").strip():
             sources = [int(n) for n in p.get("sources") or [] if isinstance(n, int) and 1 <= n <= count]
-            out.append({"point": str(p["point"]).strip()[:400], "sources": sources, "answered": bool(p.get("answered")) and bool(sources)})
+            text = " ".join(str(p["point"]).split())
+            text = text if len(text) <= POINT_CHARS else text[:POINT_CHARS].rstrip() + " [cut]"
+            out.append({"point": text, "sources": sources, "answered": bool(p.get("answered")) and bool(sources)})
     return out
 
 
@@ -495,7 +646,8 @@ def record(query_id: str, result: Result, user_id: str | None) -> None:
     with connect() as conn:
         technical_queries._event(conn, query_id, "investigated", user_id, json.dumps({
             "requests": result.requests, "rounds": result.rounds, "seconds": result.seconds, "sources": len(result.evidence_ids),
-            "points": len(result.points), "unanswered": len(result.unanswered()), "stopped": result.stopped, "tools": result.tools}))  # fmt: skip
+            "points": len(result.points), "unanswered": len(result.unanswered()), "stopped": result.stopped, "tools": result.tools,
+            "context_read": result.context_read}))  # fmt: skip
 
 
 def investigate_for_draft(query_id: str, item: dict[str, Any], question: str, start: list[dict[str, Any]], *, allowed,

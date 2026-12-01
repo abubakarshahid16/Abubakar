@@ -1627,6 +1627,15 @@ def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str
     )
     locator = _titled(conn, passage, locator)  # never a bare "7.5" when its page names the clause (review of update 14)
     quote_hash = hashlib.sha256(quote.encode()).hexdigest()
+    with _STORE_LOCK:  # two runs storing the same passage at once store it once (review A of b6afb313)
+        return _store_row(conn, query_id, passage, quote, quote_hash, sc, locator, found_for, refresh)
+
+
+#: One writer at a time decides "known or new" for a found passage, so the same passage is never inserted twice.
+_STORE_LOCK = __import__("threading").Lock()
+
+
+def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_hash: str, sc: dict, locator, found_for, refresh: bool):
     known = conn.execute(
         "SELECT id,supersession_state FROM query_evidence WHERE query_id=? AND document_id=? AND quote_hash=? AND page_start IS ? "
         "AND page_end IS ?",
@@ -1646,12 +1655,20 @@ def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str
         )
         return {"evidence_id": known["id"], "score": sc, "quote": quote}
     evidence_id = str(uuid.uuid4())
-    conn.execute(
-        "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at,match_count,match_terms,match_ok,rank_score,found_for,item_no) VALUES (?,?,?,?,?,?,?,?,'proposed',?,?,?,?,?,?,?,?)",
+    inserted = conn.execute(  # one statement that inserts only when no row of this passage exists yet (never a second copy)
+        "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at,match_count,match_terms,match_ok,rank_score,found_for,item_no) "
+        "SELECT ?,?,?,?,?,?,?,?,'proposed',?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM query_evidence WHERE query_id=? AND document_id=? "
+        "AND quote_hash=? AND page_start IS ? AND page_end IS ?)",
         (evidence_id, query_id, passage["document_id"], passage.get("page_start"), passage.get("page_end"), locator, quote, quote_hash,
          _source_supersession(conn, passage["document_id"]), now(), sc["count"], sc["terms"], int(sc["matches"]),
-         passage.get("rerank_score"), found_for, passage.get("item")),
-    )  # fmt: skip
+         passage.get("rerank_score"), found_for, passage.get("item"),
+         query_id, passage["document_id"], quote_hash, passage.get("page_start"), passage.get("page_end")),
+    ).rowcount  # fmt: skip
+    if not inserted:
+        row = conn.execute("SELECT id FROM query_evidence WHERE query_id=? AND document_id=? AND quote_hash=? AND page_start IS ? "
+                           "AND page_end IS ?", (query_id, passage["document_id"], quote_hash, passage.get("page_start"),
+                                                 passage.get("page_end"))).fetchone()  # fmt: skip
+        evidence_id = row["id"]
     return {"evidence_id": evidence_id, "score": sc, "quote": quote}
 
 

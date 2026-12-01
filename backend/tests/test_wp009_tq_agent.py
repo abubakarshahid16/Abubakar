@@ -57,7 +57,8 @@ def library(monkeypatch):
     may not read and one held out. The search is a plain word search over the pages (the real one needs the local models)."""
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
     _doc("spec", "INV-SPEC-100.pdf", SPEC, role="CONTRACT_DOCUMENT", number="INV-SPEC-100")
-    _doc("std", "INV-STD-200.pdf", STANDARD, number="INV-STD-200")
+    _doc("std", "INV-STD-200.pdf", STANDARD, role="COMPANY_STANDARD", number="INV-STD-200")
+    _doc("note", "INV-NOTE-500.pdf", "Site note: barrier fluid drums are stored in shed 4.")  # a plain document: context only
     _doc("reply", "INV-TQ-0001-reply.pdf", REPLY)
     _doc("secret", "INV-STD-999.pdf", "Barrier fluid grade 46 is required.", number="INV-STD-999")
     _doc("held", "INV-STD-777.pdf", "Barrier fluid grade 68 is required.", number="INV-STD-777")
@@ -82,7 +83,7 @@ def library(monkeypatch):
         return {"hits": hits[:limit]}
 
     monkeypatch.setattr("app.search.search", search)
-    readable = frozenset({"d1", "spec", "std", "reply", "held"})  # "held" is in the scope list, but held out of every scope
+    readable = frozenset({"d1", "spec", "std", "reply", "held", "note"})  # "held" is in the scope list, but held out of every scope
     return tq.get(item["id"], "u1", False, True), readable  # with its confirmed wording
 
 
@@ -130,7 +131,7 @@ def test_g1_g2_the_loop_searches_reads_whole_clauses_follows_a_number_looks_at_r
     run, result = _run(item, readable, app)
     assert result.stopped == "finished" and result.requests == 6 == result.rounds
     assert result.tools == {"search_library": 2, "read_clause": 1, "open_document": 1, "earlier_replies": 1}
-    texts = [s["text"] for s in run.sources]
+    texts = [s["text"] for s in run.sources]  # the citable sources (contract, company standard, numbered reply)
     assert any("Plan 53B" in t for t in texts)
     # the whole clause 7.2 and its neighbours: the parent 7, the clause before 7.1 and after 7.3
     assert any(t.startswith("7.2 Flush plan") for t in texts) and any(t.startswith("7.1 General") for t in texts)
@@ -141,8 +142,8 @@ def test_g1_g2_the_loop_searches_reads_whole_clauses_follows_a_number_looks_at_r
     assert [p["answered"] for p in result.points] == [True, True, False]
     assert result.unanswered() == ["Who witnesses the test?"]
     marks = result.marks()
-    assert marks[0].startswith("Investigated through the Claude app: 6 request(s) on the subscription (USD 0)")
-    assert marks[1] == "Still unanswered after the investigation: Who witnesses the test?"
+    assert marks[0].startswith("Looked through the documents with the Claude app first: 6 question(s) to the Claude app, no cost;")
+    assert marks[1] == "Still unanswered after the look-through: Who witnesses the test?"
     with db.connect() as conn:  # every source is a proposed source of the query, found for the current wording
         rows = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM query_evidence WHERE query_id=?", (item["id"],))}
     question, _ = technical_query_auto.working(item)
@@ -169,10 +170,11 @@ def test_g3_g4_nothing_unreadable_ever_goes_and_every_request_is_declared_after_
     assert all(not (s["carried"] or frozenset()) & {"secret", "held"} for s in app.seen)
     # each request carried exactly the documents of the sources handed over before it
     assert app.seen[0]["carried"] == app.seen[1]["carried"] == frozenset()  # round 1 found nothing readable
-    assert app.seen[2]["carried"] == app.seen[3]["carried"] == frozenset({"spec", "std", "reply"})
+    # read as context too ("note", a plain document): declared and recorded like every document whose text goes
+    assert app.seen[2]["carried"] == app.seen[3]["carried"] == frozenset({"spec", "std", "reply", "note"})
     with db.connect() as conn:
         recorded = [set(e["document_ids"]) for e in C.entries(conn, item["id"])]
-    assert recorded == [{"spec", "std", "reply"}]  # recorded once, before the first request that carried them
+    assert recorded == [{"spec", "std", "reply", "note"}]  # recorded once, before the first request that carried them
     assert result.requests == 4
 
 
@@ -244,7 +246,7 @@ def _route(monkeypatch, item, readable, app, *, on=True):
     question, _ = technical_query_auto.working(item)
     with db.connect() as conn:  # nothing kept by anyone: the automatic selection is one passage the search found for this wording
         conn.execute("UPDATE query_evidence SET evidence_state='proposed', supersession_state='unknown' WHERE query_id=?", (item["id"],))
-        conn.execute("INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,exact_quote,quote_hash,supersession_state,"
+        conn.execute("INSERT OR IGNORE INTO query_evidence(id,query_id,document_id,page_start,page_end,exact_quote,quote_hash,supersession_state,"
                      "evidence_state,created_at,found_for,rank_score) VALUES ('found1',?,'spec',1,1,?,'hf','unknown','proposed','x',?,0.5)",
                      (item["id"], "The flush plan shall be Plan 53B for hazardous service.", technical_query_auto.key(question)))  # fmt: skip
     scope = AccessScope("u1", readable, capabilities=REVIEWER)
@@ -267,8 +269,8 @@ def test_g6_the_draft_route_investigates_first_and_writes_from_its_sources(libra
     with db.connect() as conn:
         unresolved = json.loads(conn.execute("SELECT unresolved_json FROM query_drafts WHERE query_id=? ORDER BY version DESC",
                                              (item["id"],)).fetchone()[0])  # fmt: skip
-    assert any(u.startswith("Investigated through the Claude app: 3 request(s)") for u in unresolved)
-    assert "Still unanswered after the investigation: Which grade?" in unresolved
+    assert any(u.startswith("Looked through the documents with the Claude app first: 3 question(s)") for u in unresolved)
+    assert "Still unanswered after the look-through: Which grade?" in unresolved
     with db.connect() as conn:
         event = conn.execute("SELECT detail FROM query_events WHERE query_id=? AND event='investigated'", (item["id"],)).fetchone()
     assert json.loads(event["detail"])["requests"] == 3  # counts only in the history
@@ -337,3 +339,163 @@ def test_the_stop_route_needs_a_query_the_person_may_see_and_says_whether_one_wa
     with pytest.raises(HTTPException) as missing:
         api.stop_query_investigation("no-such-query", scope)
     assert missing.value.status_code == 404
+
+
+# ------------------------------------------------------------------ reviews A and B of b6afb313, each fix tested first
+
+
+def test_ra1_only_contracts_standards_and_numbered_replies_are_citable_the_rest_is_context(library):
+    item, readable = library
+    app = App([[("search_library", {"query": "barrier fluid drums shed"})], [_finish([])], [_finish([])]])
+    run, result = _run(item, readable, app)
+    assert any(c["document_id"] == "note" for c in run.context)  # read, as context
+    assert all(s["document_id"] != "note" for s in run.sources)
+    with db.connect() as conn:
+        stored = {r[0] for r in conn.execute("SELECT document_id FROM query_evidence WHERE query_id=?", (item["id"],))}
+    assert "note" not in stored  # never a proposed source, so never cited
+    assert "context, not an authority" in app.seen[1]["transcript"]
+    assert result.context_read >= 1 and "passage(s) read as context only" in result.marks()[0]
+
+
+def test_ra1_under_a_benchmark_policy_only_authorities_are_searched_and_an_unnumbered_reply_is_out(library, monkeypatch):
+    item, readable = library
+    _doc("loose", "INV-loose-reply.pdf", "Barrier fluid grade 46 was approved in an earlier answer.", role="COMPANY_STANDARD")
+    with db.connect() as conn:  # a recognised correspondence item with no number: could be the tested query's own answer
+        conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at) "
+                     "VALUES ('loose','CFC',NULL,NULL,'approved','pages','t','x')")  # fmt: skip
+    monkeypatch.setattr(TA, "policy", lambda: "strict")
+    app = App([[("search_library", {"query": "barrier fluid grade drums"})], [_finish([])], [_finish([])]])
+    run, _result = _run(item, readable | {"loose"}, app)
+    everything = " ".join(s["transcript"] for s in app.seen)
+    assert "shed 4" not in everything and "grade 46" not in everything
+    assert not run.context
+
+
+def test_ra2_open_document_names_only_documents_it_declares_and_never_a_blocked_one(library, monkeypatch):
+    item, readable = library
+    from app import technical_query_material
+
+    real = technical_query_material._blocked
+    monkeypatch.setattr(technical_query_material, "_blocked", lambda conn, doc: doc == "std" or real(conn, doc))
+    app = App([[("open_document", {"number": "INV-STD-200"}), ("open_document", {"number": "INV-NOTE-500"})], [_finish([])], [_finish([])]])
+    run, _result = _run(item, readable, app)
+    assert "document std" not in app.seen[1]["transcript"]  # the blocked one is never named
+    assert "note" in app.seen[1]["carried"]  # the one named is declared with the request that names it
+    with db.connect() as conn:
+        assert "note" in set(C.entries(conn, item["id"])[-1]["document_ids"])
+
+
+def test_ra4_a_blocked_document_is_never_stored_and_the_look_through_goes_on(library, monkeypatch):
+    item, readable = library
+    from app import technical_query_material
+
+    monkeypatch.setattr(technical_query_material, "_blocked", lambda conn, doc: doc == "spec")
+    app = App([[("search_library", {"query": "flush plan barrier fluid"})], [_finish([])], [_finish([])]])
+    run, result = _run(item, readable, app)
+    assert result.stopped == "finished" and all(s["document_id"] != "spec" for s in run.sources)
+    with db.connect() as conn:
+        assert not conn.execute("SELECT 1 FROM query_evidence WHERE query_id=? AND document_id='spec'", (item["id"],)).fetchone()
+
+
+def test_ra5_the_time_limit_is_checked_inside_a_round(library):
+    item, readable = library
+    now = [0.0]
+
+    def slow_search(*a, **k):
+        now[0] += 700
+        return {"hits": []}
+
+    import app.search
+
+    app_ = App([[("search_library", {"query": "a"}), ("search_library", {"query": "b"})]])
+    real = app.search.search
+    app.search.search = slow_search
+    try:
+        _r, result = _run(item, readable, app_, minutes=10, clock=lambda: now[0])
+    finally:
+        app.search.search = real
+    assert result.stopped == "its time ran out" and result.tools == {"search_library": 1}
+
+
+def test_ra5_each_run_removes_only_its_own_stop_handle(library):
+    item, readable = library
+    question, _ = technical_query_auto.working(item)
+    newer = threading.Event()
+
+    def start_newer(n):
+        if n == 1:  # a second run of the same query starts while this one runs
+            with TA._STOPS_LOCK:
+                TA._STOPS[item["id"]] = newer
+    old = TA.Investigation(item["id"], question, allowed=readable, attachment_documents=frozenset(),
+                           provider=App([[_finish([])], [_finish([])]], on_round=start_newer))  # fmt: skip
+    old.run([])
+    assert TA.stop(item["id"]) is True and newer.is_set()  # the newer run's handle survived the older run's end
+
+
+def test_ra5_the_same_passage_is_stored_once(library):
+    item, _readable = library
+    passage = {"document_id": "spec", "page_start": 1, "page_end": 1, "text": "The flush plan shall be Plan 53B for hazardous service."}
+    with db.connect() as conn:
+        first = tq.store_found(conn, item["id"], passage, terms=[], found_for="k")
+        second = tq.store_found(conn, item["id"], passage, terms=[], found_for="k", refresh=False)
+        count = conn.execute("SELECT COUNT(*) FROM query_evidence WHERE query_id=? AND document_id='spec'", (item["id"],)).fetchone()[0]
+    assert first["evidence_id"] == second["evidence_id"] and count == 1
+
+
+def test_ra6_two_finish_calls_in_one_round_still_get_the_challenge_and_an_early_stop_says_no_point_check(library):
+    item, readable = library
+    app = App([[_finish([{"point": "x" * 500, "sources": [], "answered": False}]), _finish([])], [_finish([])]])
+    _r, result = _run(item, readable, app)
+    assert len(app.seen) == 2 and "challenge your own conclusions" in app.seen[1]["transcript"]
+    stopped_early = App([[("search_library", {"query": "zzzz nothing"})]] * 3)
+    _r, early = _run(item, readable, stopped_early)
+    assert "No point-by-point check was made" in " ".join(early.marks())
+    assert TA._points({"points": [{"point": "y" * 500, "sources": [], "answered": False}]}, 0)[0]["point"].endswith(" [cut]")
+
+
+def test_ra7_a_clause_number_is_short(library):
+    item, readable = library
+    run = TA.Investigation(item["id"], "q", allowed=readable, attachment_documents=frozenset(), provider=None)
+    with db.connect() as conn:
+        assert run.tool_clause(conn, {"document_id": "spec", "clause": "1." * 20 + "1"}).startswith("a clause is asked by its number")
+
+
+def test_rb3_a_source_is_sent_once_per_request_and_results_name_it_by_number(library):
+    item, readable = library
+    app = App([[("search_library", {"query": "flush plan hazardous"})], [("search_library", {"query": "flush plan hazardous"})],
+               [_finish([])], [_finish([])]])  # fmt: skip
+    _run(item, readable, app)
+    last = app.seen[2]["transcript"]
+    assert last.count("for hazardous service") == 1  # once, in SOURCES; the two results name it by number
+    assert "(in SOURCES)" in last and all(len(s["transcript"]) < TA.ROUND_CHARS * 2 for s in app.seen)
+
+
+def test_rb2_rb4_rb5_through_the_route_drafting_status_first_failure_and_a_stop_mid_round(library, monkeypatch):
+    from fastapi import HTTPException
+
+    from app import claude_host, technical_query_jobs
+
+    item, readable = library
+    seen = {}
+
+    def busy(n):
+        seen.setdefault("drafting", item["id"] in technical_query_jobs._DRAFTING_NOW)
+        seen.setdefault("progress", TA.progress(item["id"]))
+        if n == 2:  # the person presses Stop while the second question waits
+            seen["stop"] = api.stop_query_investigation(item["id"], AccessScope("u1", readable, capabilities=REVIEWER))
+
+    app = App([[("search_library", {"query": "flush plan"})]] * 5, on_round=busy)
+    _out, sent = _route(monkeypatch, item, readable, app)
+    assert seen["drafting"] is True and seen["progress"]["running"] is True
+    assert seen["stop"] == {"stopped": True} and len(app.seen) == 2 and sent  # stopped, then the reply was written
+    assert TA.progress(item["id"])["running"] is False
+
+    class Down(App):
+        def reason(self, packet, cancel=None):
+            raise claude_host.HostRefused("claude_mcp: the connected Claude app did not answer in time")
+
+    drafts_before = len(tq.get(item["id"], "u1", False, True)["drafts"])
+    with pytest.raises(HTTPException) as down:
+        _route(monkeypatch, item, readable, Down([]))
+    assert down.value.status_code == 503
+    assert len(tq.get(item["id"], "u1", False, True)["drafts"]) == drafts_before  # nothing written
