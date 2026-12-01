@@ -10,6 +10,10 @@ Nothing is copied into the reply by code, no quote is relaxed, and the sources a
 
 from __future__ import annotations
 
+import logging
+
+log = logging.getLogger(__name__)
+
 MAX_LISTED = 8
 CORRECTION = (
     "\n\nCORRECTION NEEDED. Your previous reply was rejected: the quoted words of these points were not found on the page of the source "
@@ -58,7 +62,8 @@ def corrected(prompt: str, dropped: list[dict], passages: list[dict], question: 
             second = answer._call_model(again)
     except model_transport.ModelHostRefused:
         raise
-    except Exception:  # noqa: BLE001 - a failed correction is no correction: the first refusal is the honest answer
+    except Exception as exc:  # noqa: BLE001 - a failed correction is no correction: the first refusal is the honest answer
+        log.info("answer correction: not used (%s)", type(exc).__name__)
         return None
     text = (second.get("response") or "").strip()
     if second.get("done_reason") == "length":
