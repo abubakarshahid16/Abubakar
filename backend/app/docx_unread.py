@@ -124,6 +124,8 @@ def _notes(zf: zipfile.ZipFile, name: str, kind: str) -> list[Part]:
         root = _parse_bounded(zf, name)
     except KeyError:
         return []
+    except ET.ParseError:  # a notes part that cannot be read is a note not read, and the pictures are still listed
+        return [Part(kind, 1, WHY_NOTE)]
     out: list[Part] = []
     for note in root:
         if note.get(_W + "type") in _NOT_A_NOTE:

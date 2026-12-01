@@ -345,6 +345,10 @@ BLOCK = (
 )
 
 
+#: The notice names at most this many parts, then says how many more (a file may hold thousands of small drawings).
+BLOCK_LINES = 60
+
+
 def block(paper) -> str:
     """The reader's notice of the parts not read, for the front of the paper's text; "" when every part was read (the paper is
     then given exactly as before)."""
@@ -357,6 +361,9 @@ def block(paper) -> str:
         lines.append(
             f"- {i['where']}{near}: {WHY_WORDS.get(i['why'], 'no reading came back')}"
         )
+    more = len(lines) - BLOCK_LINES
+    if more > 0:  # a cut with its mark: the run's record keeps every part
+        lines = [*lines[:BLOCK_LINES], f"- and {more} more parts that were not read (the full list is in the review's record)"]  # fmt: skip
     return BLOCK % "\n".join(lines)
 
 

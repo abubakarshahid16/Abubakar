@@ -317,3 +317,43 @@ def test_the_older_word_test_shape_still_reads_a_stored_reading(
     body = B.para(FIRST, raw=IMAGE) + B.para(SECOND, raw=IMAGE)
     paper = _word_paper(aim_db, tmp_path, monkeypatch, body, {1: FIRST, 2: SECOND})
     assert [i["where"] for i in paper.unread] == ["picture 2"]
+
+
+def test_a_long_list_is_cut_in_the_notice_with_a_mark_and_kept_whole_in_the_record():
+    many = [
+        {"where": f"picture {n}", "why": U.PICTURE_NO_IMAGE, "page": None}
+        for n in range(1, 501)
+    ]
+    paper = _paper(many)
+    said = U.block(paper)
+    assert (
+        said.count("\n- picture ") == U.BLOCK_LINES
+        and "- and 440 more parts that were not read" in said
+    )
+    assert U.read_calls(paper)[-1].code.count("picture ") == 500
+
+
+def test_a_notes_part_that_cannot_be_read_is_a_note_not_read_and_the_pictures_stay_listed(
+    tmp_path,
+):
+    got = docx_unread.parts(_file(tmp_path, B.para(FIRST, raw=IMAGE), "<w:footnotes"))
+    assert [(p.kind, p.why) for p in got] == [
+        ("picture", U.PICTURE_NOT_READ),
+        ("footnote", U.NOTE_NOT_READ),
+    ]
+
+
+def test_a_file_that_cannot_be_opened_is_not_checked_and_never_all_read(
+    aim_db, tmp_path, monkeypatch
+):
+    bad = tmp_path / "invented.docx"
+    bad.write_bytes(b"not a zip file at all")
+    with aim_db:
+        _doc(aim_db, "doc_w5", "invented.docx", "CONTRACTOR_SUBMITTAL", {1: FIRST})
+    monkeypatch.setattr(
+        U, "_ref", lambda c, pid: {"word": True, "path": bad, "pages": 1}
+    )
+    paper = U.with_unread(aim_db, "doc_w5", load_paper(aim_db, "doc_w5"), load_paper)
+    code = U.read_calls(paper)[-1].code
+    assert paper.unread_checked is False and code == U.NOT_CHECKED
+    assert U.record_state([{"step": U.STEP, "code": code}]) == U.NOT_RECORDED
