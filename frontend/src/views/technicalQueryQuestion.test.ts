@@ -228,6 +228,7 @@ describe("the reply step and who wrote the reply (owner's second reviewer, 1 Dec
     expect(draftEngine({ system: true, model: "claude-invented-5" })).toBe("Written by Claude (paid credit).");
     expect(draftEngine({ system: true, model: "invented-small:9b" })).toBe("Written by the AI on this computer (free; nothing was sent).");
     expect(draftEngine({ system: false, model: null })).toBe("Written by an engineer.");
+    expect(draftEngine({ system: true, model: null })).toBeNull();  // no recorded model: no claim
     expect(draftAuthor({ system: true, model: "claude (through MCP) invented-model" })).toMatch(/no API cost/);
   });
 });

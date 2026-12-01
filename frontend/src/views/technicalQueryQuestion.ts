@@ -232,7 +232,8 @@ export function draftEngine(d: { system?: boolean | null; model?: string | null 
   if (d.system !== true) return null;
   if (/through mcp/i.test(d.model ?? "")) return "Written by Claude, through the Claude app connected to this computer (no API cost).";
   if (/claude/i.test(d.model ?? "")) return "Written by Claude (paid credit).";
-  return "Written by the AI on this computer (free; nothing was sent).";
+  // no recorded model: nothing can be said about where it was written (never an unverified "nothing was sent")
+  return (d.model ?? "").trim() ? "Written by the AI on this computer (free; nothing was sent)." : null;
 }
 
 /** Who wrote a draft, in plain words, and whether it used paid credit (owner, 26 Nov 2026: "say which one writes it"). */

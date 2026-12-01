@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -582,6 +582,16 @@ describe("Technical Queries screen", () => {
     const engine = screen.getByTestId("draft-engine");
     expect(engine.textContent).toBe("Written by the AI on this computer (free; nothing was sent).");
     expect(engine.closest("[data-testid=team-notes]")).toBeNull();
+    cleanup();
+    // an old reply whose rewrite stopped: no engine line (it would read as the author of a live reply)
+    api.get.mockResolvedValue({ ok: true, data: { ...drafted, ready: { ...ready, draft_old: true, draft_note: "Invented note." } } });
+    render(<TechnicalQueriesView queryId="q1" />);
+    await screen.findByTestId("reply-old");
+    expect(screen.queryByTestId("draft-engine")).toBeNull();
+    cleanup();
+    api.get.mockResolvedValue({ ok: true, data: drafted });
+    render(<TechnicalQueriesView queryId="q1" />);
+    await screen.findByTestId("draft-engine");
     expect(screen.getAllByTestId("question-mark").map((m) => m.textContent)).toContain("Invented server mark");
     fireEvent.click(await screen.findByRole("button", { name: "Edit" })); // shown once the ask has filled in
     fireEvent.change(screen.getByLabelText(/Edit the question/), { target: { value: "See attached.\n1. An invented edited request?" } });
