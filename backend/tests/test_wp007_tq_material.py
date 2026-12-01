@@ -15,6 +15,7 @@ from app import (
     db,
     technical_query_material,
 )
+from app import reasoning_provider as rp
 from app import technical_queries as tq
 from app import technical_query_claude as C
 from app.access import AccessScope
@@ -147,7 +148,7 @@ def test_another_querys_attachment_and_a_filed_one_the_caller_may_not_read_are_n
         assert ids == frozenset({"att1", "att-filed"})
 
 
-def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_and_never_the_register(
+def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_the_app_and_never_the_register(
     monkeypatch,
 ):
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
@@ -157,16 +158,24 @@ def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_and_never_
     )  # the register's name only
     monkeypatch.setattr(settings, "claude_approved_list_enforced", True)
     with claude_approved.carrying(["d1", "att1"]):
-        with claude_approved.technical_query_lane(
-            {"d1", "att1"}
-        ):  # not declared as own: held as before
-            assert claude_approved.refusal() is not None
+        with (
+            claude_approved.technical_query_lane({"d1", "att1"}),
+            claude_approved.app_request(),
+        ):
+            assert (
+                claude_approved.refusal() is not None
+            )  # not declared as own: held as before
         with claude_approved.technical_query_lane(
             {"d1", "att1"}, own_attachments={"att1"}
         ):
-            assert claude_approved.refusal() is None
+            assert (
+                claude_approved.refusal() is not None
+            )  # declared, but NOT a request to the app (the API): held
+            with claude_approved.app_request():
+                assert claude_approved.refusal() is None  # the connected app only
     with (
         claude_approved.carrying(["d1", "att-reg"]),
+        claude_approved.app_request(),
         claude_approved.technical_query_lane(
             {"d1", "att-reg"}, own_attachments={"att-reg"}
         ),
@@ -183,6 +192,90 @@ def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_and_never_
         )
 
 
+class _Api(rp.ClaudeProvider):
+    def __init__(self):  # never built for real: a stand-in for the paid API's provider
+        pass
+
+
+def test_the_engine_is_chosen_once_so_the_material_never_follows_a_switch_to_the_api(
+    app_lane, monkeypatch
+):
+    host = claude_host.HostProvider(claude_host.TECHNICAL_QUERY)
+    picks = iter(
+        [host, host, _Api()]
+    )  # the system prompt's choice, the material's choice, then the app "drops"
+    monkeypatch.setattr(
+        chat_model, "provider", lambda preference=None: next(picks)
+    )  # the app "drops" after the first pick
+    seen = []
+
+    def generate(system, prompt, *, engine=None, **k):
+        seen.append((type(engine).__name__, prompt, claude_approved.carried()))
+        return {"response": "x"}
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    token = answer._PREFERENCE.set(chat_model.TQ_DRAFT)
+    try:
+        with (
+            claude_approved.carrying(["d1"]),
+            answer.query_material("MATERIAL-X", {"att1"}),
+            answer.query_reply(),
+        ):
+            answer._call_model("PROMPT")
+    finally:
+        answer._PREFERENCE.reset(token)
+    assert seen == [
+        ("HostProvider", "MATERIAL-X\n\nPROMPT", frozenset({"d1", "att1"}))
+    ]  # declared, and the question last
+
+
+def test_the_material_caps_each_part_leaves_out_blocked_and_unread_attachments_and_counts_them(
+    monkeypatch,
+):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att-reg", filename=REGISTER_NAME, sha="99" * 32)
+    _attach(item["id"], "att1")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE query_messages SET body=? WHERE query_id=?",
+            ("long thread " * 2000, item["id"]),
+        )
+        message = conn.execute(
+            "SELECT id FROM query_messages WHERE query_id=?", (item["id"],)
+        ).fetchone()[0]
+        conn.execute("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) "
+                     "VALUES ('a-unread',?,'invented-later.pdf','application/pdf',1,NULL,'x')", (message,))  # fmt: skip
+        text, ids = technical_query_material.material(
+            conn, item["id"], frozenset({"d1"})
+        )
+    assert (
+        ids == frozenset({"att1"}) and PAGE in text
+    )  # the long e-mail did not push the attachment out
+    assert "more characters of the e-mails were not given" in text
+    assert (
+        "(1 attachment(s) of this query are not given: they are blocked.)" in text
+        and "att-reg" not in text
+    )
+    assert (
+        "(2 attachment(s) of this query have not been read yet and are not given.)"  # the fixture's e-mail brings one too
+        in text
+    )
+
+
+def test_an_email_only_query_gives_the_email_and_declares_no_document(monkeypatch):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    with db.connect() as conn:
+        conn.execute("DELETE FROM query_attachments")
+        text, ids = technical_query_material.material(
+            conn, item["id"], frozenset({"d1"})
+        )
+    assert (
+        text.startswith(technical_query_material.HEAD)
+        and "E-mail 1:" in text
+        and ids == frozenset()
+    )
+
+
 def test_the_prompt_gains_the_material_only_on_the_app_and_only_for_a_query_reply(
     app_lane, monkeypatch
 ):
@@ -193,7 +286,10 @@ def test_the_prompt_gains_the_material_only_on_the_app_and_only_for_a_query_repl
         lambda system, prompt, **k: prompts.append(prompt) or {"response": "x"},
     )
     token = answer._PREFERENCE.set(chat_model.TQ_DRAFT)  # what the draft route asks for
-    with answer.query_material("MATERIAL-X", {"att1"}):
+    with (
+        claude_approved.carrying(["d1"]),
+        answer.query_material("MATERIAL-X", {"att1"}),
+    ):
         answer._call_model("PROMPT")  # not a query reply: never
         with answer.query_reply():
             answer._call_model("PROMPT")
@@ -202,4 +298,4 @@ def test_the_prompt_gains_the_material_only_on_the_app_and_only_for_a_query_repl
         with answer.query_reply():
             answer._call_model("PROMPT")  # the app is not the engine: never
     answer._PREFERENCE.reset(token)
-    assert prompts == ["PROMPT", "PROMPT\n\nMATERIAL-X", "PROMPT"]
+    assert prompts == ["PROMPT", "MATERIAL-X\n\nPROMPT", "PROMPT"]

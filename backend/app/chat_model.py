@@ -384,7 +384,7 @@ def _query_reply_sizes() -> dict | None:
 
 
 def generate(system: str, prompt: str, *, temperature: float, preference: str | None = None,
-             timeout: float = 180.0) -> dict:
+             timeout: float = 180.0, engine: rp.ReasoningProvider | None = None) -> dict:
     """One answer, from whichever engine this chat uses.
 
     Returns the Ollama-shaped dict `answer.py` already reads (`response`,
@@ -396,8 +396,9 @@ def generate(system: str, prompt: str, *, temperature: float, preference: str | 
     Raises `claude_spend.BudgetExceeded` when the next call could cross a cap
     (nothing was sent), `reasoning_provider.ProviderRefused` when the engine
     would not answer, and lets `model_transport.ModelHostRefused` through.
+    `engine`: the engine the caller already chose (so what it checked is what answers); else chosen here.
     """
-    engine = provider(preference)
+    engine = engine or provider(preference)
     from . import chat_stream
     turn = chat_stream.current()
     if turn is not None:

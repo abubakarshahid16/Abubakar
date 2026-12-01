@@ -18,8 +18,9 @@ from __future__ import annotations
 
 from . import part_search
 
-#: The most characters of material one draft carries (a long attachment is cut with a visible mark, never silently).
-MAX_CHARS = 16_000
+#: The most characters of material one draft carries, and of it the most the e-mails may take (a long quoted thread never pushes
+#: the attachments out). A cut is always marked, never silent.
+MAX_CHARS, MAX_EMAIL_CHARS = 16_000, 4_000
 HEAD = (
     "THE QUERY'S OWN MATERIAL (the contractor's e-mail and its attachments). It is given ONLY so you understand what is asked. "
     "It is NOT a source: never cite it, never quote it, never present what the contractor states as verified or as the "
@@ -54,6 +55,15 @@ def own_attachment_ids(
     )
 
 
+def _cut(text: str, limit: int, what: str) -> str:
+    if len(text) <= limit:
+        return text
+    return (
+        text[:limit]
+        + f"\n[cut here: {len(text) - limit} more characters of {what} were not given]"
+    )
+
+
 def _messages(conn, query_id: str) -> list[str]:
     rows = conn.execute(
         "SELECT subject, body FROM query_messages WHERE query_id = ? AND is_inbound = 1 ORDER BY received_at, id",
@@ -65,58 +75,100 @@ def _messages(conn, query_id: str) -> list[str]:
     ]
 
 
-def _attachments(conn, query_id: str, may: frozenset[str]) -> list[str]:
-    out = []
-    rows = conn.execute(
-        "SELECT a.document_id, a.media_type FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
-        "WHERE m.query_id = ? AND a.document_id IS NOT NULL ORDER BY a.created_at, a.id",
-        (query_id,),
+def _blocked(conn, doc: str) -> bool:
+    """The block list (the client's register by name, any marked file by name or checksum): such an attachment is never given.
+    A block list that cannot be read blocks."""
+    from . import claude_approved
+
+    row = conn.execute(
+        "SELECT filename, sha256 FROM documents WHERE id = ?", (doc,)
+    ).fetchone()
+    if row is None:
+        return True
+    if claude_approved.blocked_by_name(row[0]):
+        return True
+    try:
+        return str(row[1] or "") in claude_approved.blocked_hashes()
+    except Exception:  # noqa: BLE001 - an unreadable block list blocks
+        return True
+
+
+def _attachment(conn, doc: str, n: int, media_type: str) -> str:
+    pages = conn.execute(
+        "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
+        (doc,),
     ).fetchall()
-    seen: set[str] = set()
-    for row in rows:
-        doc = str(row[0])
-        if doc in seen or doc not in may:
-            continue
-        seen.add(doc)
-        n = len(seen)
-        pages = conn.execute(
-            "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
-            (doc,),
-        ).fetchall()
-        body = "\n".join(
-            f"[page {p[0]}] {str(p[1] or '').strip()}"
-            for p in pages
-            if str(p[1] or "").strip()
+    body = "\n".join(
+        f"[page {p[0]}] {str(p[1] or '').strip()}"
+        for p in pages
+        if str(p[1] or "").strip()
+    )
+    readings = part_search.as_context(part_search.readings_of(conn, doc, {doc}))
+    kind = _KIND.get(str(media_type or ""), "file")
+    return (
+        f"Attachment {n} ({kind}, document {doc}):\n{body or '(no text was read from this attachment)'}"
+        + (
+            f"\nRead from its pictures, equations and notes:\n{readings}"
+            if readings
+            else ""
         )
-        readings = part_search.as_context(part_search.readings_of(conn, doc, {doc}))
-        kind = _KIND.get(str(row[1] or ""), "file")
-        out.append(
-            f"Attachment {n} ({kind}, document {doc}):\n{body or '(no text was read from this attachment)'}"
-            + (
-                f"\nRead from its pictures, equations and notes:\n{readings}"
-                if readings
-                else ""
-            )
-        )
-    return out
+    )
 
 
 def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[str]]:
-    """(the material as one labelled text block, the attachment documents it carries). ("", {}) when the query has none. An
-    attachment the caller may not send (`own_attachment_ids`) is left out and counted, never named."""
+    """(the material as one labelled text block, the attachment documents it actually carries). ("", {}) when the query has none.
+    An attachment the caller may not send, a blocked one and one not read yet are left out and counted, never named; one cut out
+    entirely by the size limit is not declared as carried."""
     may = own_attachment_ids(conn, query_id, allowed_document_ids)
-    parts = _messages(conn, query_id) + _attachments(conn, query_id, may)
-    left = len(own_attachment_ids(conn, query_id)) - len(may)
-    if left:
-        parts.append(
-            f"({left} attachment(s) of this query are not given: you may not read them.)"
+    emails = _cut(
+        "\n\n".join(_messages(conn, query_id)), MAX_EMAIL_CHARS, "the e-mails"
+    )
+    rows = conn.execute(
+        "SELECT a.document_id, a.media_type FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
+        "WHERE m.query_id = ? ORDER BY a.created_at, a.id",
+        (query_id,),
+    ).fetchall()
+    room = MAX_CHARS - len(emails)
+    given: list[str] = []
+    carried: set[str] = set()
+    seen: set[str] = set()
+    not_read = not_allowed = blocked = cut_out = 0
+    for row in rows:
+        if row[0] is None:
+            not_read += (
+                1  # not filed as a document yet (still being read, or it could not be)
+            )
+            continue
+        doc = str(row[0])
+        if doc in seen:
+            continue
+        seen.add(doc)
+        if doc not in may:
+            not_allowed += 1
+            continue
+        if _blocked(conn, doc):
+            blocked += 1
+            continue
+        if room <= 200:
+            cut_out += 1
+            continue
+        text = _cut(
+            _attachment(conn, doc, len(carried) + 1, row[1]), room, "this attachment"
         )
+        room -= len(text) + 2
+        given.append(text)
+        carried.add(doc)
+    notes = [
+        f"({k} attachment(s) of this query {why}.)"
+        for k, why in (
+            (not_allowed, "are not given: you may not read them"),
+            (blocked, "are not given: they are blocked"),
+            (not_read, "have not been read yet and are not given"),
+            (cut_out, "are not given: the size limit was reached"),
+        )
+        if k
+    ]
+    parts = [p for p in [emails, *given, *notes] if p]
     if not parts:
         return "", frozenset()
-    text = "\n\n".join(parts)
-    if len(text) > MAX_CHARS:
-        text = (
-            text[:MAX_CHARS]
-            + f"\n[cut here: {len(text) - MAX_CHARS} more characters of the query's material were not given]"
-        )
-    return f"{HEAD}\n\n{text}", may
+    return f"{HEAD}\n\n" + "\n\n".join(parts), frozenset(carried)

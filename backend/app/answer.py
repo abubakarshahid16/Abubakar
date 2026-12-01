@@ -854,11 +854,13 @@ def _call_model(prompt: str, timeout: float = 180.0) -> dict:
     # the query's own material: context, declared to the send gate, and ONLY to the connected Claude app (never the Claude API:
     # the owner's authorization names the MCP connection), even when the app dropped after the route chose it. Without it no
     # declaration is added here (an undeclared call stays undeclared: the gate refuses it).
-    use = bool(material) and _QUERY_REPLY.get() and isinstance(chat_model.provider(_PREFERENCE.get()), HostProvider)
-    with claude_approved.carrying(carried) if use else contextlib.nullcontext():
-        return chat_model.generate(system, f"{prompt}\n\n{material}" if use else prompt,
+    # The engine is chosen ONCE and handed to `generate`: the one checked is the one that answers.
+    engine = chat_model.provider(_PREFERENCE.get()) if material and _QUERY_REPLY.get() else None
+    use = isinstance(engine, HostProvider)
+    with claude_approved.carrying(carried) if use and carried else contextlib.nullcontext():
+        return chat_model.generate(system, f"{material}\n\n{prompt}" if use else prompt,  # the question stays last
                                    temperature=settings.chat_temperature_document,
-                                   preference=_PREFERENCE.get(), timeout=timeout)
+                                   preference=_PREFERENCE.get(), timeout=timeout, engine=engine)
 
 
 def claude_lane() -> bool:

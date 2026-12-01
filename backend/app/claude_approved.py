@@ -108,6 +108,23 @@ _QUERY_CONSENT: ContextVar[frozenset[str]] = ContextVar(
 _QUERY_ATTACHMENTS: ContextVar[frozenset[str]] = ContextVar(
     "claude_technical_query_attachments", default=frozenset()
 )
+#: Set only by `claude_host.HostProvider` around its own gate check: the request is going to the connected Claude app. A query's
+#: own attachments are consented to and pass the hold ONLY then: never on the Claude API, whatever else is set.
+_APP_REQUEST: ContextVar[bool] = ContextVar("claude_app_request", default=False)
+
+
+@contextlib.contextmanager
+def app_request():
+    token = _APP_REQUEST.set(True)
+    try:
+        yield
+    finally:
+        _APP_REQUEST.reset(token)
+
+
+def _own_attachments() -> frozenset[str]:
+    """This query's own attachments, for a request going to the connected Claude app only (else none)."""
+    return _QUERY_ATTACHMENTS.get() if _APP_REQUEST.get() else frozenset()
 #: The review run whose documents the calls inside `reviewing()` carry. With `claude_spend.current_run()` it is how the gate
 #: knows a prompt belongs to a review run (so which document is the paper under review). None = not a review run.
 _CALLER: ContextVar = ContextVar("claude_caller", default=_NO_CALLER)
@@ -554,7 +571,7 @@ def _consented(ids) -> frozenset[str]:
     on the list the screen showed (`review_shown.consented_ids`; owner, 12 Nov 2026, #1584: "button is enough"). Never the block
     list (asked first, whatever this says), never a document the stored list does not name, never another run's consent."""
     # a technical query's own lane: the engineer's chosen documents only
-    chosen = _QUERY_CONSENT.get() & frozenset(ids or ())
+    chosen = (_QUERY_CONSENT.get() - (_QUERY_ATTACHMENTS.get() - _own_attachments())) & frozenset(ids or ())
     run = review_run()
     if not run or not ids:
         return chosen
@@ -653,7 +670,7 @@ def refusal() -> tuple[str, str] | None:
         stopped = _block_stop(ids)
         if stopped is not None:
             return stopped
-        apart = _unfiled_attachments(ids) - _QUERY_ATTACHMENTS.get()
+        apart = _unfiled_attachments(ids) - _own_attachments()
         if apart:  # a technical-query attachment goes nowhere until an engineer files it into the library
             return NOT_APPROVED, (
                 f"{len(apart)} of {len(ids)} document(s) in this prompt are technical-query attachments not filed into the library "

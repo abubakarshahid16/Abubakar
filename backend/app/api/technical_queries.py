@@ -1131,9 +1131,6 @@ def generate_query_draft(
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
     if unread_standards:
         unresolved.append(f"{unread_standards} held standard(s) you may not read were not sent.")
-    if material:
-        unresolved.append(f"The query's e-mail and {len(own)} attachment(s) were given to the Claude app as context only, "
-                          "never as a source.")  # fmt: skip
     if engine == "claude" and not str(result.get("model") or "").lower().startswith("claude"):
         unresolved.append("Claude did not write this draft (the lane was closed or refused); the local model did.")
     item = technical_queries.add_draft(
