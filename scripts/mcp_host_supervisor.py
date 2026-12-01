@@ -45,7 +45,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 PROMPT_FILE = Path(__file__).resolve().parent / "mcp_host_prompt.txt"
 SERVER_NAME = "ragreview"
-TOOLS = ("review_next_step", "review_submit_answer", "review_status")
+TOOLS = (
+    "review_next_step",
+    "review_step_part",
+    "review_submit_answer",
+    "review_status",
+)
 
 MAX_RESTARTS = 5
 WINDOW = 600.0  # seconds
@@ -185,7 +190,7 @@ def host_command(claude: str, prompt: str, config_path: Path, model: str) -> lis
     return [
         claude, "-p", prompt, "--mcp-config", str(config_path), "--strict-mcp-config",
         "--allowedTools", *(f"mcp__{SERVER_NAME}__{t}" for t in TOOLS),
-        "--tools", "",  # no built-in tool at all (no command, no file, no web): only the three review tools above
+        "--tools", "",  # no built-in tool at all (no command, no file, no web): only the review tools above
         "--model", model, "--output-format", "json",
     ]  # fmt: skip
 

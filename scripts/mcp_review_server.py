@@ -48,6 +48,20 @@ PROTOCOL = "2024-11-05"
 MAX_PAGES_PER_READ = 10
 MAX_SEARCH_ROWS = 20
 MAX_WAIT_SECONDS = 50
+#: A step longer than this is handed over in parts of this many characters (`review_step_part`): a Claude app shows a tool's
+#: answer only up to a size, and the host has no file tool to read a longer one from disk.
+PART_CHARS = 18000
+
+
+def _step_text(req: dict) -> str:
+    return (
+        "INSTRUCTIONS\n" + str(req.get("instructions") or "") + "\n\nMATERIAL\n" + str(req.get("material") or "")
+        + "\n\nQUESTION\n" + str(req.get("question") or "")
+    )  # fmt: skip
+
+
+def _parts(text: str) -> list[str]:
+    return [text[i : i + PART_CHARS] for i in range(0, len(text), PART_CHARS)] or [""]
 
 
 def _queue_module():
@@ -213,15 +227,50 @@ class Server:
                     "message": "no review is queued or running now; one may start at any time: call review_next_step again with wait_seconds" if running == 0
                     else "nothing is waiting yet; a review is working: call review_next_step again with wait_seconds"}  # fmt: skip
         keys = req.get("answer_keys") or []
-        return {
+        head = {
             "waiting": len(QUEUE.pending(self.root, run_id or None)),
             "request_id": req["id"], "run_id": req.get("run_id", ""), "step": req["step"],
-            "instructions": req.get("instructions", ""), "material": req.get("material", ""), "question": req.get("question", ""),
+        }  # fmt: skip
+        parts = _parts(_step_text(req))
+        if (
+            len(parts) > 1
+        ):  # a long step: the first part now, the others with review_step_part
+            body = {
+                "parts": len(parts), "part": 1, "text": parts[0],
+                "read_all_parts": f"This step has {len(parts)} parts. Call review_step_part with this request_id and part 2 to "
+                f"{len(parts)}, in order, and read them ALL before you answer: the parts joined are the step's instructions, "
+                "material and question.",
+            }  # fmt: skip
+        else:
+            body = {"instructions": req.get("instructions", ""), "material": req.get("material", ""),
+                    "question": req.get("question", "")}  # fmt: skip
+        return {
+            **head,
+            **body,
             "answer_format": "ONE JSON object, exactly as the instructions ask"
             + (f"; it must hold one of the keys: {', '.join(keys)}" if keys else ""),
             "rule": "Answer only from the material. Do not use other tools to answer this step. Your JSON answer is the `answer` "
             "argument of review_submit_answer: call it now; never write the answer as a message, and do not end your turn.",
         }  # fmt: skip
+
+    def review_step_part(self, request_id: str, part: int) -> dict:
+        """One further part of a long step that is still waiting (the same gate as the step itself: only a step of a review
+        running now is ever read)."""
+        self._sweep()
+        if str(request_id) not in QUEUE.pending(self.root):
+            raise Refused("no step with this request_id is waiting")
+        parts = _parts(
+            _step_text(QUEUE._read(self.root / "requests" / f"{request_id}.json"))
+        )
+        n = int(part)
+        if not 1 <= n <= len(parts):
+            raise Refused(f"this step has parts 1 to {len(parts)}")
+        return {
+            "request_id": str(request_id),
+            "parts": len(parts),
+            "part": n,
+            "text": parts[n - 1],
+        }
 
     def review_submit_answer(self, request_id: str, answer, model: str = "") -> dict:
         text = (
@@ -399,6 +448,8 @@ TOOLS = [
     ("review_next_step", "The oldest review step waiting for your answer: its instructions, material and question. Answer it with"
      " review_submit_answer, then ask again. Keep asking while a review is running: asking also tells the app you are connected.",
      _schema({"run_id": STR, "wait_seconds": INT}, [])),
+    ("review_step_part", "One further part of a long review step (review_next_step says how many parts it has). Read every part"
+     " before answering.", _schema({"request_id": STR, "part": INT}, ["request_id", "part"])),
     ("review_submit_answer", "Your answer to one review step: ONE JSON object exactly as that step's instructions ask. `model` is"
      " the name of the model you are.", _schema({"request_id": STR, "answer": {}, "model": STR}, ["request_id", "answer"])),
     ("review_status", "A general review's state, counts, engines and models used, time and cost (ids and counts only).",

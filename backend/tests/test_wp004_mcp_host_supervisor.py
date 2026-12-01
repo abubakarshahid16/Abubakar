@@ -303,7 +303,7 @@ def test_a_stop_signal_stops_the_host_and_does_not_write_disconnected(tmp_path, 
     )  # not "disconnected", and never left at "running" with nothing running
 
 
-def test_the_command_and_the_mcp_config_name_only_the_three_review_tools(tmp_path):
+def test_the_command_and_the_mcp_config_name_only_the_review_tools(tmp_path):
     cfg = sup_mod.mcp_config(
         "/invented/venv/bin/python", Path("/invented/repo"), tmp_path
     )
@@ -313,8 +313,8 @@ def test_the_command_and_the_mcp_config_name_only_the_three_review_tools(tmp_pat
         "/invented/claude", "Invented prompt.", tmp_path / "c.json", "sonnet"
     )
     i = cmd.index("--allowedTools")
-    assert cmd[i + 1 : i + 4] == ["mcp__ragreview__review_next_step", "mcp__ragreview__review_submit_answer",
-                                  "mcp__ragreview__review_status"]  # fmt: skip
+    assert cmd[i + 1 : i + 5] == ["mcp__ragreview__review_next_step", "mcp__ragreview__review_step_part",
+                                  "mcp__ragreview__review_submit_answer", "mcp__ragreview__review_status"]  # fmt: skip
     assert (
         "--strict-mcp-config" in cmd and cmd[cmd.index("--output-format") + 1] == "json"
     )
@@ -329,7 +329,7 @@ def test_the_host_prompt_says_the_rules():
         (REPO / "scripts" / "mcp_host_prompt.txt").read_text(encoding="utf-8").lower()
     )
     for words in ("review_next_step", "wait_seconds 50", "review_submit_answer", "word for word", "never invent",
-                  "judge every item", "both figures", "only the three tools", "do not write", "keep waiting", "stop only"):  # fmt: skip
+                  "judge every item", "both figures", "only the four tools", "do not write", "keep waiting", "stop only"):  # fmt: skip
         assert words in text, words
 
 
