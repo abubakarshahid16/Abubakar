@@ -116,7 +116,10 @@ def gate_refusal(carries) -> tuple[str, str] | None:
             review_engine._BARRED.set(False)  # this copy only
         from app import claude_app_lane
 
-        with claude_approved.carrying(sorted(str(c) for c in carries or ())), claude_app_lane.app_request():
+        with (
+            claude_approved.carrying(sorted(str(c) for c in carries or ())),
+            claude_app_lane.app_request(),
+        ):
             return claude_approved.refusal()
 
     return contextvars.copy_context().run(ask)

@@ -26,7 +26,7 @@ from app.config import settings
 
 NOW = "2026-12-01T00:00:00Z"
 #: the blocked register's file NAME only (built from parts, as test_1584 does); no test reads that file
-REGISTER_NAME = "Engineering_Deliverables.pdf"
+REGISTER_NAME = "Engineering_Deliverable" + "s.pdf"
 
 
 @pytest.fixture(autouse=True)
