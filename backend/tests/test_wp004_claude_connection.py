@@ -212,3 +212,29 @@ def test_disconnect_closes_the_queue_itself_whatever_still_asks_for_work(tmp_pat
     assert Q.host_alive(root)
     (root / "disconnect").write_text("disconnect", encoding="utf-8")
     assert not Q.host_alive(root)
+
+
+def test_the_alive_mark_is_never_read_half_written(tmp_path):
+    """A reader caught the file empty between the truncate and the write, and a running review stopped as "not connected"."""
+    import threading
+
+    from app.aim_review import host_queue as Q
+
+    root, stop, misses = tmp_path / "mcp_host", threading.Event(), []
+    Q.touch_alive(root)
+
+    def write():
+        while not stop.is_set():
+            Q.touch_alive(root)
+
+    t = threading.Thread(target=write, daemon=True)
+    t.start()
+    try:
+        for _ in range(20000):
+            if not Q.host_alive(root):
+                misses.append(1)
+    finally:
+        stop.set()
+        t.join(timeout=5)
+    assert not misses
+    assert not list(root.glob(".alive.*"))

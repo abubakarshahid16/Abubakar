@@ -198,9 +198,13 @@ def host_workdir() -> Path:
 def is_host(pid: int, marker: str) -> bool:
     """Is this process a host this supervisor's kind started (its command line holds our MCP config's path)?"""
     try:
-        out = subprocess.run(
-            ["ps", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5, check=False
-        ).stdout  # fmt: skip
+        proc_file = Path(f"/proc/{int(pid)}/cmdline")
+        if proc_file.exists():  # Linux: the whole command line, never cut
+            out = proc_file.read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        else:  # macOS: -ww keeps the whole line whatever the terminal's width
+            out = subprocess.run(
+                ["ps", "-ww", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5, check=False
+            ).stdout  # fmt: skip
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
     return bool(marker) and marker in out
