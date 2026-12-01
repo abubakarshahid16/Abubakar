@@ -217,6 +217,9 @@ export const technicalQueriesApi = {
   /** `engine: "claude"` sends only `documentIds` (the contract documents the engineer chose for this one query) and is refused while the server's draft engine is local. */
   generateDraft: (id: string, engine: "local" | "claude" = "local", documentIds: string[] = []): Promise<Result<TechnicalQuery>> =>
     request(`/technical-queries/${encodeURIComponent(id)}/generate-draft`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ engine, document_ids: documentIds }) }),
+  /** Stop the Claude app's investigation of a query now: the reply is written from what it found (`technical_query_agent`). */
+  stopInvestigation: (id: string): Promise<Result<{ stopped: boolean }>> =>
+    request(`/technical-queries/${encodeURIComponent(id)}/stop-investigation`, { method: "POST" }),
   /** A query entered by hand with its papers, so the feature works with no mailbox. */
   createByHand: (form: FormData): Promise<Result<{ item: TechnicalQuery; uploaded: number }>> =>
     request("/technical-queries/manual", { method: "POST", body: form }),

@@ -27,7 +27,7 @@ const api = vi.hoisted(() => ({
   saveQuestion: vi.fn(), classifyEvidence: vi.fn(), decide: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(),
   assignees: vi.fn(), routingRules: vi.fn(), generateDraft: vi.fn(), createByHand: vi.fn(), completeGmail: vi.fn(), fileIntoLibrary: vi.fn(),
   gmailLabels: vi.fn(), activateGmailLabel: vi.fn(), checkNow: vi.fn(), importAgain: vi.fn(), prepareAllPlan: vi.fn(), prepareAllStart: vi.fn(),
-  triage: vi.fn(), assign: vi.fn(), prepareEvidence: vi.fn(),
+  triage: vi.fn(), assign: vi.fn(), prepareEvidence: vi.fn(), stopInvestigation: vi.fn(),
 }));
 const cls = vi.hoisted(() => ({ ofDocument: vi.fn(), confirm: vi.fn() }));
 vi.mock("../api/client", () => ({ technicalQueriesApi: api, classification: cls }));
@@ -113,6 +113,19 @@ describe("the query page's lower half", () => {
     expect(screen.getByTestId("claude-standards").textContent).toBe("Kept standards that go with it: Invented standard.");
     expect(screen.getByTestId("claude-docs-waiting").textContent).toBe("1 kept document waits for an administrator to confirm the latest revision (Confirm source document, under the source).");
     expect(screen.getByTestId("claude-sends").textContent).toMatch(/may read the query's e-mail and its attached files you may open, only to understand it\./);
+  });
+
+  it("while the Claude app looks through the documents for a reply, it can be stopped (agentic investigation, 2 Dec 2026)", async () => {
+    await open({ claude_documents: { contracts: [], standards: [], waiting_revision: 0 },
+      draft_engines: { claude: { available: true, why: null, via: "mcp", note: "invented" } } });
+    api.generateDraft.mockReturnValue(new Promise(() => {})); // the reply is still being written
+    api.stopInvestigation.mockResolvedValue({ ok: true, data: { stopped: true } });
+    fireEvent.click(screen.getByLabelText(/^Claude, through the Claude app/));
+    expect(screen.queryByTestId("stop-investigation")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Write the reply again" }));
+    const stop = await screen.findByTestId("stop-investigation");
+    fireEvent.click(within(stop).getByRole("button", { name: "Stop looking and write the reply from what it found" }));
+    expect(api.stopInvestigation).toHaveBeenCalledWith("q1");
   });
 
   it("one form and one Save for who handles it: the routing fields, then the person", async () => {

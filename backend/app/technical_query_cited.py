@@ -200,10 +200,10 @@ def _number_of(heading: str) -> str | None:
     return m.group(1) if m else None
 
 
-def find_clause(pages: list[tuple[int, str]], number: str) -> dict | None:
+def find_clause(pages: list[tuple[int, str]], number: str, max_chars: int = MAX_CLAUSE_CHARS) -> dict | None:
     """The clause `number` in one part's pages: `{"page", "heading", "text", "shortened"}` from its heading line to the next heading on
     that page, verbatim lines. A contents line, or a heading with no text under it, is not the clause; of several, the one with the most
-    text. None when the part does not hold it."""
+    text. None when the part does not hold it. `max_chars`: the longest text kept (the investigation reads a clause whole, up to more)."""
     from .technical_query_match import _headings
 
     best: dict | None = None
@@ -219,7 +219,7 @@ def find_clause(pages: list[tuple[int, str]], number: str) -> dict | None:
                 continue  # a heading alone (or a heading with its title on the next line and nothing more)
             kept, size = [], 0
             for line in body:
-                if kept and size + len(line) > MAX_CLAUSE_CHARS:
+                if kept and size + len(line) > max_chars:
                     break
                 kept.append(line)
                 size += len(line) + 1

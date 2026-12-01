@@ -764,6 +764,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             <div className="mt-2">
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.generateDraft(selected.id, engine, engine === "claude" ? claudeDocs : []))}>Write the reply again</Button>
               <p className="mt-1 text-xs text-slateish-400">The AI chosen above writes a new reply. It replaces the one above.</p>
+              {busy && engine === "claude" && selected.draft_engines?.claude?.via === "mcp" && !claudeDocs.length && <p data-testid="stop-investigation" className="mt-1 text-xs text-slateish-300">The Claude app is looking through the documents first. <LinkButton tone="action" onClick={() => void technicalQueriesApi.stopInvestigation(selected.id)}>Stop looking and write the reply from what it found</LinkButton></p>}
             </div>
             {/* not on the happy path (owner, 26 Nov 2026): the sources are found by themselves; this is for a query with none yet, or
                 when the ask was edited since they were found */}

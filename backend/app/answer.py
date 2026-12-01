@@ -1631,6 +1631,20 @@ def qualifier_notice(words: list[str]) -> str:
         it="They" if many else "It")
 
 
+#: The passages a Claude-app query reply may read at least (0: the setting alone): the sources an investigation read
+#: (`technical_query_agent`), so no source it found is cut by a fixed count; the token guard still holds.
+_APP_PASSAGES: contextvars.ContextVar[int] = contextvars.ContextVar("app_passages_at_least", default=0)
+
+
+@contextlib.contextmanager
+def app_passages_at_least(n: int):
+    token = _APP_PASSAGES.set(max(0, int(n or 0)))
+    try:
+        yield
+    finally:
+        _APP_PASSAGES.reset(token)
+
+
 def context_budget_for_lane() -> dict:
     """How a Tier 2 prompt is packed, by the engine that will read it.
 
@@ -1645,8 +1659,9 @@ def context_budget_for_lane() -> dict:
         from .claude_host import HostProvider
 
         if _QUERY_REPLY.get() and isinstance(chat_model.provider(_PREFERENCE.get()), HostProvider):
-            # a query reply by the connected Claude app: the engineer's kept passages, not a paid call's ceiling
-            return {"lane": "claude", "passages": settings.claude_app_context_passages,
+            # a query reply by the connected Claude app: the engineer's kept passages, not a paid call's ceiling; after an
+            # investigation, every source it read (`app_passages_at_least`), inside the same token guard
+            return {"lane": "claude", "passages": max(settings.claude_app_context_passages, _APP_PASSAGES.get()),
                     "chars": settings.claude_app_context_chars, "tokens": settings.claude_app_context_tokens,
                     "system": _fit(SYSTEM_PROMPT_VERIFIED)}  # fmt: skip
         return {"lane": "claude", "passages": settings.claude_context_passages,

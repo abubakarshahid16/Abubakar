@@ -723,6 +723,13 @@ class SettingsExt(BaseModel):
     #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
     #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
     technical_query_pictures_enabled: bool = True
+    #: AGENTIC INVESTIGATION of a technical query (owner's permanent direction, 2 Dec 2026): before a Claude-app reply with nothing
+    #: ticked, the connected app searches, reads whole clauses, follows document numbers, looks at earlier approved replies and
+    #: challenges its own points, in a bounded loop of requests (`technical_query_agent`). Needs the query lane above. The way-back
+    #: switch. Env: TECHNICAL_QUERY_AGENT_ENABLED.
+    technical_query_agent_enabled: bool = True
+    #: Minutes one investigation may take before the reply is written from what was found. Env: TECHNICAL_QUERY_AGENT_MINUTES.
+    technical_query_agent_minutes: int = 15
     #: The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "The register
     #: block is lifted"); never to the Claude API; owner-marked files stay blocked. The way-back switch. Env: CLAUDE_APP_REGISTER_ALLOWED.
     claude_app_register_allowed: bool = True

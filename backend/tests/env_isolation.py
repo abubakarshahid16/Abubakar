@@ -115,6 +115,9 @@ TEST_PINS: dict[str, object] = {
     # the suite keeps testing it: on for every test that does not ask otherwise. New tests of the general review set it False
     # themselves; `test_aim_gate_default.py` proves the production default is the general review.
     "review_old_engine_enabled": True,
+    # 2 Dec 2026: the investigation of a technical query (ON in production, behind the query lane) would be rounds of app requests
+    # before every app draft a test plays; its own tests (`test_wp009_tq_agent.py`) turn it on.
+    "technical_query_agent_enabled": False,
 }
 
 #: Lock 3 (#1626): on by default. The suite stays on the off path these tests were written for
@@ -166,6 +169,10 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_mcp_enabled": True,
     "chat_mcp_enabled": True,
     "technical_query_pictures_enabled": True,  # needs the query lane, so the host switch above, off here
+    # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app
+    # for one draft request is not asked investigation rounds first; its own tests turn it on
+    "technical_query_agent_enabled": False,
+    "technical_query_agent_minutes": 15,
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
     "claude_host_task_timeout_seconds": 300,
     "anthropic_api_key": "",
