@@ -25,11 +25,18 @@ from . import technical_query_subject
 KINDS = ("TQ", "CFC", "IQ", "LETTER")
 QUEUE_KINDS = ("TQ", "CFC")  # the kinds the technical-query work queue takes
 STATES = ("approved", "reply_unsigned", "unanswered", "unread", "no_form")
-_MIN_TEXT = 40  # fewer readable characters per page than this, on average: the item is pictures
+_MIN_TEXT = (
+    40  # fewer readable characters per page than this, on average: the item is pictures
+)
 _MIN_REPLY = 20  # a reply area holding less than this (after placeholders) is empty
-_IQ = re.compile(r"(?<![A-Za-z0-9])(?P<pre>(?:[A-Za-z0-9._]+-){0,5})IQ(?:-[A-Za-z])?-(?P<num>\d{1,9})(?!\d)", re.IGNORECASE)
+_IQ = re.compile(
+    r"(?<![A-Za-z0-9])(?P<pre>(?:[A-Za-z0-9._]+-){0,5})IQ(?:-[A-Za-z])?-(?P<num>\d{1,9})(?!\d)",
+    re.IGNORECASE,
+)
 _LETTER_WORD = re.compile(r"^\s*(?:letters?|ltr)\b", re.IGNORECASE)
-_LETTER_CODE = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z0-9._]+-){1,6}(?:LTR|LET)-?\d{1,9}(?!\d)", re.IGNORECASE)
+_LETTER_CODE = re.compile(
+    r"(?<![A-Za-z0-9])(?:[A-Za-z0-9._]+-){1,6}(?:LTR|LET)-?\d{1,9}(?!\d)", re.IGNORECASE
+)
 _NUMBERISH = re.compile(r"[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+){2,}")
 _REPLY_HEADINGS = (
     "response",
@@ -41,13 +48,28 @@ _REPLY_HEADINGS = (
     "company evaluation of the conflict finding clarification",
     "company evaluation",
 )
-_REPLY_SUBHEADINGS = ("company resolution/instruction to proceed according to evaluation", "company resolution", "company instruction")
-_REPLY_END = re.compile(r"^(?:query closed\b|position\b|name\b|approved\b|signature\b|docusign envelope id\b|note\s*:)", re.IGNORECASE)
-_PLACEHOLDER = re.compile(r"^(?:write here|x{3,}|n/?a|-+|_+|\.+|tbd|tba)$", re.IGNORECASE)
-_DATE = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{1,2}[- ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[- ]\d{2,4}\b", re.IGNORECASE)
+_REPLY_SUBHEADINGS = (
+    "company resolution/instruction to proceed according to evaluation",
+    "company resolution",
+    "company instruction",
+)
+_REPLY_END = re.compile(
+    r"^(?:query closed\b|position\b|name\b|approved\b|signature\b|docusign envelope id\b|note\s*:)",
+    re.IGNORECASE,
+)
+_PLACEHOLDER = re.compile(
+    r"^(?:write here|x{3,}|n/?a|-+|_+|\.+|tbd|tba)$", re.IGNORECASE
+)
+_DATE = re.compile(
+    r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{1,2}[- ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[- ]\d{2,4}\b",
+    re.IGNORECASE,
+)
 #: a reply is written in sentences, or is a short decision ("Accepted.", "Agreed, proceed"): a line of form labels ("company rep.",
 #: "yes / no", a role title) is neither, so a blank form never reads as answered
-_DECISION = re.compile(r"\b(?:agreed|accepted|approved|rejected|confirmed|noted|acceptable|not acceptable|proceed|refer to|see attached)\b", re.IGNORECASE)
+_DECISION = re.compile(
+    r"\b(?:agreed|accepted|approved|rejected|confirmed|noted|acceptable|not acceptable|proceed|refer to|see attached)\b",
+    re.IGNORECASE,
+)
 _PROSE_WORDS = 5
 _KIND_WORD = re.compile(r"^\s*(TQ|CFC|IQ)\b", re.IGNORECASE)
 _SUBJECT = re.compile(r"^\s*subject\s*:\s*(?P<s>.+)$", re.IGNORECASE | re.MULTILINE)
@@ -56,7 +78,9 @@ _SUBJECT = re.compile(r"^\s*subject\s*:\s*(?P<s>.+)$", re.IGNORECASE | re.MULTIL
 @dataclass(frozen=True)
 class Item:
     kind: str | None
-    reference: str | None  # the identity ("<prefix>-TQ-7"), None when the item carries no number
+    reference: (
+        str | None
+    )  # the identity ("<prefix>-TQ-7"), None when the item carries no number
     number: str | None  # the running number without leading zeros
     state: str
     subject: str | None  # the form's own subject line, at most 200 characters
@@ -79,7 +103,9 @@ def _iq_ref(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _kind_and_ref(filename: str, first_text: str) -> tuple[str | None, str | None, str | None]:
+def _kind_and_ref(
+    filename: str, first_text: str
+) -> tuple[str | None, str | None, str | None]:
     """The kind and identity, from the file name first (a merged file's bookmark is the original file name), then the first page."""
     for source in (filename or "", first_text or ""):
         ref = _query_ref(source)
@@ -94,7 +120,11 @@ def _kind_and_ref(filename: str, first_text: str) -> tuple[str | None, str | Non
     letter = _LETTER_CODE.search(filename or "")
     if letter or _LETTER_WORD.match(filename or ""):
         stem = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", filename or "")
-        code = letter.group(0) if letter else (_NUMBERISH.search(stem).group(0) if _NUMBERISH.search(stem) else None)
+        code = (
+            letter.group(0)
+            if letter
+            else (_NUMBERISH.search(stem).group(0) if _NUMBERISH.search(stem) else None)
+        )
         return "LETTER", (code.upper() if code else None), None
     return None, None, None
 
@@ -103,7 +133,9 @@ def _repeated_lines(pages: list[str]) -> set[str]:
     """Lines that appear on every page of a multi-page item: its page header and footer, set aside before the form is read."""
     if len(pages) < 2:
         return set()
-    sets = [{ln.strip().casefold() for ln in p.splitlines() if ln.strip()} for p in pages]
+    sets = [
+        {ln.strip().casefold() for ln in p.splitlines() if ln.strip()} for p in pages
+    ]
     common = set.intersection(*sets)
     return {ln for ln in common if ln not in _REPLY_HEADINGS}
 
@@ -163,13 +195,27 @@ def recognise(filename: str, pages: list[str]) -> Item:
         return Item(None, None, None, "no_form", None, 0)
     state, chars = reply_state(pages) if kind != "LETTER" else ("no_form", 0)
     subject = _SUBJECT.search("\n".join(pages[:1]))
-    return Item(kind, reference, number, state, subject.group("s").strip()[:200] if subject else None, chars)
+    return Item(
+        kind,
+        reference,
+        number,
+        state,
+        subject.group("s").strip()[:200] if subject else None,
+        chars,
+    )
 
 
 def recognise_name(filename: str) -> Item:
     """From the file name alone, before any page is read (used at upload so a held-out reference is held before indexing)."""
     kind, reference, number = _kind_and_ref(filename, "")
-    return Item(kind, reference, number, "unread" if kind and kind != "LETTER" else "no_form", None, 0)
+    return Item(
+        kind,
+        reference,
+        number,
+        "unread" if kind and kind != "LETTER" else "no_form",
+        None,
+        0,
+    )
 
 
 def question_text(pages: list[str], limit: int = 20_000) -> str:

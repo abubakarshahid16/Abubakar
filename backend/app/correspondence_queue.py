@@ -26,11 +26,19 @@ def _now() -> str:
 
 def _record(document_id: str, query_id: str | None, action: str) -> None:
     with connect() as conn:
-        conn.execute("UPDATE correspondence_items SET query_id=?, queue_action=? WHERE document_id=?", (query_id, action, document_id))
+        conn.execute(
+            "UPDATE correspondence_items SET query_id=?, queue_action=? WHERE document_id=?",
+            (query_id, action, document_id),
+        )
 
 
 def _held_out(conn, reference: str) -> bool:
-    return conn.execute("SELECT 1 FROM search_holdout WHERE reference=?", (reference,)).fetchone() is not None
+    return (
+        conn.execute(
+            "SELECT 1 FROM search_holdout WHERE reference=?", (reference,)
+        ).fetchone()
+        is not None
+    )
 
 
 def _existing(conn, reference: str):
@@ -44,18 +52,28 @@ def _existing(conn, reference: str):
 
 def _close_answered(conn, query) -> str:
     """An approved COMPANY reply is held: close a query THIS import opened and nobody worked on; never touch any other."""
-    if not (query["from_library"] and not query["worked"] and query["status"] in _UNTOUCHED):
+    if not (
+        query["from_library"] and not query["worked"] and query["status"] in _UNTOUCHED
+    ):
         return "linked"
     conn.execute(
         "UPDATE technical_queries SET status='resolved', resolved_at=?, resolution_reason=?, updated_at=? WHERE id=?",
-        (_now(), "an approved COMPANY reply to this number is held in the library", _now(), query["id"]),
+        (
+            _now(),
+            "an approved COMPANY reply to this number is held in the library",
+            _now(),
+            query["id"],
+        ),
     )
     return "closed_answered"
 
 
 def _open(document_id: str, item: correspondence.Item, pages: list[str]) -> str | None:
     with connect() as conn:
-        doc = conn.execute("SELECT filename, size_bytes, sha256 FROM documents WHERE id=?", (document_id,)).fetchone()
+        doc = conn.execute(
+            "SELECT filename, size_bytes, sha256 FROM documents WHERE id=?",
+            (document_id,),
+        ).fetchone()
     body = correspondence.question_text(pages) or doc["filename"]
     envelope = {
         "provider": "library",
@@ -66,7 +84,14 @@ def _open(document_id: str, item: correspondence.Item, pages: list[str]) -> str 
         "cc_addresses": [],
         "subject": f"{item.reference} - {item.subject or doc['filename']}"[:500],
         "body": body,
-        "attachments": [{"filename": doc["filename"], "media_type": "application/pdf", "size_bytes": doc["size_bytes"], "sha256": doc["sha256"]}],
+        "attachments": [
+            {
+                "filename": doc["filename"],
+                "media_type": "application/pdf",
+                "size_bytes": doc["size_bytes"],
+                "sha256": doc["sha256"],
+            }
+        ],
     }
     query, _duplicate = technical_queries.import_message(envelope, None, True, True)
     if not query:
@@ -85,7 +110,9 @@ def register(document_id: str, item: correspondence.Item, pages: list[str]) -> s
     if item.kind not in correspondence.QUEUE_KINDS or not item.reference:
         _record(document_id, None, "not_queued")
         return "not_queued"
-    if not technical_queries.enabled():  # the work queue is switched off: recognised and searchable, nothing queued
+    if (
+        not technical_queries.enabled()
+    ):  # the work queue is switched off: recognised and searchable, nothing queued
         _record(document_id, None, "queue_off")
         return "queue_off"
     if str(settings.db_path) != technical_queries._READY_FOR:

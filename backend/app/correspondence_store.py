@@ -65,7 +65,9 @@ def held_out_ids(conn: sqlite3.Connection) -> frozenset[str]:
         rows = conn.execute(
             "SELECT c.document_id FROM correspondence_items c JOIN search_holdout h ON h.reference = c.reference"
         ).fetchall()
-    except sqlite3.OperationalError:  # tables not made yet (a database no upload has touched since this release)
+    except (
+        sqlite3.OperationalError
+    ):  # tables not made yet (a database no upload has touched since this release)
         return frozenset()
     return frozenset(r[0] for r in rows)
 
@@ -111,8 +113,18 @@ def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -
         " recognised_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET kind=excluded.kind, reference=excluded.reference,"
         " number=excluded.number, state=excluded.state, subject=excluded.subject, reply_chars=excluded.reply_chars,"
         " read_from=excluded.read_from, recogniser_version=excluded.recogniser_version, recognised_at=excluded.recognised_at",
-        (document_id, item.kind, item.reference, item.number, item.state, item.subject, item.reply_chars, read_from,
-         RECOGNISER_VERSION, _now()),
+        (
+            document_id,
+            item.kind,
+            item.reference,
+            item.number,
+            item.state,
+            item.subject,
+            item.reply_chars,
+            read_from,
+            RECOGNISER_VERSION,
+            _now(),
+        ),
     )
 
 
@@ -126,7 +138,10 @@ def on_upload(document_id: str, filename: str) -> None:
     try:
         with connect() as conn:
             ensure(conn)
-            known = conn.execute("SELECT read_from FROM correspondence_items WHERE document_id=?", (document_id,)).fetchone()
+            known = conn.execute(
+                "SELECT read_from FROM correspondence_items WHERE document_id=?",
+                (document_id,),
+            ).fetchone()
             if known is None or known["read_from"] == "name":
                 _upsert(conn, document_id, item, "name")
     except sqlite3.Error as exc:  # logged by type only; the upload goes on
@@ -140,7 +155,14 @@ def page_texts(conn, document_id: str, limit: int = _MAX_PAGES) -> list[str]:
         " WHERE p.document_id = ? ORDER BY p.page_no LIMIT ?",
         (document_id, limit),
     ).fetchall()
-    return [(r["ocr"] if r["ocr"] and len(r["ocr"]) > len(r["text"] or "") else (r["text"] or "")) for r in rows]
+    return [
+        (
+            r["ocr"]
+            if r["ocr"] and len(r["ocr"]) > len(r["text"] or "")
+            else (r["text"] or "")
+        )
+        for r in rows
+    ]
 
 
 def on_indexed(document_id: str) -> None:
@@ -150,7 +172,9 @@ def on_indexed(document_id: str) -> None:
     try:
         with connect() as conn:
             ensure(conn)
-            row = conn.execute("SELECT filename FROM documents WHERE id=?", (document_id,)).fetchone()
+            row = conn.execute(
+                "SELECT filename FROM documents WHERE id=?", (document_id,)
+            ).fetchone()
             if row is None:
                 return
             first = page_texts(conn, document_id, 1)
@@ -162,5 +186,11 @@ def on_indexed(document_id: str) -> None:
         from . import correspondence_queue
 
         correspondence_queue.register(document_id, item, pages)
-    except (sqlite3.Error, ValueError, PermissionError) as exc:  # logged by type only; the document stays ready and searchable
-        log.warning("correspondence: not recognised after indexing (%s)", type(exc).__name__)
+    except (
+        sqlite3.Error,
+        ValueError,
+        PermissionError,
+    ) as exc:  # logged by type only; the document stays ready and searchable
+        log.warning(
+            "correspondence: not recognised after indexing (%s)", type(exc).__name__
+        )

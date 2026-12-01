@@ -48,7 +48,9 @@ class HoldoutAdded(BaseModel):
 
 def _admin(scope: access.AccessScope) -> None:
     if not scope.is_admin:
-        raise HTTPException(status_code=403, detail="only an administrator can see or change this")
+        raise HTTPException(
+            status_code=403, detail="only an administrator can see or change this"
+        )
 
 
 @router.get("/api/library/correspondence", response_model=CorrespondenceOut)
@@ -63,7 +65,10 @@ def correspondence_counts(scope: access.AccessScope = Depends(access.current_sco
         refs = conn.execute(
             "SELECT kind, COUNT(DISTINCT reference) AS n FROM correspondence_items WHERE reference IS NOT NULL GROUP BY kind"
         ).fetchall()
-    return {"rows": [dict(r) for r in rows], "references": {r["kind"]: r["n"] for r in refs}}
+    return {
+        "rows": [dict(r) for r in rows],
+        "references": {r["kind"]: r["n"] for r in refs},
+    }
 
 
 @router.get("/api/library/holdout", response_model=HoldoutOut)
@@ -73,7 +78,9 @@ def holdout_list(scope: access.AccessScope = Depends(access.current_scope)):
 
 
 @router.post("/api/library/holdout", response_model=HoldoutAdded)
-def holdout_add(body: HoldoutIn, scope: access.AccessScope = Depends(access.current_scope)):
+def holdout_add(
+    body: HoldoutIn, scope: access.AccessScope = Depends(access.current_scope)
+):
     _require_identity_to_write(scope)
     _admin(scope)
     return correspondence_store.hold_out(body.references, body.reason, scope.user_id)

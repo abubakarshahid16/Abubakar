@@ -136,8 +136,10 @@ MUTATIONS: tuple[Mutation, ...] = (
         # `_finish_ingestion_jobs` (M1469).
         anchor="                _finish_ingestion_jobs(conn, doc_id)\n"
                "            _refresh_page_ledger(doc_id)\n"
+               "            _recognise_correspondence(doc_id)\n"
                "            return\n",
         replacement="                _finish_ingestion_jobs(conn, doc_id)\n"
+                    "            _recognise_correspondence(doc_id)\n"
                     "            return\n",
         target=_B3_TEST, keyword="nothing_searchable_still_has_its_pages",
         tags=("honesty",),
