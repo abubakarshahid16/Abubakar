@@ -1100,7 +1100,7 @@ def generate_query_draft(
     else:  # the local model: the kept passages, else the best the system found for this wording (each draft says which)
         usable_evidence = technical_query_auto.draft_passages(current, scope.allowed_document_ids, attachment_documents)
     if not usable_evidence:
-        raise _refuse(409, _no_usable_evidence(current, attachment_documents, scope) if engine == "claude"
+        raise _refuse(409, _no_usable_evidence(current, attachment_documents, scope) if engine == "claude" and not automatic
                       else technical_query_auto.none_usable_note(current))  # fmt: skip
     scope_ids = frozenset(item["document_id"] for item in usable_evidence)
     chosen: frozenset[str] = frozenset()

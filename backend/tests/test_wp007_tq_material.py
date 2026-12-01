@@ -498,3 +498,27 @@ def test_the_budget_grows_with_the_number_of_requested_items(monkeypatch):
     assert one == 10 and many == min(
         52, settings.claude_app_context_passages
     )  # 6 per item + 4, at most the ceiling
+
+
+def test_an_empty_automatic_selection_says_no_source_is_close_enough_and_sends_nothing(
+    app_lane, monkeypatch
+):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    with db.connect() as conn:  # nothing kept, nothing found for the current wording
+        conn.execute(
+            "UPDATE query_evidence SET evidence_state='proposed', supersession_state='unknown' WHERE query_id=?",
+            (item["id"],),
+        )
+    asked = []
+    monkeypatch.setattr(
+        api.verified_passages, "answer", lambda *a, **k: asked.append(1)
+    )
+    with pytest.raises(HTTPException) as refused:
+        api.generate_query_draft(item["id"], AccessScope("u1", frozenset({"d1"}), capabilities=REVIEWER),
+                                 api.GenerateDraftIn(engine="claude", document_ids=[]))  # fmt: skip
+    assert refused.value.status_code == 409 and "Keep at least one source" not in str(
+        refused.value.detail
+    )
+    assert asked == []
+    with db.connect() as conn:
+        assert C.entries(conn, item["id"]) == []  # nothing recorded, nothing sent

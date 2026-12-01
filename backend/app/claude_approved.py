@@ -408,6 +408,8 @@ def _blocked_ids(hashes: dict[str, str | None]) -> frozenset[str]:
         .fetchall()
     )
     named = {r["id"] for r in rows if name_is_blocked(r["filename"], marked)}
+    if claude_app_lane.register_allowed():  # owner, #1584, 1 Dec 2026 21:45 PKT: the register's AUTOMATIC block is lifted for the app
+        blocks = blocks - claude_app_lane.auto_register_hashes(rows, hashes, marked)
     return frozenset(d for d, h in hashes.items() if h in blocks or d in named)
 
 

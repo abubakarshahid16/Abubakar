@@ -188,3 +188,31 @@ def test_the_register_goes_to_the_connected_app_but_never_to_the_claude_api(worl
             assert claude_approved.refusal() is not None
     finally:
         s.claude_app_register_allowed = s_old
+
+
+def test_an_automatic_register_row_on_the_approved_list_is_lifted_for_the_app_but_an_owner_written_hash_is_not(
+    world,
+):
+    """Reviewer on 1a2221fc: on live data the upload step wrote a 'blocked' row for the register (claude_auto_approve); the lift must
+    cover that automatic row, and never a hash the owner wrote in the block file."""
+    from app import claude_app_lane
+    from app.claude_auto_approve import AUTO_BY
+
+    claude_approved.list_path().write_text(json.dumps({"documents": [
+        {"sha256": "cc" * 32, "status": "blocked", "blocked_by": f"{AUTO_BY}: file name on the block list", "label": "invented"}]}))  # fmt: skip
+    with claude_approved.per_request_consent(["doc_reg"]):
+        assert claude_approved.refusal() is not None  # the API lane: blocked
+        with claude_app_lane.app_request():
+            assert (
+                claude_approved.refusal() is None
+            )  # the app: the automatic row is lifted
+    claude_approved.block_file_path().write_text(
+        json.dumps({"blocked_names": [], "blocked_sha256": ["cc" * 32]})
+    )
+    with (
+        claude_approved.per_request_consent(["doc_reg"]),
+        claude_app_lane.app_request(),
+    ):
+        assert (
+            claude_approved.refusal() is not None
+        )  # the owner wrote its hash: blocked everywhere

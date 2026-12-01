@@ -263,7 +263,10 @@ contractor copy issued only after that sign-off. Until then every file is the te
    approval before anything is sent to a contractor, no Claude API credit or extra paid usage, no document text on GitHub. Built: the
    built-in register name block is lifted only inside a request to the app (`claude_app_lane.register_allowed`, way back
    CLAUDE_APP_REGISTER_ALLOWED=false); a query reply by the app with nothing ticked uses the best sources found for its question, any
-   library document the person may read (`technical_query_auto.app_passages`, an adaptive budget), held to the app alone. Where an older
+   library document the person may read (`technical_query_auto.app_passages`, an adaptive budget), held to the app alone; the register's
+   AUTOMATIC block rows on the approved list (blocked_by "auto: ...") are lifted for the app too, never a hash the owner wrote. Not yet
+   built: the review plan and chat's document lists still leave the register out, so a review or a chat does not send it yet (the safe
+   side: nothing goes that the screen did not list). Where an older
    sentence above says the register is blocked on every route, or that a query draft sends only the documents the engineer chooses, this
    decision replaces it for the connected Claude app.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
