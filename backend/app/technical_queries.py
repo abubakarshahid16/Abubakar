@@ -1531,9 +1531,12 @@ def prepare_evidence(
 
     # The query's own attachments are context, never an authority, so they are never searched: every CONTRACT the caller may read is
     # searched on its own (dense + rerank), and the coverage is stored beside the passages.
+    from . import correspondence_store
+
     with connect() as conn:
         attachment_documents = query_attachment_document_ids(conn)
-    allowed = frozenset(allowed_document_ids) - attachment_documents
+        own_answer = correspondence_store.own_answer_ids(conn, current.get("ref_key"))  # a benchmark: never the tested answer
+    allowed = frozenset(allowed_document_ids) - attachment_documents - own_answer
     cut = question[:MAX_PROPOSED_QUESTION]
     # the form's own citations (its reference lines: part and clause) are looked up first (owner's fault 4)
     form_texts = [c["text"] for c in context]

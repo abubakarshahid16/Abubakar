@@ -44,6 +44,9 @@ NAME = "TQ TQ-00042 - PRJ-CTR-CMP-TQ-00042.pdf"
 @pytest.fixture(autouse=True)
 def queue_on(storage, monkeypatch):  # noqa: F811 - after the database fixture
     monkeypatch.setattr(tq, "enabled", lambda: True)
+    monkeypatch.setattr(
+        settings, "search_holdout_policy", "strict"
+    )  # these tests are written for the strict benchmark policy
     tq.ensure_schema()
 
 
@@ -574,3 +577,72 @@ def test_an_older_table_without_numbers_still_holds_out_by_number():
             "INSERT INTO search_holdout VALUES ('PRJ-CTR-CMP-TQ-42','strict benchmark',NULL,'x')"
         )
         assert correspondence_store.held_out_ids(conn) == frozenset({"d1"})
+
+
+# ---- the three retrieval policies (owner, 2 Dec 2026): normal use keeps held-out numbers searchable; a benchmark never shows the
+# tested query its own answer; only the strict benchmark holds every held-out number out of every scope
+
+
+def test_normal_use_keeps_held_out_numbers_searchable_as_historical_company_knowledge(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "search_holdout_policy", "normal")
+    correspondence_store.hold_out([NAME], "strict benchmark", None)
+    _document("doc_s1", NAME, _form())
+    correspondence_store.on_upload("doc_s1", NAME)
+    assert "doc_s1" in access.unrestricted_scope().allowed_document_ids
+    with db.connect() as conn:
+        assert (
+            correspondence_store.own_answer_ids(conn, "PRJ-CTR-CMP-TQ-42")
+            == frozenset()
+        )
+
+
+def test_the_operational_benchmark_hides_only_the_tested_querys_own_answer(monkeypatch):
+    monkeypatch.setattr(settings, "search_holdout_policy", "operational")
+    correspondence_store.hold_out([NAME], "strict benchmark", None)
+    _document("doc_s2", NAME, _form())
+    correspondence_store.on_upload("doc_s2", NAME)
+    other = "TQ TQ-00043 - PRJ-CTR-CMP-TQ-00043.pdf"
+    _document("doc_s3", other, _form())
+    correspondence_store.on_upload("doc_s3", other)
+    scope = access.unrestricted_scope().allowed_document_ids
+    assert {"doc_s2", "doc_s3"} <= scope  # nothing is out of the general scope
+    with db.connect() as conn:
+        assert correspondence_store.own_answer_ids(
+            conn, "PRJ-CTR-CMP-TQ-42"
+        ) == frozenset({"doc_s2"})  # only its own answer
+
+
+def test_the_tested_querys_own_answer_never_reaches_its_draft_in_a_benchmark(
+    monkeypatch,
+):
+    from app import technical_query_auto
+
+    monkeypatch.setattr(settings, "search_holdout_policy", "operational")
+    _document("doc_s4", NAME, _form())
+    correspondence_store.on_upload("doc_s4", NAME)
+    row = {
+        "document_id": "doc_s4",
+        "evidence_state": "verified",
+        "supersession_state": "current",
+    }
+    item = {"ref_key": "PRJ-CTR-CMP-TQ-42", "evidence": [row]}
+    assert (
+        technical_query_auto.draft_passages(
+            item, frozenset({"doc_s4"}), set(), unrestricted=True
+        )
+        == []
+    )
+    monkeypatch.setattr(settings, "search_holdout_policy", "normal")
+    assert (
+        technical_query_auto.draft_passages(
+            item, frozenset({"doc_s4"}), set(), unrestricted=True
+        )
+        != []
+    )
+
+
+def test_an_unknown_policy_fails_closed_as_strict(monkeypatch):
+    monkeypatch.setattr(settings, "search_holdout_policy", "benchmark-ish")
+    assert correspondence_store.policy() == "strict"

@@ -64,8 +64,48 @@ def enabled() -> bool:
     return bool(getattr(settings, "correspondence_recognition_enabled", True))
 
 
+#: Three retrieval policies (owner, 2 Dec 2026): "normal" (everyday authorized retrieval: the held-out numbers are historical COMPANY
+#: knowledge like any other), "operational" (the operational benchmark: only the approved answer to the query being tested is out) and
+#: "strict" (the strict benchmark: every held-out number is out of every scope). An unknown value is read as "strict" (fails closed).
+POLICIES = ("normal", "operational", "strict")
+
+
+def policy() -> str:
+    said = (
+        str(getattr(settings, "search_holdout_policy", "normal") or "normal")
+        .strip()
+        .lower()
+    )
+    return said if said in POLICIES else "strict"
+
+
+def own_answer_ids(conn: sqlite3.Connection, reference: str | None) -> frozenset[str]:
+    """In a benchmark (operational or strict), the documents that carry the tested query's OWN number: never shown to the draft of that
+    query (an approved answer and its copies, a combined file's part by its own number). Normal use: nothing is taken out."""
+    if policy() == "normal" or not reference:
+        return frozenset()
+    try:
+        rows = conn.execute(
+            "SELECT document_id FROM correspondence_items WHERE reference = ?"
+            " OR instr(' ' || COALESCE(numbers, '') || ' ', ' ' || ? || ' ') > 0",
+            (reference, reference),
+        ).fetchall()
+    except sqlite3.OperationalError:  # no correspondence table yet (or an older one without `numbers`): by the identity alone
+        try:
+            rows = conn.execute(
+                "SELECT document_id FROM correspondence_items WHERE reference = ?",
+                (reference,),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return frozenset()
+    return frozenset(r[0] for r in rows)
+
+
 def held_out_ids(conn: sqlite3.Connection) -> frozenset[str]:
-    """Documents carrying a held-out reference. Read on every scope: two indexed lookups; no table yet -> nothing held."""
+    """Documents carrying a held-out reference, under the STRICT benchmark policy only (`policy`); the other policies hold nothing out of
+    the scope (the operational benchmark takes out the tested query's own answer instead: `own_answer_ids`). No table yet -> nothing."""
+    if policy() != "strict":
+        return frozenset()
     try:
         rows = conn.execute(
             "SELECT DISTINCT c.document_id FROM correspondence_items c JOIN search_holdout h ON h.reference = c.reference"
