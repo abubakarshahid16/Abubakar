@@ -29,6 +29,7 @@ import { NAV, type Connection } from "../components/Shell";
 import { EmptyState, ErrorState, Spinner } from "../components/states";
 import { PageHeader } from "../components/kit/Kit";
 import { formatAge, presentStatus } from "../components/documentStatus";
+import { splitLine } from "../components/mergedStatus";
 import { useDocumentReading } from "../components/useDocumentReading";
 import { LIST_MAX, totalFromResponse } from "../components/review/reviewFormat";
 import type { ApiError, DocStatus, DocumentRecord, Metrics } from "../types/api";
@@ -594,8 +595,10 @@ export function IngestionView({
     return <div>{pageIdentity}<Spinner label="Reading the waiting list" /></div>;
   }
 
+  // WP008: a combined file split into its documents is finished (its documents are read in on their own), never in progress.
+  const splitFiles = documents.filter((d) => d.status === "split_into_parts");
   const inProgress = documents.filter(
-    (d) => !OFF_TRACK.includes(d.status) && d.status !== "ready",
+    (d) => !OFF_TRACK.includes(d.status) && d.status !== "ready" && d.status !== "split_into_parts",
   );
   const finished = documents.filter((d) => d.status === "ready");
   const trouble = documents.filter((d) => OFF_TRACK.includes(d.status));
@@ -730,6 +733,20 @@ export function IngestionView({
           ))}
         </div>
       </Section>
+
+      {splitFiles.length > 0 && (
+        <Section title="Split into separate documents" fold hint="Each combined file is kept as it came. The documents in it are read on their own.">
+          <ul className="space-y-1">
+            {splitFiles.map((d) => (
+              <li key={d.id} className="text-xs text-slateish-400">
+                <span className="font-medium text-slateish-200">{d.filename}</span>
+                {" · "}
+                <span data-testid="split-line">{splitLine(d)}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       {finished.length > 0 && (
         <Section title="Read and searchable" fold hint={`${finished.length} document${finished.length === 1 ? "" : "s"}${cutOff ? " among those counted above" : ""}.`}>

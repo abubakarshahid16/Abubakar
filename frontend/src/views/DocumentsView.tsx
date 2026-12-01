@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, useRef, useMemo } from "react";
 import { usePoll } from "../hooks/usePoll";
 
 import { api, classification } from "../api/client";
+import { splitDocument, withdrawSplit } from "../api/mergedSplit";
 import { ChunkInspector } from "../components/ChunkInspector";
 import { DocumentCard, type DocumentActions } from "../components/DocumentCard";
 import { Drawer } from "../components/Drawer";
@@ -50,7 +51,7 @@ type Drawer =
  *  `stored_not_indexed` belongs here: a workbook is stored deliberately and
  *  never processed, so polling it for progress would poll forever. */
 const SETTLED = new Set([
-  "ready", "failed", "no_searchable_content", "stored_not_indexed",
+  "ready", "failed", "no_searchable_content", "stored_not_indexed", "split_into_parts",
 ]);
 
 /** What a document held by no discipline is called on screen.
@@ -455,6 +456,8 @@ export function DocumentsView({
     onExtract: (doc) => void run(doc, "Extract", () => api.extract(doc.id)),
     onChunk: (doc) => void run(doc, "Split into parts", () => api.chunk(doc.id)),
     onEmbed: (doc) => void run(doc, "Embed", () => api.embed(doc.id)),
+    onSplit: (doc) => void run(doc, "Splitting into separate documents", () => splitDocument(doc.id)),
+    onWithdrawSplit: (doc) => void run(doc, "Stopping the split", () => withdrawSplit(doc.id)),
     onDelete: (doc) =>
       void run(doc, "Delete", async () => {
         const r = await api.remove(doc.id);

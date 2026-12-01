@@ -43,6 +43,10 @@ FAILED = "failed"
 #: pick the workbook up on every poll, forever, exactly as the
 #: `no_searchable_content` omission once did.
 STORED_NOT_INDEXED = "stored_not_indexed"
+#: A MERGED PDF split into its documents (WP008, `merged_split`). The merged file is kept as the original
+#: evidence; each part is its own document and is read in on its own. TERMINAL and not searchable, for the
+#: same reason as above: nothing failed, and indexing the whole file again would answer every question twice.
+SPLIT_INTO_PARTS = "split_into_parts"
 
 ALL_STATES = (
     QUEUED,
@@ -53,11 +57,14 @@ ALL_STATES = (
     READY,
     NO_SEARCHABLE_CONTENT,
     STORED_NOT_INDEXED,
+    SPLIT_INTO_PARTS,
     FAILED,
 )
 
 #: States from which no further work happens.
-TERMINAL_STATES = frozenset({READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, FAILED})
+TERMINAL_STATES = frozenset(
+    {READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, SPLIT_INTO_PARTS, FAILED}
+)
 
 #: States in which the document can already answer questions.
 ANSWERABLE_STATES = frozenset({PARTIALLY_SEARCHABLE, READY})
@@ -124,8 +131,14 @@ LEGAL_TRANSITIONS: dict[str, frozenset[str]] = {
     # workbook is never processed. A document arrives here only by being one,
     # never by failing at something.
     STORED_NOT_INDEXED: frozenset(),
+    SPLIT_INTO_PARTS: frozenset(),
     FAILED: frozenset({QUEUED, EXTRACTING, CHUNKING, FAILED}),
 }
+# WP008: a merged PDF is split from wherever it stands: at its first pass (automatic), or once read in, when a
+# person accepts the offer to split it. Its chunks and pages stay; the terminal state takes it out of search.
+for _state, _next in LEGAL_TRANSITIONS.items():
+    if _state not in (STORED_NOT_INDEXED, SPLIT_INTO_PARTS):
+        LEGAL_TRANSITIONS[_state] = _next | {SPLIT_INTO_PARTS}
 
 
 class IllegalTransition(ValueError):
@@ -161,6 +174,8 @@ def label(state: str, embedded: int, total: int) -> str:
         # Says what it IS and what it is NOT, because the reader's next
         # question is "why does searching not find it".
         return "stored - not searchable"
+    if state == SPLIT_INTO_PARTS:
+        return "split into parts"
     if state == PARTIALLY_SEARCHABLE:
         return f"partially searchable - {embedded}/{total} embedded"
     return state.replace("_", " ")

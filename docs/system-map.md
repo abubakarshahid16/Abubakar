@@ -366,7 +366,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `claude_app_lane` | Which of a technical query's own attachments a request may carry: only while the request goes to the connected Claude app (set by `claude_host` around its gate check), never the Claude API; asked by `claude_approved` |
 | `technical_query_pictures` | A technical query's attachment pictures read once by the connected Claude app in the query's background preparation (the review's own reader), stored labelled in `document_parts`; only the query's own attachments, never a blocked one, never the Claude API |
 | `correspondence` | Pure reading: the kind (TQ, CFC, IQ, letter), the number (the identity a mailed query gets) and the form's reply state (approved, reply not signed, unanswered, unread scan, no form) of a document |
-| `correspondence_store` | Every upload is checked for correspondence: by name at upload (a held-out number is out of search before indexing) and by its pages when ready; the held-out list (`search_holdout`), subtracted by `access` |
+| `correspondence_store` | Every upload is checked for correspondence: by name at upload and by its pages when ready; the held-out list (`search_holdout`) and the three retrieval policies (`SEARCH_HOLDOUT_POLICY`: normal keeps everything searchable, operational takes out only the tested query's own answer, strict takes every held-out number out of every scope) |
 | `correspondence_queue` | An open TQ / CFC found in the library joins the technical-query work queue once per number, its document filed as the paper; an approved reply closes only an untouched query this import opened |
 | `answer_structure` | Which parts of an unquoted answer sentence are not facts about a source (item labels, contract role words, the question's own identifiers), so the page check does not drop a reply's structure |
 | `answer_correction` | One bounded correction of a Claude query reply whose quotes all failed the page check: the model is told which quotes were not found; the same unchanged check decides |
@@ -649,6 +649,12 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `telemetry` | Measured rates and latencies, persisted |
 | `understanding` | B6C: question understanding - structured, deterministic, retrieval-only |
 | `upload` | Step 1 - streaming PDF upload |
+| `merged_detect` | Decides whether one stored PDF is several documents combined and plans its parts: file-name bookmarks from page 1 split by themselves; "Page N of M" restarts and other bookmarks are only an offer; "Sheet N of M" never counts; pure, no database (WP008) |
+| `merged_dedupe` | Finds a part of a merged PDF the library already holds in other bytes: the same page count and every page with words the same; at least half the same is noted as a possible new revision and read in; picture-only pages never match (WP008) |
+| `merged_split` | Splits a merged PDF into its documents in the ingest worker: automatically only for file-name bookmarks covering every page from page 1, otherwise an offer a person may accept; each part copied page for page and read in through the normal upload, linked with its parent's grants in the same transaction, with its parent's role; the merged file kept, not indexed; resumable (WP008) |
+| `merged_names` | Names each document split off a merged PDF from its own first page (document number, revision, title) with the app's general title-block readers; a file-name bookmark wins; otherwise "Part N - merged pages X-Y"; short, file-name safe, never twice the same (WP008) |
+| `merged_state` | Where a merged PDF's split stands, in one place: which splits run now (switch on, no error, accepted or not yet read in), which files every count leaves out, when an offer is shown (five parts or more), accept, stop and give up (WP008) |
+| `merged_view` | What the screens are told about a merged PDF and its parts: counts, and where a part's pages sit in the merged file; never names a document the caller may not read (WP008) |
 | `vector_store` | The dense-search vector store: ONE interface, two EXACT backends |
 | `vectorcache` | The exact numpy backend of the vector store: one memory-mapped matrix |
 | `vision_reader` | Read a contractor datasheet into facts |

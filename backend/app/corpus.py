@@ -38,6 +38,7 @@ import difflib
 import re
 from dataclasses import dataclass
 
+from . import merged_state
 from .db import connect
 
 # ---------------------------------------------------------------- vocabulary
@@ -85,6 +86,9 @@ _WHERE_LISTED: dict[str | None, str] = {
 #: is still being processed, or failed, and is reported separately rather than
 #: silently counted as loaded.
 _LOADED = ("ready", "partially_searchable")
+# WP008: a merged PDF split into its documents, or being split, is left out of every count below
+# (`merged_state.kept_apart_sql`): its parts carry the content. Counting it too would report it "not yet loaded"
+# forever and count one paper twice.
 
 _NOUN = r"(?:" + "|".join(sorted(_NOUN_ROLE, key=len, reverse=True)) + r")"
 #: Words that can sit between the verb and the noun without changing what is
@@ -256,7 +260,7 @@ def counts(*, allowed_document_ids: frozenset[str]) -> dict[str | None, dict]:
         f"""SELECT c.document_role AS role, d.status AS status, COUNT(*) AS n
             FROM documents d
             LEFT JOIN document_classification c ON c.document_id = d.id
-            WHERE d.id IN ({marks})
+            WHERE d.id IN ({marks}) AND d.id NOT IN {merged_state.kept_apart_sql()}
             GROUP BY c.document_role, d.status""",
         sorted(allowed_document_ids)).fetchall()
     out: dict[str | None, dict] = {}
@@ -285,10 +289,10 @@ def kind_counts(kind: str, *, allowed_document_ids: frozenset[str]) -> dict:
     conn = connect()
     rows = conn.execute(
         f"""SELECT d.status AS status, COUNT(*) AS n FROM documents d JOIN document_kinds k ON k.document_id = d.id
-            WHERE d.id IN ({marks}) AND k.kind = ? GROUP BY d.status""", [*ids, kind]).fetchall()
+            WHERE d.id IN ({marks}) AND k.kind = ? AND d.id NOT IN {merged_state.kept_apart_sql()} GROUP BY d.status""", [*ids, kind]).fetchall()
     unrecorded = conn.execute(
         f"""SELECT COUNT(*) FROM documents d LEFT JOIN document_kinds k ON k.document_id = d.id
-            WHERE d.id IN ({marks}) AND (k.kind IS NULL OR k.kind = '')""", ids).fetchone()[0]
+            WHERE d.id IN ({marks}) AND (k.kind IS NULL OR k.kind = '') AND d.id NOT IN {merged_state.kept_apart_sql()}""", ids).fetchone()[0]
     out = {"loaded": 0, "not_loaded": 0, "unrecorded": int(unrecorded or 0)}
     for r in rows:
         out["loaded" if r["status"] in _LOADED else "not_loaded"] += r["n"]

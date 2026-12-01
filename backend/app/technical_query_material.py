@@ -16,7 +16,7 @@ Nothing is written here; ids and counts only would ever be logged.
 
 from __future__ import annotations
 
-from . import part_search
+from . import merged_view, part_search
 
 #: The most characters of material one draft carries, and of it the most the e-mails may take (a long quoted thread never pushes
 #: the attachments out). A cut is always marked, never silent.
@@ -48,11 +48,26 @@ def own_attachment_ids(
             (query_id,),
         )
     )
+    ids -= _own_answer(
+        conn, query_id
+    )  # a benchmark: never the tested query's own answer, even as its own attachment
     if allowed_document_ids is None:
         return ids
     return ids & (
         frozenset(str(d) for d in allowed_document_ids) | unfiled_attachment_ids(conn)
     )
+
+
+def _own_answer(conn, query_id: str) -> frozenset[str]:
+    from . import correspondence_store
+
+    row = conn.execute(
+        "SELECT ref_key, ref_type, ref_number FROM technical_queries WHERE id = ?",
+        (query_id,),
+    ).fetchone()
+    if row is None:
+        return frozenset()
+    return correspondence_store.own_answer_ids(conn, row[0], row[1], row[2])
 
 
 def _cut(text: str, limit: int, what: str) -> str:
@@ -86,7 +101,9 @@ def _blocked(conn, doc: str) -> bool:
     ).fetchone()
     if row is None:
         return True
-    with claude_app_lane.app_request():  # this material goes only to the connected Claude app: its own block rules
+    with (
+        claude_app_lane.app_request()
+    ):  # this material goes only to the connected Claude app: its own block rules
         if claude_approved.blocked_by_name(row[0]):
             return True
     try:
@@ -96,10 +113,13 @@ def _blocked(conn, doc: str) -> bool:
 
 
 def _attachment(conn, doc: str, n: int, media_type: str) -> str:
+    # WP008: a bundle already split into its documents is read through its parts
     pages = conn.execute(
         "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
         (doc,),
-    ).fetchall()
+    ).fetchall() or merged_view.pages_through_parts(
+        conn, doc, lambda part: not _blocked(conn, part)
+    )
     body = "\n".join(
         f"[page {p[0]}] {str(p[1] or '').strip()}"
         for p in pages

@@ -26,6 +26,7 @@ import {
   plainProgressLine,
   retrievableRatio,
 } from "./documentStatus";
+import { mergedLine } from "./mergedStatus";
 import { Button, MoreMenu } from "./kit/Kit";
 import { NEW_LOOK } from "../look";
 
@@ -57,6 +58,10 @@ export interface DocumentActions {
   onExtract: (doc: DocumentRecord) => void;
   onChunk: (doc: DocumentRecord) => void;
   onEmbed: (doc: DocumentRecord) => void;
+  /** WP008: accept the offer to split a combined file into its documents. */
+  onSplit?: (doc: DocumentRecord) => void;
+  /** WP008: stop an accepted split that has not finished. */
+  onWithdrawSplit?: (doc: DocumentRecord) => void;
   onDelete: (doc: DocumentRecord) => void;
   busy: string | null;
 }
@@ -104,6 +109,8 @@ export function DocumentCard({
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [showStages, setShowStages] = useState(false);
+  // WP008: a combined file split into its documents is kept as the original and never read in again; its documents are.
+  const splitFile = doc.status === "split_into_parts";
   const [changingType, setChangingType] = useState(false);
   const reading = useDocumentReading()[doc.id];
   const status = presentStatus(reading ? { ...doc, reading } : doc);
@@ -254,6 +261,18 @@ export function DocumentCard({
             )}
           </p>
 
+          {mergedLine(doc) && <p className="mt-1 text-xs text-slateish-400" data-testid="merged-line">{mergedLine(doc)}</p>}
+          {doc.split?.offer && doc.split.may_split && actions.onSplit && (
+            <div className="mt-1">
+              <Action label={`Split it into ${doc.split.parts_total} documents`} onClick={() => actions.onSplit?.(doc)} disabled={actions.busy !== null} />
+            </div>
+          )}
+          {doc.split?.may_withdraw && actions.onWithdrawSplit && (
+            <div className="mt-1">
+              <Action label="Stop the split" onClick={() => actions.onWithdrawSplit?.(doc)} disabled={actions.busy !== null} />
+            </div>
+          )}
+
           {doc.chunk_count > 0 && doc.embedded_count < doc.chunk_count && (
             <div
               className="mt-2 h-1.5 w-full max-w-md overflow-hidden rounded-[var(--radius-xs)] bg-ink-700"
@@ -309,9 +328,9 @@ export function DocumentCard({
             <MoreMenu label="More" testId="document-more">
               <Action label="What was read" onClick={() => actions.onInspect(doc)} />
               <Action label="Left out" onClick={() => actions.onExcluded(doc)} />
-              {doc.status !== "stored_not_indexed" && <Action label="Pages as read" onClick={() => actions.onPages(doc)} />}
-              <Action label={showStages ? "Hide reading again" : "Read it again"} onClick={() => setShowStages((v) => !v)} expanded={showStages} />
-              {showStages && (
+              {doc.status !== "stored_not_indexed" && doc.status !== "split_into_parts" && <Action label="Pages as read" onClick={() => actions.onPages(doc)} />}
+              {!splitFile && <Action label={showStages ? "Hide reading again" : "Read it again"} onClick={() => setShowStages((v) => !v)} expanded={showStages} />}
+              {showStages && !splitFile && (
                 <>
                   <Action label="Read the text again" onClick={() => actions.onExtract(doc)} disabled={busy} />
                   <Action label="Split into parts again" onClick={() => actions.onChunk(doc)} disabled={busy} />
@@ -342,7 +361,7 @@ export function DocumentCard({
               did the system read, and what did the contractor send - and
               collapsing them would hide every extraction defect this project
               exists to surface. A workbook has no rendered pages at all. */}
-          {doc.status !== "stored_not_indexed" && (
+          {doc.status !== "stored_not_indexed" && doc.status !== "split_into_parts" && (
             <Action label="Pages" onClick={() => actions.onPages(doc)} />
           )}
           <Action label="Details" onClick={() => actions.onDetails(doc)} />
@@ -351,12 +370,14 @@ export function DocumentCard({
               they sat one keystroke apart from the reading controls where a
               stray Enter reached them. They stay available and stay honest -
               just not in the path of someone looking at their document. */}
-          <Action
-            label={showStages ? "Hide processing" : "Processing"}
-            onClick={() => setShowStages((v) => !v)}
-            expanded={showStages}
-          />
-          {showStages && (
+          {!splitFile && (
+            <Action
+              label={showStages ? "Hide processing" : "Processing"}
+              onClick={() => setShowStages((v) => !v)}
+              expanded={showStages}
+            />
+          )}
+          {showStages && !splitFile && (
             <>
               <Action label="Extract" onClick={() => actions.onExtract(doc)} disabled={busy} />
               <Action label="Split into parts" onClick={() => actions.onChunk(doc)} disabled={busy} />

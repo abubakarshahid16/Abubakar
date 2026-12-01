@@ -19,6 +19,7 @@ from . import (
     agent_review_text,
     equipment_rule_books,
     kind_review_table,
+    merged_state,
     requirement_split,
     rule_labels,
     table_gate,
@@ -136,6 +137,7 @@ def books_not_selected(
     """Counts only: how many AI-approved rules of this paper kind sit in rule books the selection did NOT include."""
     if not paper_kind:
         return {"books": 0, "ai_approved_of_this_kind": 0}
+    apart = merged_state.never_books(conn)  # WP008: a split file is no rule book
     try:
         chosen = {
             r[0]
@@ -150,7 +152,7 @@ def books_not_selected(
             " WHERE l.source = 'requirement' AND l.state = 'ai_approved' AND l.paper_kind = ?",
             (paper_kind,),
         ):
-            if d in allowed and d not in chosen:
+            if d in allowed and d not in chosen | apart:
                 per_book[d] = per_book.get(d, 0) + 1
     except sqlite3.OperationalError:  # no selection or label table: nothing to count
         return {"books": 0, "ai_approved_of_this_kind": 0}

@@ -346,10 +346,14 @@ def _subject_codes(item: dict) -> dict:
 def _claude_usable(item: dict, attachment_documents, allowed_document_ids) -> list[dict]:
     """The evidence a Claude draft may carry: kept (verified), of a current revision, never a query attachment, readable by the caller.
     ONE rule for the draft route and for the list the screen offers (`_claude_documents`), so nothing is offered and then refused."""
+    from .. import technical_query_auto
+
+    out_of_bounds = technical_query_auto._held_out(item)  # held-out numbers and, in a benchmark, the query's own answer
     return [
         e
         for e in item.get("evidence", [])
         if e["document_id"] not in attachment_documents
+        and e["document_id"] not in out_of_bounds
         and e["evidence_state"] == "verified"
         and e["supersession_state"] == "current"
         and e["document_id"] in allowed_document_ids
@@ -1405,7 +1409,9 @@ def _ingest_query_attachment(query_id: str, attachment: dict, file: UploadFile, 
     with connect() as conn:
         flagged_before = technical_queries.unfiled_attachment_ids(conn)
     try:
-        row, job_id, duplicate_of = upload_mod.ingest(file.file, file.filename or "")
+        row, job_id, duplicate_of = upload_mod.ingest(
+            file.file, file.filename or "", split_merged=False
+        )
     except upload_mod.UploadError as exc:
         raise HTTPException(status_code=400, detail=exc.message) from exc
     if (

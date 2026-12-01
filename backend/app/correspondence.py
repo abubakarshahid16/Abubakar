@@ -184,15 +184,17 @@ def _numbered(filename: str, fields: str) -> tuple[str | None, str | None, str |
 
 
 def all_numbers(filename: str, first_text: str = "") -> tuple[str, ...]:
-    """Every prefixed TQ / CFC / IQ number in the file name and in page 1's number fields, as stored identities, in order."""
-    fields = "\n".join(
-        ln for ln in (first_text or "").splitlines() if _NUMBER_FIELD.match(ln)
-    )
+    """Every TQ / CFC / IQ number a document carries, for HOLDING OUT only (never its identity): each prefixed number in the file
+    name and ANYWHERE on page 1 (a "Your ref" or subject line cites the answered query), and each BARE number in the file name as
+    "<TYPE>-<n>" ("CFC-00003 approved reply.pdf"). Matching too much only costs a benchmark some recall, never a leak."""
     out: list[str] = []
-    for source in (filename or "", fields):
+    for source in (filename or "", first_text or ""):
         for found in technical_query_subject.REF.finditer(source):
+            ref = technical_query_subject.parse(found.group(0))
             if found.group("pre"):
-                out.append(technical_query_subject.parse(found.group(0))["reference"])
+                out.append(ref["reference"])
+            elif source is filename:
+                out.append(f"{ref['type']}-{ref['number']}")
         for found in _IQ.finditer(source):
             if found.group("pre"):
                 out.append(f"{found.group('pre').upper()}IQ-{int(found.group('num'))}")
