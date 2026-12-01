@@ -12,7 +12,8 @@ export interface TechnicalQuery {
   /** The contractor code inside the subject's number, read by the same code (shown beside an empty Contractor field). */
   contractor_code?: string | null;
   /** Which engines may write a draft now; Claude with the plain reason when it cannot (no credit, switched off). */
-  draft_engines?: { claude?: { available: boolean; why?: string | null } } | null;
+  /** `via` "mcp": the Claude app connected to this computer writes the reply (no Claude API cost); `note` says so in words. */
+  draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null } } | null;
   title_short?: string | null;
   /** 1 when the subject carried no TQ/CFC number: kept, and flagged for a person. */
   needs_person?: number | null;

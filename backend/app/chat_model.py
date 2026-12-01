@@ -190,6 +190,11 @@ def provider(preference: str | None = None) -> rp.ReasoningProvider:
     if (preference or "auto") == LOCAL:
         return rp.OllamaProvider()
     if preference == TQ_DRAFT:
+        # the Claude app connected through MCP first (USD 0, the owner's subscription; package 007), then the Claude API lane
+        from . import claude_host
+
+        if claude_host.ready(claude_host.TECHNICAL_QUERY)[0]:
+            return claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=TQ_DRAFT)
         if rp.claude_unavailable_for_task(settings.technical_query_draft_engine)[0] is None:
             return rp.ClaudeProvider(settings.claude_reasoning_model, step=TQ_DRAFT)
         return rp.OllamaProvider()

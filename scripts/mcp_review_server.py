@@ -174,16 +174,13 @@ class Server:
                 if (self.root / folder).is_dir()
                 else ()
             ):
-                run = (
-                    QUEUE._read(self.root / "requests" / path.name).get("run_id")
-                    if folder == "requests"
-                    else None
-                )
-                gone = (
-                    (run not in active)
-                    if folder == "requests"
-                    else not (self.root / "requests" / path.name).exists()
-                )
+                body = QUEUE._read(self.root / "requests" / path.name) if folder == "requests" else {}
+                if folder != "requests":
+                    gone = not (self.root / "requests" / path.name).exists()
+                elif QUEUE.is_task(body):  # another feature's request (the shared adapter): kept only until its deadline
+                    gone = not QUEUE.task_waiting(body)
+                else:
+                    gone = body.get("run_id") not in active
                 if gone:
                     path.unlink(missing_ok=True)
         QUEUE.sweep_images(self.root)  # a picture never outlives its step

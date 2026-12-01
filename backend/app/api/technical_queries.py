@@ -285,12 +285,30 @@ _CLAUDE_WHY = {
 }
 
 
+#: Said beside the Claude choice when the Claude app connected to this computer writes the draft.
+CLAUDE_APP_NOTE = "written by the Claude app connected to this computer (no Claude API cost)"
+
+
+def claude_draft_possible() -> bool:
+    """A Claude draft can be asked for now: the Claude app is connected (MCP lane) or the Claude API lane is set for drafts."""
+    from .. import claude_host
+
+    if claude_host.ready(claude_host.TECHNICAL_QUERY)[0]:
+        return True
+    return settings.technical_query_draft_engine.strip().lower() == "claude"
+
+
 def _draft_engines() -> dict:
     """Which engine may write a draft now (owner, 27 Nov 2026 00:02: "Claude shown unavailable + why"): the same two checks the draft
     route makes before any request (the draft-engine setting, then the lane), read only. The account's own credit is not known here:
     a press that the account refuses still shows the server's refusal."""
-    from .. import reasoning_provider
+    from .. import claude_host, reasoning_provider
 
+    via_app, app_why = claude_host.ready(claude_host.TECHNICAL_QUERY)
+    if via_app:  # the Claude app connected to this computer writes it (USD 0)
+        return {"claude": {"available": True, "why": None, "via": "mcp", "note": CLAUDE_APP_NOTE}}
+    if claude_host.lane_on(claude_host.TECHNICAL_QUERY) and settings.technical_query_draft_engine.strip().lower() != "claude":
+        return {"claude": {"available": False, "why": app_why}}
     if settings.technical_query_draft_engine.strip().lower() != "claude":
         return {"claude": {"available": False, "why": _CLAUDE_WHY["TASK_ENGINE_LOCAL"]}}
     code, words = reasoning_provider.claude_unavailable_for_task(settings.technical_query_draft_engine)
@@ -1004,7 +1022,7 @@ def generate_query_draft(
     engine = (body.engine if body else "local").strip().lower()
     if engine not in {"local", "claude"}:
         raise _refuse(409, f"The engine {engine!r} is not approved by the owner: only the local model and Claude can write a draft.")
-    if engine == "claude" and settings.technical_query_draft_engine.strip().lower() != "claude":
+    if engine == "claude" and not claude_draft_possible():
         raise _refuse(409, technical_queries.CLAUDE_DRAFT_OFF_WORDS)
     current = technical_queries.get(query_id, *_visible(scope))
     if current is None:

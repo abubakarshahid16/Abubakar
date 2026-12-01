@@ -710,6 +710,15 @@ class SettingsExt(BaseModel):
     #: moved to the team-only "Rejected before" section with its note, not raised again (`aim_review_learner`). OFF until a
     #: scored read says it helps. Env: LEARNER_REJECTED_BEFORE_ENABLED.
     learner_rejected_before_enabled: bool = False
+    #: THE SHARED CLAUDE MCP ADAPTER (owner, master package 007, 1 Dec 2026: "connect TQ/CFC to Claude through MCP"): a technical
+    #: query's Claude draft is written by the Claude app connected to this computer (`app/claude_host.py`), USD 0, through the same
+    #: query consent record and send gate; needs AIM_MCP_HOST_ENABLED too. ON by default: this is the way-back switch of this one
+    #: use. Env: TECHNICAL_QUERY_MCP_ENABLED.
+    technical_query_mcp_enabled: bool = True
+    #: The same adapter for Chat (milestone 3). OFF until Chat's own work is reviewed. Env: CHAT_MCP_ENABLED.
+    chat_mcp_enabled: bool = False
+    #: Seconds a feature's request (not a review step) waits for the connected Claude app. Env: CLAUDE_HOST_TASK_TIMEOUT_SECONDS.
+    claude_host_task_timeout_seconds: int = 300
     #: Chat in Claude mode may call the database tools (list documents, a paper's latest review, technical-query open items)
     #: whose answers go to Claude: titles, ids, counts and review comments of documents the caller may read; never the
     #: register or a blocked file; never document text (owner, 25 Nov 2026, #1584). Env: CHAT_DATABASE_TOOLS_ENABLED.
