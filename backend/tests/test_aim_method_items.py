@@ -116,7 +116,7 @@ def test_a_run_keeps_a_cross_item_line_off_the_comments(aim_db):
         ids = re.findall(r'"id": "([CG]\d+)"', prompt)
         first = {"id": ids[0], "label": "Question", "page": 1, "quote": "Design pressure of the test item: 12 bar gauge at the inlet",
                  "field": "f", "comment": "c", "other": {"page": 2, "quote": "Body material of the test item: carbon steel to the buyer list"},
-                 "items": ["GENERAL DATA SHEET FOR A TEST ITEM OF TYPE QX", "Body material"]}  # fmt: skip  (an item is a heading above its value)
+                 "items": ["Design pressure", "Body material"]}  # fmt: skip
         return {"judgments": [first] + [{"id": i, "label": "Met", "page": 1, "quote": "Design pressure of the test item: 12 bar gauge at the inlet",
                                          "field": "f", "comment": "c"} for i in ids[1:]]}  # fmt: skip
 

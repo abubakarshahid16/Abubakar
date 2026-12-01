@@ -251,7 +251,9 @@ class Server:
                     "question": req.get("question", "")}  # fmt: skip
         pictures = QUEUE.images_of(self.root, req)
         if req.get("images") and len(pictures) != len(req["images"]):
-            raise Refused("a picture of this step could not be read from disk: the step is not handed over")
+            # the step is ended with a failure the review records (no JSON: "no_json"), so it never blocks the steps behind it
+            QUEUE.submit_answer(self.root, req["id"], "", "")
+            raise Refused("a picture of this step could not be read from disk: the step was ended, call review_next_step again")
         if pictures:  # handed over as image content with this answer (`handle`); the step's text says how many
             body = {**body, "pictures": len(pictures), "_images": pictures,
                     "pictures_note": f"{len(pictures)} picture(s) of the paper follow this text: read them as the step asks."}  # fmt: skip

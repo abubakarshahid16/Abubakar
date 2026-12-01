@@ -101,9 +101,14 @@ def with_unread(conn, paper_id: str, paper, _reload):
         paper.unread += drawing_pages.marks(
             conn, paper_id, paper, ref["path"], MIN_PAGE_CHARS
         )
+        from . import parts
+
+        paper.unread = parts.still_unread(
+            paper, paper.unread
+        )  # a scan page read as a picture in this review is read
         named = {
             (i["where"], i["why"]) for i in paper.unread
-        }  # a PDF page whose picture part has no reading (`figure_pages`)
+        }  # a PDF page whose picture part has no reading
         paper.unread += [i for i in getattr(paper, "figure_unread", []) if (i["where"], i["why"]) not in named]  # fmt: skip
         paper.unread_checked = True
     except Exception as exc:  # noqa: BLE001 - never a failed review: the pages are not claimed, and the run says the check failed

@@ -45,54 +45,58 @@ function OriginalPage({ documentId, page }: { documentId: string; page: number }
 export function ReadingEvidence({ documentId }: { documentId: string }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<DocumentReading | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [total, setTotal] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    setState("loading");
+    setFailed(false);
     documentReading(documentId, page).then((got) => {
       if (!live) return;
-      if (got.ok && shaped(got.data)) { setData(got.data); setState("ready"); } else setState("failed");
-    }).catch(() => { if (live) setState("failed"); });
+      if (got.ok && shaped(got.data)) { setData(got.data); setTotal(got.data.total_pages); } else setFailed(true);
+    }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [documentId, page]);
 
-  if (state === "failed") return <p role="alert" data-testid="reading-failed">How this paper was read could not be loaded from this screen.</p>;
-  if (!data) return <p data-testid="reading-loading">Loading how the paper was read…</p>;
-  const total = data.total_pages;
-  const one = data.pages[0];
-  const counts = Object.entries(data.part_counts).map(([kind, by]) => {
+  // the page shown is always the page asked for: an answer for another page (a slow one, the one before) is never shown under this number
+  const one = data?.pages.find((p) => p.page === page) ?? null;
+  const loading = !failed && !one && !(data && data.offset === page - 1 && data.pages.length === 0);
+  const counts = data ? Object.entries(data.part_counts).map(([kind, by]) => {
     const all = Object.values(by).reduce((a, b) => a + b, 0);
     return `${(NAMES[kind] ?? "Part").toLowerCase()}s: ${by.read ?? 0} of ${all} read`;
-  });
+  }) : [];
   return (
     <div data-testid="reading-evidence" className="space-y-3">
-      <p className="text-xs text-slateish-300">
-        {counts.length > 0 ? `In this paper, ${counts.join("; ")}.` : "No picture, equation or note of this paper has a stored reading."}
-      </p>
+      {data && (
+        <p className="text-xs text-slateish-300">
+          {counts.length > 0 ? `In this paper, ${counts.join("; ")}.` : "No picture, equation or note of this paper has a stored reading."}
+        </p>
+      )}
       <div className="flex items-center gap-3 text-sm">
         <LinkButton onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}>Previous page</LinkButton>
-        <span data-testid="reading-page">Page {page} of {total}</span>
-        <LinkButton onClick={() => setPage((p) => Math.min(total, p + 1))} disabled={page >= total}>Next page</LinkButton>
+        <span data-testid="reading-page">Page {page}{total != null ? ` of ${total}` : ""}</span>
+        <LinkButton onClick={() => setPage((p) => (total != null ? Math.min(total, p + 1) : p + 1))} disabled={total != null && page >= total}>Next page</LinkButton>
       </div>
-      {one ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          <div><p className="mb-1 font-semibold text-slateish-100">The original page</p><OriginalPage documentId={documentId} page={one.page} /></div>
-          <div className="space-y-3">
-            <div>
-              <p className="font-semibold text-slateish-100">The text as it was read</p>
-              <p data-testid="reading-method" className="text-xs text-slateish-300">How: {one.method}. {one.characters.toLocaleString("en-US")} characters; {one.tables === 1 ? "1 table" : `${one.tables} tables`} found{one.mostly_equations ? "; this page is mostly equations" : ""}.</p>
-              <pre data-testid="reading-text" className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-slateish-200">{one.text || "No text was read from this page."}</pre>
-            </div>
-            <div>
-              <p className="font-semibold text-slateish-100">Pictures, equations and notes on this page</p>
-              {one.parts.length > 0
-                ? <ul className="space-y-2">{one.parts.map((p) => <PartLine key={`${p.kind}-${p.number}`} part={p} />)}</ul>
-                : <p className="text-xs text-slateish-300">None is stored for this page.</p>}
+      {failed ? <p role="alert" data-testid="reading-failed">How page {page} was read could not be loaded from this screen. Try another page, or open it again.</p>
+        : loading ? <p data-testid="reading-loading">Loading how page {page} was read…</p>
+        : one ? (
+          <div className="grid gap-4 md:grid-cols-2">
+            <div><p className="mb-1 font-semibold text-slateish-100">The original page</p><OriginalPage documentId={documentId} page={one.page} /></div>
+            <div className="space-y-3">
+              <div>
+                <p className="font-semibold text-slateish-100">The text stored for this page</p>
+                <p data-testid="reading-method" className="text-xs text-slateish-300">How: {one.method}. {one.characters.toLocaleString("en-US")} characters; {one.tables === 1 ? "1 table" : `${one.tables} tables`} found{one.mostly_equations ? "; this page is mostly equations" : ""}.</p>
+                <pre data-testid="reading-text" className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-slateish-200">{one.text || "No text was read from this page."}</pre>
+              </div>
+              <div>
+                <p className="font-semibold text-slateish-100">Pictures, equations and notes on this page</p>
+                {one.parts.length > 0
+                  ? <ul className="space-y-2">{one.parts.map((p) => <PartLine key={`${p.kind}-${p.number}`} part={p} />)}</ul>
+                  : <p className="text-xs text-slateish-300">None is stored for this page.</p>}
+              </div>
             </div>
           </div>
-        </div>
-      ) : <p>This paper has no page {page}.</p>}
-      {data.parts_with_no_page.length > 0 && (
+        ) : <p>This paper has no page {page}.</p>}
+      {data && data.parts_with_no_page.length > 0 && (
         <div data-testid="reading-no-page">
           <p className="font-semibold text-slateish-100">Read, but its page was not found</p>
           <ul className="space-y-2">{data.parts_with_no_page.map((p) => <PartLine key={`${p.kind}-${p.number}`} part={p} />)}</ul>

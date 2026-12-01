@@ -3,8 +3,10 @@
 A page's text layer does not hold a drawing, a diagram, a graph, a picture, or an equation set as a picture; a scanned page
 holds no text at all. Code finds those pages LOCALLY, from the file (`candidates`: no model):
     no_text     fewer than 20 characters of text (a scan, or a page that is one picture);
-    image       a picture stored on the page that covers a real share of it (a small logo does not count);
-    drawn       many curved or slanted strokes (a diagram, a graph, a drawing; the straight rules of a table do not count);
+    image       a picture stored on the page that covers a real share of it (a small logo does not count, nor a picture
+                printed on most pages of the file: a letterhead or a background);
+    drawn       many curved or slanted strokes of some length (a diagram, a graph, a drawing; the straight rules of a table
+                and small bullets or rounded corners do not count);
     equations   the upload marked the page as mostly equations.
 In a run the connected Claude app answers, each such page is rendered and handed over as an image with the step
 `part_reading.STEP`, after the paper's own send gate, and the reading is kept in `document_parts` (kind "page_picture", number =
@@ -30,7 +32,9 @@ MIN_PAGE_CHARS = 20
 #: A stored picture counts when it covers at least this share of the page; smaller ones are logos and stamps.
 MIN_IMAGE_SHARE = 0.06
 #: Curved or slanted strokes on a page before it counts as drawn (a table's rules are straight and level).
-MIN_DRAWN_STROKES = 40
+MIN_DRAWN_STROKES = 60
+#: A stroke shorter than this (points) is a bullet, a corner or a dot, not part of a drawing.
+MIN_STROKE_PT = 8.0
 NO_TEXT, IMAGE, DRAWN, EQUATIONS = "no_text", "image", "drawn", "equations"
 PAGE_NOTE = (
     " This picture is ONE WHOLE PAGE of the paper. {text} Give the reading for every drawing, diagram, graph, picture and "
@@ -41,11 +45,15 @@ HAS_TEXT = "Its plain text was already read by code, so do not repeat running te
 NO_TEXT_NOTE = "It has no text layer (a scan or a picture): first transcribe ALL its text exactly, line by line."
 
 
-def _why(page, text: str, equation_heavy: bool) -> str | None:
+def _why(
+    page, text: str, equation_heavy: bool, common: frozenset = frozenset()
+) -> str | None:
     if len(text.strip()) < MIN_PAGE_CHARS:
         return NO_TEXT
     area = abs(page.rect.width * page.rect.height) or 1.0
     for img in page.get_images(full=True):
+        if img[0] in common:
+            continue  # the same picture on most pages: a letterhead or a background, not this page's content
         for r in page.get_image_rects(img[0]):
             r = r & page.rect
             if not r.is_empty and r.width * r.height / area >= MIN_IMAGE_SHARE:
@@ -53,11 +61,17 @@ def _why(page, text: str, equation_heavy: bool) -> str | None:
     strokes = 0
     for path in page.get_drawings():
         for it in path.get("items", []):
-            if it[0] == "c" or (
+            if it[0] == "c":
+                a, b = it[1], it[4]
+            elif (
                 it[0] == "l"
                 and abs(it[1].x - it[2].x) > 1
                 and abs(it[1].y - it[2].y) > 1
             ):
+                a, b = it[1], it[2]
+            else:
+                continue
+            if abs(a.x - b.x) + abs(a.y - b.y) >= MIN_STROKE_PT:
                 strokes += 1
                 if strokes >= MIN_DRAWN_STROKES:
                     return DRAWN
@@ -67,40 +81,56 @@ def _why(page, text: str, equation_heavy: bool) -> str | None:
 def candidates(
     conn, paper_id: str, path, pages: dict[int, str]
 ) -> list[tuple[int, str]]:
-    """[(page, why)] of the pages that hold more than their text, in page order. Local; under the PDF guard."""
+    """[(page, why)] of the pages that hold more than their text, in page order. Local; every PDF call under the PDF guard."""
     from app import pdf_guard
 
     heavy = {int(r[0]) for r in conn.execute(
         "SELECT page_no FROM pages WHERE document_id = ? AND COALESCE(equation_heavy, 0) = 1", (paper_id,))}  # fmt: skip
     out = []
     with pdf_guard.opened(str(path)) as pdf:
-        for n in range(1, pdf.page_count + 1):
+        with pdf_guard.held():
+            count = pdf.page_count
+            seen: dict[int, int] = {}
+            for n in range(count):
+                for xref in {img[0] for img in pdf.load_page(n).get_images(full=True)}:
+                    seen[xref] = seen.get(xref, 0) + 1
+        common = frozenset(x for x, k in seen.items() if count >= 4 and 2 * k > count)
+        for n in range(1, count + 1):
             with pdf_guard.held():
-                why = _why(pdf.load_page(n - 1), str(pages.get(n) or ""), n in heavy)
+                why = _why(
+                    pdf.load_page(n - 1), str(pages.get(n) or ""), n in heavy, common
+                )
             if why:
                 out.append((n, why))
     return out
 
 
-def _png(path, page_no: int) -> bytes:
+def _png(path, page_no: int) -> bytes | None:
+    """The page as a PNG that fits a review step (`part_reading.to_png`), or None when it cannot be made to fit."""
     from app import pdf_guard, vision_reader
 
     with pdf_guard.opened(str(path)) as pdf, pdf_guard.held():
-        return base64.b64decode(vision_reader.render(pdf.load_page(page_no - 1)).data)
+        raw = base64.b64decode(vision_reader.render(pdf.load_page(page_no - 1)).data)
+    return PR.to_png(raw)[0]
 
 
 def read(
-    conn, paper_id: str, path, paper, model, sha: str, by_host: bool
+    conn, paper_id: str, path, paper, model, sha: str, by_host: bool, cancelled=None
 ) -> list[dict]:
     """The not-read entries for the pages whose picture part has no reading after this pass ([] when every one was read).
-    With `by_host`: each candidate page without a final reading is handed to the connected Claude app and stored."""
+    With `by_host`: each candidate page without a final reading is handed to the connected Claude app and stored. `cancelled`:
+    the run's Stop, asked before each page."""
     found = candidates(conn, paper_id, path, paper.pages)
     have = DP.state_of(DP.of(conn, paper_id, sha))
     stopped, asked = "", 0
     for n, why in found:
         row = have.get((KIND, n))
-        if not by_host or (row and row["state"] in (DP.READ, DP.NO_TEXT)):
+        if not by_host or (
+            row and row["state"] in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)
+        ):
             continue
+        if not stopped and cancelled is not None and cancelled():
+            stopped = "not read: the review was stopped"
         if stopped or asked >= MAX_PAGES:
             reason = (
                 stopped
@@ -108,11 +138,15 @@ def read(
             )
             _keep(conn, paper_id, n, DP.REFUSED, sha, reason=reason)
             continue
+        png = _png(path, n)
+        if png is None:
+            _keep(conn, paper_id, n, DP.NOT_READABLE, sha, reason=PR.WHY_HUGE)
+            continue
         asked += 1
         note = PAGE_NOTE.format(text=NO_TEXT_NOTE if why == NO_TEXT else HAS_TEXT)
         try:
             answer = model.ask(step=PR.STEP, model="", system=PR.SYSTEM + note, cached=None, prompt=f"This is page {n} of the paper. Read it.",
-                               carries={paper_id}, max_tokens=PR.MAX_OUTPUT_TOKENS, images=(_png(path, n),))  # fmt: skip
+                               carries={paper_id}, max_tokens=PR.MAX_OUTPUT_TOKENS, images=(png,))  # fmt: skip
         except Exception as exc:  # noqa: BLE001 - a refusal or a break of the lane: this page and the rest say so
             log.info("figure pages: stopped (%s)", type(exc).__name__)
             stopped = f"not read: the picture reader stopped ({type(exc).__name__})"

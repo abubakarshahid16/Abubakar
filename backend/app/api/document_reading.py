@@ -108,7 +108,7 @@ def document_reading(
     total = conn.execute(
         "SELECT COUNT(*) FROM pages WHERE document_id = ?", (document_id,)
     ).fetchone()[0]
-    parts = DP.of(conn, document_id)
+    parts = DP.current(conn, document_id)  # readings of the file as it is now
     by_page: dict[int | None, list[dict]] = {}
     for p in parts:
         by_page.setdefault(p["page_no"], []).append(_part(p))

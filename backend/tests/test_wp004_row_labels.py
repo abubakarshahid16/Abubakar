@@ -195,23 +195,19 @@ def test_a_label_that_names_the_sheets_own_equipment_is_still_one_item():
     assert "different_items" not in d["code"] and aim_review.sendable(to_line(1, d))
 
 
-def test_two_names_that_stand_in_one_table_row_are_not_two_items_and_the_finding_is_sent():
-    """Neither name is a heading above its value: a finding about how two parts of one study relate stays a finding."""
-    text = "Invented credit rules\nBoth the invented first layer and the invented second layer may be credited together | 100\n"
-    paper = Paper(paper_id="doc_rows", pages={1: text})
-    d = I.check(
-        _line(
-            1,
-            "Both the invented first layer and the invented second layer may be credited together",
-        ),
-        {
-            "other": {"page": 1, "quote": "may be credited together | 100"},
-            "items": ["invented first layer", "invented second layer"],
-        },
-        paper,
+def test_a_line_that_names_both_things_is_about_their_relation_and_the_finding_is_sent():
+    """The value's own line names both: a finding about how two parts of one study relate stays a finding."""
+    words = "Both the invented first layer and the invented second layer may be credited together"
+    paper = Paper(
+        paper_id="doc_rows", pages={1: f"Invented credit rules\n{words} | 100\n"}
     )
+    judged = {
+        "other": {"page": 1, "quote": "may be credited together | 100"},
+        "items": ["invented first layer", "invented second layer"],
+    }
+    d = I.check(_line(1, words), judged, paper)
     assert (
         "different_items" not in d["code"]
-        and "neither name is a heading above its value" in d["code"]
+        and "the value's own line names both" in d["code"]
     )
     assert aim_review.sendable(to_line(1, d))

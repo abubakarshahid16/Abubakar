@@ -51,6 +51,7 @@ WHY_TEXT_BOX, WHY_EQUATION, WHY_NOTE = (
 )
 #: The separators Word keeps in a notes part: not notes.
 _NOT_A_NOTE = ("separator", "continuationSeparator", "continuationNotice")
+_DELETED = (_W + "del", _W + "moveFrom")
 _NOTE_MARKS = {_W + "footnoteReference": FOOTNOTE, _W + "endnoteReference": ENDNOTE}
 
 
@@ -93,6 +94,8 @@ def parts(path: str | os.PathLike) -> list[Part]:
     def walk(el: ET.Element) -> None:
         for child in el:
             tag = child.tag
+            if tag in _DELETED:
+                continue  # tracked as deleted: not part of the paper as it stands
             if tag in _FIGURES:  # never entered: a text box's content is its own
                 add(PICTURE, *_figure(child, rels))
             elif tag == _M + "oMath":
@@ -122,8 +125,9 @@ def parts(path: str | os.PathLike) -> list[Part]:
 def _figure(el: ET.Element, rels: dict) -> tuple[str, str, str]:
     """(why, the words code read, the image's zip entry) of one drawing, picture or object."""
     boxes = list(el.iter(_W + "txbxContent"))
-    if boxes:  # the file may store a box twice (new form and old form): the first holds the words
-        return WHY_TEXT_BOX, _words(boxes[0]), ""
+    if boxes:  # a drawing may hold several boxes (a flow chart): every one is read; a box the file stores twice counts once
+        said = list(dict.fromkeys(w for w in (_words(b) for b in boxes) if w))
+        return WHY_TEXT_BOX, "\n".join(said), ""
     picture = _picture(el, 0, 0, "", rels)
     if picture.kind == PICTURE_IMAGE:
         return WHY_IMAGE, "", picture.targets[0]

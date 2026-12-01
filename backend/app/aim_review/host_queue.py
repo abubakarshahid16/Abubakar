@@ -45,6 +45,8 @@ def host_alive(root: Path, now: float | None = None) -> bool:
 
 #: The most pictures one step carries, and the largest one (bytes): a bigger picture is not written and the step says so.
 MAX_IMAGES, MAX_IMAGE_BYTES = 4, 4_000_000
+#: A picture younger than this is never swept as a leftover (the sweep runs every second; the request follows the picture).
+IMAGE_GRACE_SECONDS = 120
 
 
 def write_images(root: Path, rid: str, images) -> list[Path]:
@@ -68,7 +70,13 @@ def images_of(root: Path, request: dict) -> list[bytes]:
     rid, out = str(request.get("id") or ""), []
     for name in request.get("images") or []:
         name = str(name)
-        if rid and name.startswith(rid + ".") and name.endswith(".png") and "/" not in name and "\\" not in name:
+        if (
+            rid
+            and name.startswith(rid + ".")
+            and name.endswith(".png")
+            and "/" not in name
+            and "\\" not in name
+        ):
             try:
                 out.append((Path(root) / "images" / name).read_bytes())
             except OSError:
@@ -83,7 +91,11 @@ def sweep_images(root: Path) -> None:
         return
     for path in folder.iterdir():
         rid = path.name.lstrip(".").split(".", 1)[0]
-        if not (Path(root) / "requests" / f"{rid}.json").exists():
+        try:  # a picture is written a moment BEFORE its request: a young one is never taken for a leftover
+            young = time.time() - path.stat().st_mtime < IMAGE_GRACE_SECONDS
+        except OSError:
+            continue
+        if not young and not (Path(root) / "requests" / f"{rid}.json").exists():
             path.unlink(missing_ok=True)
 
 

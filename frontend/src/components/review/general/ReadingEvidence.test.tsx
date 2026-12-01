@@ -44,9 +44,23 @@ describe("ReadingEvidence", () => {
     expect(reading).toHaveBeenLastCalledWith("doc_x", 2);
   });
 
-  it("says so when the answer cannot be loaded or has another shape", async () => {
-    reading.mockResolvedValue({ ok: true, data: { pages: "no" } });
+  it("says so when a page cannot be loaded or has another shape, and the reader can still move on", async () => {
+    reading.mockImplementation((_id: string, page: number) => Promise.resolve(page === 1 ? { ok: true, data: { pages: "no" } } : answer(page)));
     render(<ReadingEvidence documentId="doc_x" />);
     await waitFor(() => expect(screen.getByTestId("reading-failed")).toBeTruthy());
+    fireEvent.click(screen.getByText("Next page"));
+    await waitFor(() => expect(screen.getByTestId("reading-text").textContent).toBe("invented words of page 2"));
+  });
+
+  it("never shows one page's text under another page's number while the next page is loading", async () => {
+    let release: (v: unknown) => void = () => {};
+    reading.mockImplementation((_id: string, page: number) => (page === 1 ? Promise.resolve(answer(1)) : new Promise((r) => { release = r; })));
+    render(<ReadingEvidence documentId="doc_x" />);
+    await waitFor(() => expect(screen.getByTestId("reading-text").textContent).toBe("invented words of page 1"));
+    fireEvent.click(screen.getByText("Next page"));
+    await waitFor(() => expect(screen.getByTestId("reading-loading")).toBeTruthy());
+    expect(screen.queryByTestId("reading-text")).toBeNull();
+    release(answer(2));
+    await waitFor(() => expect(screen.getByTestId("reading-text").textContent).toBe("invented words of page 2"));
   });
 });

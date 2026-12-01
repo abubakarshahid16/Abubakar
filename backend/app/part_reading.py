@@ -66,29 +66,51 @@ SYSTEM = (
 )
 WHY_FORMAT = "the picture's format cannot be opened here (a vector or old-format image)"
 WHY_SMALL = "the picture is too small to hold content"
+WHY_HUGE = "the picture is too large to open or to hand over safely"
+#: A picture is opened only up to this many pixels, and handed over only up to this many bytes (under the step's own limit).
+MAX_PIXELS, MAX_PNG_BYTES = 100_000_000, 3_500_000
 WHY_NO_ANSWER = "the picture reading came back empty"
 
 
 def to_png(data: bytes) -> tuple[bytes | None, str]:
-    """(PNG bytes no larger than `MAX_EDGE_PX` on its long edge, "") or (None, why): a format that cannot be opened, or a
-    picture too small to hold anything."""
+    """(PNG bytes no larger than `MAX_EDGE_PX` on its long edge and `MAX_PNG_BYTES`, "") or (None, why): a format that cannot
+    be opened, a picture with too many pixels to open safely, or one too small to hold anything."""
     try:
         from PIL import Image
 
         with Image.open(io.BytesIO(data)) as im:
+            if im.width * im.height > MAX_PIXELS:
+                return None, WHY_HUGE
             im.load()
             if max(im.size) < MIN_EDGE_PX:
                 return None, WHY_SMALL
             if im.mode not in ("RGB", "L"):
                 im = im.convert("RGB")
-            scale = MAX_EDGE_PX / max(im.size)
-            if scale < 1:
-                im = im.resize(
-                    (max(1, round(im.width * scale)), max(1, round(im.height * scale)))
+            edge = MAX_EDGE_PX
+            while (
+                True
+            ):  # smaller until it fits a review step (a busy picture is large as a PNG)
+                scale = edge / max(im.size)
+                shown = (
+                    im.resize(
+                        (
+                            max(1, round(im.width * scale)),
+                            max(1, round(im.height * scale)),
+                        )
+                    )
+                    if scale < 1
+                    else im
                 )
-            out = io.BytesIO()
-            im.save(out, format="PNG", optimize=True)
-            return out.getvalue(), ""
+                out = io.BytesIO()
+                shown.save(out, format="PNG", optimize=True)
+                if out.tell() <= MAX_PNG_BYTES or edge <= 400:
+                    break
+                edge = int(edge * 0.75)
+            return (
+                (out.getvalue(), "")
+                if out.tell() <= MAX_PNG_BYTES
+                else (None, WHY_HUGE)
+            )
     except Exception as exc:  # noqa: BLE001 - any picture the library cannot open is "not readable", by class only
         log.info("part reading: a picture could not be opened (%s)", type(exc).__name__)
         return None, WHY_FORMAT
@@ -122,8 +144,11 @@ def read_file_parts(
 
     out, at = [], 1
     for p in docx_unread.parts(path):
-        page = page_of(p.before, pages, at)
-        at = page or at
+        note = p.kind in (docx_unread.FOOTNOTE, docx_unread.ENDNOTE)
+        page = page_of(
+            p.before, pages, 1 if note else at
+        )  # a note's mark may stand before the last picture: from page 1
+        at = at if note else (page or at)
         if p.text:
             with conn:
                 DP.put(conn, document_id, p.kind, p.no, method=DP.FILE, state=DP.READ, text=p.text, page_no=page, file_sha256=sha)  # fmt: skip
@@ -152,7 +177,7 @@ def page_of(before: str, pages: dict[int, str], start: int = 1) -> int | None:
 
 
 def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[dict], ask: Callable[[bytes, str], tuple[dict | None, str]],
-                  *, method: str, sha: str = "") -> dict[str, int]:  # fmt: skip
+                  *, method: str, sha: str = "", cancelled: Callable[[], bool] | None = None) -> dict[str, int]:  # fmt: skip
     """Give each stored image of the file that has no final reading yet to `ask(png, part name) -> (answer, model)` and store
     what came back. `ask` raising stops the pass: that picture and the rest are stored as REFUSED (a cap, the lane, the
     approval or the connection said no). Counts by state come back."""
@@ -172,6 +197,8 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
 
     with zipfile.ZipFile(path) as zf:
         for i, p in enumerate(todo):
+            if not stopped and cancelled is not None and cancelled():
+                stopped = "not read: the review was stopped"  # Stop is honoured before each picture, never after the whole pass
             if stopped or i >= MAX_PICTURES:
                 keep(
                     p,

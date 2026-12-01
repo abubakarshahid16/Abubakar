@@ -12,7 +12,7 @@
  */
 import { plainAi } from "../how/howData";
 import { ReadingEvidence } from "./ReadingEvidence";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type { GeneralCall, GeneralCompleteness, GeneralLine, GeneralReview } from "../../../api/generalReview";
 import { Fold, LinkButton, RowButton, SelectField, ShowMore, StatusChip, Table, TextField, Tile, Tiles } from "../../kit/Kit";
@@ -185,7 +185,16 @@ function Fact({ label, value }: { label: string; value: string | number | null |
 /** Its content is made only once the fold it sits in was opened (nothing is fetched for a fold nobody opens). */
 function Opened({ children }: { children: () => ReactNode }) {
   const [open, setOpen] = useState(false);
-  return <div ref={(el) => { const d = el?.closest("details"); if (d && !open) { if (d.open) setOpen(true); else d.addEventListener("toggle", () => { if (d.open) setOpen(true); }, { once: true }); } }}>{open ? children() : null}</div>;
+  const here = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const fold = here.current?.closest("details");
+    if (!fold || open) return;
+    if (fold.open) { setOpen(true); return; }
+    const onToggle = () => { if (fold.open) setOpen(true); };
+    fold.addEventListener("toggle", onToggle);
+    return () => fold.removeEventListener("toggle", onToggle);
+  }, [open]);
+  return <div ref={here}>{open ? children() : null}</div>;
 }
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
