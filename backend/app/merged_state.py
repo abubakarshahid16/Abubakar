@@ -74,6 +74,33 @@ def kept_apart_sql() -> str:
     return f"(SELECT id FROM documents WHERE status = 'split_into_parts' UNION {active_sql()})"
 
 
+def _held(conn) -> bool:
+    """The database holds the split tables (a test database built for another feature may not)."""
+    found = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'merged_pdf_plans'"
+    )
+    return found.fetchone() is not None
+
+
+def not_kept_apart(conn, column: str) -> str:
+    """ " AND <column> NOT IN (<kept apart>)" for a query, or "" on a database without the split tables."""
+    return f" AND {column} NOT IN {kept_apart_sql()}" if _held(conn) else ""
+
+
+def never_books(conn) -> frozenset[str]:
+    """Documents the general review never takes as a book (`aim_review.library`): technical-query attachments nobody
+    filed, and merged files split or being split into their documents (their parts are the books, so no rule comes
+    twice and no comment cites the merged file)."""
+    from .technical_queries import unfiled_attachment_ids
+
+    apart = unfiled_attachment_ids(conn)
+    if not _held(conn):
+        return apart
+    return apart | frozenset(
+        r[0] for r in conn.execute(f"SELECT id FROM {kept_apart_sql()}")
+    )
+
+
 def offer_shown(plan, row) -> bool:
     """A person is offered to split this file (the card's button), or told why a split of it stopped."""
     if plan is None or row is None or row["status"] == "split_into_parts":

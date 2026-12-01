@@ -20,6 +20,8 @@ from collections import Counter, defaultdict
 from functools import lru_cache
 from pathlib import Path
 
+from app import merged_state
+
 # The six reasons a book is on the plan's list, and the list's size: one home, the package (`app.aim_review`).
 from . import MAX_BOOKS as MAX_CANDIDATES
 from . import WHY_CITED, WHY_GOVERNS, WHY_LAST, WHY_METHOD, WHY_RULES, WHY_SAVED, faults
@@ -34,7 +36,6 @@ from .citations import (  # noqa: F401 - one home of citation matching: citation
 from .updates import second_sql
 
 log = logging.getLogger(__name__)
-
 REF = Path(__file__).resolve().parents[1] / "reference"
 
 #: The method's paper kinds -> the library's rule kind labels (`rule_label.paper_kind`). A specification states what a contractor
@@ -143,22 +144,12 @@ def library(
     conn, *, exclude: frozenset[str] = frozenset(), within: frozenset[str] | None = None
 ) -> list[dict]:
     """Every held document that can serve as a book: not a contractor submittal, not in `exclude`; with `within`, only those."""
-    from app import merged_state
-    from app.technical_queries import unfiled_attachment_ids
-
-    exclude = exclude | unfiled_attachment_ids(conn)  # an unfiled attachment: no book
-    # WP008: a merged file split into its documents, or being split, is never a book: its parts are (the same rules
-    # would come twice, and a comment would cite the merged file)
+    exclude = exclude | merged_state.never_books(conn)  # attachments, split files
     rows = conn.execute(
         """SELECT d.id AS id, d.filename AS filename, d.page_count AS page_count, c.document_number AS document_number,
                   c.document_role AS document_role, c.discipline_canonical AS committee, c.title AS title
            FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id
-           WHERE COALESCE(c.document_role, '') <> ?"""
-        + (
-            f" AND d.id NOT IN {merged_state.kept_apart_sql()}"
-            if "merged_pdf_plans" in _tables(conn)
-            else ""
-        ),
+           WHERE COALESCE(c.document_role, '') <> ?""",
         (SUBMITTAL_ROLE,),
     ).fetchall()
     return [
@@ -481,12 +472,8 @@ def rule_pool(
         args += sorted(books)
     if not where:
         return []
-    from app import merged_state
-
     sql += " WHERE sr.superseded_at IS NULL AND (" + " OR ".join(where) + ")"
-    # WP008: never the rules of a merged file split (or being split): its parts carry them
-    if "merged_pdf_plans" in held:
-        sql += f" AND sr.standard_document_id NOT IN {merged_state.kept_apart_sql()}"
+    sql += merged_state.not_kept_apart(conn, "sr.standard_document_id")  # WP008
     if within is not None:
         sql += f" AND sr.standard_document_id IN ({','.join('?' for _ in within)})"
         args += sorted(within)
