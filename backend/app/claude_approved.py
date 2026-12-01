@@ -653,7 +653,8 @@ def refusal() -> tuple[str, str] | None:
         stopped = _block_stop(ids)
         if stopped is not None:
             return stopped
-        apart = _unfiled_attachments(ids) - _QUERY_ATTACHMENTS.get()  # a query's own attachments, inside its own lane only
+        # a query's own attachments pass, inside its own lane only
+        apart = _unfiled_attachments(ids) - _QUERY_ATTACHMENTS.get()
         if apart:  # a technical-query attachment goes nowhere until an engineer files it into the library
             return NOT_APPROVED, (
                 f"{len(apart)} of {len(ids)} document(s) in this prompt are technical-query attachments not filed into the library "
