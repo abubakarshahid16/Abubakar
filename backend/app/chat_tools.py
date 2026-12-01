@@ -225,7 +225,51 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
         "page_start": h["page_start"], "page_end": h["page_end"], "section": h.get("section"),
         "text": h["text"], "score": h.get("score") or 0.0,
     } for h in hits]
-    return ToolRun("search_documents", input, "Searched your documents", True, sources)
+    readings = picture_readings(scope, query=query)
+    note = f"{len(readings)} reading(s) of pictures, an AI's words to be checked" if readings else ""
+    return ToolRun("search_documents", input, "Searched your documents", True, sources + readings, note=note)
+
+
+#: The most picture readings one search hands back (package 009: chat reads what was read from a paper's pictures).
+MAX_READINGS = 3
+
+
+def _reading_source(hit: dict) -> dict:
+    """One stored reading (`part_search.as_hit`) as a chat source: its label says what it is, how it was read and that an AI's
+    reading is to be checked, so neither the model nor the reader can take it for the author's words."""
+    return {
+        "chunk_id": f"part-{hit['document_id']}-{hit['kind']}-{hit['part_no']}", "document_id": hit["document_id"],
+        "filename": _filename(hit["document_id"]), "page_start": hit.get("page_no"), "page_end": hit.get("page_no"),
+        "section": hit["label"], "text": f"{hit['label']} ({hit['status']})\n{hit['text']}", "score": float(hit.get("score") or 0.0),
+        "origin": hit["origin"],
+    }  # fmt: skip
+
+
+def _filename(document_id: str) -> str:
+    row = connect().execute("SELECT filename FROM documents WHERE id = ?", (document_id,)).fetchone()
+    return str(row["filename"]) if row else ""
+
+
+def picture_readings(allowed_document_ids: frozenset[str], *, query: str | None = None, document_id: str | None = None,
+                     pages: set[int] | None = None) -> list[dict]:  # fmt: skip
+    """What was read from the pictures, equations and notes of the caller's documents (`document_parts`), as labelled sources: by
+    words for a search, or one document's readings (of `pages` when given) for a read. Only documents the caller may read; only
+    readings of the document's current file. Never stops a tool: a store it cannot read gives nothing."""
+    from . import part_search
+
+    try:
+        conn = connect()
+        if document_id is not None:
+            hits = part_search.readings_of(conn, document_id, allowed_document_ids)
+            if pages is not None:
+                hits = [h for h in hits if h.get("page_no") in pages]
+        else:
+            hits = part_search.search(conn, query or "", allowed_document_ids, limit=MAX_READINGS)
+    except Exception as exc:  # noqa: BLE001 - the readings are an extra; the tool's own answer stands
+        log.info("chat tools: picture readings not read (%s)", type(exc).__name__)
+        return []
+    # a reading whose page was not found is left out: every chat source names its page
+    return [_reading_source(h) for h in hits if h.get("page_no") is not None]
 
 
 def run_read_document(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:
@@ -263,7 +307,17 @@ def run_read_document(input: dict, *, allowed_document_ids: frozenset[str]) -> T
     } for r in chosen]
     note = (f"title={_display_name(doc)!r} revision={doc.get('revision')!r} "
            f"headings={headings[:20]!r}")
-    return ToolRun("read_document", input, label, True, sources, note=note)
+    # what was read from the pictures on these pages (all of them for a whole-document read), labelled with the AI mark (aim_review_gate.AI_MARK)
+    if pages:
+        shown = {int(p) for p in pages}
+    elif len(rows) > 8:
+        shown = {p for r in chosen for p in range(r["page_start"], (r["page_end"] or r["page_start"]) + 1)}
+    else:
+        shown = None  # the whole document was read: all of its readings
+    readings = picture_readings(allowed_document_ids, document_id=document_id, pages=shown)
+    if readings:
+        note += f" picture_readings={len(readings)} (an AI's words, to be checked)"
+    return ToolRun("read_document", input, label, True, sources + readings, note=note)
 
 
 def run_get_datasheet_fields(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:

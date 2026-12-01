@@ -48,6 +48,11 @@ from .db import connect
 COLLECTION_MAX_DOCUMENTS = 20
 COLLECTION_MAX_CHUNKS = 6000
 COLLECTION_MAX_WORDS = 900
+#: Claude reads many passages in one call: a summary of twenty papers of thirty pages each is a few dozen calls on Claude, not the
+#: local model's four passages a call (measured 2 Dec 2026: on four a call, twenty papers of ten pages each passed the 100-call limit
+#: and were refused). The local model keeps its own sizes.
+CLAUDE_COLLECTION_BATCH = 40
+CLAUDE_COLLECTION_PROMPT_TOKENS = 24000
 _SUMMARY_WORDS = re.compile(r"\b(\d{2,4})\s*[- ]?words?\b", re.IGNORECASE)
 _SUMMARY_PAGES = re.compile(r"\b(\d+|one|two)\s*[- ]?pages?\b", re.IGNORECASE)
 _COLLECTION_COUNT_WORDS = {
@@ -979,12 +984,16 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             actual_models.append(generated.model)
             return generated
 
+    sizes = ({"batch_size": CLAUDE_COLLECTION_BATCH, "prompt_token_cap": CLAUDE_COLLECTION_PROMPT_TOKENS}
+             if actual_provider == "claude" else {})
     try:
-        summary = _generate_or_refuse(
-            synthesis.map_reduce, question, evidence, writer,
-            exhaustive=True, target_words=target_words,
-            final_token_cap=final_prompt_cap,
-            on_progress=stage, cancelled=chat_stream.cancelled)
+        # on Claude, every prompt fits Claude's window, not the local one (review A1 of 3ae52368)
+        with synthesis.provider_window(CLAUDE_COLLECTION_PROMPT_TOKENS if sizes else 0):
+            summary = _generate_or_refuse(
+                synthesis.map_reduce, question, evidence, writer,
+                exhaustive=True, target_words=target_words,
+                final_token_cap=CLAUDE_COLLECTION_PROMPT_TOKENS if sizes else final_prompt_cap,
+                on_progress=stage, cancelled=chat_stream.cancelled, **sizes)
     except ModelUnavailable:
         return {**refused(f"The {actual_provider} summary model is unavailable.",
                           provider=actual_provider),
@@ -1009,7 +1018,12 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
     if summary.refusal:
         if chat_stream.cancelled():  # the reader pressed Stop: say so, never "the model returned nothing usable"
             return {**refused("the reader stopped the summary", provider=actual_provider), "answer_type": "cancelled"}
-        return {**refused(summary.refusal, provider=actual_provider), "answer_type": "insufficient_evidence"}
+        why = summary.refusal
+        if actual_provider == "claude" and why.startswith("the collection summary reached its local work limit"):
+            # the limit is the summary's own (requests and minutes), and on Claude the requests go to the Claude app (review A6)
+            why = (f"the summary reached its limit of {synthesis.COLLECTION_MAX_CALLS} requests to the Claude app or "
+                   f"{synthesis.COLLECTION_MAX_SECONDS // 60} minutes before every document was read")
+        return {**refused(why, provider=actual_provider), "answer_type": "insufficient_evidence"}
     # Completion of all map/reduce stages means all selected documents entered
     # the run; it does not imply they survived into the final cited prose.
     boundary["processed"] = len(selected)
@@ -1019,7 +1033,11 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
     if summary.refusal or not summary.text:
         return refused(summary.refusal or "The final summary could not be verified against source pages.",
                        provider=actual_provider)
-    actual_words = len(summary.text.split())
+    # the words a person reads: a source mark "[S12]" is no word (on Claude one sentence may carry forty of them, which counted as
+    # words refused a summary of the right length; measured 2 Dec 2026)
+    from .citations import _CITATION
+
+    actual_words = len(_CITATION.sub(" ", summary.text).split())
     boundary["actual_words"] = actual_words
     if actual_words > int(target_words * 1.25) + 25:
         return refused("The model exceeded the requested length; no unverified "

@@ -1340,6 +1340,45 @@ export interface ChatStep {
   done: boolean;
 }
 
+/** One picked paper in a comparison: what of it was read. Pages are page numbers. */
+export interface ComparedDocument {
+  label: string;
+  document_id: string;
+  name: string;
+  revision: string | null;
+  document_number: string | null;
+  pages_total: number | null;
+  pages_given: number;
+  pages_left_out: number[];
+  pages_cut: number[];
+  pages_unread: number[];
+  /** pages rebuilt from the searchable text: their numbers are approximate */
+  pages_approximate?: number[];
+  picture_readings: number;
+  status: "compared" | "still being read" | "not readable";
+}
+
+/** One value printed after the same label in two or more papers, and what code decided. */
+export interface ComparedValue {
+  label: string;
+  status: "same" | "different" | "cannot_compare";
+  why: string | null;
+  cells: { label: string; document_id: string; value: string; unit: string; page: number; quote: string; source: string }[];
+}
+
+export interface DocumentComparison {
+  documents: ComparedDocument[];
+  values: ComparedValue[];
+  values_hidden: number;
+  revisions: { document_number: string; documents: { label: string; document_id: string; revision: string | null }[] }[];
+  same_file: string[][];
+  points: { agree: number; differ: number; removed: number; removed_why: Record<string, number> };
+  engine: string;
+  sentence: string;
+  /** the rows code really compared (the same or different), never the ones it could not compare */
+  values_compared?: number;
+}
+
 /** ADDITIVE: every field optional, so a turn stored before them still renders. */
 export interface ChatPresentation {
   answer_kind?: AnswerKind | null;
@@ -1355,6 +1394,8 @@ export interface ChatPresentation {
   paper_coverage?: { selected: number; read: number | null; processing: number | null; not_read: string[]; sentence: string } | null;
   /** "Review these": the real Review offered for each selected paper (never a chat summary in its place). */
   review_offer?: { document_id: string; title: string; status: string }[];
+  /** Two to twenty picked papers compared (`chat_documents_compare`): what was read of each, values compared by code, revisions. */
+  document_comparison?: DocumentComparison | null;
   provider?: string | null;
   /** audit 101: "claude" when the reader chose Claude and the local model answered */
   requested_provider?: string | null;

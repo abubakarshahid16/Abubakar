@@ -72,7 +72,8 @@ def test_ten_document_request_reads_every_selected_document_and_cites_original_p
     assert result["summary_coverage"]["processed"] == 10
     assert result["summary_coverage"]["cited_documents"] == 10
     assert result["summary_coverage"]["target_words"] == 450
-    assert result["summary_coverage"]["actual_words"] == len(result["answer"].split())
+    # the words a person reads, without the source marks ("[S3]" is no word; package 009, 2 Dec 2026)
+    assert result["summary_coverage"]["actual_words"] == len(re.sub(r"\[S\d+\]", " ", result["answer"]).split())
     assert "shorter than the requested" in result["notices"][0]
     assert all(d["chunks_used"] == 2 for d in result["summary_coverage"]["documents"])
     assert result["passages"]
