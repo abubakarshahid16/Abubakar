@@ -165,6 +165,7 @@ EGRESS_SAFE: dict[str, object] = {
     # own tests turn the host switch on with a thread playing the app
     "technical_query_mcp_enabled": True,
     "chat_mcp_enabled": True,
+    "technical_query_pictures_enabled": True,  # needs the query lane, so the host switch above, off here
     "claude_host_task_timeout_seconds": 300,
     "anthropic_api_key": "",
     # Order 270.3: where the review reads the converter's draft files; empty = reads none.

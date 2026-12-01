@@ -1078,6 +1078,9 @@ def generate_query_draft(
 
         with connect() as conn:
             material, own = technical_query_material.material(conn, query_id, scope.allowed_document_ids)
+        from .. import technical_query_pictures  # pictures not read yet are read in the background for the next reply
+
+        technical_query_pictures.enqueue(query_id, scope.allowed_document_ids, scope.user_id)
     if engine == "claude":
         with connect() as conn:  # the files sent are recorded BEFORE anything can be sent: ids only
             technical_query_claude.record(conn, query_id, chosen | own, scope.user_id)
