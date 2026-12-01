@@ -533,7 +533,7 @@ def import_message(
     is_admin: bool = False,
     unrestricted: bool = False,
 ) -> tuple[dict[str, Any], bool]:
-    if data.get("provider") not in {"synthetic", "gmail", "microsoft_graph", "manual"}:
+    if data.get("provider") not in {"synthetic", "gmail", "microsoft_graph", "manual", "library"}:
         raise ValueError("unknown message provider")
     received = data.get("received_at") or now()
     mailbox_id = data.get("mailbox_id") or ""

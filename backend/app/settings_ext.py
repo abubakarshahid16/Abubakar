@@ -726,6 +726,10 @@ class SettingsExt(BaseModel):
     #: The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "The register
     #: block is lifted"); never to the Claude API; owner-marked files stay blocked. The way-back switch. Env: CLAUDE_APP_REGISTER_ALLOWED.
     claude_app_register_allowed: bool = True
+    #: Every uploaded document is checked for project correspondence: a TQ, CFC, IQ or letter is recognised with its number and reply
+    #: state, an open TQ / CFC joins the work queue once per number, and a number an administrator held out stays out of search
+    #: (owner, 2 Dec 2026: permanent ingestion; `correspondence_store`). The way-back switch. Env: CORRESPONDENCE_RECOGNITION_ENABLED.
+    correspondence_recognition_enabled: bool = True
     #: How a technical query's reply is packed when the connected Claude app writes it (USD 0, no cost ceiling needed): up to this many
     #: of the engineer's kept passages, each up to this many characters, inside this token guard. The Claude API keeps its own
     #: `claude_context_*` ceiling. Measured need (blind CFC benchmark, 1 Dec 2026): 12 to 37 kept sources per query, 5 were sent.

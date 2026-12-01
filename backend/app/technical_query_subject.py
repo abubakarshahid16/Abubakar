@@ -13,10 +13,11 @@ import re
 TYPES = ("TQ", "CFC")
 TYPE_WORDS = {"TQ": "Technical query", "CFC": "Conflict finding clarification"}
 _REPLY = re.compile(r"^\s*(?:(?:re|fw|fwd|aw|wg)\s*:\s*)+", re.IGNORECASE)
-_REF = re.compile(
+REF = re.compile(
     r"(?<![A-Za-z0-9])(?P<pre>(?:[A-Za-z0-9._]+-){0,5})(?P<type>TQ|CFC)-(?P<num>\d{1,9})(?!\d)",
     re.IGNORECASE,
 )
+_REF = REF  # the older private name, still imported elsewhere
 _DISCIPLINE = re.compile(r"^\s*[-–—]?\s*(?P<disc>[A-Za-z]{2,8})(?=[_\s]|$)")
 
 
@@ -34,7 +35,7 @@ def parse(subject: str | None) -> dict | None:
     number's leading zeros removed so "TQ-007" and "TQ-7" are one. Re:/Fwd: prefixes are ignored. `discipline` is the code after the number (None
     when there is none); `title` is the last part after the underscores (or the rest of the subject), at most 200 characters."""
     text = _REPLY.sub("", str(subject or "")).strip()
-    found = _REF.search(text)
+    found = REF.search(text)
     if not found:
         return None
     kind = found.group("type").upper()
