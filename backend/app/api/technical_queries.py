@@ -1087,7 +1087,13 @@ def generate_query_draft(
     question, _source = technical_query_auto.working(current)
     if not question:
         raise _refuse(409, technical_query_auto.NO_QUESTION)
-    if engine == "claude":  # the Claude lane: only kept, current passages: the contracts the engineer chooses and the held standards
+    picked = frozenset(body.document_ids if body else ())
+    # the connected Claude app with nothing ticked: the best sources found for this question, chosen by the app's own rules (owner and
+    # planner, 1 Dec 2026, goal-first direction: no mandatory manual source selection); ticks, when given, still narrow it
+    automatic = via_app and not picked
+    if automatic:
+        usable_evidence = technical_query_auto.app_passages(current, scope.allowed_document_ids, attachment_documents)
+    elif engine == "claude":  # the Claude lane: only kept, current passages: the contracts the engineer chooses and the held standards
         usable_evidence = _claude_usable(current, attachment_documents, scope.allowed_document_ids)
     else:  # the local model: the kept passages, else the best the system found for this wording (each draft says which)
         usable_evidence = technical_query_auto.draft_passages(current, scope.allowed_document_ids, attachment_documents)
@@ -1098,7 +1104,8 @@ def generate_query_draft(
     chosen: frozenset[str] = frozenset()
     unread_standards = 0
     if engine == "claude":
-        picked = frozenset(body.document_ids if body else ())
+        if automatic:  # every sendable document of the selection: its contracts and held standards (app_passages kept no other kind)
+            picked = frozenset(technical_query_contracts.contract_ids(scope_ids))
         if not picked <= scope_ids:
             raise _refuse(409, "a chosen document is not verified, current evidence of this query that you may read")
         # the engineer's contracts, and the HELD STANDARDS of this query's kept, current evidence that the caller may read (owner,

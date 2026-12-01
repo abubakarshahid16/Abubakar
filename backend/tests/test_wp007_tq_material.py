@@ -69,7 +69,9 @@ def app_lane(monkeypatch, tmp_path):
 def _capture(monkeypatch):
     from app import technical_query_pictures
 
-    monkeypatch.setattr(technical_query_pictures, "enqueue", lambda *a, **k: False)  # the background pass is its own test file's
+    monkeypatch.setattr(
+        technical_query_pictures, "enqueue", lambda *a, **k: False
+    )  # the background pass is its own test file's
     seen = {}
 
     def fake(question, **kwargs):
@@ -347,7 +349,9 @@ def test_the_screen_is_offered_exactly_the_documents_the_claude_draft_route_acce
     )
 
 
-def test_a_file_attached_to_an_outgoing_reply_is_never_part_of_the_material(monkeypatch):
+def test_a_file_attached_to_an_outgoing_reply_is_never_part_of_the_material(
+    monkeypatch,
+):
     """The leak check of 1 Dec 2026: a reply sent by the company (is_inbound = 0) may carry an approved answer; never context."""
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
     _attach(item["id"], "att-in")
@@ -367,7 +371,98 @@ def test_a_file_attached_to_an_outgoing_reply_is_never_part_of_the_material(monk
             "INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) "
             "VALUES ('a-out','m-out','invented-reply.pdf','application/pdf',1,'att-out','x')"
         )
-        text, ids = technical_query_material.material(conn, item["id"], frozenset({"d1"}))
+        text, ids = technical_query_material.material(
+            conn, item["id"], frozenset({"d1"})
+        )
         own = technical_query_material.own_attachment_ids(conn, item["id"])
     assert ids == frozenset({"att-in"}) and own == frozenset({"att-in"})
     assert "Invented company reply text." not in text and "att-out" not in text
+
+
+def _found(query_id: str, eid: str, doc: str, score: float = 0.5) -> None:
+    """A passage the search found for the CURRENT wording (not kept by anyone), with its reranker score."""
+    from app import technical_query_auto
+
+    item = tq.get(query_id, "u1", False, True)
+    question, _ = technical_query_auto.working(item)
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,exact_quote,quote_hash,supersession_state,"
+            "evidence_state,created_at,found_for,rank_score) VALUES (?,?,?,1,1,'Invented found passage.',?,'unknown','proposed','x',?,?)",
+            (eid, query_id, doc, f"h-{eid}", technical_query_auto.key(question), score),
+        )
+
+
+def test_with_nothing_ticked_the_claude_app_uses_the_best_found_contracts_and_standards_never_a_submittal(
+    app_lane, monkeypatch
+):
+    """Owner and planner, 1 Dec 2026 (goal-first): no mandatory manual source selection on the app lane; the send rules stay."""
+    from tests.test_technical_queries import hold_contract
+
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    with (
+        db.connect() as conn
+    ):  # nothing kept: the fixture's kept passage becomes a mere find
+        conn.execute(
+            "UPDATE query_evidence SET evidence_state='proposed', supersession_state='unknown' WHERE query_id=?",
+            (item["id"],),
+        )
+    hold_contract("d-found")
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) "
+                     "VALUES ('d-sub','invented-submittal.pdf',?,1,'x','ready','x')", ("5" * 64,))  # fmt: skip
+        conn.execute("INSERT OR REPLACE INTO document_classification(document_id,document_role,suggested_by) "
+                     "VALUES ('d-sub','CONTRACTOR_SUBMITTAL','rules')")  # fmt: skip
+    _found(item["id"], "ef1", "d-found")
+    _found(item["id"], "ef2", "d-sub")
+    _found(
+        item["id"], "ef3", "d-found", score=-5.0
+    )  # below the relevance floor: never used
+    from app import technical_query_pictures
+
+    monkeypatch.setattr(technical_query_pictures, "enqueue", lambda *a, **k: False)
+    scope = AccessScope(
+        "u1", frozenset({"d1", "d-found", "d-sub"}), capabilities=REVIEWER
+    )
+    sent = []
+
+    def spy(
+        question, **kw
+    ):  # the model's side: cites the one passage the automatic selection gave it
+        sent.append(
+            (
+                sorted(e["id"] for e in kw["evidence"]),
+                sorted(kw["allowed_document_ids"]),
+            )
+        )
+        return {"answer_type": "generated", "answer": "It applies [S1].", "cited": [1], "model": "claude (through MCP) invented",
+                "passages": [{"document_id": "d-found", "page_start": 1, "page_end": 1, "text": "Invented found passage."}]}  # fmt: skip
+
+    monkeypatch.setattr(api.verified_passages, "answer", spy)
+    api.generate_query_draft(
+        item["id"], scope, api.GenerateDraftIn(engine="claude", document_ids=[])
+    )
+    evidence_ids, allowed = sent[0]
+    assert (
+        "ef1" in evidence_ids
+        and "ef2" not in evidence_ids
+        and "ef3" not in evidence_ids
+    )
+    assert "d-sub" not in allowed and "d-found" in allowed
+    with db.connect() as conn:
+        recorded = C.entries(conn, item["id"])[-1]["document_ids"]
+    assert (
+        "d-found" in recorded and "d-sub" not in recorded
+    )  # recorded before anything went
+
+
+def test_the_budget_grows_with_the_number_of_requested_items(monkeypatch):
+    from app import technical_query_auto as auto
+
+    monkeypatch.setattr(auto, "working", lambda item: (item["q"], "edited"))
+    one = auto.app_budget({"q": "What is the invented burial depth?"})
+    many = auto.app_budget(
+        {"q": "\n".join(f"{n}. Invented request number {n}?" for n in range(1, 9))}
+    )
+    assert one == auto.MAX_DRAFT_PASSAGES + 2 or one >= auto.MAX_DRAFT_PASSAGES
+    assert many > one and many <= settings.claude_app_context_passages

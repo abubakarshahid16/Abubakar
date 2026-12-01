@@ -70,7 +70,7 @@ def working(item: dict[str, Any]) -> tuple[str, str]:
 
 
 def draft_passages(
-    item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False
+    item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False, limit: int | None = None
 ) -> list[dict[str, Any]]:
     """The passages a draft is written from: the kept, current ones the caller may read FIRST, then the best the system found FOR THE
     CURRENT WORDING that are close enough (RELEVANCE_FLOOR) and not rejected, up to MAX_DRAFT_PASSAGES in all (every kept one stays,
@@ -99,7 +99,31 @@ def draft_passages(
             if e["evidence_state"] == "verified"
             and e["supersession_state"] != "superseded"
         ]
-    return kept + by_item(found)[: max(0, MAX_DRAFT_PASSAGES - len(kept))]
+    return kept + by_item(found)[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
+
+
+def app_passages(item: dict[str, Any], allowed, attachment_documents) -> list[dict[str, Any]]:
+    """The passages the connected Claude app drafts from when no engineer chose any (owner and planner, 1 Dec 2026, goal-first
+    direction: no mandatory manual source selection; adaptive evidence by the task's size): the same selection as the local draft
+    (kept first, then the best found FOR THE CURRENT WORDING above the relevance floor, item by item), with a budget that grows with
+    the number of requested items (`app_budget`), and only CONTRACT documents and HELD STANDARDS (never a submittal, an attached
+    file or another kind; the register stays blocked by the send gate)."""
+    from . import technical_query_contracts as contracts
+
+    found = draft_passages(item, allowed, attachment_documents, limit=app_budget(item))
+    docs = frozenset(e["document_id"] for e in found)
+    sendable = frozenset(contracts.contract_ids(docs)) | contracts.standard_ids(docs)
+    return [e for e in found if e["document_id"] in sendable]
+
+
+def app_budget(item: dict[str, Any]) -> int:
+    """How many passages a Claude-app reply may read: 6 per requested item plus 4 for the whole request, at least the local 8, at most
+    the app's ceiling (`claude_app_context_passages`). One item gets 10; a form of 8 items gets 30."""
+    from .config import settings
+
+    question, _source = working(item)
+    items = max(1, len(items_of_question(question) or []))
+    return max(MAX_DRAFT_PASSAGES, min(int(settings.claude_app_context_passages), 6 * items + 4))
 
 
 def by_item(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
