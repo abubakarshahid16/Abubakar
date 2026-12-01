@@ -8,6 +8,7 @@ import pytest
 from fastapi import HTTPException
 
 from app import chat_model, claude_host
+from app import technical_queries as tq
 from app.access import AccessScope
 from app.aim_review import host_queue
 from app.api import technical_queries as api
@@ -97,3 +98,26 @@ def test_chat_names_the_app_when_it_fell_back_to_the_local_model():
         and "answered locally" in words
     )
     assert chat_model.fallback_words(RuntimeError("x")) == "the Claude call failed"
+
+
+def test_a_claude_request_written_by_another_model_is_refused_and_nothing_is_saved(
+    app_lane, monkeypatch
+):
+    """Planner, 1 Dec 2026: never silently put the local model's reply in place of Claude's; nothing is saved and the page says so."""
+    item, scope = _ready(monkeypatch)
+    from app import technical_query_pictures
+
+    monkeypatch.setattr(technical_query_pictures, "enqueue", lambda *a, **k: False)
+    monkeypatch.setattr("app.answer.answer", lambda q, **k: {
+        "answer_type": "generated", "answer": "It applies [S1].", "cited": [1], "model": "invented-small:9b",
+        "passages": [{"document_id": "d1", "page_start": 1, "page_end": 1, "text": "q"}]})  # fmt: skip
+    before = len(tq.get(item["id"], "u1", False, True).get("drafts") or [])
+    with pytest.raises(HTTPException) as refused:
+        api.generate_query_draft(
+            item["id"], scope, api.GenerateDraftIn(engine="claude", document_ids=["d1"])
+        )
+    assert (
+        refused.value.status_code == 503
+        and "no other AI's reply was put in its place" in str(refused.value.detail)
+    )
+    assert len(tq.get(item["id"], "u1", False, True).get("drafts") or []) == before
