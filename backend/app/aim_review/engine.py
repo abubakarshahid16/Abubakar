@@ -437,6 +437,7 @@ def _steps(
     from app import document_groups as DG
 
     from . import library as L
+    from . import parts as PARTS
     from . import pictures as PIC
     from . import steps as S
     from . import unread as U
@@ -447,7 +448,7 @@ def _steps(
     PIC.read(conn, state.paper_id, mdl.meter, getattr(mdl, "pictures", None))  # page pictures first (switch on); the role record when on  # fmt: skip
     paper = load_paper(conn, state.paper_id)
     # The trace says where each page's text came from (counts only, no text): a row of the run's calls, no model, no cost.
-    paper = U.with_unread(conn, state.paper_id, paper, load_paper)
+    paper = U.with_unread(conn, state.paper_id, PARTS.read(conn, state.paper_id, paper, mdl), load_paper)  # fmt: skip
     mdl.meter.calls.extend(U.read_calls(paper))
     if not paper.pages:
         raise StepFailed("no_pages: the paper has no stored page text")

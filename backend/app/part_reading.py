@@ -1,0 +1,205 @@
+"""READING THE PARTS OF A DOCUMENT THAT ARE NOT PLAIN TEXT, once, for every feature (the common reading service).
+
+What code can read from the file itself is read HERE, locally, with no model (`read_file_parts`): an equation as one line, the
+words of a text box, the body of a footnote or endnote. A picture holds no words for code: `read_pictures` gives its image to
+a picture reader the CALLER supplies (`ask`), and the caller owns the lane: this module opens no socket, calls no model, and
+never decides whether a picture may leave this computer. Every reading goes to the one store (`document_parts`) with the part's
+place and the method that read it, and a part read once is not read again for the same file.
+
+A picture's reading says WHAT the picture is (a table, a flow chart or diagram, a drawing, a piping and instrument diagram, a
+graph, a form, an equation, a photo or logo) and what it shows, and keeps apart what the reader was not sure of. It is an AI's
+words about the picture, labelled so wherever it is shown; the review still verifies quotes, numbers and units by code.
+
+Nothing here logs document text.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import os
+import zipfile
+from collections.abc import Callable
+
+from . import document_parts as DP
+
+log = logging.getLogger(__name__)
+
+STEP = "aim_part_reading"
+PROMPT_VERSION = "part-reading-v1"
+MAX_OUTPUT_TOKENS = 6000
+#: A picture is given to the reader at most this large (long edge, pixels) and never smaller than a readable size.
+MAX_EDGE_PX, MIN_EDGE_PX = 1568, 40
+#: Pictures read for one document in one pass; the rest stay "not read" and say so (no silent cut).
+MAX_PICTURES = 40
+KINDS = (
+    "table",
+    "flow chart or diagram",
+    "drawing",
+    "piping and instrument diagram",
+    "graph or curve",
+    "form",
+    "equation",
+    "photo",
+    "logo or decoration",
+    "other",
+)
+SYSTEM = (
+    "You read ONE picture taken from an engineering document and write down what it shows, for an engineer who cannot see it. "
+    "Report only what is visible. Never guess a value, a tag or a connection you cannot read: write [illegible] there.\n"
+    'First name what it is ("kind"), one of: ' + "; ".join(KINDS) + ".\n"
+    'Then the "reading":\n'
+    '- a table: every row as one line, cells split by " | ", the header row first;\n'
+    '- a flow chart or diagram: each box with its words, then each arrow as "A -> B" with its label; a decision with its branches;\n'
+    "- a matrix (rows against columns): the row and column headings, then every cell with its row and column;\n"
+    "- a drawing: the title block fields, then every tag, dimension and note with its value and unit;\n"
+    "- a piping and instrument diagram: every equipment, line and instrument tag as written; a connection ONLY where the line "
+    'between two tagged items is plainly drawn, as "A -> B"; everything you are unsure of goes under "not_understood";\n'
+    "- a graph or curve: each axis with its unit and range, each curve's name, and values only at points that are marked or labelled;\n"
+    "- an equation: on one line, each variable, number and unit as written;\n"
+    '- a form: each field name with its entry, an empty field as "(blank)";\n'
+    "- a photo, a logo or a decoration without words: one short line saying so.\n"
+    "Copy words, numbers, units and tags exactly as written. Do not judge the content, and do not add advice or anything that "
+    "is not in the picture.\n"
+    'Reply with ONE JSON object: {"kind": "...", "reading": "...", "not_understood": "what you could not read or are not sure '
+    'of, or an empty string"}.'
+)
+WHY_FORMAT = "the picture's format cannot be opened here (a vector or old-format image)"
+WHY_SMALL = "the picture is too small to hold content"
+WHY_NO_ANSWER = "the picture reading came back empty"
+
+
+def to_png(data: bytes) -> tuple[bytes | None, str]:
+    """(PNG bytes no larger than `MAX_EDGE_PX` on its long edge, "") or (None, why): a format that cannot be opened, or a
+    picture too small to hold anything."""
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as im:
+            im.load()
+            if max(im.size) < MIN_EDGE_PX:
+                return None, WHY_SMALL
+            if im.mode not in ("RGB", "L"):
+                im = im.convert("RGB")
+            scale = MAX_EDGE_PX / max(im.size)
+            if scale < 1:
+                im = im.resize(
+                    (max(1, round(im.width * scale)), max(1, round(im.height * scale)))
+                )
+            out = io.BytesIO()
+            im.save(out, format="PNG", optimize=True)
+            return out.getvalue(), ""
+    except Exception as exc:  # noqa: BLE001 - any picture the library cannot open is "not readable", by class only
+        log.info("part reading: a picture could not be opened (%s)", type(exc).__name__)
+        return None, WHY_FORMAT
+
+
+def said(answer: dict | None) -> tuple[str, str]:
+    """(the labelled reading, its kind) from a reader's answer; ("", "") when it gave none."""
+    if not isinstance(answer, dict):
+        return "", ""
+    kind = str(answer.get("kind") or "").strip().lower()
+    kind = kind if kind in KINDS else "other"
+    reading = str(answer.get("reading") or "").strip()
+    unsure = str(answer.get("not_understood") or "").strip()
+    if not reading:
+        return "", kind
+    return f"what it is: {kind}\n{reading}" + (
+        f"\nnot understood by the reader: {unsure}" if unsure else ""
+    ), kind
+
+
+def read_file_parts(
+    conn,
+    document_id: str,
+    path: str | os.PathLike,
+    pages: dict[int, str],
+    sha: str = "",
+) -> list[dict]:
+    """A Word file's parts, each {kind, no, why, page, text, target}; the parts code read itself are STORED as read (method
+    FILE). `pages`: the document's page texts, to find each part's page. Raises what the Word reader raises for a refused file."""
+    from . import docx_unread
+
+    out, at = [], 1
+    for p in docx_unread.parts(path):
+        page = page_of(p.before, pages, at)
+        at = page or at
+        if p.text:
+            with conn:
+                DP.put(conn, document_id, p.kind, p.no, method=DP.FILE, state=DP.READ, text=p.text, page_no=page, file_sha256=sha)  # fmt: skip
+        out.append(
+            {
+                "kind": p.kind,
+                "no": p.no,
+                "why": p.why,
+                "page": page,
+                "text": p.text,
+                "target": p.target,
+            }
+        )
+    return out
+
+
+def page_of(before: str, pages: dict[int, str], start: int = 1) -> int | None:
+    """The first page, from `start` on (parts come in document order), whose text holds the words just before the part."""
+    key = " ".join(str(before or "").split())[:80]
+    if len(key) < 12:
+        return None
+    for n in sorted(pages or {}):
+        if n >= start and key in " ".join(str(pages[n] or "").split()):
+            return n
+    return None
+
+
+def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[dict], ask: Callable[[bytes, str], tuple[dict | None, str]],
+                  *, method: str, sha: str = "") -> dict[str, int]:  # fmt: skip
+    """Give each stored image of the file that has no final reading yet to `ask(png, part name) -> (answer, model)` and store
+    what came back. `ask` raising stops the pass: that picture and the rest are stored as REFUSED (a cap, the lane, the
+    approval or the connection said no). Counts by state come back."""
+    from .word_pictures import _image_bytes
+
+    have = DP.state_of(DP.of(conn, document_id, sha))
+    todo = [p for p in parts if p["kind"] == "picture" and p.get("target")
+            and have.get(("picture", p["no"]), {}).get("state") not in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)]  # fmt: skip
+    counts: dict[str, int] = {}
+    stopped = ""
+
+    def keep(
+        p: dict, state: str, text: str = "", reason: str = "", model: str = ""
+    ) -> None:
+        with conn:
+            DP.put(conn, document_id, "picture", p["no"], method=method, state=state, text=text, page_no=p.get("page"),
+                   model=model, reason=reason, file_sha256=sha)  # fmt: skip
+        counts[state] = counts.get(state, 0) + 1
+
+    with zipfile.ZipFile(path) as zf:
+        for i, p in enumerate(todo):
+            if stopped or i >= MAX_PICTURES:
+                keep(
+                    p,
+                    DP.REFUSED,
+                    reason=stopped
+                    or f"past the limit of {MAX_PICTURES} pictures read in one pass",
+                )
+                continue
+            data, why = _image_bytes(zf, p["target"])
+            png, why = to_png(data) if data is not None else (None, why or WHY_FORMAT)
+            if png is None:
+                keep(p, DP.NOT_READABLE, reason=why)
+                continue
+            try:
+                answer, model = ask(png, f"picture {p['no']}")
+            except Exception as exc:  # noqa: BLE001 - a refusal or a break of the lane: this picture and the rest say so
+                log.info("part reading: stopped (%s)", type(exc).__name__)
+                stopped = f"not read: the picture reader stopped ({type(exc).__name__})"
+                keep(p, DP.REFUSED, reason=stopped)
+                continue
+            text, _kind = said(answer)
+            keep(
+                p,
+                DP.READ if text else DP.NO_TEXT,
+                text=text,
+                reason="" if text else WHY_NO_ANSWER,
+                model=model,
+            )
+    return counts

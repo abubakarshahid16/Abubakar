@@ -8,6 +8,10 @@ author's omission), so this list does not depend on any switch: it is counted fr
 Pictures are numbered as `docx_pages.PageWalk` numbers them (every drawing, picture or object outside a text box, in document
 order; a thing the file stores twice counts once), so a stored picture reading is matched by the same number.
 
+WHAT CODE CAN READ BY ITSELF IS READ HERE (`Part.text`): an equation as one line (`omml_text`), the words of a text box, the
+body of a note. A picture holds no words for code: `Part.target` names its image inside the file, for a picture reading
+(`part_reading`). The review's not-read list keeps only the parts that are still without a reading.
+
 Standard library only. No model, no network. `Part.before` holds a few words of the paper (to find the part's page): it stays in
 memory and is never logged or stored.
 """
@@ -19,6 +23,7 @@ import zipfile
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
+from . import omml_text
 from .datasheet_inputs import _parse_bounded, check_zip_bounds, refuse_doctype
 from .docx_pages import (
     _MC,
@@ -46,6 +51,7 @@ WHY_TEXT_BOX, WHY_EQUATION, WHY_NOTE = (
 )
 #: The separators Word keeps in a notes part: not notes.
 _NOT_A_NOTE = ("separator", "continuationSeparator", "continuationNotice")
+_NOTE_MARKS = {_W + "footnoteReference": FOOTNOTE, _W + "endnoteReference": ENDNOTE}
 
 
 @dataclass
@@ -53,7 +59,11 @@ class Part:
     kind: str  # PICTURE, EQUATION, FOOTNOTE or ENDNOTE
     no: int  # its number among its kind, in document order
     why: str
-    before: str = ""  # the words of the paper just before it ("" for a note)
+    before: str = ""  # the words of the paper just before it (for a note: before its reference mark)
+    text: str = ""  # what code read from the file itself: an equation's line, a text box's words, a note's body
+    target: str = (
+        ""  # a picture's image inside the file (a zip entry), "" when it holds none
+    )
 
 
 def parts(path: str | os.PathLike) -> list[Part]:
@@ -64,28 +74,29 @@ def parts(path: str | os.PathLike) -> list[Part]:
         refuse_doctype(zf)
         root = _parse_bounded(zf, "word/document.xml")
         rels = _rels(zf)
-        notes = _notes(zf, "word/footnotes.xml", FOOTNOTE) + _notes(
-            zf, "word/endnotes.xml", ENDNOTE
-        )
+        notes = _notes(zf, "word/footnotes.xml", FOOTNOTE) + _notes(zf, "word/endnotes.xml", ENDNOTE)  # fmt: skip
     out: list[Part] = []
     count: dict[str, int] = {}
     last = [""]  # the last paragraph that had words
     here: list[str] = []  # the words of the paragraph being walked
+    marks: dict[
+        tuple[str, str], str
+    ] = {}  # (note kind, its id) -> the words before its reference mark
 
-    def add(kind: str, why: str) -> None:
+    def before() -> str:
+        return " ".join("".join(here).split()) or last[0]
+
+    def add(kind: str, why: str, text: str = "", target: str = "") -> None:
         count[kind] = count.get(kind, 0) + 1
-        before = " ".join("".join(here).split()) or last[0]
-        out.append(Part(kind, count[kind], why, before))
+        out.append(Part(kind, count[kind], why, before(), text, target))
 
     def walk(el: ET.Element) -> None:
         for child in el:
             tag = child.tag
-            if tag in _FIGURES:
-                add(
-                    PICTURE, _why_picture(child, rels)
-                )  # never entered: a text box's content is its own
+            if tag in _FIGURES:  # never entered: a text box's content is its own
+                add(PICTURE, *_figure(child, rels))
             elif tag == _M + "oMath":
-                add(EQUATION, WHY_EQUATION)
+                add(EQUATION, WHY_EQUATION, omml_text.line(child))
             elif tag == _MC + "AlternateContent":
                 first = _first_choice(child)
                 if first is not None:
@@ -93,43 +104,53 @@ def parts(path: str | os.PathLike) -> list[Part]:
             elif tag == _W + "p":
                 here.clear()
                 walk(child)
-                said = " ".join("".join(here).split())
-                last[0] = said or last[0]
+                last[0] = before()
                 here.clear()
             else:
                 if tag == _W + "t":
                     here.append(child.text or "")
+                elif tag in _NOTE_MARKS:
+                    marks[(_NOTE_MARKS[tag], child.get(_W + "id", ""))] = before()
                 walk(child)
 
     walk(root)
-    return out + notes
+    for note_id, note in notes:
+        note.before = marks.get((note.kind, note_id), "")
+    return out + [note for _id, note in notes]
 
 
-def _why_picture(el: ET.Element, rels: dict) -> str:
-    if next(el.iter(_W + "txbxContent"), None) is not None:
-        return WHY_TEXT_BOX
-    kind = _picture(el, 0, 0, "", rels).kind
-    return (
-        WHY_IMAGE
-        if kind == PICTURE_IMAGE
-        else WHY_LINKED
-        if kind == PICTURE_LINKED
-        else WHY_NO_IMAGE
-    )
+def _figure(el: ET.Element, rels: dict) -> tuple[str, str, str]:
+    """(why, the words code read, the image's zip entry) of one drawing, picture or object."""
+    boxes = list(el.iter(_W + "txbxContent"))
+    if boxes:  # the file may store a box twice (new form and old form): the first holds the words
+        return WHY_TEXT_BOX, _words(boxes[0]), ""
+    picture = _picture(el, 0, 0, "", rels)
+    if picture.kind == PICTURE_IMAGE:
+        return WHY_IMAGE, "", picture.targets[0]
+    return (WHY_LINKED if picture.kind == PICTURE_LINKED else WHY_NO_IMAGE), "", ""
 
 
-def _notes(zf: zipfile.ZipFile, name: str, kind: str) -> list[Part]:
-    """The real notes of a notes part (one with words, not a separator)."""
+def _words(el: ET.Element) -> str:
+    """The words under an element, a paragraph a line."""
+    lines = (" ".join("".join(t.text or "" for t in p.iter(_W + "t")).split()) for p in el.iter(_W + "p"))  # fmt: skip
+    return "\n".join(x for x in lines if x)
+
+
+def _notes(zf: zipfile.ZipFile, name: str, kind: str) -> list[tuple[str, Part]]:
+    """(its id, the note) for the real notes of a notes part (one with words, not a separator)."""
     try:
         root = _parse_bounded(zf, name)
     except KeyError:
         return []
     except ET.ParseError:  # a notes part that cannot be read is a note not read, and the pictures are still listed
-        return [Part(kind, 1, WHY_NOTE)]
-    out: list[Part] = []
+        return [("", Part(kind, 1, WHY_NOTE))]
+    out: list[tuple[str, Part]] = []
     for note in root:
         if note.get(_W + "type") in _NOT_A_NOTE:
             continue
-        if any((t.text or "").strip() for t in note.iter(_W + "t")):
-            out.append(Part(kind, len(out) + 1, WHY_NOTE))
+        said = _words(note)
+        if said:
+            out.append(
+                (note.get(_W + "id", ""), Part(kind, len(out) + 1, WHY_NOTE, text=said))
+            )
     return out

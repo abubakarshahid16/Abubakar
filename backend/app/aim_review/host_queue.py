@@ -41,6 +41,52 @@ def host_alive(root: Path, now: float | None = None) -> bool:
     return (now if now is not None else time.time()) - seen <= ALIVE_SECONDS
 
 
+# ------------------------------------------------------------------ a step's pictures (files beside the queue, removed with the step)
+
+#: The most pictures one step carries, and the largest one (bytes): a bigger picture is not written and the step says so.
+MAX_IMAGES, MAX_IMAGE_BYTES = 4, 4_000_000
+
+
+def write_images(root: Path, rid: str, images) -> list[Path]:
+    """The step's pictures written under `images/` (PNG bytes), swapped in whole. Raises ValueError for too many or too large."""
+    images = list(images or ())
+    if len(images) > MAX_IMAGES or any(len(i) > MAX_IMAGE_BYTES for i in images):
+        raise ValueError("too many pictures for one step, or one too large")
+    out = []
+    for n, data in enumerate(images, start=1):
+        path = Path(root) / "images" / f"{rid}.{n}.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+        tmp.write_bytes(bytes(data))
+        tmp.replace(path)
+        out.append(path)
+    return out
+
+
+def images_of(root: Path, request: dict) -> list[bytes]:
+    """The pictures a waiting step names, read from `images/` (only names of this step's own shape are opened)."""
+    rid, out = str(request.get("id") or ""), []
+    for name in request.get("images") or []:
+        name = str(name)
+        if rid and name.startswith(rid + ".") and name.endswith(".png") and "/" not in name and "\\" not in name:
+            try:
+                out.append((Path(root) / "images" / name).read_bytes())
+            except OSError:
+                continue
+    return out
+
+
+def sweep_images(root: Path) -> None:
+    """Remove every picture whose step is no longer waiting (answered, timed out, its review ended, a leftover part file)."""
+    folder = Path(root) / "images"
+    if not folder.is_dir():
+        return
+    for path in folder.iterdir():
+        rid = path.name.lstrip(".").split(".", 1)[0]
+        if not (Path(root) / "requests" / f"{rid}.json").exists():
+            path.unlink(missing_ok=True)
+
+
 # ------------------------------------------------------------------ the MCP server's side of the queue (no model, no database)
 
 

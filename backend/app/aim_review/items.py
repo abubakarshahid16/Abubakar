@@ -111,6 +111,9 @@ def check(d: dict, j: dict | None, paper) -> dict:
     """The decided line `d` of judgment `j`, with the note `DIFFERENT_ITEMS` added when the judgment rests on a second value
     ("other": page and quote) whose item differs from the first value's ("items": two names as the paper writes them), all of it
     verified on the pages. Never for a Met, nor a line code compared with a held rule (that comparison is code's own)."""
+    from . import parts
+
+    d = parts.qualify(d, paper)  # a quote from a picture read by AI is marked first, and is never a verdict
     if (
         not isinstance(j, dict)
         or d.get("label") == "Met"

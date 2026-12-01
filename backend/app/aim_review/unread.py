@@ -83,7 +83,9 @@ def with_unread(conn, paper_id: str, paper, _reload):
         if ref is None:
             return paper
         if ref["word"]:
-            paper.unread = _word_unread(conn, ref["path"], paper)
+            from . import parts
+
+            paper.unread = parts.still_unread(paper, _word_unread(conn, ref["path"], paper))  # fmt: skip
             paper.unread_checked = (
                 ref["path"] is not None
             )  # a Word file that was not found was not checked

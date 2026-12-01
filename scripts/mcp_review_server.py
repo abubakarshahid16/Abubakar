@@ -33,6 +33,7 @@ Environment: RAG_DATA_DIR (default: backend/data beside this script's repo). A t
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import importlib.util
 import json
@@ -185,6 +186,7 @@ class Server:
                 )
                 if gone:
                     path.unlink(missing_ok=True)
+        QUEUE.sweep_images(self.root)  # a picture never outlives its step
         return active
 
     def _allowed_document(self, conn, document_id: str) -> str:
@@ -247,6 +249,12 @@ class Server:
         else:
             body = {"instructions": req.get("instructions", ""), "material": req.get("material", ""),
                     "question": req.get("question", "")}  # fmt: skip
+        pictures = QUEUE.images_of(self.root, req)
+        if req.get("images") and len(pictures) != len(req["images"]):
+            raise Refused("a picture of this step could not be read from disk: the step is not handed over")
+        if pictures:  # handed over as image content with this answer (`handle`); the step's text says how many
+            body = {**body, "pictures": len(pictures), "_images": pictures,
+                    "pictures_note": f"{len(pictures)} picture(s) of the paper follow this text: read them as the step asks."}  # fmt: skip
         return {
             **head,
             **body,
@@ -530,8 +538,10 @@ def handle(server: Server, msg: dict) -> dict | None:
                 {"refused": f"the tool failed ({type(exc).__name__})"},
                 True,
             )
-        return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
-                                                        "isError": is_error}}  # fmt: skip
+        images = result.pop("_images", []) if isinstance(result, dict) else []
+        content = [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]
+        content += [{"type": "image", "data": base64.b64encode(i).decode("ascii"), "mimeType": "image/png"} for i in images]
+        return {"jsonrpc": "2.0", "id": mid, "result": {"content": content, "isError": is_error}}  # fmt: skip
     if mid is None:
         return (
             None  # a notification (e.g. notifications/initialized): nothing to answer
