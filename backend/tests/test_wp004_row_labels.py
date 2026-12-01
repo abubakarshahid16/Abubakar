@@ -193,3 +193,38 @@ def test_a_label_that_names_the_sheets_own_equipment_is_still_one_item():
         1,
     )
     assert "different_items" not in d["code"] and aim_review.sendable(to_line(1, d))
+
+
+def test_a_line_that_names_both_things_is_about_their_relation_and_the_finding_is_sent():
+    """The value's own line names both: a finding about how two parts of one study relate stays a finding."""
+    words = "Both the invented first layer and the invented second layer may be credited together"
+    paper = Paper(
+        paper_id="doc_rows", pages={1: f"Invented credit rules\n{words} | 100\n"}
+    )
+    judged = {
+        "other": {"page": 1, "quote": "may be credited together | 100"},
+        "items": ["invented first layer", "invented second layer"],
+    }
+    d = I.check(_line(1, words), judged, paper)
+    assert (
+        "different_items" not in d["code"]
+        and "the value's own line names both" in d["code"]
+    )
+    assert aim_review.sendable(to_line(1, d))
+
+
+def test_two_tags_on_one_line_are_still_two_items_and_no_finding():
+    """A row that names a driver's tag and the main item's tag is not "about their relation": two tags are two items."""
+    one = "INVENTED DRIVER BLOCK\n3-GX-41 coupled to 3-GX-42   Speed   1480 rpm\n"
+    two = "INVENTED MAIN ITEM BLOCK\n3-GX-42   Speed   2950 rpm\n"
+    paper = Paper(paper_id="doc_tags", pages={1: one, 2: two})
+    judged = {
+        "other": {"page": 2, "quote": "3-GX-42   Speed   2950 rpm"},
+        "items": ["3-GX-41", "3-GX-42"],
+    }
+    d = I.check(
+        _line(1, "3-GX-41 coupled to 3-GX-42   Speed   1480 rpm"), judged, paper
+    )
+    assert d["code"].startswith("different_items") and not aim_review.sendable(
+        to_line(1, d)
+    )

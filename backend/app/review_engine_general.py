@@ -12,7 +12,7 @@ import sqlite3
 from dataclasses import replace
 
 from . import review_leaving
-from .aim_review import pictures
+from .aim_review import parts, pictures
 from .review_engine import (
     AI_REVIEW,
     AUTOMATIC,
@@ -320,6 +320,11 @@ def general_plan(
             and (pics := pictures.plan_block(conn, document_id))
         ):  # switch on: the pages whose pictures leave
             out["page_pictures"], out["notes"] = pics, [*out["notes"], pics["sentence"]]
+        if leaves and facts.mcp_host and (pics := parts.plan_block(conn, document_id)):
+            out["part_pictures"], out["notes"] = (
+                pics,
+                [*out["notes"], pics["sentence"]],
+            )  # the paper's own pictures: listed
     return out
 
 

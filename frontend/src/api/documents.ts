@@ -401,3 +401,14 @@ export const documentsApi = {
     }),
 
 };
+
+/** HOW A DOCUMENT WAS READ, page by page (`GET /documents/{id}/reading`): the text as read, the way it was read, and the pictures,
+ *  equations and notes on the page with what was read from each. Read-only; one page at a time for the review's evidence viewer. */
+export interface PartRead { kind: string; number: number; page: number | null; state: string; method: string; reason: string; text: string }
+export interface PageRead { page: number; method: string; characters: number; text: string; tables: number; mostly_equations: boolean; parts: PartRead[] }
+export interface DocumentReading {
+  document_id: string; boundary: string; total_pages: number; limit: number; offset: number;
+  pages: PageRead[]; parts_with_no_page: PartRead[]; part_counts: Record<string, Record<string, number>>;
+}
+export const documentReading = (id: string, page: number) =>
+  request<DocumentReading>(`/documents/${encodeURIComponent(id)}/reading?limit=1&offset=${Math.max(0, page - 1)}`);

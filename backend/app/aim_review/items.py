@@ -1,7 +1,9 @@
 """A value belongs to the equipment item its section, block, table heading or sheet names (owner, 18 Nov 2026 after live: 5 of 7 WRONG
 comments on one paper set a driver's value against the main item's). The judge names the item of each value and the second value
 a comparison rests on; code checks them on the paper. When the two items are both found on their pages and differ, the line is
-no finding: it stays in "All points" with the note `DIFFERENT_ITEMS` and is never sent. Anything code cannot verify changes
+no finding: it stays in "All points" with the note `DIFFERENT_ITEMS` and is never sent. When the value's own line names both
+things, the paper speaks of the two together there, and a finding about how they relate stays a finding (1 Dec 2026: a planted
+mistake about two parts of one study was found and dropped). Anything code cannot verify changes
 nothing. The item names come from the paper; no equipment word is written here."""
 
 from __future__ import annotations
@@ -111,6 +113,11 @@ def check(d: dict, j: dict | None, paper) -> dict:
     """The decided line `d` of judgment `j`, with the note `DIFFERENT_ITEMS` added when the judgment rests on a second value
     ("other": page and quote) whose item differs from the first value's ("items": two names as the paper writes them), all of it
     verified on the pages. Never for a Met, nor a line code compared with a held rule (that comparison is code's own)."""
+    from . import parts
+
+    d = parts.qualify(
+        d, paper
+    )  # a quote from a picture read by AI is marked first, and is never a verdict
     if (
         not isinstance(j, dict)
         or d.get("label") == "Met"
@@ -140,12 +147,27 @@ def check(d: dict, j: dict | None, paper) -> dict:
     first, second = _item(items[0], text1, head1), _item(items[1], text2, head2)
     if not first or not second:
         return _unverified(d, "an item name is not on its page")
+    tagged = any(_TAG.match(str(x or "").strip()) for x in items)
+    if not tagged and not _two_items(items, head1, head2) and _one_line(first, second, text1, d["quote"]):  # fmt: skip
+        # the value's own line names both, and neither is a tag or equipment by the app's own words: a statement about how
+        # two things relate, not a mix-up of two items. Two tags, or two named machines, on one line are still two items.
+        return _unverified(d, "the value's own line names both")
     labels = _row_label(first, text1, d["quote"]) and _row_label(second, text2, quote2)
     if labels and not _two_items(items, head1, head2):
         return _unverified(d, "both names are the labels of the two value rows")
     if first in second or second in first:
         return _unverified(d, "the same item")
     return _different(d, items, page2)
+
+
+def _one_line(first: str, second: str, page_text: str, quote: str) -> bool:
+    """Does the line the quote stands on hold BOTH names? Then the paper itself speaks of the two together there (two layers of
+    one study credited together, two steps of one procedure): a finding on that line is about their relation."""
+    where = _place(str(page_text or ""), quote)
+    if where is None:
+        return False
+    line = norm(str(page_text or "").split("\n")[where[0]])
+    return first in line and second in line
 
 
 def _row_label(folded: str, page_text: str, quote: str) -> bool:

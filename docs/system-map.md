@@ -164,6 +164,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `api.documents` | Routes: upload, list, read and delete documents, the ingest steps and the bulk role change (moved out of main.py, order 73) |
 | `api.document_classification` | Routes: what a document is - classification, kind, the playbook review |
 | `api.document_files` | Routes: a document's pages, page images, original file, workbook, chunks, excluded text and page ledger |
+| `api.document_reading` | Route: how a document was read, page by page (the text as read with its method, tables found, each picture, equation and note with its reading); read-only, scoped like every document read |
 | `api.technical_queries` | Routes: technical queries from contractor emails - the queue and filters, original email, attachments, evidence, the confirmed question, drafts, review decisions, the Word response, one explicit send, resolution, routing rules and reviewer grants; Gmail connection routes; mailbox webhooks stay disabled (503) |
 | `technical_queries` | The technical-query records (queries, messages, attachments, evidence, drafts, decisions, sends, routing rules, events): import and follow-up linking, evidence with exact-quote and supersession checks, the reviewer capability and its gates, stale attachment evidence review |
 | `technical_query_docx` | The Word response for a technical query: the email's question, attachment text and confirmed question apart, the answer, cited passages and verified evidence only, with document names rather than ids |
@@ -356,6 +357,9 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `sheet_chunks` | Chunks for an Excel workbook (#525 slice 2, INTAKE_IMAGES_XLSX_ENABLED): each chunk cited by sheet and cell range |
 | `docx_reader` | A structure-preserving reader for Word (.docx) documents (W5b-01, #525) |
 | `docx_unread` | What a Word file holds that the reader does not read (pictures, shapes, text boxes, equations, note bodies), counted from the file alone for the review's not-read list |
+| `document_parts` | The common store of what was read from a document's non-text parts (picture, equation, text box, note), each with its place and the method that read it |
+| `omml_text` | An Office equation (Office Math) written as one line of plain text by code |
+| `part_reading` | The common reading service: a file's equations, text boxes and notes read by code, its pictures given to a picture reader the caller supplies; every reading stored in `document_parts` |
 | `embedder` | Step 4 - local ONNX int8 e5-small embeddings |
 | `engineer_feedback` | Engineers' accept / edit / reject decisions as precision per standard and rule |
 | `errors` | Error codes and safe error reporting |
@@ -552,6 +556,8 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `aim_review.answer_schema` | The JSON answer shape of each model step, forced on the local engine (its `format`, set by `local_model._answer_shape`): the judge asks "numbers" on every item; code checks every answer as before (order 14) |
 | `aim_review.retry` | The checklist retry on the local model: a cut answer is never used (asked again in halves; one item still cut is dropped); on Claude a cut is raised (order 14) |
 | `aim_review.service_books` | Update 13 (switch off): the paper's declared SERVICE as a key for book choice, from reference/service_standards.json; the held books of that service join the review as required books on the shown list (order 14) |
+| `aim_review.figure_pages` | A PDF paper's pages that hold a drawing, a diagram, a graph, a picture, equations or a scan: found locally, read as page pictures by the connected Claude app (MCP) |
+| `aim_review.parts` | At a review's start: the paper's equations, text boxes and notes read by code, its pictures by the connected Claude app (MCP), added to their pages with a label; a quote from a picture read by AI is marked and never a verdict |
 | `aim_review.pictures` | Page pictures in a review (owner, 26 Nov 2026, #1584 7188761254), behind its own switch, off: the paper's no-text pages read as pictures inside the run, under its gate and caps; the plan names those pages (order 14) |
 | `aim_review.citing` | On the local model: a kept checklist item's clause must hold its rule quote (else cited to the one clause that does, or treated as a quote not found); why a quote was not found, counted on the page and the sheet (order 14) |
 | `aim_review.attack_local` | On the local model: every checklist item attacked in small calls, one short bounded verdict each (keep, remove, fix), a cut answer asked again in halves; nothing lost, each item not attacked counted (order 14) |

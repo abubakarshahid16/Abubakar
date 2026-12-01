@@ -45,6 +45,10 @@ class Paper:
     unread: list = field(
         default_factory=list
     )  # [{"where": "page 7", "why": code}]: pages with no text and no picture reading (`unread`)
+    #: {page: labelled readings shown to the AI reader with that page and to nobody else}: what an AI read from a picture, and an
+    #: equation as code wrote it on one line (`parts`). NEVER part of `pages`: the quote check, the number reading and every
+    #: code-made line read `pages`, the author's own words, alone.
+    readings: dict = field(default_factory=dict)
     unread_checked: bool = False  # True only when the unread pages were really worked out (a check that failed or a missing file is not "none")
 
     def source_note(self) -> str:
@@ -63,9 +67,10 @@ class Paper:
         """The pages as the model reads them: a page printed in two halves side by side (`layout.halves`) as its left half,
         then its right half, under the same page number; any other page as it is. The quote check reads `pages` as stored."""
         keep = set(only) if only is not None else None
+        extra = self.readings  # a page that is only a scan has no text of its own: its reading is all the reader gets
         return "\n".join(
-            _marked(n, t)
-            for n, t in sorted(self.pages.items())
+            _marked(n, self.pages.get(n, "")) + (f"\n{extra[n]}" if n in extra else "")
+            for n in sorted(set(self.pages) | set(extra))
             if keep is None or n in keep
         )
 
@@ -163,7 +168,15 @@ def windows(paper: Paper, kind: str | None) -> list[list[int]]:
     if limit <= 0:
         limit, overlap = DEFAULT_WINDOW_TOKENS, DEFAULT_OVERLAP_PAGES
     limit = cap(int(limit), "window_tokens")  # smaller on the local model (`budget`)
-    return agent_general_review.window_pages(paper.pages, int(limit), int(overlap))
+    # a page's readings are part of what the judge is given: they count for the window's size, and a page that is only a
+    # reading (a scan read as a picture) is in a window like any other page
+    shown = {
+        n: f"{paper.pages.get(n, '')}\n{paper.readings.get(n, '')}"
+        for n in set(paper.pages) | set(paper.readings)
+    }
+    return agent_general_review.window_pages(
+        shown if paper.readings else paper.pages, int(limit), int(overlap)
+    )
 
 
 def _table_kind(kind: str | None) -> str:

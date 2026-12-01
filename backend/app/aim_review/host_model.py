@@ -11,6 +11,9 @@ HOW A STEP TRAVELS (no socket: files in the data folder, `<data>/mcp_host/`):
   answers/<id>.json    written by the MCP server when the Claude app answers: {"text": ..., "host_model": ...};
   alive                touched by the MCP server whenever the Claude app asks for work: a step is refused at once
                        ("host_not_connected") when no app has asked within `ALIVE_SECONDS`.
+  images/<id>.<n>.png  a step's pictures (a page or a picture of the SAME paper, owner 1 Dec 2026: image content through the
+                       MCP connection, on the subscription): written with the request, named in it ("images"), handed to
+                       the Claude app with the step, and removed with it. The same send gate decides first.
 
 THE SEND GATE IS THE APP'S OWN (CLAUDE.md rule 1): before a step's material is written, `claude_approved.refusal()` is asked for
 the documents it carries: the block list (the register, any marked file), the list shown before the start, contracts without a
@@ -40,6 +43,7 @@ from .host_queue import (  # noqa: F401 - the queue's two sides share one home; 
     pending,
     submit_answer,
     touch_alive,
+    write_images,
 )
 from .prompts import ANSWER_KEYS, parse_json
 
@@ -148,7 +152,7 @@ class HostModel:
         raise StepFailed(f"{step}: {code}")
 
     def ask(self, *, step: str, model: str, system: str, cached: str | None, prompt: str, carries: set[str],
-            max_tokens: int, effort: str | None = None):  # fmt: skip
+            max_tokens: int, effort: str | None = None, images: tuple[bytes, ...] = ()):  # fmt: skip
         del (
             model,
             effort,
@@ -175,14 +179,16 @@ class HostModel:
             rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
         request = self.root / "requests" / f"{rid}.json"
         answer = self.root / "answers" / f"{rid}.json"
-        _write_atomic(request, {
-            "id": rid, "run_id": self.run_id, "step": step, "instructions": system, "material": cached or "",
-            "question": prompt, "max_tokens": int(max_tokens), "answer_keys": sorted(ANSWER_KEYS.get(step) or ()),
-        })  # fmt: skip
+        pictures = write_images(self.root, rid, images)
         try:
+            _write_atomic(request, {
+                "id": rid, "run_id": self.run_id, "step": step, "instructions": system, "material": cached or "",
+                "question": prompt, "max_tokens": int(max_tokens), "answer_keys": sorted(ANSWER_KEYS.get(step) or ()),
+                "images": [p.name for p in pictures],
+            })  # fmt: skip
             body = self._wait(answer, t0)
-        finally:  # the step's material never stays on disk after the call
-            for f in (request, answer):
+        finally:  # the step's material and its pictures never stay on disk after the call
+            for f in (request, answer, *pictures):
                 f.unlink(missing_ok=True)
         if body is None:
             self._fail(rec, step, "stop host_timeout", t0)

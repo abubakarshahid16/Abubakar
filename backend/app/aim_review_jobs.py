@@ -490,7 +490,7 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
         host_model.host_run() if host else nullcontext(),
         _unloading(model),
     ):
-        return aim_review.run(
+        result = aim_review.run(
             conn,
             run_id=run_id,
             paper_id=paper_id,
@@ -501,6 +501,12 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
             cancelled=lambda: _cancel_requested(conn, job_id),
             model=model,
         )
+    from .aim_review import parts
+
+    parts.after_run(
+        conn, paper_id
+    )  # what this review read from the paper's pictures and notes becomes searchable for all
+    return result
 
 
 def model_socket_key_mcp() -> str:

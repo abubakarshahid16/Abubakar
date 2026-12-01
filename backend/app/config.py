@@ -477,6 +477,10 @@ class Settings(SettingsExt, BaseSettings):
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).
     aim_always_by_field_enabled: bool = True
+    #: The review reads the paper's parts that are not plain text (owner, 1 Dec 2026; `aim_review.parts`, `part_reading`): a
+    #: Word file's equations, text boxes and notes by code; its pictures by the connected Claude app in an MCP run (no API
+    #: call). ON; this is the way back. Env: AIM_PART_READING_ENABLED.
+    aim_part_reading_enabled: bool = True
     #: Page pictures in a review (owner, 26 Nov 2026, #1584 7188761254; `aim_review.pictures`): off until a scored run.
     aim_page_pictures_enabled: bool = False
     #: Discipline reviewers (owner 25 Nov 2026): the judge with a mechanical or contract section and worked examples
