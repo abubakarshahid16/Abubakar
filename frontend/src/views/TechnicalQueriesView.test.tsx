@@ -514,7 +514,7 @@ describe("Technical Queries screen", () => {
       expect((part as HTMLDetailsElement).open).toBe(false); // folded on arrival
     }
     expect(within(more).getByRole("button", { name: "Write the reply again" })).toBeTruthy(); // the other actions are there, folded
-    expect(within(evidence).getByTestId("evidence-coverage")).toBeTruthy();
+    expect(within(screen.getByTestId("team-notes")).getByTestId("evidence-coverage")).toBeTruthy(); // the search note is in the one notes fold
   });
 
   it("says why no question was proposed from the attachment, never silently (lead-4, 26 Nov 2026)", () => {
