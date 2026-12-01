@@ -68,7 +68,8 @@ def library(monkeypatch):
         correspondence_store.ensure(conn)
         conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at) "
                      "VALUES ('reply','TQ','INV-TQ-1','1','approved','pages','t','x')")  # fmt: skip
-    monkeypatch.setattr(technical_query_auto, "_held_out", lambda: frozenset({"held"}))
+    real_held = technical_query_auto._held_out
+    monkeypatch.setattr(technical_query_auto, "_held_out", lambda item=None: frozenset({"held"}) | real_held(item))
 
     def search(query, *, limit=8, allowed_document_ids=frozenset(), **_kw):
         words = [w.lower() for w in query.split() if len(w) > 3]
@@ -363,7 +364,7 @@ def test_ra1_under_a_benchmark_policy_only_authorities_are_searched_and_an_unnum
     with db.connect() as conn:  # a recognised correspondence item with no number: could be the tested query's own answer
         conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at) "
                      "VALUES ('loose','CFC',NULL,NULL,'approved','pages','t','x')")  # fmt: skip
-    monkeypatch.setattr(TA, "policy", lambda: "strict")
+    monkeypatch.setattr(settings, "search_holdout_policy", "strict")
     app = App([[("search_library", {"query": "barrier fluid grade drums"})], [_finish([])], [_finish([])]])
     run, _result = _run(item, readable | {"loose"}, app)
     everything = " ".join(s["transcript"] for s in app.seen)
@@ -499,3 +500,29 @@ def test_rb2_rb4_rb5_through_the_route_drafting_status_first_failure_and_a_stop_
         _route(monkeypatch, item, readable, Down([]))
     assert down.value.status_code == 503
     assert len(tq.get(item["id"], "u1", False, True)["drafts"]) == drafts_before  # nothing written
+
+
+def test_rb1_under_operational_the_querys_own_answer_never_reaches_a_tool_result_or_the_sent_evidence(library, monkeypatch):
+    """Review B of b6afb313, blocking: the tested query's OWN answer (every document of its number, any state) is out of every tool
+    and of the evidence the reply is written from, as in the evidence job (`technical_query_auto._held_out(item)`)."""
+    item, readable = library
+    _doc("own", "INV-CFC-00042-reply.pdf", "Reply: the barrier fluid shall be synthetic oil grade 22 for this pump.",
+         role="COMPANY_STANDARD", number="INV-CFC-00042")  # fmt: skip
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET ref_key='INV-CFC-42', ref_type='CFC', ref_number='42' WHERE id=?", (item["id"],))
+        conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at,"
+                     "numbers) VALUES ('own','CFC','INV-CFC-42','42','approved','pages','t','x','INV-CFC-42')")  # fmt: skip
+    monkeypatch.setattr(settings, "search_holdout_policy", "operational")
+    item = tq.get(item["id"], "u1", False, True)
+    app = App([[("search_library", {"query": "barrier fluid synthetic oil grade"}), ("open_document", {"number": "INV-CFC-00042"}),
+                ("read_clause", {"document_id": "own", "clause": "1"}), ("earlier_replies", {"query": "barrier fluid grade"})],
+               [_finish([{"point": "Fluid?", "sources": [1], "answered": True}])],
+               [_finish([{"point": "Fluid?", "sources": [1], "answered": True}])]])  # fmt: skip
+    out, sent = _route(monkeypatch, item, readable | {"own"}, app)
+    everything = " ".join(s["transcript"] for s in app.seen)
+    assert "grade 22" not in everything and "INV-CFC-00042-reply" not in everything
+    assert all("own" not in (s["carried"] or ()) for s in app.seen)
+    with db.connect() as conn:
+        sent_docs = {r[0] for r in conn.execute(f"SELECT document_id FROM query_evidence WHERE id IN ({','.join('?' * len(sent[0]['evidence']))})",
+                                                sent[0]["evidence"])}  # fmt: skip
+    assert "own" not in sent_docs

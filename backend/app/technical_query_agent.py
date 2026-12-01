@@ -20,6 +20,12 @@ Every source handed to Claude is first kept as a proposed source of the query (`
 its pages), so the reply can cite it and the existing checks (`technical_query_auto.checked_reply`: every quote in its cited source, no
 source it was not given) judge the reply exactly as before. Nothing here writes the reply.
 
+WHAT MAY BE CITED (coordinator's decision on review A of b6afb313): the look-through may READ every document the person may open, but
+only contracts, held standards and numbered, signed COMPANY replies are kept as sources and may be cited (S numbers); any other
+document is handed over as "context, not an authority" (C numbers) and is never kept or cited. Under a benchmark policy
+(`correspondence_store.policy()` is not "normal") only those authorities are read at all, never a correspondence item with no number,
+and never a document of the tested query's own number (`technical_query_auto._held_out(item)`, as the evidence job).
+
 LIMITS ARE ADAPTIVE, never a fixed retrieval cut: the rounds grow with the question's points (`round_limit`), the time with the setting
 (`technical_query_agent_minutes`); the loop also ends when two rounds bring nothing new. The person can stop it (`stop`). Every request
 is counted (`requests`), with the seconds, in the query's history and beside the reply.
@@ -161,11 +167,10 @@ def round_limit(points: int) -> int:
 
 
 def policy() -> str:
-    """The hold-out policy in force ("normal" outside a benchmark): `correspondence_store.policy` where it exists."""
+    """The hold-out policy in force ("normal" outside a benchmark: `correspondence_store.policy`)."""
     from . import correspondence_store
 
-    reader = getattr(correspondence_store, "policy", None)
-    return str(reader()) if callable(reader) else "normal"
+    return correspondence_store.policy()
 
 
 @dataclass
@@ -208,19 +213,22 @@ def _norm(number: str) -> str:
 
 class Investigation:
     """One query's investigation. `provider` answers each round (the connected app; a test passes its own); `allowed` is what the person
-    may read; `own` the query's own attachments (context only); `material` the query's own mail and attachments as text; `held` the
-    documents held out for this query (`technical_query_auto._held_out`); `excluded` more that never go (the query's own answer)."""
+    may read; `own` the query's own attachments (context only); `material` the query's own mail and attachments as text; `item` the
+    query (its number decides, in a benchmark, which documents hold its OWN answer: `technical_query_auto._held_out(item)`, the same
+    rule as the evidence job's); `held` replaces that set when given."""
 
     def __init__(self, query_id: str, question: str, *, allowed, attachment_documents, own=frozenset(), material: str = "",
                  user_id: str | None = None, provider=None, minutes: float | None = None, clock=time.monotonic,
-                 held=None, excluded=frozenset()) -> None:  # fmt: skip
+                 held=None, item: dict | None = None) -> None:  # fmt: skip
         from . import technical_query_auto, technical_query_contracts as C, technical_query_match
         from .config import settings
 
         self.query_id, self.question, self.user_id = str(query_id), question, user_id
-        held = technical_query_auto._held_out() if held is None else frozenset(held)
+        # held-out numbers and, under a benchmark policy, every document of the query's own number: never searched, read, opened,
+        # listed or sent by any tool (review B of b6afb313)
+        held = technical_query_auto._held_out(item) if held is None else frozenset(held)
         self.attachments = frozenset(attachment_documents)
-        readable = frozenset(allowed) - self.attachments - held - frozenset(excluded)
+        readable = frozenset(allowed) - self.attachments - held
         with connect() as conn:
             readable = frozenset(d for d in readable if not _blocked(conn, d))  # a blocked file: never read, never stored
             replies = frozenset(C.approved_reply_ids(readable, conn))
@@ -660,7 +668,8 @@ def investigate_for_draft(query_id: str, item: dict[str, Any], question: str, st
     with connect() as conn:
         material, own = technical_query_material.material(conn, query_id, allowed)
     run = Investigation(query_id, question, allowed=allowed, attachment_documents=attachment_documents, own=own, material=material,
-                        user_id=user_id, provider=provider or claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=STEP))  # fmt: skip
+                        user_id=user_id, item=item,
+                        provider=provider or claude_host.HostProvider(claude_host.TECHNICAL_QUERY, step=STEP))  # fmt: skip
     result = run.run(start)
     record(query_id, result, user_id)
     return result
