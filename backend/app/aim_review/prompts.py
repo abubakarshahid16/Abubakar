@@ -304,7 +304,9 @@ PARSE_TRIES = 200
 #: holding one of them is that step's answer: a small valid example or a quoted "{...}" in words before it is never taken.
 ANSWER_KEYS: dict[str, frozenset[str]] = {
     "aim_identify": frozenset({"kind"}),
-    "aim_part_reading": frozenset({"reading", "kind"}),  # `part_reading.STEP`: one picture of the paper, read
+    "aim_part_reading": frozenset(
+        {"reading", "kind"}
+    ),  # `part_reading.STEP`: one picture of the paper, read
     "aim_select": frozenset({"books", "not_held_needed"}),
     "aim_checklist": frozenset({"items"}),
     "aim_checklist_retry": frozenset({"items"}),

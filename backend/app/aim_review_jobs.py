@@ -503,7 +503,9 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
         )
     from .aim_review import parts
 
-    parts.after_run(conn, paper_id)  # what this review read from the paper's pictures and notes becomes searchable for all
+    parts.after_run(
+        conn, paper_id
+    )  # what this review read from the paper's pictures and notes becomes searchable for all
     return result
 
 
