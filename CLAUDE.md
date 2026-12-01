@@ -217,6 +217,16 @@ contractor copy issued only after that sign-off. Until then every file is the te
    paper). A step's material is removed from disk as soon as the step is answered, failed or timed out; a waiting step of a
    review that is no longer running is removed by the server and never handed over. Chat, technical queries and every other workflow keep their own lanes: MCP is not opened for
    them until the engineering review trial has passed.
+   PICTURES THROUGH MCP (owner, 1 Dec 2026, in session chat with the builder; the owner writes it on #1584): "Extend the existing
+   Claude MCP connection to support actual image content through the authorized subscription, with no paid API usage. Do not
+   weaken any privacy, security, verification or approval rules. The deliverables register remains blocked." How it is built: in
+   a review the connected Claude app answers, the pictures stored in the PAPER UNDER REVIEW (a Word file) and its pages that hold
+   a drawing, a diagram, a graph, a picture, equations or a scan (a PDF) are handed to it as images with a review step
+   (`aim_review/parts.py`, `aim_review/figure_pages.py`, `part_reading.py`), after `claude_approved.refusal` says yes for that
+   paper exactly as for its text; the plan shown before the start lists them. No other document's picture goes, nothing goes in
+   a Local only run, and no Claude API call is made. A picture file is removed from disk with its step. The readings are kept
+   locally (`document_parts`: place and method) and labelled "AI, to be checked"; a quote from one is never a verdict. The way
+   back is `AIM_PART_READING_ENABLED=false`.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
    Never put a token in a URL. Keys live only in `backend/.env`.
 3. **The client's register PDF (`Engineering Deliverables.pdf`) is confidential.**
