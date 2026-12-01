@@ -64,6 +64,7 @@ import unicodedata
 from contextvars import ContextVar
 from pathlib import Path
 
+from . import claude_app_lane
 from .config import settings
 
 LIST_NAME = "claude_approved_documents.json"
@@ -102,29 +103,6 @@ _REQUEST_CONSENT: ContextVar[bool] = ContextVar("claude_request_consent", defaul
 _QUERY_CONSENT: ContextVar[frozenset[str]] = ContextVar(
     "claude_technical_query_consent", default=frozenset()
 )
-#: THIS query's own attachments, given to its Claude draft through the connected Claude app as context (owner, 1 Dec 2026, WORK
-#: PACKAGE 007 AUTHORIZATION, purpose 2). Only these pass the unfiled-attachment hold, only inside `technical_query_lane`; the
-#: block list (the register) is asked first and wins.
-_QUERY_ATTACHMENTS: ContextVar[frozenset[str]] = ContextVar(
-    "claude_technical_query_attachments", default=frozenset()
-)
-#: Set only by `claude_host.HostProvider` around its own gate check: the request is going to the connected Claude app. A query's
-#: own attachments are consented to and pass the hold ONLY then: never on the Claude API, whatever else is set.
-_APP_REQUEST: ContextVar[bool] = ContextVar("claude_app_request", default=False)
-
-
-@contextlib.contextmanager
-def app_request():
-    token = _APP_REQUEST.set(True)
-    try:
-        yield
-    finally:
-        _APP_REQUEST.reset(token)
-
-
-def _own_attachments() -> frozenset[str]:
-    """This query's own attachments, for a request going to the connected Claude app only (else none)."""
-    return _QUERY_ATTACHMENTS.get() if _APP_REQUEST.get() else frozenset()
 #: The review run whose documents the calls inside `reviewing()` carry. With `claude_spend.current_run()` it is how the gate
 #: knows a prompt belongs to a review run (so which document is the paper under review). None = not a review run.
 _CALLER: ContextVar = ContextVar("claude_caller", default=_NO_CALLER)
@@ -152,13 +130,12 @@ def technical_query_lane(document_ids, own_attachments=()):
     money caps still apply. `own_attachments`: that query's own attachments, given as context through the connected Claude app
     only (they must also be in `document_ids`); they alone pass the unfiled-attachment hold."""
     chosen = frozenset(str(d) for d in (document_ids or ()) if d)
-    own = frozenset(str(d) for d in (own_attachments or ()) if d) & chosen
+    own = frozenset(str(d) for d in own_attachments or ()) & chosen
     token = _QUERY_CONSENT.set(chosen)
-    own_token = _QUERY_ATTACHMENTS.set(own)
     try:
-        yield
+        with claude_app_lane.attachments(own):
+            yield
     finally:
-        _QUERY_ATTACHMENTS.reset(own_token)
         _QUERY_CONSENT.reset(token)
 
 
@@ -571,7 +548,7 @@ def _consented(ids) -> frozenset[str]:
     on the list the screen showed (`review_shown.consented_ids`; owner, 12 Nov 2026, #1584: "button is enough"). Never the block
     list (asked first, whatever this says), never a document the stored list does not name, never another run's consent."""
     # a technical query's own lane: the engineer's chosen documents only
-    chosen = (_QUERY_CONSENT.get() - (_QUERY_ATTACHMENTS.get() - _own_attachments())) & frozenset(ids or ())
+    chosen = (_QUERY_CONSENT.get() - claude_app_lane.held_back()) & frozenset(ids or ())
     run = review_run()
     if not run or not ids:
         return chosen
@@ -670,7 +647,7 @@ def refusal() -> tuple[str, str] | None:
         stopped = _block_stop(ids)
         if stopped is not None:
             return stopped
-        apart = _unfiled_attachments(ids) - _own_attachments()
+        apart = _unfiled_attachments(ids) - claude_app_lane.own()
         if apart:  # a technical-query attachment goes nowhere until an engineer files it into the library
             return NOT_APPROVED, (
                 f"{len(apart)} of {len(ids)} document(s) in this prompt are technical-query attachments not filed into the library "

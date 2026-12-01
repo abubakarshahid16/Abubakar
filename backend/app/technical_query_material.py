@@ -89,7 +89,7 @@ def _blocked(conn, doc: str) -> bool:
         return True
     try:
         return str(row[1] or "") in claude_approved.blocked_hashes()
-    except Exception:  # noqa: BLE001 - an unreadable block list blocks
+    except claude_approved.BlockListUnreadable:  # an unreadable block list blocks
         return True
 
 

@@ -9,6 +9,7 @@ import pytest
 from app import (
     answer,
     chat_model,
+    claude_app_lane,
     claude_approved,
     claude_host,
     claude_spend,
@@ -69,7 +70,7 @@ def _capture(monkeypatch):
 
     def fake(question, **kwargs):
         seen["material"], seen["carried"] = answer._QUERY_MATERIAL.get()
-        seen["own"] = claude_approved._QUERY_ATTACHMENTS.get()
+        seen["own"] = claude_app_lane._ATTACHMENTS.get()
         return {"answer_type": "generated", "answer": "It applies [S1].", "cited": [1], "model": "claude (through MCP) invented",
                 "passages": [{"document_id": "d1", "page_start": 1, "page_end": 1, "text": "q"}]}  # fmt: skip
 
@@ -160,7 +161,7 @@ def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_t
     with claude_approved.carrying(["d1", "att1"]):
         with (
             claude_approved.technical_query_lane({"d1", "att1"}),
-            claude_approved.app_request(),
+            claude_app_lane.app_request(),
         ):
             assert (
                 claude_approved.refusal() is not None
@@ -171,11 +172,11 @@ def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_t
             assert (
                 claude_approved.refusal() is not None
             )  # declared, but NOT a request to the app (the API): held
-            with claude_approved.app_request():
+            with claude_app_lane.app_request():
                 assert claude_approved.refusal() is None  # the connected app only
     with (
         claude_approved.carrying(["d1", "att-reg"]),
-        claude_approved.app_request(),
+        claude_app_lane.app_request(),
         claude_approved.technical_query_lane(
             {"d1", "att-reg"}, own_attachments={"att-reg"}
         ),
