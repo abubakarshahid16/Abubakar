@@ -75,9 +75,12 @@ def groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]
     from . import aim_review
     from . import aim_review_view as V
 
+    from .aim_review_merge import clause_merge_for
+
+    by_clause = clause_merge_for(run)  # a review created before the clause merge keeps its grouping (old reviews unchanged)
     signed = _signed_groups(conn, run["run_id"])
     if not signed:
-        return V.comments_and_confirmations(points)
+        return V.comments_and_confirmations(points, by_clause=by_clause)
     by_n = {p["n"]: p for p in points}
     sendable = {p["n"] for p in points if aim_review.sendable(p)}
     used: set[int] = set()
@@ -88,7 +91,7 @@ def groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]
                 kept[part].append(_group([by_n[n] for n in lines]))
                 used |= set(lines)
     rest_c, rest_f = V.comments_and_confirmations(
-        [p for p in points if p["n"] not in used]
+        [p for p in points if p["n"] not in used], by_clause=by_clause
     )
     return (
         sorted([*kept["comment"], *rest_c], key=lambda g: g["n"]),

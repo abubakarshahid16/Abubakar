@@ -107,3 +107,61 @@ def same_place(comments: list[dict], by_n: dict) -> list[dict]:
 def same_group(comments: list[dict], by_n: dict) -> list[dict]:
     """The comments the editor (S5) grouped as ONE point: those whose lines ALL carry the same group mark and the same kind."""
     return _merge(comments, by_n, group_key, lead_first)
+
+
+# ---- the same CLAUSE on the same page with the same quoted words (Milestone 2, 2 Dec 2026) -------------------------------------------
+
+#: Reviews CREATED from this moment (UTC, the store's own clock) get the clause merge; older reviews keep the grouping they were read
+#: and signed with (the owner's rule: old reviews unchanged).
+CLAUSE_MERGE_FROM = "2026-12-02T00:00:00"
+#: Only these may join: a Question and an AI opinion about one clause and one quoted place are one point for the contractor. A Not met
+#: or a Fail (a compared number) always stays its own comment.
+_CLAUSE_LABELS = ("Question", "AI opinion")
+
+
+def clause_merge_for(run: dict | None) -> bool:
+    return str((run or {}).get("created_at") or "") >= CLAUSE_MERGE_FROM
+
+
+def clause_key(p: dict) -> tuple | None:
+    """The CLAUSE a sent Question or AI opinion speaks about, at one page with one verified, specific quote, and the judge's two numbers
+    when it has them (two different values never join); None for anything else, and for a Not met or a Fail."""
+    from . import aim_review_view as V
+
+    if p.get("label") == "Not met" or p.get("shown_label") not in _CLAUSE_LABELS:
+        return None
+    standard, clause = V._field_key(p.get("standard")), V._field_key(p.get("clause"))
+    quote = "" if p.get("quote_unverified") else V._field_key(p.get("quote"))
+    page = p.get("page")
+    if not (
+        standard and clause and quote and isinstance(page, int) and V._specific(quote)
+    ):
+        return None
+    nums = p.get("numbers") if isinstance(p.get("numbers"), dict) else {}
+    values = tuple(
+        str(nums.get(x) or "").strip().lower()
+        for x in ("paper_value", "paper_unit", "rule_value", "rule_unit")
+    )
+    return (
+        "clause",
+        standard,
+        clause,
+        page,
+        quote,
+        values,
+        V._provisional_kind(p.get("code_note")),
+        V.editor_group(p),
+    )
+
+
+def _opinion_first(members: list[dict]) -> list[dict]:
+    """The AI opinion leads (it carries the finding); the Questions follow in the concern-first order of `lead_first`."""
+    return sorted(
+        lead_first(members), key=lambda m: m.get("shown_label") != "AI opinion"
+    )
+
+
+def same_clause(comments: list[dict], by_n: dict) -> list[dict]:
+    """A Question and an AI opinion (or several of each) raised about the SAME clause, page and quoted words become one comment that
+    keeps every line's own words (`_same_point`); lossless and no chain, like the passes above."""
+    return _merge(comments, by_n, clause_key, _opinion_first)
