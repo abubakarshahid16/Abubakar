@@ -271,6 +271,10 @@ def fallback_words(exc: BaseException | None) -> str | None:
         return "a document here is not approved for the cloud model; answered locally"
     if isinstance(exc, claude_spend.BudgetExceeded):
         return "the Claude spending cap would be exceeded"
+    from .claude_host import HostRefused
+
+    if isinstance(exc, HostRefused):
+        return "the Claude app connected to this computer did not answer (closed or busy); answered locally"
     return "the Claude call failed"
 
 

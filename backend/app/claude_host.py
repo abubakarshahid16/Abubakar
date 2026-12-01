@@ -83,6 +83,22 @@ def ready(feature: str, root: Path | None = None) -> tuple[bool, str | None]:
     return True, None
 
 
+DID_NOT_ANSWER = ("the Claude app connected to this computer did not answer (it may be closed, or busy with a review); nothing was "
+                  "spent. Try again, or write it with the local model")  # fmt: skip
+BUSY_WORDS = ("the Claude app connected to this computer is answering a review step now, so this request would wait behind it; "
+              "nothing was sent. Try again when the review has finished, or write it with the local model")  # fmt: skip
+
+
+def busy_with_review(root: Path | None = None) -> bool:
+    """A review step is waiting for the connected app (a feature's request would queue behind it, up to minutes)."""
+    root = Path(root) if root is not None else queue_dir()
+    folder = root / "requests"
+    return any(
+        not host_queue.is_task(host_queue._read(folder / f"{rid}.json"))
+        for rid in host_queue.pending(root)
+    )
+
+
 class HostRefused(rp.ProviderRefused):
     """The connected Claude app could not answer (not connected, switched off, timed out, no answer)."""
 
