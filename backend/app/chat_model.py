@@ -80,9 +80,20 @@ def claude_ready() -> tuple[bool, str]:
 def claude_will_answer(preference: str | None) -> bool:
     """Whether a request with this preference would be answered by Claude. Under `per_task` Claude answers
     ONLY when the reader chose it; "auto" stays local (the reader picks per request)."""
-    if preference == LOCAL or not claude_ready()[0]:
+    if preference == LOCAL:
+        return False
+    if preference == CLAUDE and _host_ready():
+        return True
+    if not claude_ready()[0]:
         return False
     return preference == CLAUDE or rp._provider_setting() != rp.PER_TASK
+
+
+def _host_ready() -> bool:
+    """Chat's own MCP lane is on and the Claude app is connected (`claude_host`)."""
+    from . import claude_host
+
+    return claude_host.ready(claude_host.CHAT)[0]
 
 
 #: Plain words a reader may see, in the picker, for each closed reason. Never a setting
@@ -165,7 +176,10 @@ def available_models() -> dict:
         log.debug("chat_model: Claude reason unreadable (%s)", type(exc).__name__)
         code = rp.UNAVAILABLE_PROVIDER_OFF
     ok = code is None
-    refused = ok and _credit_refused()
+    via_app = _host_ready()
+    if via_app:  # the Claude app connected to this computer answers chat (no API credit used)
+        code, ok = None, True
+    refused = ok and not via_app and _credit_refused()
     if refused:  # the last Claude call was refused for no credit and nothing has succeeded since: not offered until it does
         ok = False
     models = [
@@ -198,6 +212,11 @@ def provider(preference: str | None = None) -> rp.ReasoningProvider:
         if rp.claude_unavailable_for_task(settings.technical_query_draft_engine)[0] is None:
             return rp.ClaudeProvider(settings.claude_reasoning_model, step=TQ_DRAFT)
         return rp.OllamaProvider()
+    if preference == CLAUDE:  # the reader chose Claude: the Claude app connected through MCP first, when chat's lane is on
+        from . import claude_host
+
+        if claude_host.ready(claude_host.CHAT)[0]:
+            return claude_host.HostProvider(claude_host.CHAT, step=CHAT_STEP)
     if rp._provider_setting() == rp.PER_TASK:
         if preference == CLAUDE and _gate()[0] is None:
             return rp.ClaudeProvider(settings.claude_reasoning_model, step=CHAT_STEP)

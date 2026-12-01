@@ -146,10 +146,43 @@ def test_pictures_go_with_the_request_as_png_and_are_removed_with_it(lane):
     assert not list((lane / "images").glob("*")) if (lane / "images").exists() else True
 
 
-def test_a_tool_use_conversation_is_never_sent_through_this_lane(lane):
+def test_a_chat_tool_round_comes_back_as_tool_calls_and_the_final_round_as_text(lane, monkeypatch):
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
     host_queue.touch_alive(lane)
-    with pytest.raises(rp.ProviderRefused, match="tool-use"):
-        claude_host.HostProvider(claude_host.TECHNICAL_QUERY, root=lane, timeout=1).reason(_packet(messages=({"role": "user"},)))
+    tools = ({"name": "search_documents", "description": "Search.", "input_schema": {"type": "object"}},)
+    answers = iter([
+        json.dumps({"text": "Looking.", "tool_calls": [{"name": "search_documents", "input": {"query": "invented"}},
+                                                       {"name": "not_offered", "input": {}}]}),
+        json.dumps({"text": "Invented final answer [S1]."}),
+    ])
+    stop, seen = threading.Event(), []
+    _host(lane, lambda r: next(answers), stop, seen)
+    p = claude_host.HostProvider(claude_host.CHAT, root=lane, timeout=5)
+    msgs = ({"role": "user", "content": "Invented question?"},)
+    try:
+        first = p.reason(rp.Packet(prompt="", system="sys", num_ctx=1, num_predict=10, messages=msgs, tools=tools))
+        follow = msgs + ({"role": "assistant", "content": list(first.content_blocks)},
+                         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": first.content_blocks[1]["id"],
+                                                       "content": [{"type": "text", "text": "[S1] invented passage"}]}]})
+        last = p.reason(rp.Packet(prompt="", system="sys", num_ctx=1, num_predict=10, messages=follow, tools=tools,
+                                  tool_choice={"type": "none"}))
+    finally:
+        stop.set()
+    assert first.finish_reason == "tool_use" and [b["type"] for b in first.content_blocks] == ["text", "tool_use"]
+    assert first.content_blocks[1]["name"] == "search_documents" and first.content_blocks[1]["input"] == {"query": "invented"}
+    assert "search_documents" in seen[0]["instructions"] and "tool_calls" in seen[0]["instructions"]
+    assert last.finish_reason == "stop" and last.text == "Invented final answer [S1]." and "no tool may be called" in seen[1]["instructions"]
+    assert "[result of call" in seen[1]["material"] and "invented passage" in seen[1]["material"]
+
+
+def test_chat_through_the_app_only_when_its_own_switch_is_on_and_the_reader_chose_claude(lane, monkeypatch):
+    monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: lane)
+    host_queue.touch_alive(lane)
+    assert not isinstance(chat_model.provider(chat_model.CLAUDE), claude_host.HostProvider)  # chat's switch is off by default
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    assert isinstance(chat_model.provider(chat_model.CLAUDE), claude_host.HostProvider)
+    assert chat_model.claude_will_answer(chat_model.CLAUDE) and not chat_model.claude_will_answer(chat_model.LOCAL)
+    assert not isinstance(chat_model.provider(chat_model.LOCAL), claude_host.HostProvider)
 
 
 def test_a_query_draft_uses_the_connected_app_first_and_the_local_model_when_it_is_not_there(lane, monkeypatch):
