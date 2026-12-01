@@ -17,7 +17,7 @@ vi.mock("../../../api/client", () => ({
   },
   reviews: { reviewRuns: vi.fn().mockResolvedValue({ ok: true, data: { runs: [] } }), readiness: vi.fn() },
 }));
-vi.mock("../../Uploader", () => ({ uploadOne: (...a: unknown[]) => uploadOne(...a) }));
+vi.mock("../../uploadOne", () => ({ uploadOne: (...a: unknown[]) => uploadOne(...a) }));
 vi.mock("./reviewWatch", () => ({ watchRun: vi.fn(), watchGeneration: () => 0 }));
 vi.mock("../../../api/roleSuggestion", async (orig) => ({
   ...(await orig<typeof import("../../../api/roleSuggestion")>()),

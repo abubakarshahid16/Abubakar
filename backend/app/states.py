@@ -43,6 +43,11 @@ FAILED = "failed"
 #: pick the workbook up on every poll, forever, exactly as the
 #: `no_searchable_content` omission once did.
 STORED_NOT_INDEXED = "stored_not_indexed"
+#: A MERGED PDF split into its documents (WP008, `merged_split`). The merged file is kept as the original
+#: evidence; each part is its own document and is read in on its own. TERMINAL and not searchable, for the
+#: same reason as above: nothing failed, and indexing the whole file again would answer every question twice.
+SPLIT_INTO_PARTS = "split_into_parts"
+
 #: A person stopped the reading (owner order of 2 Dec 2026: "Stop reading this document"). The file stays
 #: stored with every page already read; nothing more happens until someone asks to read it again, which goes
 #: back to EXTRACTING - the universal resume point - so extraction continues from its last checkpoint (every
@@ -64,11 +69,14 @@ ALL_STATES = (
     NO_SEARCHABLE_CONTENT,
     STORED_NOT_INDEXED,
     STOPPED,
+    SPLIT_INTO_PARTS,
     FAILED,
 )
 
 #: States from which no further work happens.
-TERMINAL_STATES = frozenset({READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, STOPPED, FAILED})
+TERMINAL_STATES = frozenset(
+    {READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, SPLIT_INTO_PARTS, STOPPED, FAILED}
+)
 
 #: States in which the document can already answer questions.
 ANSWERABLE_STATES = frozenset({PARTIALLY_SEARCHABLE, READY})
@@ -137,8 +145,16 @@ LEGAL_TRANSITIONS: dict[str, frozenset[str]] = {
     STORED_NOT_INDEXED: frozenset(),
     # Read again: back to the resume point. Nothing else leaves it.
     STOPPED: frozenset({EXTRACTING}),
+    SPLIT_INTO_PARTS: frozenset(),
     FAILED: frozenset({QUEUED, EXTRACTING, CHUNKING, FAILED}),
 }
+# WP008: a merged PDF is split from wherever it stands: at its first pass (automatic), or once read in, when a
+# person accepts the offer to split it. Its chunks and pages stay; the terminal state takes it out of search.
+# A STOPPED document is never split: a person stopped its reading, and "Read this document again" is its only
+# way on (owner order of 2 Dec 2026; #2052 F2).
+for _state, _next in LEGAL_TRANSITIONS.items():
+    if _state not in (STORED_NOT_INDEXED, SPLIT_INTO_PARTS, STOPPED):
+        LEGAL_TRANSITIONS[_state] = _next | {SPLIT_INTO_PARTS}
 
 
 class IllegalTransition(ValueError):
@@ -176,6 +192,8 @@ def label(state: str, embedded: int, total: int) -> str:
         return "stored - not searchable"
     if state == STOPPED:
         return "stopped - not searchable"
+    if state == SPLIT_INTO_PARTS:
+        return "split into parts"
     if state == PARTIALLY_SEARCHABLE:
         return f"partially searchable - {embedded}/{total} embedded"
     return state.replace("_", " ")

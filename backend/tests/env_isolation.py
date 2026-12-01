@@ -235,6 +235,7 @@ EGRESS_SAFE: dict[str, object] = {
     "aim_u8_enabled": False,
     "aim_u13_enabled": False,  # update 13's method part (G2/G3 read the app's form and pair data), off until a quick score
     "aim_challenge_enabled": False,  # 1 Dec: the second reader's stronger challenge of the checklist, off until scored
+    "merged_pdf_split_enabled": True,  # WP008, 2 Dec: a merged PDF is split into its documents; ON as live, the way back
     "aim_part_reading_enabled": True,  # 1 Dec: the paper's pictures, equations and notes are read (pictures: MCP runs only); ON, the way back
     "aim_page_pictures_enabled": False,  # J3: page pictures in a review, off by default (owner 26 Nov, #1584 7188761254)
     "aim_always_by_field_enabled": True,  # one comment per field for the always-on items, ON by default (F, 27 Nov 2026)

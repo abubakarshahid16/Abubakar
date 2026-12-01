@@ -25,6 +25,7 @@ const STATUS_WORDS: Record<string, string> = {
   ready: "ready", needs_ocr: "waiting to be read", failed: "failed", no_searchable_content: "no readable text", queued: "waiting",
   extracting: "being read", chunking: "being split", embedding: "being indexed", indexing_keyword: "being indexed",
   stopped: "reading stopped",
+  split_into_parts: "split into separate documents",
 };
 
 export function DashboardTechnicalDetails({ metrics, corpus, throughput, retrieval, jobs, worker, models, system, noSearchable, isAdmin = false }: Props) {
@@ -50,7 +51,11 @@ export function DashboardTechnicalDetails({ metrics, corpus, throughput, retriev
         hint="A passage is a block of text a question can match. Searchable is what a question can actually reach; the rest are kept so you can inspect them."
       >
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-          <Stat label="Documents" value={corpus.documents} />
+          <Stat
+            label="Documents"
+            value={corpus.documents}
+            hint={corpus.merged_files_kept ? `and ${nf.format(corpus.merged_files_kept)} combined ${corpus.merged_files_kept === 1 ? "file" : "files"} kept as the original, split into these documents` : undefined}
+          />
           <Stat
             label="Pages extracted"
             value={corpus.pages_extracted}

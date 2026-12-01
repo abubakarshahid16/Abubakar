@@ -21,9 +21,10 @@ from datetime import datetime, timezone
 from . import acronyms as acronyms_mod
 from . import claude_auto_approve
 from . import doc_router, document_kind, errors, intake, job_queue, page_ledger, sheet_chunks, states, startup_repairs
-from . import intake_blocks, picture_stage, reading_control
+from . import intake_blocks, merged_split, picture_stage, reading_control
 from .chunker import chunk_document
 from . import reading_state, telemetry
+from .config import settings
 from .db import connect
 from . import fts_index
 from . import ocr
@@ -248,6 +249,8 @@ class IngestionWorker(ReviewDrain):
             "seconds_since_heartbeat": round(beat_age, 1),
             "seconds_since_progress": round(progress_age, 1),
             "documents_completed": len(self._completed),
+            # WP008: a merged PDF's parts done of N, counts only
+            "splitting": merged_split.progress(),
             "pending_count": pending,
             "oldest_pending_age_seconds": oldest_age,
             "stalled": dead or hung or ignoring_work or review_silent is not None or "review_lane_not_running" in reasons,
@@ -299,6 +302,20 @@ class IngestionWorker(ReviewDrain):
              " WHERE j.document_id = d.id AND j.stage IN ('extract', 'chunk')"
              " AND j.state = :retrying AND j.next_attempt_at <= :now)",
              {"failed": states.FAILED, "retrying": job_queue.RETRYING}),
+            # WP008: a merged file whose offer to split a person accepted, whatever its state (a failed split
+            # waits for its retry above; with the switch off nothing is taken)
+            (
+                # a STOPPED document is never split: a person stopped its reading (#2052 F2)
+                "d.status != :failed AND d.status != :stopped AND :split_on = 1"
+                " AND EXISTS (SELECT 1 FROM merged_pdf_plans m"
+                " WHERE m.document_id = d.id AND m.outcome = 'merged' AND m.finished_at IS NULL"
+                " AND m.error IS NULL AND m.accepted_at IS NOT NULL)",
+                {
+                    "failed": states.FAILED,
+                    "stopped": states.STOPPED,
+                    "split_on": int(settings.merged_pdf_split_enabled),
+                },
+            ),
         )
         for condition, extra in candidates:
             doc_id = self._claim(condition, extra)
@@ -354,6 +371,20 @@ class IngestionWorker(ReviewDrain):
             conn.execute(
                 "UPDATE documents SET claimed_at = ? WHERE id = ? AND claimed_by = ?",
                 (_now(), doc_id, self.worker_id))
+
+    def _beat(self, doc_id: str) -> None:
+        """A long step (a merged PDF's split) proves this worker alive and keeps its claim."""
+        self.last_beat = time.time()
+        self._touch_claim(doc_id)
+
+    def _split(self, doc_id: str, result: dict) -> bool:
+        """WP008 (`merged_split`): detect, and split a merged PDF. True when the worker is stopping mid-split.
+        Not merged: the plan says so and the next pass reads the file in as before; split: the file is settled."""
+        result["split"] = merged_split.run(
+            doc_id, beat=lambda: self._beat(doc_id), stopping=self._stop.is_set
+        )
+        result["stages"].append("split")
+        return bool(result["split"]["merged"] and self._stop.is_set())
 
     def _release(self, doc_id: str) -> None:
         """Give up this worker's claim. Never touches another worker's.
@@ -519,6 +550,13 @@ class IngestionWorker(ReviewDrain):
                             (states.EXTRACTING, doc_id),
                         )
                     result["stages"].append(f"unknown_status:{status}->extracting")
+                    continue
+
+                # WP008: a new PDF is checked first; a split decided (automatic, or an offer a person accepted) is
+                # carried out from whatever state the merged file is in
+                if status != states.STOPPED and merged_split.wanted(row):
+                    if self._split(doc_id, result):
+                        return result
                     continue
 
                 if status in states.NOT_SEARCHABLE_STATES:  # failed, none, not indexed

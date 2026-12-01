@@ -40,7 +40,7 @@ vi.mock("../../../api/reviewPlan", () => ({
     start: (...a: unknown[]) => { calls.push("start"); return startReviewRun(...a); },
   },
 }));
-vi.mock("../../Uploader", () => ({
+vi.mock("../../uploadOne", () => ({
   uploadOne: (...a: unknown[]) => { calls.push("upload"); return uploadOne(...a); },
 }));
 // The list itself is builder E's; here only what the landing hands it matters.

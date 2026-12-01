@@ -15,8 +15,7 @@ import { uploadsApi, sendPart } from "../api/uploads";
 import { sha256OfBlob, sha256OfFileAndParts } from "../api/sha256";
 import type { UploadAccepted } from "../types/api";
 
-/** Files larger than this go in parts; smaller ones keep the one-request upload. */
-export const LARGE_FILE_BYTES = 16 * 1024 * 1024;
+export { LARGE_FILE_BYTES } from "./uploadOne";
 const SLICE_BYTES = 8 * 1024 * 1024;
 /** Waits before each new try of a dropped part, in milliseconds. */
 export const RETRY_WAITS = [1000, 2000, 4000, 8000];

@@ -68,16 +68,45 @@ def _group(members: list[dict]) -> dict:
     return V._places_of(members) if one_field and same_words else V._same_point(members)
 
 
+def _rebuilt(members: list[dict], by_clause: bool) -> dict:
+    """A signed group as it was signed. In a run with the same-issue marker, a group of more than one shown label can only be one issue
+    raised as a Question and an AI opinion (every other pass joins one label only): it is rebuilt by `aim_review_merge.joined`, so it
+    keeps its lead, its label and its words; any other group by `_group`, as before."""
+    from .aim_review_merge import joined
+
+    again = _marked_again(members) if by_clause and len(members) > 1 else None
+    # a field card or a repeat card: rebuilt by the same passes, so it keeps its sub-points and every ask
+    if again is not None:
+        return again
+    if by_clause and len({m.get("shown_label") for m in members}) > 1:
+        return joined(members)
+    return _group(members)
+
+
+def _marked_again(members: list[dict]) -> dict | None:
+    """The signed lines grouped again by the marked run's own passes; the one comment they make, or None when they make several."""
+    from . import aim_review_merge as M
+    from . import aim_review_view as V
+
+    by_n = {m["n"]: m for m in members}
+    out = M.after_finding(V._same_finding(V._item_comments(members), by_n), by_n, True)
+    return out[0] if len(out) == 1 and sorted(out[0]["lines"]) == sorted(by_n) else None
+
+
 def groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]:
     """`aim_review_view.comments_and_confirmations`; for a SIGNED review, each group it was signed with is rebuilt from its own
     lines when every one of them is still sent and in no other signed group (else never guessed: those lines keep today's
     grouping), and the lines in no signed group are grouped as today."""
     from . import aim_review
     from . import aim_review_view as V
+    from .aim_review_merge import clause_merge_for
 
+    by_clause = clause_merge_for(
+        run
+    )  # only a run that recorded the marker when it started (every older run: grouped as before)
     signed = _signed_groups(conn, run["run_id"])
     if not signed:
-        return V.comments_and_confirmations(points)
+        return V.comments_and_confirmations(points, by_clause=by_clause)
     by_n = {p["n"]: p for p in points}
     sendable = {p["n"] for p in points if aim_review.sendable(p)}
     used: set[int] = set()
@@ -85,10 +114,10 @@ def groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]
     for part in ("comment", "confirmation"):
         for lines in signed.get(part, []):
             if all(n in sendable for n in lines) and not used & set(lines):
-                kept[part].append(_group([by_n[n] for n in lines]))
+                kept[part].append(_rebuilt([by_n[n] for n in lines], by_clause))
                 used |= set(lines)
     rest_c, rest_f = V.comments_and_confirmations(
-        [p for p in points if p["n"] not in used]
+        [p for p in points if p["n"] not in used], by_clause=by_clause
     )
     return (
         sorted([*kept["comment"], *rest_c], key=lambda g: g["n"]),

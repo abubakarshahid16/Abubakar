@@ -44,8 +44,8 @@ def _a_later_update_that_joins_two_comments(monkeypatch):
     """Today's grouping joins the first two comments into one (as an update that merges more would)."""
     real = aim_review_view.comments_and_confirmations
 
-    def joined(points):
-        comments, confirmations = real(points)
+    def joined(points, **kw):
+        comments, confirmations = real(points, **kw)
         if len(comments) < 2:
             return comments, confirmations
         by_n = {p["n"]: p for p in points}

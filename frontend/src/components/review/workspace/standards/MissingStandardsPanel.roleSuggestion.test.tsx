@@ -8,7 +8,7 @@ vi.mock("../../../../api/client", () => ({
   auth: { me: vi.fn().mockResolvedValue({ ok: true, data: { required: true, user: { id: "u-1", email: "a@example.test", roles: ["admin"] } } }) },
   classification: { setRoleBulk: (...a: unknown[]) => setRoleBulk(...a) },
 }));
-vi.mock("../../../Uploader", () => ({ uploadOne: (...a: unknown[]) => uploadOne(...a) }));
+vi.mock("../../../uploadOne", () => ({ uploadOne: (...a: unknown[]) => uploadOne(...a) }));
 vi.mock("../../../../api/roleSuggestion", () => ({
   roleSuggestionSwitch: () => Promise.resolve({ enabled: true, review_roles: [] }),
 }));

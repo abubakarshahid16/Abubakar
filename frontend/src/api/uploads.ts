@@ -5,6 +5,9 @@
  */
 import type { UploadCancelled, UploadPartStored, UploadProgress } from "../types/api";
 import { BASE, authorize, reportResponseStatus, request } from "./core";
+import { errorOf } from "./errorOf";
+
+export { errorOf };
 
 export interface StartUpload {
   name: string;
@@ -75,11 +78,4 @@ export function sendPart(
     onAbortReady?.(() => xhr.abort());
     xhr.send(part);
   });
-}
-
-/** The `{code, message}` of a refusal, whether the server put it under `detail` or at the top. */
-export function errorOf(body: Record<string, unknown>): { code?: string; message?: string } {
-  const detail = body.detail;
-  if (detail && typeof detail === "object") return detail as { code?: string; message?: string };
-  return body as { code?: string; message?: string };
 }

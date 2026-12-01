@@ -28,6 +28,8 @@ DocStatus = Literal[
     "stored_not_indexed",
     #: A person stopped the reading; the file stays stored and can be read again (`states.STOPPED`).
     "stopped",
+    #: WP008: a merged PDF split into its documents; kept as the original, not indexed (`states.SPLIT_INTO_PARTS`).
+    "split_into_parts",
     "failed",
 ]
 
@@ -140,6 +142,91 @@ class ErrorEnvelope(BaseModel):
     detail: ApiError
 
 
+class MergedSplit(BaseModel):
+    """WP008: on a merged PDF, its split into parts, or the OFFER to split it (`merged_view`). Counts only."""
+
+    method: Literal["outline", "footer"] = Field(
+        description="outline: file-name bookmarks; footer: 'Page N of M' restarting at 1"
+    )
+    offer: bool = Field(
+        False,
+        description="read in whole; a person may choose to split it (POST /api/documents/{id}/split)",
+    )
+    may_split: bool = Field(
+        False,
+        description="this caller may accept the offer: an administrator or the uploader",
+    )
+    may_withdraw: bool = Field(
+        False,
+        description="this caller may stop the split under way: an administrator or the person who accepted it",
+    )
+    error: str | None = Field(
+        None,
+        description="why the last split stopped (its kind and counts); the file stayed one searchable document",
+    )
+    parts_total: int
+    parts_done: int
+    parts_added: int = Field(description="parts read in as their own documents")
+    parts_held_other_access: int = Field(
+        0,
+        description="parts the library already holds where a reader of this file may not read them",
+    )
+    parts_already_held: int = Field(
+        description="parts the library already held (same bytes or same words)"
+    )
+    finished: bool
+
+
+class MergedPartOf(BaseModel):
+    """WP008: on a part of a merged PDF, where it sits in the merged file. Its page n is the merged file's page
+    first_page + n - 1. Absent when the caller may not read the merged file."""
+
+    parent_id: str
+    parent_filename: str
+    first_page: int
+    last_page: int
+    method: Literal["outline", "footer", "gap"]
+    incomplete_note: str | None = None
+
+
+class MergedPart(BaseModel):
+    """WP008: one part of a merged PDF (GET /api/documents/{id}/parts). A linked document the caller may not
+    read is null, never named."""
+
+    part_no: int
+    first_page: int
+    last_page: int
+    method: Literal["outline", "footer", "gap"]
+    title: str
+    incomplete_note: str | None = None
+    state: Literal["planned", "written", "duplicate"]
+    document_id: str | None = None
+    already_held_as: str | None = None
+    already_held_note: str | None = Field(
+        None,
+        description="why it is held, or why it may be a new revision of a held document",
+    )
+    held_other_access: bool = False
+    may_be_revision_of: str | None = None
+    error: str | None = Field(
+        None, description="why this part could not be made on the last try (its kind)"
+    )
+
+
+class SplitAccepted(BaseModel):
+    """WP008: a person accepted the offer to split a merged PDF; the worker splits it."""
+
+    document_id: str
+    parts_total: int
+
+
+class SplitProgress(BaseModel):
+    """WP008: the merged PDF being split now, as counts."""
+
+    parts_done: int
+    parts_total: int
+
+
 class DocumentError(BaseModel):
     code: str
     message: str
@@ -219,6 +306,9 @@ class Document(BaseModel):
     review_status: DocumentReviewStatus = "not_reviewed"
     #: When the document's newest COMPLETE review finished (a run that did not stop early); None when there is none. Derived.
     last_complete_review_at: str | None = None
+    #: WP008: a merged PDF's split, and a part's place in its merged file (`merged_view`). Null when neither.
+    split: MergedSplit | None = None
+    part_of: MergedPartOf | None = None
 
 
 class OkfReport(BaseModel):
@@ -817,6 +907,10 @@ class WorkerStatus(BaseModel):
     )
     uploads_waiting_for_review: int = Field(
         0, description="uploads waiting now because the review lane holds the local model; 0 when none waits"
+    )
+    splitting: SplitProgress | None = Field(
+        None,
+        description="WP008: a merged PDF's split under way, parts done of N; null when none",
     )
     last_error: ApiError | None = Field(
         None, description="response-safe only; tracebacks go to the local log"
@@ -3885,6 +3979,9 @@ class AskResult(AnswerResult):
 
 class CorpusMetrics(BaseModel):
     documents: int
+    #: WP008: merged PDFs split into their documents, kept as the original and never read in themselves; not in
+    #: `documents` nor in `pages_declared` (their parts are).
+    merged_files_kept: int = 0
     by_status: dict[str, int]
     pages_declared: int = Field(description="from the PDF manifest")
     pages_extracted: int = Field(description="actually extracted; differs while processing")

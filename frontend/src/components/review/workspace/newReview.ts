@@ -29,7 +29,7 @@
  */
 import { api, auth, classification, reviews as reviewsApi } from "../../../api/client";
 import { hasAdminCapability } from "../../Shell";
-import { uploadOne } from "../../Uploader";
+import { uploadOne } from "../../uploadOne";
 import { type RoleSuggestion, roleSuggestionOf, roleSuggestionSwitch, suggestionWords } from "../../../api/roleSuggestion";
 import { ROLE_OPTIONS } from "../../classification/MetadataEditor";
 import type { ApiError, ReviewRunSummary } from "../../../types/api";
@@ -52,6 +52,7 @@ const CANNOT_READ: Record<string, string> = {
   no_searchable_content: "No text could be found in this document, so it cannot be reviewed.",
   stored_not_indexed: "This kind of file is kept but not read (for example a spreadsheet), so it cannot be reviewed.",
   stopped: "Reading of this document was stopped. Read it again from the Documents page, then review it.",
+  split_into_parts: "This file held several documents and was split into them. Review each one from the list.",
 };
 
 export const NOT_ADMIN_MESSAGE =

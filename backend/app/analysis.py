@@ -40,7 +40,7 @@ import time
 import httpx
 
 from . import access, acronyms, answer_model_choice, claims, market, model_transport, search as search_mod, synthesis
-from . import reading_state
+from . import merged_view, reading_state
 from .work_budget import WorkBudget
 from .config import settings
 from .db import connect
@@ -884,6 +884,10 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             "pages_total": row["page_count"], "pages_unread": [],
             "pages_excluded": [],
         })
+    picked = [d["document_id"] for d in boundary["documents"]]
+    if merged_view.kept_apart(connect(), picked):  # WP008: its parts carry its content
+        done = {d["status"] for d in boundary["documents"]} & {states.SPLIT_INTO_PARTS}
+        return refused(merged_view.SPLIT_WORDS if done else merged_view.SPLITTING_WORDS)
     unfinished = [d for d in boundary["documents"] if d["status"] != states.READY]
     if unfinished:
         return refused(reading_state.not_ready_words(unfinished))

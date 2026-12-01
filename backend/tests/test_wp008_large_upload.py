@@ -1021,3 +1021,48 @@ def test_a_review_waits_for_and_refuses_a_stopped_paper(tmp_path, monkeypatch):
     )
     assert r.status_code == 409 and r.json()["detail"]["code"] == "paper_stopped"
     assert "Read it again" in r.json()["detail"]["message"]
+
+
+# ------------------------------------------------------------------ with #2051 (merged-PDF split) on main
+
+
+def test_a_stopped_document_is_never_split(tmp_path, monkeypatch):
+    """F2: STOPPED is left out of the "every state may move to split into parts" rule and out of the
+    worker's split claim, even when a person had accepted an offer to split it."""
+    assert not states.can_transition(states.STOPPED, states.SPLIT_INTO_PARTS)
+    assert states.LEGAL_TRANSITIONS[states.STOPPED] == frozenset({states.EXTRACTING})
+    monkeypatch.setattr(settings, "merged_pdf_split_enabled", True)
+    client = TestClient(app)
+    doc_id = _upload_pdf(client, tmp_path)
+    assert reading_control.stop(doc_id) == states.STOPPED
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO merged_pdf_plans (document_id, outcome, parts_total, checked_at,"
+            " accepted_at, accepted_by) VALUES (?, 'merged', 2, ?, ?, 'engineer')",
+            (doc_id, NOW, NOW),
+        )
+    assert ingest.IngestionWorker()._next_document() is None
+    # the same accepted offer on a document being read IS taken: the claim itself still works
+    with connect() as conn:
+        conn.execute(
+            "UPDATE documents SET status = ? WHERE id = ?", (states.FAILED, doc_id)
+        )
+        conn.execute(
+            "UPDATE documents SET status = ? WHERE id = ?", (states.READY, doc_id)
+        )
+    assert ingest.IngestionWorker()._next_document() == doc_id
+
+
+def test_a_split_part_never_takes_an_uploaders_grants(tmp_path):
+    """F2: a part of a merged PDF gets exactly its PARENT's grants (`merged_split.link_child`); ingest refuses
+    to be handed an uploader's grants for one."""
+    from app import upload as upload_mod
+
+    with pytest.raises(ValueError, match="parent's grants"):
+        upload_mod.ingest(
+            io.BytesIO(_pdf()),
+            "part.pdf",
+            split_part=("doc_parent", 1),
+            grants=upload_mod.UploadGrants("role_admin", ["role_civil"], "engineer"),
+        )
+    assert _count("documents") == 0

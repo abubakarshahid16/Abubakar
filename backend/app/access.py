@@ -347,6 +347,18 @@ def grant_uploaded_document_to_admin(
         write_upload_grants(conn, document_id, admin_role_id, [], actor_user_id)
 
 
+def copy_grants(conn, parent_id: str, child_id: str) -> None:
+    """A part of a merged PDF (`merged_split`) is readable by EXACTLY the roles that read its parent: the same
+    rows, never one more. Rule 5: a part is never wider than the file it came from. A grant written on the
+    parent later reaches its parts by the trigger `trg_merged_part_grants` (db.py), whatever path wrote it."""
+    conn.execute(
+        """INSERT OR IGNORE INTO document_role_access
+               (document_id, role_id, permission, granted_at, granted_by)
+           SELECT ?, role_id, permission, granted_at, granted_by
+           FROM document_role_access WHERE document_id = ?""",
+        (child_id, parent_id),
+    )
+
 
 # --------------------------------------------------------------- the hook
 

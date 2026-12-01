@@ -18,7 +18,7 @@ const me = vi.fn();
 const setRoleBulk = vi.fn();
 const uploadDisciplines = vi.fn();
 const documentRead = vi.fn();
-vi.mock("../../../Uploader", () => ({ uploadOne: (...a: unknown[]) => uploadOne(...a) }));
+vi.mock("../../../uploadOne", () => ({ uploadOne: (...a: unknown[]) => uploadOne(...a) }));
 vi.mock("../../../../api/client", () => ({
   api: {
     uploadDisciplines: (...a: unknown[]) => uploadDisciplines(...a),

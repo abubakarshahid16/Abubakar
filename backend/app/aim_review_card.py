@@ -232,6 +232,32 @@ def value_not_shown(members: list[dict]) -> bool:
     return asks_about_value and not any(place_text(m) for m in members)
 
 
+#: Before each other line's own ask in the "We ask" of one issue raised twice (`joined_ask`).
+ALSO_ASKED = "Also:"
+
+
+def _ask_of(m: dict) -> str:
+    return (m.get("comment") or "").replace(_steps.PAIRED_NOTE, "")
+
+
+def joined_ask(lead: dict, members: list[dict]) -> str:
+    """The "We ask" of one issue raised as a Question and an AI opinion: the lead finding's words, then each other line's own ask that
+    says something else (line order), so the contractor copy loses neither."""
+    asks = [_ask_of(lead)]
+    for m in members:
+        own = _ask_of(m).strip()
+        if m is not lead and own and all(own != a.strip() for a in asks):
+            asks.append(own)
+    return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
+
+
+def _rules_said(first: dict, members: list[dict], lead) -> str:
+    """The rule of a plain comment; a card of several rules names every one, the lead's first (each sub-point's rule kept)."""
+    if lead is None:
+        return rule_says(first)
+    return "; ".join(dict.fromkeys(r for r in map(rule_says, [first, *members]) if r))
+
+
 def card(
     comment: dict,
     members: list[dict],
@@ -240,7 +266,10 @@ def card(
 ) -> dict:
     """The card fields of one comment, from its member points (in line order). `rules`: the wording rules that apply
     (`CARD_RULES` unless the review's sign-off recorded fewer)."""
-    first = members[0]
+    lead = comment.get(
+        "joined_lead"
+    )  # one issue raised as a Question and an AI opinion (`aim_review_merge.joined`)
+    first = next((m for m in members if m["n"] == lead), members[0])
     unshown = (
         RULE_VALUE_NOT_SHOWN in rules and not confirmation and value_not_shown(members)
     )
@@ -251,12 +280,12 @@ def card(
         if unshown
         else min((point_severity(m) for m in members), key=SEVERITIES.index)
     )
-    ask = (first.get("comment") or "").replace(_steps.PAIRED_NOTE, "")
+    ask = _ask_of(first) if lead is None else joined_ask(first, members)
     return {
         "severity": severity,
         "title": title(first),
         "paper_says": paper_says(members) if members else comment.get("quote") or "",
-        "rule_says": rule_says(first),
+        "rule_says": _rules_said(first, members, lead),
         "we_ask": f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask,
         # G2: an unproven stated value is asked as open, on every comment (one place or many); the points keep their own ask
         **({"ask": "open"} if unshown else {}),

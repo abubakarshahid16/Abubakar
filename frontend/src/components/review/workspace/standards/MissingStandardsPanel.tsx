@@ -28,7 +28,7 @@ import { useRef, useState } from "react";
 
 import { api, auth, classification } from "../../../../api/client";
 import { hasAdminCapability } from "../../../Shell";
-import { uploadOne } from "../../../Uploader";
+import { uploadOne } from "../../../uploadOne";
 import { READ_IN_SLOW_MESSAGE, waitUntilReadIn } from "../newReview";
 import { roleSuggestionSwitch } from "../../../../api/roleSuggestion";
 

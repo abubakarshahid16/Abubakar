@@ -30,6 +30,9 @@ export type DocStatus =
   // A person stopped the reading. The file stays stored and can be read again,
   // from where it stopped. Terminal until then, and not searchable.
   | "stopped"
+  // WP008: a merged PDF split into its documents. Kept as the original, not
+  // indexed: each part is its own document. Terminal.
+  | "split_into_parts"
   | "failed";
 
 /** The five roles a document can play in a submittal review.
@@ -174,6 +177,39 @@ export interface DocumentRecord {
   review_status?: DocumentReviewStatus;
   /** When the newest COMPLETE review finished (one that did not stop early); null when there is none. Derived. */
   last_complete_review_at?: string | null;
+  /** WP008: on a merged PDF, its split into parts. Null on every other document. */
+  split?: MergedSplit | null;
+  /** WP008: on a part of a merged PDF, where it sits in the merged file: its page n is the merged file's
+   *  page first_page + n - 1. Absent when the reader may not open the merged file. */
+  part_of?: MergedPartOf | null;
+}
+
+export interface MergedSplit {
+  method: "outline" | "footer";
+  /** read in whole; a person may choose to split it */
+  offer?: boolean;
+  /** this reader may accept the offer: an administrator or the uploader */
+  may_split?: boolean;
+  /** parts the library already holds where a reader of this file may not read them */
+  parts_held_other_access?: number;
+  /** this reader may stop the split under way: an administrator or the person who accepted it */
+  may_withdraw?: boolean;
+  /** why the last split stopped; the file stayed one searchable document */
+  error?: string | null;
+  parts_total: number;
+  parts_done: number;
+  parts_added: number;
+  parts_already_held: number;
+  finished: boolean;
+}
+
+export interface MergedPartOf {
+  parent_id: string;
+  parent_filename: string;
+  first_page: number;
+  last_page: number;
+  method: "outline" | "footer" | "gap";
+  incomplete_note?: string | null;
 }
 
 // ---------- standards library (phase 3A) ----------
@@ -1201,6 +1237,8 @@ export interface WorkerStatus {
   reviewing?: boolean;
   /** uploads waiting now because the review lane holds the local model; 0 when none waits */
   uploads_waiting_for_review?: number;
+  /** WP008: a merged PDF's split under way, parts done of N; null when none */
+  splitting?: { parts_done: number; parts_total: number } | null;
   /** response-safe only; tracebacks go to the local log */
   last_error: ApiError | null;
 }
@@ -2352,6 +2390,8 @@ export interface AskResult extends AnswerResult {
 
 export interface CorpusMetrics {
   documents: number;
+  /** WP008: merged PDFs split into their documents, kept as the original; not in `documents` nor `pages_declared` */
+  merged_files_kept?: number;
   by_status: Partial<Record<DocStatus, number>>;
   /** from the PDF manifest */
   pages_declared: number;

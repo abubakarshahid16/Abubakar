@@ -210,8 +210,11 @@ def _attachments_reading(query_id: str) -> bool:
         return (
             conn.execute(
                 "SELECT 1 FROM query_attachments a JOIN query_messages m ON m.id=a.message_id JOIN documents d ON d.id=a.document_id "
-                f"WHERE m.query_id=? AND d.status NOT IN ({','.join('?' * len(settled))}) LIMIT 1",
-                (query_id, *settled),
+                f"WHERE m.query_id=? AND (d.status NOT IN ({','.join('?' * len(settled))})"
+                # WP008: a bundle already split is read through its parts: still reading while one of them is
+                " OR EXISTS (SELECT 1 FROM merged_pdf_parts p JOIN documents c ON c.id = p.child_id"
+                f" WHERE p.parent_id = d.id AND c.status NOT IN ({','.join('?' * len(settled))}))) LIMIT 1",
+                (query_id, *settled, *settled),
             ).fetchone()
             is not None
         )

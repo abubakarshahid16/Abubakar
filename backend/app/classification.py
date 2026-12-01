@@ -55,7 +55,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import get_args
 
-from . import access, claude_auto_approve
+from . import access, claude_auto_approve, merged_split
 from . import numparse
 from . import schemas
 from . import disciplines as disciplines_mod
@@ -1369,6 +1369,8 @@ def set_role(document_id: str, role: str, *, only_if_unset: bool = False) -> boo
         # idempotent and never raising.
         from . import ingest
         ingest.on_role_changed(document_id)
+        # WP008: the parts of a merged PDF take its role
+        merged_split.pass_role(document_id)
     return changed
 
 
@@ -1550,6 +1552,8 @@ def confirm(document_id: str, *, doc_type: str | None,
     # classification, and it must not be overwritten a moment later.
     if metadata is not None:
         claude_auto_approve.on_upload(document_id)  # #1584: a role can stop qualifying
+        # WP008: the parts of a merged PDF take its role
+        merged_split.pass_role(document_id)
     if metadata is not None and metadata.get("document_role") in (
             "COMPANY_STANDARD", "CONTRACTOR_SUBMITTAL"):
         from . import ingest
