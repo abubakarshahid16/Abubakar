@@ -497,6 +497,83 @@ CREATE TABLE IF NOT EXISTS document_role_access (
 
 CREATE INDEX IF NOT EXISTS idx_dra_role ON document_role_access(role_id, permission);
 
+-- WP008 (owner, 2 Dec 2026): a MERGED PDF (several documents combined into one file) is split into its parts
+-- by the ingest worker (`merged_split`). One plan per stored PDF, decided once: 'single' (read in as before),
+-- 'merged' or 'kept_whole' (a technical-query attachment). Counts and methods only, never page text.
+CREATE TABLE IF NOT EXISTS merged_pdf_plans (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    outcome     TEXT NOT NULL,
+    method      TEXT,
+    parts_total INTEGER NOT NULL DEFAULT 0,
+    facts_json  TEXT,
+    checked_at  TEXT NOT NULL,
+    finished_at TEXT,
+    -- a person accepted the split (an offer, or a plan left unfinished on a file read in meanwhile): who and when
+    accepted_at TEXT,
+    accepted_by TEXT,
+    -- why the last split stopped (an error's kind and counts, never document text); the plan is an offer again
+    error       TEXT
+);
+-- One row per part of a merged PDF. Pages are 1-based and inclusive IN THE PARENT: a child's page n is the
+-- parent's page first_page + n - 1. state: 'planned' -> 'written' (child_id set) or 'duplicate' (already held:
+-- duplicate_of, or duplicate_of_part for an earlier part of the same file). The parent file is never rewritten.
+CREATE TABLE IF NOT EXISTS merged_pdf_parts (
+    parent_id         TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    part_no           INTEGER NOT NULL,
+    first_page        INTEGER NOT NULL,
+    last_page         INTEGER NOT NULL,
+    method            TEXT NOT NULL,
+    title             TEXT NOT NULL,
+    incomplete_note   TEXT,
+    state             TEXT NOT NULL DEFAULT 'planned',
+    child_sha256      TEXT,
+    child_id          TEXT REFERENCES documents(id) ON DELETE SET NULL,
+    duplicate_of      TEXT REFERENCES documents(id) ON DELETE SET NULL,
+    duplicate_of_part INTEGER,
+    duplicate_note    TEXT,
+    -- a held document this part may be a new revision of (at least half its pages the same; read in all the same)
+    revision_of       TEXT REFERENCES documents(id) ON DELETE SET NULL,
+    -- 1: the same file is held where a reader of the merged file may not read it: counted, never named or widened
+    held_other_access INTEGER NOT NULL DEFAULT 0,
+    -- the document role this part was given FROM its parent; a role a person set on the part differs and is kept
+    role_inherited    TEXT,
+    -- why this part could not be made on the last try (an error's kind only); it is tried again on the next accept
+    error             TEXT,
+    done_at           TEXT,
+    PRIMARY KEY (parent_id, part_no)
+);
+CREATE INDEX IF NOT EXISTS idx_merged_parts_child ON merged_pdf_parts(child_id);
+-- A part of a merged PDF reads EXACTLY like the file it came from (rule 5), whatever path writes or removes a grant.
+-- `trg_merged_part_grants`: a grant written on the merged file after its parts exist (the upload route grants right
+-- after the upload; the split may already have run) reaches its parts. `trg_merged_part_revokes`: a grant removed from
+-- the merged file is removed from its parts too. Only parts this file wrote (state 'written', child_id), never a held
+-- document it duplicates. Two levels (a part's own parts, when a part was split again), spelled out because SQLite
+-- allows no WITH inside a trigger and `recursive_triggers` is off here (a trigger's own writes do not fire it again;
+-- with it on, the same rows are reached twice and INSERT OR IGNORE / DELETE make that harmless).
+-- DELETING THE MERGED FILE ITSELF: its grant rows go by the cascade while its documents row is already gone, so the
+-- revoke trigger's WHEN does not hold and the parts KEEP their grants; they stay readable by the same roles.
+CREATE TRIGGER IF NOT EXISTS trg_merged_part_grants AFTER INSERT ON document_role_access
+BEGIN
+    INSERT OR IGNORE INTO document_role_access (document_id, role_id, permission, granted_at, granted_by)
+    SELECT kid, NEW.role_id, NEW.permission, NEW.granted_at, NEW.granted_by FROM (
+        SELECT p.child_id AS kid FROM merged_pdf_parts p
+        WHERE p.parent_id = NEW.document_id AND p.state = 'written' AND p.child_id IS NOT NULL
+        UNION SELECT q.child_id FROM merged_pdf_parts p JOIN merged_pdf_parts q ON q.parent_id = p.child_id
+        WHERE p.parent_id = NEW.document_id AND p.state = 'written' AND q.state = 'written'
+          AND q.child_id IS NOT NULL);
+END;
+CREATE TRIGGER IF NOT EXISTS trg_merged_part_revokes AFTER DELETE ON document_role_access
+WHEN EXISTS (SELECT 1 FROM documents WHERE id = OLD.document_id)
+BEGIN
+    DELETE FROM document_role_access
+    WHERE role_id = OLD.role_id AND permission = OLD.permission AND document_id IN (
+        SELECT p.child_id FROM merged_pdf_parts p
+        WHERE p.parent_id = OLD.document_id AND p.state = 'written' AND p.child_id IS NOT NULL
+        UNION SELECT q.child_id FROM merged_pdf_parts p JOIN merged_pdf_parts q ON q.parent_id = p.child_id
+        WHERE p.parent_id = OLD.document_id AND p.state = 'written' AND q.state = 'written'
+          AND q.child_id IS NOT NULL);
+END;
+
 -- #620: an administrator's confirmation that a Company standard uploaded by a
 -- non-admin may be used by reviews (`company_standard_confirm`). One row per
 -- document; the confirmer's name is kept as at the time, like audit_events.

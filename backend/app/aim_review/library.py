@@ -20,6 +20,8 @@ from collections import Counter, defaultdict
 from functools import lru_cache
 from pathlib import Path
 
+from app import merged_state
+
 # The six reasons a book is on the plan's list, and the list's size: one home, the package (`app.aim_review`).
 from . import MAX_BOOKS as MAX_CANDIDATES
 from . import WHY_CITED, WHY_GOVERNS, WHY_LAST, WHY_METHOD, WHY_RULES, WHY_SAVED, faults
@@ -34,7 +36,6 @@ from .citations import (  # noqa: F401 - one home of citation matching: citation
 from .updates import second_sql
 
 log = logging.getLogger(__name__)
-
 REF = Path(__file__).resolve().parents[1] / "reference"
 
 #: The method's paper kinds -> the library's rule kind labels (`rule_label.paper_kind`). A specification states what a contractor
@@ -143,9 +144,7 @@ def library(
     conn, *, exclude: frozenset[str] = frozenset(), within: frozenset[str] | None = None
 ) -> list[dict]:
     """Every held document that can serve as a book: not a contractor submittal, not in `exclude`; with `within`, only those."""
-    from app.technical_queries import unfiled_attachment_ids
-
-    exclude = exclude | unfiled_attachment_ids(conn)  # an unfiled attachment: no book
+    exclude = exclude | merged_state.never_books(conn)  # attachments, split files
     rows = conn.execute(
         """SELECT d.id AS id, d.filename AS filename, d.page_count AS page_count, c.document_number AS document_number,
                   c.document_role AS document_role, c.discipline_canonical AS committee, c.title AS title
@@ -474,6 +473,7 @@ def rule_pool(
     if not where:
         return []
     sql += " WHERE sr.superseded_at IS NULL AND (" + " OR ".join(where) + ")"
+    sql += merged_state.not_kept_apart(conn, "sr.standard_document_id")  # WP008
     if within is not None:
         sql += f" AND sr.standard_document_id IN ({','.join('?' for _ in within)})"
         args += sorted(within)

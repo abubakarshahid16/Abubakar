@@ -23,6 +23,9 @@ from .. import (
     access,
     document_refs,
     errors,
+    merged_split,
+    merged_state,
+    merged_view,
     orphan_guard,
     reading_state,
     schemas,
@@ -293,9 +296,11 @@ def list_documents(request: Request, response: Response,
     # A document with no classification row gets the same empty record the
     # single route returns.
     classifications = classification_mod.of_documents(page_ids)
+    # WP008: a merged PDF's split, a part's place in it
+    merged = merged_view.fields_for(page_ids, scope)
     out = []
     for row in rows:
-        doc = upload_mod.to_api(row)
+        doc = upload_mod.to_api(row) | merged.get(row["id"], {})
         doc["classification"] = {
             **(classifications.get(row["id"]) or classification_mod.empty_record(row["id"])),
             "document_id": row["id"]}
@@ -418,11 +423,127 @@ def get_document(document_id: str, request: Request,
     row = connect().execute(
         "SELECT * FROM documents WHERE id = ?", (document_id,)
     ).fetchone()
-    doc = upload_mod.to_api(row)
+    merged = merged_view.fields_for([document_id], scope)[document_id]
+    doc = upload_mod.to_api(row) | merged
     # FTU-1: the list's own derivation, never the schema's default "not_reviewed" for every paper
     doc["review_status"] = review_statuses([document_id])[document_id]
     doc["last_complete_review_at"] = last_complete_reviews([document_id]).get(document_id)
     return doc
+
+
+def _refuse_split(doc) -> None:
+    """WP008: a merged file split into its documents is kept as the original and never read in itself; its
+    documents are. Reading it again would index every page twice."""
+    if doc["status"] == "split_into_parts" or merged_split.unfinished(doc["id"]):
+        raise HTTPException(
+            status_code=409,
+            detail=errors.safe_error(
+                errors.INVALID_PARAMETER,
+                "this file was split into separate documents; read those in instead",
+            ),
+        )
+
+
+@router.post(
+    "/api/documents/{document_id}/split",
+    response_model=schemas.SplitAccepted,
+    responses={
+        **schemas.ERRORS_401,
+        403: {
+            "model": schemas.ErrorEnvelope,
+            "description": "Only an administrator or the person who uploaded it may split it",
+        },
+        **schemas.ERRORS_404,
+        **schemas.ERRORS_409,
+        **schemas.ERRORS_422,
+    },
+)
+def split_document(
+    document_id: str,
+    request: Request,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """WP008: accept the offer to split a file that looks like several documents put together. An administrator or
+    the uploader; the worker splits it the same way as an automatic split. Nothing is deleted."""
+    reject_unknown_params(request, set())
+    _require_identity_to_write(scope)
+    require_document(document_id, scope)
+    if not merged_view.may_split(connect(), document_id, scope):
+        raise HTTPException(
+            status_code=403,
+            detail=errors.safe_error(
+                errors.INVALID_PARAMETER,
+                "only an administrator or the person who uploaded it may split this file",
+            ),
+        )
+    try:
+        total = merged_split.accept_offer(document_id, scope.user_id)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=errors.safe_error(errors.INVALID_PARAMETER, str(exc)),
+        ) from exc
+    return {"document_id": document_id, "parts_total": total}
+
+
+@router.post(
+    "/api/documents/{document_id}/split/withdraw",
+    response_model=schemas.SplitAccepted,
+    responses={
+        **schemas.ERRORS_401,
+        403: {
+            "model": schemas.ErrorEnvelope,
+            "description": "Only an administrator or the person who accepted it may stop the split",
+        },
+        **schemas.ERRORS_404,
+        **schemas.ERRORS_409,
+        **schemas.ERRORS_422,
+    },
+)
+def withdraw_split(
+    document_id: str,
+    request: Request,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """WP008: stop an accepted split that has not finished. The file stays one searchable document; the documents
+    already split off stay in the library."""
+    reject_unknown_params(request, set())
+    _require_identity_to_write(scope)
+    require_document(document_id, scope)
+    conn = connect()
+    plan = merged_state.plan_row(conn, document_id)
+    if plan is None or not merged_view.may_withdraw(plan, scope):
+        raise HTTPException(
+            status_code=403,
+            detail=errors.safe_error(
+                errors.INVALID_PARAMETER,
+                "only an administrator or the person who accepted it may stop this split",
+            ),
+        )
+    try:
+        merged_state.withdraw(conn, document_id)
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=errors.safe_error(errors.INVALID_PARAMETER, str(exc)),
+        ) from exc
+    return {"document_id": document_id, "parts_total": plan["parts_total"]}
+
+
+@router.get(
+    "/api/documents/{document_id}/parts",
+    response_model=list[schemas.MergedPart],
+    responses={**schemas.ERRORS_404, **schemas.ERRORS_422},
+)
+def merged_parts(
+    document_id: str,
+    request: Request,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """WP008: the parts a merged PDF was split into, in page order; empty for any other document."""
+    reject_unknown_params(request, set())
+    require_document(document_id, scope)
+    return merged_view.parts(document_id, scope)
 
 
 @router.post("/api/documents/{document_id}/extract", response_model=schemas.ExtractResult,
@@ -432,7 +553,7 @@ def extract(document_id: str,
     _admin: dict | None = Depends(admin_mod.current_admin),
 ):
     """Extract pages in batches. Resumes from the last completed batch."""
-    require_document(document_id, scope)
+    _refuse_split(require_document(document_id, scope))
     return extract_mod.extract_document(document_id)
 
 
@@ -451,7 +572,7 @@ def chunk(document_id: str, force: bool = Query(False),
     requirement rows review findings cite is refused (409) unless
     acknowledge_orphaned_findings=true.
     """
-    require_document(document_id, scope)
+    _refuse_split(require_document(document_id, scope))
     return chunk_mod.chunk_document(
         document_id, force=force,
         acknowledge_orphaned_findings=acknowledge_orphaned_findings)
@@ -464,7 +585,7 @@ def embed(document_id: str,
     _admin: dict | None = Depends(admin_mod.current_admin),
 ):
     """Embed any retrievable chunks that do not yet have a vector."""
-    require_document(document_id, scope)
+    _refuse_split(require_document(document_id, scope))
     worker = ingest_mod.get_worker()
     embedded = worker.embed_pending(document_id)
     worker._finish_if_embedded(document_id)
@@ -489,7 +610,7 @@ def index_keyword(document_id: str,
     _admin: dict | None = Depends(admin_mod.current_admin),
 ):
     """Build the keyword index for one document. Needs no vectors."""
-    require_document(document_id, scope)
+    _refuse_split(require_document(document_id, scope))
     return keyword_mod.index_document(document_id)
 
 

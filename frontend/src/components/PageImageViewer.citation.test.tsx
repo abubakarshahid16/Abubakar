@@ -90,4 +90,16 @@ describe("citation to page", () => {
     const img = await screen.findByAltText(/Page 214 of specification.pdf/i);
     expect(img.getAttribute("src")).toBe("blob:page");
   });
+
+  it("says where a page of a document split from a combined file sits in that file (WP008)", async () => {
+    const part = { ...doc, part_of: { parent_id: "doc_9", parent_filename: "bundle.pdf", first_page: 1585, last_page: 1600, method: "outline" as const } };
+    render(<PageImageViewer doc={part} initialPage={3} onClose={() => {}} />);
+    expect(await screen.findByTestId("merged-page")).toHaveTextContent("This is page 1,587 of the combined file bundle.pdf.");
+  });
+
+  it("says nothing of the kind on an ordinary document", async () => {
+    render(<PageImageViewer doc={doc} initialPage={3} onClose={() => {}} />);
+    await waitFor(() => expect(imageRequests.length).toBeGreaterThan(0));
+    expect(screen.queryByTestId("merged-page")).toBeNull();
+  });
 });

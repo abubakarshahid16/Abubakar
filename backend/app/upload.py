@@ -376,9 +376,14 @@ def find_by_hash(sha256: str) -> sqlite3.Row | None:
     ).fetchone()
 
 
-def ingest(src: BinaryIO, raw_filename: str, *,
-           priority: int = job_queue.PRIORITY_INTERACTIVE,
-           ) -> tuple[sqlite3.Row, str | None, str | None]:
+def ingest(
+    src: BinaryIO,
+    raw_filename: str,
+    *,
+    priority: int = job_queue.PRIORITY_INTERACTIVE,
+    split_merged: bool = True,
+    split_part: tuple[str, int] | None = None,
+) -> tuple[sqlite3.Row, str | None, str | None]:
     """Stream, validate, hash, dedupe, store, record.
 
     Returns (document_row, job_id, duplicate_of).
@@ -498,14 +503,12 @@ def ingest(src: BinaryIO, raw_filename: str, *,
                        VALUES (?, ?, 'extract', 'running', ?, ?, ?)""",
                     (job_id, doc_id, now, now, priority),
                 )
+            _merged_pdf(conn, doc_id, sha256, split_merged, split_part)  # WP008
     except sqlite3.IntegrityError:
-        # #479: TWO UPLOADS OF THE SAME FILE AT THE SAME MOMENT both passed
-        # `find_by_hash` above; this one lost the race to `sha256 UNIQUE`.
-        # It is a duplicate, and gets the answer a duplicate uploaded a
-        # moment later gets - not a 500. The stored file is the winner's:
-        # storage is content-addressed, so it holds these same bytes. Any
-        # other constraint (no row with this hash) is not a duplicate and
-        # still raises.
+        # #479: TWO UPLOADS OF THE SAME FILE AT THE SAME MOMENT both passed `find_by_hash` above; this one
+        # lost the race to `sha256 UNIQUE`. It is a duplicate, and gets the answer a duplicate uploaded a
+        # moment later gets - not a 500. The stored file is the winner's: storage is content-addressed, so
+        # it holds these same bytes. Any other constraint (no row with this hash) is not a duplicate and still raises.
         existing = find_by_hash(sha256)
         if existing is None:
             raise
@@ -526,6 +529,20 @@ def ingest(src: BinaryIO, raw_filename: str, *,
 
     correspondence_store.on_upload(doc_id, filename)  # a held-out number is out of search before any page is indexed
     return row, (job_id if indexed else None), None
+
+
+def _merged_pdf(conn, doc_id: str, sha256: str, split_merged: bool, split_part) -> None:
+    """WP008, inside the transaction that writes the row. `split_merged=False`: read in whole, never split (a
+    technical-query attachment is read as it was sent). `split_part`: this row is that part of a merged PDF, linked
+    with its parent's grants now, or the whole insert is rolled back (`merged_split.link_child`)."""
+    from . import merged_split
+
+    if not split_merged:
+        merged_split.keep_whole(
+            conn, doc_id, "a technical-query attachment is read as it was sent"
+        )
+    if split_part is not None:
+        merged_split.link_child(conn, split_part, doc_id, sha256)
 
 
 def _refuse_unread_office(temp_path: Path) -> None:

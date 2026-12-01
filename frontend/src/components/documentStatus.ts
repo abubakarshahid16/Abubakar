@@ -25,6 +25,16 @@ export interface StatusPresentation {
 const nf = new Intl.NumberFormat("en-GB");
 
 export function presentStatus(doc: DocumentRecord): StatusPresentation {
+  // WP008: a combined file being split into its documents is never shown as "ready": it still answers searches
+  // until its documents are read in, so search has no gap, and the screen says what is happening to it.
+  const split = doc.split;
+  if (split && !split.finished && !split.offer && doc.status !== "split_into_parts") {
+    return {
+      label: `splitting into ${nf.format(split.parts_total)} documents (${nf.format(split.parts_done)} of ${nf.format(split.parts_total)} done)`,
+      tone: "progress",
+      answerable: doc.status === "ready" || doc.status === "partially_searchable",
+    };
+  }
   switch (doc.status) {
     case "queued":
       return { label: "queued", tone: "neutral", answerable: false };
@@ -72,6 +82,13 @@ export function presentStatus(doc: DocumentRecord): StatusPresentation {
       // Finished, but nothing can be searched. Calling this a success would
       // tell an operator the document is usable when it answers nothing.
       return { label: "no searchable content", tone: "warning", answerable: false };
+    case "split_into_parts":
+      // WP008: a combined file, split into its documents. Nothing went wrong; each document is read in on its own.
+      return {
+        label: doc.split ? `split into ${nf.format(doc.split.parts_total)} documents` : "split into documents",
+        tone: "neutral",
+        answerable: false,
+      };
     case "failed":
       return { label: "failed", tone: "danger", answerable: false };
     default:

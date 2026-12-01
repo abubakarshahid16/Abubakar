@@ -92,7 +92,8 @@ def test_the_mailbox_import_reads_a_word_attachment_but_not_a_picture(monkeypatc
     class Stop(Exception):
         pass
 
-    def ingest(stream, filename):
+    # split_merged=False: an attachment is read as sent (WP008)
+    def ingest(stream, filename, **_kw):
         ingested.append(filename)
         raise Stop  # stop right after the hand-over: what matters is which files reach the library
 

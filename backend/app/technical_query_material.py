@@ -16,7 +16,7 @@ Nothing is written here; ids and counts only would ever be logged.
 
 from __future__ import annotations
 
-from . import part_search
+from . import merged_view, part_search
 
 #: The most characters of material one draft carries, and of it the most the e-mails may take (a long quoted thread never pushes
 #: the attachments out). A cut is always marked, never silent.
@@ -96,10 +96,13 @@ def _blocked(conn, doc: str) -> bool:
 
 
 def _attachment(conn, doc: str, n: int, media_type: str) -> str:
+    # WP008: a bundle already split into its documents is read through its parts
     pages = conn.execute(
         "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
         (doc,),
-    ).fetchall()
+    ).fetchall() or merged_view.pages_through_parts(
+        conn, doc, lambda part: not _blocked(conn, part)
+    )
     body = "\n".join(
         f"[page {p[0]}] {str(p[1] or '').strip()}"
         for p in pages
