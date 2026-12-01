@@ -317,13 +317,15 @@ def test_footer_restarts_are_read_in_whole_and_split_only_when_a_person_accepts(
         row["status"] in states.ANSWERABLE_STATES and row["chunk_count"] > 0
     )  # read in whole, as before
     parts = _parts(parent)
-    assert [(p["method"], p["title"], p["state"]) for p in parts] == [
-        ("footer", "scan bundle - pages 1-2.pdf", "planned"),
-        ("gap", "scan bundle - pages 3-4.pdf", "planned"),
-        ("footer", "scan bundle - pages 5-6.pdf", "planned"),
-        ("footer", "scan bundle - pages 7-8.pdf", "planned"),
-        ("footer", "scan bundle - pages 9-11.pdf", "planned"),
-    ]
+    assert [
+        (p["method"], p["first_page"], p["last_page"], p["state"]) for p in parts
+    ] == [
+        ("footer", 1, 2, "planned"),
+        ("gap", 3, 4, "planned"),
+        ("footer", 5, 6, "planned"),
+        ("footer", 7, 8, "planned"),
+        ("footer", 9, 11, "planned"),
+    ]  # names: test_wp008_names
     assert parts[-1]["incomplete_note"] == "3 of 30 pages present"
     chunks_before = row["chunk_count"]
     with TestClient(app) as client:

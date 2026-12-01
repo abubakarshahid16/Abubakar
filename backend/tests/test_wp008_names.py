@@ -1,0 +1,133 @@
+"""WP008, owner 2 Dec 2026: each document split off a merged PDF is named from its OWN first page (number, revision,
+title), read with the app's general title-block readers; a file-name bookmark wins; where nothing can be read the
+name is "Part N - merged pages X-Y". Invented PDFs and words only.
+"""
+
+from __future__ import annotations
+
+import pymupdf
+import pytest
+
+from app import db, merged_names, merged_split
+from app.config import settings
+from app.ingest import IngestionWorker
+from tests.test_wp008_merged_split import _parts, _upload
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "db_path", tmp_path / "t.sqlite")
+    db.reset_connection()
+    db.init_db()
+    yield tmp_path
+    db.reset_connection()
+
+
+def _page(doc, lines: list[str]) -> None:
+    page = doc.new_page()
+    for row, line in enumerate(lines):
+        page.insert_text((72, 80 + 16 * row), line)
+
+
+def _bundle(first_pages: list[list[str]], toc_titles: list[str] | None = None) -> bytes:
+    """One two-page document per entry; its first page holds the given lines, its second a footer only."""
+    doc = pymupdf.open()
+    for lines in first_pages:
+        _page(doc, [*lines, "Page 1 of 2"])
+        _page(doc, ["Page 2 of 2"])
+    toc = [[1, title, 1 + 2 * i] for i, title in enumerate(toc_titles or [])]
+    if toc:
+        doc.set_toc(toc)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_a_page_names_itself_by_number_revision_and_title():
+    text = (
+        "Doc. No.: AB-1234-XY\nRev. 3\nTitle: Cooling Water Pump Datasheet\nPage 1 of 2"
+    )
+    assert (
+        merged_names.from_page(text)
+        == "AB-1234-XY Rev 3 - Cooling Water Pump Datasheet.pdf"
+    )
+    assert (
+        merged_names.from_page("Inspection And Test Plan\nPage 1 of 4")
+        == "Inspection And Test Plan.pdf"
+    )
+    assert merged_names.from_page("Page 1 of 3") is None  # a footer is never a name
+    assert merged_names.from_page("Rev. 2") is None  # a revision alone names nothing
+    assert merged_names.from_page("") is None
+
+
+def test_names_are_short_safe_and_never_the_same_twice():
+    long_title = "Title: " + " ".join(["Pressure"] * 60)
+    name = merged_names.from_page(long_title)
+    assert len(name) <= merged_names.MAX_CHARS and name.endswith(".pdf")
+    assert (
+        merged_names.from_page("Title: Pump / Motor: Data <Sheet>")
+        == "Pump Motor Data Sheet.pdf"
+    )
+    assert merged_names.unique(["A.pdf", "B.pdf", "a.pdf", "A.pdf"]) == [
+        "A.pdf",
+        "B.pdf",
+        "a - 2.pdf",
+        "A - 3.pdf",
+    ]
+
+
+def test_each_part_is_named_from_its_own_first_page_or_falls_back(home):
+    pages = [
+        ["Doc. No.: AB-1234-XY", "Rev. 3", "Title: Cooling Water Pump Datasheet"],
+        ["Inspection And Test Plan"],
+        [],  # blank: falls back
+        [
+            "Doc. No.: AB-1234-XY",
+            "Rev. 3",
+            "Title: Cooling Water Pump Datasheet",
+        ],  # the same name again
+        ["Method Statement For Hydrotest"],
+    ]
+    parent = _upload(_bundle(pages), "bundle.pdf")
+    IngestionWorker().process(parent)  # footer restarts: an offer, named now
+    assert [p["title"] for p in _parts(parent)] == [
+        "AB-1234-XY Rev 3 - Cooling Water Pump Datasheet.pdf",
+        "Inspection And Test Plan.pdf",
+        "Part 3 - merged pages 5-6.pdf",
+        "AB-1234-XY Rev 3 - Cooling Water Pump Datasheet - 2.pdf",
+        "Method Statement For Hydrotest.pdf",
+    ]
+
+
+def test_a_file_name_bookmark_wins(home):
+    pages = [["Title: Something Else Entirely"], ["Inspection And Test Plan"]]
+    parent = _upload(_bundle(pages, ["first.pdf", "second.docx"]), "bundle.pdf")
+    IngestionWorker().process(parent)
+    assert [p["title"] for p in _parts(parent)] == ["first.pdf", "second.docx"]
+
+
+def test_a_scanned_first_page_is_named_from_its_recognised_text_when_the_split_is_accepted(
+    home,
+):
+    pages = [
+        ["Inspection And Test Plan"],
+        [],
+        ["Method Statement For Hydrotest"],
+        ["Quality Plan"],
+        ["Weld Map"],
+    ]
+    parent = _upload(_bundle(pages), "bundle.pdf")
+    IngestionWorker().process(parent)
+    assert _parts(parent)[1]["title"] == "Part 2 - merged pages 3-4.pdf"
+    with db.connect() as conn:  # the app recognised the picture-only page meanwhile
+        conn.execute(
+            "INSERT OR REPLACE INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi,"
+            " box_count, seconds, recognised_at, batch_no)"
+            " VALUES (?, 3, 'Painting Procedure For Tanks', 28, 'test', 'test', 200, 1, 0.1, 'x', 0)",
+            (parent,),
+        )
+    merged_split.accept_offer(parent)
+    IngestionWorker().process(parent)
+    assert _parts(parent)[1]["title"] == "Painting Procedure For Tanks.pdf"

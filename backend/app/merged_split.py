@@ -49,6 +49,7 @@ from . import (
     job_queue,
     merged_dedupe,
     merged_detect,
+    merged_names,
     merged_state,
     pdf_guard,
     states,
@@ -134,10 +135,16 @@ def wanted(row) -> bool:
 # ------------------------------------------------------------------------------------------------ detect
 
 
-def scan(path: str, beat: _Beat = lambda: None) -> tuple[list, list, list]:
-    """The outline, each page's "Page N of M" marks and each page's text key. No page text is kept."""
+#: The top of a page kept while scanning, to name a part from its own first page (`merged_names`).
+HEAD_CHARS = 1500
+
+
+def scan(path: str, beat: _Beat = lambda: None) -> tuple[list, list, list, list]:
+    """The outline, each page's "Page N of M" marks, each page's text key and the top of each page (to name a part
+    that starts there). Nothing else of the page text is kept."""
     marks: list[list[tuple[int, int]]] = []
     keys: list[bytes | None] = []
+    heads: list[str] = []
     with pdf_guard.opened(path) as pdf:
         with pdf_guard.held():
             toc = pdf.get_toc(simple=True)
@@ -151,8 +158,9 @@ def scan(path: str, beat: _Beat = lambda: None) -> tuple[list, list, list]:
             for text in texts:
                 marks.append(merged_detect.footer_marks(text))
                 keys.append(merged_dedupe.page_key(text))
+                heads.append(text[:HEAD_CHARS])
             beat()
-    return toc, marks, keys
+    return toc, marks, keys, heads
 
 
 def _is_query_attachment(conn, document_id: str) -> bool:
@@ -183,14 +191,26 @@ def _library_comparable(conn, document_id: str) -> bool:
     )
 
 
-def part_name(part: merged_detect.Part, parent_name: str) -> str:
-    """The bookmark's file name when it is one, else "<parent name> - pages a-b"."""
-    if part.title and merged_detect.FILE_NAME.search(part.title):
-        return part.title
-    return f"{Path(parent_name).stem} - pages {part.first_page}-{part.last_page}.pdf"
+def part_names(parts, heads: list[str]) -> list[str]:
+    """Each part's name: its bookmark when that is a file name, else what its own first page says it is
+    (`merged_names.from_page`), else "Part N, merged pages X-Y". Never the same name twice."""
+    names = []
+    for number, part in enumerate(parts, start=1):
+        if part.title and merged_detect.FILE_NAME.search(part.title):
+            names.append(part.title)
+            continue
+        head = heads[part.first_page - 1] if part.first_page - 1 < len(heads) else ""
+        names.append(
+            merged_names.from_page(head)
+            or merged_names.fallback(number, part.first_page, part.last_page)
+        )
+    return merged_names.unique(names)
 
 
-def _record(conn, row, decided: merged_detect.Plan, facts: dict) -> str:
+def _record(
+    conn, row, decided: merged_detect.Plan, facts: dict, heads: list[str]
+) -> str:
+    names = part_names(decided.parts, heads)
     outcome = SINGLE if not decided.merged else MERGED if decided.automatic else OFFER
     with conn:
         conn.execute(
@@ -199,12 +219,14 @@ def _record(conn, row, decided: merged_detect.Plan, facts: dict) -> str:
             (row["id"], outcome, decided.method, len(decided.parts), json.dumps(facts), _now(),
              _now() if outcome == SINGLE else None),
         )  # fmt: skip
-        for number, part in enumerate(decided.parts, start=1):
+        for number, (part, name) in enumerate(
+            zip(decided.parts, names, strict=True), start=1
+        ):
             conn.execute(
                 "INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title,"
                 " incomplete_note) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (row["id"], number, part.first_page, part.last_page, part.method,
-                 part_name(part, row["filename"]), part.incomplete),
+                 name, part.incomplete),
             )  # fmt: skip
     return outcome
 
@@ -226,10 +248,10 @@ def _decide(conn, row, beat: _Beat) -> bool:
             )
         return False
     started = time.monotonic()
-    toc, marks, keys = scan(stored_paths.local(row["stored_path"]), beat)
+    toc, marks, keys, heads = scan(stored_paths.local(row["stored_path"]), beat)
     decided = merged_detect.plan(toc, marks)
     facts = {**decided.facts, "seconds": round(time.monotonic() - started, 1)}
-    outcome = _record(conn, row, decided, facts)
+    outcome = _record(conn, row, decided, facts, heads)
     log.info(
         "merged pdf check: %s parts=%d outcome=%s",
         row["id"],
@@ -449,10 +471,10 @@ def _carry_out(conn, row, beat: _Beat, stopping: Callable[[], bool]) -> dict:
     if not json.loads(_plan_row(conn, row["id"])["facts_json"] or "{}").get(
         "duplicates_checked"
     ):
-        _, _, keys = scan(
-            stored_paths.local(row["stored_path"]), beat
-        )  # an accepted offer: checked now
+        # an accepted offer: checked now, and named again from what the app has read of its pages meanwhile
+        _, _, keys, _ = scan(stored_paths.local(row["stored_path"]), beat)
         _mark_duplicates(conn, row["id"], keys, beat)
+        _rename_from_read_pages(conn, row["id"])
     _mark_checked(conn, row["id"])
     parts = conn.execute(
         "SELECT * FROM merged_pdf_parts WHERE parent_id = ? ORDER BY part_no",
@@ -535,6 +557,37 @@ def _stopped(conn, parent_id: str, error: str) -> dict:
     log.warning("merged pdf split stopped for %s: %s", parent_id, error)
     merged_state.give_up(conn, parent_id, error)
     return {"merged": False, "error": error}
+
+
+def _rename_from_read_pages(conn, parent_id: str) -> None:
+    """A part still named "Part N - merged pages X-Y" is named from the text the app read of its first page since:
+    the page text, or where that names nothing, the text recognised from its picture (`page_ocr`)."""
+    parts = conn.execute(
+        "SELECT part_no, first_page, title, state FROM merged_pdf_parts WHERE parent_id = ? ORDER BY part_no",
+        (parent_id,),
+    ).fetchall()
+    names = []
+    for part in parts:
+        name = part["title"]
+        if part["state"] == PLANNED and merged_names.is_fallback(name):
+            texts = conn.execute(
+                "SELECT p.text, o.text FROM pages p LEFT JOIN page_ocr o"
+                " ON o.document_id = p.document_id AND o.page_no = p.page_no"
+                " WHERE p.document_id = ? AND p.page_no = ?",
+                (parent_id, part["first_page"]),
+            ).fetchone()
+            for text in texts or ():
+                name = merged_names.from_page(text) or name
+                if not merged_names.is_fallback(name):
+                    break
+        names.append(name)
+    with conn:
+        for part, name in zip(parts, merged_names.unique(names), strict=True):
+            if name != part["title"]:
+                conn.execute(
+                    "UPDATE merged_pdf_parts SET title = ? WHERE parent_id = ? AND part_no = ?",
+                    (name, parent_id, part["part_no"]),
+                )
 
 
 def _mark_checked(conn, parent_id: str) -> None:
