@@ -390,9 +390,7 @@ _ACTION_BY = re.compile(
 )
 
 
-_DONE = re.compile(
-    r"\b(?:shall|will|must|should|is|are|was|were|be|been)\b", re.IGNORECASE
-)
+_DONE = re.compile(r"\b(?:shall|must|should|is|are|was|were|been)\b", re.IGNORECASE)
 
 
 def value_left_open(quote: str | None) -> bool:

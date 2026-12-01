@@ -635,3 +635,30 @@ def test_a_long_step_is_answered_only_after_every_part_was_handed_over(tmp_path)
         root / "answers" / "0001.json"
     ).exists()
     assert json.loads(got[7]["result"]["content"][0]["text"])["taken"] is True
+
+
+def test_only_the_exact_id_of_a_waiting_step_is_answered(tmp_path):
+    """Another letter case of the id skipped the every-part check on a disk that ignores case (the fresh reviewer, 1 Dec 2026)."""
+    import sqlite3
+
+    root = tmp_path / "mcp_host"
+    db = sqlite3.connect(tmp_path / "rag_intelligence.sqlite")
+    db.execute(
+        "CREATE TABLE jobs (review_run_id TEXT, document_id TEXT, stage TEXT, state TEXT)"
+    )
+    db.execute("INSERT INTO jobs VALUES ('r1', 'doc_x', 'aim_review', 'running')")
+    db.commit()
+    db.close()
+    long_text = "".join(
+        f"Invented line {i:05d} of the rule text.\n" for i in range(1500)
+    )
+    host_model._write_atomic(root / "requests" / "0001-ab12cd.json", {"id": "0001-ab12cd", "run_id": "r1", "step": "aim_checklist",
+                             "instructions": "", "material": long_text, "question": "JSON."})  # fmt: skip
+    got = _rpc(
+        tmp_path,
+        _call(
+            1, "review_submit_answer", request_id="0001-AB12CD", answer={"items": []}
+        ),
+    )
+    assert got[0]["result"]["isError"] is True
+    assert not (root / "answers").exists() or not list((root / "answers").glob("*"))

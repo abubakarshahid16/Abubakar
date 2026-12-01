@@ -283,18 +283,23 @@ class Server:
             else json.dumps(answer, ensure_ascii=False)
         )
         self._sweep()
-        if str(request_id) in QUEUE.pending(self.root):
-            # a long step is answered only after every part was handed over: a part nobody read is never "not stated"
-            n = len(_parts(_step_text(QUEUE._read(self.root / "requests" / f"{request_id}.json"))))  # fmt: skip
-            unread = (
-                sorted(set(range(1, n + 1)) - self._served.get(str(request_id), set()))
-                if n > 1
-                else []
+        if str(request_id) not in QUEUE.pending(
+            self.root
+        ):  # the exact id of a waiting step, nothing else (not another letter case)
+            raise Refused(
+                "no step with this request_id is waiting (it was answered, it timed out, or the id is wrong)"
             )
-            if unread:
-                raise Refused(
-                    f"read every part of this step first with review_step_part: not read yet: {unread}"
-                )
+        # a long step is answered only after every part was handed over: a part nobody read is never "not stated"
+        n = len(_parts(_step_text(QUEUE._read(self.root / "requests" / f"{request_id}.json"))))  # fmt: skip
+        unread = (
+            sorted(set(range(1, n + 1)) - self._served.get(str(request_id), set()))
+            if n > 1
+            else []
+        )
+        if unread:
+            raise Refused(
+                f"read every part of this step first with review_step_part: not read yet: {unread}"
+            )
         self._served.pop(str(request_id), None)
         if not QUEUE.submit_answer(self.root, request_id, text, model):
             raise Refused(

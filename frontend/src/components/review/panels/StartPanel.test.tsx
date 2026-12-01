@@ -13,6 +13,11 @@ vi.mock("../../../api/reviewPlan", () => ({
   reviewPlan: { plan: (...a: unknown[]) => plan(...a) },
 }));
 
+const connection = vi.fn();
+vi.mock("../../../api/claudeConnection", () => ({
+  claudeConnection: { get: () => connection(), connect: vi.fn(), disconnect: vi.fn() },
+}));
+
 const claudePlan = {
   choice: "automatic",
   parts: [],
@@ -35,6 +40,8 @@ const localPlan = {
 };
 
 beforeEach(() => {
+  connection.mockReset();
+  connection.mockResolvedValue({ ok: false, status: 0, message: "not asked in this test" });
   plan.mockReset();
   plan.mockImplementation(async (_id: string, engine: string) => ({ ok: true, data: engine === "local" ? localPlan : claudePlan }));
 });
@@ -163,5 +170,19 @@ describe("StartPanel", () => {
     await screen.findByText("Text leaves this Mac: yes");
     await userEvent.click(screen.getByRole("radio", { name: "Claude" }));
     expect(await screen.findByText(/Treat every line as a draft\. Internal copy only\./)).toBeInTheDocument();
+  });
+});
+
+describe("Claude on this computer, on the pre-start panel", () => {
+  const on = { ok: true, data: { enabled: true, connected: false, state: "disconnected", words: "Claude is disconnected. Press Connect Claude.", since: null } };
+
+  it("says whether Claude is connected when the plan sends text, and nothing for Local only", async () => {
+    connection.mockResolvedValue(on);
+    panel();
+    expect(await screen.findByText("Claude is disconnected. Press Connect Claude.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect Claude" })).toBeTruthy();
+    await userEvent.click(screen.getByLabelText("Local only"));
+    await screen.findByText("Text leaves this Mac: no");
+    expect(screen.queryByTestId("claude-connection")).toBeNull();
   });
 });
