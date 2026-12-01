@@ -110,22 +110,21 @@ def test_a_clause_number_in_a_query_never_cuts_the_kept_passages_to_one_or_two(
     assert seen.get("n", 0) == answer.QUERY_REPLY_PASSAGES
 
 
-def _claude_query(monkeypatch, tmp_path, replies):
+def _claude_query(monkeypatch, tmp_path, replies, call=None, engine=None):
     from app import db
 
     monkeypatch.setattr(settings, "db_path", tmp_path / "corr.sqlite")
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     db.reset_connection()
     db.init_db()
-    monkeypatch.setattr(
-        chat_model,
-        "provider",
-        lambda preference=None: claude_host.HostProvider(claude_host.TECHNICAL_QUERY),
-    )
+    chosen = engine or claude_host.HostProvider(claude_host.TECHNICAL_QUERY)
+    monkeypatch.setattr(chat_model, "provider", lambda preference=None: chosen)
     prompts = []
 
     def fake(prompt, timeout=180.0):
         prompts.append(prompt)
+        if call is not None:
+            return call(prompt, len(prompts))
         return {
             "response": replies[min(len(prompts), len(replies)) - 1],
             "model": "claude (through MCP) invented",
@@ -172,3 +171,32 @@ def test_a_correction_that_still_fails_keeps_the_refusal_and_is_tried_only_once(
     result, prompts = _claude_query(monkeypatch, tmp_path, [bad, bad, bad])
     assert len(prompts) == 2  # bounded: one correction
     assert result["answer_type"] == "insufficient_evidence" and result["answer"] is None
+
+
+BAD = 'The pipe is buried two metres deep [S1 "buried at a depth of two metres"].'
+
+
+def test_a_failed_correction_call_keeps_the_first_honest_refusal(monkeypatch, tmp_path):
+    def flaky(prompt, n):
+        if n == 2:
+            raise claude_host.HostRefused(
+                "claude_mcp: the connected Claude app did not answer in time"
+            )
+        return {
+            "response": BAD,
+            "model": "claude (through MCP) invented",
+            "done_reason": "stop",
+        }
+
+    result, prompts = _claude_query(monkeypatch, tmp_path, [], call=flaky)
+    assert len(prompts) == 2 and result["answer_type"] == "insufficient_evidence"
+    assert "could be found on the page" in result["reason"]
+
+
+def test_the_correction_is_only_asked_of_the_connected_claude_app(
+    monkeypatch, tmp_path
+):
+    result, prompts = _claude_query(monkeypatch, tmp_path, [BAD, BAD], engine=_Api())
+    assert (
+        len(prompts) == 1 and result["answer_type"] == "insufficient_evidence"
+    )  # the paid API lane: no second call

@@ -2288,17 +2288,15 @@ def _answer_from_documents(
         dropped_points: list[dict] = []
         text, verification, claims, claims_removed = verify_claims(text, passages, question=question, dropped=dropped_points)
         if verification["total"] and not verification["verified"] and _QUERY_REPLY.get():
-            # ONE bounded correction of a query reply, told which quotes failed; the same unchanged check decides (answer_correction)
-            from .answer_correction import correction_prompt
+            # ONE bounded correction of a query reply by the connected Claude app (USD 0), told which quotes failed; the same unchanged
+            # check decides, and any failure of the second call keeps the first, honest refusal (answer_correction)
+            from .answer_correction import corrected
 
-            again = correction_prompt(prompt, dropped_points)
-            if again is not None:
-                with claude_approved.carrying(p.get("document_id") for p in passages):
-                    second = _call_model(again)
-                checked = verify_claims((second.get("response") or "").strip(), passages, question=question)
-                if checked[1]["verified"]:
-                    raw = second
-                    text, verification, claims, claims_removed = checked
+            second = corrected(prompt, dropped_points, passages, question)
+            if second is not None:
+                raw, (text, verification, claims, claims_removed), extra_ms = second
+                generation_ms = round(generation_ms + extra_ms, 2)
+                truncated = raw.get("done_reason") == "length"
         if verification["total"] and not verification["verified"]:
             return {
                 **base,

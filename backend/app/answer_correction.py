@@ -23,9 +23,47 @@ CORRECTION = (
 
 def correction_prompt(prompt: str, dropped: list[dict]) -> str | None:
     """The first prompt with the correction note, or None when nothing was dropped for a quote (no correction can help then)."""
-    failed = [d for d in dropped if "quote" in str(d.get("why", "")) or "source number" in str(d.get("why", ""))]
+    failed = [
+        d
+        for d in dropped
+        if "quote" in str(d.get("why", "")) or "source number" in str(d.get("why", ""))
+    ]
     if not failed:
         return None
     listed = "\n".join(f"- {d['text'][:240]} ({d['why']})" for d in failed[:MAX_LISTED])
-    more = f"\n- and {len(failed) - MAX_LISTED} more" if len(failed) > MAX_LISTED else ""
+    more = (
+        f"\n- and {len(failed) - MAX_LISTED} more" if len(failed) > MAX_LISTED else ""
+    )
     return prompt + CORRECTION.format(failed=listed + more)
+
+
+def corrected(prompt: str, dropped: list[dict], passages: list[dict], question: str):
+    """(the second raw reply, its verify_claims result, its milliseconds), or None: when the engine is not the connected Claude app,
+    when nothing was dropped for a quote, when the second call fails in any way (the first refusal stands; a refused model HOST, a
+    misconfigured privacy boundary, still propagates), or when the second reply verifies no point either. Its cut-off is checked as
+    the first reply's is."""
+    import time
+
+    from . import answer, chat_model, claude_approved, model_transport
+    from .claude_host import HostProvider
+
+    if not isinstance(chat_model.provider(answer._PREFERENCE.get()), HostProvider):
+        return None
+    again = correction_prompt(prompt, dropped)
+    if again is None:
+        return None
+    t0 = time.perf_counter()
+    try:
+        with claude_approved.carrying(p.get("document_id") for p in passages):
+            second = answer._call_model(again)
+    except model_transport.ModelHostRefused:
+        raise
+    except Exception:  # noqa: BLE001 - a failed correction is no correction: the first refusal is the honest answer
+        return None
+    text = (second.get("response") or "").strip()
+    if second.get("done_reason") == "length":
+        text = answer.strip_half_citation(text)
+    checked = answer.verify_claims(text, passages, question=question)
+    if not checked[1]["verified"]:
+        return None
+    return second, checked, (time.perf_counter() - t0) * 1000
