@@ -1019,7 +1019,9 @@ def verify_claims(text: str, passages: list[dict], *,
             cites = list(_QUOTED_CITATION.finditer(segment))
             if not cites:
                 bare = re.sub(r"^[\s>*#\-\d.)]+", "", segment)
-                if _CHECKABLE.search(bare) and not bare.rstrip().endswith(":"):
+                from .answer_structure import checkable  # an item label, a party's role word, the question's own identifier: no fact
+
+                if checkable(bare, question) and not bare.rstrip().endswith(":"):
                     total += 1
                     lost_tail = True
                     note(segment, "states a figure, code or abbreviation with no quoted source")
