@@ -719,6 +719,10 @@ class SettingsExt(BaseModel):
     #: chat's engine; Stop ends a waiting request). ON by default from the same authorization; the way-back switch.
     #: Env: CHAT_MCP_ENABLED.
     chat_mcp_enabled: bool = True
+    #: A technical query's attachment pictures read once by the connected Claude app on a background line, for its Claude-app
+    #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
+    #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
+    technical_query_pictures_enabled: bool = True
     #: Seconds a feature's request (not a review step) waits for the connected Claude app (at most 900, `claude_host.MAX_TIMEOUT`).
     #: Env: CLAUDE_HOST_TASK_TIMEOUT_SECONDS.
     claude_host_task_timeout_seconds: int = 300

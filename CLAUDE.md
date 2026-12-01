@@ -224,7 +224,8 @@ contractor copy issued only after that sign-off. Until then every file is the te
    a review the connected Claude app answers, the pictures stored in the PAPER UNDER REVIEW (a Word file) and its pages that hold
    a drawing, a diagram, a graph, a picture, equations or a scan (a PDF) are handed to it as images with a review step
    (`aim_review/parts.py`, `aim_review/figure_pages.py`, `part_reading.py`), after `claude_approved.refusal` says yes for that
-   paper exactly as for its text; the plan shown before the start lists them. No other document's picture goes, nothing goes in
+   paper exactly as for its text; the plan shown before the start lists them. No other document's picture goes in a review (a technical query's own attachment pictures: the WORK PACKAGE 007
+   AUTHORIZATION below), nothing goes in
    a Local only run, and no Claude API call is made. A picture file is removed from disk with its step. The readings are kept
    locally (`document_parts`: place and method) and labelled "AI, to be checked"; a quote from one is never a verdict. The way
    back is `AIM_PART_READING_ENABLED=false`.
@@ -247,7 +248,11 @@ contractor copy issued only after that sign-off. Until then every file is the te
    block list, Local only); usage is logged with counts only (`logs/mcp-usage.jsonl`). It needs `AIM_MCP_HOST_ENABLED` and the
    feature's own way-back switch: `TECHNICAL_QUERY_MCP_ENABLED` and `CHAT_MCP_ENABLED` (chat and the Analysis Hub summary of several
    documents, whose Stop ends a waiting request), both on by default from this decision. Purposes (2) attachments' pictures and (3) are built and switched on only
-   after their own tests and review; the approved answers are read for scoring only and never shown to the drafting model.
+   after their own tests and review; the approved answers are read for scoring only and never shown to the drafting model. Built for purpose (2): a query's Claude-app
+   reply also reads the query's inbound e-mails and its OWN attachments as context, never a source (`technical_query_material`),
+   and those attachments' pictures are read once by the app on a background line and stored labelled (`technical_query_pictures`,
+   way back TECHNICAL_QUERY_PICTURES_ENABLED=false); never another query's attachment, a blocked one, or one the person may not
+   read; the gate lets them through only inside the app's own check (`claude_app_lane`), never on the Claude API.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
    Never put a token in a URL. Keys live only in `backend/.env`.
 3. **The client's register PDF (`Engineering Deliverables.pdf`) is confidential.**
