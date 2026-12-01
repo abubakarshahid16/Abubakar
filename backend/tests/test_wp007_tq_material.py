@@ -5,6 +5,7 @@ may not read; the register still blocked; every file in the consent record first
 from __future__ import annotations
 
 import pytest
+from fastapi import HTTPException
 
 from app import (
     answer,
@@ -66,6 +67,9 @@ def app_lane(monkeypatch, tmp_path):
 
 
 def _capture(monkeypatch):
+    from app import technical_query_pictures
+
+    monkeypatch.setattr(technical_query_pictures, "enqueue", lambda *a, **k: False)  # the background pass is its own test file's
     seen = {}
 
     def fake(question, **kwargs):
@@ -300,3 +304,44 @@ def test_the_prompt_gains_the_material_only_on_the_app_and_only_for_a_query_repl
             answer._call_model("PROMPT")  # the app is not the engine: never
     answer._PREFERENCE.reset(token)
     assert prompts == ["PROMPT", "MATERIAL-X\n\nPROMPT", "PROMPT"]
+
+
+def test_the_screen_is_offered_exactly_the_documents_the_claude_draft_route_accepts(
+    monkeypatch,
+):
+    """Live walk, 1 Dec 2026: a kept document whose revision was not confirmed was offered and then refused. One rule for both."""
+    from tests.test_technical_queries import hold_contract
+
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att1")
+    hold_contract("d-unknown")
+    with db.connect() as conn:
+        for eid, doc, state in (
+            ("ea", "att1", "current"),
+            ("eu", "d-unknown", "unknown"),
+        ):
+            conn.execute("INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,exact_quote,quote_hash,supersession_state,"
+                         "evidence_state,created_at) VALUES (?,?,?,1,1,'q',?,?,'verified','x')", (eid, item["id"], doc, f"h-{eid}", state))  # fmt: skip
+    scope = AccessScope(
+        "u1", frozenset({"d1", "d-unknown", "att1"}), capabilities=REVIEWER
+    )
+    shown = api._claude_documents(tq.get(item["id"], "u1", False, True), scope)
+    assert [c["document_id"] for c in shown["contracts"]] == [
+        "d1"
+    ]  # the attached file is never offered
+    assert shown["waiting_revision"] == 1 and shown["standards"] == []
+    monkeypatch.setattr(settings, "technical_query_draft_engine", "claude")
+    _capture(monkeypatch)
+    for doc in (
+        "att1",
+        "d-unknown",
+    ):  # what is not offered is refused by the route, and what is offered is accepted
+        with pytest.raises(HTTPException):
+            api.generate_query_draft(
+                item["id"],
+                scope,
+                api.GenerateDraftIn(engine="claude", document_ids=[doc]),
+            )
+    api.generate_query_draft(
+        item["id"], scope, api.GenerateDraftIn(engine="claude", document_ids=["d1"])
+    )

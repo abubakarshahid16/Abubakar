@@ -160,7 +160,8 @@ describe("Technical Queries screen", () => {
   });
 
   it("has no send button, and Claude gets only the documents the engineer ticks", async () => {
-    api.get.mockResolvedValue({ ok: true, data: { ...query, status: "approved", confirmed_question: "What applies?", evidence: [{ id: "e1", document_id: "contract-1", page_start: 1, exact_quote: "x", evidence_state: "verified", supersession_state: "current" }] } });
+    api.get.mockResolvedValue({ ok: true, data: { ...query, status: "approved", confirmed_question: "What applies?", evidence: [{ id: "e1", document_id: "contract-1", page_start: 1, exact_quote: "x", evidence_state: "verified", supersession_state: "current" }],
+      claude_documents: { contracts: [{ document_id: "contract-1", name: "contract-1" }], standards: [], waiting_revision: 0 } } });
     api.generateDraft.mockResolvedValue({ ok: true, data: query });
     render(<TechnicalQueriesView />);
     await screen.findByText("Coating question", { selector: "h2" });
