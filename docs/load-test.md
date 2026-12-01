@@ -334,8 +334,8 @@ Worst single answer at 20 users: 3.8 s. Worst sign-in wait: 1.6 s.
   growing per request. CPU averaged 8 to 10 cores while 5 to 20 users ran in a
   closed loop.
 - Jobs: 26 Local-only reviews started by administrators; 13 cancelled while
-  queued, 13 ran to the end (all 14 runs in the database "completed", the rest
-  cancelled; 2 starts were refused with 409 because the paper already had a
+  queued, 13 ran to the end (the database holds 13 cancelled and 14 completed runs; one
+  completed run is the corpus's own inserted run; 2 starts were refused with 409 because the paper already had a
   review in progress). 120 ingest jobs (28 + 92 uploads) all done. Job priority
   was the same (10) for every job; no case of different priorities was tested.
 - Isolation: **1,309 probes, 0 leaks.** Probed: a document outside the user's
