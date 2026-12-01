@@ -125,7 +125,7 @@ _COMPARED = ("pass", "fail")
 ALSO_RAISED = "Also raised about the same clause, page and quoted words"
 #: An equipment tag ("PSV-901A", "99-HX-9001"), a number with the word after it, and the action a line asks of the contractor.
 _TAG = re.compile(r"\b(?:\d{1,3}-)?[A-Z]{1,5}-?\d{2,6}[A-Z]?\b")
-_NUMBER = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)?)\s*([^\s\d.,;:()]{1,12})?")
+_UNIT_WORD = re.compile(r"\s*([^\s\d.,;:()]{1,12})")
 _ACTIONS = (
     ("inform", r"confirm|verify|clarify|state|indicate|specify|provide|submit|advise|explain|justify|show|identify|demonstrate"),
     ("change", r"revise|correct|change|update|amend|increase|reduce|replace|modify|add|remove|delete|align|select|upgrade"),
@@ -140,15 +140,16 @@ def clause_merge_for(run: dict | None) -> bool:
 def substance(p: dict) -> tuple[frozenset, frozenset, frozenset, frozenset]:
     """What a line says beyond its place, from its field and its own words (the book's name and clause taken out): the equipment tags,
     the numbers, the units and the actions it asks. Two lines join only when all four are the same."""
-    from . import claims
+    from . import claims, numparse
 
     text = f"{p.get('field') or ''} {p.get('comment') or ''}"
     for name in (p.get("standard"), p.get("clause")):
         text = text.replace(str(name), " ") if name else text
     values, units = set(), set()
-    for m in _NUMBER.finditer(text):
-        values.add(m.group(1).replace(",", "."))
-        word = (m.group(2) or "").strip()
+    for n in numparse.find_numbers(text):  # the app's one number reader
+        values.add(numparse.canonical(n))
+        after = _UNIT_WORD.match(text, n.end)
+        word = (after.group(1) if after else "").strip()
         if word and claims.is_unit(word):
             units.add(word.lower())
     low = text.lower()
