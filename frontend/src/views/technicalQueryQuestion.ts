@@ -278,6 +278,8 @@ export function queryHeadline(q: { contractor_name?: string | null; title_short?
   const who = (q.contractor_name ?? "").trim() || "The contractor";
   const n = readableLines(askText, []).filter((l) => l.kind === "item").length;
   const topic = topicOf(q);
+  // no question found: never "asks one question" (a header must not claim more than the page holds)
+  if (n === 0 && !askText.trim()) return `No question has been found in this query yet${topic ? `, which is about ${topic}` : ""}.`;
   const what = n > 1 ? `for ${n} items` : "one question";
   return `${who} asks ${what}${topic ? ` about ${topic}` : ""}.`;
 }
@@ -292,8 +294,8 @@ export function needsPerson(status: string, waitingOnPerson?: boolean | null): b
 /** The status in everyday words (owner: "DRAFTING - NORMAL means nothing to me"); a priority is said only when it is not normal. */
 export function plainStatus(status: string, priority?: string | null, waitingOnPerson?: boolean | null): string {
   const word: Record<string, string> = {
-    received: "In progress", triage: "In progress", drafting: "In progress", awaiting_review: "Waiting for your approval",
-    changes_requested: "The reply is being changed", approved: "Approved, not sent yet", send_pending: "Being sent",
+    received: "In progress", triage: "In progress", drafting: "In progress", awaiting_review: "Waiting for approval",
+    changes_requested: "In progress: the reply is being changed", approved: "Approved, not sent yet", send_pending: "Approved, being sent",
     sent: "Sent", awaiting_confirmation: "Sent, waiting for the contractor to confirm", resolved: "Closed",
     duplicate: "Closed as a duplicate", cancelled: "Cancelled", failed: "Stopped by an error",
   };
@@ -310,7 +312,7 @@ export function querySteps(q: {
   status: string;
   drafts?: Array<{ citations_json?: string | null }> | null;
   evidence?: { for_current_question?: boolean | null }[] | null;
-  ready?: { evidence?: string | null; draft?: string | null; draft_fresh?: boolean | null } | null;
+  ready?: { evidence?: string | null; draft?: string | null; draft_fresh?: boolean | null; marks?: string[] | null } | null;
 }, askText: string): Step[] {
   const approved = ["approved", "send_pending", "sent", "awaiting_confirmation", "resolved"].includes(q.status);
   const sources = currentSources(q.evidence).length;
@@ -323,10 +325,15 @@ export function querySteps(q: {
       : q.ready?.draft_fresh === false ? { label: "Reply written", state: "stale" }
       // a reply that cites no source is written, but not ready: never a plain tick (F's walk, 27 Nov 2026)
       : citesNoSource(q.drafts[q.drafts.length - 1]) ? { label: "Reply written: uses no source yet", state: "warn" }
+      // a reply that leaves numbered requests unanswered is written, but never ticked as done (the server's own mark says which)
+      : (q.ready?.marks ?? []).some((m) => UNANSWERED.test(m)) ? { label: "Reply written: some requests have no answer", state: "warn" }
       : { label: "Reply written", state: "done" },
     { label: "Approved", state: approved ? "done" : "todo" },
   ];
 }
+
+/** The server's marks for a reply that leaves numbered requests unanswered (technical_query_auto.unanswered_mark). */
+export const UNANSWERED = /^The reply does not (?:answer question|say which of the numbered)/;
 
 /** The latest reply cites no source: its citations are empty (an unreadable record counts as none). */
 function citesNoSource(draft: { citations_json?: string | null } | undefined): boolean {
@@ -406,8 +413,10 @@ export function markedPieces(text: string, words: string[]): Array<{ text: strin
 
 /** The decision under the reply, in the words a reviewer would say, and the one line of what happens next. */
 export type Decision = { kind: "decide" | "no_role" | "none"; hint: string };
-export function decisionFor(q: { status: string; can_review?: boolean; drafts?: unknown[] | null; ready?: { draft_old?: boolean | null } | null }): Decision {
+export function decisionFor(q: { status: string; can_review?: boolean; drafts?: Array<{ for_earlier_wording?: boolean | null }> | null; ready?: { draft_old?: boolean | null } | null }): Decision {
   if (q.status !== "awaiting_review" || !q.drafts?.length) return { kind: "none", hint: "" };
+  // a reply written for an earlier wording of the question is not the current reply and is never offered for approval
+  if (q.drafts[q.drafts.length - 1].for_earlier_wording) return { kind: "none", hint: "" };
   // an old reply (written before today's checks, its rewrite stopped) is never offered for approval (H's read of #2020)
   if (q.ready?.draft_old) return { kind: "none", hint: "" };
   if (!q.can_review) return { kind: "no_role", hint: "Approving needs the query reviewer role. Ask an administrator to give it to you." };
@@ -448,7 +457,8 @@ export type ChipTone = "neutral" | "wait" | "done" | "problem";
 export function statusChip(status: string, waitingOnPerson?: boolean | null): { words: string; tone: ChipTone } {
   if (needsPerson(status, waitingOnPerson)) return { words: NEEDS_PERSON, tone: "wait" };
   if (status === "awaiting_review") return { words: "Waiting for approval", tone: "wait" };
-  if (["approved", "send_pending", "sent", "awaiting_confirmation"].includes(status)) return { words: status === "approved" ? "Approved" : "Sent", tone: "done" };
+  if (status === "send_pending") return { words: "Approved", tone: "done" }; // approved and being sent: not yet "Sent"
+  if (["approved", "sent", "awaiting_confirmation"].includes(status)) return { words: status === "approved" ? "Approved" : "Sent", tone: "done" };
   if (["resolved", "duplicate", "cancelled"].includes(status)) return { words: status === "resolved" ? "Closed" : status === "duplicate" ? "Duplicate" : "Cancelled", tone: "neutral" };
   if (status === "failed") return { words: "Stopped by an error", tone: "problem" };
   return { words: "In progress", tone: "neutral" };
@@ -571,4 +581,35 @@ export function groupByItem<T extends { item_no?: number | null }>(rows: T[], it
   const whole = rows.filter((r) => typeof r.item_no !== "number" || r.item_no < 1 || r.item_no > list.length);
   if (whole.length) groups.push({ title: "For the whole request", rows: whole });
   return groups;
+}
+
+// ---------------------------------------------------------------------- what is current, said honestly (WP007)
+
+export interface DraftRow { id: string; answer: string; is_current?: boolean; replaced_by_newer?: boolean; for_earlier_wording?: boolean | null }
+
+/** Only the newest draft is the current reply. Every older one is "earlier", with its plain label. */
+export function splitDrafts<T extends DraftRow>(drafts: T[] | null | undefined): { current: T | null; earlier: Array<{ draft: T; label: string }> } {
+  const all = drafts ?? [];
+  if (!all.length) return { current: null, earlier: [] };
+  const current = all[all.length - 1];
+  const earlier = all.slice(0, -1).map((draft) => ({ draft, label: draft.for_earlier_wording ? "Written for an earlier wording of the question" : "Replaced by a newer reply" }));
+  return { current, earlier: earlier.reverse() }; // the newest of the older ones first
+}
+
+/** "N of M request items have a kept source", only from the counts the server read from the stored sources; null when it counted none. */
+export function itemSourcesLine(counts: { items: number; with_kept_source: number; with_found_source: number } | null | undefined): string | null {
+  if (!counts || counts.items < 2) return null;
+  const more = counts.with_found_source - counts.with_kept_source;
+  const found = more > 0 ? `; ${more} more ha${more === 1 ? "s" : "ve"} a source found but not kept yet` : "";
+  return `${counts.with_kept_source} of ${counts.items} request items have a kept source${found}.`;
+}
+
+/** One plain sentence when the status says more than the saved reply supports (never the other way round); null when they agree. */
+export function statusNote(q: { status: string; drafts?: Array<{ for_earlier_wording?: boolean | null }> | null; ready?: { draft_fresh?: boolean | null; draft_old?: boolean | null } | null }): string | null {
+  const drafts = q.drafts ?? [];
+  const waiting = ["awaiting_review", "approved", "send_pending", "sent", "awaiting_confirmation"].includes(q.status);
+  if (waiting && !drafts.length) return "The status says a reply is waiting, but no reply is saved on this query.";
+  if (q.status === "awaiting_review" && drafts.length && (q.ready?.draft_fresh === false || drafts[drafts.length - 1].for_earlier_wording)) return "The reply waiting for approval was written for an earlier wording of the question.";
+  if (q.status === "awaiting_review" && q.ready?.draft_old) return "The reply waiting for approval is an older one that has not been written again.";
+  return null;
 }

@@ -961,6 +961,7 @@ def get(
             row["for_current_question"] = now_key is not None and row.get("found_for") == now_key  # no wording: nothing is "for" it
         for draft in result["drafts"]:
             draft["system"] = bool(draft.get("model"))  # written by a model, not typed by an engineer
+        _mark_draft_currency(result["drafts"], _auto.working(result)[0])
         result["decisions"] = [
             dict(r)
             for r in conn.execute(
@@ -990,7 +991,38 @@ def get(
         seen_where, seen_args = _visible_where(user_id, is_admin, unrestricted)
         result["cross_refs"] = technical_query_refs.cross_refs(conn, result, seen_where, seen_args)
     result["ready"] = _auto.ready(result)  # question, evidence and draft: there, refreshing, and made for the current wording
+    result["item_sources"] = item_source_counts(result)  # read now, beside `ready` (whose shape is fixed)
     return result
+
+
+def _mark_draft_currency(drafts: list[dict[str, Any]], question: str) -> None:
+    """READ-ONLY fields on each draft (computed now, nothing stored): only the newest draft is the current reply. `is_current` is true for
+    the newest one alone; `replaced_by_newer` for every older one; `for_earlier_wording` when the draft was written for a different wording
+    than the one the system works from now (None when the draft carries no wording: unknown is never called earlier)."""
+    for index, draft in enumerate(drafts):
+        draft["is_current"] = index == len(drafts) - 1
+        draft["replaced_by_newer"] = index < len(drafts) - 1
+        wrote_for = (draft.get("question") or "").strip()
+        draft["for_earlier_wording"] = (wrote_for != question.strip()) if (wrote_for and question.strip()) else None
+
+
+def item_source_counts(item: dict[str, Any]) -> dict[str, Any] | None:
+    """How many of the numbered request items have a kept source, counted from the stored sources of the CURRENT wording (read now).
+    None when the request has fewer than two numbered items or no source carries an item number: nothing is then claimed."""
+    from . import technical_query_auto as _auto
+
+    items = _auto.items_of_question(_auto.working(item)[0])
+    if len(items) < 2:
+        return None
+    rows = [e for e in item.get("evidence", []) if e.get("for_current_question") and isinstance(e.get("item_no"), int)]
+    if not rows:
+        return None
+    numbers = range(1, len(items) + 1)
+    return {
+        "items": len(items),
+        "with_kept_source": sum(1 for n in numbers if any(e["item_no"] == n and e["evidence_state"] == "verified" for e in rows)),
+        "with_found_source": sum(1 for n in numbers if any(e["item_no"] == n and e["evidence_state"] != "rejected" for e in rows)),
+    }
 
 
 def add_evidence(

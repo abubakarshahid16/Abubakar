@@ -199,12 +199,12 @@ describe("the list page's words", () => {
   });
   it("puts each row in the bucket whose word its chip says, never 'approved' for a sent one (review of #1938)", () => {
     const rows = ["approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled", "drafting"].map((status) => ({ status, ref_type: "TQ" }));
-    expect(countLine(rows).parts.map((p) => `${p.n} ${p.words}`)).toEqual(["1 in progress", "1 approved", "3 sent", "3 closed"]);
+    expect(countLine(rows).parts.map((p) => `${p.n} ${p.words}`)).toEqual(["1 in progress", "2 approved", "2 sent", "3 closed"]);
     for (const view of ["waiting", "progress", "approved", "sent", "closed"] as const) {
       const words = rows.filter((r) => quickMatch(view, r)).map((r) => statusChip(r.status).words);
       expect(new Set(words).size).toBeLessThanOrEqual(view === "closed" ? 3 : 1);
     }
-    expect(rows.filter((r) => quickMatch("approved", r)).map((r) => statusChip(r.status).words)).toEqual(["Approved"]);
+    expect(rows.filter((r) => quickMatch("approved", r)).map((r) => statusChip(r.status).words)).toEqual(["Approved", "Approved"]);
   });
   it("adds up: every status lands in exactly one part, and the parts sum to the total (owner's live walk, 27 Nov 2026)", () => {
     const statuses = ["received", "triage", "drafting", "awaiting_review", "changes_requested", "approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled", "failed", "some_new_state"];
