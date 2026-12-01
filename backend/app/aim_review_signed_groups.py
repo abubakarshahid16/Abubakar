@@ -74,9 +74,22 @@ def _rebuilt(members: list[dict], by_clause: bool) -> dict:
     keeps its lead, its label and its words; any other group by `_group`, as before."""
     from .aim_review_merge import joined
 
+    again = _marked_again(members) if by_clause and len(members) > 1 else None
+    if again is not None:  # a field card or a repeat card: rebuilt by the same passes, so it keeps its sub-points and every ask
+        return again
     if by_clause and len({m.get("shown_label") for m in members}) > 1:
         return joined(members)
     return _group(members)
+
+
+def _marked_again(members: list[dict]) -> dict | None:
+    """The signed lines grouped again by the marked run's own passes; the one comment they make, or None when they make several."""
+    from . import aim_review_merge as M
+    from . import aim_review_view as V
+
+    by_n = {m["n"]: m for m in members}
+    out = M.after_finding(V._same_finding(V._item_comments(members), by_n), by_n, True)
+    return out[0] if len(out) == 1 and sorted(out[0]["lines"]) == sorted(by_n) else None
 
 
 def groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]:

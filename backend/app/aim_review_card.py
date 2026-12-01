@@ -278,7 +278,8 @@ def card(
         "severity": severity,
         "title": title(first),
         "paper_says": paper_says(members) if members else comment.get("quote") or "",
-        "rule_says": rule_says(first),
+        # a card of several rules names every one (each sub-point's rule kept), the lead's first
+        "rule_says": rule_says(first) if lead is None else "; ".join(dict.fromkeys(r for r in map(rule_says, [first, *members]) if r)),
         "we_ask": f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask,
         # G2: an unproven stated value is asked as open, on every comment (one place or many); the points keep their own ask
         **({"ask": "open"} if unshown else {}),

@@ -58,22 +58,21 @@ def with_clause(it: dict, text) -> dict:
         return it
 
 
-def figures_with_units(text: str) -> set[str]:
-    """Each figure followed by a unit or a sign (the app's one number reader, `numparse`): "3 mm", "1.5 bar"."""
+def figures(text: str) -> set[str]:
+    """Each figure in `text` (the app's one number reader, `numparse`), as its canonical form."""
     from app import numparse
 
-    out = set()
-    for n in numparse.find_numbers(text or ""):
-        rest = text[n.end : n.end + 3].lstrip()
-        if n.value is not None and rest[:1] and (rest[0].isalpha() or rest[0] in "%°"):
-            out.add(numparse.canonical(n))
-    return out
+    return {
+        numparse.canonical(n)
+        for n in numparse.find_numbers(text or "")
+        if n.value is not None
+    }
 
 
 def clause_operator(clause_text: str, rule_quote: str, nums: dict | None) -> str | None:
     """The comparison from the ONE sentence of the stored clause that holds the quote, only when that sentence names one comparison
     (`verify.rule_operator`, and `comparators.direction_of` one direction, the same), it AGREES with the AI's operator, and the
-    sentence states no other figure with a unit than the quote's own (no second limit nearby). Otherwise None: a Question."""
+    sentence states no other figure than the quote's own (no second limit nearby). Otherwise None: a Question."""
     from app import comparators
 
     from .verify import rule_operator
@@ -87,7 +86,9 @@ def clause_operator(clause_text: str, rule_quote: str, nums: dict | None) -> str
         return None
     op = rule_operator(sentence)
     way = _WAY.get(str(op or ""))
-    others = figures_with_units(sentence) - figures_with_units(rule_quote)
+    others = figures(sentence) - figures(
+        rule_quote
+    )  # ANY other figure, with or without a unit ("unless X exceeds 10")
     agreed = way is not None and comparators.direction_of(sentence) == way
     return op if agreed and op == said and not others else None
 

@@ -185,7 +185,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
         <details data-testid="card-evidence" className="text-sm text-slateish-300">
           <summary className="cursor-pointer">Show the source text{quotes.length > 0 ? ` (${quotes.length} quote${quotes.length === 1 ? "" : "s"})` : ""}</summary>
           <div className="mt-2 space-y-2">
-            {line.comment && <p className="text-slateish-200">{line.comment}</p>}
+            {line.comment && <p data-testid="card-comment" className="whitespace-pre-line text-slateish-200">{line.comment}</p>}
             {quotes.map((a, i) => (
               <blockquote key={i} className="border-l-2 border-ink-500 pl-3 text-xs text-slateish-300" data-testid="card-quote">
                 {a.page != null ? <span className="mr-2 text-slateish-400">page {a.page}</span> : null}{a.quote}

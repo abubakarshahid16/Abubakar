@@ -294,3 +294,28 @@ def test_comments_on_one_field_become_one_card_with_every_sub_point_kept():
     assert "STD-1" in card["comment"] and "STD-2" in card["comment"]  # each rule kept
     assert sorted(n for c in out for n in c["lines"]) == [1, 2, 3, 4]  # nothing removed
     assert any(c["lines"] == [4] for c in out)  # a verified Fail keeps its own row
+
+
+def test_a_decided_field_card_keeps_every_ask_and_rule_when_rebuilt_as_signed():
+    from app import aim_review_card as K
+    from app import aim_review_merge as M
+    from app import aim_review_signed_groups as G
+
+    def line(n, comment):
+        return {"n": n, "field": "Set pressure", "comment": comment, "shown_label": "Question", "label": "Question", "page": n,
+                "quote": f"q{n}", "standard": f"STD-{n}", "clause": f"{n}.1", "code_note": "", "quote_unverified": False,
+                "ask": "concern", "item_id": f"I{n}", "topic": f"topic {n}", "source": "held standard"}  # fmt: skip
+
+    members = [
+        line(1, "State the set pressure."),
+        line(2, "Confirm the set pressure is 10 barg."),
+        line(3, "Give the set pressure basis."),
+    ]
+    by_n = {m["n"]: m for m in members}
+    live = M.same_field([{"n": m["n"], "lines": [m["n"]]} for m in members], by_n)
+    assert len(live) == 1 and live[0].get("field_card") == 3
+    rebuilt = G._rebuilt(members, True)
+    assert rebuilt.get("field_card") == 3 and rebuilt["lines"] == [1, 2, 3]
+    shown = K.card(rebuilt, members)
+    for m in members:
+        assert m["standard"] in shown["rule_says"]
