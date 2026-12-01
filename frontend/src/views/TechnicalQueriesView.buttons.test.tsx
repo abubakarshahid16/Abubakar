@@ -113,7 +113,7 @@ describe("the query page's lower half", () => {
     expect(within(panel).getByLabelText(/Invented current contract/)).toBeTruthy();
     expect(within(panel).queryByLabelText(/Invented unconfirmed contract/)).toBeNull();
     expect(screen.getByTestId("claude-docs-waiting").textContent).toBe("1 kept document is not offered: confirm its latest revision first (Confirm source document, under the source).");
-    expect(screen.getByTestId("claude-sends").textContent).toMatch(/its e-mail and own attachments \(to understand the question, never as a source\)/);
+    expect(screen.getByTestId("claude-sends").textContent).toMatch(/It also reads the query's e-mail and attached files, only to understand the question\./);
   });
 
   it("one form and one Save for who handles it: the routing fields, then the person", async () => {

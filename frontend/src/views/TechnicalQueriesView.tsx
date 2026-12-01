@@ -759,8 +759,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
               {(() => { const waiting = new Set((selected.evidence ?? []).filter((e) => e.evidence_state === "verified" && e.supersession_state !== "current").map((e) => e.document_id)).size;
                 return waiting ? <p data-testid="claude-docs-waiting" className="mt-1 text-slateish-400">{waiting} kept document{waiting === 1 ? " is" : "s are"} not offered: confirm {waiting === 1 ? "its" : "their"} latest revision first (Confirm source document, under the source).</p> : null; })()}
               <p data-testid="claude-sends" className="mt-1 text-slateish-400">{selected.draft_engines?.claude?.via === "mcp"
-                ? "Sent to the Claude app when you press Write the reply again: the ticked documents, the held standards among the kept sources, this query's question, and its e-mail and own attachments (to understand the question, never as a source). Nothing else."
-                : "Sent to Claude when you press Write the reply again: the ticked documents, the held standards among the kept sources and this query's question. Nothing else."}</p></fieldset>}
+                ? "When you press Write the reply again, the Claude app gets the ticked documents, the kept standards and this query's question. It also reads the query's e-mail and attached files, only to understand the question. Nothing else is sent."
+                : "When you press Write the reply again, Claude gets the ticked documents, the kept standards and this query's question. Nothing else is sent."}</p></fieldset>}
             <div className="mt-2">
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(() => technicalQueriesApi.generateDraft(selected.id, engine, engine === "claude" ? claudeDocs : []))}>Write the reply again</Button>
               <p className="mt-1 text-xs text-slateish-400">The AI chosen above writes a new reply. It replaces the one above.</p>
