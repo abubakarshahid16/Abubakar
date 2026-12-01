@@ -290,7 +290,7 @@ def group_comments(points: list[dict]) -> list[dict]:
     return comments_and_confirmations(points)[0]
 
 
-def comments_and_confirmations(points: list[dict], *, by_clause: bool = False) -> tuple[list[dict], list[dict]]:
+def comments_and_confirmations(points: list[dict], *, by_clause: bool = False):
     """(the comments sent, the confirmations not sent) of a run; every SENT line is in exactly one of them, every line stays a
     point on "All points" (18 Nov 2026, after live: shorter sheets, every find kept):
       1. the sent lines of one check make one comment (`_item_comments`);
@@ -303,8 +303,9 @@ def comments_and_confirmations(points: list[dict], *, by_clause: bool = False) -
     # that is sent for another line of its check (it is the same rule as a whole comment of such lines, applied to each line)
     confirm = _item_comments([p for p in points if _confirm_only(p)])
     sent = _item_comments([p for p in points if not _confirm_only(p)])
-    merged = aim_review_merge.same_group(aim_review_merge.same_place(_same_finding(sent, by_n), by_n), by_n)
-    return (aim_review_merge.same_clause(merged, by_n) if by_clause else merged), confirm  # 4. a newer run: one clause, one comment
+    return aim_review_merge.after_finding(
+        _same_finding(sent, by_n), by_n, by_clause
+    ), confirm
 
 
 def _confirm_only(p: dict) -> bool:

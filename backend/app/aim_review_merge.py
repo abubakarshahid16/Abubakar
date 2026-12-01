@@ -165,3 +165,11 @@ def same_clause(comments: list[dict], by_n: dict) -> list[dict]:
     """A Question and an AI opinion (or several of each) raised about the SAME clause, page and quoted words become one comment that
     keeps every line's own words (`_same_point`); lossless and no chain, like the passes above."""
     return _merge(comments, by_n, clause_key, _opinion_first)
+
+
+def after_finding(
+    comments: list[dict], by_n: dict, by_clause: bool = False
+) -> list[dict]:
+    """The passes after the finding merge, in order: the same place, the editor's groups, then (a newer run) the same clause."""
+    merged = same_group(same_place(comments, by_n), by_n)
+    return same_clause(merged, by_n) if by_clause else merged
