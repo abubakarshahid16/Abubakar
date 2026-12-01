@@ -764,10 +764,13 @@ def met_unproven(said, label: str, nums, deferred: bool, code_cmp) -> list[str]:
     code's result, never by the comment's words. A value left open, or anything else: []."""
     from . import AI_MET_UNPROVEN
     from .budget import is_local
+    from .code_numbers import PLAIN_PAIR
     from .updates import u7b
 
+    # two bare paper numbers code would not compare (`code_numbers.plain_pair`): the judge's Met stays internal on every engine
+    plain = isinstance(code_cmp, dict) and code_cmp.get("why") == PLAIN_PAIR
     if (
-        not (u7b() or is_local())
+        not (u7b() or is_local() or plain)
         or said != "Met"
         or label != "Question"
         or deferred

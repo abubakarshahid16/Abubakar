@@ -208,3 +208,60 @@ def test_an_earlier_reviews_different_items_line_stays_where_it_was():
         "code_note": 'different_items_held: page 3 "A" / page 2 "B"',
     }
     assert aim_review.sendable(new) and aim_review.held_for_engineer(new)
+
+
+def test_a_held_two_items_line_with_a_value_left_open_is_still_held_not_sent():
+    """Reviewer B, F2: a deferred (value left open) line marked held is a confirmation, never a sent comment."""
+    line = {
+        "label": "Question",
+        "deferred": True,
+        "code_note": 'different_items_held: page 3 "A" / page 2 "B"',
+    }
+    assert aim_review.held_for_engineer(line) and aim_review.two_items_held(line)
+
+
+def test_a_held_two_items_line_never_takes_a_real_findings_place_or_slot():
+    """Reviewer B, F3: the same place held first and found second keeps the real finding; the cap counts real findings only."""
+    from app.aim_review import places as PL
+
+    held = {
+        "label": "Not met",
+        "page": 2,
+        "quote": "Invented value 12 bar",
+        "code": 'different_items_held: page 2 "A" / page 3 "B"',
+    }
+    real = {"label": "Not met", "page": 2, "quote": "Invented value 12 bar", "code": ""}
+    assert PL.one_per_place([dict(held), dict(real)]) == [dict(real, finding_no=1)]
+    reals = [
+        {"label": "Not met", "page": n, "quote": f"Invented value {n} bar", "code": ""}
+        for n in range(1, 8)
+    ]
+    other = dict(held, page=9, quote="Invented other value 9 bar")
+    out = PL.one_per_place([other, *reals])
+    assert [d["page"] for d in out] == [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        9,
+    ] and "1 more place(s)" in out[0]["code"]
+    only_held = PL.one_per_place([dict(other)])
+    assert len(only_held) == 1 and aim_review.two_items_held(only_held[0])
+
+
+def test_a_checklist_written_through_the_connected_app_records_who_wrote_it(aim_db):
+    """Reviewer B, F4: a saved checklist of an MCP run says which engine and model wrote and attacked it."""
+    model = E.FakeModel(kind="datasheet", subject_key="test_item")
+    model.engine = "claude_mcp"
+    model.names = lambda: ["invented-host-model"]
+    store = MemoryStore()
+    aim_review.run(aim_db, run_id="run_mcp_ck", paper_id=PAPER, allowed_books=frozenset({BOOK_A, BOOK_B}),
+                   store=store, max_usd=5.0, model=model)  # fmt: skip
+    saved = [body for rows in store.saved.values() for _sha, body in rows]
+    assert saved and all(
+        b.get("made_with")
+        == {"engine": "claude_mcp", "models": ["invented-host-model"]}
+        for b in saved
+    )

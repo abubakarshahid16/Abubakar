@@ -601,7 +601,7 @@ export function itemSourcesLine(counts: { items: number; with_kept_source: numbe
   if (!counts || counts.items < 2) return null;
   const more = counts.with_found_source - counts.with_kept_source;
   const found = more > 0 ? `; ${more} more ha${more === 1 ? "s" : "ve"} a source found but not kept yet` : "";
-  return `${counts.with_kept_source} of ${counts.items} request items have a kept source${found}.`;
+  return `${counts.with_kept_source} of ${counts.items} request items have a kept source among the sources the search linked to each item${found} (sources added by hand are not counted here).`;
 }
 
 /** One plain sentence when the status says more than the saved reply supports (never the other way round); null when they agree. */
@@ -609,7 +609,7 @@ export function statusNote(q: { status: string; drafts?: Array<{ for_earlier_wor
   const drafts = q.drafts ?? [];
   const waiting = ["awaiting_review", "approved", "send_pending", "sent", "awaiting_confirmation"].includes(q.status);
   if (waiting && !drafts.length) return "The status says a reply is waiting, but no reply is saved on this query.";
-  if (q.status === "awaiting_review" && drafts.length && (q.ready?.draft_fresh === false || drafts[drafts.length - 1].for_earlier_wording)) return "The reply waiting for approval was written for an earlier wording of the question.";
+  if (q.status === "awaiting_review" && drafts.length && drafts[drafts.length - 1].for_earlier_wording === true) return "The reply waiting for approval was written for an earlier wording of the question.";
   if (q.status === "awaiting_review" && q.ready?.draft_old) return "The reply waiting for approval is an older one that has not been written again.";
   return null;
 }

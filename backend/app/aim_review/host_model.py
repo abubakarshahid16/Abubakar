@@ -224,3 +224,21 @@ class HostModel:
                 return body if isinstance(body, dict) else {"text": body}
             time.sleep(POLL_SECONDS)
         return None
+
+
+def host_of(mdl):
+    """The connected-app model under the run's wrappers (`_Carried`, the nine-role wrap), or None."""
+    for _ in range(4):
+        if getattr(mdl, "engine", "") == "claude_mcp":
+            return mdl
+        mdl = getattr(mdl, "model", None)
+    return None
+
+
+def with_maker(checklist: dict, mdl) -> dict:
+    """A checklist written in a run the connected Claude app answers, with who wrote and attacked it (package 007, reviewer
+    B: a saved checklist is reused by later reviews of the type, so its maker is kept with it). Any other run: unchanged."""
+    host = host_of(mdl)
+    if host is None:
+        return checklist
+    return {**checklist, "made_with": {"engine": ENGINE, "models": host.names()}}

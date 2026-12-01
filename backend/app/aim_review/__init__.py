@@ -168,17 +168,24 @@ NOT_SENT_NOTES = (
 )
 
 
+def two_items_held(line: dict) -> bool:
+    """The line carries the held two-items mark (`DIFFERENT_ITEMS_HELD`; its note read from "code_note", else "code")."""
+    note = line.get("code_note") if "code_note" in line else line.get("code")
+    return any(
+        p.split(":", 1)[0].strip() == DIFFERENT_ITEMS_HELD
+        for p in str(note or "").split(";")
+    )
+
+
 def held_for_engineer(line: dict) -> bool:
-    """A Question a new review marked `STATED_NOT_VERIFIED`, or a Question or AI opinion it marked `MAY_BE_UNREAD` (and whose
-    value the vendor did not leave open): an item for the engineer to confirm, never sent to the contractor by itself."""
+    """A sendable line a new review marked `DIFFERENT_ITEMS_HELD` (a value left open included), a Question it marked
+    `STATED_NOT_VERIFIED`, or a Question or AI opinion it marked `MAY_BE_UNREAD` (and whose value the vendor did not leave
+    open): an item for the engineer to confirm, never sent to the contractor by itself."""
     parts = {p.strip() for p in str(line.get("code_note") or "").split(";")}
+    if two_items_held(line) and line.get("label") in SENDABLE:
+        return True  # two items named by the AI: the engineer decides (`items.py`); never dropped, never sent by itself
     if line.get("deferred"):
         return False
-    if (
-        any(p.split(":", 1)[0].strip() == DIFFERENT_ITEMS_HELD for p in parts)
-        and line.get("label") in SENDABLE
-    ):
-        return True  # two items named by the AI: the engineer decides (`items.py`); never dropped, never sent by itself
     if MAY_BE_UNREAD in parts and line.get("label") == "AI opinion":
         return True
     held = STATED_NOT_VERIFIED in parts or MAY_BE_UNREAD in parts
@@ -247,6 +254,7 @@ __all__ = [
     "DIFFERENT_ITEMS",
     "DIFFERENT_ITEMS_HELD",
     "HELD_MARKS",
+    "two_items_held",
     "EDITED",
     "ENGINEER_QUESTION",
     "LABELS",

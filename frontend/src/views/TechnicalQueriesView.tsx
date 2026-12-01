@@ -472,13 +472,13 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   // EVERYTHING THE SYSTEM SAYS ABOUT ITSELF goes into ONE closed fold, counted; nothing is deleted (WP007). The page above it holds only:
   // the question, the reply, the sources it stands on.
   const teamNotes: Array<{ key: string; node: ReactNode }> = [];
+  const decisionMarks = selected ? splitMarks(questionMarks, unconfirmedNames.length > 0).shown : [];
   if (selected) {
     const marks = splitMarks(questionMarks, unconfirmedNames.length > 0);
     problemChips(selected).filter((p) => !(p.words === "No contractor" && items.length > 0 && items.every((i) => !i.contractor_name))).forEach((p) => teamNotes.push({ key: `problem-${p.words}`, node: <p data-testid="query-problem"><strong className="font-semibold">{p.words}.</strong> {p.why}</p> }));
     if (!selected.confirmed_question && !(selected.ready && questionDraft.trim())) teamNotes.push({ key: "unchecked", node: <p>{questionDraft.trim() ? "The question was suggested by the AI from the email and its files. Nobody has checked it yet." : "No question found. Type it in the box under the question."}</p> });
     const proposal = proposalNoteWords(selected.proposal_note, Boolean(selected.proposed_question));
     if (proposal) teamNotes.push({ key: "proposal", node: <p data-testid="proposal-note">{proposal}</p> });
-    marks.shown.forEach((mark) => teamNotes.push({ key: `q-${mark}`, node: <p data-testid="question-mark">{mark}</p> }));
     honestMarks(selected, questionDraft).evidence.filter((mark) => !(noSource && /^No source found for this question yet/.test(mark))).forEach((mark) => teamNotes.push({ key: `e-${mark}`, node: <p data-testid="evidence-mark">{mark}</p> }));
     if (unconfirmedNames.length) teamNotes.push({ key: "revisions", node: <RevisionLines documents={unconfirmedNames} isAdmin={Boolean(isAdmin)} /> });
     if (selected.evidence_coverage?.line) teamNotes.push({ key: "coverage", node: <p data-testid="evidence-coverage">{selected.evidence_coverage.line}</p> });
@@ -679,6 +679,8 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
           {/* THE DECISION FIRST (owner, 27 Nov 2026 00:02: "it is difficult to understand these buttons"): the one coloured button is the
               decision (Approve, or Send back with a note); writing the reply again is quiet, in the Redo fold, and says it replaces the reply.
               Approve keeps the sources the reply cites and rejects the others found for this question (lead-4's decision), then approves. */}
+          {/* reviewer B (1 Dec 2026): the marks a decision depends on stay beside it, never only inside the closed notes fold */}
+          {decisionMarks.length > 0 && <div data-testid="decision-marks" className="mt-4 text-xs text-warn-500">{decisionMarks.map((mark) => <p key={mark} data-testid="question-mark">{mark}</p>)}</div>}
           {(() => {
             const decision = decisionFor(selected);
             if (decision.kind === "no_role") return <p data-testid="decision-no-role" className="mt-4 text-sm text-slateish-300">{decision.hint}</p>;

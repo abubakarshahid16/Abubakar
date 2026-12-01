@@ -42,10 +42,12 @@ describe("the query screen order and its one notes fold", () => {
     const notes = screen.getByTestId("team-notes") as HTMLDetailsElement;
     expect(notes.open).toBe(false);
     expect(within(notes).getByText(/^Notes for the team \(\d+\)$/)).toBeTruthy();
-    for (const id of ["question-mark", "attachment-reading", "evidence-coverage", "how-made"]) expect(within(notes).getAllByTestId(id).length).toBeGreaterThan(0);
+    for (const id of ["attachment-reading", "evidence-coverage", "how-made"]) expect(within(notes).getAllByTestId(id).length).toBeGreaterThan(0);
+    // reviewer B, F7: the marks a decision depends on stay beside the decision, outside the closed fold
+    for (const node of screen.getAllByTestId("question-mark")) expect(node.closest("[data-testid=team-notes]")).toBeNull();
     expect(screen.getAllByTestId("team-notes")).toHaveLength(1);
     // none of those notes sits outside the fold
-    for (const id of ["question-mark", "attachment-reading", "evidence-coverage"]) for (const node of screen.queryAllByTestId(id)) expect(node.closest("[data-testid=team-notes]")).not.toBeNull();
+    for (const id of ["attachment-reading", "evidence-coverage"]) for (const node of screen.queryAllByTestId(id)) expect(node.closest("[data-testid=team-notes]")).not.toBeNull();
     // the note count is the number of notes in it
     const count = Number(/\((\d+)\)/.exec(within(notes).getByText(/^Notes for the team/).textContent ?? "")![1]);
     expect(notes.querySelectorAll(".kit-fold__body > div")).toHaveLength(count);
@@ -96,7 +98,7 @@ describe("the query screen order and its one notes fold", () => {
   it("counts the request items that have a kept source, from the server's counts only", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...base, drafts: [draft("d1", 1)], item_sources: { items: 3, with_kept_source: 1, with_found_source: 2 }, ready: ready() } });
     render(<TechnicalQueriesView queryId="q1" />);
-    expect((await screen.findByTestId("item-sources")).textContent).toBe("1 of 3 request items have a kept source; 1 more has a source found but not kept yet.");
+    expect((await screen.findByTestId("item-sources")).textContent).toBe("1 of 3 request items have a kept source among the sources the search linked to each item; 1 more has a source found but not kept yet (sources added by hand are not counted here).");
   });
 });
 
@@ -104,8 +106,8 @@ describe("honest words", () => {
   it("states only counts the server made", () => {
     expect(itemSourcesLine(null)).toBeNull();
     expect(itemSourcesLine({ items: 1, with_kept_source: 1, with_found_source: 1 })).toBeNull();
-    expect(itemSourcesLine({ items: 4, with_kept_source: 0, with_found_source: 0 })).toBe("0 of 4 request items have a kept source.");
-    expect(itemSourcesLine({ items: 4, with_kept_source: 2, with_found_source: 4 })).toBe("2 of 4 request items have a kept source; 2 more have a source found but not kept yet.");
+    expect(itemSourcesLine({ items: 4, with_kept_source: 0, with_found_source: 0 })).toBe("0 of 4 request items have a kept source among the sources the search linked to each item (sources added by hand are not counted here).");
+    expect(itemSourcesLine({ items: 4, with_kept_source: 2, with_found_source: 4 })).toBe("2 of 4 request items have a kept source among the sources the search linked to each item; 2 more have a source found but not kept yet (sources added by hand are not counted here).");
   });
   it("splitDrafts: the newest is current, the others carry their reason, newest first", () => {
     const d = [{ id: "a", answer: "1" }, { id: "b", answer: "2", for_earlier_wording: true }, { id: "c", answer: "3" }];
@@ -125,7 +127,9 @@ describe("honest words", () => {
     }
     expect(statusChip("send_pending").words).not.toBe("Sent");
     expect(statusNote({ status: "awaiting_review", drafts: [] })).toMatch(/no reply is saved/);
-    expect(statusNote({ status: "awaiting_review", drafts: [{}], ready: { draft_fresh: false } })).toMatch(/earlier wording/);
+    // reviewer B, F5: only a draft the server KNOWS is for an earlier wording is called so; an unknown wording is not
+    expect(statusNote({ status: "awaiting_review", drafts: [{ for_earlier_wording: true }] })).toMatch(/earlier wording/);
+    expect(statusNote({ status: "awaiting_review", drafts: [{ for_earlier_wording: null }], ready: { draft_fresh: false } })).toBeNull();
     expect(statusNote({ status: "awaiting_review", drafts: [{}], ready: { draft_fresh: true } })).toBeNull();
     expect(statusNote({ status: "drafting", drafts: [] })).toBeNull();
     expect(decisionFor({ status: "awaiting_review", can_review: true, drafts: [{ for_earlier_wording: true }] }).kind).toBe("none");
