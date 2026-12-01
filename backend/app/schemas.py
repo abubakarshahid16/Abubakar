@@ -149,7 +149,9 @@ class MergedSplit(BaseModel):
     parts_total: int
     parts_done: int
     parts_added: int = Field(description="parts read in as their own documents")
-    parts_already_held: int = Field(description="parts the library already held (same bytes or same words)")
+    parts_already_held: int = Field(
+        description="parts the library already held (same bytes or same words)"
+    )
     finished: bool
 
 
