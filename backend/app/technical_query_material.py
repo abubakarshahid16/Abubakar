@@ -96,10 +96,11 @@ def _blocked(conn, doc: str) -> bool:
 
 
 def _attachment(conn, doc: str, n: int, media_type: str) -> str:
+    # WP008: a bundle already split into its documents is read through its parts
     pages = conn.execute(
         "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
         (doc,),
-    ).fetchall() or merged_view.pages_through_parts(conn, doc)  # WP008: a bundle already split
+    ).fetchall() or merged_view.pages_through_parts(conn, doc)
     body = "\n".join(
         f"[page {p[0]}] {str(p[1] or '').strip()}"
         for p in pages

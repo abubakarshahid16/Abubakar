@@ -304,9 +304,14 @@ class IngestionWorker(ReviewDrain):
              {"failed": states.FAILED, "retrying": job_queue.RETRYING}),
             # WP008: a merged file whose offer to split a person accepted, whatever its state (a failed split
             # waits for its retry above; with the switch off nothing is taken)
-            ("d.status != :failed AND :split_on = 1 AND EXISTS (SELECT 1 FROM merged_pdf_plans m"
-             " WHERE m.document_id = d.id AND m.outcome = 'merged' AND m.finished_at IS NULL)",
-             {"failed": states.FAILED, "split_on": int(settings.merged_pdf_split_enabled)}),
+            (
+                "d.status != :failed AND :split_on = 1 AND EXISTS (SELECT 1 FROM merged_pdf_plans m"
+                " WHERE m.document_id = d.id AND m.outcome = 'merged' AND m.finished_at IS NULL)",
+                {
+                    "failed": states.FAILED,
+                    "split_on": int(settings.merged_pdf_split_enabled),
+                },
+            ),
         )
         for condition, extra in candidates:
             doc_id = self._claim(condition, extra)

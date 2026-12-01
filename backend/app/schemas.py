@@ -147,16 +147,19 @@ class MergedSplit(BaseModel):
         description="outline: file-name bookmarks; footer: 'Page N of M' restarting at 1"
     )
     offer: bool = Field(
-        False, description="read in whole; a person may choose to split it (POST /api/documents/{id}/split)"
+        False,
+        description="read in whole; a person may choose to split it (POST /api/documents/{id}/split)",
     )
     may_split: bool = Field(
-        False, description="this caller may accept the offer: an administrator or the uploader"
+        False,
+        description="this caller may accept the offer: an administrator or the uploader",
     )
     parts_total: int
     parts_done: int
     parts_added: int = Field(description="parts read in as their own documents")
     parts_held_other_access: int = Field(
-        0, description="parts the library already holds where a reader of this file may not read them"
+        0,
+        description="parts the library already holds where a reader of this file may not read them",
     )
     parts_already_held: int = Field(
         description="parts the library already held (same bytes or same words)"
@@ -190,7 +193,8 @@ class MergedPart(BaseModel):
     document_id: str | None = None
     already_held_as: str | None = None
     already_held_note: str | None = Field(
-        None, description="why it is held, or why it may be a new revision of a held document"
+        None,
+        description="why it is held, or why it may be a new revision of a held document",
     )
     held_other_access: bool = False
     may_be_revision_of: str | None = None

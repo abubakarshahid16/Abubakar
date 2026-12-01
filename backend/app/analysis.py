@@ -885,7 +885,8 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             "pages_excluded": [],
         })
     if any(d["status"] == states.SPLIT_INTO_PARTS for d in boundary["documents"]):
-        return refused("This file was split into separate documents: pick those.")  # WP008
+        # WP008: its parts carry its content
+        return refused("This file was split into separate documents: pick those.")
     unfinished = [d for d in boundary["documents"] if d["status"] != states.READY]
     if unfinished:
         return refused(reading_state.not_ready_words(unfinished))
