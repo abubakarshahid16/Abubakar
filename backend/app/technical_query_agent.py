@@ -347,10 +347,38 @@ class Investigation:
                             candidates=C.WIDE_CANDIDATES, rerank_candidates=C.WIDE_SHORTLIST)  # fmt: skip
         return [h for h in (res.get("hits") or []) if (h.get("text") or "").strip()]
 
+    def tag_places(self, conn, text: str, within: frozenset[str] | None = None) -> list[str]:
+        """Where the tags `text` names stand, among the tags already read from drawings (`drawing_tags`, nothing read here): each
+        place a C context line ("P-101A (looks like an equipment tag) found on the drawing at x .., y .. of page N ..."), never an S
+        source; a word counts only when it is itself a tag by the drawing reader's rules (never a standard or material code)."""
+        from . import drawing_tags
+
+        if not drawing_tags.enabled():
+            return []
+        scope = self.readable if within is None else self.readable & within
+        refs: list[str] = []
+        for word in dict.fromkeys(w.strip(drawing_tags._TRIM).upper() for w in (text or "").split()):
+            if not drawing_tags.kind_of(word):
+                continue
+            for hit in drawing_tags.find(conn, word, scope, limit=6)["hits"]:
+                raw = f"{hit['tag']} ({drawing_tags.kind_words(hit['kind'])}) {drawing_tags.where_words(hit)}"
+                doc = hit["document_id"]
+                known = next((n for n, c in enumerate(self.context, 1) if c["document_id"] == doc and c["raw"] == raw), None)
+                if known is None:
+                    self.context.append({"document_id": doc, "page_start": hit["page_no"], "page_end": hit["page_no"], "raw": raw,
+                                         "text": raw, "label": f"{self._label(conn, doc)} (a tag on a drawing, {CONTEXT})",
+                                         "locator": None, "seq": self._next()})  # fmt: skip
+                    self.result.context_read += 1
+                    known = len(self.context)
+                refs.append(f"C{known}")
+        return refs
+
     def tool_search(self, conn, inp: dict) -> str:
         ids = inp.get("document_ids")
         within = self.readable & frozenset(str(d) for d in ids) if isinstance(ids, list) and ids else self.readable
-        return self.shown([r for h in self._search(str(inp.get("query") or ""), within) if (r := self.add(conn, h)) is not None])
+        query = str(inp.get("query") or "")
+        refs = [r for h in self._search(query, within) if (r := self.add(conn, h)) is not None]
+        return self.shown(refs + self.tag_places(conn, query, within))
 
     def tool_clause(self, conn, inp: dict) -> str:
         from . import technical_query_cited as TC
@@ -400,7 +428,10 @@ class Investigation:
 
     def tool_open(self, conn, inp: dict) -> str:
         number = str(inp.get("number") or "")[:80].strip()
+        places = self.tag_places(conn, number)  # a TAG's number: where it stands on the drawings (context, never a source)
         found = self.documents_numbered(conn, number)  # readable and not blocked only (`self.readable`)
+        if not found and places:
+            return f"No document carries the number {number!r}; it is a tag on these drawings:\n{self.shown(places)}"
         if not found:
             return f"no document you may read carries the number {number!r} (it may not be held here)"
         from .aim_review import library as L
@@ -412,7 +443,8 @@ class Investigation:
         looking = str(inp.get("looking_for") or "") or self.question
         refs = [r for h in self._search(looking, frozenset(e["id"] for e in shown)) if (r := self.add(conn, h)) is not None]
         more = f"\n({len(found) - 8} more carry it)" if len(found) > 8 else ""
-        return f"Documents carrying {number}:\n{listed}{more}\n\nTheir best passages for this:\n{self.shown(refs)}"
+        tag_line = f"\n\nIt is also a tag on these drawings:\n{self.shown(places)}" if places else ""
+        return f"Documents carrying {number}:\n{listed}{more}\n\nTheir best passages for this:\n{self.shown(refs)}{tag_line}"
 
     def tool_replies(self, conn, inp: dict) -> str:
         from . import technical_query_contracts as C
@@ -442,6 +474,7 @@ class Investigation:
         with connect() as conn:
             for e in start:
                 self.number_row(conn, e)
+            self.tag_places(conn, self.question)  # a tag the query names: where it stands on the drawings, as context
         return self._head_text()
 
     def _head_text(self) -> str:

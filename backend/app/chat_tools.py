@@ -271,7 +271,7 @@ def drawing_tag_sources(query: str, allowed_document_ids: frozenset[str]) -> lis
                 text = f"{hit['tag']} ({drawing_tags.kind_words(hit['kind'])}) {drawing_tags.where_words(hit)}"
                 out.append({"chunk_id": f"{highlight.TAG_CHUNK}{hit['page_no']}:{hit['tag']}", "document_id": hit["document_id"],
                             "filename": _filename(hit["document_id"]), "page_start": hit["page_no"], "page_end": hit["page_no"],
-                            "section": "tag on the drawing", "text": text, "score": 1.0, "highlight": [0, len(hit["tag"])]})  # fmt: skip
+                            "section": "tag on the drawing" if hit.get("drawing") else f"tag on page {hit['page_no']}", "text": text, "score": 1.0, "highlight": [0, len(hit["tag"])]})  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - the tags are an extra; the search's own answer stands
         log.info("chat tools: drawing tags not searched (%s)", type(exc).__name__)
         return []

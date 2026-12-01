@@ -202,3 +202,90 @@ def test_t1_words_of_a_sentence_or_a_table_row_are_never_joined():
         (10, 40, 22, 50, "PT"), (30, 40, 42, 50, "TT"), (10, 52, 28, 62, "102"), (30, 52, 48, 62, "305"),
     ]  # fmt: skip
     assert D.read_words(words) == []
+
+
+# ------------------------------------------------------------------ the idle-time backfill (next increment)
+
+
+def test_b1_the_idle_backfill_reads_held_drawings_one_at_a_time_and_records_the_rest(library, tmp_path):
+    library("dwg-a")
+    path = tmp_path / "spec-b.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "General requirements for coating.", fontsize=8)
+    doc.save(str(path))
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) "
+                     "VALUES ('spec-b','spec-b.pdf','sha-spec-b',1,?,'ready','y',1)", (str(path),))  # fmt: skip
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('spec-b',1,'General requirements.',10,0)")
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) "
+                     "VALUES ('note-c','note-c.docx','sha-c',1,'note-c.docx','ready','z',1)")  # no PDF: never looked at
+        assert D.backfill_progress(conn)["pending"] == 2
+        assert D.backfill_one(conn) is True and D.read_state(conn, "dwg-a")["tags"] == 10  # one step: one document
+        assert D.backfill_progress(conn)["pending"] == 1
+        assert D.backfill_one(conn) is True and D.read_state(conn, "spec-b")["state"] == D.NOT_A_DRAWING
+        assert D.backfill_one(conn) is False  # nothing left: the spec is not looked at again
+        assert D.backfill_progress(conn) == {"looked_at": 2, "drawings_read": 1, "tags": 10, "pending": 0}
+        conn.execute("UPDATE documents SET sha256='sha-spec-new' WHERE id='spec-b'")  # a new file: looked at again
+        conn.commit()
+        assert D.backfill_progress(conn)["pending"] == 1
+
+
+def test_b2_the_worker_reads_tags_only_when_no_document_waits_and_one_step_at_a_time(monkeypatch):
+    from app import drawing_tags, ingest
+
+    worker = ingest.IngestionWorker(poll_seconds=0.01)
+    order: list[str] = []
+    queue = ["doc-1"]
+    monkeypatch.setattr(worker, "_next_document", lambda: queue.pop(0) if queue else None)
+    monkeypatch.setattr(worker, "process", lambda doc: order.append(f"process {doc}"))
+    monkeypatch.setattr(worker, "_is_finished", lambda doc: True)
+    monkeypatch.setattr(worker, "_release", lambda doc: None)
+    monkeypatch.setattr(worker, "_drain_standard_extraction", lambda: False)
+    steps = iter([True, True, False])
+
+    def step():
+        order.append("tags")
+        if len(order) == 3:
+            queue.append("doc-2")  # real work arrives between two steps of the backfill
+        more = next(steps, False)
+        if not more:
+            worker._stop.set()
+        return more
+
+    monkeypatch.setattr(drawing_tags, "backfill_one", step)
+    worker._upload_run()
+    assert order == ["process doc-1", "tags", "tags", "process doc-2", "tags"]
+
+
+def test_b3_the_progress_route_is_for_an_administrator_and_counts_only(library):
+    from fastapi import HTTPException
+
+    library("dwg-a")
+    with pytest.raises(HTTPException) as nope:
+        api.backfill_progress(AccessScope("u1", frozenset({"dwg-a"}), capabilities=frozenset()))
+    assert nope.value.status_code == 403
+    admin = AccessScope("u1", frozenset({"dwg-a"}), capabilities=frozenset({"admin"}))
+    assert api.backfill_progress(admin) == {"looked_at": 0, "drawings_read": 0, "tags": 0, "pending": 1}
+
+
+def test_c1_a_pressure_gauge_tag_is_read(tmp_path):
+    """Review A of c2645522: PG is the pressure-gauge code, never a page header to leave out."""
+    assert D.kind_of("PG-101") == "instrument"
+    words = [(10, 10, 22, 20, "PG"), (10, 22, 28, 32, "101")]  # a PG circle over its number
+    assert [(t.tag, t.kind) for t in D.read_words(words)] == [("PG-101", "instrument")]
+
+
+def test_c2_a_tag_on_a_document_that_is_no_drawing_is_said_to_be_on_its_page(library, tmp_path, monkeypatch):
+    path = tmp_path / "spec-b.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "The pump P-101A shall have a seal.", fontsize=8)
+    doc.save(str(path))
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) "
+                     "VALUES ('spec-b','spec-b.pdf','sha-spec-b',1,?,'ready','x',1)", (str(path),))  # fmt: skip
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('spec-b',1,'The pump P-101A shall have a seal.',10,0)")
+        D.read_document(conn, "spec-b")
+    monkeypatch.setattr(chat_tools.search_mod, "search", lambda *a, **k: {"hits": []})
+    run = chat_tools.run_search_documents({"query": "seal of P-101A"}, allowed_document_ids=frozenset({"spec-b"}))
+    place = next(s for s in run.sources_added if s["chunk_id"].startswith(highlight.TAG_CHUNK))
+    assert place["section"] == "tag on page 1" and "found on page 1 at" in place["text"]

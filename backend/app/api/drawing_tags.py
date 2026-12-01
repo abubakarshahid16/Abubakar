@@ -41,6 +41,24 @@ class DocumentTagsOut(BaseModel):
     tags: list[TagHit]
 
 
+class BackfillOut(BaseModel):
+    looked_at: int
+    drawings_read: int
+    tags: int
+    pending: int
+
+
+@router.get("/api/library/drawing-tags/backfill", response_model=BackfillOut, responses={**schemas.ERRORS_404})
+def backfill_progress(scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """How far the idle-time backfill of drawing tags has got, for an administrator: counts over the whole library, never a name."""
+    if not scope.is_admin:
+        raise HTTPException(status_code=403, detail="administrators only")
+    if not drawing_tags.enabled():
+        raise HTTPException(status_code=404, detail="tags on drawings are switched off on this server")
+    with connect() as conn:
+        return drawing_tags.backfill_progress(conn)
+
+
 def _named(conn, hits: list[dict]) -> list[dict]:
     names = {}
     for h in hits:

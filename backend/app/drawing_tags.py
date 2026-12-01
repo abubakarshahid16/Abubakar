@@ -58,7 +58,7 @@ _NOT_TAG_LETTERS = frozenset("""
 API ASME ASTM ISO EN IS DIN BS JIS NACE SAES SAEP SAMSS IEC NFPA MSS AWS ANSI IEEE UL NEMA AISC ABS DNV GB GOST SANS
 SS CS DSS SDSS UNS GR GRD WCB WCC LCB CF CA SA SB
 PN DN CL NB NPS SCH NPT BSP ANSI
-DWG DRG SH SHT QTY REV ITEM NO NOS FIG TAB TBL PG PAGE DOC SEC CL CLS ZONE AREA STD SPEC TYPE SIZE PO NOTE HOLD MOD
+DWG DRG SH SHT QTY REV ITEM NO NOS FIG TAB TBL PAGE DOC SEC CL CLS ZONE AREA STD SPEC TYPE SIZE PO NOTE HOLD MOD
 """.split())
 #: A resistance thermometer's type (PT100, PT-1000, NI100, CU50): a sensor, never a loop number.
 _SENSOR_TYPE = re.compile(r"^(?:PT|NI|CU)-?(?:50|100|500|1000)$")
@@ -222,6 +222,63 @@ def looks_like_drawing(conn, document_id: str) -> bool:
         if 0 < len(words) <= 400 and len({w.strip(_TRIM) for w in words if kind_of(w.strip(_TRIM))}) >= 3:  # three DIFFERENT tags
             return True
     return False
+
+
+#: The state kept for a document the idle backfill looked at and found no drawing (asked again only for a new file).
+NOT_A_DRAWING = "not a drawing: not read"
+
+
+def _pending(conn, limit: int = 20) -> list[str]:
+    """Ready PDFs whose current file has no tag record yet (oldest first): what the idle backfill still has to look at."""
+    from . import states
+
+    ensure(conn)
+    marks = ",".join("?" * len(states.ANSWERABLE_STATES))
+    rows = conn.execute(
+        f"""SELECT d.id FROM documents d LEFT JOIN drawing_tag_reads r ON r.document_id = d.id
+            WHERE d.status IN ({marks}) AND LOWER(d.filename) LIKE '%.pdf'
+              AND (r.document_id IS NULL OR r.file_sha256 != COALESCE(d.sha256, '') OR r.version != ?)
+            ORDER BY d.uploaded_at, d.id LIMIT ?""",
+        (*sorted(states.ANSWERABLE_STATES), READ_VERSION, int(limit)),
+    ).fetchall()
+    return [r[0] for r in rows]
+
+
+def backfill_one(conn=None) -> bool:
+    """ONE step of the idle-time backfill (the ingestion worker calls it only when no document waits, at the lowest priority, and
+    checks for real work again after each step): the oldest ready PDF not looked at yet is read when it looks like a drawing, else
+    recorded as no drawing (so it is not looked at again until its file changes). False: nothing left, or switched off."""
+    if not enabled():
+        return False
+    from .db import connect
+
+    conn = conn or connect()
+    pending = _pending(conn, limit=1)
+    if not pending:
+        return False
+    doc = pending[0]
+    if looks_like_drawing(conn, doc):
+        read_document(conn, doc)
+        return True
+    row = _document(conn, doc)
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO drawing_tag_reads(document_id,file_sha256,version,pages_read,pages_no_text,tags,state,read_at,drawing)"
+            " VALUES (?,?,?,0,0,0,?,?,0)",
+            (doc, str(row["sha256"] or "") if row else "", READ_VERSION, NOT_A_DRAWING, datetime.now(UTC).isoformat(timespec="seconds")),
+        )
+    return True
+
+
+def backfill_progress(conn) -> dict:
+    """{"looked_at", "drawings_read", "tags", "pending"}: counts over the whole library (for an administrator), never a name."""
+    ensure(conn)
+    rows = conn.execute(
+        "SELECT r.state, r.tags FROM drawing_tag_reads r JOIN documents d ON d.id = r.document_id "
+        "WHERE r.file_sha256 = COALESCE(d.sha256, '') AND r.version = ?", (READ_VERSION,),
+    ).fetchall()  # fmt: skip
+    return {"looked_at": len(rows), "drawings_read": sum(1 for r in rows if r["state"] == "read"),
+            "tags": sum(int(r["tags"] or 0) for r in rows), "pending": len(_pending(conn, limit=1_000_000))}  # fmt: skip
 
 
 def on_indexed(document_id: str) -> None:
