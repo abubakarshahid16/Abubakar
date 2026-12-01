@@ -37,3 +37,12 @@ def test_a_value_unit_clause_grade_standard_code_or_acronym_still_needs_its_quot
 def test_without_a_question_nothing_from_a_question_is_set_aside():
     assert checkable("The documents provided do not mention ZQ-DWG-0007.", None)
     assert not checkable("COMPANY confirms the procedure.", None)
+
+
+@pytest.mark.parametrize("sentence", [
+    "ZQ-DWG-0007 is not mentioned, so ZQ-DWG-0007 governs.", "ZQ-DWG-0007 is not in the scope of CONTRACTOR.",
+    "ZQ-DWG-0007 does not include an exemption for hydrotest.",
+])  # fmt: skip
+def test_a_claim_about_a_named_document_is_still_a_fact(sentence):
+    """Reviewer A on ed5f9761: only a named document that is itself said to be missing is set aside."""
+    assert checkable(sentence, Q)
