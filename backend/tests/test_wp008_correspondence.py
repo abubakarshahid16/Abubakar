@@ -648,7 +648,7 @@ def test_an_unknown_policy_fails_closed_as_strict(monkeypatch):
     assert correspondence_store.policy() == "strict"
 
 
-def test_a_benchmark_keeps_the_querys_own_question_form_and_hides_its_answer_even_by_a_bare_number(
+def test_a_benchmark_hides_every_document_carrying_the_tested_number_even_by_a_bare_number(
     monkeypatch,
 ):
     monkeypatch.setattr(settings, "search_holdout_policy", "operational")
@@ -672,10 +672,12 @@ def test_a_benchmark_keeps_the_querys_own_question_form_and_hides_its_answer_eve
     with db.connect() as conn:
         assert correspondence_store.own_answer_ids(
             conn, "PRJ-CTR-CMP-TQ-42"
-        ) == frozenset({"doc_t2"})
+        ) == frozenset(
+            {"doc_t1", "doc_t2"}
+        )  # every state of its number, the question form too
         # no full number on the tested query: matched by type and running number under any prefix (fails closed)
         assert correspondence_store.own_answer_ids(conn, None, "TQ", "42") == frozenset(
-            {"doc_t2", "doc_t3"}
+            {"doc_t1", "doc_t2", "doc_t3"}
         )
 
 

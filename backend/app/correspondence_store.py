@@ -82,8 +82,9 @@ def own_answer_ids(
     kind: str | None = None,
     number: str | None = None,
 ) -> frozenset[str]:
-    """In a benchmark (operational or strict), the documents that may hold the tested query's OWN answer: those carrying its number in
-    any state but "unanswered" (a reply, a signed copy, a scan not read yet: fails closed; its own unanswered question form stays usable).
+    """In a benchmark (operational or strict), the documents that may hold the tested query's OWN answer: EVERY document carrying its
+    number, whatever its reply state (a short signed reply can read as unanswered: fails closed; the question reaches the query through
+    its own request text).
     Matched by its full number AND by its bare type and running number under ANY prefix (wider, fails closed). Normal use: nothing."""
     if policy() == "normal":
         return frozenset()
@@ -109,13 +110,13 @@ def own_answer_ids(
     where = " OR ".join(f"({p})" for p in parts)
     try:
         rows = conn.execute(
-            f"SELECT document_id FROM correspondence_items WHERE ({where}) AND state <> 'unanswered'",
+            f"SELECT document_id FROM correspondence_items WHERE ({where})",
             args,
         ).fetchall()
     except sqlite3.OperationalError:  # no correspondence table yet (or an older one without `numbers`): by the identity alone
         try:
             rows = conn.execute(
-                "SELECT document_id FROM correspondence_items WHERE reference = ? AND state <> 'unanswered'",
+                "SELECT document_id FROM correspondence_items WHERE reference = ?",
                 (reference,),
             ).fetchall()
         except sqlite3.OperationalError:
