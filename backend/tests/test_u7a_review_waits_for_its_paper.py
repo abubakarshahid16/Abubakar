@@ -127,7 +127,9 @@ def test_a_review_of_a_paper_still_being_read_waits_and_the_next_one_runs(
     assert aim_review_jobs.claim_next("w-test") == "job_x_first"  # read: it runs
 
 
-@pytest.mark.parametrize("status", sorted(states.TERMINAL_STATES))
+# Every finished state but STOPPED: a person stopped that paper's reading, so a review waits for "Read this
+# document again" (owner order of 2 Dec 2026, review A F9 of #2052; the next test).
+@pytest.mark.parametrize("status", sorted(states.TERMINAL_STATES - {states.STOPPED}))
 def test_a_paper_in_any_finished_state_is_claimed(conn, status):
     with conn:
         _paper(conn, "doc_done", status)
@@ -139,6 +141,13 @@ def test_a_paper_in_any_finished_state_is_claimed(conn, status):
             "2026-11-25T00:00:01Z",
         )
     assert aim_review_jobs.claim_next("w-test") == "job_x_done"
+
+
+def test_a_paper_whose_reading_was_stopped_is_not_claimed(conn):
+    with conn:
+        _paper(conn, "doc_stopped", states.STOPPED)
+        _job(conn, "job_x_stopped", "doc_stopped", aim_review_jobs.STAGE, "2026-11-25T00:00:01Z")
+    assert aim_review_jobs.claim_next("w-test") is None
 
 
 def test_every_review_stage_waits_for_its_paper(conn, monkeypatch):

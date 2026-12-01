@@ -12,6 +12,10 @@ itself is then written by exactly one party:
   * the worker holds it: the worker writes `stopped` at its next safe point - between two page batches
     (`extract.extract_document`), between two vector batches, at the top of each pass of `process`, and
     when it lets the document go (`IngestionWorker._release`, one transaction with the release).
+    HOW SOON: the step that is running finishes first. For extraction that is one page batch; for chunking,
+    the keyword index, one recognition round (`ocr.round_size`, which doubles round by round) or one
+    picture-reading pass it is the WHOLE step, which on a large scanned document can take many minutes.
+    Those steps have no stop check inside them; adding one is a change to each step, not to this module.
 SQLite serialises the two transactions, so either the request sees no claim and stops it, or the worker's
 release sees the request and stops it. Nothing else ever writes `stopped`.
 """
@@ -78,12 +82,23 @@ def apply(conn: sqlite3.Connection, doc_id: str) -> bool:
 
 def stop(doc_id: str) -> str:
     """Ask to stop reading. Returns `stopped` (done now) or `stopping` (the worker stops at its next safe
-    point, within one page batch). Raises `NotStoppable` when the document is not being read."""
+    point: after the step running now, see the module note on how soon). Raises `NotStoppable` when the
+    document is not being read."""
     conn = connect()
     with conn:
         row = conn.execute(
-            "SELECT status FROM documents WHERE id = ?", (doc_id,)
+            "SELECT status, indexed_at FROM documents WHERE id = ?", (doc_id,)
         ).fetchone()
+        if (
+            row is not None
+            and row["status"] == states.PARTIALLY_SEARCHABLE
+            and row["indexed_at"]
+        ):
+            # Already answerable: only search by meaning is still being prepared. Stopping would take a
+            # working document out of search, so it is refused (the button is not offered either).
+            raise NotStoppable(
+                "This document can already be searched. Only search by meaning is still being prepared, so it is not stopped."
+            )
         if row is None or row["status"] not in states.STOPPABLE_STATES:
             if row is not None and row["status"] == states.STOPPED:
                 return states.STOPPED

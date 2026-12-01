@@ -52,6 +52,13 @@ export type UploadState =
   | { phase: "error"; code: string; message: string; canContinue?: boolean }
   | Exclude<ChunkedState, { phase: "uploading" | "done" | "error" }>;
 
+/** What a cancelled upload says: "nothing was kept" only when the server confirmed it. */
+export function cancelledWords(cleared: boolean): string {
+  return cleared
+    ? "Upload cancelled. Nothing was kept."
+    : "Upload cancelled here, but the server did not confirm it. Check the Documents list.";
+}
+
 /** "12.5 MB": one decimal, so the number moves while a large file is sent. */
 export const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
@@ -78,7 +85,7 @@ export async function uploadOne(
     if (s.phase === "uploading") onProgress(s.percent);
   }, prior?.remembered);
   if (end.phase === "done" || end.phase === "error") return end;
-  return { phase: "error", code: "cancelled", message: "Upload cancelled. Nothing was kept." };
+  return { phase: "error", code: "cancelled", message: cancelledWords(end.phase === "cancelled" && end.cleared) };
 }
 
 function uploadInOneRequest(
@@ -206,8 +213,9 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
 
   const cancel = useCallback(
     (itemId: string) => {
+      // The run itself ends in "cancelled" and says whether the server confirmed it. Once the file is being
+      // put together Cancel is not offered, and a late press changes nothing.
       const upload = running.current.get(itemId);
-      setState(itemId, { phase: "cancelled" });
       if (upload) void upload.cancel();
     },
     [setState],
@@ -388,6 +396,9 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
                   {item.state.phase === "resumable" && (
                     <span className="text-warn-500">stopped part way</span>
                   )}
+                  {item.state.phase === "finishing" && (
+                    <span className="text-slateish-400">putting it together</span>
+                  )}
                   {item.state.phase === "cancelled" && (
                     <span className="text-slateish-400">cancelled</span>
                   )}
@@ -426,7 +437,7 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
                   The connection dropped. Trying again.
                 </p>
               )}
-              {running.current.has(item.id)
+              {running.current.get(item.id)?.canCancel
                 && (item.state.phase === "uploading" || item.state.phase === "preparing") && (
                 <div className="mt-1">
                   <LinkButton size="xs" tone="danger" onClick={() => cancel(item.id)}>
@@ -460,8 +471,13 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
                   </div>
                 </div>
               )}
+              {item.state.phase === "finishing" && (
+                <p className="mt-1 text-xs text-slateish-400" role="status">
+                  All of it arrived. The file is being put together and checked.
+                </p>
+              )}
               {item.state.phase === "cancelled" && (
-                <p className="mt-1 text-xs text-slateish-400">Upload cancelled. Nothing was kept.</p>
+                <p className="mt-1 text-xs text-slateish-400">{cancelledWords(item.state.cleared)}</p>
               )}
               {item.state.phase === "error" && (
                 <p className="mt-1 text-xs text-slateish-400">{item.state.message}</p>

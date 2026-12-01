@@ -2558,9 +2558,12 @@ export interface ApiError {
     | "upload_changed"
     | "upload_incomplete"
     | "upload_busy"
+    | "upload_limit"
     // "Stop reading" of a document not being read, or "Read again" of one that was not stopped
     | "reading_not_stoppable"
     | "uploader_only"
+    // a review asked of a paper whose reading was stopped
+    | "paper_stopped"
     // processing failed for an identifiable reason
     | "extract_failed"
     | "chunk_failed"

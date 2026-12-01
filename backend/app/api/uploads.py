@@ -18,11 +18,16 @@ from .. import access, errors, schemas
 from .. import upload as upload_mod
 from .. import upload_sessions as sessions
 from ..api_utils import _require_identity_to_write
-from .documents import upload_finish, upload_preflight
+from .documents import upload_finish, upload_grants, upload_preflight
 
 router = APIRouter()
 
 _REFUSALS = {
+    403: {
+        "model": schemas.ErrorEnvelope,
+        "description": "Not the person who started the upload",
+    },
+    507: {"model": schemas.ErrorEnvelope, "description": "Not enough free disk space"},
     **schemas.ERRORS_400,
     **schemas.ERRORS_401,
     **schemas.ERRORS_404,
@@ -37,7 +42,12 @@ def _refuse(exc: sessions.SessionError) -> HTTPException:
     )
 
 
-def _own(session_id: str, scope: access.AccessScope) -> sessions.Session:
+def _own(
+    session_id: str, scope: access.AccessScope, *, to_continue: bool = False
+) -> sessions.Session:
+    """The upload, for its owner or an administrator; anyone else gets "not found". `to_continue` (send a part,
+    finish): the owner only. An administrator may look at someone's upload and cancel it, never finish it as
+    them: the finished document's grants are the uploader's."""
     _require_identity_to_write(scope)
     try:
         session = sessions.load(session_id)
@@ -54,6 +64,14 @@ def _own(session_id: str, scope: access.AccessScope) -> sessions.Session:
             detail=errors.safe_error(
                 errors.NOT_FOUND,
                 "This upload was not found. Choose the file again to start over.",
+            ),
+        )
+    if to_continue and not scope.unrestricted and session.owner != scope.user_id:
+        raise HTTPException(
+            status_code=403,
+            detail=errors.safe_error(
+                errors.UPLOADER_ONLY,
+                "Only the person who started this upload can continue or finish it.",
             ),
         )
     return session
@@ -132,7 +150,7 @@ async def put_upload_part(
     """Store one part (the raw bytes as the body; its SHA-256 in `X-Chunk-Sha256`). Read as it arrives and
     written straight to disk. A part sent twice is accepted again; a part whose bytes or size do not match
     is refused and not kept."""
-    session = _own(upload_id, scope)
+    session = _own(upload_id, scope, to_continue=True)
     try:
         had = await sessions.put_part(session, part, sha256, request.stream())
     except sessions.SessionError as exc:
@@ -154,7 +172,7 @@ def complete_upload(
 ):
     """Finish: the parts, read in order as one file, go through the one ingest path with the whole-file
     check code given at the start. Asked again after a lost answer, it gives the same answer."""
-    session = _own(upload_id, scope)
+    session = _own(upload_id, scope, to_continue=True)
     if sessions.result(session) is not None:
         return _progress(session)
     admin_role, discipline_roles = upload_preflight(
@@ -167,7 +185,10 @@ def complete_upload(
     try:
         try:
             row, job_id, duplicate_of = upload_mod.ingest(
-                reader, session.name, expected_sha256=session.sha256
+                reader,
+                session.name,
+                expected_sha256=session.sha256,
+                grants=upload_grants(scope, admin_role, discipline_roles),
             )
         finally:
             reader.close()
@@ -198,9 +219,16 @@ def complete_upload(
     except Exception:
         sessions.release_finish(session)
         raise
-    sessions.end_finish(
-        session, schemas.UploadAccepted.model_validate(answer).model_dump(mode="json")
-    )
+    try:
+        sessions.end_finish(
+            session,
+            schemas.UploadAccepted.model_validate(answer).model_dump(mode="json"),
+        )
+    except Exception:
+        # The document is stored with its grants; only the bookkeeping failed. Without the marker a repeated
+        # finish ingests again, finds the duplicate and answers it - never "busy" until a restart.
+        sessions.release_finish(session)
+        raise
     return _progress(session)
 
 
@@ -214,7 +242,16 @@ def cancel_upload(
 ):
     """Cancel: this upload's own temporary parts are removed. A document already stored is not touched."""
     session = _own(upload_id, scope)
-    if sessions.finishing(session) and sessions.result(session) is None:
+    if sessions.result(session) is not None:
+        # Finished: the document is stored, and cancelling would wrongly say nothing was kept.
+        raise HTTPException(
+            status_code=409,
+            detail=errors.safe_error(
+                errors.UPLOAD_BUSY,
+                "This upload is already finished, so the document is kept. Delete it from the list if it is not wanted.",
+            ),
+        )
+    if sessions.finishing(session):
         raise HTTPException(
             status_code=409,
             detail=errors.safe_error(

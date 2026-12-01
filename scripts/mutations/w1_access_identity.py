@@ -49,10 +49,10 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         id="M2408", phase=2406,
         description="the chosen disciplines are never granted",
+        # Re-anchored 2 Dec 2026 (#2052 review A F1): the grants are written by `upload.ingest` with the row.
         path=APP / "api/documents.py",
-        anchor="        access.grant_uploaded_document_to_disciplines(\n"
-               "            row[\"id\"], discipline_roles, scope.user_id)",
-        replacement="        pass",
+        anchor="    return upload_mod.UploadGrants(admin_role, discipline_roles, scope.user_id)",
+        replacement="    return upload_mod.UploadGrants(admin_role, [], scope.user_id)",
         target=_T, keyword="chosen_discipline or any_discipline",
     ),
     Mutation(

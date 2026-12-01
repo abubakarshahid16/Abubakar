@@ -107,8 +107,15 @@ def _attachment(conn, doc: str, n: int, media_type: str) -> str:
     )
     readings = part_search.as_context(part_search.readings_of(conn, doc, {doc}))
     kind = _KIND.get(str(media_type or ""), "file")
+    status = conn.execute("SELECT status FROM documents WHERE id = ?", (doc,)).fetchone()
+    # A person stopped its reading (states.STOPPED): what was read is given, and said to be part of it only.
+    stopped = (
+        "; this attachment was stopped before it was fully read"
+        if status is not None and status[0] == "stopped"
+        else ""
+    )
     return (
-        f"Attachment {n} ({kind}, document {doc}):\n{body or '(no text was read from this attachment)'}"
+        f"Attachment {n} ({kind}, document {doc}{stopped}):\n{body or '(no text was read from this attachment)'}"
         + (
             f"\nRead from its pictures, equations and notes:\n{readings}"
             if readings

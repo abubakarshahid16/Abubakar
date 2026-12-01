@@ -33,11 +33,11 @@ def _waiting(conn, status: str, paper_id: str) -> str | None:
     from . import review_jobs
 
     try:
-        return (
-            review_jobs.WAITING_FOR_PAPER_WORDS
-            if status == "queued" and review_jobs.paper_still_being_read(conn, paper_id)
-            else None
-        )
+        if status != "queued" or not review_jobs.paper_still_being_read(conn, paper_id):
+            return None
+        if review_jobs.paper_stopped(conn, paper_id):
+            return review_jobs.WAITING_FOR_STOPPED_PAPER_WORDS
+        return review_jobs.WAITING_FOR_PAPER_WORDS
     except sqlite3.Error:
         return None
 

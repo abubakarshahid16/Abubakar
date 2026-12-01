@@ -30,6 +30,8 @@ type Plan = "ok" | "drop" | "hang";
 let plan: (n: number, attempt: number) => Plan;
 const puts: { n: number; sha: string; size: number }[] = [];
 const hung: FakeXHR[] = [];
+/** Hold the server's answer to start, finish or cancel until the test lets it go. */
+let gates: { start?: Promise<void>; complete?: Promise<void>; cancelStatus?: number } = {};
 
 const total = () => Math.ceil(server.size / PART);
 const progress = () => ({
@@ -76,6 +78,7 @@ beforeEach(() => {
   plan = () => "ok";
   puts.length = 0;
   hung.length = 0;
+  gates = {};
   RETRY_WAITS.splice(0, RETRY_WAITS.length, 1, 1, 1, 1);
   window.localStorage.clear();
   vi.stubGlobal("XMLHttpRequest", FakeXHR as unknown as typeof XMLHttpRequest);
@@ -85,6 +88,7 @@ beforeEach(() => {
     if (url.endsWith("/documents/upload-disciplines")) return json({ required: false, choices: [], default: [] });
     if (url.endsWith("/document-kinds/role-suggestion")) return json({ enabled: false, review_roles: [], exclude_roles: [] });
     if (url === "/api/uploads" && method === "POST") {
+      if (gates.start) await gates.start;
       server.startBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       server.size = Number(server.startBody.size);
       server.gone = false; // a new upload (the same invented id, for short)
@@ -96,6 +100,7 @@ beforeEach(() => {
     }
     if (url === `/api/uploads/${ID}/complete`) {
       server.completes += 1;
+      if (gates.complete) await gates.complete;
       if (server.received.size < total()) {
         return json({ detail: { code: "upload_incomplete", message: "missing" } }, 409);
       }
@@ -104,6 +109,9 @@ beforeEach(() => {
     }
     if (url === `/api/uploads/${ID}` && method === "DELETE") {
       server.cancels += 1;
+      if (gates.cancelStatus) {
+        return json({ detail: { code: "upload_busy", message: "being finished" } }, gates.cancelStatus);
+      }
       server.gone = true;
       return json({ cancelled: true });
     }
@@ -243,5 +251,48 @@ describe("a large file goes in parts", () => {
     expect(end.phase).toBe("done");
     expect(puts.map((p) => p.n)).toEqual([2]);
     expect(server.startBody).toBeNull();
+  }, 20_000);
+
+  it("Cancel pressed while the server starts the upload removes that new upload and remembers nothing", async () => {
+    let letStart = () => {};
+    gates.start = new Promise<void>((r) => { letStart = r; });
+    const file = bigFile();
+    await choose(file);
+    await waitFor(() => expect(screen.getByText(/getting it ready 100%/)).toBeInTheDocument(), { timeout: 10_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    letStart();
+    await waitFor(() => expect(screen.getByText("Upload cancelled. Nothing was kept.")).toBeInTheDocument());
+    expect(server.cancels).toBe(1);
+    expect(puts).toHaveLength(0);
+    expect(JSON.parse(window.localStorage.getItem(STORE_KEY) ?? "{}")[fileKey(file)]).toBeUndefined();
+  }, 20_000);
+
+  it("offers no Cancel once the file is being put together, and ends stored", async () => {
+    let letFinish = () => {};
+    gates.complete = new Promise<void>((r) => { letFinish = r; });
+    await choose(bigFile());
+    await waitFor(() => expect(screen.getByText("putting it together")).toBeInTheDocument(), { timeout: 10_000 });
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    letFinish();
+    await waitFor(() => expect(screen.getByText("waiting to be read")).toBeInTheDocument());
+    expect(screen.queryByText(/Nothing was kept/)).toBeNull();
+  }, 20_000);
+
+  it("never says nothing was kept when the server refuses the cancel", async () => {
+    plan = (n) => (n === 1 ? "hang" : "ok");
+    gates.cancelStatus = 409;
+    await choose(bigFile());
+    await waitFor(() => expect(hung).toHaveLength(1), { timeout: 10_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByText(/the server did not confirm it/)).toBeInTheDocument());
+    expect(screen.queryByText(/Nothing was kept/)).toBeNull();
+  }, 20_000);
+
+  it("reads each part of the file once: its check code comes from the first read", async () => {
+    const reads = vi.spyOn(Blob.prototype, "arrayBuffer");
+    await choose(bigFile());
+    await waitFor(() => expect(screen.getByText("waiting to be read")).toBeInTheDocument(), { timeout: 10_000 });
+    expect(reads).toHaveBeenCalledTimes(3); // three parts, each read once
+    reads.mockRestore();
   }, 20_000);
 });

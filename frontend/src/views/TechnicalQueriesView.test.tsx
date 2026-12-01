@@ -334,6 +334,8 @@ describe("Technical Queries screen", () => {
       .toBe("1 of 1 attachment read; 2 signature pictures, not attachments");
     expect(notReadWhy({ filename: "old.doc", document_id: null, parse_status: "pending", scan_status: "pending" })).toBe("older Word format (.doc), not read: save it as .docx");
     expect(notReadWhy({ filename: "x.docx", document_id: null, parse_status: "pending", scan_status: "static_check_flagged" })).toBe("Word with active content, its text is not used");
+    // a paper whose reading a person stopped is said so, never "not read yet" (owner order of 2 Dec 2026)
+    expect(notReadWhy({ filename: "form.pdf", document_id: "d1", parse_status: "stopped", scan_status: "not_scanned" })).toBe("this attachment was stopped before it was fully read");
   });
 
   it("folds a mail's signature and notices behind 'show', and says each attachment's true state (never 'pending upload' for a picture)", async () => {

@@ -312,19 +312,29 @@ def resolve_upload_disciplines(user_id: str, requested: list[str] | None) -> lis
     return sorted(str(r["id"]) for r in rows)
 
 
+def write_upload_grants(conn, document_id: str, admin_role_id: str | None, role_ids: list[str],
+                        actor_user_id: str) -> None:
+    """A new upload's grants - the administrator capability's (so an administrator can always manage it) and
+    the disciplines its uploader chose - written on the CALLER'S connection, inside the caller's transaction.
+    `upload.ingest` calls it in the same transaction that inserts the document row, so a crash or restart
+    can never leave a stored document visible to nobody (#79): the row and its grants commit together or
+    not at all."""
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    for role_id in ([admin_role_id] if admin_role_id else []) + list(role_ids):
+        conn.execute(
+            """INSERT OR IGNORE INTO document_role_access
+                   (document_id, role_id, permission, granted_at, granted_by)
+               VALUES (?, ?, 'read', ?, ?)""",
+            (document_id, role_id, now, actor_user_id),
+        )
+
+
 def grant_uploaded_document_to_disciplines(
     document_id: str, role_ids: list[str], actor_user_id: str
 ) -> None:
     """Make a new upload readable by the disciplines its uploader chose."""
-    now = datetime.now(UTC).isoformat(timespec="seconds")
     with connect() as conn:
-        for role_id in role_ids:
-            conn.execute(
-                """INSERT OR IGNORE INTO document_role_access
-                       (document_id, role_id, permission, granted_at, granted_by)
-                   VALUES (?, ?, 'read', ?, ?)""",
-                (document_id, role_id, now, actor_user_id),
-            )
+        write_upload_grants(conn, document_id, None, role_ids, actor_user_id)
 
 
 def grant_uploaded_document_to_admin(
@@ -333,14 +343,8 @@ def grant_uploaded_document_to_admin(
     """The administrator capability's grant on every new upload, so an
     administrator can always manage it. Its disciplines come from
     `grant_uploaded_document_to_disciplines`."""
-    now = datetime.now(UTC).isoformat(timespec="seconds")
     with connect() as conn:
-        conn.execute(
-            """INSERT OR IGNORE INTO document_role_access
-                   (document_id, role_id, permission, granted_at, granted_by)
-               VALUES (?, ?, 'read', ?, ?)""",
-            (document_id, admin_role_id, now, actor_user_id),
-        )
+        write_upload_grants(conn, document_id, admin_role_id, [], actor_user_id)
 
 
 

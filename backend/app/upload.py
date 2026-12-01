@@ -15,7 +15,7 @@ import unicodedata
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 
 from . import access, classification, job_queue, states, stored_paths
 from .config import settings
@@ -87,6 +87,13 @@ def _office_hint() -> str:
     from . import intake
 
     return SLICE2_OFFICE_HINT if intake.uploads_enabled() else UNSUPPORTED_OFFICE_HINT
+
+
+class UploadGrants(NamedTuple):
+    """Who a new upload is visible to: the admin capability's role, the chosen disciplines, and who uploaded."""
+    admin_role_id: str | None
+    discipline_role_ids: list[str]
+    actor_user_id: str
 
 
 class UploadError(Exception):
@@ -386,6 +393,7 @@ def find_by_hash(sha256: str) -> sqlite3.Row | None:
 def ingest(src: BinaryIO, raw_filename: str, *,
            priority: int = job_queue.PRIORITY_INTERACTIVE,
            expected_sha256: str | None = None,
+           grants: UploadGrants | None = None,
            ) -> tuple[sqlite3.Row, str | None, str | None]:
     """Stream, validate, hash, dedupe, store, record.
 
@@ -394,6 +402,10 @@ def ingest(src: BinaryIO, raw_filename: str, *,
     `expected_sha256` (a resumable upload, `upload_sessions`): the whole-file check code the client sent
     when it started. `src` is then the received parts read in order; a file whose bytes do not hash to it
     is refused as `upload_changed` BEFORE anything is stored, exactly like a file that fails any other check.
+
+    `grants` (#79): a NEW document's grants, written in the same transaction as its row, so a crash between
+    storing and granting can never leave a document visible to nobody. A duplicate gets none here: the
+    existing document keeps the grants it has.
 
     PRIORITY (#177) defaults to INTERACTIVE because the one caller that does
     not say otherwise is `POST /api/documents` - a person at the upload
@@ -507,6 +519,9 @@ def ingest(src: BinaryIO, raw_filename: str, *,
                 (doc_id, filename, sha256, size, stored_paths.to_stored(read_path), status, now,
                  priority),
             )
+            if grants is not None:
+                access.write_upload_grants(conn, doc_id, grants.admin_role_id,
+                                           grants.discipline_role_ids, grants.actor_user_id)
             if indexed:
                 conn.execute(
                     """INSERT INTO jobs

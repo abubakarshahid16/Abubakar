@@ -12,7 +12,7 @@
  * reload offers to continue it. Remembering is a convenience: if the browser refuses, the upload still works.
  */
 import { uploadsApi, sendPart } from "../api/uploads";
-import { sha256OfBlob, sha256OfFile } from "../api/sha256";
+import { sha256OfBlob, sha256OfFileAndParts } from "../api/sha256";
 import type { UploadAccepted } from "../types/api";
 
 /** Files larger than this go in parts; smaller ones keep the one-request upload. */
@@ -31,7 +31,9 @@ export type ChunkedState =
   | { phase: "preparing"; percent: number }
   | { phase: "uploading"; percent: number; sentBytes: number; totalBytes: number; retrying: boolean }
   | { phase: "resumable"; remembered: Remembered; receivedBytes: number; totalBytes: number }
-  | { phase: "cancelled" }
+  | { phase: "finishing" }
+  /** `cleared`: the server confirmed the parts are gone (or held none). Only then does the screen say "nothing was kept". */
+  | { phase: "cancelled"; cleared: boolean }
   | { phase: "done"; documentId: string; duplicateOf: string | null; awaitingGrant: boolean }
   | { phase: "error"; code: string; message: string; canContinue: boolean };
 
@@ -100,8 +102,14 @@ function doneOf(result: UploadAccepted | null): ChunkedState {
 
 export class ChunkedUpload {
   private stopped = false;
+  /** True once the server is asked to put the parts together: from then on the document may be stored, so
+   *  Cancel is no longer offered and never answers "nothing was kept". */
+  private finishing = false;
+  private cancelling: Promise<boolean> | null = null;
   private abortPart: (() => void) | null = null;
   private id: string | null = null;
+  /** Each part's check code from the first read of the file (for parts of `SLICE_BYTES`). */
+  private partShas: string[] = [];
 
   private readonly file: File;
   private readonly options: { disciplines: string[]; uploadedFrom?: string; sleep?: (ms: number) => Promise<void> };
@@ -114,12 +122,27 @@ export class ChunkedUpload {
     this.options = options;
   }
 
-  /** Stop sending, and remove the parts the server holds. Nothing already stored is touched. */
-  async cancel(): Promise<void> {
+  /** Stop sending and remove the parts the server holds. Resolves true when the server confirmed it (or held
+   *  nothing yet), false when it could not (it is already finishing, or did not answer). Too late once
+   *  finishing has started: then nothing is stopped and it resolves false. */
+  cancel(): Promise<boolean> {
+    if (this.finishing) return Promise.resolve(false);
+    if (this.cancelling) return this.cancelling;
     this.stopped = true;
     this.abortPart?.();
     forget(this.file);
-    if (this.id) await uploadsApi.cancel(this.id);
+    const id = this.id;
+    this.cancelling = id ? uploadsApi.cancel(id).then((r) => r.ok) : Promise.resolve(true);
+    return this.cancelling;
+  }
+
+  get canCancel(): boolean {
+    return !this.finishing && !this.stopped;
+  }
+
+  /** How a cancelled run ends: "nothing was kept" only when the server said so. */
+  private async cancelled(): Promise<ChunkedState> {
+    return { phase: "cancelled", cleared: this.cancelling ? await this.cancelling : true };
   }
 
   private sleep(ms: number): Promise<void> {
@@ -133,10 +156,12 @@ export class ChunkedUpload {
 
     if (!this.id || !sha) {
       onState({ phase: "preparing", percent: 0 });
-      sha = await sha256OfFile(file, SLICE_BYTES,
+      const hashed = await sha256OfFileAndParts(file, SLICE_BYTES,
         (done) => onState({ phase: "preparing", percent: Math.floor((done / file.size) * 100) }),
         () => this.stopped);
-      if (sha === null || this.stopped) return { phase: "cancelled" };
+      if (hashed === null || this.stopped) return this.cancelled();
+      sha = hashed.whole;
+      this.partShas = hashed.parts;
       const started = await uploadsApi.start({
         name: file.name,
         size: file.size,
@@ -147,15 +172,20 @@ export class ChunkedUpload {
       if (!started.ok) {
         return { phase: "error", code: started.error.code, message: started.error.message, canContinue: false };
       }
+      if (this.stopped) {
+        // Cancel was pressed while the server was starting it: remove that new upload too, and remember nothing.
+        const removed = await uploadsApi.cancel(started.data.id);
+        return { phase: "cancelled", cleared: removed.ok };
+      }
       this.id = started.data.id;
       remember(file, { id: this.id, sha256: sha });
     }
-    if (this.stopped) return { phase: "cancelled" };
+    if (this.stopped) return this.cancelled();
 
     for (let round = 0; round < 2; round += 1) {
       const sent = await this.sendMissing(onState);
       if (sent !== null) return sent;
-      const finished = await this.finish();
+      const finished = await this.finish(onState);
       if (finished !== "missing") return finished;
     }
     return { phase: "error", code: "upload_incomplete", message: DROPPED, canContinue: true };
@@ -187,14 +217,15 @@ export class ChunkedUpload {
     for (let n = 0; n < total; n += 1) {
       if (have.has(n)) continue;
       const part = this.file.slice(n * partBytes, Math.min((n + 1) * partBytes, size));
-      const partSha = await sha256OfBlob(part);
+      // the code from the first read when the parts are the size it was read in; read again only otherwise
+      const partSha = partBytes === SLICE_BYTES && this.partShas[n] ? this.partShas[n] : await sha256OfBlob(part);
       for (let attempt = 0; ; attempt += 1) {
-        if (this.stopped) return { phase: "cancelled" };
+        if (this.stopped) return this.cancelled();
         const outcome = await sendPart(id, n, part, partSha, (b) => show(b, false), (abort) => {
           this.abortPart = abort;
         });
         this.abortPart = null;
-        if (this.stopped) return { phase: "cancelled" };
+        if (this.stopped) return this.cancelled();
         if (outcome.ok) break;
         if (outcome.status === 404) {
           forget(this.file);
@@ -218,16 +249,21 @@ export class ChunkedUpload {
   }
 
   /** Ask the server to put the parts together. `missing` when it says a part has not arrived. */
-  private async finish(): Promise<ChunkedState | "missing"> {
+  private async finish(onState: (s: ChunkedState) => void): Promise<ChunkedState | "missing"> {
     const id = this.id as string;
+    if (this.stopped) return this.cancelled();
+    this.finishing = true;
+    onState({ phase: "finishing" });
     for (let attempt = 0; ; attempt += 1) {
-      if (this.stopped) return { phase: "cancelled" };
       const done = await uploadsApi.complete(id);
       if (done.ok) {
         forget(this.file);
         return doneOf(done.data.result);
       }
-      if (done.error.code === "upload_incomplete") return "missing";
+      if (done.error.code === "upload_incomplete") {
+        this.finishing = false;
+        return "missing";
+      }
       if (done.disconnected || done.error.code === "upload_busy") {
         if (attempt >= RETRY_WAITS.length) {
           return { phase: "error", code: "internal", message: DROPPED, canContinue: true };

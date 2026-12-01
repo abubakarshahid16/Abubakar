@@ -83,7 +83,8 @@ async def upload_document(
     decide nothing, so none are asked for or written."""
     admin_role, discipline_roles = upload_preflight(scope, disciplines, document_role)
     try:
-        row, job_id, duplicate_of = upload_mod.ingest(file.file, file.filename or "")
+        row, job_id, duplicate_of = upload_mod.ingest(
+            file.file, file.filename or "", grants=upload_grants(scope, admin_role, discipline_roles))
     except upload_mod.UploadError as e:
         return JSONResponse(
             status_code=400,
@@ -118,6 +119,14 @@ def upload_preflight(scope: access.AccessScope, disciplines: list[str] | None,
     return admin_role, discipline_roles
 
 
+def upload_grants(scope: access.AccessScope, admin_role: str | None,
+                  discipline_roles: list[str]) -> upload_mod.UploadGrants | None:
+    """The grants `upload.ingest` writes with a new document's row (#79); None with sign-in off."""
+    if admin_role is None or scope.user_id is None:
+        return None
+    return upload_mod.UploadGrants(admin_role, discipline_roles, scope.user_id)
+
+
 def upload_finish(scope: access.AccessScope, row, job_id: str | None, duplicate_of: str | None, *,
                   admin_role: str | None, discipline_roles: list[str], document_role: str | None,
                   uploaded_from: str | None) -> dict:
@@ -126,11 +135,8 @@ def upload_finish(scope: access.AccessScope, row, job_id: str | None, duplicate_
     like a one-request upload."""
     filed_now = duplicate_of is not None and technical_queries_mod.file_if_unfiled_attachment(
         duplicate_of, scope, document_role)  # a paper held as an unfiled technical-query attachment: this upload FILES it, on purpose
-    if duplicate_of is None and admin_role is not None and scope.user_id is not None:
-        access.grant_uploaded_document_to_admin(row["id"], admin_role, scope.user_id)
-        access.grant_uploaded_document_to_disciplines(
-            row["id"], discipline_roles, scope.user_id)
-    elif duplicate_of is not None and not (scope.may_read(duplicate_of) or filed_now):
+    # A new document's grants were written by `upload.ingest` with its row (#79).
+    if duplicate_of is not None and not (scope.may_read(duplicate_of) or filed_now):
         return {"document": None, "job_id": "", "duplicate_of": None,
                 "awaiting_grant": True}
     # Order 14 lane E (switch inside): only for a new upload or a duplicate this caller may read (R99, rule 5): a caller who
@@ -493,7 +499,7 @@ def stop_reading(document_id: str, scope: access.AccessScope = Depends(access.cu
             errors.READING_NOT_STOPPABLE, exc.message, document_id=document_id)) from exc
     message = ("Reading stopped. The file and the pages read so far are kept."
                if outcome == "stopped" else
-               "Stopping. The reading ends after the part it is reading now.")
+               "Stopping. The reading ends when the step it is doing now is finished. A long step can take some minutes.")
     return {"document_id": document_id, "status": outcome, "message": message}
 
 

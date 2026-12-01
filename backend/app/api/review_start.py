@@ -144,7 +144,17 @@ def start_review(
     sentence and queues nothing. Claude is never used silently for Local only, and Local is never used silently for Claude."""
     _require_identity_to_write(scope)
     reject_unknown_params(request, set())
-    require_document(body.submittal_document_id, scope)
+    paper = require_document(body.submittal_document_id, scope)
+    if paper["status"] == "stopped":
+        raise HTTPException(
+            status_code=409,
+            detail=errors.safe_error(
+                errors.PAPER_STOPPED,
+                "Reading of this document was stopped, so it cannot be reviewed yet. "
+                "Read it again from the Documents page, then start the review.",
+                document_id=body.submittal_document_id,
+            ),
+        )
     try:
         run_id, _plan = review_engine_start.start(
             body.submittal_document_id,

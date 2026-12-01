@@ -764,3 +764,260 @@ def test_the_state_machine_owns_the_stopped_state():
         states.NO_SEARCHABLE_CONTENT,
     ):
         assert not states.can_transition(s, states.STOPPED)
+
+
+# ------------------------------------------------------------------ review round 1 of #2052
+
+
+def _all_parts(client, user, data):
+    up = _start(client, user, data).json()
+    for n, part in enumerate(_parts(data)):
+        assert _put(client, user, up["id"], n, part).status_code == 200
+    return up
+
+
+CLEAN_GRANTS = {("role_admin", "read", "engineer"), ("role_civil", "read", "engineer")}
+
+
+def test_a_crash_in_the_grant_step_leaves_no_document_and_a_retry_has_every_grant(
+    monkeypatch,
+):
+    """F1 (#79): the row and its grants commit together, or neither does."""
+    from app import access as access_mod
+
+    client = TestClient(app, raise_server_exceptions=False)
+    data = _pdf(marker=b"g")
+    up = _all_parts(client, "engineer", data)
+    real = access_mod.write_upload_grants
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("invented crash while granting")
+
+    monkeypatch.setattr(access_mod, "write_upload_grants", crash)
+    failed = client.post(f"/api/uploads/{up['id']}/complete", headers=_h("engineer"))
+    assert failed.status_code == 500
+    assert _count("documents") == 0 and _count("jobs") == 0
+    monkeypatch.setattr(access_mod, "write_upload_grants", real)
+    done = client.post(f"/api/uploads/{up['id']}/complete", headers=_h("engineer"))
+    assert done.status_code == 200, done.text
+    doc = done.json()["result"]["document"]
+    assert doc is not None and done.json()["result"]["awaiting_grant"] is False
+    assert _grants(doc["id"]) == CLEAN_GRANTS
+
+
+def test_a_crash_after_the_document_is_stored_still_leaves_it_granted(monkeypatch):
+    """F1 (#79): the app stops (here: an exception) the moment ingest has stored the document, before anything
+    else runs. The document already holds every grant, and the retried finish answers it, never `awaiting_grant`."""
+    from app import upload as upload_mod
+
+    client = TestClient(app, raise_server_exceptions=False)
+    data = _pdf(marker=b"h")
+    up = _all_parts(client, "engineer", data)
+    real = upload_mod.ingest
+
+    def stored_then_crash(*args, **kwargs):
+        real(*args, **kwargs)
+        raise RuntimeError("invented restart right after storing")
+
+    monkeypatch.setattr(upload_mod, "ingest", stored_then_crash)
+    assert (
+        client.post(
+            f"/api/uploads/{up['id']}/complete", headers=_h("engineer")
+        ).status_code
+        == 500
+    )
+    doc_id = connect().execute("SELECT id FROM documents").fetchone()["id"]
+    assert _grants(doc_id) == CLEAN_GRANTS
+    monkeypatch.setattr(upload_mod, "ingest", real)
+    again = client.post(f"/api/uploads/{up['id']}/complete", headers=_h("engineer"))
+    assert again.status_code == 200, again.text
+    assert again.json()["result"]["awaiting_grant"] is False
+    assert again.json()["result"]["document"]["id"] == doc_id
+
+
+def test_the_one_request_upload_has_the_same_protection(monkeypatch):
+    from app import access as access_mod
+
+    client = TestClient(app, raise_server_exceptions=False)
+    monkeypatch.setattr(
+        access_mod,
+        "write_upload_grants",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("invented")),
+    )
+    r = client.post(
+        "/api/documents",
+        headers=_h("engineer"),
+        data={"disciplines": ["Civil"]},
+        files={"file": ("a.pdf", io.BytesIO(_pdf(marker=b"o")), "application/pdf")},
+    )
+    assert r.status_code == 500
+    assert _count("documents") == 0
+
+
+def test_open_uploads_per_person_are_limited(monkeypatch):
+    """F3: three unfinished uploads per person, and together at most twice the upload cap."""
+    client = TestClient(app)
+    for marker in (b"1", b"2", b"3"):
+        assert _start(client, "engineer", _pdf(marker=marker)).status_code == 200
+    fourth = _start(client, "engineer", _pdf(marker=b"4"))
+    assert (
+        fourth.status_code == 409 and fourth.json()["detail"]["code"] == "upload_limit"
+    )
+    # someone else is not held back by it
+    assert _start(client, "engineer2", _pdf(marker=b"4")).status_code == 200
+    monkeypatch.setattr(settings, "max_upload_mb", 1)
+    big = 900 * 1024
+    first = client.post(
+        "/api/uploads",
+        headers=_h("admin_user"),
+        json={
+            "name": "a.pdf",
+            "size": big,
+            "sha256": "a" * 64,
+            "disciplines": ["Civil"],
+        },
+    )
+    second = client.post(
+        "/api/uploads",
+        headers=_h("admin_user"),
+        json={
+            "name": "b.pdf",
+            "size": big,
+            "sha256": "b" * 64,
+            "disciplines": ["Civil"],
+        },
+    )
+    third = client.post(
+        "/api/uploads",
+        headers=_h("admin_user"),
+        json={
+            "name": "c.pdf",
+            "size": big,
+            "sha256": "c" * 64,
+            "disciplines": ["Civil"],
+        },
+    )
+    assert first.status_code == second.status_code == 200
+    assert (
+        third.status_code == 409
+        and "too large together" in third.json()["detail"]["message"]
+    )
+
+
+def test_an_upload_needs_free_disk_for_about_twice_its_size(monkeypatch):
+    client = TestClient(app)
+    data = _pdf()
+    monkeypatch.setattr(upload_sessions, "free_bytes", lambda: 2 * len(data) - 1)
+    r = _start(client, "engineer", data)
+    assert r.status_code == 507 and r.json()["detail"]["code"] == "disk_full"
+    monkeypatch.setattr(upload_sessions, "free_bytes", lambda: 2 * len(data))
+    assert _start(client, "engineer", data).status_code == 200
+
+
+def test_cancel_of_a_finished_upload_is_refused_and_the_document_kept():
+    """F4: a finished upload is never "cancelled": its document is stored."""
+    client = TestClient(app)
+    data = _pdf(marker=b"f")
+    up = _all_parts(client, "engineer", data)
+    assert (
+        client.post(
+            f"/api/uploads/{up['id']}/complete", headers=_h("engineer")
+        ).status_code
+        == 200
+    )
+    r = client.delete(f"/api/uploads/{up['id']}", headers=_h("engineer"))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "upload_busy"
+    assert "document is kept" in r.json()["detail"]["message"]
+    assert _count("documents") == 1 and _folder(up["id"]).exists()
+
+
+def test_an_administrator_may_look_and_cancel_but_not_continue_or_finish():
+    """F5: the finished document's grants are the uploader's, so only the uploader finishes it."""
+    client = TestClient(app)
+    data = _pdf()
+    parts = _parts(data)
+    up = _start(client, "engineer", data).json()
+    for n in range(len(parts) - 1):
+        _put(client, "engineer", up["id"], n, parts[n])
+    assert (
+        client.get(f"/api/uploads/{up['id']}", headers=_h("admin_user")).status_code
+        == 200
+    )
+    put = _put(client, "admin_user", up["id"], len(parts) - 1, parts[-1])
+    assert put.status_code == 403 and put.json()["detail"]["code"] == "uploader_only"
+    _put(client, "engineer", up["id"], len(parts) - 1, parts[-1])
+    fin = client.post(f"/api/uploads/{up['id']}/complete", headers=_h("admin_user"))
+    assert fin.status_code == 403 and _count("documents") == 0
+    assert (
+        client.delete(f"/api/uploads/{up['id']}", headers=_h("admin_user")).status_code
+        == 200
+    )
+    assert not _folder(up["id"]).exists()
+
+
+def test_a_finish_whose_bookkeeping_fails_is_not_busy_afterwards(monkeypatch):
+    """L4: the finishing marker is cleared when the answer could not be kept."""
+    client = TestClient(app, raise_server_exceptions=False)
+    data = _pdf(marker=b"l")
+    up = _all_parts(client, "engineer", data)
+    real = upload_sessions.end_finish
+    monkeypatch.setattr(
+        upload_sessions,
+        "end_finish",
+        lambda *a, **k: (_ for _ in ()).throw(OSError("invented disk error")),
+    )
+    assert (
+        client.post(
+            f"/api/uploads/{up['id']}/complete", headers=_h("engineer")
+        ).status_code
+        == 500
+    )
+    assert not (_folder(up["id"]) / "finishing").exists()
+    monkeypatch.setattr(upload_sessions, "end_finish", real)
+    again = client.post(f"/api/uploads/{up['id']}/complete", headers=_h("engineer"))
+    assert again.status_code == 200 and again.json()["result"]["document"] is not None
+
+
+def test_an_idle_upload_being_finished_is_never_swept():
+    client = TestClient(app)
+    up = _start(client, "engineer", _pdf()).json()
+    (_folder(up["id"]) / "finishing").write_text("")
+    past = time.time() - upload_sessions.IDLE_SECONDS - 60
+    os.utime(_folder(up["id"]) / "session.json", (past, past))
+    assert upload_sessions.sweep() == 0 and _folder(up["id"]).exists()
+
+
+def test_an_answerable_document_cannot_be_stopped(tmp_path):
+    """S3: only search by meaning is left; stopping would take a working document out of search."""
+    client = TestClient(app)
+    doc_id = _upload_pdf(client, tmp_path)
+    with connect() as conn:
+        conn.execute(
+            "UPDATE documents SET status = ?, indexed_at = ? WHERE id = ?",
+            (states.PARTIALLY_SEARCHABLE, NOW, doc_id),
+        )
+    r = client.post(f"/api/documents/{doc_id}/stop-reading", headers=_h("engineer"))
+    assert (
+        r.status_code == 409 and r.json()["detail"]["code"] == "reading_not_stoppable"
+    )
+    assert "can already be searched" in r.json()["detail"]["message"]
+    assert _status(doc_id) == states.PARTIALLY_SEARCHABLE
+
+
+def test_a_review_waits_for_and_refuses_a_stopped_paper(tmp_path, monkeypatch):
+    """F9 / S1: a review job is never claimed on a stopped paper, its run says why, and starting one is refused."""
+    from app import review_jobs
+
+    client = TestClient(app)
+    doc_id = _upload_pdf(client, tmp_path)
+    assert reading_control.stop(doc_id) == states.STOPPED
+    with connect() as conn:
+        assert review_jobs.paper_still_being_read(conn, doc_id)
+        assert review_jobs.paper_stopped(conn, doc_id)
+    # the review routes resolve identity through sign-in, not the test resolver: sign-in off here
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_DISABLED)
+    r = client.post(
+        "/api/reviews/start", json={"submittal_document_id": doc_id, "engine": "local"}
+    )
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "paper_stopped"
+    assert "Read it again" in r.json()["detail"]["message"]

@@ -107,6 +107,55 @@ def expected_part_size(session: Session, n: int) -> int:
     return session.size - session.chunk_bytes * (session.total_chunks - 1)
 
 
+#: Open (unfinished) uploads one person may hold at once, and their total size as a multiple of the upload cap.
+MAX_OPEN_PER_PERSON = 3
+MAX_OPEN_BYTES_FACTOR = 2
+
+
+def _open_sessions(owner: str | None) -> list[Session]:
+    base = root()
+    if not base.is_dir():
+        return []
+    out = []
+    for entry in os.scandir(base):
+        if not entry.is_dir() or not _ID.match(entry.name):
+            continue
+        session = load(entry.name)
+        if session is not None and session.owner == owner and result(session) is None:
+            out.append(session)
+    return out
+
+
+def free_bytes() -> int:
+    """Free space where the parts and the stored file go (one volume: the upload folder)."""
+    return shutil.disk_usage(settings.upload_dir).free
+
+
+def _check_room(owner: str | None, size: int) -> None:
+    """A person may hold `MAX_OPEN_PER_PERSON` unfinished uploads, together at most `MAX_OPEN_BYTES_FACTOR`
+    times the upload cap; and the disk must hold this file about twice (its parts, then the stored copy)."""
+    mine = _open_sessions(owner)
+    if len(mine) >= MAX_OPEN_PER_PERSON:
+        raise SessionError(
+            409,
+            "upload_limit",
+            f"You already have {len(mine)} unfinished uploads. Finish or cancel one, then try again.",
+        )
+    cap = settings.max_upload_mb * 1024 * 1024
+    if sum(x.size for x in mine) + size > MAX_OPEN_BYTES_FACTOR * cap:
+        raise SessionError(
+            409,
+            "upload_limit",
+            "Your unfinished uploads are too large together. Finish or cancel one, then try again.",
+        )
+    if free_bytes() < 2 * size:
+        raise SessionError(
+            507,
+            "disk_full",
+            "There is not enough free disk space for this file. Ask whoever runs the app to free some space.",
+        )
+
+
 def create(
     *,
     owner: str | None,
@@ -134,6 +183,7 @@ def create(
             400, "too_large", f"File exceeds the {settings.max_upload_mb} MB limit"
         )
     settings.ensure_dirs()
+    _check_room(owner, int(size))
     session = Session(
         id=uuid.uuid4().hex,
         owner=owner,
@@ -376,7 +426,11 @@ def cancel(session: Session) -> None:
 
 def sweep(*, now: float | None = None, at_startup: bool = False) -> int:
     """Remove uploads untouched for `IDLE_SECONDS`. At startup no finish can be running, so a `finishing`
-    marker left by a stopped app is cleared and that upload can be finished again. Returns uploads removed."""
+    marker left by a stopped app is cleared and that upload can be finished again. Returns uploads removed.
+
+    ONE APP PROCESS ONLY: `at_startup=True` assumes no other process is finishing an upload in this folder. The
+    app runs as one server process on one machine; a second process sharing the upload folder would need a
+    real lock here instead of the startup sweep."""
     base = root()
     if not base.is_dir():
         return 0
@@ -390,9 +444,11 @@ def sweep(*, now: float | None = None, at_startup: bool = False) -> int:
             last = (folder / _META).stat().st_mtime
         except OSError:
             last = entry.stat().st_mtime
+        if at_startup:
+            (folder / _FINISHING).unlink(missing_ok=True)
         if now - last > IDLE_SECONDS:
+            if (folder / _FINISHING).exists():
+                continue  # being finished right now: never swept from under the finish
             shutil.rmtree(folder, ignore_errors=True)
             removed += 1
-        elif at_startup:
-            (folder / _FINISHING).unlink(missing_ok=True)
     return removed

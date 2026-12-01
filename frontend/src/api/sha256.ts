@@ -124,6 +124,36 @@ export async function sha256OfFile(
   return hash.hex();
 }
 
+/** The browser's own SHA-256 when the page is a secure one (https or localhost); the plain version otherwise. */
+export async function sha256OfBytes(bytes: Uint8Array): Promise<string> {
+  const subtle = globalThis.isSecureContext ? globalThis.crypto?.subtle : undefined;
+  if (subtle) {
+    const digest = new Uint8Array(await subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
+    return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return new Sha256().update(bytes).hex();
+}
+
 export async function sha256OfBlob(blob: Blob): Promise<string> {
-  return new Sha256().update(await readSlice(blob)).hex();
+  return sha256OfBytes(await readSlice(blob));
+}
+
+/** ONE read of the file: the whole file's SHA-256 and each `partBytes` part's, so no part is read and hashed
+ *  twice. Null when `stopped` says to stop. `onProgress` gets the bytes read so far. */
+export async function sha256OfFileAndParts(
+  file: Blob,
+  partBytes: number,
+  onProgress?: (done: number) => void,
+  stopped?: () => boolean,
+): Promise<{ whole: string; parts: string[] } | null> {
+  const whole = new Sha256();
+  const parts: string[] = [];
+  for (let at = 0; at < file.size; at += partBytes) {
+    if (stopped?.()) return null;
+    const bytes = await readSlice(file.slice(at, Math.min(at + partBytes, file.size)));
+    whole.update(bytes);
+    parts.push(await sha256OfBytes(bytes));
+    onProgress?.(Math.min(at + partBytes, file.size));
+  }
+  return { whole: whole.hex(), parts };
 }

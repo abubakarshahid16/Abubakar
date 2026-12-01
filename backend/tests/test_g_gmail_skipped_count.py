@@ -416,6 +416,24 @@ def test_a_preparation_waits_while_its_query_papers_are_being_read(monkeypatch, 
     assert J._attachments_reading(item["id"]) is False
 
 
+def test_a_preparation_does_not_start_on_a_paper_whose_reading_was_stopped(monkeypatch, tq):
+    """Owner order of 2 Dec 2026 (review A F9): `stopped` is terminal for the reader but NOT read."""
+    from app import technical_queries
+    from app import technical_query_jobs as J
+
+    item, _ = technical_queries.import_message(
+        {"provider": "gmail", "mailbox_id": "mb", "provider_message_id": "w2", "provider_thread_id": "tw2", "from_address": "a@vendor.example",
+         "to_addresses": [], "cc_addresses": [], "subject": "PRJ-INV-TQ-8 - Invented", "body": "Invented?",
+         "attachments": [{"filename": "form8.pdf", "media_type": "application/pdf", "size_bytes": 1}]}, "u1")  # fmt: skip
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES ('d-s','form8.pdf',?,1,'x','stopped','2026-01-01')",
+            ("f" * 64,),
+        )
+        conn.execute("UPDATE query_attachments SET document_id='d-s' WHERE filename='form8.pdf'")
+    assert J._attachments_reading(item["id"]) is True
+
+
 def test_a_query_waiting_for_its_papers_never_holds_back_the_ones_behind_it(
     monkeypatch, tq
 ):
