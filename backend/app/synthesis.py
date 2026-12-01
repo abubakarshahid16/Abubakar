@@ -74,6 +74,8 @@ not here and are not this module's business.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import logging
 import re
 from time import monotonic
@@ -819,6 +821,20 @@ def _as_sources(evidence: Iterable[Mapping[str, object]]) -> list[dict]:
     return out
 
 
+#: The evidence window, in tokens, of a writer that is not the local model (0: the local model's window).
+_WINDOW: contextvars.ContextVar[int] = contextvars.ContextVar("synthesis_window", default=0)
+
+
+@contextlib.contextmanager
+def provider_window(tokens: int):
+    """The prompts built inside fit the window of the model that will read them (Claude's), not the local model's."""
+    token = _WINDOW.set(max(0, int(tokens)))
+    try:
+        yield
+    finally:
+        _WINDOW.reset(token)
+
+
 def _fit(
     question: str, sources: list[dict], system: str, token_cap: int | None = None
 ) -> tuple[list[dict], list[dict]]:
@@ -838,7 +854,9 @@ def _fit(
     the inputs.
     """
     overhead = system + build_prompt(question, [{**s, "text": ""} for s in sources])
-    budget = context_budget.evidence_budget()
+    # the window of the model that reads this prompt: the local model's by default; Claude's when the caller says so
+    # (`provider_window`; review A1 of 3ae52368: a Claude batch cut to the local window lost its sources)
+    budget = _WINDOW.get() or context_budget.evidence_budget()
     if token_cap is not None:
         budget = min(budget, token_cap)
     return context_budget.fit_passages(sources, overhead, budget)

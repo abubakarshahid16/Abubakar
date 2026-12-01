@@ -983,11 +983,13 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
     sizes = ({"batch_size": CLAUDE_COLLECTION_BATCH, "prompt_token_cap": CLAUDE_COLLECTION_PROMPT_TOKENS}
              if actual_provider == "claude" else {})
     try:
-        summary = _generate_or_refuse(
-            synthesis.map_reduce, question, evidence, writer,
-            exhaustive=True, target_words=target_words,
-            final_token_cap=CLAUDE_COLLECTION_PROMPT_TOKENS if sizes else final_prompt_cap,
-            on_progress=stage, cancelled=chat_stream.cancelled, **sizes)
+        # on Claude, every prompt fits Claude's window, not the local one (review A1 of 3ae52368)
+        with synthesis.provider_window(CLAUDE_COLLECTION_PROMPT_TOKENS if sizes else 0):
+            summary = _generate_or_refuse(
+                synthesis.map_reduce, question, evidence, writer,
+                exhaustive=True, target_words=target_words,
+                final_token_cap=CLAUDE_COLLECTION_PROMPT_TOKENS if sizes else final_prompt_cap,
+                on_progress=stage, cancelled=chat_stream.cancelled, **sizes)
     except ModelUnavailable:
         return {**refused(f"The {actual_provider} summary model is unavailable.",
                           provider=actual_provider),
@@ -1012,7 +1014,12 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
     if summary.refusal:
         if chat_stream.cancelled():  # the reader pressed Stop: say so, never "the model returned nothing usable"
             return {**refused("the reader stopped the summary", provider=actual_provider), "answer_type": "cancelled"}
-        return {**refused(summary.refusal, provider=actual_provider), "answer_type": "insufficient_evidence"}
+        why = summary.refusal
+        if actual_provider == "claude" and why.startswith("the collection summary reached its local work limit"):
+            # the limit is the summary's own (requests and minutes), and on Claude the requests go to the Claude app (review A6)
+            why = (f"the summary reached its limit of {synthesis.COLLECTION_MAX_CALLS} requests to the Claude app or "
+                   f"{synthesis.COLLECTION_MAX_SECONDS // 60} minutes before every document was read")
+        return {**refused(why, provider=actual_provider), "answer_type": "insufficient_evidence"}
     # Completion of all map/reduce stages means all selected documents entered
     # the run; it does not imply they survived into the final cited prose.
     boundary["processed"] = len(selected)

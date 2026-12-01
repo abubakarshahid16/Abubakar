@@ -1278,6 +1278,8 @@ export interface ComparedDocument {
   pages_left_out: number[];
   pages_cut: number[];
   pages_unread: number[];
+  /** pages rebuilt from the searchable text: their numbers are approximate */
+  pages_approximate?: number[];
   picture_readings: number;
   status: "compared" | "still being read" | "not readable";
 }
@@ -1299,6 +1301,8 @@ export interface DocumentComparison {
   points: { agree: number; differ: number; removed: number; removed_why: Record<string, number> };
   engine: string;
   sentence: string;
+  /** the rows code really compared (the same or different), never the ones it could not compare */
+  values_compared?: number;
 }
 
 /** ADDITIVE: every field optional, so a turn stored before them still renders. */

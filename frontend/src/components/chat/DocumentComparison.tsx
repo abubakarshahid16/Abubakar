@@ -9,7 +9,8 @@ import { Fold, ShowMore, Small, StatusChip, Table } from "../kit/Kit";
  * each (the same, different, not comparable and why), and what was read of each paper (pages given, pages that could not be read,
  * pictures read by the AI). The written points above it are the answer card's own, each with its quotes.
  */
-const WORD: Record<ComparedValue["status"], string> = { same: "same", different: "different", cannot_compare: "not comparable" };
+// "values match" is not a status word of the kit (plain grey): a match found by code is information, never a green "done"
+const WORD: Record<ComparedValue["status"], string> = { same: "values match", different: "values differ", cannot_compare: "not comparable" };
 const STEP = 10;
 
 function pages(list: number[]): string {
@@ -27,6 +28,7 @@ function readLine(d: ComparedDocument): string {
   const parts = [`${d.pages_given} of ${d.pages_total ?? "?"} pages given to the AI to write the points`];
   if (d.pages_cut.length) parts.push(`page ${pages(d.pages_cut)} cut with a mark`);
   if (d.pages_unread.length) parts.push(`could not read page ${pages(d.pages_unread)}`);
+  if (d.pages_approximate?.length) parts.push(`page numbers approximate on page ${pages(d.pages_approximate)}`);
   if (d.picture_readings) parts.push(`${d.picture_readings} picture reading(s), AI, to be checked`);
   return parts.join("; ") + ".";
 }
@@ -44,8 +46,9 @@ export function DocumentComparison({ comparison }: { comparison: Comparison }) {
       </div>,
       <ul key="cells" className="space-y-0.5">
         {v.cells.map((c, j) => (
-          <li key={`${c.document_id}-${j}`} title={c.quote}>
+          <li key={`${c.document_id}-${j}`}>
             {names.get(c.label) ?? c.label}: {c.value} {c.unit} (page {c.page})
+            <span className="block text-xs">“{c.quote}”</span>
           </li>
         ))}
       </ul>,
@@ -60,8 +63,9 @@ export function DocumentComparison({ comparison }: { comparison: Comparison }) {
           <ShowMore shown={Math.min(shown, comparison.values.length)} total={comparison.values.length} step={STEP}
             onMore={() => setShown((n) => n + STEP)} testId="documents-compare-more" />
           <Small>
-            Values printed after the same words in two or more documents, compared by code (units converted). The same words do not
-            prove both documents speak of the same item: an engineer checks.
+            Values printed after the same words in two or more documents, compared by code (units converted; the same unit compared
+            exactly). The same words do not prove both documents speak of the same item: an engineer checks. What agrees and what
+            differs above is the AI's view; code only found its quotes on the pages.
             {comparison.values_hidden > 0 ? ` ${comparison.values_hidden} more shared values are not shown.` : ""}
           </Small>
         </>

@@ -6,6 +6,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { DocumentComparison as Comparison } from "../../types/api";
+import { toneOfWord } from "../kit/chipWords";
 import { DocumentComparison } from "./DocumentComparison";
 
 function doc(n: number, extra: Partial<Comparison["documents"][number]> = {}): Comparison["documents"][number] {
@@ -26,7 +27,7 @@ function value(label: string, status: Comparison["values"][number]["status"], wh
 }
 
 const BASE: Comparison = {
-  documents: [doc(1, { revision: "B", pages_unread: [4, 5], picture_readings: 2 }), doc(2), doc(3, { status: "still being read", pages_given: 0 })],
+  documents: [doc(1, { revision: "B", pages_unread: [4, 5], picture_readings: 2 }), doc(2, { pages_approximate: [3] }), doc(3, { status: "still being read", pages_given: 0 })],
   values: [value("Design pressure", "different"), value("Test pressure", "cannot_compare", "gauge and absolute values are not compared")],
   values_hidden: 0,
   revisions: [],
@@ -45,7 +46,8 @@ describe("DocumentComparison", () => {
     expect(table).toHaveTextContent("Design pressure");
     expect(table).toHaveTextContent("INV-PAPER-1: 10 barg (page 3)");
     expect(table).toHaveTextContent("INV-PAPER-2: 12 barg (page 5)");
-    expect(within(table).getByText("different")).toBeInTheDocument();
+    expect(within(table).getByText("values differ")).toBeInTheDocument();
+    expect(table).toHaveTextContent("“Design pressure: 10 barg”"); // the quote is shown, not on hover only
     expect(within(table).getByText("not comparable")).toBeInTheDocument();
     expect(within(table).getByText("gauge and absolute values are not compared")).toBeInTheDocument(); // the reason is shown, not hidden
     expect(box).toHaveTextContent("The same words do not prove both documents speak of the same item");
@@ -56,10 +58,14 @@ describe("DocumentComparison", () => {
     const read = screen.getByTestId("documents-compare-read");
     expect(read).toHaveTextContent("INV-PAPER-1 (revision B): 12 of 30 pages given to the AI to write the points; could not read page 4-5; 2 picture reading(s), AI, to be checked.");
     expect(read).toHaveTextContent("INV-PAPER-3: Still being read: not compared.");
+    expect(read).toHaveTextContent("INV-PAPER-2: 12 of 30 pages given to the AI to write the points; page numbers approximate on page 3.");
   });
 
   it("shows ten values at first and the rest one press away", () => {
     const many = Array.from({ length: 14 }, (_, i) => value(`Value ${i + 1}`, "same"));
+    // a match found by code is never a green "done" chip, on this page or any other (review of 3ae52368)
+    expect(toneOfWord("values match")).toBe("plain");
+    expect(toneOfWord("same")).toBe("plain");
     render(<DocumentComparison comparison={{ ...BASE, values: many }} />);
     expect(screen.getAllByRole("row")).toHaveLength(11); // the header and ten values
     fireEvent.click(screen.getByRole("button", { name: "Show 4 more" }));

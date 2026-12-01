@@ -925,13 +925,20 @@ def ask(
             original, summary_ids, allowed_document_ids=retrieval_allowed,
             model=model,
             explicit_document_selection=bool(document_ids or selected_document))
+    no_comparison = None
     if (collection_result is None and explain_of is None and document_ids
-            and chat_documents_compare.asks(original, len(document_ids))):
-        # two to twenty PICKED papers and "compare": one structured comparison (values by code, quoted points checked on their
-        # pages; package 009). The caller's whole permission is passed, so a picked paper they may not read stops it (rule 5).
-        collection_result = chat_documents_compare.compare(
+            and chat_documents_compare.asks(original, len(document_ids))
+            and len(chat_comparison.resolve_sides(original, understanding_mod.document_names(retrieval_allowed))[0]) < 2):
+        # two to twenty PICKED papers and a comparison verb: one structured comparison (values by code, quoted points checked on
+        # their pages; package 009). Standards NAMED in the question keep their own per-side comparison (chat_comparison) below.
+        # The caller's whole permission is passed, so a picked paper they may not read stops it (rule 5).
+        compared = chat_documents_compare.compare(
             original, frozenset(document_ids), allowed_document_ids=allowed_document_ids, model=model)
-        route_kind = intent_mod.DOCUMENT
+        if compared.get("answer_type") == "generated":
+            collection_result = compared
+            route_kind = intent_mod.DOCUMENT
+        else:  # no quoted point: the ordinary answer follows, and says why no comparison was written (review A8 of 3ae52368)
+            no_comparison = f"No comparison was written: {compared.get('reason') or 'no point quoted two documents'}"
     if collection_result is None and explain_of is None and not document_ids and document_id is None:  # the app's own records, by code; never over picked papers
         collection_result = chat_records.result(original, allowed=allowed_document_ids, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records)  # fmt: skip
 
@@ -1157,6 +1164,10 @@ def ask(
         result["removed_points"] = claude_unverified[0]
     if family_notice:
         result["notices"] = [*(result.get("notices") or []), family_notice]
+    over = chat_documents_compare.over_limit_notice(original, len(document_ids or ()))
+    for extra in (no_comparison, over):
+        if extra:
+            result["notices"] = [*(result.get("notices") or []), extra]
     result["route"] = route_kind
     result["history_turns"] = memory.turns
     # AUDIT 101: Model=Claude was asked for and the local model answered.

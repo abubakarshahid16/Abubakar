@@ -88,8 +88,9 @@ def values(result: dict) -> dict[str, dict]:
 
 def test_a1_the_path_is_taken_for_two_to_twenty_picked_papers_and_a_comparison_question():
     assert cdc.asks("compare these documents", 2)
-    assert cdc.asks("what differs between the selected papers?", 20)
-    assert cdc.asks("do they agree on the coating?", 5)
+    # a comparison VERB only (review B1 of 3ae52368: "what differs" and "do they agree" ask something else of the papers)
+    assert cdc.asks("what is the difference between the selected papers?", 20)
+    assert not cdc.asks("do they agree on the coating?", 5)
     assert not cdc.asks("compare these documents", 1)
     assert not cdc.asks("compare these documents", 21)
     assert not cdc.asks("summarize these documents in one page", 5)
@@ -241,15 +242,15 @@ def test_a6_a_picked_paper_the_caller_may_not_read_stops_it_without_a_name():
 
 def test_a7_picture_readings_reach_the_material_labelled_and_can_be_quoted():
     put("pa", {1: "General arrangement", 2: "Nozzle schedule"}, sha="sha-a")
-    put("pb", {1: "Nozzle N4 faces north."})
+    put("pb", {1: "The nozzle N4 faces north on the plan."})
     conn = db.connect()
     with conn:
-        DP.put(conn, "pa", "picture", 1, method=DP.CLAUDE_MCP, state=DP.READ, text="Nozzle N4 faces north.", page_no=2,
-               file_sha256="sha-a")  # fmt: skip
+        DP.put(conn, "pa", "picture", 1, method=DP.CLAUDE_MCP, state=DP.READ, text="The nozzle N4 faces north on the plan.",
+               page_no=2, file_sha256="sha-a")  # fmt: skip
     ids = frozenset({"pa", "pb"})
     points = {"agree": [{"point": "Both put nozzle N4 to the north (picture reading).",
-                         "sources": [{"doc": "D1", "page": 2, "quote": "Nozzle N4 faces north"},
-                                     {"doc": "D2", "page": 1, "quote": "Nozzle N4 faces north"}]}], "differ": []}  # fmt: skip
+                         "sources": [{"doc": "D1", "page": 2, "quote": "The nozzle N4 faces north"},
+                                     {"doc": "D2", "page": 1, "quote": "The nozzle N4 faces north"}]}], "differ": []}  # fmt: skip
     model = answer(points)
     result = cdc.compare("compare these", ids, allowed_document_ids=ids, generate=model)
     assert "AI, to be checked" in model.prompts[0]
@@ -268,7 +269,7 @@ def test_a8_revisions_of_one_document_number_are_named():
     result = cdc.compare("compare the revisions", ids, allowed_document_ids=ids, generate=answer(NONE))
     revisions = result["document_comparison"]["revisions"]
     assert len(revisions) == 1 and [d["revision"] for d in revisions[0]["documents"]] == ["A", "B"]
-    assert "Revisions of one document: pa (revision A), pb (revision B)." in result["notices"]
+    assert "These may be revisions of one document: pa (revision A), pb (revision B)." in result["notices"]  # never stated as fact
     assert values(result)["rated power"]["status"] == "different"
 
 
@@ -321,16 +322,185 @@ def test_a9_on_claude_the_call_carries_exactly_the_picked_papers(monkeypatch):
 
 
 def test_a9_the_chat_turn_routes_stores_and_reopens_the_comparison(monkeypatch):
-    put("pa", {1: "Rated power: 75 kW"})
-    put("pb", {1: "Rated power: 80 kW"})
+    put("pa", {1: "Rated power: 75 kW\nThe motor shall be of the totally enclosed fan cooled type."})
+    put("pb", {1: "Rated power: 80 kW\nThe motor shall be of the totally enclosed fan cooled type."})
     ids = frozenset({"pa", "pb"})
-    monkeypatch.setattr(cdc, "_ask", lambda engine, provider, system, prompt: (json.dumps(NONE), "local-test", None))
+    point = {"agree": [{"point": "Both ask for a totally enclosed motor.",
+                        "sources": [{"doc": "D1", "page": 1, "quote": "motor shall be of the totally enclosed"},
+                                    {"doc": "D2", "page": 1, "quote": "motor shall be of the totally enclosed"}]}], "differ": []}  # fmt: skip
+    monkeypatch.setattr(cdc, "_ask", lambda engine, provider, system, prompt: (json.dumps(point), "local-test", None))
     conversation = chat.create_conversation()
     result = chat.ask(conversation["id"], "compare these documents", allowed_document_ids=ids, document_ids=ids, model="local")
     assert result["retrieval_mode"] == "documents_compare"
-    assert result["used_line"].startswith("Compared 2 selected documents · 1 values compared by code")
+    assert result["used_line"].startswith("Compared 2 selected documents · 1 value compared by code")
     assert "paper_coverage" not in result  # the comparison says what it read itself
     stored = chat.get_messages(conversation["id"], allowed_document_ids=ids)[-1]
     assert stored["document_comparison"]["values"][0]["status"] == "different"
     withheld = chat.get_messages(conversation["id"], allowed_document_ids=frozenset({"pa"}))[-1]
     assert "document_comparison" not in withheld  # a revoked grant withholds the whole turn
+
+
+# ------------------------------------------------------------------ review A (NO GO) and B of 3ae52368, each fix tested first
+
+
+def test_r_a2_a_picture_reading_is_never_page_text_in_the_values_nor_found_on_the_page():
+    put("pa", {1: "Nozzle schedule", 2: "General notes"}, sha="sha-a")
+    put("pb", {1: "Suction nozzle size: 6 in\nThe suction nozzle faces north on the plan."})
+    conn = db.connect()
+    with conn:
+        DP.put(conn, "pa", "picture", 1, method=DP.CLAUDE_MCP, state=DP.READ, page_no=2, file_sha256="sha-a",
+               text="Suction nozzle size: 8 in\nThe suction nozzle faces north on the plan.")  # fmt: skip
+        DP.put(conn, "pa", "picture", 2, method=DP.CLAUDE_MCP, state=DP.READ, page_no=None, file_sha256="sha-a",
+               text="A loose sketch with no page.")  # fmt: skip
+    ids = frozenset({"pa", "pb"})
+    points = {"agree": [{"point": "Both put the suction nozzle to the north.",
+                         "sources": [{"doc": "D1", "page": 2, "quote": "The suction nozzle faces north on the plan"},
+                                     {"doc": "D2", "page": 1, "quote": "The suction nozzle faces north on the plan"}]}], "differ": []}  # fmt: skip
+    model = answer(points)
+    result = cdc.compare("compare these", ids, allowed_document_ids=ids, generate=model)
+    assert "suction nozzle size" not in values(result)  # the 8 in is an AI's reading, never "page text" compared by code
+    assert result["verification"]["verified"] == 0  # a quote found only in a reading is not "found on the page"
+    reading = next(p for p in result["passages"] if p["document_id"] == "pa")
+    assert reading["text"].startswith("AI reading, to be checked:")
+    assert "A loose sketch with no page." not in "".join(cdc.page_texts("pa").values())  # never put on the last page
+    assert "A loose sketch with no page." in model.prompts[0] and "page not found" in model.prompts[0]
+
+
+def test_r_a3_same_printed_unit_is_an_exact_match_and_the_gauge_mark_is_kept():
+    put("pa", {1: "Set pressure: 10.00 barg\nDesign pressure: 10 bar(g)"})
+    put("pb", {1: "Set pressure: 10.04 barg\nDesign pressure: 10 bar(a)"})
+    ids = frozenset({"pa", "pb"})
+    rows = values(cdc.compare("compare these", ids, allowed_document_ids=ids, generate=answer(NONE)))
+    assert rows["set pressure"]["status"] == "different"  # 10.00 against 10.04 of the same unit: never "the same" by tolerance
+    assert rows["design pressure"]["status"] == "cannot_compare" and "gauge" in rows["design pressure"]["why"]
+
+
+def test_r_a3_the_label_is_read_where_the_value_stands_digits_are_kept_and_maximum_is_not_minimum():
+    put("pa", {1: "Test 2 at 15 barg\nNozzle N1 size: 6 in\nNozzle N2 size: 4 in\nMaximum temperature: 90 °C"})
+    put("pb", {1: "Nozzle N1 size: 6 in\nNozzle N2 size: 3 in\nMinimum temperature: -10 °C"})
+    ids = frozenset({"pa", "pb"})
+    rows = values(cdc.compare("compare these", ids, allowed_document_ids=ids, generate=answer(NONE)))
+    assert rows["nozzle n1 size"]["status"] == "same" and rows["nozzle n2 size"]["status"] == "different"
+    assert not any("temperature" in k for k in rows)  # a maximum and a minimum are two different labels: nothing to compare
+    assert cdc.values_on_page(1, "Test 2 at 15 barg")[0]["key"] == "test 2"
+
+
+def test_r_a4_a_quote_needs_five_words_and_the_screen_says_who_judged():
+    put("pa", {1: "Casing duplex steel. Impeller bronze."})
+    put("pb", {1: "Casing duplex steel. Impeller bronze."})
+    ids = frozenset({"pa", "pb"})
+    points = {"agree": [{"point": "Both use duplex.", "sources": [{"doc": "D1", "page": 1, "quote": "Casing duplex steel"},
+                                                                 {"doc": "D2", "page": 1, "quote": "Casing duplex steel"}]}],
+              "differ": []}  # fmt: skip
+    result = cdc.compare("compare these", ids, allowed_document_ids=ids, generate=answer(points))
+    assert result["document_comparison"]["points"]["agree"] == 0  # three words: not a quote code can stand on
+    assert any("What agrees and what differs is the AI's view; code only found its quotes on the pages." in n for n in result["notices"])
+
+
+def test_r_a5_the_local_material_never_exceeds_the_window_and_what_did_not_fit_is_said(monkeypatch):
+    monkeypatch.setattr(settings, "num_ctx", 4096)
+    for n in range(20):
+        put(f"p{n:02d}", {1: "Long requirement text for the comparison. " * 40, 2: "More text. " * 50})
+    ids = frozenset(f"p{n:02d}" for n in range(20))
+    model = answer(NONE)
+    result = cdc.compare("compare these", ids, allowed_document_ids=ids, generate=model)
+    budget = (4096 - cdc.LOCAL_ANSWER_TOKENS - 700) * cdc.CHARS_PER_TOKEN
+    material = model.prompts[0].split("MATERIAL:\n", 1)[1]
+    assert len(material) <= budget
+    assert sum(1 for n in result["notices"] if n.startswith("Only part of")) == 20
+
+
+def test_r_a6_no_paid_api_for_a_comparison_and_a_plain_sentence_when_the_app_is_not_connected(monkeypatch):
+    from app import chat_model, claude_host, reasoning_provider as rp
+
+    put("pa", {1: "Rated power: 75 kW"})
+    put("pb", {1: "Rated power: 80 kW"})
+    ids = frozenset({"pa", "pb"})
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (False, "not connected"))
+    monkeypatch.setattr(chat_model, "provider", lambda preference=None: pytest.fail("the paid lane is never asked"))
+    monkeypatch.setattr(rp.ClaudeProvider, "reason", lambda *a, **k: pytest.fail("no paid API call"))
+    result = cdc.compare("compare these", ids, allowed_document_ids=ids, model="claude")
+    assert result["answer_type"] == "model_unavailable"
+    assert "The Claude app is not connected" in result["reason"] and "The AI on this computer" in result["reason"]
+
+
+def test_r_a6_a_host_timeout_says_the_time_limit(monkeypatch):
+    from app import claude_host
+
+    put("pa", {1: "Rated power: 75 kW"})
+    put("pb", {1: "Rated power: 80 kW"})
+    ids = frozenset({"pa", "pb"})
+    monkeypatch.setattr(settings, "claude_host_task_timeout_seconds", 300)
+
+    def slow(system, prompt):
+        raise claude_host.HostRefused("claude_mcp: the connected Claude app did not answer in time")
+
+    result = cdc.compare("compare these", ids, allowed_document_ids=ids, generate=slow)
+    assert "did not answer within 5 minutes" in result["reason"]
+
+
+def test_r_b1_only_a_comparison_verb_takes_this_path():
+    assert cdc.asks("what is the difference between these documents", 3)
+    assert cdc.asks("list the differences", 3) and cdc.asks("where do they disagree?", 3)
+    assert not cdc.asks("is a different seal used in these?", 3)
+    assert not cdc.asks("do they agree with the standard?", 3)
+
+
+def test_r_a8_with_no_quoted_point_the_turn_falls_through_and_named_standards_keep_their_own_comparison(monkeypatch):
+    put("pa", {1: "Rated power: 75 kW"})
+    put("pb", {1: "Rated power: 80 kW"})
+    ids = frozenset({"pa", "pb"})
+    monkeypatch.setattr(cdc, "_ask", lambda engine, provider, system, prompt: (json.dumps(NONE), "local-test", None))
+    from app import chat_claude_first
+
+    monkeypatch.setattr(chat_claude_first, "answer", lambda *a, **k: {
+        "question": "q", "answer_type": "general", "answer": "Fell through.", "passages": [], "cited": [], "retrieval_mode": "x",
+        "reranked": False, "timings": {}, "candidates_considered": 0, "seconds": 0.0})  # fmt: skip
+    conversation = chat.create_conversation()
+    result = chat.ask(conversation["id"], "compare these documents", allowed_document_ids=ids, document_ids=ids, model="local")
+    assert result["retrieval_mode"] != "documents_compare" and "document_comparison" not in result
+
+
+def test_r_b2_two_papers_with_the_same_title_are_told_apart():
+    put("pa", {1: "Rated power: 75 kW"}, number="ABC-1", revision="A")
+    put("pb", {1: "Rated power: 80 kW"}, number="ABC-1", revision="B")
+    with db.connect() as conn:
+        conn.execute("UPDATE document_classification SET title='Invented pump datasheet'")
+    ids = frozenset({"pa", "pb"})
+    names = [d["name"] for d in cdc.compare("compare these", ids, allowed_document_ids=ids, generate=answer(NONE))["document_comparison"]["documents"]]
+    assert names == ["Invented pump datasheet (revision A)", "Invented pump datasheet (revision B)"]
+
+
+def test_r_low_wording_counts_cuts_approximate_pages_and_the_limit_notice():
+    put("pa", {1: "Rated power: 75 kW\nCasing: " + "x" * 400 + " 3 mm"}, number="ABC-1", revision="A")
+    put("pb", {1: "Rated power: 80 kW\nSpeed: 1450 rpm"}, number="ABC-1", revision="B")
+    with db.connect() as conn:  # pb's page text was not kept: its page is rebuilt from the passages that start on it
+        conn.execute("UPDATE pages SET text='' WHERE document_id='pb'")
+    ids = frozenset({"pa", "pb"})
+    result = cdc.compare("compare these", ids, allowed_document_ids=ids, generate=answer(NONE))
+    assert any(n.startswith("These may be revisions of one document:") for n in result["notices"])
+    assert result["document_comparison"]["documents"][1]["pages_approximate"] == [1]
+    assert "1 value printed in both documents was compared by code" in result["document_comparison"]["sentence"]
+    assert all(len(c["quote"]) <= 310 for r in result["document_comparison"]["values"] for c in r["cells"])
+    assert cdc.over_limit_notice("compare these", 25).startswith("You picked 25 documents")
+    assert cdc.over_limit_notice("summarize these", 25) is None
+
+
+def test_r_a8_standards_named_in_the_question_keep_their_own_per_side_comparison(monkeypatch):
+    put("pa", {1: "Flange ratings of the first public standard."})
+    put("pb", {1: "Flange ratings of the second public standard."})
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET filename='ASME B16.5-2020.pdf' WHERE id='pa'")
+        conn.execute("UPDATE documents SET filename='ASME B16.47-2020.pdf' WHERE id='pb'")
+    ids = frozenset({"pa", "pb"})
+    monkeypatch.setattr(cdc, "compare", lambda *a, **k: pytest.fail("named standards are compared side by side"))
+    from app import chat_comparison
+
+    named = {}
+    monkeypatch.setattr(chat_comparison, "compare", lambda question, sides, **k: named.setdefault("sides", sides) and {
+        "question": question, "answer_type": "generated", "answer": "Side by side.", "passages": [], "cited": [],
+        "retrieval_mode": "comparison", "reranked": False, "timings": {}, "candidates_considered": 0, "seconds": 0.0})  # fmt: skip
+    conversation = chat.create_conversation()
+    chat.ask(conversation["id"], "compare ASME B16.5 and ASME B16.47 on flange ratings", allowed_document_ids=ids,
+             document_ids=ids, model="local")  # fmt: skip
+    assert len(named["sides"]) == 2

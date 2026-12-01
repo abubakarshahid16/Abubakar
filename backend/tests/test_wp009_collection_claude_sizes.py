@@ -24,7 +24,7 @@ def private_database(tmp_path, monkeypatch):
     db.reset_connection()
 
 
-def put(doc_id: str, pages: int) -> None:
+def put(doc_id: str, pages: int, chunk_text: str = "") -> None:
     conn = db.connect()
     with conn:
         conn.execute(
@@ -43,7 +43,7 @@ def put(doc_id: str, pages: int) -> None:
                 conn.execute(
                     """INSERT INTO chunks (id, document_id, filename, ordinal, page_start, page_end, text, token_count, content_hash)
                        VALUES (?, ?, ?, ?, ?, ?, ?, 10, ?)""",
-                    (f"{doc_id}-{n}", doc_id, f"{doc_id}.pdf", n, page, page, f"Inspection is scheduled on page {page}.",
+                    (f"{doc_id}-{n}", doc_id, f"{doc_id}.pdf", n, page, page, f"Inspection is scheduled on page {page}. {chunk_text}".strip(),
                      f"h-{doc_id}-{n}"),
                 )
                 n += 1
@@ -93,3 +93,38 @@ def test_s2_the_local_model_keeps_four_passages_a_call():
     result = analysis.collection_summary("Summarize these two documents in one page", ids, allowed_document_ids=ids, generate=writer)
     assert result["answer_type"] == "generated", result["reason"]
     assert max(seen[:-1]) <= synthesis.COLLECTION_BATCH_SIZE  # every call before the final one
+
+
+def test_s3_passages_of_real_size_are_not_cut_to_the_local_window_on_claude(monkeypatch):
+    """Review A1 of 3ae52368: the batch was cut to the LOCAL window (num_ctx less the answer), so forty passages of about 1,000
+    characters lost sources and the summary was refused. On Claude the budget is Claude's."""
+    monkeypatch.setattr(settings, "num_ctx", 8192)
+    filler = "The vendor shall submit the inspection and test plan with each hold point named and witnessed. " * 10  # ~1,000 chars
+    ids = frozenset(f"p{n:02d}" for n in range(20))
+    for d in ids:
+        put(d, 30, filler)
+    monkeypatch.setattr(chat_model, "provider", lambda preference=None: FakeClaude())
+    seen = []
+
+    def writer(system, prompt, *, target_words):
+        seen.append(len(re.findall(r"\[S\d+\] \(", prompt)))
+        return cite_all(system, prompt)
+
+    monkeypatch.setattr(analysis, "collection_claude_generate", writer)
+    result = analysis.collection_summary("Summarize these twenty documents in one page", ids, allowed_document_ids=ids,
+                                         model="claude", explicit_document_selection=True)  # fmt: skip
+    assert result["answer_type"] == "generated", result["reason"]
+    assert max(seen) >= analysis.CLAUDE_COLLECTION_BATCH  # a whole batch of real-size passages in one request
+
+
+def test_s4_the_work_limit_on_claude_names_the_claude_app(monkeypatch):
+    """Review A6: the refusal said "local work limit" on Claude."""
+    ids = frozenset({"pa", "pb"})
+    for d in ids:
+        put(d, 5)
+    monkeypatch.setattr(chat_model, "provider", lambda preference=None: FakeClaude())
+    monkeypatch.setattr(synthesis, "COLLECTION_MAX_CALLS", 1)
+    monkeypatch.setattr(analysis, "collection_claude_generate", lambda system, prompt, *, target_words: cite_all(system, prompt))
+    result = analysis.collection_summary("Summarize these two documents in one page", ids, allowed_document_ids=ids,
+                                         model="claude", explicit_document_selection=True)  # fmt: skip
+    assert "local" not in result["reason"] and "Claude app" in result["reason"]
