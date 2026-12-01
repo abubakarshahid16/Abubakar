@@ -1,0 +1,160 @@
+"""SEARCHING WHAT WAS READ FROM PICTURES, EQUATIONS AND NOTES (package 007, milestone 1: "make existing AI picture readings
+available across all relevant features"; "preserve original author content separately from AI interpretations").
+
+The main search index holds the AUTHOR's text (and what code read from the file itself, `document_parts.folded`). An AI's reading
+of a picture stays OUT of that index on purpose: the index also feeds code that decides a document's type and equipment, and an
+AI's words must never decide those. This module is the second, separate door: a small keyword search over the READ parts of the
+common store (`document_parts`), for the features that answer people (chat, technical queries, the evidence viewer).
+
+Every hit carries what it is and how it was read, so no caller can pass an AI's words off as the author's:
+    origin   "author_file" (code read it from the file: an equation, a text box, a note) or "ai_interpretation"
+    method   the store's method (file, local_ocr, claude_mcp, claude_api) and `how` in plain words
+    label    "[picture 3, read from its picture by Claude (through MCP), AI, to be checked]"
+    status   the app's AI mark (`aim_review_gate.AI_MARK`) for an interpretation (never verified by code); "read from the file by
+             code" otherwise
+plus the document id, the file's checksum (its revision), the page and the part.
+
+PERMISSIONS (CLAUDE.md rule 5): the caller gives the documents the person may read; a hit is only ever from those (an
+intersection, never a widening). Only readings of the document's CURRENT file are served. Read-only: nothing is written or sent.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+
+from . import document_parts as DP
+from .aim_review_gate import AI_MARK as AI_STATUS
+
+AI_INTERPRETATION, AUTHOR_FILE = "ai_interpretation", "author_file"
+_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+_STOP = frozenset(
+    "a an and are as at be by for from has have in is it its of on or that the this to was were what which with how does do "
+    "show shows shown please tell me about any all".split()
+)
+MAX_TEXT = 1500
+
+
+def terms(text: str) -> list[str]:
+    seen: list[str] = []
+    for w in _WORD.findall(str(text or "").lower()):
+        w = w.strip("._/-")
+        if len(w) >= 2 and w not in _STOP and w not in seen:
+            seen.append(w)
+    return seen
+
+
+def origin_of(method: str) -> str:
+    return AUTHOR_FILE if method == DP.FILE else AI_INTERPRETATION
+
+
+def as_hit(
+    document_id: str, part: dict, *, score: float = 0.0, sha: str | None = None
+) -> dict:
+    """One stored part as a labelled passage any feature can show or hand on."""
+    origin = origin_of(part["method"])
+    text = str(part.get("text") or "").strip()
+    return {
+        "document_id": document_id,
+        "file_sha256": sha or part.get("file_sha256") or "",
+        "page_no": part.get("page_no"),
+        "part": f"{str(part['kind']).replace('_', ' ')} {part['part_no']}",
+        "kind": part["kind"],
+        "part_no": int(part["part_no"]),
+        "method": part["method"],
+        "how": DP.METHOD_WORDS.get(part["method"], part["method"]),
+        "model": part.get("model") or "",
+        "origin": origin,
+        "status": AI_STATUS
+        if origin == AI_INTERPRETATION
+        else DP.METHOD_WORDS[DP.FILE],
+        "label": DP.label(part),
+        "text": text[:MAX_TEXT]
+        + (" [cut here: the reading is longer]" if len(text) > MAX_TEXT else ""),
+        "score": round(float(score), 3),
+    }
+
+
+def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins=(AI_INTERPRETATION, AUTHOR_FILE),
+           document_ids=None) -> list[dict]:  # fmt: skip
+    """The READ parts whose text holds the question's words, best first, from the documents the caller may read (and, when
+    `document_ids` is given, only those). A part scores by the share of the question's words it holds (an identifier-like word,
+    with a digit, counts double); a part holding none is never returned."""
+    allowed = frozenset(str(d) for d in (allowed_document_ids or ()))
+    if document_ids is not None:
+        allowed &= frozenset(str(d) for d in document_ids)
+    words = terms(question)
+    if not allowed or not words:
+        return []
+    weight = {w: (2.0 if any(c.isdigit() for c in w) else 1.0) for w in words}
+    total = sum(weight.values())
+    ids = sorted(allowed)
+    rows: list[tuple] = []
+    try:
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            rows += conn.execute(
+                f"SELECT p.document_id, p.kind, p.part_no, p.page_no, p.method, p.model, p.state, p.reason, p.text, p.file_sha256, "
+                f"p.at, d.sha256 FROM {DP.TABLE} p JOIN documents d ON d.id = p.document_id "
+                f"WHERE p.state = ? AND p.text != '' AND p.document_id IN ({','.join('?' for _ in chunk)})",
+                (DP.READ, *chunk),
+            ).fetchall()
+    except sqlite3.Error as exc:
+        if "no such table" in str(exc):
+            return []
+        raise
+    hits = []
+    for r in rows:
+        (
+            doc,
+            kind,
+            no,
+            page,
+            method,
+            model,
+            _state,
+            _reason,
+            text,
+            sha_part,
+            _at,
+            sha_doc,
+        ) = tuple(r)
+        if sha_part and sha_doc and sha_part != sha_doc:
+            continue  # a reading of an older file of the document is never served
+        if origin_of(method) not in origins:
+            continue
+        low = str(text).lower()
+        got = sum(weight[w] for w in words if w in low)
+        if got <= 0:
+            continue
+        part = {"kind": kind, "part_no": no, "page_no": page, "method": method, "model": model, "text": text,
+                "file_sha256": sha_part}  # fmt: skip
+        hits.append(as_hit(doc, part, score=got / total, sha=sha_doc))
+    hits.sort(
+        key=lambda h: (-h["score"], h["document_id"], h["page_no"] or 0, h["part"])
+    )
+    return hits[: max(0, int(limit))]
+
+
+def readings_of(conn, document_id: str, allowed_document_ids) -> list[dict]:
+    """Every READ part of ONE document the caller may read, labelled (the evidence viewer, a comparison of documents)."""
+    if str(document_id) not in frozenset(str(d) for d in (allowed_document_ids or ())):
+        return []
+    sha = DP.file_sha(conn, document_id)
+    return [
+        as_hit(document_id, p, sha=sha)
+        for p in DP.current(conn, document_id)
+        if p["state"] == DP.READ and str(p["text"]).strip()
+    ]
+
+
+def as_context(hits: list[dict]) -> str:
+    """The hits as text for a model's material: each labelled with what it is, how it was read and its status, so a model told
+    to answer from them cannot mistake an interpretation for the author's words."""
+    lines = []
+    for h in hits:
+        page = f"page {h['page_no']}" if h.get("page_no") else "page not found"
+        lines.append(
+            f"{h['label']} (document {h['document_id']}, {page}; {h['status']})\n{h['text']}"
+        )
+    return "\n\n".join(lines)

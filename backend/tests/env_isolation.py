@@ -160,6 +160,11 @@ EGRESS_SAFE: dict[str, object] = {
     # tests turn it on with a thread playing the app
     "aim_mcp_host_enabled": False,
     "aim_mcp_host_timeout_seconds": 1200,
+    # 1 Dec (package 007): the shared MCP adapter for technical-query drafts and chat (document text leaves), off; their own
+    # tests turn them on with a thread playing the app
+    "technical_query_mcp_enabled": False,
+    "chat_mcp_enabled": False,
+    "claude_host_task_timeout_seconds": 300,
     "anthropic_api_key": "",
     # Order 270.3: where the review reads the converter's draft files; empty = reads none.
     "standards_converter_dir": "",

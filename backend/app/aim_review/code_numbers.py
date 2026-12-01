@@ -144,6 +144,22 @@ BOUND_AND_RANGE = (
 _UPPER, _LOWER = ("<=", "<"), (">=", ">")
 
 
+#: Why two bare numbers of the paper are not compared (`steps._paper_numbers`).
+PLAIN_PAIR = "both paper values are plain numbers with no unit: code cannot tell that they measure the same thing"
+
+
+def plain_pair(paper: dict, limit: dict) -> dict | None:
+    """PAPER vs PAPER only: two figures with no unit and no unit word on either side. The AI paired them and code cannot tell
+    that they measure the same thing (1 Dec 2026: a count set against a different figure "passed" and a real finding was held
+    back): "cannot" (the line stays a Question with the AI's words). None: compare as usual."""
+    from .verify import _cannot
+
+    bare = not any(
+        str(x.get(k) or "").strip() for x in (paper, limit) for k in ("unit", "word")
+    )
+    return _cannot(PLAIN_PAIR) if bare else None
+
+
 def compare_quoted(paper: dict, rule: dict, rule_quote: str = "") -> dict:
     """Code's comparison of the figure read from a verified paper quote with a limit (the held rule's, or a paper value the AI
     chose as the limit), both read by `verify.quoted_value`: Pass or Fail ONLY when it is sound whatever the true value is, else

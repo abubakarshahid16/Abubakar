@@ -124,9 +124,14 @@ CONTRACTOR_FILLED = "filled in by the contractor (By Contractor)"
 #: first Not met, second Met"): a line the readers differ on is sent as a Question to be checked, with both readers' words.
 TWO_READERS_AGREE = "two readers agree"
 READERS_DIFFER = "readers differ"
-#: `code_note` part of a line that sets a value of one equipment item against another item's (`items.py`): "different_items: page
-#: 2 "X" / page 3 "Y"" (both names found on their pages). No finding: it stays in "All points", never sent.
+#: `code_note` part of a line that sets a value of one equipment item against another item's (`items.py`), as EARLIER reviews
+#: wrote it: "different_items: page 2 "X" / page 3 "Y"". No finding there: it stays in "All points", never sent (old reviews
+#: unchanged).
 DIFFERENT_ITEMS = "different_items"
+#: The same mark as NEW reviews write it (package 007, 1 Dec 2026: the item names are the AI's, and dropping the line lost
+#: correctly written planted mistakes in 3 of 12 scored runs): HELD FOR THE ENGINEER, never sent by itself, never lost; the
+#: engineer confirms or rejects it among the items to confirm.
+DIFFERENT_ITEMS_HELD = "different_items_held"
 #: `code_note` part of a Question that states a pass or repeats the paper and asks nothing (`asks.mark`, after every AI step): kept on
 #: "All points" with its reason, never sent.
 NO_ASK = "no_ask"
@@ -147,6 +152,8 @@ STATED_NOT_VERIFIED = "stated_value_not_verified"
 #: `code_note` part of a Question on a paper with parts that were NOT READ (a picture, an equation, a text box, a note, a page:
 #: `unread`), when its answer may sit in such a part: held for the engineer like the line above, never sent as an omission.
 MAY_BE_UNREAD = "the answer may be in a part of the paper that was not read"
+#: The marks of a line held for the engineer (`held_for_engineer`): shown the same to every viewer.
+HELD_MARKS = (STATED_NOT_VERIFIED, MAY_BE_UNREAD, DIFFERENT_ITEMS_HELD)
 NOT_SENT_NOTES = (
     NOT_JUDGED,
     PROVISIONAL,
@@ -161,10 +168,22 @@ NOT_SENT_NOTES = (
 )
 
 
+def two_items_held(line: dict) -> bool:
+    """The line carries the held two-items mark (`DIFFERENT_ITEMS_HELD`; its note read from "code_note", else "code")."""
+    note = line.get("code_note") if "code_note" in line else line.get("code")
+    return any(
+        p.split(":", 1)[0].strip() == DIFFERENT_ITEMS_HELD
+        for p in str(note or "").split(";")
+    )
+
+
 def held_for_engineer(line: dict) -> bool:
-    """A Question a new review marked `STATED_NOT_VERIFIED`, or a Question or AI opinion it marked `MAY_BE_UNREAD` (and whose
-    value the vendor did not leave open): an item for the engineer to confirm, never sent to the contractor by itself."""
+    """A sendable line a new review marked `DIFFERENT_ITEMS_HELD` (a value left open included), a Question it marked
+    `STATED_NOT_VERIFIED`, or a Question or AI opinion it marked `MAY_BE_UNREAD` (and whose value the vendor did not leave
+    open): an item for the engineer to confirm, never sent to the contractor by itself."""
     parts = {p.strip() for p in str(line.get("code_note") or "").split(";")}
+    if two_items_held(line) and line.get("label") in SENDABLE:
+        return True  # two items named by the AI: the engineer decides (`items.py`); never dropped, never sent by itself
     if line.get("deferred"):
         return False
     if MAY_BE_UNREAD in parts and line.get("label") == "AI opinion":
@@ -233,8 +252,10 @@ __all__ = [
     "CITED_NOT_HELD",
     "CONTRACTOR_FILLED",
     "DIFFERENT_ITEMS",
+    "DIFFERENT_ITEMS_HELD",
     "EDITED",
     "ENGINEER_QUESTION",
+    "HELD_MARKS",
     "LABELS",
     "MAX_BOOKS",
     "MAY_BE_UNREAD",
@@ -266,4 +287,5 @@ __all__ = [
     "held_for_engineer",
     "run",
     "sendable",
+    "two_items_held",
 ]

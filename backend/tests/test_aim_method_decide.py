@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from app.aim_review import code_numbers as CN
 from app.aim_review import editor as ED
 from app.aim_review import engine as E
 from app.aim_review import steps as S
@@ -1936,3 +1937,29 @@ def test_b4_a_long_firm_sentence_or_ai_comment_is_never_cut_without_a_mark():
     assert (
         d["comment"] == long_words.strip()
     )  # whole (the sheet cuts with its own mark and keeps the full text)
+
+
+PLAIN_PAGES = {1: "Number of invented coats 2\n", 2: "Invented tolerance class 15\n"}
+
+
+def test_two_bare_paper_numbers_with_no_unit_are_never_compared_and_the_point_stays_a_question():
+    """Package 007 (1 Dec 2026): the AI paired a count with another figure, code compared plain numbers, the compare "passed"
+    and a real finding was held back. Two bare numbers are never compared: the line stays a Question with the AI's words."""
+    paper = Paper(paper_id="doc_plain", pages=PLAIN_PAGES)
+    j = {"label": "Not met", "quote": "Number of invented coats 2", "page": 1, "comment": "the model's words",
+         "numbers": {"paper_value": "2", "paper_unit": "", "operator": ">=", "rule_value": "15", "rule_unit": "",
+                     "limit_quote": "Invented tolerance class 15", "limit_page": 2}}  # fmt: skip
+    d = S._decide(_item(kind="limit", rule_quote=NO_OP), j, paper, BOOKS, "")
+    assert d["label"] == "Question" and d["code_compare"]["result"] == "cannot"
+    assert CN.PLAIN_PAIR in d["code_compare"]["why"] and _sent(d)
+
+
+def test_an_ai_met_on_two_bare_paper_numbers_stays_internal_and_is_never_sent():
+    """Reviewer B, F1 (blocker): the judge's Met on two bare numbers code would not compare is an AI pass: kept on All points,
+    never sent as a concern, on every engine (before the guard, the passed compare kept it internal too)."""
+    paper = Paper(paper_id="doc_plain", pages=PLAIN_PAGES)
+    j = {"label": "Met", "quote": "Number of invented coats 2", "page": 1, "comment": "The coats meet the requirement.",
+         "numbers": {"paper_value": "2", "paper_unit": "", "operator": "<=", "rule_value": "15", "rule_unit": "",
+                     "limit_quote": "Invented tolerance class 15", "limit_page": 2}}  # fmt: skip
+    d = S._decide(_item(kind="limit", rule_quote=NO_OP), j, paper, BOOKS, "")
+    assert not _sent(d) and "ai_met_unproven" in d["code"]

@@ -1,0 +1,51 @@
+"""One line per PLACE where a checklist item fails or is left open (moved out of `steps.py`, which may not grow past its size
+limit). A line held for the engineer because it sets two different items against each other (`DIFFERENT_ITEMS_HELD`) never
+takes a real finding's place nor a slot under the cap: it is added after them (package 007, review of 1 Dec 2026)."""
+
+from __future__ import annotations
+
+from .verify import norm
+
+#: At most this many places of one item are listed; the rest are counted in the first line's code note (`steps.MAX_FINDINGS`).
+MAX_FINDINGS = 6
+#: The label order when no place is found: the label that asks the most of the vendor first (`steps._KEEP_ORDER`).
+_KEEP_ORDER = ("Not met", "Met", "AI opinion", "Question", "Does not apply")
+
+
+def one_per_place(decided: list[dict]) -> list[dict]:
+    """One line per PLACE where the item fails or is left open (a sent line with a verified quote), by page, the same place once,
+    at most MAX_FINDINGS (the rest counted in the first line's code note). None such: the one best line, as before (a verified
+    quote first, then the label that asks the most of the vendor)."""
+    from . import sendable, two_items_held
+
+    seen, places, held = set(), [], []
+    for d in decided:
+        key = (d.get("page"), norm(d.get("quote") or ""))
+        if (
+            d.get("quote")
+            and key not in seen
+            and sendable({"label": d["label"], "code_note": d.get("code")})
+        ):
+            if two_items_held(
+                d
+            ):  # never takes a real finding's place nor a slot under the cap
+                held.append((key, d))
+                continue
+            seen.add(key)
+            places.append(d)
+    extra_held = [d for key, d in held if key not in seen and not seen.add(key)]
+    if not places and not extra_held:
+        decided.sort(
+            key=lambda d: (
+                not d.get("quote"),
+                _KEEP_ORDER.index(d["label"]) if d["label"] in _KEEP_ORDER else 9,
+            )
+        )
+        return [dict(decided[0], finding_no=1)]
+    places.sort(key=lambda d: d.get("page") or 0)
+    kept, extra = places[:MAX_FINDINGS], len(places) - MAX_FINDINGS
+    if extra > 0:
+        more = f"{extra} more place(s) of this item not listed (at most {MAX_FINDINGS} per item)"
+        kept[0]["code"] = "; ".join(x for x in (kept[0].get("code"), more) if x)
+    kept += sorted(extra_held, key=lambda d: d.get("page") or 0)[:MAX_FINDINGS]
+    return [dict(d, finding_no=n) for n, d in enumerate(kept, 1)]

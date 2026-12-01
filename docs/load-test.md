@@ -280,3 +280,82 @@ percentile maths, error classification (including SQLite's messages inside a
 workload's shares and the server-log scan. 23 tests, under a second, no
 corpus. Each was proven by mutating the script and watching a test fail
 (20 mutations, all caught).
+
+## 1 Dec 2026 - 20 signed-in users (SYNTHETIC corpus, this Mac, one run)
+
+> **Not production numbers.** Invented documents and 20 invented users, one run,
+> on one Mac (18 cores, 36 GB) where the load generator and the server share the
+> same cores. `scripts/load_test_users.py` builds its own temporary data folder
+> (never the live data, never a copy of it), starts the server on a free port
+> with sign-in REQUIRED, and keeps the model address closed: no local model, no
+> Claude, no network. Results JSON is kept outside the repo.
+
+**The library:** 20 invented standards + 8 invented datasheets (28 documents,
+148 chunks), each granted to one of 4 disciplines (every fifth to two) plus the
+administrator role. **The users:** 2 administrators, 8 engineers, 3
+technical-query reviewers, 6 read-only (they only read), 1 with no grants.
+**One session** = sign in, document list/open/pages, search, answer (no model),
+review list and plan, technical-query list/detail, job list, a chat question
+and the conversation list, then (by role) an upload, a Local-only review start
+and cancel, and isolation probes. Each user ran 4 sessions per level, all users
+starting at the same instant.
+
+**Speed - p95 in ms (successful requests; count at 20 users in brackets):**
+
+| Request | 1 user | 5 users | 10 users | 20 users |
+|---|---|---|---|---|
+| Sign in (until a token is held) | 27 | 239 | 770 | 1347 (80) |
+| Document list | 3 | 83 | 313 | 625 (80) |
+| Open a document | 24 | 18 | 158 | 253 (76) |
+| Search | 284 | 397 | 716 | 1400 (80) |
+| Answer, no model | 542 | 1253 | 1299 | 2361 (80) |
+| Chat question, no model | 612 | 881 | 1592 | 2877 (77) |
+| Chat question, model tier (refused at once) | - | 600 | 952 | 1788 (20) |
+| Review list | 10 | 184 | 295 | 532 (80) |
+| Review plan | 220 | 257 | 493 | 736 (76) |
+| Technical-query list | 2 | 27 | 128 | 332 (80) |
+| Job list | 2 | 105 | 162 | 380 (80) |
+| Upload (small PDF) | 120 | 94 | 129 | 277 (40) |
+| Start a Local-only review | 95 | 131 | 381 | 621 (8) |
+
+Worst single answer at 20 users: 3.8 s. Worst sign-in wait: 1.6 s.
+
+**Counts and their boundary (this one run, 5 levels: 1, 5, 10, 20, then 5 again):**
+- 6,158 requests in all: **0 errors** of any kind (no 5xx, no timeout, no
+  unexpected refusal). "database is locked": **0** in responses and **0** in the
+  server's log; **0** tracebacks.
+- Sign-in: 29 of 194 attempts were told to wait (429, the server's cap on sign-in
+  checks running at once from one address) when many people signed in at the
+  same instant; each was retried and got in. People behind one office address
+  would see this.
+- Server memory (resident): 0.9 GB idle, 1.6 GB at 1 user, 2.9 GB at 5, 3.6 GB at
+  10, **5.9 GB at 20**, and it did NOT come back down (5.9 GB when 5 users ran
+  afterwards, 5.86 GB at the end): a high-water mark, flat on the repeat, not
+  growing per request. CPU averaged 8 to 10 cores while 5 to 20 users ran in a
+  closed loop.
+- Jobs: 26 Local-only reviews started by administrators; 13 cancelled while
+  queued, 13 ran to the end (the database holds 13 cancelled and 14 completed runs; one
+  completed run is the corpus's own inserted run; 2 starts were refused with 409 because the paper already had a
+  review in progress). 120 ingest jobs (28 + 92 uploads) all done. Job priority
+  was the same (10) for every job; no case of different priorities was tested.
+- Isolation: **1,309 probes, 0 leaks.** Probed: a document outside the user's
+  grants by id, its pages, its review plan, search narrowed to it; another
+  user's conversation (read and write), job (read, and cancel by a non-admin),
+  and technical query (read and assign); every document id in every list,
+  search, answer and chat result was checked against the grants; the user with
+  no grants saw nothing. The detector was proven by planting a leak (one extra
+  grant the test did not expect): the run then reported 36 leaks in 8 kinds.
+- Integrity afterwards: `PRAGMA quick_check` ok; 0 foreign-key violations; 92
+  uploads accepted = 92 found; 161 conversations = 161 created; 422 messages
+  (at least 2 per answered question); every upload granted to exactly the
+  discipline its uploader chose plus the administrator role.
+
+**What this does NOT show:** a real library (28 small documents, not thousands);
+a real local model or Claude under load (neither ran); real reviews (the
+Local-only review here ran its rule check on invented papers; no AI review ran);
+the mail connection; a whole day; the owner's PC (cores and RAM differ, and 5.9 GB
+of server memory beside a local model needs checking there); people who pause to
+read. It says that on this Mac, for this synthetic library, 20 signed-in users at
+the same instant got correct, isolated answers with no errors, the slowest
+common request (a no-model chat question) taking about 3 s at the 95th
+percentile.

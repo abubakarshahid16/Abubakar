@@ -480,7 +480,9 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
 
     store = aim_review_store.DbChecklistStore(conn)
     # A run answered through MCP is barred from the Claude API too (no step of it can spend API credit; its own send gate is
-    # asked by `host_model.gate_refusal`), and a checklist it writes is used for this run only, as on the local model.
+    # asked by `host_model.gate_refusal`). Its checklist is written by Claude (the connected app) and attacked by a second read,
+    # as on the Claude API, so it is SAVED and reused for the same type (package 007, 1 Dec 2026: every MCP run wrote a new
+    # checklist and the found count moved between runs of one paper). A local model's checklist is still never saved.
     host = getattr(model, "engine", "") == model_socket_key_mcp()
     apart = local or host
     from .aim_review import host_model
@@ -495,7 +497,7 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
             run_id=run_id,
             paper_id=paper_id,
             allowed_books=books,
-            store=_ReadOnlyChecklists(store) if apart else store,
+            store=_ReadOnlyChecklists(store) if local else store,
             max_usd=aim_review_gate.max_usd(),
             progress=progress,
             cancelled=lambda: _cancel_requested(conn, job_id),

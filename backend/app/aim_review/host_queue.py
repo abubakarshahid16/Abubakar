@@ -99,6 +99,25 @@ def sweep_images(root: Path) -> None:
             path.unlink(missing_ok=True)
 
 
+# ------------------------------------------------------------------ the task lane (the shared adapter, `app/claude_host.py`)
+
+#: A request of another feature than a review (a technical query's draft, a chat answer): `lane` "task" and a `deadline`.
+TASK_LANE = "task"
+
+
+def is_task(body: dict) -> bool:
+    return str((body or {}).get("lane") or "") == TASK_LANE
+
+
+def task_waiting(body: dict, now: float | None = None) -> bool:
+    """A task is handed over only before its deadline; after it the app has stopped waiting and the request is removed."""
+    try:
+        deadline = float((body or {}).get("deadline") or 0)
+    except (TypeError, ValueError):
+        return False
+    return (now if now is not None else time.time()) < deadline
+
+
 # ------------------------------------------------------------------ the MCP server's side of the queue (no model, no database)
 
 

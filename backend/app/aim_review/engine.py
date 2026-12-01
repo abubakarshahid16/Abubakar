@@ -695,6 +695,9 @@ def _checklist(
     state.unlisted |= set(sel["unlisted"])
     if store is None or _lost_knowledge(checklist, sel, state.run_id):
         return checklist
+    from .host_model import with_maker
+
+    checklist = with_maker(checklist, mdl)  # an MCP run's checklist says who wrote it
     try:
         usd = round(mdl.meter.spent - usd_before, 6)
         state.sha = str(

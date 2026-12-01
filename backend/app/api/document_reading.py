@@ -123,3 +123,44 @@ def document_reading(
         })  # fmt: skip
     return {"document_id": document_id, "boundary": "this document", "total_pages": int(total), "limit": limit,
             "offset": offset, "pages": pages, "parts_with_no_page": by_page.get(None, []), "part_counts": DP.counts(parts)}  # fmt: skip
+
+
+class PartHit(BaseModel):
+    document_id: str
+    file_sha256: str
+    page_no: int | None
+    part: str
+    kind: str
+    part_no: int
+    method: str
+    how: str
+    model: str
+    origin: str
+    status: str
+    label: str
+    text: str
+    score: float
+
+
+class PartSearch(BaseModel):
+    boundary: str
+    hits: list[PartHit]
+
+
+@router.get("/api/document-parts/search", response_model=PartSearch, responses={**schemas.ERRORS_422})
+def document_parts_search(
+    request: Request,
+    q: str = Query(..., min_length=2, max_length=500),
+    limit: int = Query(8, ge=1, le=50),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """What was read from pictures, equations, text boxes and notes that holds the words (package 007): each hit says whether it
+    is the author's content read by code or an AI's interpretation (with the app's AI mark), how it was read, the page and the file.
+    Only documents the caller may read (rule 5: an intersection, never a widening)."""
+    from .. import part_search, states
+
+    reject_unknown_params(request, {"q", "limit"})
+    allowed = states.searchable_scope(scope.allowed_document_ids)  # the caller's own scope, only narrowed
+    conn = connect()
+    hits = part_search.search(conn, q, allowed, limit=limit)
+    return {"boundary": "documents you may read; readings of each document's current file only", "hits": hits}

@@ -360,6 +360,8 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `document_parts` | The common store of what was read from a document's non-text parts (picture, equation, text box, note), each with its place and the method that read it |
 | `omml_text` | An Office equation (Office Math) written as one line of plain text by code |
 | `part_reading` | The common reading service: a file's equations, text boxes and notes read by code, its pictures given to a picture reader the caller supplies; every reading stored in `document_parts` |
+| `part_search` | The second, separate search over what was read from pictures, equations, text boxes and notes (`document_parts`): each hit labelled author content read by code or AI interpretation, only documents the caller may read |
+| `claude_host` | The shared Claude MCP adapter: any feature's request (a technical-query draft, a chat round with its tools) answered by the Claude app connected through MCP, through the app's own send gate; no socket, no API call |
 | `embedder` | Step 4 - local ONNX int8 e5-small embeddings |
 | `engineer_feedback` | Engineers' accept / edit / reject decisions as precision per standard and rule |
 | `errors` | Error codes and safe error reporting |
@@ -544,6 +546,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `aim_review.second_read` | The general review's second reader (S4c): a finding the AI alone decided is sent only when a blind second reader also finds a fault on a verified quote; else a Question with both readers' words (order 14) |
 | `aim_review.host_model` | Claude through MCP: one more adapter of the model socket. A general review's steps are answered by a Claude app connected to this computer's MCP server instead of the Claude API; the app's own send gate is asked before a step's material is written; no socket, no API call, USD 0 (owner, 30 Nov 2026; `AIM_MCP_HOST_ENABLED`, off by default) |
 | `aim_review.host_queue` | The file queue between a review run and the MCP server (`scripts/mcp_review_server.py`): standard library only, loaded by the server without the app's settings |
+| `aim_review.places` | One line per place where a checklist item fails or is left open (at most six); a line held for the engineer as two different items never takes a real finding's place or slot |
 | `claude_connection` | Is Claude connected to this computer: one plain sentence from the MCP switch, the queue's alive file and the status file of `scripts/mcp_host_supervisor.py` (which keeps one Claude host running, started by the launch agent of `scripts/mcp_host_launch_agent.py`); Connect / Disconnect only write or remove two files the supervisor watches (`GET /api/reviews/claude-connection`, `POST .../connect`, `POST .../disconnect`); being connected sends nothing; no socket, no database (owner, 30 Nov 2026) |
 | `aim_review.items` | A value belongs to its equipment item: a line setting one item's value against another item's (both named items verified on their pages) is no finding, kept on All points, not sent (order 14) |
 | `aim_review.always` | The general review's three always-on method items of every review: G1 cited standards, G2 internal consistency, G3 required entries (order 14) |

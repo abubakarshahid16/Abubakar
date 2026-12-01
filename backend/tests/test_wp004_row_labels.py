@@ -85,7 +85,7 @@ def test_row_labels_under_headings_that_name_different_equipment_are_still_two_i
         "31   Rotor speed                    2950",
         ["Driver speed", "Rotor speed"],
     )
-    assert d["code"].startswith("different_items") and not aim_review.sendable(
+    assert d["code"].startswith("different_items") and aim_review.held_for_engineer(
         to_line(1, d)
     )
     one = {1: pages[1] + pages[2]}  # the two blocks on one page
@@ -125,7 +125,7 @@ def test_items_named_by_their_headings_are_still_two_items():
         DOC,
     )
     assert d["code"].startswith("different_items")
-    assert not aim_review.sendable(to_line(1, d))
+    assert aim_review.held_for_engineer(to_line(1, d))
 
 
 def test_one_row_label_against_a_heading_changes_nothing():
@@ -225,6 +225,6 @@ def test_two_tags_on_one_line_are_still_two_items_and_no_finding():
     d = I.check(
         _line(1, "3-GX-41 coupled to 3-GX-42   Speed   1480 rpm"), judged, paper
     )
-    assert d["code"].startswith("different_items") and not aim_review.sendable(
+    assert d["code"].startswith("different_items") and aim_review.held_for_engineer(
         to_line(1, d)
     )

@@ -21,6 +21,7 @@ from . import code_numbers as CN
 from . import disciplines as D
 from . import items as I
 from . import library as L
+from . import places as PL
 from . import prompts as P
 from . import unread as U
 from .budget import cap
@@ -53,15 +54,12 @@ NOT_ON_ANY_PAGE = "not_on_any_page"
 NOT_ON_ANY_PAGE_WORDS = "the paper does not show this on any page"
 JUDGE_BATCH = 8
 #: At most this many places (findings) per item: an item that fails on several sheets of one paper gives one line per place.
-MAX_FINDINGS = 6
+MAX_FINDINGS = PL.MAX_FINDINGS
 #: The judge's output room: 8 items x up to 6 findings each.
 JUDGE_MAX_TOKENS = 24000
 #: At most this many judge calls in flight at once (the one setting; `aim_review.parallel`).
 JUDGE_PARALLEL = 3
 CLAUSE_WINDOW = 900
-#: In a windowed judgment, the order in which one item's answers from several windows are kept: a verified quote first, then
-#: the label that asks the most of the vendor (a firm finding is never hidden behind a "met" read in another part of the paper).
-_KEEP_ORDER = ("Not met", "Met", "AI opinion", "Question", "Does not apply")
 
 
 def _dumps(o) -> str:
@@ -288,7 +286,7 @@ def _paper_numbers(
         )
     if op is None:
         op, op_from = str(nums.get("operator") or ""), "the AI's answer"
-    code_cmp = CN.compare_quoted(
+    code_cmp = CN.plain_pair(paper, limit) or CN.compare_quoted(
         paper, {**limit, "op": op}
     )  # the same soundness guards
     if code_cmp["result"] == "cannot":
@@ -603,41 +601,9 @@ def _lines_of(
         return [dict(line, finding_no=1)]
     if not here:
         return [dict(_decide(it, None, paper, books, err), finding_no=1)]
-    return _places(
+    return PL.one_per_place(
         [I.check(_decide(it, j, paper, books, ""), j, paper) for j in here]
     )  # an item's value, not another's
-
-
-def _places(decided: list[dict]) -> list[dict]:
-    """One line per PLACE where the item fails or is left open (a sent line with a verified quote), by page, the same place once,
-    at most MAX_FINDINGS (the rest counted in the first line's code note). None such: the one best line, as before (a verified
-    quote first, then the label that asks the most of the vendor)."""
-    from . import sendable
-
-    seen, places = set(), []
-    for d in decided:
-        key = (d.get("page"), norm(d.get("quote") or ""))
-        if (
-            d.get("quote")
-            and key not in seen
-            and sendable({"label": d["label"], "code_note": d.get("code")})
-        ):
-            seen.add(key)
-            places.append(d)
-    if not places:
-        decided.sort(
-            key=lambda d: (
-                not d.get("quote"),
-                _KEEP_ORDER.index(d["label"]) if d["label"] in _KEEP_ORDER else 9,
-            )
-        )
-        return [dict(decided[0], finding_no=1)]
-    places.sort(key=lambda d: d.get("page") or 0)
-    kept, extra = places[:MAX_FINDINGS], len(places) - MAX_FINDINGS
-    if extra > 0:
-        more = f"{extra} more place(s) of this item not listed (at most {MAX_FINDINGS} per item)"
-        kept[0]["code"] = "; ".join(x for x in (kept[0].get("code"), more) if x)
-    return [dict(d, finding_no=n) for n, d in enumerate(kept, 1)]
 
 
 def decided_as(it: dict, note: str, paper, books: dict) -> dict:

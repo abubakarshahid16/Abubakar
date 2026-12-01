@@ -12,7 +12,8 @@ export interface TechnicalQuery {
   /** The contractor code inside the subject's number, read by the same code (shown beside an empty Contractor field). */
   contractor_code?: string | null;
   /** Which engines may write a draft now; Claude with the plain reason when it cannot (no credit, switched off). */
-  draft_engines?: { claude?: { available: boolean; why?: string | null } } | null;
+  /** `via` "mcp": the Claude app connected to this computer writes the reply (no Claude API cost); `note` says so in words. */
+  draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null } } | null;
   title_short?: string | null;
   /** 1 when the subject carried no TQ/CFC number: kept, and flagged for a person. */
   needs_person?: number | null;
@@ -49,7 +50,9 @@ export interface TechnicalQuery {
   evidence?: Array<{ id: string; document_id: string; page_start: number | null; /** The clause heading the passage stands under ("6.1 Painting"), read by code; null when none was found. */ locator?: string | null; /** How many of the question's key terms the passage holds, out of `match_terms`; `match_ok` 1 when at least half. */ match_count?: number | null; match_terms?: number | null; match_ok?: number | null; /** Which source the passage comes from (owner, 26 Nov 2026): "contract document", "company standard", "standard" or "document", and its number or name. */ source_kind?: string | null; source_name?: string | null; /** False when found for an earlier wording of the question (builder A). */ for_current_question?: boolean | null; /** The request item the passage was found for, 1-based into `ready.items`; null for the whole request (builder A, 27 Nov 2026). */ item_no?: number | null; exact_quote: string; evidence_state: string; supersession_state: string }>;
   /** True when the signed-in person holds the technical-query reviewer role. The server enforces it. */
   can_review?: boolean;
-  drafts?: Array<{ id: string; version: number; answer: string; assumptions_json: string; unresolved_json: string; citations_json: string; model: string | null; /** The wording this draft answers (builder A, 26 Nov 2026). */ question?: string | null; /** True when a model wrote it, false when an engineer typed it. */ system?: boolean | null }>;
+  drafts?: Array<{ id: string; version: number; answer: string; assumptions_json: string; unresolved_json: string; citations_json: string; model: string | null; /** The wording this draft answers (builder A, 26 Nov 2026). */ question?: string | null; /** True when a model wrote it, false when an engineer typed it. */ system?: boolean | null;
+    /** Read at the time of the request (nothing stored): true for the newest draft only; the older ones are replaced by it. */ is_current?: boolean; replaced_by_newer?: boolean;
+    /** True when it was written for a different wording than the one used now; null when it does not say. */ for_earlier_wording?: boolean | null }>;
   /** The engineer's own wording, saved but not confirmed (builder A, 26 Nov 2026). */
   edited_question?: string | null;
   /** The wording the current evidence was found for. */
@@ -75,6 +78,9 @@ export interface TechnicalQuery {
     /** COMPANY's usual cost / schedule sentence, offered beside the draft (never put in by code); `hint` when the request mentions money or time. */
     position?: { line: string; hint: string | null; reply_speaks?: boolean } | null;
   } | null;
+  /** Of the numbered requests, how many have a kept source / any source not rejected, counted from the stored sources of the current wording;
+   *  null when the request has no numbered items or no source carries an item number (nothing is then claimed). */
+  item_sources?: { items: number; with_kept_source: number; with_found_source: number } | null;
   decisions?: Array<{ decision: string; comment: string | null; created_at: string }>;
   source_access_revoked?: boolean;
   /** True when the attachment text was left out because the signed-in person may not read that attachment. */
