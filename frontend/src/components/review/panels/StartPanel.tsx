@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 
 import { type Engine, type ReviewPlan, reviewPlan } from "../../../api/reviewPlan";
 import { LeavingList } from "./LeavingList";
+import { ClaudeConnection } from "../ClaudeConnection";
 import { Button } from "../../kit/Kit";
 
 const CHOICES: { value: Engine; label: string }[] = [
@@ -86,6 +87,8 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
         <>
           {plan.sentence && <p className="text-slateish-200">{plan.sentence}</p>}
           <p className="font-medium text-slateish-100">Text leaves this Mac: {plan.text_leaves ? "yes" : "no"}</p>
+          {/* Claude answers through this computer: is it connected? (drawn only when that lane is switched on) */}
+          {plan.text_leaves && <ClaudeConnection />}
           <p className="text-slateish-300">
             {cost?.at_most_usd != null ? (cost.basis ?? `At most USD ${cost.at_most_usd}`) : "No cost: nothing is sent to Claude."}
           </p>

@@ -59,6 +59,7 @@ def test_a_figure_beside_a_who_supplies_note_is_still_a_stated_figure():
         "Rated capacity: prepared by vendor",
         "Calculation: issued by vendor",
         "Rated capacity: shall be approved by vendor",
+        "Rated capacity of the invented item: the figure will be issued by vendor",
         "Drawings approved by the vendor",
     ],
 )
