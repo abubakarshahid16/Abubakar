@@ -1,8 +1,9 @@
 /** The query's ask as one readable list, and honest marks instead of gates (owner, 26 Nov 2026). Invented queries only. */
 import { describe, expect, it } from "vitest";
+import { draftAuthor, draftEngine, querySteps } from "./technicalQueryEngine";
 
 import { decisionFor as decisionOf, pageHeaderSplit, problemChips, readyLine as readyOf, staleSources as staleOf } from "./technicalQueryQuestion";
-import { LIST_FOUND, QUESTION_KEY_WORDS_MAX, boldSplit, plainMark, citedSplit, plainStatus, queryHeadline, querySteps, sharedSource, draftAuthor, honestMarks, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, QUESTION_KEY_WORDS_MAX, boldSplit, plainMark, citedSplit, plainStatus, queryHeadline, sharedSource, honestMarks, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 
 const found = (n: number) => Array.from({ length: n }, (_, i) => ({ question: `Invented request ${i + 1}`, filename: "Invented form.pdf", page: 1 }));
 
@@ -208,5 +209,27 @@ describe("an old reply is never offered for approval (H's read of #2020)", () =>
     const q = { status: "awaiting_review", can_review: true, drafts: [{}] };
     expect(decisionOf(q).kind).toBe("decide");
     expect(decisionOf({ ...q, ready: { draft_old: true } }).kind).toBe("none");
+  });
+});
+
+describe("the reply step and who wrote the reply (owner's second reviewer, 1 Dec 2026)", () => {
+  it("never ticks Reply written when the only reply is an old one whose rewrite was stopped", () => {
+    const cited = JSON.stringify([{ evidence_id: "e1" }]);
+    const step = querySteps({ status: "drafting", drafts: [{ citations_json: cited }], evidence: [{ for_current_question: true }],
+      ready: { evidence: "ready", draft: "ready", draft_fresh: true, draft_old: true } }, "x")[2];
+    expect(step.state).not.toBe("done");
+    expect(step.label).toBe("Reply written: only an old reply, not the one to send");
+    const fresh = querySteps({ status: "awaiting_review", drafts: [{ citations_json: cited }], evidence: [{ for_current_question: true }],
+      ready: { evidence: "ready", draft: "ready", draft_fresh: true, draft_old: false } }, "x")[2];
+    expect(fresh).toEqual({ label: "Reply written", state: "done" });
+  });
+
+  it("says plainly whether Claude (through the app or the API), the AI on this computer or an engineer wrote it, never naming a model file", () => {
+    expect(draftEngine({ system: true, model: "claude (through MCP) invented-model" })).toBe("Written by Claude, through the Claude app connected to this computer (no API cost).");
+    expect(draftEngine({ system: true, model: "claude-invented-5" })).toBe("Written by Claude (paid credit).");
+    expect(draftEngine({ system: true, model: "invented-small:9b" })).toBe("Written by the AI on this computer (free; nothing was sent).");
+    expect(draftEngine({ system: false, model: null })).toBe("Written by an engineer.");
+    expect(draftEngine({ system: true, model: null })).toBeNull();  // no recorded model: no claim
+    expect(draftAuthor({ system: true, model: "claude (through MCP) invented-model" })).toMatch(/no API cost/);
   });
 });

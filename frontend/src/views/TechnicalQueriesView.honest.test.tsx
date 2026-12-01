@@ -4,7 +4,8 @@ import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TechnicalQueriesView } from "./TechnicalQueriesView";
-import { itemSourcesLine, plainStatus, queryHeadline, querySteps, splitDrafts, statusChip, statusNote, decisionFor } from "./technicalQueryQuestion";
+import { querySteps } from "./technicalQueryEngine";
+import { itemSourcesLine, plainStatus, queryHeadline, splitDrafts, statusChip, statusNote, decisionFor } from "./technicalQueryQuestion";
 
 const api = vi.hoisted(() => ({
   saveQuestion: vi.fn(), classifyEvidence: vi.fn(), decide: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(),
