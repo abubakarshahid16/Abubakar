@@ -348,6 +348,8 @@ app.include_router(fact_api_mod.router)
 app.include_router(sheet_page_mod.router)  # #967: the Sheet's page with every card's value marked
 from .api import upload_role_suggestion as upload_role_suggestion_mod  # noqa: E402  order 14 lane E
 app.include_router(upload_role_suggestion_mod.router)  # one upload: the suggested role's switch and the review roles
+from .api import correspondence as correspondence_api_mod  # noqa: E402  owner 2 Dec 2026: recognised correspondence, numbers held out
+app.include_router(correspondence_api_mod.router)
 from .api import uploads as api_uploads  # noqa: E402  owner order of 2 Dec 2026: a large upload in parts
 
 app.include_router(api_uploads.router)
