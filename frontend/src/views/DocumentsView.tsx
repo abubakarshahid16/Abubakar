@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, useRef, useMemo } from "react";
 import { usePoll } from "../hooks/usePoll";
 
 import { api, classification } from "../api/client";
+import { splitDocument, withdrawSplit } from "../api/mergedSplit";
 import { ChunkInspector } from "../components/ChunkInspector";
 import { DocumentCard, type DocumentActions } from "../components/DocumentCard";
 import { Drawer } from "../components/Drawer";
@@ -455,8 +456,8 @@ export function DocumentsView({
     onExtract: (doc) => void run(doc, "Extract", () => api.extract(doc.id)),
     onChunk: (doc) => void run(doc, "Split into parts", () => api.chunk(doc.id)),
     onEmbed: (doc) => void run(doc, "Embed", () => api.embed(doc.id)),
-    onSplit: (doc) => void run(doc, "Splitting into separate documents", () => api.split(doc.id)),
-    onWithdrawSplit: (doc) => void run(doc, "Stopping the split", () => api.withdrawSplit(doc.id)),
+    onSplit: (doc) => void run(doc, "Splitting into separate documents", () => splitDocument(doc.id)),
+    onWithdrawSplit: (doc) => void run(doc, "Stopping the split", () => withdrawSplit(doc.id)),
     onDelete: (doc) =>
       void run(doc, "Delete", async () => {
         const r = await api.remove(doc.id);

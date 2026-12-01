@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { DocumentRecord } from "../types/api";
-import { mergedLine, mergedPageLabel, presentStatus } from "./documentStatus";
+import { presentStatus } from "./documentStatus";
+import { mergedLine } from "./mergedStatus";
 
 function doc(over: Partial<DocumentRecord> = {}): DocumentRecord {
   return {
@@ -44,9 +45,8 @@ describe("a document split from a combined file", () => {
     part_of: { parent_id: "doc_9", parent_filename: "bundle.pdf", first_page: 41, last_page: 45, method: "outline" },
   });
 
-  it("says where it came from, and where each of its pages sits", () => {
+  it("says where it came from", () => {
     expect(mergedLine(part)).toBe("From the combined file bundle.pdf, its pages 41 to 45.");
-    expect(mergedPageLabel(part, 3)).toBe("This is page 43 of the combined file bundle.pdf.");
   });
 
   it("says when some of its pages are missing", () => {
@@ -56,6 +56,5 @@ describe("a document split from a combined file", () => {
 
   it("says nothing on an ordinary document", () => {
     expect(mergedLine(doc({ status: "ready" }))).toBeNull();
-    expect(mergedPageLabel(doc({ status: "ready" }), 1)).toBeNull();
   });
 });

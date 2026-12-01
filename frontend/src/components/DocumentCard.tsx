@@ -21,12 +21,12 @@ import {
   embedProgress,
   excludedCount,
   hasLowRetrievableRatio,
-  mergedLine,
   presentStatus,
   progressLine,
   plainProgressLine,
   retrievableRatio,
 } from "./documentStatus";
+import { mergedLine } from "./mergedStatus";
 import { Button, MoreMenu } from "./kit/Kit";
 import { NEW_LOOK } from "../look";
 

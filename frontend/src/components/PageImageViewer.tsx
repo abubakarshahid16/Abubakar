@@ -10,7 +10,6 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { ApiError, DocumentRecord, PageRecord } from "../types/api";
 import { Drawer } from "./Drawer";
-import { mergedPageLabel } from "./documentStatus";
 import { DisconnectedState, ErrorState, Spinner } from "./states";
 import { useAuthedImage } from "./useAuthedImage";
 import { NEW_LOOK } from "../look";
@@ -142,8 +141,12 @@ export function PageImageViewer({
             </div>
           </div>
 
-          {mergedPageLabel(doc, selected) && (
-            <p className="mb-2 text-xs text-slateish-400" data-testid="merged-page">{mergedPageLabel(doc, selected)}</p>
+          {doc.part_of && (
+            // WP008: where this page sits in the combined file this document was split from
+            <p className="mb-2 text-xs text-slateish-400" data-testid="merged-page">
+              This is page {(doc.part_of.first_page + selected - 1).toLocaleString("en-GB")} of the combined file{" "}
+              {doc.part_of.parent_filename}.
+            </p>
           )}
           {current && (
             <p className="mb-2 flex flex-wrap gap-2 text-xs">
