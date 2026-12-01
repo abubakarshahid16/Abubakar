@@ -102,10 +102,18 @@ def _by_place(members: list[dict]) -> list[dict]:
     return sorted(members, key=lambda m: (m["page"] is None, m["page"] or 0, m["n"]))
 
 
-def same_place(comments: list[dict], by_n: dict) -> list[dict]:
+def same_place(comments: list[dict], by_n: dict, keep_asks: bool = False) -> list[dict]:
     """The same point sent under several rules (the repeats a strict judge marks WEAK): comments whose lines ALL speak about ONE field
-    on the SAME page become one comment that keeps every line's own words and lists every rule."""
-    return _merge(comments, by_n, place_key, _by_place)
+    on the SAME page become one comment that keeps every line's own words and lists every rule. With `keep_asks` (a marked run) the
+    comment names its lead line, so the card and the contractor copy carry every line's own ask, not the first one only."""
+    lead = _with_lead if keep_asks else None
+    return _merge(comments, by_n, place_key, _by_place, lead)
+
+
+def _with_lead(members: list[dict]) -> dict:
+    from . import aim_review_view as V
+
+    return {**V._same_point(members, keep_order=True), "joined_lead": members[0]["n"]}
 
 
 def same_group(comments: list[dict], by_n: dict) -> list[dict]:
@@ -225,7 +233,7 @@ def after_finding(
     comments: list[dict], by_n: dict, by_clause: bool = False
 ) -> list[dict]:
     """The passes after the finding merge, in order: the same place, the editor's groups, then (a run with the marker) the same issue."""
-    merged = same_group(same_place(comments, by_n), by_n)
+    merged = same_group(same_place(comments, by_n, keep_asks=by_clause), by_n)
     return (
         same_field(repeated(same_issue(merged, by_n), by_n), by_n)
         if by_clause

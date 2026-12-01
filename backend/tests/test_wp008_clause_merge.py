@@ -320,3 +320,27 @@ def test_a_decided_field_card_keeps_every_ask_and_rule_when_rebuilt_as_signed():
     shown = K.card(rebuilt, members)
     for m in members:
         assert m["standard"] in shown["rule_says"]
+
+
+def test_two_asks_on_the_same_field_and_page_both_reach_the_card_in_a_marked_run_only():
+    from app import aim_review_card as K
+    from app import aim_review_merge as M
+
+    def line(n, ask_words):
+        return {"n": n, "field": "Set pressure", "comment": ask_words, "shown_label": "Question", "label": "Question",
+                "page": 2, "quote": f"q{n}", "standard": f"STD-{n}", "clause": f"{n}.1", "code_note": "",
+                "quote_unverified": False, "ask": "concern", "source": "held standard", "topic": f"topic {n}"}  # fmt: skip
+
+    members = [
+        line(1, "State the set pressure."),
+        line(2, "Give the set pressure basis."),
+    ]
+    by_n = {m["n"]: m for m in members}
+    comments = [{"n": 1, "lines": [1]}, {"n": 2, "lines": [2]}]
+    marked = M.same_place(comments, by_n, keep_asks=True)
+    assert len(marked) == 1 and marked[0]["joined_lead"] == 1
+    assert (
+        "joined_lead" not in M.same_place(comments, by_n)[0]
+    )  # an older run: exactly as before
+    shown = K.card(marked[0], members)
+    assert "STD-1" in shown["rule_says"] and "STD-2" in shown["rule_says"]
