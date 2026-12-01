@@ -38,6 +38,8 @@ export interface SearchResult {
   mode: string;
   total: number;
   hits: Array<{ filename: string; document_id?: string; page_start?: number }>;
+  /** Readings of pictures holding the words: an AI's words, kept apart from `hits` and labelled "AI, to be checked" (`label`). */
+  picture_readings?: Array<{ document_id: string; filename: string | null; page_no: number | null; part: string; label: string; text: string }>;
 }
 
 /** The unauthenticated route, and the only one. It answers "is the service up"

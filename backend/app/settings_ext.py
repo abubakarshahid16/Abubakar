@@ -741,6 +741,10 @@ class SettingsExt(BaseModel):
     #: line tags read by code from a vector PDF's text layer, per page with their rectangles; searchable by tag and boxed on the
     #: page. Local only, sends nothing. The way-back switch. Env: DRAWING_TAGS_ENABLED.
     drawing_tags_enabled: bool = True
+    #: The main search (`/api/search`) also returns the stored readings of pictures that hold its words, labelled with the AI mark
+    #: and kept apart from the passages (never ranked among the author's text, never extracted text). Local only. The way-back
+    #: switch. Env: PICTURE_READINGS_IN_SEARCH_ENABLED.
+    picture_readings_in_search_enabled: bool = True
     #: Which retrieval policy the held-out numbers follow (owner, 2 Dec 2026): "normal" (live use: held-out numbers stay searchable as
     #: historical COMPANY knowledge), "operational" (operational benchmark: only the tested query's own answer is out) or "strict"
     #: (strict benchmark: every held-out number is out of every scope). Anything else reads as "strict". Env: SEARCH_HOLDOUT_POLICY.
