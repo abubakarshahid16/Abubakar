@@ -577,7 +577,9 @@ def test_a_standard_named_in_the_requests_own_sentence_is_looked_up_first(monkey
     _hold_standard("std-pub", "API 9999", None, {3: "Invented preface.\n" + COATING})
     standards = C.standard_entries(frozenset({"std-pub"}))
     own = lambda doc: [{"document_id": doc, "page_start": 3, "text": "invented passage"}]  # noqa: E731
-    got = CI.cited_first([], [], "Please confirm the coating per API 9999 for the invented line.", own, standards)
+    asked = "Please confirm the coating per API 9999 for the invented line."
+    assert CI.cited_first([], [], asked, own, standards)["hits"] == []  # not named on purpose: nothing looked up (a per-item search)
+    got = CI.cited_first([], [], asked, own, standards, named=asked)
     assert [h["document_id"] for h in got["hits"]] == ["std-pub"]
     assert got["said"] == ["API 9999: searched first (1 passage)"]
     got = CI.cited_first(["REF.1 API 9999 and API 8888"], [], "q", own, standards)

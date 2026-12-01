@@ -96,15 +96,21 @@ SOURCE_CONTRACT, SOURCE_COMPANY, SOURCE_STANDARD, SOURCE_OTHER = (
 #: an earlier TQ / CFC whose COMPANY reply is written and dated on its form (`correspondence`, owner 2 Dec 2026: "Make approved
 #: historical responses available for authorized searches"); a reply not signed and dated is never named so
 SOURCE_REPLY = "earlier COMPANY reply (signed and dated on its form)"
+#: at most this many earlier replies join the pool, so they never crowd out the contracts and standards (review B of #2050)
+MAX_REPLY_PARTS = 3
 
 
-def approved_reply_ids(allowed: frozenset[str]) -> list[str]:
-    """The readable library documents recognised as an approved COMPANY reply (held-out numbers are already outside `allowed`)."""
-    from . import correspondence_store
+def approved_reply_ids(allowed: frozenset[str], conn=None) -> list[str]:
+    """The readable library documents recognised as a signed and dated COMPANY reply WITH a number (one with no number could be any
+    query's answer, a benchmark's included: never offered). Held-out numbers are already outside `allowed`."""
+    import sqlite3
 
-    with connect() as conn:
-        correspondence_store.ensure(conn)
-        rows = conn.execute("SELECT document_id FROM correspondence_items WHERE state='approved' ORDER BY document_id").fetchall()
+    try:
+        rows = (conn or connect()).execute(
+            "SELECT document_id FROM correspondence_items WHERE state='approved' AND reference IS NOT NULL ORDER BY document_id"
+        ).fetchall()
+    except sqlite3.OperationalError:  # no correspondence table yet: nothing recognised
+        return []
     return [r[0] for r in rows if r[0] in allowed]
 
 
@@ -117,7 +123,7 @@ def source_of(conn, document_id: str) -> tuple[str, str]:
     if entry is None:
         return SOURCE_OTHER, ""
     role = str(entry.get("document_role") or "")
-    if not role and str(document_id) in approved_reply_ids(frozenset({str(document_id)})):  # a recorded role always wins
+    if not role and str(document_id) in approved_reply_ids(frozenset({str(document_id)}), conn):  # a recorded role always wins
         return SOURCE_REPLY, str(entry.get("title") or L.identifier_of(entry) or "")
     kind = SOURCE_CONTRACT if role == ROLE else SOURCE_COMPANY if role == "COMPANY_STANDARD" else SOURCE_STANDARD if L.usable(entry) else SOURCE_OTHER  # fmt: skip
     return kind, str(entry.get("title") or L.identifier_of(entry) or "")
@@ -180,6 +186,7 @@ def search_all(
     allowed: frozenset[str],
     progress=None,
     cited_from: list[str] | None = None,
+    named: bool = True,
 ) -> dict[str, Any]:
     """`{"hits": [...best passages...], "coverage": {...}}`. FIRST, what the attached form itself cites (`cited_from`: the form's page
     texts; `technical_query_cited.cited_first`, builders A and C): the cited part's clause, a cited part searched first, a clause with no
@@ -192,7 +199,7 @@ def search_all(
     replies = approved_reply_ids(frozenset(allowed) - frozenset(contracts))
     standards = standard_entries(frozenset(allowed) - frozenset(contracts) - frozenset(replies))
     first: dict = {"hits": [], "said": [], "cited": []}
-    if cited_from or standards:  # the form's citations, and the standards the request's own sentences name
+    if cited_from or (standards and named):  # the form's citations, and the standards the request's own sentences name
         try:
             first = technical_query_cited.cited_first(
                 cited_from or [],
@@ -200,6 +207,7 @@ def search_all(
                 question,
                 lambda doc: _one(question, doc),
                 standards,
+                named=question if named else None,
             )
         except Exception as exc:  # noqa: BLE001 - the form's citations are a first look; the general search still runs
             log.warning(
@@ -233,7 +241,8 @@ def search_all(
     std_failed, std_parts = _standard_parts(question, [e["id"] for e in standards])
     per_part += std_parts
     reply_failed, reply_parts = _standard_parts(question, replies) if replies else (False, [])
-    per_part += reply_parts
+    # the best few replies only (by their best passage), so earlier replies never crowd out the contracts and standards
+    per_part += sorted(reply_parts, key=lambda part: max(_score(h) for h in part), reverse=True)[:MAX_REPLY_PARTS]
     taken = {(h["document_id"], h["page_start"]) for h in first["hits"]}
     hits = first["hits"] + [
         h

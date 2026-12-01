@@ -62,7 +62,7 @@ _PLACEHOLDER = re.compile(
 )
 _MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _DATE = re.compile(
-    r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[- ]"
+    r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b|\b\d{1,2}\.\d{1,2}\.\d{4}\b|\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[- ]"
     + _MONTH
     + r"[- ,]*\d{2,4}\b|\b"
     + _MONTH
@@ -105,12 +105,21 @@ class Item:
     reply_chars: int  # readable characters in the reply area (0 when none)
 
 
+class _Ambiguous(Exception):
+    """Two different prefixed numbers in one name or number field: no identity is taken (never the first one by chance)."""
+
+
 def _query_ref(text: str) -> dict | None:
-    """The first number that carries its project-contractor-company prefix ("TQ TQ-5 - P-C-K-TQ-5.pdf": the second one)."""
+    """The number that carries its project-contractor-company prefix ("TQ TQ-5 - P-C-K-TQ-5.pdf": the second one); two different
+    ones raise `_Ambiguous`."""
+    refs = {}
     for found in technical_query_subject.REF.finditer(text or ""):
         if found.group("pre"):
-            return technical_query_subject.parse(found.group(0))
-    return None
+            ref = technical_query_subject.parse(found.group(0))
+            refs[ref["reference"]] = ref
+    if len(refs) > 1:
+        raise _Ambiguous
+    return next(iter(refs.values()), None)
 
 
 def _iq_ref(text: str) -> tuple[str, str] | None:
@@ -128,6 +137,25 @@ def _kind_and_ref(
     fields = "\n".join(
         ln for ln in (first_text or "").splitlines() if _NUMBER_FIELD.match(ln)
     )
+    letter = _LETTER_CODE.search(filename or "")
+    if (
+        letter or _LETTER_WORD.match(filename or "")
+    ):  # a letter is a letter even when it cites a query's number ("reply to ...-TQ-42")
+        stem = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", filename or "")
+        code = (
+            letter.group(0)
+            if letter
+            else (_NUMBERISH.search(stem).group(0) if _NUMBERISH.search(stem) else None)
+        )
+        return "LETTER", (code.upper() if code else None), None
+    try:
+        return _numbered(filename, fields)
+    except _Ambiguous:
+        word = _KIND_WORD.match(filename or "")
+        return (word.group(1).upper() if word else None), None, None
+
+
+def _numbered(filename: str, fields: str) -> tuple[str | None, str | None, str | None]:
     for source in (filename or "", fields):
         ref = _query_ref(source)
         if ref:
@@ -138,15 +166,6 @@ def _kind_and_ref(
     word = _KIND_WORD.match(filename or "")
     if word:  # "IQ IQ-<letters> - ..." with no usable number: the kind is known, the identity is not
         return word.group(1).upper(), None, None
-    letter = _LETTER_CODE.search(filename or "")
-    if letter or _LETTER_WORD.match(filename or ""):
-        stem = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", filename or "")
-        code = (
-            letter.group(0)
-            if letter
-            else (_NUMBERISH.search(stem).group(0) if _NUMBERISH.search(stem) else None)
-        )
-        return "LETTER", (code.upper() if code else None), None
     return None, None, None
 
 
@@ -158,7 +177,13 @@ def _repeated_lines(pages: list[str]) -> set[str]:
         {ln.strip().casefold() for ln in p.splitlines() if ln.strip()} for p in pages
     ]
     common = set.intersection(*sets)
-    return {ln for ln in common if ln not in _REPLY_HEADINGS}
+    return {
+        ln
+        for ln in common
+        if ln not in _REPLY_HEADINGS
+        and not _REPLY_END.match(ln)
+        and ln.rstrip(" :") != "date"
+    }
 
 
 def _lines(pages: list[str]) -> list[str]:
@@ -173,15 +198,23 @@ def _lines(pages: list[str]) -> list[str]:
 
 
 def _reply_area(lines: list[str]) -> tuple[bool, str, list[str]]:
-    """(a reply heading was found, the reply text, the lines after the reply area). The LAST reply heading counts: a form names its
-    sections in order and the COMPANY's part comes after the contractor's."""
-    start = None
+    """(a reply heading was found, the reply text, the lines after the reply area). A COMPANY heading ("Company response", "Company
+    evaluation ...") wins wherever it is; with none, the LAST reply heading counts (a form names its sections in order and the reply
+    comes last). A reply written on the heading's own line ("Reply: Agreed, proceed") counts."""
+    last = company = None
     for i, ln in enumerate(lines):
-        if ln.casefold().rstrip(" :") in _REPLY_HEADINGS:
-            start = i
-    if start is None:
+        head, rest = _heading(ln)
+        if head is None:
+            continue
+        last = (i, rest)
+        if head.startswith("company"):
+            company = (i, rest)
+    pick = company or last
+    if pick is None:
         return False, "", []
-    body, end = [], len(lines)
+    start, inline = pick
+    keep = inline and (len(inline.split()) >= _PROSE_WORDS or _DECISION.search(inline))
+    body, end = ([inline] if keep else []), len(lines)
     for j in range(start + 1, len(lines)):
         ln = lines[j]
         if _REPLY_END.match(ln):
@@ -192,6 +225,18 @@ def _reply_area(lines: list[str]) -> tuple[bool, str, list[str]]:
         if len(ln.split()) >= _PROSE_WORDS or _DECISION.search(ln):
             body.append(ln)
     return True, " ".join(body).strip(), lines[end:]
+
+
+def _heading(line: str) -> tuple[str | None, str]:
+    """(the reply heading this line is, the reply written on the same line after it), or (None, "")."""
+    bare = line.casefold().rstrip(" :")
+    if bare in _REPLY_HEADINGS:
+        return bare, ""
+    for head in sorted(_REPLY_HEADINGS, key=len, reverse=True):
+        low = line.casefold()
+        if low.startswith(head) and low[len(head) : len(head) + 1] in (":", "\t"):
+            return head, line[len(head) + 1 :].strip()
+    return None, ""
 
 
 def reply_state(pages: list[str]) -> tuple[str, int]:
@@ -211,7 +256,7 @@ def _company_block_dated(after: list[str]) -> bool:
     """A date written in the COMPANY block itself: on its own line (the value under the block's Date column) or on a "Date:" line, before
     the form's footer, never on a revision, issue or print line. A date anywhere else after the reply proves no signature."""
     for ln in after:
-        if _BLOCK_END.match(ln):
+        if _BLOCK_END.match(ln) or "contractor" in ln.casefold():
             return False
         if _NOT_A_SIGNATURE.search(ln) or not _DATE.search(ln):
             continue

@@ -190,3 +190,38 @@ def on_indexed(document_id: str) -> None:
         log.warning(
             "correspondence: not recognised after indexing (%s)", type(exc).__name__
         )
+
+
+_RECHECK: dict = {"running": False, "done": 0, "of": 0}
+
+
+def recheck_all() -> dict:
+    """Recognise every ready document once more (those uploaded before this check existed): on a background line, one at a time,
+    never twice at once. Returns the progress {"running", "done", "of"}."""
+    import threading
+
+    if _RECHECK["running"]:
+        return dict(_RECHECK)
+    with connect() as conn:
+        ids = [
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM documents WHERE status IN ('ready','no_searchable_content') ORDER BY id"
+            )
+        ]
+    _RECHECK.update(running=True, done=0, of=len(ids))
+
+    def run() -> None:
+        try:
+            for doc in ids:
+                on_indexed(doc)
+                _RECHECK["done"] += 1
+        finally:
+            _RECHECK["running"] = False
+
+    threading.Thread(target=run, name="correspondence-recheck", daemon=True).start()
+    return dict(_RECHECK)
+
+
+def recheck_progress() -> dict:
+    return dict(_RECHECK)

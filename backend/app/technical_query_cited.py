@@ -342,7 +342,7 @@ def _every_part_line(c: dict, titled: bool = True) -> str:
 
 
 def _standards_first(
-    texts: list[str], standards: list[dict], question: str, search_one
+    texts: list[str], standards: list[dict], question: str, search_one, named: str | None = None
 ) -> tuple[list[dict], list[str]]:
     """The standards the form's reference lines cite, looked up in the held standards the caller may read (`standards`: library
     entries; `applicability.find_standard`, the app's one lookup): the cited clause by its heading, else that standard searched first."""
@@ -350,7 +350,7 @@ def _standards_first(
 
     hits: list[dict] = []
     said: list[str] = []
-    for name, clause in cited_standard_refs(texts, [question]):
+    for name, clause in cited_standard_refs(texts, [named] if named else None):
         where = f"{name} clause {clause}" if clause else name
         entry = applicability.find_standard(standards, name)
         if entry is None:
@@ -395,6 +395,7 @@ def cited_first(
     question: str,
     search_one,
     standards: list[dict] | None = None,
+    named: str | None = None,
 ) -> dict:
     """`{"hits": [...passages listed first...], "said": [...one plain line per citation...], "cited": [...counts...]}`.
     `search_one(document_id)` is the general search of ONE document, for a cited part or standard with no clause. `standards`: the
@@ -403,7 +404,7 @@ def cited_first(
     said: list[str] = []
     counts: list[dict] = []
     if standards:
-        hits, said = _standards_first(texts, standards, question, search_one)
+        hits, said = _standards_first(texts, standards, question, search_one, named)
     named_titles = titles(texts)
     for part, clause in cited(texts):
         if part is None:

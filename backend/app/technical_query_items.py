@@ -109,7 +109,7 @@ def search(
         # each item is searched WITH its lead line, so the search carries the request's subject
         found = (
             tqc.search_all(
-                f"{lead_of(question)} {item}".strip(), allowed, None, None
+                f"{lead_of(question)} {item}".strip(), allowed, None, None, named=False
             ).get("hits")
             or []
         )

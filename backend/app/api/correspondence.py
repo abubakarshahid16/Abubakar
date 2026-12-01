@@ -84,3 +84,25 @@ def holdout_add(
     _require_identity_to_write(scope)
     _admin(scope)
     return correspondence_store.hold_out(body.references, body.reason, scope.user_id)
+
+
+class RecheckOut(BaseModel):
+    running: bool
+    done: int
+    of: int
+
+
+@router.post("/api/library/correspondence/recheck", response_model=RecheckOut)
+def correspondence_recheck(scope: access.AccessScope = Depends(access.current_scope)):
+    """Check every document already in the library (uploaded before this check existed); runs in the background."""
+    _require_identity_to_write(scope)
+    _admin(scope)
+    return correspondence_store.recheck_all()
+
+
+@router.get("/api/library/correspondence/recheck", response_model=RecheckOut)
+def correspondence_recheck_progress(
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    _admin(scope)
+    return correspondence_store.recheck_progress()

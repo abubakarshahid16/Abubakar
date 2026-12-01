@@ -354,3 +354,123 @@ def test_a_held_out_number_never_reaches_a_draft_from_passages_stored_earlier():
         {"evidence": [row]}, frozenset({"doc_p6"}), set(), unrestricted=True
     )
     assert got == []
+
+
+# ---- review B of 59683b8b and review A's residuals of 68f3f0c8 (2 Dec 2026): each fault planted
+
+SIGNED = LABELS.replace(
+    "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+)
+
+
+def test_a_clause_number_or_a_contractor_block_is_never_a_signature():
+    assert (
+        correspondence.recognise(NAME, _form(REPLY, LABELS + "6.3.12\n")).state
+        == "reply_unsigned"
+    )
+    after = LABELS + "contractor acknowledged\n11/30/26\n"
+    assert correspondence.recognise(NAME, _form(REPLY, after)).state == "reply_unsigned"
+
+
+def test_a_signed_two_page_form_whose_pages_share_their_labels_is_approved():
+    labels = "position\nname\ndate\nsignature\n"
+    page1 = HEADER + labels + QUESTION
+    page2 = (
+        HEADER + "response\n" + REPLY + "\n" + labels + "invented engineer\n11/30/26\n"
+    )
+    assert correspondence.recognise(NAME, [page1, page2]).state == "approved"
+
+
+def test_a_letter_citing_a_query_number_is_a_letter_and_two_numbers_give_no_identity():
+    letter = correspondence.recognise_name(
+        "Letters PRJ-CMP-LTR-0055 reply to PRJ-CTR-CMP-TQ-00042.pdf"
+    )
+    assert letter.kind == "LETTER"
+    two = correspondence.recognise_name(
+        "CFC CFC-7 - PRJ-CTR-CMP-CFC-00007 superseded by PRJ-CTR-CMP-TQ-00042.pdf"
+    )
+    assert two.reference is None
+
+
+def test_the_company_heading_wins_and_a_reply_on_the_headings_own_line_counts():
+    page = (
+        HEADER
+        + QUESTION
+        + "company response: Agreed, proceed with the invented plan as shown.\nposition\nname\ndate\n11/30/26\n"
+    )
+    page += "reply\ncontractor will comply with the company response in the next issue of the invented drawing.\n"
+    assert correspondence.recognise(NAME, [page]).state == "approved"
+    inline = HEADER + QUESTION + "reply: Accepted.\nposition\ndate: 11/30/26\n"
+    assert correspondence.recognise(NAME, [inline]).state == "approved"
+
+
+def test_once_answered_a_number_stays_answered_whatever_order_the_papers_arrive_in():
+    _document("doc_q1", NAME.replace(".pdf", " signed.pdf"), _form(REPLY, SIGNED))
+    correspondence_store.on_indexed("doc_q1")
+    _document("doc_q2", NAME, _form())
+    correspondence_store.on_indexed("doc_q2")
+    assert _queries("PRJ-CTR-CMP-TQ-42") == []
+
+
+def test_the_library_query_carries_no_text_of_the_form():
+    _document("doc_q3", NAME, _form())
+    correspondence_store.on_indexed("doc_q3")
+    with db.connect() as conn:
+        body = conn.execute("SELECT body FROM query_messages").fetchone()[0]
+    assert "seal plan" not in body and "invented works project" not in body
+
+
+def test_a_reply_with_no_number_is_never_offered_as_evidence():
+    from app import technical_query_contracts as C
+
+    _document("doc_q4", "CFC-00003 reply.pdf", _form(REPLY, SIGNED))
+    with db.connect() as conn:
+        correspondence_store.ensure(conn)
+        conn.execute(
+            "INSERT INTO correspondence_items(document_id,kind,state,read_from,recogniser_version,recognised_at) VALUES"
+            " ('doc_q4','CFC','approved','pages','corr-1','x')"
+        )
+    assert C.approved_reply_ids(frozenset({"doc_q4"})) == []
+
+
+def test_re_reading_the_paper_of_a_library_query_keeps_its_link():
+    _document("doc_q5", NAME, _form())
+    correspondence_store.on_indexed("doc_q5")
+    correspondence_store.on_indexed("doc_q5")
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT query_id, queue_action FROM correspondence_items"
+        ).fetchone()
+    assert (
+        row["query_id"] == _queries("PRJ-CTR-CMP-TQ-42")[0]["id"]
+        and row["queue_action"] == "linked"
+    )
+
+
+def test_a_held_out_name_is_out_of_search_straight_from_the_real_upload_path():
+    import io
+
+    import fitz
+
+    from app import upload
+
+    correspondence_store.hold_out([NAME], "strict benchmark", None)
+    pdf = fitz.open()
+    pdf.new_page().insert_text((72, 72), "invented form page")
+    row, _job, _dup = upload.ingest(io.BytesIO(pdf.tobytes()), NAME)
+    assert row["id"] not in access.unrestricted_scope().allowed_document_ids
+
+
+def test_the_recheck_reads_documents_uploaded_before_this_check(monkeypatch):
+    import time
+
+    _document("doc_q6", NAME, _form())
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status='ready'")
+    out = correspondence_store.recheck_all()
+    assert out["of"] == 1
+    for _ in range(100):
+        if not correspondence_store.recheck_progress()["running"]:
+            break
+        time.sleep(0.05)
+    assert len(_queries("PRJ-CTR-CMP-TQ-42")) == 1

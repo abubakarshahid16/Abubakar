@@ -9,6 +9,7 @@ From then on it is an ordinary query: the same "Write the reply" button, the sam
 from __future__ import annotations
 
 import logging
+import mimetypes
 from datetime import UTC, datetime
 
 from . import correspondence, technical_queries
@@ -75,6 +76,28 @@ def _close_answered(conn, query) -> str:
     return "closed_answered" if done else "linked"
 
 
+def _answered_elsewhere(conn, document_id: str, reference: str) -> bool:
+    """Another document with the same number already holds a signed and dated COMPANY reply: the number is answered, whatever the order
+    the two arrived in."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM correspondence_items WHERE reference=? AND state='approved' AND document_id<>? LIMIT 1",
+            (reference, document_id),
+        ).fetchone()
+        is not None
+    )
+
+
+def _own_library_query(conn, document_id: str, reference: str) -> str | None:
+    """The library-made query this document is already the paper of (a re-read of the same document keeps its link)."""
+    row = conn.execute(
+        "SELECT q.id FROM query_attachments a JOIN query_messages m ON m.id=a.message_id JOIN technical_queries q ON q.id=m.query_id"
+        " WHERE a.document_id=? AND m.provider='library' AND q.ref_key=? LIMIT 1",
+        (document_id, reference),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def _is_query_attachment(conn, document_id: str) -> bool:
     """A document that arrived as a query's attachment belongs to that query: never opened as another query, and never FILED by this
     step (filing would put an attachment nobody chose into library search: `technical_queries.unfiled_attachment_ids`)."""
@@ -95,7 +118,9 @@ def _open(document_id: str, item: correspondence.Item, pages: list[str]) -> str 
         ).fetchone()
     if doc is None:
         return None
-    body = correspondence.question_text(pages) or doc["filename"]
+    # the form's text is NOT copied into the message: a message body is shown to whoever the query is assigned to, outside the
+    # document's own grants; the question is read from the paper itself by the query's normal preparation (review B of #2050)
+    body = "Found in the library: an open form with this number. Its paper is the form itself."
     envelope = {
         "provider": "library",
         "mailbox_id": None,
@@ -108,7 +133,8 @@ def _open(document_id: str, item: correspondence.Item, pages: list[str]) -> str 
         "attachments": [
             {
                 "filename": doc["filename"],
-                "media_type": "application/pdf",
+                "media_type": mimetypes.guess_type(doc["filename"])[0]
+                or "application/octet-stream",
                 "size_bytes": doc["size_bytes"],
                 "sha256": doc["sha256"],
             }
@@ -141,6 +167,10 @@ def register(document_id: str, item: correspondence.Item, pages: list[str]) -> s
     with connect() as conn:
         if _held_out(conn, item.reference):
             action, query_id = "held_out", None
+        elif own := _own_library_query(conn, document_id, item.reference):
+            query, query_id = _existing(conn, item.reference), own
+            closable = item.state == "approved" and query and query["id"] == own
+            action = _close_answered(conn, query) if closable else "linked"
         elif _is_query_attachment(conn, document_id):
             action, query_id = "query_attachment", None
         else:
@@ -153,12 +183,19 @@ def register(document_id: str, item: correspondence.Item, pages: list[str]) -> s
             else:
                 action = None
     if action is None:
-        if item.state in _OPEN_STATES:
+        with connect() as conn:
+            answered = _answered_elsewhere(conn, document_id, item.reference)
+        if item.state in _OPEN_STATES and not answered:
             query_id, action = _open(document_id, item, pages), "opened"
         else:  # approved with no query, a written undated reply, or a scan not read yet: never an open item on a guess
-            action = {
+            states = {
                 "approved": "answered_in_library",
                 "reply_unsigned": "needs_person",
-            }.get(item.state, "not_queued")
+            }
+            action = (
+                "answered_in_library"
+                if answered
+                else states.get(item.state, "not_queued")
+            )
     _record(document_id, query_id, action)
     return action
