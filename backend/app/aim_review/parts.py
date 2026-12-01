@@ -132,7 +132,10 @@ def _merge(paper, rows: list[dict]) -> None:
             else last
         )
         said = f"{DP.label(r)}\n{str(r['text']).strip()}"
-        if r["method"] == DP.FILE and r["kind"] in _OWN_WORDS and page in paper.pages:
+        if r["method"] == DP.FILE and r["kind"] in _OWN_WORDS and paper.pages:
+            page = (
+                page if page in paper.pages else last
+            )  # the author's own words always join a page of the paper
             paper.pages[page] = (
                 str(paper.pages[page] or "").rstrip() + "\n" + said
             ).strip()
@@ -225,7 +228,6 @@ def qualify(line: dict, paper) -> dict:
     equation as code wrote it): the line says so, takes the reading's page, and is never a verdict. Readings are not part of
     `paper.pages`, so such a quote was never compared by code and never proved anything; here it only gets its true reason
     in place of "not found". The same tolerant match as the quote check itself (`verify.quote_in`, word for word)."""
-    from . import STATED_NOT_VERIFIED
     from .verify import quote_in
 
     spans = getattr(paper, "read_spans", None)
@@ -235,7 +237,9 @@ def qualify(line: dict, paper) -> dict:
     for page, text, note in spans:
         if not quote_in(quote, text, loose=False):
             continue
-        drop = ("paper quote not found by code", STATED_NOT_VERIFIED)
+        # only "not found" gives way to the true reason. A hold for the engineer (`STATED_NOT_VERIFIED`) STAYS: a claim that
+        # rests on an AI's reading of a picture is the engineer's to confirm, never sent by itself.
+        drop = ("paper quote not found by code",)
         kept = [
             x.strip()
             for x in str(line.get("code") or "").split(";")

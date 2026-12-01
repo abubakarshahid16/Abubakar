@@ -168,7 +168,15 @@ def windows(paper: Paper, kind: str | None) -> list[list[int]]:
     if limit <= 0:
         limit, overlap = DEFAULT_WINDOW_TOKENS, DEFAULT_OVERLAP_PAGES
     limit = cap(int(limit), "window_tokens")  # smaller on the local model (`budget`)
-    return agent_general_review.window_pages(paper.pages, int(limit), int(overlap))
+    # a page's readings are part of what the judge is given: they count for the window's size, and a page that is only a
+    # reading (a scan read as a picture) is in a window like any other page
+    shown = {
+        n: f"{paper.pages.get(n, '')}\n{paper.readings.get(n, '')}"
+        for n in set(paper.pages) | set(paper.readings)
+    }
+    return agent_general_review.window_pages(
+        shown if paper.readings else paper.pages, int(limit), int(overlap)
+    )
 
 
 def _table_kind(kind: str | None) -> str:

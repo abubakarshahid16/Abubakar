@@ -335,7 +335,11 @@ def test_a_quote_that_stands_in_a_reading_gets_its_true_reason_and_is_never_a_ve
             "code": f"paper quote not found by code; {aim_review_marks()}"}  # fmt: skip
     out = PARTS.qualify(line, _read_paper())
     assert out["label"] == "Question" and out["page"] == 4 and out["ask"] == "concern"
-    assert out["code"] == f"{PARTS.AI_READ} (page 4)"
+    # its true reason replaces "not found"; the hold for the engineer stays: a claim from an AI's reading is never sent by itself
+    assert out["code"] == f"{aim_review_marks()}; {PARTS.AI_READ} (page 4)"
+    from app import aim_review
+
+    assert aim_review.held_for_engineer({**out, "code_note": out["code"]})
 
 
 def aim_review_marks() -> str:
@@ -774,9 +778,11 @@ def test_a_ready_paper_with_a_reading_newer_than_its_index_goes_back_to_indexing
 def test_every_text_box_of_a_drawing_is_read_and_a_deleted_equation_is_not_part_of_the_paper(
     tmp_path,
 ):
-    box = lambda words: (
-        f"<w:txbxContent><w:p><w:r><w:t>{words}</w:t></w:r></w:p></w:txbxContent>"
-    )  # noqa: E731
+    def box(words: str) -> str:
+        return (
+            f"<w:txbxContent><w:p><w:r><w:t>{words}</w:t></w:r></w:p></w:txbxContent>"
+        )
+
     chart = f"<w:r><w:pict>{box('Invented step one')}{box('Invented step two')}{box('Invented step one')}</w:pict></w:r>"
     gone = (
         f'<w:del w:id="5" w:author="A" w:date="2026-01-01T00:00:00Z">{EQUATION}</w:del>'
@@ -818,3 +824,13 @@ def test_a_picture_just_written_is_never_swept_before_its_request_arrives(tmp_pa
     os.utime(path, (old, old))
     Q.sweep_images(root)  # a real leftover is removed
     assert not path.exists()
+
+
+def test_a_page_that_is_only_a_reading_is_in_the_windows_of_a_long_paper():
+    from app.aim_review.paper import Paper, windows
+
+    paper = Paper(paper_id="doc_w6", pages={1: FIRST, 2: SECOND})
+    paper.readings = {3: "an invented reading of a scanned page"}
+    assert sorted({n for win in windows(paper, None) for n in win}) == [1, 2, 3]
+    plain = Paper(paper_id="doc_w6", pages={1: FIRST, 2: SECOND})
+    assert sorted({n for win in windows(plain, None) for n in win}) == [1, 2]
