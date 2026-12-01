@@ -285,9 +285,10 @@ def test_chat_through_the_app_only_when_its_own_switch_is_on_and_the_reader_chos
 ):
     monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: lane)
     host_queue.touch_alive(lane)
+    monkeypatch.setattr(settings, "chat_mcp_enabled", False)  # the way-back switch
     assert not isinstance(
         chat_model.provider(chat_model.CLAUDE), claude_host.HostProvider
-    )  # chat's switch is off by default
+    )
     monkeypatch.setattr(settings, "chat_mcp_enabled", True)
     assert isinstance(chat_model.provider(chat_model.CLAUDE), claude_host.HostProvider)
     assert chat_model.claude_will_answer(
@@ -431,3 +432,31 @@ def test_a_picture_too_large_is_refused_cleanly_and_old_tasks_are_swept(
         ).timeout
         == claude_host.MAX_TIMEOUT
     )
+
+
+def test_stop_in_chat_ends_a_waiting_analysis_summary_request_at_once(lane, monkeypatch):
+    """The Analysis Hub summary on the connected app: the chat's Stop ends the wait now (no answer ever comes here)."""
+    from app import analysis, chat_stream
+
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    host_queue.touch_alive(lane)
+    turn = chat_stream.open_turn(owner=None, conversation_id="invented-conversation")
+    token = chat_stream.bind(turn)
+    threading.Timer(0.3, turn.cancel.set).start()
+    started = time.monotonic()
+    try:
+        out = analysis.collection_claude_generate(
+            "Summarize the passages.", "Invented passage [S1].", target_words=100
+        )
+    finally:
+        chat_stream.unbind(token)
+    assert out.text == "" and time.monotonic() - started < 10
+    assert not list((lane / "requests").glob("*"))
+
+
+def test_both_feature_switches_are_on_by_default_after_the_owner_authorization():
+    from app.settings_ext import SettingsExt
+
+    fields = SettingsExt.model_fields
+    assert fields["technical_query_mcp_enabled"].default is True
+    assert fields["chat_mcp_enabled"].default is True
