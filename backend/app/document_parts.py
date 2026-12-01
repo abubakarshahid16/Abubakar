@@ -161,9 +161,16 @@ def folded(
 ) -> list[tuple[int, str]]:
     """The document's pages for the search index (`chunker._load_pages`) with each READ part's labelled text at the end of its
     page (a part whose page was not found: at the end of the last page), so every feature that searches finds it, with its page
-    and with the line that says how it was read. READ-ONLY: nothing is written here. No part stored: `pages` as it is."""
+    and with the line that says how it was read (the parts code read from the file: notes, text boxes, equations). READ-ONLY: nothing is written here. No part stored: `pages` as it is."""
     try:
-        parts = [p for p in current(conn, document_id) if p["state"] == READ]
+        # ONLY what code read from the file itself goes into the index. An AI's reading of a picture stays out of it for now:
+        # the index also feeds code that decides things from a document's text (its equipment type, its kind), and an AI's
+        # words must never decide those. The picture readings are served by this store and by the reading route.
+        parts = [
+            p
+            for p in current(conn, document_id)
+            if p["state"] == READ and p["method"] == FILE
+        ]
     except Exception as exc:  # noqa: BLE001 - the index is never stopped by this store; the pages go in as they are
         log.info("document parts: not folded into the index (%s)", type(exc).__name__)
         return pages
@@ -190,8 +197,8 @@ def request_index(conn, document_id: str) -> bool:
     through `folded`), as a recognised scan does. True when it was sent back."""
     try:
         newest = conn.execute(
-            f"SELECT MAX(at) FROM {TABLE} WHERE document_id = ? AND state = ?",
-            (document_id, READ),
+            f"SELECT MAX(at) FROM {TABLE} WHERE document_id = ? AND state = ? AND method = ?",
+            (document_id, READ, FILE),
         ).fetchone()[0]
     except sqlite3.Error as exc:  # only "the table was never made" is nothing to index
         if "no such table" in str(exc):

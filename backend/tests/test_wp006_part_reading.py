@@ -727,10 +727,10 @@ def test_a_stored_reading_is_folded_into_the_pages_the_search_index_is_built_fro
     pages = DP.folded(aim_db, "doc_s6", [(1, FIRST), (2, SECOND)])
     assert aim_db.total_changes == before  # read-only: the fold writes nothing
     assert pages[0] == (1, FIRST)  # the reading of an older file is never served
+    # an AI's reading of a picture is NOT in the index (the index feeds code that decides a document's type and kind)
     assert (
         pages[1][1].startswith(SECOND)
-        and "[picture 1, read from its picture by Claude (through MCP), AI, to be checked]"
-        in pages[1][1]
+        and "read from its picture by Claude" not in pages[1][1]
     )
     assert (
         "[footnote 1, read from the file by code]\nan invented note body" in pages[1][1]
