@@ -211,7 +211,7 @@ def datasheet_values(document_id: str, allowed: frozenset[str]) -> list[dict]:
         label = str(f.get("field_label") or f.get("field_name") or "")
         try:
             m = claims.normalise(raw_value, raw_unit)
-        except Exception:  # noqa: BLE001 - an unreadable unit is shown, never compared
+        except ValueError:  # an unknown unit (`claims.UnknownUnit`): shown, never compared
             m = claims.Measurement(raw_value, raw_unit, None, None, None)
         row = _value_row(label, m, int(f["page"]), f"{label}: {raw_value} {raw_unit}", "datasheet field", m.comparator)
         if row is not None:
@@ -220,10 +220,7 @@ def datasheet_values(document_id: str, allowed: frozenset[str]) -> list[dict]:
 
 
 def _plain_number(raw: str) -> float | None:
-    try:
-        value = claims.parse_value(str(raw or ""))
-    except Exception:  # noqa: BLE001 - not a plain number: not compared
-        return None
+    value = claims.parse_value(str(raw or ""))  # None when it is not one plain number: then it is not compared
     return float(value) if isinstance(value, (int, float)) else None
 
 
