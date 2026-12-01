@@ -578,6 +578,10 @@ describe("Technical Queries screen", () => {
     expect(made.tagName).toBe("DETAILS");
     expect((made as HTMLDetailsElement).open).toBe(false);
     expect(within(made).getAllByTestId("how-made-line").map((l) => l.textContent)).toContain("Written by invented-small:9b, the AI on this computer, from the sources found (no credit needed).");
+    // and beside the reply, in plain sight, which engine wrote it, without the model's file name (owner's second reviewer, 1 Dec 2026)
+    const engine = screen.getByTestId("draft-engine");
+    expect(engine.textContent).toBe("Written by the AI on this computer (free; nothing was sent).");
+    expect(engine.closest("[data-testid=team-notes]")).toBeNull();
     expect(screen.getAllByTestId("question-mark").map((m) => m.textContent)).toContain("Invented server mark");
     fireEvent.click(await screen.findByRole("button", { name: "Edit" })); // shown once the ask has filled in
     fireEvent.change(screen.getByLabelText(/Edit the question/), { target: { value: "See attached.\n1. An invented edited request?" } });
