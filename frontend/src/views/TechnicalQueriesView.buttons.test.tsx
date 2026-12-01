@@ -112,7 +112,7 @@ describe("the query page's lower half", () => {
     expect(within(panel).getAllByRole("checkbox").map((c) => c.closest("label")?.textContent)).toEqual(["Invented current contract"]);
     expect(screen.getByTestId("claude-standards").textContent).toBe("Kept standards that go with it: Invented standard.");
     expect(screen.getByTestId("claude-docs-waiting").textContent).toBe("1 kept document waits for an administrator to confirm the latest revision (Confirm source document, under the source).");
-    expect(screen.getByTestId("claude-sends").textContent).toMatch(/It may also read the query's e-mail and its attached files you may open, only to understand the question\./);
+    expect(screen.getByTestId("claude-sends").textContent).toMatch(/may read the query's e-mail and its attached files you may open, only to understand it\./);
   });
 
   it("one form and one Save for who handles it: the routing fields, then the person", async () => {

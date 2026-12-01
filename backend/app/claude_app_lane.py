@@ -46,3 +46,51 @@ def own() -> frozenset[str]:
 def held_back() -> frozenset[str]:
     """A query's own attachments when the request is NOT going to the app: never consented to there."""
     return _ATTACHMENTS.get() - own()
+
+
+def register_allowed() -> bool:
+    """The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "All documents in
+    the library may be used by Claude through MCP on my subscription, including the deliverables register. The register block is
+    lifted."): only inside a request to the app, and only while the way-back switch CLAUDE_APP_REGISTER_ALLOWED is on. Files the
+    owner marks in the block file stay blocked; the Claude API keeps the block."""
+    from .config import settings
+
+    return _APP_REQUEST.get() and bool(
+        getattr(settings, "claude_app_register_allowed", True)
+    )
+
+
+def auto_register_hashes(rows, hashes: dict, marked: frozenset) -> frozenset:
+    """Of `rows` (id, filename) and their `hashes`, the register-named files blocked ONLY by the automatic name rule on the approved
+    list (`claude_auto_approve`, blocked_by "auto: ..."): their block is lifted for the app with the register's. Never a hash the owner
+    wrote in the block file, never a file whose name the owner marked."""
+    from . import claude_approved as ca
+    from .claude_auto_approve import AUTO_BY
+
+    path = ca.block_file_path()
+    owner_file = (
+        frozenset(
+            str(h).strip().lower()
+            for h in (ca._read_block_file(path).get("blocked_sha256") or [])
+        )
+        if ca._present(path)
+        else frozenset()
+    )
+    auto = {
+        str(r.get("sha256") or "").strip().lower()
+        for r in ca.read_list_strict()["documents"]
+        if r.get("status") == ca.BLOCKED
+        and str(r.get("blocked_by") or "").startswith(AUTO_BY)
+    }
+    out = set()
+    for r in rows:
+        sha, key = hashes.get(r["id"]), ca.name_key(r["filename"])
+        if (
+            sha
+            and sha in auto
+            and sha not in owner_file
+            and ca.REGISTER_NAME_KEY in key
+            and not any(m in key for m in marked)
+        ):
+            out.add(sha)
+    return frozenset(out)

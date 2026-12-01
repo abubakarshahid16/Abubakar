@@ -56,6 +56,15 @@ def _attach(
                      "VALUES (?,?,?,'application/pdf',1,?,'x')", (f"a-{doc}", message, filename, doc))  # fmt: skip
 
 
+def _mark(name_key: str) -> None:
+    """The owner marks a file NAME in the block file (it stays blocked on every route, the connected app included)."""
+    import json
+
+    claude_approved.block_file_path().write_text(
+        json.dumps({"blocked_names": [name_key], "blocked_sha256": []})
+    )
+
+
 @pytest.fixture
 def app_lane(monkeypatch, tmp_path):
     lane = tmp_path / "mcp_lane"
@@ -69,7 +78,9 @@ def app_lane(monkeypatch, tmp_path):
 def _capture(monkeypatch):
     from app import technical_query_pictures
 
-    monkeypatch.setattr(technical_query_pictures, "enqueue", lambda *a, **k: False)  # the background pass is its own test file's
+    monkeypatch.setattr(
+        technical_query_pictures, "enqueue", lambda *a, **k: False
+    )  # the background pass is its own test file's
     seen = {}
 
     def fake(question, **kwargs):
@@ -153,7 +164,7 @@ def test_another_querys_attachment_and_a_filed_one_the_caller_may_not_read_are_n
         assert ids == frozenset({"att1", "att-filed"})
 
 
-def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_the_app_and_never_the_register(
+def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_the_app_and_never_a_marked_file(
     monkeypatch,
 ):
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
@@ -186,8 +197,17 @@ def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_t
         ),
     ):
         assert (
+            claude_approved.refusal() is None
+        )  # owner, #1584, 1 Dec 2026 21:45 PKT: the register block is lifted for the app
+    _mark("invented-attachment")
+    with (
+        claude_approved.carrying(["d1", "att1"]),
+        claude_app_lane.app_request(),
+        claude_approved.technical_query_lane({"d1", "att1"}, own_attachments={"att1"}),
+    ):
+        assert (
             claude_approved.refusal() is not None
-        )  # the block list is asked first and wins
+        )  # a file the owner marks: the block list is asked first and wins
     with (
         claude_approved.carrying(["d1", "att1"]),
         pytest.raises(claude_spend.DocumentNotApproved),
@@ -238,7 +258,8 @@ def test_the_material_caps_each_part_leaves_out_blocked_and_unread_attachments_a
     monkeypatch,
 ):
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
-    _attach(item["id"], "att-reg", filename=REGISTER_NAME, sha="99" * 32)
+    _attach(item["id"], "att-marked", filename="invented-marked.pdf", sha="99" * 32)
+    _mark("invented-marked")  # a file the owner marks stays blocked for the app too
     _attach(item["id"], "att1")
     with db.connect() as conn:
         conn.execute(
@@ -259,7 +280,7 @@ def test_the_material_caps_each_part_leaves_out_blocked_and_unread_attachments_a
     assert "more characters of the e-mails were not given" in text
     assert (
         "(1 attachment(s) of this query are not given: they are blocked.)" in text
-        and "att-reg" not in text
+        and "att-marked" not in text
     )
     assert (
         "(2 attachment(s) of this query have not been read yet and are not given.)"  # the fixture's e-mail brings one too
@@ -347,7 +368,9 @@ def test_the_screen_is_offered_exactly_the_documents_the_claude_draft_route_acce
     )
 
 
-def test_a_file_attached_to_an_outgoing_reply_is_never_part_of_the_material(monkeypatch):
+def test_a_file_attached_to_an_outgoing_reply_is_never_part_of_the_material(
+    monkeypatch,
+):
     """The leak check of 1 Dec 2026: a reply sent by the company (is_inbound = 0) may carry an approved answer; never context."""
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
     _attach(item["id"], "att-in")
@@ -367,7 +390,135 @@ def test_a_file_attached_to_an_outgoing_reply_is_never_part_of_the_material(monk
             "INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) "
             "VALUES ('a-out','m-out','invented-reply.pdf','application/pdf',1,'att-out','x')"
         )
-        text, ids = technical_query_material.material(conn, item["id"], frozenset({"d1"}))
+        text, ids = technical_query_material.material(
+            conn, item["id"], frozenset({"d1"})
+        )
         own = technical_query_material.own_attachment_ids(conn, item["id"])
     assert ids == frozenset({"att-in"}) and own == frozenset({"att-in"})
     assert "Invented company reply text." not in text and "att-out" not in text
+
+
+def _found(query_id: str, eid: str, doc: str, score: float = 0.5) -> None:
+    """A passage the search found for the CURRENT wording (not kept by anyone), with its reranker score."""
+    from app import technical_query_auto
+
+    item = tq.get(query_id, "u1", False, True)
+    question, _ = technical_query_auto.working(item)
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,exact_quote,quote_hash,supersession_state,"
+            "evidence_state,created_at,found_for,rank_score) VALUES (?,?,?,1,1,'Invented found passage.',?,'unknown','proposed','x',?,?)",
+            (eid, query_id, doc, f"h-{eid}", technical_query_auto.key(question), score),
+        )
+
+
+def test_with_nothing_ticked_the_claude_app_uses_the_best_found_library_documents_held_to_the_app(
+    app_lane, monkeypatch
+):
+    """Owner and planner, 1 Dec 2026 (goal-first): no mandatory manual source selection on the app lane; owner, #1584, 21:43 PKT:
+    every project document held in the library, not only contracts and standards. The send rules stay; the picks go to the app only."""
+    from tests.test_technical_queries import hold_contract
+
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    with (
+        db.connect() as conn
+    ):  # nothing kept: the fixture's kept passage becomes a mere find
+        conn.execute(
+            "UPDATE query_evidence SET evidence_state='proposed', supersession_state='unknown' WHERE query_id=?",
+            (item["id"],),
+        )
+    hold_contract("d-found")
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) "
+                     "VALUES ('d-sub','invented-submittal.pdf',?,1,'x','ready','x')", ("5" * 64,))  # fmt: skip
+        conn.execute("INSERT OR REPLACE INTO document_classification(document_id,document_role,suggested_by) "
+                     "VALUES ('d-sub','CONTRACTOR_SUBMITTAL','rules')")  # fmt: skip
+    _found(item["id"], "ef1", "d-found")
+    _found(item["id"], "ef2", "d-sub")
+    _found(
+        item["id"], "ef3", "d-found", score=-5.0
+    )  # below the relevance floor: never used
+    from app import technical_query_pictures
+
+    monkeypatch.setattr(technical_query_pictures, "enqueue", lambda *a, **k: False)
+    scope = AccessScope(
+        "u1", frozenset({"d1", "d-found", "d-sub"}), capabilities=REVIEWER
+    )
+    sent = []
+
+    def spy(
+        question, **kw
+    ):  # the model's side: cites the one passage the automatic selection gave it
+        sent.append(
+            (
+                sorted(e["id"] for e in kw["evidence"]),
+                sorted(kw["allowed_document_ids"]),
+            )
+        )
+        return {"answer_type": "generated", "answer": "It applies [S1].", "cited": [1], "model": "claude (through MCP) invented",
+                "passages": [{"document_id": "d-found", "page_start": 1, "page_end": 1, "text": "Invented found passage."}]}  # fmt: skip
+
+    monkeypatch.setattr(api.verified_passages, "answer", spy)
+    api.generate_query_draft(
+        item["id"], scope, api.GenerateDraftIn(engine="claude", document_ids=[])
+    )
+    evidence_ids, allowed = sent[0]
+    assert (
+        "ef1" in evidence_ids and "ef2" in evidence_ids and "ef3" not in evidence_ids
+    )  # below the floor: never
+    assert {"d-sub", "d-found"} <= set(allowed)
+    with db.connect() as conn:
+        recorded = C.entries(conn, item["id"])[-1]["document_ids"]
+    assert {"d-found", "d-sub"} <= set(recorded)  # recorded before anything went
+
+
+def test_an_automatic_selection_is_consented_to_only_inside_a_request_to_the_app(
+    monkeypatch,
+):
+    """Reviewer on caa218dd: should the app drop after the route chose it, the automatic picks must never reach the Claude API."""
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    monkeypatch.setattr(settings, "claude_approved_list_enforced", True)
+    with (
+        claude_approved.carrying(["d1"]),
+        claude_approved.technical_query_lane({"d1"}, own_attachments={"d1"}),
+    ):
+        assert claude_approved.refusal() is not None  # the API lane: not consented
+        with claude_app_lane.app_request():
+            assert claude_approved.refusal() is None
+
+
+def test_the_budget_grows_with_the_number_of_requested_items(monkeypatch):
+    from app import technical_query_auto as auto
+
+    monkeypatch.setattr(auto, "working", lambda item: (item["q"], "edited"))
+    one = auto.app_budget({"q": "What is the invented burial depth?"})
+    many = auto.app_budget(
+        {"q": "\n".join(f"{n}. Invented request number {n}?" for n in range(1, 9))}
+    )
+    assert one == 10 and many == min(
+        52, settings.claude_app_context_passages
+    )  # 6 per item + 4, at most the ceiling
+
+
+def test_an_empty_automatic_selection_says_no_source_is_close_enough_and_sends_nothing(
+    app_lane, monkeypatch
+):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    with db.connect() as conn:  # nothing kept, nothing found for the current wording
+        conn.execute(
+            "UPDATE query_evidence SET evidence_state='proposed', supersession_state='unknown' WHERE query_id=?",
+            (item["id"],),
+        )
+    asked = []
+    monkeypatch.setattr(
+        api.verified_passages, "answer", lambda *a, **k: asked.append(1)
+    )
+    with pytest.raises(HTTPException) as refused:
+        api.generate_query_draft(item["id"], AccessScope("u1", frozenset({"d1"}), capabilities=REVIEWER),
+                                 api.GenerateDraftIn(engine="claude", document_ids=[]))  # fmt: skip
+    assert refused.value.status_code == 409 and "Keep at least one source" not in str(
+        refused.value.detail
+    )
+    assert asked == []
+    with db.connect() as conn:
+        assert C.entries(conn, item["id"]) == []  # nothing recorded, nothing sent

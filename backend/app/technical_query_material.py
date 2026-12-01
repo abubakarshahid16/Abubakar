@@ -76,17 +76,19 @@ def _messages(conn, query_id: str) -> list[str]:
 
 
 def _blocked(conn, doc: str) -> bool:
-    """The block list (the client's register by name, any marked file by name or checksum): such an attachment is never given.
+    """The block list as the connected Claude app's own gate applies it (any file the owner marked, by name or checksum; the
+    register's built-in name block is lifted for the app: owner, #1584, 1 Dec 2026 21:45 PKT): such an attachment is never given.
     A block list that cannot be read blocks."""
-    from . import claude_approved
+    from . import claude_app_lane, claude_approved
 
     row = conn.execute(
         "SELECT filename, sha256 FROM documents WHERE id = ?", (doc,)
     ).fetchone()
     if row is None:
         return True
-    if claude_approved.blocked_by_name(row[0]):
-        return True
+    with claude_app_lane.app_request():  # this material goes only to the connected Claude app: its own block rules
+        if claude_approved.blocked_by_name(row[0]):
+            return True
     try:
         return str(row[1] or "") in claude_approved.blocked_hashes()
     except claude_approved.BlockListUnreadable:  # an unreadable block list blocks

@@ -9,7 +9,8 @@ telling the app to do that"). One human step stays, at the end: the approval (an
   Nothing is approved or sent by this: approval still needs every found passage kept or rejected and a kept, current citation.
 - Changing the wording (`edit`, or confirming another one) queues the same job again (`refresh`), so evidence and draft never stay behind
   the question; `ready` tells the screen what is there and whether it was made for the current wording.
-- Claude is never used here. A Claude draft stays the engineer's own request with its consent record (api/technical_queries.py).
+- Claude is never used by the automatic draft. A Claude draft is asked for on the query page (api/technical_queries.py), with its
+  consent record; through the connected Claude app with nothing ticked it reads `app_passages` (owner, #1584, 1 Dec 2026).
 """
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ def working(item: dict[str, Any]) -> tuple[str, str]:
 
 
 def draft_passages(
-    item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False
+    item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False, limit: int | None = None
 ) -> list[dict[str, Any]]:
     """The passages a draft is written from: the kept, current ones the caller may read FIRST, then the best the system found FOR THE
     CURRENT WORDING that are close enough (RELEVANCE_FLOOR) and not rejected, up to MAX_DRAFT_PASSAGES in all (every kept one stays,
@@ -99,7 +100,27 @@ def draft_passages(
             if e["evidence_state"] == "verified"
             and e["supersession_state"] != "superseded"
         ]
-    return kept + by_item(found)[: max(0, MAX_DRAFT_PASSAGES - len(kept))]
+    return kept + by_item(found)[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
+
+
+def app_passages(item: dict[str, Any], allowed, attachment_documents) -> list[dict[str, Any]]:
+    """The passages the connected Claude app drafts from when no engineer chose any (owner and planner, 1 Dec 2026, goal-first
+    direction: no mandatory manual source selection; adaptive evidence by the task's size; owner, #1584, 1 Dec 2026 21:43 PKT: "Claude
+    through MCP ... may use every project document held in the library ... Not only contracts and standards"): the same selection as
+    the local draft (kept first, then the best found FOR THE CURRENT WORDING above the relevance floor, item by item; never an attached
+    file of any query, never a superseded revision, never a document the caller may not read), up to `app_budget` passages. Every one
+    is still asked of the send gate inside the app's request, and recorded before anything is sent."""
+    return draft_passages(item, allowed, attachment_documents, limit=app_budget(item))
+
+
+def app_budget(item: dict[str, Any]) -> int:
+    """How many passages a Claude-app reply may read: 6 per requested item plus 4 for the whole request, at least the local 8, at most
+    the app's ceiling (`claude_app_context_passages`). One item gets 10; a form of 8 items gets 30."""
+    from .config import settings
+
+    question, _source = working(item)
+    items = max(1, len(items_of_question(question) or []))
+    return max(MAX_DRAFT_PASSAGES, min(int(settings.claude_app_context_passages), 6 * items + 4))
 
 
 def by_item(found: list[dict[str, Any]]) -> list[dict[str, Any]]:

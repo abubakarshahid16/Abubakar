@@ -1062,7 +1062,9 @@ def generate_query_draft(
     body: GenerateDraftIn | None = None,
 ):
     """Generate a grounded draft through the existing citation-checked answer lane. The engine is the local model unless the request asks
-    for Claude: then only the contract documents the engineer chose and the held standards of the query's kept, current evidence the
+    for Claude. Through the connected Claude app with nothing ticked: the automatic selection (`technical_query_auto.app_passages`: the
+    best sources found for the current wording, any library document the caller may read; owner, #1584, 1 Dec 2026 21:43 PKT), sent to
+    the app only. Otherwise: only the contract documents the engineer chose and the held standards of the query's kept, current evidence the
     caller may read (owner, 26 Nov 2026 23:00 PKT; a consent record of this lane, stored first) and the query's own text are sent, through
     the ordinary Claude path under the spend caps, and only when the server's draft-engine setting says claude. Never a submittal, the
     register or any other document. Any other vendor is refused. Chat's per-request consent is chat's lane only and is never used here."""
@@ -1087,25 +1089,32 @@ def generate_query_draft(
     question, _source = technical_query_auto.working(current)
     if not question:
         raise _refuse(409, technical_query_auto.NO_QUESTION)
-    if engine == "claude":  # the Claude lane: only kept, current passages: the contracts the engineer chooses and the held standards
+    picked = frozenset(body.document_ids if body else ())
+    # the connected Claude app with nothing ticked: the best sources found for this question, chosen by the app's own rules (owner and
+    # planner, 1 Dec 2026, goal-first direction: no mandatory manual source selection); ticks, when given, still narrow it
+    automatic = via_app and not picked
+    if automatic:
+        usable_evidence = technical_query_auto.app_passages(current, scope.allowed_document_ids, attachment_documents)
+    elif engine == "claude":  # the Claude lane: only kept, current passages: the contracts the engineer chooses and the held standards
         usable_evidence = _claude_usable(current, attachment_documents, scope.allowed_document_ids)
     else:  # the local model: the kept passages, else the best the system found for this wording (each draft says which)
         usable_evidence = technical_query_auto.draft_passages(current, scope.allowed_document_ids, attachment_documents)
     if not usable_evidence:
-        raise _refuse(409, _no_usable_evidence(current, attachment_documents, scope) if engine == "claude"
+        raise _refuse(409, _no_usable_evidence(current, attachment_documents, scope) if engine == "claude" and not automatic
                       else technical_query_auto.none_usable_note(current))  # fmt: skip
     scope_ids = frozenset(item["document_id"] for item in usable_evidence)
     chosen: frozenset[str] = frozenset()
     unread_standards = 0
     if engine == "claude":
-        picked = frozenset(body.document_ids if body else ())
+        if automatic:  # every document of the automatic selection (owner, #1584, 1 Dec 2026 21:43 PKT: every project document)
+            picked = scope_ids
         if not picked <= scope_ids:
             raise _refuse(409, "a chosen document is not verified, current evidence of this query that you may read")
         # the engineer's contracts, and the HELD STANDARDS of this query's kept, current evidence that the caller may read (owner,
         # 26 Nov 2026 23:00 PKT: "Claude may read standards passages to write a query reply, same as it does for reviews"; rule 1)
         standards = technical_query_contracts.standard_ids(scope_ids)
-        not_allowed = picked - frozenset(technical_query_contracts.contract_ids(picked)) - standards
-        if not_allowed:  # never a submittal, the register or any other document
+        not_allowed = frozenset() if automatic else picked - frozenset(technical_query_contracts.contract_ids(picked)) - standards
+        if not_allowed:  # a TICKED document: a contract or a held standard (the screen offers no other kind)
             raise _refuse(409, f"not a contract or a held standard: not sent ({', '.join(sorted(not_allowed))})")
         chosen = picked | standards
         if not chosen:
@@ -1130,7 +1139,9 @@ def generate_query_draft(
     try:
         # the query-reply prompt (no "Yes." / "No." opening); while it is written the query is not "waiting for a person"
         with (
-            claude_approved.technical_query_lane(chosen | own, own_attachments=own),
+            # the query's own attachments AND an automatic selection go to the connected app only: consented to inside its request
+            # alone (claude_app_lane), never to the Claude API should the app drop after this point
+            claude_approved.technical_query_lane(chosen | own, own_attachments=own | (chosen if automatic else frozenset())),
             query_reply(),
             query_material(material, own),
             technical_query_jobs.drafting_now(query_id),
