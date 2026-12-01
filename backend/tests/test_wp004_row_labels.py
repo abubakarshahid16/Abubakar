@@ -193,3 +193,25 @@ def test_a_label_that_names_the_sheets_own_equipment_is_still_one_item():
         1,
     )
     assert "different_items" not in d["code"] and aim_review.sendable(to_line(1, d))
+
+
+def test_two_names_that_stand_in_one_table_row_are_not_two_items_and_the_finding_is_sent():
+    """Neither name is a heading above its value: a finding about how two parts of one study relate stays a finding."""
+    text = "Invented credit rules\nBoth the invented first layer and the invented second layer may be credited together | 100\n"
+    paper = Paper(paper_id="doc_rows", pages={1: text})
+    d = I.check(
+        _line(
+            1,
+            "Both the invented first layer and the invented second layer may be credited together",
+        ),
+        {
+            "other": {"page": 1, "quote": "may be credited together | 100"},
+            "items": ["invented first layer", "invented second layer"],
+        },
+        paper,
+    )
+    assert (
+        "different_items" not in d["code"]
+        and "neither name is a heading above its value" in d["code"]
+    )
+    assert aim_review.sendable(to_line(1, d))

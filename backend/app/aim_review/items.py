@@ -1,7 +1,9 @@
 """A value belongs to the equipment item its section, block, table heading or sheet names (owner, 18 Nov 2026 after live: 5 of 7 WRONG
 comments on one paper set a driver's value against the main item's). The judge names the item of each value and the second value
 a comparison rests on; code checks them on the paper. When the two items are both found on their pages and differ, the line is
-no finding: it stays in "All points" with the note `DIFFERENT_ITEMS` and is never sent. Anything code cannot verify changes
+no finding: it stays in "All points" with the note `DIFFERENT_ITEMS` and is never sent. An item is a tag or the heading code
+finds above its value: two names that only appear in a table cell or a sentence are not two items, and a finding about how
+they relate stays a finding (1 Dec 2026: a planted mistake about two parts of one study was found and dropped). Anything code cannot verify changes
 nothing. The item names come from the paper; no equipment word is written here."""
 
 from __future__ import annotations
@@ -113,7 +115,9 @@ def check(d: dict, j: dict | None, paper) -> dict:
     verified on the pages. Never for a Met, nor a line code compared with a held rule (that comparison is code's own)."""
     from . import parts
 
-    d = parts.qualify(d, paper)  # a quote from a picture read by AI is marked first, and is never a verdict
+    d = parts.qualify(
+        d, paper
+    )  # a quote from a picture read by AI is marked first, and is never a verdict
     if (
         not isinstance(j, dict)
         or d.get("label") == "Met"
@@ -148,7 +152,25 @@ def check(d: dict, j: dict | None, paper) -> dict:
         return _unverified(d, "both names are the labels of the two value rows")
     if first in second or second in first:
         return _unverified(d, "the same item")
+    if not (
+        _stands_over(items, (first, head1), (second, head2))
+        or _two_items(items, head1, head2)
+    ):
+        # two names that only appear in a table cell or a sentence (two layers, two steps, two quantities of one study): a
+        # finding about how they relate is a finding, not a mix-up of two items. Code cannot show two items: the line is sent.
+        return _unverified(d, "neither name is a heading above its value")
     return _different(d, items, page2)
+
+
+def _stands_over(items: list, *pairs: tuple[str, str]) -> bool:
+    """Is an item what code can show it to be: a tag, or the heading code found ABOVE its value (the name is that heading, a
+    part of it, or shares a word with it)? A name that merely appears on the page names no item."""
+    if any(_TAG.match(str(x or "").strip()) for x in items):
+        return True
+    return any(
+        head and (name in head or head in name or _stems(head) & _stems(name))
+        for name, head in pairs
+    )
 
 
 def _row_label(folded: str, page_text: str, quote: str) -> bool:
