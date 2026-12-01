@@ -434,7 +434,9 @@ def test_a_picture_too_large_is_refused_cleanly_and_old_tasks_are_swept(
     )
 
 
-def test_stop_in_chat_ends_a_waiting_analysis_summary_request_at_once(lane, monkeypatch):
+def test_stop_in_chat_ends_a_waiting_analysis_summary_request_at_once(
+    lane, monkeypatch
+):
     """The Analysis Hub summary on the connected app: the chat's Stop ends the wait now (no answer ever comes here)."""
     from app import analysis, chat_stream
 
