@@ -581,3 +581,23 @@ def test_r2_a4_a_tolerance_used_for_converted_units_is_said():
     ids = frozenset({"pa", "pb"})
     row = values(cdc.compare("compare these", ids, allowed_document_ids=ids, generate=answer(NONE)))["corrosion allowance"]
     assert row["status"] == "same" and "converted" in row["why"] and "0.5%" in row["why"]
+
+
+def test_r3_an_early_refusal_with_claude_chosen_and_the_app_not_connected_never_falls_through(monkeypatch):
+    """Review A of d32ad1c8: two papers, one still being read, Claude chosen, the Claude app not connected. The refusal comes before
+    the engine is chosen; it must never hand the turn to the Claude-first answer (the paid API when that lane is set), and the
+    notice must give its TRUE reason, never "no point quoted two documents"."""
+    from app import claude_host
+
+    put("pa", {1: "Rated power: 75 kW"})
+    put("pb", {1: "Rated power: 80 kW"}, status="indexing_keyword")
+    ids = frozenset({"pa", "pb"})
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (False, "not connected"))
+    calls = []
+    _fallback(monkeypatch, calls)
+    conversation = chat.create_conversation()
+    result = chat.ask(conversation["id"], "compare these documents", allowed_document_ids=ids, document_ids=ids, model="claude")
+    assert calls == []
+    assert result["reason"] == "Fewer than two of the picked documents can be read yet, so there is nothing to compare."
+    assert not any("no point quoted" in n.lower() for n in result["notices"])
+    assert cdc.APP_NOT_CONNECTED in result["notices"]

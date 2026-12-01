@@ -593,7 +593,7 @@ def _refused(question: str, reason: str, started: float, *, provider: str = "oll
     return {
         "question": question, "answer_type": "insufficient_evidence", "answer": None, "reason": reason, "passages": [],
         "cited": [], "provider": provider, "notices": [reason], "retrieval_mode": "documents_compare", "reranked": False,
-        "candidates_considered": 0, "seconds": time.monotonic() - started, "timings": {},
+        "candidates_considered": 0, "seconds": time.monotonic() - started, "timings": {}, "comparison_why": reason,
         **({"document_comparison": comparison} if comparison else {}),
     }  # fmt: skip
 
@@ -601,9 +601,27 @@ def _refused(question: str, reason: str, started: float, *, provider: str = "oll
 def compare(question: str, document_ids, *, allowed_document_ids: frozenset[str], model: str | None = None, generate=None) -> dict:
     """The comparison of the picked papers (see the module doc). `generate(system, prompt) -> (text, model_tag)` replaces the
     engine (tests); otherwise the reader's choice decides it."""
+    started = time.monotonic()
+    result = _compare(question, document_ids, allowed_document_ids=allowed_document_ids, model=model, generate=generate,
+                      started=started)  # fmt: skip
+    if result.get("answer_type") != "generated" and generate is None and _claude_app_down(model):
+        # Claude chosen, the app not connected: whatever stopped the comparison (an early refusal too) is said with its own reason,
+        # and the turn is never handed to an answer that could reach the paid API (review A of d32ad1c8)
+        notices = list(result.get("notices") or [])
+        result = {**result, "app_not_connected": True,
+                  "notices": notices if APP_NOT_CONNECTED in notices else [*notices, APP_NOT_CONNECTED]}  # fmt: skip
+    return result
+
+
+def _claude_app_down(model: str | None) -> bool:
+    from . import chat_model, claude_host
+
+    return model == chat_model.CLAUDE and not claude_host.ready(claude_host.CHAT)[0]
+
+
+def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str], model: str | None, generate, started: float) -> dict:
     from . import claude_approved
 
-    started = time.monotonic()
     picked = sorted({str(d) for d in (document_ids or ()) if d})
     allowed = frozenset(allowed_document_ids)
     if not picked or not set(picked) <= allowed:
