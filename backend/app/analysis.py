@@ -783,8 +783,8 @@ def collection_generate(system: str, prompt: str, *, target_words: int) -> synth
 def collection_claude_generate(
     system: str, prompt: str, *, target_words: int,
 ) -> synthesis.Generation:
-    """Use the existing metered Claude provider for one bounded summary stage."""
-    from . import chat_model, reasoning_provider
+    """One bounded summary stage on Claude: the connected Claude app (MCP, nothing metered) or the metered API provider."""
+    from . import chat_model, chat_stream, reasoning_provider
 
     provider = chat_model.provider(chat_model.CLAUDE)
     if not isinstance(provider, reasoning_provider.ClaudeProvider):
@@ -794,7 +794,7 @@ def collection_claude_generate(
                        synthesis.COLLECTION_REDUCE_RETRY_SYSTEM_PROMPT)
     output_tokens = (min(1900, int(target_words * 2.4) + 200) if final
                      else 384 if retry else 220)
-    response = provider.reason(reasoning_provider.Packet(
+    packet = reasoning_provider.Packet(
         prompt=prompt,
         system=system,
         num_ctx=settings.num_ctx,
@@ -802,7 +802,15 @@ def collection_claude_generate(
         temperature=settings.temperature,
         step=chat_model.CHAT_STEP,
         prompt_version="collection-summary-v1",
-    ))
+    )
+    from .claude_host import HostProvider
+
+    if isinstance(provider, HostProvider):
+        # The connected Claude app may take minutes per stage: the chat's Stop ends the wait now, not after the stage.
+        turn = chat_stream.current()
+        response = provider.reason(packet, cancel=turn.cancel if turn is not None else None)
+    else:
+        response = provider.reason(packet)
     return synthesis.Generation(
         response.text,
         truncated=response.truncated,     # #456: "length" on both engines
@@ -995,8 +1003,9 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             result["cost_usd"] = cost
         return result
     if summary.refusal:
-        return {**refused(summary.refusal, provider=actual_provider),
-                "answer_type": "cancelled" if chat_stream.cancelled() else "insufficient_evidence"}
+        if chat_stream.cancelled():  # the reader pressed Stop: say so, never "the model returned nothing usable"
+            return {**refused("the reader stopped the summary", provider=actual_provider), "answer_type": "cancelled"}
+        return {**refused(summary.refusal, provider=actual_provider), "answer_type": "insufficient_evidence"}
     # Completion of all map/reduce stages means all selected documents entered
     # the run; it does not imply they survived into the final cited prose.
     boundary["processed"] = len(selected)

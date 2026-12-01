@@ -226,7 +226,10 @@ def records(query: str, *, allowed_document_ids: frozenset[str], include_unowned
 
 def small_talk(kind: str, *, examples: list[str], model: str | None = None) -> dict:
     ok = chat_model.claude_will_answer(model)
-    who = ("Answers are written by Claude: your question and the passages it needs are sent to it, "
+    app = ok and chat_model._host_ready()
+    who = ("Answers are written by the Claude app connected to this computer: your question and the passages of the documents "
+           "you chose are handed to it, at no Claude API cost." if app else
+           "Answers are written by Claude: your question and the passages it needs are sent to it, "
            "within the spending caps set for this system." if ok else
            "Answers are written by the local model on this machine; nothing you type leaves it.")
     return {**_base("", kind), "answer_type": "guidance",

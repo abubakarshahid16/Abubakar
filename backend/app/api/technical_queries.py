@@ -1024,6 +1024,11 @@ def generate_query_draft(
         raise _refuse(409, f"The engine {engine!r} is not approved by the owner: only the local model and Claude can write a draft.")
     if engine == "claude" and not claude_draft_possible():
         raise _refuse(409, technical_queries.CLAUDE_DRAFT_OFF_WORDS)
+    from .. import claude_host
+
+    via_app = engine == "claude" and claude_host.ready(claude_host.TECHNICAL_QUERY)[0]
+    if via_app and claude_host.busy_with_review():  # the draft would wait minutes behind a review step: say so now
+        raise _refuse(409, claude_host.BUSY_WORDS)
     current = technical_queries.get(query_id, *_visible(scope))
     if current is None:
         raise HTTPException(status_code=404, detail="technical query not found")
@@ -1093,6 +1098,8 @@ def generate_query_draft(
             "the configured local drafting model is unavailable",
             errors.MODEL_UNAVAILABLE,
         ) from exc
+    if via_app and result.get("answer_type") == "model_unavailable":  # the app did not answer: never blamed on the evidence
+        raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
     if result.get("answer_type") != "generated" or not result.get("answer"):
         reason = (result.get("reason") or "").strip()
         raise _refuse(

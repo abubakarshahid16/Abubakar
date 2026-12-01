@@ -712,13 +712,13 @@ class SettingsExt(BaseModel):
     learner_rejected_before_enabled: bool = False
     #: THE SHARED CLAUDE MCP ADAPTER (owner, master package 007, 1 Dec 2026: "connect TQ/CFC to Claude through MCP"): a technical
     #: query's Claude draft is written by the Claude app connected to this computer (`app/claude_host.py`), USD 0, through the same
-    #: query consent record and send gate; needs AIM_MCP_HOST_ENABLED too. OFF by default: CLAUDE.md rule 1 keeps technical queries
-    #: off the MCP lane until the owner writes the decision on #1584; then this default is turned on. Env: TECHNICAL_QUERY_MCP_ENABLED.
-    technical_query_mcp_enabled: bool = False
+    #: query consent record and send gate; needs AIM_MCP_HOST_ENABLED too. ON by default from the owner's WORK PACKAGE 007
+    #: AUTHORIZATION (1 Dec 2026, CLAUDE.md rule 1); this is its way-back switch. Env: TECHNICAL_QUERY_MCP_ENABLED.
+    technical_query_mcp_enabled: bool = True
     #: The same adapter for Chat (milestone 3; it also reaches the Analysis Hub's summary of several documents, which uses
-    #: chat's engine). OFF: CLAUDE.md rule 1 keeps chat off the MCP lane until the engineering review trial has passed and the
-    #: owner writes the decision on #1584. Env: CHAT_MCP_ENABLED.
-    chat_mcp_enabled: bool = False
+    #: chat's engine; Stop ends a waiting request). ON by default from the same authorization; the way-back switch.
+    #: Env: CHAT_MCP_ENABLED.
+    chat_mcp_enabled: bool = True
     #: Seconds a feature's request (not a review step) waits for the connected Claude app (at most 900, `claude_host.MAX_TIMEOUT`).
     #: Env: CLAUDE_HOST_TASK_TIMEOUT_SECONDS.
     claude_host_task_timeout_seconds: int = 300

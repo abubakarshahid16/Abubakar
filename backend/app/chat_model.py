@@ -168,7 +168,8 @@ def available_models() -> dict:
 
     Claude is listed with the reason in plain words when it cannot be used.
     Under `per_task` the default stays the local model even when Claude is
-    offered: the reader chooses Claude per request.
+    offered: the reader chooses Claude per request. So does Claude offered only
+    through the connected Claude app (MCP): offered, never pre-selected.
     """
     try:
         code, _why = _gate()
@@ -176,6 +177,7 @@ def available_models() -> dict:
         log.debug("chat_model: Claude reason unreadable (%s)", type(exc).__name__)
         code = rp.UNAVAILABLE_PROVIDER_OFF
     ok = code is None
+    api_default = ok and rp._provider_setting() != rp.PER_TASK  # the owner set Claude as the server's own engine
     via_app = _host_ready()
     if via_app:  # the Claude app connected to this computer answers chat (no API credit used)
         code, ok = None, True
@@ -190,7 +192,9 @@ def available_models() -> dict:
         {"id": LOCAL, "label": "The AI on this computer", "model": answer_model_choice.name(),
          "available": True, "reason": _local_review_note()},
     ]
-    return {"default": CLAUDE if ok and rp._provider_setting() != rp.PER_TASK else LOCAL,
+    # The connected app OFFERS Claude; it never pre-selects it: sending a chosen paper to Claude is the reader's own choice
+    # (CLAUDE.md rule 1, "the user may choose Claude"), so the default stays the local model unless the server's engine is Claude.
+    return {"default": CLAUDE if api_default and not refused else LOCAL,
             "models": models}
 
 
@@ -271,6 +275,10 @@ def fallback_words(exc: BaseException | None) -> str | None:
         return "a document here is not approved for the cloud model; answered locally"
     if isinstance(exc, claude_spend.BudgetExceeded):
         return "the Claude spending cap would be exceeded"
+    from .claude_host import HostRefused
+
+    if isinstance(exc, HostRefused):
+        return "the Claude app connected to this computer did not answer (closed or busy); answered locally"
     return "the Claude call failed"
 
 

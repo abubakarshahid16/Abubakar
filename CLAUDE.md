@@ -216,7 +216,8 @@ contractor copy issued only after that sign-off. Until then every file is the te
    stored list of such a review while it is running, only with the switch on, and never for a Local only review (not even its
    paper). A step's material is removed from disk as soon as the step is answered, failed or timed out; a waiting step of a
    review that is no longer running is removed by the server and never handed over. Chat, technical queries and every other workflow keep their own lanes: MCP is not opened for
-   them until the engineering review trial has passed.
+   them until the engineering review trial has passed (REPLACED for the five purposes of the WORK PACKAGE 007 AUTHORIZATION
+   below).
    PICTURES THROUGH MCP (owner, 1 Dec 2026, in session chat with the builder; the owner writes it on #1584): "Extend the existing
    Claude MCP connection to support actual image content through the authorized subscription, with no paid API usage. Do not
    weaken any privacy, security, verification or approval rules. The deliverables register remains blocked." How it is built: in
@@ -227,6 +228,26 @@ contractor copy issued only after that sign-off. Until then every file is the te
    a Local only run, and no Claude API call is made. A picture file is removed from disk with its step. The readings are kept
    locally (`document_parts`: place and method) and labelled "AI, to be checked"; a quote from one is never a verdict. The way
    back is `AIM_PART_READING_ENABLED=false`.
+   WORK PACKAGE 007 AUTHORIZATION (owner, 1 Dec 2026 16:45 PKT, written in session chat with the builder; the owner writes it
+   on #1584): Claude through the existing subscription-based MCP connection may be used for (1) engineering document review,
+   with the applicable contracts, standards and authorized document pictures; (2) technical query and CFC analysis, with
+   authorized incoming email content, Word and PDF attachments, tables, formulas, drawings and pictures; (3) processing the
+   seven approved technical answers for controlled accuracy benchmarking and validation; (4) integrated engineering chat, with
+   authorized project documents, contracts, standards, drawings, visual interpretations and permitted project information;
+   (5) reusing authorized engineering information across review, technical queries and CFCs, chat, standards intelligence and
+   multi-document comparison. It is subject to the organization's data-processing permissions and does not override the
+   organization's information-security policy. Every restriction stays: the register is blocked on every route; document-level
+   access is enforced (a document the person may not read never goes, counted never named); nothing unauthorized or restricted
+   is sent; no paid API use or extra paid usage (this lane makes no Claude API call, USD 0); no contractor correspondence
+   without a person's approval (sending to a contractor, or to any address but the owner's own-mailbox test, stays off until the owner writes "sending approved",
+   unchanged); no irreversible production change or deletion of real data without approval; verification,
+   privacy, security and audit rules unchanged. How it is built: one shared adapter, `claude_host.py` (`HostProvider`, request
+   lane "task" in the same queue), whose every request passes `claude_spend._refuse_unapproved` / `claude_approved.refusal`
+   exactly as a Claude API request would (the technical-query consent record, chat's per-request selection, the register and
+   block list, Local only); usage is logged with counts only (`logs/mcp-usage.jsonl`). It needs `AIM_MCP_HOST_ENABLED` and the
+   feature's own way-back switch: `TECHNICAL_QUERY_MCP_ENABLED` and `CHAT_MCP_ENABLED` (chat and the Analysis Hub summary of several
+   documents, whose Stop ends a waiting request), both on by default from this decision. Purposes (2) attachments' pictures and (3) are built and switched on only
+   after their own tests and review; the approved answers are read for scoring only and never shown to the drafting model.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
    Never put a token in a URL. Keys live only in `backend/.env`.
 3. **The client's register PDF (`Engineering Deliverables.pdf`) is confidential.**
