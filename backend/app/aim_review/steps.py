@@ -17,7 +17,6 @@ from . import (
     PROVISIONAL,
     STATED_NOT_VERIFIED,
 )
-from . import clause_operator as CO
 from . import code_numbers as CN
 from . import disciplines as D
 from . import items as I
@@ -38,6 +37,7 @@ from .verify import (
     find_page,
     loose_note,
     met_unproven,
+    norm,
     paper_relation,
     rule_operator,
     value_in,
@@ -59,6 +59,7 @@ MAX_FINDINGS = PL.MAX_FINDINGS
 JUDGE_MAX_TOKENS = 24000
 #: At most this many judge calls in flight at once (the one setting; `aim_review.parallel`).
 JUDGE_PARALLEL = 3
+CLAUSE_WINDOW = 900
 
 
 def _dumps(o) -> str:
@@ -147,6 +148,18 @@ def _verified(row: dict, pages: dict[int, str]) -> dict:
 # ------------------------------------------------------------------ S4 judge
 
 
+def _clause_context(text: L.BookText, it: dict) -> str:
+    if it["source"] != HELD or not it.get("book_id"):
+        return ""
+    page_text = text.page(it["book_id"], int(it.get("page") or 0)) or ""
+    flat = re.sub(r"\s+", " ", page_text)
+    q = norm(it["rule_quote"])[:40]
+    i = norm(flat).find(q) if q else -1
+    if i < 0:
+        return flat[: 2 * CLAUSE_WINDOW]
+    return flat[max(0, i - CLAUSE_WINDOW // 2) : i + CLAUSE_WINDOW]
+
+
 #: What a sent Question asks, as recorded on its line (`_ask`; recorded only, nothing leaves the comments because of it).
 ASK_CONCERN, ASK_CONFIRM, ASK_OPEN = "concern", "confirm", "open"
 
@@ -181,7 +194,6 @@ def _compare(
     is never compared."""
     held = it["source"] == HELD
     rule_quote = str(it.get("rule_quote") or "")
-    CO.CLAUSE.set(str(it.get("_clause_text") or ""))  # code may read its direction
     if got := CN.decided(it, label, quote, notes, paper, deferred, _compare, nums):
         return got  # the local model gives few numbers: code reads them
     if nums and quote and label in ("Met", "Not met") and (held or it.get("always_on")):
@@ -317,7 +329,7 @@ def _shown_item(it: dict, books: dict, text: L.BookText) -> dict:
         "standard": b["identifier"] if b else "",
         "clause": it["clause"],
         "rule_quote": it["rule_quote"],
-        "clause_text": it.get("context") or CO.clause_context(text, it),
+        "clause_text": it.get("context") or _clause_context(text, it),
         "applies_when": it["applies_when"],
         "paper_fields": it["paper_fields"],
         "paper_pages": it["paper_pages"],
@@ -414,7 +426,7 @@ def s4_judge(
             )
     lines = [
         line
-        for it in CO.with_clauses(items, text)
+        for it in items
         for line in _lines_of(
             it, answers[it["id"]], paper, books, errors.get(it["id"], ""), windowed
         )
@@ -748,7 +760,6 @@ def _numbers(
     if rule is None:
         notes.append("the rule value is not in the rule's verified words")
         return "Question", None
-    rule = CO.directed(rule, CO.CLAUSE.get(), rule_quote, nums, notes)
     if not rule["op"]:
         notes.append("the rule's verified words give no comparison code can read")
         return "Question", None

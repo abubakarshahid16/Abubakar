@@ -75,7 +75,8 @@ def _rebuilt(members: list[dict], by_clause: bool) -> dict:
     from .aim_review_merge import joined
 
     again = _marked_again(members) if by_clause and len(members) > 1 else None
-    if again is not None:  # a field card or a repeat card: rebuilt by the same passes, so it keeps its sub-points and every ask
+    # a field card or a repeat card: rebuilt by the same passes, so it keeps its sub-points and every ask
+    if again is not None:
         return again
     if by_clause and len({m.get("shown_label") for m in members}) > 1:
         return joined(members)

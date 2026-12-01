@@ -310,17 +310,18 @@ def _profile(c: dict, by_n: dict) -> dict | None:
     if not places:
         return None
     lines = [by_n[n] for n in c["lines"]]
-    tags, values, units = set(), set(), set()
+    tags, values, units, acts = set(), set(), set(), set()
     for p in lines:
-        t, v, u, _a = substance(p)
+        t, v, u, a = substance(p)
         tags |= t
         values |= v
         units |= u
+        acts |= a
     return {
         "fields": frozenset(f for f, _ in places),
         "pages": frozenset(pg for _, pg in places if isinstance(pg, int)),
         "family": frozenset("question" if p.get("shown_label") == "Question" else "finding" for p in lines),
-        "tags": tags, "values": values, "units": units,
+        "tags": tags, "acts": acts, "values": values, "units": units,
         "text": " ".join(str(p.get("comment") or "") for p in lines),
     }  # fmt: skip
 
@@ -336,6 +337,7 @@ def adds_nothing(lead: dict, other: dict) -> bool:
         other["tags"] <= lead["tags"]
         and other["values"] <= lead["values"]
         and other["units"] <= lead["units"]
+        and other["acts"] <= lead["acts"]
     ):
         return False
     return similarity(lead["text"], other["text"]) >= REPEAT_SIMILARITY

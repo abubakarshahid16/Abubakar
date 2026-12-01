@@ -252,6 +252,7 @@ def test_a_repeat_that_adds_nothing_joins_and_one_with_a_new_value_stays_apart()
 
     lead = {"fields": frozenset({"set pressure"}), "pages": frozenset({1}), "family": frozenset({"question"}),
             "tags": {"PSV-901A"}, "values": {"10", "12"}, "units": {"barg"},
+        "acts": {"change"},
             "text": "Set pressure 10 barg is below the required 12 barg; revise the set pressure of PSV-901A."}  # fmt: skip
     same = dict(
         lead,

@@ -251,6 +251,13 @@ def joined_ask(lead: dict, members: list[dict]) -> str:
     return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
 
 
+def _rules_said(first: dict, members: list[dict], lead) -> str:
+    """The rule of a plain comment; a card of several rules names every one, the lead's first (each sub-point's rule kept)."""
+    if lead is None:
+        return rule_says(first)
+    return "; ".join(dict.fromkeys(r for r in map(rule_says, [first, *members]) if r))
+
+
 def card(
     comment: dict,
     members: list[dict],
@@ -278,8 +285,7 @@ def card(
         "severity": severity,
         "title": title(first),
         "paper_says": paper_says(members) if members else comment.get("quote") or "",
-        # a card of several rules names every one (each sub-point's rule kept), the lead's first
-        "rule_says": rule_says(first) if lead is None else "; ".join(dict.fromkeys(r for r in map(rule_says, [first, *members]) if r)),
+        "rule_says": _rules_said(first, members, lead),
         "we_ask": f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask,
         # G2: an unproven stated value is asked as open, on every comment (one place or many); the points keep their own ask
         **({"ask": "open"} if unshown else {}),
