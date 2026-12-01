@@ -40,7 +40,7 @@ vi.mock("../../../api/client", () => ({
     readiness: (...a: unknown[]) => { calls.push("readiness"); return readiness(...a); },
   },
 }));
-vi.mock("../../Uploader", () => ({
+vi.mock("../../uploadOne", () => ({
   uploadOne: (...a: unknown[]) => { calls.push("upload"); return uploadOne(...a); },
 }));
 /** Who is signed in, as reviewWatch counts it: bumped to act out a sign-out. */

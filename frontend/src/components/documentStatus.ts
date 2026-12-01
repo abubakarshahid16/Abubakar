@@ -91,6 +91,9 @@ export function presentStatus(doc: DocumentRecord): StatusPresentation {
       };
     case "failed":
       return { label: "failed", tone: "danger", answerable: false };
+    case "stopped":
+      // A person stopped the reading. Kept, not searchable, and it can be read again from where it stopped.
+      return { label: "reading stopped", tone: "warning", answerable: false };
     default:
       return { label: String(doc.status), tone: "neutral", answerable: false };
   }
@@ -141,6 +144,7 @@ export function plainProgressLine(doc: DocumentRecord): string {
   if (doc.page_count != null) parts.push(`${nf.format(doc.page_count)} page${doc.page_count === 1 ? "" : "s"}`);
   else if (doc.pages_done > 0) parts.push(`${nf.format(doc.pages_done)} pages read so far`);
   if (doc.status === "no_searchable_content") { parts.push("no readable text"); return parts.join(" · "); }
+  if (doc.status === "stopped") { parts.push("reading stopped"); return parts.join(" · "); }
   if (doc.status === "partially_searchable" || doc.status === "ready") {
     if (doc.chunk_count > 0 && doc.embedded_count < doc.chunk_count) {
       parts.push(`searchable by words; search by meaning ${Math.round(embedProgress(doc) * 100)}% ready`);

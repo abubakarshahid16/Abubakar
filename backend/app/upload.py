@@ -15,7 +15,7 @@ import unicodedata
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 
 from . import access, classification, job_queue, states, stored_paths
 from .config import settings
@@ -87,6 +87,13 @@ def _office_hint() -> str:
     from . import intake
 
     return SLICE2_OFFICE_HINT if intake.uploads_enabled() else UNSUPPORTED_OFFICE_HINT
+
+
+class UploadGrants(NamedTuple):
+    """Who a new upload is visible to: the admin capability's role, the chosen disciplines, and who uploaded."""
+    admin_role_id: str | None
+    discipline_role_ids: list[str]
+    actor_user_id: str
 
 
 class UploadError(Exception):
@@ -310,6 +317,28 @@ def detect_kind(temp_path: Path) -> str:
     return KIND_XLSX if head.startswith(ZIP_MAGIC) else KIND_PDF
 
 
+def check_opening(block: bytes) -> None:
+    """Refuse a file by its first bytes: an old Office container, or anything that opens as neither a PDF,
+    a zip (Word, Excel) nor an accepted image. One home for the check: `stream_to_temp` runs it on the first
+    block, and a resumable upload (`upload_sessions`) runs it on its first part, before the rest is sent."""
+    if block.startswith(OLE_MAGIC):
+        raise UploadError(
+            "unsupported_office",
+            "Old Office files (.doc, .xls, .ppt) are not supported. "
+            + _office_hint(),
+            "legacy Office container")
+    if not (
+        block.startswith(PDF_MAGIC)
+        or block.startswith(ZIP_MAGIC)
+        or _accepted_image(block)
+    ):
+        raise UploadError(
+            "not_pdf",
+            "That file is not a PDF",
+            f"magic bytes were {block[:5]!r}",
+        )
+
+
 def stream_to_temp(src: BinaryIO, temp_path: Path) -> tuple[str, int]:
     """Write src to temp_path in fixed blocks, hashing as we go.
 
@@ -339,22 +368,7 @@ def stream_to_temp(src: BinaryIO, temp_path: Path) -> tuple[str, int]:
             if not block:
                 break
             if first:
-                if block.startswith(OLE_MAGIC):
-                    raise UploadError(
-                        "unsupported_office",
-                        "Old Office files (.doc, .xls, .ppt) are not supported. "
-                        + _office_hint(),
-                        "legacy Office container")
-                if not (
-                    block.startswith(PDF_MAGIC)
-                    or block.startswith(ZIP_MAGIC)
-                    or _accepted_image(block)
-                ):
-                    raise UploadError(
-                        "not_pdf",
-                        "That file is not a PDF",
-                        f"magic bytes were {block[:5]!r}",
-                    )
+                check_opening(block)
                 first = False
             total += len(block)
             if total > limit:
@@ -383,10 +397,21 @@ def ingest(
     priority: int = job_queue.PRIORITY_INTERACTIVE,
     split_merged: bool = True,
     split_part: tuple[str, int] | None = None,
+    expected_sha256: str | None = None,
+    grants: UploadGrants | None = None,
 ) -> tuple[sqlite3.Row, str | None, str | None]:
     """Stream, validate, hash, dedupe, store, record.
 
     Returns (document_row, job_id, duplicate_of).
+
+    `expected_sha256` (a resumable upload, `upload_sessions`): the whole-file check code the client sent
+    when it started. `src` is then the received parts read in order; a file whose bytes do not hash to it
+    is refused as `upload_changed` BEFORE anything is stored, exactly like a file that fails any other check.
+
+    `grants` (#79): a NEW document's grants, written in the same transaction as its row, so a crash between
+    storing and granting can never leave a document visible to nobody. A duplicate gets none here: the
+    existing document keeps the grants it has. Never with `split_part`: a part of a merged PDF
+    takes exactly its PARENT's grants (`merged_split.link_child`, same transaction), never an uploader's choice.
 
     PRIORITY (#177) defaults to INTERACTIVE because the one caller that does
     not say otherwise is `POST /api/documents` - a person at the upload
@@ -398,11 +423,18 @@ def ingest(
     documents. A DUPLICATE keeps the priority its first upload gave it - the
     existing row is returned untouched, the same as every other field.
     """
+    if grants is not None and split_part is not None:
+        raise ValueError("a split part takes its parent's grants, never an uploader's (merged_split.link_child)")
     settings.ensure_dirs()
     temp_path = settings.upload_dir / f".incoming-{uuid.uuid4().hex}.part"
 
     try:
         sha256, size = stream_to_temp(src, temp_path)
+        if expected_sha256 is not None and sha256 != expected_sha256.strip().lower():
+            raise UploadError(
+                "upload_changed",
+                "The file arrived changed. Choose it again to upload it from the start.",
+                "whole-file check code did not match")
         kind = detect_kind(temp_path)
         # DATASHEET_OFFICE_INPUT seam (off by default): a zip that is a Word
         # document is a datasheet input. Flag off: it stays `xlsx` here and
@@ -495,6 +527,9 @@ def ingest(
                 (doc_id, filename, sha256, size, stored_paths.to_stored(read_path), status, now,
                  priority),
             )
+            if grants is not None:
+                access.write_upload_grants(conn, doc_id, grants.admin_role_id,
+                                           grants.discipline_role_ids, grants.actor_user_id)
             if indexed:
                 conn.execute(
                     """INSERT INTO jobs

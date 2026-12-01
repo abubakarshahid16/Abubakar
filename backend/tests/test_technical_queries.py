@@ -642,6 +642,29 @@ def test_attachment_status_reflects_document_processing():
     assert attachment["parse_status"] == "ready"
 
 
+def test_a_stopped_attachment_says_so_on_the_screen_and_in_the_draft_material():
+    """Owner order of 2 Dec 2026, review B S2: a paper whose reading a person stopped is never left "pending"."""
+    from app import technical_query_material
+
+    item, _ = import_message(envelope("attachment-stopped"), "u1", False, False)
+    attachment_id = item["messages"][0]["attachments"][0]["id"]
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,?,?,'stopped',?)",
+            ("stopped-doc", "query.pdf", "d" * 64, 10, "/tmp/query.pdf", "2026-01-01T00:00:00Z"),
+        )
+        conn.execute(
+            "INSERT INTO pages(document_id,page_no,text,char_count,needs_ocr,equation_heavy,batch_no)"
+            " VALUES ('stopped-doc',1,'Invented first page.',20,0,0,0)"
+        )
+    linked = link_attachment(item["id"], attachment_id, "stopped-doc", "u1", "u1", False, False)
+    assert linked["messages"][0]["attachments"][0]["parse_status"] == "stopped"
+    with db.connect() as conn:
+        text = technical_query_material._attachment(conn, "stopped-doc", 1, "application/pdf")
+    assert "this attachment was stopped before it was fully read" in text
+    assert "Invented first page." in text
+
+
 def test_generated_draft_refuses_citations_outside_verified_quote(monkeypatch):
     with db.connect() as conn:
         conn.execute(

@@ -931,7 +931,8 @@ def get(
             for attachment in message["attachments"]:
                 if attachment["document_status"] == "ready":
                     attachment["parse_status"] = "ready"
-                elif attachment["document_status"] in {"failed", "stored_not_indexed"}:
+                elif attachment["document_status"] in {"failed", "stored_not_indexed", "stopped"}:
+                    # "stopped": a person stopped its reading; the screen says so, never "not read yet"
                     attachment["parse_status"] = attachment["document_status"]
         # the email's question by the CURRENT rules, never an older stored copy
         result.update(shown_question(result))

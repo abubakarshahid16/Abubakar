@@ -248,7 +248,7 @@ export interface PlainEntry {
 
 export type NewReviewPhase =
   | { kind: "idle" }
-  | { kind: "uploading"; percent: number }
+  | { kind: "uploading"; percent: number; preparing?: boolean }
   | { kind: "marking" }   // setting the role to contractor submittal
   | { kind: "waiting" }   // the document is still being read in
   | { kind: "starting" }  // asking for the review (from the pre-start step)

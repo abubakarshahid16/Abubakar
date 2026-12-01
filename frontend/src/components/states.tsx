@@ -91,6 +91,11 @@ const ERROR_TITLES: Record<string, string> = {
   model_unavailable: "The AI on this computer is not running",
   disk_full: "There is not enough disk space",
   no_searchable_content: "Nothing in this document is searchable",
+  upload_changed: "The file arrived changed",
+  upload_incomplete: "Part of the file has not arrived yet",
+  upload_busy: "This upload is already being finished",
+  reading_not_stoppable: "This document is not being read",
+  uploader_only: "Only the person who uploaded it can do this",
   internal: "Something went wrong",
 };
 

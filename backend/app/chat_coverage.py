@@ -71,9 +71,12 @@ def selected_block(selected) -> str:
         return ""
     lines = []
     for r in _rows(selected):
+        status = str(r["status"] or "")
         state = (
-            "still being read in: do not open it"
-            if _processing(str(r["status"] or ""))
+            "stopped: read it again first; do not open it"  # a person stopped its reading (#2052)
+            if status == "stopped"
+            else "still being read in: do not open it"
+            if _processing(status)
             else "ready"
         )
         pages = f"{r['page_count']} pages" if r.get("page_count") else "pages not known"

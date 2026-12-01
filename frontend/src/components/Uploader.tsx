@@ -15,28 +15,27 @@
  * file is chosen. The API refuses an upload with none, because a document no
  * discipline can see is invisible in every engineer's review and chat. With
  * sign-in off everyone reads everything, so nothing is asked.
+ *
+ * LARGE FILES (owner order of 2 Dec 2026). A file over 16 MB goes in parts (`chunkedUpload.ts`): real
+ * progress in MB, a Cancel button, a dropped part sent again, and after a reload the same file chosen
+ * again offers to continue where it stopped. Smaller files keep the one-request upload below.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, authorize, reportResponseStatus } from "../api/client";
+import { api } from "../api/client";
 import { roleSuggestionSwitch } from "../api/roleSuggestion";
-import { LinkButton } from "./kit/Kit";
+import { uploadsApi } from "../api/uploads";
+import { ChunkedUpload, forget, unfinished, type Remembered } from "./chunkedUpload";
+import { Button, LinkButton } from "./kit/Kit";
+import { LARGE_FILE_BYTES, cancelledWords, mb, uploadOne, type UploadState } from "./uploadOne";
+
+export { uploadOne, type UploadState } from "./uploadOne";
 
 type Picker =
   | { s: "loading" }
   | { s: "off" }
   | { s: "ready"; choices: string[]; chosen: string[] }
   | { s: "error" };
-
-export type UploadState =
-  | { phase: "uploading"; percent: number }
-  | {
-      phase: "done";
-      documentId: string;
-      duplicateOf: string | null;
-      awaitingGrant: boolean;
-    }
-  | { phase: "error"; code: string; message: string };
 
 export interface UploadItem {
   id: string;
@@ -45,71 +44,14 @@ export interface UploadItem {
   state: UploadState;
 }
 
-export function uploadOne(
-  file: File,
-  disciplines: string[],
-  onProgress: (percent: number) => void,
-  uploadedFrom?: string,
-): Promise<UploadState> {
-  return new Promise((resolve) => {
-    const form = new FormData();
-    form.append("file", file);
-    for (const name of disciplines) form.append("disciplines", name);
-    // Order 14 lane E: the page the file came in on, only when the suggested role is on (the caller decides).
-    if (uploadedFrom) form.append("uploaded_from", uploadedFrom);
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/documents");
-    // After open(), before send(): setRequestHeader throws outside that window.
-    // The token goes in the header and nowhere else - never on the URL, which
-    // is logged by every proxy and kept in browser history.
-    authorize((name, value) => xhr.setRequestHeader(name, value));
-
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onerror = () =>
-      resolve({
-        phase: "error",
-        code: "internal",
-        message: "Cannot reach the app's server. Ask whoever runs the app to check it, then try again.",
-      });
-    xhr.onload = () => {
-      let body: Record<string, unknown> = {};
-      try {
-        body = JSON.parse(xhr.responseText) as Record<string, unknown>;
-      } catch {
-        /* fall through to the generic error below */
-      }
-      if (xhr.status >= 200 && xhr.status < 300) {
-        const doc = body.document as { id: string } | undefined;
-        resolve({
-          phase: "done",
-          documentId: doc?.id ?? "",
-          duplicateOf: (body.duplicate_of as string | null) ?? null,
-          awaitingGrant: body.awaiting_grant === true,
-        });
-      } else {
-        // A 401 here signs the reader out exactly as it does on every other
-        // request (audit 2026-09-30) - the upload cannot succeed on a dead
-        // session, and "Upload failed" alone leaves them on a dead screen.
-        reportResponseStatus(xhr.status);
-        const detail = (body.detail ?? body) as { code?: string; message?: string };
-        resolve({
-          phase: "error",
-          code: detail?.code ?? "internal",
-          message: detail?.message ?? `Upload failed (HTTP ${xhr.status}).`,
-        });
-      }
-    };
-    xhr.send(form);
-  });
-}
-
 export function Uploader({ onUploaded }: { onUploaded: () => void }) {
   const [items, setItems] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const [picker, setPicker] = useState<Picker>({ s: "loading" });
   const inputRef = useRef<HTMLInputElement>(null);
+  /** The large uploads under way (for Cancel) and the files waiting for "Continue" or "Start again". */
+  const running = useRef(new Map<string, ChunkedUpload>());
+  const waiting = useRef(new Map<string, File>());
 
   useEffect(() => {
     let live = true;
@@ -146,6 +88,51 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
           },
     );
 
+  const setState = useCallback(
+    (id: string, state: UploadState) =>
+      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, state } : it))),
+    [],
+  );
+
+  const sendInParts = useCallback(
+    async (itemId: string, file: File, resume?: Remembered) => {
+      const from = (await roleSuggestionSwitch()).enabled ? "documents" : undefined;
+      const upload = new ChunkedUpload(file, { disciplines: chosen, ...(from ? { uploadedFrom: from } : {}) });
+      running.current.set(itemId, upload);
+      const state = await upload.run((s) => setState(itemId, s), resume);
+      running.current.delete(itemId);
+      setState(itemId, state);
+      onUploaded();
+    },
+    [chosen, onUploaded, setState],
+  );
+
+  const cancel = useCallback(
+    (itemId: string) => {
+      // The run itself ends in "cancelled" and says whether the server confirmed it. Once the file is being
+      // put together Cancel is not offered, and a late press changes nothing.
+      const upload = running.current.get(itemId);
+      if (upload) void upload.cancel();
+    },
+    [setState],
+  );
+
+  /** "Continue the upload where it stopped" (`fresh` false) or "Start again" (`fresh` true). */
+  const continueWaiting = useCallback(
+    (itemId: string, remembered: Remembered, fresh: boolean) => {
+      const file = waiting.current.get(itemId);
+      if (!file) return;
+      waiting.current.delete(itemId);
+      if (fresh) {
+        // The parts held for the earlier try are removed; the file goes again from the start.
+        forget(file);
+        void uploadsApi.cancel(remembered.id);
+      }
+      void sendInParts(itemId, file, fresh ? undefined : remembered);
+    },
+    [sendInParts],
+  );
+
   const start = useCallback(
     async (files: FileList | File[]) => {
       const list = Array.from(files);
@@ -168,6 +155,23 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
               it.id === item.id ? { ...it, state: { phase: "uploading", percent } } : it,
             ),
           );
+        if (list[i].size > LARGE_FILE_BYTES) {
+          // continued only for the same choice ticked now; otherwise it goes again from the start
+          const prior = await unfinished(list[i], { disciplines: chosen, ...(from ? { uploadedFrom: from } : {}) });
+          if (prior) {
+            // Chosen again after a reload or a dropped connection: the person decides.
+            waiting.current.set(item.id, list[i]);
+            setState(item.id, {
+              phase: "resumable",
+              remembered: prior.remembered,
+              receivedBytes: prior.receivedBytes,
+              totalBytes: list[i].size,
+            });
+            continue;
+          }
+          await sendInParts(item.id, list[i]);
+          continue;
+        }
         const state = from
           ? await uploadOne(list[i], chosen, progress, from)
           : await uploadOne(list[i], chosen, progress);
@@ -175,7 +179,7 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
         onUploaded();
       }
     },
-    [onUploaded, blocked, chosen],
+    [onUploaded, blocked, chosen, sendInParts, setState],
   );
 
   return (
@@ -276,8 +280,24 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
               <div className="flex items-center justify-between gap-3">
                 <span className="truncate text-slateish-300">{item.name}</span>
                 <span className="shrink-0 text-xs">
+                  {item.state.phase === "preparing" && (
+                    <span className="text-slateish-400">getting it ready {item.state.percent}%</span>
+                  )}
                   {item.state.phase === "uploading" && (
-                    <span className="text-slateish-400">{item.state.percent}%</span>
+                    <span className="text-slateish-400" data-testid="upload-amount">
+                      {item.state.totalBytes !== undefined && item.state.sentBytes !== undefined
+                        ? `${mb(item.state.sentBytes)} of ${mb(item.state.totalBytes)} (${item.state.percent}%)`
+                        : `${item.state.percent}%`}
+                    </span>
+                  )}
+                  {item.state.phase === "resumable" && (
+                    <span className="text-warn-500">stopped part way</span>
+                  )}
+                  {item.state.phase === "finishing" && (
+                    <span className="text-slateish-400">putting it together</span>
+                  )}
+                  {item.state.phase === "cancelled" && (
+                    <span className="text-slateish-400">cancelled</span>
                   )}
                   {item.state.phase === "done" && item.state.awaitingGrant && (
                     <span className="text-warn-500">waiting for an administrator to check it</span>
@@ -294,11 +314,11 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
                 </span>
               </div>
 
-              {item.state.phase === "uploading" && (
+              {(item.state.phase === "uploading" || item.state.phase === "preparing") && (
                 <div
                   className="mt-2 h-1 w-full overflow-hidden rounded bg-ink-700"
                   role="progressbar"
-                  aria-label={`Uploading ${item.name}`}
+                  aria-label={item.state.phase === "preparing" ? `Getting ${item.name} ready` : `Uploading ${item.name}`}
                   aria-valuenow={item.state.percent}
                   aria-valuemin={0}
                   aria-valuemax={100}
@@ -308,6 +328,58 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
                     style={{ width: `${item.state.percent}%` }}
                   />
                 </div>
+              )}
+              {item.state.phase === "uploading" && item.state.retrying && (
+                <p className="mt-1 text-xs text-warn-500" role="status">
+                  The connection dropped. Trying again.
+                </p>
+              )}
+              {running.current.get(item.id)?.canCancel
+                && (item.state.phase === "uploading" || item.state.phase === "preparing") && (
+                <div className="mt-1">
+                  <LinkButton size="xs" tone="danger" onClick={() => cancel(item.id)}>
+                    Cancel
+                  </LinkButton>
+                </div>
+              )}
+              {item.state.phase === "resumable" && (
+                <div className="mt-1 text-xs text-slateish-400" data-testid="upload-resume">
+                  <p>
+                    {mb(item.state.receivedBytes)} of {mb(item.state.totalBytes)} arrived before it stopped.
+                  </p>
+                  {item.state.remembered.disciplines.length > 0 && (
+                    <p data-testid="upload-resume-visible">
+                      It will be visible to: {item.state.remembered.disciplines.join(", ")}.
+                    </p>
+                  )}
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        if (item.state.phase === "resumable") continueWaiting(item.id, item.state.remembered, false);
+                      }}
+                    >
+                      Continue the upload where it stopped
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        if (item.state.phase === "resumable") continueWaiting(item.id, item.state.remembered, true);
+                      }}
+                    >
+                      Start again
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {item.state.phase === "finishing" && (
+                <p className="mt-1 text-xs text-slateish-400" role="status">
+                  All of it arrived. The file is being put together and checked.
+                </p>
+              )}
+              {item.state.phase === "cancelled" && (
+                <p className="mt-1 text-xs text-slateish-400">{cancelledWords(item.state.cleared)}</p>
               )}
               {item.state.phase === "error" && (
                 <p className="mt-1 text-xs text-slateish-400">{item.state.message}</p>

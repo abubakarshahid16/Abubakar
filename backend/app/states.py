@@ -48,6 +48,17 @@ STORED_NOT_INDEXED = "stored_not_indexed"
 #: same reason as above: nothing failed, and indexing the whole file again would answer every question twice.
 SPLIT_INTO_PARTS = "split_into_parts"
 
+#: A person stopped the reading (owner order of 2 Dec 2026: "Stop reading this document"). The file stays
+#: stored with every page already read; nothing more happens until someone asks to read it again, which goes
+#: back to EXTRACTING - the universal resume point - so extraction continues from its last checkpoint (every
+#: `page_batch_size` pages) and unchanged chunks are not rebuilt. TERMINAL, so the worker never picks it up,
+#: and NOT answerable: a half-read document does not answer questions as if it were whole.
+STOPPED = "stopped"
+
+#: The states in which a document is still being read, so a person may stop it. `partially_searchable` is
+#: one: a scanned document spends most of its reading there (recognition, then vectors).
+STOPPABLE_STATES = frozenset({QUEUED, EXTRACTING, CHUNKING, INDEXING_KEYWORD, PARTIALLY_SEARCHABLE})
+
 ALL_STATES = (
     QUEUED,
     EXTRACTING,
@@ -57,13 +68,14 @@ ALL_STATES = (
     READY,
     NO_SEARCHABLE_CONTENT,
     STORED_NOT_INDEXED,
+    STOPPED,
     SPLIT_INTO_PARTS,
     FAILED,
 )
 
 #: States from which no further work happens.
 TERMINAL_STATES = frozenset(
-    {READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, SPLIT_INTO_PARTS, FAILED}
+    {READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, SPLIT_INTO_PARTS, STOPPED, FAILED}
 )
 
 #: States in which the document can already answer questions.
@@ -107,10 +119,10 @@ def searchable_scope(allowed_document_ids: frozenset[str]) -> frozenset[str]:
 #: A document is only "ready" when embedding has finished. Anything earlier
 #: that can answer is "partially searchable" - never labelled ready.
 LEGAL_TRANSITIONS: dict[str, frozenset[str]] = {
-    QUEUED: frozenset({EXTRACTING, FAILED}),
-    EXTRACTING: frozenset({EXTRACTING, CHUNKING, FAILED}),
-    CHUNKING: frozenset({INDEXING_KEYWORD, FAILED}),
-    INDEXING_KEYWORD: frozenset({PARTIALLY_SEARCHABLE, NO_SEARCHABLE_CONTENT, FAILED}),
+    QUEUED: frozenset({EXTRACTING, STOPPED, FAILED}),
+    EXTRACTING: frozenset({EXTRACTING, CHUNKING, STOPPED, FAILED}),
+    CHUNKING: frozenset({INDEXING_KEYWORD, STOPPED, FAILED}),
+    INDEXING_KEYWORD: frozenset({PARTIALLY_SEARCHABLE, NO_SEARCHABLE_CONTENT, STOPPED, FAILED}),
     # embedding runs in the background from here; the document stays
     # answerable throughout and only then becomes ready
     # CHUNKING is legal from here for the same reason it is legal from READY:
@@ -122,7 +134,7 @@ LEGAL_TRANSITIONS: dict[str, frozenset[str]] = {
     # "cannot go from 'partially_searchable' to 'chunking'", which only a run
     # from a clean clone surfaced.
     PARTIALLY_SEARCHABLE: frozenset(
-        {PARTIALLY_SEARCHABLE, CHUNKING, READY, NO_SEARCHABLE_CONTENT, FAILED}
+        {PARTIALLY_SEARCHABLE, CHUNKING, READY, NO_SEARCHABLE_CONTENT, STOPPED, FAILED}
     ),
     READY: frozenset({CHUNKING, FAILED}),   # re-ingest on a new revision
     NO_SEARCHABLE_CONTENT: frozenset({CHUNKING, EXTRACTING, FAILED}),
@@ -131,13 +143,17 @@ LEGAL_TRANSITIONS: dict[str, frozenset[str]] = {
     # workbook is never processed. A document arrives here only by being one,
     # never by failing at something.
     STORED_NOT_INDEXED: frozenset(),
+    # Read again: back to the resume point. Nothing else leaves it.
+    STOPPED: frozenset({EXTRACTING}),
     SPLIT_INTO_PARTS: frozenset(),
     FAILED: frozenset({QUEUED, EXTRACTING, CHUNKING, FAILED}),
 }
 # WP008: a merged PDF is split from wherever it stands: at its first pass (automatic), or once read in, when a
 # person accepts the offer to split it. Its chunks and pages stay; the terminal state takes it out of search.
+# A STOPPED document is never split: a person stopped its reading, and "Read this document again" is its only
+# way on (owner order of 2 Dec 2026; #2052 F2).
 for _state, _next in LEGAL_TRANSITIONS.items():
-    if _state not in (STORED_NOT_INDEXED, SPLIT_INTO_PARTS):
+    if _state not in (STORED_NOT_INDEXED, SPLIT_INTO_PARTS, STOPPED):
         LEGAL_TRANSITIONS[_state] = _next | {SPLIT_INTO_PARTS}
 
 
@@ -174,6 +190,8 @@ def label(state: str, embedded: int, total: int) -> str:
         # Says what it IS and what it is NOT, because the reader's next
         # question is "why does searching not find it".
         return "stored - not searchable"
+    if state == STOPPED:
+        return "stopped - not searchable"
     if state == SPLIT_INTO_PARTS:
         return "split into parts"
     if state == PARTIALLY_SEARCHABLE:

@@ -236,6 +236,8 @@ export function notReadWhy(a: QueryAttachment): string | null {
   const name = a.filename.toLowerCase();
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : "";
   if (a.document_id && a.parse_status === "ready") return null;
+  // a person stopped its reading (Documents page): said plainly, never "not read yet"
+  if (a.document_id && a.parse_status === "stopped") return "this attachment was stopped before it was fully read";
   if (/^(xlsm|xltm|docm|dotm|pptm|potm|ppsm|xlam|ppam)$/.test(ext) || /macroenabled/i.test(a.media_type ?? "")) return "macro file, not opened";
   if ((a.media_type ?? "").startsWith("image/") || /^(png|jpe?g|gif|bmp|tiff?|webp|heic)$/.test(ext)) return "picture, not read";
   if (ext === "docx") {

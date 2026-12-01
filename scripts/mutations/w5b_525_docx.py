@@ -44,8 +44,9 @@ MUTATIONS: tuple[Mutation, ...] = (
     # Re-anchored 2026-11-01 (#525 slice 2): the check moved into `upload._refuse_unread_office`.
     _m(4111, "a PowerPoint file is not refused clearly", U, '    if office == "pptx":\n',
        "    if False:\n", "other_office_formats"),
-    _m(4112, "an old Office file is not refused clearly", U, "                if block.startswith(OLE_MAGIC):\n",
-       "                if False:\n", "old_office_file"),
+    # Re-anchored 2026-12-02 (owner order, large uploads): the first-bytes check moved into `upload.check_opening`.
+    _m(4112, "an old Office file is not refused clearly", U, "    if block.startswith(OLE_MAGIC):\n",
+       "    if False:\n", "old_office_file"),
     _m(4113, "search drops the locator", "search.py",
        '                locator=row["locator"] if "locator" in row.keys() else None,\n',
        "                locator=None,\n", "table_cell"),

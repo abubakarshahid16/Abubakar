@@ -17,6 +17,8 @@ _ACCESS = APP / "access.py"
 _MAIN = APP / "main.py"
 _T = "tests/test_w1_crs_draft_and_upload_discipline.py"
 _UPLOADER = FRONTEND_SRC / "components" / "Uploader.tsx"
+#: The one-file upload, moved out of Uploader.tsx so the first screen does not carry the large-upload code (#2052).
+_UPLOAD_ONE = FRONTEND_SRC / "components" / "uploadOne.ts"
 _CLIENT = FRONTEND_SRC / "api" / "client.ts"
 _ADMIN = FRONTEND_SRC / "views" / "AdminView.tsx"
 _T_UPLOADER = "src/components/Uploader.disciplines.test.tsx"
@@ -49,10 +51,10 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         id="M2408", phase=2406,
         description="the chosen disciplines are never granted",
+        # Re-anchored 2 Dec 2026 (#2052 review A F1): the grants are written by `upload.ingest` with the row.
         path=APP / "api/documents.py",
-        anchor="        access.grant_uploaded_document_to_disciplines(\n"
-               "            row[\"id\"], discipline_roles, scope.user_id)",
-        replacement="        pass",
+        anchor="    return upload_mod.UploadGrants(admin_role, discipline_roles, scope.user_id)",
+        replacement="    return upload_mod.UploadGrants(admin_role, [], scope.user_id)",
         target=_T, keyword="chosen_discipline or any_discipline",
     ),
     Mutation(
@@ -67,7 +69,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         id="M2410", phase=2410, runner="vitest",
         description="the upload form sends no discipline with the file",
-        path=_UPLOADER,
+        path=_UPLOAD_ONE,
         anchor='    for (const name of disciplines) form.append("disciplines", name);\n',
         replacement="",
         target=_T_UPLOADER, keyword="sends the default discipline with the file",

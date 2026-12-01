@@ -551,6 +551,7 @@ const STATUS_WORDS: Record<string, string> = {
   queued: "Waiting to be read", extracting: "Being read", chunking: "Being read", indexing_keyword: "Being read",
   partially_searchable: "Partly ready: some search still running", ready: "Ready", no_searchable_content: "No text could be read",
   failed: "Reading stopped with an error", split_into_parts: "Split into separate documents",
+  stopped: "Reading stopped by a person",
 };
 
 function ProcessingTab({ standard }: { standard: StandardSummary }) {

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from . import acronyms as acronyms_mod
 from . import claude_auto_approve
 from . import doc_router, document_kind, errors, intake, job_queue, page_ledger, sheet_chunks, states, startup_repairs
-from . import intake_blocks, merged_split, picture_stage
+from . import intake_blocks, merged_split, picture_stage, reading_control
 from .chunker import chunk_document
 from . import reading_state, telemetry
 from .config import settings
@@ -305,11 +305,14 @@ class IngestionWorker(ReviewDrain):
             # WP008: a merged file whose offer to split a person accepted, whatever its state (a failed split
             # waits for its retry above; with the switch off nothing is taken)
             (
-                "d.status != :failed AND :split_on = 1 AND EXISTS (SELECT 1 FROM merged_pdf_plans m"
+                # a STOPPED document is never split: a person stopped its reading (#2052 F2)
+                "d.status != :failed AND d.status != :stopped AND :split_on = 1"
+                " AND EXISTS (SELECT 1 FROM merged_pdf_plans m"
                 " WHERE m.document_id = d.id AND m.outcome = 'merged' AND m.finished_at IS NULL"
                 " AND m.error IS NULL AND m.accepted_at IS NOT NULL)",
                 {
                     "failed": states.FAILED,
+                    "stopped": states.STOPPED,
                     "split_on": int(settings.merged_pdf_split_enabled),
                 },
             ),
@@ -384,9 +387,18 @@ class IngestionWorker(ReviewDrain):
         return bool(result["split"]["merged"] and self._stop.is_set())
 
     def _release(self, doc_id: str) -> None:
-        """Give up this worker's claim. Never touches another worker's."""
+        """Give up this worker's claim. Never touches another worker's.
+
+        A stop a person asked for while this worker held the document is written here, in the SAME
+        transaction as the release (`reading_control`): the request either finds the claim still held (and
+        leaves the stop to this) or finds it released (and stops the document itself). Never both, never
+        neither."""
         conn = connect()
         with conn:
+            held = conn.execute("SELECT 1 FROM documents WHERE id = ? AND claimed_by = ?",
+                                (doc_id, self.worker_id)).fetchone()
+            if held is not None and not reading_control.apply(conn, doc_id):
+                reading_control.clear_request(conn, doc_id)
             conn.execute(
                 "UPDATE documents SET claimed_by = NULL, claimed_at = NULL"
                 " WHERE id = ? AND claimed_by = ?", (doc_id, self.worker_id))
@@ -519,6 +531,15 @@ class IngestionWorker(ReviewDrain):
                 else:
                     seen.add(signature)
 
+                # "Stop reading this document" (owner order of 2 Dec 2026): honoured at the top of every pass,
+                # so the reading stops after the stage that was running (a page batch at most for extraction).
+                if status in states.STOPPABLE_STATES and row["stop_requested_at"] is not None:
+                    with conn:
+                        stopped = reading_control.apply(conn, doc_id)
+                    if stopped:
+                        result["stages"].append(states.STOPPED)
+                        return result
+
                 # A status this build does not know (written by an earlier
                 # build) restarts from extraction. Extraction is resumable, so
                 # nothing already done is recomputed.
@@ -533,7 +554,7 @@ class IngestionWorker(ReviewDrain):
 
                 # WP008: a new PDF is checked first; a split decided (automatic, or an offer a person accepted) is
                 # carried out from whatever state the merged file is in
-                if merged_split.wanted(row):
+                if status != states.STOPPED and merged_split.wanted(row):
                     if self._split(doc_id, result):
                         return result
                     continue
@@ -742,7 +763,7 @@ class IngestionWorker(ReviewDrain):
         # where per-batch samples give a median that survives a throttle.
         batch_timer = time.time()
         for start in range(0, len(rows), batch):
-            if self._stop.is_set():
+            if self._stop.is_set() or reading_control.requested(conn, doc_id):
                 break
             window = rows[start:start + batch]
             # B6B E1: heading + body, never the body cut for the heading -

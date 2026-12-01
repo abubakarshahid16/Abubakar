@@ -24,6 +24,7 @@ type Props = {
 const STATUS_WORDS: Record<string, string> = {
   ready: "ready", needs_ocr: "waiting to be read", failed: "failed", no_searchable_content: "no readable text", queued: "waiting",
   extracting: "being read", chunking: "being split", embedding: "being indexed", indexing_keyword: "being indexed",
+  stopped: "reading stopped",
   split_into_parts: "split into separate documents",
 };
 

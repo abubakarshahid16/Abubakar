@@ -218,7 +218,10 @@ def _reading_predicate(alias: str = "d") -> str:
     (`_paper_read_sql`) and for the words a parked run shows (`paper_still_being_read`)."""
     from . import states
 
-    settled = ", ".join(f"'{s}'" for s in sorted(states.TERMINAL_STATES | {states.PARTIALLY_SEARCHABLE}))
+    # STOPPED is terminal for the upload lane but NOT read: a person stopped its reading, so a review waits for
+    # "Read this document again" and never starts on a half-read paper (owner order of 2 Dec 2026).
+    settled = ", ".join(f"'{s}'" for s in sorted((states.TERMINAL_STATES - {states.STOPPED})
+                                                   | {states.PARTIALLY_SEARCHABLE}))
     return (f"({alias}.status NOT IN ({settled}) OR ({alias}.status = '{states.PARTIALLY_SEARCHABLE}'"
             f" AND ({alias}.embedded_count < {alias}.chunk_count OR {alias}.indexed_at IS NULL)))")
 
@@ -231,6 +234,15 @@ def _paper_read_sql() -> str:
 
 
 WAITING_FOR_PAPER_WORDS = "waiting: its paper is still being read"
+WAITING_FOR_STOPPED_PAPER_WORDS = "waiting: the reading of its paper was stopped; read it again to go on"
+
+
+def paper_stopped(conn, document_id: str) -> bool:
+    """True when a person stopped the reading of this paper (`states.STOPPED`)."""
+    from . import states
+
+    row = conn.execute("SELECT status FROM documents WHERE id = ?", (document_id,)).fetchone()
+    return row is not None and row["status"] == states.STOPPED
 
 
 def paper_still_being_read(conn, document_id: str) -> bool:

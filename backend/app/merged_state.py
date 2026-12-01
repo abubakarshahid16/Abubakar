@@ -130,10 +130,15 @@ def rule_book(conn, document_id: str) -> bool:
     return row is not None and library.is_rule_book(dict(row))
 
 
+#: Why a stopped document is not split (#2052): its reading was stopped on purpose.
+STOPPED_NOT_SPLIT = "reading of this document was stopped; read it again first, then split it"
+
+
 def offer_shown(plan, row, conn=None) -> bool:
     """A person is offered to split this file (the card's button), or told why a split of it stopped. Never a rule
     book (`rule_book`): its plan is kept, and no button is shown."""
-    if plan is None or row is None or row["status"] == "split_into_parts":
+    # "stopped": a person stopped its reading; "Read this document again" comes first (#2052)
+    if plan is None or row is None or row["status"] in ("split_into_parts", "stopped"):
         return False
     if conn is not None and rule_book(conn, row["id"]):
         return False
@@ -174,6 +179,8 @@ def accept(conn, document_id: str, user_id: str | None) -> int:
         )
     if rule_book(conn, document_id):
         raise LookupError(RULE_BOOK_KEPT)
+    if row is not None and row["status"] == "stopped":
+        raise LookupError(STOPPED_NOT_SPLIT)
     if not offer_shown(plan, row, conn):
         raise LookupError("this file holds no offer to split")
     with conn:

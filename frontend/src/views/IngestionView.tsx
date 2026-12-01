@@ -46,7 +46,7 @@ const PIPELINE: DocStatus[] = [
   "ready",
 ];
 
-const OFF_TRACK: DocStatus[] = ["failed", "no_searchable_content"];
+const OFF_TRACK: DocStatus[] = ["failed", "no_searchable_content", "stopped"];
 
 function reached(doc: DocumentRecord, stage: DocStatus): boolean {
   if (OFF_TRACK.includes(doc.status)) return false;

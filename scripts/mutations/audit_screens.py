@@ -22,6 +22,8 @@ _CLIENT = FRONTEND_SRC / "api" / "client.ts"
 _CORE = FRONTEND_SRC / "api" / "core.ts"
 _REVIEW = FRONTEND_SRC / "api" / "review.ts"
 _UPLOADER = FRONTEND_SRC / "components" / "Uploader.tsx"
+#: The one-file upload, moved out of Uploader.tsx so the first screen does not carry the large-upload code (#2052).
+_UPLOAD_ONE = FRONTEND_SRC / "components" / "uploadOne.ts"
 
 _T_ROUTING = "src/routing.test.ts"
 _T_STD = "src/views/StandardsView.test.tsx"
@@ -145,7 +147,7 @@ MUTATIONS: tuple[Mutation, ...] = (
              tags=("auth",)),
     Mutation(id="M1518", phase=1518, runner="vitest",
              description="a 401 on the upload leaves the dead token in place",
-             path=_UPLOADER,
+             path=_UPLOAD_ONE,
              anchor="        reportResponseStatus(xhr.status);\n",
              replacement="",
              target=_T_UPLOADER, keyword="a 401 on the upload",

@@ -18,7 +18,7 @@ const me = vi.fn();
 const setRoleBulk = vi.fn();
 const uploadDisciplines = vi.fn();
 const documentRead = vi.fn();
-vi.mock("../../../Uploader", () => ({ uploadOne: (...a: unknown[]) => uploadOne(...a) }));
+vi.mock("../../../uploadOne", () => ({ uploadOne: (...a: unknown[]) => uploadOne(...a) }));
 vi.mock("../../../../api/client", () => ({
   api: {
     uploadDisciplines: (...a: unknown[]) => uploadDisciplines(...a),
@@ -61,6 +61,18 @@ describe("Upload missing standards (T1)", () => {
     expect(await screen.findByText(READ_IN_READY_MESSAGE)).toBeInTheDocument();
     expect(uploadOne).toHaveBeenCalledWith(expect.any(File), ["Mechanical"], expect.any(Function));
     expect(setRoleBulk).toHaveBeenCalledWith({ document_ids: ["doc-new"], document_role: "COMPANY_STANDARD" });
+  });
+
+  it("says while a large file is being got ready, then while it uploads", async () => {
+    let finish: (v: unknown) => void = () => {};
+    uploadOne.mockImplementation((_f: File, _d: string[], onProgress: (p: number, preparing?: boolean) => void) => {
+      onProgress(40, true);
+      return new Promise((r) => { finish = r; });
+    });
+    show();
+    await userEvent.upload(screen.getByLabelText("File for API 610"), pdf());
+    expect(await screen.findByText("Getting ready… 40%")).toBeInTheDocument();
+    finish({ phase: "error", code: "cancelled", message: "Upload cancelled. Nothing was kept." });
   });
 
   it("anyone else's upload is not marked, and the screen says it waits for an administrator (#620)", async () => {
