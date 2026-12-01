@@ -37,7 +37,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers
 from . import chat_db_tools, chat_records
-from . import chat_comparison
+from . import chat_comparison, chat_documents_compare
 from . import family_search
 from . import chat_model
 from . import chat_presentation
@@ -637,6 +637,8 @@ _PAYLOAD_KEYS = (
     "coverage", "summary_coverage", "evidence_removed",
     # several selected papers (note A, 25 Nov 2026): reopened without them, "read 8 of 10" and the Review offer would vanish
     "paper_coverage", "review_offer",
+    # a comparison of picked papers (package 009): reopened without it, the values table and what was read would vanish
+    "document_comparison",
     # The same reason, three more times. Reopened without `corpus`, a two-part reply
     # would lose its database half; without `counts_bounded`, a re-bounded
     # count would lose the note that says it was; without `truncated`, a cut-off
@@ -673,7 +675,7 @@ _PAYLOAD_KEYS = (
 #: shape for a fresh answer and a reopened one.
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
-           "requested_provider", "provider_note", "paper_coverage", "review_offer")
+           "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison")
 
 
 def _payload(result: dict) -> dict:
@@ -923,6 +925,13 @@ def ask(
             original, summary_ids, allowed_document_ids=retrieval_allowed,
             model=model,
             explicit_document_selection=bool(document_ids or selected_document))
+    if (collection_result is None and explain_of is None and document_ids
+            and chat_documents_compare.asks(original, len(document_ids))):
+        # two to twenty PICKED papers and "compare": one structured comparison (values by code, quoted points checked on their
+        # pages; package 009). The caller's whole permission is passed, so a picked paper they may not read stops it (rule 5).
+        collection_result = chat_documents_compare.compare(
+            original, frozenset(document_ids), allowed_document_ids=allowed_document_ids, model=model)
+        route_kind = intent_mod.DOCUMENT
     if collection_result is None and explain_of is None and not document_ids and document_id is None:  # the app's own records, by code; never over picked papers
         collection_result = chat_records.result(original, allowed=allowed_document_ids, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records)  # fmt: skip
 
@@ -1156,7 +1165,7 @@ def ask(
         # THE CHAT NEVER RECORDS A VERDICT: a compliance question is answered
         # from the evidence and ends with the engineer notice.
         result["notices"] = [*(result.get("notices") or []), intent_mod.ENGINEER_NOTICE]
-    if document_ids and "paper_coverage" not in result:
+    if document_ids and "paper_coverage" not in result and "document_comparison" not in result:
         # several selected papers, on either engine: the line "read 8 of 10; 2 still processing" by code (note A, 25 Nov)
         from . import chat_coverage
 

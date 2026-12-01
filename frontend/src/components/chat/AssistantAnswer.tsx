@@ -21,6 +21,7 @@ import { AnswerActions, RewriteChips, SuggestionChips } from "./AnswerActions";
 import { AnswerCard, viewFromMessage, type UpgradeFailure } from "./AnswerCard";
 import { DraftCommentCard, type FileResult, type UndoResult } from "./DraftCommentCard";
 import { Markdown } from "./Markdown";
+import { DocumentComparison } from "./DocumentComparison";
 import { ProviderNotice, providerNoteFor } from "./ProviderNotice";
 import { ProgressSteps, UsedLine } from "./UsedLine";
 import { WebConsent, WebSources } from "./WebAnswer";
@@ -194,6 +195,7 @@ export function AssistantAnswer({
       {!withheld && (type === "general" || type === "cancelled") && (
         <div className="mt-2"><ProviderNotice note={providerNoteFor(view)} /></div>
       )}
+      {!withheld && m.document_comparison ? <DocumentComparison comparison={m.document_comparison} /> : null}
       {!withheld && <Notices notices={m.notices ?? []} />}
       {!withheld && <ReviewOffer offer={m.review_offer ?? []} />}
       {answered && (

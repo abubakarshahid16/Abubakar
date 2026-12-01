@@ -3583,6 +3583,9 @@ class ChatPresentation(BaseModel):
         "still processing, which were not opened, and the sentence, by code (`chat_coverage`)")
     review_offer: list[dict] = Field(
         [], description="'review / check these': the selected papers to start the real Review on (the comment sheet)")
+    document_comparison: dict | None = Field(
+        None, description="two to twenty picked papers compared (package 009, `chat_documents_compare`): what was read of each, "
+        "the values printed in two or more of them compared by code, revisions, and the counts of checked and removed points")
     model: str | None = None
     provider: str | None = None
     requested_provider: str | None = Field(

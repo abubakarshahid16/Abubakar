@@ -1205,6 +1205,8 @@ def map_reduce(
     final_token_cap: int = COLLECTION_PROMPT_TOKEN_CAP,
     on_progress=None,
     cancelled=None,
+    batch_size: int = COLLECTION_BATCH_SIZE,
+    prompt_token_cap: int = COLLECTION_PROMPT_TOKEN_CAP,
 ) -> Summary:
     """Summarise per document, then consolidate. One generation per document
     plus one, instead of one generation over everything.
@@ -1235,6 +1237,7 @@ def map_reduce(
             question, sources, ledger, generate, target_words=target_words,
             final_token_cap=final_token_cap,
             on_progress=on_progress, cancelled=cancelled,
+            batch_size=batch_size, prompt_token_cap=prompt_token_cap,
         )
     groups = group_by_document(sources)
 
@@ -1335,8 +1338,13 @@ def _exhaustive_map_reduce(
     final_token_cap: int,
     on_progress=None,
     cancelled=None,
+    batch_size: int = COLLECTION_BATCH_SIZE,
+    prompt_token_cap: int = COLLECTION_PROMPT_TOKEN_CAP,
 ) -> Summary:
     """Read all supplied passages in bounded calls, then reduce by document.
+
+    `batch_size` and `prompt_token_cap` are the small local model's (four passages, 2,500 tokens) unless the caller's writer reads
+    more at once (Claude: `analysis.CLAUDE_COLLECTION_BATCH`); every other rule is the same for both.
 
     This is map_reduce's exhaustive mode. No supplied item is silently skipped: a failed map,
     trimmed source, or failed reduction refuses the whole collection result.
@@ -1374,7 +1382,7 @@ def _exhaustive_map_reduce(
             system=(final_system if final else system_override or
                     (COLLECTION_REDUCE_SYSTEM_PROMPT if stage == "collection_reduce"
                      else COLLECTION_INTERMEDIATE_SYSTEM_PROMPT)),
-            token_cap=(final_token_cap if final else COLLECTION_PROMPT_TOKEN_CAP),
+            token_cap=(final_token_cap if final else prompt_token_cap),
             stage=stage, document=document,
         )
         if result.evidence_removed:
@@ -1405,7 +1413,7 @@ def _exhaustive_map_reduce(
                                 else COLLECTION_RETRY_SYSTEM_PROMPT)
             result = _summarise_sources(
                 retry_question, items, generate, system=retry_system,
-                token_cap=COLLECTION_PROMPT_TOKEN_CAP,
+                token_cap=prompt_token_cap,
                 stage="collection_final_retry" if final else stage,
                 document=document,
             )
@@ -1416,9 +1424,9 @@ def _exhaustive_map_reduce(
         return result
 
     def reduce_tree(items: list[dict], *, document: str | None) -> list[dict] | Summary:
-        while len(items) > COLLECTION_BATCH_SIZE:
+        while len(items) > batch_size:
             next_level: list[dict] = []
-            for batch in _collection_batches(items):
+            for batch in _collection_batches(items, batch_size=batch_size):
                 if len(batch) == 1:
                     next_level.extend(batch)
                     continue
@@ -1461,7 +1469,7 @@ def _exhaustive_map_reduce(
     for items in groups.values():
         filename = str(items[0].get("filename") or "(unnamed document)")
         lines: list[dict] = []
-        for batch in _collection_batches(items):
+        for batch in _collection_batches(items, batch_size=batch_size):
             if len(batch) == 1:
                 lines.extend(batch)
                 continue

@@ -233,6 +233,10 @@ def used_line(result: dict) -> str:
     route = result.get("route")
     took = _seconds(result.get("seconds"))
     tail = f" · {took}" if took else ""
+    if result.get("document_comparison"):
+        compared = result["document_comparison"]
+        n = sum(1 for d in compared.get("documents") or [] if d.get("status") == "compared")
+        return f"Compared {n} selected documents · {len(compared.get('values') or [])} values compared by code" + tail
     if result.get("summary_coverage"):
         coverage = result["summary_coverage"]
         processed = coverage.get("processed", 0)
