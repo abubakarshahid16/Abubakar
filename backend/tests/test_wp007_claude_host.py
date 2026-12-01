@@ -462,3 +462,15 @@ def test_both_feature_switches_are_on_by_default_after_the_owner_authorization()
     fields = SettingsExt.model_fields
     assert fields["technical_query_mcp_enabled"].default is True
     assert fields["chat_mcp_enabled"].default is True
+
+
+def test_the_connected_app_offers_claude_in_chat_but_never_preselects_it(
+    lane, monkeypatch
+):
+    """Rule 1: sending chosen papers to Claude is the reader's own choice; the picker opens on the local model."""
+    monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: lane)
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    host_queue.touch_alive(lane)
+    menu = chat_model.available_models()
+    claude = next(m for m in menu["models"] if m["id"] == chat_model.CLAUDE)
+    assert claude["available"] is True and menu["default"] == chat_model.LOCAL

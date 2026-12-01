@@ -695,3 +695,26 @@ def test_completed_chat_summary_reopens_with_coverage_and_obeys_revoked_access(m
     revoked = chat.get_messages(convo["id"], allowed_document_ids=frozenset({"one"}))[-1]
     assert revoked["payload"] == {"withheld": True}
 
+
+
+def test_stop_during_a_summary_says_the_reader_stopped_it_never_that_the_model_returned_nothing():
+    """Package 007: Stop pressed while a stage waits (the connected Claude app returns nothing on a cancel)."""
+    from app import chat_stream
+
+    for n in range(2):
+        put_document(f"s{n}", ["Inspection is scheduled.", "Inspection is scheduled for the next visit."])
+    ids = frozenset({"s0", "s1"})
+    turn = chat_stream.open_turn(owner=None, conversation_id="invented-conversation")
+    token = chat_stream.bind(turn)
+
+    def stopped_reader(system: str, prompt: str) -> synthesis.Generation:
+        turn.cancel.set()  # the reader pressed Stop while this stage waited
+        return synthesis.Generation("", truncated=False)
+
+    try:
+        result = analysis.collection_summary("Summarize these documents", ids, allowed_document_ids=ids,
+                                             generate=stopped_reader)  # fmt: skip
+    finally:
+        chat_stream.unbind(token)
+    assert result["answer_type"] == "cancelled"
+    assert result["reason"] == "the reader stopped the summary" and not result.get("answer")

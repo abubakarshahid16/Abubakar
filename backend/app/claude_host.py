@@ -16,7 +16,8 @@ is switched on (`AIM_MCP_HOST_ENABLED`) and a Claude app is connected.
 
 A request file holds the prompt (it may hold document text): it is removed as soon as the request is answered, failed or timed
 out, and the MCP server removes a task whose deadline passed without handing it over. Nothing here logs document text: the usage
-line (`logs/mcp-usage.jsonl`) holds the step, counts, seconds and the model's name only.
+line (`logs/mcp-usage.jsonl`) holds the step, counts, seconds, the model's name and the ids and file hashes of the documents
+carried, never a title or text.
 """
 
 from __future__ import annotations
@@ -117,7 +118,8 @@ def _png(image: rp.PageImage) -> bytes:
 
 
 def _usage(row: dict) -> None:
-    """One line per request: step, counts, seconds, model, outcome. Never text, never a document name."""
+    """One line when a request is handed over and one for its outcome: step, counts, seconds, model, the carried documents' ids and
+    file hashes. Never text, never a document name."""
     try:
         path = Path(settings.data_dir) / "logs" / "mcp-usage.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -175,6 +177,10 @@ class HostProvider(rp.ClaudeProvider):
         claude_spend._refuse_unapproved(
             [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
         )
+        from . import claude_approved
+
+        # the audit line names what this request carries: document ids and file hashes, never a title (as the API lane's ledger)
+        row["documents"] = claude_approved.carried_hashes()
         sweep_stale(
             self.root
         )  # a request left by a stopped app process is removed, never handed over later
@@ -214,6 +220,7 @@ class HostProvider(rp.ClaudeProvider):
                 "claude_mcp: a picture of this request is too large to hand over"
             ) from exc
         try:
+            _usage({**row, "code": "sent"})  # the record is written before the material is handed over
             host_queue._write_atomic(request, {
                 "id": rid, "run_id": "", "lane": LANE, "feature": self.feature, "deadline": deadline, "step": step,
                 "instructions": system, "material": material, "question": ASK, "max_tokens": int(packet.num_predict),

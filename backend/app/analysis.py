@@ -783,7 +783,7 @@ def collection_generate(system: str, prompt: str, *, target_words: int) -> synth
 def collection_claude_generate(
     system: str, prompt: str, *, target_words: int,
 ) -> synthesis.Generation:
-    """Use the existing metered Claude provider for one bounded summary stage."""
+    """One bounded summary stage on Claude: the connected Claude app (MCP, nothing metered) or the metered API provider."""
     from . import chat_model, chat_stream, reasoning_provider
 
     provider = chat_model.provider(chat_model.CLAUDE)
@@ -1003,8 +1003,9 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             result["cost_usd"] = cost
         return result
     if summary.refusal:
-        return {**refused(summary.refusal, provider=actual_provider),
-                "answer_type": "cancelled" if chat_stream.cancelled() else "insufficient_evidence"}
+        if chat_stream.cancelled():  # the reader pressed Stop: say so, never "the model returned nothing usable"
+            return {**refused("the reader stopped the summary", provider=actual_provider), "answer_type": "cancelled"}
+        return {**refused(summary.refusal, provider=actual_provider), "answer_type": "insufficient_evidence"}
     # Completion of all map/reduce stages means all selected documents entered
     # the run; it does not imply they survived into the final cited prose.
     boundary["processed"] = len(selected)

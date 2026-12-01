@@ -239,7 +239,8 @@ contractor copy issued only after that sign-off. Until then every file is the te
    organization's information-security policy. Every restriction stays: the register is blocked on every route; document-level
    access is enforced (a document the person may not read never goes, counted never named); nothing unauthorized or restricted
    is sent; no paid API use or extra paid usage (this lane makes no Claude API call, USD 0); no contractor correspondence
-   without a person's approval; no irreversible production change or deletion of real data without approval; verification,
+   without a person's approval (sending to a contractor, or to any address but the owner's own-mailbox test, stays off until the owner writes "sending approved",
+   unchanged); no irreversible production change or deletion of real data without approval; verification,
    privacy, security and audit rules unchanged. How it is built: one shared adapter, `claude_host.py` (`HostProvider`, request
    lane "task" in the same queue), whose every request passes `claude_spend._refuse_unapproved` / `claude_approved.refusal`
    exactly as a Claude API request would (the technical-query consent record, chat's per-request selection, the register and
