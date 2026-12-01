@@ -377,7 +377,7 @@ def find_by_hash(sha256: str) -> sqlite3.Row | None:
 
 
 def ingest(src: BinaryIO, raw_filename: str, *,
-           priority: int = job_queue.PRIORITY_INTERACTIVE,
+           priority: int = job_queue.PRIORITY_INTERACTIVE, split_merged: bool = True,
            ) -> tuple[sqlite3.Row, str | None, str | None]:
     """Stream, validate, hash, dedupe, store, record.
 
@@ -498,14 +498,13 @@ def ingest(src: BinaryIO, raw_filename: str, *,
                        VALUES (?, ?, 'extract', 'running', ?, ?, ?)""",
                     (job_id, doc_id, now, now, priority),
                 )
+            if not split_merged:  # WP008: read in whole, never split (`_read_in_whole`)
+                _read_in_whole(conn, doc_id)
     except sqlite3.IntegrityError:
-        # #479: TWO UPLOADS OF THE SAME FILE AT THE SAME MOMENT both passed
-        # `find_by_hash` above; this one lost the race to `sha256 UNIQUE`.
-        # It is a duplicate, and gets the answer a duplicate uploaded a
-        # moment later gets - not a 500. The stored file is the winner's:
-        # storage is content-addressed, so it holds these same bytes. Any
-        # other constraint (no row with this hash) is not a duplicate and
-        # still raises.
+        # #479: TWO UPLOADS OF THE SAME FILE AT THE SAME MOMENT both passed `find_by_hash` above; this one
+        # lost the race to `sha256 UNIQUE`. It is a duplicate, and gets the answer a duplicate uploaded a
+        # moment later gets - not a 500. The stored file is the winner's: storage is content-addressed, so
+        # it holds these same bytes. Any other constraint (no row with this hash) is not a duplicate and still raises.
         existing = find_by_hash(sha256)
         if existing is None:
             raise
@@ -523,6 +522,14 @@ def ingest(src: BinaryIO, raw_filename: str, *,
         _stored_not_indexed(doc_id, filename, kind, read_path)
     claude_auto_approve.on_upload(doc_id, filename)  # #1584
     return row, (job_id if indexed else None), None
+
+
+def _read_in_whole(conn, doc_id: str) -> None:
+    """`ingest(..., split_merged=False)` (WP008): a merged PDF is read in as one document, never split into its
+    parts. A technical-query attachment is read as it was sent (`merged_split.keep_whole`)."""
+    from . import merged_split
+
+    merged_split.keep_whole(conn, doc_id, "a technical-query attachment is read as it was sent")
 
 
 def _refuse_unread_office(temp_path: Path) -> None:

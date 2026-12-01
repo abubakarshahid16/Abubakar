@@ -50,7 +50,7 @@ type Drawer =
  *  `stored_not_indexed` belongs here: a workbook is stored deliberately and
  *  never processed, so polling it for progress would poll forever. */
 const SETTLED = new Set([
-  "ready", "failed", "no_searchable_content", "stored_not_indexed",
+  "ready", "failed", "no_searchable_content", "stored_not_indexed", "split_into_parts",
 ]);
 
 /** What a document held by no discipline is called on screen.

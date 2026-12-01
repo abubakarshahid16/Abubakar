@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { ApiError, DocumentRecord, PageRecord } from "../types/api";
 import { Drawer } from "./Drawer";
+import { mergedPageLabel } from "./documentStatus";
 import { DisconnectedState, ErrorState, Spinner } from "./states";
 import { useAuthedImage } from "./useAuthedImage";
 import { NEW_LOOK } from "../look";
@@ -141,6 +142,9 @@ export function PageImageViewer({
             </div>
           </div>
 
+          {mergedPageLabel(doc, selected) && (
+            <p className="mb-2 text-xs text-slateish-400" data-testid="merged-page">{mergedPageLabel(doc, selected)}</p>
+          )}
           {current && (
             <p className="mb-2 flex flex-wrap gap-2 text-xs">
               <span className="text-slateish-400">{current.char_count} characters of text read</span>

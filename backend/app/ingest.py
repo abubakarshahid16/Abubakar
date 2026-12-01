@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from . import acronyms as acronyms_mod
 from . import claude_auto_approve
 from . import doc_router, document_kind, errors, intake, job_queue, page_ledger, sheet_chunks, states, startup_repairs
-from . import intake_blocks, picture_stage
+from . import intake_blocks, merged_split, picture_stage
 from .chunker import chunk_document
 from . import reading_state, telemetry
 from .db import connect
@@ -248,6 +248,7 @@ class IngestionWorker(ReviewDrain):
             "seconds_since_heartbeat": round(beat_age, 1),
             "seconds_since_progress": round(progress_age, 1),
             "documents_completed": len(self._completed),
+            "splitting": merged_split.progress(),  # WP008: a merged PDF's parts done of N, counts only
             "pending_count": pending,
             "oldest_pending_age_seconds": oldest_age,
             "stalled": dead or hung or ignoring_work or review_silent is not None or "review_lane_not_running" in reasons,
@@ -354,6 +355,18 @@ class IngestionWorker(ReviewDrain):
             conn.execute(
                 "UPDATE documents SET claimed_at = ? WHERE id = ? AND claimed_by = ?",
                 (_now(), doc_id, self.worker_id))
+
+    def _beat(self, doc_id: str) -> None:
+        """A long step (a merged PDF's split) proves this worker alive and keeps its claim."""
+        self.last_beat = time.time()
+        self._touch_claim(doc_id)
+
+    def _split(self, doc_id: str, result: dict) -> bool:
+        """WP008 (`merged_split`): detect, and split a merged PDF. True when the worker is stopping mid-split.
+        Not merged: the plan says so and the next pass reads the file in as before; split: the file is settled."""
+        result["split"] = merged_split.run(doc_id, beat=lambda: self._beat(doc_id), stopping=self._stop.is_set)
+        result["stages"].append("split")
+        return bool(result["split"]["merged"] and self._stop.is_set())
 
     def _release(self, doc_id: str) -> None:
         """Give up this worker's claim. Never touches another worker's."""
@@ -506,6 +519,11 @@ class IngestionWorker(ReviewDrain):
                 if status in states.NOT_SEARCHABLE_STATES:  # failed, none, not indexed
                     result["stages"].append(status)
                     return result
+
+                if status in (states.QUEUED, states.EXTRACTING) and merged_split.wanted(row):
+                    if self._split(doc_id, result):  # WP008: a merged PDF is split into its documents first
+                        return result
+                    continue
 
                 if status == states.QUEUED:
                     self._set_state(doc_id, states.EXTRACTING)

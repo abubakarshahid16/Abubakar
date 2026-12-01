@@ -179,7 +179,7 @@ def _process_message(
             continue
         with connect() as conn:
             flagged_before = unfiled_attachment_ids(conn)
-        row, _, duplicate_of = upload_mod.ingest(BytesIO(content), source["filename"])
+        row, _, duplicate_of = upload_mod.ingest(BytesIO(content), source["filename"], split_merged=False)
         if duplicate_of is not None and settings.auth_mode != access.AUTH_DISABLED:
             if not access.scope_for_user(actor_user_id).may_read_attachment(row["id"]):
                 raise PermissionError(

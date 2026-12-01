@@ -21,6 +21,7 @@ import {
   embedProgress,
   excludedCount,
   hasLowRetrievableRatio,
+  mergedLine,
   presentStatus,
   progressLine,
   plainProgressLine,
@@ -254,6 +255,8 @@ export function DocumentCard({
             )}
           </p>
 
+          {mergedLine(doc) && <p className="mt-1 text-xs text-slateish-400" data-testid="merged-line">{mergedLine(doc)}</p>}
+
           {doc.chunk_count > 0 && doc.embedded_count < doc.chunk_count && (
             <div
               className="mt-2 h-1.5 w-full max-w-md overflow-hidden rounded-[var(--radius-xs)] bg-ink-700"
@@ -309,7 +312,7 @@ export function DocumentCard({
             <MoreMenu label="More" testId="document-more">
               <Action label="What was read" onClick={() => actions.onInspect(doc)} />
               <Action label="Left out" onClick={() => actions.onExcluded(doc)} />
-              {doc.status !== "stored_not_indexed" && <Action label="Pages as read" onClick={() => actions.onPages(doc)} />}
+              {doc.status !== "stored_not_indexed" && doc.status !== "split_into_parts" && <Action label="Pages as read" onClick={() => actions.onPages(doc)} />}
               <Action label={showStages ? "Hide reading again" : "Read it again"} onClick={() => setShowStages((v) => !v)} expanded={showStages} />
               {showStages && (
                 <>
@@ -342,7 +345,7 @@ export function DocumentCard({
               did the system read, and what did the contractor send - and
               collapsing them would hide every extraction defect this project
               exists to surface. A workbook has no rendered pages at all. */}
-          {doc.status !== "stored_not_indexed" && (
+          {doc.status !== "stored_not_indexed" && doc.status !== "split_into_parts" && (
             <Action label="Pages" onClick={() => actions.onPages(doc)} />
           )}
           <Action label="Details" onClick={() => actions.onDetails(doc)} />

@@ -43,6 +43,10 @@ FAILED = "failed"
 #: pick the workbook up on every poll, forever, exactly as the
 #: `no_searchable_content` omission once did.
 STORED_NOT_INDEXED = "stored_not_indexed"
+#: A MERGED PDF split into its documents (WP008, `merged_split`). The merged file is kept as the original
+#: evidence; each part is its own document and is read in on its own. TERMINAL and not searchable, for the
+#: same reason as above: nothing failed, and indexing the whole file again would answer every question twice.
+SPLIT_INTO_PARTS = "split_into_parts"
 
 ALL_STATES = (
     QUEUED,
@@ -53,11 +57,12 @@ ALL_STATES = (
     READY,
     NO_SEARCHABLE_CONTENT,
     STORED_NOT_INDEXED,
+    SPLIT_INTO_PARTS,
     FAILED,
 )
 
 #: States from which no further work happens.
-TERMINAL_STATES = frozenset({READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, FAILED})
+TERMINAL_STATES = frozenset({READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, SPLIT_INTO_PARTS, FAILED})
 
 #: States in which the document can already answer questions.
 ANSWERABLE_STATES = frozenset({PARTIALLY_SEARCHABLE, READY})
@@ -100,8 +105,8 @@ def searchable_scope(allowed_document_ids: frozenset[str]) -> frozenset[str]:
 #: A document is only "ready" when embedding has finished. Anything earlier
 #: that can answer is "partially searchable" - never labelled ready.
 LEGAL_TRANSITIONS: dict[str, frozenset[str]] = {
-    QUEUED: frozenset({EXTRACTING, FAILED}),
-    EXTRACTING: frozenset({EXTRACTING, CHUNKING, FAILED}),
+    QUEUED: frozenset({EXTRACTING, SPLIT_INTO_PARTS, FAILED}),
+    EXTRACTING: frozenset({EXTRACTING, CHUNKING, SPLIT_INTO_PARTS, FAILED}),
     CHUNKING: frozenset({INDEXING_KEYWORD, FAILED}),
     INDEXING_KEYWORD: frozenset({PARTIALLY_SEARCHABLE, NO_SEARCHABLE_CONTENT, FAILED}),
     # embedding runs in the background from here; the document stays
@@ -124,6 +129,7 @@ LEGAL_TRANSITIONS: dict[str, frozenset[str]] = {
     # workbook is never processed. A document arrives here only by being one,
     # never by failing at something.
     STORED_NOT_INDEXED: frozenset(),
+    SPLIT_INTO_PARTS: frozenset(),
     FAILED: frozenset({QUEUED, EXTRACTING, CHUNKING, FAILED}),
 }
 
@@ -161,6 +167,8 @@ def label(state: str, embedded: int, total: int) -> str:
         # Says what it IS and what it is NOT, because the reader's next
         # question is "why does searching not find it".
         return "stored - not searchable"
+    if state == SPLIT_INTO_PARTS:
+        return "split into parts"
     if state == PARTIALLY_SEARCHABLE:
         return f"partially searchable - {embedded}/{total} embedded"
     return state.replace("_", " ")

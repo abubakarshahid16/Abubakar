@@ -27,6 +27,9 @@ const nf = new Intl.NumberFormat("en-GB");
 export function presentStatus(doc: DocumentRecord): StatusPresentation {
   switch (doc.status) {
     case "queued":
+      if (doc.split && !doc.split.finished) {
+        return { label: `splitting into ${nf.format(doc.split.parts_total)} documents`, tone: "progress", answerable: false };
+      }
       return { label: "queued", tone: "neutral", answerable: false };
     case "extracting":
       return { label: "extracting pages", tone: "progress", answerable: false };
@@ -72,6 +75,13 @@ export function presentStatus(doc: DocumentRecord): StatusPresentation {
       // Finished, but nothing can be searched. Calling this a success would
       // tell an operator the document is usable when it answers nothing.
       return { label: "no searchable content", tone: "warning", answerable: false };
+    case "split_into_parts":
+      // WP008: a combined file, split into its documents. Nothing went wrong; each document is read in on its own.
+      return {
+        label: doc.split ? `split into ${nf.format(doc.split.parts_total)} documents` : "split into documents",
+        tone: "neutral",
+        answerable: false,
+      };
     case "failed":
       return { label: "failed", tone: "danger", answerable: false };
     default:
@@ -164,4 +174,27 @@ export function formatAge(seconds: number | null): string {
   if (seconds < 60) return `${Math.round(seconds)}s`;
   if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
   return `${(seconds / 3600).toFixed(1)}h`;
+}
+
+/** WP008: the line a combined file, or one document split from it, carries on the Documents screen. Null otherwise. */
+export function mergedLine(doc: DocumentRecord): string | null {
+  const split = doc.split;
+  if (split) {
+    const total = nf.format(split.parts_total);
+    if (!split.finished) return `This file holds ${total} documents. ${nf.format(split.parts_done)} of ${total} are split off so far.`;
+    const held = split.parts_already_held;
+    return `This file held ${total} documents. ${nf.format(split.parts_added)} were added to the library`
+      + (held > 0 ? `; ${nf.format(held)} ${held === 1 ? "was" : "were"} already there.` : ".");
+  }
+  const from = doc.part_of;
+  if (!from) return null;
+  const line = `From the combined file ${from.parent_filename}, its pages ${nf.format(from.first_page)} to ${nf.format(from.last_page)}.`;
+  return from.incomplete_note ? `${line} Some pages are missing: ${from.incomplete_note}.` : line;
+}
+
+/** WP008: where page n of a document split from a combined file sits in that file. Null for any other document. */
+export function mergedPageLabel(doc: DocumentRecord, page: number): string | null {
+  const from = doc.part_of;
+  if (!from) return null;
+  return `This is page ${nf.format(from.first_page + page - 1)} of the combined file ${from.parent_filename}.`;
 }

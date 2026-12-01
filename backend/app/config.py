@@ -879,6 +879,11 @@ class Settings(SettingsExt, BaseSettings):
     #: blocks the server start and never writes the database.
     startup_warmup: bool = True
     page_batch_size: int = 32
+    #: WP008 (owner, 2 Dec 2026): a MERGED PDF (several documents combined into one file, found by file-name
+    #: bookmarks or by "Page N of M" restarting at 1) is split into its documents by the ingest worker
+    #: (`merged_split`); each part is read in on its own and the merged file is kept unindexed. ON; the way
+    #: back. Env: MERGED_PDF_SPLIT_ENABLED.
+    merged_pdf_split_enabled: bool = True
     extract_processes: int = 1
     #: Passages per embedder forward pass. READ by `embedder.EmbedderConfig`
     #: (it used to be declared here and ignored: the embedder hard-coded 32).

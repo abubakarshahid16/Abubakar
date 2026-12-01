@@ -27,6 +27,9 @@ export type DocStatus =
   // form to be filled, not corpus content, so nothing in it should ever come
   // back as the answer to an engineering question. Terminal.
   | "stored_not_indexed"
+  // WP008: a merged PDF split into its documents. Kept as the original, not
+  // indexed: each part is its own document. Terminal.
+  | "split_into_parts"
   | "failed";
 
 /** The five roles a document can play in a submittal review.
@@ -171,6 +174,29 @@ export interface DocumentRecord {
   review_status?: DocumentReviewStatus;
   /** When the newest COMPLETE review finished (one that did not stop early); null when there is none. Derived. */
   last_complete_review_at?: string | null;
+  /** WP008: on a merged PDF, its split into parts. Null on every other document. */
+  split?: MergedSplit | null;
+  /** WP008: on a part of a merged PDF, where it sits in the merged file: its page n is the merged file's
+   *  page first_page + n - 1. Absent when the reader may not open the merged file. */
+  part_of?: MergedPartOf | null;
+}
+
+export interface MergedSplit {
+  method: "outline" | "footer";
+  parts_total: number;
+  parts_done: number;
+  parts_added: number;
+  parts_already_held: number;
+  finished: boolean;
+}
+
+export interface MergedPartOf {
+  parent_id: string;
+  parent_filename: string;
+  first_page: number;
+  last_page: number;
+  method: "outline" | "footer" | "gap";
+  incomplete_note?: string | null;
 }
 
 // ---------- standards library (phase 3A) ----------
@@ -1165,6 +1191,8 @@ export interface WorkerStatus {
   reviewing?: boolean;
   /** uploads waiting now because the review lane holds the local model; 0 when none waits */
   uploads_waiting_for_review?: number;
+  /** WP008: a merged PDF's split under way, parts done of N; null when none */
+  splitting?: { parts_done: number; parts_total: number } | null;
   /** response-safe only; tracebacks go to the local log */
   last_error: ApiError | null;
 }

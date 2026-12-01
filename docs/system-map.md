@@ -644,6 +644,10 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `telemetry` | Measured rates and latencies, persisted |
 | `understanding` | B6C: question understanding - structured, deterministic, retrieval-only |
 | `upload` | Step 1 - streaming PDF upload |
+| `merged_detect` | Decides whether one stored PDF is several documents combined (file-name bookmarks, or "Page N of M" restarting at 1) and plans its parts; pure, no database (WP008) |
+| `merged_dedupe` | Finds a part of a merged PDF the library already holds in other bytes: the same words on at least 90% of its pages, page counts within one; picture-only pages never match (WP008) |
+| `merged_split` | Splits a merged PDF into its documents in the ingest worker: each part copied page for page and read in through the normal upload, with its parent's grants and role; the merged file kept, not indexed; resumable (WP008) |
+| `merged_view` | What the screens are told about a merged PDF and its parts: counts, and where a part's pages sit in the merged file; never names a document the caller may not read (WP008) |
 | `vector_store` | The dense-search vector store: ONE interface, two EXACT backends |
 | `vectorcache` | The exact numpy backend of the vector store: one memory-mapped matrix |
 | `vision_reader` | Read a contractor datasheet into facts |

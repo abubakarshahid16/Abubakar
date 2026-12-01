@@ -497,6 +497,51 @@ CREATE TABLE IF NOT EXISTS document_role_access (
 
 CREATE INDEX IF NOT EXISTS idx_dra_role ON document_role_access(role_id, permission);
 
+-- WP008 (owner, 2 Dec 2026): a MERGED PDF (several documents combined into one file) is split into its parts
+-- by the ingest worker (`merged_split`). One plan per stored PDF, decided once: 'single' (read in as before),
+-- 'merged' or 'kept_whole' (a technical-query attachment). Counts and methods only, never page text.
+CREATE TABLE IF NOT EXISTS merged_pdf_plans (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    outcome     TEXT NOT NULL,
+    method      TEXT,
+    parts_total INTEGER NOT NULL DEFAULT 0,
+    facts_json  TEXT,
+    checked_at  TEXT NOT NULL,
+    finished_at TEXT
+);
+-- One row per part of a merged PDF. Pages are 1-based and inclusive IN THE PARENT: a child's page n is the
+-- parent's page first_page + n - 1. state: 'planned' -> 'written' (child_id set) or 'duplicate' (already held:
+-- duplicate_of, or duplicate_of_part for an earlier part of the same file). The parent file is never rewritten.
+CREATE TABLE IF NOT EXISTS merged_pdf_parts (
+    parent_id         TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    part_no           INTEGER NOT NULL,
+    first_page        INTEGER NOT NULL,
+    last_page         INTEGER NOT NULL,
+    method            TEXT NOT NULL,
+    title             TEXT NOT NULL,
+    incomplete_note   TEXT,
+    state             TEXT NOT NULL DEFAULT 'planned',
+    child_sha256      TEXT,
+    child_id          TEXT REFERENCES documents(id) ON DELETE SET NULL,
+    duplicate_of      TEXT REFERENCES documents(id) ON DELETE SET NULL,
+    duplicate_of_part INTEGER,
+    duplicate_note    TEXT,
+    -- the document role this part was given FROM its parent; a role a person set on the part differs and is kept
+    role_inherited    TEXT,
+    done_at           TEXT,
+    PRIMARY KEY (parent_id, part_no)
+);
+CREATE INDEX IF NOT EXISTS idx_merged_parts_child ON merged_pdf_parts(child_id);
+-- A grant written on a merged PDF AFTER its parts exist (the upload route grants right after the upload; the
+-- split may already have run) reaches every part it made, by any path that writes a grant. Only parts this file
+-- made (child_id), never a held document it duplicates: a part is never wider than its parent (rule 5).
+CREATE TRIGGER IF NOT EXISTS trg_merged_part_grants AFTER INSERT ON document_role_access
+BEGIN
+    INSERT OR IGNORE INTO document_role_access (document_id, role_id, permission, granted_at, granted_by)
+    SELECT p.child_id, NEW.role_id, NEW.permission, NEW.granted_at, NEW.granted_by
+    FROM merged_pdf_parts p WHERE p.parent_id = NEW.document_id AND p.child_id IS NOT NULL;
+END;
+
 -- #620: an administrator's confirmation that a Company standard uploaded by a
 -- non-admin may be used by reviews (`company_standard_confirm`). One row per
 -- document; the confirmer's name is kept as at the time, like audit_events.

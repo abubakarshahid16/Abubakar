@@ -1363,7 +1363,7 @@ def _ingest_query_attachment(query_id: str, attachment: dict, file: UploadFile, 
     with connect() as conn:
         flagged_before = technical_queries.unfiled_attachment_ids(conn)
     try:
-        row, job_id, duplicate_of = upload_mod.ingest(file.file, file.filename or "")
+        row, job_id, duplicate_of = upload_mod.ingest(file.file, file.filename or "", split_merged=False)
     except upload_mod.UploadError as exc:
         raise HTTPException(status_code=400, detail=exc.message) from exc
     if (
