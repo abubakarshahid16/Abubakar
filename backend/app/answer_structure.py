@@ -24,10 +24,12 @@ _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 
 
 def _from_question(question: str | None) -> frozenset[str]:
+    """The document- or query-number-like identifiers the question names (letters AND digits, e.g. a drawing number). Never a plain
+    number or a bare acronym: a value the contractor wrote ('19 barg') stays a fact that needs its quote."""
     return frozenset(
         t.casefold()
         for t in _TOKEN.findall(question or "")
-        if any(c.isdigit() for c in t) or t.isupper()
+        if any(c.isdigit() for c in t) and any(c.isalpha() for c in t) and len(t) >= 6
     )
 
 

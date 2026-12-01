@@ -26,3 +26,9 @@ def test_a_value_a_unit_a_clause_or_a_code_still_needs_its_quote():
         "COMPANY requires the ZQ-STD-0100 coating.", q
     )  # a code the question does not contain
     assert checkable("Item 2 needs 3 sets.", q)  # the label goes, the figure stays
+
+
+def test_a_plain_number_or_an_acronym_from_the_question_is_still_a_fact():
+    q = "Is the invented design pressure 19 barg for the MEG unit, item 1?"
+    assert checkable("The design pressure is 19 barg.", q)
+    assert checkable("The MEG unit is covered.", q)
