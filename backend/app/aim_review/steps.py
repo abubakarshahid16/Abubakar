@@ -22,6 +22,7 @@ from . import disciplines as D
 from . import items as I
 from . import library as L
 from . import prompts as P
+from . import unread as U
 from .budget import cap
 from .engine import StepFailed
 from .fail_words import (  # noqa: F401 - one home: fail_words
@@ -68,7 +69,7 @@ def _dumps(o) -> str:
 
 
 def paper_block(paper, only: list[int] | None = None) -> str:
-    return P.PAPER_HEAD + paper.text_with_markers(only)
+    return P.PAPER_HEAD + U.block(paper) + paper.text_with_markers(only)
 
 
 # ------------------------------------------------------------------ S1 identify
@@ -713,6 +714,7 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
         notes.append("not from a held standard: never Met or Not met")
     notes += met_unproven(j.get("label"), label, nums, deferred, code_cmp)
     notes += _stated_unverified(j, label, quote, page, deferred, code_cmp)
+    notes += U.claim_notes(paper, j, label, page is not None, deferred)
     code_note = _code_note(notes, code_cmp, j.get("label"))
     return {
         **base,
