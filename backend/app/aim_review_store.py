@@ -173,6 +173,8 @@ def _create(conn) -> None:
     add_column_if_missing(conn, RUNS, "references_json", "TEXT")
     # the whole-paper check's verdicts as answered (18 Nov 2026): the team's record of what it was told and did; never sent
     add_column_if_missing(conn, RUNS, "answered_json", "TEXT")
+    # how the run's comments are grouped, recorded when it STARTS (`aim_review_merge.SAME_ISSUE`); an older run reads null: as before
+    add_column_if_missing(conn, RUNS, "grouping_version", "TEXT")
 
 
 def has_tables(conn) -> bool:
@@ -202,11 +204,14 @@ def is_general(conn, run_id: str) -> bool:
 
 
 def start_run(conn, run_id: str, paper_id: str, now: str) -> None:
-    """The run's row, WITHOUT committing (it joins the transaction that makes the `review_runs` row and the job)."""
+    """The run's row, WITHOUT committing (it joins the transaction that makes the `review_runs` row and the job), with the grouping it
+    is made for (`aim_review_merge.SAME_ISSUE`): its comments are grouped by that marker, never by a date."""
+    from .aim_review_merge import SAME_ISSUE
+
     _create(conn)
     conn.execute(
-        f"INSERT INTO {RUNS} (run_id, paper_document_id, status, created_at) VALUES (?,?,?,?)",
-        (run_id, paper_id, "queued", now),
+        f"INSERT INTO {RUNS} (run_id, paper_document_id, status, created_at, grouping_version) VALUES (?,?,?,?,?)",
+        (run_id, paper_id, "queued", now, SAME_ISSUE),
     )
 
 

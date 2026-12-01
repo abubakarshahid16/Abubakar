@@ -141,11 +141,21 @@ def _problems(part: str, c: dict, cells: dict) -> list[dict]:
     return unique
 
 
+#: Excel holds at most 32,767 characters in a cell: a longer one is cut with the visible mark (the full text is on the team copy).
+CONTRACTOR_CELL_LIMIT = 32_000
+
+
+def _fit(text: str | None) -> str | None:
+    from .aim_review_sheet import cut
+
+    return cut(text, CONTRACTOR_CELL_LIMIT)[0] if text else None
+
+
 def _row(c: dict, number: int) -> dict:
     pages = c.get("pages") or ([c["page"]] if c.get("page") is not None else [])
     return {
         "No.": number, "Severity": c.get("severity"), "Title": c.get("title"), "Paper says": c.get("paper_says") or None,
-        "Rule says": c.get("rule_says") or None, "We ask": _ask(c) or None, "Applies to": applies_text(c.get("applies_to")),
+        "Rule says": _fit(c.get("rule_says")), "We ask": _fit(_ask(c)), "Applies to": applies_text(c.get("applies_to")),
         "Page": pages[0] if len(pages) == 1 else (", ".join(map(str, pages)) or None), "Places": len(c.get("lines") or [c["n"]]),
         "Contractor response": None,
     }  # fmt: skip
