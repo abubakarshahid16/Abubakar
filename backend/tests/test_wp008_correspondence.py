@@ -250,3 +250,107 @@ def test_the_admin_routes_give_counts_only_and_refuse_others():
             assert exc.status_code == 403
         else:
             raise AssertionError("an ordinary user must be refused")
+
+
+# ---- review A of 59683b8b (2 Dec 2026): each fault planted, each must be caught
+
+REPLY = "company confirms the invented seal plan is acceptable for this service, provided the flush line is kept as shown."
+
+
+def test_a_mailed_querys_unfiled_attachment_is_never_filed_or_opened_as_another_query():
+    item, _ = tq.import_message(
+        {"provider": "manual", "provider_message_id": "m-2", "from_address": "invented@example.test", "to_addresses": [],
+         "cc_addresses": [], "subject": "invented subject with no number", "body": "invented",
+         "attachments": [{"filename": NAME, "media_type": "application/pdf", "size_bytes": 1}]}, None, True, True)  # fmt: skip
+    _document("doc_p1", NAME, _form())
+    with db.connect() as conn:
+        conn.execute("UPDATE query_attachments SET document_id='doc_p1'")
+    correspondence_store.on_indexed("doc_p1")
+    with db.connect() as conn:
+        assert "doc_p1" in tq.unfiled_attachment_ids(conn)
+        assert (
+            conn.execute("SELECT queue_action FROM correspondence_items").fetchone()[0]
+            == "query_attachment"
+        )
+    assert (
+        _queries("PRJ-CTR-CMP-TQ-42") == []
+        and "doc_p1" not in access.unrestricted_scope().allowed_document_ids
+    )
+
+
+def test_only_a_date_in_the_company_block_itself_signs_a_reply():
+    footer_date = LABELS + "revision 01 12/11/2026\n"
+    assert (
+        correspondence.recognise(NAME, _form(REPLY, footer_date)).state
+        == "reply_unsigned"
+    )
+    for date in ("2026-12-05", "December 5, 2026", "5-Dec-2026", "date: 12/05/26"):
+        block = LABELS.replace(
+            "xxxxxx\ncompany rep.", f"invented engineer\n{date}\ncompany rep."
+        )
+        assert (
+            correspondence.recognise(NAME, _form(REPLY, block)).state == "approved"
+        ), date
+
+
+def test_a_written_undated_reply_needs_a_person_and_opens_nothing():
+    _document("doc_p2", NAME, _form(REPLY))
+    correspondence_store.on_indexed("doc_p2")
+    assert _queries("PRJ-CTR-CMP-TQ-42") == []
+    with db.connect() as conn:
+        assert (
+            conn.execute("SELECT queue_action FROM correspondence_items").fetchone()[0]
+            == "needs_person"
+        )
+
+
+def test_mail_with_the_same_number_joins_the_query_the_library_opened():
+    _document("doc_p3", NAME, _form())
+    correspondence_store.on_indexed("doc_p3")
+    tq.import_message(
+        {"provider": "gmail", "mailbox_id": "mb-1", "provider_message_id": "g-1", "from_address": "invented@example.test",
+         "to_addresses": [], "cc_addresses": [], "subject": "PRJ-CTR-CMP-TQ-00042 - invented", "body": "invented"},
+        None, True, True)  # fmt: skip
+    assert len(_queries("PRJ-CTR-CMP-TQ-42")) == 1
+
+
+def test_an_approved_reply_never_closes_a_library_query_a_person_has_acted_on():
+    _document("doc_p4", NAME, _form())
+    correspondence_store.on_indexed("doc_p4")
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET assignee_user_id='u1'")
+    signed = LABELS.replace(
+        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+    )
+    _document("doc_p5", NAME.replace(".pdf", " signed.pdf"), _form(REPLY, signed))
+    correspondence_store.on_indexed("doc_p5")
+    assert [r["status"] for r in _queries("PRJ-CTR-CMP-TQ-42")] == ["received"]
+
+
+def test_a_number_merely_cited_on_page_one_does_not_make_a_paper_a_query():
+    cites = [
+        "invented calculation note\nas agreed under PRJ-CTR-CMP-TQ-00042 the flow is 5 m3/h\nresponse\nok"
+    ]
+    assert correspondence.recognise("invented calc.pdf", cites).kind is None
+    own = ["invented form\ncode: PRJ-CTR-CMP-TQ-00042\n" + QUESTION]
+    assert (
+        correspondence.recognise("invented scan.pdf", own).reference
+        == "PRJ-CTR-CMP-TQ-42"
+    )
+
+
+def test_a_held_out_number_never_reaches_a_draft_from_passages_stored_earlier():
+    from app import technical_query_auto
+
+    _document("doc_p6", NAME, _form())
+    correspondence_store.on_upload("doc_p6", NAME)
+    correspondence_store.hold_out([NAME], "strict benchmark", None)
+    row = {
+        "document_id": "doc_p6",
+        "evidence_state": "verified",
+        "supersession_state": "current",
+    }
+    got = technical_query_auto.draft_passages(
+        {"evidence": [row]}, frozenset({"doc_p6"}), set(), unrestricted=True
+    )
+    assert got == []

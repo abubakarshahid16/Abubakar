@@ -60,8 +60,26 @@ _REPLY_END = re.compile(
 _PLACEHOLDER = re.compile(
     r"^(?:write here|x{3,}|n/?a|-+|_+|\.+|tbd|tba)$", re.IGNORECASE
 )
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _DATE = re.compile(
-    r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{1,2}[- ](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[- ]\d{2,4}\b",
+    r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[- ]"
+    + _MONTH
+    + r"[- ,]*\d{2,4}\b|\b"
+    + _MONTH
+    + r"\s+\d{1,2},?\s+\d{4}\b",
+    re.IGNORECASE,
+)
+#: the COMPANY block ends at the form's footer: a date after this (a revision line, a print stamp, a template number) is not a signature
+_BLOCK_END = re.compile(
+    r"^(?:note\s*:|docusign envelope id\b|page\s+\d+\s+of\s+\d+|contract\s+no\b)",
+    re.IGNORECASE,
+)
+_NOT_A_SIGNATURE = re.compile(
+    r"\b(?:rev(?:ision)?|issue|print(?:ed)?|template|form)\b", re.IGNORECASE
+)
+#: on page 1 a number counts only on the form's own number field ("Code: ...", "Ref. No: ..."), never one the text merely cites
+_NUMBER_FIELD = re.compile(
+    r"^\s*(?:code|ref(?:erence)?(?:\s*no\.?)?|doc(?:ument)?\.?\s*(?:no\.?|number)|(?:tq|cfc|iq)\s*(?:no\.?|number)|number)\s*[:.#]",
     re.IGNORECASE,
 )
 #: a reply is written in sentences, or is a short decision ("Accepted.", "Agreed, proceed"): a line of form labels ("company rep.",
@@ -107,7 +125,10 @@ def _kind_and_ref(
     filename: str, first_text: str
 ) -> tuple[str | None, str | None, str | None]:
     """The kind and identity, from the file name first (a merged file's bookmark is the original file name), then the first page."""
-    for source in (filename or "", first_text or ""):
+    fields = "\n".join(
+        ln for ln in (first_text or "").splitlines() if _NUMBER_FIELD.match(ln)
+    )
+    for source in (filename or "", fields):
         ref = _query_ref(source)
         if ref:
             return ref["type"], ref["reference"], ref["number"]
@@ -183,8 +204,21 @@ def reply_state(pages: list[str]) -> tuple[str, int]:
         return "no_form", 0
     if len(reply) < _MIN_REPLY and not _DECISION.search(reply):
         return "unanswered", 0
-    dated = any(_DATE.search(ln) for ln in after)
-    return ("approved" if dated else "reply_unsigned"), len(reply)
+    return ("approved" if _company_block_dated(after) else "reply_unsigned"), len(reply)
+
+
+def _company_block_dated(after: list[str]) -> bool:
+    """A date written in the COMPANY block itself: on its own line (the value under the block's Date column) or on a "Date:" line, before
+    the form's footer, never on a revision, issue or print line. A date anywhere else after the reply proves no signature."""
+    for ln in after:
+        if _BLOCK_END.match(ln):
+            return False
+        if _NOT_A_SIGNATURE.search(ln) or not _DATE.search(ln):
+            continue
+        bare = _DATE.sub("", ln).strip(" :-\t").casefold()
+        if bare in ("", "date", "dated", "signed", "signature date"):
+            return True
+    return False
 
 
 def recognise(filename: str, pages: list[str]) -> Item:

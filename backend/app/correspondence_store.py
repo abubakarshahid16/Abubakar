@@ -144,7 +144,7 @@ def on_upload(document_id: str, filename: str) -> None:
             ).fetchone()
             if known is None or known["read_from"] == "name":
                 _upsert(conn, document_id, item, "name")
-    except sqlite3.Error as exc:  # logged by type only; the upload goes on
+    except Exception as exc:  # noqa: BLE001 - logged by type only; a fault here never fails an upload
         log.warning("correspondence: name check not stored (%s)", type(exc).__name__)
 
 
@@ -186,11 +186,7 @@ def on_indexed(document_id: str) -> None:
         from . import correspondence_queue
 
         correspondence_queue.register(document_id, item, pages)
-    except (
-        sqlite3.Error,
-        ValueError,
-        PermissionError,
-    ) as exc:  # logged by type only; the document stays ready and searchable
+    except Exception as exc:  # noqa: BLE001 - logged by type only; a fault here never fails the ingestion worker, the document stays ready
         log.warning(
             "correspondence: not recognised after indexing (%s)", type(exc).__name__
         )

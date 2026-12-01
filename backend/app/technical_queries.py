@@ -556,9 +556,10 @@ def import_message(
         from . import technical_query_subject
 
         ref = technical_query_subject.parse(data.get("subject"))
-        if ref and ref["prefixed"]:  # the full number in the subject IS the query's identity: a forward or a reply with the same reference joins the same query, in the same mailbox only
+        if ref and ref["prefixed"]:  # the full number in the subject IS the query's identity: a forward or a reply with the same reference joins the same query, in the same mailbox only, or a query the library opened for that number (2 Dec 2026)
             same = conn.execute(
-                "SELECT q.id FROM technical_queries q WHERE q.ref_key=? AND EXISTS (SELECT 1 FROM query_messages m WHERE m.query_id=q.id AND m.mailbox_id IS ?) "
+                "SELECT q.id FROM technical_queries q WHERE q.ref_key=? AND (EXISTS (SELECT 1 FROM query_messages m WHERE m.query_id=q.id AND m.mailbox_id IS ?)"
+                " OR NOT EXISTS (SELECT 1 FROM query_messages m WHERE m.query_id=q.id AND m.provider<>'library')) "
                 "ORDER BY q.created_at LIMIT 1",
                 (ref["reference"], mailbox_id),
             ).fetchone()

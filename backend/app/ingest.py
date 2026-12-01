@@ -894,9 +894,9 @@ class IngestionWorker(ReviewDrain):
             _classify_equipment_type_if_contractor_submittal(doc_id)  # R1: BEFORE facts
             _classify_metadata_if_contractor_submittal(doc_id)
             _extract_facts_if_contractor_submittal(doc_id)
-            _recognise_correspondence(doc_id)
             # LAST, after fact extraction, so the ledger carries its outcome.
             _refresh_page_ledger(doc_id)
+            _recognise_correspondence(doc_id)
 
 
 def _recognise_correspondence(doc_id: str) -> None:

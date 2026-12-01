@@ -95,7 +95,7 @@ SOURCE_CONTRACT, SOURCE_COMPANY, SOURCE_STANDARD, SOURCE_OTHER = (
 )
 #: an earlier TQ / CFC whose COMPANY reply is written and dated on its form (`correspondence`, owner 2 Dec 2026: "Make approved
 #: historical responses available for authorized searches"); a reply not signed and dated is never named so
-SOURCE_REPLY = "earlier approved COMPANY reply"
+SOURCE_REPLY = "earlier COMPANY reply (signed and dated on its form)"
 
 
 def approved_reply_ids(allowed: frozenset[str]) -> list[str]:
@@ -116,9 +116,9 @@ def source_of(conn, document_id: str) -> tuple[str, str]:
     entry = next(iter(L.library(conn, within=frozenset({str(document_id)}))), None)
     if entry is None:
         return SOURCE_OTHER, ""
-    if str(document_id) in approved_reply_ids(frozenset({str(document_id)})):
-        return SOURCE_REPLY, str(entry.get("title") or L.identifier_of(entry) or "")
     role = str(entry.get("document_role") or "")
+    if not role and str(document_id) in approved_reply_ids(frozenset({str(document_id)})):  # a recorded role always wins
+        return SOURCE_REPLY, str(entry.get("title") or L.identifier_of(entry) or "")
     kind = SOURCE_CONTRACT if role == ROLE else SOURCE_COMPANY if role == "COMPANY_STANDARD" else SOURCE_STANDARD if L.usable(entry) else SOURCE_OTHER  # fmt: skip
     return kind, str(entry.get("title") or L.identifier_of(entry) or "")
 
@@ -244,7 +244,7 @@ def search_all(
         len(standards), len(std_parts), std_failed
     )
     if replies:
-        line += f" {len(replies)} earlier approved COMPANY repl{'y' if len(replies) == 1 else 'ies'} searched" + (
+        line += f" {len(replies)} earlier signed COMPANY repl{'y' if len(replies) == 1 else 'ies'} searched" + (
             "; one search did not run." if reply_failed else "."
         )
     said = first["said"]

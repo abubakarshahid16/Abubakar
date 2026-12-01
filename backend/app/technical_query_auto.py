@@ -70,8 +70,20 @@ def working(item: dict[str, Any]) -> tuple[str, str]:
     return "", "none"
 
 
+def _held_out() -> frozenset[str]:
+    from . import correspondence_store
+    from .db import connect
+
+    return correspondence_store.held_out_ids(connect())
+
+
 def draft_passages(
-    item: dict[str, Any], allowed, attachment_documents, *, unrestricted: bool = False, limit: int | None = None
+    item: dict[str, Any],
+    allowed,
+    attachment_documents,
+    *,
+    unrestricted: bool = False,
+    limit: int | None = None,
 ) -> list[dict[str, Any]]:
     """The passages a draft is written from: the kept, current ones the caller may read FIRST, then the best the system found FOR THE
     CURRENT WORDING that are close enough (RELEVANCE_FLOOR) and not rejected, up to MAX_DRAFT_PASSAGES in all (every kept one stays,
@@ -79,9 +91,11 @@ def draft_passages(
     sources the draft cites, reject the others") leaves exactly the kept set. A contractor's own attachment is never one; nor is a
     superseded source."""
     question, _source = working(item)
+    held = _held_out()  # a number held out of search after its passages were stored: never in a draft, even unrestricted
     readable = [
         e for e in item.get("evidence", [])
-        if e["document_id"] not in attachment_documents and (unrestricted or e["document_id"] in allowed)
+        if e["document_id"] not in attachment_documents and e["document_id"] not in held
+        and (unrestricted or e["document_id"] in allowed)
     ]  # fmt: skip
     kept = [
         e
@@ -103,7 +117,9 @@ def draft_passages(
     return kept + by_item(found)[: max(0, (limit or MAX_DRAFT_PASSAGES) - len(kept))]
 
 
-def app_passages(item: dict[str, Any], allowed, attachment_documents) -> list[dict[str, Any]]:
+def app_passages(
+    item: dict[str, Any], allowed, attachment_documents
+) -> list[dict[str, Any]]:
     """The passages the connected Claude app drafts from when no engineer chose any (owner and planner, 1 Dec 2026, goal-first
     direction: no mandatory manual source selection; adaptive evidence by the task's size; owner, #1584, 1 Dec 2026 21:43 PKT: "Claude
     through MCP ... may use every project document held in the library ... Not only contracts and standards"): the same selection as
@@ -120,7 +136,10 @@ def app_budget(item: dict[str, Any]) -> int:
 
     question, _source = working(item)
     items = max(1, len(items_of_question(question) or []))
-    return max(MAX_DRAFT_PASSAGES, min(int(settings.claude_app_context_passages), 6 * items + 4))
+    return max(
+        MAX_DRAFT_PASSAGES,
+        min(int(settings.claude_app_context_passages), 6 * items + 4),
+    )
 
 
 def by_item(found: list[dict[str, Any]]) -> list[dict[str, Any]]:

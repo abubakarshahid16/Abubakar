@@ -16,7 +16,9 @@ from .config import settings
 from .db import connect
 
 log = logging.getLogger(__name__)
-_OPEN_STATES = ("unanswered", "reply_unsigned")
+_OPEN_STATES = (
+    "unanswered",
+)  # a written but undated reply is a draft or proposal: "needs a person", never opened on a guess
 _UNTOUCHED = ("received", "triage")
 
 
@@ -43,7 +45,8 @@ def _held_out(conn, reference: str) -> bool:
 
 def _existing(conn, reference: str):
     return conn.execute(
-        "SELECT q.id, q.status, EXISTS (SELECT 1 FROM query_drafts d WHERE d.query_id=q.id) AS worked,"
+        "SELECT q.id, q.status, q.assignee_user_id, EXISTS (SELECT 1 FROM query_drafts d WHERE d.query_id=q.id) AS worked,"
+        " EXISTS (SELECT 1 FROM query_events e WHERE e.query_id=q.id AND e.event<>'received') AS acted,"
         " EXISTS (SELECT 1 FROM query_messages m WHERE m.query_id=q.id AND m.provider=?) AS from_library"
         " FROM technical_queries q WHERE q.ref_key=? ORDER BY q.created_at LIMIT 1",
         ("library", reference),
@@ -52,20 +55,36 @@ def _existing(conn, reference: str):
 
 def _close_answered(conn, query) -> str:
     """An approved COMPANY reply is held: close a query THIS import opened and nobody worked on; never touch any other."""
-    if not (
-        query["from_library"] and not query["worked"] and query["status"] in _UNTOUCHED
-    ):
+    untouched = query["from_library"] and not (
+        query["worked"] or query["acted"] or query["assignee_user_id"]
+    )
+    if not (untouched and query["status"] in _UNTOUCHED):
         return "linked"
-    conn.execute(
-        "UPDATE technical_queries SET status='resolved', resolved_at=?, resolution_reason=?, updated_at=? WHERE id=?",
+    done = conn.execute(  # the status is checked again in the same statement: a person acting at this moment is never overwritten
+        "UPDATE technical_queries SET status='resolved', resolved_at=?, resolution_reason=?, updated_at=? WHERE id=? AND status IN (?,?)"
+        " AND assignee_user_id IS NULL AND NOT EXISTS (SELECT 1 FROM query_events e WHERE e.query_id=technical_queries.id"
+        " AND e.event<>'received')",
         (
             _now(),
             "an approved COMPANY reply to this number is held in the library",
             _now(),
             query["id"],
+            *_UNTOUCHED,
         ),
+    ).rowcount
+    return "closed_answered" if done else "linked"
+
+
+def _is_query_attachment(conn, document_id: str) -> bool:
+    """A document that arrived as a query's attachment belongs to that query: never opened as another query, and never FILED by this
+    step (filing would put an attachment nobody chose into library search: `technical_queries.unfiled_attachment_ids`)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM query_attachments WHERE document_id=? LIMIT 1",
+            (document_id,),
+        ).fetchone()
+        is not None
     )
-    return "closed_answered"
 
 
 def _open(document_id: str, item: correspondence.Item, pages: list[str]) -> str | None:
@@ -74,6 +93,8 @@ def _open(document_id: str, item: correspondence.Item, pages: list[str]) -> str 
             "SELECT filename, size_bytes, sha256 FROM documents WHERE id=?",
             (document_id,),
         ).fetchone()
+    if doc is None:
+        return None
     body = correspondence.question_text(pages) or doc["filename"]
     envelope = {
         "provider": "library",
@@ -120,6 +141,8 @@ def register(document_id: str, item: correspondence.Item, pages: list[str]) -> s
     with connect() as conn:
         if _held_out(conn, item.reference):
             action, query_id = "held_out", None
+        elif _is_query_attachment(conn, document_id):
+            action, query_id = "query_attachment", None
         else:
             query = _existing(conn, item.reference)
             query_id = query["id"] if query else None
@@ -132,7 +155,10 @@ def register(document_id: str, item: correspondence.Item, pages: list[str]) -> s
     if action is None:
         if item.state in _OPEN_STATES:
             query_id, action = _open(document_id, item, pages), "opened"
-        else:  # approved with no query, or a scan not read yet: searchable, never an open item on a guess
-            action = "answered_in_library" if item.state == "approved" else "not_queued"
+        else:  # approved with no query, a written undated reply, or a scan not read yet: never an open item on a guess
+            action = {
+                "approved": "answered_in_library",
+                "reply_unsigned": "needs_person",
+            }.get(item.state, "not_queued")
     _record(document_id, query_id, action)
     return action
