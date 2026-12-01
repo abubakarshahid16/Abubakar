@@ -203,6 +203,12 @@ def _value_row(label: str, m: claims.Measurement, page: int, quote: str, source:
     }  # fmt: skip
 
 
+def _limit_word(text: str) -> str:
+    """One word for one limit: "Max." and "Maximum" are the same limit (review A3 of 448cdd77)."""
+    word = " ".join(text.lower().rstrip(".").split())
+    return _LIMIT_FORMS.get(word, word)
+
+
 def _quote(text: str, limit: int = 300) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= limit else text[:limit].rstrip() + " [cut]"
@@ -228,13 +234,13 @@ def values_on_page(page: int, text: str) -> list[dict]:
         if len(place) != 1 or place[0].start() <= 0:
             continue
         before = line[: place[0].start()]
-        mark = _MARK_AFTER.match(line, place[0].end())
+        mark = _MARK_AFTER.match(line, place[0].end()) if m.dimension == "pressure" else None  # "6 in a" is no absolute mark
         if mark and m.reference is None:
             m = claims.Measurement(m.raw_value, m.raw_unit + f"({(mark.group(1) or mark.group(2)).lower()})", m.normalized_value,
                                    m.normalized_unit, m.comparator,
                                    "gauge" if (mark.group(1) or mark.group(2)).lower() == "g" else "absolute")  # fmt: skip
         limit = _LIMIT_WORDS.search(before)
-        row = _value_row(before, m, page, line, "page text", limit.group(0).lower() if limit else (m.comparator or None))
+        row = _value_row(before, m, page, line, "page text", _limit_word(limit.group(0)) if limit else (m.comparator or None))
         if row is not None and 1 <= len(row["key"].split()) <= 6:
             out.append(row)
     return out
@@ -310,7 +316,10 @@ def compare_values(rows_by_paper: dict[str, list[dict]]) -> list[dict]:
         elif len({c["normalized_unit"] for c in flat}) > 1:
             status, why = "cannot_compare", "the values are different kinds of quantity"
         elif len({c["reference"] for c in flat}) > 1:
-            status, why = "cannot_compare", "gauge and absolute values are not compared"
+            stated = {c["reference"] for c in flat}
+            status, why = "cannot_compare", (
+                "the reference (gauge or absolute) is not stated in every paper" if None in stated
+                else "gauge and absolute values are not compared")
         elif len({c["limit"] for c in flat}) > 1:
             status, why = "cannot_compare", "one paper states a limit (such as maximum) and another a plain value"
         elif len({c["unit"] for c in flat}) == 1 and all(_plain_number(c["value"]) is not None for c in flat):
@@ -320,6 +329,8 @@ def compare_values(rows_by_paper: dict[str, list[dict]]) -> list[dict]:
         else:
             first = flat[0]["normalized_value"]
             status = "same" if all(_same(first, c["normalized_value"]) for c in flat) else "different"
+            # said on the screen: converted units are compared within a tolerance, never exactly (review A4 of 448cdd77)
+            why = f"different units, converted and compared within {SAME_TOLERANCE:.1%}"
         if status == "cannot_compare" and not any(len(cs) > 1 for cs in cells.values()):
             # the cells that CAN be compared with each other (same kind, same gauge or absolute, same limit word) still are:
             # "16 barg" and "1600 kPag" are the same even when a third paper prints "16 bara"
@@ -817,7 +828,9 @@ def compare(question: str, document_ids, *, allowed_document_ids: frozenset[str]
                 "verification": {"verified": on_pages, "total": total, "method": "quotes found on their pages"}}  # fmt: skip
     if failure:
         reason = failure if failure == APP_NOT_CONNECTED else f"The AI could not write the points ({failure})."
-        return {**base, "answer_type": "model_unavailable", "answer": None,
+        return {**base, "answer_type": "model_unavailable", "answer": None, "comparison_why": reason,
+                "app_not_connected": failure == APP_NOT_CONNECTED,
                 "reason": f"{reason} The values below were compared by code."}  # fmt: skip
-    return {**base, "answer_type": "insufficient_evidence", "answer": None,
-            "reason": "No point quoted two documents on its pages. The values below were compared by code."}  # fmt: skip
+    why = "No point quoted two documents on its pages."
+    return {**base, "answer_type": "insufficient_evidence", "answer": None, "comparison_why": why,
+            "reason": f"{why} The values below were compared by code."}  # fmt: skip

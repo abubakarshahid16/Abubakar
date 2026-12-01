@@ -934,11 +934,14 @@ def ask(
         # The caller's whole permission is passed, so a picked paper they may not read stops it (rule 5).
         compared = chat_documents_compare.compare(
             original, frozenset(document_ids), allowed_document_ids=allowed_document_ids, model=model)
-        if compared.get("answer_type") == "generated":
+        if (compared.get("answer_type") in ("generated", "cancelled")
+                or compared.get("app_not_connected")):
+            # the comparison itself; stopped by the reader (never another answer after a Stop); or Claude asked with the app not
+            # connected: said with the code's table, never handed to an answer that could reach the paid API (review of 448cdd77)
             collection_result = compared
             route_kind = intent_mod.DOCUMENT
         else:  # no quoted point: the ordinary answer follows, and says why no comparison was written (review A8 of 3ae52368)
-            no_comparison = f"No comparison was written: {compared.get('reason') or 'no point quoted two documents'}"
+            no_comparison = f"No comparison was written: {compared.get('comparison_why') or 'no point quoted two documents.'}"
     if collection_result is None and explain_of is None and not document_ids and document_id is None:  # the app's own records, by code; never over picked papers
         collection_result = chat_records.result(original, allowed=allowed_document_ids, user_id=conversation.get("owner_user_id"), is_admin=include_unowned_records)  # fmt: skip
 

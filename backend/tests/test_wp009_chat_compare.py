@@ -504,3 +504,80 @@ def test_r_a8_standards_named_in_the_question_keep_their_own_per_side_comparison
     chat.ask(conversation["id"], "compare ASME B16.5 and ASME B16.47 on flange ratings", allowed_document_ids=ids,
              document_ids=ids, model="local")  # fmt: skip
     assert len(named["sides"]) == 2
+
+
+# ------------------------------------------------------------------ review A and B of 448cdd77, each fix tested first
+
+
+def _fallback(monkeypatch, calls=None):
+    from app import chat_claude_first
+
+    def claude_first(*a, **k):
+        if calls is not None:
+            calls.append(k.get("preference"))
+        return {"question": "q", "answer_type": "general", "answer": "Fell through.", "passages": [], "cited": [],
+                "retrieval_mode": "x", "reranked": False, "timings": {}, "candidates_considered": 0, "seconds": 0.0}  # fmt: skip
+
+    monkeypatch.setattr(chat_claude_first, "answer", claude_first)
+
+
+def test_r2_a1_a_fall_through_never_says_values_are_shown_below(monkeypatch):
+    put("pa", {1: "Rated power: 75 kW"})
+    put("pb", {1: "Rated power: 80 kW"})
+    ids = frozenset({"pa", "pb"})
+    monkeypatch.setattr(cdc, "_ask", lambda engine, provider, system, prompt: (json.dumps(NONE), "local-test", None))
+    _fallback(monkeypatch)
+    conversation = chat.create_conversation()
+    result = chat.ask(conversation["id"], "compare these documents", allowed_document_ids=ids, document_ids=ids, model="local")
+    assert "document_comparison" not in result
+    assert any(n.startswith("No comparison was written:") for n in result["notices"])
+    assert not any("values below" in n for n in result["notices"])
+
+
+def test_r2_a2_with_the_claude_app_not_connected_the_turn_never_falls_through_to_claude(monkeypatch):
+    from app import claude_host
+
+    put("pa", {1: "Rated power: 75 kW"})
+    put("pb", {1: "Rated power: 80 kW"})
+    ids = frozenset({"pa", "pb"})
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (False, "not connected"))
+    calls = []
+    _fallback(monkeypatch, calls)
+    conversation = chat.create_conversation()
+    result = chat.ask(conversation["id"], "compare these documents", allowed_document_ids=ids, document_ids=ids, model="claude")
+    assert calls == []  # never the Claude-first answer, which can reach the paid API
+    assert result["retrieval_mode"] == "documents_compare" and cdc.APP_NOT_CONNECTED in result["reason"]
+    assert result["document_comparison"]["values"]  # the values the reason speaks of are shown
+
+
+def test_r2_b1_a_stopped_comparison_is_returned_as_stopped(monkeypatch):
+    from app import chat_stream
+
+    put("pa", {1: "Rated power: 75 kW"})
+    put("pb", {1: "Rated power: 80 kW"})
+    ids = frozenset({"pa", "pb"})
+    monkeypatch.setattr(cdc, "_ask", lambda engine, provider, system, prompt: (json.dumps(NONE), "local-test", None))
+    monkeypatch.setattr(chat_stream, "cancelled", lambda: True)
+    calls = []
+    _fallback(monkeypatch, calls)
+    conversation = chat.create_conversation()
+    result = chat.ask(conversation["id"], "compare these documents", allowed_document_ids=ids, document_ids=ids, model="local")
+    assert result["answer_type"] == "cancelled" and calls == []
+
+
+def test_r2_a3_max_and_maximum_are_one_label_and_an_unstated_reference_is_said():
+    put("pa", {1: "Max. design pressure: 12 barg\nDesign pressure: 10 bar(g)\nNozzle size: 150 mm (a)"})
+    put("pb", {1: "Maximum design pressure: 12 barg\nDesign pressure: 10 bar\nNozzle size: 150 mm"})
+    ids = frozenset({"pa", "pb"})
+    rows = values(cdc.compare("compare these", ids, allowed_document_ids=ids, generate=answer(NONE)))
+    assert rows["maximum design pressure"]["status"] == "same"
+    assert rows["design pressure"]["why"].startswith("the reference (gauge or absolute) is not stated")
+    assert rows["nozzle size"]["status"] == "same"  # "(a)" after a length is no absolute mark
+
+
+def test_r2_a4_a_tolerance_used_for_converted_units_is_said():
+    put("pa", {1: "Corrosion allowance: 3 mm"})
+    put("pb", {1: "Corrosion allowance: 0.118 in"})
+    ids = frozenset({"pa", "pb"})
+    row = values(cdc.compare("compare these", ids, allowed_document_ids=ids, generate=answer(NONE)))["corrosion allowance"]
+    assert row["status"] == "same" and "converted" in row["why"] and "0.5%" in row["why"]
