@@ -599,3 +599,39 @@ def test_a_long_step_is_handed_over_in_parts_and_only_while_it_waits(tmp_path):
         assert more[bad]["result"][
             "isError"
         ] is True and "Invented line" not in json.dumps(more[bad])
+
+
+def test_a_long_step_is_answered_only_after_every_part_was_handed_over(tmp_path):
+    """A part nobody read must never look like something the paper does not state."""
+    import sqlite3
+
+    root = tmp_path / "mcp_host"
+    db = sqlite3.connect(tmp_path / "rag_intelligence.sqlite")
+    db.execute(
+        "CREATE TABLE jobs (review_run_id TEXT, document_id TEXT, stage TEXT, state TEXT)"
+    )
+    db.execute("INSERT INTO jobs VALUES ('r1', 'doc_x', 'aim_review', 'running')")
+    db.commit()
+    db.close()
+    long_text = "".join(
+        f"Invented line {i:05d} of the rule text.\n" for i in range(1500)
+    )
+    host_model._write_atomic(root / "requests" / "0001.json", {"id": "0001", "run_id": "r1", "step": "aim_checklist",
+                             "instructions": "Write the list.", "material": long_text, "question": "JSON.", "answer_keys": ["items"]})  # fmt: skip
+    got = {m["id"]: m for m in _rpc(
+        tmp_path,
+        _call(1, "review_submit_answer", request_id="0001", answer={"items": []}),  # nothing read yet
+        _call(2, "review_next_step"),
+        _call(3, "review_submit_answer", request_id="0001", answer={"items": []}),  # part 1 only
+        _call(4, "review_step_part", request_id="0001", part=2),
+        _call(5, "review_step_part", request_id="0001", part=3),
+        _call(6, "review_step_part", request_id="0001", part=4),
+        _call(7, "review_submit_answer", request_id="0001", answer={"items": []}),
+    )}  # fmt: skip
+    assert json.loads(got[2]["result"]["content"][0]["text"])["parts"] == 4
+    assert got[1]["result"]["isError"] is True and got[3]["result"]["isError"] is True
+    assert "not read yet: [2, 3, 4]" in got[3]["result"]["content"][0]["text"]
+    assert (root / "requests" / "0001.json").exists() or (
+        root / "answers" / "0001.json"
+    ).exists()
+    assert json.loads(got[7]["result"]["content"][0]["text"])["taken"] is True

@@ -87,6 +87,8 @@ class Server:
         self.db_path = Path(
             os.environ.get("RAG_DB_PATH") or self.data_dir / "rag_intelligence.sqlite"
         )
+        #: request id -> the parts of a long step this server has handed over: an answer is taken only after all of them
+        self._served: dict[str, set[int]] = {}
 
     # ------------------------------------------------------------------ the database, read only
 
@@ -235,6 +237,7 @@ class Server:
         if (
             len(parts) > 1
         ):  # a long step: the first part now, the others with review_step_part
+            self._served.setdefault(str(req["id"]), set()).add(1)
             body = {
                 "parts": len(parts), "part": 1, "text": parts[0],
                 "read_all_parts": f"This step has {len(parts)} parts. Call review_step_part with this request_id and part 2 to "
@@ -265,6 +268,7 @@ class Server:
         n = int(part)
         if not 1 <= n <= len(parts):
             raise Refused(f"this step has parts 1 to {len(parts)}")
+        self._served.setdefault(str(request_id), set()).add(n)
         return {
             "request_id": str(request_id),
             "parts": len(parts),
@@ -279,6 +283,19 @@ class Server:
             else json.dumps(answer, ensure_ascii=False)
         )
         self._sweep()
+        if str(request_id) in QUEUE.pending(self.root):
+            # a long step is answered only after every part was handed over: a part nobody read is never "not stated"
+            n = len(_parts(_step_text(QUEUE._read(self.root / "requests" / f"{request_id}.json"))))  # fmt: skip
+            unread = (
+                sorted(set(range(1, n + 1)) - self._served.get(str(request_id), set()))
+                if n > 1
+                else []
+            )
+            if unread:
+                raise Refused(
+                    f"read every part of this step first with review_step_part: not read yet: {unread}"
+                )
+        self._served.pop(str(request_id), None)
         if not QUEUE.submit_answer(self.root, request_id, text, model):
             raise Refused(
                 "no step with this request_id is waiting (it was answered, it timed out, or the id is wrong)"
