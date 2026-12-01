@@ -39,7 +39,7 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS correspondence_items (
     document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
     kind TEXT NOT NULL, reference TEXT, number TEXT, state TEXT NOT NULL, subject TEXT,
-    reply_chars INTEGER NOT NULL DEFAULT 0, query_id TEXT, queue_action TEXT, read_from TEXT NOT NULL,
+    reply_chars INTEGER NOT NULL DEFAULT 0, query_id TEXT, queue_action TEXT, read_from TEXT NOT NULL, numbers TEXT,
     recogniser_version TEXT NOT NULL, recognised_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_correspondence_reference ON correspondence_items(reference);
 CREATE TABLE IF NOT EXISTS search_holdout (
@@ -71,10 +71,15 @@ def held_out_ids(conn: sqlite3.Connection) -> frozenset[str]:
             "SELECT DISTINCT c.document_id FROM correspondence_items c JOIN search_holdout h ON h.reference = c.reference"
             " OR instr(' ' || COALESCE(c.numbers, '') || ' ', ' ' || h.reference || ' ') > 0"
         ).fetchall()
-    except (
-        sqlite3.OperationalError
-    ):  # tables not made yet (a database no upload has touched since this release)
-        return frozenset()
+    except sqlite3.OperationalError:  # an older table without `numbers`: fall back to the identity alone, never to nothing
+        try:
+            rows = conn.execute(
+                "SELECT DISTINCT c.document_id FROM correspondence_items c JOIN search_holdout h ON h.reference = c.reference"
+            ).fetchall()
+        except (
+            sqlite3.OperationalError
+        ):  # tables not made yet (a database no upload has touched since this release)
+            return frozenset()
     return frozenset(r[0] for r in rows)
 
 

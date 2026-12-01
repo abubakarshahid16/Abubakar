@@ -536,3 +536,41 @@ def test_the_library_querys_subject_holds_its_number_and_file_name_only():
     with db.connect() as conn:
         subject = conn.execute("SELECT subject FROM technical_queries").fetchone()[0]
     assert subject == f"PRJ-CTR-CMP-TQ-42 - {NAME}"
+
+
+def test_a_short_company_decision_naming_the_contractor_is_still_the_reply():
+    block = LABELS.replace(
+        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+    )
+    for decision in ("Contractor to proceed", "Contractor shall comply"):
+        assert (
+            correspondence.recognise(
+                NAME, _form(decision + " as approved", block)
+            ).state
+            == "approved"
+        ), decision
+    page = (
+        HEADER
+        + QUESTION
+        + "company response\nContractor shall comply\nposition\ndate: 11/30/26\n"
+    )
+    assert correspondence.recognise(NAME, [page]).state == "approved"
+
+
+def test_an_older_table_without_numbers_still_holds_out_by_number():
+    with db.connect() as conn:
+        conn.execute(
+            "CREATE TABLE correspondence_items (document_id TEXT PRIMARY KEY, kind TEXT NOT NULL, reference TEXT, number TEXT,"
+            " state TEXT NOT NULL, subject TEXT, reply_chars INTEGER NOT NULL DEFAULT 0, query_id TEXT, queue_action TEXT,"
+            " read_from TEXT NOT NULL, recogniser_version TEXT NOT NULL, recognised_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "CREATE TABLE search_holdout (reference TEXT PRIMARY KEY, reason TEXT NOT NULL, added_by TEXT, added_at TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO correspondence_items VALUES ('d1','TQ','PRJ-CTR-CMP-TQ-42','42','unread',NULL,0,NULL,NULL,'name','v','x')"
+        )
+        conn.execute(
+            "INSERT INTO search_holdout VALUES ('PRJ-CTR-CMP-TQ-42','strict benchmark',NULL,'x')"
+        )
+        assert correspondence_store.held_out_ids(conn) == frozenset({"d1"})

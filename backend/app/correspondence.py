@@ -80,7 +80,8 @@ _NOT_A_SIGNATURE = re.compile(
 #: on page 1 a number counts only on the form's own number field ("Code: ...", "Ref. No: ..."), never one the text merely cites
 #: a short line naming the contractor's own section ("Contractor reply", "Contractor's comments:"): never part of the COMPANY's reply
 _OTHER_PARTY = re.compile(
-    r"^\s*contractor'?s?\b(?:\s+\w+){0,3}\s*:?\s*$", re.IGNORECASE
+    r"^\s*contractor'?s?(?:\s+(?:reply|response|comments?|remarks|section|part|answer|proposal))?\s*:?\s*$|^\s*contractor'?s?\b[^.]{0,40}:\s*$",
+    re.IGNORECASE,
 )
 #: a form's OWN number field (not "Ref:", which often cites another query): a second different one on a later page means the file
 #: holds more than one form, so no single state is claimed
@@ -95,7 +96,7 @@ _NUMBER_FIELD = re.compile(
 #: a reply is written in sentences, or is a short decision ("Accepted.", "Agreed, proceed"): a line of form labels ("company rep.",
 #: "yes / no", a role title) is neither, so a blank form never reads as answered
 _DECISION = re.compile(
-    r"\b(?:agreed|accepted|approved|rejected|confirmed|noted|acceptable|not acceptable|proceed|refer to|see attached)\b",
+    r"\b(?:agreed|accepted|approved|rejected|confirmed|noted|acceptable|not acceptable|proceed|comply|refer to|see attached)\b",
     re.IGNORECASE,
 )
 _PROSE_WORDS = 5
