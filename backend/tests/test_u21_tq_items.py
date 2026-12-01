@@ -75,7 +75,7 @@ def test_items_are_split_with_their_wrapped_lines_and_a_sentence_after_the_list_
 def test_each_item_is_searched_on_its_own_and_its_best_passages_come_first(monkeypatch):
     from app import technical_query_contracts as tqc
 
-    def search_all(question, allowed, progress=None, cited_from=None):
+    def search_all(question, allowed, progress=None, cited_from=None, named=True):
         if (
             "spacing" in question and "nozzle" in question
         ):  # the whole request: a cited clause and two generic finds
@@ -304,7 +304,7 @@ def test_many_items_never_crowd_out_the_whole_requests_best_passages(monkeypatch
         f"{n}. invented item {n}" for n in range(1, 8)
     )
 
-    def search_all(question, allowed, progress=None, cited_from=None):
+    def search_all(question, allowed, progress=None, cited_from=None, named=True):
         if question == q:
             return {
                 "hits": [

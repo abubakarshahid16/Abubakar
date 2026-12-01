@@ -867,6 +867,7 @@ class IngestionWorker(ReviewDrain):
                 )
                 _finish_ingestion_jobs(conn, doc_id)
             _refresh_page_ledger(doc_id)
+            _recognise_correspondence(doc_id)
             return
 
         if row["embedded_count"] >= row["chunk_count"]:
@@ -895,6 +896,14 @@ class IngestionWorker(ReviewDrain):
             _extract_facts_if_contractor_submittal(doc_id)
             # LAST, after fact extraction, so the ledger carries its outcome.
             _refresh_page_ledger(doc_id)
+            _recognise_correspondence(doc_id)
+
+
+def _recognise_correspondence(doc_id: str) -> None:
+    """A TQ, CFC, IQ or letter is recognised and an open TQ / CFC joins the work queue (`correspondence_store`; it never raises)."""
+    from . import correspondence_store
+
+    correspondence_store.on_indexed(doc_id)
 
 
 def _finish_ingestion_jobs(conn, doc_id: str) -> None:
