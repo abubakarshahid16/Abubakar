@@ -192,3 +192,15 @@ def qualify(line: dict, paper) -> dict:
         "label": label,
         **({"ask": "concern"} if label != line.get("label") else {}),
     }
+
+
+def after_run(conn, paper_id: str) -> None:
+    """After a review: a reading this review added is put into the search index (the upload worker re-indexes the paper), so
+    chat, technical queries and the standards search find it too. Never raises."""
+    if not on():
+        return
+    try:
+        if DP.request_index(conn, paper_id):
+            log.info("parts: the paper goes back to indexing with its new readings")
+    except Exception as exc:  # noqa: BLE001 - the review is done; the index is the upload worker's and can be asked again
+        log.info("parts: the index was not asked (%s)", type(exc).__name__)

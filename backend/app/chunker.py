@@ -25,7 +25,7 @@ from tokenizers import Tokenizer
 from .config import settings
 from .db import connect
 from .rates import Timer, rate
-from . import fts_index, orphan_guard, pdf_headings, states
+from . import document_parts, fts_index, orphan_guard, pdf_headings, states
 from . import unsupported_script as script
 from .ocr import failed_page_reason
 from .quality import MIN_CLAUSE_WORDS, assess, longest_clause
@@ -2852,7 +2852,8 @@ def _load_pages(conn, doc_id: str):
            WHERE p.document_id = ? ORDER BY p.page_no""",
         (doc_id,),
     ).fetchall()
-    pages = [(r["page_no"], r["text"]) for r in page_rows]
+    # a picture, an equation, a text box or a note that was read (`document_parts`) is searchable with its page, labelled
+    pages = document_parts.folded(conn, doc_id, [(r["page_no"], r["text"]) for r in page_rows])
     raw_tables = {r["page_no"]: r["tables_json"] for r in page_rows
                   if r["tables_json"] and not r["recognised"]}
     return pages, raw_tables, page_rows

@@ -53,8 +53,15 @@ def create_table(conn) -> None:
                document_id TEXT NOT NULL, kind TEXT NOT NULL, part_no INTEGER NOT NULL, page_no INTEGER,
                method TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
                text TEXT NOT NULL DEFAULT '', file_sha256 TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,
+               indexed INTEGER NOT NULL DEFAULT 0,
                PRIMARY KEY (document_id, kind, part_no))"""
     )
+    if "indexed" not in {
+        r[1] for r in conn.execute(f"PRAGMA table_info({TABLE})")
+    }:  # a store made before the index mark
+        conn.execute(
+            f"ALTER TABLE {TABLE} ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0"
+        )
 
 
 def _now() -> str:
@@ -130,3 +137,72 @@ def counts(parts: list[dict]) -> dict[str, dict[str, int]]:
         by = out.setdefault(p["kind"], {})
         by[p["state"]] = by.get(p["state"], 0) + 1
     return out
+
+
+# ------------------------------------------------------------------ the readings in the search index (chat, queries, standards)
+
+
+def folded(
+    conn, document_id: str, pages: list[tuple[int, str]]
+) -> list[tuple[int, str]]:
+    """The document's pages for the search index (`chunker._load_pages`) with each READ part's labelled text at the end of its
+    page (a part whose page was not found: at the end of the last page), so every feature that searches finds it, with its page
+    and with the line that says how it was read. The parts folded in are marked as indexed. No part stored: `pages` as it is."""
+    try:
+        parts = [p for p in of(conn, document_id) if p["state"] == READ]
+        if parts:
+            create_table(
+                conn
+            )  # an older store gets its index mark before it is written
+    except Exception:
+        return pages
+    if not parts or not pages:
+        return pages
+    extra = as_page_text(parts)
+    known = {n for n, _t in pages}
+    last = max(known)
+    add: dict[int, list[str]] = {}
+    for page, text in extra.items():
+        add.setdefault(page if page in known else last, []).append(text)
+    with conn:
+        conn.execute(
+            f"UPDATE {TABLE} SET indexed = 1 WHERE document_id = ? AND state = ?",
+            (document_id, READ),
+        )
+    return [
+        (
+            n,
+            (str(t or "").rstrip() + "\n" + "\n".join(add[n])).strip()
+            if n in add
+            else t,
+        )
+        for n, t in pages
+    ]
+
+
+def request_index(conn, document_id: str) -> bool:
+    """A READY document with a reading that is not in the search index yet goes back to indexing (the upload worker re-reads
+    its pages through `folded`), as a recognised scan does. True when it was sent back."""
+    try:
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (TABLE,)
+        ).fetchone():
+            create_table(conn)
+        new = conn.execute(
+            f"SELECT 1 FROM {TABLE} WHERE document_id = ? AND state = ? AND indexed = 0 LIMIT 1",
+            (document_id, READ),
+        ).fetchone()
+    except Exception as exc:
+        if "no such table" in str(exc):
+            return False
+        raise
+    if new is None:
+        return False
+    from . import states
+
+    with conn:
+        cur = conn.execute(
+            "UPDATE documents SET status = ? WHERE id = ? AND status = ?",
+            (states.CHUNKING, document_id, states.READY),
+        )
+    return cur.rowcount == 1

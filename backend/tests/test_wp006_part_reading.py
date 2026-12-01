@@ -518,3 +518,87 @@ def test_the_plan_lists_the_pages_and_pictures_that_will_go_as_images(
         and "the connected Claude will read as images: 2 (pages 2, 3)"
         in plan["sentence"]
     )
+
+
+# ------------------------------------------------------------------ a reading is searchable by every feature, with its page
+
+
+def test_a_stored_reading_is_folded_into_the_pages_the_search_index_is_built_from(
+    aim_db,
+):
+    with aim_db:
+        _doc(
+            aim_db,
+            "doc_s6",
+            "invented.docx",
+            "CONTRACTOR_SUBMITTAL",
+            {1: FIRST, 2: SECOND},
+        )
+        DP.put(
+            aim_db,
+            "doc_s6",
+            "picture",
+            1,
+            method=DP.CLAUDE_MCP,
+            state=DP.READ,
+            text="what it is: table\nA | B",
+            page_no=2,
+        )
+        DP.put(
+            aim_db,
+            "doc_s6",
+            "footnote",
+            1,
+            method=DP.FILE,
+            state=DP.READ,
+            text="an invented note body",
+        )
+        DP.put(
+            aim_db,
+            "doc_s6",
+            "picture",
+            2,
+            method=DP.FILE,
+            state=DP.NOT_READABLE,
+            reason="x",
+            page_no=1,
+        )
+    pages = DP.folded(aim_db, "doc_s6", [(1, FIRST), (2, SECOND)])
+    assert pages[0] == (1, FIRST)
+    assert (
+        pages[1][1].startswith(SECOND)
+        and "[picture 1, read from its picture by Claude (through MCP), AI, to be checked]"
+        in pages[1][1]
+    )
+    assert (
+        "[footnote 1, read from the file by code]\nan invented note body" in pages[1][1]
+    )  # no page found: the last page
+    assert DP.folded(aim_db, "doc_other", [(1, FIRST)]) == [(1, FIRST)]
+
+
+def test_a_ready_paper_with_a_new_reading_goes_back_to_indexing_once(aim_db):
+    from app import states
+
+    with aim_db:
+        _doc(aim_db, "doc_s6", "invented.docx", "CONTRACTOR_SUBMITTAL", {1: FIRST})
+    assert DP.request_index(aim_db, "doc_s6") is False  # nothing read: nothing to index
+    with aim_db:
+        DP.put(
+            aim_db,
+            "doc_s6",
+            "footnote",
+            1,
+            method=DP.FILE,
+            state=DP.READ,
+            text="an invented note body",
+            page_no=1,
+        )
+    assert DP.request_index(aim_db, "doc_s6") is True
+    assert (
+        aim_db.execute("SELECT status FROM documents WHERE id = 'doc_s6'").fetchone()[0]
+        == states.CHUNKING
+    )
+    with aim_db:
+        aim_db.execute("UPDATE documents SET status = 'ready' WHERE id = 'doc_s6'")
+    DP.folded(aim_db, "doc_s6", [(1, FIRST)])  # the index took it in
+    assert DP.request_index(aim_db, "doc_s6") is False
