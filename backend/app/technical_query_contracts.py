@@ -192,10 +192,10 @@ def search_all(
     replies = approved_reply_ids(frozenset(allowed) - frozenset(contracts))
     standards = standard_entries(frozenset(allowed) - frozenset(contracts) - frozenset(replies))
     first: dict = {"hits": [], "said": [], "cited": []}
-    if cited_from:
+    if cited_from or standards:  # the form's citations, and the standards the request's own sentences name
         try:
             first = technical_query_cited.cited_first(
-                cited_from,
+                cited_from or [],
                 contracts,
                 question,
                 lambda doc: _one(question, doc),

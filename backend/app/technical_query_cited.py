@@ -131,17 +131,23 @@ def titles(texts: list[str]) -> dict[str, set[str]]:
     return out
 
 
-def cited_standard_refs(texts: list[str]) -> list[tuple[str, str | None]]:
-    """(standard as the form names it, clause or None) for each reference line that names exactly ONE standard (the owner, 26 Nov
-    2026: technical-query evidence includes the standards we hold). A clause on that line is the standard's."""
+def cited_standard_refs(texts: list[str], named: list[str] | None = None) -> list[tuple[str, str | None]]:
+    """(standard as the form names it, clause or None) for each standard the form's reference lines cite AND, from 2 Dec 2026, each one
+    the request's own sentences name (`named`: the question; a held standard named in the question was never looked up by name, the
+    blind CFC benchmark's held-but-missed case). One standard on a line: a clause on that line is its own. Several on one line: each is
+    searched first with no clause guessed (such a line used to be skipped). The owner, 26 Nov 2026: query evidence includes the
+    standards we hold."""
     from .standard_ids import cited_standards
 
+    lines = reference_lines(texts) + [ln.strip() for t in (named or []) for ln in str(t or "").splitlines() if ln.strip()]
     out: list[tuple[str, str | None]] = []
-    for line in reference_lines(texts):
+    for line in lines:
         names = cited_standards(line)
-        if len(names) != 1:
-            continue
-        for ref in [(names[0], c) for c in CLAUSE.findall(line)] or [(names[0], None)]:
+        if len(names) == 1:
+            refs = [(names[0], c) for c in CLAUSE.findall(line)] or [(names[0], None)]
+        else:
+            refs = [(name, None) for name in names]
+        for ref in refs:
             if ref not in out:
                 out.append(ref)
     return out[:MAX_CITED]
@@ -344,7 +350,7 @@ def _standards_first(
 
     hits: list[dict] = []
     said: list[str] = []
-    for name, clause in cited_standard_refs(texts):
+    for name, clause in cited_standard_refs(texts, [question]):
         where = f"{name} clause {clause}" if clause else name
         entry = applicability.find_standard(standards, name)
         if entry is None:
