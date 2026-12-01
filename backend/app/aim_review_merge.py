@@ -225,4 +225,163 @@ def after_finding(
 ) -> list[dict]:
     """The passes after the finding merge, in order: the same place, the editor's groups, then (a run with the marker) the same issue."""
     merged = same_group(same_place(comments, by_n), by_n)
-    return same_issue(merged, by_n) if by_clause else merged
+    return repeated(same_issue(merged, by_n), by_n) if by_clause else merged
+
+
+# ---- the same POINT raised again (Milestone 2, measured on the scored sheets, 2 Dec 2026) -----------------------------------------
+# What the repeats on a sheet actually are (independent count over 21 scored sheets, 91 repeated rows): the same field raised under
+# several rules across the same places, and a general row restating a specific one. Neither shares a clause, so `same_issue` never
+# saw them. One more pass, LOSSLESS (every line keeps its own words, page, quote, rule and ask), both only in a marked run:
+#   (a pass joining comments on the same places under DIFFERENT rules was measured and dropped: it joined different obligations);
+#   * `repeated`: a comment that adds NOTHING to a lead comment on the same fields (its tags, values and units all already in the lead,
+#     the same label family, an overlapping page, and the same ask in other words) joins that lead. Matched to the lead directly,
+#     never through a chain. A Fail, a Not met and anything code compared never joins.
+
+_WORD = re.compile(r"[a-z][a-z0-9]+")
+_STOP = frozenset(
+    [
+        "the",
+        "a",
+        "an",
+        "and",
+        "or",
+        "of",
+        "to",
+        "in",
+        "on",
+        "for",
+        "is",
+        "are",
+        "be",
+        "by",
+        "with",
+        "as",
+        "at",
+        "this",
+        "that",
+        "from",
+        "it",
+        "its",
+        "not",
+        "no",
+        "shall",
+        "should",
+    ]
+)
+REPEAT_SIMILARITY = 0.45  # the asks must say the same thing in other words (bag-of-words cosine; tuned on the scored valve sheets)
+ALSO_REPEATED = "Also raised in other words"
+
+
+def _places(c: dict, by_n: dict) -> frozenset | None:
+    from . import aim_review_view as V
+
+    out = set()
+    for n in c["lines"]:
+        p = by_n[n]
+        if _key_of(p, ()) is None or p.get("compare_result") in _COMPARED:
+            return None  # a Fail, a Not met or a number code compared stays as it is
+        out.add((V._field_key(p.get("field")), p.get("page")))
+    return frozenset(out)
+
+
+def _bag(text: str) -> dict[str, int]:
+    bag: dict[str, int] = {}
+    for w in _WORD.findall(text.lower()):
+        if w not in _STOP:
+            bag[w] = bag.get(w, 0) + 1
+    return bag
+
+
+def similarity(a: str, b: str) -> float:
+    """Bag-of-words cosine of two asks (0..1)."""
+    x, y = _bag(a), _bag(b)
+    dot = sum(v * y.get(k, 0) for k, v in x.items())
+    norm = (sum(v * v for v in x.values()) * sum(v * v for v in y.values())) ** 0.5
+    return dot / norm if norm else 0.0
+
+
+def _profile(c: dict, by_n: dict) -> dict | None:
+    places = _places(c, by_n)
+    if not places:
+        return None
+    lines = [by_n[n] for n in c["lines"]]
+    tags, values, units = set(), set(), set()
+    for p in lines:
+        t, v, u, _a = substance(p)
+        tags |= t
+        values |= v
+        units |= u
+    return {
+        "fields": frozenset(f for f, _ in places),
+        "pages": frozenset(pg for _, pg in places if isinstance(pg, int)),
+        "family": frozenset("question" if p.get("shown_label") == "Question" else "finding" for p in lines),
+        "tags": tags, "values": values, "units": units,
+        "text": " ".join(str(p.get("comment") or "") for p in lines),
+    }  # fmt: skip
+
+
+def adds_nothing(lead: dict, other: dict) -> bool:
+    """Does `other` repeat `lead` without adding anything (no new tag, value or unit; same fields; an overlapping page or neither
+    has one; the same label family; the same ask in other words)?"""
+    if lead["fields"] != other["fields"] or lead["family"] != other["family"]:
+        return False
+    if lead["pages"] and other["pages"] and not (lead["pages"] & other["pages"]):
+        return False
+    if not (
+        other["tags"] <= lead["tags"]
+        and other["values"] <= lead["values"]
+        and other["units"] <= lead["units"]
+    ):
+        return False
+    return similarity(lead["text"], other["text"]) >= REPEAT_SIMILARITY
+
+
+def repeated(comments: list[dict], by_n: dict) -> list[dict]:
+    """A comment that adds nothing to an earlier, fuller one on the same fields joins it (`joined`): the lead keeps its words and the
+    repeat's own words, page, quote and rule follow. Each repeat is matched to its lead DIRECTLY (no chain); the lead is the comment
+    that carries the most (tags + values), the earlier on a tie."""
+    profiles = {id(c): _profile(c, by_n) for c in comments}
+    order = sorted(comments, key=lambda c: (-(len((profiles[id(c)] or {}).get("tags", ())) + len((profiles[id(c)] or {}).get("values", ()))), c["n"]))  # fmt: skip
+    leads: list[dict] = []
+    joins: dict[int, list[dict]] = {}
+    for c in order:
+        me = profiles[id(c)]
+        lead = next(
+            (
+                x
+                for x in leads
+                if me and profiles[id(x)] and adds_nothing(profiles[id(x)], me)
+            ),
+            None,
+        )
+        if lead is None:
+            leads.append(c)
+        else:
+            joins.setdefault(id(lead), []).append(c)
+    out = []
+    for c in leads:
+        extra = joins.get(id(c))
+        if not extra:
+            out.append(c)
+            continue
+        members = [by_n[n] for n in c["lines"]] + [
+            by_n[n] for e in extra for n in e["lines"]
+        ]
+        merged = joined_repeat(members, len(c["lines"]))
+        out.append(merged)
+    return sorted(out, key=lambda g: g["n"])
+
+
+def joined_repeat(members: list[dict], lead_lines: int) -> dict:
+    """The lead comment's lines first, then the repeats' (lossless `_same_point`); the comment text says which words were repeated."""
+    from . import aim_review_view as V
+
+    out = V._same_point(members, keep_order=True)
+    lead, others = members[:lead_lines], members[lead_lines:]
+    out["comment"] = (
+        "\n".join(str(m.get("comment") or "") for m in lead)
+        + f"\n{ALSO_REPEATED}: "
+        + "; ".join(V._member(m) for m in others)
+    )
+    out["joined_lead"] = lead[0]["n"]
+    return out

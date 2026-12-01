@@ -244,3 +244,31 @@ def test_without_a_sign_off_a_marked_run_is_grouped_exactly_as_the_view(stored):
         assert aim_review_signed_groups.groups(
             conn, run, points
         ) == V.comments_and_confirmations(points, by_clause=True)
+
+
+# ---- the repeat pass (2 Dec 2026): a comment that adds nothing joins its lead; one that adds a value stays apart
+def test_a_repeat_that_adds_nothing_joins_and_one_with_a_new_value_stays_apart():
+    from app import aim_review_merge as M
+
+    lead = {"fields": frozenset({"set pressure"}), "pages": frozenset({1}), "family": frozenset({"question"}),
+            "tags": {"PSV-901A"}, "values": {"10", "12"}, "units": {"barg"},
+            "text": "Set pressure 10 barg is below the required 12 barg; revise the set pressure of PSV-901A."}  # fmt: skip
+    same = dict(
+        lead,
+        tags={"PSV-901A"},
+        values={"10"},
+        text="Revise the set pressure of PSV-901A, now 10 barg, below required.",
+    )
+    assert M.adds_nothing(lead, same)
+    assert not M.adds_nothing(
+        lead, dict(same, values={"10", "14"})
+    )  # a new value: a distinct finding
+    assert not M.adds_nothing(lead, dict(same, tags={"PSV-902B"}))  # another tag
+    assert not M.adds_nothing(
+        lead, dict(same, family=frozenset({"finding"}))
+    )  # a Question never joins an opinion here
+    assert not M.adds_nothing(lead, dict(same, pages=frozenset({4})))  # another page
+    assert not M.adds_nothing(
+        lead,
+        dict(same, text="Provide the noise datasheet for the invented valve body."),
+    )  # another ask
