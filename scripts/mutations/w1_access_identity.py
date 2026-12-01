@@ -17,6 +17,8 @@ _ACCESS = APP / "access.py"
 _MAIN = APP / "main.py"
 _T = "tests/test_w1_crs_draft_and_upload_discipline.py"
 _UPLOADER = FRONTEND_SRC / "components" / "Uploader.tsx"
+#: The one-file upload, moved out of Uploader.tsx so the first screen does not carry the large-upload code (#2052).
+_UPLOAD_ONE = FRONTEND_SRC / "components" / "uploadOne.ts"
 _CLIENT = FRONTEND_SRC / "api" / "client.ts"
 _ADMIN = FRONTEND_SRC / "views" / "AdminView.tsx"
 _T_UPLOADER = "src/components/Uploader.disciplines.test.tsx"
@@ -67,7 +69,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         id="M2410", phase=2410, runner="vitest",
         description="the upload form sends no discipline with the file",
-        path=_UPLOADER,
+        path=_UPLOAD_ONE,
         anchor='    for (const name of disciplines) form.append("disciplines", name);\n',
         replacement="",
         target=_T_UPLOADER, keyword="sends the default discipline with the file",
