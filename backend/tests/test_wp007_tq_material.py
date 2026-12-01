@@ -345,3 +345,29 @@ def test_the_screen_is_offered_exactly_the_documents_the_claude_draft_route_acce
     api.generate_query_draft(
         item["id"], scope, api.GenerateDraftIn(engine="claude", document_ids=["d1"])
     )
+
+
+def test_a_file_attached_to_an_outgoing_reply_is_never_part_of_the_material(monkeypatch):
+    """The leak check of 1 Dec 2026: a reply sent by the company (is_inbound = 0) may carry an approved answer; never context."""
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att-in")
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO query_messages(id,query_id,provider,provider_message_id,from_address,to_addresses,cc_addresses,subject,body,"
+            "received_at,is_inbound,created_at) VALUES ('m-out',?,'manual','m-out','company@example.test','[]','[]','Re: invented',"
+            "'Invented company reply text.','x',0,'x')",
+            (item["id"],),
+        )
+        conn.execute(
+            "INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES "
+            "('att-out','invented-reply.pdf',?,1,'invented-reply.pdf','ready','x')",
+            ("ef" * 32,),
+        )
+        conn.execute(
+            "INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) "
+            "VALUES ('a-out','m-out','invented-reply.pdf','application/pdf',1,'att-out','x')"
+        )
+        text, ids = technical_query_material.material(conn, item["id"], frozenset({"d1"}))
+        own = technical_query_material.own_attachment_ids(conn, item["id"])
+    assert ids == frozenset({"att-in"}) and own == frozenset({"att-in"})
+    assert "Invented company reply text." not in text and "att-out" not in text
