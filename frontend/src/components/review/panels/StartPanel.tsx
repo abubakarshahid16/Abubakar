@@ -89,6 +89,9 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
           <p className="font-medium text-slateish-100">Text leaves this Mac: {plan.text_leaves ? "yes" : "no"}</p>
           {/* Claude answers through this computer: is it connected? (drawn only when that lane is switched on) */}
           {plan.text_leaves && <ClaudeConnection />}
+          {/* what else the plan says before the start, the same lines the review page's own start bar shows: the pictures and
+              pages of the paper that will go as images are listed here (shown before anything leaves) */}
+          {(plan.notes ?? []).map((n) => <p key={n} data-testid="start-plan-note" className="text-slateish-300">{n}</p>)}
           <p className="text-slateish-300">
             {cost?.at_most_usd != null ? (cost.basis ?? `At most USD ${cost.at_most_usd}`) : "No cost: nothing is sent to Claude."}
           </p>

@@ -50,6 +50,8 @@ export interface ReviewPlan {
   unscored?: boolean;
   unscored_note?: string;
   sentence?: string;
+  /** The plan's own further lines, shown before the start (the pictures and pages of the paper that will go as images, among them). */
+  notes?: string[];
   boundary?: string;
   cost?: { at_most_usd: number | null; basis: string | null };
   documents: {

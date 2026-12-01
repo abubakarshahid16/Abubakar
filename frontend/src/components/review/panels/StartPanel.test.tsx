@@ -105,6 +105,14 @@ describe("StartPanel", () => {
     expect(onStart).toHaveBeenCalledWith("automatic", ["doc_1", "doc_2"]);
   });
 
+  it("shows, before Start, the plan's own lines: the pictures of the paper that will go as images are listed", async () => {
+    const line = "Pictures inside this paper that the connected Claude will read as images: 2 (pictures 1, 2). They go with the paper.";
+    plan.mockResolvedValue({ ok: true, data: { ...claudePlan, notes: [line] } });
+    panel();
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    expect(screen.getAllByTestId("start-plan-note")).toHaveLength(1);
+  });
+
   it("says nothing leaves for Local only and starts with an empty list", async () => {
     const onStart = panel();
     await screen.findByText("Text leaves this Mac: yes");
