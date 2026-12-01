@@ -156,7 +156,8 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
             ),
           );
         if (list[i].size > LARGE_FILE_BYTES) {
-          const prior = await unfinished(list[i]);
+          // continued only for the same choice ticked now; otherwise it goes again from the start
+          const prior = await unfinished(list[i], { disciplines: chosen, ...(from ? { uploadedFrom: from } : {}) });
           if (prior) {
             // Chosen again after a reload or a dropped connection: the person decides.
             waiting.current.set(item.id, list[i]);
@@ -346,6 +347,11 @@ export function Uploader({ onUploaded }: { onUploaded: () => void }) {
                   <p>
                     {mb(item.state.receivedBytes)} of {mb(item.state.totalBytes)} arrived before it stopped.
                   </p>
+                  {item.state.remembered.disciplines.length > 0 && (
+                    <p data-testid="upload-resume-visible">
+                      It will be visible to: {item.state.remembered.disciplines.join(", ")}.
+                    </p>
+                  )}
                   <div className="mt-1 flex flex-wrap gap-2">
                     <Button
                       size="sm"

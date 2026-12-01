@@ -38,16 +38,17 @@ export const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 export async function uploadOne(
   file: File,
   disciplines: string[],
-  onProgress: (percent: number) => void,
+  /** `preparing`: the file's check code is being worked out, before any of it is sent (a large file only). */
+  onProgress: (percent: number, preparing?: boolean) => void,
   uploadedFrom?: string,
 ): Promise<UploadState> {
   if (file.size <= LARGE_FILE_BYTES) return uploadInOneRequest(file, disciplines, onProgress, uploadedFrom);
   // Loaded only when a large file is chosen, so the first screen does not carry it.
   const { ChunkedUpload, unfinished } = await import("./chunkedUpload");
-  const prior = await unfinished(file);
+  const prior = await unfinished(file, { disciplines, uploadedFrom });
   const upload = new ChunkedUpload(file, { disciplines, ...(uploadedFrom ? { uploadedFrom } : {}) });
   const end = await upload.run((s) => {
-    if (s.phase === "uploading") onProgress(s.percent);
+    if (s.phase === "uploading" || s.phase === "preparing") onProgress(s.percent, s.phase === "preparing");
   }, prior?.remembered);
   if (end.phase === "done" || end.phase === "error") return end;
   return { phase: "error", code: "cancelled", message: cancelledWords(end.phase === "cancelled" && end.cleared) };

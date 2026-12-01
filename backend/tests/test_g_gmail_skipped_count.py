@@ -416,8 +416,9 @@ def test_a_preparation_waits_while_its_query_papers_are_being_read(monkeypatch, 
     assert J._attachments_reading(item["id"]) is False
 
 
-def test_a_preparation_does_not_start_on_a_paper_whose_reading_was_stopped(monkeypatch, tq):
-    """Owner order of 2 Dec 2026 (review A F9): `stopped` is terminal for the reader but NOT read."""
+def test_a_paper_whose_reading_was_stopped_settles_the_wait_at_once(monkeypatch, tq):
+    """#2052 review B F3: a stopped paper is settled at once (no 30-minute wait); the draft's material says it
+    was stopped before it was fully read (`test_a_stopped_attachment_says_so_...`)."""
     from app import technical_queries
     from app import technical_query_jobs as J
 
@@ -431,7 +432,7 @@ def test_a_preparation_does_not_start_on_a_paper_whose_reading_was_stopped(monke
             ("f" * 64,),
         )
         conn.execute("UPDATE query_attachments SET document_id='d-s' WHERE filename='form8.pdf'")
-    assert J._attachments_reading(item["id"]) is True
+    assert J._attachments_reading(item["id"]) is False
 
 
 def test_a_query_waiting_for_its_papers_never_holds_back_the_ones_behind_it(

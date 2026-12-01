@@ -846,6 +846,14 @@ class UploadStart(BaseModel):
     uploaded_from: str | None = None
 
 
+class UploadFinish(BaseModel):
+    """`POST /api/uploads/{id}/complete`, optional: who the person NOW wants the file visible to, and the page.
+    A finish whose choice differs from the one the upload started with is refused, never quietly granted."""
+    model_config = ConfigDict(extra="forbid")
+    disciplines: list[str] | None = None
+    uploaded_from: str | None = None
+
+
 class UploadProgress(BaseModel):
     """A resumable upload as the person who started it sees it: which parts arrived, so a page reloaded or
     a connection dropped continues from there, and the answer once it is finished."""

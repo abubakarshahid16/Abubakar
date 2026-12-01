@@ -71,7 +71,7 @@ export const AWAITING_ACCESS_MESSAGE =
 
 type ItemState =
   | { kind: "idle" }
-  | { kind: "uploading"; percent: number }
+  | { kind: "uploading"; percent: number; preparing?: boolean }
   | { kind: "reading" }
   | { kind: "done"; message: string }
   | { kind: "error"; message: string };
@@ -92,7 +92,7 @@ async function uploadDisciplines(): Promise<{ ok: true; disciplines: string[] } 
 
 /** Upload one standard and mark it, as far as the caller may. */
 export async function uploadMissingStandard(
-  file: File, onProgress: (percent: number) => void,
+  file: File, onProgress: (percent: number, preparing?: boolean) => void,
 ): Promise<{ ok: true; message: string; readIn?: string } | { ok: false; message: string }> {
   const who = await uploadDisciplines();
   if (!who.ok) return who;
@@ -131,7 +131,7 @@ function MissingRow({ name }: { name: string }) {
   const pick = async (file: File | undefined) => {
     if (!file) return;
     setState({ kind: "uploading", percent: 0 });
-    const outcome = await uploadMissingStandard(file, (percent) => setState({ kind: "uploading", percent }));
+    const outcome = await uploadMissingStandard(file, (percent, preparing) => setState({ kind: "uploading", percent, preparing }));
     if (input.current) input.current.value = "";
     if (!outcome.ok) { setState({ kind: "error", message: outcome.message }); return; }
     if (!outcome.readIn) { setState({ kind: "done", message: outcome.message }); return; }
@@ -148,7 +148,7 @@ function MissingRow({ name }: { name: string }) {
           aria-label={`File for ${name}`} onChange={(e) => void pick(e.target.files?.[0])} />
         <button type="button" disabled={state.kind === "uploading" || state.kind === "reading"} onClick={() => input.current?.click()}
           className={`${BUTTON} ml-auto border-ink-600 text-slateish-100`}>
-          {state.kind === "uploading" ? `Uploading… ${state.percent}%` : `Upload ${name}`}
+          {state.kind === "uploading" ? `${state.preparing ? "Getting ready" : "Uploading"}… ${state.percent}%` : `Upload ${name}`}
         </button>
       </div>
       {state.kind === "reading" && <p role="status" className="text-xs text-slateish-300">{READING_IN_MESSAGE}</p>}

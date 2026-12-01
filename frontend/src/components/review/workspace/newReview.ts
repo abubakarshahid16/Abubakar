@@ -285,7 +285,7 @@ export async function startNewReview(
   if (!who.ok) return fail(who.message);
   if (changed()) return fail(SIGNED_OUT_MESSAGE);
   const suggesting = (await roleSuggestionSwitch()).enabled;
-  const progress = (percent: number) => onPhase({ kind: "uploading", percent });
+  const progress = (percent: number, preparing?: boolean) => onPhase({ kind: "uploading", percent, preparing });
   const uploaded = suggesting
     ? await uploadOne(file, who.disciplines, progress, "review")
     : await uploadOne(file, who.disciplines, progress);

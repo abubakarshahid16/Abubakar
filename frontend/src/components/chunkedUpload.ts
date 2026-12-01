@@ -24,7 +24,20 @@ const STORE_KEY = "ragintel.unfinishedUploads.v1";
 export interface Remembered {
   id: string;
   sha256: string;
+  /** Who the upload was started for: a continued upload is only ever finished for the same choice. */
+  disciplines: string[];
+  uploadedFrom?: string;
 }
+
+/** The choice an upload is made with now (the disciplines ticked, the page it came in on). */
+export interface Choice {
+  disciplines: string[];
+  uploadedFrom?: string;
+}
+
+const sameChoice = (r: Remembered, c: Choice) =>
+  JSON.stringify([...(r.disciplines ?? [])].sort()) === JSON.stringify([...c.disciplines].sort())
+  && (r.uploadedFrom ?? "") === (c.uploadedFrom ?? "");
 
 export type ChunkedState =
   | { phase: "preparing"; percent: number }
@@ -73,10 +86,19 @@ export function forget(file: File): void {
   }
 }
 
-/** An unfinished upload of this same file, still held by the server, or null. */
-export async function unfinished(file: File): Promise<{ remembered: Remembered; receivedBytes: number } | null> {
+/** An unfinished upload of this same file, still held by the server, or null. One started for another choice
+ *  (a discipline ticked or unticked since) is never continued: its parts are removed and the file goes again. */
+export async function unfinished(
+  file: File,
+  choice: Choice,
+): Promise<{ remembered: Remembered; receivedBytes: number } | null> {
   const r = remembered(file);
   if (!r) return null;
+  if (!Array.isArray(r.disciplines) || !sameChoice(r, choice)) {
+    forget(file);
+    void uploadsApi.cancel(r.id);
+    return null;
+  }
   const seen = await uploadsApi.progress(r.id);
   if (!seen.ok) {
     if (!seen.disconnected) forget(file);
@@ -177,7 +199,12 @@ export class ChunkedUpload {
         return { phase: "cancelled", cleared: removed.ok };
       }
       this.id = started.data.id;
-      remember(file, { id: this.id, sha256: sha });
+      remember(file, {
+        id: this.id,
+        sha256: sha,
+        disciplines: this.options.disciplines,
+        ...(this.options.uploadedFrom ? { uploadedFrom: this.options.uploadedFrom } : {}),
+      });
     }
     if (this.stopped) return this.cancelled();
 
@@ -254,7 +281,11 @@ export class ChunkedUpload {
     this.finishing = true;
     onState({ phase: "finishing" });
     for (let attempt = 0; ; attempt += 1) {
-      const done = await uploadsApi.complete(id);
+      // who the person wants it visible to NOW: the server refuses a choice that differs from the start
+      const done = await uploadsApi.complete(id, {
+        disciplines: this.options.disciplines,
+        uploaded_from: this.options.uploadedFrom ?? null,
+      });
       if (done.ok) {
         forget(this.file);
         return doneOf(done.data.result);

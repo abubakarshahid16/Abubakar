@@ -27,7 +27,12 @@ export const uploadsApi = {
       body: JSON.stringify(body),
     }),
   progress: (id: string) => request<UploadProgress>(path(id), { method: "GET", cache: "no-store" }),
-  complete: (id: string) => request<UploadProgress>(`${path(id)}/complete`, { method: "POST" }),
+  complete: (id: string, now: { disciplines: string[]; uploaded_from: string | null }) =>
+    request<UploadProgress>(`${path(id)}/complete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(now),
+    }),
   cancel: (id: string) => request<UploadCancelled>(path(id), { method: "DELETE" }),
 };
 

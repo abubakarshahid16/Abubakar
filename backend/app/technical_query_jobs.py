@@ -202,10 +202,9 @@ def _attachments_reading(query_id: str) -> bool:
     """True while a paper this query took in (not a signature picture) is still being read by the ingest worker."""
     from . import states
 
-    # the ingest worker's own "finished" set, less STOPPED: a paper whose reading a person stopped is not read
-    settled = sorted(
-        (states.TERMINAL_STATES - {states.STOPPED}) | {states.PARTIALLY_SEARCHABLE}
-    )
+    # the ingest worker's own "finished" set. STOPPED is in it: a stopped paper settles at once, and the draft's
+    # material says "this attachment was stopped before it was fully read" (`technical_query_material`, #2052)
+    settled = sorted(states.TERMINAL_STATES | {states.PARTIALLY_SEARCHABLE})
     with connect() as conn:
         return (
             conn.execute(

@@ -22,7 +22,7 @@ import { Button, LinkButton } from "../../kit/Kit";
 function phaseWords(phase: NewReviewPhase, filename: string | null): string | null {
   const name = filename ?? "your file";
   switch (phase.kind) {
-    case "uploading": return `Uploading ${name}: ${phase.percent}%`;
+    case "uploading": return `${phase.preparing ? "Getting ready" : "Uploading"} ${name}: ${phase.percent}%`;
     case "marking": return `Marking ${name} as a document from a contractor…`;
     case "waiting": return `Reading ${name}. This can take a few minutes…`;
     case "starting": return "Starting the review…";

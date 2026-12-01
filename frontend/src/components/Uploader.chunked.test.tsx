@@ -32,6 +32,9 @@ const puts: { n: number; sha: string; size: number }[] = [];
 const hung: FakeXHR[] = [];
 /** Hold the server's answer to start, finish or cancel until the test lets it go. */
 let gates: { start?: Promise<void>; complete?: Promise<void>; cancelStatus?: number } = {};
+/** What the upload form's "Visible to" answers; sign-in off unless a test says otherwise. */
+let picker: { required: boolean; choices: string[]; default: string[] } = { required: false, choices: [], default: [] };
+let completeBodies: unknown[] = [];
 
 const total = () => Math.ceil(server.size / PART);
 const progress = () => ({
@@ -79,13 +82,15 @@ beforeEach(() => {
   puts.length = 0;
   hung.length = 0;
   gates = {};
+  picker = { required: false, choices: [], default: [] };
+  completeBodies = [];
   RETRY_WAITS.splice(0, RETRY_WAITS.length, 1, 1, 1, 1);
   window.localStorage.clear();
   vi.stubGlobal("XMLHttpRequest", FakeXHR as unknown as typeof XMLHttpRequest);
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? "GET").toUpperCase();
-    if (url.endsWith("/documents/upload-disciplines")) return json({ required: false, choices: [], default: [] });
+    if (url.endsWith("/documents/upload-disciplines")) return json(picker);
     if (url.endsWith("/document-kinds/role-suggestion")) return json({ enabled: false, review_roles: [], exclude_roles: [] });
     if (url === "/api/uploads" && method === "POST") {
       if (gates.start) await gates.start;
@@ -100,6 +105,7 @@ beforeEach(() => {
     }
     if (url === `/api/uploads/${ID}/complete`) {
       server.completes += 1;
+      completeBodies.push(JSON.parse(String(init?.body ?? "null")));
       if (gates.complete) await gates.complete;
       if (server.received.size < total()) {
         return json({ detail: { code: "upload_incomplete", message: "missing" } }, 409);
@@ -195,7 +201,7 @@ describe("a large file goes in parts", () => {
     const file = bigFile();
     server.size = file.size;
     server.received = new Set([0]);
-    window.localStorage.setItem(STORE_KEY, JSON.stringify({ [fileKey(file)]: { id: ID, sha256: await sha(file) } }));
+    window.localStorage.setItem(STORE_KEY, JSON.stringify({ [fileKey(file)]: { id: ID, sha256: await sha(file), disciplines: [] } }));
     await choose(file);
     await waitFor(() => expect(screen.getByTestId("upload-resume")).toHaveTextContent(
       "8.0 MB of 17.0 MB arrived before it stopped."));
@@ -209,7 +215,7 @@ describe("a large file goes in parts", () => {
     const file = bigFile();
     server.size = file.size;
     server.received = new Set([0]);
-    window.localStorage.setItem(STORE_KEY, JSON.stringify({ [fileKey(file)]: { id: ID, sha256: await sha(file) } }));
+    window.localStorage.setItem(STORE_KEY, JSON.stringify({ [fileKey(file)]: { id: ID, sha256: await sha(file), disciplines: [] } }));
     await choose(file);
     await waitFor(() => expect(screen.getByRole("button", { name: "Start again" })).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Start again" }));
@@ -246,7 +252,7 @@ describe("a large file goes in parts", () => {
     const file = bigFile();
     server.size = file.size;
     server.received = new Set([0, 1]);
-    window.localStorage.setItem(STORE_KEY, JSON.stringify({ [fileKey(file)]: { id: ID, sha256: await sha(file) } }));
+    window.localStorage.setItem(STORE_KEY, JSON.stringify({ [fileKey(file)]: { id: ID, sha256: await sha(file), disciplines: [] } }));
     const end = await uploadOne(file, [], () => {});
     expect(end.phase).toBe("done");
     expect(puts.map((p) => p.n)).toEqual([2]);
@@ -294,5 +300,41 @@ describe("a large file goes in parts", () => {
     await waitFor(() => expect(screen.getByText("waiting to be read")).toBeInTheDocument(), { timeout: 10_000 });
     expect(reads).toHaveBeenCalledTimes(3); // three parts, each read once
     reads.mockRestore();
+  }, 20_000);
+
+  it("finishes only for the disciplines ticked now, and says them before continuing", async () => {
+    picker = { required: true, choices: ["Civil", "Mechanical"], default: ["Civil"] };
+    const file = bigFile();
+    server.size = file.size;
+    server.received = new Set([0]);
+    window.localStorage.setItem(STORE_KEY, JSON.stringify({
+      [fileKey(file)]: { id: ID, sha256: await sha(file), disciplines: ["Civil"] } }));
+    await choose(file);
+    await waitFor(() => expect(screen.getByTestId("upload-resume-visible")).toHaveTextContent("It will be visible to: Civil."));
+    fireEvent.click(screen.getByRole("button", { name: "Continue the upload where it stopped" }));
+    await waitFor(() => expect(screen.getByText("waiting to be read")).toBeInTheDocument(), { timeout: 10_000 });
+    expect(completeBodies).toEqual([{ disciplines: ["Civil"], uploaded_from: null }]);
+  }, 20_000);
+
+  it("never continues an upload started for other disciplines: its parts go and the file starts again", async () => {
+    picker = { required: true, choices: ["Civil", "Mechanical"], default: ["Civil"] };
+    const file = bigFile();
+    server.size = file.size;
+    server.received = new Set([0]);
+    window.localStorage.setItem(STORE_KEY, JSON.stringify({
+      [fileKey(file)]: { id: ID, sha256: await sha(file), disciplines: ["Civil", "Mechanical"] } }));
+    await choose(file);
+    await waitFor(() => expect(screen.getByText("waiting to be read")).toBeInTheDocument(), { timeout: 10_000 });
+    expect(screen.queryByRole("button", { name: "Continue the upload where it stopped" })).toBeNull();
+    expect(server.cancels).toBe(1); // the old upload's parts were removed
+    expect(server.startBody).toMatchObject({ disciplines: ["Civil"] });
+    expect(puts.map((p) => p.n)).toEqual([0, 1, 2]);
+  }, 20_000);
+
+  it("uploadOne tells the review page and the missing-standards panel while the file is being got ready", async () => {
+    const seen: Array<[number, boolean | undefined]> = [];
+    await uploadOne(bigFile(), [], (p, preparing) => seen.push([p, preparing]));
+    expect(seen.some(([, preparing]) => preparing === true)).toBe(true);
+    expect(seen.at(-1)).toEqual([100, false]);
   }, 20_000);
 });

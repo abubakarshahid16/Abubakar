@@ -168,13 +168,32 @@ async def put_upload_part(
     responses=_REFUSALS,
 )
 def complete_upload(
-    upload_id: str, scope: access.AccessScope = Depends(access.current_scope)
+    upload_id: str,
+    body: schemas.UploadFinish | None = None,
+    scope: access.AccessScope = Depends(access.current_scope),
 ):
     """Finish: the parts, read in order as one file, go through the one ingest path with the whole-file
-    check code given at the start. Asked again after a lost answer, it gives the same answer."""
+    check code given at the start. Asked again after a lost answer, it gives the same answer.
+
+    The page sends who the person NOW wants the file visible to: a choice that differs from the one the upload
+    started with is refused (the file is never granted to a discipline the person has since unticked)."""
     session = _own(upload_id, scope, to_continue=True)
     if sessions.result(session) is not None:
         return _progress(session)
+    if body is not None and (
+        (
+            body.disciplines is not None
+            and sorted({d for d in body.disciplines if d}) != session.disciplines
+        )
+        or (body.uploaded_from or None) != (session.uploaded_from or None)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=errors.safe_error(
+                errors.INVALID_PARAMETER,
+                "Who may see this file changed after the upload started. Start the upload again.",
+            ),
+        )
     admin_role, discipline_roles = upload_preflight(
         scope, session.disciplines, session.document_role
     )

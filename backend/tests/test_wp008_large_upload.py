@@ -1066,3 +1066,75 @@ def test_a_split_part_never_takes_an_uploaders_grants(tmp_path):
             grants=upload_mod.UploadGrants("role_admin", ["role_civil"], "engineer"),
         )
     assert _count("documents") == 0
+
+
+# ------------------------------------------------------------------ review B of 7e127583
+
+
+def test_a_finish_with_other_disciplines_than_the_start_is_refused():
+    """F1: a document never becomes visible to a discipline the person unticked after the upload started."""
+    client = TestClient(app)
+    data = _pdf(marker=b"d")
+    up = _all_parts(client, "engineer", data)
+    changed = client.post(
+        f"/api/uploads/{up['id']}/complete",
+        headers=_h("engineer"),
+        json={"disciplines": ["Mechanical"]},
+    )
+    assert changed.status_code == 409
+    assert "changed after the upload started" in changed.json()["detail"]["message"]
+    assert _count("documents") == 0
+    same = client.post(
+        f"/api/uploads/{up['id']}/complete",
+        headers=_h("engineer"),
+        json={"disciplines": ["Civil"]},
+    )
+    assert same.status_code == 200, same.text
+    assert _grants(same.json()["result"]["document"]["id"]) == CLEAN_GRANTS
+
+
+def test_chat_never_calls_a_stopped_paper_ready():
+    """F2: the chat's list of selected papers says a stopped one must be read again first."""
+    from app import chat_coverage
+
+    rows = [
+        {"id": "doc_a", "filename": "a.pdf", "page_count": 3, "status": "stopped"},
+        {"id": "doc_b", "filename": "b.pdf", "page_count": 3, "status": "ready"},
+    ]
+    original = chat_coverage._rows
+    chat_coverage._rows = lambda selected: rows
+    try:
+        block = chat_coverage.selected_block(["doc_a", "doc_b"])
+    finally:
+        chat_coverage._rows = original
+    assert (
+        "doc_a: a.pdf (3 pages; stopped: read it again first; do not open it)" in block
+    )
+    assert "doc_b: b.pdf (3 pages; ready)" in block
+
+
+def test_a_stopped_document_is_offered_no_split_and_cannot_accept_one(tmp_path):
+    """Review A: the split offer is hidden and refused while a document's reading is stopped."""
+    from app import merged_state
+
+    client = TestClient(app)
+    doc_id = _upload_pdf(client, tmp_path)
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO merged_pdf_plans (document_id, outcome, parts_total, checked_at)"
+            " VALUES (?, 'offer', 9, ?)",
+            (doc_id, NOW),
+        )
+        conn.execute("UPDATE documents SET status = 'ready' WHERE id = ?", (doc_id,))
+    conn = connect()
+    plan = merged_state.plan_row(conn, doc_id)
+    row = conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    assert merged_state.offer_shown(
+        plan, row, conn
+    )  # the offer stands on a read document
+    with connect() as c:
+        c.execute("UPDATE documents SET status = 'stopped' WHERE id = ?", (doc_id,))
+    row = conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    assert not merged_state.offer_shown(plan, row, conn)
+    with pytest.raises(LookupError, match="read it again first"):
+        merged_state.accept(conn, doc_id, "engineer")

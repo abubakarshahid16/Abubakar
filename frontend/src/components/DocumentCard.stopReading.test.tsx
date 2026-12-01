@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { DocumentCard, type DocumentActions } from "./DocumentCard";
-import { presentStatus } from "./documentStatus";
+import { plainProgressLine, presentStatus } from "./documentStatus";
 import type { DocumentRecord } from "../types/api";
 
 function makeDoc(over: Partial<DocumentRecord> = {}): DocumentRecord {
@@ -41,6 +41,7 @@ describe("stopping and restarting a document's reading", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read this document again" }));
     expect(a.onReadAgain).toHaveBeenCalledTimes(1);
     expect(presentStatus(doc)).toEqual({ label: "reading stopped", tone: "warning", answerable: false });
+    expect(plainProgressLine(doc)).toBe("400 pages · reading stopped");
   });
 
   it("offers neither on a finished document", () => {
