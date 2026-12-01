@@ -102,6 +102,12 @@ _REQUEST_CONSENT: ContextVar[bool] = ContextVar("claude_request_consent", defaul
 _QUERY_CONSENT: ContextVar[frozenset[str]] = ContextVar(
     "claude_technical_query_consent", default=frozenset()
 )
+#: THIS query's own attachments, given to its Claude draft through the connected Claude app as context (owner, 1 Dec 2026, WORK
+#: PACKAGE 007 AUTHORIZATION, purpose 2). Only these pass the unfiled-attachment hold, only inside `technical_query_lane`; the
+#: block list (the register) is asked first and wins.
+_QUERY_ATTACHMENTS: ContextVar[frozenset[str]] = ContextVar(
+    "claude_technical_query_attachments", default=frozenset()
+)
 #: The review run whose documents the calls inside `reviewing()` carry. With `claude_spend.current_run()` it is how the gate
 #: knows a prompt belongs to a review run (so which document is the paper under review). None = not a review run.
 _CALLER: ContextVar = ContextVar("claude_caller", default=_NO_CALLER)
@@ -123,14 +129,19 @@ def carrying(document_ids):
 
 
 @contextlib.contextmanager
-def technical_query_lane(document_ids):
+def technical_query_lane(document_ids, own_attachments=()):
     """The Claude draft of ONE technical query may carry exactly these documents (the engineer's choice, recorded first by
     `technical_query_claude.record`). Narrower than chat's lane: it consents to nothing else, and the client-register block and the
-    money caps still apply."""
-    token = _QUERY_CONSENT.set(frozenset(str(d) for d in (document_ids or ()) if d))
+    money caps still apply. `own_attachments`: that query's own attachments, given as context through the connected Claude app
+    only (they must also be in `document_ids`); they alone pass the unfiled-attachment hold."""
+    chosen = frozenset(str(d) for d in (document_ids or ()) if d)
+    own = frozenset(str(d) for d in (own_attachments or ()) if d) & chosen
+    token = _QUERY_CONSENT.set(chosen)
+    own_token = _QUERY_ATTACHMENTS.set(own)
     try:
         yield
     finally:
+        _QUERY_ATTACHMENTS.reset(own_token)
         _QUERY_CONSENT.reset(token)
 
 
@@ -642,7 +653,7 @@ def refusal() -> tuple[str, str] | None:
         stopped = _block_stop(ids)
         if stopped is not None:
             return stopped
-        apart = _unfiled_attachments(ids)
+        apart = _unfiled_attachments(ids) - _QUERY_ATTACHMENTS.get()  # a query's own attachments, inside its own lane only
         if apart:  # a technical-query attachment goes nowhere until an engineer files it into the library
             return NOT_APPROVED, (
                 f"{len(apart)} of {len(ids)} document(s) in this prompt are technical-query attachments not filed into the library "

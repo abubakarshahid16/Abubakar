@@ -361,6 +361,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `omml_text` | An Office equation (Office Math) written as one line of plain text by code |
 | `part_reading` | The common reading service: a file's equations, text boxes and notes read by code, its pictures given to a picture reader the caller supplies; every reading stored in `document_parts` |
 | `part_search` | The second, separate search over what was read from pictures, equations, text boxes and notes (`document_parts`): each hit labelled author content read by code or AI interpretation, only documents the caller may read |
+| `technical_query_material` | A technical query's own e-mail and attachments (text, and what was read from their pictures) given to its Claude draft as context through the connected Claude app only: never a source, never another query's attachment, never one the caller may not read |
 | `claude_host` | The shared Claude MCP adapter: any feature's request (a technical-query draft, a chat round with its tools) answered by the Claude app connected through MCP, through the app's own send gate; no socket, no API call |
 | `embedder` | Step 4 - local ONNX int8 e5-small embeddings |
 | `engineer_feedback` | Engineers' accept / edit / reject decisions as precision per standard and rule |

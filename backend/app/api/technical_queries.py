@@ -1072,15 +1072,23 @@ def generate_query_draft(
         unreadable = {e["document_id"] for e in current.get("evidence", []) if e["evidence_state"] == "verified"
                       and e["document_id"] not in scope.allowed_document_ids}  # fmt: skip
         unread_standards = len(technical_query_contracts.standard_ids(frozenset(unreadable)))  # counted, never named
+    material, own = "", frozenset()
+    if via_app:  # the query's own e-mail and attachments, as context, to the connected Claude app only (owner, 1 Dec 2026)
+        from .. import technical_query_material
+
+        with connect() as conn:
+            material, own = technical_query_material.material(conn, query_id, scope.allowed_document_ids)
+    if engine == "claude":
         with connect() as conn:  # the files sent are recorded BEFORE anything can be sent: ids only
-            technical_query_claude.record(conn, query_id, chosen, scope.user_id)
-    from ..answer import query_reply
+            technical_query_claude.record(conn, query_id, chosen | own, scope.user_id)
+    from ..answer import query_material, query_reply
 
     try:
         # the query-reply prompt (no "Yes." / "No." opening); while it is written the query is not "waiting for a person"
         with (
-            claude_approved.technical_query_lane(chosen),
+            claude_approved.technical_query_lane(chosen | own, own_attachments=own),
             query_reply(),
+            query_material(material, own),
             technical_query_jobs.drafting_now(query_id),
         ):
             result = verified_passages.answer(
@@ -1123,6 +1131,9 @@ def generate_query_draft(
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
     if unread_standards:
         unresolved.append(f"{unread_standards} held standard(s) you may not read were not sent.")
+    if material:
+        unresolved.append(f"The query's e-mail and {len(own)} attachment(s) were given to the Claude app as context only, "
+                          "never as a source.")  # fmt: skip
     if engine == "claude" and not str(result.get("model") or "").lower().startswith("claude"):
         unresolved.append("Claude did not write this draft (the lane was closed or refused); the local model did.")
     item = technical_queries.add_draft(
