@@ -474,3 +474,65 @@ def test_the_recheck_reads_documents_uploaded_before_this_check(monkeypatch):
             break
         time.sleep(0.05)
     assert len(_queries("PRJ-CTR-CMP-TQ-42")) == 1
+
+
+# ---- review B of e938d427 and review A's residuals (2 Dec 2026): each fault planted
+
+
+def test_a_mailbox_owners_mail_joins_a_library_query_without_admin_rights_and_owns_it():
+    _document("doc_r1", NAME, _form())
+    correspondence_store.on_indexed("doc_r1")
+    tq.import_message(
+        {"provider": "gmail", "mailbox_id": "mb-1", "provider_message_id": "g-2", "from_address": "invented@example.test",
+         "to_addresses": [], "cc_addresses": [], "subject": "PRJ-CTR-CMP-TQ-00042 - invented", "body": "invented"},
+        "u1", False, False)  # fmt: skip
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT owner_user_id FROM technical_queries WHERE ref_key='PRJ-CTR-CMP-TQ-42'"
+        ).fetchall()
+    assert [r[0] for r in rows] == ["u1"]
+
+
+def test_a_contractors_reply_under_a_blank_company_section_is_never_a_company_reply():
+    page = (
+        HEADER
+        + QUESTION
+        + "company comments\nwrite here\ncontractor reply\n"
+        + REPLY
+        + "\nname: invented person\ndate: 11/30/26\n"
+    )
+    assert correspondence.recognise(NAME, [page]).state == "unanswered"
+
+
+def test_a_file_of_several_forms_claims_no_single_number_or_state():
+    one = (
+        "invented form\ncode: PRJ-CTR-CMP-TQ-00001\n"
+        + QUESTION
+        + "response\nwrite here\nposition\n"
+    )
+    two = (
+        "invented form\ncode: PRJ-CTR-CMP-TQ-00002\n"
+        + QUESTION
+        + "response\n"
+        + REPLY
+        + "\nposition\ndate: 11/30/26\n"
+    )
+    item = correspondence.recognise("invented bundle.pdf", [one, two])
+    assert (item.reference, item.state) == (None, "no_form")
+    assert set(item.numbers) == {"PRJ-CTR-CMP-TQ-1", "PRJ-CTR-CMP-TQ-2"}
+
+
+def test_a_name_with_two_numbers_is_held_out_when_either_is_held():
+    correspondence_store.hold_out(["PRJ-CTR-CMP-TQ-00006"], "strict benchmark", None)
+    name = "PRJ-CTR-CMP-TQ-00005 and PRJ-CTR-CMP-TQ-00006.pdf"
+    _document("doc_r2", name, _form())
+    correspondence_store.on_upload("doc_r2", name)
+    assert "doc_r2" not in access.unrestricted_scope().allowed_document_ids
+
+
+def test_the_library_querys_subject_holds_its_number_and_file_name_only():
+    _document("doc_r3", NAME, _form())
+    correspondence_store.on_indexed("doc_r3")
+    with db.connect() as conn:
+        subject = conn.execute("SELECT subject FROM technical_queries").fetchone()[0]
+    assert subject == f"PRJ-CTR-CMP-TQ-42 - {NAME}"

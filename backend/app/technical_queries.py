@@ -577,6 +577,12 @@ def import_message(
             ):
                 threaded = None
         if threaded:
+            if actor_user_id:  # a query the library opened has no owner: the first person whose mail or entry joins it owns it
+                conn.execute(
+                    "UPDATE technical_queries SET owner_user_id=? WHERE id=? AND owner_user_id IS NULL AND NOT EXISTS"
+                    " (SELECT 1 FROM query_messages m WHERE m.query_id=technical_queries.id AND m.provider<>'library')",
+                    (actor_user_id, threaded["query_id"]),
+                )
             visible = get(threaded["query_id"], actor_user_id, is_admin, unrestricted)
             if visible is None:
                 raise PermissionError("technical query is not visible to this user")

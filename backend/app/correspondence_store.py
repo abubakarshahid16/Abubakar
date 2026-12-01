@@ -53,6 +53,11 @@ def _now() -> str:
 
 def ensure(conn: sqlite3.Connection) -> None:
     conn.executescript(_SCHEMA)
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(correspondence_items)")}
+    if (
+        "numbers" not in columns
+    ):  # every number the document carries (space separated): the hold-out fails closed
+        conn.execute("ALTER TABLE correspondence_items ADD COLUMN numbers TEXT")
 
 
 def enabled() -> bool:
@@ -63,7 +68,8 @@ def held_out_ids(conn: sqlite3.Connection) -> frozenset[str]:
     """Documents carrying a held-out reference. Read on every scope: two indexed lookups; no table yet -> nothing held."""
     try:
         rows = conn.execute(
-            "SELECT c.document_id FROM correspondence_items c JOIN search_holdout h ON h.reference = c.reference"
+            "SELECT DISTINCT c.document_id FROM correspondence_items c JOIN search_holdout h ON h.reference = c.reference"
+            " OR instr(' ' || COALESCE(c.numbers, '') || ' ', ' ' || h.reference || ' ') > 0"
         ).fetchall()
     except (
         sqlite3.OperationalError
@@ -110,12 +116,13 @@ def holdout_summary() -> list[dict]:
 def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -> None:
     conn.execute(
         "INSERT INTO correspondence_items(document_id, kind, reference, number, state, subject, reply_chars, read_from, recogniser_version,"
-        " recognised_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET kind=excluded.kind, reference=excluded.reference,"
+        " recognised_at, numbers) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET kind=excluded.kind,"
+        " reference=excluded.reference, numbers=excluded.numbers,"
         " number=excluded.number, state=excluded.state, subject=excluded.subject, reply_chars=excluded.reply_chars,"
         " read_from=excluded.read_from, recogniser_version=excluded.recogniser_version, recognised_at=excluded.recognised_at",
         (
             document_id,
-            item.kind,
+            item.kind or "UNKNOWN",
             item.reference,
             item.number,
             item.state,
@@ -124,6 +131,7 @@ def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -
             read_from,
             RECOGNISER_VERSION,
             _now(),
+            " ".join(item.numbers),
         ),
     )
 
@@ -133,7 +141,7 @@ def on_upload(document_id: str, filename: str) -> None:
     if not enabled():
         return
     item = correspondence.recognise_name(filename)
-    if item.kind is None:
+    if item.kind is None and not item.numbers:
         return
     try:
         with connect() as conn:
@@ -178,7 +186,8 @@ def on_indexed(document_id: str) -> None:
             if row is None:
                 return
             first = page_texts(conn, document_id, 1)
-            if correspondence.recognise(row["filename"], first).kind is None:
+            look = correspondence.recognise(row["filename"], first)
+            if look.kind is None and not look.numbers:
                 return
             pages = page_texts(conn, document_id)
             item = correspondence.recognise(row["filename"], pages)
@@ -193,6 +202,7 @@ def on_indexed(document_id: str) -> None:
 
 
 _RECHECK: dict = {"running": False, "done": 0, "of": 0}
+_RECHECK_LOCK = __import__("threading").Lock()
 
 
 def recheck_all() -> dict:
@@ -200,15 +210,21 @@ def recheck_all() -> dict:
     never twice at once. Returns the progress {"running", "done", "of"}."""
     import threading
 
-    if _RECHECK["running"]:
-        return dict(_RECHECK)
-    with connect() as conn:
-        ids = [
-            r[0]
-            for r in conn.execute(
-                "SELECT id FROM documents WHERE status IN ('ready','no_searchable_content') ORDER BY id"
-            )
-        ]
+    with _RECHECK_LOCK:
+        if _RECHECK["running"]:
+            return dict(_RECHECK)
+        _RECHECK["running"] = True
+    try:
+        with connect() as conn:
+            ids = [
+                r[0]
+                for r in conn.execute(
+                    "SELECT id FROM documents WHERE status IN ('ready','no_searchable_content') ORDER BY id"
+                )
+            ]
+    except Exception:  # noqa: BLE001 - released for the next try, then raised to the caller
+        _RECHECK["running"] = False
+        raise
     _RECHECK.update(running=True, done=0, of=len(ids))
 
     def run() -> None:

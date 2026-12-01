@@ -78,6 +78,16 @@ _NOT_A_SIGNATURE = re.compile(
     r"\b(?:rev(?:ision)?|issue|print(?:ed)?|template|form)\b", re.IGNORECASE
 )
 #: on page 1 a number counts only on the form's own number field ("Code: ...", "Ref. No: ..."), never one the text merely cites
+#: a short line naming the contractor's own section ("Contractor reply", "Contractor's comments:"): never part of the COMPANY's reply
+_OTHER_PARTY = re.compile(
+    r"^\s*contractor'?s?\b(?:\s+\w+){0,3}\s*:?\s*$", re.IGNORECASE
+)
+#: a form's OWN number field (not "Ref:", which often cites another query): a second different one on a later page means the file
+#: holds more than one form, so no single state is claimed
+_OWN_NUMBER_FIELD = re.compile(
+    r"^\s*(?:code|doc(?:ument)?\.?\s*(?:no\.?|number)|(?:tq|cfc|iq)\s*(?:no\.?|number))\s*[:.#]",
+    re.IGNORECASE,
+)
 _NUMBER_FIELD = re.compile(
     r"^\s*(?:code|ref(?:erence)?(?:\s*no\.?)?|doc(?:ument)?\.?\s*(?:no\.?|number)|(?:tq|cfc|iq)\s*(?:no\.?|number)|number)\s*[:.#]",
     re.IGNORECASE,
@@ -103,6 +113,9 @@ class Item:
     state: str
     subject: str | None  # the form's own subject line, at most 200 characters
     reply_chars: int  # readable characters in the reply area (0 when none)
+    #: EVERY prefixed number in the name and the page's number fields (also when two different ones leave no identity): a held-out
+    #: number among them holds the document out, so the hold-out fails closed (review A of e938d427)
+    numbers: tuple[str, ...] = ()
 
 
 class _Ambiguous(Exception):
@@ -169,6 +182,37 @@ def _numbered(filename: str, fields: str) -> tuple[str | None, str | None, str |
     return None, None, None
 
 
+def all_numbers(filename: str, first_text: str = "") -> tuple[str, ...]:
+    """Every prefixed TQ / CFC / IQ number in the file name and in page 1's number fields, as stored identities, in order."""
+    fields = "\n".join(
+        ln for ln in (first_text or "").splitlines() if _NUMBER_FIELD.match(ln)
+    )
+    out: list[str] = []
+    for source in (filename or "", fields):
+        for found in technical_query_subject.REF.finditer(source):
+            if found.group("pre"):
+                out.append(technical_query_subject.parse(found.group(0))["reference"])
+        for found in _IQ.finditer(source):
+            if found.group("pre"):
+                out.append(f"{found.group('pre').upper()}IQ-{int(found.group('num'))}")
+    return tuple(dict.fromkeys(out))
+
+
+def _several_forms(pages: list[str]) -> bool:
+    own: set[str] = set()
+    for page in pages:
+        for ln in page.splitlines():
+            if _OWN_NUMBER_FIELD.match(ln):
+                ref = None
+                try:
+                    ref = _query_ref(ln)
+                except _Ambiguous:
+                    return True
+                if ref:
+                    own.add(ref["reference"])
+    return len(own) > 1
+
+
 def _repeated_lines(pages: list[str]) -> set[str]:
     """Lines that appear on every page of a multi-page item: its page header and footer, set aside before the form is read."""
     if len(pages) < 2:
@@ -217,8 +261,12 @@ def _reply_area(lines: list[str]) -> tuple[bool, str, list[str]]:
     body, end = ([inline] if keep else []), len(lines)
     for j in range(start + 1, len(lines)):
         ln = lines[j]
-        if _REPLY_END.match(ln):
-            end = j
+        if (
+            _REPLY_END.match(ln)
+            or _heading(ln)[0] is not None
+            or _OTHER_PARTY.match(ln)
+        ):
+            end = j  # the form's next label, another reply heading, or the contractor's own section ends the reply
             break
         if ln.casefold().rstrip(" :") in _REPLY_SUBHEADINGS or _PLACEHOLDER.match(ln):
             continue
@@ -270,9 +318,22 @@ def recognise(filename: str, pages: list[str]) -> Item:
     """What this document is, as correspondence. `pages` is the item's page text in order (empty strings for pages with no text)."""
     first = pages[0] if pages else ""
     kind, reference, number = _kind_and_ref(filename, first)
+    numbers = all_numbers(filename, first)
     if kind is None:
-        return Item(None, None, None, "no_form", None, 0)
+        return Item(None, None, None, "no_form", None, 0, numbers)
     state, chars = reply_state(pages) if kind != "LETTER" else ("no_form", 0)
+    if _several_forms(
+        pages
+    ):  # a file of several forms (not split): no identity and no state is claimed for it as one item
+        return Item(
+            kind,
+            None,
+            None,
+            "no_form",
+            None,
+            0,
+            tuple(dict.fromkeys(numbers + all_numbers("", "\n".join(pages)))),
+        )
     subject = _SUBJECT.search("\n".join(pages[:1]))
     return Item(
         kind,
@@ -281,6 +342,7 @@ def recognise(filename: str, pages: list[str]) -> Item:
         state,
         subject.group("s").strip()[:200] if subject else None,
         chars,
+        numbers,
     )
 
 
@@ -294,6 +356,7 @@ def recognise_name(filename: str) -> Item:
         "unread" if kind and kind != "LETTER" else "no_form",
         None,
         0,
+        all_numbers(filename),
     )
 
 

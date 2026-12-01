@@ -128,7 +128,9 @@ def _open(document_id: str, item: correspondence.Item, pages: list[str]) -> str 
         "from_address": "library upload",
         "to_addresses": [],
         "cc_addresses": [],
-        "subject": f"{item.reference} - {item.subject or doc['filename']}"[:500],
+        "subject": f"{item.reference} - {doc['filename']}"[
+            :500
+        ],  # never the form's own words: shown outside its grants
         "body": body,
         "attachments": [
             {
