@@ -56,6 +56,15 @@ def _attach(
                      "VALUES (?,?,?,'application/pdf',1,?,'x')", (f"a-{doc}", message, filename, doc))  # fmt: skip
 
 
+def _mark(name_key: str) -> None:
+    """The owner marks a file NAME in the block file (it stays blocked on every route, the connected app included)."""
+    import json
+
+    claude_approved.block_file_path().write_text(
+        json.dumps({"blocked_names": [name_key], "blocked_sha256": []})
+    )
+
+
 @pytest.fixture
 def app_lane(monkeypatch, tmp_path):
     lane = tmp_path / "mcp_lane"
@@ -155,7 +164,7 @@ def test_another_querys_attachment_and_a_filed_one_the_caller_may_not_read_are_n
         assert ids == frozenset({"att1", "att-filed"})
 
 
-def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_the_app_and_never_the_register(
+def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_the_app_and_never_a_marked_file(
     monkeypatch,
 ):
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
@@ -188,8 +197,17 @@ def test_the_gate_lets_only_this_querys_own_attachments_past_the_hold_only_for_t
         ),
     ):
         assert (
+            claude_approved.refusal() is None
+        )  # owner, #1584, 1 Dec 2026 21:45 PKT: the register block is lifted for the app
+    _mark("invented-attachment")
+    with (
+        claude_approved.carrying(["d1", "att1"]),
+        claude_app_lane.app_request(),
+        claude_approved.technical_query_lane({"d1", "att1"}, own_attachments={"att1"}),
+    ):
+        assert (
             claude_approved.refusal() is not None
-        )  # the block list is asked first and wins
+        )  # a file the owner marks: the block list is asked first and wins
     with (
         claude_approved.carrying(["d1", "att1"]),
         pytest.raises(claude_spend.DocumentNotApproved),
@@ -240,7 +258,8 @@ def test_the_material_caps_each_part_leaves_out_blocked_and_unread_attachments_a
     monkeypatch,
 ):
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
-    _attach(item["id"], "att-reg", filename=REGISTER_NAME, sha="99" * 32)
+    _attach(item["id"], "att-marked", filename="invented-marked.pdf", sha="99" * 32)
+    _mark("invented-marked")  # a file the owner marks stays blocked for the app too
     _attach(item["id"], "att1")
     with db.connect() as conn:
         conn.execute(
@@ -261,7 +280,7 @@ def test_the_material_caps_each_part_leaves_out_blocked_and_unread_attachments_a
     assert "more characters of the e-mails were not given" in text
     assert (
         "(1 attachment(s) of this query are not given: they are blocked.)" in text
-        and "att-reg" not in text
+        and "att-marked" not in text
     )
     assert (
         "(2 attachment(s) of this query have not been read yet and are not given.)"  # the fixture's e-mail brings one too
@@ -393,10 +412,11 @@ def _found(query_id: str, eid: str, doc: str, score: float = 0.5) -> None:
         )
 
 
-def test_with_nothing_ticked_the_claude_app_uses_the_best_found_contracts_and_standards_never_a_submittal(
+def test_with_nothing_ticked_the_claude_app_uses_the_best_found_library_documents_held_to_the_app(
     app_lane, monkeypatch
 ):
-    """Owner and planner, 1 Dec 2026 (goal-first): no mandatory manual source selection on the app lane; the send rules stay."""
+    """Owner and planner, 1 Dec 2026 (goal-first): no mandatory manual source selection on the app lane; owner, #1584, 21:43 PKT:
+    every project document held in the library, not only contracts and standards. The send rules stay; the picks go to the app only."""
     from tests.test_technical_queries import hold_contract
 
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
@@ -444,16 +464,27 @@ def test_with_nothing_ticked_the_claude_app_uses_the_best_found_contracts_and_st
     )
     evidence_ids, allowed = sent[0]
     assert (
-        "ef1" in evidence_ids
-        and "ef2" not in evidence_ids
-        and "ef3" not in evidence_ids
-    )
-    assert "d-sub" not in allowed and "d-found" in allowed
+        "ef1" in evidence_ids and "ef2" in evidence_ids and "ef3" not in evidence_ids
+    )  # below the floor: never
+    assert {"d-sub", "d-found"} <= set(allowed)
     with db.connect() as conn:
         recorded = C.entries(conn, item["id"])[-1]["document_ids"]
-    assert (
-        "d-found" in recorded and "d-sub" not in recorded
-    )  # recorded before anything went
+    assert {"d-found", "d-sub"} <= set(recorded)  # recorded before anything went
+
+
+def test_an_automatic_selection_is_consented_to_only_inside_a_request_to_the_app(
+    monkeypatch,
+):
+    """Reviewer on caa218dd: should the app drop after the route chose it, the automatic picks must never reach the Claude API."""
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    monkeypatch.setattr(settings, "claude_approved_list_enforced", True)
+    with (
+        claude_approved.carrying(["d1"]),
+        claude_approved.technical_query_lane({"d1"}, own_attachments={"d1"}),
+    ):
+        assert claude_approved.refusal() is not None  # the API lane: not consented
+        with claude_app_lane.app_request():
+            assert claude_approved.refusal() is None
 
 
 def test_the_budget_grows_with_the_number_of_requested_items(monkeypatch):
@@ -464,5 +495,6 @@ def test_the_budget_grows_with_the_number_of_requested_items(monkeypatch):
     many = auto.app_budget(
         {"q": "\n".join(f"{n}. Invented request number {n}?" for n in range(1, 9))}
     )
-    assert one == auto.MAX_DRAFT_PASSAGES + 2 or one >= auto.MAX_DRAFT_PASSAGES
-    assert many > one and many <= settings.claude_app_context_passages
+    assert one == 10 and many == min(
+        52, settings.claude_app_context_passages
+    )  # 6 per item + 4, at most the ceiling

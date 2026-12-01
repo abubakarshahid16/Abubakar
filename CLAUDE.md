@@ -253,6 +253,19 @@ contractor copy issued only after that sign-off. Until then every file is the te
    and those attachments' pictures are read once by the app on a background line and stored labelled (`technical_query_pictures`,
    way back TECHNICAL_QUERY_PICTURES_ENABLED=false); never another query's attachment, a blocked one, or one the person may not
    read; the gate lets them through only inside the app's own check (`claude_app_lane`), never on the Claude API.
+   OWNER DECISIONS OF 1 DEC 2026 21:43 AND 21:45 PKT (written on #1584, comments 7318115722 and 7318178982, from the owner's account:
+   "For technical query and CFC replies, chat and reviews, Claude through MCP on my subscription may use every project document held in
+   the library ... Not only contracts and standards." and "All documents in the library may be used by Claude through MCP on my
+   subscription, including the deliverables register. The register block is lifted."): THROUGH THE CONNECTED CLAUDE APP (MCP) ONLY,
+   every library document the person may open may go, including the deliverables register; the Claude API keeps every earlier limit and
+   the register block. Still blocked on every route: any document the person using the app is not allowed to open, and any file the owner
+   marks in the block file. Unchanged: the consent record of every file sent, the quote check with its one correction retry, engineer
+   approval before anything is sent to a contractor, no Claude API credit or extra paid usage, no document text on GitHub. Built: the
+   built-in register name block is lifted only inside a request to the app (`claude_app_lane.register_allowed`, way back
+   CLAUDE_APP_REGISTER_ALLOWED=false); a query reply by the app with nothing ticked uses the best sources found for its question, any
+   library document the person may read (`technical_query_auto.app_passages`, an adaptive budget), held to the app alone. Where an older
+   sentence above says the register is blocked on every route, or that a query draft sends only the documents the engineer chooses, this
+   decision replaces it for the connected Claude app.
 2. **Never** commit `backend/.env`. Never print, log, paste or commit a secret.
    Never put a token in a URL. Keys live only in `backend/.env`.
 3. **The client's register PDF (`Engineering Deliverables.pdf`) is confidential.**

@@ -280,7 +280,7 @@ def name_is_blocked(filename: str | None, marked: frozenset[str] | None = None) 
     A near-name, a copy suffix, a date or revision after the name, another
     extension and different spacing all match: the safer error is to block."""
     key = name_key(filename)
-    if REGISTER_NAME_KEY in key:
+    if REGISTER_NAME_KEY in key and not claude_app_lane.register_allowed():
         return True
     return any(m in key for m in (marked or ()))
 

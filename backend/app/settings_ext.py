@@ -723,6 +723,9 @@ class SettingsExt(BaseModel):
     #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
     #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
     technical_query_pictures_enabled: bool = True
+    #: The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "The register
+    #: block is lifted"); never to the Claude API; owner-marked files stay blocked. The way-back switch. Env: CLAUDE_APP_REGISTER_ALLOWED.
+    claude_app_register_allowed: bool = True
     #: How a technical query's reply is packed when the connected Claude app writes it (USD 0, no cost ceiling needed): up to this many
     #: of the engineer's kept passages, each up to this many characters, inside this token guard. The Claude API keeps its own
     #: `claude_context_*` ceiling. Measured need (blind CFC benchmark, 1 Dec 2026): 12 to 37 kept sources per query, 5 were sent.

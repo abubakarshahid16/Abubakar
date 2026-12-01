@@ -46,3 +46,13 @@ def own() -> frozenset[str]:
 def held_back() -> frozenset[str]:
     """A query's own attachments when the request is NOT going to the app: never consented to there."""
     return _ATTACHMENTS.get() - own()
+
+
+def register_allowed() -> bool:
+    """The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "All documents in
+    the library may be used by Claude through MCP on my subscription, including the deliverables register. The register block is
+    lifted."): only inside a request to the app, and only while the way-back switch CLAUDE_APP_REGISTER_ALLOWED is on. Files the
+    owner marks in the block file stay blocked; the Claude API keeps the block."""
+    from .config import settings
+
+    return _APP_REQUEST.get() and bool(getattr(settings, "claude_app_register_allowed", True))

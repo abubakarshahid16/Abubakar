@@ -26,7 +26,7 @@ from app.config import settings
 
 NOW = "2026-12-01T00:00:00Z"
 #: the blocked register's file NAME only (built from parts, as test_1584 does); no test reads that file
-REGISTER_NAME = "Engineering_Deliverable" "s.pdf"
+REGISTER_NAME = "Engineering_Deliverables.pdf"
 
 
 @pytest.fixture(autouse=True)
@@ -45,8 +45,13 @@ def world(tmp_path, monkeypatch):
                                ("doc_att", "dd" * 32, "invented-attachment.docx")):  # fmt: skip
             conn.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at) "
                          "VALUES (?,?,?,1,?,'ready',1,?)", (doc, name, sha, name, NOW))  # fmt: skip
+        conn.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at) "
+                     "VALUES ('doc_marked','invented-marked.pdf',?,1,'x','ready',1,?)", ("ee" * 32, NOW))  # fmt: skip
         conn.execute("CREATE TABLE IF NOT EXISTS query_attachments (document_id TEXT)")
         conn.execute("INSERT INTO query_attachments (document_id) VALUES ('doc_att')")
+    claude_approved.block_file_path().write_text(
+        json.dumps({"blocked_names": ["invented-marked"], "blocked_sha256": []})
+    )
     host_queue.touch_alive(tmp_path / "mcp_host")
     yield tmp_path / "mcp_host"
     db.reset_connection()
@@ -81,14 +86,14 @@ def _usage(tmp: Path) -> list[dict]:
     "declare",
     [
         lambda: claude_approved.per_request_consent(
-            ["doc_reg"]
-        ),  # the register, by its name, even when the reader chose it
+            ["doc_marked"]
+        ),  # a file the owner marked in the block file, even when the reader chose it
         lambda: claude_approved.per_request_consent(
             ["doc_att"]
         ),  # an attachment nobody filed into the library
-        lambda: claude_approved.carrying(["doc_a", "doc_reg"]),
+        lambda: claude_approved.carrying(["doc_a", "doc_marked"]),
     ],
-    ids=["register", "unfiled-attachment", "register-among-others"],
+    ids=["owner-marked", "unfiled-attachment", "owner-marked-among-others"],
 )
 def test_a_blocked_or_unfiled_document_is_refused_before_anything_is_written(
     world, declare
@@ -159,3 +164,27 @@ def test_an_allowed_request_records_the_ids_and_hashes_it_carries_before_it_is_h
     assert (
         "invented-a.pdf" not in (world.parent / "logs" / "mcp-usage.jsonl").read_text()
     )  # ids, never a file name
+
+
+def test_the_register_goes_to_the_connected_app_but_never_to_the_claude_api(world):
+    """Owner, #1584, 1 Dec 2026 21:45 PKT: the register block is lifted for Claude through MCP; the Claude API keeps it."""
+    from app import claude_app_lane
+
+    with claude_approved.per_request_consent(["doc_reg"]):
+        assert (
+            claude_approved.refusal() is not None
+        )  # the API lane (no app request): blocked
+        with claude_app_lane.app_request():
+            assert claude_approved.refusal() is None
+    from app.config import settings as s
+
+    s_old = s.claude_app_register_allowed
+    try:
+        s.claude_app_register_allowed = False  # the way back
+        with (
+            claude_approved.per_request_consent(["doc_reg"]),
+            claude_app_lane.app_request(),
+        ):
+            assert claude_approved.refusal() is not None
+    finally:
+        s.claude_app_register_allowed = s_old

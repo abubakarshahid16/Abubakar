@@ -10,9 +10,7 @@ import json
 import threading
 import time
 
-import pytest
-
-from app import claude_app_lane, claude_host, db, technical_query_pictures
+from app import claude_app_lane, db, technical_query_pictures
 from app import document_parts as DP
 from app import technical_query_claude as C
 from app.aim_review import host_queue, parts
@@ -21,7 +19,11 @@ from tests.test_tq_g_feature_off import (  # noqa: F401 - storage: the autouse d
     draft_ready,
     storage,
 )
-from tests.test_wp007_tq_material import REGISTER_NAME, _attach, app_lane  # noqa: F401 - app_lane: the fixture
+from tests.test_wp007_tq_material import (  # noqa: F401 - app_lane: the fixture
+    REGISTER_NAME,
+    _attach,
+    app_lane,
+)
 
 ALLOWED = frozenset({"d1"})
 
@@ -118,8 +120,13 @@ def test_the_app_reads_this_querys_own_attachment_picture_after_the_consent_reco
 def test_a_blocked_attachment_is_never_read_and_nothing_is_asked_without_the_app(
     app_lane, monkeypatch
 ):
+    from tests.test_wp007_tq_material import _mark
+
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
-    _attach(item["id"], "att-reg", filename=REGISTER_NAME, sha="99" * 32)
+    _attach(item["id"], "att-marked", filename="invented-marked.pdf", sha="99" * 32)
+    _mark(
+        "invented-marked"
+    )  # a file the owner marks (the register's own block is lifted for the app, #1584 1 Dec 2026)
     asked = []
     monkeypatch.setattr(parts, "read", lambda *a, **k: asked.append(a))
     assert technical_query_pictures.read(item["id"], ALLOWED, "u1") == {
@@ -179,7 +186,7 @@ def test_the_picture_request_never_passes_the_gate_outside_the_app(monkeypatch):
 def test_the_background_preparation_reads_the_pictures_after_the_local_draft(
     monkeypatch,
 ):
-    from app import technical_query_auto, technical_query_jobs, technical_queries
+    from app import technical_queries, technical_query_auto, technical_query_jobs
 
     order = []
     monkeypatch.setattr(
