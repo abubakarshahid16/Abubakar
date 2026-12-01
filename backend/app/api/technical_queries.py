@@ -326,12 +326,60 @@ def _subject_codes(item: dict) -> dict:
     return {"contractor_code": ref.get("contractor_code") or None}
 
 
+def _claude_usable(item: dict, attachment_documents, allowed_document_ids) -> list[dict]:
+    """The evidence a Claude draft may carry: kept (verified), of a current revision, never a query attachment, readable by the caller.
+    ONE rule for the draft route and for the list the screen offers (`_claude_documents`), so nothing is offered and then refused."""
+    return [
+        e
+        for e in item.get("evidence", [])
+        if e["document_id"] not in attachment_documents
+        and e["evidence_state"] == "verified"
+        and e["supersession_state"] == "current"
+        and e["document_id"] in allowed_document_ids
+    ]
+
+
+def _claude_documents(item: dict, scope: access.AccessScope) -> dict:
+    """What the screen offers for a Claude draft, by the draft route's own rule: the contract documents the engineer may tick, the held
+    standards that go with them anyway, and how many kept documents wait for their revision to be confirmed (counted, never offered)."""
+    if not item.get("evidence"):
+        return {"contracts": [], "standards": [], "waiting_revision": 0}
+    with connect() as conn:
+        attachments = technical_queries.query_attachment_document_ids(conn)
+    allowed = scope.allowed_document_ids
+    usable = frozenset(e["document_id"] for e in _claude_usable(item, attachments, allowed))
+    names = {e["document_id"]: e.get("source_name") or e["document_id"] for e in item.get("evidence", [])}
+    unknown = frozenset(
+        e["document_id"]
+        for e in item.get("evidence", [])
+        if e["evidence_state"] == "verified"
+        and e["supersession_state"] == "unknown"
+        and e["document_id"] not in attachments
+        and e["document_id"] in allowed
+    ) - usable
+    waiting = len(technical_query_contracts.contract_ids(unknown)) + len(
+        technical_query_contracts.standard_ids(unknown)
+    )
+    return {
+        "contracts": [
+            {"document_id": d, "name": names.get(d, d)}
+            for d in technical_query_contracts.contract_ids(usable)
+        ],
+        "standards": [
+            {"document_id": d, "name": names.get(d, d)}
+            for d in sorted(technical_query_contracts.standard_ids(usable))
+        ],
+        "waiting_revision": waiting,
+    }
+
+
 def _safe_item(item: dict, scope: access.AccessScope) -> dict:
     """Hide source material retained after a document grant is revoked."""
     item = {
         **item,
         **_subject_codes(item),
         "draft_engines": _draft_engines(),
+        "claude_documents": _claude_documents(item, scope),
         "can_review": _reviewer(scope),
         "messages": [
             {key: value for key, value in message.items() if key != "raw_storage_ref"}
@@ -1040,14 +1088,7 @@ def generate_query_draft(
     if not question:
         raise _refuse(409, technical_query_auto.NO_QUESTION)
     if engine == "claude":  # the Claude lane: only kept, current passages: the contracts the engineer chooses and the held standards
-        usable_evidence = [
-            item
-            for item in current.get("evidence", [])
-            if item["document_id"] not in attachment_documents
-            and item["evidence_state"] == "verified"
-            and item["supersession_state"] == "current"
-            and item["document_id"] in scope.allowed_document_ids
-        ]
+        usable_evidence = _claude_usable(current, attachment_documents, scope.allowed_document_ids)
     else:  # the local model: the kept passages, else the best the system found for this wording (each draft says which)
         usable_evidence = technical_query_auto.draft_passages(current, scope.allowed_document_ids, attachment_documents)
     if not usable_evidence:

@@ -101,19 +101,18 @@ describe("the query page's lower half", () => {
     expect(claude.closest("label")?.textContent ?? "").not.toMatch(/\)\s*:/);
   });
 
-  it("the Claude panel offers only kept sources of a current revision, counts the others and says exactly what is sent", async () => {
+  it("the Claude panel offers exactly the server's own list, names the standards that go with it and counts the waiting ones", async () => {
     // live walk, 1 Dec 2026: a kept source whose revision was not confirmed was offered, ticked, and then refused by the server
-    const evidence = [
-      { id: "e1", document_id: "doc-current", page_start: 4, exact_quote: "Invented quote one.", evidence_state: "verified", supersession_state: "current", for_current_question: true, source_name: "Invented current contract", source_kind: "contract document" },
-      { id: "e2", document_id: "doc-unconfirmed", page_start: 2, exact_quote: "Invented quote two.", evidence_state: "verified", supersession_state: "unknown", for_current_question: true, source_name: "Invented unconfirmed contract", source_kind: "contract document" },
-    ];
-    await open({ evidence, draft_engines: { claude: { available: true, why: null, via: "mcp", note: "invented" } } });
+    await open({
+      claude_documents: { contracts: [{ document_id: "doc-c", name: "Invented current contract" }], standards: [{ document_id: "doc-s", name: "Invented standard" }], waiting_revision: 1 },
+      draft_engines: { claude: { available: true, why: null, via: "mcp", note: "invented" } },
+    });
     fireEvent.click(screen.getByLabelText(/^Claude, through the Claude app/));
     const panel = screen.getByRole("group", { name: "Documents Claude may read for this query" });
-    expect(within(panel).getByLabelText(/Invented current contract/)).toBeTruthy();
-    expect(within(panel).queryByLabelText(/Invented unconfirmed contract/)).toBeNull();
-    expect(screen.getByTestId("claude-docs-waiting").textContent).toBe("1 kept document is not offered: confirm its latest revision first (Confirm source document, under the source).");
-    expect(screen.getByTestId("claude-sends").textContent).toMatch(/It also reads the query's e-mail and attached files, only to understand the question\./);
+    expect(within(panel).getAllByRole("checkbox").map((c) => c.closest("label")?.textContent)).toEqual(["Invented current contract"]);
+    expect(screen.getByTestId("claude-standards").textContent).toBe("Kept standards that go with it: Invented standard.");
+    expect(screen.getByTestId("claude-docs-waiting").textContent).toBe("1 kept document waits for an administrator to confirm the latest revision (Confirm source document, under the source).");
+    expect(screen.getByTestId("claude-sends").textContent).toMatch(/It may also read the query's e-mail and its attached files you may open, only to understand the question\./);
   });
 
   it("one form and one Save for who handles it: the routing fields, then the person", async () => {
