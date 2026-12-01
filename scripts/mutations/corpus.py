@@ -35,8 +35,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="COUNT DOCUMENTS OUTSIDE THE GRANT SET, so a corpus "
                     "answer reveals how many standards you may not read",
         path=APP / "corpus.py",
-        anchor="            WHERE d.id IN ({marks}) AND d.status != ?\n            GROUP BY c.document_role",
-        replacement="            WHERE 1 = 1 OR d.id IN ({marks}) AND d.status != ?\n            GROUP BY c.document_role",
+        anchor="            WHERE d.id IN ({marks}) AND d.id NOT IN {merged_state.kept_apart_sql()}\n            GROUP BY c.document_role",
+        replacement="            WHERE 1 = 1 OR d.id IN ({marks}) AND d.id NOT IN {merged_state.kept_apart_sql()}\n            GROUP BY c.document_role",
         target="tests/test_corpus_questions.py",
         keyword="outside_the_grant_set",
         tags=("permission", "critical"),

@@ -322,7 +322,13 @@ def test_a_split_file_attached_to_a_technical_query_is_read_through_its_parts(ho
 def test_only_an_administrator_or_the_uploader_may_accept_an_offer(home, monkeypatch):
     from app.main import app
 
-    pages = [*_numbered("one", 2), *_numbered("two", 2), *_numbered("three", 2)]
+    pages = [
+        *_numbered("one", 2),
+        *_numbered("two", 2),
+        *_numbered("three", 2),
+        *_numbered("four", 2),
+        *_numbered("five", 2),
+    ]
     parent = _upload(_pdf(pages), "bundle.pdf")
     IngestionWorker().process(parent)
     stranger = access.AccessScope(
@@ -354,7 +360,13 @@ def test_only_an_administrator_or_the_uploader_may_accept_an_offer(home, monkeyp
 
 
 def test_an_offer_reaches_nothing_with_the_switch_off(home, monkeypatch):
-    pages = [*_numbered("one", 2), *_numbered("two", 2), *_numbered("three", 2)]
+    pages = [
+        *_numbered("one", 2),
+        *_numbered("two", 2),
+        *_numbered("three", 2),
+        *_numbered("four", 2),
+        *_numbered("five", 2),
+    ]
     parent = _upload(_pdf(pages), "bundle.pdf")
     IngestionWorker().process(parent)
     merged_split.accept_offer(parent)

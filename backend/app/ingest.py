@@ -306,7 +306,8 @@ class IngestionWorker(ReviewDrain):
             # waits for its retry above; with the switch off nothing is taken)
             (
                 "d.status != :failed AND :split_on = 1 AND EXISTS (SELECT 1 FROM merged_pdf_plans m"
-                " WHERE m.document_id = d.id AND m.outcome = 'merged' AND m.finished_at IS NULL)",
+                " WHERE m.document_id = d.id AND m.outcome = 'merged' AND m.finished_at IS NULL"
+                " AND m.error IS NULL AND m.accepted_at IS NOT NULL)",
                 {
                     "failed": states.FAILED,
                     "split_on": int(settings.merged_pdf_split_enabled),

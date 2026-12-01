@@ -19,7 +19,15 @@ from datetime import datetime, timezone
 
 import psutil
 
-from . import ai_task_runner, answer_model_choice, answer_model_notice, model_transport, states, telemetry
+from . import (
+    ai_task_runner,
+    answer_model_choice,
+    answer_model_notice,
+    merged_state,
+    model_transport,
+    states,
+    telemetry,
+)
 from .config import settings
 from .db import connect
 
@@ -82,6 +90,11 @@ def _where(allowed: Allowed, column: str = "document_id") -> tuple[str, list[str
     return f" WHERE {column} IN ({','.join('?' * len(allowed))})", list(allowed)
 
 
+def _and(where: str, clause: str) -> str:
+    """`where` (from `_where`, possibly empty) narrowed by one more condition that takes no arguments."""
+    return f"{where} AND {clause}" if where else f" WHERE {clause}"
+
+
 def attachments_apart() -> frozenset[str]:
     """The technical-query attachments nobody has filed into the library (`technical_queries.unfiled_attachment_ids`): kept out of the
     library's counts; none when the feature never ran (no table)."""
@@ -95,15 +108,20 @@ def attachments_apart() -> frozenset[str]:
 
 def corpus(allowed: Allowed = None) -> dict:
     conn = connect()
-    doc_where, doc_args = _where(allowed, "id")
-    chunk_where, chunk_args = _where(allowed)
-    # WP008: a merged PDF split into its documents is kept as the original, never read in: its parts carry its pages,
-    # so it is counted apart (`merged_files_kept`), never in the documents or the declared pages.
+    # WP008: a merged PDF split into its documents, or being split, is kept as the original: its parts carry its
+    # pages and passages, so it is counted apart (`merged_files_kept`) and left out of EVERY number below, its own
+    # rows included (they stay: nothing is deleted). `merged_state.kept_apart_sql` is the one definition.
+    base_doc, doc_args = _where(allowed, "id")
+    base_chunk, chunk_args = _where(allowed)
+    apart = merged_state.kept_apart_sql()
+    kept = conn.execute(
+        "SELECT COUNT(*) FROM documents" + _and(base_doc, f"id IN {apart}"), doc_args
+    ).fetchone()[0]
+    doc_where = _and(base_doc, f"id NOT IN {apart}")
+    chunk_where = _and(base_chunk, f"document_id NOT IN {apart}")
     docs = conn.execute(
-        """SELECT COUNT(CASE WHEN status != 'split_into_parts' THEN 1 END) AS documents,
-                  COUNT(CASE WHEN status = 'split_into_parts' THEN 1 END) AS merged_files_kept,
-                  COALESCE(SUM(CASE WHEN status != 'split_into_parts' THEN page_count END), 0)
-                      AS pages_declared,
+        """SELECT COUNT(*) AS documents,
+                  COALESCE(SUM(page_count), 0) AS pages_declared,
                   COALESCE(SUM(chunk_count), 0) AS chunks_retrievable,
                   COALESCE(SUM(chunk_count_total), 0) AS chunks_total,
                   COALESCE(SUM(embedded_count), 0) AS embedded
@@ -126,8 +144,8 @@ def corpus(allowed: Allowed = None) -> dict:
     }
     return {
         "documents": docs["documents"],
-        "merged_files_kept": docs["merged_files_kept"],
-        "by_status": by_status,
+        "merged_files_kept": kept,
+        "by_status": {**by_status, **({"split_into_parts": kept} if kept else {})},
         # Declared by the PDF manifest vs actually extracted. They differ while
         # a document is still processing, and showing only one would hide that.
         "pages_declared": docs["pages_declared"],

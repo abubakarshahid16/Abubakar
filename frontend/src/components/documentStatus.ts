@@ -25,11 +25,18 @@ export interface StatusPresentation {
 const nf = new Intl.NumberFormat("en-GB");
 
 export function presentStatus(doc: DocumentRecord): StatusPresentation {
+  // WP008: a combined file being split into its documents is never shown as "ready": it still answers searches
+  // until its documents are read in, so search has no gap, and the screen says what is happening to it.
+  const split = doc.split;
+  if (split && !split.finished && !split.offer && doc.status !== "split_into_parts") {
+    return {
+      label: `splitting into ${nf.format(split.parts_total)} documents (${nf.format(split.parts_done)} of ${nf.format(split.parts_total)} done)`,
+      tone: "progress",
+      answerable: doc.status === "ready" || doc.status === "partially_searchable",
+    };
+  }
   switch (doc.status) {
     case "queued":
-      if (doc.split && !doc.split.finished && !doc.split.offer) {
-        return { label: `splitting into ${nf.format(doc.split.parts_total)} documents`, tone: "progress", answerable: false };
-      }
       return { label: "queued", tone: "neutral", answerable: false };
     case "extracting":
       return { label: "extracting pages", tone: "progress", answerable: false };
@@ -181,11 +188,18 @@ export function mergedLine(doc: DocumentRecord): string | null {
   const split = doc.split;
   if (split?.offer) {
     const total = nf.format(split.parts_total);
-    return `This file looks like ${total} documents put together. Split it into ${total} documents?`;
+    const stopped = split.error
+      ? `The split stopped: ${split.error}. The file is still searchable as one document. `
+      : "";
+    return `${stopped}This file looks like ${total} documents put together. Split it into ${total} documents?`;
   }
   if (split) {
     const total = nf.format(split.parts_total);
-    if (!split.finished) return `This file holds ${total} documents. ${nf.format(split.parts_done)} of ${total} are split off so far.`;
+    if (!split.finished) {
+      const still = doc.status === "ready" || doc.status === "partially_searchable"
+        ? " It still answers searches until they are ready." : "";
+      return `This file holds ${total} documents. ${nf.format(split.parts_done)} of ${total} are split off so far.${still}`;
+    }
     const held = split.parts_already_held;
     const elsewhere = split.parts_held_other_access ?? 0;
     return `This file held ${total} documents. ${nf.format(split.parts_added)} were added to the library`

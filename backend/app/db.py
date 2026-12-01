@@ -507,7 +507,12 @@ CREATE TABLE IF NOT EXISTS merged_pdf_plans (
     parts_total INTEGER NOT NULL DEFAULT 0,
     facts_json  TEXT,
     checked_at  TEXT NOT NULL,
-    finished_at TEXT
+    finished_at TEXT,
+    -- a person accepted the split (an offer, or a plan left unfinished on a file read in meanwhile): who and when
+    accepted_at TEXT,
+    accepted_by TEXT,
+    -- why the last split stopped (an error's kind and counts, never document text); the plan is an offer again
+    error       TEXT
 );
 -- One row per part of a merged PDF. Pages are 1-based and inclusive IN THE PARENT: a child's page n is the
 -- parent's page first_page + n - 1. state: 'planned' -> 'written' (child_id set) or 'duplicate' (already held:
@@ -532,6 +537,8 @@ CREATE TABLE IF NOT EXISTS merged_pdf_parts (
     held_other_access INTEGER NOT NULL DEFAULT 0,
     -- the document role this part was given FROM its parent; a role a person set on the part differs and is kept
     role_inherited    TEXT,
+    -- why this part could not be made on the last try (an error's kind only); it is tried again on the next accept
+    error             TEXT,
     done_at           TEXT,
     PRIMARY KEY (parent_id, part_no)
 );

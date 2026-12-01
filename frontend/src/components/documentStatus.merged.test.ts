@@ -23,8 +23,18 @@ describe("a combined file", () => {
 
   it("shows its progress while it is being split", () => {
     const going = doc({ status: "queued", split: { ...split, parts_done: 3, finished: false } });
-    expect(presentStatus(going).label).toBe("splitting into 12 documents");
+    expect(presentStatus(going).label).toBe("splitting into 12 documents (3 of 12 done)");
     expect(mergedLine(going)).toBe("This file holds 12 documents. 3 of 12 are split off so far.");
+  });
+});
+
+describe("a combined file a person chose to split (it was read in whole first)", () => {
+  it("is never shown as ready while it is being split, and says it still answers searches", () => {
+    const going = doc({ status: "ready", chunk_count: 40, split: { ...split, parts_done: 3, finished: false } });
+    expect(presentStatus(going)).toEqual({ label: "splitting into 12 documents (3 of 12 done)", tone: "progress", answerable: true });
+    expect(mergedLine(going)).toBe(
+      "This file holds 12 documents. 3 of 12 are split off so far. It still answers searches until they are ready.",
+    );
   });
 });
 

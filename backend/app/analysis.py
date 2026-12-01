@@ -40,7 +40,7 @@ import time
 import httpx
 
 from . import access, acronyms, answer_model_choice, claims, market, model_transport, search as search_mod, synthesis
-from . import reading_state
+from . import merged_view, reading_state
 from .work_budget import WorkBudget
 from .config import settings
 from .db import connect
@@ -884,8 +884,8 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             "pages_total": row["page_count"], "pages_unread": [],
             "pages_excluded": [],
         })
-    if any(d["status"] == states.SPLIT_INTO_PARTS for d in boundary["documents"]):
-        # WP008: its parts carry its content
+    if merged_view.kept_apart(connect(), [d["document_id"] for d in boundary["documents"]]):
+        # WP008: split, or being split: its parts carry its content
         return refused("This file was split into separate documents: pick those.")
     unfinished = [d for d in boundary["documents"] if d["status"] != states.READY]
     if unfinished:

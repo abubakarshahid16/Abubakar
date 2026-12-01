@@ -282,6 +282,8 @@ def test_the_api_says_where_a_part_sits_in_the_merged_file(home):
             "method": "outline",
             "offer": False,
             "may_split": False,
+            "may_withdraw": False,
+            "error": None,
             "parts_total": 3,
             "parts_done": 3,
             "parts_added": 3,
@@ -419,30 +421,23 @@ def test_a_part_repeated_inside_the_same_file_is_read_in_once(home):
     assert parts[2]["duplicate_note"] == note
 
 
-def test_a_restart_mid_split_makes_no_second_children(home, monkeypatch):
+def test_a_failure_after_a_part_is_written_makes_no_second_child(home, monkeypatch):
     data, _toc = _three_files()
     parent = _upload(data, "bundle.pdf")
     calls = {"n": 0}
     real_pass_role = merged_split.pass_role
 
-    def crash_after_the_second_ingest(parent_id):
+    def fail_once_after_the_second_ingest(parent_id):
         calls["n"] += 1
         if calls["n"] == 2:
             raise RuntimeError(
                 "power cut"
-            )  # the second child exists and is linked; the split stops here
+            )  # the second child is already written and linked
         real_pass_role(parent_id)
 
-    monkeypatch.setattr(merged_split, "pass_role", crash_after_the_second_ingest)
+    monkeypatch.setattr(merged_split, "pass_role", fail_once_after_the_second_ingest)
     IngestionWorker().process(parent)
-    assert _doc(parent)["status"] == states.FAILED
-    monkeypatch.setattr(merged_split, "pass_role", real_pass_role)
-    with db.connect() as conn:  # the retry is due now
-        conn.execute(
-            "UPDATE documents SET status = ? WHERE id = ?", (states.EXTRACTING, parent)
-        )
-    IngestionWorker().process(parent)
-    assert _doc(parent)["status"] == states.SPLIT_INTO_PARTS
+    assert _doc(parent)["status"] == states.SPLIT_INTO_PARTS  # the others went on
     parts = _parts(parent)
     assert [p["state"] for p in parts] == ["written"] * 3
     total = (
@@ -451,12 +446,6 @@ def test_a_restart_mid_split_makes_no_second_children(home, monkeypatch):
         .fetchone()[0]
     )
     assert total == 3 and len({p["child_id"] for p in parts}) == 3
-    plans = (
-        db.connect()
-        .execute("SELECT COUNT(*) FROM merged_pdf_plans WHERE outcome = 'merged'")
-        .fetchone()[0]
-    )
-    assert plans == 1
 
 
 def test_a_stop_between_parts_resumes_where_it_was(home):

@@ -189,6 +189,10 @@ export interface MergedSplit {
   may_split?: boolean;
   /** parts the library already holds where a reader of this file may not read them */
   parts_held_other_access?: number;
+  /** this reader may stop the split under way: an administrator or the person who accepted it */
+  may_withdraw?: boolean;
+  /** why the last split stopped; the file stayed one searchable document */
+  error?: string | null;
   parts_total: number;
   parts_done: number;
   parts_added: number;

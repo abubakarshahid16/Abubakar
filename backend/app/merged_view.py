@@ -10,10 +10,22 @@ out and only counted.
 
 from __future__ import annotations
 
-from . import access
+from . import access, merged_state
 from .db import connect
 
 WRITTEN, DUPLICATE, PLANNED = "written", "duplicate", "planned"
+
+
+def kept_apart(conn, ids) -> frozenset[str]:
+    """Which of these documents are kept apart from the counts (`merged_state.kept_apart_sql`: split, or being split)."""
+    ids = sorted(ids)
+    if not ids:
+        return frozenset()
+    rows = conn.execute(
+        f"SELECT id FROM {merged_state.kept_apart_sql()} WHERE id IN ({_marks(ids)})",
+        ids,
+    )
+    return frozenset(r[0] for r in rows)
 
 
 def _marks(ids: list[str]) -> str:
@@ -34,35 +46,56 @@ def may_split(conn, document_id: str, scope: access.AccessScope) -> bool:
     )
 
 
+def may_withdraw(plan, scope: access.AccessScope) -> bool:
+    """An administrator, or the person who accepted the split."""
+    return scope.is_admin or (
+        scope.user_id is not None and plan["accepted_by"] == scope.user_id
+    )
+
+
+def _counts(conn, parent_id: str) -> dict:
+    states = {
+        r["state"]: r["n"]
+        for r in conn.execute(
+            "SELECT state, COUNT(*) AS n FROM merged_pdf_parts WHERE parent_id = ? GROUP BY state",
+            (parent_id,),
+        )
+    }
+    elsewhere = conn.execute(
+        "SELECT COUNT(*) FROM merged_pdf_parts WHERE parent_id = ? AND held_other_access = 1",
+        (parent_id,),
+    ).fetchone()[0]
+    return {
+        "parts_done": states.get(WRITTEN, 0) + states.get(DUPLICATE, 0),
+        "parts_added": states.get(WRITTEN, 0),
+        "parts_already_held": states.get(DUPLICATE, 0),
+        "parts_held_other_access": elsewhere,
+    }
+
+
 def _splits(conn, ids: list[str], scope: access.AccessScope) -> dict[str, dict]:
     plans = conn.execute(
-        f"SELECT document_id, outcome, method, parts_total, finished_at FROM merged_pdf_plans"
-        f" WHERE outcome IN ('merged', 'offer') AND document_id IN ({_marks(ids)})",
+        f"SELECT * FROM merged_pdf_plans WHERE outcome IN ('merged', 'offer') AND document_id IN ({_marks(ids)})",
         ids,
     ).fetchall()
     out: dict[str, dict] = {}
     for plan in plans:
-        counts = {
-            r["state"]: r["n"]
-            for r in conn.execute(
-                "SELECT state, COUNT(*) AS n FROM merged_pdf_parts WHERE parent_id = ? GROUP BY state",
-                (plan["document_id"],),
-            )
-        }
-        elsewhere = conn.execute(
-            "SELECT COUNT(*) FROM merged_pdf_parts WHERE parent_id = ? AND held_other_access = 1",
-            (plan["document_id"],),
-        ).fetchone()[0]
-        offer = plan["outcome"] == "offer"
-        out[plan["document_id"]] = {
+        doc = plan["document_id"]
+        row = conn.execute("SELECT * FROM documents WHERE id = ?", (doc,)).fetchone()
+        offer = merged_state.offer_shown(plan, row)
+        running = merged_state.active(plan, row)
+        if plan["finished_at"] is None and not (offer or running):
+            continue  # kept, never shown: too few parts for a button (`merged_state.OFFER_MIN_PARTS`), or not running
+        out[doc] = {
             "method": plan["method"],
             "offer": offer,
-            "may_split": offer and may_split(conn, plan["document_id"], scope),
+            "may_split": offer and may_split(conn, doc, scope),
+            "may_withdraw": running
+            and plan["accepted_at"] is not None
+            and may_withdraw(plan, scope),
+            "error": plan["error"],
             "parts_total": plan["parts_total"],
-            "parts_done": counts.get(WRITTEN, 0) + counts.get(DUPLICATE, 0),
-            "parts_added": counts.get(WRITTEN, 0),
-            "parts_already_held": counts.get(DUPLICATE, 0),
-            "parts_held_other_access": elsewhere,
+            **_counts(conn, doc),
             "finished": plan["finished_at"] is not None,
         }
     return out
@@ -125,6 +158,7 @@ def parts(parent_id: str, scope: access.AccessScope) -> list[dict]:
                 "already_held_as": held if held and scope.may_read(held) else None,
                 "already_held_note": row["duplicate_note"],
                 "held_other_access": bool(row["held_other_access"]),
+                "error": row["error"],
                 "may_be_revision_of": revised
                 if revised and scope.may_read(revised)
                 else None,
@@ -133,16 +167,26 @@ def parts(parent_id: str, scope: access.AccessScope) -> list[dict]:
     return out
 
 
-def pages_through_parts(conn, parent_id: str) -> list[tuple[int, str]]:
+def pages_through_parts(
+    conn, parent_id: str, allowed=lambda child_id: True
+) -> list[tuple[int, str]]:
     """A merged file split by itself was never read in whole: its text is its parts' pages, numbered as pages of
-    the merged file (a part's page n is the merged file's page first_page + n - 1). Parts it WROTE only: each reads
-    exactly like the merged file. A technical query whose attachment is such a file reads it this way."""
+    the merged file (a part's page n is the merged file's page first_page + n - 1). Parts it WROTE only, and only
+    those `allowed` lets through (a caller's block check applies to each part as to the merged file). A technical
+    query whose attachment is such a file reads it this way."""
+    parts = conn.execute(
+        "SELECT child_id FROM merged_pdf_parts WHERE parent_id = ? AND state = 'written' AND child_id IS NOT NULL",
+        (parent_id,),
+    ).fetchall()
+    wanted = [r[0] for r in parts if allowed(r[0])]
+    if not wanted:
+        return []
     return [
         (int(r[0]), str(r[1] or ""))
         for r in conn.execute(
             "SELECT p.first_page + pg.page_no - 1, pg.text FROM merged_pdf_parts p"
             " JOIN pages pg ON pg.document_id = p.child_id"
-            " WHERE p.parent_id = ? AND p.state = 'written' ORDER BY 1",
-            (parent_id,),
+            f" WHERE p.parent_id = ? AND p.child_id IN ({_marks(wanted)}) ORDER BY 1",
+            (parent_id, *wanted),
         )
     ]

@@ -398,6 +398,9 @@ export const documentsApi = {
   /** WP008: accept the offer to split a file that looks like several documents put together. */
   split: (id: string) =>
     request<unknown>(`/documents/${encodeURIComponent(id)}/split`, { method: "POST" }),
+  /** WP008: stop an accepted split that has not finished; the file stays one searchable document. */
+  withdrawSplit: (id: string) =>
+    request<unknown>(`/documents/${encodeURIComponent(id)}/split/withdraw`, { method: "POST" }),
   remove: (id: string) =>
     request<DeletedDocument>(`/documents/${encodeURIComponent(id)}?confirm=true`, {
       method: "DELETE",

@@ -154,6 +154,13 @@ class MergedSplit(BaseModel):
         False,
         description="this caller may accept the offer: an administrator or the uploader",
     )
+    may_withdraw: bool = Field(
+        False,
+        description="this caller may stop the split under way: an administrator or the person who accepted it",
+    )
+    error: str | None = Field(
+        None, description="why the last split stopped (its kind and counts); the file stayed one searchable document"
+    )
     parts_total: int
     parts_done: int
     parts_added: int = Field(description="parts read in as their own documents")
@@ -198,6 +205,7 @@ class MergedPart(BaseModel):
     )
     held_other_access: bool = False
     may_be_revision_of: str | None = None
+    error: str | None = Field(None, description="why this part could not be made on the last try (its kind)")
 
 
 class SplitAccepted(BaseModel):

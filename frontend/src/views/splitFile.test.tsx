@@ -59,6 +59,23 @@ describe("an offer to split", () => {
     expect(onSplit).toHaveBeenCalledTimes(1);
   });
 
+  it("says in everyday words that a split stopped, and offers it again", () => {
+    const stopped = { ...offer, error: "1 of 12 documents could not be made" };
+    render(<DocumentCard doc={makeDoc({ status: "ready", split: stopped })} actions={actions} />);
+    expect(screen.getByTestId("merged-line")).toHaveTextContent(
+      "The split stopped: 1 of 12 documents could not be made. The file is still searchable as one document.",
+    );
+    expect(screen.getByRole("button", { name: "Split it into 12 documents" })).toBeInTheDocument();
+  });
+
+  it("lets the person who accepted it stop a split under way", () => {
+    const onWithdrawSplit = vi.fn();
+    const running = { ...split, offer: false, may_withdraw: true, parts_done: 3, finished: false };
+    render(<DocumentCard doc={makeDoc({ status: "ready", split: running })} actions={{ ...(actions as object), onWithdrawSplit } as never} />);
+    screen.getByRole("button", { name: "Stop the split" }).click();
+    expect(onWithdrawSplit).toHaveBeenCalledTimes(1);
+  });
+
   it("shows no button to a reader who may not split it", () => {
     render(<DocumentCard doc={makeDoc({ status: "ready", split: { ...offer, may_split: false } })} actions={actions} />);
     expect(screen.queryByRole("button", { name: "Split it into 12 documents" })).toBeNull();

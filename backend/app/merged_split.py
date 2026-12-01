@@ -49,6 +49,7 @@ from . import (
     job_queue,
     merged_dedupe,
     merged_detect,
+    merged_state,
     pdf_guard,
     states,
     stored_paths,
@@ -92,17 +93,16 @@ def keep_whole(conn, document_id: str, reason: str) -> None:
 
 
 def _plan_row(conn, document_id: str):
-    return conn.execute(
-        "SELECT * FROM merged_pdf_plans WHERE document_id = ?", (document_id,)
-    ).fetchone()
+    return merged_state.plan_row(conn, document_id)
 
 
 def unfinished(document_id: str) -> bool:
-    """A split decided (automatic, or an accepted offer) and not yet carried out to its end."""
-    plan = _plan_row(connect(), document_id)
-    return (
-        plan is not None and plan["outcome"] == MERGED and plan["finished_at"] is None
-    )
+    """A split being carried out now (`merged_state.active`): never one stopped, switched off or given up."""
+    conn = connect()
+    row = conn.execute(
+        "SELECT * FROM documents WHERE id = ?", (document_id,)
+    ).fetchone()
+    return merged_state.active(_plan_row(conn, document_id), row)
 
 
 def _is_plain_pdf(stored: str) -> bool:
@@ -123,7 +123,7 @@ def wanted(row) -> bool:
         return False
     plan = _plan_row(connect(), row["id"])
     if plan is not None:
-        return plan["outcome"] == MERGED and plan["finished_at"] is None
+        return merged_state.active(plan, row)
     return (
         not row["pages_done"]
         and not row["chunk_count_total"]
@@ -217,6 +217,14 @@ def _decide(conn, row, beat: _Beat) -> bool:
                 conn, row["id"], "a technical-query attachment is read as it was sent"
             )
         return False
+    if merged_state.part_of_a_part(conn, row["id"]):
+        with conn:  # the grant triggers reach two levels: no third level is ever made
+            keep_whole(
+                conn,
+                row["id"],
+                "a document split off a split document is not split again",
+            )
+        return False
     started = time.monotonic()
     toc, marks, keys = scan(stored_paths.local(row["stored_path"]), beat)
     decided = merged_detect.plan(toc, marks)
@@ -233,18 +241,10 @@ def _decide(conn, row, beat: _Beat) -> bool:
     return outcome == MERGED
 
 
-def accept_offer(document_id: str) -> int:
+def accept_offer(document_id: str, user_id: str | None = None) -> int:
     """A person accepted the offer: the worker splits the file the same way. Returns the number of parts.
-    Raises LookupError when the file holds no offer."""
-    conn = connect()
-    with conn:
-        changed = conn.execute(
-            "UPDATE merged_pdf_plans SET outcome = ?, finished_at = NULL WHERE document_id = ? AND outcome = ?",
-            (MERGED, document_id, OFFER),
-        ).rowcount
-    if not changed:
-        raise LookupError("this file holds no offer to split")
-    return _plan_row(conn, document_id)["parts_total"]
+    Raises LookupError when the file holds no offer (`merged_state.accept`)."""
+    return merged_state.accept(connect(), document_id, user_id)
 
 
 # ------------------------------------------------------------------------------------------------ duplicates
@@ -478,13 +478,63 @@ def _carry_out(conn, row, beat: _Beat, stopping: Callable[[], bool]) -> dict:
                         "stopped": True,
                         **_progress,
                     }
+                except Exception as exc:  # noqa: BLE001 - one part's failure is recorded (its kind only) and the others go on
+                    _part_failed(conn, row["id"], part["part_no"], exc)
+                    continue
                 _progress["parts_done"] += 1
                 beat()
         done = dict(_progress)
     finally:
         _progress = None
+    failed = conn.execute(
+        "SELECT COUNT(*) FROM merged_pdf_parts WHERE parent_id = ? AND state = ?",
+        (row["id"], PLANNED),
+    ).fetchone()[0]
+    if failed:
+        return _stopped(
+            conn, row["id"], f"{failed} of {len(parts)} documents could not be made"
+        )
     _finish(conn, row["id"])
     return {"merged": True, "finished": True, **done}
+
+
+def _part_failed(conn, parent_id: str, part_no: int, exc: Exception) -> None:
+    log.warning(
+        "merged pdf split: part %d of %s failed (%s)",
+        part_no,
+        parent_id,
+        type(exc).__name__,
+    )
+    with conn:
+        conn.execute(
+            "UPDATE merged_pdf_parts SET error = ? WHERE parent_id = ? AND part_no = ?",
+            (type(exc).__name__, parent_id, part_no),
+        )
+
+
+def _not_checked(conn, row, exc: Exception) -> dict:
+    """The check itself failed (an unreadable outline or page): the file is read in whole, as before; extraction says
+    what it cannot read. A plan already stored is given up as an offer holding the error."""
+    log.warning("merged pdf check of %s stopped (%s)", row["id"], type(exc).__name__)
+    error = "the file could not be checked"
+    if _plan_row(conn, row["id"]) is not None:
+        return _stopped(conn, row["id"], error)
+    log.warning("merged pdf check failed for %s: %s", row["id"], error)
+    with conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO merged_pdf_plans (document_id, outcome, facts_json, checked_at, finished_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (row["id"], SINGLE, json.dumps({"error": error}), _now(), _now()),
+        )
+    return {"merged": False}
+
+
+def _stopped(conn, parent_id: str, error: str) -> dict:
+    """The split could not be finished: never a stranded file. The plan is an offer again that holds the error; an
+    accepted file stays as it was (searchable), a new file is read in whole as before."""
+    log.warning("merged pdf split stopped for %s: %s", parent_id, error)
+    merged_state.give_up(conn, parent_id, error)
+    return {"merged": False, "error": error}
 
 
 def _mark_checked(conn, parent_id: str) -> None:
@@ -513,12 +563,21 @@ def run(
             return {"merged": False}
         plan = _plan_row(conn, document_id)
         if plan is None:
-            if not _decide(conn, row, beat):
-                return {"merged": False}
+            try:
+                if not _decide(conn, row, beat):
+                    return {"merged": False}
+            except Exception as exc:  # noqa: BLE001 - a file the check cannot read is read in as before; logged, recorded
+                return _not_checked(conn, row, exc)
             _mark_checked(conn, document_id)
-        elif plan["outcome"] != MERGED:
+        elif not merged_state.active(plan, row):
             return {"merged": False}
-        return _carry_out(conn, row, beat, stopping)
+        try:
+            return _carry_out(conn, row, beat, stopping)
+        except Exception as exc:  # noqa: BLE001 - a split never strands its file: logged, recorded, the file kept
+            log.warning(
+                "merged pdf split of %s stopped (%s)", document_id, type(exc).__name__
+            )
+            return _stopped(conn, document_id, "the documents could not be made")
 
 
 # ------------------------------------------------------------------------------------------------ role

@@ -60,6 +60,8 @@ export interface DocumentActions {
   onEmbed: (doc: DocumentRecord) => void;
   /** WP008: accept the offer to split a combined file into its documents. */
   onSplit?: (doc: DocumentRecord) => void;
+  /** WP008: stop an accepted split that has not finished. */
+  onWithdrawSplit?: (doc: DocumentRecord) => void;
   onDelete: (doc: DocumentRecord) => void;
   busy: string | null;
 }
@@ -263,6 +265,11 @@ export function DocumentCard({
           {doc.split?.offer && doc.split.may_split && actions.onSplit && (
             <div className="mt-1">
               <Action label={`Split it into ${doc.split.parts_total} documents`} onClick={() => actions.onSplit?.(doc)} disabled={actions.busy !== null} />
+            </div>
+          )}
+          {doc.split?.may_withdraw && actions.onWithdrawSplit && (
+            <div className="mt-1">
+              <Action label="Stop the split" onClick={() => actions.onWithdrawSplit?.(doc)} disabled={actions.busy !== null} />
             </div>
           )}
 
