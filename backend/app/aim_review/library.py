@@ -154,7 +154,11 @@ def library(
                   c.document_role AS document_role, c.discipline_canonical AS committee, c.title AS title
            FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id
            WHERE COALESCE(c.document_role, '') <> ?"""
-        + (f" AND d.id NOT IN {merged_state.kept_apart_sql()}" if "merged_pdf_plans" in _tables(conn) else ""),
+        + (
+            f" AND d.id NOT IN {merged_state.kept_apart_sql()}"
+            if "merged_pdf_plans" in _tables(conn)
+            else ""
+        ),
         (SUBMITTAL_ROLE,),
     ).fetchall()
     return [
@@ -480,7 +484,8 @@ def rule_pool(
     from app import merged_state
 
     sql += " WHERE sr.superseded_at IS NULL AND (" + " OR ".join(where) + ")"
-    if "merged_pdf_plans" in held:  # WP008: never the rules of a merged file split (or being split): its parts carry them
+    # WP008: never the rules of a merged file split (or being split): its parts carry them
+    if "merged_pdf_plans" in held:
         sql += f" AND sr.standard_document_id NOT IN {merged_state.kept_apart_sql()}"
     if within is not None:
         sql += f" AND sr.standard_document_id IN ({','.join('?' for _ in within)})"
