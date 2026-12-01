@@ -712,14 +712,19 @@ def list_queries(
         number=number,
         needs_person=needs_person,
     )
+    from . import technical_query_jobs
+
     with connect() as conn:
-        return [
+        rows = [
             {**dict(row), "contractor_code": contractor_code_of(row["subject"])}
             for row in conn.execute(
                 "SELECT * FROM technical_queries" + where + " ORDER BY updated_at DESC",
                 args,
             ).fetchall()
         ]
+        waiting = technical_query_jobs.waiting_on_person(conn, rows)
+    # "drafting" with nothing queued or running and the system's part done: the screens say it waits for a person (stored status kept)
+    return [{**row, "waiting_on_person": row["id"] in waiting} for row in rows]
 
 
 def contractor_code_of(subject: str | None) -> str | None:
@@ -890,6 +895,7 @@ def get(
         from . import technical_query_jobs
 
         result["evidence_job"] = technical_query_jobs.latest(conn, query_id)
+        result["waiting_on_person"] = query_id in technical_query_jobs.waiting_on_person(conn, [result])
         result["messages"] = [
             dict(r)
             for r in conn.execute(

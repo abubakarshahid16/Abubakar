@@ -282,8 +282,15 @@ export function queryHeadline(q: { contractor_name?: string | null; title_short?
   return `${who} asks ${what}${topic ? ` about ${topic}` : ""}.`;
 }
 
+/** The words for a query the server marks `waiting_on_person`: its stored status still says "drafting", but nothing is queued or running
+ *  and the system's part is done (a draft, or a note why none was written), so the next step is a person's. One home for the wording. */
+export const NEEDS_PERSON = "Needs a person";
+export function needsPerson(status: string, waitingOnPerson?: boolean | null): boolean {
+  return status === "drafting" && Boolean(waitingOnPerson);
+}
+
 /** The status in everyday words (owner: "DRAFTING - NORMAL means nothing to me"); a priority is said only when it is not normal. */
-export function plainStatus(status: string, priority?: string | null): string {
+export function plainStatus(status: string, priority?: string | null, waitingOnPerson?: boolean | null): string {
   const word: Record<string, string> = {
     received: "In progress", triage: "In progress", drafting: "In progress", awaiting_review: "Waiting for your approval",
     changes_requested: "The reply is being changed", approved: "Approved, not sent yet", send_pending: "Being sent",
@@ -291,7 +298,8 @@ export function plainStatus(status: string, priority?: string | null): string {
     duplicate: "Closed as a duplicate", cancelled: "Cancelled", failed: "Stopped by an error",
   };
   const p = (priority ?? "").toLowerCase();
-  return `${word[status] ?? status.replaceAll("_", " ")}${p && p !== "normal" ? ` · ${p} priority` : ""}`;
+  const said = needsPerson(status, waitingOnPerson) ? NEEDS_PERSON : word[status] ?? status.replaceAll("_", " ");
+  return `${said}${p && p !== "normal" ? ` · ${p} priority` : ""}`;
 }
 
 export type StepState = "done" | "working" | "todo" | "stale" | "warn";
@@ -437,7 +445,8 @@ export function queryTag(q: { ref_type?: string | null; ref_number?: string | nu
 
 /** One status chip per row, in four plain words (and the closed ones), with its tone. */
 export type ChipTone = "neutral" | "wait" | "done" | "problem";
-export function statusChip(status: string): { words: string; tone: ChipTone } {
+export function statusChip(status: string, waitingOnPerson?: boolean | null): { words: string; tone: ChipTone } {
+  if (needsPerson(status, waitingOnPerson)) return { words: NEEDS_PERSON, tone: "wait" };
   if (status === "awaiting_review") return { words: "Waiting for approval", tone: "wait" };
   if (["approved", "send_pending", "sent", "awaiting_confirmation"].includes(status)) return { words: status === "approved" ? "Approved" : "Sent", tone: "done" };
   if (["resolved", "duplicate", "cancelled"].includes(status)) return { words: status === "resolved" ? "Closed" : status === "duplicate" ? "Duplicate" : "Cancelled", tone: "neutral" };
@@ -501,25 +510,30 @@ export function mailboxChip(
 }
 
 /** The count line, which is also a filter: only the states that exist right now, each with its number. */
-export type QuickView = "waiting" | "progress" | "person" | "approved" | "sent" | "closed" | "stopped";
+export type QuickView = "waiting" | "needs" | "progress" | "person" | "approved" | "sent" | "closed" | "stopped";
 /** Each bucket holds exactly the rows whose status chip says its word (review of #1938: "2 approved" must never show a row chipped "Sent"). */
 const BUCKET_WORDS: Record<Exclude<QuickView, "person">, string[]> = {
-  waiting: ["Waiting for approval"], progress: ["In progress"], approved: ["Approved"], sent: ["Sent"], closed: ["Closed", "Duplicate", "Cancelled"],
+  waiting: ["Waiting for approval"], needs: [NEEDS_PERSON], progress: ["In progress"], approved: ["Approved"], sent: ["Sent"], closed: ["Closed", "Duplicate", "Cancelled"],
   stopped: ["Stopped by an error"],
 };
-export function quickMatch(view: QuickView, q: { status: string; needs_person?: number | null; ref_type?: string | null }): boolean {
+/** Whether a count-line part is the bucket of the rows whose chip says `chipWords` ("7 need a person" is the bucket of "Needs a person"). */
+export function partSays(view: QuickView, chipWords: string): boolean {
+  return view !== "person" && BUCKET_WORDS[view].includes(chipWords);
+}
+export function quickMatch(view: QuickView, q: { status: string; needs_person?: number | null; ref_type?: string | null; waiting_on_person?: boolean | null }): boolean {
   if (view === "person") return Boolean(q.needs_person) || !q.ref_type;
-  return BUCKET_WORDS[view].includes(statusChip(q.status).words);
+  return BUCKET_WORDS[view].includes(statusChip(q.status, q.waiting_on_person).words);
 }
 /** The count line (owner's live walk, 27 Nov 2026: "34 queries: 16 waiting, 18 in progress, 1 needs a person" made 35). `parts` are the
  *  status buckets: every query is in exactly one, so they always add up to the total. `ofThem` is the queries among those that need a
  *  person (a problem, not a status): said apart, as "N of them", so it is never added to the status counts. */
-export function countLine(items: Array<{ status: string; needs_person?: number | null; ref_type?: string | null }>): {
+export function countLine(items: Array<{ status: string; needs_person?: number | null; ref_type?: string | null; waiting_on_person?: boolean | null }>): {
   total: number; parts: Array<{ view: QuickView; n: number; words: string }>; ofThem: { view: QuickView; n: number; words: string } | null;
 } {
   const n = (v: QuickView) => items.filter((q) => quickMatch(v, q)).length;
   const parts: Array<{ view: QuickView; n: number; words: string }> = [
     { view: "waiting", n: n("waiting"), words: "waiting for approval" },
+    { view: "needs", n: n("needs"), words: n("needs") === 1 ? "needs a person" : "need a person" },
     { view: "progress", n: n("progress"), words: "in progress" },
     { view: "approved", n: n("approved"), words: "approved" },
     { view: "sent", n: n("sent"), words: "sent" },

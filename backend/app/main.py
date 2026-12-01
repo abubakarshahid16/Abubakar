@@ -354,6 +354,11 @@ from .api import aim_review as api_aim_review  # noqa: E402
 for _r in (api_aim_method, api_aim_history, api_aim_review):
     app.include_router(_r.router)
 
+# CLAUDE THROUGH MCP (owner, 30 Nov 2026): is Claude connected to this computer, and Connect / Disconnect (files only).
+from .api import claude_connection as api_claude_connection  # noqa: E402
+
+app.include_router(api_claude_connection.router)
+
 
 #: The interactive API description. A map of every route, every parameter and
 #: every error code - useful on a developer's machine, reconnaissance anywhere

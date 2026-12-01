@@ -473,6 +473,13 @@ def _general_fill(
         else:
             out["leaving"].append({**entry, "contract": _is_contract(row["id"])})
     out["not_readable"] += int(found.unreadable or 0)
+    # the rule books of the kind that a FIRST review does not list, with the reason (a count; recorded with the plan)
+    from .aim_review import book_names
+
+    out["not_listed"] = book_names.not_listed(
+        conn, document_id, found.kind, found.equipment_type, aim_review_store.unlisted_of_last(conn, document_id),
+        aim_review_store.DbChecklistStore(conn), allowed,
+    )  # fmt: skip
     _reference_papers(conn, document_id, allowed, gate, seen, out)
     _offered_schedules(conn, document_id, allowed, gate, seen, out, project_ids)
     for n in found.not_held:

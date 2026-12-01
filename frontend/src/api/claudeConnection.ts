@@ -1,0 +1,31 @@
+/**
+ * Is Claude connected to this computer (`GET /api/reviews/claude-connection`), and the Connect / Disconnect requests.
+ * Being connected sends nothing: a document leaves only as a review's step, after the review's own list and checks.
+ */
+import { request, type Result } from "./core";
+
+export interface ClaudeConnection {
+  /** The switch of Claude through this computer. Off: the review uses Claude the usual way and this line is not shown. */
+  enabled: boolean;
+  connected: boolean;
+  /** starting, running, disconnected, sign_in_needed, limit_reached, stopped_after_failures, claude_not_found, not_installed */
+  state: string;
+  /** One plain sentence from the server. */
+  words: string;
+  since: string | null;
+}
+
+const isConnection = (b: unknown): boolean => {
+  if (typeof b !== "object" || b === null) return false;
+  const o = b as Record<string, unknown>;
+  return typeof o.enabled === "boolean" && typeof o.connected === "boolean" && typeof o.state === "string" && typeof o.words === "string";
+};
+
+const post = (path: string): Promise<Result<ClaudeConnection>> =>
+  request<ClaudeConnection>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }, isConnection);
+
+export const claudeConnection = {
+  get: (): Promise<Result<ClaudeConnection>> => request<ClaudeConnection>("/reviews/claude-connection", undefined, isConnection),
+  connect: (): Promise<Result<ClaudeConnection>> => post("/reviews/claude-connection/connect"),
+  disconnect: (): Promise<Result<ClaudeConnection>> => post("/reviews/claude-connection/disconnect"),
+};

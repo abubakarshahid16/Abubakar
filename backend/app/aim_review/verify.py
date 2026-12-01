@@ -469,13 +469,53 @@ def _bare_number(quote: str, n, numbers) -> dict:
         else ""
     )
     end = n.end + (1 if inch else after.end() if word else 0)
+    unit = "in" if inch else ""
+    if word.casefold() in _PERCENT_WORDS:  # "10 percent" is 10 %
+        unit, word = "%", ""
+    if (
+        not unit and not word
+    ):  # a form prints the unit in the field's label: "Overpressure (%) 21", "Allowed pressure (barg) 23.5"
+        unit = _label_unit(quote, n.start)
     figure = {
         "value": quote[n.start : n.end].strip(),
-        "unit": "in" if inch else "",
+        "unit": unit,
         "op": _OP_OF.get(words) or op_after(quote, end),
         "word": word or _scale_before(quote, n.start),
     }
     return _qualified(quote, n, numbers, figure, end)
+
+
+_PERCENT_WORDS = frozenset({"percent", "pct"})
+#: Bracketed label words that are everyday words more often than units: never read as a unit from a label.
+_NOT_LABEL_UNITS = frozenset(
+    {"in", "min", "max", "no", "ft", "s", "m", "h", "d", "g", "a", "l"}
+)
+_BRACKETED_BEFORE = re.compile(r"[(\[]\s*([^()\[\]\d]{1,12}?)\s*[)\]]")
+
+
+def _label_unit(quote: str, start: int) -> str:
+    """The unit a field's LABEL carries in brackets straight before its value ("Set pressure (psig): 340" -> "psig"): the last
+    bracketed word before the number, with no other figure between them, and only when the app's unit code knows it as a unit
+    (`claims.unit_dimension`). "" otherwise: a bracketed note, a letter that is no unit here, or a number in between reads none."""
+    from app import claims
+
+    last = None
+    for m in _BRACKETED_BEFORE.finditer(quote[:start]):
+        last = m
+    # only the label's own separators may stand between the bracket and the value: any word in between ("(mm) SCH 80",
+    # "(barg) Test duration 30", "(kg/h) see note 3") makes the figure something else, and no unit is read
+    if last is None or not re.fullmatch(r"[\s:=<>≤≥.]*", quote[last.end() : start]):
+        return ""
+    unit = last.group(1).strip()
+    return (
+        unit
+        if len(unit) > 1
+        and unit.casefold() not in _NOT_LABEL_UNITS
+        and claims.unit_dimension(unit)
+        else "%"
+        if unit == "%"
+        else ""
+    )
 
 
 def _qualified(quote: str, n, numbers, figure: dict, end: int | None) -> dict:

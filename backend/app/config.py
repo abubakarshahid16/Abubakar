@@ -465,6 +465,11 @@ class Settings(SettingsExt, BaseSettings):
     aim_u8_enabled: bool = False
     #: Update 13's method part (`aim_review.updates.u13`): the always-on items G2 and G3 read the app's own form and pair data.
     aim_u13_enabled: bool = False
+    #: THE SECOND READER CHALLENGES THE CHECKLIST (work package 004, 1 Dec 2026): besides wrong and foreign items it must name
+    #: every requirement of the clauses that no item covers, the relations between the paper's own values that an engineer
+    #: always checks, and the exceptions a clause states; it may not agree by silence. Off: the attack prompt is main's.
+    #: Measured before it is switched on. Env: AIM_CHALLENGE_ENABLED.
+    aim_challenge_enabled: bool = False
     #: The formula checks (`aim_review/formulas.py`), their own switch since update 9 (lead-4: proven by the free code-only replay,
     #: found unchanged, 3 new Not met lines all true, no comment duplicated). Off: no formula lines, as main 475adb91.
     aim_formula_checks_enabled: bool = True

@@ -291,7 +291,11 @@ _PENDING = re.compile(
     r"|to\s+be\s+(?:advised|confirmed|determined|decided|specified|finali[sz]ed)"
     r"|(?:vendor|contractor|supplier|manufacturer|seller|bidder)\s+to\s+(?:confirm|determine|decide)"
     # "hold" anywhere, bracketed or not ("25 bar gauge (HOLD)"), but not a hold time, a hold-down bolt or a holding value
-    r"|hold(?![\s-]*(?:time|period|down|up|back|open|closed|pressure|test|point)\b)(?!-)"
+    # ... nor the verb of a sentence ("the supplier shall hold insurance of 2 million": a stated value was read as left open)
+    # the verb is "hold" in small letters after such a word AND with an object after it; HOLD in capitals is always a mark, and
+    # so is "subject to hold ...", "refer to hold list"
+    r"|(?:(?-i:HOLD)|(?<!shall )(?<!will )(?<!must )(?<!may )(?<!should )(?<!can )hold|hold(?!\s+[^\W\d_]))"
+    r"(?![\s-]*(?:time|period|down|up|back|open|closed|pressure|test|point)\b)(?!-)"
     # "later" anywhere ("later stage", "(later)", "to follow later"), but not a later revision or edition
     r"|later(?!\s+(?:revision|rev|edition|issue|version)\b))\b",
     re.IGNORECASE,
@@ -380,6 +384,17 @@ def states_value(quote: str | None, field: str | None) -> bool:
     )
 
 
+_ACTION_BY = re.compile(
+    r"\b(?:signed|approved|witnessed|issued|prepared|inspected|endorsed|authori[sz]ed)\s+by\b",
+    re.IGNORECASE,
+)
+
+
+_DONE = re.compile(
+    r"\b(?:shall|will|must|should|is|are|was|were|be|been)\b", re.IGNORECASE
+)
+
+
 def value_left_open(quote: str | None) -> bool:
     """THE general review's question "does this paper quote leave the value open?" (the lead's decision of 18 Nov 2026).
 
@@ -406,6 +421,25 @@ def value_left_open(quote: str | None) -> bool:
     blank = _WHOLE_CELL.match(value) or _PLACEHOLDER.match(value)
     if blank or is_whole_deferral(value, value_field=True) or star_fills_value(text):
         return True
+    # a who-supplies note is a note on a FIELD's value ("Rated capacity: by vendor"). In a sentence that states a requirement or
+    # an action ("the record shall be signed by the contractor and by the company witness") "by the contractor" names who acts:
+    # nothing is left open (1 Dec 2026: such a compliant statement was labelled "left open by the vendor")
+    # only an action done to a record or an activity ("signed by", "approved by"), and not one still to come ("to be approved
+    # by"): "will be provided by vendor", "to be verified by vendor", "by vendor (shall be confirmed)" and "certified by vendor"
+    # still leave the value open
+    # ... and only in a SENTENCE with its own subject that says the action is or shall be done ("the record shall be signed
+    # by"), with no who-supplies note before it: "By Contractor (approved by company)", "Rated capacity: prepared by vendor"
+    # and "Rated capacity: shall be approved by vendor" still leave the value open
+    acted = _ACTION_BY.search(value)
+    before = value[: acted.start()] if acted else ""
+    if (
+        acted
+        and _DONE.search(before)
+        and re.search(r"[^\W\d_]{3,}", _DONE.sub(" ", before))
+        and not re.search(r"\bto\s+be\s*$", before, re.IGNORECASE)
+        and not names_who_supplies(before)
+    ):
+        return False
     return names_who_supplies(text) and not _has_standalone_figure(
         _BRACKETED_CLAUSE.sub(" ", value)
     )

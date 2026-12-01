@@ -1,0 +1,56 @@
+/** Is Claude connected to this computer (CLAUDE THROUGH MCP, owner, 30 Nov 2026)? A status chip with the server's one sentence, a
+ *  "Connect Claude" button when it is not connected and a "Disconnect" link when it is. Asked again every 15 seconds while shown.
+ *
+ *  Nothing is drawn while the first answer is not in, when the answer cannot be read (never an error wall), or when Claude through
+ *  this computer is switched off (the review then uses Claude the usual way). Being connected sends nothing. */
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { claudeConnection, type ClaudeConnection as Connection } from "../../api/claudeConnection";
+import { Button, LinkButton, Row, Small, StatusChip } from "../kit/Kit";
+
+export const POLL_MS = 15_000;
+
+export function ClaudeConnection() {
+  const [seen, setSeen] = useState<Connection | null>(null);
+  const [busy, setBusy] = useState(false);
+  const live = useRef(true);
+
+  const ask = useCallback(async () => {
+    const r = await claudeConnection.get();
+    if (!live.current) return;
+    setSeen(r.ok ? r.data : null);
+  }, []);
+
+  useEffect(() => {
+    live.current = true;
+    void ask();
+    const timer = setInterval(() => void ask(), POLL_MS);
+    return () => {
+      live.current = false;
+      clearInterval(timer);
+    };
+  }, [ask]);
+
+  async function press(action: "connect" | "disconnect") {
+    setBusy(true);
+    const r = await claudeConnection[action]();
+    if (!live.current) return;
+    setBusy(false);
+    if (r.ok) setSeen(r.data);
+  }
+
+  if (!seen || !seen.enabled) return null;
+  return (
+    <div data-testid="claude-connection">
+      <Row gap={2} label="Claude on this computer">
+        <StatusChip word={seen.connected ? "Claude connected" : "Claude not connected"} />
+        <Small>{seen.words}</Small>
+        {seen.connected ? (
+          <LinkButton tone="action" size="sm" disabled={busy} onClick={() => void press("disconnect")}>Disconnect</LinkButton>
+        ) : (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void press("connect")}>Connect Claude</Button>
+        )}
+      </Row>
+    </div>
+  );
+}

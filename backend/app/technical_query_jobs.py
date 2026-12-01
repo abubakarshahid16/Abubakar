@@ -12,6 +12,7 @@ small table (`query_evidence_jobs`) instead of adding a stage to that worker.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import sqlite3
@@ -118,6 +119,59 @@ def latest(conn, query_id: str) -> dict | None:
         (query_id,),
     ).fetchone()
     return dict(row) if row else None
+
+
+#: The ids of the queries whose draft is being written inside a request right now (the draft button: no job row exists for it).
+#: This server process only; a query in it is never shown as waiting for a person.
+_DRAFTING_NOW: dict[str, int] = {}
+_DRAFTING_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def drafting_now(query_id: str):
+    with _DRAFTING_LOCK:
+        _DRAFTING_NOW[query_id] = _DRAFTING_NOW.get(query_id, 0) + 1
+    try:
+        yield
+    finally:
+        with _DRAFTING_LOCK:
+            left = _DRAFTING_NOW.get(query_id, 1) - 1
+            if left > 0:
+                _DRAFTING_NOW[query_id] = left
+            else:
+                _DRAFTING_NOW.pop(query_id, None)
+
+
+def waiting_on_person(conn, rows) -> set[str]:
+    """The ids, among `rows` (query rows as dicts), of the queries that WAIT FOR A PERSON although their stored status still says
+    `drafting`: no job of theirs is queued or running, and the system has done its part (a draft is held, or it noted why it wrote
+    none, or the query is marked as needing a person). Worked out at read time for the screen's words only: the stored status is
+    never changed. Reads only: a GET never creates the table."""
+    ids = [r["id"] for r in rows if r.get("status") == "drafting"]
+    if not ids:
+        return set()
+    marks = ",".join("?" * len(ids))
+    has_jobs = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (TABLE,)
+    ).fetchone()
+    busy = {
+        r[0] for r in conn.execute(f"SELECT DISTINCT query_id FROM {TABLE} WHERE state IN ('queued','running') AND query_id IN ({marks})", ids)
+    } if has_jobs else set()  # fmt: skip
+    with _DRAFTING_LOCK:
+        busy |= set(_DRAFTING_NOW)
+    drafted = {
+        r[0]
+        for r in conn.execute(
+            f"SELECT DISTINCT query_id FROM query_drafts WHERE query_id IN ({marks})",
+            ids,
+        )
+    }
+    return {
+        r["id"]
+        for r in rows
+        if r["id"] in set(ids) - busy
+        and (r["id"] in drafted or r.get("draft_note") or r.get("needs_person"))
+    }
 
 
 def _set(job_id: str, **fields) -> None:

@@ -32,7 +32,20 @@ WHY_RULES = "rules of this kind"
 WHY_LAST = "applied in the last review of this paper"
 WHY_SAVED = "in the saved checklist"
 WHY_SERVICE = "required by the paper's service"  # update 13 (`service_books`)
-WHYS = (WHY_CITED, WHY_GOVERNS, WHY_METHOD, WHY_RULES, WHY_LAST, WHY_SAVED, WHY_SERVICE)
+#: A FIRST review has no stored equipment type yet (1 Dec 2026: a planted valve copy was listed 17 unrelated "rules of this kind"
+#: books and none of its governing books). The books governing an equipment type that the paper's first page names, by the app's
+#: own vocabulary (no model), are listed so that the run can use them once it has named the type.
+WHY_MAY_GOVERN = "may govern: the paper's first page names this equipment"
+WHYS = (
+    WHY_CITED,
+    WHY_GOVERNS,
+    WHY_MAY_GOVERN,
+    WHY_METHOD,
+    WHY_RULES,
+    WHY_LAST,
+    WHY_SAVED,
+    WHY_SERVICE,
+)
 #: At most this many rule books on a plan's list.
 MAX_BOOKS = 20
 
@@ -125,6 +138,12 @@ CITED_NOT_HELD = "cited_not_held"
 AI_MET_UNPROVEN = "ai_met_unproven"
 #: A Question for the ENGINEER only (the cross-document meaning check, `cross_doc_meaning`): on All points, never sent.
 ENGINEER_QUESTION = "engineer_question"
+#: `code_note` part of a Question about a value the AI says the paper STATES, whose quote code could not find on any page (1 Dec
+#: 2026: on a local-model review a third of the quotes were not found, and each such line went to the contractor as "We could
+#: not find this value on the page; please state it", also when the paper states the value). Such a line is HELD FOR THE
+#: ENGINEER (an item to confirm, issued only if the engineer accepts it), never sent as a comment by itself. A value the vendor
+#: left open is not this: it stays a comment. Written by new reviews only: an older review's lines stay where they were.
+STATED_NOT_VERIFIED = "stated_value_not_verified"
 NOT_SENT_NOTES = (
     NOT_JUDGED,
     PROVISIONAL,
@@ -137,6 +156,17 @@ NOT_SENT_NOTES = (
     AI_MET_UNPROVEN,
     ENGINEER_QUESTION,
 )
+
+
+def held_for_engineer(line: dict) -> bool:
+    """A Question a new review marked `STATED_NOT_VERIFIED` (and whose value the vendor did not leave open): an item for the
+    engineer to confirm, never sent to the contractor by itself."""
+    parts = {p.strip() for p in str(line.get("code_note") or "").split(";")}
+    return (
+        STATED_NOT_VERIFIED in parts
+        and line.get("label") == "Question"
+        and not line.get("deferred")
+    )
 
 
 def sendable(line: dict) -> bool:
@@ -213,11 +243,13 @@ __all__ = [
     "PROVISIONAL_UNCHECKED",
     "READERS_DIFFER",
     "SENDABLE",
+    "STATED_NOT_VERIFIED",
     "TWO_READERS_AGREE",
     "WHYS",
     "WHY_CITED",
     "WHY_GOVERNS",
     "WHY_LAST",
+    "WHY_MAY_GOVERN",
     "WHY_METHOD",
     "WHY_RULES",
     "WHY_SAVED",
@@ -226,6 +258,7 @@ __all__ = [
     "ChecklistStore",
     "Result",
     "candidates",
+    "held_for_engineer",
     "run",
     "sendable",
 ]

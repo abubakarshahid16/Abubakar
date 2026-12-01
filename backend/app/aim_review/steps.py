@@ -15,6 +15,7 @@ from . import (
     CONTRACTOR_FILLED,
     PAPER_COMPARE_PASSED,
     PROVISIONAL,
+    STATED_NOT_VERIFIED,
 )
 from . import code_numbers as CN
 from . import disciplines as D
@@ -646,6 +647,15 @@ def decided_as(it: dict, note: str, paper, books: dict) -> dict:
     return line
 
 
+def _stated_unverified(j, label, quote, page, deferred, code_cmp) -> list[str]:
+    """The AI's OWN Question about a value it says the paper states (it suspects it, or asks to confirm it), whose quote code did
+    not find on any page: the engineer's to check. Never a "Not met" code turned into a Question (a real finding stays a
+    comment), and never a Question that asks for a missing value."""
+    own = j.get("label") == "Question" and j.get("ask") in ("concern", "confirm")
+    held = own and label == "Question" and quote and page is None and not deferred
+    return [STATED_NOT_VERIFIED] if held and code_cmp is None else []
+
+
 def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
     """Code's part of the judgment: the quote, the numbers, the deferred value, the knowledge-item limit."""
     b = books.get(it.get("book") or "")
@@ -702,6 +712,7 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
         label = "AI opinion" if label == "Not met" else "Does not apply"
         notes.append("not from a held standard: never Met or Not met")
     notes += met_unproven(j.get("label"), label, nums, deferred, code_cmp)
+    notes += _stated_unverified(j, label, quote, page, deferred, code_cmp)
     code_note = _code_note(notes, code_cmp, j.get("label"))
     return {
         **base,

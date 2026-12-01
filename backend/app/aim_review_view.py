@@ -309,8 +309,8 @@ def comments_and_confirmations(points: list[dict]) -> tuple[list[dict], list[dic
 
 def _confirm_only(p: dict) -> bool:
     """A point that only asks the vendor to confirm a stated value: a Question, the judge's recorded "confirm", a verified quote,
-    its value not left open, no provisional figure and nothing code compared. Anything else is sent."""
-    return (
+    its value not left open, no provisional figure and nothing code compared; or `aim_review.held_for_engineer`. Else sent."""
+    return aim_review.held_for_engineer(p) or (
         p.get("label") == "Question"
         and p.get("shown_label") == "Question"
         and p.get("ask") == "confirm"

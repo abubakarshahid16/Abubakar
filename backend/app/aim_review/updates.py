@@ -37,6 +37,11 @@ def u13() -> bool:
     return bool(settings.aim_u13_enabled)
 
 
+def challenge() -> bool:
+    """Work package 004: the second reader's stronger challenge of the checklist (`prompts.ATTACK_CHALLENGE`). Off: main's."""
+    return bool(getattr(settings, "aim_challenge_enabled", False))
+
+
 def formula_checks() -> bool:
     """The formula checks (`formulas.add_lines`), their own switch, ON (lead-4, update 9: proven by the free code-only replay);
     off: no formula lines, as main."""
@@ -89,7 +94,10 @@ def checklist_method() -> str:
     """The checklist method version a run builds and reuses with: 7b's, or main's (`checklist.CHECKLIST_METHOD_MAIN`)."""
     from . import checklist
 
-    return checklist.CHECKLIST_METHOD if u7b() else checklist.CHECKLIST_METHOD_MAIN
+    base = checklist.CHECKLIST_METHOD if u7b() else checklist.CHECKLIST_METHOD_MAIN
+    return (
+        base + "+challenge" if challenge() else base
+    )  # a checklist built without the challenge is built again, once
 
 
 def nine_roles() -> bool:

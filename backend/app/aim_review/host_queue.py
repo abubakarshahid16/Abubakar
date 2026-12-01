@@ -21,11 +21,19 @@ def _write_atomic(path: Path, body: dict) -> None:
 
 
 def touch_alive(root: Path) -> None:
+    # written whole and swapped in: a reader never sees the file half written (it read "" now and then, and a running review
+    # stopped with "host not connected" although the app was asking for work)
     root.mkdir(parents=True, exist_ok=True)
-    (root / "alive").write_text(str(time.time()), encoding="utf-8")
+    tmp = root / f".alive.{uuid.uuid4().hex}.tmp"
+    tmp.write_text(str(time.time()), encoding="utf-8")
+    tmp.replace(root / "alive")
 
 
 def host_alive(root: Path, now: float | None = None) -> bool:
+    if (
+        root / "disconnect"
+    ).exists():  # "Disconnect" was pressed: no step is handed over, whatever still asks for work
+        return False
     try:
         seen = float((root / "alive").read_text(encoding="utf-8").strip())
     except (OSError, ValueError):

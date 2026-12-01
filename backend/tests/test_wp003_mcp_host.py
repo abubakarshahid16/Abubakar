@@ -538,3 +538,100 @@ def test_the_read_tools_give_text_only_for_a_review_planned_on_claude_with_its_s
         conn.execute("UPDATE jobs SET state = 'done' WHERE stage = 'aim_review'")
     with pytest.raises(mod.Refused):
         server.document_read(paper)
+
+
+def test_a_long_step_is_handed_over_in_parts_and_only_while_it_waits(tmp_path):
+    """A Claude app shows a tool's answer only up to a size, and the host has no file tool: a long step comes in parts
+    (found on 1 Dec 2026: a 58,000-character checklist step was never seen, and the review waited for ever)."""
+    import sqlite3
+
+    root = tmp_path / "mcp_host"
+    db = sqlite3.connect(tmp_path / "rag_intelligence.sqlite")
+    db.execute(
+        "CREATE TABLE jobs (review_run_id TEXT, document_id TEXT, stage TEXT, state TEXT)"
+    )
+    db.execute(
+        "INSERT INTO jobs VALUES ('r1', 'doc_x', 'aim_review', 'running'), ('r0', 'doc_y', 'aim_review', 'done')"
+    )
+    db.commit()
+    db.close()
+    long_text = "".join(
+        f"Invented line {i:05d} of the rule text.\n" for i in range(1500)
+    )  # about 57,000 characters
+    host_model._write_atomic(root / "requests" / "0001.json", {"id": "0001", "run_id": "r1", "step": "aim_checklist",
+                             "instructions": "Write the list.", "material": long_text, "question": "JSON.", "answer_keys": ["items"]})  # fmt: skip
+    host_model._write_atomic(root / "requests" / "0000.json", {"id": "0000", "run_id": "r0", "step": "aim_judge",
+                             "instructions": "", "material": long_text, "question": ""})  # fmt: skip
+    got = {m["id"]: m for m in _rpc(tmp_path, _call(1, "review_next_step"))}
+    first = json.loads(got[1]["result"]["content"][0]["text"])
+    assert (
+        first["request_id"] == "0001"
+        and first["part"] == 1
+        and first["parts"] >= 3
+        and "material" not in first
+    )
+    assert (
+        len(got[1]["result"]["content"][0]["text"]) < 30000
+    )  # each answer stays small
+    calls = [
+        _call(10 + n, "review_step_part", request_id="0001", part=n)
+        for n in range(2, first["parts"] + 1)
+    ]
+    more = {m["id"]: m for m in _rpc(tmp_path, *calls,
+                                     _call(90, "review_step_part", request_id="0001", part=first["parts"] + 1),
+                                     _call(91, "review_step_part", request_id="0000", part=1),
+                                     _call(92, "review_step_part", request_id="../alive", part=1))}  # fmt: skip
+    joined = first["text"] + "".join(
+        json.loads(more[10 + n]["result"]["content"][0]["text"])["text"]
+        for n in range(2, first["parts"] + 1)
+    )
+    assert (
+        joined
+        == "INSTRUCTIONS\nWrite the list.\n\nMATERIAL\n"
+        + long_text
+        + "\n\nQUESTION\nJSON."
+    )
+    for bad in (
+        90,
+        91,
+        92,
+    ):  # a part that does not exist, a step of a review that ended, a path trick
+        assert more[bad]["result"][
+            "isError"
+        ] is True and "Invented line" not in json.dumps(more[bad])
+
+
+def test_a_long_step_is_answered_only_after_every_part_was_handed_over(tmp_path):
+    """A part nobody read must never look like something the paper does not state."""
+    import sqlite3
+
+    root = tmp_path / "mcp_host"
+    db = sqlite3.connect(tmp_path / "rag_intelligence.sqlite")
+    db.execute(
+        "CREATE TABLE jobs (review_run_id TEXT, document_id TEXT, stage TEXT, state TEXT)"
+    )
+    db.execute("INSERT INTO jobs VALUES ('r1', 'doc_x', 'aim_review', 'running')")
+    db.commit()
+    db.close()
+    long_text = "".join(
+        f"Invented line {i:05d} of the rule text.\n" for i in range(1500)
+    )
+    host_model._write_atomic(root / "requests" / "0001.json", {"id": "0001", "run_id": "r1", "step": "aim_checklist",
+                             "instructions": "Write the list.", "material": long_text, "question": "JSON.", "answer_keys": ["items"]})  # fmt: skip
+    got = {m["id"]: m for m in _rpc(
+        tmp_path,
+        _call(1, "review_submit_answer", request_id="0001", answer={"items": []}),  # nothing read yet
+        _call(2, "review_next_step"),
+        _call(3, "review_submit_answer", request_id="0001", answer={"items": []}),  # part 1 only
+        _call(4, "review_step_part", request_id="0001", part=2),
+        _call(5, "review_step_part", request_id="0001", part=3),
+        _call(6, "review_step_part", request_id="0001", part=4),
+        _call(7, "review_submit_answer", request_id="0001", answer={"items": []}),
+    )}  # fmt: skip
+    assert json.loads(got[2]["result"]["content"][0]["text"])["parts"] == 4
+    assert got[1]["result"]["isError"] is True and got[3]["result"]["isError"] is True
+    assert "not read yet: [2, 3, 4]" in got[3]["result"]["content"][0]["text"]
+    assert (root / "requests" / "0001.json").exists() or (
+        root / "answers" / "0001.json"
+    ).exists()
+    assert json.loads(got[7]["result"]["content"][0]["text"])["taken"] is True

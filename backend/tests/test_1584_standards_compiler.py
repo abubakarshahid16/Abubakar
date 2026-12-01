@@ -38,6 +38,18 @@ from tests.test_chat_pr1_model_lane import KEY
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import compile_standards
 
+
+@pytest.fixture(autouse=True)
+def _a_day_inside_the_raised_month(monkeypatch):
+    """These tests are about the caps while the owner's raised total was in force (November 2026). From 1 Dec 2026 the total
+    falls back to the baseline by itself (`claude_spend.total_cap`, tested where a test sets its own day), so the day is pinned
+    here; a test that sets `_today` itself still wins. No cap is changed by this."""
+    from datetime import date
+
+    from app import claude_spend as _spend
+
+    monkeypatch.setattr(_spend, "_today", lambda: date(2026, 11, 15))
+
 NOW = "2026-11-02T00:00:00Z"
 DOC = "std-zz"
 LABEL = "SAES-Z-900"

@@ -47,7 +47,7 @@ from .material import (  # noqa: F401 - the clause material S3 and the attack re
     halves,
     material,
 )
-from .updates import checklist_method, u13
+from .updates import challenge, checklist_method, u13
 
 log = logging.getLogger(__name__)
 HELD = "held standard"
@@ -682,7 +682,7 @@ def s3_attack(
         model=strong,
         system="",
         cached=None,
-        prompt=_for_type(P.ATTACK_TASK)
+        prompt=_for_type(P.ATTACK_TASK_CHALLENGE if challenge() else P.ATTACK_TASK)
         % {
             "identity": _identity(ident),
             "kinds": _dumps(list(ITEM_KINDS)),
