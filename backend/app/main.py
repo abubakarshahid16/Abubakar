@@ -227,6 +227,15 @@ async def lifespan(app: FastAPI):
         import logging as _logging
         _logging.getLogger("uvicorn.error").warning("the recovery of stale extraction and review jobs failed (%s); "
                           "such a job may stay queued", type(exc).__name__)
+    # Resumable uploads (owner order of 2 Dec 2026): parts untouched for a day are removed, and an upload a
+    # stopped app was finishing can be finished again. Temporary parts only, never a stored document.
+    try:
+        from . import upload_sessions as _upload_sessions
+
+        _upload_sessions.sweep(at_startup=True)
+    except Exception as exc:  # noqa: BLE001 - a sweep that fails must not stop boot
+        import logging as _logging
+        _logging.getLogger("uvicorn.error").warning("the sweep of unfinished uploads failed (%s)", type(exc).__name__)
     # THE DENSE-SEARCH INDEX: say which backend is active (sqlite-vec, or the
     # exact numpy fallback and why), and backfill/sync the vec0 index from
     # chunk_vectors before the first question pays for it. Never raises.
@@ -339,6 +348,9 @@ app.include_router(fact_api_mod.router)
 app.include_router(sheet_page_mod.router)  # #967: the Sheet's page with every card's value marked
 from .api import upload_role_suggestion as upload_role_suggestion_mod  # noqa: E402  order 14 lane E
 app.include_router(upload_role_suggestion_mod.router)  # one upload: the suggested role's switch and the review roles
+from .api import uploads as api_uploads  # noqa: E402  owner order of 2 Dec 2026: a large upload in parts
+
+app.include_router(api_uploads.router)
 
 # THE CLAUDE LANE (#222, revived by owner decision 2026-09-25). Every route is
 # gated on the reader's two egress flags and answers 409 model_disabled when

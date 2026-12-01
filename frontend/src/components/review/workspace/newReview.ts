@@ -51,6 +51,7 @@ const CANNOT_READ: Record<string, string> = {
   failed: "This document could not be read, so it cannot be reviewed.",
   no_searchable_content: "No text could be found in this document, so it cannot be reviewed.",
   stored_not_indexed: "This kind of file is kept but not read (for example a spreadsheet), so it cannot be reviewed.",
+  stopped: "Reading of this document was stopped. Read it again from the Documents page, then review it.",
 };
 
 export const NOT_ADMIN_MESSAGE =

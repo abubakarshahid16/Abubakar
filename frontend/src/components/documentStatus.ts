@@ -74,6 +74,9 @@ export function presentStatus(doc: DocumentRecord): StatusPresentation {
       return { label: "no searchable content", tone: "warning", answerable: false };
     case "failed":
       return { label: "failed", tone: "danger", answerable: false };
+    case "stopped":
+      // A person stopped the reading. Kept, not searchable, and it can be read again from where it stopped.
+      return { label: "reading stopped", tone: "warning", answerable: false };
     default:
       return { label: String(doc.status), tone: "neutral", answerable: false };
   }

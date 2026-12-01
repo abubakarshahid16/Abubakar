@@ -24,6 +24,7 @@ from .. import (
     document_refs,
     errors,
     orphan_guard,
+    reading_control as reading_control_mod,
     reading_state,
     schemas,
     stored_paths,
@@ -80,6 +81,25 @@ async def upload_document(
     BEFORE the bytes are stored, so no document is left visible to nobody.
     With authentication off every caller reads every document and grants
     decide nothing, so none are asked for or written."""
+    admin_role, discipline_roles = upload_preflight(scope, disciplines, document_role)
+    try:
+        row, job_id, duplicate_of = upload_mod.ingest(file.file, file.filename or "")
+    except upload_mod.UploadError as e:
+        return JSONResponse(
+            status_code=400,
+            content={"code": e.code, "message": e.message, "detail": e.detail},
+        )
+    return upload_finish(scope, row, job_id, duplicate_of, admin_role=admin_role,
+                         discipline_roles=discipline_roles, document_role=document_role,
+                         uploaded_from=uploaded_from)
+
+
+def upload_preflight(scope: access.AccessScope, disciplines: list[str] | None,
+                     document_role: str | None) -> tuple[str | None, list[str]]:
+    """The checks every upload passes BEFORE any byte is stored: an identity, a known role, the admin role
+    configured, and disciplines this caller may choose. Shared by the one-request upload and the resumable
+    one (`api/uploads.py`), which runs it when the upload starts and again before it is finished.
+    Returns (admin role id, discipline role ids); both empty with sign-in off."""
     _require_identity_to_write(scope)
     if document_role is not None and document_role not in classification_mod.ROLES:
         raise HTTPException(status_code=422, detail=errors.safe_error(errors.INVALID_PARAMETER, "unknown document role"))
@@ -95,13 +115,15 @@ async def upload_document(
         except access.UploadDisciplineRefused as exc:
             raise HTTPException(status_code=422, detail=errors.safe_error(
                 errors.INVALID_PARAMETER, str(exc))) from exc
-    try:
-        row, job_id, duplicate_of = upload_mod.ingest(file.file, file.filename or "")
-    except upload_mod.UploadError as e:
-        return JSONResponse(
-            status_code=400,
-            content={"code": e.code, "message": e.message, "detail": e.detail},
-        )
+    return admin_role, discipline_roles
+
+
+def upload_finish(scope: access.AccessScope, row, job_id: str | None, duplicate_of: str | None, *,
+                  admin_role: str | None, discipline_roles: list[str], document_role: str | None,
+                  uploaded_from: str | None) -> dict:
+    """After `upload.ingest` stored (or matched) the file: grants, the filing of a held query attachment,
+    the upload context, and the answer. Shared by both upload routes, so a resumable upload ends exactly
+    like a one-request upload."""
     filed_now = duplicate_of is not None and technical_queries_mod.file_if_unfiled_attachment(
         duplicate_of, scope, document_role)  # a paper held as an unfiled technical-query attachment: this upload FILES it, on purpose
     if duplicate_of is None and admin_role is not None and scope.user_id is not None:
@@ -434,6 +456,61 @@ def extract(document_id: str,
     """Extract pages in batches. Resumes from the last completed batch."""
     require_document(document_id, scope)
     return extract_mod.extract_document(document_id)
+
+
+def _may_control_reading(scope: access.AccessScope, document_id: str) -> None:
+    """The person who uploaded the document (its grants name them), or an administrator. Sign-in off: anyone."""
+    if scope.is_admin:
+        return
+    uploaded = scope.user_id is not None and connect().execute(
+        "SELECT 1 FROM document_role_access WHERE document_id = ? AND granted_by = ? LIMIT 1",
+        (document_id, scope.user_id)).fetchone() is not None
+    if not uploaded:
+        raise HTTPException(status_code=403, detail=errors.safe_error(
+            errors.UPLOADER_ONLY,
+            "Only the person who uploaded this document, or an administrator, can stop or restart its reading.",
+            document_id=document_id))
+
+
+_READING_REFUSALS = {
+    **schemas.ERRORS_404, **schemas.ERRORS_401, **schemas.ERRORS_409,
+    403: {"model": schemas.ErrorEnvelope, "description": "Not the uploader and not an administrator"},
+}
+
+
+@router.post("/api/documents/{document_id}/stop-reading", response_model=schemas.ReadingControl,
+             responses=_READING_REFUSALS)
+def stop_reading(document_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """Stop reading a document that is still being read (owner order of 2 Dec 2026). The file stays stored with
+    every page read so far; `read-again` continues from there (`reading_control`)."""
+    _require_identity_to_write(scope)
+    require_document(document_id, scope)
+    _may_control_reading(scope, document_id)
+    try:
+        outcome = reading_control_mod.stop(document_id)
+    except reading_control_mod.NotStoppable as exc:
+        raise HTTPException(status_code=409, detail=errors.safe_error(
+            errors.READING_NOT_STOPPABLE, exc.message, document_id=document_id)) from exc
+    message = ("Reading stopped. The file and the pages read so far are kept."
+               if outcome == "stopped" else
+               "Stopping. The reading ends after the part it is reading now.")
+    return {"document_id": document_id, "status": outcome, "message": message}
+
+
+@router.post("/api/documents/{document_id}/read-again", response_model=schemas.ReadingControl,
+             responses=_READING_REFUSALS)
+def read_again(document_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """Read a stopped document again, from where it stopped: pages already read are not read twice."""
+    _require_identity_to_write(scope)
+    require_document(document_id, scope)
+    _may_control_reading(scope, document_id)
+    try:
+        reading_control_mod.read_again(document_id)
+    except reading_control_mod.NotStoppable as exc:
+        raise HTTPException(status_code=409, detail=errors.safe_error(
+            errors.READING_NOT_STOPPABLE, exc.message, document_id=document_id)) from exc
+    return {"document_id": document_id, "status": "extracting",
+            "message": "Reading again. It continues from where it stopped."}
 
 
 @router.post("/api/documents/{document_id}/chunk", response_model=schemas.ChunkResult,

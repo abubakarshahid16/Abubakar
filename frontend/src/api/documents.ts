@@ -28,6 +28,7 @@ import type {
   StandardRequirement,
   StandardExtraction,
   UploadDisciplines,
+  ReadingControl,
 } from "../types/api";
 
 import { BASE, request, hasArrayField, isArrayBody, downloadReport } from "./core";
@@ -391,6 +392,12 @@ export const documentsApi = {
   },
   extract: (id: string) =>
     request<unknown>(`/documents/${encodeURIComponent(id)}/extract`, { method: "POST" }),
+  /** Stop reading a document that is still being read; the file and the pages read so far are kept. */
+  stopReading: (id: string) =>
+    request<ReadingControl>(`/documents/${encodeURIComponent(id)}/stop-reading`, { method: "POST" }),
+  /** Read a stopped document again, from where it stopped. */
+  readAgain: (id: string) =>
+    request<ReadingControl>(`/documents/${encodeURIComponent(id)}/read-again`, { method: "POST" }),
   chunk: (id: string) =>
     request<unknown>(`/documents/${encodeURIComponent(id)}/chunk`, { method: "POST" }),
   embed: (id: string) =>

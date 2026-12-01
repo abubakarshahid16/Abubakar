@@ -26,6 +26,8 @@ DocStatus = Literal[
     #: `states.STORED_NOT_INDEXED` for why this is its own state rather than a document
     #: that failed to extract.
     "stored_not_indexed",
+    #: A person stopped the reading; the file stays stored and can be read again (`states.STOPPED`).
+    "stopped",
     "failed",
 ]
 
@@ -740,6 +742,49 @@ class UploadAccepted(BaseModel):
                     "not distinguish a duplicate from anything else, so it "
                     "is not an existence oracle.",
     )
+
+
+class UploadStart(BaseModel):
+    """Start a resumable upload (`POST /api/uploads`): what the one-request upload's form carries, plus the
+    file's size and its whole-file SHA-256, which the finished file must match."""
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(max_length=400)
+    size: int = Field(ge=1)
+    sha256: str = Field(description="lower-case hex SHA-256 of the whole file")
+    disciplines: list[str] | None = None
+    document_role: str | None = None
+    uploaded_from: str | None = None
+
+
+class UploadProgress(BaseModel):
+    """A resumable upload as the person who started it sees it: which parts arrived, so a page reloaded or
+    a connection dropped continues from there, and the answer once it is finished."""
+    id: str
+    name: str
+    size: int
+    chunk_bytes: int = Field(description="the size of every part but the last")
+    total_chunks: int
+    received: list[int] = Field(description="part numbers stored, from 0")
+    received_bytes: int
+    finished: bool = Field(description="the file was handed to the one upload path; `result` holds its answer")
+    result: UploadAccepted | None = None
+
+
+class UploadPartStored(BaseModel):
+    part: int
+    already_had: bool = Field(description="this part had arrived before; it was stored again, no harm done")
+    received_count: int
+
+
+class UploadCancelled(BaseModel):
+    cancelled: bool
+
+
+class ReadingControl(BaseModel):
+    """`POST /api/documents/{id}/stop-reading` and `/read-again`."""
+    document_id: str
+    status: Literal["stopped", "stopping", "extracting"]
+    message: str
 
 
 class UploadDisciplines(BaseModel):

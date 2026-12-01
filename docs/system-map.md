@@ -207,6 +207,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `api.aim_method` | Route: GET /api/reviews/method: which review method the Review button runs and the Local-only sentence (order 14) |
 | `api.aim_review` | Routes: the general review's results page and its file, team copy only (order 14) |
 | `api.upload_role_suggestion` | Route: GET /api/document-kinds/role-suggestion: whether the one-upload role suggestion is on and which roles the review page lists (order 14 lane E); read only |
+| `api.uploads` | Routes: a large upload in parts (start, send a part, see what arrived, finish, cancel); the one-request upload's own checks and the one ingest path (owner order of 2 Dec 2026) |
 | `api.review_templates` | Routes: GET /api/reviews/templates and GET /api/reviews/baseline-rules - the lists, each with an optional page and its total (order 117 item 5) |
 | `api.rule_labels` | Route: POST /api/admin/rule-labels/import - admin only, 404 feature_off when `agent_review_enabled` is off; the server stores a label file after checking each row again |
 | `api.rule_second` | Route: POST /api/admin/rule-second/import - admin only, 404 feature_off when `agent_review_enabled` is off; dry_run (default) counts only; 409 while a review is queued or running; the server adds a second-model approval file after checking each approval against the live book |
@@ -480,6 +481,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `rates` | Throughput reporting |
 | `reader_api` | Layer 1 for STANDARDS: the model READS one sentence, Python VERIFIES it |
 | `reading_state` | What "ready" means: every page and picture read or listed as not read, from the ledger; one function for every kind of file (ONE_CHECKED_DEFINITION_ENABLED) |
+| `reading_control` | "Stop reading this document" and "Read it again": a stop is recorded, then written as `stopped` by the worker at its next safe point or at once when nobody reads it; reading again resumes from the last checkpoint (owner order of 2 Dec 2026) |
 | `reader_transport` | The one place in this codebase that may open a socket to the standards reader |
 | `reasoning_provider` | One interface for "give this bounded packet to a model and tell me exactly what answered" |
 | `reports` | Single-answer evidence reports, rendered from a frozen snapshot |
@@ -644,6 +646,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `telemetry` | Measured rates and latencies, persisted |
 | `understanding` | B6C: question understanding - structured, deterministic, retrieval-only |
 | `upload` | Step 1 - streaming PDF upload |
+| `upload_sessions` | A large upload's parts on disk under the upload folder (never the database): each part checked by its SHA-256, read in order as one stream into `upload.ingest`, removed when cancelled or untouched for 24 h (owner order of 2 Dec 2026) |
 | `vector_store` | The dense-search vector store: ONE interface, two EXACT backends |
 | `vectorcache` | The exact numpy backend of the vector store: one memory-mapped matrix |
 | `vision_reader` | Read a contractor datasheet into facts |

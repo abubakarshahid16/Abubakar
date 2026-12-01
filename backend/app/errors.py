@@ -81,12 +81,23 @@ ISSUE_THROUGH_POST = "issue_through_post"
 #: accounts. The route is visible to every reader of the paper, so a plain 403 reveals nothing.
 SUPER_USER_ONLY = "super_user_only"
 
+#: A resumable upload (`upload_sessions`, owner order of 2 Dec 2026). Each is a deliberate refusal the screen
+#: acts on (send a part again, wait, start over), never a crash, so each MUST be a client code.
+UPLOAD_CHANGED = "upload_changed"          # a part or the whole file did not match its check code
+UPLOAD_INCOMPLETE = "upload_incomplete"    # finish asked while parts are missing
+UPLOAD_BUSY = "upload_busy"                # already finished or being finished
+#: "Stop reading" asked of a document that is not being read, or "read again" of one that was not stopped.
+READING_NOT_STOPPABLE = "reading_not_stoppable"
+#: Stopping or restarting a document's reading is for the person who uploaded it or an administrator.
+UPLOADER_ONLY = "uploader_only"
+
 CLIENT_ERROR_CODES = frozenset(
     {NOT_FOUND, INVALID_PARAMETER, UNKNOWN_PARAMETER, CONFIRM_REQUIRED,
      NOT_PDF, ENCRYPTED_PDF, TOO_LARGE, DUPLICATE,
      UNAUTHENTICATED, INVALID_CREDENTIALS, RATE_LIMITED,
      INVALID_RESET_TOKEN, WEAK_PASSWORD, ORPHANING_REFUSED, CODE_NOT_DECIDED,
-     CRS_NOT_FINISHED, ISSUE_THROUGH_POST, SUPER_USER_ONLY}
+     CRS_NOT_FINISHED, ISSUE_THROUGH_POST, SUPER_USER_ONLY,
+     UPLOAD_CHANGED, UPLOAD_INCOMPLETE, UPLOAD_BUSY, READING_NOT_STOPPABLE, UPLOADER_ONLY}
 )
 
 ALL_CODES = CLIENT_ERROR_CODES | {

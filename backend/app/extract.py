@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 
 import pymupdf  # PyMuPDF
 
-from . import ocr, states
+from . import ocr, reading_control, states
 from . import stored_paths
 from .config import settings
 from .pdf_guard import open_pdf
@@ -483,6 +483,7 @@ def extract_document(doc_id: str, progress=None) -> dict:
     todo = _batches(total, settings.page_batch_size, start_batch)
     timer = Timer()
     pages_this_run = 0
+    stopped = False
 
     if todo and office_rows is not None:
         _commit_batch(doc_id, job["id"], 0, office_rows)
@@ -496,6 +497,13 @@ def extract_document(doc_id: str, progress=None) -> dict:
             inflight: dict[int, cf.Future] = {}
             queue = list(todo)
             while queue or inflight:
+                if reading_control.requested(conn, doc_id):
+                    # "Stop reading this document": every committed batch is kept (the checkpoint), the rest
+                    # is not started, and the state is left for the worker to write `stopped`.
+                    for future in inflight.values():
+                        future.cancel()
+                    stopped = True
+                    break
                 while queue and len(inflight) < settings.extract_processes:
                     bno, first, last = queue.pop(0)
                     inflight[bno] = pool.submit(extract_batch, pdf_path, first, last)
@@ -510,6 +518,11 @@ def extract_document(doc_id: str, progress=None) -> dict:
                     progress(cur, total)
 
     elapsed = timer.seconds()
+    if stopped:
+        return {"document_id": doc_id, "filename": doc["filename"], "pages_total": total,
+                "pages_extracted_this_run": pages_this_run, "seconds": elapsed,
+                "pages_per_sec": rate(pages_this_run, elapsed), "resumed_from_batch": start_batch,
+                "stopped": True}
     final = conn.execute(
         "SELECT COUNT(*) AS c, COALESCE(SUM(needs_ocr),0) AS o,"
         " COALESCE(SUM(equation_heavy),0) AS e FROM pages WHERE document_id = ?",

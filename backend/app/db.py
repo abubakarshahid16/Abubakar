@@ -1225,6 +1225,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         # "OCR'd"; the UI states the fraction.
         conn.execute(
             "ALTER TABLE documents ADD COLUMN recognised_pages INTEGER NOT NULL DEFAULT 0")
+    if docs and "stop_requested_at" not in docs:
+        # "Stop reading this document" (owner order of 2 Dec 2026, `reading_control`): when a person asked.
+        # NULL for every existing row: nobody has asked.
+        add_column_if_missing(conn, "documents", "stop_requested_at", "TEXT")
     # The old rule name asserted a property of the SYSTEM - "OCR is not
     # implemented" - which goes false the day OCR ships, leaving rows carrying
     # a name that no longer describes reality. The new name asserts a property

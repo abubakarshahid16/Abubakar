@@ -27,6 +27,9 @@ export type DocStatus =
   // form to be filled, not corpus content, so nothing in it should ever come
   // back as the answer to an engineering question. Terminal.
   | "stored_not_indexed"
+  // A person stopped the reading. The file stays stored and can be read again,
+  // from where it stopped. Terminal until then, and not searchable.
+  | "stopped"
   | "failed";
 
 /** The five roles a document can play in a submittal review.
@@ -334,6 +337,39 @@ export interface DocumentPage {
   total_matching: number;
   limit: number;
   offset: number;
+}
+
+/** A large upload sent in parts (`POST /api/uploads`, owner order of 2 Dec 2026): which parts arrived, so
+ *  the page continues after a dropped connection or a reload, and the upload's answer once it is finished. */
+export interface UploadProgress {
+  id: string;
+  name: string;
+  size: number;
+  /** The size of every part but the last. */
+  chunk_bytes: number;
+  total_chunks: number;
+  /** Part numbers stored, from 0. */
+  received: number[];
+  received_bytes: number;
+  finished: boolean;
+  result: UploadAccepted | null;
+}
+
+export interface UploadPartStored {
+  part: number;
+  already_had: boolean;
+  received_count: number;
+}
+
+export interface UploadCancelled {
+  cancelled: boolean;
+}
+
+/** `POST /api/documents/{id}/stop-reading` and `/read-again`. */
+export interface ReadingControl {
+  document_id: string;
+  status: "stopped" | "stopping" | "extracting";
+  message: string;
 }
 
 export interface UploadAccepted {
@@ -2518,6 +2554,13 @@ export interface ApiError {
     | "encrypted_pdf"
     | "too_large"
     | "duplicate"
+    // a resumable upload: a part or the whole file did not match, parts are missing, or it is being finished
+    | "upload_changed"
+    | "upload_incomplete"
+    | "upload_busy"
+    // "Stop reading" of a document not being read, or "Read again" of one that was not stopped
+    | "reading_not_stoppable"
+    | "uploader_only"
     // processing failed for an identifiable reason
     | "extract_failed"
     | "chunk_failed"

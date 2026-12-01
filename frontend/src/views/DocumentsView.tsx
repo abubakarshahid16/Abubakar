@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useRef, useMemo } from "react";
 
 import { usePoll } from "../hooks/usePoll";
 
-import { api, classification } from "../api/client";
+import { api, classification, type Result } from "../api/client";
 import { ChunkInspector } from "../components/ChunkInspector";
 import { DocumentCard, type DocumentActions } from "../components/DocumentCard";
 import { Drawer } from "../components/Drawer";
@@ -21,7 +21,9 @@ import { useDocumentClassifications } from "../components/classification/useDocu
 import { useTypeVocabularyLoad } from "../components/classification/TypeFilter";
 import { EmptyState, ErrorState, Spinner } from "../components/states";
 import { keepScroll } from "../keepScroll";
-import type { ApiError, DocumentClassification, DocumentKindOption, DocumentRecord, DocumentRole, WorkerStatus } from "../types/api";
+import type {
+  ApiError, DocumentClassification, DocumentKindOption, DocumentRecord, DocumentRole, ReadingControl, WorkerStatus,
+} from "../types/api";
 import {
   AWAITING_TYPE,
   AWAITING_TYPE_LABEL,
@@ -50,7 +52,7 @@ type Drawer =
  *  `stored_not_indexed` belongs here: a workbook is stored deliberately and
  *  never processed, so polling it for progress would poll forever. */
 const SETTLED = new Set([
-  "ready", "failed", "no_searchable_content", "stored_not_indexed",
+  "ready", "failed", "no_searchable_content", "stored_not_indexed", "stopped",
 ]);
 
 /** What a document held by no discipline is called on screen.
@@ -444,6 +446,18 @@ export function DocumentsView({
     [refresh],
   );
 
+  /** Stop reading, or read again: the server's own sentence is the notice, including a refusal's. */
+  const control = useCallback(
+    async (doc: DocumentRecord, call: () => Promise<Result<ReadingControl>>) => {
+      setBusy(doc.id);
+      const result = await call();
+      setBusy(null);
+      setNotice(result.ok ? `${doc.filename}: ${result.data.message}` : result.error.message);
+      void refresh();
+    },
+    [refresh],
+  );
+
   const actions: DocumentActions = {
     busy,
     // Opening a drawer keeps the reader's place on a long list (G2).
@@ -455,6 +469,8 @@ export function DocumentsView({
     onExtract: (doc) => void run(doc, "Extract", () => api.extract(doc.id)),
     onChunk: (doc) => void run(doc, "Split into parts", () => api.chunk(doc.id)),
     onEmbed: (doc) => void run(doc, "Embed", () => api.embed(doc.id)),
+    onStopReading: (doc) => void control(doc, () => api.stopReading(doc.id)),
+    onReadAgain: (doc) => void control(doc, () => api.readAgain(doc.id)),
     onDelete: (doc) =>
       void run(doc, "Delete", async () => {
         const r = await api.remove(doc.id);

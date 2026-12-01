@@ -310,6 +310,28 @@ def detect_kind(temp_path: Path) -> str:
     return KIND_XLSX if head.startswith(ZIP_MAGIC) else KIND_PDF
 
 
+def check_opening(block: bytes) -> None:
+    """Refuse a file by its first bytes: an old Office container, or anything that opens as neither a PDF,
+    a zip (Word, Excel) nor an accepted image. One home for the check: `stream_to_temp` runs it on the first
+    block, and a resumable upload (`upload_sessions`) runs it on its first part, before the rest is sent."""
+    if block.startswith(OLE_MAGIC):
+        raise UploadError(
+            "unsupported_office",
+            "Old Office files (.doc, .xls, .ppt) are not supported. "
+            + _office_hint(),
+            "legacy Office container")
+    if not (
+        block.startswith(PDF_MAGIC)
+        or block.startswith(ZIP_MAGIC)
+        or _accepted_image(block)
+    ):
+        raise UploadError(
+            "not_pdf",
+            "That file is not a PDF",
+            f"magic bytes were {block[:5]!r}",
+        )
+
+
 def stream_to_temp(src: BinaryIO, temp_path: Path) -> tuple[str, int]:
     """Write src to temp_path in fixed blocks, hashing as we go.
 
@@ -339,22 +361,7 @@ def stream_to_temp(src: BinaryIO, temp_path: Path) -> tuple[str, int]:
             if not block:
                 break
             if first:
-                if block.startswith(OLE_MAGIC):
-                    raise UploadError(
-                        "unsupported_office",
-                        "Old Office files (.doc, .xls, .ppt) are not supported. "
-                        + _office_hint(),
-                        "legacy Office container")
-                if not (
-                    block.startswith(PDF_MAGIC)
-                    or block.startswith(ZIP_MAGIC)
-                    or _accepted_image(block)
-                ):
-                    raise UploadError(
-                        "not_pdf",
-                        "That file is not a PDF",
-                        f"magic bytes were {block[:5]!r}",
-                    )
+                check_opening(block)
                 first = False
             total += len(block)
             if total > limit:
@@ -378,10 +385,15 @@ def find_by_hash(sha256: str) -> sqlite3.Row | None:
 
 def ingest(src: BinaryIO, raw_filename: str, *,
            priority: int = job_queue.PRIORITY_INTERACTIVE,
+           expected_sha256: str | None = None,
            ) -> tuple[sqlite3.Row, str | None, str | None]:
     """Stream, validate, hash, dedupe, store, record.
 
     Returns (document_row, job_id, duplicate_of).
+
+    `expected_sha256` (a resumable upload, `upload_sessions`): the whole-file check code the client sent
+    when it started. `src` is then the received parts read in order; a file whose bytes do not hash to it
+    is refused as `upload_changed` BEFORE anything is stored, exactly like a file that fails any other check.
 
     PRIORITY (#177) defaults to INTERACTIVE because the one caller that does
     not say otherwise is `POST /api/documents` - a person at the upload
@@ -398,6 +410,11 @@ def ingest(src: BinaryIO, raw_filename: str, *,
 
     try:
         sha256, size = stream_to_temp(src, temp_path)
+        if expected_sha256 is not None and sha256 != expected_sha256.strip().lower():
+            raise UploadError(
+                "upload_changed",
+                "The file arrived changed. Choose it again to upload it from the start.",
+                "whole-file check code did not match")
         kind = detect_kind(temp_path)
         # DATASHEET_OFFICE_INPUT seam (off by default): a zip that is a Word
         # document is a datasheet input. Flag off: it stays `xlsx` here and

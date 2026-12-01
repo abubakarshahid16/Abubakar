@@ -58,7 +58,29 @@ export interface DocumentActions {
   onChunk: (doc: DocumentRecord) => void;
   onEmbed: (doc: DocumentRecord) => void;
   onDelete: (doc: DocumentRecord) => void;
+  /** "Stop reading this document" (owner order of 2 Dec 2026). Absent: the button is not shown. */
+  onStopReading?: (doc: DocumentRecord) => void;
+  /** Read a stopped document again, from where it stopped. */
+  onReadAgain?: (doc: DocumentRecord) => void;
   busy: string | null;
+}
+
+/** The statuses in which a document is still being read, so its reading can be stopped (`states.STOPPABLE_STATES`). */
+const BEING_READ = new Set(["queued", "extracting", "chunking", "indexing_keyword", "partially_searchable"]);
+
+/** The stop and read-again buttons, on the row in both looks, because a long reading is what a person wants to stop. */
+function ReadingButtons({ doc, actions, busy }: { doc: DocumentRecord; actions: DocumentActions; busy: boolean }) {
+  // a partly searchable document that has finished everything has nothing left to stop
+  const reading = BEING_READ.has(doc.status) && !(doc.status === "partially_searchable" && doc.indexed_at);
+  if (reading && actions.onStopReading) {
+    const stop = actions.onStopReading;
+    return <Action label="Stop reading this document" onClick={() => stop(doc)} disabled={busy} />;
+  }
+  if (doc.status === "stopped" && actions.onReadAgain) {
+    const again = actions.onReadAgain;
+    return <Action label="Read this document again" onClick={() => again(doc)} disabled={busy} primary />;
+  }
+  return null;
 }
 
 export function DocumentCard({
@@ -304,6 +326,7 @@ export function DocumentCard({
           // TWO BUTTONS AND ONE MENU (owner, 27 Nov 2026 10:15-10:25: seven buttons on every row): Preview and Details on the row,
           // everything else under "More" in everyday words, Delete last inside it, still asking first.
           <div className="flex shrink-0 flex-wrap items-start gap-1.5">
+            <ReadingButtons doc={doc} actions={actions} busy={busy} />
             <Action label="Preview" onClick={() => actions.onPreview(doc)} />
             <Action label="Details" onClick={() => actions.onDetails(doc)} />
             <MoreMenu label="More" testId="document-more">
@@ -334,6 +357,7 @@ export function DocumentCard({
           {/* "passages", the word the Dashboard defines. The same object was
               called sections, chunks and passages across three screens, and
               "inspect" and "stages" are developer vocabulary. */}
+          <ReadingButtons doc={doc} actions={actions} busy={busy} />
           <Action label="Page parts" onClick={() => actions.onInspect(doc)} primary />
           <Action label="Excluded" onClick={() => actions.onExcluded(doc)} />
           <Action label="Preview" onClick={() => actions.onPreview(doc)} />
