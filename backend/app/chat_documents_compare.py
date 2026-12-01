@@ -5,7 +5,7 @@ Measured before this (2 Dec 2026, invented documents): "compare these documents"
 value compared by code. This module answers it as ONE structured comparison of the picked papers:
 
   * WHAT WAS READ, by code: every picked paper with its revision, its pages, the pages that could not be read (`page_ledger`), the
-    pages that did not fit the model's material, and its stored picture readings (`document_parts`, labelled "AI, to be checked").
+    pages that did not fit the model's material, and its stored picture readings (`document_parts`, labelled with the AI mark, `aim_review_gate.AI_MARK`).
     A paper still being read is named and left out; an unread page is never taken as "the paper does not say".
   * VALUES COMPARED BY CODE: a value printed after the same label in two or more papers ("Design pressure: 10 barg") is read with
     the comparison module's own unit reader (`claims.extract_measurements`, `claims.normalise`) and compared in code: the same,
@@ -32,6 +32,7 @@ import re
 import time
 
 from . import claims, document_parts as DP, part_search, synthesis
+from .aim_review_gate import AI_MARK
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -826,7 +827,7 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
         notices.append(f"{removed} point(s) written by the AI were removed: their quotes were not found on the pages, they quoted "
                        "fewer than two documents, or they held a number none of their quotes holds.")
     if any(d["picture_readings"] for d in documents):
-        notices.append("Some pages carry readings of pictures. Those are an AI's words, marked 'AI, to be checked', not the author's.")
+        notices.append(f"Some pages carry readings of pictures. Those are an AI's words, marked '{AI_MARK}', not the author's.")
     if parsed is not None:
         notices.append("What agrees and what differs is the AI's view; code only found its quotes on the pages.")
     notices.append("AI, to be checked: an engineer confirms every point before it is used. A shared label does not prove two "

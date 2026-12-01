@@ -307,7 +307,7 @@ def run_read_document(input: dict, *, allowed_document_ids: frozenset[str]) -> T
     } for r in chosen]
     note = (f"title={_display_name(doc)!r} revision={doc.get('revision')!r} "
            f"headings={headings[:20]!r}")
-    # what was read from the pictures on these pages (all of them for a whole-document read), labelled "AI, to be checked"
+    # what was read from the pictures on these pages (all of them for a whole-document read), labelled with the AI mark (aim_review_gate.AI_MARK)
     if pages:
         shown = {int(p) for p in pages}
     elif len(rows) > 8:
