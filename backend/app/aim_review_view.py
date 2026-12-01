@@ -183,6 +183,8 @@ _STATE_WORDS = frozenset(aim_review.NOT_SENT_NOTES) | {
     aim_review.CONTRACTOR_FILLED,  # where the figure came from: shown to every viewer
     aim_review.TWO_READERS_AGREE,
     aim_review.READERS_DIFFER,
+    aim_review.STATED_NOT_VERIFIED,  # a held mark survives the cut: a held line is never shown as sent
+    aim_review.MAY_BE_UNREAD,
 }
 
 

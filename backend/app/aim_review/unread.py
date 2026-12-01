@@ -184,31 +184,48 @@ def _word_unread(conn, path, paper=None) -> list[dict]:
     from app import docx_unread
 
     found = docx_unread.parts(path)
-    if not found:
-        return []
-    read = _read_pictures(conn, path) if any(p.kind == docx_unread.PICTURE for p in found) else {}  # fmt: skip
-    out, at = [], 1
+    walked = _walked_pictures(conn, path)
+    if (
+        walked is not None
+    ):  # the switch is on: the pictures as the upload's walk numbers them (a stored reading has that number)
+        found = [p for p in found if p.kind != docx_unread.PICTURE]
+    out, at = list(walked or []), 1
     for p in found:
-        why = p.why
-        if p.kind == docx_unread.PICTURE and why == PICTURE_NOT_READ:
+        page = _page_of(p.before, paper, at)
+        at = page or at
+        out.append({"where": f"{p.kind} {p.no}", "why": p.why, "page": page})
+    return out
+
+
+def _walked_pictures(conn, path) -> list[dict] | None:
+    """With the Word-pages switch on: every picture the upload's own walk numbers (`docx_pages.PageWalk`, the numbers the stored
+    readings carry) that has no stored reading, with why. None with the switch off (no reading reaches the text: the file's own
+    count is the list)."""
+    from app import docx_pages, docx_reader
+    from app.config import settings
+
+    if not settings.word_page_markers_enabled:
+        return None
+    pictures = docx_reader.read_structure(path, picture_readings={}).pictures
+    read = _read_pictures(conn, path) if pictures else {}
+    whys = {docx_pages.PICTURE_LINKED: PICTURE_LINKED, docx_pages.PICTURE_SHAPE: PICTURE_NO_IMAGE}  # fmt: skip
+    out = []
+    for p in pictures:
+        why = whys.get(p.kind)
+        if (
+            why is None
+        ):  # an image stored in the file: read only when its reading is stored
             if read.get(p.no) == "read":
                 continue
             why = PICTURE_FAILED if read.get(p.no) == "failed" else PICTURE_NOT_READ
-        page = _page_of(p.before, paper, at)
-        at = page or at
-        out.append({"where": f"{p.kind} {p.no}", "why": why, "page": page})
+        out.append({"where": f"picture {p.no}", "why": why, "page": None})
     return out
 
 
 def _read_pictures(conn, path) -> dict[int, str]:
-    """{picture number: "read" | "failed"} of the stored readings; nothing while the Word-pages switch is off."""
+    """{picture number: "read" | "failed"} of the stored readings (asked only while the Word-pages switch is on)."""
     from app import word_pictures
-    from app.config import settings
 
-    if (
-        not settings.word_page_markers_enabled
-    ):  # readings reach the text only while the switch merges them at upload
-        return {}
     try:
         rows = conn.execute(
             "SELECT picture_no, status FROM word_picture_readings WHERE file_sha256 = ?",
@@ -216,9 +233,7 @@ def _read_pictures(conn, path) -> dict[int, str]:
         ).fetchall()
     except Exception as exc:  # noqa: BLE001 - no reading: every picture is named as not read
         if "no such table" in str(exc):  # an older database: no picture was ever read
-            log.debug(
-                "general review: no stored picture readings (%s)", type(exc).__name__
-            )
+            log.debug("general review: no stored picture readings (%s)", type(exc).__name__)  # fmt: skip
         else:  # a store that holds readings but cannot be read: the run says so
             from . import faults
 
@@ -304,8 +319,13 @@ def summary(items: list[dict]) -> str:
         nos = [i["where"].split()[1] for i in items if i["where"].split()[0] == kind]
         if nos:
             parts.append(f"{kind}{'s' if len(nos) > 1 else ''} " + ", ".join(nos))
+    plain = all(i["where"].split()[0] in ("page", "picture") for i in items)
     return (
-        "Not read (no text and no picture reading came back, or it has not run): "
+        (
+            "Not read (no text and no picture reading came back, or it has not run): "
+            if plain
+            else "Not read: "
+        )
         + "; ".join(parts)
         + "."
         + tail
@@ -368,11 +388,15 @@ def block(paper) -> str:
 
 
 def claim_notes(paper, j: dict, label: str, quoted: bool, deferred: bool) -> list[str]:
-    """`MAY_BE_UNREAD` for a Question on a paper with parts not read, when the reader marked it ("unread": true) or it rests on
-    no words code found on the paper: its answer may sit in a part nobody read, so the engineer checks it and it is not sent by
-    itself. Never for a value the vendor left open, and never for a verdict (that rests on words the paper states)."""
+    """`MAY_BE_UNREAD` for a Question or an AI opinion on a paper with parts not read, when the READER ITSELF marked it
+    ("unread": true: it was told which parts were not read and judges whether the answer could sit in one): the engineer checks
+    it and it is not sent by itself. Only the reader's own Question or opinion: a finding code turned into a Question (its
+    quote was not found) stays a comment. Never for a value the vendor left open, never for a verdict. Nothing is held on the
+    mere presence of an unread part: a paper with one small picture keeps its other "not stated" questions."""
     from . import MAY_BE_UNREAD
 
-    if label != "Question" or deferred or not getattr(paper, "unread", None):
+    del quoted  # tried and dropped (review of a24a7849): holding every unquoted Question emptied the comments of most papers
+    own = j.get("label") == label and label in ("Question", "AI opinion")
+    if not own or deferred or j.get("unread") is not True:
         return []
-    return [MAY_BE_UNREAD] if (j.get("unread") is True or not quoted) else []
+    return [MAY_BE_UNREAD] if getattr(paper, "unread", None) else []

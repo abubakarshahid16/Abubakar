@@ -120,11 +120,12 @@ def test_a_word_files_unread_parts_are_listed_with_the_switch_off_and_on(
     paper = _word_paper(
         aim_db, tmp_path, monkeypatch, body, {1: FIRST, 2: SECOND}, NOTES
     )
-    assert [(i["where"], i["why"], i.get("page")) for i in paper.unread] == [
-        ("picture 1", U.PICTURE_NOT_READ, 1),
-        ("equation 1", U.EQUATION_NOT_READ, 2),
-        ("footnote 1", U.NOTE_NOT_READ, None),
+    assert [(i["where"], i["why"]) for i in paper.unread] == [
+        ("picture 1", U.PICTURE_NOT_READ),
+        ("equation 1", U.EQUATION_NOT_READ),
+        ("footnote 1", U.NOTE_NOT_READ),
     ]
+    assert [i["page"] for i in paper.unread] == [None if switch else 1, 2, None]
     assert paper.unread_checked is True
 
 
@@ -236,14 +237,55 @@ def test_a_question_the_reader_marks_as_maybe_unread_is_held_for_the_engineer():
     )
 
 
-def test_a_question_with_no_paper_words_is_held_when_parts_were_not_read():
+def test_nothing_is_held_on_the_mere_presence_of_an_unread_part():
+    """A paper with one small picture keeps its "not stated" questions: only the reader's own mark holds a point."""
     line = _line(
         {"label": "Question", "comment": "The paper does not give the ranking."}, ONE
     )
-    assert aim_review.MAY_BE_UNREAD in line["code"] and _held(line)
+    assert aim_review.MAY_BE_UNREAD not in line["code"] and not _held(line)
 
 
-def test_the_same_points_are_not_held_on_a_paper_read_in_full():
+def test_a_finding_whose_quote_code_did_not_find_stays_a_comment():
+    j = {
+        "label": "Not met",
+        "comment": "It breaks the rule.",
+        "quote": "words that are on no page at all",
+        "unread": True,
+    }
+    line = _line(j, ONE)
+    assert (
+        line["label"] == "Question"
+        and aim_review.MAY_BE_UNREAD not in line["code"]
+        and not _held(line)
+    )
+
+
+def test_an_opinion_the_reader_marks_as_maybe_unread_is_held_too():
+    item = {**ITEM, "source": S.KNOWLEDGE}
+    j = {
+        "label": "AI opinion",
+        "comment": "The paper does not show it.",
+        "quote": FIRST[:40],
+        "page": 1,
+        "unread": True,
+    }
+    line = S._decide(item, j, _paper(ONE), BOOKS, "")
+    assert (
+        line["label"] == "AI opinion"
+        and aim_review.MAY_BE_UNREAD in line["code"]
+        and _held(line)
+    )
+    assert not _held(S._decide(item, {**j, "unread": False}, _paper(ONE), BOOKS, ""))
+
+
+def test_the_held_mark_survives_the_cut_for_a_viewer_who_may_not_open_the_book():
+    from app import aim_review_view as V
+
+    for mark in (aim_review.MAY_BE_UNREAD, aim_review.STATED_NOT_VERIFIED):
+        assert V._state_words(f"paper quote not found by code; {mark}") == mark
+
+
+def test_the_same_point_is_not_held_on_a_paper_read_in_full():
     marked = {
         "label": "Question",
         "comment": "x",
@@ -251,12 +293,8 @@ def test_the_same_points_are_not_held_on_a_paper_read_in_full():
         "page": 1,
         "unread": True,
     }
-    for j in (
-        marked,
-        {"label": "Question", "comment": "The paper does not give the ranking."},
-    ):
-        line = _line(j, [])
-        assert aim_review.MAY_BE_UNREAD not in line["code"] and not _held(line)
+    line = _line(marked, [])
+    assert aim_review.MAY_BE_UNREAD not in line["code"] and not _held(line)
 
 
 def test_a_question_on_words_the_paper_states_is_not_held():
@@ -357,3 +395,47 @@ def test_a_file_that_cannot_be_opened_is_not_checked_and_never_all_read(
     code = U.read_calls(paper)[-1].code
     assert paper.unread_checked is False and code == U.NOT_CHECKED
     assert U.record_state([{"step": U.STEP, "code": code}]) == U.NOT_RECORDED
+
+
+def test_with_the_switch_on_a_picture_has_the_number_the_uploads_walk_gave_it(
+    aim_db, tmp_path, monkeypatch
+):
+    """A picture in a table row kept inside a content control is not walked at upload: the picture after it is "picture 1"
+    there, and a stored reading of picture 1 is that one's. The reading must hide exactly one picture, the walked one."""
+    from app import docx_reader, word_pictures
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "word_page_markers_enabled", True)
+    monkeypatch.setattr(word_pictures, "_sha256", lambda path: "sha")
+    aim_db.execute(
+        "CREATE TABLE IF NOT EXISTS word_picture_readings (file_sha256 TEXT, picture_no INT, status TEXT)"
+    )
+    aim_db.execute(
+        "INSERT INTO word_picture_readings VALUES ('sha', 1, ?)",
+        (word_pictures.STATUS_READ,),
+    )
+    row = f"<w:sdt><w:sdtContent><w:tr><w:tc>{B.para(FIRST, raw=IMAGE)}</w:tc></w:tr></w:sdtContent></w:sdt>"
+    body = (
+        f"<w:tbl>{row}</w:tbl>"
+        + B.para(SECOND, raw=IMAGE)
+        + B.para("More invented words follow here.", raw=IMAGE)
+    )
+    paper = _word_paper(aim_db, tmp_path, monkeypatch, body, {1: FIRST, 2: SECOND})
+    walked = [
+        p.no
+        for p in docx_reader.read_structure(
+            tmp_path / "invented.docx", picture_readings={}
+        ).pictures
+    ]
+    listed = [i["where"] for i in paper.unread]
+    assert listed == [f"picture {n}" for n in walked if n != 1] and len(walked) >= 2
+
+
+def test_the_summary_keeps_its_older_words_for_pages_and_pictures_only():
+    assert U.summary([{"where": "page 7", "why": U.NO_TEXT}]).startswith(
+        "Not read (no text and no picture reading"
+    )
+    assert (
+        U.summary([{"where": "equation 1", "why": U.EQUATION_NOT_READ}])
+        == "Not read: equation 1."
+    )

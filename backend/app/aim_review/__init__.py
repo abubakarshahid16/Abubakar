@@ -162,14 +162,15 @@ NOT_SENT_NOTES = (
 
 
 def held_for_engineer(line: dict) -> bool:
-    """A Question a new review marked `STATED_NOT_VERIFIED` or `MAY_BE_UNREAD` (and whose value the vendor did not leave open): an
-    item for the engineer to confirm, never sent to the contractor by itself."""
+    """A Question a new review marked `STATED_NOT_VERIFIED`, or a Question or AI opinion it marked `MAY_BE_UNREAD` (and whose
+    value the vendor did not leave open): an item for the engineer to confirm, never sent to the contractor by itself."""
     parts = {p.strip() for p in str(line.get("code_note") or "").split(";")}
-    return (
-        (STATED_NOT_VERIFIED in parts or MAY_BE_UNREAD in parts)
-        and line.get("label") == "Question"
-        and not line.get("deferred")
-    )
+    if line.get("deferred"):
+        return False
+    if MAY_BE_UNREAD in parts and line.get("label") == "AI opinion":
+        return True
+    held = STATED_NOT_VERIFIED in parts or MAY_BE_UNREAD in parts
+    return held and line.get("label") == "Question"
 
 
 def sendable(line: dict) -> bool:
