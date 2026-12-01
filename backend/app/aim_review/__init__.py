@@ -253,10 +253,9 @@ __all__ = [
     "CONTRACTOR_FILLED",
     "DIFFERENT_ITEMS",
     "DIFFERENT_ITEMS_HELD",
-    "HELD_MARKS",
-    "two_items_held",
     "EDITED",
     "ENGINEER_QUESTION",
+    "HELD_MARKS",
     "LABELS",
     "MAX_BOOKS",
     "MAY_BE_UNREAD",
@@ -288,4 +287,5 @@ __all__ = [
     "held_for_engineer",
     "run",
     "sendable",
+    "two_items_held",
 ]
