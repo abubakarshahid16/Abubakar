@@ -211,3 +211,20 @@ def test_a_line_that_names_both_things_is_about_their_relation_and_the_finding_i
         and "the value's own line names both" in d["code"]
     )
     assert aim_review.sendable(to_line(1, d))
+
+
+def test_two_tags_on_one_line_are_still_two_items_and_no_finding():
+    """A row that names a driver's tag and the main item's tag is not "about their relation": two tags are two items."""
+    one = "INVENTED DRIVER BLOCK\n3-GX-41 coupled to 3-GX-42   Speed   1480 rpm\n"
+    two = "INVENTED MAIN ITEM BLOCK\n3-GX-42   Speed   2950 rpm\n"
+    paper = Paper(paper_id="doc_tags", pages={1: one, 2: two})
+    judged = {
+        "other": {"page": 2, "quote": "3-GX-42   Speed   2950 rpm"},
+        "items": ["3-GX-41", "3-GX-42"],
+    }
+    d = I.check(
+        _line(1, "3-GX-41 coupled to 3-GX-42   Speed   1480 rpm"), judged, paper
+    )
+    assert d["code"].startswith("different_items") and not aim_review.sendable(
+        to_line(1, d)
+    )

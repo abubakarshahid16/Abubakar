@@ -132,10 +132,13 @@ def _merge(paper, rows: list[dict]) -> None:
             else last
         )
         said = f"{DP.label(r)}\n{str(r['text']).strip()}"
-        if r["method"] == DP.FILE and r["kind"] in _OWN_WORDS and paper.pages:
-            page = (
-                page if page in paper.pages else last
-            )  # the author's own words always join a page of the paper
+        if (
+            r["method"] == DP.FILE
+            and r["kind"] in _OWN_WORDS
+            and r["page_no"] in paper.pages
+        ):
+            # the author's own words join the page code FOUND them on; one whose page was not found stays a reading (shown
+            # to the reader with the last page, never quotable as that page's text)
             paper.pages[page] = (
                 str(paper.pages[page] or "").rstrip() + "\n" + said
             ).strip()

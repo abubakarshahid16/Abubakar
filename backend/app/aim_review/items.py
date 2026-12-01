@@ -147,8 +147,10 @@ def check(d: dict, j: dict | None, paper) -> dict:
     first, second = _item(items[0], text1, head1), _item(items[1], text2, head2)
     if not first or not second:
         return _unverified(d, "an item name is not on its page")
-    if _one_line(first, second, text1, d["quote"]):
-        # the value's own line names both: a statement about how two things relate, not a mix-up of two items
+    tagged = any(_TAG.match(str(x or "").strip()) for x in items)
+    if not tagged and not _two_items(items, head1, head2) and _one_line(first, second, text1, d["quote"]):  # fmt: skip
+        # the value's own line names both, and neither is a tag or equipment by the app's own words: a statement about how
+        # two things relate, not a mix-up of two items. Two tags, or two named machines, on one line are still two items.
         return _unverified(d, "the value's own line names both")
     labels = _row_label(first, text1, d["quote"]) and _row_label(second, text2, quote2)
     if labels and not _two_items(items, head1, head2):
