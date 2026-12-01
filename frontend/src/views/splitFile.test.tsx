@@ -68,6 +68,14 @@ describe("an offer to split", () => {
     expect(screen.getByRole("button", { name: "Split it into 12 documents" })).toBeInTheDocument();
   });
 
+  it("says which documents were already split off when a split was stopped", () => {
+    const stopped = { ...offer, parts_added: 2, parts_done: 2 };
+    render(<DocumentCard doc={makeDoc({ status: "ready", split: stopped })} actions={actions} />);
+    expect(screen.getByTestId("merged-line")).toHaveTextContent(
+      "2 of its documents were already split off and stay in the library. This file looks like 12 documents put together.",
+    );
+  });
+
   it("lets the person who accepted it stop a split under way", () => {
     const onWithdrawSplit = vi.fn();
     const running = { ...split, offer: false, may_withdraw: true, parts_done: 3, finished: false };

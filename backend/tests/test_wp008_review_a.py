@@ -6,6 +6,7 @@ Every PDF is invented by PyMuPDF here (the helpers of `test_wp008_merged_split`)
 from __future__ import annotations
 
 import io
+from contextlib import nullcontext
 
 import pymupdf
 import pytest
@@ -348,7 +349,7 @@ def test_only_an_administrator_or_the_uploader_may_accept_an_offer(home, monkeyp
     assert merged_view.may_split(conn, parent, uploader) and not merged_view.may_split(
         conn, parent, stranger
     )
-    with TestClient(app) as client:
+    with nullcontext(TestClient(app)) as client:  # no start-up: no second worker
         assert client.post(f"/api/documents/{parent}/split").status_code == 200
         assert (
             client.post(f"/api/documents/{parent}/split").status_code == 409

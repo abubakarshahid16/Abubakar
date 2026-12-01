@@ -5,6 +5,8 @@ bundle's parts through the block check. Invented PDFs and rows only.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -131,7 +133,7 @@ def test_a_person_may_stop_an_accepted_split(home):
     )
     from app.main import app
 
-    with TestClient(app) as client:
+    with nullcontext(TestClient(app)) as client:  # no start-up: no second worker
         assert client.post(f"/api/documents/{parent}/split/withdraw").status_code == 200
         assert client.post(f"/api/documents/{parent}/split/withdraw").status_code == 409
     assert not merged_split.unfinished(parent)
@@ -146,7 +148,7 @@ def test_nothing_blocks_reading_again_when_the_switch_is_off(home, monkeypatch):
     merged_split.accept_offer(parent)
     monkeypatch.setattr(settings, "merged_pdf_split_enabled", False)
     assert not merged_split.unfinished(parent)
-    with TestClient(app) as client:
+    with nullcontext(TestClient(app)) as client:  # no start-up: no second worker
         assert client.post(f"/api/documents/{parent}/chunk").status_code != 409
 
 
@@ -188,26 +190,50 @@ def test_a_split_file_is_never_a_rule_book(home):
     assert parent not in books and {p["child_id"] for p in _parts(parent)} <= books
 
 
-def test_the_rules_of_a_split_file_are_never_selected(home):
-    from app.aim_review import library
-
-    parent = _offered()
-    conn = db.connect()
+def _rules_for(conn, book: str) -> None:
+    """One invented stored rule of `book`, approved for datasheets (minimal tables where the feature never ran)."""
     with conn:
         conn.execute(
             "CREATE TABLE IF NOT EXISTS standard_requirements (id TEXT PRIMARY KEY, standard_document_id TEXT,"
             " clause TEXT, page INTEGER, source_text TEXT, requirement_text TEXT, superseded_at TEXT)"
         )
         conn.execute(
-            "INSERT INTO standard_requirements (id, standard_document_id, clause, page, source_text, requirement_text)"
-            " VALUES ('r1', ?, '4.1', 1, 'The flange shall be checked.', 'The flange shall be checked.')",
-            (parent,),
+            "CREATE TABLE IF NOT EXISTS rule_label (source TEXT, rule_ref TEXT, paper_kind TEXT, state TEXT,"
+            " reading_json TEXT)"
         )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS review_applicable_standards (review_run_id TEXT,"
+            " standard_document_id TEXT, included INTEGER)"
+        )
+        conn.execute(
+            "INSERT INTO standard_requirements (id, standard_document_id, clause, page, source_text,"
+            " requirement_text) VALUES ('r1', ?, '4.1', 1, 'The flange shall be checked.', 'The flange shall be checked.')",
+            (book,),
+        )
+        conn.execute(
+            "INSERT INTO rule_label (source, rule_ref, paper_kind, state) VALUES ('requirement', 'r1', 'datasheet', 'ai_approved')"
+        )
+
+
+def test_the_rules_of_a_split_file_are_never_selected(home):
+    """A file being split whose rules were stored before (accepted while it held none): never selected, in the general
+    review's rule pool or in the older review's counts; selected again once the split is stopped."""
+    from app import agent_review_items
+    from app.aim_review import library
+
+    parent = _offered()
+    conn = db.connect()
+    merged_split.accept_offer(parent, "u1")
+    _rules_for(conn, parent)
+    assert library.rule_pool(conn, None, None, books={parent}) == []
+    counts = agent_review_items.books_not_selected(conn, "run-x", "datasheet", {parent})
+    assert counts == {"books": 0, "ai_approved_of_this_kind": 0}
+    merged_state.withdraw(conn, parent)
     assert [r["id"] for r in library.rule_pool(conn, None, None, books={parent})] == [
         "r1"
     ]
-    merged_split.accept_offer(parent)
-    assert library.rule_pool(conn, None, None, books={parent}) == []
+    counts = agent_review_items.books_not_selected(conn, "run-x", "datasheet", {parent})
+    assert counts == {"books": 1, "ai_approved_of_this_kind": 1}
 
 
 # ------------------------------------------------------------------------------------------------ P3
@@ -276,3 +302,137 @@ def test_a_failure_outside_any_one_part_never_fails_an_accepted_file(home, monke
     assert _doc(parent)["status"] in states.ANSWERABLE_STATES
     assert _split_field(parent)["error"] == "the documents could not be made"
     assert not merged_split.unfinished(parent)
+
+
+def test_stopping_a_split_between_two_parts_writes_no_more_parts(home, monkeypatch):
+    parent = _offered()
+    merged_split.accept_offer(parent, "u1")
+    real = merged_split._one_part
+    made = {"n": 0}
+
+    def withdraw_after_the_second(conn, parent_row, part, pdf, beat):
+        real(conn, parent_row, part, pdf, beat)
+        made["n"] += 1
+        if (
+            made["n"] == 2
+        ):  # the person clicks "Stop the split" while the worker is running
+            merged_state.withdraw(db.connect(), parent)
+
+    monkeypatch.setattr(merged_split, "_one_part", withdraw_after_the_second)
+    real_copy, copies = merged_split._copy_pages, {"n": 0}
+
+    def counted_copy(*args):
+        copies["n"] += 1
+        real_copy(*args)
+
+    monkeypatch.setattr(merged_split, "_copy_pages", counted_copy)
+    got = merged_split.run(parent)
+    assert got["merged"] and not got["finished"]
+    assert copies["n"] == 2  # the worker stops at once: no third part is even copied
+    assert [p["state"] for p in _parts(parent)] == [
+        "written",
+        "written",
+        "planned",
+        "planned",
+        "planned",
+    ]
+    row = _doc(parent)
+    assert row["status"] in states.ANSWERABLE_STATES  # one searchable document still
+    assert parent in states.searchable_scope(frozenset({parent}))
+    assert merged_state.plan_row(db.connect(), parent)["outcome"] == "offer"
+    split = _split_field(parent)
+    assert split["offer"] and split["parts_added"] == 2
+
+
+def test_a_split_stopped_just_before_its_finish_is_never_finished(home, monkeypatch):
+    parent = _offered()
+    merged_split.accept_offer(parent)
+    real = merged_split._still_running
+    calls = {"n": 0}
+
+    def stopped_at_the_end(conn, parent_id):
+        calls["n"] += 1
+        if (
+            calls["n"] == 6
+        ):  # after the five parts: the person stops it before the finish
+            merged_state.withdraw(db.connect(), parent_id)
+        return real(conn, parent_id)
+
+    monkeypatch.setattr(merged_split, "_still_running", stopped_at_the_end)
+    got = merged_split.run(parent)
+    assert not got["finished"] and _doc(parent)["status"] in states.ANSWERABLE_STATES
+    assert merged_state.plan_row(db.connect(), parent)["outcome"] == "offer"
+
+
+def test_a_summary_says_a_file_is_being_split(home):
+    from app import analysis
+
+    parent = _offered()
+    merged_split.accept_offer(parent)
+    got = analysis.collection_summary(
+        "Summarise this document",
+        frozenset({parent}),
+        allowed_document_ids=frozenset({parent}),
+    )
+    assert (
+        got["reason"]
+        == "This file is being split into separate documents: pick those once they are ready."
+    )
+
+
+@pytest.mark.parametrize("how", ["role", "rules"])
+def test_a_rule_book_is_never_offered_or_split(home, how):
+    """A held standard with five or more page-numbering restarts: its plan is kept, no button, and accept is refused."""
+    from app import classification
+
+    parent = _offered()
+    conn = db.connect()
+    if how == "role":
+        classification.set_role(parent, "COMPANY_STANDARD")
+    else:
+        with conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS standard_requirements (id TEXT PRIMARY KEY, standard_document_id TEXT,"
+                " clause TEXT, page INTEGER, source_text TEXT, requirement_text TEXT, superseded_at TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO standard_requirements (id, standard_document_id, clause, page, source_text,"
+                " requirement_text) VALUES ('r1', ?, '4.1', 1, 'A rule.', 'A rule.')",
+                (parent,),
+            )
+    assert merged_state.plan_row(conn, parent)["parts_total"] == 5  # the plan is kept
+    assert _split_field(parent) is None  # no button, no line
+    with pytest.raises(
+        LookupError, match="This rule book is used by reviews; it is kept whole"
+    ):
+        merged_split.accept_offer(parent)
+
+
+def test_the_older_general_review_never_takes_a_split_file_as_a_book(home):
+    from app import agent_general_review
+
+    conn = db.connect()
+    with conn:
+        for doc_id, name, pages in (
+            ("book", "API 999.pdf", 0),
+            ("paper", "sheet.pdf", 1),
+        ):
+            conn.execute(
+                "INSERT INTO documents (id, filename, sha256, size_bytes, stored_path, status, uploaded_at,"
+                " page_count, pages_done) VALUES (?, ?, ?, 1, 'x.pdf', 'ready', 'x', 1, ?)",
+                (doc_id, name, doc_id.ljust(64, "0"), pages),
+            )
+        conn.execute(
+            "INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES"
+            " ('paper', 1, 'The pump shall meet API 999 in full.', 36, 0)"
+        )
+    _rules_for(conn, "book")  # the older review knows a book by its stored rules
+    before = agent_general_review.books_of(conn, "paper", "datasheet")
+    assert "book" in {**before["held_fit"], **before["held_not_fit"]}
+    with conn:  # the book is a merged file a person chose to split
+        conn.execute(
+            "INSERT INTO merged_pdf_plans (document_id, outcome, method, parts_total, checked_at, accepted_at)"
+            " VALUES ('book', 'merged', 'footer', 6, 'x', 'x')"
+        )
+    after = agent_general_review.books_of(conn, "paper", "datasheet")
+    assert "book" not in {**after["held_fit"], **after["held_not_fit"]}

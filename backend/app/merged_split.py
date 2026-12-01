@@ -385,8 +385,21 @@ def link_child(conn, split_part: tuple[str, int], child_id: str, sha256: str) ->
     linked = conn.execute(
         "UPDATE merged_pdf_parts SET state = ?, child_id = ?, child_sha256 = ?, done_at = ?"
         " WHERE parent_id = ? AND part_no = ? AND state = ? AND child_id IS NULL"
-        " AND EXISTS (SELECT 1 FROM documents WHERE id = ?)",
-        (WRITTEN, child_id, sha256, _now(), parent_id, part_no, PLANNED, parent_id),
+        " AND EXISTS (SELECT 1 FROM documents WHERE id = ?)"
+        " AND EXISTS (SELECT 1 FROM merged_pdf_plans WHERE document_id = ? AND outcome = ?"
+        " AND finished_at IS NULL AND error IS NULL)",
+        (
+            WRITTEN,
+            child_id,
+            sha256,
+            _now(),
+            parent_id,
+            part_no,
+            PLANNED,
+            parent_id,
+            parent_id,
+            MERGED,
+        ),
     ).rowcount
     if not linked:
         raise SplitStopped(
@@ -429,13 +442,26 @@ def _one_part(conn, parent, part, pdf, beat: _Beat) -> None:
         temp.unlink(missing_ok=True)
 
 
-def _finish(conn, parent_id: str) -> None:
+def _finish(conn, parent_id: str) -> bool:
+    """The merged file moves to `split_into_parts`, only while its split is still running: a split a person stopped
+    meanwhile (the plan is an offer again) is never finished, and the file stays one searchable document."""
+    if not _still_running(conn, parent_id):
+        return False
     status = conn.execute(
         "SELECT status FROM documents WHERE id = ?", (parent_id,)
     ).fetchone()["status"]
     states.check_transition(status, states.SPLIT_INTO_PARTS)
     facts = json.loads(_plan_row(conn, parent_id)["facts_json"])
     with conn:
+        finished = conn.execute(
+            "UPDATE merged_pdf_plans SET finished_at = ? WHERE document_id = ? AND outcome = ?"
+            " AND finished_at IS NULL AND error IS NULL",
+            (_now(), parent_id, MERGED),
+        ).rowcount
+        if (
+            not finished
+        ):  # stopped between the check and this transaction: nothing changes
+            return False
         # a repeat of an earlier part points at what that part became: its own document, or the document it repeats
         conn.execute(
             "UPDATE merged_pdf_parts SET duplicate_of = (SELECT COALESCE(q.child_id, q.duplicate_of)"
@@ -449,21 +475,18 @@ def _finish(conn, parent_id: str) -> None:
             (states.SPLIT_INTO_PARTS, facts.get("pages"), parent_id),
         )
         conn.execute(
-            "UPDATE merged_pdf_plans SET finished_at = ? WHERE document_id = ?",
-            (_now(), parent_id),
-        )
-        conn.execute(
             "UPDATE jobs SET state = 'done', updated_at = ? WHERE document_id = ? AND stage IN ('extract', 'chunk')",
             (_now(), parent_id),
         )
     pass_role(parent_id)
+    return True
 
 
-def _parent_alive(conn, parent_id: str) -> bool:
-    return (
-        conn.execute("SELECT 1 FROM documents WHERE id = ?", (parent_id,)).fetchone()
-        is not None
-    )
+def _still_running(conn, parent_id: str) -> bool:
+    """Read again before every part and before finishing: the merged file still exists and its split is still to be
+    carried out (`merged_state.active`): never after a person stopped it, a switch-off or an error."""
+    row = conn.execute("SELECT * FROM documents WHERE id = ?", (parent_id,)).fetchone()
+    return merged_state.active(_plan_row(conn, parent_id), row)
 
 
 def _carry_out(conn, row, beat: _Beat, stopping: Callable[[], bool]) -> dict:
@@ -489,7 +512,7 @@ def _carry_out(conn, row, beat: _Beat, stopping: Callable[[], bool]) -> dict:
             for part in parts:
                 if part["state"] != PLANNED:
                     continue
-                if stopping() or not _parent_alive(conn, row["id"]):
+                if stopping() or not _still_running(conn, row["id"]):
                     return {"merged": True, "finished": False, **_progress}
                 try:
                     _one_part(conn, row, part, pdf, beat)
@@ -512,12 +535,13 @@ def _carry_out(conn, row, beat: _Beat, stopping: Callable[[], bool]) -> dict:
         "SELECT COUNT(*) FROM merged_pdf_parts WHERE parent_id = ? AND state = ?",
         (row["id"], PLANNED),
     ).fetchone()[0]
+    if not _still_running(conn, row["id"]):
+        return {"merged": True, "finished": False, **done}
     if failed:
         return _stopped(
             conn, row["id"], f"{failed} of {len(parts)} documents could not be made"
         )
-    _finish(conn, row["id"])
-    return {"merged": True, "finished": True, **done}
+    return {"merged": True, "finished": _finish(conn, row["id"]), **done}
 
 
 def _part_failed(conn, parent_id: str, part_no: int, exc: Exception) -> None:

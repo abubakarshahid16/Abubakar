@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import random
+from contextlib import nullcontext
 from datetime import UTC, datetime
 
 import pymupdf
@@ -266,7 +267,7 @@ def test_the_api_says_where_a_part_sits_in_the_merged_file(home):
     parent = _upload(data, "bundle.pdf")
     _split(parent)
     child = _parts(parent)[1]["child_id"]
-    with TestClient(app) as client:
+    with nullcontext(TestClient(app)) as client:  # no start-up: no second worker
         got = client.get(f"/api/documents/{child}").json()
         assert got["part_of"] == {
             "parent_id": parent,
@@ -328,7 +329,7 @@ def test_footer_restarts_are_read_in_whole_and_split_only_when_a_person_accepts(
     ]  # names: test_wp008_names
     assert parts[-1]["incomplete_note"] == "3 of 30 pages present"
     chunks_before = row["chunk_count"]
-    with TestClient(app) as client:
+    with nullcontext(TestClient(app)) as client:  # no start-up: no second worker
         offered = client.get(f"/api/documents/{parent}").json()["split"]
         assert offered["offer"] and offered["may_split"] and offered["parts_total"] == 5
         assert client.post(f"/api/documents/{parent}/split").json()["parts_total"] == 5

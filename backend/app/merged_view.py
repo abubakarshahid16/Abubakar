@@ -16,6 +16,13 @@ from .db import connect
 WRITTEN, DUPLICATE, PLANNED = "written", "duplicate", "planned"
 
 
+#: What a summary says when a person picks a merged file (`analysis.collection_summary`).
+SPLIT_WORDS = "This file was split into separate documents: pick those."
+SPLITTING_WORDS = (
+    "This file is being split into separate documents: pick those once they are ready."
+)
+
+
 def kept_apart(conn, ids) -> frozenset[str]:
     """Which of these documents are kept apart from the counts (`merged_state.kept_apart_sql`: split, or being split)."""
     ids = sorted(ids)
@@ -82,7 +89,7 @@ def _splits(conn, ids: list[str], scope: access.AccessScope) -> dict[str, dict]:
     for plan in plans:
         doc = plan["document_id"]
         row = conn.execute("SELECT * FROM documents WHERE id = ?", (doc,)).fetchone()
-        offer = merged_state.offer_shown(plan, row)
+        offer = merged_state.offer_shown(plan, row, conn)
         running = merged_state.active(plan, row)
         if plan["finished_at"] is None and not (offer or running):
             continue  # kept, never shown: too few parts for a button (`merged_state.OFFER_MIN_PARTS`), or not running

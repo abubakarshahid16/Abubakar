@@ -191,7 +191,12 @@ export function mergedLine(doc: DocumentRecord): string | null {
     const stopped = split.error
       ? `The split stopped: ${split.error}. The file is still searchable as one document. `
       : "";
-    return `${stopped}This file looks like ${total} documents put together. Split it into ${total} documents?`;
+    // after a stopped or failed split, the documents already made stay in the library: say so
+    const added = split.parts_added;
+    const kept = added > 0
+      ? `${nf.format(added)} of its documents ${added === 1 ? "was" : "were"} already split off and stay in the library. `
+      : "";
+    return `${stopped}${kept}This file looks like ${total} documents put together. Split it into ${total} documents?`;
   }
   if (split) {
     const total = nf.format(split.parts_total);

@@ -28,7 +28,7 @@ import sqlite3
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from . import agent_review_gate, claims, numparse
+from . import agent_review_gate, claims, merged_state, numparse
 from .reader_api import _fold
 
 # ---------------------------------------------------------------- classes and the single exit
@@ -407,7 +407,9 @@ def books_of(conn: sqlite3.Connection, paper: str, kind: str) -> dict:
             "SELECT text FROM pages WHERE document_id = ? ORDER BY page_no", (paper,)
         )
     )
-    library = [e for e in rules.library_of(conn) if e["id"] != paper]
+    # WP008: a merged file split (or being split) is no rule book: its parts are
+    apart = merged_state.never_books(conn) | {paper}
+    library = [e for e in rules.library_of(conn) if e["id"] not in apart]
     held: dict[str, str] = {}
     not_held: list[dict] = []
 

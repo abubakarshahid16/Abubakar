@@ -8,6 +8,7 @@ split ends, so search never has a gap. Invented PDFs only.
 from __future__ import annotations
 
 import secrets
+from contextlib import nullcontext
 
 import pytest
 from fastapi.testclient import TestClient
@@ -91,7 +92,10 @@ def test_chat_and_a_summary_treat_a_file_being_split_as_split(home):
         frozenset({parent}),
         allowed_document_ids=frozenset({parent}),
     )
-    assert got["reason"] == "This file was split into separate documents: pick those."
+    assert (
+        got["reason"]
+        == "This file is being split into separate documents: pick those once they are ready."
+    )
     # it still answers searches until its split ends: search never has a gap
     assert parent in states.searchable_scope(frozenset({parent}))
 
@@ -119,15 +123,12 @@ def test_a_reader_who_did_not_upload_it_is_refused_in_plain_words(home, monkeypa
         _user(conn, "u1", "role-shared")
         _user(conn, "u9", "role-shared")  # the same discipline: u9 CAN read the file
     access.grant_uploaded_document_to_disciplines(parent, ["role-shared"], "u1")
-    monkeypatch.setattr(
-        settings, "auth_secret", secrets.token_urlsafe(48)
-    )  # generated per run, never stored
+    # generated per run, never stored
+    monkeypatch.setattr(settings, "auth_secret", secrets.token_urlsafe(48))
     monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
     who = {"id": "u9"}
-    with TestClient(app) as client:
-        access.set_user_resolver(
-            lambda request: who["id"]
-        )  # after start-up, which installs the sign-in resolver
+    with nullcontext(TestClient(app)) as client:  # no start-up: no second worker
+        access.set_user_resolver(lambda request: who["id"])  # the signed-in person
         assert client.get(f"/api/documents/{parent}").status_code == 200  # may read it
         refused = client.post(f"/api/documents/{parent}/split")
         assert refused.status_code == 403

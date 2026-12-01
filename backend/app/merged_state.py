@@ -101,9 +101,41 @@ def never_books(conn) -> frozenset[str]:
     )
 
 
-def offer_shown(plan, row) -> bool:
-    """A person is offered to split this file (the card's button), or told why a split of it stopped."""
+#: Said when a person tries to split a rule book (review A of #2051, P2-B).
+RULE_BOOK_KEPT = "This rule book is used by reviews; it is kept whole"
+
+
+def rule_book(conn, document_id: str) -> bool:
+    """A document reviews use as a rule book: it holds stored rules, or its recorded role makes it one (the company
+    standard role, or no role and a public standard's name: `aim_review.library.is_rule_book`). Splitting it would
+    take its rules out of every review until its parts' rules were read and labelled again, so it is never offered."""
+    from .aim_review import library
+
+    held = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'standard_requirements'"
+    )
+    if (
+        held.fetchone()
+        and conn.execute(
+            "SELECT 1 FROM standard_requirements WHERE standard_document_id = ? LIMIT 1",
+            (document_id,),
+        ).fetchone()
+    ):
+        return True
+    row = conn.execute(
+        "SELECT d.filename AS filename, c.document_role AS document_role, c.document_number AS document_number"
+        " FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?",
+        (document_id,),
+    ).fetchone()
+    return row is not None and library.is_rule_book(dict(row))
+
+
+def offer_shown(plan, row, conn=None) -> bool:
+    """A person is offered to split this file (the card's button), or told why a split of it stopped. Never a rule
+    book (`rule_book`): its plan is kept, and no button is shown."""
     if plan is None or row is None or row["status"] == "split_into_parts":
+        return False
+    if conn is not None and rule_book(conn, row["id"]):
         return False
     if plan["error"] is not None and plan["outcome"] == OFFER:
         return True
@@ -140,7 +172,9 @@ def accept(conn, document_id: str, user_id: str | None) -> int:
         raise LookupError(
             "a document split off another split document is not split again"
         )
-    if not offer_shown(plan, row):
+    if rule_book(conn, document_id):
+        raise LookupError(RULE_BOOK_KEPT)
+    if not offer_shown(plan, row, conn):
         raise LookupError("this file holds no offer to split")
     with conn:
         conn.execute(
