@@ -35,3 +35,28 @@ def test_a_reading_is_handed_over_as_context_and_never_becomes_a_source(monkeypa
     assert chat_claude_first.CONTEXT_HEAD.split(":")[0] in second and "the vent nozzle points east" in second
     assert not any("vent nozzle" in (s.get("quote") or s.get("text") or "") for s in body["sources"])
     assert "vent nozzle" not in json.dumps(body.get("passages") or [])
+
+
+def test_an_answer_that_read_a_reading_as_context_is_withheld_once_its_document_is_no_longer_readable(monkeypatch, tmp_path):
+    """Review A of 29539505 (privacy): the documents whose readings an answer read as context are kept with it
+    (`context_document_ids`, walked by `chat.referenced_document_ids`), so a revoked grant withholds the answer."""
+    from app import chat
+
+    _on(monkeypatch, tmp_path)
+    client = TestClient(app)
+    doc = upload(client)
+    with db.connect() as conn:
+        sha = conn.execute("SELECT sha256 FROM documents WHERE id = ?", (doc,)).fetchone()[0]
+        DP.put(conn, doc, "picture", 1, method=DP.CLAUDE_MCP, state=DP.READ, page_no=1, file_sha256=sha,
+               text="Invented sketch reading: the vent nozzle points east.")  # fmt: skip
+    from app import chat_tools
+
+    monkeypatch.setattr(chat_tools.search_mod, "search", lambda *a, **k: {"hits": []})  # no page text: only the reading is read
+    _scripted(monkeypatch, [_tool_use("search_documents", {"query": "vent nozzle points east"}),
+                            _text("The sketch was looked at; no page text answers this.")])  # fmt: skip
+    convo = client.post("/api/conversations").json()["id"]
+    _ask(client, convo, "which way does the vent nozzle point?", document_id=doc, tier="generated")
+    stored = chat.get_messages(convo, allowed_document_ids=frozenset({doc}))[-1]
+    assert doc in chat.referenced_document_ids(stored.get("payload") or stored)
+    withheld = chat.get_messages(convo, allowed_document_ids=frozenset())[-1]
+    assert withheld["text"] == chat.WITHHELD_TEXT

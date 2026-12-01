@@ -362,6 +362,7 @@ def test_r_a2_a_picture_reading_is_never_page_text_in_the_values_nor_found_on_th
     assert "suction nozzle size" not in values(result)  # the 8 in is an AI's reading, never "page text" compared by code
     # a quote found only in a reading is no source at all (owner's decision of 2 Dec 2026): the point is removed, nothing cited
     assert result["document_comparison"]["points"]["agree"] == 0 and not any(p["document_id"] == "pa" for p in result["passages"])
+    assert result["document_comparison"]["points"]["removed"] == 1  # the point was written and removed, never silently absent
     assert "A loose sketch with no page." not in "".join(cdc.page_texts("pa").values())  # never put on the last page
     assert "A loose sketch with no page." in model.prompts[0] and "page not found" in model.prompts[0]
 

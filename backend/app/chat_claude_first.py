@@ -237,6 +237,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     #: the document it was given). The conversation's own documents are
     #: declared by `chat.ask`.
     carried_ids: set[str] = set()
+    #: the documents whose readings were handed over as context: kept with the answer, so a revoked grant withholds it (chat)
+    context_ids: set[str] = set()
     tool_calls_made = 0
     started = time.time()
     thinking_seconds: float | None = None
@@ -272,7 +274,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     try:
         while True:
             if cancelled():
-                return _cancelled(turn, sources, steps, started, turn_cost)
+                return _with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids)
             # FOUND 2026-09-30 (real machine, real Claude): a request whose
             # history holds tool_use/tool_result blocks MUST still define
             # `tools`, so after the cap the tools stay defined and
@@ -310,7 +312,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 return _budget_or_provider_failure(exc, sources, steps, started, turn_cost)
             turn_cost += float(response.cost_usd or 0.0)
             if response.finish_reason == "cancelled":
-                return _cancelled(turn, sources, steps, started, turn_cost)
+                return _with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids)
 
             if thinking_budget and thinking_seconds is None:
                 # `or 0.0`, never a falsy skip: a fast answer that still
@@ -329,12 +331,13 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                     turn.flush()
                 done = _finish(response, sources, steps, started, thinking_seconds,
                                turn_cost, text="\n\n".join(round_texts), question=question)
+                done = _with_context(done, context_ids)
                 return chat_coverage.attach(done, question, allowed_document_ids, sources)
 
             tool_results = []
             for block in tool_uses:
                 if cancelled():
-                    return _cancelled(turn, sources, steps, started, turn_cost)
+                    return _with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids)
                 tool_calls_made += 1
                 tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
                 if block.get("name") not in chat_db_tools.NAMES:  # a database answer carries no document text
@@ -389,6 +392,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                     content.append({"type": "text", "text": "no results"})
                 if run.context:  # readings of pictures: context to read, never a numbered source to cite or quote
                     carried_ids.update(str(d) for d in run.context_documents if d)
+                    context_ids.update(str(d) for d in run.context_documents if d)
                     content.append({"type": "text", "text": CONTEXT_HEAD + "\n\n".join(run.context)})
                 tool_results.append({"type": "tool_result", "tool_use_id": block.get("id"),
                                     "content": content,
@@ -463,6 +467,14 @@ def _budget_or_provider_failure(exc: Exception, sources: list[dict], steps: list
            "reason": _failure_reason(exc), "provider": rp.CLAUDE,
            "passages": sources, "steps": steps, "cited": [], "claims": [],
            "cost_usd": round(turn_cost, 6), "seconds": round(time.time() - started, 3)}
+
+
+def _with_context(result: dict, context_ids: set[str]) -> dict:
+    """The answer with the documents whose picture readings it read as context (`context_document_ids`, walked by
+    `chat.referenced_document_ids`): a grant revoked later withholds the answer, as for a cited source."""
+    if context_ids:
+        result["context_document_ids"] = sorted(context_ids)
+    return result
 
 
 def _finish(response, sources: list[dict], steps: list[dict], started: float,

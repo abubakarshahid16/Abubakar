@@ -18,7 +18,6 @@ Claude call, and it is charged the same way.
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass, field
 
 from . import applicability, datasheets, standards, stored_paths
@@ -233,7 +232,7 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
     readings = picture_readings(scope, query=query)
     tags = drawing_tag_sources(query, scope)
     notes = [f"{len(readings)} reading(s) of pictures, an AI's words to be checked, as context only" if readings else "",
-             f"{len(tags)} place(s) on drawings where a tag of the query stands, read from the text layer by code" if tags else ""]
+             f"{len(tags)} place(s) where a tag of the query stands, read from the text layer by code" if tags else ""]
     return ToolRun("search_documents", input, "Searched your documents", True, sources + tags,
                    note="; ".join(n for n in notes if n), context=[r["text"] for r in readings],
                    context_documents=[r["document_id"] for r in readings])
@@ -251,15 +250,14 @@ def _reading_context(hit: dict) -> dict:
             "text": f"{hit['label']} ({hit['status']}; {where}; context only, never cite or quote it)\n{hit['text']}"}  # fmt: skip
 
 
-#: A word of a query that may be a tag on a drawing: letters and digits, with a hyphen or a size mark ("FIC-101", '6"-P-1001-A1A').
-_TAG_WORD = re.compile(r'(?<![\w"])(?:\d{1,2}(?:"|in)?-)?[A-Za-z]{1,4}-?\d{2,6}[A-Za-z]?(?:[-/][A-Za-z0-9]{1,8}){0,4}(?!\w)')
 MAX_TAG_PLACES = 6
 
 
 def drawing_tag_sources(query: str, allowed_document_ids: frozenset[str]) -> list[dict]:
-    """Where the tags a query names stand on the drawings the caller may read (`drawing_tags`): each place a source whose text says
-    the tag, its kind and where it was found, read from the drawing's own text layer by code (never an AI reading); its box is drawn
-    on the page (`highlight.for_tag`). Never stops the search: a fault gives nothing."""
+    """Where the tags a query names stand, among the tags already read from the caller's documents (`drawing_tags`; nothing is read
+    here): each place a source saying the tag, its kind as a guess and where it was found, read from the document's own text layer by
+    code (never an AI reading); its box is drawn on the page (`highlight.for_tag`). A query word counts only when it is ITSELF a tag
+    by the drawing reader's rules (never a standard, material or rating code). Never stops the search: a fault gives nothing."""
     from . import drawing_tags, highlight
 
     if not drawing_tags.enabled():
@@ -267,9 +265,10 @@ def drawing_tag_sources(query: str, allowed_document_ids: frozenset[str]) -> lis
     out: list[dict] = []
     try:
         conn = connect()
-        for word in dict.fromkeys(m.group(0) for m in _TAG_WORD.finditer(query or "")):
+        words = [w.strip(drawing_tags._TRIM).upper() for w in (query or "").split()]
+        for word in dict.fromkeys(w for w in words if drawing_tags.kind_of(w)):
             for hit in drawing_tags.find(conn, word, allowed_document_ids, limit=MAX_TAG_PLACES)["hits"]:
-                text = f"{hit['tag']} ({hit['kind']} tag) {drawing_tags.where_words(hit)}"
+                text = f"{hit['tag']} ({drawing_tags.kind_words(hit['kind'])}) {drawing_tags.where_words(hit)}"
                 out.append({"chunk_id": f"{highlight.TAG_CHUNK}{hit['page_no']}:{hit['tag']}", "document_id": hit["document_id"],
                             "filename": _filename(hit["document_id"]), "page_start": hit["page_no"], "page_end": hit["page_no"],
                             "section": "tag on the drawing", "text": text, "score": 1.0, "highlight": [0, len(hit["tag"])]})  # fmt: skip

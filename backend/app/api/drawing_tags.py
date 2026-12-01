@@ -19,6 +19,8 @@ class TagHit(BaseModel):
     page_no: int
     tag: str
     kind: str
+    kind_words: str
+    drawing: bool
     rect: list[float]
     how: str
     where: str
@@ -27,8 +29,8 @@ class TagHit(BaseModel):
 class TagSearchOut(BaseModel):
     tag: str
     hits: list[TagHit]
-    read_now: int
-    documents_not_read: int
+    not_read_yet: int
+    not_read_words: str | None
 
 
 class DocumentTagsOut(BaseModel):
@@ -45,18 +47,22 @@ def _named(conn, hits: list[dict]) -> list[dict]:
         if h["document_id"] not in names:
             row = conn.execute("SELECT filename FROM documents WHERE id = ?", (h["document_id"],)).fetchone()
             names[h["document_id"]] = row[0] if row else None
-    return [{**h, "filename": names[h["document_id"]], "where": drawing_tags.where_words(h)} for h in hits]
+    return [{**h, "filename": names[h["document_id"]], "where": drawing_tags.where_words(h), "kind_words": drawing_tags.kind_words(h["kind"])}
+            for h in hits]  # fmt: skip
 
 
-@router.post("/api/library/drawing-tags/search", response_model=TagSearchOut, responses={**schemas.ERRORS_422})
+@router.get("/api/library/drawing-tags", response_model=TagSearchOut, responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
 def search_tags(tag: str = Query(..., min_length=3, max_length=60), scope: access.AccessScope = Depends(access.current_scope)) -> dict:
-    """Where a tag ("FIC-101", "P-101", '6"-P-1001-A1A') stands on the drawings the caller may read: document, page, rectangle and how
-    it was read. A POST: the drawings that may hold it and were not read yet are read first (and kept). A drawing that could not be
-    read is counted, never named as "no tag"."""
+    """Where a tag ("FIC-101", "P-101", '6"-P-1001-A1A') stands, among the tags already read from the documents the caller may read:
+    document, page, rectangle and how it was read. Reads nothing (tags are read at ingestion, or by POST .../{id}/read); the drawings
+    not read yet are counted."""
+    if not drawing_tags.enabled():
+        raise HTTPException(status_code=404, detail="tags on drawings are switched off on this server")
     with connect() as conn:
         found = drawing_tags.find(conn, tag, scope.allowed_document_ids)
-        return {"tag": tag, "hits": _named(conn, found["hits"]), "read_now": found["read_now"],
-                "documents_not_read": len(found["documents_not_read"])}  # fmt: skip
+        n = found["not_read_yet"]
+        return {"tag": tag, "hits": _named(conn, found["hits"]), "not_read_yet": n,
+                "not_read_words": f"{n} drawing(s) not read for tags yet" if n else None}  # fmt: skip
 
 
 def _listing(conn, document_id: str) -> dict:

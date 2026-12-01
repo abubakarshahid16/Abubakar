@@ -89,37 +89,74 @@ def test_t1_the_tags_of_a_drawing_are_read_with_where_they_stand(tmp_path):
     assert all(t.how == D.FROM_TEXT for name, t in tags.items() if name not in ("FIC-101", "PT-102", "TT-305"))
 
 
-def test_t2_a_search_by_tag_finds_it_on_readable_drawings_only_and_never_an_old_files_reading(library):
+def test_t2_a_search_looks_up_stored_tags_only_on_readable_drawings_and_never_an_old_files_reading(library):
     library("dwg-a", scanned_page=True)
     library("dwg-hidden")
     with db.connect() as conn:
+        before = D.find(conn, "fic 101", frozenset({"dwg-a"}))
+        assert before["hits"] == [] and before["not_read_yet"] == 1  # nothing is read by a search: the drawing is counted
+        assert D.read_state(conn, "dwg-a") is None
+        D.read_document(conn, "dwg-a")  # read on request (or at ingestion)
         found = D.find(conn, "fic 101", frozenset({"dwg-a"}))
         assert [(h["document_id"], h["page_no"], h["tag"]) for h in found["hits"]] == [("dwg-a", 1, "FIC-101")]
-        assert found["read_now"] == 1
+        assert found["not_read_yet"] == 0
         train = D.find(conn, "P-101", frozenset({"dwg-a"}))
         assert sorted(h["tag"] for h in train["hits"]) == ["P-101A", "P-101B"]  # a train's members from its base tag
         assert D.find(conn, "P-10", frozenset({"dwg-a"}))["hits"] == []  # a shorter number is another tag, never a prefix match
+        assert D.find(conn, "FIC-101", frozenset({"dwg-hidden"}))["hits"] == []  # read access narrows (and nothing is read)
         state = D.read_state(conn, "dwg-a")
         assert state["pages_read"] == 1 and state["pages_no_text"] == 1  # the scanned page: not read here, never "no tag"
         conn.execute("UPDATE documents SET sha256='sha-new' WHERE id='dwg-a'")  # a new file of the document
         conn.commit()
         assert D.tags_of(conn, "dwg-a") == []  # the old file's reading is never served
         again = D.find(conn, "FIC-101", frozenset({"dwg-a"}))
-        assert again["read_now"] == 1 and again["hits"]  # read again for the new file
+        assert again["hits"] == [] and again["not_read_yet"] == 1  # counted again until it is read again
 
 
-def test_t3_the_routes_answer_within_access_and_the_box_comes_from_the_stored_rectangle(library):
+def test_t2_tags_are_read_at_ingestion_for_drawings_only(library, tmp_path):
+    library("dwg-a")
+    path = tmp_path / "spec-b.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "The pump P-101A shall be supplied with a seal to the general specification. " * 3, fontsize=8)
+    doc.save(str(path))
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) "
+                     "VALUES ('spec-b','spec-b.pdf','sha-spec-b',1,?,'ready','x',1)", (str(path),))  # fmt: skip
+        conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES ('spec-b',1,?,10,0)",
+                     ("The pump P-101A shall be supplied with a seal to the general specification. " * 3,))  # fmt: skip
+    D.on_indexed("dwg-a")
+    D.on_indexed("spec-b")
+    with db.connect() as conn:
+        assert D.read_state(conn, "dwg-a")["tags"] == 10
+        assert D.read_state(conn, "spec-b") is None  # no drawing: not read at ingestion
+        D.read_document(conn, "spec-b")  # on request only
+        hit = D.find(conn, "P-101A", frozenset({"spec-b"}))["hits"][0]
+    assert D.where_words(hit).startswith("found on page 1 at x ")  # no drawing: never "found on the drawing"
+
+
+def test_t1_standards_materials_ratings_sensors_and_header_words_are_never_tags():
+    shaped = ["API-610", "SS316", "A105", "PN16", "DN50", "CL150", "IS-2062", "DWG-001", "SH-02", "QTY-10", "PT100", "PT-100",
+              "REV01", "B31", "ASME-B16", "NACE-0175", "SAES-W-010"]  # fmt: skip
+    assert [w for w in shaped if D.kind_of(w)] == []
+    words = [(10 + 60 * n, 10, 50 + 60 * n, 20, w) for n, w in enumerate(shaped)]
+    words += [(10, 100, 30, 110, "QTY"), (10, 112, 24, 122, "10"), (60, 100, 72, 110, "SH"), (60, 112, 72, 122, "02"),
+              (110, 100, 122, 110, "PT"), (110, 112, 128, 122, "100")]  # header words and a sensor type above numbers
+    assert D.read_words(words) == []
+
+
+def test_t3_the_routes_answer_within_access_and_the_box_comes_from_the_stored_rectangle(library, monkeypatch):
     from fastapi import HTTPException
 
     library("dwg-a")
     library("dwg-hidden")
     scope = AccessScope("u1", frozenset({"dwg-a"}), capabilities=frozenset())
-    out = api.search_tags("FIC-101", scope)
-    assert [h["document_id"] for h in out["hits"]] == ["dwg-a"]
-    assert out["hits"][0]["where"].startswith("found on the drawing at x ")
-    assert "joined by code" in out["hits"][0]["where"]
+    assert api.search_tags("FIC-101", scope)["not_read_words"] == "1 drawing(s) not read for tags yet"
     listing = api.read_document_tags("dwg-a", scope)
     assert listing["state"] == "read" and len(listing["tags"]) == 10
+    out = api.search_tags("FIC-101", scope)
+    assert [h["document_id"] for h in out["hits"]] == ["dwg-a"]
+    assert out["hits"][0]["where"].startswith("found on the drawing at x ") and "joined by code" in out["hits"][0]["where"]
+    assert out["hits"][0]["kind_words"] == "looks like an instrument tag"  # the kind is a guess, said as one
     assert api.document_tags("dwg-a", scope)["tags"] == listing["tags"]  # the GET lists what was kept, reads nothing new
     with pytest.raises(HTTPException):
         api.document_tags("dwg-hidden", scope)
@@ -128,15 +165,25 @@ def test_t3_the_routes_answer_within_access_and_the_box_comes_from_the_stored_re
     box = highlight.for_chunk("dwg-a", f"{highlight.TAG_CHUNK}1:FIC-101", "where is FIC-101")
     assert box["located"] and len(box["rects"]) == 1
     assert not highlight.for_chunk("dwg-a", f"{highlight.TAG_CHUNK}1:FIC-999", "q")["located"]
+    monkeypatch.setattr(settings, "drawing_tags_enabled", False)
+    with pytest.raises(HTTPException) as off:
+        api.search_tags("FIC-101", scope)
+    assert off.value.status_code == 404
 
 
-def test_t4_chats_document_search_gives_each_place_read_by_code(library, monkeypatch):
+def test_t4_chats_document_search_gives_each_stored_place_read_by_code_and_never_a_code_word(library, monkeypatch):
     library("dwg-a")
     monkeypatch.setattr(chat_tools.search_mod, "search", lambda *a, **k: {"hits": []})
+    assert not chat_tools.run_search_documents({"query": "where is FIC-101?"}, allowed_document_ids=frozenset({"dwg-a"})).sources_added
+    with db.connect() as conn:
+        D.read_document(conn, "dwg-a")
     run = chat_tools.run_search_documents({"query": "where is FIC-101 shown?"}, allowed_document_ids=frozenset({"dwg-a"}))
     place = next(s for s in run.sources_added if s["chunk_id"].startswith(highlight.TAG_CHUNK))
-    assert place["text"].startswith("FIC-101 (instrument tag) found on the drawing at x ")
+    assert place["text"].startswith("FIC-101 (looks like an instrument tag) found on the drawing at x ")
     assert "AI" not in place["text"] and place["section"] == "tag on the drawing" and place["highlight"] == [0, 7]
+    codes = chat_tools.run_search_documents({"query": "what does SAES-W-010 say about API-610 and PN16 for E-301"},
+                                            allowed_document_ids=frozenset({"dwg-a"}))  # fmt: skip
+    assert [s["text"].split(" ")[0] for s in codes.sources_added] == ["E-301"]  # never W-010, API-610 or PN16
     none = chat_tools.run_search_documents({"query": "where is FIC-101 shown?"}, allowed_document_ids=frozenset())
     assert not none.sources_added
 

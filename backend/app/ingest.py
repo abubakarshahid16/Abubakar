@@ -953,6 +953,7 @@ class IngestionWorker(ReviewDrain):
             # LAST, after fact extraction, so the ledger carries its outcome.
             _refresh_page_ledger(doc_id)
             _recognise_correspondence(doc_id)
+            _read_drawing_tags(doc_id)
 
 
 def _recognise_correspondence(doc_id: str) -> None:
@@ -960,6 +961,14 @@ def _recognise_correspondence(doc_id: str) -> None:
     from . import correspondence_store
 
     correspondence_store.on_indexed(doc_id)
+
+
+def _read_drawing_tags(doc_id: str) -> None:
+    """A document that looks like a drawing has its tags read and kept, on this worker's line, one at a time (`drawing_tags`; it
+    never raises)."""
+    from . import drawing_tags
+
+    drawing_tags.on_indexed(doc_id)
 
 
 def _finish_ingestion_jobs(conn, doc_id: str) -> None:
