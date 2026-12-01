@@ -579,7 +579,8 @@ def test_each_uploaded_paper_goes_through_the_one_guarded_ingest_and_safety_chec
     PDF = pdf_bytes()
 
     def fake_ingest(file, name, split_merged=True):
-        assert split_merged is False  # WP008: an attachment is read as sent, never split
+        # WP008: an attachment is read as sent, never split
+        assert split_merged is False
         ingested.append((name, file.read()))
         return {"id": "doc-by-hand"}, "job-1", None
 

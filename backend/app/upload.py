@@ -376,9 +376,13 @@ def find_by_hash(sha256: str) -> sqlite3.Row | None:
     ).fetchone()
 
 
-def ingest(src: BinaryIO, raw_filename: str, *,
-           priority: int = job_queue.PRIORITY_INTERACTIVE, split_merged: bool = True,
-           ) -> tuple[sqlite3.Row, str | None, str | None]:
+def ingest(
+    src: BinaryIO,
+    raw_filename: str,
+    *,
+    priority: int = job_queue.PRIORITY_INTERACTIVE,
+    split_merged: bool = True,
+) -> tuple[sqlite3.Row, str | None, str | None]:
     """Stream, validate, hash, dedupe, store, record.
 
     Returns (document_row, job_id, duplicate_of).
@@ -529,7 +533,9 @@ def _read_in_whole(conn, doc_id: str) -> None:
     parts. A technical-query attachment is read as it was sent (`merged_split.keep_whole`)."""
     from . import merged_split
 
-    merged_split.keep_whole(conn, doc_id, "a technical-query attachment is read as it was sent")
+    merged_split.keep_whole(
+        conn, doc_id, "a technical-query attachment is read as it was sent"
+    )
 
 
 def _refuse_unread_office(temp_path: Path) -> None:

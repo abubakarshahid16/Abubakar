@@ -62,7 +62,9 @@ ALL_STATES = (
 )
 
 #: States from which no further work happens.
-TERMINAL_STATES = frozenset({READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, SPLIT_INTO_PARTS, FAILED})
+TERMINAL_STATES = frozenset(
+    {READY, NO_SEARCHABLE_CONTENT, STORED_NOT_INDEXED, SPLIT_INTO_PARTS, FAILED}
+)
 
 #: States in which the document can already answer questions.
 ANSWERABLE_STATES = frozenset({PARTIALLY_SEARCHABLE, READY})

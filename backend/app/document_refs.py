@@ -82,7 +82,10 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
         "what intake left out of this file, and why (#525)",
     ),
     ("jobs", "document_id"): (FK_CASCADE, "processing state of this document"),
-    ("merged_pdf_plans", "document_id"): (FK_CASCADE, "WP008: whether this PDF was found merged, and how; counts only"),
+    ("merged_pdf_plans", "document_id"): (
+        FK_CASCADE,
+        "WP008: whether this PDF was found merged, and how; counts only",
+    ),
     ("page_ledger", "document_id"): (FK_CASCADE, "per-page account of this document"),
     ("page_ocr", "document_id"): (FK_CASCADE, "OCR text of this document"),
     ("pages", "document_id"): (FK_CASCADE, "the document's own pages"),

@@ -144,7 +144,8 @@ class MergedSplit(BaseModel):
     """WP008: on a merged PDF, its split into parts (`merged_view`). Counts only."""
 
     method: Literal["outline", "footer"] = Field(
-        description="outline: file-name bookmarks; footer: 'Page N of M' restarting at 1")
+        description="outline: file-name bookmarks; footer: 'Page N of M' restarting at 1"
+    )
     parts_total: int
     parts_done: int
     parts_added: int = Field(description="parts read in as their own documents")
@@ -826,7 +827,9 @@ class WorkerStatus(BaseModel):
         0, description="uploads waiting now because the review lane holds the local model; 0 when none waits"
     )
     splitting: SplitProgress | None = Field(
-        None, description="WP008: a merged PDF's split under way, parts done of N; null when none")
+        None,
+        description="WP008: a merged PDF's split under way, parts done of N; null when none",
+    )
     last_error: ApiError | None = Field(
         None, description="response-safe only; tracebacks go to the local log"
     )

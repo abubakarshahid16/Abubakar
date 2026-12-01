@@ -248,7 +248,8 @@ class IngestionWorker(ReviewDrain):
             "seconds_since_heartbeat": round(beat_age, 1),
             "seconds_since_progress": round(progress_age, 1),
             "documents_completed": len(self._completed),
-            "splitting": merged_split.progress(),  # WP008: a merged PDF's parts done of N, counts only
+            # WP008: a merged PDF's parts done of N, counts only
+            "splitting": merged_split.progress(),
             "pending_count": pending,
             "oldest_pending_age_seconds": oldest_age,
             "stalled": dead or hung or ignoring_work or review_silent is not None or "review_lane_not_running" in reasons,
@@ -364,7 +365,9 @@ class IngestionWorker(ReviewDrain):
     def _split(self, doc_id: str, result: dict) -> bool:
         """WP008 (`merged_split`): detect, and split a merged PDF. True when the worker is stopping mid-split.
         Not merged: the plan says so and the next pass reads the file in as before; split: the file is settled."""
-        result["split"] = merged_split.run(doc_id, beat=lambda: self._beat(doc_id), stopping=self._stop.is_set)
+        result["split"] = merged_split.run(
+            doc_id, beat=lambda: self._beat(doc_id), stopping=self._stop.is_set
+        )
         result["stages"].append("split")
         return bool(result["split"]["merged"] and self._stop.is_set())
 
@@ -520,8 +523,10 @@ class IngestionWorker(ReviewDrain):
                     result["stages"].append(status)
                     return result
 
-                if status in (states.QUEUED, states.EXTRACTING) and merged_split.wanted(row):
-                    if self._split(doc_id, result):  # WP008: a merged PDF is split into its documents first
+                # WP008: a merged PDF is split into its documents first
+                first_pass = status in (states.QUEUED, states.EXTRACTING)
+                if first_pass and merged_split.wanted(row):
+                    if self._split(doc_id, result):
                         return result
                     continue
 
