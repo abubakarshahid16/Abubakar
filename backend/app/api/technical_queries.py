@@ -286,6 +286,10 @@ _CLAUDE_WHY = {
 
 
 #: Said beside the Claude choice when the Claude app connected to this computer writes the draft.
+CLAUDE_NOT_WRITTEN = (
+    "Claude was asked but did not answer, so it did not write this reply; nothing was saved and no other AI's reply was put "
+    "in its place. Ask again, or choose the AI on this computer"
+)
 CLAUDE_APP_NOTE = "written by the Claude app connected to this computer (no Claude API cost)"
 
 
@@ -1155,14 +1159,18 @@ def generate_query_draft(
             )
     except (
         Exception
-    ) as exc:  # model availability is an operational failure, not a 500 leak
+    ) as exc:  # model availability is an operational failure, not a 500 leak; it names the engine that was asked
         raise _refuse(
             503,
-            "the configured local drafting model is unavailable",
+            CLAUDE_NOT_WRITTEN if engine == "claude" else "the configured local drafting model is unavailable",
             errors.MODEL_UNAVAILABLE,
         ) from exc
     if via_app and result.get("answer_type") == "model_unavailable":  # the app did not answer: never blamed on the evidence
         raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
+    # Claude was asked and something else wrote it (the lane closed after the choice): never kept as if Claude had answered, never
+    # silently replaced by the local model's reply (planner, 1 Dec 2026); nothing is saved and the page says so
+    if engine == "claude" and result.get("answer") and not str(result.get("model") or "").lower().startswith("claude"):
+        raise _refuse(503, CLAUDE_NOT_WRITTEN, errors.MODEL_UNAVAILABLE)
     if result.get("answer_type") != "generated" or not result.get("answer"):
         reason = (result.get("reason") or "").strip()
         raise _refuse(
@@ -1186,8 +1194,6 @@ def generate_query_draft(
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
     if unread_standards:
         unresolved.append(f"{unread_standards} held standard(s) you may not read were not sent.")
-    if engine == "claude" and not str(result.get("model") or "").lower().startswith("claude"):
-        unresolved.append("Claude did not write this draft (the lane was closed or refused); the local model did.")
     item = technical_queries.add_draft(
         query_id,
         result["answer"],
