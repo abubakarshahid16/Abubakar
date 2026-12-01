@@ -192,3 +192,29 @@ def test_the_server_hands_over_a_task_before_its_deadline_and_removes_it_after(t
     got = server.review_next_step()
     assert got["request_id"] == "0001" and not (root / "requests" / "0002.json").exists()
     assert server.review_submit_answer("0001", {"text": "invented"}, "m")["taken"] is True
+
+
+def test_a_review_answered_through_the_app_saves_its_checklist_and_a_local_one_never_does(monkeypatch):
+    """Package 007: every MCP run wrote a new checklist (the found count moved between runs of one paper); now it is saved."""
+    import contextlib
+
+    from app import aim_review, aim_review_jobs
+    from app.aim_review import model_socket
+
+    seen = {}
+    monkeypatch.setattr(aim_review, "run", lambda conn, **kw: seen.setdefault("store", kw["store"]))
+    monkeypatch.setattr(aim_review_jobs, "_unloading", lambda m: contextlib.nullcontext())
+    from app.aim_review import parts
+
+    monkeypatch.setattr(parts, "after_run", lambda conn, paper_id: None)
+
+    class Host:
+        engine = model_socket.CLAUDE_MCP
+
+    class Local:
+        engine = "local"
+
+    aim_review_jobs._method(None, "j", "r", "p", frozenset(), None, Host(), False)
+    assert not isinstance(seen.pop("store"), aim_review_jobs._ReadOnlyChecklists)
+    aim_review_jobs._method(None, "j", "r", "p", frozenset(), None, Local(), True)
+    assert isinstance(seen.pop("store"), aim_review_jobs._ReadOnlyChecklists)
