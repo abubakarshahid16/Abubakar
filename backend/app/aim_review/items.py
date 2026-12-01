@@ -1,7 +1,8 @@
 """A value belongs to the equipment item its section, block, table heading or sheet names (owner, 18 Nov 2026 after live: 5 of 7 WRONG
 comments on one paper set a driver's value against the main item's). The judge names the item of each value and the second value
 a comparison rests on; code checks them on the paper. When the two items are both found on their pages and differ, the line is
-no finding: it stays in "All points" with the note `DIFFERENT_ITEMS` and is never sent. When the value's own line names both
+HELD FOR THE ENGINEER with the note `DIFFERENT_ITEMS_HELD` (package 007: never sent by itself, never lost; an earlier review's
+`DIFFERENT_ITEMS` line stays in "All points"). When the value's own line names both
 things, the paper speaks of the two together there, and a finding about how they relate stays a finding (1 Dec 2026: a planted
 mistake about two parts of one study was found and dropped). Anything code cannot verify changes
 nothing. The item names come from the paper; no equipment word is written here."""
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from . import DIFFERENT_ITEMS
+from . import DIFFERENT_ITEMS_HELD
 from .verify import _squeeze, norm, quote_in
 
 #: The code-note part when the judge named two items but code did not accept them (why, in fixed words; the line stays sent).
@@ -110,7 +111,7 @@ def _item(words, page_text: str, heading: str = "") -> str:
 
 
 def check(d: dict, j: dict | None, paper) -> dict:
-    """The decided line `d` of judgment `j`, with the note `DIFFERENT_ITEMS` added when the judgment rests on a second value
+    """The decided line `d` of judgment `j`, with the note `DIFFERENT_ITEMS_HELD` added when the judgment rests on a second value
     ("other": page and quote) whose item differs from the first value's ("items": two names as the paper writes them), all of it
     verified on the pages. Never for a Met, nor a line code compared with a held rule (that comparison is code's own)."""
     from . import parts
@@ -214,6 +215,6 @@ def _unverified(d: dict, why: str) -> dict:
 
 def _different(d: dict, items: list, page2: int) -> dict:
     note = (
-        f'{DIFFERENT_ITEMS}: page {d["page"]} "{items[0]}" / page {page2} "{items[1]}"'
+        f'{DIFFERENT_ITEMS_HELD}: page {d["page"]} "{items[0]}" / page {page2} "{items[1]}"'
     )
     return {**d, "code": "; ".join(x for x in (d.get("code"), note) if x)}

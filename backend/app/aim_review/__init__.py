@@ -124,11 +124,14 @@ CONTRACTOR_FILLED = "filled in by the contractor (By Contractor)"
 #: first Not met, second Met"): a line the readers differ on is sent as a Question to be checked, with both readers' words.
 TWO_READERS_AGREE = "two readers agree"
 READERS_DIFFER = "readers differ"
-#: `code_note` part of a line that sets a value of one equipment item against another item's (`items.py`): "different_items: page
-#: 2 "X" / page 3 "Y"" (both names found on their pages). HELD FOR THE ENGINEER (package 007, 1 Dec 2026: the item names are the
-#: AI's, and dropping the line lost correctly written planted mistakes in 3 of 12 scored runs): never sent by itself, never lost;
-#: the engineer confirms or rejects it among the items to confirm. Earlier reviews' lines are read the same way.
+#: `code_note` part of a line that sets a value of one equipment item against another item's (`items.py`), as EARLIER reviews
+#: wrote it: "different_items: page 2 "X" / page 3 "Y"". No finding there: it stays in "All points", never sent (old reviews
+#: unchanged).
 DIFFERENT_ITEMS = "different_items"
+#: The same mark as NEW reviews write it (package 007, 1 Dec 2026: the item names are the AI's, and dropping the line lost
+#: correctly written planted mistakes in 3 of 12 scored runs): HELD FOR THE ENGINEER, never sent by itself, never lost; the
+#: engineer confirms or rejects it among the items to confirm.
+DIFFERENT_ITEMS_HELD = "different_items_held"
 #: `code_note` part of a Question that states a pass or repeats the paper and asks nothing (`asks.mark`, after every AI step): kept on
 #: "All points" with its reason, never sent.
 NO_ASK = "no_ask"
@@ -154,6 +157,7 @@ NOT_SENT_NOTES = (
     PROVISIONAL,
     PAPER_COMPARE_PASSED,
     EDITED,
+    DIFFERENT_ITEMS,
     ANSWERED,
     NO_ASK,
     CITED_NOT_HELD,
@@ -168,7 +172,7 @@ def held_for_engineer(line: dict) -> bool:
     parts = {p.strip() for p in str(line.get("code_note") or "").split(";")}
     if line.get("deferred"):
         return False
-    if any(p.split(":", 1)[0].strip() == DIFFERENT_ITEMS for p in parts) and line.get("label") in SENDABLE:
+    if any(p.split(":", 1)[0].strip() == DIFFERENT_ITEMS_HELD for p in parts) and line.get("label") in SENDABLE:
         return True  # two items named by the AI: the engineer decides (`items.py`); never dropped, never sent by itself
     if MAY_BE_UNREAD in parts and line.get("label") == "AI opinion":
         return True
@@ -236,6 +240,7 @@ __all__ = [
     "CITED_NOT_HELD",
     "CONTRACTOR_FILLED",
     "DIFFERENT_ITEMS",
+    "DIFFERENT_ITEMS_HELD",
     "EDITED",
     "ENGINEER_QUESTION",
     "LABELS",

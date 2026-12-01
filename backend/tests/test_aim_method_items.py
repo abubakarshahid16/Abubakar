@@ -47,7 +47,7 @@ def test_values_of_two_different_items_are_held_for_the_engineer_never_dropped_n
         dict(LINE), _j(["INVENTED MAIN ITEM BLOCK", "INVENTED DRIVER BLOCK"]), DOC
     )
     assert d["code"].startswith(
-        'different_items: page 3 "INVENTED MAIN ITEM BLOCK" / page 2 "INVENTED DRIVER BLOCK"'
+        'different_items_held: page 3 "INVENTED MAIN ITEM BLOCK" / page 2 "INVENTED DRIVER BLOCK"'
     )
     line = to_line(1, d)
     # package 007: the item names are the AI's; dropping the line lost real findings, so the engineer decides it
@@ -197,3 +197,11 @@ def test_two_values_under_one_heading_are_one_item_whatever_the_names():
     assert d["code"].startswith(
         f"{I.ITEMS_NOT_ACCEPTED}: the same item"
     ) and aim_review.sendable(to_line(1, d))
+
+
+def test_an_earlier_reviews_different_items_line_stays_where_it_was():
+    """Old reviews unchanged: a line an earlier review marked "different_items" stays on All points, neither sent nor held."""
+    old = {"label": "Not met", "code_note": 'different_items: page 3 "A" / page 2 "B"'}
+    assert not aim_review.sendable(old) and not aim_review.held_for_engineer(old)
+    new = {"label": "Not met", "code_note": 'different_items_held: page 3 "A" / page 2 "B"'}
+    assert aim_review.sendable(new) and aim_review.held_for_engineer(new)
