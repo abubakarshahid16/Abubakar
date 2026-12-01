@@ -730,6 +730,10 @@ class SettingsExt(BaseModel):
     #: state, an open TQ / CFC joins the work queue once per number, and a number an administrator held out stays out of search
     #: (owner, 2 Dec 2026: permanent ingestion; `correspondence_store`). The way-back switch. Env: CORRESPONDENCE_RECOGNITION_ENABLED.
     correspondence_recognition_enabled: bool = True
+    #: Which retrieval policy the held-out numbers follow (owner, 2 Dec 2026): "normal" (live use: held-out numbers stay searchable as
+    #: historical COMPANY knowledge), "operational" (operational benchmark: only the tested query's own answer is out) or "strict"
+    #: (strict benchmark: every held-out number is out of every scope). Anything else reads as "strict". Env: SEARCH_HOLDOUT_POLICY.
+    search_holdout_policy: str = "normal"
     #: How a technical query's reply is packed when the connected Claude app writes it (USD 0, no cost ceiling needed): up to this many
     #: of the engineer's kept passages, each up to this many characters, inside this token guard. The Claude API keeps its own
     #: `claude_context_*` ceiling. Measured need (blind CFC benchmark, 1 Dec 2026): 12 to 37 kept sources per query, 5 were sent.

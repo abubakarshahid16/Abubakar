@@ -30,6 +30,7 @@ class HoldoutRow(BaseModel):
     reason: str
     added_at: str
     documents: int
+    policy: str  # "normal" (live: nothing is held out of search), "operational" or "strict" (a benchmark run)
 
 
 class HoldoutOut(BaseModel):

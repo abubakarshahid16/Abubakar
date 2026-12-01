@@ -48,11 +48,26 @@ def own_attachment_ids(
             (query_id,),
         )
     )
+    ids -= _own_answer(
+        conn, query_id
+    )  # a benchmark: never the tested query's own answer, even as its own attachment
     if allowed_document_ids is None:
         return ids
     return ids & (
         frozenset(str(d) for d in allowed_document_ids) | unfiled_attachment_ids(conn)
     )
+
+
+def _own_answer(conn, query_id: str) -> frozenset[str]:
+    from . import correspondence_store
+
+    row = conn.execute(
+        "SELECT ref_key, ref_type, ref_number FROM technical_queries WHERE id = ?",
+        (query_id,),
+    ).fetchone()
+    if row is None:
+        return frozenset()
+    return correspondence_store.own_answer_ids(conn, row[0], row[1], row[2])
 
 
 def _cut(text: str, limit: int, what: str) -> str:
@@ -86,7 +101,9 @@ def _blocked(conn, doc: str) -> bool:
     ).fetchone()
     if row is None:
         return True
-    with claude_app_lane.app_request():  # this material goes only to the connected Claude app: its own block rules
+    with (
+        claude_app_lane.app_request()
+    ):  # this material goes only to the connected Claude app: its own block rules
         if claude_approved.blocked_by_name(row[0]):
             return True
     try:

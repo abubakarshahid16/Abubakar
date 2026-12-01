@@ -70,11 +70,15 @@ def working(item: dict[str, Any]) -> tuple[str, str]:
     return "", "none"
 
 
-def _held_out() -> frozenset[str]:
+def _held_out(item: dict[str, Any] | None = None) -> frozenset[str]:
+    """Held-out numbers (strict benchmark) and, in a benchmark, this query's own answer (`correspondence_store.own_answer_ids`)."""
     from . import correspondence_store
     from .db import connect
 
-    return correspondence_store.held_out_ids(connect())
+    conn = connect()
+    item = item or {}
+    own = correspondence_store.own_answer_ids(conn, item.get("ref_key"), item.get("ref_type"), item.get("ref_number"))
+    return correspondence_store.held_out_ids(conn) | own
 
 
 def draft_passages(
@@ -91,7 +95,7 @@ def draft_passages(
     sources the draft cites, reject the others") leaves exactly the kept set. A contractor's own attachment is never one; nor is a
     superseded source."""
     question, _source = working(item)
-    held = _held_out()  # a number held out of search after its passages were stored: never in a draft, even unrestricted
+    held = _held_out(item)  # held-out numbers and the query's own answer (benchmarks): never in a draft, even unrestricted
     readable = [
         e for e in item.get("evidence", [])
         if e["document_id"] not in attachment_documents and e["document_id"] not in held

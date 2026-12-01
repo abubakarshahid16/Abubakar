@@ -64,8 +64,71 @@ def enabled() -> bool:
     return bool(getattr(settings, "correspondence_recognition_enabled", True))
 
 
+#: Three retrieval policies (owner, 2 Dec 2026): "normal" (everyday authorized retrieval: the held-out numbers are historical COMPANY
+#: knowledge like any other), "operational" (the operational benchmark: only the approved answer to the query being tested is out) and
+#: "strict" (the strict benchmark: every held-out number is out of every scope). An unknown value is read as "strict" (fails closed).
+POLICIES = ("normal", "operational", "strict")
+
+
+def policy() -> str:
+    raw = getattr(settings, "search_holdout_policy", "") or ""
+    said = str(raw).strip().lower() or "normal"  # blank reads as the default
+    return said if said in POLICIES else "strict"
+
+
+def own_answer_ids(
+    conn: sqlite3.Connection,
+    reference: str | None,
+    kind: str | None = None,
+    number: str | None = None,
+) -> frozenset[str]:
+    """In a benchmark (operational or strict), the documents that may hold the tested query's OWN answer: EVERY document carrying its
+    number, whatever its reply state (a short signed reply can read as unanswered: fails closed; the question reaches the query through
+    its own request text).
+    Matched by its full number AND by its bare type and running number under ANY prefix (wider, fails closed). Normal use: nothing."""
+    if policy() == "normal":
+        return frozenset()
+    bare = (
+        f"{str(kind).upper()}-{int(number)}"
+        if kind and str(number or "").isdigit()
+        else None
+    )
+    parts: list[str] = []
+    args: list[str] = []
+    if reference:
+        parts.append(
+            "reference = ? OR instr(' ' || COALESCE(numbers, '') || ' ', ' ' || ? || ' ') > 0"
+        )
+        args += [reference, reference]
+    if bare:  # a reply filed as "CFC-00003 ..." or under another prefix
+        parts.append(
+            "(kind = ? AND number = ?) OR instr(' ' || COALESCE(numbers, '') || ' ', ' ' || ? || ' ') > 0"
+        )
+        args += [str(kind).upper(), str(int(str(number))), bare]
+    if not parts:
+        return frozenset()
+    where = " OR ".join(f"({p})" for p in parts)
+    try:
+        rows = conn.execute(
+            f"SELECT document_id FROM correspondence_items WHERE ({where})",
+            args,
+        ).fetchall()
+    except sqlite3.OperationalError:  # no correspondence table yet (or an older one without `numbers`): by the identity alone
+        try:
+            rows = conn.execute(
+                "SELECT document_id FROM correspondence_items WHERE reference = ?",
+                (reference,),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return frozenset()
+    return frozenset(r[0] for r in rows)
+
+
 def held_out_ids(conn: sqlite3.Connection) -> frozenset[str]:
-    """Documents carrying a held-out reference. Read on every scope: two indexed lookups; no table yet -> nothing held."""
+    """Documents carrying a held-out reference, under the STRICT benchmark policy only (`policy`); the other policies hold nothing out of
+    the scope (the operational benchmark takes out the tested query's own answer instead: `own_answer_ids`). No table yet -> nothing."""
+    if policy() != "strict":
+        return frozenset()
     try:
         rows = conn.execute(
             "SELECT DISTINCT c.document_id FROM correspondence_items c JOIN search_holdout h ON h.reference = c.reference"
@@ -107,13 +170,16 @@ def hold_out(references: list[str], reason: str, user_id: str | None) -> dict:
     return {"added": added, "refused": refused}
 
 
-def holdout_summary() -> list[dict]:
+def holdout_summary() -> (
+    list[dict]
+):  # each row also says which policy applies now ("normal": nothing is held out of search)
     """Each held-out reference with how many documents it holds out (ids are not listed: a held-out document is out of every list)."""
     with connect() as conn:
         ensure(conn)
         rows = conn.execute(
-            "SELECT h.reference, h.reason, h.added_at, COUNT(c.document_id) AS documents FROM search_holdout h "
-            "LEFT JOIN correspondence_items c ON c.reference = h.reference GROUP BY h.reference ORDER BY h.reference"
+            "SELECT h.reference, h.reason, h.added_at, COUNT(c.document_id) AS documents, ? AS policy FROM search_holdout h "
+            "LEFT JOIN correspondence_items c ON c.reference = h.reference GROUP BY h.reference ORDER BY h.reference",
+            (policy(),),
         ).fetchall()
     return [dict(r) for r in rows]
 

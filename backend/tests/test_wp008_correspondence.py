@@ -44,6 +44,9 @@ NAME = "TQ TQ-00042 - PRJ-CTR-CMP-TQ-00042.pdf"
 @pytest.fixture(autouse=True)
 def queue_on(storage, monkeypatch):  # noqa: F811 - after the database fixture
     monkeypatch.setattr(tq, "enabled", lambda: True)
+    monkeypatch.setattr(
+        settings, "search_holdout_policy", "strict"
+    )  # these tests are written for the strict benchmark policy
     tq.ensure_schema()
 
 
@@ -574,3 +577,171 @@ def test_an_older_table_without_numbers_still_holds_out_by_number():
             "INSERT INTO search_holdout VALUES ('PRJ-CTR-CMP-TQ-42','strict benchmark',NULL,'x')"
         )
         assert correspondence_store.held_out_ids(conn) == frozenset({"d1"})
+
+
+# ---- the three retrieval policies (owner, 2 Dec 2026): normal use keeps held-out numbers searchable; a benchmark never shows the
+# tested query its own answer; only the strict benchmark holds every held-out number out of every scope
+
+
+def test_normal_use_keeps_held_out_numbers_searchable_as_historical_company_knowledge(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "search_holdout_policy", "normal")
+    correspondence_store.hold_out([NAME], "strict benchmark", None)
+    _document("doc_s1", NAME, _form())
+    correspondence_store.on_upload("doc_s1", NAME)
+    assert "doc_s1" in access.unrestricted_scope().allowed_document_ids
+    with db.connect() as conn:
+        assert (
+            correspondence_store.own_answer_ids(conn, "PRJ-CTR-CMP-TQ-42")
+            == frozenset()
+        )
+
+
+def test_the_operational_benchmark_hides_only_the_tested_querys_own_answer(monkeypatch):
+    monkeypatch.setattr(settings, "search_holdout_policy", "operational")
+    correspondence_store.hold_out([NAME], "strict benchmark", None)
+    _document("doc_s2", NAME, _form())
+    correspondence_store.on_upload("doc_s2", NAME)
+    other = "TQ TQ-00043 - PRJ-CTR-CMP-TQ-00043.pdf"
+    _document("doc_s3", other, _form())
+    correspondence_store.on_upload("doc_s3", other)
+    scope = access.unrestricted_scope().allowed_document_ids
+    assert {"doc_s2", "doc_s3"} <= scope  # nothing is out of the general scope
+    with db.connect() as conn:
+        assert correspondence_store.own_answer_ids(
+            conn, "PRJ-CTR-CMP-TQ-42"
+        ) == frozenset({"doc_s2"})  # only its own answer
+
+
+def test_the_tested_querys_own_answer_never_reaches_its_draft_in_a_benchmark(
+    monkeypatch,
+):
+    from app import technical_query_auto
+
+    monkeypatch.setattr(settings, "search_holdout_policy", "operational")
+    _document("doc_s4", NAME, _form())
+    correspondence_store.on_upload("doc_s4", NAME)
+    row = {
+        "document_id": "doc_s4",
+        "evidence_state": "verified",
+        "supersession_state": "current",
+    }
+    item = {"ref_key": "PRJ-CTR-CMP-TQ-42", "evidence": [row]}
+    assert (
+        technical_query_auto.draft_passages(
+            item, frozenset({"doc_s4"}), set(), unrestricted=True
+        )
+        == []
+    )
+    monkeypatch.setattr(settings, "search_holdout_policy", "normal")
+    assert (
+        technical_query_auto.draft_passages(
+            item, frozenset({"doc_s4"}), set(), unrestricted=True
+        )
+        != []
+    )
+
+
+def test_an_unknown_policy_fails_closed_as_strict(monkeypatch):
+    monkeypatch.setattr(settings, "search_holdout_policy", "benchmark-ish")
+    assert correspondence_store.policy() == "strict"
+
+
+def test_a_benchmark_hides_every_document_carrying_the_tested_number_even_by_a_bare_number(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "search_holdout_policy", "operational")
+    _document("doc_t1", NAME, _form())  # the question form: unanswered
+    signed = LABELS.replace(
+        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+    )
+    _document("doc_t2", NAME.replace(".pdf", " signed.pdf"), _form(REPLY, signed))
+    _document(
+        "doc_t3",
+        "TQ TQ-00042 - OTHER-CTR-CMP-TQ-00042.pdf",
+        [p.replace("PRJ-CTR-CMP", "OTHER-CTR-CMP") for p in _form(REPLY, signed)],
+    )  # same running number, other prefix
+    for doc in ("doc_t1", "doc_t2", "doc_t3"):
+        with db.connect() as conn:
+            name = conn.execute(
+                "SELECT filename FROM documents WHERE id=?", (doc,)
+            ).fetchone()[0]
+        correspondence_store.on_indexed(doc)
+        assert name
+    with db.connect() as conn:
+        assert correspondence_store.own_answer_ids(
+            conn, "PRJ-CTR-CMP-TQ-42"
+        ) == frozenset(
+            {"doc_t1", "doc_t2"}
+        )  # every state of its number, the question form too
+        # no full number on the tested query: matched by type and running number under any prefix (fails closed)
+        assert correspondence_store.own_answer_ids(conn, None, "TQ", "42") == frozenset(
+            {"doc_t1", "doc_t2", "doc_t3"}
+        )
+
+
+def test_the_policy_reads_blank_as_normal_and_the_admin_list_says_which_applies(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "search_holdout_policy", " ")
+    assert correspondence_store.policy() == "normal"
+    monkeypatch.setattr(settings, "search_holdout_policy", "strict")
+    correspondence_store.hold_out([NAME], "strict benchmark", None)
+    assert correspondence_store.holdout_summary()[0]["policy"] == "strict"
+
+
+def test_a_reply_filed_by_a_bare_number_or_citing_the_number_on_page_one_is_hidden_from_that_query_in_a_benchmark(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "search_holdout_policy", "operational")
+    signed = LABELS.replace(
+        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+    )
+    reply_page = _form(REPLY, signed)[
+        1
+    ]  # a page with a signed reply and no number of its own
+    _document("doc_u1", "CFC-00042 approved reply.pdf", [reply_page])
+    _document(
+        "doc_u2",
+        "Letters PRJ-CMP-LTR-0077 - invented.pdf",
+        ["Your ref: PRJ-CTR-CMP-TQ-00042\\n" + reply_page],
+    )
+    for doc, name in (
+        ("doc_u1", "CFC-00042 approved reply.pdf"),
+        ("doc_u2", "Letters PRJ-CMP-LTR-0077 - invented.pdf"),
+    ):
+        correspondence_store.on_upload(doc, name)
+        correspondence_store.on_indexed(doc)
+    with db.connect() as conn:
+        assert "doc_u1" in correspondence_store.own_answer_ids(conn, None, "CFC", "42")
+        assert "doc_u2" in correspondence_store.own_answer_ids(
+            conn, "PRJ-CTR-CMP-TQ-42", "TQ", "42"
+        )
+
+
+def test_the_ticked_documents_a_claude_draft_may_carry_never_include_the_tested_answer(
+    monkeypatch,
+):
+    from app.api import technical_queries as api_tq
+
+    monkeypatch.setattr(settings, "search_holdout_policy", "operational")
+    signed = LABELS.replace(
+        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+    )
+    _document("doc_u3", NAME.replace(".pdf", " signed.pdf"), _form(REPLY, signed))
+    correspondence_store.on_indexed("doc_u3")
+    row = {
+        "document_id": "doc_u3",
+        "evidence_state": "verified",
+        "supersession_state": "current",
+    }
+    item = {
+        "ref_key": "PRJ-CTR-CMP-TQ-42",
+        "ref_type": "TQ",
+        "ref_number": "42",
+        "evidence": [row],
+    }
+    assert api_tq._claude_usable(item, set(), frozenset({"doc_u3"})) == []
+    monkeypatch.setattr(settings, "search_holdout_policy", "normal")
+    assert api_tq._claude_usable(item, set(), frozenset({"doc_u3"})) == [row]

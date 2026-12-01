@@ -167,6 +167,7 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_mcp_enabled": True,
     "technical_query_pictures_enabled": True,  # needs the query lane, so the host switch above, off here
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
+    "search_holdout_policy": "normal",  # local only: which documents a benchmark keeps out of retrieval; sends nothing out
     "claude_host_task_timeout_seconds": 300,
     "anthropic_api_key": "",
     # Order 270.3: where the review reads the converter's draft files; empty = reads none.
