@@ -408,3 +408,113 @@ def test_the_reading_route_hides_a_document_the_caller_may_not_read(aim_db):
     finally:
         app.dependency_overrides.pop(access.current_scope, None)
     assert hidden.status_code == unknown.status_code == 404
+
+
+# ------------------------------------------------------------------ a PDF's pages that hold more than their text
+
+
+def _pdf(tmp_path):
+    """Page 1: text only. Page 2: text and a drawn diagram (curves). Page 3: no text, one stored picture."""
+    import pymupdf
+
+    path = tmp_path / "invented.pdf"
+    pdf = pymupdf.open()
+    one = pdf.new_page()
+    one.insert_text((72, 100), FIRST)
+    two = pdf.new_page()
+    two.insert_text((72, 100), SECOND)
+    for k in range(60):
+        two.draw_circle((300, 400), 20 + k, color=(0, 0, 0))
+    three = pdf.new_page()
+    three.insert_image(pymupdf.Rect(100, 100, 500, 400), stream=_png((400, 300)))
+    pdf.save(str(path))
+    pdf.close()
+    return path
+
+
+def _pdf_paper(conn, tmp_path, monkeypatch):
+    path = _pdf(tmp_path)
+    with conn:
+        _doc(
+            conn,
+            "doc_p6",
+            "invented.pdf",
+            "CONTRACTOR_SUBMITTAL",
+            {1: FIRST, 2: SECOND, 3: ""},
+        )
+    monkeypatch.setattr(
+        U, "_ref", lambda c, pid: {"word": False, "path": path, "pages": 3}
+    )
+    return path, load_paper(conn, "doc_p6")
+
+
+def test_code_finds_the_pages_that_hold_more_than_their_text(
+    aim_db, tmp_path, monkeypatch
+):
+    from app.aim_review import figure_pages as F
+
+    path, paper = _pdf_paper(aim_db, tmp_path, monkeypatch)
+    assert F.candidates(aim_db, "doc_p6", path, {1: FIRST, 2: SECOND, 3: ""}) == [
+        (2, F.DRAWN),
+        (3, F.NO_TEXT),
+    ]
+    assert paper is not None
+
+
+def test_the_connected_claude_reads_those_pages_and_they_are_no_longer_unread(
+    aim_db, tmp_path, monkeypatch
+):
+    from app.aim_review import figure_pages as F
+
+    _path, paper = _pdf_paper(aim_db, tmp_path, monkeypatch)
+    host = _Host(
+        {
+            "kind": "flow chart or diagram",
+            "reading": "Box A -> Box B (invented)",
+            "not_understood": "",
+        }
+    )
+    paper = U.with_unread(
+        aim_db, "doc_p6", PARTS.read(aim_db, "doc_p6", paper, host), load_paper
+    )
+    assert [k["prompt"] for k in host.asked] == [
+        "This is page 2 of the paper. Read it.",
+        "This is page 3 of the paper. Read it.",
+    ]
+    assert (
+        F.HAS_TEXT in host.asked[0]["system"]
+        and F.NO_TEXT_NOTE in host.asked[1]["system"]
+    )
+    assert (
+        "[page picture 2, read from its picture by Claude (through MCP), AI, to be checked]"
+        in paper.pages[2]
+    )
+    assert "Box A -> Box B" in paper.pages[3] and paper.unread == []
+
+
+def test_a_run_that_reads_no_pictures_names_the_picture_part_as_not_read(
+    aim_db, tmp_path, monkeypatch
+):
+    _path, paper = _pdf_paper(aim_db, tmp_path, monkeypatch)
+    local = _Host()
+    local.engine = "local"
+    paper = U.with_unread(
+        aim_db, "doc_p6", PARTS.read(aim_db, "doc_p6", paper, local), load_paper
+    )
+    assert local.asked == []
+    assert [(i["where"], i["why"]) for i in paper.unread] == [
+        ("page 3", U.NO_TEXT),
+        ("page 2", "figure_part_not_read"),
+    ]
+
+
+def test_the_plan_lists_the_pages_and_pictures_that_will_go_as_images(
+    aim_db, tmp_path, monkeypatch
+):
+    _pdf_paper(aim_db, tmp_path, monkeypatch)
+    plan = PARTS.plan_block(aim_db, "doc_p6")
+    assert (
+        plan["pages"] == [2, 3]
+        and "the connected Claude will read as images: 2 (pages 2, 3)"
+        in plan["sentence"]
+    )

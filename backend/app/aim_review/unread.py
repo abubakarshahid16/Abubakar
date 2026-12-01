@@ -64,9 +64,10 @@ WHY_WORDS = {
     # a DRAWING page (update 13, `drawing_pages`): picture only, or read on its text and title block with its drawing not read
     "drawing_picture_only": "it holds only a few words of text (under 50 characters): the drawing is a picture, and its picture reading has not run",
     "picture_part_not_read": "its text and title block were read; the drawing itself (its lines and symbols) was not",
+    "figure_part_not_read": "its text was read; what it shows as a picture (a drawing, a diagram, a graph, an image or equations) was not",
 }
 #: Entries whose page WAS read (its text came back), only its drawing was not: said apart, never counted as a page not read.
-PART_READ = frozenset({"picture_part_not_read"})
+PART_READ = frozenset({"picture_part_not_read", "figure_part_not_read"})
 
 STEP = "aim_unread_pages"
 #: The run's calls row when the check itself failed (`faults`); its own step, so `record_state` still reads "not checked".
@@ -100,6 +101,10 @@ def with_unread(conn, paper_id: str, paper, _reload):
         paper.unread += drawing_pages.marks(
             conn, paper_id, paper, ref["path"], MIN_PAGE_CHARS
         )
+        named = {
+            (i["where"], i["why"]) for i in paper.unread
+        }  # a PDF page whose picture part has no reading (`figure_pages`)
+        paper.unread += [i for i in getattr(paper, "figure_unread", []) if (i["where"], i["why"]) not in named]  # fmt: skip
         paper.unread_checked = True
     except Exception as exc:  # noqa: BLE001 - never a failed review: the pages are not claimed, and the run says the check failed
         from . import faults
