@@ -355,6 +355,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `intake_blocks` | One block shape for every file (#525 slice 3, INTAKE_BLOCKS_ENABLED): numbered text and table blocks with a hash, and a scanned page's table grid from its line positions |
 | `sheet_chunks` | Chunks for an Excel workbook (#525 slice 2, INTAKE_IMAGES_XLSX_ENABLED): each chunk cited by sheet and cell range |
 | `docx_reader` | A structure-preserving reader for Word (.docx) documents (W5b-01, #525) |
+| `docx_unread` | What a Word file holds that the reader does not read (pictures, shapes, text boxes, equations, note bodies), counted from the file alone for the review's not-read list |
 | `embedder` | Step 4 - local ONNX int8 e5-small embeddings |
 | `engineer_feedback` | Engineers' accept / edit / reject decisions as precision per standard and rule |
 | `errors` | Error codes and safe error reporting |

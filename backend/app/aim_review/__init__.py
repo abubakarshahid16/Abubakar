@@ -144,6 +144,9 @@ ENGINEER_QUESTION = "engineer_question"
 #: ENGINEER (an item to confirm, issued only if the engineer accepts it), never sent as a comment by itself. A value the vendor
 #: left open is not this: it stays a comment. Written by new reviews only: an older review's lines stay where they were.
 STATED_NOT_VERIFIED = "stated_value_not_verified"
+#: `code_note` part of a Question on a paper with parts that were NOT READ (a picture, an equation, a text box, a note, a page:
+#: `unread`), when its answer may sit in such a part: held for the engineer like the line above, never sent as an omission.
+MAY_BE_UNREAD = "the answer may be in a part of the paper that was not read"
 NOT_SENT_NOTES = (
     NOT_JUDGED,
     PROVISIONAL,
@@ -159,14 +162,15 @@ NOT_SENT_NOTES = (
 
 
 def held_for_engineer(line: dict) -> bool:
-    """A Question a new review marked `STATED_NOT_VERIFIED` (and whose value the vendor did not leave open): an item for the
-    engineer to confirm, never sent to the contractor by itself."""
+    """A Question a new review marked `STATED_NOT_VERIFIED`, or a Question or AI opinion it marked `MAY_BE_UNREAD` (and whose
+    value the vendor did not leave open): an item for the engineer to confirm, never sent to the contractor by itself."""
     parts = {p.strip() for p in str(line.get("code_note") or "").split(";")}
-    return (
-        STATED_NOT_VERIFIED in parts
-        and line.get("label") == "Question"
-        and not line.get("deferred")
-    )
+    if line.get("deferred"):
+        return False
+    if MAY_BE_UNREAD in parts and line.get("label") == "AI opinion":
+        return True
+    held = STATED_NOT_VERIFIED in parts or MAY_BE_UNREAD in parts
+    return held and line.get("label") == "Question"
 
 
 def sendable(line: dict) -> bool:
@@ -233,6 +237,7 @@ __all__ = [
     "ENGINEER_QUESTION",
     "LABELS",
     "MAX_BOOKS",
+    "MAY_BE_UNREAD",
     "METHOD_VERSION",
     "NOT_JUDGED",
     "NOT_SENT_NOTES",

@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from app import aim_review, db, ocr
@@ -89,19 +87,10 @@ def test_pages_waiting_for_picture_reading_are_only_named_and_the_review_never_r
 
 def test_a_word_file_picture_with_no_reading_is_a_picture_not_read(aim_db, monkeypatch):
     doc = _paper(aim_db, {1: LONG}, name="invented.docx")
-    pics = [
-        SimpleNamespace(no=1, kind="image", targets=["x"]),
-        SimpleNamespace(no=2, kind="image", targets=["y"]),
-    ]
-    from app import docx_pages, docx_reader, word_pictures
+    from app import docx_unread
 
-    monkeypatch.setattr(docx_pages, "PICTURE_IMAGE", "image")
-    monkeypatch.setattr(
-        docx_reader,
-        "read_structure",
-        lambda path, picture_readings=None: SimpleNamespace(pictures=pics),
-    )
-    monkeypatch.setattr(word_pictures, "_sha256", lambda path: "sha")
+    pics = [docx_unread.Part("picture", n, U.PICTURE_NOT_READ) for n in (1, 2)]
+    monkeypatch.setattr(docx_unread, "parts", lambda path: pics)
     monkeypatch.setattr(
         U,
         "_ref",

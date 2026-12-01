@@ -3,8 +3,12 @@
 A page counts as read only when text came back for it: the PDF's text layer, or a picture reading (the app's local recognition,
 `ocr`, of a scan or of a page that is a picture). A page with neither is NOT read, and the review says so on the results page and
 on the team file; it is never silently left out. A page whose picture reading has not run yet is only NAMED as waiting (the upload's
-own recognition reads it; the review never runs recognition itself). A Word file's pictures count the same way: a picture with no
-stored reading is a picture not read. With the page-pictures switch on (`aim_review.pictures`, owner 26 Nov 2026), a review on
+own recognition reads it; the review never runs recognition itself). A Word file is counted from the file itself, whatever any
+switch says (`docx_unread`): a picture with no stored reading, a drawn shape or chart, the words of a text box, an equation and
+the body of a footnote or endnote are each a part not read.
+
+A part not read is TOLD to the AI reader (`block`, in front of the paper's text), and a point whose answer may sit in such a
+part is held for the engineer by code (`claim_notes`), never sent as the author's omission (owner rule). With the page-pictures switch on (`aim_review.pictures`, owner 26 Nov 2026), a review on
 Claude first reads the paper's no-text pages as pictures inside its run; this list then names only what is still not read.
 
 The record is ids and codes only ("page 7: no_text"), never document text. No model, no network.
@@ -28,6 +32,13 @@ NO_TEXT, WAITING, FAILED, NO_TEXT_AFTER = (
     "picture_reading_no_text",
 )
 PICTURE_NOT_READ, PICTURE_FAILED = "picture_not_read", "picture_reading_failed"
+#: A Word file's other parts the reader does not read (`docx_unread`, counted from the file alone).
+PICTURE_LINKED, PICTURE_NO_IMAGE, TEXT_BOX_NOT_READ = (
+    "picture_linked",
+    "picture_no_image",
+    "text_box_not_read",
+)
+EQUATION_NOT_READ, NOTE_NOT_READ = "equation_not_read", "note_not_read"
 #: A page Claude's picture reading was not given: past the per-review limit, or refused (a cap, the lane, the approval).
 CAPPED, REFUSED = "picture_reading_capped", "picture_reading_refused"
 #: A page the upload's picture stage was reading while the review started (`picture_stage.reading_now`; lead-4, 26 Nov 2026).
@@ -41,6 +52,11 @@ WHY_WORDS = {
     NO_TEXT_AFTER: "its picture reading came back with no text",
     PICTURE_NOT_READ: "no picture reading came back",
     PICTURE_FAILED: "its picture reading failed",
+    PICTURE_LINKED: "the image is linked from outside the file, so it is not in the file to read",
+    PICTURE_NO_IMAGE: "it is a drawn shape, chart or object: it holds no image to read",
+    TEXT_BOX_NOT_READ: "it is a text box: the words inside it were not read",
+    EQUATION_NOT_READ: "it is an equation: equations of a Word file are not read",
+    NOTE_NOT_READ: "the body of a footnote or endnote of a Word file is not read",
     CAPPED: "it is past the limit of pages Claude reads as pictures in one review",
     REFUSED: "Claude's picture reading of it was refused (a spending cap, the lane or the approval)",
     BEING_READ: "it is being read at upload, not read in this review",
@@ -67,7 +83,7 @@ def with_unread(conn, paper_id: str, paper, _reload):
         if ref is None:
             return paper
         if ref["word"]:
-            paper.unread = _word_unread(conn, ref["path"])
+            paper.unread = _word_unread(conn, ref["path"], paper)
             paper.unread_checked = (
                 ref["path"] is not None
             )  # a Word file that was not found was not checked
@@ -159,63 +175,83 @@ def _pdf_unread(conn, paper_id: str, paper, total: int) -> list[dict]:
     return out
 
 
-def _word_unread(conn, path) -> list[dict]:
-    """A Word file's pictures that have no stored reading (a picture holds no text for the document reader)."""
+def _word_unread(conn, path, paper=None) -> list[dict]:
+    """A Word file's parts the reader did not read (`docx_unread`: counted from the file, whatever any switch says). A picture
+    with a stored reading is read only while the Word-pages switch merges readings into the text at upload. Each entry carries
+    the page its place was found on ("page": None when it was not found)."""
     if path is None:
         return []
-    from app import docx_reader
-    from app.docx_pages import PICTURE_IMAGE
+    from app import docx_unread
 
-    pictures = [
-        p
-        for p in docx_reader.read_structure(path, picture_readings={}).pictures
-        if p.kind == PICTURE_IMAGE
-    ]
-    if not pictures:
-        return []
-    from app import word_pictures
+    found = docx_unread.parts(path)
+    walked = _walked_pictures(conn, path)
+    if (
+        walked is not None
+    ):  # the switch is on: the pictures as the upload's walk numbers them (a stored reading has that number)
+        found = [p for p in found if p.kind != docx_unread.PICTURE]
+    out, at = list(walked or []), 1
+    for p in found:
+        page = _page_of(p.before, paper, at)
+        at = page or at
+        out.append({"where": f"{p.kind} {p.no}", "why": p.why, "page": page})
+    return out
+
+
+def _walked_pictures(conn, path) -> list[dict] | None:
+    """With the Word-pages switch on: every picture the upload's own walk numbers (`docx_pages.PageWalk`, the numbers the stored
+    readings carry) that has no stored reading, with why. None with the switch off (no reading reaches the text: the file's own
+    count is the list)."""
+    from app import docx_pages, docx_reader
     from app.config import settings
 
-    sha = word_pictures._sha256(path)
-    status = {}
-    if (
-        settings.word_page_markers_enabled
-    ):  # readings reach the text only while the switch merges them at upload
-        try:
-            status = {
-                int(r["picture_no"]): r["status"]
-                for r in conn.execute(
-                    "SELECT picture_no, status FROM word_picture_readings WHERE file_sha256 = ?",
-                    (sha,),
-                )
-            }
-        except Exception as exc:  # noqa: BLE001 - no reading: every picture is named as not read
-            if "no such table" in str(
-                exc
-            ):  # an older database: no picture was ever read
-                log.debug(
-                    "general review: no stored picture readings (%s)",
-                    type(exc).__name__,
-                )
-            else:  # a store that holds readings but cannot be read: the run says so
-                from . import faults
-
-                faults.record(PICTURES_STEP, "reading the stored picture readings", exc)
-            status = {}
+    if not settings.word_page_markers_enabled:
+        return None
+    pictures = docx_reader.read_structure(path, picture_readings={}).pictures
+    read = _read_pictures(conn, path) if pictures else {}
+    whys = {docx_pages.PICTURE_LINKED: PICTURE_LINKED, docx_pages.PICTURE_SHAPE: PICTURE_NO_IMAGE}  # fmt: skip
     out = []
     for p in pictures:
-        got = status.get(p.no)
-        if got == word_pictures.STATUS_READ:
-            continue
-        out.append(
-            {
-                "where": f"picture {p.no}",
-                "why": PICTURE_FAILED
-                if got == word_pictures.STATUS_FAILED
-                else PICTURE_NOT_READ,
-            }
-        )
+        why = whys.get(p.kind)
+        if (
+            why is None
+        ):  # an image stored in the file: read only when its reading is stored
+            if read.get(p.no) == "read":
+                continue
+            why = PICTURE_FAILED if read.get(p.no) == "failed" else PICTURE_NOT_READ
+        out.append({"where": f"picture {p.no}", "why": why, "page": None})
     return out
+
+
+def _read_pictures(conn, path) -> dict[int, str]:
+    """{picture number: "read" | "failed"} of the stored readings (asked only while the Word-pages switch is on)."""
+    from app import word_pictures
+
+    try:
+        rows = conn.execute(
+            "SELECT picture_no, status FROM word_picture_readings WHERE file_sha256 = ?",
+            (word_pictures._sha256(path),),
+        ).fetchall()
+    except Exception as exc:  # noqa: BLE001 - no reading: every picture is named as not read
+        if "no such table" in str(exc):  # an older database: no picture was ever read
+            log.debug("general review: no stored picture readings (%s)", type(exc).__name__)  # fmt: skip
+        else:  # a store that holds readings but cannot be read: the run says so
+            from . import faults
+
+            faults.record(PICTURES_STEP, "reading the stored picture readings", exc)
+        return {}
+    words = {word_pictures.STATUS_READ: "read", word_pictures.STATUS_FAILED: "failed"}
+    return {int(r[0]): words.get(r[1], "") for r in rows}
+
+
+def _page_of(before: str, paper, start: int) -> int | None:
+    """The first page, from `start` on (parts come in document order), whose text holds the words just before the part."""
+    key = " ".join(str(before or "").split())[:80]
+    if len(key) < 12 or paper is None:
+        return None
+    for n in sorted(paper.pages):
+        if n >= start and key in " ".join(str(paper.pages[n] or "").split()):
+            return n
+    return None
 
 
 # ------------------------------------------------------------------ the record and its words
@@ -226,7 +262,8 @@ def note(items: list[dict]) -> str:
     return "; ".join(f"{i['where']}: {i['why']}" for i in items)
 
 
-_ITEM = re.compile(r"^(?P<where>(?:page|picture) \d+): (?P<why>[a-z_]+)$")
+_KINDS = ("page", "picture", "equation", "footnote", "endnote")
+_ITEM = re.compile(rf"^(?P<where>(?:{'|'.join(_KINDS)}) \d+): (?P<why>[a-z_]+)$")
 
 
 def from_calls(calls) -> list[dict]:
@@ -277,13 +314,18 @@ def summary(items: list[dict]) -> str:
     )
     if not items:
         return tail.strip()
-    pages = [i["where"].split()[1] for i in items if i["where"].startswith("page")]
-    pics = [i["where"].split()[1] for i in items if i["where"].startswith("picture")]
-    parts = (
-        [f"page{'s' if len(pages) > 1 else ''} " + ", ".join(pages)] if pages else []
-    ) + ([f"picture{'s' if len(pics) > 1 else ''} " + ", ".join(pics)] if pics else [])
+    parts = []
+    for kind in _KINDS:
+        nos = [i["where"].split()[1] for i in items if i["where"].split()[0] == kind]
+        if nos:
+            parts.append(f"{kind}{'s' if len(nos) > 1 else ''} " + ", ".join(nos))
+    plain = all(i["where"].split()[0] in ("page", "picture") for i in items)
     return (
-        "Not read (no text and no picture reading came back, or it has not run): "
+        (
+            "Not read (no text and no picture reading came back, or it has not run): "
+            if plain
+            else "Not read: "
+        )
         + "; ".join(parts)
         + "."
         + tail
@@ -310,3 +352,51 @@ def read_calls(paper):
     )
     calls.append(CallRecord(step=STEP, model="code", prompt_chars=0, code=code))
     return calls
+
+
+# ------------------------------------------------------------------ told to the AI reader; a point that may sit there is held
+
+BLOCK = (
+    "PARTS OF THIS PAPER THAT WERE NOT READ. You do not have their content; what they show is unknown to you:\n%s\n"
+    "Never say or imply that the paper lacks, omits, does not include or does not show something that could be in one of these "
+    "parts (a figure, a table kept as a picture, a formula, a note, a whole page). For such a point give the label "
+    '"Question" with "unread": true in its judgment, name the part, and ask only what could not be checked. A point the text '
+    "you were given settles is judged as usual.\n\n"
+)
+
+
+#: The notice names at most this many parts, then says how many more (a file may hold thousands of small drawings).
+BLOCK_LINES = 60
+
+
+def block(paper) -> str:
+    """The reader's notice of the parts not read, for the front of the paper's text; "" when every part was read (the paper is
+    then given exactly as before)."""
+    items = getattr(paper, "unread", None) or []
+    if not items:
+        return ""
+    lines = []
+    for i in items:
+        near = f" (near page {i['page']})" if i.get("page") and not i["where"].startswith("page") else ""  # fmt: skip
+        lines.append(
+            f"- {i['where']}{near}: {WHY_WORDS.get(i['why'], 'no reading came back')}"
+        )
+    more = len(lines) - BLOCK_LINES
+    if more > 0:  # a cut with its mark: the run's record keeps every part
+        lines = [*lines[:BLOCK_LINES], f"- and {more} more parts that were not read (the full list is in the review's record)"]  # fmt: skip
+    return BLOCK % "\n".join(lines)
+
+
+def claim_notes(paper, j: dict, label: str, quoted: bool, deferred: bool) -> list[str]:
+    """`MAY_BE_UNREAD` for a Question or an AI opinion on a paper with parts not read, when the READER ITSELF marked it
+    ("unread": true: it was told which parts were not read and judges whether the answer could sit in one): the engineer checks
+    it and it is not sent by itself. Only the reader's own Question or opinion: a finding code turned into a Question (its
+    quote was not found) stays a comment. Never for a value the vendor left open, never for a verdict. Nothing is held on the
+    mere presence of an unread part: a paper with one small picture keeps its other "not stated" questions."""
+    from . import MAY_BE_UNREAD
+
+    del quoted  # tried and dropped (review of a24a7849): holding every unquoted Question emptied the comments of most papers
+    own = j.get("label") == label and label in ("Question", "AI opinion")
+    if not own or deferred or j.get("unread") is not True:
+        return []
+    return [MAY_BE_UNREAD] if getattr(paper, "unread", None) else []

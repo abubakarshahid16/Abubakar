@@ -118,11 +118,12 @@ def test_the_unread_pages_check_that_fails_is_reported_and_never_reads_as_all_re
 def test_stored_picture_readings_that_cannot_be_read_are_reported_but_an_older_database_is_not(
     calls, monkeypatch, tmp_path
 ):
-    from app import docx_reader, word_pictures
+    from app import docx_reader, docx_unread, word_pictures
     from app.config import settings
     from app.docx_pages import PICTURE_IMAGE
 
     pic = type("Pic", (), {"kind": PICTURE_IMAGE, "no": 1})()
+    monkeypatch.setattr(docx_unread, "parts", lambda path: [])
     monkeypatch.setattr(
         docx_reader,
         "read_structure",
