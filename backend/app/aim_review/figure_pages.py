@@ -32,7 +32,7 @@ MIN_PAGE_CHARS = 20
 #: A stored picture counts when it covers at least this share of the page; smaller ones are logos and stamps.
 MIN_IMAGE_SHARE = 0.06
 #: Curved or slanted strokes on a page before it counts as drawn (a table's rules are straight and level).
-MIN_DRAWN_STROKES = 60
+MIN_DRAWN_STROKES = 24
 #: A stroke shorter than this (points) is a bullet, a corner or a dot, not part of a drawing.
 MIN_STROKE_PT = 8.0
 NO_TEXT, IMAGE, DRAWN, EQUATIONS = "no_text", "image", "drawn", "equations"
