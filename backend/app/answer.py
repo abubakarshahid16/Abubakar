@@ -42,6 +42,7 @@ from . import telemetry
 from . import search as search_mod
 from .sentence_guard import NOT_AN_ABBREVIATION
 from .config import settings
+from .answer_structure import checkable
 from .rates import Timer
 
 #: System prompt variant B, measured at 122 net tokens. Kept short because at
@@ -1019,9 +1020,7 @@ def verify_claims(text: str, passages: list[dict], *,
             cites = list(_QUOTED_CITATION.finditer(segment))
             if not cites:
                 bare = re.sub(r"^[\s>*#\-\d.)]+", "", segment)
-                from .answer_structure import checkable  # an item label, a party's role word, the question's own identifier: no fact
-
-                if checkable(bare, question) and not bare.rstrip().endswith(":"):
+                if checkable(bare, question) and not bare.rstrip().endswith(":"):  # answer_structure: headings, role words
                     total += 1
                     lost_tail = True
                     note(segment, "states a figure, code or abbreviation with no quoted source")
