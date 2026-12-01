@@ -2,7 +2,8 @@
  *  for a reply to an earlier wording. Invented values. */
 import { describe, expect, it } from "vitest";
 
-import { citedSplit, querySteps } from "./technicalQueryQuestion";
+import { querySteps } from "./technicalQueryEngine";
+import { citedSplit } from "./technicalQueryQuestion";
 
 const src = (id: string, state = "proposed") => ({ id, evidence_state: state, supersession_state: "unknown", for_current_question: true });
 const twelve = Array.from({ length: 12 }, (_, i) => src(`e${i}`));
