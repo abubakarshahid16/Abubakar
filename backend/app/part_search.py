@@ -10,7 +10,8 @@ Every hit carries what it is and how it was read, so no caller can pass an AI's 
     origin   "author_file" (code read it from the file: an equation, a text box, a note) or "ai_interpretation"
     method   the store's method (file, local_ocr, claude_mcp, claude_api) and `how` in plain words
     label    "[picture 3, read from its picture by Claude (through MCP), AI, to be checked]"
-    status   "AI, to be checked" for an interpretation (never verified by code); "read from the file by code" otherwise
+    status   the app's AI mark (`aim_review_gate.AI_MARK`) for an interpretation (never verified by code); "read from the file by
+             code" otherwise
 plus the document id, the file's checksum (its revision), the page and the part.
 
 PERMISSIONS (CLAUDE.md rule 5): the caller gives the documents the person may read; a hit is only ever from those (an
@@ -23,9 +24,9 @@ import re
 import sqlite3
 
 from . import document_parts as DP
+from .aim_review_gate import AI_MARK as AI_STATUS
 
 AI_INTERPRETATION, AUTHOR_FILE = "ai_interpretation", "author_file"
-AI_STATUS = "AI, to be checked"
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 _STOP = frozenset(
     "a an and are as at be by for from has have in is it its of on or that the this to was were what which with how does do "

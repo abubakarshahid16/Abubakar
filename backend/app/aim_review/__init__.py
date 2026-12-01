@@ -125,7 +125,9 @@ CONTRACTOR_FILLED = "filled in by the contractor (By Contractor)"
 TWO_READERS_AGREE = "two readers agree"
 READERS_DIFFER = "readers differ"
 #: `code_note` part of a line that sets a value of one equipment item against another item's (`items.py`): "different_items: page
-#: 2 "X" / page 3 "Y"" (both names found on their pages). No finding: it stays in "All points", never sent.
+#: 2 "X" / page 3 "Y"" (both names found on their pages). HELD FOR THE ENGINEER (package 007, 1 Dec 2026: the item names are the
+#: AI's, and dropping the line lost correctly written planted mistakes in 3 of 12 scored runs): never sent by itself, never lost;
+#: the engineer confirms or rejects it among the items to confirm. Earlier reviews' lines are read the same way.
 DIFFERENT_ITEMS = "different_items"
 #: `code_note` part of a Question that states a pass or repeats the paper and asks nothing (`asks.mark`, after every AI step): kept on
 #: "All points" with its reason, never sent.
@@ -152,7 +154,6 @@ NOT_SENT_NOTES = (
     PROVISIONAL,
     PAPER_COMPARE_PASSED,
     EDITED,
-    DIFFERENT_ITEMS,
     ANSWERED,
     NO_ASK,
     CITED_NOT_HELD,
@@ -167,6 +168,8 @@ def held_for_engineer(line: dict) -> bool:
     parts = {p.strip() for p in str(line.get("code_note") or "").split(";")}
     if line.get("deferred"):
         return False
+    if any(p.split(":", 1)[0].strip() == DIFFERENT_ITEMS for p in parts) and line.get("label") in SENDABLE:
+        return True  # two items named by the AI: the engineer decides (`items.py`); never dropped, never sent by itself
     if MAY_BE_UNREAD in parts and line.get("label") == "AI opinion":
         return True
     held = STATED_NOT_VERIFIED in parts or MAY_BE_UNREAD in parts

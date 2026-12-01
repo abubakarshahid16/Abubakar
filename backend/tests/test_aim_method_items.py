@@ -42,14 +42,16 @@ def _j(items, other=OTHER):
     return {"other": other, "items": items}
 
 
-def test_values_of_two_different_items_are_no_finding_and_not_sent():
+def test_values_of_two_different_items_are_held_for_the_engineer_never_dropped_never_sent_by_themselves():
     d = I.check(
         dict(LINE), _j(["INVENTED MAIN ITEM BLOCK", "INVENTED DRIVER BLOCK"]), DOC
     )
     assert d["code"].startswith(
         'different_items: page 3 "INVENTED MAIN ITEM BLOCK" / page 2 "INVENTED DRIVER BLOCK"'
     )
-    assert not aim_review.sendable(to_line(1, d))
+    line = to_line(1, d)
+    # package 007: the item names are the AI's; dropping the line lost real findings, so the engineer decides it
+    assert aim_review.held_for_engineer(line) and aim_review.sendable(line)
 
 
 @pytest.mark.parametrize(
@@ -129,7 +131,7 @@ def test_a_run_keeps_a_cross_item_line_off_the_comments(aim_db):
     assert (
         r.status == "done"
         and marked
-        and not any(aim_review.sendable(ln) for ln in marked)
+        and all(aim_review.held_for_engineer(ln) for ln in marked)
     )
     assert json.dumps(marked)  # stays a point (All points)
 
@@ -179,7 +181,7 @@ def test_items_named_in_the_judges_words_are_checked_against_the_headings_code_f
         {"page": 2, "quote": GREASE},
     )
     d = I.check(dict(line), j, COLS)
-    assert d["code"].startswith("different_items") and not aim_review.sendable(
+    assert d["code"].startswith("different_items") and aim_review.held_for_engineer(
         to_line(1, d)
     )
 

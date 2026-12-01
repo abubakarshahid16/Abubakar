@@ -155,7 +155,7 @@ def document_parts_search(
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     """What was read from pictures, equations, text boxes and notes that holds the words (package 007): each hit says whether it
-    is the author's content read by code or an AI's interpretation ("AI, to be checked"), how it was read, the page and the file.
+    is the author's content read by code or an AI's interpretation (with the app's AI mark), how it was read, the page and the file.
     Only documents the caller may read (rule 5: an intersection, never a widening)."""
     from .. import part_search, states
 
