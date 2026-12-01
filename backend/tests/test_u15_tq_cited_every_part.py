@@ -566,3 +566,23 @@ def test_one_unreadable_cited_document_is_said_and_the_forms_other_citations_go_
         "Schedule C clause 4.2.1: found on page 2",
     ]
     assert [h["document_id"] for h in got["hits"]] == ["con-c"]
+
+
+def test_a_standard_named_in_the_requests_own_sentence_is_looked_up_first(monkeypatch):
+    """2 Dec 2026, the blind CFC benchmark's held-but-missed case: the request named a held standard in a sentence (not on a reference
+    line of an attached form), so it was never looked up by name. Now every standard the question names is; a line naming two is no
+    longer skipped (each searched first, no clause guessed)."""
+    on(monkeypatch)
+    _reranker(monkeypatch, 1.0)
+    _hold_standard("std-pub", "API 9999", None, {3: "Invented preface.\n" + COATING})
+    standards = C.standard_entries(frozenset({"std-pub"}))
+    own = lambda doc: [{"document_id": doc, "page_start": 3, "text": "invented passage"}]  # noqa: E731
+    asked = "Please confirm the coating per API 9999 for the invented line."
+    assert CI.cited_first([], [], asked, own, standards)["hits"] == []  # not named on purpose: nothing looked up (a per-item search)
+    got = CI.cited_first([], [], asked, own, standards, named=asked)
+    assert [h["document_id"] for h in got["hits"]] == ["std-pub"]
+    assert got["said"] == ["API 9999: searched first (1 passage)"]
+    got = CI.cited_first(["REF.1 API 9999 and API 8888"], [], "q", own, standards)
+    assert "std-pub" in {h["document_id"] for h in got["hits"]}
+    assert "API 8888: not held among the standards you may read" in got["said"]
+    assert CI.cited_standard_refs(["REF.1 API 9999 and API 8888 section 6.1"]) == [("API 9999", None), ("API 8888", None)]

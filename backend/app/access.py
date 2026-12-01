@@ -142,6 +142,16 @@ def _unfiled_attachments() -> frozenset[str]:
         return frozenset()
 
 
+def _held_out() -> frozenset[str]:
+    """Documents an administrator held out of search (`correspondence_store.held_out_ids`): out of every scope, a filter that only narrows."""
+    from . import correspondence_store
+
+    try:
+        return correspondence_store.held_out_ids(connect())
+    except sqlite3.Error:
+        return frozenset()
+
+
 def unrestricted_scope() -> AccessScope:
     """Every document. Named so it can never be reached by accident.
 
@@ -154,7 +164,8 @@ def unrestricted_scope() -> AccessScope:
     """
     ids = frozenset(r["id"] for r in connect().execute("SELECT id FROM documents"))
     apart = _unfiled_attachments() & ids
-    return AccessScope(user_id=None, allowed_document_ids=ids - apart, unrestricted=True, query_attachment_ids=apart)
+    held = _held_out()
+    return AccessScope(user_id=None, allowed_document_ids=ids - apart - held, unrestricted=True, query_attachment_ids=apart - held)
 
 
 def scope_for_user(user_id: str) -> AccessScope:
@@ -187,8 +198,9 @@ def scope_for_user(user_id: str) -> AccessScope:
         )
     )
     apart = _unfiled_attachments() & ids
-    return AccessScope(user_id=user_id, allowed_document_ids=ids - apart,
-                       capabilities=capabilities, query_attachment_ids=apart)
+    held = _held_out()
+    return AccessScope(user_id=user_id, allowed_document_ids=ids - apart - held,
+                       capabilities=capabilities, query_attachment_ids=apart - held)
 
 
 def disciplines_for(document_id: str) -> list[str]:

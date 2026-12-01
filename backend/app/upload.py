@@ -525,6 +525,9 @@ def ingest(
     else:
         _stored_not_indexed(doc_id, filename, kind, read_path)
     claude_auto_approve.on_upload(doc_id, filename)  # #1584
+    from . import correspondence_store
+
+    correspondence_store.on_upload(doc_id, filename)  # a held-out number is out of search before any page is indexed
     return row, (job_id if indexed else None), None
 
 

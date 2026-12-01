@@ -1,0 +1,248 @@
+"""EVERY UPLOADED DOCUMENT IS CHECKED FOR PROJECT CORRESPONDENCE, AUTOMATICALLY (owner, 2 Dec 2026: permanent ingestion; "Register open
+TQs/CFCs in the existing work queue. Prevent duplicates. Protect CFC-00001 to CFC-00007 approved answers before indexing").
+
+Two moments, both inside the normal upload path (no script, no manual step):
+  * `on_upload` (upload.ingest, before any page is read): the file name alone names the kind and number, so a HELD-OUT reference is out
+    of search before the document is indexed;
+  * `on_indexed` (the ingestion worker, when the document is ready): the page text (and the app's own reading of scanned pages) gives
+    the reply state (`correspondence.recognise`); an open TQ or CFC joins the technical-query work queue once per reference.
+
+THE WORK QUEUE, one rule per reference (the same identity a mailed query gets, `technical_query_subject.parse`):
+  * a query with that reference already exists (mail, hand entry or an earlier item): no new query; the item is linked to it;
+  * none exists and the form is unanswered (or holds an unsigned reply): ONE query is made from the form, with the document as its
+    paper (a library document already through the guarded pipeline, so it is filed, not an unfiled attachment);
+  * an APPROVED COMPANY reply: never a new open query; a query this import itself opened for the reference and that nobody has worked on
+    (no reply written) is closed as answered, with the reason. A query a person made or worked on is never changed: it is linked only.
+Nothing is ever deleted. Letters and IQs are recognised and searchable, never queued.
+
+HELD OUT OF SEARCH (`search_holdout`): a reference an administrator holds out (the strict benchmark's own questions) keeps every document
+carrying it out of every person's readable set (`access` subtracts `held_out_ids`, a filter that only narrows: rule 5), out of the queue,
+and so out of search, chat, reviews and every Claude route. The list is data in the database, written through the admin route, never in code.
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from datetime import UTC, datetime
+
+from . import correspondence
+from .config import settings
+from .db import connect
+
+log = logging.getLogger(__name__)
+RECOGNISER_VERSION = "corr-1"
+LIBRARY_PROVIDER = "library"
+_MAX_PAGES = 80  # a correspondence item is short; a longer document is read for its first pages only
+_QUESTION_CHARS = 20_000
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS correspondence_items (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, reference TEXT, number TEXT, state TEXT NOT NULL, subject TEXT,
+    reply_chars INTEGER NOT NULL DEFAULT 0, query_id TEXT, queue_action TEXT, read_from TEXT NOT NULL, numbers TEXT,
+    recogniser_version TEXT NOT NULL, recognised_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_correspondence_reference ON correspondence_items(reference);
+CREATE TABLE IF NOT EXISTS search_holdout (
+    reference TEXT PRIMARY KEY, reason TEXT NOT NULL, added_by TEXT, added_at TEXT NOT NULL);
+"""
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def ensure(conn: sqlite3.Connection) -> None:
+    conn.executescript(_SCHEMA)
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(correspondence_items)")}
+    if (
+        "numbers" not in columns
+    ):  # every number the document carries (space separated): the hold-out fails closed
+        conn.execute("ALTER TABLE correspondence_items ADD COLUMN numbers TEXT")
+
+
+def enabled() -> bool:
+    return bool(getattr(settings, "correspondence_recognition_enabled", True))
+
+
+def held_out_ids(conn: sqlite3.Connection) -> frozenset[str]:
+    """Documents carrying a held-out reference. Read on every scope: two indexed lookups; no table yet -> nothing held."""
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT c.document_id FROM correspondence_items c JOIN search_holdout h ON h.reference = c.reference"
+            " OR instr(' ' || COALESCE(c.numbers, '') || ' ', ' ' || h.reference || ' ') > 0"
+        ).fetchall()
+    except sqlite3.OperationalError:  # an older table without `numbers`: fall back to the identity alone, never to nothing
+        try:
+            rows = conn.execute(
+                "SELECT DISTINCT c.document_id FROM correspondence_items c JOIN search_holdout h ON h.reference = c.reference"
+            ).fetchall()
+        except (
+            sqlite3.OperationalError
+        ):  # tables not made yet (a database no upload has touched since this release)
+            return frozenset()
+    return frozenset(r[0] for r in rows)
+
+
+def normalise_reference(text: str) -> str | None:
+    """A full TQ / CFC / IQ number as the identity it is stored under; None for a bare number (two projects can share "CFC-1")."""
+    item = correspondence.recognise_name(text or "")
+    return item.reference if item.kind in ("TQ", "CFC", "IQ") else None
+
+
+def hold_out(references: list[str], reason: str, user_id: str | None) -> dict:
+    """Add references to the held-out list (idempotent). Returns {"added": [...], "refused": [count of bare or unreadable numbers]}."""
+    added, refused = [], 0
+    with connect() as conn:
+        ensure(conn)
+        for raw in references:
+            ref = normalise_reference(raw)
+            if ref is None:
+                refused += 1
+                continue
+            conn.execute(
+                "INSERT OR IGNORE INTO search_holdout(reference, reason, added_by, added_at) VALUES (?,?,?,?)",
+                (ref, reason[:300], user_id, _now()),
+            )
+            added.append(ref)
+    return {"added": added, "refused": refused}
+
+
+def holdout_summary() -> list[dict]:
+    """Each held-out reference with how many documents it holds out (ids are not listed: a held-out document is out of every list)."""
+    with connect() as conn:
+        ensure(conn)
+        rows = conn.execute(
+            "SELECT h.reference, h.reason, h.added_at, COUNT(c.document_id) AS documents FROM search_holdout h "
+            "LEFT JOIN correspondence_items c ON c.reference = h.reference GROUP BY h.reference ORDER BY h.reference"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -> None:
+    conn.execute(
+        "INSERT INTO correspondence_items(document_id, kind, reference, number, state, subject, reply_chars, read_from, recogniser_version,"
+        " recognised_at, numbers) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET kind=excluded.kind,"
+        " reference=excluded.reference, numbers=excluded.numbers,"
+        " number=excluded.number, state=excluded.state, subject=excluded.subject, reply_chars=excluded.reply_chars,"
+        " read_from=excluded.read_from, recogniser_version=excluded.recogniser_version, recognised_at=excluded.recognised_at",
+        (
+            document_id,
+            item.kind or "UNKNOWN",
+            item.reference,
+            item.number,
+            item.state,
+            item.subject,
+            item.reply_chars,
+            read_from,
+            RECOGNISER_VERSION,
+            _now(),
+            " ".join(item.numbers),
+        ),
+    )
+
+
+def on_upload(document_id: str, filename: str) -> None:
+    """From the file name, before indexing. Never raises: a fault here never stops an upload."""
+    if not enabled():
+        return
+    item = correspondence.recognise_name(filename)
+    if item.kind is None and not item.numbers:
+        return
+    try:
+        with connect() as conn:
+            ensure(conn)
+            known = conn.execute(
+                "SELECT read_from FROM correspondence_items WHERE document_id=?",
+                (document_id,),
+            ).fetchone()
+            if known is None or known["read_from"] == "name":
+                _upsert(conn, document_id, item, "name")
+    except Exception as exc:  # noqa: BLE001 - logged by type only; a fault here never fails an upload
+        log.warning("correspondence: name check not stored (%s)", type(exc).__name__)
+
+
+def page_texts(conn, document_id: str, limit: int = _MAX_PAGES) -> list[str]:
+    """The page text in order: the text layer, or the app's own reading of a scanned page when that is longer."""
+    rows = conn.execute(
+        "SELECT p.page_no, p.text, o.text AS ocr FROM pages p LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no"
+        " WHERE p.document_id = ? ORDER BY p.page_no LIMIT ?",
+        (document_id, limit),
+    ).fetchall()
+    return [
+        (
+            r["ocr"]
+            if r["ocr"] and len(r["ocr"]) > len(r["text"] or "")
+            else (r["text"] or "")
+        )
+        for r in rows
+    ]
+
+
+def on_indexed(document_id: str) -> None:
+    """When a document is ready: recognise it from its pages; register an open TQ / CFC. Never raises into the worker."""
+    if not enabled():
+        return
+    try:
+        with connect() as conn:
+            ensure(conn)
+            row = conn.execute(
+                "SELECT filename FROM documents WHERE id=?", (document_id,)
+            ).fetchone()
+            if row is None:
+                return
+            first = page_texts(conn, document_id, 1)
+            look = correspondence.recognise(row["filename"], first)
+            if look.kind is None and not look.numbers:
+                return
+            pages = page_texts(conn, document_id)
+            item = correspondence.recognise(row["filename"], pages)
+            _upsert(conn, document_id, item, "pages")
+        from . import correspondence_queue
+
+        correspondence_queue.register(document_id, item, pages)
+    except Exception as exc:  # noqa: BLE001 - logged by type only; a fault here never fails the ingestion worker, the document stays ready
+        log.warning(
+            "correspondence: not recognised after indexing (%s)", type(exc).__name__
+        )
+
+
+_RECHECK: dict = {"running": False, "done": 0, "of": 0}
+_RECHECK_LOCK = __import__("threading").Lock()
+
+
+def recheck_all() -> dict:
+    """Recognise every ready document once more (those uploaded before this check existed): on a background line, one at a time,
+    never twice at once. Returns the progress {"running", "done", "of"}."""
+    import threading
+
+    with _RECHECK_LOCK:
+        if _RECHECK["running"]:
+            return dict(_RECHECK)
+        _RECHECK["running"] = True
+    try:
+        with connect() as conn:
+            ids = [
+                r[0]
+                for r in conn.execute(
+                    "SELECT id FROM documents WHERE status IN ('ready','no_searchable_content') ORDER BY id"
+                )
+            ]
+    except Exception:  # noqa: BLE001 - released for the next try, then raised to the caller
+        _RECHECK["running"] = False
+        raise
+    _RECHECK.update(running=True, done=0, of=len(ids))
+
+    def run() -> None:
+        try:
+            for doc in ids:
+                on_indexed(doc)
+                _RECHECK["done"] += 1
+        finally:
+            _RECHECK["running"] = False
+
+    threading.Thread(target=run, name="correspondence-recheck", daemon=True).start()
+    return dict(_RECHECK)
+
+
+def recheck_progress() -> dict:
+    return dict(_RECHECK)
