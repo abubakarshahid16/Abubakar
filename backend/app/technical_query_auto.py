@@ -76,7 +76,8 @@ def _held_out(item: dict[str, Any] | None = None) -> frozenset[str]:
     from .db import connect
 
     conn = connect()
-    own = correspondence_store.own_answer_ids(conn, (item or {}).get("ref_key"))
+    item = item or {}
+    own = correspondence_store.own_answer_ids(conn, item.get("ref_key"), item.get("ref_type"), item.get("ref_number"))
     return correspondence_store.held_out_ids(conn) | own
 
 

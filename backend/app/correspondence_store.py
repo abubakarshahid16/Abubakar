@@ -71,29 +71,51 @@ POLICIES = ("normal", "operational", "strict")
 
 
 def policy() -> str:
-    said = (
-        str(getattr(settings, "search_holdout_policy", "normal") or "normal")
-        .strip()
-        .lower()
-    )
+    raw = getattr(settings, "search_holdout_policy", "") or ""
+    said = str(raw).strip().lower() or "normal"  # blank reads as the default
     return said if said in POLICIES else "strict"
 
 
-def own_answer_ids(conn: sqlite3.Connection, reference: str | None) -> frozenset[str]:
-    """In a benchmark (operational or strict), the documents that carry the tested query's OWN number: never shown to the draft of that
-    query (an approved answer and its copies, a combined file's part by its own number). Normal use: nothing is taken out."""
-    if policy() == "normal" or not reference:
+def own_answer_ids(
+    conn: sqlite3.Connection,
+    reference: str | None,
+    kind: str | None = None,
+    number: str | None = None,
+) -> frozenset[str]:
+    """In a benchmark (operational or strict), the documents that may hold the tested query's OWN answer: those carrying its number in
+    any state but "unanswered" (a reply, a signed copy, a scan not read yet: fails closed; its own unanswered question form stays usable).
+    Matched by its full number AND by its bare type and running number under ANY prefix (wider, fails closed). Normal use: nothing."""
+    if policy() == "normal":
         return frozenset()
+    bare = (
+        f"{str(kind).upper()}-{int(number)}"
+        if kind and str(number or "").isdigit()
+        else None
+    )
+    parts: list[str] = []
+    args: list[str] = []
+    if reference:
+        parts.append(
+            "reference = ? OR instr(' ' || COALESCE(numbers, '') || ' ', ' ' || ? || ' ') > 0"
+        )
+        args += [reference, reference]
+    if bare:  # a reply filed as "CFC-00003 ..." or under another prefix
+        parts.append(
+            "(kind = ? AND number = ?) OR instr(' ' || COALESCE(numbers, '') || ' ', ' ' || ? || ' ') > 0"
+        )
+        args += [str(kind).upper(), str(int(str(number))), bare]
+    if not parts:
+        return frozenset()
+    where = " OR ".join(f"({p})" for p in parts)
     try:
         rows = conn.execute(
-            "SELECT document_id FROM correspondence_items WHERE reference = ?"
-            " OR instr(' ' || COALESCE(numbers, '') || ' ', ' ' || ? || ' ') > 0",
-            (reference, reference),
+            f"SELECT document_id FROM correspondence_items WHERE ({where}) AND state <> 'unanswered'",
+            args,
         ).fetchall()
     except sqlite3.OperationalError:  # no correspondence table yet (or an older one without `numbers`): by the identity alone
         try:
             rows = conn.execute(
-                "SELECT document_id FROM correspondence_items WHERE reference = ?",
+                "SELECT document_id FROM correspondence_items WHERE reference = ? AND state <> 'unanswered'",
                 (reference,),
             ).fetchall()
         except sqlite3.OperationalError:
@@ -147,13 +169,16 @@ def hold_out(references: list[str], reason: str, user_id: str | None) -> dict:
     return {"added": added, "refused": refused}
 
 
-def holdout_summary() -> list[dict]:
+def holdout_summary() -> (
+    list[dict]
+):  # each row also says which policy applies now ("normal": nothing is held out of search)
     """Each held-out reference with how many documents it holds out (ids are not listed: a held-out document is out of every list)."""
     with connect() as conn:
         ensure(conn)
         rows = conn.execute(
-            "SELECT h.reference, h.reason, h.added_at, COUNT(c.document_id) AS documents FROM search_holdout h "
-            "LEFT JOIN correspondence_items c ON c.reference = h.reference GROUP BY h.reference ORDER BY h.reference"
+            "SELECT h.reference, h.reason, h.added_at, COUNT(c.document_id) AS documents, ? AS policy FROM search_holdout h "
+            "LEFT JOIN correspondence_items c ON c.reference = h.reference GROUP BY h.reference ORDER BY h.reference",
+            (policy(),),
         ).fetchall()
     return [dict(r) for r in rows]
 

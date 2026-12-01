@@ -1535,7 +1535,9 @@ def prepare_evidence(
 
     with connect() as conn:
         attachment_documents = query_attachment_document_ids(conn)
-        own_answer = correspondence_store.own_answer_ids(conn, current.get("ref_key"))  # a benchmark: never the tested answer
+        own_answer = correspondence_store.own_answer_ids(  # a benchmark: never the tested answer
+            conn, current.get("ref_key"), current.get("ref_type"), current.get("ref_number")
+        )
     allowed = frozenset(allowed_document_ids) - attachment_documents - own_answer
     cut = question[:MAX_PROPOSED_QUESTION]
     # the form's own citations (its reference lines: part and clause) are looked up first (owner's fault 4)
