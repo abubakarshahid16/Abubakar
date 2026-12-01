@@ -20,7 +20,11 @@ review, as before).
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 from datetime import UTC, datetime
+
+log = logging.getLogger(__name__)
 
 TABLE = "document_parts"
 FILE, LOCAL_OCR, CLAUDE_MCP, CLAUDE_API = (
@@ -90,7 +94,7 @@ def of(conn, document_id: str, file_sha256: str | None = None) -> list[dict]:
             " WHERE document_id = ? ORDER BY COALESCE(page_no, 1000000), kind, part_no",
             (document_id,),
         ).fetchall()
-    except Exception as exc:
+    except sqlite3.Error as exc:  # only "the table was never made" is nothing stored
         if "no such table" in str(exc):
             return []
         raise
@@ -154,7 +158,8 @@ def folded(
             create_table(
                 conn
             )  # an older store gets its index mark before it is written
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - the index is never stopped by this store; the pages go in as they are
+        log.info("document parts: not folded into the index (%s)", type(exc).__name__)
         return pages
     if not parts or not pages:
         return pages
@@ -192,7 +197,7 @@ def request_index(conn, document_id: str) -> bool:
             f"SELECT 1 FROM {TABLE} WHERE document_id = ? AND state = ? AND indexed = 0 LIMIT 1",
             (document_id, READ),
         ).fetchone()
-    except Exception as exc:
+    except sqlite3.Error as exc:  # only "the table was never made" is nothing stored
         if "no such table" in str(exc):
             return False
         raise
