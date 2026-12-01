@@ -11,8 +11,7 @@
  * rule count per book and the books not picked, the covered / not covered list of the second look, and the two note buttons.
  */
 import { plainAi } from "../how/howData";
-import { ReadingEvidence } from "./ReadingEvidence";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import type { GeneralCall, GeneralCompleteness, GeneralLine, GeneralReview } from "../../../api/generalReview";
 import { Fold, LinkButton, RowButton, SelectField, ShowMore, StatusChip, Table, TextField, Tile, Tiles } from "../../kit/Kit";
@@ -183,6 +182,9 @@ function Fact({ label, value }: { label: string; value: string | number | null |
 }
 
 /** Its content is made only once the fold it sits in was opened (nothing is fetched for a fold nobody opens). */
+/** The evidence viewer is fetched only when its fold is opened: it is not part of the page's first load. */
+const ReadingEvidence = lazy(() => import("./ReadingEvidence").then((m) => ({ default: m.ReadingEvidence })));
+
 function Opened({ children }: { children: () => ReactNode }) {
   const [open, setOpen] = useState(false);
   const here = useRef<HTMLDivElement>(null);
@@ -278,7 +280,7 @@ function PanelRead({ review }: { review: GeneralReview }) {
       </Part>
       <Part title="The proof">
         <p>Every comment names its page. Open the page from the comment to compare it with the paper.</p>
-        <Fold title="See how each page was read" testId="general-reading-evidence"><Opened>{() => <ReadingEvidence documentId={review.paper_document_id} />}</Opened></Fold>
+        <Fold title="See how each page was read" testId="general-reading-evidence"><Opened>{() => <Suspense fallback={<p>Loading how the paper was read…</p>}><ReadingEvidence documentId={review.paper_document_id} /></Suspense>}</Opened></Fold>
       </Part>
     </>
   );
