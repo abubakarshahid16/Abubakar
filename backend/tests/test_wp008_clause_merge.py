@@ -1,76 +1,246 @@
-"""Milestone 2, duplicate comments (measured on the stored scored sheets, 2 Dec 2026: the largest duplicate kind is a Question and an AI
-opinion raised about the same clause and quoted place, kept apart because every merge key holds the shown label). A newer review merges
-them into one lossless comment; a compared Fail never joins; two different values or quotes never join; older reviews keep their
-grouping. Invented values only."""
+# ruff: noqa: F811 - the fixtures are imported by name and taken as arguments
+"""Milestone 2, duplicate comments, under the owner's direction of 2 Dec 2026: the same book, clause and page do NOT by themselves make
+two findings one. A Question and an AI opinion join only when they raise the SAME issue: one checklist item, one field, one quoted
+place, the same compare kind, the judge's same numbers and the same tags, values, units and asked action. Every other pair, every
+Not met / Fail and anything code compared stays its own comment. The merged comment, its card and the contractor copy carry the
+lead finding's words AND the other line's own ask. Only a run that recorded the marker when it started is merged (never by a date);
+a signed run rebuilds the identical sheet. Invented values only."""
 
 from __future__ import annotations
 
-from app import aim_review_merge as M
-from app import aim_review_view as V
-from tests.test_g_asks import point
+import io
 
+import pytest
+from openpyxl import load_workbook
+
+from app import aim_review_card as K
+from app import aim_review_merge as M
+from app import aim_review_signed_groups, aim_review_store, aim_review_view, db
+from tests.test_aim_sheet_rule import BOOK, PAPER, _doc, _line, make_run
+from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
+from tests.test_g_asks import point
+from tests.test_g_signoff import CODE, client
+
+V = aim_review_view
 QUOTE = "Invented design pressure : 19 bar per the invented table"
+OPINION = "The invented design pressure of 19 bar is above the invented limit; please confirm the basis."
+QUESTION = "Please confirm the invented design pressure of 19 bar."
 
 
 def _lines(comments):
     return sorted(c["lines"] for c in comments)
 
 
-def _pair(**kw):
+def _pair(first="AI opinion", **over):
+    """One issue raised twice: an AI opinion and a Question of one item, clause, page, field and quote (`first` takes line 1)."""
+    words = {"AI opinion": OPINION, "Question": QUESTION}
+    second = "Question" if first == "AI opinion" else "AI opinion"
     return [
-        point(1, field="Design pressure", label="AI opinion", standard="ZQ-STD-1", clause="4.2", quote=QUOTE, **kw),
-        point(2, field="Pressure note", label="Question", standard="ZQ-STD-1", clause="4.2", quote=QUOTE),
+        point(1, label=first, item="C7", standard="ZQ-STD-1", clause="4.2", quote=QUOTE, comment=words[first], **over),
+        point(2, label=second, item="C7", standard="ZQ-STD-1", clause="4.2", quote=QUOTE, comment=words[second]),
     ]  # fmt: skip
 
 
-def test_a_question_and_an_ai_opinion_on_one_clause_and_quote_become_one_comment_keeping_both():
-    comments, _ = V.comments_and_confirmations(_pair(), by_clause=True)
+def _merged(points):
+    comments, _ = V.comments_and_confirmations(points, by_clause=True)
+    K.add(comments, [], points)
+    return comments
+
+
+@pytest.mark.parametrize("first", ["AI opinion", "Question"])
+def test_one_issue_raised_twice_is_one_comment_and_its_ask_keeps_both(first):
+    comments = _merged(_pair(first))
     assert _lines(comments) == [[1, 2]]
-    merged = comments[0]
-    assert merged["shown_label"] == "AI opinion"  # the finding leads
+    c = comments[0]
     assert (
-        "Please confirm Pressure note" in merged["comment"]
-    )  # the Question's own words are kept
+        c["shown_label"] == "AI opinion"
+    )  # the finding leads, whichever line comes first
+    assert c["comment"].startswith(OPINION) and QUESTION in c["comment"]
+    # the card and so the contractor copy carry the lead's words AND the Question's own ask (reviewer's point a)
+    assert c["we_ask"] == f"{OPINION}\n{K.ALSO_ASKED} {QUESTION}"
 
 
-def test_without_the_clause_merge_an_older_review_keeps_its_grouping():
-    comments, _ = V.comments_and_confirmations(_pair())
-    assert _lines(comments) == [[1], [2]]
-    assert not M.clause_merge_for({"created_at": "2026-11-30T10:00:00Z"})
-    assert M.clause_merge_for({"created_at": "2026-12-02T08:00:00Z"})
+def test_the_same_ask_said_twice_is_said_once():
+    pts = _pair()
+    pts[1]["comment"] = OPINION
+    assert _merged(pts)[0]["we_ask"] == OPINION
 
 
-def test_a_compared_fail_or_a_different_quote_or_value_never_joins():
-    fail = [point(1, label="Not met", standard="ZQ-STD-1", clause="4.2", quote=QUOTE, field="Design pressure"),
-            point(2, label="Question", standard="ZQ-STD-1", clause="4.2", quote=QUOTE, field="Pressure note")]  # fmt: skip
-    assert _lines(V.comments_and_confirmations(fail, by_clause=True)[0]) == [[1], [2]]
-    other_quote = _pair()
-    other_quote[1]["quote"] = "Invented design pressure : 21 bar per the invented table"
-    assert _lines(V.comments_and_confirmations(other_quote, by_clause=True)[0]) == [
+def _apart(points) -> bool:
+    return _lines(V.comments_and_confirmations(points, by_clause=True)[0]) == [[1], [2]]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"item_id": "C8"},  # another requirement (reviewer's point b)
+        {"compare_kind": "two paper values"},  # another compare kind (reviewer's point b)
+        {"field": "Invented hydrotest pressure"},  # another observation
+        {"comment": "Please confirm the invented design pressure of 19 bar for P-4410B."},  # another equipment tag
+        {"comment": "Please confirm the invented design pressure of 21 bar."},  # another value
+        {"comment": "Please confirm the invented design pressure of 19 psi."},  # another unit
+        {"comment": "Please revise the invented design pressure of 19 bar."},  # another action asked of the contractor
+        {"page": 9},
+        {"clause": "4.3"},
+        {"quote": "Invented design pressure : 21 bar per the invented table"},
+        {"label": "Not met", "shown_label": "Fail, compared by code"},  # a verified numerical failure
+        {"compare_result": "fail"},  # code compared it: its own comment
+        {"numbers": {"paper_value": "19", "paper_unit": "bar", "operator": "<=", "rule_value": "25", "rule_unit": "bar"}},
+    ],
+)  # fmt: skip
+def test_a_different_issue_never_joins(change):
+    pts = _pair()
+    pts[1].update(change)
+    assert _apart(pts)
+
+
+def test_two_lines_naming_the_same_tag_value_unit_and_action_join():
+    pts = _pair()
+    for p in pts:
+        p["comment"] = p["comment"].replace("19 bar", "19 bar for P-4410A")
+    assert _lines(V.comments_and_confirmations(pts, by_clause=True)[0]) == [[1, 2]]
+
+
+def test_only_the_marker_a_run_recorded_at_its_start_merges_never_a_date():
+    assert _apart(_pair()) is False
+    assert _lines(V.comments_and_confirmations(_pair())[0]) == [[1], [2]]
+    assert not M.clause_merge_for({"created_at": "2027-06-01T08:00:00Z"})
+    assert not M.clause_merge_for(
+        {"created_at": "2027-06-01T08:00:00Z", "grouping_version": None}
+    )
+    assert M.clause_merge_for(
+        {"created_at": "2026-11-01T08:00:00Z", "grouping_version": M.SAME_ISSUE}
+    )
+
+
+def test_a_new_run_records_the_marker_when_it_starts(temp_db):
+    with db.connect() as conn:
+        aim_review_store.start_run(
+            conn, "run-invented-new", PAPER, "2026-12-02T08:00:00Z"
+        )
+        run = aim_review_store.run(conn, "run-invented-new")
+    assert run["grouping_version"] == M.SAME_ISSUE and M.clause_merge_for(run)
+
+
+# ---- a stored run: the page, the file, completeness and the signed rebuild -------------------------------------------------------
+
+MARKED, OLD = "run-invented-marked", "run-invented-old"
+BASE = f"/api/reviews/papers/{PAPER}/general"
+
+
+def _stored_pair():
+    over = {
+        "item_id": "C07",
+        "page": 4,
+        "quote": QUOTE,
+        "quote_unverified": None,
+        "standard": "ZQ-STD-1",
+        "clause": "4.2",
+        "field": "Invented design pressure",
+    }
+    return [
+        _line(1, "Question", "Question", comment=QUESTION, ask="concern", **over),
+        _line(2, "AI opinion", "AI opinion", comment=OPINION, **over),
+        _line(3, "Question", "Question", comment="Please state the invented corrosion allowance.", ask="open"),
+    ]  # fmt: skip
+
+
+@pytest.fixture
+def stored(temp_db):
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run(MARKED, _stored_pair())
+    make_run(
+        OLD, _stored_pair(), created="2026-12-05T10:00:00Z"
+    )  # made after any date, but with no marker
+    with db.connect() as conn:
+        conn.execute(
+            f"UPDATE {aim_review_store.RUNS} SET grouping_version = ? WHERE run_id = ?",
+            (M.SAME_ISSUE, MARKED),
+        )
+    return client(PAPER, BOOK)
+
+
+def _page(c, run):
+    r = c.get(f"{BASE}?run_id={run}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _shown(page):
+    return [
+        (c["lines"], c["shown_label"], c["comment"], c["we_ask"])
+        for c in page["comments"]
+    ]
+
+
+def _rows(c, run, copy=None):
+    r = c.get(
+        f"{BASE}/sheet", params={"run_id": run, **({"copy": copy} if copy else {})}
+    )
+    assert r.status_code == 200, r.text
+    return r.content, {ws.title: [list(row) for row in ws.iter_rows(values_only=True)] for ws in load_workbook(io.BytesIO(r.content))}  # fmt: skip
+
+
+def test_a_marked_run_merges_and_page_database_and_file_agree(stored):
+    page = _page(stored, MARKED)
+    assert [cm["lines"] for cm in page["comments"]] == [[1, 2], [3]]
+    assert (
+        page["completeness"]["ok"] is True
+    )  # page = database = rows: every line in exactly one comment
+    old = _page(stored, OLD)
+    assert [cm["lines"] for cm in old["comments"]] == [
         [1],
         [2],
-    ]
-    values = _pair(
-        numbers={
-            "paper_value": "19",
-            "paper_unit": "bar",
-            "rule_value": "20",
-            "rule_unit": "bar",
-        }
-    )
-    values[1]["numbers"] = {
-        "paper_value": "19",
-        "paper_unit": "bar",
-        "rule_value": "25",
-        "rule_unit": "bar",
-    }
-    assert _lines(V.comments_and_confirmations(values, by_clause=True)[0]) == [[1], [2]]
+        [3],
+    ]  # a run without the marker: exactly as before
 
 
-def test_another_page_or_another_clause_never_joins():
-    pts = _pair()
-    pts[1]["page"] = 9
-    assert _lines(V.comments_and_confirmations(pts, by_clause=True)[0]) == [[1], [2]]
-    pts = _pair()
-    pts[1]["clause"] = "4.3"
-    assert _lines(V.comments_and_confirmations(pts, by_clause=True)[0]) == [[1], [2]]
+def _sign(c, run):
+    assert c.post(f"{BASE}/accept-rest", json={"run_id": run}).status_code == 200
+    r = c.post(f"{BASE}/signoff", json={"run_id": run, "review_code": CODE})
+    assert r.status_code == 200, r.text
+
+
+def _split_everything(monkeypatch):
+    """A later update that groups nothing: every sent line its own comment."""
+    real = V.comments_and_confirmations
+
+    def split(points, **kw):
+        comments, confirmations = real(points, **kw)
+        by_n = {p["n"]: p for p in points}
+        return [{**by_n[n], "lines": [n], "pages": [by_n[n]["page"]]} for c in comments for n in c["lines"]], confirmations  # fmt: skip
+
+    monkeypatch.setattr(V, "comments_and_confirmations", split)
+
+
+@pytest.mark.parametrize("run", [MARKED, OLD])
+def test_a_signed_run_rebuilds_the_identical_sheet_with_its_label(
+    stored, monkeypatch, run
+):
+    before = _shown(_page(stored, run))
+    _sign(stored, run)
+    signed = _page(stored, run)
+    assert (
+        _shown(signed) == before
+    )  # the lead, the label and the words it was signed with
+    team = _rows(stored, run)[1]["Comments"]
+    issued = _rows(stored, run, "contractor")[0]
+    _split_everything(
+        monkeypatch
+    )  # a later update regroups: the signed run keeps its sheet
+    assert _shown(_page(stored, run)) == before
+    assert _rows(stored, run)[1]["Comments"] == team
+    assert (
+        _rows(stored, run, "contractor")[0] == issued
+    )  # the contractor copy, byte for byte
+
+
+def test_without_a_sign_off_a_marked_run_is_grouped_exactly_as_the_view(stored):
+    with db.connect() as conn:
+        run = aim_review_store.run(conn, MARKED)
+        rows = aim_review_store.lines(conn, MARKED)
+        points = [V.line_view(r, i, False) for i, r in enumerate(rows, 1)]
+        assert aim_review_signed_groups.groups(
+            conn, run, points
+        ) == V.comments_and_confirmations(points, by_clause=True)

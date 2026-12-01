@@ -1,5 +1,6 @@
-"""The two merge passes of a general review's comments that run after the checklist-item and finding merges (`aim_review_view`): the same
-PLACE (one field on the same page) sent under several rules, and the editor's (S5) GROUPS. Both are lossless (`_same_point`: every rule's
+"""The merge passes of a general review's comments that run after the checklist-item and finding merges (`aim_review_view`): the same
+PLACE (one field on the same page) sent under several rules, the editor's (S5) GROUPS, and (only in a run that recorded the marker
+`SAME_ISSUE` when it started) a Question and an AI opinion raising the SAME ISSUE. All are lossless (`_same_point`: every rule's
 own words, every page, every quote), per kind (a Not met / Fail never joins a Question, nor two compare kinds), and NO CHAIN (a comment
 whose lines sit in different places or groups stays as it is). Pure code on the points of a run: no model, no call."""
 
@@ -74,6 +75,7 @@ def _merge(
     by_n: dict,
     key: Callable[[dict], tuple | None],
     order: Callable[[list], list],
+    compose: Callable[[list], dict] | None = None,
 ) -> list[dict]:
     from . import aim_review_view as V
 
@@ -90,7 +92,9 @@ def _merge(
             out.append(cs[0])
             continue
         members = order([by_n[n] for c in cs for n in c["lines"]])
-        out.append(V._same_point(members, keep_order=True))
+        out.append(
+            compose(members) if compose else V._same_point(members, keep_order=True)
+        )
     return sorted(out, key=lambda g: g["n"])
 
 
@@ -109,49 +113,83 @@ def same_group(comments: list[dict], by_n: dict) -> list[dict]:
     return _merge(comments, by_n, group_key, lead_first)
 
 
-# ---- the same CLAUSE on the same page with the same quoted words (Milestone 2, 2 Dec 2026) -------------------------------------------
+# ---- the SAME ISSUE raised twice at one clause, page and quoted place (Milestone 2; owner direction, 2 Dec 2026) ----------------------
 
-#: Reviews CREATED from this moment (UTC, the store's own clock) get the clause merge; older reviews keep the grouping they were read
-#: and signed with (the owner's rule: old reviews unchanged).
-CLAUSE_MERGE_FROM = "2026-12-02T00:00:00"
-#: Only these may join: a Question and an AI opinion about one clause and one quoted place are one point for the contractor. A Not met
-#: or a Fail (a compared number) always stays its own comment.
+#: The grouping a review records WHEN IT STARTS (`aim_review_store.start_run`, column `grouping_version`). Only a run that carries this
+#: marker gets the same-issue merge; a run without it (every run made before) is grouped exactly as before, and so is its signed sheet.
+SAME_ISSUE = "same-issue-1"
+#: Only these may join: a Question and an AI opinion. A Not met, a Fail and anything code compared (a verified number) stay their own.
 _CLAUSE_LABELS = ("Question", "AI opinion")
+_COMPARED = ("pass", "fail")
+#: The words that join the other lines' own words to the lead finding in the merged comment.
+ALSO_RAISED = "Also raised about the same clause, page and quoted words"
+#: An equipment tag ("PSV-901A", "99-HX-9001"), a number with the word after it, and the action a line asks of the contractor.
+_TAG = re.compile(r"\b(?:\d{1,3}-)?[A-Z]{1,5}-?\d{2,6}[A-Z]?\b")
+_NUMBER = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)?)\s*([^\s\d.,;:()]{1,12})?")
+_ACTIONS = (
+    ("inform", r"confirm|verify|clarify|state|indicate|specify|provide|submit|advise|explain|justify|show|identify|demonstrate"),
+    ("change", r"revise|correct|change|update|amend|increase|reduce|replace|modify|add|remove|delete|align|select|upgrade"),
+)  # fmt: skip
 
 
 def clause_merge_for(run: dict | None) -> bool:
-    return str((run or {}).get("created_at") or "") >= CLAUSE_MERGE_FROM
+    """Does this run get the same-issue merge? Only by the marker it recorded when it started, never by a date."""
+    return str((run or {}).get("grouping_version") or "") == SAME_ISSUE
 
 
-def clause_key(p: dict) -> tuple | None:
-    """The CLAUSE a sent Question or AI opinion speaks about, at one page with one verified, specific quote, and the judge's two numbers
-    when it has them (two different values never join); None for anything else, and for a Not met or a Fail."""
+def substance(p: dict) -> tuple[frozenset, frozenset, frozenset, frozenset]:
+    """What a line says beyond its place, from its field and its own words (the book's name and clause taken out): the equipment tags,
+    the numbers, the units and the actions it asks. Two lines join only when all four are the same."""
+    from . import claims
+
+    text = f"{p.get('field') or ''} {p.get('comment') or ''}"
+    for name in (p.get("standard"), p.get("clause")):
+        text = text.replace(str(name), " ") if name else text
+    values, units = set(), set()
+    for m in _NUMBER.finditer(text):
+        values.add(m.group(1).replace(",", "."))
+        word = (m.group(2) or "").strip()
+        if word and claims.is_unit(word):
+            units.add(word.lower())
+    low = text.lower()
+    acts = {k for k, rx in _ACTIONS if re.search(rf"\b(?:{rx})\w*", low)}
+    return (
+        frozenset(_TAG.findall(text)),
+        frozenset(values),
+        frozenset(units),
+        frozenset(acts),
+    )
+
+
+def issue_key(p: dict) -> tuple | None:
+    """The ISSUE a sent Question or AI opinion raises: one checklist item (the requirement), one clause of one book, one page, one
+    verified specific quote, one field, the same compare kind, the judge's same numbers and the same `substance` (tags, values, units,
+    actions). None for any other label, a Not met, a Fail, a line code compared, or a line missing any of these."""
     from . import aim_review_view as V
 
-    if p.get("label") == "Not met" or p.get("shown_label") not in _CLAUSE_LABELS:
+    if (
+        p.get("label") == "Not met"
+        or p.get("shown_label") not in _CLAUSE_LABELS
+        or p.get("compare_result") in _COMPARED
+    ):
         return None
     standard, clause = V._field_key(p.get("standard")), V._field_key(p.get("clause"))
     quote = "" if p.get("quote_unverified") else V._field_key(p.get("quote"))
-    page = p.get("page")
+    page, item = p.get("page"), str(p.get("item_id") or "")
     if not (
-        standard and clause and quote and isinstance(page, int) and V._specific(quote)
+        standard
+        and clause
+        and quote
+        and item
+        and isinstance(page, int)
+        and V._specific(quote)
     ):
-        return None
+        return None  # fmt: skip
     nums = p.get("numbers") if isinstance(p.get("numbers"), dict) else {}
-    values = tuple(
-        str(nums.get(x) or "").strip().lower()
-        for x in ("paper_value", "paper_unit", "rule_value", "rule_unit")
-    )
-    return (
-        "clause",
-        standard,
-        clause,
-        page,
-        quote,
-        values,
-        V._provisional_kind(p.get("code_note")),
-        V.editor_group(p),
-    )
+    values = tuple(str(nums.get(x) or "").strip().lower()
+                   for x in ("paper_value", "paper_unit", "operator", "rule_value", "rule_unit"))  # fmt: skip
+    return ("issue", item, standard, clause, page, quote, V._field_key(p.get("field")), p.get("compare_kind") or "", values,
+            V._provisional_kind(p.get("code_note")), V.editor_group(p), substance(p))  # fmt: skip
 
 
 def _opinion_first(members: list[dict]) -> list[dict]:
@@ -161,15 +199,30 @@ def _opinion_first(members: list[dict]) -> list[dict]:
     )
 
 
-def same_clause(comments: list[dict], by_n: dict) -> list[dict]:
-    """A Question and an AI opinion (or several of each) raised about the SAME clause, page and quoted words become one comment that
-    keeps every line's own words (`_same_point`); lossless and no chain, like the passes above."""
-    return _merge(comments, by_n, clause_key, _opinion_first)
+def joined(members: list[dict]) -> dict:
+    """ONE comment for the lines of one issue, LOSSLESS (`_same_point`): the lead finding's words, then every other line's field, page,
+    rule, own words and quote. `joined_lead` names the lead line, so the card (`aim_review_card.card`) and the contractor copy carry the
+    lead's words AND each other line's own ask. The same for any order the members come in."""
+    from . import aim_review_view as V
+
+    ordered = _opinion_first(members)
+    lead, others = ordered[0], ordered[1:]
+    out = V._same_point(ordered, keep_order=True)
+    out["comment"] = f"{lead['comment']}\n{ALSO_RAISED}: " + "; ".join(
+        V._member(m) for m in others
+    )
+    out["joined_lead"] = lead["n"]
+    return out
+
+
+def same_issue(comments: list[dict], by_n: dict) -> list[dict]:
+    """A Question and an AI opinion raising the SAME issue (`issue_key`) become one comment (`joined`); no chain, like the passes above."""
+    return _merge(comments, by_n, issue_key, _opinion_first, joined)
 
 
 def after_finding(
     comments: list[dict], by_n: dict, by_clause: bool = False
 ) -> list[dict]:
-    """The passes after the finding merge, in order: the same place, the editor's groups, then (a newer run) the same clause."""
+    """The passes after the finding merge, in order: the same place, the editor's groups, then (a run with the marker) the same issue."""
     merged = same_group(same_place(comments, by_n), by_n)
-    return same_clause(merged, by_n) if by_clause else merged
+    return same_issue(merged, by_n) if by_clause else merged
