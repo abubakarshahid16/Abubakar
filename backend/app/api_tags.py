@@ -32,7 +32,7 @@ AREAS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("standards", "Standards library: upload, requirements, clause checks, readiness",
      ("/api/standards",)),
     ("documents", "Documents: upload, pages, classification, document kinds",
-     ("/api/documents", "/api/document-kinds", "/api/classification")),
+     ("/api/documents", "/api/document-kinds", "/api/classification", "/api/document-parts")),
     ("chat", "Chat: conversations, answers, search, models",
      ("/api/conversations", "/api/chat", "/api/answer", "/api/search")),
     ("analysis", "Analysis Hub: summaries, gaps, recommendations, reports, market search",
