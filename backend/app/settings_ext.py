@@ -723,6 +723,13 @@ class SettingsExt(BaseModel):
     #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
     #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
     technical_query_pictures_enabled: bool = True
+    #: How a technical query's reply is packed when the connected Claude app writes it (USD 0, no cost ceiling needed): up to this many
+    #: of the engineer's kept passages, each up to this many characters, inside this token guard. The Claude API keeps its own
+    #: `claude_context_*` ceiling. Measured need (blind CFC benchmark, 1 Dec 2026): 12 to 37 kept sources per query, 5 were sent.
+    #: Env: CLAUDE_APP_CONTEXT_PASSAGES / _CHARS / _TOKENS.
+    claude_app_context_passages: int = 30
+    claude_app_context_chars: int = 4000
+    claude_app_context_tokens: int = 60000
     #: Seconds a feature's request (not a review step) waits for the connected Claude app (at most 900, `claude_host.MAX_TIMEOUT`).
     #: Env: CLAUDE_HOST_TASK_TIMEOUT_SECONDS.
     claude_host_task_timeout_seconds: int = 300

@@ -73,7 +73,9 @@ SYSTEM_PROMPT_VERIFIED = SYSTEM_PROMPT.replace(
     "- Cite every factual claim as [S1], [S2] matching the source numbers given.",
     '- Cite every factual claim as [S1 "exact words"], where the words (5 to 20) are\n'
     "  copied character for character from that source. A claim you cannot quote,\n"
-    "  leave out.")
+    "  leave out. Write each claim as your own full sentence BEFORE its citation: the\n"
+    "  quoted words are checked and then hidden from the reader, so a point made only\n"
+    "  of a quote reads as an empty marker.")
 
 INSUFFICIENT = "INSUFFICIENT EVIDENCE"
 
@@ -1639,6 +1641,13 @@ def context_budget_for_lane() -> dict:
     before it leaves (see config for the stated cost of the defaults).
     """
     if claude_lane():
+        from .claude_host import HostProvider
+
+        if _QUERY_REPLY.get() and isinstance(chat_model.provider(_PREFERENCE.get()), HostProvider):
+            # a query reply by the connected Claude app: the engineer's kept passages, not a paid call's ceiling
+            return {"lane": "claude", "passages": settings.claude_app_context_passages,
+                    "chars": settings.claude_app_context_chars, "tokens": settings.claude_app_context_tokens,
+                    "system": _fit(SYSTEM_PROMPT_VERIFIED)}  # fmt: skip
         return {"lane": "claude", "passages": settings.claude_context_passages,
                 "chars": settings.claude_context_chars,
                 "tokens": settings.claude_context_tokens,
@@ -1793,7 +1802,11 @@ def answer(
     """
     from . import answerability
     if limit is None:
-        limit = gate_candidates()
+        from . import verified_passages
+
+        # a draft from the engineer's kept passages: every one reaches the packing step, which applies the lane's own budget
+        given = verified_passages._GIVEN.get()
+        limit = max(gate_candidates(), len(given)) if given else gate_candidates()
     token = _PREFERENCE.set(model)
     try:
         result = _answer(question, tier, document_id, limit,
@@ -2136,7 +2149,11 @@ def _answer_from_documents(
     model_hits, model_gate = hits, gate_index
     if choice is not None and choice["mode"] == "matched":
         model_hits, model_gate = _holding_first(gate_question, hits, choice), 0
-    decimal_lookup = bool(re.search(r"(?<![\w.])\d+\.\d+(?![\w.])", question))
+    # a chat lookup of one decimal value (a table row) needs one page; a reply drafted from the engineer's KEPT passages is not a lookup:
+    # its clause numbers ("7.1") cut it to 1-2 of its sources (blind CFC benchmark, 1 Dec 2026: 2 of 17 kept passages reached the model)
+    from . import verified_passages
+
+    decimal_lookup = bool(re.search(r"(?<![\w.])\d+\.\d+(?![\w.])", question)) and not verified_passages.active()
     # PER PROVIDER: the local 4B model and Claude were packed identically.
     budget = context_budget_for_lane()
     passage_limit = max(1, min(limit, budget["passages"]))
@@ -2268,7 +2285,20 @@ def _answer_from_documents(
     verification = claims = None
     claims_removed = 0
     if claude_lane():
-        text, verification, claims, claims_removed = verify_claims(text, passages, question=question)
+        dropped_points: list[dict] = []
+        text, verification, claims, claims_removed = verify_claims(text, passages, question=question, dropped=dropped_points)
+        if verification["total"] and not verification["verified"] and _QUERY_REPLY.get():
+            # ONE bounded correction of a query reply, told which quotes failed; the same unchanged check decides (answer_correction)
+            from .answer_correction import correction_prompt
+
+            again = correction_prompt(prompt, dropped_points)
+            if again is not None:
+                with claude_approved.carrying(p.get("document_id") for p in passages):
+                    second = _call_model(again)
+                checked = verify_claims((second.get("response") or "").strip(), passages, question=question)
+                if checked[1]["verified"]:
+                    raw = second
+                    text, verification, claims, claims_removed = checked
         if verification["total"] and not verification["verified"]:
             return {
                 **base,

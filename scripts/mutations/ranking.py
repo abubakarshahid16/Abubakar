@@ -27,8 +27,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1286", phase=_PHASE,
         description="R5: the answer's default depth is a literal 3, not answer_top_k",
         path=APP / "answer.py",
-        anchor="    if limit is None:\n        limit = gate_candidates()\n    token = _PREFERENCE.set(model)\n",
-        replacement="    if limit is None:\n        limit = 3\n    token = _PREFERENCE.set(model)\n",
+        anchor="        limit = max(gate_candidates(), len(given)) if given else gate_candidates()\n",
+        replacement="        limit = max(gate_candidates(), len(given)) if given else 3\n",
         target=_T, keyword="default_depth_is_the_configured_top_k",
     ),
     Mutation(
@@ -135,8 +135,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1299", phase=_PHASE,
         description="R12: the Claude lane is packed like the local 4B model again",
         path=APP / "answer.py",
-        anchor='    if claude_lane():\n        return {"lane": "claude",',
-        replacement='    if False:\n        return {"lane": "claude",',
+        anchor='    if claude_lane():\n        from .claude_host import HostProvider\n',
+        replacement='    if False:\n        from .claude_host import HostProvider\n',
         target=_T, keyword="packed_by_its_own_budget",
     ),
     # ---- 7. reranker threads ----------------------------------------------

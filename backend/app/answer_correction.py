@@ -1,0 +1,31 @@
+"""ONE BOUNDED, EVIDENCE-BASED CORRECTION of a Claude query reply whose quotes failed the page check (owner's planner correction, 1 Dec
+2026, item 6: "a bounded evidence-based correction attempt when an answer fails verification. Do not weaken the quote check or
+fabricate evidence").
+
+When EVERY point of a Claude-lane query reply was removed by `answer.verify_claims` (its quoted words were not on the page it cited),
+the model is asked once more, with the same sources, told exactly which quotes were not found and why, and reminded of the rule. The new
+reply goes through the SAME unchanged check; it is used only if at least one of its points is verified, else the first refusal stands.
+Nothing is copied into the reply by code, no quote is relaxed, and the sources are the same ones the engineer kept.
+"""
+
+from __future__ import annotations
+
+MAX_LISTED = 8
+CORRECTION = (
+    "\n\nCORRECTION NEEDED. Your previous reply was rejected: the quoted words of these points were not found on the page of the source "
+    "they cite:\n{failed}\n"
+    "Write the reply again from the SAME numbered sources. Rules: write each point as your own sentence, then cite it as "
+    '[S1 "exact words"] where the 5 to 20 words are copied character for character from that source (no paraphrase inside the quote '
+    "marks, no words from the question or from the contractor's material). A point no source states: write that the sources do not "
+    "state it, without a citation. Never cite a source for something it does not say."
+)
+
+
+def correction_prompt(prompt: str, dropped: list[dict]) -> str | None:
+    """The first prompt with the correction note, or None when nothing was dropped for a quote (no correction can help then)."""
+    failed = [d for d in dropped if "quote" in str(d.get("why", "")) or "source number" in str(d.get("why", ""))]
+    if not failed:
+        return None
+    listed = "\n".join(f"- {d['text'][:240]} ({d['why']})" for d in failed[:MAX_LISTED])
+    more = f"\n- and {len(failed) - MAX_LISTED} more" if len(failed) > MAX_LISTED else ""
+    return prompt + CORRECTION.format(failed=listed + more)
