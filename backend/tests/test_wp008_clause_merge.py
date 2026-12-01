@@ -272,3 +272,25 @@ def test_a_repeat_that_adds_nothing_joins_and_one_with_a_new_value_stays_apart()
         lead,
         dict(same, text="Provide the noise datasheet for the invented valve body."),
     )  # another ask
+
+
+def test_comments_on_one_field_become_one_card_with_every_sub_point_kept():
+    from app import aim_review_merge as M
+
+    def line(n, field, comment, label="Question", page=1):
+        return {"n": n, "field": field, "comment": comment, "shown_label": label, "label": label, "page": page, "quote": f"q{n}",
+                "standard": f"STD-{n}", "clause": f"{n}.1", "code_note": "", "quote_unverified": False, "ask": "concern"}  # fmt: skip
+
+    by_n = {1: line(1, "Set pressure", "State the set pressure."), 2: line(2, "Set pressure", "Confirm 10 barg.", page=2),
+            3: line(3, "Body material", "State the body material."), 4: line(4, "Set pressure", "Fail by code", "Fail by code")}  # fmt: skip
+    comments = [{"n": n, "lines": [n]} for n in by_n]
+    out = M.same_field(comments, by_n)
+    card = next(c for c in out if c.get("field_card"))
+    assert card["lines"] == [1, 2] and card["field_card"] == 2
+    assert (
+        "State the set pressure." in card["comment"]
+        and "Confirm 10 barg." in card["comment"]
+    )
+    assert "STD-1" in card["comment"] and "STD-2" in card["comment"]  # each rule kept
+    assert sorted(n for c in out for n in c["lines"]) == [1, 2, 3, 4]  # nothing removed
+    assert any(c["lines"] == [4] for c in out)  # a verified Fail keeps its own row

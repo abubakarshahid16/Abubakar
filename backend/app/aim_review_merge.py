@@ -225,7 +225,11 @@ def after_finding(
 ) -> list[dict]:
     """The passes after the finding merge, in order: the same place, the editor's groups, then (a run with the marker) the same issue."""
     merged = same_group(same_place(comments, by_n), by_n)
-    return repeated(same_issue(merged, by_n), by_n) if by_clause else merged
+    return (
+        same_field(repeated(same_issue(merged, by_n), by_n), by_n)
+        if by_clause
+        else merged
+    )
 
 
 # ---- the same POINT raised again (Milestone 2, measured on the scored sheets, 2 Dec 2026) -----------------------------------------
@@ -385,3 +389,65 @@ def joined_repeat(members: list[dict], lead_lines: int) -> dict:
     )
     out["joined_lead"] = lead[0]["n"]
     return out
+
+
+# ---- ONE CARD PER FIELD (owner, 2 Dec 2026: "group comments on the same field or item into one card with sub-points (each rule,
+# value and request kept), instead of separate rows. Nothing removed.") Marked runs only. Comments whose lines ALL speak about ONE
+# field, with one shown label, become one card; each former comment is a numbered sub-point with its own rule, page, words, quote,
+# value and ask. A Fail, a Not met and anything code compared keep their own row (a verified number stands alone).
+
+FIELD_CARD = "points about this field"
+
+
+def _field_card_key(c: dict, by_n: dict) -> tuple | None:
+    """The card a comment belongs to: its LEAD line's field (folded), its shown label and compare kind. None when any of its lines is
+    a Fail, a Not met, code compared or in an editor's group, or the lead has no field."""
+    from . import aim_review_view as V
+
+    lines = [by_n[n] for n in c["lines"]]
+    if any(
+        _key_of(p, ()) is None
+        or p.get("compare_result") in _COMPARED
+        or V.editor_group(p)
+        for p in lines
+    ):
+        return None
+    lead = lead_first(lines)[0]
+    field = V._field_key(lead.get("field"))
+    labels = {(p.get("shown_label"), p.get("compare_kind") or "") for p in lines}
+    return (field, *labels.pop()) if field and len(labels) == 1 else None
+
+
+def field_card(parts: list[list[dict]]) -> dict:
+    """One card for several comments on one field: the first comment's lines lead; every sub-point keeps its own words (lossless)."""
+    from . import aim_review_view as V
+
+    members = [m for part in parts for m in part]
+    out = V._same_point(members, keep_order=True)
+    subs = [
+        f"{i}. " + "; ".join(V._member(m) for m in part)
+        for i, part in enumerate(parts, 1)
+    ]  # each rule, value, ask
+    out["comment"] = f"{len(parts)} {FIELD_CARD}:\n" + "\n".join(subs)
+    out["joined_lead"] = members[0]["n"]
+    out["field_card"] = len(parts)
+    return out
+
+
+def same_field(comments: list[dict], by_n: dict) -> list[dict]:
+    """Comments on one field with one label: one card with a numbered sub-point per comment (`field_card`); others unchanged."""
+    groups: dict[tuple, list[dict]] = {}
+    out = []
+    for c in comments:
+        key = _field_card_key(c, by_n)
+        (groups.setdefault(key, []) if key else out).append(c)
+    for cs in groups.values():
+        if len(cs) == 1:
+            out.append(cs[0])
+            continue
+        parts = [
+            lead_first([by_n[n] for n in c["lines"]])
+            for c in sorted(cs, key=lambda c: c["n"])
+        ]
+        out.append(field_card(parts))
+    return sorted(out, key=lambda g: g["n"])
