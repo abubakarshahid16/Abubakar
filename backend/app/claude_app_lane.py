@@ -19,7 +19,9 @@ _ATTACHMENTS: ContextVar[frozenset[str]] = ContextVar(
 )
 _APP_REQUEST: ContextVar[bool] = ContextVar("claude_app_lane_request", default=False)
 #: The documents ONE agentic chat answer hands to the connected Claude app (`chat_agentic`); consented only inside an app request.
-_CHAT: ContextVar[frozenset[str]] = ContextVar("claude_app_lane_chat", default=frozenset())
+_CHAT: ContextVar[frozenset[str]] = ContextVar(
+    "claude_app_lane_chat", default=frozenset()
+)
 
 
 @contextlib.contextmanager
