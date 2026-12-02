@@ -221,7 +221,7 @@ def _page_texts(conn, document_id: str) -> list[tuple[int, str]]:
             try:
                 o = conn.execute("SELECT text FROM page_ocr WHERE document_id = ? AND page_no = ?",
                                  (document_id, r["page_no"])).fetchone()
-            except sqlite3.OperationalError:  # no OCR table
+            except sqlite3.OperationalError:  # a copy made before the recognised-text table existed
                 o = None
             text = (o["text"] if o else "") or ""
         out.append((int(r["page_no"]), text))
