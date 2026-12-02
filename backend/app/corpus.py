@@ -145,7 +145,7 @@ NARROWING = frozenset("""
 #: A count INSIDE one thing ("standards in the contract", "documents of this package", "standards cited by the review") is no library
 #: count: it asks what that thing holds (review of #2097).
 _INSIDE = re.compile(
-    r"\b(?:in|of|within|inside|under|from|by|cited\s+(?:in|by)|referenced\s+(?:in|by)|listed\s+in|named\s+in)\s+"
+    r"\b(?:in|within|inside|under|from|by|cited\s+(?:in|by)|referenced\s+(?:in|by)|listed\s+in|named\s+in)\s+"
     r"(?:the|this|that|these|those|our|a|an|each|every|its|their)\s+"
     r"(?:contracts?|documents?|papers?|datasheets?|drawings?|specifications?|specs?|standards?|reviews?|quer(?:y|ies)|packages?"
     r"|projects?|submittals?|procedures?|files?)\b"
