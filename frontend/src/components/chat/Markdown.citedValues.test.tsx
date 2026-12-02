@@ -21,17 +21,25 @@ describe("a cited value stays text beside its chip", () => {
     expect(screen.getAllByRole("button", { name: "Source 2" })).toHaveLength(2);
   });
 
-  it("keeps a value that is only inside a raw quoted citation, never only the chip's number", () => {
-    render(<Markdown text={'The flange is listed as [S3 "Flange rating: Class 300 RF"].'} onCite={() => {}} />);
+  it("keeps a CHECKED value that is only inside a raw quoted citation, never only the chip's number", () => {
+    const text = 'The flange is listed as [S3 "Flange rating: Class 300 RF"].';
+    render(<Markdown text={text} onCite={() => {}} verified={[{ n: 3, quote: "Flange rating: Class 300 RF" }]} />);
     const page = document.body.textContent ?? "";
-    expect(page).toContain("listed as “Flange rating: Class 300 RF”");
+    expect(page).toContain("listed as \u201cFlange rating: Class 300 RF\u201d");
     expect(page).not.toMatch(/listed as\s*3/);
     expect(screen.getByRole("button", { name: "Source 3" })).toBeInTheDocument();
   });
 
+  it("never shows an UNCHECKED quote as the document's words", () => {
+    render(<Markdown text={'The flange is listed as [S3 "Flange rating: Class 900 RTJ"].'} onCite={() => {}} />);
+    expect(document.body.textContent).not.toContain("Class 900 RTJ");
+  });
+
   it("does not repeat a value the sentence already says", () => {
-    expect(quotedValue('[S1 "Set pressure: 15.5 barg"]', "The set pressure is 15.5 barg ")).toBeNull();
-    expect(quotedValue('[S1 "Set pressure: 15.5 barg"]', "The set pressure is ")).toBe("Set pressure: 15.5 barg");
-    expect(quotedValue("[S1]", "anything")).toBeNull();
+    const claim = [{ n: 1, quote: "Set pressure: 15.5 barg" }];
+    expect(quotedValue('[S1 "Set pressure: 15.5 barg"]', "The set pressure is 15.5 barg ", claim)).toBeNull();
+    expect(quotedValue('[S1 "Set pressure: 15.5 barg"]', "The set pressure is ", claim)).toBe("Set pressure: 15.5 barg");
+    expect(quotedValue('[S1 "Set pressure: 15.5 barg"]', "The set pressure is ")).toBeNull();  // not a checked claim
+    expect(quotedValue("[S1]", "anything", claim)).toBeNull();
   });
 });

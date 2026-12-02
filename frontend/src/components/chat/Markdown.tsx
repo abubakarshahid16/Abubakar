@@ -65,9 +65,10 @@ export function blocksOf(text: string): Block[] {
 
 // [S1], [S1, S2], [S1 "the exact words"] - the quoted form is the Claude
 // lane's claim marker; the words were checked server-side and are shown in
-// the source preview. When the quote holds a value the sentence does not
-// otherwise say ("listed as [S3 "Class 300"]"), its words stay inline beside
-// the chip, never only the chip's number (`quotedValue`; 2 Dec 2026).
+// the source preview. The server shows a CHECKED quote that holds a value
+// inline itself ("listed as “Class 300 RF” [S3]"); a raw quoted token keeps
+// its words inline only when the answer's own checked claims name it
+// (`verified`, `quotedValue`; 2 Dec 2026): an unchecked quote is never shown as the document's words.
 const TOKEN = /(\$\$[^$\n]+\$\$|\$(?!\s)(?:[^$\n]*[^\s$])?\$|\*\*[^*\n]+\*\*|`[^`\n]+`|\[S\d+(?:\s*,\s*S?\d+)*(?:\s+"[^"\n]*")?\]|(?<![\w*])\*[^*\s][^*\n]*\*(?!\w)|(?<!\w)_[^_\s][^_\n]*_(?!\w))/g;
 
 const TEX_WORDS: Record<string, string> = {
@@ -93,22 +94,28 @@ export function texToPlain(span: string): string | null {
 
 /** The words of a quoted citation token to keep inline: the quote when it holds a figure the text just before it does not say
  *  (the citation's number must never stand where a value belongs). Null: the sentence already says it, or there is no quote. */
-export function quotedValue(token: string, before: string): string | null {
+export function quotedValue(token: string, before: string, verified: readonly Claim[] = []): string | null {
   const quote = token.match(/"([^"\n]*)"/)?.[1]?.trim();
-  if (!quote) return null;
+  const n = Number(token.match(/^\[S(\d+)/)?.[1]);
+  if (!quote || !verified.some((c) => c.n === n && (c.quote ?? "").trim() === quote)) return null;
   const said = new Set(before.toLowerCase().match(/[a-z0-9]+(?:[.,][0-9]+)*/g) ?? []);
   const figures = (quote.toLowerCase().match(/[a-z0-9]+(?:[.,][0-9]+)*/g) ?? []).filter((w) => /\d/.test(w));
   return figures.some((f) => !said.has(f)) ? quote : null;
 }
 
+/** A claim the server checked on its page: its source number and the exact words quoted. */
+export type Claim = { n: number; quote?: string | null };
+
 function Inline({
   text,
   onCite,
   activeSource,
+  verified = [],
 }: {
   text: string;
   onCite?: (index: number) => void;
   activeSource?: number | null;
+  verified?: readonly Claim[];
 }) {
   const out: ReactNode[] = [];
   let last = 0;
@@ -127,7 +134,7 @@ function Inline({
       out.push(<code key={key++} className="rounded bg-ink-800 px-1 font-mono text-[0.92em]">{token.slice(1, -1)}</code>);
     } else if (token.startsWith("[S")) {
       const numbers = Array.from(token.replace(/"[^"]*"/, "").matchAll(/\d+/g), (m) => Number(m[0]));
-      const value = quotedValue(token, text.slice(Math.max(0, text.lastIndexOf("\n", at) + 1), at));
+      const value = quotedValue(token, text.slice(Math.max(0, text.lastIndexOf("\n", at) + 1), at), verified);
       if (value) out.push(`“${value}”`);
       if (!onCite) {
         // General text cites nothing: a stray marker is removed, and the
@@ -170,11 +177,14 @@ export function Markdown({
   text,
   onCite,
   activeSource = null,
+  verified = [],
   className = "",
 }: {
   text: string;
   onCite?: (index: number) => void;
   activeSource?: number | null;
+  /** The answer's checked claims: a raw quoted citation shows its words inline only when it is one of them. */
+  verified?: readonly Claim[];
   className?: string;
 }) {
   const blocks = blocksOf(text);
@@ -184,7 +194,7 @@ export function Markdown({
         if (b.kind === "heading") {
           return (
             <p key={i} role="heading" aria-level={b.level + 2} className="font-semibold text-slateish-100">
-              <Inline text={b.text} onCite={onCite} activeSource={activeSource} />
+              <Inline text={b.text} onCite={onCite} activeSource={activeSource} verified={verified} />
             </p>
           );
         }
@@ -194,7 +204,7 @@ export function Markdown({
             <List key={i} className={`${b.ordered ? "list-decimal" : "list-disc"} space-y-1 ps-6 marker:text-slateish-500`}>
               {b.items.map((item, j) => (
                 <li key={j}>
-                  <Inline text={item} onCite={onCite} activeSource={activeSource} />
+                  <Inline text={item} onCite={onCite} activeSource={activeSource} verified={verified} />
                 </li>
               ))}
             </List>
@@ -205,7 +215,7 @@ export function Markdown({
             {b.lines.map((line, j) => (
               <span key={j}>
                 {j > 0 && <br />}
-                <Inline text={line} onCite={onCite} activeSource={activeSource} />
+                <Inline text={line} onCite={onCite} activeSource={activeSource} verified={verified} />
               </span>
             ))}
           </p>

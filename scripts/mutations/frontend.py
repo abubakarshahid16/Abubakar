@@ -339,7 +339,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M956", phase=83, runner="vitest",
         description='model text rendered as HTML',
         path=FRONTEND_SRC / 'components' / 'chat' / 'Markdown.tsx',
-        anchor='                <Inline text={line} onCite={onCite} activeSource={activeSource} />\n',
+        anchor='                <Inline text={line} onCite={onCite} activeSource={activeSource} verified={verified} />\n',
         replacement='                <span dangerouslySetInnerHTML={{ __html: line }} />\n',
         target="src/views/ChatView.redesign.test.tsx",
         keyword='never renders model text as HTML',

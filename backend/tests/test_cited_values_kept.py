@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from app import answer
 from tests.test_agentic_rag_chat import App, ask, finish, library  # noqa: F401 - library: the agentic tests' invented library
 
@@ -143,3 +145,35 @@ def test_v7_a_removed_quote_takes_its_whole_sentence_and_the_query_draft_says_so
     assert any(
         "1 removed" in m for m in stored
     )  # kept with the draft and shown again on the query page
+
+
+# ------------------------------------------------------------------ review of #2101: the checks run on the sentence, never on its quote
+
+LIMIT = [{"text": "Relief valve shall not exceed 20 bar.", "page_start": 1, "page_end": 1, "document_id": "ds2", "filename": "INV-DS-2.pdf",
+          "chunk_id": "c2"}]  # fmt: skip
+
+
+@pytest.mark.parametrize("sentence", [
+    'The valve shall exceed the limit [S1 "Relief valve shall not exceed 20 bar"].',
+    'Relief valve shall exceed [S1 "Relief valve shall not exceed 20 bar"]',
+    'The valve may exceed the stated limit [S1 "Relief valve shall not exceed 20 bar"].',
+])  # fmt: skip
+def test_r_a_sentence_saying_the_opposite_of_its_quote_is_still_removed(sentence):
+    """The quote kept inline for display must never lend the sentence its own "not" (nor its figures) in the checks."""
+    clean, verification, _claims, removed = answer.verify_claims(sentence, LIMIT)
+    assert clean == "" and removed == 1 and verification["verified"] == 0
+
+
+def test_r_a_heading_whose_whole_block_was_removed_goes_too():
+    reply = (
+        "**Limits**\n"
+        'The valve shall exceed the limit [S1 "Relief valve shall not exceed 20 bar"].\n'
+        '**1. Limit.** The valve may exceed the stated limit [S1 "Relief valve shall not exceed 20 bar"].\n'
+        "**Settings**\n"
+        'The valve is limited as [S1 "Relief valve shall not exceed 20 bar"].'
+    )
+    clean, _verification, _claims, _removed = answer.verify_claims(reply, LIMIT)
+    assert (
+        clean
+        == "**Settings**\nThe valve is limited as \u201cRelief valve shall not exceed 20 bar\u201d [S1]."
+    )
