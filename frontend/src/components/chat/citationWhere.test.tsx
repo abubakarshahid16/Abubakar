@@ -96,13 +96,13 @@ describe("the numbered source chip", () => {
       { n: 1, kind: "document", document_id: "doc2", display_name: "letter.pdf", document_number: null,
         page: 7, page_end: 7, clause: null, text_source: "extracted", ocr_min_conf: null, url: null,
         cited: true, quotes: [], rows: [], authority: "contractor_proposal",
-        authority_words: "contractor's proposal or request, not approved" },
+        authority_words: "contractor's document, not a COMPANY requirement" },
     ];
     const [source] = previewSources([PDF], meta);
     render(<SourceChips sources={[source]} open={null} onOpen={() => {}} />);
-    expect(screen.getByRole("button", { name: /Source 1/ }).getAttribute("title")).toBe("contractor's proposal or request, not approved");
+    expect(screen.getByRole("button", { name: /Source 1/ }).getAttribute("title")).toBe("contractor's document, not a COMPANY requirement");
     render(<SourcePreview source={source} onOpenPage={() => {}} onClose={() => {}} />);
-    expect(screen.getByTestId("source-authority").textContent).toBe("contractor's proposal or request, not approved");
+    expect(screen.getByTestId("source-authority").textContent).toBe("contractor's document, not a COMPANY requirement");
   });
 });
 

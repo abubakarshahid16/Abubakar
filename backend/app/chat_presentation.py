@@ -139,7 +139,7 @@ def sources(result: dict) -> list[dict]:
             "quotes": [c["quote"] for c in (result.get("claims") or []) if c.get("n") == n],
             "rows": [],
             "authority": kind,
-            "authority_words": evidence_authority.words(kind),
+            "authority_words": evidence_authority.shown_words(kind) or None,  # nothing for "unknown"
         })
     return out
 
