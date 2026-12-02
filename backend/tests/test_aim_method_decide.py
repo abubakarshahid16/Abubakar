@@ -1998,15 +1998,11 @@ def test_a_rule_comparator_about_another_limit_never_orients_a_paper_pair():
     assert not _sent(d)
 
 
-def test_with_no_checklist_relationship_the_other_limit_still_does_not_orient_the_pair():
+def test_with_no_checklist_relationship_a_disagreeing_loose_rule_leaves_a_question():
+    # the other limit's "shall not exceed" (<=) does not name these fields and the AI read ">=": the direction is not settled
     d = _temp("", ">=")
-    cmp_ = d["code_compare"]
-    assert (
-        cmp_["op_from"] == "the AI's answer"
-        and cmp_["op"] == ">="
-        and cmp_["result"] == "pass"
-    ), cmp_
-    assert d["label"] == "AI opinion"
+    assert d["label"] == "Question" and d["code_compare"] is None
+    assert S.DIRECTION_NOT_SETTLED in d["code"]
 
 
 def test_a_held_back_pair_keeps_the_ai_not_met_for_the_engineer():
@@ -2033,9 +2029,12 @@ def test_a_strict_shall_exceed_relation_falls_back_to_the_ai_operator():
     d = _temp(
         "Design temperature shall exceed the maximum operating temperature.", "<="
     )
+    # the checklist sentence orients nothing; the next sources decide (here the AI and the loose rule agree on "<=")
     assert (
-        d["code_compare"]["op_from"] == "the AI's answer" and d["label"] == "AI opinion"
+        d["code_compare"]["op_from"]
+        != "the checklist relationship between the quoted paper fields"
     )
+    assert d["label"] == "AI opinion"
 
 
 def test_two_checklist_sentences_that_disagree_give_no_orientation():
@@ -2066,3 +2065,42 @@ def test_no_disagreement_note_when_the_ai_did_not_say_not_met():
         d["code"].endswith("; paper_compare_passed")
         and S.AI_SAID_NOT_MET not in d["code"]
     )
+
+
+# Review of #2112 (reviewer A): a real clause rarely repeats the paper's field names; its one comparator still counts when it
+# AGREES with the AI, and a disagreement is a Question - never a lost finding, never a false gap. Invented values.
+MAWP_PAGES = {
+    1: "Set pressure {v} barg\n",
+    2: "Maximum allowable working pressure 12 barg\n",
+}
+MAWP_RULE = "The set pressure shall not exceed the MAWP of the vessel at the coincident temperature."
+
+
+def _mawp(value, label, ai_op):
+    pages = {k: v.format(v=value) for k, v in MAWP_PAGES.items()}
+    j = {"label": label, "quote": f"Set pressure {value} barg", "page": 1, "comment": "the model's words",
+         "numbers": {"paper_value": value, "paper_unit": "barg", "operator": ai_op, "rule_value": "12", "rule_unit": "barg",
+                     "limit_quote": "Maximum allowable working pressure 12 barg", "limit_page": 2}}  # fmt: skip
+    item = _item(kind="limit", rule_quote=MAWP_RULE, what_to_check="")
+    return S._decide(item, j, Paper("doc_mawp", pages), BOOKS, "")
+
+
+def test_a_real_gap_is_not_lost_when_the_ai_reads_the_wrong_way():
+    d = _mawp("14", "Met", ">=")
+    assert d["label"] == "Question" and S.DIRECTION_NOT_SETTLED in d["code"]
+
+
+def test_a_compliant_value_is_not_sent_as_a_gap_when_the_ai_reads_the_wrong_way():
+    d = _mawp("10", "Not met", ">=")
+    assert d["label"] == "Question" and S.DIRECTION_NOT_SETTLED in d["code"]
+
+
+def test_a_loose_rule_comparator_that_agrees_with_the_ai_still_orients_the_pair():
+    d = _mawp("10", "Not met", "<=")
+    assert (
+        d["code_compare"]["op_from"] == "the rule's verified words"
+        and d["code_compare"]["result"] == "pass"
+    )
+    assert d["code"].endswith("; paper_compare_passed") and not _sent(d)
+    sent = _mawp("14", "Met", "<=")
+    assert sent["code_compare"]["result"] == "fail" and _sent(sent)

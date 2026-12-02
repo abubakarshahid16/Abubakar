@@ -39,6 +39,7 @@ from .verify import (
     met_unproven,
     norm,
     paper_relation,
+    rule_operator,
     value_in,
 )
 
@@ -276,22 +277,31 @@ def _paper_numbers(
             "the rule value is not in the rule's verified words nor in a verified quote of the paper"
         )
         return "Question", None
-    # The rule's words give the direction ONLY when they relate the same two quoted paper fields (3 Dec 2026, a second reviewer:
-    # a design temperature was failed against the maximum operating temperature with the "shall not exceed" of a clause about
-    # ANOTHER limit, the external-pressure chart). A comparator about another pair never orients this one.
+    # 3 Dec 2026, a second reviewer: a design temperature was failed against the maximum operating temperature with the "shall not
+    # exceed" of a clause about ANOTHER limit (the external-pressure chart). Order: the checklist relationship of the two quoted
+    # fields; then the rule's words when they relate the same two fields; then the rule's one comparator when it AGREES with the
+    # AI's direction (or the AI gave none). A rule comparator that does not name these fields and DISAGREES with the AI decides
+    # nothing: the direction is not settled, so the line is a Question (review of #2112: neither operator is used silently).
     limit_quote = str(nums.get("limit_quote") or "")
-    op, op_from = (
-        paper_relation(rule_quote, quote, limit_quote),
-        "the rule's verified words",
-    )
+    ai_op = str(nums.get("operator") or "")
+    op, op_from = None, ""
     oriented = paper_relation(check, quote, limit_quote)
+    related = paper_relation(rule_quote, quote, limit_quote)
+    loose = rule_operator(rule_quote)
     if oriented:
         op, op_from = (
             oriented,
             "the checklist relationship between the quoted paper fields",
         )
-    if op is None:
-        op, op_from = str(nums.get("operator") or ""), "the AI's answer"
+    elif related:
+        op, op_from = related, "the rule's verified words"
+    elif loose and ai_op and _side(loose) != _side(ai_op):
+        notes.append(DIRECTION_NOT_SETTLED)
+        return "Question", None
+    elif loose:
+        op, op_from = loose, "the rule's verified words"
+    else:
+        op, op_from = ai_op, "the AI's answer"
     code_cmp = CN.plain_pair(paper, limit) or CN.compare_quoted(
         paper, {**limit, "op": op}
     )  # the same soundness guards
@@ -306,6 +316,19 @@ def _paper_numbers(
         "the AI chose which paper value is the limit: an AI opinion, never a code verdict"
     )
     return "AI opinion", code_cmp
+
+
+DIRECTION_NOT_SETTLED = (
+    "the direction of this comparison is not settled: the rule's words name a comparison that does not name these two paper"
+    " fields and the AI read the other way"
+)
+
+
+def _side(op: str) -> str:
+    """Which way a comparator points: "<" and "<=" are one side, ">" and ">=" the other; anything else is itself."""
+    return {"<": "low", "<=": "low", ">": "high", ">=": "high"}.get(
+        str(op or "").strip(), str(op or "").strip()
+    )
 
 
 def _paper_compare(code_cmp, page: int | None) -> bool:
