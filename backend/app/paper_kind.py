@@ -88,13 +88,20 @@ _TRANSMITTAL_NUMBER = re.compile(
 #: HAZOP, schedule and letter (owner's universal review): each names itself by a short heading, read AFTER every older cue (a "HAZOP
 #: procedure" is a procedure, a "drawing schedule" a drawing). Conservative: a schedule heading needs a project-programme qualifier
 #: and ends the line ("Schedule of Rates" is a contract table, not a programme); a letter is the word alone ("Letter of Intent" is not).
-_HAZOP_TITLE = re.compile(r"\bHAZOP\b|\bhazard\s+and\s+operability\b", re.I)
-_SCHEDULE_TITLE = re.compile(
-    r"^\W*(?:(?:project|master|construction|engineering|procurement|delivery|execution|baseline|work|summary|milestone"
-    r"|detailed|look[- ]ahead|level\s*\d)\s+){1,3}(?:schedule|programme|program)(?:\s+(?:rev(?:ision)?\.?\s*\w+|r\d+))?\W*$",
+_HAZOP_TITLE = re.compile(
+    r"^(?=.*(?:\bHAZOP\b|\bhazard\s+and\s+operability\b))"
+    r"(?=.*\b(?:worksheets?|study\s+sheets?|nodes?|records?)\b)"
+    r"(?!.*\b(?:reports?|minutes|checklists?|registers?|terms\s+of\s+reference|actions?|close[- ]?out|recommendations?"
+    r"|procedures?|specifications?)\b).*$",
     re.I,
 )
-_LETTER_TITLE = re.compile(r"^\W*(?:(?:cover|formal)\s+)?(?:letter|correspondence)\W*$", re.I)
+_SCHEDULE_TITLE = re.compile(
+    r"^\W*(?:(?:project|master|construction|baseline|milestone|look[- ]ahead|level\s*\d|summary)\s+){1,3}"
+    r"(?:schedule|programme)(?:\s+(?:rev(?:ision)?\.?\s*\w+|r\d+))?\W*$",
+    re.I,
+)
+_LETTER_TITLE = re.compile(r"^\W*(?:(?:cover|formal)\s+)?letter\W*$", re.I)
+_CORRESPONDENCE_HEADING = re.compile(r"^\W*correspondence\W*$", re.I)
 
 
 def _paper_cues() -> tuple[tuple[str, re.Pattern[str]], ...]:
@@ -308,6 +315,8 @@ def _body_signal_kind(pages: Sequence[dict]) -> PaperKind | None:
         kind, quote = "hazop", "hazop worksheet words: " + ", ".join(hz)
     elif len(sc) >= 4 and len(_DATE.findall(text)) >= 3:
         kind, quote = "schedule", "schedule words: " + ", ".join(sc)
+    elif any(_CORRESPONDENCE_HEADING.match(ln) for ln in text.splitlines()[:3]):
+        kind, quote = "letter", "a heading that says correspondence"  # a bare heading is a guess, never a decision
     elif _SALUTATION.search(text) and _CLOSING.search(text) and _REFERENCE_LINE.search(text):
         kind, quote = "letter", "salutation, closing and a subject or reference line"
     if kind is None:

@@ -26,7 +26,7 @@ LETTER_BODY = "Our ref: X-1\nSubject: invented request\nDear invented reader,\nW
     "page,kind",
     [
         ("HAZOP WORKSHEET\n" + HAZOP_BODY, "hazop"),
-        ("Hazard and Operability Study\nNode 1", "hazop"),
+        ("Hazard and Operability Worksheet\nNode 1", "hazop"),
         ("Project Schedule Rev B\nActivity A", "schedule"),
         ("Construction Programme\nActivity A", "schedule"),
         ("LETTER\n" + LETTER_BODY, "letter"),
@@ -58,6 +58,19 @@ def test_signals_together_name_the_kind_as_a_guess_when_no_title_does(page, kind
         "Schedule of Rates\nItem 1 invented 2026-01-05",  # a contract table, not a programme
         "Letter of Intent\nbetween invented parties",  # not a letter
         "DRAWING SCHEDULE\nActivity A",  # an older cue (drawing) wins
+        "HAZOP Report\nNode 1",
+        "HAZOP Close-out Report",
+        "Minutes of HAZOP meeting 3",
+        "HAZOP Action Register",
+        "Pre-HAZOP checklist",
+        "HAZOP Study Terms of Reference",
+        "HAZOP recommendations closed out",
+        "Engineering Program",
+        "Delivery Schedule",
+        "Procurement Schedule",
+        "Work Schedule",
+        "Execution Schedule",
+        "Construction Program",
         "QWERTY ZORP\nPlink the blorf with an invented gleep.",
     ],
 )
@@ -70,3 +83,13 @@ def test_the_new_kinds_are_unscored_drafts_and_not_reviewed_with_rules():
         assert kind in paper_kind.PAPER_KINDS
         row = kind_review_table.row(kind)
         assert row["scored"] is False and row["review"] == "none"
+
+
+def test_a_bare_hazop_title_is_never_a_decision():
+    got = _kind("HAZOP\nNode 1 invented")
+    assert got[0] not in ("hazop",) or got[2] is True
+
+
+def test_a_bare_correspondence_heading_is_a_guess_not_a_decision():
+    got = _kind("CORRESPONDENCE\nInvented note about an invented item.")
+    assert got[0] == "letter" and got[1] == "body_signals" and got[2] is True
