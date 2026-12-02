@@ -380,7 +380,7 @@ def test_the_run_reads_the_general_terms_as_context_for_an_open_question(
     ]
 
     def answer(kw):
-        if R.CONTEXT_TASK.split("%")[0] in kw["prompt"] and GT in kw["carries"]:
+        if CP.CONTEXT_TASK.split("%")[0] in kw["prompt"] and GT in kw["carries"]:
             return {"checks": [{"n": 1, "result": "agrees", "page": 1, "quote": "Retention of five percent of each invoice is held",
                                 "comment": "five percent retention until the end of the defects period"}]}  # fmt: skip
         return {"checks": [], "compare": []}

@@ -273,23 +273,6 @@ THE PART (%(name)s):
 %(part)s"""
 
 
-#: The same check for a package paper read as CONTEXT (`contract_package`: the general terms, the agreed clarifications), on the open
-#: questions no named part settled. Kept apart from REF_TASK so that a review with no package paper sends exactly what it sent before.
-CONTEXT_TASK = """TASK S6 - CHECK THE OPEN QUESTIONS AGAINST %(name)s. Above is the paper under review. Below is %(name)s, another part
-of the same contract package%(range)s, given as CONTEXT: it is not a rule book. Each QUESTION asks the vendor to confirm something the
-paper leaves open. For each question decide from THE PART only:
- "agrees": the part states what the question asks about for this paper's matter, and it agrees with the paper's own words;
- "differs": the part states it differently from the paper (or the paper's own words contradict the part);
- "not_stated": the part, as read, does not state it, or speaks of another matter.
-For "agrees" and "differs" give "page" (the part's page) and "quote": 5 to 30 words copied EXACTLY from that page of THE PART, and "comment":
-what the part states, at most 35 words. A value left open there (TBA, TBD, By Contractor, blank) is "not_stated". Never invent a figure.
-Reply with ONE JSON object only: {"checks": [{"n": n, "result": "agrees"|"differs"|"not_stated", "page": p, "quote": "...", "comment": "..."}]}
-THE QUESTIONS:
-%(items)s
-THE PART (%(name)s):
-%(part)s"""
-
-
 def _part_text(pages: dict[int, str]) -> tuple[str, int, int]:
     """(the part's text with page markers, pages read, pages held), in page order, cut at MAX_PART_CHARS on a page boundary."""
     out, used = [], 0
@@ -376,7 +359,7 @@ def _status(
 
 
 def _ask_part(
-    conn, mdl, paper, ref: Ref, mine: list[dict], lead: str, task: str = REF_TASK, say_not_stated: bool = True
+    conn, mdl, paper, ref: Ref, mine: list[dict], lead: str, task=REF_TASK, say=True
 ) -> tuple[int, set[int], int, str]:
     """One reference paper's questions asked in batches over WINDOWS of the part (a long Schedule is read whole, not cut at its first
     pages): a question settles in the first window that answers it ("agrees" / "differs" with a quote code finds on that page); a window
@@ -452,7 +435,7 @@ def _ask_part(
     for ln in (
         pending
     ):  # every window read and the last answer for the line was "does not state it"
-        if say_not_stated and id(ln) in said_not_stated:
+        if say and id(ln) in said_not_stated:  # `say` False: a context paper's note
             _apply(ln, ref, {"result": "not_stated"}, part_pages, partial)
     return settled, answered, held, ""
 
@@ -773,53 +756,7 @@ def check(
             continue
         carried.add(ref.doc_id)
         record.append(_check_ref(conn, mdl, paper, ref, lines, lead))
-    record += _package(conn, mdl, paper, lines, allowed_books, lead, carried)
+    from .contract_package import check as package_check  # the package as context
+
+    record += package_check(conn, mdl, paper, lines, allowed_books, lead, carried)
     return record, carried
-
-
-def _package(conn, mdl, paper, lines, allowed_books, lead, carried: set[str]) -> list[dict]:
-    """The paper's own package papers on the run's list (`contract_package.propose`, inside `allowed_books`: the list shown before the
-    start): first a part the paper names that the Schedule reading above did not take (an Appendix, an Attachment, an Exhibit), checked as
-    any reference paper; then the general terms and the agreed clarifications, read as CONTEXT for the questions still open. Adds the ids
-    it carried to `carried`. Nothing with the way-back switch off."""
-    from . import contract_package as CP
-
-    try:
-        found, _hidden = CP.propose(conn, paper.paper_id, paper.pages, allowed_books)
-    except sqlite3.Error as exc:
-        log.info("package papers not resolved (%s)", type(exc).__name__)
-        return []
-    record: list[dict] = []
-    for p in sorted(found, key=lambda p: p.key is None):  # the named parts first: the context reads only what they left open
-        if p.doc_id in carried or p.doc_id not in allowed_books:
-            continue
-        carried.add(p.doc_id)
-        if p.key is not None:
-            record.append(_check_ref(conn, mdl, paper, Ref(p.doc_id, p.key, p.name), lines, lead))
-        else:
-            record.append(_check_context(conn, mdl, paper, Ref(p.doc_id, ("package", p.why), p.name), lines, lead))
-    return record
-
-
-def _check_context(conn, mdl, paper, ref: Ref, lines: list[dict], lead: str) -> dict:
-    """One package paper read as CONTEXT: the open questions (at most MAX_QUESTIONS, in order) asked against it with CONTEXT_TASK. A
-    question it settles is applied as for a Schedule (a quote code finds on its page, else it stays as it was); one it does not state stays
-    exactly as it was (no "was read" note on every question)."""
-    from app import agent_review_standards
-
-    open_q = [ln for ln in lines if eligible(ln)]
-    mine = open_q[:MAX_QUESTIONS]
-    held_pages = set(agent_review_standards.read_book(conn, ref.doc_id).pages)
-    if not mine:
-        return {**_status(ref, READ, "no open question to check against it", 0, 0), "compared": 0, "agrees": 0, "differs": 0}  # fmt: skip
-    settled, answered, _held, failure = _ask_part(
-        conn, mdl, paper, ref, mine, lead, task=CONTEXT_TASK, say_not_stated=False
-    )
-    if failure:
-        return _failed(ref, failure, len(mine), settled, answered, held_pages)
-    said = [] if len(mine) == len(open_q) else [f"the first {len(mine)} of {len(open_q)} open questions were checked"]
-    unread = held_pages - answered
-    if unread:
-        said.append(f"pages {_ranges(unread)} were not read: every question was settled before them")
-    out = _status(ref, READ_IN_PART if unread else READ, "; ".join(said), len(mine), settled, len(answered & held_pages), len(held_pages))
-    return {**out, "compared": 0, "agrees": 0, "differs": 0}

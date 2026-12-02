@@ -113,21 +113,26 @@ def _stored_equipment(paper_id: str, allowed) -> bool:
         equipment, _where = agent_review_kind.read_equipment(
             str(paper_id), frozenset(allowed or ())
         )
-    except Exception:  # noqa: BLE001 - an unreadable reading names nothing (the paper stays commercial: fewer books, never more)
+    except Exception as exc:  # noqa: BLE001 - an unreadable reading names nothing (commercial: fewer books, never more)
+        from . import faults
+
+        faults.record(
+            "aim_contract_subject", "the stored reading of the paper's equipment", exc
+        )
         return False
     return bool(L.type_id_of(equipment))
 
 
 def by_subject(
-    conn,
-    paper_id: str,
-    kind: str | None,
-    order: list[tuple[str, str]],
-    lib: list[dict],
-    allowed=frozenset(),
+    conn, paper_id: str, kind: str | None, order: list[tuple[str, str]], allowed
 ) -> tuple[list[tuple[str, str]], list[dict]]:
     """(the plan's (book id, why) list for the paper's subject, [{"count", "why"}] of the books left out). Unchanged for every
     kind but "contract"."""
+    from . import library as L
+
+    if not on() or kind != CONTRACT_KIND:
+        return order, []
+    lib = L.library(conn, exclude=frozenset({str(paper_id)}))
     which = subject(conn, paper_id, kind, lib, allowed)
     if which is None:
         return order, []
@@ -329,3 +334,95 @@ def _part_name(key: tuple[str, str]) -> str:
     from . import references as R
 
     return R.name_of(key)
+
+
+# ------------------------------------------------------------------ the run: the package read as context
+
+#: The S6 check for a package paper read as CONTEXT (the general terms, the agreed clarifications), on the open questions no named
+#: part settled. Kept apart from `references.REF_TASK`, so a review with no package paper sends exactly what it sent before.
+CONTEXT_TASK = """TASK S6 - CHECK THE OPEN QUESTIONS AGAINST %(name)s. Above is the paper under review. Below is %(name)s, another part
+of the same contract package%(range)s, given as CONTEXT: it is not a rule book. Each QUESTION asks the vendor to confirm something the
+paper leaves open. For each question decide from THE PART only:
+ "agrees": the part states what the question asks about for this paper's matter, and it agrees with the paper's own words;
+ "differs": the part states it differently from the paper (or the paper's own words contradict the part);
+ "not_stated": the part, as read, does not state it, or speaks of another matter.
+For "agrees" and "differs" give "page" (the part's page) and "quote": 5 to 30 words copied EXACTLY from that page of THE PART, and "comment":
+what the part states, at most 35 words. A value left open there (TBA, TBD, By Contractor, blank) is "not_stated". Never invent a figure.
+Reply with ONE JSON object only: {"checks": [{"n": n, "result": "agrees"|"differs"|"not_stated", "page": p, "quote": "...", "comment": "..."}]}
+THE QUESTIONS:
+%(items)s
+THE PART (%(name)s):
+%(part)s"""
+
+
+def check(
+    conn, mdl, paper, lines, allowed_books, lead, carried: set[str]
+) -> list[dict]:
+    """`references.check`'s last step: the paper's package papers on the run's list (`propose` inside `allowed_books`, the list shown
+    before the start), not already read as a Schedule. First a part the paper names (an Appendix, an Attachment, an Exhibit), checked as
+    any reference paper; then the general terms and the clarifications, read as CONTEXT for the questions still open. Adds the ids it
+    carried to `carried`. Nothing with the way-back switch off."""
+    from . import references as R
+
+    try:
+        found, _hidden = propose(conn, paper.paper_id, paper.pages, allowed_books)
+    except sqlite3.Error as exc:
+        log.info("package papers not resolved (%s)", type(exc).__name__)
+        return []
+    record: list[dict] = []
+    for p in sorted(found, key=lambda p: p.key is None):  # named parts first
+        if p.doc_id in carried or p.doc_id not in allowed_books:
+            continue
+        carried.add(p.doc_id)
+        if p.key is not None:
+            ref = R.Ref(p.doc_id, p.key, p.name)
+            record.append(R._check_ref(conn, mdl, paper, ref, lines, lead))
+        else:
+            ref = R.Ref(p.doc_id, ("package", p.why), p.name)
+            record.append(_check_context(conn, mdl, paper, ref, lines, lead))
+    return record
+
+
+def _check_context(conn, mdl, paper, ref, lines: list[dict], lead: str) -> dict:
+    """One package paper read as CONTEXT: the open questions (at most `references.MAX_QUESTIONS`, in order) asked with CONTEXT_TASK. A
+    question it settles is applied as for a Schedule (a quote code finds on its page, else it stays as it was); one it does not state
+    stays exactly as it was (no "was read" note on every question)."""
+    from app import agent_review_standards
+
+    from . import references as R
+
+    open_q = [ln for ln in lines if R.eligible(ln)]
+    mine = open_q[: R.MAX_QUESTIONS]
+    held = set(agent_review_standards.read_book(conn, ref.doc_id).pages)
+    zero = {"compared": 0, "agrees": 0, "differs": 0}
+    if not mine:
+        return {
+            **R._status(ref, R.READ, "no open question to check against it"),
+            **zero,
+        }
+    settled, answered, _n, failure = R._ask_part(
+        conn, mdl, paper, ref, mine, lead, task=CONTEXT_TASK, say=False
+    )
+    if failure:
+        return R._failed(ref, failure, len(mine), settled, answered, held)
+    said = []
+    if len(mine) < len(open_q):
+        said.append(
+            f"the first {len(mine)} of {len(open_q)} open questions were checked"
+        )
+    unread = held - answered
+    if unread:
+        said.append(
+            f"pages {R._ranges(unread)} were not read: every question was settled"
+        )
+    status = R.READ_IN_PART if unread else R.READ
+    out = R._status(
+        ref,
+        status,
+        "; ".join(said),
+        len(mine),
+        settled,
+        len(answered & held),
+        len(held),
+    )
+    return {**out, **zero}
