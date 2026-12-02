@@ -330,8 +330,11 @@ def propose(conn, paper_id: str, pages: dict[int, str], allowed) -> Package:
     if blocked is None:
         return Package([], hidden=hidden, block_unreadable=bool(ids))
     titles = {d: _titles(conn, d) for d in ids}
-    clar = {d: name for d in ids if (name := _clarification(conn, d, titles[d]))}
-    general = [d for d in ids if d not in clar and _general_terms(conn, d, titles[d])]
+    running = _running_headers(conn, ids)
+    clar = {d: n for d in ids if (n := _clarification(conn, d, titles[d], running))}
+    general = [
+        d for d in ids if d not in clar and _general_terms(conn, d, titles[d], running)
+    ]
     parts: dict[tuple[str, str], list[str]] = {}
     for d in ids:
         if d not in general and d not in clar:
@@ -354,31 +357,82 @@ def propose(conn, paper_id: str, pages: dict[int, str], allowed) -> Package:
     )
 
 
-def _general_terms(conn, doc_id: str, titles: list[str]) -> bool:
-    return _reads(conn, doc_id, titles, _GENERAL_TERMS, _NOT_TERMS)
+def _general_terms(conn, doc_id: str, titles: list[str], running=frozenset()) -> bool:
+    return _reads(conn, doc_id, titles, _GENERAL_TERMS, _NOT_TERMS, running)
 
 
-#: A heading line of a package paper's first page is at most this many words (a sentence that mentions the terms is no heading).
-HEADING_WORDS = 8
+#: A page that opens with these is a list of contents, not a part with a heading.
+_CONTENTS = re.compile(r"^(?:table of )?contents\b|^index\b")
+#: A line that is a list or clause entry ("2. Notices", "4.1 Scope", "(a) ...") or a letter's opening is never a heading.
+_NOT_HEADING = re.compile(
+    r"^\s*(?:\d+(?:\.\d+)*\.?|\(?[a-z0-9]{1,3}\)|[ivx]+\.)\s|^\s*(?:re|subject)\s*:|^\s*dear\b",
+    re.I,
+)
+#: The phrase a heading reads as must cover at least this share of the heading's words ("General terms of payment" is no general terms).
+MIN_SPAN = 0.5
+
+
+def _heading(conn, doc_id: str, running=frozenset()) -> list[str]:
+    """The first ONE or TWO non-empty lines of page 1 (never lines 3 and 4), after the package's running headers; a contents page, a
+    numbered line and a letter's opening are no heading. As normalised lines; [] when none."""
+    from . import contract_subject as CS
+
+    row = conn.execute(
+        "SELECT text FROM pages WHERE document_id = ? ORDER BY page_no LIMIT 1",
+        (doc_id,),
+    ).fetchone()
+    lines = [ln for ln in str((row or [""])[0] or "").splitlines() if ln.strip()]
+    lines = [ln for ln in lines if CS.norm(ln) not in running][:2]
+    if lines and _CONTENTS.search(CS.norm(lines[0])):
+        return []
+    return [CS.norm(ln) for ln in lines if not _NOT_HEADING.search(ln)]
+
+
+def _running_headers(conn, ids: list[str]) -> frozenset[str]:
+    """A first line repeated on most (more than half, at least 3) of the package's parts: a running header, never a heading."""
+    from collections import Counter
+
+    from . import contract_subject as CS
+
+    firsts = Counter()
+    for d in ids:
+        head = CS.headings(conn, d)
+        if head:
+            firsts[CS.norm(head[0])] += 1
+    return frozenset(t for t, n in firsts.items() if n >= 3 and n * 2 > len(ids))
+
+
+def _covers(want: re.Pattern, line: str) -> bool:
+    """`want` reads in the line and its longest match covers at least MIN_SPAN of the line's words."""
+    words = len(line.split())
+    best = max((len(m.group(0).split()) for m in want.finditer(line)), default=0)
+    return bool(words) and best >= MIN_SPAN * words
 
 
 def _reads(
-    conn, doc_id: str, titles: list[str], want: re.Pattern, never: re.Pattern
+    conn,
+    doc_id: str,
+    titles: list[str],
+    want: re.Pattern,
+    never: re.Pattern,
+    running=frozenset(),
 ) -> bool:
-    """The paper reads as `want`: its TITLES first (a title with a `never` word decides no, one that reads as `want` decides yes), then,
-    when the titles decide nothing ("SCHEDULE J.pdf"), the top heading lines of its first page by the same rule (`contract_subject`)."""
-    from . import contract_subject as CS
+    """The paper reads as `want`: its TITLES first (a title with a `never` word decides no, one that reads as `want` decides yes); when
+    the titles decide nothing ("SCHEDULE J.pdf"), its HEADING (`_heading`: the first one or two lines): a `never` word in the heading
+    decides no; else one heading line, or the two joined, must read as `want` over at least half its words (`_covers`)."""
+    if any(never.search(t) for t in titles):
+        return False
+    if any(want.search(t) for t in titles):
+        return True
+    head = _heading(conn, doc_id, running)
+    if not head or any(never.search(h) for h in head):
+        return False
+    return any(_covers(want, h) for h in [*head, " ".join(head)])
 
-    heads = [CS.norm(x) for x in CS.headings(conn, doc_id)]
-    for lines in (titles, [h for h in heads if len(h.split()) <= HEADING_WORDS]):
-        if any(never.search(t) for t in lines):
-            return False
-        if any(want.search(t) for t in lines):
-            return True
-    return False
 
-
-def _clarification(conn, doc_id: str, titles: list[str]) -> str | None:
+def _clarification(
+    conn, doc_id: str, titles: list[str], running=frozenset()
+) -> str | None:
     """The name of a package paper that holds clarifications ISSUED for the contract, else None. Its correspondence record decides
     when there is one (an approved company reply: agreed; any other state: not a clarification of the contract); else its title, then
     its first page's heading lines, must read as issued or answered and not as a request or a working record (`_reads`)."""
@@ -388,7 +442,7 @@ def _clarification(conn, doc_id: str, titles: list[str]) -> str | None:
         ).fetchone()
         if row is not None:
             return NAME_AGREED if row[0] == "approved" else None
-    ok = _reads(conn, doc_id, titles, _CLAR_ISSUED, _NOT_ISSUED)
+    ok = _reads(conn, doc_id, titles, _CLAR_ISSUED, _NOT_ISSUED, running)
     return NAME_CLARIFICATION if ok else None
 
 

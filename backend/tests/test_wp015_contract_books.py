@@ -729,3 +729,105 @@ def test_the_left_out_count_is_what_the_list_by_kind_would_have_shown(world):
     assert c.left_out == [
         {"count": aim_review.MAX_BOOKS - 1, "why": CP.WHY_NOT_SUBJECT[CP.COMMERCIAL]}
     ]
+
+
+# ---- reviews of #2066: the heading is the first one or two lines, covered by the phrase -------------------------------------------
+
+HEADINGS = (
+    # (first page, read as: "general", "clar" or None) - titles say nothing ("SCHEDULE X.pdf")
+    (
+        "TABLE OF CONTENTS\nNotices to Bidders\n2. Scope\n",
+        None,
+    ),  # a contents page whose entry has no number
+    (
+        "CONTENTS\n1. General\n2. Notices to Bidders\n3. Scope\n",
+        None,
+    ),  # a contents page
+    (
+        "RE: Pre-bid clarifications\nDear Sir,\nPlease find the answers below.\n",
+        None,
+    ),  # a letter
+    (
+        "SCHEDULE J\nGeneral terms of payment for variations\nVariations are paid monthly.\n",
+        None,
+    ),  # the phrase covers 2 of 6 words
+    (
+        "AMENDMENTS TO THE GENERAL CONDITIONS OF CONTRACT\nClause 4 is replaced.\n",
+        None,
+    ),  # 3 of 7 words
+    # 3 of 11 words: does not fit the half-span rule; the paper is proposed only when its title says so
+    (
+        "GENERAL CONDITIONS OF CONTRACT FOR THE SUPPLY OF ROTATING EQUIPMENT PACKAGES\n1. Definitions.\n",
+        None,
+    ),
+    (
+        "CONDITIONS OF\nCONTRACT\n1. Definitions apply to this contract.\n",
+        "general",
+    ),  # a two-line heading
+    (
+        "CLARIFICATIONS\nISSUED\nThe answers given to the bidders are binding.\n",
+        "clar",
+    ),  # a two-line heading
+    (
+        "GENERAL CONDITIONS OF CONTRACT\n1. Definitions.\nFORM OF TENDER\nThe tender form is in Schedule T.\n",
+        "general",
+    ),
+    (
+        "SCHEDULE J\nPRE-BID CLARIFICATION AND NOTICES\nThe answers form part of the contract.\n",
+        "clar",
+    ),
+    (
+        "SCHEDULE J\nWORKS\nPRE-BID CLARIFICATIONS\nOnly lines one and two are the heading.\n",
+        None,
+    ),  # line 3 is never read
+)
+
+
+@pytest.mark.parametrize(("page", "want"), HEADINGS)
+def test_a_heading_is_the_first_one_or_two_lines_covered_by_the_phrase(
+    world, blocked, monkeypatch, page, want
+):
+    doc = "doc_w15_head"
+    _add_parts(world, [(doc, "SCHEDULE X.pdf", {1: page})])
+    monkeypatch.setattr(CP, "MAX_PACKAGE", 20)
+    found = {
+        p.doc_id: p.why for p in CP.propose(world, HSE, HSE_PAGES, ALL | {doc}).found
+    }
+    expect = {
+        "general": CP.WHY_GENERAL_TERMS,
+        "clar": CP.WHY_CLARIFICATIONS,
+        None: None,
+    }[want]
+    assert found.get(doc) == expect
+
+
+def test_a_running_header_on_most_parts_is_no_heading(world, blocked, monkeypatch):
+    """Most parts (8 of the 15 readable) open with the same invented banner: it is skipped, and the next line is the heading."""
+    banner = "GENERAL CONDITIONS APPLY"  # alone it would read as the general terms
+    docs = [
+        (
+            f"doc_w15_rh{i}",
+            f"SCHEDULE R{i}.pdf",
+            {1: f"{banner}\nPART {i}\nText of part {i}.\n"},
+        )
+        for i in range(7)
+    ]
+    docs.append(
+        (
+            "doc_w15_rhc",
+            "SCHEDULE RC.pdf",
+            {1: f"{banner}\nCLARIFICATIONS ISSUED\nAnswers.\n"},
+        )
+    )
+    _add_parts(world, docs)
+    monkeypatch.setattr(CP, "MAX_PACKAGE", 20)
+    found = {
+        p.doc_id: p.why
+        for p in CP.propose(
+            world, HSE, HSE_PAGES, ALL | {d for d, _t, _p in docs}
+        ).found
+    }
+    assert not any(
+        found.get(f"doc_w15_rh{i}") == CP.WHY_GENERAL_TERMS for i in range(7)
+    )
+    assert found["doc_w15_rhc"] == CP.WHY_CLARIFICATIONS
