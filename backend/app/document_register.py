@@ -307,8 +307,14 @@ def _own_numbers(first: str) -> list[tuple[str, str]]:
     out = []
     for m in _OWN_NUMBER_LINE.finditer(first):
         v = _clean(m.group("v"))
-        if v and re.search(r"\d", v) and re.search(r"[-/]", v):
-            label = m.group("label").lower()
+        label = m.group("label").lower()
+        shaped = bool(v) and bool(EPC_NUMBER.fullmatch(v) or CORRESPONDENCE_NUMBER.fullmatch(v))
+        # review A of #2094: a bare "Code:" line counts only with a number of a known shape ("Code: 2020-11" is no number); every
+        # number line needs a letter as well as a digit and a separator, so a telephone number ("Doc No.: +966-...") or a date
+        # is never read as one
+        if label == "code" and not shaped:
+            continue
+        if v and not v.startswith("+") and re.search(r"\d", v) and re.search(r"[A-Za-z]", v) and re.search(r"[-/]", v):
             where = WHERE_OUR_REF if label.startswith("our") else WHERE_NUMBER_LINE
             out.append((v.upper() if EPC_NUMBER.fullmatch(v) or CORRESPONDENCE_NUMBER.fullmatch(v) else v, where))
     return out

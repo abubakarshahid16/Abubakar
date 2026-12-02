@@ -281,6 +281,38 @@ def test_a_query_or_letter_takes_its_title_from_the_subject_line():
     assert R.read("Unit layout.pdf", "Subject: something else\n").value("title") == "Unit layout"  # not a letter or a query
 
 
+@pytest.mark.parametrize("page", ["Code: 2020-11\n", "Doc No.: +966-13-555-0100\n", "Document No: 2025-04-03\n"])
+def test_a_date_or_a_telephone_on_a_number_line_is_no_number(page):
+    assert R.read("plain.pdf", page).value("number") is None
+
+
+@pytest.mark.parametrize("text", ["Rev AA", "rev_b"])
+def test_a_doubtful_revision_stays_blank(text):
+    assert R.read(f"plain {text}.pdf", "").value("revision") is None
+
+
+def test_an_error_in_the_registers_history_never_loses_the_admins_save(monkeypatch):
+    _doc("a", f"{EPC} Rev 01.pdf", role=SUB)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("planted")
+
+    monkeypatch.setattr(S, "_record_person_changes", boom)
+    record = classification.of_document("a")
+    meta = {k: record.get(k) for k in classification.METADATA_FIELDS} | {"title": "Saved by the admin"}
+    classification.confirm("a", doc_type=None, discipline=None, doc_class=None, subject_ids=[], confirmed_by=None, metadata=meta)
+    assert _cls("a")["title"] == "Saved by the admin"
+
+
+def test_with_the_register_off_a_form_save_records_nothing(monkeypatch):
+    _doc("a", f"{EPC} Rev 01.pdf", role=SUB)
+    monkeypatch.setattr(settings, "document_register_enabled", False)
+    record = classification.of_document("a")
+    meta = {k: record.get(k) for k in classification.METADATA_FIELDS} | {"title": "T"}
+    classification.confirm("a", doc_type=None, discipline=None, doc_class=None, subject_ids=[], confirmed_by=None, metadata=meta)
+    assert _cls("a")["title"] == "T" and S.history("a") == []
+
+
 def test_a_sheet_titles_discipline_is_never_taken():
     assert R.read("sheet.pdf", "MECHANICAL DATASHEET\nInstrument transmitter\n").value("discipline") is None
     assert R.read("sheet.pdf", "Discipline: Instrumentation\n").value("discipline") == "Instrumentation"

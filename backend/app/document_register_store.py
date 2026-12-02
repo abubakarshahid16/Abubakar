@@ -404,7 +404,27 @@ def set_field(document_id: str, name: str, raw, user_id: str | None) -> dict:
 
 def record_person_changes(conn, document_id: str, before: dict | None, user_id: str | None) -> list[str]:
     """INSIDE a caller's transaction (`classification.confirm`, the classification form): one history row per register column the
-    person's form changed, cleared included, so the reader never puts back what a person took out. Returns the columns changed."""
+    person's form changed, cleared included, so the reader never puts back what a person took out. Returns the columns changed.
+    GUARDED (review A of #2094): it runs inside a savepoint, and any error rolls back only its own rows and is logged by type, so the
+    administrator's save is never lost because of the register. With the register switched off it records nothing."""
+    if not enabled():
+        return []
+    try:
+        conn.execute("SAVEPOINT register_history")
+        changed = _record_person_changes(conn, document_id, before, user_id)
+        conn.execute("RELEASE SAVEPOINT register_history")
+        return changed
+    except Exception as exc:  # noqa: BLE001 - the form's save stands; logged by type only
+        try:
+            conn.execute("ROLLBACK TO SAVEPOINT register_history")
+            conn.execute("RELEASE SAVEPOINT register_history")
+        except sqlite3.Error:
+            pass
+        log.warning("register: recording a form save failed for %s (%s)", document_id, type(exc).__name__)
+        return []
+
+
+def _record_person_changes(conn, document_id: str, before: dict | None, user_id: str | None) -> list[str]:
     after = conn.execute("SELECT * FROM document_classification WHERE document_id = ?", (document_id,)).fetchone()
     if after is None:
         return []
