@@ -132,6 +132,27 @@ _NEUTRAL = frozenset("""
 """.split())  # noqa: SIM905
 
 
+#: WORDS THAT NARROW A COUNT (review of #2093, 2 Dec 2026): a count that silently drops one of them is the wrong number. "how many
+#: documents were uploaded TODAY", "how many CONTRACTOR documents", "how many documents are in THIS contract", "how many OPEN
+#: queries": none of them is the library's total. The ONE list both library counts read (`narrowed`: `corpus` and `chat_counts`).
+NARROWING = frozenset("""
+    this that these those today yesterday tomorrow now currently ever so far open opened closed answered pending
+    recent recently latest last newest oldest new old since before after during week weeks month months year years
+    company contractor client vendor mine
+""".split())  # noqa: SIM905
+#: The phrases in which "company" or "contractor" NAME what is counted (a role), so they narrow nothing.
+_ROLE_PHRASES = re.compile(r"\b(?:company\s+(?:standards?|specifications?|specs?)|contractor\s+(?:submittals?|datasheets?))\b")
+
+
+def narrowed(question: str) -> bool:
+    """The question narrows what it counts by a word the library's count does not apply (`NARROWING`). Such a question gets no
+    library count at all: an exact count or none (the normal answer path). A NUMBER narrows too, but it is judged where the rest of
+    the question is known (`classify`): alone beside the count it is no library count ("how many standards 610"); with real content
+    the question is for the documents and carries the library's count apart, as before ("... for pump P-101A")."""
+    text = _ROLE_PHRASES.sub(" ", _normalise(question))
+    return any(w.strip("'-") in NARROWING for w in text.split())
+
+
 @dataclass(frozen=True)
 class CorpusQuestion:
     """What a corpus question asks for."""
@@ -183,7 +204,7 @@ def classify(question: str) -> CorpusQuestion | None:
     retrieval, exactly where it went before this module existed.
     """
     text = _normalise(question)
-    if not text:
+    if not text or narrowed(text):
         return None
     kind = role = None
     span = None
@@ -205,6 +226,8 @@ def classify(question: str) -> CorpusQuestion | None:
     content = tuple(w for w in rest
                     if w.strip("'-") not in _NEUTRAL and w not in _NOUN_ROLE
                     and not w.isdigit())
+    if not content and any(any(c.isdigit() for c in w) for w in rest):
+        return None  # only a number beside the count: "how many standards 610" is no library count (review of #2093)
     return CorpusQuestion(kind=kind, role=role, qualified=bool(content),
                           content=content)
 

@@ -602,3 +602,30 @@ def test_typo_count_route_returns_the_database_answer():
                              "model": "local"}).json()
     assert body["answer_type"] == "metadata"
     assert {b["role"]: b["loaded"] for b in body["corpus"]["breakdown"]} == {"COMPANY_STANDARD": 2}
+
+
+# ---------------------------------------------------------------- a narrowing word is never dropped (review of #2093)
+
+
+@pytest.mark.parametrize("question", [
+    "how many documents were uploaded today",  # a day: not the total
+    "how many contractor documents",  # a party: not the total
+    "how many documents are in this contract",  # in THIS paper: not the library
+    "how many standards 610",  # a number alone beside the count: not a plain count
+    "how many open queries",  # open: not every query
+    "standards in this review",  # in THIS review: not the library
+    "how many standards are in this review",
+])  # fmt: skip
+def test_a_narrowed_question_never_gets_a_library_count(question):
+    """Neither entry point of the library count takes it: chat's inventory (`inventory_question`) and the document answer's
+    database half (`classify`, which `answer.answer` reads before retrieval). It goes to the normal answer path with no count."""
+    assert corpus.classify(question) is None
+    assert corpus.inventory_question(question) is None
+
+
+def test_the_role_phrases_still_count_and_real_content_with_a_number_keeps_both_halves():
+    assert corpus.inventory_question("how many company standards") == ["COMPANY_STANDARD"]
+    assert corpus.inventory_question("how many standards do we have and contractor submittals") == [
+        "COMPANY_STANDARD", "CONTRACTOR_SUBMITTAL"]
+    asked = corpus.classify("how many standards cover vibration limits for pump P-101A?")
+    assert asked is not None and asked.qualified  # the documents answer it; the library's count is carried apart, as before
