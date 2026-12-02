@@ -40,7 +40,9 @@ LANE = "task"
 #: The features that may use this lane, each with its own way-back switch (setting name).
 TECHNICAL_QUERY = "technical_query"
 CHAT = "chat"
-_SWITCH = {TECHNICAL_QUERY: "technical_query_mcp_enabled", CHAT: "chat_mcp_enabled"}
+DOCUMENT_NAMES = "document_names"  # a short title for a contract part the code could not name (`contract_part_names_ai`)
+_SWITCH = {TECHNICAL_QUERY: "technical_query_mcp_enabled", CHAT: "chat_mcp_enabled",
+           DOCUMENT_NAMES: "contract_part_names_ai_enabled"}
 MODEL_PREFIX = "claude (through MCP)"
 POLL_SECONDS = 0.5
 #: The longest a feature's request may wait for the connected app, whatever the setting says (seconds).
@@ -129,6 +131,12 @@ def _usage(row: dict) -> None:
         log.info("claude_host: usage line not written (%s)", type(exc).__name__)
 
 
+def claude_app_lane_consent() -> str:
+    from . import claude_app_lane
+
+    return claude_app_lane.NAMES_CONSENT
+
+
 class HostProvider(rp.ClaudeProvider):
     """`ClaudeProvider`'s contract, answered by the Claude app connected through MCP. Every caller that checks
     `isinstance(provider, ClaudeProvider)` (the quote checks of the Claude lane) treats it as Claude, which it is."""
@@ -171,6 +179,8 @@ class HostProvider(rp.ClaudeProvider):
         t0 = time.time()
         row = {"at": round(t0, 3), "feature": self.feature, "step": step, "prompt_chars": len(packet.system) + len(packet.prompt),
                "images": len(packet.images), "ok": False}  # fmt: skip
+        if self.feature == DOCUMENT_NAMES:  # the audit line says which consent this request rests on, never chat's
+            row["consent"] = claude_app_lane_consent()
         if not lane_on(self.feature):
             raise HostRefused(f"claude_mcp: {WHY['switched_off']}")
         from . import claude_app_lane, claude_approved

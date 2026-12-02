@@ -21,6 +21,18 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "backend"))
 
 
+def _asker(args, queue_root):
+    """The AI-title asker when --ai-titles was given; stops with the reason when the switches are off."""
+    if not args.ai_titles:
+        return None
+    from app import contract_part_names
+
+    asker = contract_part_names.ai_asker(root=queue_root)
+    if asker is None:
+        raise SystemExit("--ai-titles: switched off (set CONTRACT_PART_NAMES_AI_ENABLED and AIM_MCP_HOST_ENABLED for this run)")
+    return asker
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--db", required=True, type=Path)
@@ -30,6 +42,11 @@ def main(argv=None) -> int:
     ap.add_argument("--ids", nargs="+", default=None, help="document ids (default for --dry-run: every split part and contract)")
     ap.add_argument("--approve-review-ids", nargs="+", default=[],
                     help="ids of rows the dry-run marked \"for review\" that you checked and accept (a normal --ids run never applies them)")
+    ap.add_argument("--ai-titles", action="store_true",
+                    help="for a part no code source could name, ask the connected Claude app for a title (a proposal for review; needs "
+                         "CONTRACT_PART_NAMES_AI_ENABLED and AIM_MCP_HOST_ENABLED; opens the copy through the app's own gate)")
+    ap.add_argument("--mcp-data-dir", type=Path, default=None,
+                    help="the data folder whose mcp_host the connected app watches (default: this checkout's own data folder)")
     ap.add_argument("--live", action="store_true", help="write a live database, after a verified backup and restore drill")
     ap.add_argument("--backup-dir", type=Path, default=None)
     args = ap.parse_args(argv)
@@ -42,6 +59,11 @@ def main(argv=None) -> int:
     from app import contract_part_names
 
     summary: dict = {"database": str(target)}
+    queue_root = None
+    if args.ai_titles:
+        from app import claude_host
+
+        queue_root = claude_host.queue_dir(args.mcp_data_dir)  # where the connected app listens (this checkout's data folder by default)
     if args.apply:
         from app import db, live_guard
         from app.config import settings
@@ -57,7 +79,7 @@ def main(argv=None) -> int:
         db.reset_connection()
         db.init_db()  # additive: a copy made before a table existed still opens (apply only, after the guard)
         conn = db.connect()
-        rows = contract_part_names.apply(conn, args.ids, args.approve_review_ids)
+        rows = contract_part_names.apply(conn, args.ids, args.approve_review_ids, ai=_asker(args, queue_root))
     else:
         # the dry-run opens the file READ-ONLY: no schema step, no WAL write, nothing the guard would have to clear
         import sqlite3
@@ -66,13 +88,27 @@ def main(argv=None) -> int:
 
         settings.data_dir = args.db.resolve().parent  # stored paths are relative to the data folder (in memory only, nothing written)
 
-        conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only = 1")
-        try:
-            rows = contract_part_names.propose(conn, args.ids)
-        finally:
-            conn.close()
+        if args.ai_titles:
+            # the send gate reads the library through the app's own connection, so this one mode opens the COPY that way (never a live
+            # database: `db.connect` refuses it); it may write the copy's own WAL, nothing else
+            from app import db
+
+            settings.db_path = target
+            db.reset_connection()
+            conn = db.connect()
+            conn.execute("PRAGMA query_only = 1")
+            try:
+                rows = contract_part_names.propose(conn, args.ids, ai=_asker(args, queue_root))
+            finally:
+                db.reset_connection()
+        else:
+            conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only = 1")
+            try:
+                rows = contract_part_names.propose(conn, args.ids)
+            finally:
+                conn.close()
     summary["mode"] = "apply" if args.apply else "dry-run"
     counts: dict[str, int] = {}
     for r in rows:

@@ -729,6 +729,12 @@ class SettingsExt(BaseModel):
     #: query consent record and send gate; needs AIM_MCP_HOST_ENABLED too. ON by default from the owner's WORK PACKAGE 007
     #: AUTHORIZATION (1 Dec 2026, CLAUDE.md rule 1); this is its way-back switch. Env: TECHNICAL_QUERY_MCP_ENABLED.
     technical_query_mcp_enabled: bool = True
+    #: NAMING A CONTRACT PART THE CODE CANNOT NAME (owner's corrective action 4, 2 Dec 2026): for a part whose every code source found
+    #: nothing, `scripts/contract_part_names.py --ai-titles` asks the connected Claude app (MCP, USD 0, never the Claude API) for a
+    #: short title from its first 3 pages; the answer is only ever a proposal "for review", labelled as the AI's, never applied
+    #: without the engineer naming its id. Needs AIM_MCP_HOST_ENABLED too. Off by default; this is its way-back switch.
+    #: Env: CONTRACT_PART_NAMES_AI_ENABLED.
+    contract_part_names_ai_enabled: bool = False
     #: The same adapter for Chat (milestone 3; it also reaches the Analysis Hub's summary of several documents, which uses
     #: chat's engine; Stop ends a waiting request). ON by default from the same authorization; the way-back switch.
     #: Env: CHAT_MCP_ENABLED.

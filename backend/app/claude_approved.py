@@ -551,7 +551,9 @@ def _consented(ids) -> frozenset[str]:
     list (asked first, whatever this says), never a document the stored list does not name, never another run's consent."""
     # a technical query's own lane: the engineer's chosen documents only; an agentic chat answer's documents, to the app only
     lanes = _QUERY_CONSENT.get() - claude_app_lane.held_back()
-    chosen = (lanes | claude_app_lane.chat_consented()) & frozenset(ids or ())
+    chosen = (
+        lanes | claude_app_lane.chat_consented() | claude_app_lane.names_consented()
+    ) & frozenset(ids or ())
     run = review_run()
     if not run or not ids:
         return chosen

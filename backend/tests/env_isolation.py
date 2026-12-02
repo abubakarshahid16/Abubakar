@@ -175,6 +175,7 @@ EGRESS_SAFE: dict[str, object] = {
     # code; each sends nothing unless aim_mcp_host_enabled (above, off here) is on too, so the pair stays shut in tests; their
     # own tests turn the host switch on with a thread playing the app
     "technical_query_mcp_enabled": True,
+    "contract_part_names_ai_enabled": False,  # off by default (needs the host switch above too)
     "chat_mcp_enabled": True,
     "technical_query_pictures_enabled": True,  # needs the query lane, so the host switch above, off here
     # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app
