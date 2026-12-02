@@ -375,7 +375,7 @@ def test_the_merged_file_is_found_by_its_relative_stored_path(lib, tmp_path):
 
 def test_every_attachment_type_label_of_the_old_name_is_kept(lib):
     old = N._facts("SCHEDULE Q - Attachment IX Exhibit I.pdf")
-    assert old["attachments"] == [("attachment", "III"), ("exhibit", "I")]
+    assert old["attachments"] == [("attachment", "IX"), ("exhibit", "I")]
     _one(lib, "x1", "SCHEDULE Q - Attachment IX Exhibit I.pdf", "SCHEDULE Q\nSUPPLY TERMS\nbody")
     row = N.propose(lib, ["x1"])[0]
     assert row["proposed"] == "Schedule Q, Attachment IX, Exhibit I - Supply Terms"
