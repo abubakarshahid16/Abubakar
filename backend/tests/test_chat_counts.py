@@ -122,7 +122,7 @@ def count(question: str, allowed, **kw) -> str:
 def test_k1_k3_each_kind_and_the_total_and_nothing_outside_the_grants(library):
     allowed = library
     assert count("how many documents do we have in total?", allowed).startswith(
-        "7 documents you may open (the same count as the Documents page); 1 of them is still being read or could not be read."
+        "7 documents you may open; 1 of them is still being read or could not be read."
     )
     assert count("total documents", allowed).startswith("7 documents you may open")
     assert count("how many standards", allowed) == (
@@ -193,9 +193,7 @@ def test_k2_query_attachments_are_kept_apart_and_the_total_is_the_documents_page
         scope.allowed_document_ids,
         query_attachment_ids=scope.query_attachment_ids,
     )
-    assert said.startswith(
-        f"{total} documents you may open (the same count as the Documents page)"
-    )
+    assert said.startswith(f"{total} documents you may open")
     assert (
         total == 8
     )  # the seven readable ones and the hidden one (no grants narrow this scope), never the two attachments
@@ -255,3 +253,32 @@ def test_k4_k5_both_engines_answer_from_the_records_and_nothing_is_sent(
 ])  # fmt: skip
 def test_k6_a_question_that_is_not_a_pure_count_is_not_answered_here(question):
     assert chat_counts.asked(question) is None
+
+
+# ------------------------------------------------------------------ review of bdc422da: a narrowing word is never dropped
+
+
+@pytest.mark.parametrize("question", [
+    "how many open queries",  # open: not every query
+    "how many documents were uploaded today",  # a day: not the total
+    "how many contractor documents",  # a party: not the total
+    "how many documents are in this contract",  # in THIS paper: not the library
+    "how many standards are in this review",  # in THIS review: not the library
+    "how many standards 610",  # a number: not a plain count of standards
+    "how many documents so far",
+    "how many documents ever",
+    "how many queries currently",
+])  # fmt: skip
+def test_r_a_narrowed_count_is_never_answered_as_the_total(question):
+    assert chat_counts.asked(question) is None
+
+
+def test_r_company_and_public_standards_are_counted_apart_exactly(library):
+    assert (
+        count("how many company standards", library)
+        == "1 company standard you may open (by the role recorded for each)."
+    )
+    assert (
+        count("how many public standards", library)
+        == "1 public standard you may open (held with no role recorded)."
+    )

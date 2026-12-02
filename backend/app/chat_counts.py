@@ -43,6 +43,8 @@ SUBJECTS: dict[str, str] = {
     "documents": "documents", "document": "documents", "files": "documents", "file": "documents", "papers": "documents",
     "paper": "documents", "pdfs": "documents",
     "standards": "standards", "standard": "standards", "rule books": "standards",
+    "company standards": "standards:company", "company standard": "standards:company",
+    "public standards": "standards:public", "public standard": "standards:public",
     "contracts": "contracts", "contract": "contracts", "contract documents": "contracts",
     "specifications": "specifications", "specification": "specifications", "specs": "specifications",
     "submittals": "submittals", "submittal": "submittals", "contractor submittals": "submittals",
@@ -67,16 +69,17 @@ _SUBJECT = re.compile(
 _COUNT = re.compile(
     r"\b(?:how\s+many|number\s+of|count(?:\s+of)?|total|in\s+total|altogether)\b"
 )
-#: Words that ask about the collection without narrowing it; anything else left is CONTENT ("how many standards cover hydrotesting"),
-#: and the question is for the documents, not for a count.
+#: Words that ask about the collection without narrowing it; anything else left is CONTENT or a NARROWING the count does not apply
+#: ("open queries", "uploaded today", "contractor documents", "in this contract", "standards 610", "so far"), and the question is not
+#: answered here: a count that silently drops a narrowing word would be the wrong number (review of bdc422da).
+#: Content too ("how many standards cover hydrotesting") is for the documents, not for a count.
 _NEUTRAL = frozenset(
     re.findall(
         r"\w+",
         """a an the all any every each of in on to for is are was were be been has have had do does did you your we our i my me us it
-    its there here this that these those how many much what which whats number count total altogether overall tell give see can could
-    would will please now currently today loaded uploaded available stored indexed held library system app database repository
-    machine exist exists existing got company contractor public distinct different unique separate individual readable accessible
-    open and plus also both kept apart including include includes with by so far ever sum""",
+    its there here how many much what which whats number count total altogether overall tell give see can could would will please
+    available held library system app database repository machine exist exists existing got distinct different unique separate
+    individual readable accessible and plus also both with by sum""",
     )
 )
 #: The paper kinds and how they are said.
@@ -106,7 +109,9 @@ def asked(question: str) -> Asked | None:
     if "signed" in rest and "reviews" in found:  # "how many reviews are signed"
         found[found.index("reviews")] = "reviews:signed"
         rest = [w for w in rest if w != "signed"]
-    if any(w.strip("'-") not in _NEUTRAL and not w.isdigit() for w in rest):
+    if any(
+        w.strip("'-") not in _NEUTRAL for w in rest
+    ):  # a digit too: "how many standards 610" is not a plain count
         return None
     if "reviews:signed" in found and "reviews" in found:
         found.remove("reviews")
@@ -174,7 +179,7 @@ def _plural(n: int, one: str, many: str) -> str:
 
 def _documents(conn, allowed, attachments: int) -> str:
     total = documents_total(conn, allowed)
-    line = f"{_plural(total, 'document', 'documents')} {YOU} (the same count as the Documents page)"
+    line = f"{_plural(total, 'document', 'documents')} {YOU}"
     waiting = _not_ready(conn, allowed)
     if waiting:
         line += f"; {waiting} of them {'is' if waiting == 1 else 'are'} still being read or could not be read"
@@ -185,12 +190,16 @@ def _documents(conn, allowed, attachments: int) -> str:
     return line
 
 
-def _standards(conn, allowed) -> str:
+def _standards(conn, allowed, only: str | None = None) -> str:
     from . import technical_query_contracts as C
 
     held = C.standard_ids(allowed)
     company = _role(conn, held, "COMPANY_STANDARD")
     public = len(held) - len(company)
+    if only == "company":
+        return f"{_plural(len(company), 'company standard', 'company standards')} {YOU} (by the role recorded for each)."
+    if only == "public":
+        return f"{_plural(public, 'public standard', 'public standards')} {YOU} (held with no role recorded)."
     return (f"{_plural(len(held), 'standard', 'standards')} {YOU}: {_plural(len(company), 'company standard', 'company standards')} "
             f"and {_plural(public, 'public standard', 'public standards')} held with no role recorded.")  # fmt: skip
 
@@ -266,8 +275,8 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], query_attachm
     for subject in got.subjects:
         if subject == "documents":
             lines.append(_documents(conn, allowed, len(query_attachment_ids)))
-        elif subject == "standards":
-            lines.append(_standards(conn, allowed))
+        elif subject.startswith("standards"):
+            lines.append(_standards(conn, allowed, subject.partition(":")[2] or None))
         elif subject == "contracts":
             lines.append(_contracts(conn, allowed))
         elif subject == "specifications":
