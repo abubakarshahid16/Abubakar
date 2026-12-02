@@ -418,8 +418,8 @@ def record_person_changes(conn, document_id: str, before: dict | None, user_id: 
         try:
             conn.execute("ROLLBACK TO SAVEPOINT register_history")
             conn.execute("RELEASE SAVEPOINT register_history")
-        except sqlite3.Error:
-            pass
+        except sqlite3.Error as undo:
+            log.warning("register: undoing the history rows failed for %s (%s)", document_id, type(undo).__name__)
         log.warning("register: recording a form save failed for %s (%s)", document_id, type(exc).__name__)
         return []
 
