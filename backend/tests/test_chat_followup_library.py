@@ -128,7 +128,20 @@ def test_f3_a_follow_up_of_a_document_turn_stays_a_library_question_with_the_per
 
 @pytest.mark.parametrize(
     "question",
-    ["what is a gate valve?", "What is the boiling point of water at sea level?"],
+    [
+        "what is a gate valve?",
+        "What is the boiling point of water at sea level?",
+        # review of #2099: a bare generic word is no project question
+        "How do I schedule a meeting with my team?",
+        "What is the standard deviation of a sample?",
+        "How do I register a company in Pakistan?",
+        "What is the scope of a variable in Python?",
+        "How do I supply power to a Raspberry Pi?",
+        "Write a project plan template",
+        "what is a procedure for making tea",
+        "What is a P&ID?",
+        "What does a vendor do in general?",
+    ],
 )
 def test_f4_a_truly_general_question_stays_general_in_a_new_chat_and_in_a_document_chat(
     app_lane, question
@@ -167,3 +180,23 @@ def test_f5_claude_without_the_app_searches_the_library_on_the_local_model(
     assert (
         app_lane["general"] == [] and app_lane["app"] == []
     )  # never answered from general knowledge
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Who supplies raw water to the plant? Answer as COMPANY.",
+        "What is the schedule for the tie-in?",
+        "what is the scope of the contractor",
+        "What does SAES-L-133 say about corrosion?",
+        "what does API 610 require for seals?",
+        "what is the design pressure in INV-SPEC-100?",
+        "what does the datasheet say about the seal?",
+        "what is the schedule of our project?",
+        "who supplies utilities to the plant?",
+    ],
+)
+def test_f6_a_specific_cue_or_a_generic_word_with_a_second_signal_is_a_library_question(question):
+    from app import chat_agentic
+
+    assert chat_agentic.library_question(question)

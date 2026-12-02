@@ -878,6 +878,9 @@ def ask(
             or (route_kind == intent_mod.EITHER and is_followup(question) and _library_conversation(conversation_id))
         ):
             route_kind = intent_mod.DOCUMENT
+        elif route_kind == intent_mod.DOCUMENT and chat_agentic.everyday_phrase(question) and not chat_agentic.library_question(question):
+            # "the standard deviation of a sample" names no document: the router's word "standard" is an everyday phrase here
+            route_kind = intent_mod.EITHER
         earlier_questions = prior_user_questions(conversation_id)
         carried: list[str] = []
         resolved = question

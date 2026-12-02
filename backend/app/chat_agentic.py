@@ -176,20 +176,52 @@ def about_documents(question: str) -> bool:
 
 
 #: PROJECT VOCABULARY (owner, live test of 2 Dec 2026 21:15 PKT: "Any question about the project, contract, documents, queries or
-#: standards must search the library, in new chats and follow-ups alike"): the words of a question about THIS project. A voice
-#: instruction ("Answer as COMPANY") names the client and is one of them: it never turns the search off.
-_PROJECT = re.compile(
-    r"\b(?:company|contractors?|sub-?contractors?|vendors?|suppliers?|suppl(?:y|ies|ied|ying)|raw\s+water|utilit(?:y|ies)"
-    r"|schedules?|scope|contracts?|project|plant|packages?|battery\s+limits?|tie-?ins?|deliverables?|tqs?|cfcs?"
-    r"|technical\s+quer(?:y|ies)|standards?|specifications?|specs?|datasheets?|data\s+sheets?|drawings?|p&ids?|procedures?)\b",
+#: standards must search the library, in new chats and follow-ups alike"). Review of #2099: a bare generic word ("schedule a meeting",
+#: "standard deviation", "register a company", "a P&ID") is no project question, so the words come in two kinds.
+#: SPECIFIC: a cue that only a question about THIS project carries; one is enough. "COMPANY" in capitals is the client's own name in
+#: the project's papers ("Answer as COMPANY": a voice, never a reason to stop searching); a standard's number (SAES-L-133, API 610)
+#: or a document number shape (INV-SPEC-100) names a held paper.
+_SPECIFIC = re.compile(
+    r"\b(?:raw\s+water|battery\s+limits?|tie-?ins?|deliverables?|tqs?|cfcs?|technical\s+quer(?:y|ies)|sub-?contractors?|contractors?"
+    r"|contracts?)\b"
+    r"|\b(?:API|ASME|ISO|NACE|IEC|ANSI|ASTM|AWS|BS|EN|NFPA|MSS)\s*[A-Z]?\s*\d"
+    r"|\b[A-Z]{2,6}(?:-[A-Z0-9]{1,8}){1,4}\b(?<=\d)|\b[A-Z]{2,6}-[A-Z]{1,4}-\d",
+    re.IGNORECASE,
+)
+_CLIENT = re.compile(r"\bCOMPANY\b")  # case-sensitive: the client's name in capitals, never "register a company"
+#: GENERIC: a word every engineer uses outside the project too; it needs a SECOND signal: the project, the plant or the contract
+#: named as ours, or a document noun with a determiner ("the datasheet", "our specification").
+_GENERIC = re.compile(
+    r"\b(?:company|project|plant|site|scope|schedules?|suppl(?:y|ies|ied|ying|iers?)|vendors?|utilit(?:y|ies)|packages?|standards?"
+    r"|procedures?|drawings?|p&ids?|specifications?|specs?|datasheets?|data\s+sheets?|requirements?)\b",
+    re.IGNORECASE,
+)
+_SECOND = re.compile(
+    r"\b(?:our|the|this)\s+(?:project|plant|site|contract|job|package|scope\s+of\s+work)\b"
+    r"|\b(?:the|our|this|these|those|that)\s+(?:documents?|datasheets?|data\s+sheets?|drawings?|specifications?|specs?|standards?"
+    r"|procedures?|p&ids?|papers?)\b",
     re.IGNORECASE,
 )
 
 
+#: Everyday phrases that hold a generic word without meaning a document ("the standard deviation").
+_NOT_A_DOCUMENT = re.compile(
+    r"\bstandard\s+(?:deviation|error|form|time|model|library|input|output|conditions?|temperature|pressure|practice)\b", re.IGNORECASE
+)
+
+
+def everyday_phrase(question: str) -> bool:
+    """The question holds an everyday phrase built on a document word ("the standard deviation"), not a document."""
+    return bool(_NOT_A_DOCUMENT.search(question or ""))
+
+
 def library_question(question: str) -> bool:
-    """A question about the project or its documents (`about_documents`, or a word of `_PROJECT`): it searches the library on both
-    engines, whatever its phrasing; a truly general question ("what is a gate valve") names none of these."""
-    return about_documents(question) or bool(_PROJECT.search(question or ""))
+    """A question about the project or its documents: a SPECIFIC project cue, or a GENERIC word with a second signal. It searches the
+    library on both engines, whatever its phrasing; "how do I schedule a meeting" or "what is a P&ID" stays general."""
+    q = _NOT_A_DOCUMENT.sub(" ", question or "")
+    if _SPECIFIC.search(q) or _CLIENT.search(q):
+        return True
+    return bool(_GENERIC.search(q) and _SECOND.search(q))
 
 
 def wants(question: str, picked: int) -> bool:
@@ -453,7 +485,7 @@ def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: f
     the decisions of 1 Dec 2026 21:43 and 21:45 PKT: every authorized library document through the subscription's MCP connection,
     never the paid API); before, it was searched on the local model only."""
     turn = Turn()
-    asked_of_documents = document_question or about_documents(question)
+    asked_of_documents = document_question or library_question(question)
     if not enabled() or not (wants(question, len(selected)) or (asked_of_documents and not selected)):
         return turn
     if _names_standards(question, retrieval_allowed):
