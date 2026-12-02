@@ -2098,9 +2098,31 @@ def test_a_compliant_value_is_not_sent_as_a_gap_when_the_ai_reads_the_wrong_way(
 def test_a_loose_rule_comparator_that_agrees_with_the_ai_still_orients_the_pair():
     d = _mawp("10", "Not met", "<=")
     assert (
-        d["code_compare"]["op_from"] == "the rule's verified words"
+        d["code_compare"]["op_from"] == S.LOOSE_RULE
         and d["code_compare"]["result"] == "pass"
     )
     assert d["code"].endswith("; paper_compare_passed") and not _sent(d)
     sent = _mawp("14", "Met", "<=")
     assert sent["code_compare"]["result"] == "fail" and _sent(sent)
+
+
+def test_a_strict_ai_operator_is_the_same_side_as_the_loose_rule():
+    d = _mawp("14", "Met", "<")
+    assert (
+        d["code_compare"]["op_from"] == S.LOOSE_RULE
+        and d["code_compare"]["result"] == "fail"
+    )
+
+
+def test_with_no_ai_operator_the_loose_rule_orients_the_pair():
+    d = _mawp("14", "Met", "")
+    assert (
+        d["code_compare"]["op_from"] == S.LOOSE_RULE
+        and d["code_compare"]["result"] == "fail"
+    )
+
+
+def test_an_unsettled_direction_note_carries_both_paper_values():
+    d = _mawp("14", "Met", ">=")
+    assert d["label"] == "Question"
+    assert "14 barg against 12 barg (page 2)" in d["code"]

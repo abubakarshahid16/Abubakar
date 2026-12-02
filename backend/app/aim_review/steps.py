@@ -280,11 +280,9 @@ def _paper_numbers(
             "the rule value is not in the rule's verified words nor in a verified quote of the paper"
         )
         return "Question", None
-    # 3 Dec 2026, a second reviewer: a design temperature was failed against the maximum operating temperature with the "shall not
-    # exceed" of a clause about ANOTHER limit (the external-pressure chart). Order: the checklist relationship of the two quoted
-    # fields; then the rule's words when they relate the same two fields; then the rule's one comparator when it AGREES with the
-    # AI's direction (or the AI gave none). A rule comparator that does not name these fields and DISAGREES with the AI decides
-    # nothing: the direction is not settled, so the line is a Question (review of #2112: neither operator is used silently).
+    # Direction (3 Dec 2026, #2112): the checklist relationship; else the rule's words relating these two fields; else the rule's one
+    # comparator when it AGREES with the AI (or the AI gave none). A comparator not tied to these fields that DISAGREES with the
+    # AI settles nothing: a Question (a design temperature was once failed with another clause's "shall not exceed").
     limit_quote = str(nums.get("limit_quote") or "")
     ai_op = str(nums.get("operator") or "")
     op, op_from = None, ""
@@ -299,10 +297,12 @@ def _paper_numbers(
     elif related:
         op, op_from = related, "the rule's verified words"
     elif loose and ai_op and _side(loose) != _side(ai_op):
-        notes.append(DIRECTION_NOT_SETTLED)
+        # the engineer judges it from the note: both paper values (review of #2112)
+        pv, lv = (f"{x.get('value')} {x.get('unit') or ''}" for x in (paper, limit))
+        notes.append(f"{DIRECTION_NOT_SETTLED}: {pv} against {lv} (page {limit_page})")
         return "Question", None
     elif loose:
-        op, op_from = loose, "the rule's verified words"
+        op, op_from = loose, LOOSE_RULE
     else:
         op, op_from = ai_op, "the AI's answer"
     code_cmp = CN.plain_pair(paper, limit) or CN.compare_quoted(
@@ -759,7 +759,10 @@ def _code_note(notes: list[str], code_cmp: dict | None, said: str | None = None)
     return "; ".join([*notes, PAPER_COMPARE_PASSED] if held else notes)
 
 
-DIRECTION_NOT_SETTLED = "the direction of this comparison is not settled: the rule names a comparison of other fields and the AI read the other way"
+DIRECTION_NOT_SETTLED = "the direction of this comparison is not settled: the rule's comparison could not be tied to these two paper fields and the AI read the other way"
+LOOSE_RULE = "the rule's comparator (it does not name these two fields)"
+
+
 AI_SAID_NOT_MET = (
     "the AI said Not met; held back because the values pass in the direction given by "
 )
