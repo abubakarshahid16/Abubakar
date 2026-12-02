@@ -42,6 +42,9 @@ from .verify import (
     rule_operator,
     value_in,
 )
+from .verify import (
+    side as _side,
+)
 
 log = logging.getLogger(__name__)
 
@@ -267,7 +270,7 @@ def _paper_numbers(
 ) -> tuple[str, dict | None]:
     """PAPER vs PAPER (the lead, 18 Nov 2026): the rule's words hold no value, the paper states both the value and its limit. Code
     reads both from verified paper quotes and compares them by the app's unit code, with the operator of the rule's verified words
-    (`rule_operator`), else the AI's. It is NEVER a code verdict: the model chose which paper number is the limit, so code did
+    when they relate these two quoted fields (`paper_relation`), else the checklist relationship, else the AI's. It is NEVER a code verdict: the model chose which paper number is the limit, so code did
     not prove the pairing. The line is an AI opinion (a Question when provisional), the comparison in its code note; a failed
     compare is sent with both numbers, a passed one is held back (`_code_note`). "Compared by code" stays for a paper value
     against a number of the VERIFIED RULE quote only (review R1, B1)."""
@@ -277,15 +280,31 @@ def _paper_numbers(
             "the rule value is not in the rule's verified words nor in a verified quote of the paper"
         )
         return "Question", None
-    op, op_from = rule_operator(rule_quote), "the rule's verified words"
-    oriented = paper_relation(check, quote, str(nums.get("limit_quote") or ""))
+    # 3 Dec 2026, a second reviewer: a design temperature was failed against the maximum operating temperature with the "shall not
+    # exceed" of a clause about ANOTHER limit (the external-pressure chart). Order: the checklist relationship of the two quoted
+    # fields; then the rule's words when they relate the same two fields; then the rule's one comparator when it AGREES with the
+    # AI's direction (or the AI gave none). A rule comparator that does not name these fields and DISAGREES with the AI decides
+    # nothing: the direction is not settled, so the line is a Question (review of #2112: neither operator is used silently).
+    limit_quote = str(nums.get("limit_quote") or "")
+    ai_op = str(nums.get("operator") or "")
+    op, op_from = None, ""
+    oriented = paper_relation(check, quote, limit_quote)
+    related = paper_relation(rule_quote, quote, limit_quote)
+    loose = rule_operator(rule_quote)
     if oriented:
         op, op_from = (
             oriented,
             "the checklist relationship between the quoted paper fields",
         )
-    if op is None:
-        op, op_from = str(nums.get("operator") or ""), "the AI's answer"
+    elif related:
+        op, op_from = related, "the rule's verified words"
+    elif loose and ai_op and _side(loose) != _side(ai_op):
+        notes.append(DIRECTION_NOT_SETTLED)
+        return "Question", None
+    elif loose:
+        op, op_from = loose, "the rule's verified words"
+    else:
+        op, op_from = ai_op, "the AI's answer"
     code_cmp = CN.plain_pair(paper, limit) or CN.compare_quoted(
         paper, {**limit, "op": op}
     )  # the same soundness guards
@@ -722,17 +741,28 @@ def _comment(
 
 def _code_note(notes: list[str], code_cmp: dict | None, said: str | None = None) -> str:
     """The line's code note: its notes joined. A PASSED compare of two paper values (an AI pairing) is held back from the comments
-    by APPENDING `PAPER_COMPARE_PASSED` (the notes say why): when the operator came from the rule's verified words, or from the AI
+    by APPENDING `PAPER_COMPARE_PASSED` (the notes say why): when the operator came from the rule's verified words or the checklist relationship, or from the AI
     when the AI itself (`said`, its own label) did not say Not met. The AI's Not met on its own operator stays a sent AI opinion."""
     held = (
         isinstance(code_cmp, dict)
         and code_cmp.get("read_from") == "verified paper quotes"
         and code_cmp.get("result") == "pass"
         and (
-            code_cmp.get("op_from") == "the rule's verified words" or said != "Not met"
+            # an operator NOT taken from the AI (the rule's words or the checklist relationship of the two quoted fields) outranks
+            # the AI's own "Not met" (3 Dec 2026: a design temperature above its operating temperature was sent as a gap)
+            code_cmp.get("op_from") != "the AI's answer" or said != "Not met"
         )
     )
+    if held and said == "Not met":
+        # the engineer still sees the disagreement on All points: the AI's own claim is kept, never silently dropped (review of #2112)
+        notes = [*notes, AI_SAID_NOT_MET + str(code_cmp.get("op_from") or "")]
     return "; ".join([*notes, PAPER_COMPARE_PASSED] if held else notes)
+
+
+DIRECTION_NOT_SETTLED = "the direction of this comparison is not settled: the rule names a comparison of other fields and the AI read the other way"
+AI_SAID_NOT_MET = (
+    "the AI said Not met; held back because the values pass in the direction given by "
+)
 
 
 def _numbers(
