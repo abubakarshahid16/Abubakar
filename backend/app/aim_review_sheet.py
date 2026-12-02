@@ -573,7 +573,7 @@ def build(model: dict) -> bytes:
     )
     ws = wb.create_sheet(HOW)
     _how(ws, model)
-    aim_round2_sheet.add(wb, model)  # CRS Round 2: its sheet and its counts on the first sheet; nothing for any other run
+    aim_round2_sheet.add(wb, model)  # CRS Round 2 only; nothing for any other run
     out = BytesIO()
     wb.save(out)
     return out.getvalue()

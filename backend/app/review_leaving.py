@@ -483,7 +483,7 @@ def _general_fill(
     _reference_papers(conn, document_id, allowed, gate, seen, out)
     proposed = _package_papers(conn, document_id, allowed, gate, seen, out)
     _offered_schedules(conn, document_id, allowed, gate, seen, out, project_ids, proposed)
-    aim_round2.leaving_entry(conn, document_id, allowed, gate, seen, out)  # CRS Round 2: the earlier revision, when linked
+    aim_round2.leaving_entry(conn, document_id, allowed, gate, seen, out)  # Round 2
     for n in found.not_held:
         out["not_sent"].append(
             {

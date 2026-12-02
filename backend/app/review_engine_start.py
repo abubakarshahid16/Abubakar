@@ -65,10 +65,15 @@ def start(
     """Queue the review the plan allows. Returns (run id of the first part, plan). Raises `StartRefused` (nothing queued) and
     `review_jobs.ReviewAlreadyActive`. `previous_document_id`: the earlier revision the engineer picked (CRS Round 2)."""
     conn = connect()
+    projects = project_document_ids
     with aim_round2.picking(previous_document_id):
-        plan = review_engine.plan_for(conn, document_id, allowed, choice, project_ids=project_document_ids)
-    if plan["refused"] or aim_round2.refusal(plan):
-        raise StartRefused(*(aim_round2.refusal(plan) or (plan["refused_code"] or "REFUSED", plan["refused"])))
+        plan = review_engine.plan_for(
+            conn, document_id, allowed, choice, project_ids=projects
+        )
+    if refused := aim_round2.refusal(plan):  # CRS Round 2: a pick not usable
+        raise StartRefused(*refused)
+    if plan["refused"]:
+        raise StartRefused(plan["refused_code"] or "REFUSED", plan["refused"])
     if shown_document_ids is None and plan["text_leaves"]:
         # The list of the documents that would leave must have been SHOWN: a start that sends text without it is refused.
         raise StartRefused("LIST_NOT_SHOWN", LIST_NOT_SHOWN_WORDS)
@@ -108,7 +113,7 @@ def start(
     writer = _writer(
         stored_plan, requested_by, then_ai, bar, shown, consent, plan["choice"]
     )
-    writer = aim_round2.at_start(writer, plan, allowed, requested_by)  # CRS Round 2: the earlier comments, same transaction
+    writer = aim_round2.at_start(writer, plan, allowed, requested_by)  # Round 2
     # Order 14: with the general review on, the ONE Review button runs it; the rule check and the old AI review queue nothing.
     if general:
         run_id, _job = aim_review_jobs.enqueue(

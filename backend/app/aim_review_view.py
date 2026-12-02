@@ -751,7 +751,7 @@ def build(conn, run: dict, scope=None) -> dict:
     view["signoff"] = aim_review_signoff.status(
         conn, run, view, bool(getattr(scope, "is_admin", False))
     )
-    return aim_round2_sheet.attach(conn, run, view, scope)  # CRS Round 2: the earlier comments' statuses; any other run unchanged
+    return aim_round2_sheet.attach(conn, run, view, scope)  # CRS Round 2 only
 
 
 def served(conn, paper_id: str, scope, run_id: str | None = None) -> dict | None:

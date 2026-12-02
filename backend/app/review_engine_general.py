@@ -316,7 +316,7 @@ def general_plan(
         conn
     ):  # the last Claude call was refused by the account: say it before the start
         out["notes"] = [*out["notes"], refusal]
-    out |= aim_round2.plan_block(conn, document_id, allowed, out, leaves)  # CRS Round 2: {} for any other paper
+    out |= aim_round2.plan_block(conn, document_id, allowed, out, leaves)  # Round 2
     if plan.refused:
         out["sentence"] = (
             plan.refused if plan.refused.endswith(".") else plan.refused + "."

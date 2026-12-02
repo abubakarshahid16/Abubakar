@@ -262,7 +262,7 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
         "problems": problems,
         "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
-    aim_round2_sheet.extend_report(rep, wb, view, conn)  # CRS Round 2's sheet: page = database = rows too (adds to problems)
+    aim_round2_sheet.extend_report(rep, wb, view, conn)  # CRS Round 2: adds problems
     same = (
         rep["page"] == rep["database"] == rep["file_rows"]
         and rep["comments"] == rep["comment_rows"]

@@ -117,10 +117,12 @@ def review_plan(
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     """The plan for this paper and this choice, in plain facts. Writes nothing and calls nothing."""
-    reject_unknown_params(request, {"submittal_document_id", "engine", "project_document_ids", "previous_document_id"})
+    known = {"submittal_document_id", "engine", "project_document_ids"}
+    known.add("previous_document_id")  # CRS Round 2
+    reject_unknown_params(request, known)
     require_document(submittal_document_id, scope)
     conn = connect()
-    with aim_round2.picking(previous_document_id):  # CRS Round 2: an earlier revision the engineer picked
+    with aim_round2.picking(previous_document_id):  # CRS Round 2: the pick
         got = review_engine.plan_for(
             conn,
             submittal_document_id,

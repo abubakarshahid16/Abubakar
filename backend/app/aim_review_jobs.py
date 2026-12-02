@@ -224,7 +224,8 @@ def allowed_books(
     shown = review_shown.shown_ids(conn, run_id)
     if not shown:
         return frozenset()
-    return frozenset(d for d in shown if d != paper_id and d in scope) - aim_round2_store.earlier_ids(conn, run_id)
+    earlier = aim_round2_store.earlier_ids(conn, run_id)  # Round 2: not a book
+    return frozenset(d for d in shown if d != paper_id and d in scope) - earlier
 
 
 def _store_end(
@@ -306,7 +307,7 @@ def _roles_end(run_id: str, result: dict) -> None:
 def _done(conn, job_id: str, run_id: str, result: dict) -> str:
     aim_review_store.finish_run(conn, run_id, result, _now())
     _roles_end(run_id, result)
-    aim_round2_store.keep(conn, run_id, result)  # CRS Round 2: every earlier comment's status (or "not checked" and why)
+    aim_round2_store.keep(conn, run_id, result)  # CRS Round 2: each earlier status
     aim_review_completeness.record_after_run(run_id)
     outcome = {
         "general_review": True,
@@ -505,7 +506,7 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
             cancelled=lambda: _cancel_requested(conn, job_id),
             model=model,
         )
-        result.round2 = round2.after_run(conn, run_id, paper_id, model, result)  # CRS Round 2; {} for any other run
+        result.round2 = round2.after_run(conn, run_id, paper_id, model, result)
     from .aim_review import parts
 
     parts.after_run(
