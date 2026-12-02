@@ -141,8 +141,9 @@ def test_a_running_header_stamps_and_table_lines_are_never_a_title():
     ] + ["Northwind Plant Upgrade\nLump Sum Contract Price", "Something Else Entirely"]
     running = merged_names.running_lines(firsts)
     assert "northwind plant upgrade" in running and "something else entirely" not in running
-    # the shared line is kept beside the part's own line: nothing a person reads in it is lost
-    assert merged_names.from_page(firsts[0], running) == "Northwind Plant Upgrade - SCHEDULE A - General Conditions.pdf"
+    # a printed schedule label names the part (contract_part_names, 2 Dec 2026, action 4): the running header is left out
+    assert merged_names.from_page(firsts[0], running) == "Schedule A - General Conditions.pdf"
+    # the shared line is kept beside the part's own line when no label is printed: nothing a person reads in it is lost
     assert merged_names.from_page(firsts[4], running) == "Northwind Plant Upgrade - Lump Sum Contract Price.pdf"
     assert merged_names.from_page("Northwind Plant Upgrade", running) == "Northwind Plant Upgrade.pdf"  # nothing else: kept
     assert merged_names.from_page("Issued For Construction\nTable Of Contents\nPiping Material Specification") == (

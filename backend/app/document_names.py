@@ -14,12 +14,12 @@ Names keep only the characters every upload's file name keeps (letters, digits, 
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .db import connect
 
 MAX_CHARS = 150
-_UNSAFE = re.compile(r"[^A-Za-z0-9._ -]")
+_UNSAFE = re.compile(r"[^A-Za-z0-9._ ,-]")  # a comma too: "Schedule B, Attachment 2"
 
 
 class InvalidName(ValueError):
@@ -60,18 +60,19 @@ def validate(raw) -> str:
     if len(name) > MAX_CHARS:
         raise InvalidName(f"the name may be at most {MAX_CHARS} characters")
     if _UNSAFE.search(name):
-        raise InvalidName("use only the letters A to Z (no accents), digits 0 to 9, space, dot, underscore and dash")
+        raise InvalidName("use only the letters A to Z (no accents), digits 0 to 9, space, comma, dot, underscore and dash")
     return name
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def history(document_id: str) -> list[dict]:
     rows = connect().execute(
         "SELECT h.old_name, h.new_name, h.renamed_by, h.renamed_at,"
-        " COALESCE(NULLIF(u.display_name, ''), 'an editor') AS renamed_by_name"
+        " CASE WHEN h.renamed_by = 'name-finder' THEN 'the name finder'"
+        " ELSE COALESCE(NULLIF(u.display_name, ''), 'an editor') END AS renamed_by_name"
         " FROM document_name_history h LEFT JOIN users u ON u.id = h.renamed_by"
         " WHERE h.document_id = ? ORDER BY h.id", (document_id,)).fetchall()
     return [dict(r) for r in rows]
