@@ -120,7 +120,7 @@ def from_page(text: str | None, running: frozenset[str] = frozenset()) -> str | 
 
     found = contract_part_names.find([text], running)
     if found and (found.schedule or found.attachment):
-        name = _safe(found.name)
+        name = _safe(found.name)  # the comma of a library display name is not kept: an upload's file name cannot hold it
         if len(name) > MAX_CHARS - 4:
             name = name[: MAX_CHARS - 4].rsplit(" ", 1)[0].strip(" .-")
         return f"{name}.pdf" if name else None

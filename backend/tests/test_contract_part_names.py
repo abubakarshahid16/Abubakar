@@ -113,7 +113,7 @@ def test_dry_run_writes_nothing(lib):
     assert rows["d1"]["status"] == "will rename" and rows["d1"]["proposed"] == "Schedule B - Scope of Supply"
     assert rows["d1"]["evidence"][0] == {"page": 1, "words": "SCHEDULE B"}
     assert rows["d2"]["proposed"] == "Schedule B, Attachment 2 - Test Plan Form"
-    assert rows["d4"]["status"] == "no reliable name found"
+    assert rows["d4"]["status"] == "no reliable name found" and rows["d4"]["reason"]
     assert _snapshot(lib) == before
 
 
@@ -149,4 +149,143 @@ def test_apply_records_history_with_old_name_and_keeps_identity(lib):
 def test_a_good_current_name_is_kept(lib):
     with lib:
         lib.execute("UPDATE documents SET filename = 'Schedule B - Scope of Supply.pdf' WHERE id = 'd1'")
-    assert N.propose(lib, ["d1"])[0]["status"] in ("already named", "kept: current name already says it")
+    assert N.propose(lib, ["d1"])[0]["status"] in ("already named", "kept: the current name already says enough")
+    with lib:
+        lib.execute("UPDATE documents SET filename = 'Schedule B - Scope of Supply Rev 4.pdf' WHERE id = 'd1'")
+    row = N.propose(lib, ["d1"])[0]
+    assert row["status"] == "kept: the current name already says enough" and row["proposed"] is None
+
+
+# ------------------------------------------------------------ review round: never lose what the old name says
+
+def test_a_label_tail_that_is_a_label_is_the_attachment():
+    f = N.find(["SCHEDULE B \u2013 ATTACHMENT V\nRev. 07\nbody"])
+    assert (f.schedule, f.attachment) == ("Schedule B", "Attachment V")
+    assert f.name == "Schedule B, Attachment V - Rev 07"
+    g = N.find(["SCHEDULE B - ATTACHMENT V - Pipe Supports\nbody"])
+    assert g.name == "Schedule B, Attachment V - Pipe Supports"
+    assert N.find(["Attachment 2 to the contract\nbody"]).title is None
+
+
+def _one(c, doc, filename, text, display=None):
+    with c:
+        c.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,uploaded_at,display_name)"
+                  " VALUES (?,?,?,?,?,'ready',?,?)", (doc, filename, f"sha-{doc}", 1, f"/x/{doc}", NOW, display))
+        c.execute("INSERT INTO pages (document_id,page_no,text,char_count,batch_no) VALUES (?,?,?,?,?)",
+                  (doc, 1, text, len(text), 0))
+
+
+def test_the_old_schedule_letter_is_carried_over(lib):
+    _one(lib, "e1", "SCHEDULE G.pdf", "ATTACHMENT VI\nPipe Support Details\nbody")
+    row = N.propose(lib, ["e1"])[0]
+    assert row["status"] == "will rename" and row["proposed"] == "Schedule G, Attachment VI - Pipe Support Details"
+
+
+def test_the_old_revision_is_carried_over_and_a_conflict_is_kept(lib):
+    _one(lib, "e2", "SCHEDULE C Rev 07.pdf", "SCHEDULE C\nSafety Terms\nbody")
+    assert N.propose(lib, ["e2"])[0]["proposed"] == "Schedule C - Safety Terms - Rev 07"
+    _one(lib, "e3", "SCHEDULE K Rev 07.pdf", "SCHEDULE M\nSafety Terms\nbody")
+    row = N.propose(lib, ["e3"])[0]
+    assert row["status"].startswith("kept: the new name would lose") and "Schedule M" in row["reason"]
+    _one(lib, "e4", "TQ-00012 reply.pdf", "SCHEDULE M\nSafety Terms\nbody")
+    assert N.propose(lib, ["e4"])[0]["status"].startswith("kept")
+
+
+def test_only_weak_names_are_proposed(lib):
+    for name in ("Part 26 - merged pages 662-1096.pdf", "XYZ-1234-0001.pdf", "1234.pdf", "SCHEDULE J.pdf"):
+        assert N.is_weak(name), name
+    for name in ("Schedule J - Payment Terms.pdf", "Pump Datasheet Final.pdf"):
+        assert not N.is_weak(name), name
+
+
+def test_duplicates_are_flagged_not_renamed(lib):
+    _one(lib, "f1", "Part 1 - merged pages 1-3.pdf", "SCHEDULE H\nSite Rules\nbody")
+    _one(lib, "f2", "Part 2 - merged pages 4-6.pdf", "SCHEDULE H\nSite Rules\nbody")
+    rows = N.apply(lib, ["f1", "f2"])
+    assert [r["status"] for r in rows] == ["not renamed: proposed twice in this batch"] * 2
+    assert lib.execute("SELECT COUNT(*) FROM document_name_history").fetchone()[0] == 0
+    # a name another document already shows
+    _one(lib, "f3", "Schedule H - Site Rules.pdf", "plain prose")
+    assert N.apply(lib, ["f1"])[0]["status"] == "not renamed: another document already shows this name"
+
+
+def test_a_title_with_quotes_brackets_and_slashes_is_cleaned():
+    f = N.find(["SCHEDULE L\nThe \u201cMain\u201d Pump (Type A/B) & Motor\nbody"])
+    assert f.name == "Schedule L - The Main Pump Type A B and Motor"
+    document_names.validate(f.name)
+
+
+def test_sources_for_a_part_with_no_heading(lib, tmp_path):
+    import pymupdf
+
+    def pdf(path, pages, toc=None):
+        d = pymupdf.open()
+        for t in pages:
+            d.new_page().insert_text((72, 72), t)
+        if toc:
+            d.set_toc(toc)
+        d.save(path)
+        d.close()
+
+    # (a) bookmarks of the merged file
+    merged = tmp_path / "m.pdf"
+    pdf(str(merged), ["one", "two", "three", "four"], toc=[[1, "Schedule P - Test Rules", 3]])
+    _one(lib, "p0", "merged.pdf", "x")
+    with lib:
+        lib.execute("UPDATE documents SET stored_path = ? WHERE id = 'p0'", (str(merged),))
+    _one(lib, "p1", "Part 2 - merged pages 3-4.pdf", "REV DATE DESCRIPTION BY\n0 01-01-2026 ISSUED FOR USE AB")
+    with lib:
+        lib.execute("INSERT INTO merged_pdf_parts (parent_id,part_no,first_page,last_page,method,title,child_id)"
+                    " VALUES ('p0',2,3,4,'outline','x','p1')")
+    row = N.propose(lib, ["p1"])[0]
+    assert row["proposed"] == "Schedule P - Test Rules" and row["source"] == "bookmark of the merged file"
+    assert row["evidence"][0]["page"] == 3
+    # (a) contents entry, when there is no bookmark
+    merged2 = tmp_path / "m2.pdf"
+    pdf(str(merged2), ["Contents\nSchedule Q - Spares ........ 2\nSchedule R - Training ........ 4", "x", "y", "z"])
+    _one(lib, "q0", "merged2.pdf", "x")
+    with lib:
+        lib.execute("UPDATE documents SET stored_path = ? WHERE id = 'q0'", (str(merged2),))
+    _one(lib, "q1", "Part 1 - merged pages 2-3.pdf", "NOTES\n1")
+    with lib:
+        lib.execute("INSERT INTO merged_pdf_parts (parent_id,part_no,first_page,last_page,method,title,child_id)"
+                    " VALUES ('q0',1,2,3,'footer','x','q1')")
+    got = N.propose(lib, ["q1"])[0]
+    assert got["proposed"] == "Schedule Q - Spares" and got["source"] == "contents entry of the merged file"
+
+
+def test_heading_past_a_revision_table_and_a_title_block(lib):
+    c = lib
+    _one(c, "h1", "Part 9 - merged pages 5-9.pdf", "REV DATE DESCRIPTION BY\n0 01-01-2026 ISSUED AB")
+    with c:
+        c.execute("INSERT INTO pages (document_id,page_no,text,char_count,batch_no) VALUES ('h1',2,?,40,0)",
+                  ("Pressure Vessel Fabrication Procedure\nbody text of the paper",))
+    row = N.propose(c, ["h1"])[0]
+    assert row["proposed"] == "Pressure Vessel Fabrication Procedure" and "page 2" in row["source"]
+    _one(c, "h2", "Part 10 - merged pages 10-12.pdf",
+         "Title: General Arrangement of Skid\nDoc No: DRW-100-2\nRev 3\nSCALE 1:50")
+    row = N.propose(c, ["h2"])[0]
+    assert row["proposed"] == "General Arrangement of Skid - DRW-100-2 - Rev 3" and "title block" in row["source"]
+
+
+def test_dry_run_through_the_script_is_read_only(lib, tmp_path):
+    import hashlib
+    import importlib.util
+    from pathlib import Path
+
+    db.reset_connection()
+    before = hashlib.sha256((tmp_path / "t.sqlite").read_bytes()).hexdigest()
+    spec = importlib.util.spec_from_file_location("cpn", Path(__file__).resolve().parents[2] / "scripts" / "contract_part_names.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.main(["--db", str(tmp_path / "t.sqlite"), "--dry-run", "--ids", "d1"]) == 0
+    assert hashlib.sha256((tmp_path / "t.sqlite").read_bytes()).hexdigest() == before
+    import sqlite3
+
+    ro = sqlite3.connect(f"file:{tmp_path / 't.sqlite'}?mode=ro", uri=True)
+    with pytest.raises(sqlite3.OperationalError):
+        ro.execute("CREATE TABLE x (a)")  # the mode the script uses cannot write
+
+
+def test_a_split_name_has_no_comma_but_keeps_the_attachment():
+    assert merged_names.from_page("SCHEDULE B \u2013 ATTACHMENT V\nPipe Supports\nbody") == "Schedule B Attachment V - Pipe Supports.pdf"

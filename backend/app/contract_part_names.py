@@ -1,17 +1,23 @@
-"""The name of a contract part, read from its first pages (owner's corrective action 4, 2 Dec 2026).
+"""The name of a contract part, read from what its pages print (owner's corrective action 4, 2 Dec 2026).
 
-`find(pages)` reads the first lines of a part's first pages and returns what is PRINTED there, or None:
+`find(pages)` reads a part's first pages and returns what is PRINTED there, or None:
   - a schedule letter or number ("SCHEDULE B", "Schedule 3"), an attachment, appendix, annex or exhibit number
-    ("ATTACHMENT 2 TO SCHEDULE B"), the title that follows it (on the same line after a dash or colon, else on the next
-    line that reads as a title), and, when printed, a document number and revision (the classification readers);
+    ("ATTACHMENT 2 TO SCHEDULE B", "SCHEDULE B - ATTACHMENT V"), the title that follows it (on the same line after a dash or
+    colon, else on the next line that reads as a title), and, when printed, a document number and revision;
   - a running header (a line many parts share: `merged_names.running_lines`, `contract_package._running_headers`) is never read;
   - a contents page gives nothing; a label word one letter off ("SCHEDULF") is read as the word (OCR), never a short word;
   - nothing reliable printed: None. It never invents, and the current name stays.
-`name` is the shown name ("Schedule B, Attachment 2 - Scope of Work - Rev 2"); `evidence` is (page, line) of the words used.
+With `deep=True` (the library update, never a new split) a part whose first pages print no label is read from, in this order:
+(a) the merged file's own bookmarks or contents page, mapped to the part's page range (`outer`); (b) the first heading-like line on
+pages 1 to 5, past a revision table or drawing; (c) a drawing title block (a labelled title, number and revision).
+`name` is the shown name ("Schedule B, Attachment 2 - Scope of Work - Rev 2"); `evidence` is (page, words) of what was used.
 
-`propose` / `apply` are the controlled update: a dry-run lists current name against proposed name with the evidence and
-writes nothing; `apply` goes through `document_names.rename` only (history: old name kept, who = the name finder, when).
-A name an engineer set by hand is never overwritten; the file name, the id and everything else stay as they are.
+`propose` / `apply` are the controlled update. A dry-run lists current name against proposed name with the evidence (and, where
+nothing is proposed, the reason) and writes nothing. It only ever PROPOSES for a weak name (a part name, a bare file name, a
+number alone, a label alone) and never drops what the old name carries (schedule, attachment, revision, query id, title);
+a name already shown by another document, or proposed twice in one batch, is flagged and not renamed. `apply` goes through
+`document_names.rename` only (history: old name kept, who = the name finder, when). A name an engineer set by hand is never
+overwritten; the file name, the id and everything else stay as they are.
 """
 
 from __future__ import annotations
@@ -23,6 +29,8 @@ from dataclasses import dataclass, field
 
 FINDER = "name-finder"  # `document_name_history.renamed_by` of a rename made here
 TOP_LINES = 10
+DEEP_PAGES = 5
+MAX_CHARS = 150
 _LABELS = {"schedule": "Schedule", "attachment": "Attachment", "appendix": "Appendix", "annex": "Annex", "exhibit": "Exhibit"}
 _VALUE = r"(?P<{n}>[A-Z]{{1,2}}|\d{{1,3}}(?:\.\d{{1,2}})?|[IVX]{{1,5}})"
 _END = r"(?=$|[\s\-:\u2013\u2014.,])"
@@ -32,6 +40,11 @@ _CONTENTS = re.compile(r"^(?:table\s+of\s+)?contents\b|^index\b|^list\s+of\b", r
 _LEADER = re.compile(r"\.{4,}|\s\d{1,3}\s*$")
 _WORDS = ("schedule", "attachment", "appendix", "annex", "exhibit")
 _REV = re.compile(r"^[ \t]*(?:rev(?:ision)?\b\.?[ \t]*(?:no\b\.?)?[ \t]*:?[ \t]*)(?P<v>\d{1,2}|[A-Z])[ \t]*$", re.I)
+#: The words of a revision table or a drawing's title block: a line made of them is a table row, never a heading.
+_TABLE_WORDS = {"rev", "revision", "date", "description", "by", "checked", "approved", "drawn", "scale", "issue", "issued",
+                "status", "chk", "app", "dwn", "dwg"}
+_FIELD_TITLE = re.compile(r"^\s*(?:drawing\s+|document\s+|sheet\s+)?title\s*[:\-]\s*(?P<v>\S.*?)\s*$", re.I)
+_QUOTES = dict.fromkeys(map(ord, "\"'\u201c\u201d\u2018\u2019`"), None)
 
 
 @dataclass
@@ -43,6 +56,7 @@ class Found:
     number: str | None = None
     revision: str | None = None
     evidence: list[tuple[int, str]] = field(default_factory=list)
+    source: str = "printed label"
 
 
 def _one_apart(a: str, b: str) -> bool:
@@ -69,9 +83,9 @@ def _norm(line: str) -> str:
     return _key(line)
 
 
-def _lines(text: str, running: frozenset[str]) -> list[str]:
+def _lines(text: str, running: frozenset[str], limit: int = TOP_LINES) -> list[str]:
     raw = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
-    return [ln for ln in raw if _norm(ln) not in running][:TOP_LINES]
+    return [ln for ln in raw if _norm(ln) not in running][:limit]
 
 
 def _contents_page(lines: list[str]) -> bool:
@@ -87,9 +101,9 @@ def _upper_ok(value: str, rest: str) -> bool:
     return not value.isalpha() or (rest.startswith(value.upper()) and value == value.upper())
 
 
-def _split_label(line: str):
-    """(schedule, attachment, rest of line) when the line is a heading that opens with a label, else None."""
-    parts = line.split(None, 1)
+def _one_label(text: str):
+    """(label word, value, rest) when the text opens with a label and its value, else None."""
+    parts = text.split(None, 1)
     if len(parts) < 2:
         return None
     word = _label_word(parts[0])
@@ -99,17 +113,30 @@ def _split_label(line: str):
     m = re.match(_VALUE.format(n="v") + _END, rest)
     if not m or not _upper_ok(m.group("v"), rest):
         return None
-    first = m.group("v")
-    tail = rest[m.end():].lstrip(_STRIP).strip()
+    return word, m.group("v"), rest[m.end():].lstrip(_STRIP).strip()
+
+
+def _split_label(line: str):
+    """(schedule, attachment, rest of line) when the line is a heading that opens with a label, else None.
+    A tail that is itself a label is read as one: "SCHEDULE B - ATTACHMENT V" is Schedule B, Attachment V; "ATTACHMENT 2 TO
+    SCHEDULE B" the same with the order turned. The rest is never less specific than what the line prints."""
+    got = _one_label(line)
+    if not got:
+        return None
     schedule = attachment = None
-    if word == "Schedule":
-        schedule = f"Schedule {first}"
-    else:
-        attachment = f"{word} {first}"
-        link = re.match(r"(?:to|of)\s+(\S+)\s+" + _VALUE.format(n="s") + _END, tail, re.I)
-        if link and _label_word(link.group(1)) == "Schedule" and _upper_ok(link.group("s"), tail[link.start("s"):]):
-            schedule = f"Schedule {link.group('s')}"
-            tail = tail[link.end():].lstrip(_STRIP).strip()
+    tail = ""
+    for _ in range(3):  # at most a schedule, an attachment and a link word between them
+        word, value, tail = got
+        label = f"{word} {value}"
+        if word == "Schedule":
+            schedule = schedule or label
+        else:
+            attachment = attachment or label
+        link = re.match(r"(?:to|of|in)\s+(.*)$", tail, re.I)  # "Attachment 2 TO Schedule B"
+        nxt = _one_label(link.group(1)) if link else _one_label(tail)
+        if not nxt or (nxt[0] == "Schedule") == (word == "Schedule"):
+            break
+        got = nxt
     return schedule, attachment, tail
 
 
@@ -120,6 +147,11 @@ def _title_case(text: str) -> str:
     return " ".join(w if (i and w in _SMALL) else w.capitalize() for i, w in enumerate(words))
 
 
+def _tablish(line: str) -> bool:
+    words = [w.lower() for w in re.findall(r"[A-Za-z]+", line)]
+    return bool(words) and sum(w in _TABLE_WORDS for w in words) >= max(2, -(-len(words) * 3 // 5))
+
+
 def _title_ok(line: str) -> bool:
     from . import classification, merged_detect, pdf_headings
     from .merged_names import _NOT_TITLE, _STAMP
@@ -128,23 +160,38 @@ def _title_ok(line: str) -> bool:
         return False
     if classification._revision_hits(1, line) or _STAMP.match(line) or _NOT_TITLE.search(line) or _REV.match(line):
         return False
-    return len(line.split()) >= 2 and pdf_headings._reads_as_title(line) and not _split_label(line)
+    return len(line.split()) >= 2 and pdf_headings._reads_as_title(line) and not _split_label(line) and not _tablish(line)
 
 
 def _is_plain(tail: str) -> bool:
     return bool(tail) and len(tail.split()) <= 12 and not tail.endswith((".", ";", ","))
 
 
-def find(pages, running: frozenset[str] = frozenset()) -> Found | None:
-    """`pages`: the texts of the part's first pages (page 1 first); a list of strings or of (page_no, text)."""
-    items = [(p if isinstance(p, tuple) else (i, p)) for i, p in enumerate(pages, start=1)]
-    items = [(n, t) for n, t in items if (t or "").strip()][:2]
-    if not items:
+def find(pages, running: frozenset[str] = frozenset(), outer=None, deep: bool = False) -> Found | None:
+    """`pages`: the texts of the part's first pages (page 1 first); a list of strings or of (page_no, text).
+    `deep` adds the sources for a part that prints no label: `outer()` (the merged file's bookmarks or contents), a heading
+    line on pages 1 to 5, a drawing title block."""
+    all_items = [(p if isinstance(p, tuple) else (i, p)) for i, p in enumerate(pages, start=1)]
+    items = [(n, t) for n, t in all_items if (t or "").strip()][:2]
+    if items:
+        first_no, first_text = items[0]
+        first_lines = _lines(first_text, running)
+        if _contents_page(first_lines):
+            return None
+        found = _printed_label(items, running) or _number_and_title(first_no, first_lines)
+        if found:
+            return found
+    if not deep:
         return None
-    first_no, first_text = items[0]
-    first_lines = _lines(first_text, running)
-    if _contents_page(first_lines):
-        return None
+    found = outer() if outer else None
+    if found:
+        return found
+    deeper = [(n, t) for n, t in all_items if (t or "").strip()][:DEEP_PAGES]
+    return _heading_line(deeper, running) or _title_block(deeper, running)
+
+
+def _printed_label(items, running):
+    first_no = items[0][0]
     for page_no, text in items:
         lines = _lines(text, running)
         if page_no != first_no and _contents_page(lines):
@@ -156,7 +203,7 @@ def find(pages, running: frozenset[str] = frozenset()) -> Found | None:
             schedule, attachment, tail = got
             evidence = [(page_no, line)]
             title = None
-            if tail and _is_plain(tail) and not _label_word(tail.split()[0]):
+            if tail and _is_plain(tail) and not _label_word(tail.split()[0]) and not re.match(r"(?:to|of|in)\b", tail, re.I):
                 title = _title_case(tail)
             elif not tail:
                 for nxt in lines[i + 1:i + 3]:
@@ -165,41 +212,231 @@ def find(pages, running: frozenset[str] = frozenset()) -> Found | None:
                         evidence.append((page_no, nxt))
                         break
             return _compose(schedule, attachment, title, "\n".join(lines), page_no, evidence)
-    # no label printed: a printed document number with a title is still a reliable name
-    from . import classification
-
-    top = "\n".join(first_lines)
-    titles = [ln for ln in first_lines if _title_ok(ln)]
-    if classification._document_number_hits(1, top) and titles:
-        return _compose(None, None, _title_case(titles[0]), top, first_no, [(first_no, titles[0])])
     return None
 
 
-def _compose(schedule, attachment, title, top: str, page_no: int, evidence) -> Found:
+def _number_and_title(first_no, first_lines):
+    """No label printed: a printed document number with a title is still a reliable name."""
     from . import classification
 
-    numbers = classification._document_number_hits(1, top)
+    top = "\n".join(first_lines)
+    if any(_FIELD_TITLE.match(ln) for ln in first_lines):
+        return None  # a labelled title block is read as one (source c)
+    titles = [ln for ln in first_lines if _title_ok(ln)]
+    if classification._document_number_hits(1, top) and titles:
+        return _compose(None, None, _title_case(titles[0]), top, first_no, [(first_no, titles[0])], "document number and title")
+    return None
+
+
+def _heading_line(items, running):
+    """(b) The first heading-like line on pages 1 to 5, past a revision table or a drawing (their rows are not headings).
+    Always a label of its own first: a page whose heading line is a label is read as one."""
+    for page_no, text in items:
+        lines = _lines(text, running, limit=12)
+        if _contents_page(lines):
+            return None
+        if any(_FIELD_TITLE.match(ln) for ln in _lines(text, running, limit=40)):
+            continue  # a title block says what the page is (source c)
+        for line in lines:
+            got = _split_label(line)
+            if got:
+                return _printed_label([(page_no, text)], running)
+            if _title_ok(line) and len(re.findall(r"[A-Za-z]{3,}", line)) >= 2:
+                return _compose(None, None, _title_case(line), "", page_no, [(page_no, line)], f"heading line on page {page_no}")
+    return None
+
+
+def _title_block(items, running):
+    """(c) A drawing's title block: a labelled "Title: ..." line, with the document number and revision printed beside it."""
+    for page_no, text in items:
+        lines = _lines(text, running, limit=40)
+        for line in lines:
+            m = _FIELD_TITLE.match(line)
+            if m and len(m.group("v")) > 2 and not _tablish(m.group("v")):
+                return _compose(None, None, _title_case(m.group("v")), "\n".join(lines), page_no, [(page_no, line)],
+                                f"title block on page {page_no}")
+    return None
+
+
+def why_none(pages, running: frozenset[str] = frozenset()) -> str:
+    """The plain reason a part named nothing (for the dry-run)."""
+    texts = [(n, t) for n, t in [(p if isinstance(p, tuple) else (i, p)) for i, p in enumerate(pages, start=1)] if (t or "").strip()]
+    if not texts:
+        return "no page text was read for this document (pictures or unread pages)"
+    if _contents_page(_lines(texts[0][1], running)):
+        return "its first page is a contents page"
+    return f"no schedule or attachment label, heading line or title block is printed in its first {DEEP_PAGES} pages, and the merged file's bookmarks and contents name nothing for its pages"
+
+
+def _clean(text: str, slash: str = " ") -> str:
+    """A title the name rules accept: quotes dropped, brackets and slashes turned into a space (or dash), the rest kept."""
+    text = text.translate(_QUOTES).replace("&", " and ").replace("/", slash).replace("\\", slash)
+    text = re.sub(r"[()\[\]{}<>]", " ", text)
+    text = re.sub(r"[^A-Za-z0-9._ ,-]", " ", text)
+    return re.sub(r"\s+", " ", text).strip(" .-")
+
+
+def _compose(schedule, attachment, title, top: str, page_no: int, evidence, source: str = "printed label") -> Found:
+    from . import classification
+
+    numbers = classification._document_number_hits(1, top) if top else []
     rev_lines = [ln for ln in top.splitlines() if _REV.match(ln)]
-    number = numbers[0][0] if numbers else None
+    number = _clean(numbers[0][0], "-") if numbers else None
     revision = _REV.match(rev_lines[0]).group("v").upper() if rev_lines else None
     if number:
         evidence.append((page_no, numbers[0][1]))
     if revision:
         evidence.append((page_no, rev_lines[0]))
     head = ", ".join(x for x in (schedule, attachment) if x)
-    name = " - ".join(b for b in (head, title) if b)
+    tail = f" - Rev {revision}" if revision else ""
+    clean_title = _clean(title) if title else None
+    middle = clean_title
     if number and not head:
-        name = f"{name} - {number}"
-    if revision:
-        name += f" - Rev {revision}"
-    return Found(name=name, schedule=schedule, attachment=attachment, title=title, number=number,
-                 revision=revision, evidence=evidence)
+        middle = f"{middle} - {number}" if middle else number
+    budget = MAX_CHARS - len(head) - len(tail) - (3 if head and middle else 0)
+    if middle and len(middle) > budget:
+        middle = middle[:max(budget, 0)].rsplit(" ", 1)[0].strip(" .-") if budget > 0 else ""
+    name = " - ".join(b for b in (head, middle) if b) + tail
+    return Found(name=name, schedule=schedule, attachment=attachment, title=clean_title, number=number,
+                 revision=revision, evidence=evidence, source=source)
+
+
+# ---------------------------------------------------------------- (a) the merged file's own bookmarks and contents
+
+_LEADER_LINE = re.compile(r"^(?P<t>.+?)(?:\s*\.{2,}\s*|\s{2,}|\s+)(?P<p>\d{1,4})\s*$")
+
+
+def _parent_index(path: str, cache: dict):
+    """The bookmarks and the contents-page entries of a merged file, read once (page numbers are the merged file's own)."""
+    if path in cache:
+        return cache[path]
+    toc: list = []
+    entries: list[tuple[str, int]] = []
+    try:
+        from . import pdf_guard
+
+        with pdf_guard.opened(path) as pdf:
+            with pdf_guard.held():
+                toc = pdf.get_toc(simple=True)
+                count = pdf.page_count
+            for n in range(min(count, 20)):
+                with pdf_guard.held():
+                    text = pdf.load_page(n).get_text("text") or ""
+                lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+                if lines and _CONTENTS.search(lines[0]):
+                    for ln in lines[1:]:
+                        m = _LEADER_LINE.match(ln)
+                        if m:
+                            entries.append((m.group("t").strip(" ."), int(m.group("p"))))
+    except (OSError, RuntimeError, ValueError):  # a missing or unreadable stored file: nothing to read from it
+        toc, entries = [], []
+    cache[path] = (toc, entries)
+    return cache[path]
+
+
+def from_merged_file(conn, document_id: str, cache: dict) -> Found | None:
+    """(a) What the merged file itself calls this part: a bookmark that opens on the part's first page, or a contents entry that
+    gives that page (and no other entry does). Never a guess from a nearby page."""
+    row = conn.execute(
+        "SELECT p.first_page, p.last_page, d.stored_path FROM merged_pdf_parts p JOIN documents d ON d.id = p.parent_id"
+        " WHERE p.child_id = ? LIMIT 1", (document_id,)).fetchone()
+    if row is None or not row["stored_path"]:
+        return None
+    first = int(row["first_page"])
+    toc, entries = _parent_index(row["stored_path"], cache)
+    at = sorted((lvl, str(title)) for lvl, title, page in toc if int(page) == first and str(title).strip())
+    if at:
+        got = _from_titles([t for _l, t in at], first, "bookmark")
+        if got:
+            return got
+    hits = [t for t, p in entries if p == first]
+    if len(hits) == 1:
+        return _from_titles(hits, first, "contents entry")
+    return None
+
+
+def _from_titles(titles: list[str], page: int, what: str) -> Found | None:
+    text = "\n".join(titles)
+    found = _printed_label([(1, text)], frozenset())
+    if found:
+        found.evidence = [(page, f"{what} of the merged file: {t}") for t in titles]
+        found.source = f"{what} of the merged file"
+        return found
+    for t in titles:
+        if _title_ok(t) or (len(t.split()) >= 2 and not _tablish(t)):
+            return _compose(None, None, _title_case(t), "", page, [(page, f"{what} of the merged file: {t}")],
+                            f"{what} of the merged file")
+    return None
 
 
 # ---------------------------------------------------------------- the controlled update
 
 def _compare(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", re.sub(r"\.pdf$", "", name or "", flags=re.I).lower()).strip()
+
+
+_FALLBACK = re.compile(r"^part\s+\d+\s+merged\s+pages\s+\d+\s+\d+(?:\s+\d+)?$")
+_NOISE = {"schedule", "attachment", "appendix", "annex", "exhibit", "rev", "revision", "part", "merged", "pages", "page", "pdf", "doc", "no"}
+
+
+def is_weak(name: str) -> bool:
+    """A name that says little: a part-of-a-merged-file name, a bare file name or number, a label alone. (Fewer than two words of
+    three letters or more are left once labels, values, revisions and numbers are taken out.)"""
+    from . import merged_names
+
+    if merged_names.is_fallback(name) or _FALLBACK.match(_compare(name)):
+        return True
+    words = [w for w in re.findall(r"[A-Za-z]{3,}", re.sub(r"\.pdf$", "", name or "", flags=re.I)) if w.lower() not in _NOISE]
+    return len(words) < 2
+
+
+def _facts(name: str) -> dict:
+    """What a name carries that a new name must not lose."""
+    s = re.sub(r"\.pdf$", "", name or "", flags=re.I)
+    out: dict = {}
+    m = re.search(r"\bschedule[\s_-]+([A-Za-z]{1,2}|\d{1,3})\b", s, re.I)
+    if m:
+        out["schedule"] = m.group(1).upper()
+    m = re.search(r"\b(attachment|appendix|annex|exhibit)[\s_-]+([A-Za-z]{1,5}|\d{1,3})\b", s, re.I)
+    if m:
+        out["attachment"] = (m.group(1).lower(), m.group(2).upper())
+    m = re.search(r"\brev(?:ision)?[\s._-]*(\d{1,2}|[A-Za-z])\b", s, re.I)
+    if m:
+        out["revision"] = m.group(1).upper()
+    m = re.search(r"\bTQ[-_ ]?\d+\b", s, re.I)
+    if m:
+        out["query"] = re.sub(r"[^A-Z0-9]", "", m.group(0).upper())
+    return out
+
+
+def reconcile(current: str, found: Found):
+    """(name, None) when the finder's name can stand for the old one, carrying over what the old name said that the page did
+    not print; (None, reason) when the new name would lose or contradict something the old name carries."""
+    old = _facts(current)
+    schedule, attachment, revision = found.schedule, found.attachment, found.revision
+    if "schedule" in old:
+        if schedule and schedule.split()[-1].upper() != old["schedule"]:
+            return None, f"the page prints Schedule {schedule.split()[-1]}, the old name says Schedule {old['schedule']}"
+        schedule = schedule or f"Schedule {old['schedule']}"
+    if "attachment" in old:
+        word, val = old["attachment"]
+        if attachment and attachment.split()[-1].upper() != val:
+            return None, f"the page prints {attachment}, the old name says {word.title()} {val}"
+        attachment = attachment or f"{word.title()} {val}"
+    if "revision" in old:
+        if revision and revision != old["revision"]:
+            return None, f"the page prints Rev {revision}, the old name says Rev {old['revision']}"
+        revision = revision or old["revision"]
+    if "query" in old:
+        return None, f"the old name carries the query id {old['query']}"
+    if (schedule, attachment, revision) == (found.schedule, found.attachment, found.revision):
+        return found.name, None
+    head = ", ".join(x for x in (schedule, attachment) if x)
+    middle = found.title
+    if found.number and not head and middle:
+        middle = f"{middle} - {found.number}"
+    name = " - ".join(b for b in (head, middle) if b) + (f" - Rev {revision}" if revision else "")
+    return name, None
 
 
 def set_by_hand(conn, document_id: str) -> bool:
@@ -215,7 +452,8 @@ def set_by_hand(conn, document_id: str) -> bool:
 
 def _page_texts(conn, document_id: str) -> list[tuple[int, str]]:
     out = []
-    for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no LIMIT 3", (document_id,)):
+    for r in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no LIMIT ?",
+                          (document_id, DEEP_PAGES)):
         text = r["text"] or ""
         if not text.strip():
             try:
@@ -230,14 +468,25 @@ def _page_texts(conn, document_id: str) -> list[tuple[int, str]]:
 
 def candidate_ids(conn) -> list[str]:
     """Documents cut from a package (a split child) or held as a contract: where a weak part name can be."""
-    ids = [r[0] for r in conn.execute("SELECT DISTINCT child_id FROM merged_pdf_parts WHERE child_id IS NOT NULL")]
+    ids = []
+    with contextlib.suppress(sqlite3.OperationalError):
+        ids += [r[0] for r in conn.execute("SELECT DISTINCT child_id FROM merged_pdf_parts WHERE child_id IS NOT NULL")]
     with contextlib.suppress(sqlite3.OperationalError):  # a database without the kinds table
         ids += [r[0] for r in conn.execute("SELECT document_id FROM document_kinds WHERE kind = 'contract'")]
     return list(dict.fromkeys(ids))
 
 
+def _shown_names(conn) -> dict[str, list[str]]:
+    from . import document_names
+
+    out: dict[str, list[str]] = {}
+    for r in conn.execute(f"SELECT d.id, {document_names.shown_sql('d')} AS name FROM documents d"):
+        out.setdefault(_compare(r["name"]), []).append(r["id"])
+    return out
+
+
 def propose(conn, ids=None) -> list[dict]:
-    """Current name against proposed name, with the evidence. Writes nothing."""
+    """Current name against proposed name, with the evidence. Writes nothing (the connection may be read-only)."""
     from . import document_names, merged_names
     from .aim_review import contract_package
 
@@ -246,36 +495,61 @@ def propose(conn, ids=None) -> list[dict]:
     running = set(merged_names.running_lines(next((t for _n, t in p[:1]), "") for p in firsts.values()))
     with contextlib.suppress(sqlite3.OperationalError):
         running |= set(contract_package._running_headers(conn, ids))
+    running = frozenset(running)
+    cache: dict = {}
     rows = []
     for i in ids:
         doc = conn.execute("SELECT filename, display_name FROM documents WHERE id = ?", (i,)).fetchone()
         if doc is None:
-            rows.append({"id": i, "status": "not found", "current": None, "proposed": None, "evidence": []})
+            rows.append({"id": i, "status": "not found", "current": None, "proposed": None, "evidence": [], "reason": "no such document"})
             continue
         current = document_names.shown(doc)
-        row = {"id": i, "current": current, "proposed": None, "evidence": [], "status": "no reliable name found"}
+        row = {"id": i, "current": current, "proposed": None, "evidence": [], "status": "no reliable name found", "reason": None}
         rows.append(row)
-        found = find(firsts[i], frozenset(running))
-        if found is None:
-            continue
-        row["evidence"] = [{"page": p, "words": w} for p, w in found.evidence]
-        try:
-            proposed = document_names.validate(found.name)
-        except document_names.InvalidName:
-            row["status"] = "proposed name not acceptable"
-            continue
-        row["proposed"] = proposed
-        label = found.schedule or found.attachment
         if set_by_hand(conn, i):
             row["status"] = "kept: set by hand"
-        elif _compare(proposed) == _compare(current):
-            row["status"] = "already named"
-        elif label and not merged_names.is_fallback(current) and _compare(label) in _compare(current) and (
-                not found.title or _compare(found.title) in _compare(current)):
-            row["status"] = "kept: current name already says it"
-        else:
-            row["status"] = "will rename"
+            continue
+        found = find(firsts[i], running, outer=lambda i=i: from_merged_file(conn, i, cache), deep=True)
+        if found is None:
+            row["reason"] = why_none(firsts[i], running)
+            continue
+        row["evidence"] = [{"page": p, "words": w} for p, w in found.evidence]
+        row["source"] = found.source
+        if not is_weak(current):
+            same = _compare(found.name) == _compare(current)
+            row["status"] = "already named" if same else "kept: the current name already says enough"
+            continue
+        name, lost = reconcile(current, found)
+        if name is None:
+            row["status"] = "kept: the new name would lose or contradict the old one"
+            row["reason"] = lost
+            continue
+        try:
+            row["proposed"] = document_names.validate(name)
+        except document_names.InvalidName as exc:
+            row["status"] = "proposed name not acceptable"
+            row["reason"] = str(exc)
+            continue
+        row["status"] = "already named" if _compare(row["proposed"]) == _compare(current) else "will rename"
+    _flag_duplicates(conn, rows)
     return rows
+
+
+def _flag_duplicates(conn, rows) -> None:
+    """A name already shown by another document, or proposed twice in this batch, is flagged and not renamed."""
+    shown = _shown_names(conn)
+    counts: dict[str, int] = {}
+    for r in rows:
+        if r["status"] == "will rename":
+            counts[_compare(r["proposed"])] = counts.get(_compare(r["proposed"]), 0) + 1
+    for r in rows:
+        if r["status"] != "will rename":
+            continue
+        key = _compare(r["proposed"])
+        if counts[key] > 1:
+            r["status"], r["reason"] = "not renamed: proposed twice in this batch", "two documents would show the same name"
+        elif any(d != r["id"] for d in shown.get(key, [])):
+            r["status"], r["reason"] = "not renamed: another document already shows this name", None
 
 
 def apply(conn, ids) -> list[dict]:
@@ -285,7 +559,11 @@ def apply(conn, ids) -> list[dict]:
     out = []
     for row in propose(conn, list(ids)):
         if row["status"] == "will rename":
-            res = document_names.rename(row["id"], row["proposed"], FINDER)
-            row["status"] = "renamed" if res["changed"] else "already named"
+            taken = _shown_names(conn).get(_compare(row["proposed"]), [])
+            if any(d != row["id"] for d in taken):
+                row["status"] = "not renamed: another document already shows this name"
+            else:
+                res = document_names.rename(row["id"], row["proposed"], FINDER)
+                row["status"] = "renamed" if res["changed"] else "already named"
         out.append(row)
     return out

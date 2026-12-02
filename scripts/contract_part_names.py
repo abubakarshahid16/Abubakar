@@ -35,30 +35,45 @@ def main(argv=None) -> int:
         raise SystemExit("--apply needs --ids (apply only what the dry-run listed and you checked)")
     target = args.db.resolve()
 
-    from app import contract_part_names, db, live_guard
-    from app.config import settings
+    from app import contract_part_names
 
     summary: dict = {"database": str(target)}
-    if args.apply and args.live:
-        clearance = live_guard.prepare_live_write(target, reason="contract part names (display names only)",
-                                                  backup_dir=args.backup_dir)
-        summary["rollback_point"] = clearance.backup_path
-    elif live_guard.is_live_shaped(target) and args.apply:
-        raise SystemExit("refusing: that is a live database; pass --live, which takes a verified backup first")
-    settings.db_path = target
-    db.reset_connection()
-    db.init_db()  # additive: a copy made before a table existed still opens
-    conn = db.connect()
-    rows = contract_part_names.apply(conn, args.ids) if args.apply else contract_part_names.propose(conn, args.ids)
+    if args.apply:
+        from app import db, live_guard
+        from app.config import settings
+
+        if args.live:
+            clearance = live_guard.prepare_live_write(target, reason="contract part names (display names only)",
+                                                      backup_dir=args.backup_dir)
+            summary["rollback_point"] = clearance.backup_path
+        elif live_guard.is_live_shaped(target):
+            raise SystemExit("refusing: that is a live database; pass --live, which takes a verified backup first")
+        settings.db_path = target
+        db.reset_connection()
+        db.init_db()  # additive: a copy made before a table existed still opens (apply only, after the guard)
+        conn = db.connect()
+        rows = contract_part_names.apply(conn, args.ids)
+    else:
+        # the dry-run opens the file READ-ONLY: no schema step, no WAL write, nothing the guard would have to clear
+        import sqlite3
+
+        conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = 1")
+        try:
+            rows = contract_part_names.propose(conn, args.ids)
+        finally:
+            conn.close()
     summary["mode"] = "apply" if args.apply else "dry-run"
     counts: dict[str, int] = {}
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     summary["counts"] = counts
     summary["rows"] = rows
-    db.reset_connection()
-    if args.apply and args.live:
-        live_guard.revoke_all()
+    if args.apply:
+        db.reset_connection()
+        if args.live:
+            live_guard.revoke_all()
     print(json.dumps(summary, indent=2))
     return 0
 
