@@ -16,6 +16,12 @@ open it (the person who asked, else its uploader, else an administrator; `who`),
 why, ids only). Every request then passes the app's own send gate (`claude_approved.refusal` inside `claude_app_lane.app_request`):
 the block file wins, the document counts as consented only for the app (`claude_app_lane.library_documents`).
 
+WHEN: the automatic lines (a new upload queued at ingestion, the idle back-fill) are OFF until the owner turns them on
+(LIBRARY_PICTURES_AUTO_ENABLED; owner, 2 Dec 2026: "Do the full back-fill only after the Sunday allowance reset, unless I add
+usage"); an administrator's "read drawing pages now" (one document, or chosen pages) always runs. LARGE AND DENSE SHEETS are read
+IN PARTS (`read_in_parts`; owner: "split each page into tiles"): overlapping parts rendered at TILE_DPI so small tags can be read,
+one request a part, kept as ONE reading per page with each part's place on the sheet.
+
 BOUNDS: one request at a time on one background line; a pass reads at most `figure_pages.MAX_PAGES` pages of one document (the
 automatic limit; an administrator's "read drawing pages now" reads the next ones) and at most `BUDGET_SECONDS`; it gives way at once
 when any other request waits for the app (a review step, a query draft, a chat answer) and is tried again later. With no app
@@ -91,6 +97,12 @@ BACK_OFF_SECONDS = 3600.0
 
 def on() -> bool:
     return bool(getattr(settings, "library_pictures_enabled", True))
+
+
+def auto_on() -> bool:
+    """The automatic lines (a new upload queued at ingestion, the idle back-fill): OFF until the owner turns them on (owner, 2 Dec
+    2026: "Do the full back-fill only after the Sunday allowance reset, unless I add usage"). An administrator's read-now always runs."""
+    return on() and bool(getattr(settings, "library_pictures_auto_enabled", False))
 
 
 def ensure(conn) -> None:
@@ -302,6 +314,146 @@ def drawing_pages(conn, document_id: str) -> dict[int, str]:
 DRAWING_CLASSES = frozenset({"P&ID", "SLD", "PLOT PLAN"})
 
 
+#: A large or dense sheet is read as a picture IN PARTS (owner, 2 Dec 2026: "split each page into tiles"): each part about TILE_PT
+#: points a side (an A1 sheet: 4 x 3 parts), overlapping by TILE_OVERLAP so a tag cut at one edge is whole in the next, rendered at
+#: TILE_DPI so small tags can be read; at most MAX_TILES parts a page and MAX_TILED_PAGES such pages a pass (one request a part).
+TILE_PT, TILE_OVERLAP, TILE_DPI, MAX_TILES, MAX_TILED_PAGES, LARGE_PT = (
+    700.0,
+    0.08,
+    150,
+    12,
+    5,
+    1300.0,
+)
+TILE_NOTE = (
+    " This picture is PART {k} of {total} of page {n} of the paper (x {x0:.0f}-{x1:.0f}% and y {y0:.0f}-{y1:.0f}% of the sheet). "
+    "The parts overlap a little: a tag cut at an edge is whole in the next part. Read only what this part shows."
+)
+WHY_PARTS = "read in {total} parts"
+
+
+def tiles(rect) -> list[tuple[float, float, float, float]]:
+    """The overlapping parts of a sheet (x0, y0, x1, y1 in points), row by row: about TILE_PT a side, at most MAX_TILES."""
+    import math
+
+    side = TILE_PT
+    while math.ceil(rect.width / side) * math.ceil(rect.height / side) > MAX_TILES:
+        side *= 1.15
+    cols, rows = (
+        max(1, math.ceil(rect.width / side)),
+        max(1, math.ceil(rect.height / side)),
+    )
+    w, h = rect.width / cols, rect.height / rows
+    pad_w, pad_h = w * TILE_OVERLAP, h * TILE_OVERLAP
+    return [(max(rect.x0, rect.x0 + c * w - pad_w), max(rect.y0, rect.y0 + r * h - pad_h),
+             min(rect.x1, rect.x0 + (c + 1) * w + pad_w), min(rect.y1, rect.y0 + (r + 1) * h + pad_h))
+            for r in range(rows) for c in range(cols)]  # fmt: skip
+
+
+def _tile_png(path, page_no: int, box) -> tuple[bytes | None, tuple]:
+    """(PNG of one part of the page at TILE_DPI, the page's rectangle), under the PDF guard."""
+    import pymupdf
+
+    from . import part_reading as PR
+    from . import pdf_guard
+
+    with pdf_guard.opened(str(path)) as pdf, pdf_guard.held():
+        page = pdf.load_page(page_no - 1)
+        png = page.get_pixmap(clip=pymupdf.Rect(*box), dpi=TILE_DPI).tobytes("png")
+        rect = page.rect
+    return PR.to_png(png)[0], (rect.x0, rect.y0, rect.width or 1.0, rect.height or 1.0)
+
+
+def _to_tile(path, extra: dict, only) -> list[int]:
+    """The pages read in parts: a sheet too dense for the line reader, or a large sheet (a side over LARGE_PT points) among the pages
+    a person chose or the pages of a document classed as a drawing."""
+    from . import pdf_guard
+
+    wanted = sorted(set(only) if only is not None else set(extra))
+    out = []
+    with pdf_guard.opened(str(path)) as pdf:
+        for n in wanted:
+            if not 1 <= n <= pdf.page_count:
+                continue
+            with pdf_guard.held():
+                rect = pdf.load_page(n - 1).rect
+            if extra.get(n) == WHY_DENSE or max(rect.width, rect.height) > LARGE_PT:
+                out.append(n)
+    return out
+
+
+def read_in_parts(
+    conn, document_id: str, sha: str, extra: dict, only, reader, stopped
+) -> frozenset[int]:
+    """Read large and dense sheets as pictures in overlapping parts (`tiles`), one request a part, and keep ONE reading per page:
+    each part's reading under its place on the sheet. The pages handled here (read, or left for the next pass) are returned, so the
+    whole-page reader skips them. A page already read is never asked again."""
+    from . import document_parts as DP
+    from .aim_review import figure_pages, unread
+
+    ref = unread._ref(conn, document_id)
+    if ref is None or ref["path"] is None or ref["word"]:
+        return frozenset()
+    have = DP.state_of(DP.of(conn, document_id, sha))
+    todo = [n for n in _to_tile(ref["path"], extra, only)
+            if have.get((figure_pages.KIND, n), {}).get("state") not in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)]  # fmt: skip
+    for count, n in enumerate(todo):
+        if count >= MAX_TILED_PAGES or stopped():
+            reason = WHY_LATER if stopped() else PAST_LIMIT
+            with conn:
+                DP.put(conn, document_id, figure_pages.KIND, n, method=DP.CLAUDE_MCP, state=DP.REFUSED, page_no=n,
+                       reason=reason, file_sha256=sha)  # fmt: skip
+            continue
+        _read_one_in_parts(conn, document_id, sha, ref["path"], n, reader, stopped)
+    return frozenset(todo)
+
+
+def _read_one_in_parts(
+    conn, document_id: str, sha: str, path, n: int, reader, stopped
+) -> None:
+    import pymupdf
+
+    from . import document_parts as DP
+    from . import part_reading as PR
+    from . import pdf_guard
+    from .aim_review import figure_pages
+
+    with pdf_guard.opened(str(path)) as pdf, pdf_guard.held():
+        rect = pdf.load_page(n - 1).rect
+    boxes = tiles(pymupdf.Rect(rect))
+    said, used = [], ""
+    for k, box in enumerate(boxes, 1):
+        if stopped():
+            with conn:
+                DP.put(conn, document_id, figure_pages.KIND, n, method=DP.CLAUDE_MCP, state=DP.REFUSED, page_no=n,
+                       reason=WHY_LATER, file_sha256=sha)  # fmt: skip
+            return
+        png, (x0, y0, w, h) = _tile_png(path, n, box)
+        place = {"x0": (box[0] - x0) / w * 100, "x1": (box[2] - x0) / w * 100, "y0": (box[1] - y0) / h * 100,
+                 "y1": (box[3] - y0) / h * 100}  # fmt: skip
+        if png is None:
+            said.append(f"[part {k} of {len(boxes)}: x {place['x0']:.0f}-{place['x1']:.0f}%, y {place['y0']:.0f}-{place['y1']:.0f}%] "
+                        "not read: the part could not be made into a picture small enough to hand over")  # fmt: skip
+            continue
+        note = TILE_NOTE.format(k=k, total=len(boxes), n=n, **place)
+        try:
+            answer = reader.ask(step=PR.STEP, model="", system=PR.SYSTEM + note, cached=None, carries={document_id},
+                                prompt=f"This is part {k} of {len(boxes)} of page {n} of the paper. Read it.",
+                                max_tokens=PR.MAX_OUTPUT_TOKENS, images=(png,))  # fmt: skip
+        except _Unanswered:
+            with conn:
+                DP.put(conn, document_id, figure_pages.KIND, n, method=DP.CLAUDE_MCP, state=DP.REFUSED, page_no=n,
+                       reason=REFUSED_WORDS if reader.refused else WHY_LATER, file_sha256=sha)  # fmt: skip
+            return
+        text, _kind = PR.said(answer)
+        used = reader.meter.calls[-1].model if reader.meter.calls else used
+        said.append(f"[part {k} of {len(boxes)}: x {place['x0']:.0f}-{place['x1']:.0f}%, y {place['y0']:.0f}-{place['y1']:.0f}%]\n"
+                    + (text or "nothing more than its text"))  # fmt: skip
+    with conn:
+        DP.put(conn, document_id, figure_pages.KIND, n, method=DP.CLAUDE_MCP, state=DP.READ, page_no=n, model=used,
+               text="\n\n".join(said), reason=WHY_PARTS.format(total=len(boxes)), file_sha256=sha)  # fmt: skip
+
+
 def _not_connected(conn, document_id: str, sha: str) -> int:
     """With no app connected: each candidate page without a final reading says "not read yet (Claude app not connected)" (nothing is
     sent). The number of pages marked."""
@@ -336,7 +488,12 @@ def _not_connected(conn, document_id: str, sha: str) -> int:
 
 
 def read_document(
-    document_id: str, *, why: str = WHY_INGESTION, user_id: str | None = None, stop=None
+    document_id: str,
+    *,
+    why: str = WHY_INGESTION,
+    user_id: str | None = None,
+    stop=None,
+    pages=None,
 ) -> dict:
     """One pass over one document: counts of what was asked and stored, or {"skipped": why} / {"waiting": why}. Never raises."""
     global _paused_until
@@ -398,17 +555,14 @@ def read_document(
                 (r["kind"], r["part_no"]): (r["state"], r["at"], r["reason"])
                 for r in DP.of(conn, document_id, sha)
             }
+        only = frozenset(pages) if pages else None
         with connect() as conn:
-            pages = {int(r[0]): str(r[1] or "") for r in conn.execute(
+            texts = {int(r[0]): str(r[1] or "") for r in conn.execute(
                 "SELECT page_no, text FROM pages WHERE document_id = ?", (document_id,))}  # fmt: skip
-            parts.read(
-                conn,
-                document_id,
-                SimpleNamespace(pages=pages),
-                reader,
-                cancelled=stopped,
-                extra=drawing_pages(conn, document_id),
-            )
+            extra = drawing_pages(conn, document_id)
+            tiled = read_in_parts(conn, document_id, sha, extra, only, reader, stopped)
+            parts.read(conn, document_id, SimpleNamespace(pages=texts), reader, cancelled=stopped, extra=extra, only=only,
+                       skip=tiled)  # fmt: skip
             _relabel(conn, document_id, since, reader.refused)
             counts: dict = {}
             for row in DP.of(conn, document_id, sha):
@@ -467,7 +621,7 @@ def pending(conn, limit: int = 1) -> list[str]:
     return [r[0] for r in rows if _BACK_OFF.get(r[0], 0.0) <= now][: int(limit)]
 
 
-_queue: dict[str, tuple[str, str | None]] = {}
+_queue: dict[str, tuple[str, str | None, frozenset[int] | None]] = {}
 _lock = threading.Lock()
 _wake = threading.Event()
 _stop = threading.Event()
@@ -475,13 +629,21 @@ _thread: threading.Thread | None = None
 
 
 def enqueue(
-    document_id: str, *, why: str = WHY_INGESTION, user_id: str | None = None
+    document_id: str,
+    *,
+    why: str = WHY_INGESTION,
+    user_id: str | None = None,
+    pages=None,
 ) -> bool:
-    """Queue one document on the background line (never on the caller's line). False when switched off."""
+    """Queue one document (`pages`: only those) on the background line (never on the caller's line). False when switched off."""
     if not on():
         return False
     with _lock:
-        _queue[str(document_id)] = (why, user_id)
+        _queue[str(document_id)] = (
+            why,
+            user_id,
+            frozenset(int(n) for n in pages) if pages else None,
+        )
     kick()
     return True
 
@@ -507,19 +669,23 @@ def stop() -> None:
     _wake.set()
 
 
-def _next() -> tuple[str, str, str | None] | None:
+def _next() -> tuple[str, str, str | None, frozenset[int] | None] | None:
     with _lock:
         item = next(iter(_queue.items()), None)
         if item is not None:
             del _queue[item[0]]
-            return item[0], item[1][0], item[1][1]
-    if not claude_host.ready(claude_host.LIBRARY)[0] or others_waiting():
-        return None  # the back-fill runs only when the app is there and idle
+            return item[0], *item[1]
+    if (
+        not auto_on()
+        or not claude_host.ready(claude_host.LIBRARY)[0]
+        or others_waiting()
+    ):
+        return None  # the back-fill runs only when it is switched on, and the app is there and idle
     from .db import connect
 
     with connect() as conn:
         found = pending(conn)
-    return (found[0], WHY_BACKFILL, None) if found else None
+    return (found[0], WHY_BACKFILL, None, None) if found else None
 
 
 def _loop() -> None:
@@ -529,9 +695,11 @@ def _loop() -> None:
             _wake.wait(YIELD_SECONDS)
             _wake.clear()
             continue
-        doc, why, user_id = item
+        doc, why, user_id, pages = item
         try:
-            got = read_document(doc, why=why, user_id=user_id, stop=_stop.is_set)
+            got = read_document(
+                doc, why=why, user_id=user_id, stop=_stop.is_set, pages=pages
+            )
         except Exception as exc:  # noqa: BLE001 - the line keeps running for the next document
             log.warning("library pictures: pass failed (%s)", type(exc).__name__)
             continue
@@ -542,6 +710,8 @@ def _loop() -> None:
 
 def on_indexed(document_id: str) -> None:
     """After a document is ready (the ingestion worker's line): queued for the background line, never read here. Never raises."""
+    if not auto_on():
+        return  # the automatic lines are off: read on an administrator's request only
     try:
         enqueue(document_id, why=WHY_INGESTION)
     except Exception as exc:  # noqa: BLE001 - logged by type only; never fails the ingestion worker

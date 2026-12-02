@@ -743,6 +743,10 @@ class SettingsExt(BaseModel):
     #: readings are stored with their pages for chat, queries and reviews. Needs AIM_MCP_HOST_ENABLED. The way-back switch.
     #: Env: LIBRARY_PICTURES_ENABLED.
     library_pictures_enabled: bool = True
+    #: Owner, 2 Dec 2026: "Do the full back-fill only after the Sunday allowance reset, unless I add usage." The AUTOMATIC lines of
+    #: `drawing_pictures` (a new upload queued at ingestion, the idle back-fill of the library) run only with this on; off, pages are
+    #: read only on an administrator's "read drawing pages now" (one document, or chosen pages). Env: LIBRARY_PICTURES_AUTO_ENABLED.
+    library_pictures_auto_enabled: bool = False
     #: AGENTIC INVESTIGATION of a technical query (owner's permanent direction, 2 Dec 2026): before a Claude-app reply with nothing
     #: ticked, the connected app searches, reads whole clauses, follows document numbers, looks at earlier approved replies and
     #: challenges its own points, in a bounded loop of requests (`technical_query_agent`). Needs the query lane above. The way-back

@@ -336,6 +336,13 @@ def test_p5_the_background_line_reads_new_documents_and_back_fills(
     aim_db, tmp_path, lane, monkeypatch
 ):
     old = _paper(aim_db, tmp_path, [_sketch], doc="doc_old")
+    assert (
+        DPIC.auto_on() is False
+    )  # off by default (owner, 2 Dec 2026: the full back-fill after the allowance reset)
+    with aim_db:
+        DPIC.ensure(aim_db)
+    assert DPIC._next() is None  # nothing is picked while the automatic lines are off
+    monkeypatch.setattr(settings, "library_pictures_auto_enabled", True)
     seen = []
     stop = _app(lane, seen)
     try:
@@ -423,12 +430,25 @@ def test_p5_ingestion_only_queues_it_and_the_administrators_read_now_route(
     assert "_queue_drawing_pictures(doc_id)" in inspect.getsource(
         ingest
     )  # called when a document is ready
-    # on the ingestion worker's line: queued, never read there
+    # on the ingestion worker's line: queued, never read there; and only while the automatic lines are on
     ingest._queue_drawing_pictures(doc)
-    assert DPIC._queue == {doc: (DPIC.WHY_INGESTION, None)} and queued == ["kick"]
+    assert DPIC._queue == {} and queued == []
+    monkeypatch.setattr(settings, "library_pictures_auto_enabled", True)
+    ingest._queue_drawing_pictures(doc)
+    assert DPIC._queue == {doc: (DPIC.WHY_INGESTION, None, None)} and queued == ["kick"]
+    monkeypatch.setattr(settings, "library_pictures_auto_enabled", False)
     client = TestClient(app)
-    got = client.post(f"/api/library/drawing-pictures/{doc}/read").json()
-    assert got["queued"] is True and DPIC._queue[doc] == (DPIC.WHY_ASKED, None)
+    got = client.post(
+        f"/api/library/drawing-pictures/{doc}/read", json={"pages": [3, 1, 3]}
+    ).json()
+    assert got["queued"] is True and got["pages"] == [
+        1,
+        3,
+    ]  # the administrator's read-now works with the automatic lines off
+    assert DPIC._queue[doc] == (DPIC.WHY_ASKED, None, frozenset({1, 3}))
+    assert (
+        client.post(f"/api/library/drawing-pictures/{doc}/read").json()["pages"] is None
+    )  # no body: the drawing pages
     assert (
         client.post("/api/library/drawing-pictures/no-such-document/read").status_code
         == 404
@@ -555,3 +575,136 @@ def test_live_a_page_too_dense_for_the_line_reader_goes_to_the_picture_lane_with
     assert (
         measured == [1] and _pages(aim_db, doc)[2]["state"] == DP.READ
     )  # the dense page was read, never measured
+
+
+# ------------------------------------------------------------------ an administrator's chosen pages; large and dense sheets in parts
+
+
+def test_admin_chosen_pages_are_read_even_a_page_the_finder_would_not_choose_and_only_those(
+    aim_db, tmp_path, lane
+):
+    doc = _paper(aim_db, tmp_path, [_plain, _sketch, _scan], doc="doc_chosen")
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc, why=DPIC.WHY_ASKED, pages=frozenset({1, 2})) == {
+            "page_picture read": 2
+        }
+    finally:
+        stop.set()
+    assert sorted(_pages(aim_db, doc)) == [
+        1,
+        2,
+    ]  # the plain page 1 was chosen and read; the scan on page 3 was not asked
+
+
+def test_tiles_cover_a_sheet_with_overlap_and_a_bounded_count():
+    import pymupdf as fitz
+
+    a1 = DPIC.tiles(fitz.Rect(0, 0, 2384, 1684))
+    assert len(a1) == 12  # 4 x 3 parts of about 700 points
+    assert (
+        a1[0][0] == 0 and a1[0][1] == 0 and a1[-1][2] == 2384 and a1[-1][3] == 1684
+    )  # the whole sheet
+    assert (
+        a1[0][2] > a1[1][0]
+    )  # neighbours overlap: a tag cut at one edge is whole in the next part
+    assert (
+        len(DPIC.tiles(fitz.Rect(0, 0, 4768, 3368))) <= DPIC.MAX_TILES
+    )  # an A0 sheet: still bounded
+    assert len(DPIC.tiles(fitz.Rect(0, 0, 595, 842))) == 2
+
+
+def _a1_sheet(page):
+    page.insert_text(
+        (60, 60),
+        "Invented A1 drawing sheet: process and instrument diagram, unit 9.",
+        fontsize=12,
+    )
+    for i in range(60):
+        page.draw_line((200 + i * 30, 300), (260 + i * 30, 900))
+    page.draw_circle((1200, 800), 30)
+
+
+def test_a_large_sheet_is_read_in_overlapping_parts_at_good_resolution_and_kept_as_one_reading_per_page(
+    aim_db, tmp_path, lane
+):
+    path = tmp_path / "doc_a1.pdf"
+    pdf = pymupdf.open()
+    _a1_sheet(pdf.new_page(width=2384, height=1684))
+    pdf.save(str(path))
+    with aim_db:
+        _doc(
+            aim_db,
+            "doc_a1",
+            "doc_a1.pdf",
+            "CONTRACTOR_SUBMITTAL",
+            {1: "Invented A1 drawing sheet: process and instrument diagram, unit 9."},
+        )
+        aim_db.execute(
+            "UPDATE documents SET stored_path = ? WHERE id = 'doc_a1'", (str(path),)
+        )
+        aim_db.execute(
+            "UPDATE document_classification SET doc_class = 'P&ID' WHERE document_id = 'doc_a1'"
+        )
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document("doc_a1") == {"page_picture read": 1}
+    finally:
+        stop.set()
+    assert len(seen) == 12  # one request a part
+    assert (
+        "PART 1 of 12 of page 1" in seen[0]["instructions"]
+        and "overlap" in seen[0]["instructions"]
+    )
+    import io
+
+    from PIL import Image
+
+    width = Image.open(io.BytesIO(seen[0]["_images"][0])).size[0]
+    assert (
+        width >= 1300
+    )  # about 700 points at 150 dpi: small tags stay readable (a whole A1 page at one image would not)
+    row = _pages(aim_db, "doc_a1")[1]
+    assert row["state"] == DP.READ and row["reason"] == "read in 12 parts"
+    assert (
+        row["text"].startswith("[part 1 of 12: x 0-")
+        and row["text"].count("[part ") == 12
+        and READING in row["text"]
+    )
+
+
+def test_a_dense_sheet_is_read_in_parts_and_a_stop_leaves_it_for_later(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    from app import pid_graph, pid_graph_store
+
+    doc = _paper(aim_db, tmp_path, [_plain, _sketch], doc="doc_dense_parts")
+    monkeypatch.setattr(pid_graph, "MAX_ITEMS", 5)
+    pid_graph_store.read_document(aim_db, doc)
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc) == {"page_picture read": 1}
+    finally:
+        stop.set()
+    assert (
+        len(seen) == 2 and _pages(aim_db, doc)[2]["reason"] == "read in 2 parts"
+    )  # an A4 sheet: two parts
+    calls = []
+    with aim_db:
+        aim_db.execute("DELETE FROM document_parts WHERE document_id = ?", (doc,))
+    monkeypatch.setattr(
+        DPIC, "others_waiting", lambda: bool(calls) or calls.append(1) or False
+    )  # another request arrives
+    seen.clear()
+    stop = _app(lane, seen)
+    try:
+        DPIC.read_document(doc)
+    finally:
+        stop.set()
+    assert (
+        _pages(aim_db, doc)[2]["state"] == DP.REFUSED
+        and _pages(aim_db, doc)[2]["reason"] == DPIC.WHY_LATER
+    )

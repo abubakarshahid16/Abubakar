@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS pid_graph_reads (
     next_page INTEGER NOT NULL DEFAULT 1, read_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pid_graph_pages (
     document_id TEXT NOT NULL, page_no INTEGER NOT NULL, state TEXT NOT NULL, loose_tags INTEGER NOT NULL DEFAULT 0,
+    dense_tiles INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (document_id, page_no));
 CREATE TABLE IF NOT EXISTS pid_graph_nodes (
     document_id TEXT NOT NULL, page_no INTEGER NOT NULL, node_no INTEGER NOT NULL, tag TEXT NOT NULL, kind TEXT NOT NULL,
@@ -63,6 +64,13 @@ def ensure(conn) -> None:
     }:
         conn.execute(
             "ALTER TABLE pid_graph_reads ADD COLUMN next_page INTEGER NOT NULL DEFAULT 1"
+        )
+    # a pages table made before dense sheets were read tile by tile gets the column (its rows are read again: an older version)
+    if "dense_tiles" not in {
+        r[1] for r in conn.execute("PRAGMA table_info(pid_graph_pages)")
+    }:
+        conn.execute(
+            "ALTER TABLE pid_graph_pages ADD COLUMN dense_tiles INTEGER NOT NULL DEFAULT 0"
         )
 
 
@@ -151,8 +159,8 @@ def _write(
                     f"DELETE FROM {table} WHERE document_id = ?", (document_id,)
                 )
         for n, g in pages.items():
-            conn.execute("INSERT OR REPLACE INTO pid_graph_pages(document_id,page_no,state,loose_tags) VALUES (?,?,?,?)",
-                         (document_id, n, g.state, g.loose_tags))  # fmt: skip
+            conn.execute("INSERT OR REPLACE INTO pid_graph_pages(document_id,page_no,state,loose_tags,dense_tiles) VALUES (?,?,?,?,?)",
+                         (document_id, n, g.state, g.loose_tags, g.dense_tiles))  # fmt: skip
             conn.executemany(
                 "INSERT OR REPLACE INTO pid_graph_nodes(document_id,page_no,node_no,tag,kind,shape,x0,y0,x1,y1) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 [(document_id, n, x.no, x.tag, x.kind, x.shape, *x.rect) for x in g.nodes],
@@ -244,8 +252,9 @@ def current_pages(conn, document_id: str) -> dict[int, G.PageGraph] | None:
         or row[3] != G.READ
     ):
         return None
-    pages = {int(r[0]): G.PageGraph(r[1], loose_tags=int(r[2]))
-             for r in conn.execute("SELECT page_no, state, loose_tags FROM pid_graph_pages WHERE document_id = ?", (document_id,))}  # fmt: skip
+    pages = {int(r[0]): G.PageGraph(r[1], loose_tags=int(r[2]), dense_tiles=int(r[3] or 0))
+             for r in conn.execute("SELECT page_no, state, loose_tags, dense_tiles FROM pid_graph_pages WHERE document_id = ?",
+                                   (document_id,))}  # fmt: skip
     for r in conn.execute("SELECT page_no,node_no,tag,kind,shape,x0,y0,x1,y1 FROM pid_graph_nodes WHERE document_id = ? "
                           "ORDER BY page_no, node_no", (document_id,)):  # fmt: skip
         if int(r[0]) in pages:

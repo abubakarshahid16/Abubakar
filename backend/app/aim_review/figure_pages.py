@@ -36,6 +36,7 @@ MIN_DRAWN_STROKES = 24
 #: A stroke shorter than this (points) is a bullet, a corner or a dot, not part of a drawing.
 MIN_STROKE_PT = 8.0
 NO_TEXT, IMAGE, DRAWN, EQUATIONS = "no_text", "image", "drawn", "equations"
+ASKED = "asked"  # a page a person chose to have read as a picture
 PAGE_NOTE = (
     " This picture is ONE WHOLE PAGE of the paper. {text} Give the reading for every drawing, diagram, graph, picture and "
     "equation on the page, each under its own short heading; for a table, give it only when its rows and columns matter and "
@@ -80,11 +81,12 @@ def _why(
 
 
 def candidates(
-    conn, paper_id: str, path, pages: dict[int, str], extra=None
+    conn, paper_id: str, path, pages: dict[int, str], extra=None, only=None, skip=()
 ) -> list[tuple[int, str]]:
     """[(page, why)] of the pages that hold more than their text, in page order. `extra`: {page: why} the caller already knows are
     drawings (a page too dense for the code's line reader, a page of a document classed as a drawing): candidates as they are,
-    never measured again. Local; every PDF call under the PDF guard."""
+    never measured again. `only`: the pages a person chose (each a candidate, measured or not); `skip`: pages the caller reads
+    itself. Local; every PDF call under the PDF guard."""
     extra = extra or {}
     from app import pdf_guard
 
@@ -100,6 +102,8 @@ def candidates(
                     seen[xref] = seen.get(xref, 0) + 1
         common = frozenset(x for x, k in seen.items() if count >= 4 and 2 * k > count)
         for n in range(1, count + 1):
+            if n in skip or (only is not None and n not in only):
+                continue
             if n in extra:
                 out.append((n, extra[n]))
                 continue
@@ -107,8 +111,8 @@ def candidates(
                 why = _why(
                     pdf.load_page(n - 1), str(pages.get(n) or ""), n in heavy, common
                 )
-            if why:
-                out.append((n, why))
+            if why or only is not None:
+                out.append((n, why or ASKED))
     return out
 
 
@@ -131,11 +135,13 @@ def read(
     by_host: bool,
     cancelled=None,
     extra=None,
+    only=None,
+    skip=(),
 ) -> list[dict]:
     """The not-read entries for the pages whose picture part has no reading after this pass ([] when every one was read).
     With `by_host`: each candidate page without a final reading is handed to the connected Claude app and stored. `cancelled`:
     the run's Stop, asked before each page."""
-    found = candidates(conn, paper_id, path, paper.pages, extra)
+    found = candidates(conn, paper_id, path, paper.pages, extra, only, skip)
     have = DP.state_of(DP.of(conn, paper_id, sha))
     stopped, asked = "", 0
     for n, why in found:

@@ -13,9 +13,15 @@ from ..db import connect
 router = APIRouter()
 
 
+class ReadNowIn(BaseModel):
+    #: The pages to read as pictures (each read even when the page finder would not choose it); none: the document's drawing pages.
+    pages: list[int] | None = None
+
+
 class ReadNowOut(BaseModel):
     document_id: str
     queued: bool
+    pages: list[int] | None
     words: str
 
 
@@ -42,21 +48,34 @@ def _admin(scope: access.AccessScope) -> None:
     responses={**schemas.ERRORS_404},
 )
 def read_now(
-    document_id: str, scope: access.AccessScope = Depends(access.current_scope)
+    document_id: str,
+    body: ReadNowIn | None = None,
+    scope: access.AccessScope = Depends(access.current_scope),
 ) -> dict:
-    """Queue one document the administrator may open: its drawing and sketch pages are read as pictures by the connected Claude app
-    on the background line, next in turn (the next pages past the automatic limit too). Nothing is read on this request."""
+    """Queue one document the administrator may open: its drawing and sketch pages (or only `pages`) are read as pictures by the
+    connected Claude app on the background line, next in turn (the next pages past the automatic limit too; a large or dense sheet
+    in parts). This works with the automatic lines off. Nothing is read on this request."""
     require_document(document_id, scope)
     _admin(scope)
+    pages = (
+        sorted({int(n) for n in body.pages if int(n) >= 1})
+        if body and body.pages
+        else None
+    )
     queued = drawing_pictures.enqueue(
-        document_id, why=drawing_pictures.WHY_ASKED, user_id=scope.user_id
+        document_id, why=drawing_pictures.WHY_ASKED, user_id=scope.user_id, pages=pages
     )
     words = (
         "queued: its drawing pages are read as pictures next, through the Claude app"
         if queued
         else "not queued"
     )
-    return {"document_id": document_id, "queued": queued, "words": words}
+    return {
+        "document_id": document_id,
+        "queued": queued,
+        "pages": pages,
+        "words": words,
+    }
 
 
 @router.get(
