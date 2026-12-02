@@ -233,11 +233,12 @@ def test_the_body_equipment_fallback_is_stopped_for_a_procedure(monkeypatch):
     assert _equipment("d1") is None
 
 
-def test_the_fallback_is_unchanged_with_the_switch_off(monkeypatch):
+def test_a_procedure_gets_no_body_guess_even_with_the_switch_off(monkeypatch):
+    # 2 Dec 2026: the switch no longer lets a body sentence make a procedure an equipment paper
     monkeypatch.setattr(settings, "document_kind_enabled", False)
     _doc("d1", [PROCEDURE_PAGE])
     classification.classify_equipment_type_for_submittal("d1")
-    assert _equipment("d1") is not None  # the old behaviour, kept off-switch
+    assert _equipment("d1") is None
 
 
 def test_a_datasheet_still_gets_its_equipment_type(monkeypatch):

@@ -82,10 +82,10 @@ export function ReadingEvidence({ documentId }: { documentId: string }) {
       {failed ? <p role="alert" data-testid="reading-failed">How page {page} was read could not be loaded from this screen. Try another page, or open it again.</p>
         : loading ? <p data-testid="reading-loading">Loading how page {page} was read…</p>
         : one ? (
-          <div className="grid gap-4 md:grid-cols-2">
-            <div><p className="mb-1 font-semibold text-slateish-100">The original page</p><OriginalPage documentId={documentId} page={one.page} /></div>
-            <div className="space-y-3">
-              <div>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <div className="min-w-0"><p className="mb-1 font-semibold text-slateish-100">The original page</p><OriginalPage documentId={documentId} page={one.page} /></div>
+            <div className="min-w-0 space-y-3">
+<div>
                 <p className="font-semibold text-slateish-100">The text stored for this page</p>
                 <p data-testid="reading-method" className="text-xs text-slateish-300">How: {one.method}. {one.characters.toLocaleString("en-US")} characters; {one.tables === 1 ? "1 table" : `${one.tables} tables`} found{one.mostly_equations ? "; this page is mostly equations" : ""}.</p>
                 <pre data-testid="reading-text" className="max-h-80 overflow-auto whitespace-pre-wrap break-words text-xs text-slateish-200">{one.text || "No text was read from this page."}</pre>

@@ -1014,6 +1014,22 @@ describe("12 the general review's results page (order 14)", () => {
     expect(screen.getByTestId("v2-kind-line")).not.toHaveTextContent("heat exchanger");
   });
 
+  it("a procedure shows no stored equipment guess; a datasheet keeps it; a procedure whose own title names it keeps it", async () => {
+    const line = async (cls: object) => {
+      api.general.mockResolvedValue(ok(general()));
+      api.ofDocument.mockResolvedValue(ok({ document_id: "doc1", confirmed: false, ...cls } as never));
+      const view = mount();
+      await screen.findByTestId("general-results");
+      await waitFor(() => expect(screen.getByTestId("v2-kind-line")).toBeInTheDocument());
+      const text = screen.getByTestId("v2-kind-line").textContent ?? "";
+      view.unmount();
+      return text;
+    };
+    expect(await line({ document_kind: "procedure", document_kind_state: "suggested", equipment_type: "centrifugal_compressor" })).not.toContain("compressor");
+    expect(await line({ document_kind: "datasheet", document_kind_state: "suggested", equipment_type: "centrifugal_pump" })).toContain("centrifugal pump (suggested)");
+    expect(await line({ document_kind: "procedure", document_kind_state: "suggested", equipment_type: "centrifugal_compressor", document_kind_evidence: { evidence: ["Centrifugal Compressor Start-up Procedure"] } })).toContain("centrifugal compressor (suggested)");
+  });
+
   it("narrow windows: the file name wraps instead of being cut, and 'New review' sits in a box as wide as itself (C's walk)", async () => {
     api.general.mockResolvedValue(ok(general()));
     mount();

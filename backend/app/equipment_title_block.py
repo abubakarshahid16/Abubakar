@@ -167,13 +167,33 @@ def decide(conn, document_id: str, pages, kind_on: bool, role):
             kind_on, pages, document_id, role
         ):
             store_to_confirm(document_id, reading)
-        return reading.evidence
+        return _for_the_kind(reading.evidence, document_id, pages, role)
     evidence = c.suggest_equipment_type_from_title(c.title_block_lines(pages))
     if evidence is None and not c._body_fallback_ok(kind_on, pages, document_id, role):
         # #1474: a body sentence naming equipment does not make a procedure,
         # a specification or a contract an equipment datasheet.
         return None
-    return evidence or c._equipment_from_body(conn, document_id, kind_on)
+    return _for_the_kind(
+        evidence or c._equipment_from_body(conn, document_id, kind_on),
+        document_id, pages, role,
+    )
+
+
+def _for_the_kind(evidence, document_id: str, pages, role):
+    """`evidence`, or None when the paper is a kind that is not about one piece of equipment
+    (procedure, contract, specification ...) and its own title line does not name it: a
+    running header, a section line or a body sentence never makes a procedure a compressor
+    paper."""
+    if evidence is None:
+        return None
+    from . import document_kind
+
+    try:
+        if document_kind.equipment_suggestion_allowed(pages, document_id, role, evidence):
+            return evidence
+    except Exception:  # noqa: BLE001 - kind not decidable: the type is left as it was
+        return evidence
+    return None
 
 
 def store_to_confirm(document_id: str, reading: TitleReading) -> None:

@@ -498,6 +498,38 @@ def body_equipment_allowed(pages: Sequence[dict], document_id: str, role) -> boo
     return decided.guess and decided.conflict == "datasheet"
 
 
+#: Kinds of paper that are not about one piece of equipment. For them an equipment type is
+#: suggested only when the paper's OWN title line names it (never a running header, a section
+#: line or a body sentence).
+NON_EQUIPMENT_KINDS = frozenset(
+    {"procedure", "contract", "specification", "transmittal", "feed", "standard"}
+)
+
+
+def equipment_suggestion_allowed(
+    pages: Sequence[dict], document_id: str, role, evidence
+) -> bool:
+    """May `evidence` (an equipment type read from this paper) be stored as its suggested
+    equipment? Always for a datasheet, a drawing or a paper of unknown kind. For a
+    procedure, study, contract, specification or the like: only when the line that gave the
+    paper its kind (its own title) names the equipment."""
+    stored = stored_kind(document_id)
+    title = None
+    if stored is not None and stored[1] == "confirmed":
+        kind = stored[0]
+    else:
+        decided = decide_document_kind(pages, document_role=role)
+        kind, title = decided.kind, decided.quote
+        if decided.guess and decided.conflict == "datasheet":
+            return True  # the number and the title disagree and one says datasheet
+        if kind not in NON_EQUIPMENT_KINDS and stored is not None:
+            kind = stored[0]  # a guessed stored kind still says what the paper is not
+    if kind not in NON_EQUIPMENT_KINDS:
+        return True
+    quote = _SPACE.sub(" ", evidence.quote or "").strip().lower()
+    return bool(title and quote and quote in _SPACE.sub(" ", title).lower())
+
+
 def counts_from(conn, document_ids: Iterable[str] | None = None) -> dict:
     """Documents per kind in the ONE kind table, from any connection. `unknown`
     = kind empty and an engineer asked (this decider's answer and the router's
