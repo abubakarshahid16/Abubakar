@@ -608,21 +608,32 @@ def _rename_from_read_pages(conn, parent_id: str) -> None:
     running = merged_names.running_lines(
         next((t for t in found if (t or "").strip()), "") for found in texts
     )
-    names = []
-    for part, found in zip(parts, texts, strict=True):
-        name = part["title"]
-        if part["state"] == PLANNED and not (
+    eligible = [
+        part["state"] == PLANNED
+        and not (
             part["method"] == merged_detect.OUTLINE
-            and not merged_names.is_fallback(name)
-        ):
-            for text in found:
-                better = merged_names.from_page(text, running)
-                if better:
-                    name = better
-                    break
+            and not merged_names.is_fallback(part["title"])
+        )
+        for part in parts
+    ]  # a bookmark's name and a part already made never change, not even by a suffix
+    names = []
+    for part, found, may in zip(parts, texts, eligible, strict=True):
+        name = part["title"]
+        for text in found if may else ():
+            better = merged_names.from_page(text, running)
+            if better:
+                name = better
+                break
         names.append(name)
+    fixed = [p["title"] for p, may in zip(parts, eligible, strict=True) if not may]
+    renamed = iter(
+        merged_names.unique(
+            [n for n, may in zip(names, eligible, strict=True) if may], taken=fixed
+        )
+    )
+    final = [next(renamed) if may else p["title"] for p, may in zip(parts, eligible, strict=True)]
     with conn:
-        for part, name in zip(parts, merged_names.unique(names), strict=True):
+        for part, name in zip(parts, final, strict=True):
             if name != part["title"]:
                 conn.execute(
                     "UPDATE merged_pdf_parts SET title = ? WHERE parent_id = ? AND part_no = ?",

@@ -39,12 +39,14 @@ _SPACES = re.compile(r"\s+")
 _FALLBACK = re.compile(r"^Part \d+ - merged pages \d+-\d+(?: - \d+)?\.pdf$")
 #: A line that stamps or indexes a page, never its title.
 _STAMP = re.compile(
-    r"^\s*(?:issued?\s+for\b|for\s+(?:approval|information|construction|review|comments?)\b|(?:table\s+of\s+)?contents?\b"
-    r"|index\b|cover\s+(?:page|sheet)\b|continued\b)",
+    r"^\s*(?:issued?\s+for\b|for\s+(?:approval|information|construction|review|comments?)\b"
+    r"|(?:(?:table\s+of\s+)?contents?|index|cover\s+(?:page|sheet)|continued)\s*$)",
     re.IGNORECASE,
-)
-#: A contents line (dot leaders), a line holding an amount or a decimal value, or a numbered row or section line: never a title.
-_NOT_TITLE = re.compile(r"\.{4,}|\d[.,]\d{2}\b|^\s*\d+(?:\.\d+)*\s+\S")
+)  # "Index Of Drawings" is a title; "Index" alone is not
+#: A contents line (dot leaders), a line holding an amount, a dotted section or item number ("1.1 ...", "2. ..."), or a
+#: number set apart by a column gap ("1    Design Personnel": a table row). "3 Phase Separator" and "11 kV Switchgear" are
+#: titles and stay.
+_NOT_TITLE = re.compile(r"\.{4,}|\d,\d{3}\.\d{2}\b|[$\u20ac\u00a3]\s?\d|\b\d+\.\d{2}\s*$|^\s*\d+(?:\.\d+)+\.?\s|^\s*\d+\.\s|^\s*\d+\s{2,}\S")
 #: A line heading the first page of at least this many parts, and at least this share of them, is a running header.
 RUNNING_PARTS, RUNNING_SHARE = 3, 0.05
 
@@ -99,8 +101,14 @@ def _title(text: str, running: frozenset[str] = frozenset()) -> str | None:
     if labelled and len(labelled.group("value")) > 2:
         return labelled.group("value")
     lines = _candidates(text)
+    if not lines:
+        return None
+    if _key(lines[0]) not in running:
+        return lines[0]
     own = [line for line in lines if _key(line) not in running]
-    return (own or lines or [None])[0]  # a running header only when the page offers nothing else
+    # a line many parts share (a project's name, or a kind they share: "Inspection And Test Plan") is kept beside the part's
+    # own line, never dropped: nothing a person reads in it is lost
+    return f"{lines[0]} - {own[0]}" if own else lines[0]
 
 
 def from_page(text: str | None, running: frozenset[str] = frozenset()) -> str | None:
@@ -122,15 +130,17 @@ def from_page(text: str | None, running: frozenset[str] = frozenset()) -> str | 
     return f"{name}.pdf" if name else None
 
 
-def unique(names: list[str]) -> list[str]:
-    """The same name twice in one merged file: the second gets " - 2", the third " - 3"."""
-    seen: dict[str, int] = {}
+def unique(names: list[str], taken=()) -> list[str]:
+    """The same name twice in one merged file: the second gets " - 2", the third " - 3", and never a name already
+    produced or in `taken` (names that are not to change: a bookmark's, a part already made)."""
+    used = {str(n).casefold() for n in taken}
     out = []
     for name in names:
-        key = name.casefold()
-        seen[key] = seen.get(key, 0) + 1
-        if seen[key] > 1:
-            stem = name[:-4] if name.lower().endswith(".pdf") else name
-            name = f"{stem} - {seen[key]}.pdf"
-        out.append(name)
+        stem = name[:-4] if name.lower().endswith(".pdf") else name
+        candidate, n = name, 1
+        while candidate.casefold() in used:
+            n += 1
+            candidate = f"{stem} - {n}.pdf"
+        used.add(candidate.casefold())
+        out.append(candidate)
     return out
