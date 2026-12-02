@@ -49,6 +49,7 @@ def main(argv=None) -> int:
         elif live_guard.is_live_shaped(target):
             raise SystemExit("refusing: that is a live database; pass --live, which takes a verified backup first")
         settings.db_path = target
+        settings.data_dir = target.parent
         db.reset_connection()
         db.init_db()  # additive: a copy made before a table existed still opens (apply only, after the guard)
         conn = db.connect()
@@ -56,6 +57,10 @@ def main(argv=None) -> int:
     else:
         # the dry-run opens the file READ-ONLY: no schema step, no WAL write, nothing the guard would have to clear
         import sqlite3
+
+        from app.config import settings
+
+        settings.data_dir = args.db.resolve().parent  # stored paths are relative to the data folder (in memory only, nothing written)
 
         conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
         conn.row_factory = sqlite3.Row

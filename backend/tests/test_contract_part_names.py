@@ -289,3 +289,82 @@ def test_dry_run_through_the_script_is_read_only(lib, tmp_path):
 
 def test_a_split_name_has_no_comma_but_keeps_the_attachment():
     assert merged_names.from_page("SCHEDULE B \u2013 ATTACHMENT V\nPipe Supports\nbody") == "Schedule B Attachment V - Pipe Supports.pdf"
+
+
+# ------------------------------------------------------------ round 3: numbers, annexure, quotes, carry-over
+
+def test_a_reference_number_in_the_old_name_is_never_dropped(lib):
+    _one(lib, "r1", "IQ IQ-L-0001 - Reply_to_AB123-IQ-L-0001.pdf", "SCHEDULE C\nSafety Terms\nbody")
+    row = N.propose(lib, ["r1"])[0]
+    assert row["status"].startswith("kept: the new name would lose") and "IQL0001" in row["reason"]
+    _one(lib, "r2", "HQ514-ES18-0042.pdf", "SCHEDULE C\nSafety Terms\nbody")
+    assert N.propose(lib, ["r2"])[0]["status"].startswith("kept")
+    assert N._refs("Part 26 - merged pages 662-1096.pdf") == []  # a page range is not a number
+
+
+def test_a_company_or_project_heading_is_no_title(lib):
+    _one(lib, "c1", "HQ514-ES18-0042.pdf", "Example Holdings Limited\nbody text of a letter")
+    assert N.propose(lib, ["c1"])[0]["status"] == "no reliable name found"
+    _one(lib, "c2", "Part 5 - merged pages 5-9.pdf", "Northwind Plant Upgrade\nbody text")
+    assert N.propose(lib, ["c2"])[0]["proposed"] is None
+
+
+def test_annexure_and_short_schedule_words_are_labels(lib):
+    assert N._facts("ANNEXURE I.pdf")["attachment"] == ("annexure", "I")
+    assert N._facts("Sch. D.pdf")["schedule"] == "D"
+    assert N.find(["ANNEXURE II\nCost Breakdown\nbody"]).attachment == "Annexure II"
+    _one(lib, "a1", "ANNEXURE I.pdf", "SCHEDULE C - ATTACHMENT V\nPump Data Sheets\nbody")
+    row = N.propose(lib, ["a1"])[0]
+    assert row["status"].startswith("kept: the new name would lose") and "Annexure I" in row["reason"]
+
+
+def test_quoted_labels_are_not_doubled(lib):
+    f = N.find(["SCHEDULE “K”\nSafety Rules\nbody"])
+    assert f.name == "Schedule K - Safety Rules"
+    _one(lib, "q1", "Part 4 - merged pages 4-5.pdf", "REV DATE BY\n0 01-01-26 AB\nSCHEDULE \"K\"\nSCHEDULE K\nSafety Rules\nbody")
+    assert N.propose(lib, ["q1"])[0]["proposed"] == "Schedule K - Safety Rules"
+
+
+def test_the_old_attachment_is_carried_but_never_put_under_a_page_only_schedule(lib):
+    _one(lib, "k1", "Schedule G - Attachment VI.pdf", "SCHEDULE G\nPump Data Sheets\nbody")
+    assert N.propose(lib, ["k1"])[0]["proposed"] == "Schedule G, Attachment VI - Pump Data Sheets"
+    _one(lib, "k2", "Attachment VI.pdf", "SCHEDULE G\nPump Data Sheets\nbody")
+    row = N.propose(lib, ["k2"])[0]
+    assert row["status"].startswith("kept") and "only the page prints" in row["reason"]
+
+
+def test_a_heading_line_is_for_review_and_applied_only_by_id(lib):
+    _one(lib, "v1", "Part 7 - merged pages 7-9.pdf", "Pressure Vessel Fabrication Procedure\nbody text")
+    row = N.propose(lib, ["v1"])[0]
+    assert row["status"] == N.FOR_REVIEW and row["proposed"] == "Pressure Vessel Fabrication Procedure"
+    assert N.apply(lib, ["v1"])[0]["status"] == "renamed"
+
+
+def test_another_document_already_shows_the_name_in_propose_and_at_apply_time(lib, monkeypatch):
+    _one(lib, "t1", "Part 1 - merged pages 1-3.pdf", "SCHEDULE H\nSite Rules\nbody")
+    _one(lib, "t2", "Schedule H - Site Rules.pdf", "plain prose")
+    assert N.propose(lib, ["t1"])[0]["status"] == "not renamed: another document already shows this name"
+    # the apply-time re-check holds even when the proposal step let it through
+    monkeypatch.setattr(N, "_flag_duplicates", lambda conn, rows: None)
+    assert N.apply(lib, ["t1"])[0]["status"] == "not renamed: another document already shows this name"
+    assert lib.execute("SELECT COUNT(*) FROM document_name_history").fetchone()[0] == 0
+
+
+def test_the_merged_file_is_found_by_its_relative_stored_path(lib, tmp_path):
+    import pymupdf
+
+    (tmp_path / "uploads").mkdir(exist_ok=True)
+    d = pymupdf.open()
+    for t in ("one", "two", "three"):
+        d.new_page().insert_text((72, 72), t)
+    d.set_toc([[1, "Schedule T - Test Rules", 2]])
+    d.save(str(tmp_path / "uploads" / "merged.pdf"))
+    d.close()
+    _one(lib, "m0", "merged.pdf", "x")
+    with lib:
+        lib.execute("UPDATE documents SET stored_path = 'uploads/merged.pdf' WHERE id = 'm0'")
+    _one(lib, "m1", "Part 2 - merged pages 2-3.pdf", "REV DATE BY\n0 01-01-26 AB")
+    with lib:
+        lib.execute("INSERT INTO merged_pdf_parts (parent_id,part_no,first_page,last_page,method,title,child_id)"
+                    " VALUES ('m0',2,2,3,'outline','x','m1')")
+    assert N.propose(lib, ["m1"])[0]["proposed"] == "Schedule T - Test Rules"
