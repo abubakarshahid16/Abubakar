@@ -740,7 +740,15 @@ def _code_note(notes: list[str], code_cmp: dict | None, said: str | None = None)
             code_cmp.get("op_from") != "the AI's answer" or said != "Not met"
         )
     )
+    if held and said == "Not met":
+        # the engineer still sees the disagreement on All points: the AI's own claim is kept, never silently dropped (review of #2112)
+        notes = [*notes, AI_SAID_NOT_MET + str(code_cmp.get("op_from") or "")]
     return "; ".join([*notes, PAPER_COMPARE_PASSED] if held else notes)
+
+
+AI_SAID_NOT_MET = (
+    "the AI said Not met; held back because the values pass in the direction given by "
+)
 
 
 def _numbers(

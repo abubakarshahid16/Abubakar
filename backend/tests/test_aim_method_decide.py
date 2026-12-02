@@ -2007,3 +2007,46 @@ def test_with_no_checklist_relationship_the_other_limit_still_does_not_orient_th
         and cmp_["result"] == "pass"
     ), cmp_
     assert d["label"] == "AI opinion"
+
+
+def test_a_held_back_pair_keeps_the_ai_not_met_for_the_engineer():
+    d = _temp(
+        "Design temperature is not below the maximum operating temperature.", "<="
+    )
+    assert d["code"].endswith("; paper_compare_passed") and not _sent(d)
+    assert (
+        S.AI_SAID_NOT_MET + "the checklist relationship between the quoted paper fields"
+    ) in d["code"]
+
+
+def test_a_strict_shall_exceed_relation_falls_back_to_the_ai_operator():
+    from app.aim_review.verify import paper_relation
+
+    assert (
+        paper_relation(
+            "Design temperature shall exceed the maximum operating temperature.",
+            "Internal maximum design temperature : 95 degC",
+            "Maximum operating temperature : 60 degC",
+        )
+        is None
+    )
+    d = _temp(
+        "Design temperature shall exceed the maximum operating temperature.", "<="
+    )
+    assert (
+        d["code_compare"]["op_from"] == "the AI's answer" and d["label"] == "AI opinion"
+    )
+
+
+def test_two_checklist_sentences_that_disagree_give_no_orientation():
+    from app.aim_review.verify import paper_relation
+
+    assert (
+        paper_relation(
+            "Design temperature is not below the maximum operating temperature. "
+            "Design temperature shall not exceed the maximum operating temperature.",
+            "Internal maximum design temperature : 95 degC",
+            "Maximum operating temperature : 60 degC",
+        )
+        is None
+    )
