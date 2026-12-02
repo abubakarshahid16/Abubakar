@@ -107,3 +107,25 @@ def test_with_the_old_method_in_force_automatic_keeps_the_api_refusals(monkeypat
     assert (
         review_engine_general.narrowed(review_engine.AUTOMATIC, f).contract_yes is False
     )
+
+
+def test_an_automatic_consent_opens_the_gate_for_the_connected_app_only(world):  # noqa: F811
+    """Review A of e0d8f4b8: the consent an Automatic start records never lets a contract go to the Claude API."""
+    from app import claude_app_lane, claude_approved
+
+    paper, _engine = PAPERS["contract"]
+    client = TestClient(app)
+    plan = client.get("/api/reviews/plan", params={"submittal_document_id": paper, "engine": "automatic"},
+                      headers=world["headers"]).json()  # fmt: skip
+    leaving = sorted(d["id"] for d in plan["documents"]["leaving"])
+    started = client.post("/api/reviews/start", headers=world["headers"],
+                          json={"submittal_document_id": paper, "engine": "automatic", "shown_document_ids": leaving})  # fmt: skip
+    run_id = started.json()["review_run_id"]
+    with claude_approved.carrying([paper]), claude_approved.reviewing(run_id):
+        api = claude_approved.refusal()
+        with claude_app_lane.app_request():
+            on_app = claude_approved.refusal()
+    assert (
+        api is not None and "contract" in api[1]
+    )  # the Claude API keeps the old limit
+    assert on_app is None  # the connected app may send the listed contract
