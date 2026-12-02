@@ -215,6 +215,10 @@ def named_drawing(conn, document_id: str) -> bool:
         "SELECT d.filename, c.doc_class, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id "
         "WHERE d.id = ?", (document_id,),
     ).fetchone()  # fmt: skip
+    return _named_row(row)
+
+
+def _named_row(row) -> bool:
     if row is None or not str(row["filename"] or "").lower().endswith(".pdf"):
         return False
     if str(row["doc_class"] or "").upper() in _DRAWING_CLASSES:
@@ -442,7 +446,24 @@ def not_read_yet(conn, allowed: frozenset[str]) -> int:
     """How many documents the caller may read are drawings whose tags were not (wholly) read for their current file: every lookup
     says so ("N drawing(s) not read for tags yet"), so a tag not found there is never presented as absent."""
     ensure(conn)
-    return sum(1 for d in sorted(allowed) if _unread_drawing(conn, d))
+    ids = sorted(str(d) for d in allowed)
+    total = 0
+    for i in range(0, len(ids), 500):  # two joined lookups in one query per 500 documents, not several queries per document
+        part = ids[i : i + 500]
+        rows = conn.execute(
+            "SELECT d.filename, d.sha256, c.doc_class, c.title, r.file_sha256, r.version, r.state "
+            "FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id "
+            "LEFT JOIN drawing_tag_reads r ON r.document_id = d.id "
+            f"WHERE d.id IN ({','.join('?' * len(part))})", part,
+        ).fetchall()  # fmt: skip
+        for row in rows:
+            current = row["state"] is not None and row["file_sha256"] == str(row["sha256"] or "") and row["version"] == READ_VERSION
+            if not current:
+                total += _named_row(row)
+                continue
+            said = str(row["state"] or "")
+            total += said != "read" and not said.startswith("not a")
+    return total
 
 
 def unread_words(n: int) -> str | None:
