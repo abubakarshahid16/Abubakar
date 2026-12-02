@@ -120,6 +120,16 @@ def named_documents(question: str, documents: dict[str, str]) -> dict[str, list[
     return found
 
 
+def named_documents_both(question: str, documents: dict[str, str]) -> dict[str, list[str]]:
+    """`named_documents` by the automatic name AND by the SHOWN name (WP011: a person's correction), the ids merged. `documents` is the
+    caller's permitted {document_id: filename}: a document outside it is never looked up, so a name it carries matches nothing."""
+    named = named_documents(question, documents)
+    for des, group in named_documents(question, document_names_shown(documents)).items():
+        merged = named.setdefault(des, [])
+        merged.extend(d for d in group if d not in merged)
+    return named
+
+
 def _step(clause: str, delta: int) -> str | None:
     parts = clause.split(".")
     if not parts[-1].isdigit():
@@ -149,11 +159,7 @@ def understand(
     document_id = scope_ids = scope_reason = None
     ambiguous: tuple[str, ...] = ()
 
-    named = named_documents(query, permitted)
-    # WP011: a question may name a document by its SHOWN name too; both names are matched, the ids merged
-    for des, group in named_documents(query, document_names_shown(permitted)).items():
-        merged = named.setdefault(des, [])
-        merged.extend(d for d in group if d not in merged)
+    named = named_documents_both(query, permitted)
     if named:
         ids = sorted({d for group in named.values() for d in group})
         if len(ids) == 1:
