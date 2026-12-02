@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from pathlib import PurePath
 
-from . import front_matter
+from . import document_names, front_matter
 from .db import connect
 
 DOCUMENT = "document"
@@ -51,7 +51,7 @@ def _roles(document_ids: list[str]) -> dict[str, dict]:
         return {}
     marks = ",".join("?" * len(document_ids))
     rows = connect().execute(
-        f"""SELECT d.id, d.filename, c.document_role, c.document_number, c.title
+        f"""SELECT d.id, {document_names.shown_sql('d')} AS filename, c.document_role, c.document_number, c.title
             FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id
             WHERE d.id IN ({marks})""", list(document_ids)).fetchall()
     return {r["id"]: dict(r) for r in rows}

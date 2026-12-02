@@ -6,6 +6,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from . import document_names
 from .aim_review_gate import AI_MARK
 from .config import settings
 
@@ -47,7 +48,7 @@ def _document_names(ids: set[str]) -> dict[str, str]:
     marks = ",".join("?" for _ in ids)
     with connect() as conn:
         rows = conn.execute(
-            f"SELECT id,filename FROM documents WHERE id IN ({marks})", tuple(ids)
+            f"SELECT id,{document_names.shown_sql('')} AS filename FROM documents WHERE id IN ({marks})", tuple(ids)
         ).fetchall()
     return {row["id"]: row["filename"] for row in rows}
 

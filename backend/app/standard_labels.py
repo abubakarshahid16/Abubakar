@@ -5,6 +5,7 @@ not carry the lookups inline."""
 
 from __future__ import annotations
 
+from . import document_names
 from .db import connect
 
 
@@ -14,8 +15,8 @@ def filenames(standard_ids: list[str]) -> dict[str, str]:
         return {}
     marks = ",".join("?" for _ in standard_ids)
     rows = connect().execute(
-        f"SELECT id, filename FROM documents WHERE id IN ({marks})", standard_ids
-    )
+        f"SELECT d.id, {document_names.shown_sql('d')} AS filename FROM documents d WHERE d.id IN ({marks})", standard_ids
+    )  # WP011: the shown name
     return {r["id"]: r["filename"] for r in rows}
 
 

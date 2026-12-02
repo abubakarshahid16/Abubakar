@@ -2399,7 +2399,7 @@ def _run_comparison(
     # run's outcome; a definition or unconfirmed garbled text is never a check.
     # See `table_gate`.
     from . import table_gate
-    names = standard_labels_mod.filenames(standard_ids)
+    names = standard_labels_mod.filenames(standard_ids)  # WP011: the shown name
     # #139 A CODE CITED FOR ONE ITEM applies through the cited clauses only;
     # the rest does not apply, with the reason (`subject_scope.citation_gate`).
     from . import applicability as applicability_mod

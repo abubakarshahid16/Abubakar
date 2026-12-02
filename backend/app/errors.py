@@ -93,6 +93,8 @@ READING_NOT_STOPPABLE = "reading_not_stoppable"
 UPLOADER_ONLY = "uploader_only"
 #: A review asked of a paper whose reading a person stopped.
 PAPER_STOPPED = "paper_stopped"
+#: Renaming a document (display name) is for the library editor permission (the admin capability).
+EDITOR_ONLY = "editor_only"
 
 CLIENT_ERROR_CODES = frozenset(
     {NOT_FOUND, INVALID_PARAMETER, UNKNOWN_PARAMETER, CONFIRM_REQUIRED,
@@ -101,7 +103,7 @@ CLIENT_ERROR_CODES = frozenset(
      INVALID_RESET_TOKEN, WEAK_PASSWORD, ORPHANING_REFUSED, CODE_NOT_DECIDED,
      CRS_NOT_FINISHED, ISSUE_THROUGH_POST, SUPER_USER_ONLY,
      UPLOAD_CHANGED, UPLOAD_INCOMPLETE, UPLOAD_BUSY, UPLOAD_LIMIT, READING_NOT_STOPPABLE,
-     UPLOADER_ONLY, PAPER_STOPPED}
+     UPLOADER_ONLY, PAPER_STOPPED, EDITOR_ONLY}
 )
 
 ALL_CODES = CLIENT_ERROR_CODES | {

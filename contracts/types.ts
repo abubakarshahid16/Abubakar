@@ -106,7 +106,11 @@ export interface DocumentReading {
 
 export interface DocumentRecord {
   id: string;
-  filename: string;          // sanitised; display only
+  filename: string;          // the name SHOWN: a person's correction if one was made, else the automatic name
+  /** the name a person chose to show; null = none chosen (WP011) */
+  display_name?: string | null;
+  /** the automatic name, never changed by a rename (WP011) */
+  automatic_name?: string | null;
   sha256: string;
   size_bytes: number;
   page_count: number | null; // null until the manifest is read
@@ -2643,6 +2647,8 @@ export interface ApiError {
     // "Stop reading" of a document not being read, or "Read again" of one that was not stopped
     | "reading_not_stoppable"
     | "uploader_only"
+    // WP011: renaming a document needs the library editor permission
+    | "editor_only"
     // a review asked of a paper whose reading was stopped
     | "paper_stopped"
     // processing failed for an identifiable reason
@@ -3100,3 +3106,24 @@ export interface FactBatchConfirmation {
 /** The AI reviewer contract (#1690). GENERATED from `backend/app/api/agent_review_schemas.py`: edit the backend
  *  model, then run `python scripts/gen_contract_types.py`; CI fails on drift. */
 export * from "./generated/agent_review";
+
+/** WP011: one rename of a document's shown name (never edited or removed). */
+export interface DocumentNameChange {
+  old_name: string;
+  new_name: string;
+  renamed_by: string | null;
+  renamed_by_name?: string | null;
+  renamed_at: string;
+}
+
+export interface DocumentNameHistory {
+  document_id: string;
+  shown_name: string;
+  history: DocumentNameChange[];
+}
+
+export interface DocumentNameResult {
+  document_id: string;
+  name: string;
+  changed: boolean;
+}

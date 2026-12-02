@@ -234,7 +234,9 @@ class DocumentError(BaseModel):
 
 class Document(BaseModel):
     id: str
-    filename: str
+    filename: str = Field(description="the name shown: a person's correction if one was made, else the automatic name")
+    display_name: str | None = Field(None, description="the name a person chose to show; null = none chosen")
+    automatic_name: str | None = Field(None, description="the automatic name, never changed by a rename")
     sha256: str
     size_bytes: int
     page_count: int | None = Field(None, description="null until the manifest is read")
@@ -4480,3 +4482,27 @@ class PlaybookReport(BaseModel):
     #: Each state's count and the total, so no count lacks its denominator.
     counts: dict[str, int]
     ai: dict
+
+
+class DocumentNameUpdate(BaseModel):
+    name: str = Field(description="the name to show, 1 to 150 characters", examples=["Hot oil pump datasheet"])
+
+
+class DocumentName(BaseModel):
+    document_id: str
+    name: str
+    changed: bool
+
+
+class DocumentNameChange(BaseModel):
+    old_name: str
+    new_name: str
+    renamed_by: str | None = None
+    renamed_by_name: str | None = None
+    renamed_at: str
+
+
+class DocumentNameHistory(BaseModel):
+    document_id: str
+    shown_name: str
+    history: list[DocumentNameChange]

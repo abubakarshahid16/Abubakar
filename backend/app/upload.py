@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
-from . import access, classification, job_queue, states, stored_paths
+from . import access, classification, document_names, job_queue, states, stored_paths
 from .config import settings
 from .db import connect
 from .errors import redact
@@ -773,7 +773,10 @@ def _first_page_text(pdf_path: Path) -> str:
 def to_api(row: sqlite3.Row) -> dict:
     return {
         "id": row["id"],
-        "filename": row["filename"],
+        # WP011: the SHOWN name (a person's correction, else the automatic one); the automatic one stays beside it
+        "filename": document_names.shown(row),
+        "display_name": row["display_name"] if "display_name" in row.keys() else None,
+        "automatic_name": row["filename"],
         "sha256": row["sha256"],
         "size_bytes": row["size_bytes"],
         "page_count": row["page_count"],

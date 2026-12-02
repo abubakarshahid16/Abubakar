@@ -75,8 +75,11 @@ def filenames(allowed_document_ids: frozenset[str]) -> list[str]:
     if not ids:
         return []
     marks = ",".join("?" * len(ids))
-    return [r["filename"] for r in connect().execute(
-        f"SELECT filename FROM documents WHERE id IN ({marks})", ids)]
+    out: list[str] = []
+    for r in connect().execute(f"SELECT filename, display_name FROM documents WHERE id IN ({marks})", ids):
+        # BOTH names (WP011): a person types the SHOWN name, so it is stripped from an outbound phrase like the automatic one
+        out.extend(n for n in (r["filename"], r["display_name"]) if n)
+    return out
 
 
 def sendable_phrase(text: str, *, allowed_document_ids: frozenset[str]) -> str | None:

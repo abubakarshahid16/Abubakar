@@ -39,8 +39,25 @@ CREATE TABLE IF NOT EXISTS documents (
     claimed_at        TEXT,
     -- 'flow' for a Word document (no fixed pages: its "pages" are reading
     -- units and a citation uses chunks.locator); NULL or 'fixed' for a PDF.
-    pagination        TEXT
+    pagination        TEXT,
+    -- WP011: the name a person chose to show; NULL = the automatic `filename`. Display only, never identity.
+    display_name      TEXT
 );
+-- WP011: every rename of a document's shown name. Append-only (the triggers refuse an update or a delete); no foreign key,
+-- so the history outlives anything done to the document row.
+CREATE TABLE IF NOT EXISTS document_name_history (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id TEXT NOT NULL,
+    old_name    TEXT NOT NULL,
+    new_name    TEXT NOT NULL,
+    renamed_by  TEXT,
+    renamed_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_document_name_history_doc ON document_name_history(document_id, id);
+CREATE TRIGGER IF NOT EXISTS document_name_history_no_update BEFORE UPDATE ON document_name_history
+BEGIN SELECT RAISE(ABORT, 'document name history is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS document_name_history_no_delete BEFORE DELETE ON document_name_history
+BEGIN SELECT RAISE(ABORT, 'document name history is append-only'); END;
 CREATE TABLE IF NOT EXISTS intake_blocks (document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, page_no INTEGER NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, rows_json TEXT, block_hash TEXT, reason TEXT, PRIMARY KEY (document_id, page_no, seq));
 CREATE TABLE IF NOT EXISTS intake_reasons (document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, page_no INTEGER NOT NULL, code TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (document_id, page_no, code));
 -- W5b-02 (#526): what SORT of document this is (datasheet, procedure, study,
@@ -1302,6 +1319,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         # "OCR'd"; the UI states the fraction.
         conn.execute(
             "ALTER TABLE documents ADD COLUMN recognised_pages INTEGER NOT NULL DEFAULT 0")
+    if docs and "display_name" not in docs:
+        add_column_if_missing(conn, "documents", "display_name", "TEXT")
     if docs and "stop_requested_at" not in docs:
         # "Stop reading this document" (owner order of 2 Dec 2026, `reading_control`): when a person asked.
         # NULL for every existing row: nobody has asked.

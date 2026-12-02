@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from dataclasses import dataclass, field
 
 from . import standard_ids
@@ -149,6 +150,10 @@ def understand(
     ambiguous: tuple[str, ...] = ()
 
     named = named_documents(query, permitted)
+    # WP011: a question may name a document by its SHOWN name too; both names are matched, the ids merged
+    for des, group in named_documents(query, document_names_shown(permitted)).items():
+        merged = named.setdefault(des, [])
+        merged.extend(d for d in group if d not in merged)
     if named:
         ids = sorted({d for group in named.values() for d in group})
         if len(ids) == 1:
@@ -249,6 +254,17 @@ def document_names(allowed_document_ids: frozenset[str]) -> dict[str, str]:
     return {r[0]: r[1] for r in connect().execute(
         f"SELECT id, filename FROM documents WHERE id IN ({marks})",
         sorted(allowed_document_ids))}
+
+
+def document_names_shown(permitted: dict[str, str]) -> dict[str, str]:
+    """{document_id: shown name} for the ids given, only where a person chose one."""
+    from . import document_names
+
+    try:
+        shown = document_names.shown_by_ids(permitted)
+    except sqlite3.Error:
+        return {}
+    return {d: n for d, n in shown.items() if n != permitted[d]}
 
 
 def prior_context(conversation_id: str) -> PriorContext:

@@ -29,6 +29,8 @@ import type {
   StandardExtraction,
   UploadDisciplines,
   ReadingControl,
+  DocumentNameHistory,
+  DocumentNameResult,
 } from "../types/api";
 
 import { BASE, request, hasArrayField, isArrayBody, downloadReport } from "./core";
@@ -397,6 +399,16 @@ export const documentsApi = {
   /** Stop reading a document that is still being read; the file and the pages read so far are kept. */
   stopReading: (id: string) =>
     request<ReadingControl>(`/documents/${encodeURIComponent(id)}/stop-reading`, { method: "POST" }),
+  /** WP011: correct the name SHOWN for a document (display only). Needs the library editor permission. */
+  renameDocument: (id: string, name: string) =>
+    request<DocumentNameResult>(`/documents/${encodeURIComponent(id)}/name`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
+  /** WP011: every rename of the shown name, oldest first. */
+  documentNameHistory: (id: string) =>
+    request<DocumentNameHistory>(`/documents/${encodeURIComponent(id)}/name-history`),
   /** Read a stopped document again, from where it stopped. */
   readAgain: (id: string) =>
     request<ReadingControl>(`/documents/${encodeURIComponent(id)}/read-again`, { method: "POST" }),

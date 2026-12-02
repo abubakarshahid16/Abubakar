@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import acronyms
+from . import acronyms, document_names
 from . import glossary
 from . import fts_index
 from . import progress
@@ -762,7 +762,9 @@ def _hydrate(chunk_ids: list[str]) -> dict[str, sqlite3.Row]:
             FROM chunks WHERE id IN ({marks})""",
         chunk_ids,
     ).fetchall()
-    return {r["id"]: r for r in rows}
+    # WP011: a document's SHOWN name (a person's correction) replaces the copy stored on the chunk; the chunk rows stay as they are
+    shown = document_names.shown_by_ids({r["document_id"] for r in rows})
+    return {r["id"]: {**dict(r), "filename": shown.get(r["document_id"], r["filename"])} for r in rows}
 
 
 # ------------------------------------------------------------------ search
