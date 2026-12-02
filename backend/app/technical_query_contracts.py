@@ -171,7 +171,10 @@ TOGETHER_LIMIT = 60
 
 def together(question: str, contracts: list[str]) -> list[list[dict]]:
     """ONE search over every contract in `contracts` (ids the caller may read; dense + keyword, one rerank), grouped per document, at most
-    PER_CONTRACT passages each, in the reranker's order; a document with no passage in the field is simply absent (no hit)."""
+    PER_CONTRACT passages each, in the reranker's order; a document with no passage in the field is simply absent (no hit). The search
+    itself keeps at most MAX_PASSAGES_PER_DOCUMENT (3) of one document once the field spans two or more, so 3 is the working limit here
+    (the fair share lists 3 a part); a part outside the reranked shortlist or the returned field has no passage this time (a lower
+    "hits in", never "not searched")."""
     from . import search
 
     inside = frozenset(contracts)

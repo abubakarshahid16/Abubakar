@@ -156,3 +156,21 @@ def test_the_way_back_searches_each_contract_on_its_own(monkeypatch):
         "con-a",
         "con-b",
     ]
+
+
+def test_a_readable_contract_with_no_passage_is_counted_as_searched_with_no_hit(
+    monkeypatch,
+):
+    on(monkeypatch)
+    _hold("con-a", "con-b", "con-c")
+    monkeypatch.setattr(
+        "app.search.search",
+        lambda question, **kw: {"hits": [hit("con-a", 1, 0.9), hit("con-b", 2, 0.8)]},
+    )
+    got = TC.search_all(Q, frozenset({"con-a", "con-b", "con-c"}))
+    assert (
+        got["coverage"]["searched"] == 3
+        and got["coverage"]["hits_in"] == 2
+        and got["coverage"]["failed"] == 0
+    )
+    assert "Searched 3 of 3 contracts, hits in 2." in got["coverage"]["line"]
