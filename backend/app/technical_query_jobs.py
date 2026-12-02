@@ -142,6 +142,12 @@ def drafting_now(query_id: str):
                 _DRAFTING_NOW.pop(query_id, None)
 
 
+def is_drafting(query_id: str) -> bool:
+    """True while a person's request is writing a reply for this query (`drafting_now`): the background draft leaves it alone."""
+    with _DRAFTING_LOCK:
+        return _DRAFTING_NOW.get(query_id, 0) > 0
+
+
 def waiting_on_person(conn, rows) -> set[str]:
     """The ids, among `rows` (query rows as dicts), of the queries that WAIT FOR A PERSON although their stored status still says
     `drafting`: no job of theirs is queued or running, and the system has done its part (a draft is held, or it noted why it wrote
