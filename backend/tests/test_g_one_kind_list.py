@@ -68,7 +68,7 @@ def test_the_sorter_the_picker_the_paper_kind_and_the_nouns_read_the_list():
 def test_the_family_never_makes_a_kind_reviewable_or_scored():
     """A family says how a kind is laid out; whether it is reviewed and scored stays the engine table's word (unscored = Automatic
     does not send it)."""
-    for kind in ("report", "letter", "study", "feed", "standard"):
+    for kind in ("report", "study", "feed", "standard"):
         assert kind_list.has(kind) and not kind_review_table.has_row(
             kind
         )  # no engine row: asks nothing, as before

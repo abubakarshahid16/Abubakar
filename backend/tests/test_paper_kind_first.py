@@ -144,15 +144,17 @@ def test_the_list_is_closed():
         "transmittal",
         "drawing",
         "test_record",
+        "hazop",
+        "schedule",
+        "letter",
         "other",
     }
-    assert len(paper_kind.PAPER_KINDS) == 9 and paper_kind.PAPER_KINDS[-1] == "other"
+    assert len(paper_kind.PAPER_KINDS) == 12 and paper_kind.PAPER_KINDS[-1] == "other"
     for kind in (
         "feed",
         "standard",
         "unknown",
         None,
-        "letter",
     ):
         assert paper_kind.to_paper_kind(kind) == "other"
 
@@ -454,4 +456,6 @@ def test_switch_off_the_confirm_list_is_as_on_main(monkeypatch):
         *MAIN_KINDS,
         "test_record",
         "calculation",
+        "hazop",
+        "schedule",
     ]
