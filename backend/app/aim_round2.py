@@ -42,6 +42,12 @@ NOT_LISTED_WORDS = " The earlier revision is not on the list of documents sent, 
 HIDDEN_WORDS = (
     "{n} earlier revision(s) you may not open were not used (counted, not named)."
 )
+#: At most this many earlier comments are checked in one review; the rest are "not checked" with this limit (said before the start).
+MAX_CHECKED = 200
+OVER_LIMIT_WORDS = " Only the first {limit} are checked; the other {rest} will be marked not checked (over the limit of {limit})."
+#: Issue-purpose codes (issued for review, approval, construction, design, information, purchase, bid; approved for construction,
+#: design): they say why a paper was issued, not its order, so code never orders them.
+ISSUE_CODES = frozenset({"IFR", "IFA", "IFC", "IFD", "IFI", "IFP", "IFB", "AFC", "AFD"})
 
 _PICKED: ContextVar[str | None] = ContextVar("aim_round2_picked", default=None)
 
@@ -68,14 +74,17 @@ def picking(document_id: str | None):
 
 def _rev_key(rev) -> tuple | None:
     """An order for a revision mark: lettered revisions (A, B, ..., Z, AA; with a number after, C01) come before numbered ones
-    (0, 1, 2). None for a mark of any other shape, or none: code never guesses an order."""
+    (0, 1, 2). None for a mark of any other shape (three letters or more, an issue code such as IFR or AFC), or none: code never
+    guesses an order. A pick by the engineer needs no order."""
     s = re.sub(r"^REV(ISION)?\b", "", str(rev or "").strip().upper()).strip()
     s = re.sub(r"[^A-Z0-9]", "", s)
     if not s:
         return None
+    if any(s.startswith(code) for code in ISSUE_CODES):
+        return None
     if s.isdigit():
         return (1, 0, "", int(s))
-    m = re.fullmatch(r"([A-Z]{1,3})(\d{0,3})", s)
+    m = re.fullmatch(r"([A-Z]{1,2})(\d{0,3})", s)
     if m is None:
         return None
     letters, digits = m.groups()
@@ -308,6 +317,10 @@ def _plan_block(
     sentence = PLAN_WORDS.format(
         earlier=_earlier_words(link), n=len(comments), how=link.how
     )
+    if len(comments) > MAX_CHECKED:
+        sentence += OVER_LIMIT_WORDS.format(
+            limit=MAX_CHECKED, rest=len(comments) - MAX_CHECKED
+        )
     leaving = (out.get("documents") or {}).get("leaving")
     if (
         leaves

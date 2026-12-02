@@ -391,6 +391,7 @@ def test_a_viewer_who_may_not_open_the_earlier_paper_sees_counts_not_words(r2):
 
 def test_a_finding_that_repeats_an_earlier_comment_is_marked_a_repeat():
     row = {"field": "Material; Grade", "standard": "INV-STD-7", "clause": "4.3"}
+    loose = {"field": "Material", "standard": "", "clause": ""}
     points = [
         {
             "n": 1,
@@ -433,17 +434,22 @@ def test_a_finding_that_repeats_an_earlier_comment_is_marked_a_repeat():
             "clause": "",
         },
     ]
-    assert aim_round2_sheet._repeats(row, points) == [
-        1,
-        4,
-    ]  # another clause, a Met, another field: not repeats
+    # n1 names the same rule and clause: a repeat; n4 shares a field but names no rule: only a POSSIBLE repeat;
+    # another clause, a Met, another field: not repeats
+    assert aim_round2_sheet._repeats(row, points) == ([1], [4])
+    # an earlier comment that names no rule: a field match alone is never more than a possible repeat
+    assert aim_round2_sheet._repeats(loose, points) == ([], [1, 2])
 
 
 def test_status_by_code_never_closes_on_an_unfound_quote():
     from app.aim_review.paper import Paper
 
     paper = Paper(paper_id=NEW, pages=NEW_PAGES)
-    r = {"n": 1, "numbers": {"operator": ">=", "rule_value": "15", "rule_unit": "bar"}}
+    r = {
+        "n": 1,
+        "field": "Design pressure",
+        "numbers": {"operator": ">=", "rule_value": "15", "rule_unit": "bar"},
+    }
     assert step.decide(r, {"status": "closed", "page": 1, "quote": "Design pressure: 12 bar", "new_value": "12", "new_unit": "bar"}, paper)["status"] == aim_round2_store.NOT_CHECKED  # fmt: skip
     low = Paper(paper_id=NEW, pages={1: "Design pressure: 12 bar now stated\n"})
     assert step.decide(r, {"status": "closed", "page": 1, "quote": "Design pressure: 12 bar", "new_value": "12", "new_unit": "bar"}, low)["status"] == aim_round2_store.OPEN_CODE  # fmt: skip
@@ -452,6 +458,90 @@ def test_status_by_code_never_closes_on_an_unfound_quote():
         == aim_round2_store.NOT_CHECKED
     )
     assert step.decide(r, None, paper)["reason"] == step.NO_ANSWER
+
+
+def test_code_compares_only_a_quote_about_the_same_quantity():
+    from app.aim_review.paper import Paper
+
+    r = {
+        "n": 1,
+        "field": "Design pressure",
+        "numbers": {"operator": ">=", "rule_value": "15", "rule_unit": "bar"},
+    }
+    other = Paper(paper_id=NEW, pages={1: "Test pressure: 16 bar invented\n"})
+    got = step.decide(r, {"status": "closed", "page": 1, "quote": "Test pressure: 16 bar", "new_value": "16", "new_unit": "bar"}, other)  # fmt: skip
+    assert (
+        got["status"] == aim_round2_store.CLOSED_AI and not got["compared"]
+    )  # the AI's word, to be checked
+    label_above = Paper(paper_id=NEW, pages={1: "Design pressure: 16 bar (invented)\n"})
+    got = step.decide(r, {"status": "closed", "page": 1, "quote": "16 bar (invented)", "new_value": "16", "new_unit": "bar"}, label_above)  # fmt: skip
+    assert (
+        got["status"] == aim_round2_store.CLOSED_CODE
+    )  # the field stands on the quote's own line
+
+
+def test_issue_codes_and_three_letter_marks_are_never_ordered(r2):
+    for new, old in (
+        ("IFC", "IFR"),
+        ("IFR", "IFC"),
+        ("AFC", "IFA"),
+        ("NEW", "C"),
+        ("C", "NEW"),
+        ("ABC", "AB"),
+    ):
+        assert aim_round2.later(new, old) is None, (new, old)
+    conn = db.connect()
+    with conn:
+        _classify(conn, OLD, NUMBER, "IFR")
+        _classify(conn, NEW, NUMBER, "IFC")
+    assert (
+        aim_round2.find_earlier(conn, NEW, r2["all"]).earlier_id is None
+    )  # never linked by number
+    picked = aim_round2.find_earlier(
+        conn, NEW, r2["all"], picked=OLD
+    )  # a pick still works
+    assert (picked.earlier_id, picked.how) == (OLD, aim_round2.HOW_PICKED)
+
+
+def test_a_comment_whose_rule_book_is_not_on_the_list_is_never_sent(r2):
+    conn = db.connect()
+    book = "doc_dry_bookP1"  # held, readable, but never on this paper's list
+    with conn:
+        conn.execute(
+            "UPDATE aim_lines SET book_document_id = ? WHERE run_id = 'run_r2_earlier' AND field = 'Casing drain'",
+            (book,),
+        )
+    got = _start_and_run(r2)
+    assert book not in got["shown"]
+    asked = [a for a in got["model"].asked if a["step"] == step.STEP]
+    assert asked and all(book not in a["carries"] for a in asked)
+    assert all("Casing drain" not in a["prompt"] for a in asked)  # its words never went
+    rows = {r["field"]: r for r in got["page"].json()["round2"]["rows"]}
+    assert rows["Casing drain"]["status"] == aim_round2_store.NOT_CHECKED
+    assert rows["Casing drain"]["reason"].startswith(
+        "not checked: its rule book is not on the list of documents sent"
+    )
+    assert (
+        rows["Design pressure"]["status_words"] == "Closed, compared by code"
+    )  # the others are still checked
+
+
+def test_earlier_comments_past_the_limit_are_not_checked_and_the_plan_says_so(
+    r2, monkeypatch
+):
+    monkeypatch.setattr(aim_round2, "MAX_CHECKED", 2)
+    got = _start_and_run(r2)
+    assert any(
+        "Only the first 2 are checked; the other 2 will be marked not checked" in n
+        for n in got["plan"]["notes"]
+    )
+    rows = got["page"].json()["round2"]["rows"]
+    assert [r["status"] == aim_round2_store.NOT_CHECKED for r in rows[2:]] == [
+        True,
+        True,
+    ]
+    assert all(r["reason"] == step.OVER_LIMIT.format(n=2) for r in rows[2:])
+    assert got["page"].json()["completeness"]["ok"] is True
 
 
 # ------------------------------------------------------------------ a review that is no Round 2 is unchanged

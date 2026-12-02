@@ -1,7 +1,8 @@
 """CRS Round 2 on the page, in the file and in the completeness check (`aim_round2`, `aim_round2_store`).
 
   * `attach`: the page's `round2` (each earlier comment with its status, page and quote in this revision, and the points of THIS
-    review that repeat it, matched by code: same field, and the same rule and clause where both name one), the counts sentence and
+    review that repeat it, matched by code: same field and the same rule or clause named on both; a field match with no
+    rule named on both is only a POSSIBLE repeat, counted apart), the counts sentence and
     how many of this review's comments repeat an earlier one. A viewer who may not open the earlier paper sees the rows counted and
     their statuses, never their words; a rule book the viewer may not open is not named (rule 5).
   * `add`: the sheet "Round 2" (every row carries the mark) and, on the first sheet, "N earlier comments: x closed, y still open,
@@ -22,11 +23,12 @@ HIDDEN_BOOK = "a rule book you may not open"
 HEADERS = (
     "No.", "Earlier comment No.", "Field", "Earlier comment", "Earlier page", "Earlier status", "Rule", "New status",
     "Page in this revision", "Quote in this revision", "Why", "Compared by code", "Repeated in this review (All points No.)",
-    "Status",
+    "Possible repeat: same field, no rule named (All points No.)", "Status",
 )  # fmt: skip
 WIDTHS = {"No.": 6, "Earlier comment No.": 10, "Field": 26, "Earlier comment": 60, "Earlier page": 8, "Earlier status": 28,
           "Rule": 22, "New status": 26, "Page in this revision": 10, "Quote in this revision": 45, "Why": 40,
-          "Compared by code": 30, "Repeated in this review (All points No.)": 16, "Status": 14}  # fmt: skip
+          "Compared by code": 30, "Repeated in this review (All points No.)": 16,
+          "Possible repeat: same field, no rule named (All points No.)": 18, "Status": 14}  # fmt: skip
 
 
 def counts_sentence(n: int, closed: int, still_open: int, not_checked: int) -> str:
@@ -38,20 +40,20 @@ def _fold(text) -> str:
     return " ".join(str(text or "").casefold().split())
 
 
-def _repeats(row: dict, points: list[dict]) -> list[int]:
-    """The SENT points of this review that repeat the earlier comment: one of its fields, and the same rule and clause where both
-    name one (code only; a field alone is a weaker match, still a repeat of the same entry)."""
+def _repeats(row: dict, points: list[dict]) -> tuple[list[int], list[int]]:
+    """(repeats, possible repeats) among the SENT points of this review, by code. A REPEAT: one of the earlier comment's fields,
+    no disagreeing rule or clause, and at least one of them named the same on both. A POSSIBLE repeat: the same field, nothing
+    disagreeing, but no rule or clause named on both sides (a field alone may be another point), counted apart."""
     fields = {_fold(f) for f in str(row.get("field") or "").split(";") if _fold(f)}
-    out = []
+    sure, maybe = [], []
     for p in points:
         if not aim_review.sendable(p) or _fold(p.get("field")) not in fields:
             continue
-        if all(
-            _fold(row.get(k)) == _fold(p.get(k)) or not row.get(k) or not p.get(k)
-            for k in ("standard", "clause")
-        ):
-            out.append(p["n"])
-    return out
+        keys = [k for k in ("standard", "clause") if row.get(k) and p.get(k)]
+        if any(_fold(row.get(k)) != _fold(p.get(k)) for k in keys):
+            continue
+        (sure if keys else maybe).append(p["n"])
+    return sure, maybe
 
 
 def _held(conn, doc_id: str) -> bool:
@@ -62,6 +64,7 @@ def _held(conn, doc_id: str) -> bool:
 
 
 def _row_view(conn, r: dict, points: list[dict], scope, earlier_ok: bool) -> dict:
+    sure, maybe = _repeats(r, points)
     book_hidden = scope is not None and any(
         not scope.may_read(b) or not _held(conn, b) for b in r.get("books") or []
     )
@@ -76,7 +79,7 @@ def _row_view(conn, r: dict, points: list[dict], scope, earlier_ok: bool) -> dic
         "earlier_page": r.get("earlier_page"), "earlier_status": r.get("earlier_status") or "", "rule": rule,
         "status": r["status"], "status_words": S.WORDS.get(r["status"], S.WORDS[S.NOT_CHECKED]), "page": r.get("page"),
         "quote": r.get("quote") or "", "reason": r.get("reason") or (S.NOT_RECORDED if r["status"] == S.PENDING else ""),
-        "compared": r.get("compared") or "", "repeated_by": _repeats(r, points),
+        "compared": r.get("compared") or "", "repeated_by": sure, "possible_repeats": maybe,
     }  # fmt: skip
     if (
         not earlier_ok
@@ -107,21 +110,24 @@ def attach(conn, run: dict, view: dict, scope=None) -> dict:
     closed = sum(1 for r in rows if r["status"] in S.CLOSED)
     still_open = sum(1 for r in rows if r["status"] in S.OPEN)
     repeated = {n for r in rows for n in r["repeated_by"]}
-    repeats = sum(
-        1 for c in view["comments"] if repeated & set(c.get("lines") or [c["n"]])
-    )
+    possible = {n for r in rows for n in r["possible_repeats"]} - repeated
+    lines = [set(c.get("lines") or [c["n"]]) for c in view["comments"]]
+    repeats = sum(1 for ls in lines if repeated & ls)
+    maybe = sum(1 for ls in lines if possible & ls and not repeated & ls)
     view["round2"] = {
         "earlier": {"document_id": rec["earlier_document_id"] if earlier_ok else None, "revision": rec.get("earlier_revision"),
                     "how": rec.get("how"), "signed": bool(rec.get("signed"))},
         "rows": rows,
         "counts": {"comments": len(rows), "closed": closed, "open": still_open, "not_checked": len(rows) - closed - still_open,
-                   "removed": int(rec.get("removed") or 0), "repeats": repeats, "new": len(view["comments"]) - repeats,
+                   "removed": int(rec.get("removed") or 0), "repeats": repeats,
+                   "possible_repeats": maybe, "new": len(view["comments"]) - repeats - maybe,
                    "boundary": "the earlier revision's comments, this review"},
         "sentence": counts_sentence(len(rows), closed, still_open, len(rows) - closed - still_open),
         "source": "the earlier revision's " + ("signed review" if rec.get("signed") else "latest finished review")
         + (f"; {rec['removed']} comment(s) an engineer removed from it are not carried" if rec.get("removed") else ""),
-        "repeats_sentence": f"Of this review's {len(view['comments'])} comments, {repeats} repeat an earlier comment (marked on the "
-        f"sheet {SHEET}) and {len(view['comments']) - repeats} are new.",
+        "repeats_sentence": f"Of this review's {len(view['comments'])} comments, {repeats} repeat an earlier comment, {maybe} "
+        f"possibly repeat one (same field, no rule named; to be checked), both marked on the sheet {SHEET}, and "
+        f"{len(view['comments']) - repeats - maybe} are new.",
     }  # fmt: skip
     return view
 
@@ -132,7 +138,7 @@ def attach(conn, run: dict, view: dict, scope=None) -> dict:
 def _cells(model: dict, r: dict) -> list:
     return [r["n"], r.get("earlier_n"), r["field"], r["earlier_comment"], r.get("earlier_page"), r["earlier_status"] or None,
             r["rule"] or None, r["status_words"], r.get("page"), r["quote"] or None, r["reason"] or None, r["compared"] or None,
-            ", ".join(map(str, r["repeated_by"])) or None, model["mark"]]  # fmt: skip
+            ", ".join(map(str, r["repeated_by"])) or None, ", ".join(map(str, r["possible_repeats"])) or None, model["mark"]]  # fmt: skip
 
 
 def add(wb, model: dict) -> None:
