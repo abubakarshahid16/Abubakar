@@ -43,6 +43,9 @@ _FINAL = (STATUS_READ, STATUS_NO_TEXT, STATUS_NOT_READABLE)
 WHY_TOO_BIG = "the image is over the recogniser's size limit"
 WHY_OUTSIDE = "the picture points outside the file's media folder, so it is refused"
 WHY_MISSING = "the picture's image is missing from the file"
+#: An old vector picture (EMF/WMF) cannot be drawn here: Pillow draws them on Windows only and no converter (LibreOffice,
+#: Inkscape, ImageMagick) is a dependency of this app. It is said once per picture and counted, never skipped in silence.
+WHY_VECTOR = "picture not readable: EMF/WMF (an old vector picture; this computer has no converter for it)"
 WHY_NO_TEXT = "the recogniser found no text in it (a photo or a drawing with no words)"
 #: One child process runs the batch, one picture at a time.
 BATCH_TIMEOUT_S = 600
@@ -104,10 +107,26 @@ def stored_readings(path: str | os.PathLike) -> dict[int, PictureReading]:
     }
 
 
-def _readable(data: bytes) -> str | None:
+def is_vector(data: bytes | None, name: str = "") -> bool:
+    """True for an EMF or WMF picture, by its own first bytes (an EMF header says " EMF" at byte 40; a WMF starts with the
+    placeable key or a metafile header), or by the stored file's extension when the bytes are too short to say."""
+    head = data or b""
+    if len(head) >= 44 and head[:4] == b"\x01\x00\x00\x00" and head[40:44] == b" EMF":
+        return True
+    if head[:4] == b"\xd7\xcd\xc6\x9a":
+        return True
+    if len(head) >= 6 and head[:2] in (b"\x01\x00", b"\x02\x00") and head[2:6] == b"\x09\x00\x00\x03":
+        return True
+    return str(name).lower().endswith((".emf", ".wmf"))
+
+
+def _readable(data: bytes, name: str = "") -> str | None:
     """Why the engine cannot be given these bytes, or None. Opens the header
     only, so a huge image costs nothing here."""
     import io
+
+    if is_vector(data, name):
+        return WHY_VECTOR
 
     from PIL import Image, UnidentifiedImageError
 
@@ -278,7 +297,7 @@ def _read_pictures(path: str | os.PathLike) -> dict:
         refused: dict[int, str] = {}
         for pic in todo:
             data, why = _image_bytes(zf, pic.targets[0])
-            why = why or _readable(data)
+            why = why or _readable(data, pic.targets[0])
             if why:
                 refused[pic.no] = why
                 continue
@@ -297,4 +316,8 @@ def _read_pictures(path: str | os.PathLike) -> dict:
                 _store(conn, sha, no, STATUS_READ, text, mean, seconds, None)
             else:
                 _store(conn, sha, no, STATUS_NO_TEXT, "", mean, seconds, WHY_NO_TEXT)
-    return {"asked": len(items), "not_readable": len(refused)}
+    result = {"asked": len(items), "not_readable": len(refused)}
+    vectors = sum(1 for why in refused.values() if why == WHY_VECTOR)
+    if vectors:
+        result["emf_wmf_not_readable"] = vectors  # counted apart: the picture is in the file and was not read
+    return result

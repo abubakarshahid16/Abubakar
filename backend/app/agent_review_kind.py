@@ -118,7 +118,9 @@ def read_kind(conn, document_id: str) -> dict:
     pages = [
         dict(r)
         for r in conn.execute(
-            "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
+            "SELECT p.page_no, COALESCE(NULLIF(o.text, ''), p.text) AS text FROM pages p"
+            " LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no"
+            " WHERE p.document_id = ? ORDER BY p.page_no",
             (document_id,),
         )
     ]

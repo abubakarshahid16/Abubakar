@@ -632,10 +632,10 @@ def test_pictures_go_to_the_local_engine_and_a_repeat_read_asks_nothing(
     result = word_pictures.read_document(path)
     # Picture 2 is an EMF: not given to the engine, and said.
     assert asked == [1, 3]
-    assert result == {"asked": 2, "not_readable": 1}
+    assert result == {"asked": 2, "not_readable": 1, "emf_wmf_not_readable": 1}
     stored = word_pictures.stored_readings(path)
     assert stored[1].text == "Tank label"
-    assert stored[2].text == "" and "cannot be opened" in stored[2].reason
+    assert stored[2].text == "" and stored[2].reason == word_pictures.WHY_VECTOR
     assert stored[3].text == "" and stored[3].reason == word_pictures.WHY_NO_TEXT
     # A second read of the same bytes asks the engine nothing.
     asked.clear()

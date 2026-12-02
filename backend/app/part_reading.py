@@ -181,7 +181,7 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
     """Give each stored image of the file that has no final reading yet to `ask(png, part name) -> (answer, model)` and store
     what came back. `ask` raising stops the pass: that picture and the rest are stored as REFUSED (a cap, the lane, the
     approval or the connection said no). Counts by state come back."""
-    from .word_pictures import _image_bytes
+    from .word_pictures import WHY_VECTOR, _image_bytes, is_vector
 
     have = DP.state_of(DP.of(conn, document_id, sha))
     todo = [p for p in parts if p["kind"] == "picture" and p.get("target")
@@ -208,6 +208,9 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
                 )
                 continue
             data, why = _image_bytes(zf, p["target"])
+            if data is not None and is_vector(data, p["target"]):
+                keep(p, DP.NOT_READABLE, reason=WHY_VECTOR, by=DP.FILE)  # an old vector picture: said and counted, never sent
+                continue
             png, why = to_png(data) if data is not None else (None, why or WHY_FORMAT)
             if png is None:
                 keep(

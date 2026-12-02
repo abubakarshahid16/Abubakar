@@ -119,10 +119,14 @@ def read(conn, paper: str) -> PaperText:
     ).fetchone()
     declared = row[0] if row and isinstance(row[0], int) and row[0] > 0 else 0
     reading = bool(row) and str(row[1] or "") in IN_PROGRESS
+    # a scanned page holds its words in `page_ocr`, not in `pages.text` (the chunker's own rule: recognised text wins)
     stored = {
         int(r[0]): bool((r[1] or "").strip())
         for r in conn.execute(
-            "SELECT page_no, text FROM pages WHERE document_id = ?", (paper,)
+            "SELECT p.page_no, COALESCE(NULLIF(o.text, ''), p.text) FROM pages p"
+            " LEFT JOIN page_ocr o ON o.document_id = p.document_id AND o.page_no = p.page_no"
+            " WHERE p.document_id = ?",
+            (paper,),
         )
     }
     total = max(declared, max(stored, default=0))
