@@ -934,6 +934,42 @@ def _is_filler_narration(segment: str) -> bool:
             and not bare.endswith(":") and len(bare.split()) <= 14)
 
 
+_QUOTE_WORD = re.compile(r"[a-z0-9]+(?:[.,][0-9]+)*")
+
+
+def _shown_citation(match: re.Match, segment: str) -> str:
+    """What a checked `[Sn "words"]` becomes in the answer shown: `[Sn]` alone when the sentence already says what the quote holds;
+    otherwise the quoted words are KEPT in the sentence, the citation beside them ("set pressure “15.5 barg” [S3]").
+
+    FOUND 2 Dec 2026 (second reviewer's live test, two datasheets): the model wrote a value only inside the quote ("listed as
+    [S10 "Class 300"]"); dropping the quote left "listed as [S10]", and the screen showed the citation's number where the value
+    belonged ("listed as 10"). A figure of the quote missing from the rest of the sentence keeps it; a quote with no figure is kept
+    when most of its words are missing from the sentence."""
+    n, quote = match.group(1), (match.group(2) or "").strip()
+    if not quote:
+        return f"[S{n}]"
+    rest = set(_QUOTE_WORD.findall(_QUOTED_CITATION.sub(" ", segment).lower()))
+    words = [w for w in _QUOTE_WORD.findall(quote.lower()) if len(w) > 2 or any(c.isdigit() for c in w)]
+    figures = [w for w in words if any(c.isdigit() for c in w)]
+    missing = [w for w in words if w not in rest]
+    lost = any(f not in rest for f in figures) if figures else len(missing) * 2 > len(words)
+    return f"\u201c{quote}\u201d [S{n}]" if lost else f"[S{n}]"
+
+
+#: A bold heading that opens a line ("**3. Flange rating.** The flange is ..."): its own segment, so a sentence removed after it never
+#: takes the heading's title with it, and an item number inside it ("**3.") is never read as the end of a sentence.
+_OPENING_BOLD = re.compile(r"^(\s*(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}?\*\*:?)\s+(?=\S)(.*)$")
+
+
+def _segments(line: str) -> list[str]:
+    """The sentences of one line; a bold heading that opens it is one segment of its own (found 2 Dec 2026 in Claude-app query drafts:
+    "several headings lost their titles" when the sentence after them was removed)."""
+    m = _OPENING_BOLD.match(line)
+    if m:
+        return [m.group(1), *_SEGMENT.split(m.group(2))]
+    return _SEGMENT.split(line)
+
+
 def _hollow_markers(segment: str) -> bool:
     """Nothing but citation markers and punctuation: no words to show."""
     rest = _QUOTED_CITATION.sub("", segment)
@@ -1021,7 +1057,7 @@ def verify_claims(text: str, passages: list[dict], *,
         kept_segments: list[list] = []
         lost_tail = False
         narration_on = narration_from_line is not None and line_index >= narration_from_line
-        for segment in _join_stranded_citations(_SEGMENT.split(line)):
+        for segment in _join_stranded_citations(_segments(line)):
             cites = list(_QUOTED_CITATION.finditer(segment))
             if not cites:
                 bare = re.sub(r"^[\s>*#\-\d.)]+", "", segment)
@@ -1041,7 +1077,7 @@ def verify_claims(text: str, passages: list[dict], *,
                 lost_tail = True
                 note(segment, "citation numbers with no words")
                 continue
-            plain = _QUOTED_CITATION.sub(lambda m: f"[S{m.group(1)}]", segment)
+            plain = _QUOTED_CITATION.sub(lambda m, seg=segment: _shown_citation(m, seg), segment)
             if not all(1 <= int(m.group(1)) <= len(passages) for m in cites):
                 total += 1
                 lost_tail = True

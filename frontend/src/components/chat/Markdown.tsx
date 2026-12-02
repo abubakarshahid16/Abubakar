@@ -65,7 +65,9 @@ export function blocksOf(text: string): Block[] {
 
 // [S1], [S1, S2], [S1 "the exact words"] - the quoted form is the Claude
 // lane's claim marker; the words were checked server-side and are shown in
-// the source preview, not repeated inline.
+// the source preview. When the quote holds a value the sentence does not
+// otherwise say ("listed as [S3 "Class 300"]"), its words stay inline beside
+// the chip, never only the chip's number (`quotedValue`; 2 Dec 2026).
 const TOKEN = /(\$\$[^$\n]+\$\$|\$(?!\s)(?:[^$\n]*[^\s$])?\$|\*\*[^*\n]+\*\*|`[^`\n]+`|\[S\d+(?:\s*,\s*S?\d+)*(?:\s+"[^"\n]*")?\]|(?<![\w*])\*[^*\s][^*\n]*\*(?!\w)|(?<!\w)_[^_\s][^_\n]*_(?!\w))/g;
 
 const TEX_WORDS: Record<string, string> = {
@@ -87,6 +89,16 @@ export function texToPlain(span: string): string | null {
   t = t.replace(/\\([A-Za-z]+)/g, (_m, name: string) => TEX_WORDS[name] ?? name);
   t = t.replace(/[_^]\{([^{}]*)\}/g, (m, x: string) => `${m[0]}${x}`).replace(/[{}]/g, "");
   return t.replace(/\s+/g, " ").trim();
+}
+
+/** The words of a quoted citation token to keep inline: the quote when it holds a figure the text just before it does not say
+ *  (the citation's number must never stand where a value belongs). Null: the sentence already says it, or there is no quote. */
+export function quotedValue(token: string, before: string): string | null {
+  const quote = token.match(/"([^"\n]*)"/)?.[1]?.trim();
+  if (!quote) return null;
+  const said = new Set(before.toLowerCase().match(/[a-z0-9]+(?:[.,][0-9]+)*/g) ?? []);
+  const figures = (quote.toLowerCase().match(/[a-z0-9]+(?:[.,][0-9]+)*/g) ?? []).filter((w) => /\d/.test(w));
+  return figures.some((f) => !said.has(f)) ? quote : null;
 }
 
 function Inline({
@@ -115,6 +127,8 @@ function Inline({
       out.push(<code key={key++} className="rounded bg-ink-800 px-1 font-mono text-[0.92em]">{token.slice(1, -1)}</code>);
     } else if (token.startsWith("[S")) {
       const numbers = Array.from(token.replace(/"[^"]*"/, "").matchAll(/\d+/g), (m) => Number(m[0]));
+      const value = quotedValue(token, text.slice(Math.max(0, text.lastIndexOf("\n", at) + 1), at));
+      if (value) out.push(`“${value}”`);
       if (!onCite) {
         // General text cites nothing: a stray marker is removed, and the
         // space it leaves before punctuation with it.

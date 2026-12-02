@@ -230,4 +230,5 @@ def test_an_image_only_point_streams_with_its_read_from_image_label():
     text_page = {**IMAGE_PAGE, "read_from_image": False, "has_text_layer": True,
                  "text": "the stamp from the inspector is on the plate"}
     plain = _streamed('It has [S1 "the stamp from the inspector"].', [text_page])
-    assert plain.startswith("It has [S1") and "read from image" not in plain
+    # the quoted words stay in the sentence, the citation beside them (2 Dec 2026: a value only inside a quote was lost)
+    assert "the stamp from the inspector” [S1]" in plain and "read from image" not in plain

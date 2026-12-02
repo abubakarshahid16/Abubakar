@@ -54,14 +54,25 @@ def test_a_bullet_of_only_citation_numbers_is_dropped():
 
 
 def test_a_label_whose_claim_is_gone_leaves_no_bare_marker():
+    # CHANGED 2 Dec 2026 (second reviewer's live test): a label followed only by a CHECKED quote keeps the quoted words now
+    # (`answer._shown_citation`; the next test), so the claim that is gone here is a lead-in whose content never came.
     text = (f"Heat treatment follows welding {GOOD}\n"
-            "Related standards:\n"
-            f"- Pipelines: {GOOD}\n"
-            f"- Tanks: {GOOD2}")
+            f"Heat treatment shall follow welding for these spools {GOOD}:")
     clean, verification, claims, _r = _clean(text)
     assert clean == "Heat treatment follows welding [S1]"
     assert verification == {"verified": 1, "total": 1, "method": "quote found on the page"}
     assert [c["n"] for c in claims] == [1]
+
+
+def test_a_label_whose_only_content_is_a_checked_quote_keeps_the_quoted_words():
+    text = (f"Heat treatment follows welding {GOOD}\n"
+            "Related standards:\n"
+            f"- Pipelines: {GOOD}\n"
+            f"- Tanks: {GOOD2}")
+    clean, verification, _claims, _r = _clean(text)
+    assert "- Pipelines: “heat treatment shall follow welding” [S1]" in clean
+    assert "- Tanks: “stress relieved after fabrication” [S2]" in clean
+    assert verification["verified"] == 3
 
 
 # ---- (b) filler narration -----------------------------------------------

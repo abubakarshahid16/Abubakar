@@ -124,6 +124,8 @@ FIRST_PERSON_MARK = "This reply speaks as \u201cI\u201d, not as COMPANY."
 #: The mark on a COMPANY position that cites no source.
 UNSOURCED_MARK = "A COMPANY position in this reply cites no source. Check it before you approve."
 #: The mark on an engineering conclusion that cites no source, with its own words (for the engineer only).
+#: Said beside a reply when the quote check removed sentences from it (each removed whole, never leaving a bare citation mark).
+REMOVED_MARK = "Sentences of the AI's reply were removed because their quoted words were not found on the cited page: "
 CONCLUSION_MARK = "A conclusion in this reply cites no source, so it is not a finding until an engineer checks it: "
 
 

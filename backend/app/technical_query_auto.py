@@ -335,6 +335,9 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     out = [RC.ADVICE_MARK + advice] if advice else []
     if result.get("cost_words"):
         out.append(RC.COST_MARK + result["cost_words"])
+    removed = int(result.get("claims_removed") or 0)
+    if removed:  # each removed whole by the quote check (`answer.verify_claims`); said, never silent (2 Dec 2026)
+        out.append(f"{RC.REMOVED_MARK}{removed} removed; the reply does not say them.")
     if RC.unsourced_positions(result.get("answer") or ""):
         out.append(RC.UNSOURCED_MARK)
     conclusions = RC.conclusions_mark(RC.unsourced_conclusions(result.get("answer") or ""))
@@ -597,7 +600,8 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
 
-    starts = (RC.ADVICE_MARK, RC.COST_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, fit_start, NOT_CHECKED, *MARK_STARTS)
+    starts = (RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, fit_start, NOT_CHECKED,
+              *MARK_STARTS)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 

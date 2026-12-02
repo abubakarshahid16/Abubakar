@@ -1,0 +1,145 @@
+"""Second reviewer's live test, 2 Dec 2026 21:40 and 21:45 PKT, two datasheets: on the Claude engine quoted values showed as citation
+numbers ("the sheet for 20 shows 20", "listed as 10"). The model had written the value ONLY inside the quote ("listed as [S10 "Flange
+rating: Class 300"]"); the claim check (`answer.verify_claims`, the one check of every chat path: Claude-first, the agentic loop, the
+streamed sentence gate, the local lane's generated answer) dropped the quote and left "listed as [S10]". Invented values only.
+
+  V1 a value written only inside a checked quote is kept in the sentence, the citation beside it;
+  V2 a sentence that already says the value is not given it twice;
+  V3 a table-style answer keeps every cell's value next to its citation;
+  V4 a quote that is not on its page is still removed (the check itself is unchanged);
+  V5 the agentic chat answer keeps the value too.
+"""
+
+from __future__ import annotations
+
+import json
+
+from app import answer
+from tests.test_agentic_rag_chat import App, ask, finish, library  # noqa: F401 - library: the agentic tests' invented library
+
+PAGE = (
+    "Valve tag: relief valve A. Set pressure: 15.5 barg. Flange rating: Class 300 RF. Inlet nozzle size: 2 in.\n"
+    "Valve tag: relief valve B. Set pressure: 18.0 barg. Flange rating: Class 600 RF. Inlet nozzle size: 3 in."
+)
+PASSAGES = [
+    {
+        "text": PAGE,
+        "page_start": 1,
+        "page_end": 1,
+        "document_id": "ds1",
+        "filename": "INV-DS-1.pdf",
+        "chunk_id": "c1",
+    }
+]
+
+
+def check(text: str) -> str:
+    clean, _verification, _claims, _removed = answer.verify_claims(text, PASSAGES)
+    return clean
+
+
+def test_v1_a_value_only_inside_the_quote_is_kept_with_its_citation_beside_it():
+    shown = check(
+        'The flange of relief valve A is listed as [S1 "Flange rating: Class 300 RF"].'
+    )
+    assert (
+        shown
+        == "The flange of relief valve A is listed as “Flange rating: Class 300 RF” [S1]."
+    )
+    assert "300" in shown and "listed as [S1]" not in shown
+
+
+def test_v2_a_sentence_that_already_says_the_value_is_not_given_it_twice():
+    shown = check(
+        'The set pressure of relief valve A is 15.5 barg [S1 "Set pressure: 15.5 barg"].'
+    )
+    assert shown == "The set pressure of relief valve A is 15.5 barg [S1]."
+
+
+def test_v3_a_table_answer_keeps_every_value_next_to_its_citation():
+    table = (
+        "| Tag | Set pressure | Flange | Nozzle |\n"
+        "|---|---|---|---|\n"
+        '| relief valve A | [S1 "Set pressure: 15.5 barg"] | [S1 "Flange rating: Class 300 RF"] | [S1 "Inlet nozzle size: 2 in"] |\n'
+        '| relief valve B | [S1 "Set pressure: 18.0 barg"] | [S1 "Flange rating: Class 600 RF"] | [S1 "Inlet nozzle size: 3 in"] |'
+    )
+    shown = check(table)
+    for value in (
+        "15.5 barg",
+        "Class 300 RF",
+        "2 in",
+        "18.0 barg",
+        "Class 600 RF",
+        "3 in",
+    ):
+        assert f"{value}” [S1]" in shown, value
+    assert "| [S1] |" not in shown  # never a bare citation number where a value belongs
+
+
+def test_v4_a_quote_that_is_not_on_its_page_is_still_removed():
+    assert (
+        check(
+            'The flange of relief valve A is listed as [S1 "Flange rating: Class 900 RTJ"].'
+        )
+        == ""
+    )
+
+
+def test_v5_the_agentic_chat_answer_keeps_the_value():
+    said = 'The contract sets the flush plan as [S1 "flush plan shall be Plan 53B"].'
+    app = App([
+        [("search_library", {"query": "hazardous service", "document_ids": ["ctr"]})],
+        [finish(said)], [finish(said)],
+    ])  # fmt: skip
+    result = ask(app)
+    assert (
+        result["answer"]
+        == "The contract sets the flush plan as \u201cflush plan shall be Plan 53B\u201d [S1]."
+    )
+
+
+# ------------------------------------------------------------------ the query drafts of the Claude app (independent scorer, 2 Dec 2026)
+
+
+def test_v6_a_bold_heading_keeps_its_title_when_the_sentence_after_it_is_removed():
+    reply = (
+        '**1. Flange rating.** The flange is [S1 "Flange rating: Class 900 RTJ"]. COMPANY accepts the rating.\n'
+        '**2. Design pressure:** The design pressure is [S1 "Set pressure: 15.5 barg"].'
+    )
+    shown = check(reply)
+    assert shown.splitlines()[0] == "**1. Flange rating.** COMPANY accepts the rating."
+    assert (
+        shown.splitlines()[1]
+        == "**2. Design pressure:** The design pressure is \u201cSet pressure: 15.5 barg\u201d [S1]."
+    )
+
+
+def test_v7_a_removed_quote_takes_its_whole_sentence_and_the_query_draft_says_so():
+    from app import technical_query_auto
+
+    clean, _verification, _claims, removed = answer.verify_claims(
+        'COMPANY confirms the valve rating [S1 "Flange rating: Class 300 RF"]. The design pressure is [S3 "15.5 barg"].',
+        PASSAGES,
+    )
+    assert (
+        clean
+        == "COMPANY confirms the valve rating \u201cFlange rating: Class 300 RF\u201d [S1]."
+    )
+    assert (
+        removed == 1 and "[S3" not in clean
+    )  # the two-word quote proves too little: its sentence goes whole, no bare mark
+    marks = technical_query_auto.reply_marks(
+        {"answer": clean, "claims_removed": removed, "passages": []}, None
+    )
+    assert any(
+        m.startswith(
+            "Sentences of the AI's reply were removed because their quoted words were not found"
+        )
+        for m in marks
+    )
+    stored = technical_query_auto.stored_reply_marks(
+        {"model": "m", "unresolved_json": json.dumps(marks)}
+    )
+    assert any(
+        "1 removed" in m for m in stored
+    )  # kept with the draft and shown again on the query page
