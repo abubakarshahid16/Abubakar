@@ -687,6 +687,14 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
             "the value is left open by the vendor: a question, never a verdict"
         )
     nums = j.get("numbers") if isinstance(j.get("numbers"), dict) else None
+    if page is not None and not deferred and CN.limit_at_stake(it, nums):
+        # the judge quoted a field's label only: the value printed right after it on the page line (a table cell)
+        beside = CN.beside_label(
+            quote, {page: paper.pages[page]}, (nums or {}).get("paper_value")
+        )
+        if beside:
+            quote = beside
+            notes.append(CN.BESIDE)
     # code compares ONLY a quote it found on the paper (review of update 5, B1): an unfound quote is never compared, never firm
     label, code_cmp = _compare(
         it, label, nums, quote if page is not None else "", notes, paper, deferred
@@ -785,6 +793,7 @@ def _numbers(
         notes.append("the paper value is not in the verified quote")
         return "Question", None
     rule = value_in(nums.get("rule_value"), nums.get("rule_unit"), rule_quote)
+    rule = CN.with_requirement_op(rule_quote, rule) if CN.reads_more() else rule
     if rule is None and paper_doc is not None:
         return _paper_numbers(nums, paper, quote, rule_quote, notes, paper_doc, check)
     if rule is None:

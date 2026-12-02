@@ -430,14 +430,18 @@ def test_a_paper_that_fits_is_one_window_with_no_window_line(aim_db):
 
 
 def test_an_item_that_fails_in_two_places_gives_two_lines_through_run_and_the_store(
-    aim_db,
+    aim_db, monkeypatch
 ):
     """Several sheets of one kind in one paper (the lead, 18 Nov 2026): the judge reports each failing place; `run` keeps one
     line per place (same item id, finding 1 and 2, by page), and the store takes them as two lines."""
     import re
 
     from app import aim_review_store
+    from app.config import settings
 
+    # this test is about places, not numbers: with code reading the numbers (2 Dec 2026), place 1's 12 bar is proven within the
+    # rule's 20 bar and is no finding (`test_ds_compare`); the way back keeps the judge's two Questions
+    monkeypatch.setattr(settings, "aim_code_reads_numbers_enabled", False)
     places = [
         (1, "Design pressure of the test item: 12 bar gauge at the inlet"),
         (2, "Noise level of the test item: to be advised by the vendor later"),

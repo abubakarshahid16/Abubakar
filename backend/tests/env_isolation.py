@@ -268,6 +268,7 @@ EGRESS_SAFE: dict[str, object] = {
     "aim_page_pictures_enabled": False,  # J3: page pictures in a review, off by default (owner 26 Nov, #1584 7188761254)
     "aim_always_by_field_enabled": True,  # one comment per field for the always-on items, ON by default (F, 27 Nov 2026)
     "aim_formula_checks_enabled": True,  # the formula checks, ON by default (update 9); "all off = main" pins it off itself
+    "aim_code_reads_numbers_enabled": True,  # 2 Dec: code reads datasheet numbers on every engine, ON as live, the way back
     "crs_round2_enabled": True,  # 2 Dec: CRS Round 2 (earlier comments' statuses on a new revision), ON, the way back
     "document_register_enabled": True,  # 2 Dec: the document register (read from file name and first page; buttons = lists), ON, the way back
     "crs_classes_v2_enabled": True,  # 2 Dec: the six comment classes with their basis, ON as live, the way back

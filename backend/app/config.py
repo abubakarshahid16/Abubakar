@@ -493,6 +493,11 @@ class Settings(SettingsExt, BaseSettings):
     #: The formula checks (`aim_review/formulas.py`), their own switch since update 9 (lead-4: proven by the free code-only replay,
     #: found unchanged, 3 new Not met lines all true, no comment duplicated). Off: no formula lines, as main 475adb91.
     aim_formula_checks_enabled: bool = True
+    #: Datasheet numbers compared by code where the rule has a limit (owner, 2 Dec 2026; `aim_review.code_numbers.reads_more`): code
+    #: reads the paper value and the rule's single limit itself when the judge gave no numbers, on every engine, and a rule figure
+    #: takes the operator of the requirement it completes ("The minimum X shall be 3 mm"). Pass or Fail only from verified quotes
+    #: in compatible units, as before. ON; this is the way back. Env: AIM_CODE_READS_NUMBERS_ENABLED.
+    aim_code_reads_numbers_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).
