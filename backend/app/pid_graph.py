@@ -718,13 +718,20 @@ def read_document(conn, document_id: str, *, should_stop=None) -> dict:
 
 
 def current_pages(conn, document_id: str) -> dict[int, PageGraph] | None:
-    """{page: its graph} of the document's CURRENT file; None when it was never read for that file (or by this version)."""
+    """{page: its graph} of the document's CURRENT file; None when it was never read for that file (or by this version), or the
+    read failed (it is tried again)."""
     ensure(conn)
     row = conn.execute(
-        "SELECT r.file_sha256, r.version, d.sha256 FROM pid_graph_reads r JOIN documents d ON d.id = r.document_id WHERE r.document_id = ?",
+        "SELECT r.file_sha256, r.version, d.sha256, r.state FROM pid_graph_reads r JOIN documents d ON d.id = r.document_id "
+        "WHERE r.document_id = ?",
         (document_id,),
-    ).fetchone()
-    if row is None or row[0] != str(row[2] or "") or row[1] != READ_VERSION:
+    ).fetchone()  # fmt: skip
+    if (
+        row is None
+        or row[0] != str(row[2] or "")
+        or row[1] != READ_VERSION
+        or str(row[3]).startswith("failed")
+    ):
         return None
     pages = {
         int(r[0]): PageGraph(r[1], loose_tags=int(r[2]))

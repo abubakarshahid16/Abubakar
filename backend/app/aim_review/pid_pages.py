@@ -58,7 +58,18 @@ def add(conn, paper_id: str, paper) -> None:
         if graphs is None:
             if not (drawing or looks_like_drawing(conn, paper_id)):
                 return
-            G.read_document(conn, paper_id)
+            state = str(G.read_document(conn, paper_id)["state"])
+            if state.startswith(
+                "failed"
+            ):  # the file could not be read: said in the run, never "no connection"
+                from . import faults
+
+                faults.record(
+                    STEP,
+                    "reading the drawing's process lines",
+                    state.split(": ", 1)[-1],
+                )
+                return
             graphs = G.current_pages(conn, paper_id) or {}
         read = sorted(n for n, g in graphs.items() if g.state == G.READ)
         if not read and not drawing:

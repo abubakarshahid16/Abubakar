@@ -387,6 +387,26 @@ def test_a6_a_paper_that_does_not_look_like_a_drawing_is_not_even_read_and_its_r
     ]
 
 
+def test_a6_a_drawing_whose_file_cannot_be_read_is_a_recorded_fault_never_no_connection(
+    aim_db, tmp_path
+):
+    from app.aim_review import faults
+
+    doc = _paper(aim_db, tmp_path, [pid], doc_class="P&ID")
+    aim_db.execute(
+        "UPDATE documents SET stored_path = ? WHERE id = ?",
+        (str(tmp_path / "gone.pdf"), doc),
+    )
+    aim_db.commit()
+    with faults.recording([]) as calls:
+        paper = _review_paper(aim_db, doc)
+    assert [(c.step, c.ok) for c in calls if c.step == PP.STEP] == [(PP.STEP, False)]
+    assert not [
+        c for c in U.read_calls(paper) if c.step == PP.STEP
+    ]  # nothing is said as read
+    assert G.current_pages(aim_db, doc) is None  # tried again next time
+
+
 def test_a6_the_way_back_switch_turns_it_all_off(aim_db, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "pid_graph_enabled", False)
     doc = _paper(aim_db, tmp_path, [pid])
