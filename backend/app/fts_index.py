@@ -614,7 +614,10 @@ def _close_matches(lowered: str, terms: list[str]) -> list[str]:
     near = [t for t in terms if abs(len(t) - len(lowered)) <= 3]
     # No word close enough in length: none. `difflib.get_close_matches` raises on n=0, and it did: a question whose word had no
     # length-neighbour in the vocabulary crashed the search instead of simply having no correction.
-    found = difflib.get_close_matches(lowered, near, n=len(near), cutoff=FUZZY_CUTOFF) if near else []
+    if not near:
+        found: list[str] = []
+    else:
+        found = difflib.get_close_matches(lowered, near, n=len(near), cutoff=FUZZY_CUTOFF)
     if vocab is not None:
         if len(_close_cache) >= CLOSE_CACHE_MAX:
             _close_cache.clear()
