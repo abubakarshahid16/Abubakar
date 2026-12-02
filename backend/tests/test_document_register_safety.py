@@ -342,3 +342,19 @@ def test_a_label_that_agrees_with_the_code_compared_as_integers(name):
 def test_a_sheet_titles_discipline_is_never_taken():
     assert R.read("sheet.pdf", "MECHANICAL DATASHEET\nInstrument transmitter\n").value("discipline") is None
     assert R.read("sheet.pdf", "Discipline: Instrumentation\n").value("discipline") == "Instrumentation"
+
+
+def test_an_epc_number_whose_code_is_tq_or_iq_is_never_cut_as_a_label():
+    for code in ("TQ", "IQ"):
+        name = f"999999X-1234-{code}-0001-0001-001 Rev 02 Alpha layout.pdf"
+        got = R.read(name, "")
+        assert got.value("number") == f"999999X-1234-{code}-0001-0001-001"
+        assert got.value("title") == "Alpha layout"
+        assert got.value("revision") == "02"
+
+
+def test_a_label_word_beside_a_correspondence_number_blanks_it_on_purpose():
+    # conservative and deliberate: "IQ 3" may be an area, but it reads as a label that disagrees with the code, so the number is
+    # left blank (never a wrong value); a change to this is a decision, not an accident
+    got = R.read("10000-ABCDE-XYZ-TQ-00028 Area IQ 3 layout.pdf", "")
+    assert got.value("number") is None and "disagree" in got.fields["number"].why

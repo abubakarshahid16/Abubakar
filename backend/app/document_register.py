@@ -326,8 +326,11 @@ _LABEL = re.compile(r"(?<![A-Za-z0-9])(TQ|CFC|IQ)[\s_#.-]*(?:no\b\.?[\s_#.-]*)?0
 
 
 def _labels(stem: str) -> tuple[str, list[re.Match]]:
-    """(the file name with its shaped correspondence numbers blanked, the labels found in what is left)."""
-    rest = CORRESPONDENCE_NUMBER.sub(lambda m: " " * len(m.group(0)), stem)
+    """(the file name with its shaped numbers blanked, the labels found in what is left). EPC numbers are blanked too: their
+    two-letter code may be TQ or IQ ("...-1234-TQ-0001-..."), which is part of the number, never a label."""
+    rest = stem
+    for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER):
+        rest = shape.sub(lambda m: " " * len(m.group(0)), rest)
     return rest, list(_LABEL.finditer(rest))
 
 
@@ -427,12 +430,10 @@ def read_title(filename: str, first: str, correspondence: bool = False) -> Readi
         if subject:
             return Reading(subject, "first page, the Subject line")
         seen = seen or seen_s
-    # every TQ / CFC / IQ label is a reference, never a title (a label that conflicts with the code above all)
-    stem = _stem(filename)
-    for m in reversed(_labels(stem)[1]):
-        stem = stem[: m.start()] + " " + stem[m.end():]
-    for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER, REVISION):
-        stem = shape.sub(" ", stem)
+    # the shaped numbers go FIRST (an EPC number's code may be TQ or IQ: removing that as a label would break the number), then
+    # every TQ / CFC / IQ label (a reference, never a title; a label that conflicts with the code above all), then the revision
+    stem = _labels(_stem(filename))[0]
+    stem = REVISION.sub(" ", _LABEL.sub(" ", stem))
     from .aim_round2 import ISSUE_CODES
 
     words = [w for w in re.split(r"[\s_]+|(?<=\s)-|-(?=\s)", stem) if w]
