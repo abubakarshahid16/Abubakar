@@ -656,3 +656,76 @@ def test_a_package_paper_outside_access_is_counted_and_nothing_of_it_is_read(
     assert (
         not ({OTHER, HIDDEN} & set(read)) and read
     )  # the readable ones were read, the others never
+
+
+# ---- live check of #2065: a part titled only by its letter, and the left-out count -----------------------------------------------
+
+
+def test_a_part_titled_only_by_its_letter_is_read_by_its_first_page_headings(
+    world, blocked, monkeypatch
+):
+    sentence = "The contractor shall comply with the general terms and conditions of this contract at all times.\n"
+    docs = [
+        (
+            "doc_w15_sa",
+            "SCHEDULE A.pdf",
+            {1: "SCHEDULE A\nGENERAL TERMS AND CONDITIONS\n1. Definitions apply.\n"},
+        ),
+        (
+            "doc_w15_sj",
+            "SCHEDULE J.pdf",
+            {
+                1: "SCHEDULE J\nPRE-BID CLARIFICATION AND NOTICES\nAnswers given to bidders.\n"
+            },
+        ),
+        (
+            "doc_w15_sk",
+            "SCHEDULE K.pdf",
+            {1: "SCHEDULE K\nPRE-BID CLARIFICATIONS CORRESPONDENCE\nLetters issued.\n"},
+        ),
+        (
+            "doc_w15_sl",
+            "SCHEDULE L.pdf",
+            {1: "SCHEDULE L\nPRE-BID CLARIFICATION REQUEST FORM\nTo be filled in.\n"},
+        ),
+        ("doc_w15_sm", "SCHEDULE M.pdf", {1: "SCHEDULE M\nSITE RULES\n" + sentence}),
+    ]
+    _add_parts(world, docs)
+    monkeypatch.setattr(CP, "MAX_PACKAGE", 20)
+    found = {
+        p.doc_id: p
+        for p in CP.propose(
+            world, HSE, HSE_PAGES, ALL | {d for d, _t, _p in docs}
+        ).found
+    }
+    assert found["doc_w15_sa"].why == CP.WHY_GENERAL_TERMS
+    assert found["doc_w15_sj"].why == found["doc_w15_sk"].why == CP.WHY_CLARIFICATIONS
+    assert (
+        found["doc_w15_sj"].name == CP.NAME_CLARIFICATION
+    )  # never "agreed" without an approved record
+    assert "doc_w15_sl" not in found  # a request form is never the contract's answer
+    assert "doc_w15_sm" not in found  # a sentence that mentions the terms is no heading
+
+
+def test_the_left_out_count_is_what_the_list_by_kind_would_have_shown(world):
+    """Live, 2 Dec 2026: the count said the whole library. It counts only the books the list by kind would have shown this person,
+    after the cap: here the cited book and 19 of 28 pool books were shown before, so 19 are left out, not 28."""
+    with world:
+        for i in range(25):
+            book = f"doc_w15_more{i:02d}"
+            _doc(
+                world,
+                book,
+                f"ISO 98{i:03d}.pdf",
+                "COMPANY_STANDARD",
+                {1: f"Heading\n2.{i} The vendor shall agree item {i}.\n"},
+            )
+            _rule(
+                world, book, f"2.{i}", f"The vendor shall agree item {i}.", "contract"
+            )
+    allowed = ALL | {f"doc_w15_more{i:02d}" for i in range(25)}
+    c = aim_review.candidates(world, HSE, allowed, MemoryStore())
+    assert [(b["id"], b["why"]) for b in c.books] == [(SAFETY, aim_review.WHY_CITED)]
+    assert c.left_out == [
+        {"count": aim_review.MAX_BOOKS - 1, "why": CP.WHY_NOT_SUBJECT[CP.COMMERCIAL]}
+    ]

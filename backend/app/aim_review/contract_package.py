@@ -44,16 +44,19 @@ from dataclasses import dataclass
 from app import contract_checks as CC
 from app.config import settings
 
-from . import WHY_CITED, WHY_RULES
+from . import MAX_BOOKS, WHY_CITED, WHY_RULES
 
 log = logging.getLogger(__name__)
 
 CONTRACT_KIND = "contract"
 COMMERCIAL, TECHNICAL = "commercial", "technical"
-#: Why a book is not on a contract paper's list (a count of the books the person may read, recorded with the plan).
+#: Why a book is not on a contract paper's list: a count of the books the list by kind would have shown this person (readable, at most
+#: MAX_BOOKS), recorded with the plan.
 WHY_NOT_SUBJECT = {
-    COMMERCIAL: "rule book(s) you may read not listed: this contract paper is commercial, only the books it cites are listed",
-    TECHNICAL: "rule book(s) you may read not listed: they hold rules labelled for contracts only; a technical contract paper keeps "
+    COMMERCIAL: "rule book(s) the list by kind would have shown you, not listed: this contract paper is commercial, only the books it "
+    "cites are listed",
+    TECHNICAL: "rule book(s) the list by kind would have shown you, not listed: they hold rules labelled for contracts only; a technical "
+    "contract paper keeps "
     "the books it cites and those of its equipment",
 }
 
@@ -75,9 +78,9 @@ _GENERAL_TERMS = re.compile(
     r"\bgeneral (?:terms|conditions)\b|\bconditions of (?:the )?contract\b|\bform of (?:the )?agreement\b"
 )
 _CLAR_ISSUED = re.compile(
-    r"\bclarifications? issued\b|\bissued clarifications?\b"
+    r"\bclarifications? issued\b|\bissued clarifications?\b|\bpre ?bid clarifications?\b"
     r"|\b(?:q ?& ?a|questions? (?:and|&) answers?|clarifications?|bidders?|tenderers?) responses?\b"
-    r"|\bresponses? to (?:bidders?|tenderers?|clarifications?|questions?|bid|tender)\b|\bnotice to (?:bidders|tenderers)\b"
+    r"|\bresponses? to (?:bidders?|tenderers?|clarifications?|questions?|bid|tender)\b|\bnotices? to (?:bidders|tenderers)\b"
     r"|\baddend(?:um|a) (?:no |number |nr )?\d+\b|\b(?:tender|bid|contract) addend(?:um|a)\b"
 )
 #: A title that reads as a request or a working record is never the contract's issued answer, nor its terms.
@@ -157,7 +160,11 @@ def by_subject(
         else (lambda w: w != WHY_RULES)
     )
     kept = [(d, w) for d, w in order if keep(w)]
-    left = sum(1 for d, w in order if not keep(w) and d in set(allowed or ()))
+    # counted against what the list by kind WOULD have shown this person (readable, after the cap), never the whole library
+    mine = set(allowed or ())
+    would = [d for d, _w in order if d in mine][:MAX_BOOKS]
+    now = {d for d, _w in kept if d in mine}
+    left = sum(1 for d in would if d not in now)
     return kept, ([{"count": left, "why": WHY_NOT_SUBJECT[which]}] if left else [])
 
 
@@ -324,7 +331,7 @@ def propose(conn, paper_id: str, pages: dict[int, str], allowed) -> Package:
         return Package([], hidden=hidden, block_unreadable=bool(ids))
     titles = {d: _titles(conn, d) for d in ids}
     clar = {d: name for d in ids if (name := _clarification(conn, d, titles[d]))}
-    general = [d for d in ids if d not in clar and _general_terms(titles[d])]
+    general = [d for d in ids if d not in clar and _general_terms(conn, d, titles[d])]
     parts: dict[tuple[str, str], list[str]] = {}
     for d in ids:
         if d not in general and d not in clar:
@@ -347,21 +354,41 @@ def propose(conn, paper_id: str, pages: dict[int, str], allowed) -> Package:
     )
 
 
-def _general_terms(titles: list[str]) -> bool:
-    return any(_GENERAL_TERMS.search(t) and not _NOT_TERMS.search(t) for t in titles)
+def _general_terms(conn, doc_id: str, titles: list[str]) -> bool:
+    return _reads(conn, doc_id, titles, _GENERAL_TERMS, _NOT_TERMS)
+
+
+#: A heading line of a package paper's first page is at most this many words (a sentence that mentions the terms is no heading).
+HEADING_WORDS = 8
+
+
+def _reads(
+    conn, doc_id: str, titles: list[str], want: re.Pattern, never: re.Pattern
+) -> bool:
+    """The paper reads as `want`: its TITLES first (a title with a `never` word decides no, one that reads as `want` decides yes), then,
+    when the titles decide nothing ("SCHEDULE J.pdf"), the top heading lines of its first page by the same rule (`contract_subject`)."""
+    from . import contract_subject as CS
+
+    heads = [CS.norm(x) for x in CS.headings(conn, doc_id)]
+    for lines in (titles, [h for h in heads if len(h.split()) <= HEADING_WORDS]):
+        if any(never.search(t) for t in lines):
+            return False
+        if any(want.search(t) for t in lines):
+            return True
+    return False
 
 
 def _clarification(conn, doc_id: str, titles: list[str]) -> str | None:
     """The name of a package paper that holds clarifications ISSUED for the contract, else None. Its correspondence record decides
-    when there is one (an approved company reply: agreed; any other state: not a clarification of the contract); else its title must
-    read as issued or answered and not as a request or a working record."""
+    when there is one (an approved company reply: agreed; any other state: not a clarification of the contract); else its title, then
+    its first page's heading lines, must read as issued or answered and not as a request or a working record (`_reads`)."""
     with contextlib.suppress(sqlite3.OperationalError):  # no correspondence table
         row = conn.execute(
             "SELECT state FROM correspondence_items WHERE document_id = ?", (doc_id,)
         ).fetchone()
         if row is not None:
             return NAME_AGREED if row[0] == "approved" else None
-    ok = any(_CLAR_ISSUED.search(t) and not _NOT_ISSUED.search(t) for t in titles)
+    ok = _reads(conn, doc_id, titles, _CLAR_ISSUED, _NOT_ISSUED)
     return NAME_CLARIFICATION if ok else None
 
 
