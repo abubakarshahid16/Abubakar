@@ -13,19 +13,19 @@ from ..db import connect
 router = APIRouter()
 
 
-class ReadNowIn(BaseModel):
+class DrawingPicturesReadNowIn(BaseModel):
     #: The pages to read as pictures (each read even when the page finder would not choose it); none: the document's drawing pages.
     pages: list[int] | None = None
 
 
-class ReadNowOut(BaseModel):
+class DrawingPicturesReadNowOut(BaseModel):
     document_id: str
     queued: bool
     pages: list[int] | None
     words: str
 
 
-class ProgressOut(BaseModel):
+class DrawingPicturesProgressOut(BaseModel):
     passes: dict[str, int]
     parts_read_by_the_app: int
     waiting_in_queue: int
@@ -44,12 +44,12 @@ def _admin(scope: access.AccessScope) -> None:
 
 @router.post(
     "/api/library/drawing-pictures/{document_id}/read",
-    response_model=ReadNowOut,
+    response_model=DrawingPicturesReadNowOut,
     responses={**schemas.ERRORS_404},
 )
 def read_now(
     document_id: str,
-    body: ReadNowIn | None = None,
+    body: DrawingPicturesReadNowIn | None = None,
     scope: access.AccessScope = Depends(access.current_scope),
 ) -> dict:
     """Queue one document the administrator may open: its drawing and sketch pages (or only `pages`) are read as pictures by the
@@ -87,14 +87,14 @@ def read_now(
     }
 
 
-class StopOut(BaseModel):
+class DrawingPicturesStopOut(BaseModel):
     stopped: bool
     words: str
 
 
 @router.post(
     "/api/library/drawing-pictures/stop",
-    response_model=StopOut,
+    response_model=DrawingPicturesStopOut,
     responses={**schemas.ERRORS_404},
 )
 def stop_now(scope: access.AccessScope = Depends(access.current_scope)) -> dict:
@@ -110,7 +110,7 @@ def stop_now(scope: access.AccessScope = Depends(access.current_scope)) -> dict:
 
 @router.get(
     "/api/library/drawing-pictures/progress",
-    response_model=ProgressOut,
+    response_model=DrawingPicturesProgressOut,
     responses={**schemas.ERRORS_404},
 )
 def progress(scope: access.AccessScope = Depends(access.current_scope)) -> dict:

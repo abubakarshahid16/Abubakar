@@ -1056,7 +1056,7 @@ def test_a4_read_now_with_sign_in_on_queues_the_requesting_administrator(
         allowed_document_ids=frozenset({doc}),
         capabilities=frozenset({"admin"}),
     )
-    got = api.read_now(doc, api.ReadNowIn(pages=[1]), scope)
+    got = api.read_now(doc, api.DrawingPicturesReadNowIn(pages=[1]), scope)
     assert got["queued"] is True and DPIC._queue[doc] == (
         DPIC.WHY_ASKED,
         "u-admin-1",
