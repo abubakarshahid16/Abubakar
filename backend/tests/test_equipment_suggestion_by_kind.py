@@ -46,12 +46,27 @@ def _store_old(doc_id, equipment):
                      (equipment, doc_id))
 
 
+#: The owner's fault (2 Dec 2026): a procedure with a compressor line next to its title. Never weakened:
+#: the compressor line directly under the title, above it, and a title that names no equipment.
+HEADER_VARIANTS = {
+    "under": ["Hazard Study Procedure", "Centrifugal Compressor K-101 Unit", "Rev 0"],
+    "above": ["Centrifugal Compressor K-101 Unit", "Hazard Study Procedure", "Rev 0"],
+    "sil": ["SIL Assessment Procedure", "Compressor Unit K-101", "Rev 0"],
+}
+
+
 @pytest.mark.parametrize("switch", [True, False])
-def test_a_procedure_with_a_compressor_in_its_header_gets_no_suggestion(monkeypatch, switch):
+@pytest.mark.parametrize("variant", sorted(HEADER_VARIANTS))
+def test_a_procedure_with_a_compressor_in_its_header_gets_no_suggestion(monkeypatch, switch, variant):
     monkeypatch.setattr(settings, "equipment_from_title_block_enabled", switch)
     monkeypatch.setattr(settings, "document_kind_enabled", True)
-    _doc("p1", _page(["Hazard Study Procedure", "Rev 0", "Issued for review", "Centrifugal Compressor K-101 Unit"]))
+    _doc("p1", _page(HEADER_VARIANTS[variant]))
     assert _suggest("p1") is None
+    # the same paper with an OLD stored type: a review ignores it and the header hides it
+    _store_old("p1", "Centrifugal Compressor")
+    record = classification.of_document("p1")
+    assert classification.equipment_type_used("p1", record) is False
+    assert agent_review_kind.read_equipment("p1", frozenset({"p1"}))[0] is None
 
 
 @pytest.mark.parametrize("switch", [True, False])
@@ -104,10 +119,18 @@ def test_an_engineer_confirmed_procedure_kind_still_reads_its_own_title():
     assert _suggest("c2") is None
 
 
-def test_a_two_line_title_with_a_tag_on_the_line_beside_it_keeps_the_type():
+def test_a_two_line_title_gets_no_stored_type_the_safe_side():
+    """Line shape cannot tell it from a header line under the title; the AI identity step names the equipment."""
     _doc("t1", "\n".join(["CENTRIFUGAL PUMP P-101", "COMMISSIONING PROCEDURE", "Rev 0",
                           *[f"Step {i}: Fill the machine" for i in range(10)]]))
-    assert _suggest("t1") == "Centrifugal Pump"
+    assert _suggest("t1") is None
+
+
+def test_a_decided_datasheet_outranks_a_stored_guess_of_another_kind():
+    _doc("m1", _page(["CENTRIFUGAL PUMP DATA SHEET", "Rev 0"]))
+    _kind_row("m1", "procedure", "suggested")
+    _store_old("m1", "Centrifugal Pump")
+    assert classification.equipment_type_used("m1", classification.of_document("m1")) is True
 
 
 def test_an_old_stored_type_on_a_procedure_is_ignored_when_read(monkeypatch):

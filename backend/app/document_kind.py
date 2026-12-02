@@ -505,9 +505,6 @@ NON_EQUIPMENT_KINDS = frozenset(
     {"procedure", "contract", "specification", "transmittal", "feed", "standard",
      "study", "hazop", "schedule", "report", "letter", "test_record"}
 )
-#: An equipment tag on a title line: a few capitals, then digits.
-_TAG = re.compile(r"\b[A-Z]{1,4}-?\d{2,5}[A-Z]?\b")
-
 
 def _names(text: str, label: str, quote: str | None) -> bool:
     """Does `text` name the equipment: its quoted phrase, its whole label, or its head word
@@ -525,25 +522,11 @@ def _names(text: str, label: str, quote: str | None) -> bool:
 
 def _title_names(pages: Sequence[dict], label: str, quote: str | None) -> bool:
     """The paper's own title line (the cover line that carries a kind word, whatever the
-    document number says) names the equipment; or, for a title on two lines ("CENTRIFUGAL PUMP
-    P-101" over "COMMISSIONING PROCEDURE"), the line beside it names it with a tag."""
-    lines = _cover_lines(pages)
-    hit = _title_cue_hit(lines)
-    if hit is None:
-        return False
-    if _names(hit[2], label, quote):
-        return True
-    clean = [(pg, ln.strip().strip("|").strip()) for pg, ln in lines]
-    for i, (pg, ln) in enumerate(clean):
-        if (pg, ln) == (hit[1], hit[2]):
-            return any(
-                0 <= j < len(clean)
-                and clean[j][0] == pg
-                and _names(clean[j][1], label, quote)
-                and _TAG.search(clean[j][1])
-                for j in (i - 1, i + 1)
-            )
-    return False
+    document number says) names the equipment. A neighbouring line never does: line shape
+    cannot tell a two-line title from a header line under it, so a title on two lines gets no
+    stored type (the AI identity step still names the equipment during the review)."""
+    hit = _title_cue_hit(_cover_lines(pages))
+    return hit is not None and _names(hit[2], label, quote)
 
 
 def equipment_suggestion_allowed(
@@ -566,6 +549,8 @@ def equipment_suggestion_allowed(
         kind = decided.kind
         if decided.guess and decided.conflict == "datasheet":
             return True  # the number and the title disagree and one says datasheet
+        if kind == "datasheet":
+            return True  # a decided datasheet outranks an unconfirmed stored guess of another kind
         if kind not in NON_EQUIPMENT_KINDS and stored is not None:
             kind = stored[0]  # a guessed stored kind still says what the paper is not
     if kind not in NON_EQUIPMENT_KINDS:
