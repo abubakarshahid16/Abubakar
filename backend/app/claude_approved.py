@@ -549,8 +549,9 @@ def _consented(ids) -> frozenset[str]:
     """The declared documents the run in force may send because its start was an EXPLICIT choice of Claude with these documents
     on the list the screen showed (`review_shown.consented_ids`; owner, 12 Nov 2026, #1584: "button is enough"). Never the block
     list (asked first, whatever this says), never a document the stored list does not name, never another run's consent."""
-    # a technical query's own lane: the engineer's chosen documents only
-    chosen = (_QUERY_CONSENT.get() - claude_app_lane.held_back()) & frozenset(ids or ())
+    # a technical query's own lane: the engineer's chosen documents only; an agentic chat answer's documents, to the app only
+    lanes = _QUERY_CONSENT.get() - claude_app_lane.held_back()
+    chosen = (lanes | claude_app_lane.chat_consented()) & frozenset(ids or ())
     run = review_run()
     if not run or not ids:
         return chosen
