@@ -831,3 +831,27 @@ def test_a_running_header_on_most_parts_is_no_heading(world, blocked, monkeypatc
         found.get(f"doc_w15_rh{i}") == CP.WHY_GENERAL_TERMS for i in range(7)
     )
     assert found["doc_w15_rhc"] == CP.WHY_CLARIFICATIONS
+
+
+def test_a_heading_word_one_letter_off_a_key_word_still_reads():
+    """Live, 2 Dec 2026: a clarifications schedule's own heading spelled its key word with a letter missing, so it was never
+    proposed. A heading word one letter away from a long key word reads as that word; short words and exclusions do not."""
+    from app.aim_review import contract_package as CP
+
+    assert (
+        CP._spelled("“pre bid clarifcation and notices”")
+        == "“pre bid clarification and notices”"
+    )
+    assert (
+        CP._spelled("general condtions of contract") == "general conditions of contract"
+    )
+    assert (
+        CP._spelled("request for quotation") == "request for quotation"
+    )  # nothing near a key word
+    assert CP._spelled("bid") == "bid" and CP._spelled("addenda") == "addenda"
+    assert (
+        CP._spelled("conditions of contract") == "conditions of contract"
+    )  # a key word itself is never changed
+    assert CP._covers(
+        CP._CLAR_ISSUED, CP._spelled("“pre bid clarifcation and notices”")
+    )
