@@ -74,7 +74,7 @@ def named_sides(
     the question reaches the ordinary pipeline unchanged, scoped to the
     caller's whole permission as it always was.
     """
-    named = understanding_mod.named_documents(question, documents)
+    named = understanding_mod.named_documents_both(question, documents)
     if len(named) < 2:
         return None
     return [(designation, frozenset(ids)) for designation, ids in sorted(named.items())]
@@ -183,18 +183,19 @@ def resolve_sides(
 
     `missing` is every standard the reader typed that no readable document is.
     """
-    named = understanding_mod.named_documents(question, documents)
+    named = understanding_mod.named_documents_both(question, documents)
     ids = sorted({d for group in named.values() for d in group},
                  key=lambda d: (documents[d], d))
     groups: dict[str, list[str]] = {}
     for doc_id in ids:
         groups.setdefault(_identity_key(_stem(documents[doc_id])), []).append(doc_id)
     typed = typed_standards(question)
+    shown = understanding_mod.document_names_shown(documents)  # a name a person gave also stands for the document (WP011)
     label_of: dict[str, str] = {}
     matched_typed: set[str] = set()
     for key, members in groups.items():
         for want in typed:
-            if any(_same_as_typed(want, documents[d]) for d in members):
+            if any(_same_as_typed(want, documents[d]) or (d in shown and _same_as_typed(want, shown[d])) for d in members):
                 label_of.setdefault(key, want)
                 matched_typed.add(want)
     sides: list[tuple[str, frozenset[str]]] = []
@@ -219,7 +220,7 @@ def matched_sides(
     question: str, documents: dict[str, str]
 ) -> list[tuple[str, frozenset[str]]]:
     """Every named side found in the readable documents (possibly just one)."""
-    named = understanding_mod.named_documents(question, documents)
+    named = understanding_mod.named_documents_both(question, documents)
     return [(d, frozenset(ids)) for d, ids in sorted(named.items())]
 
 
