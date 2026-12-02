@@ -126,7 +126,50 @@ def test_a_reading_or_another_reason_stays_final(tmp_path, monkeypatch):
             reason="",
         )
     _fake_converter(monkeypatch)
+    monkeypatch.setattr(
+        vector_convert, "to_png", lambda data, kind="emf": (_png(), "")
+    )  # a retry WOULD reach the reader
     seen = []
     PR.read_pictures(conn, "doc_k", path, PARTS, _ask(seen), method=DP.FILE)
     PR.read_pictures(conn, "doc_k2", path, PARTS, _ask(seen), method=DP.FILE)
     assert seen == []
+
+
+def test_with_no_converter_a_format_failure_is_tried_once_then_settles(
+    tmp_path, monkeypatch
+):
+    path = _word_with_vectors(tmp_path)
+    monkeypatch.setattr(vector_convert, "converter_path", lambda: None)
+    conn = db.connect()
+    with conn:  # stored before any converter state was recorded
+        DP.put(
+            conn,
+            "doc_n",
+            "picture",
+            2,
+            method=DP.FILE,
+            state=DP.NOT_READABLE,
+            text="",
+            page_no=1,
+            model="",
+            reason=PR.WHY_FORMAT,
+        )
+    seen = []
+    PR.read_pictures(conn, "doc_n", path, PARTS, _ask(seen), method=DP.FILE)
+    row = DP.state_of(DP.of(conn, "doc_n"))[("picture", 2)]
+    assert (
+        row["state"] == DP.NOT_READABLE and row["model"] == vector_convert.version_tag()
+    )
+    calls = []
+    monkeypatch.setattr(
+        vector_convert,
+        "to_png",
+        lambda data, kind="emf": (
+            calls.append(1),
+            (None, vector_convert.WHY_NO_CONVERTER),
+        )[1],
+    )
+    PR.read_pictures(conn, "doc_n", path, PARTS, _ask(seen), method=DP.FILE)
+    assert (
+        calls == [] and seen == []
+    )  # settled: the same (absent) converter is not asked again
