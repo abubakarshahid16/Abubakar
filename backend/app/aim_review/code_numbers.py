@@ -55,10 +55,13 @@ def limit_at_stake(it: dict, nums) -> bool:
     return bool(nums) or bool(limits(str(it.get("rule_quote") or "")))
 
 
-def cell_quote(it: dict, nums, quote: str, page_text: str, notes: list[str]) -> str:
+def cell_quote(
+    it: dict, nums, quote: str, page_text: str | None, deferred: bool, notes: list[str]
+) -> str:
     """The verified quote, or, when a held rule's number is at stake (`limit_at_stake`) and the judge quoted a field's label only,
-    the label with the value printed right after it on its page line (`beside_label`; the note `BESIDE` says so)."""
-    if not limit_at_stake(it, nums):
+    the label with the value printed right after it on its page line (`beside_label`; the note `BESIDE` says so). A quote on
+    no page (`page_text` None) or a value left open: the quote unchanged."""
+    if page_text is None or deferred or not limit_at_stake(it, nums):
         return quote
     beside = beside_label(quote, {0: page_text}, (nums or {}).get("paper_value"))
     if not beside:
