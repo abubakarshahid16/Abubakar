@@ -160,6 +160,9 @@ class ToolRun:
     context: list[str] = field(default_factory=list)
     context_documents: list[str] = field(default_factory=list)
     note: str = ""
+    #: A sentence the model must ALWAYS read with this result, whatever it found (rule 4: "N drawing(s) not read for tags yet"
+    #: beside tag places, so a tag absent from them is never taken as absent). Second review of #2058.
+    caveat: str = ""
 
 
 def _readable(document_id: str, *, allowed_document_ids: frozenset[str]) -> dict | None:
@@ -231,12 +234,12 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
     } for h in hits]
     readings = picture_readings(scope, query=query)
     tags = drawing_tag_sources(query, scope)
+    unread = drawing_tags_unread(query, scope) or ""
     notes = [f"{len(readings)} reading(s) of pictures, an AI's words to be checked, as context only" if readings else "",
-             f"{len(tags)} place(s) where a tag of the query stands, read from the text layer by code" if tags else "",
-             drawing_tags_unread(query, scope) or ""]
+             f"{len(tags)} place(s) where a tag of the query stands, read from the text layer by code" if tags else "", unread]
     return ToolRun("search_documents", input, "Searched your documents", True, sources + tags,
                    note="; ".join(n for n in notes if n), context=[r["text"] for r in readings],
-                   context_documents=[r["document_id"] for r in readings])
+                   context_documents=[r["document_id"] for r in readings], caveat=unread)
 
 
 #: The most picture readings one search hands back (package 009: chat reads what was read from a paper's pictures).
