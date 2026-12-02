@@ -243,6 +243,17 @@ describe("the owner's live walk (27 Nov 2026 01:15)", () => {
     expect(old.textContent).toContain("Old reply. A new one is being written");
     expect(old.textContent).toContain("250 microns");
   });
+  it("a reply written before its search had finished says so above the reply, and is not called old while the search runs (2 Dec 2026)", async () => {
+    const line = "The evidence search for this query had not finished when this reply was written (it was searching item 2 of 7). Points may be missing.";
+    await open({ ready: { ...ready, evidence: "refreshing", reply_stays: true, unfinished: [line] } });
+    const note = screen.getByTestId("reply-unfinished");
+    expect(note.textContent).toContain("This reply may be missing points");
+    expect(note.textContent).toContain("(it was searching item 2 of 7)");
+    expect(note.compareDocumentPosition(screen.getAllByText("Yes. The minimum dry film thickness is 250 microns.")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId("reply-being-rewritten")).toBeNull(); // the search writes no reply for a query awaiting review
+    expect(screen.getByTestId("ready-line").textContent).toContain("The reply below stays as it is");
+    expect(replyBeingRewritten({ evidence: "refreshing", draft: "ready", reply_stays: true })).toBe(false);
+  });
   it("is shown as the reply when nothing is being prepared", async () => {
     await open({ ready });
     expect(screen.queryByTestId("reply-being-rewritten")).toBeNull();
