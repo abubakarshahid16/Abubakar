@@ -184,6 +184,13 @@ def test_c1_two_documents_cited_with_verified_quotes_and_named_sources(caplog):
     assert (
         result["answer_type"] == "generated" and result["retrieval_mode"] == "agentic"
     )
+    from app import chat_presentation
+    from app.schemas import AnswerResult
+
+    shown = {**result, **chat_presentation.present(result), "question": "q"}
+    assert (
+        AnswerResult(**shown).answer_type == "generated"
+    )  # the chat screen's own shape takes it
     assert {result["passages"][n - 1]["document_id"] for n in result["cited"]} == {
         "ctr",
         "std",
@@ -397,3 +404,34 @@ def test_c6_which_questions_need_several_documents():
     assert chat_agentic.wants("summarise these 12 documents", 0)
     assert not chat_agentic.wants("what is the differential pressure of the pump?", 0)
     assert not chat_agentic.wants("what does the datasheet say about the seal?", 1)
+
+
+def test_c6_through_the_chat_turn_the_answer_is_stored_and_a_revoked_grant_withholds_it(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (True, None))
+    app = App(two_document_rounds())
+    monkeypatch.setattr(claude_host, "HostProvider", lambda *a, **k: app)
+    conversation = chat.create_conversation()["id"]
+    picked = frozenset({"ctr", "std"})
+    question = "what do the contract and the standard say about the barrier fluid?"
+    result = chat.ask(
+        conversation,
+        question,
+        allowed_document_ids=ALL,
+        document_ids=picked,
+        model="claude",
+    )
+    assert result["retrieval_mode"] == "agentic" and result["provider"] == "claude"
+    # the per-request selection, never wider
+    assert all((s["carried"] or frozenset()) <= picked for s in app.seen)
+    stored = chat.get_messages(conversation, allowed_document_ids=ALL)[-1]
+    assert stored["payload"]["claims"] and "Plan 53B" in stored["text"]
+    withheld = chat.get_messages(conversation, allowed_document_ids=frozenset({"ctr"}))[
+        -1
+    ]
+    assert "Plan 53B" not in (
+        withheld.get("text") or ""
+    )  # a revoked grant withholds it
