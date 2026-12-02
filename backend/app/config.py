@@ -469,6 +469,12 @@ class Settings(SettingsExt, BaseSettings):
     #: comment sheet a status (closed / still open / not checked) and marks a finding that repeats one. The way back: off, no link,
     #: no step, no sheet; a review is exactly as before. Env: CRS_ROUND2_ENABLED.
     crs_round2_enabled: bool = True
+    #: The document register (owner, 2 Dec 2026 20:15 PKT): the Documents page is a document controller's register (number, title,
+    #: revision, type, discipline, originator, status, date, each read from the file name and first page, never invented) with
+    #: plain type buttons whose counts are counted over the same rows as their lists, and the register reader at ingestion fills
+    #: empty fields and links the revisions of one number (`document_register_store`). The way back: off, nothing is read at
+    #: ingestion, `/api/register` answers 404 and the page shows its earlier list. Env: DOCUMENT_REGISTER_ENABLED.
+    document_register_enabled: bool = True
     #: THE SECOND READER CHALLENGES THE CHECKLIST (work package 004, 1 Dec 2026): besides wrong and foreign items it must name
     #: every requirement of the clauses that no item covers, the relations between the paper's own values that an engineer
     #: always checks, and the exceptions a clause states; it may not agree by silence. Off: the attack prompt is main's.

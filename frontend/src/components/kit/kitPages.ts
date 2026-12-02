@@ -7,4 +7,6 @@ export const KIT_PAGES: readonly string[] = [
   "components/kit/KitPreview.tsx",
   "components/dashboard/GlanceTiles.tsx",
   "views/TechnicalQueriesList.tsx",
+  "components/register/RegisterTable.tsx",
+  "components/register/RegisterRecord.tsx",
 ];

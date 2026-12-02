@@ -95,8 +95,15 @@ def _norm(text: str | None) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", str(text or "").lower()))
 
 
+#: A script working on a database COPY may name the local groups file to read (`scripts/register_fill.py --groups`); None: the
+#: data folder's.
+LOCAL_OVERRIDE: Path | None = None
+
+
 def local_path() -> Path:
     """Where the client's own group list is read from (the data folder, git-ignored)."""
+    if LOCAL_OVERRIDE is not None:
+        return Path(LOCAL_OVERRIDE)
     from .config import settings
 
     return Path(settings.data_dir) / LOCAL_NAME
