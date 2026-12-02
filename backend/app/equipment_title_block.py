@@ -188,7 +188,9 @@ def _for_the_kind(evidence, document_id: str, pages, role):
         return None
     from . import document_kind
 
-    allowed = document_kind.equipment_suggestion_allowed(pages, document_id, role, evidence)
+    allowed = document_kind.equipment_suggestion_allowed(
+        pages, document_id, role, evidence.equipment_type, evidence.quote
+    )
     return evidence if allowed else None
 
 

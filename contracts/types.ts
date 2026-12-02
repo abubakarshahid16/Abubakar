@@ -2774,6 +2774,9 @@ export interface DocumentClassification {
   document_kind_state?: "suggested" | "needs_engineer" | "confirmed" | null;
   /** Cue ids and scores only, never document text. */
   document_kind_evidence?: { scores?: Record<string, number>; evidence?: string[]; reason?: string } | null;
+  /** Whether a review uses the stored equipment type: false for an unconfirmed type on a procedure, contract or similar
+   *  paper whose own title does not name it (the header then shows none). Null/absent: not judged. */
+  equipment_type_used?: boolean | null;
   // ------------------------------------ AI submittal review, phase 2
   // Null is "not recorded" for every one of these, and renders as nothing.
   document_role?: DocumentRole | null;

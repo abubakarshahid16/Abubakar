@@ -1167,6 +1167,11 @@ class Settings(SettingsExt, BaseSettings):
     # ON by default since Lock 3 (#1626); off, nothing is stored and nothing changes.
     document_kind_enabled: bool = True
 
+    # 2 Dec 2026: a procedure, contract, specification, transmittal, FEED or standard takes an equipment type only
+    # when its own title names it (store time and read time, one rule: `document_kind.equipment_suggestion_allowed`).
+    # Way-back switch, ON by default; off, every path is as before. Env: EQUIPMENT_GUESS_BY_KIND_ENABLED.
+    equipment_guess_by_kind_enabled: bool = True
+
     # Content-quality gate. A chunk failing these does not read like natural
     # language and is stored but not retrievable. Tuned against known-good
     # book1 prose and known-bad book2 symbol-font tables.

@@ -10,8 +10,6 @@ type Kinds = Awaited<ReturnType<typeof classification.kinds>>;
 /** Only a CONFIRMED kind says who decided it: a guessed kind is already said by the chip ("guessed, not confirmed"), and one line says it once. */
 const HOW: Record<string, string> = { confirmed: "an engineer" };
 
-/** Kinds of paper that are not about one piece of equipment (the backend's NON_EQUIPMENT_KINDS). */
-const NOT_EQUIPMENT = /^(procedure|contract|specification|transmittal|feed|standard)$/;
 
 export function KindLine({ documentId, pages, isAdmin, aiEquipment }: {
   documentId: string | null; pages: number | null | undefined; isAdmin: boolean | undefined;
@@ -31,10 +29,8 @@ export function KindLine({ documentId, pages, isAdmin, aiEquipment }: {
   const k = kinds && kinds.ok ? kinds.data : undefined;
   const named = aiEquipment ? String(aiEquipment).replace(/_/g, " ") : null;
   const stored = c?.equipment_type ? String(c.equipment_type).replace(/_/g, " ") : null;
-  // such a paper's stored guess is shown only when its own title (the kind's evidence) names the equipment
-  const shown = !NOT_EQUIPMENT.test(c?.document_kind ?? "") || c?.confirmed
-    || (c?.document_kind_evidence?.evidence ?? []).join(" ").toLowerCase().includes(String(stored).split(" ").pop() as string);
-  const equipment = named ?? (stored && shown ? stored : null);
+  // the stored type is shown exactly when a review uses it (the backend's one rule)
+  const equipment = named ?? (stored && c?.equipment_type_used !== false ? stored : null);
   const how = c?.document_kind_state ? HOW[c.document_kind_state] : null;
   // The facts after the chip, joined with a dot only BETWEEN them: a line never starts with " · " (H's R9, 27 Nov 2026)
   const facts = [

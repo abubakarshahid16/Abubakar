@@ -233,9 +233,19 @@ def test_the_body_equipment_fallback_is_stopped_for_a_procedure(monkeypatch):
     assert _equipment("d1") is None
 
 
-def test_a_procedure_gets_no_body_guess_even_with_the_switch_off(monkeypatch):
-    # 2 Dec 2026: the switch no longer lets a body sentence make a procedure an equipment paper
+def test_the_fallback_is_unchanged_with_the_switch_off(monkeypatch):
+    # the old promise holds with BOTH switches off (document kind, and the 2 Dec 2026 equipment-by-kind guard)
     monkeypatch.setattr(settings, "document_kind_enabled", False)
+    monkeypatch.setattr(settings, "equipment_guess_by_kind_enabled", False)
+    _doc("d1", [PROCEDURE_PAGE])
+    classification.classify_equipment_type_for_submittal("d1")
+    assert _equipment("d1") is not None  # the old behaviour, kept off-switch
+
+
+def test_a_procedure_gets_no_body_guess_with_the_kind_switch_off(monkeypatch):
+    # 2 Dec 2026: with the guard on, a body sentence never makes a procedure an equipment paper
+    monkeypatch.setattr(settings, "document_kind_enabled", False)
+    monkeypatch.setattr(settings, "equipment_guess_by_kind_enabled", True)
     _doc("d1", [PROCEDURE_PAGE])
     classification.classify_equipment_type_for_submittal("d1")
     assert _equipment("d1") is None

@@ -1025,9 +1025,9 @@ describe("12 the general review's results page (order 14)", () => {
       view.unmount();
       return text;
     };
-    expect(await line({ document_kind: "procedure", document_kind_state: "suggested", equipment_type: "centrifugal_compressor" })).not.toContain("compressor");
-    expect(await line({ document_kind: "datasheet", document_kind_state: "suggested", equipment_type: "centrifugal_pump" })).toContain("centrifugal pump (suggested)");
-    expect(await line({ document_kind: "procedure", document_kind_state: "suggested", equipment_type: "centrifugal_compressor", document_kind_evidence: { evidence: ["Centrifugal Compressor Start-up Procedure"] } })).toContain("centrifugal compressor (suggested)");
+    expect(await line({ document_kind: "procedure", document_kind_state: "suggested", equipment_type: "centrifugal_compressor", equipment_type_used: false })).not.toContain("compressor");
+    expect(await line({ document_kind: "datasheet", document_kind_state: "suggested", equipment_type: "centrifugal_pump", equipment_type_used: true })).toContain("centrifugal pump (suggested)");
+    expect(await line({ document_kind: "procedure", document_kind_state: "suggested", equipment_type: "centrifugal_compressor", equipment_type_used: true })).toContain("centrifugal compressor (suggested)");
   });
 
   it("narrow windows: the file name wraps instead of being cut, and 'New review' sits in a box as wide as itself (C's walk)", async () => {

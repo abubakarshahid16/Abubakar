@@ -1610,8 +1610,27 @@ def empty_record(document_id: str) -> dict:
 
 
 def of_document(document_id: str) -> dict | None:
-    """The stored classification, or None. No scope check - the ROUTE scopes."""
+    """The stored classification, or None. No scope check - the ROUTE scopes.
+    (`equipment_type_used`, below, says whether the stored equipment type is used.)"""
     return of_documents([document_id]).get(document_id)
+
+
+def equipment_type_used(document_id: str, record: dict) -> bool:
+    """Is the stored equipment type of this document used (by a review and by the header)?
+    True when there is none to judge, when an engineer confirmed it, or when the paper is
+    not a procedure, contract, specification or the like; for those an unconfirmed type is
+    used only when the paper's own title names it - the store-time rule, read again, so an
+    old row written before the rule (a header or body mention) is ignored without a write."""
+    equipment = record.get("equipment_type")
+    if not equipment or record.get("confirmed") or record.get("confirmed_by"):
+        return True
+    from . import document_kind
+
+    pages = [dict(r) for r in connect().execute(
+        "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
+        (document_id,))]
+    return document_kind.equipment_suggestion_allowed(
+        pages, document_id, record.get("document_role"), str(equipment))
 
 
 def of_documents(document_ids: list[str]) -> dict[str, dict]:

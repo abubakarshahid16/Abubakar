@@ -1194,6 +1194,10 @@ class DocumentClassification(BaseModel):
         None, description="W5b-02: datasheet | procedure | study | report | feed | letter, "
         "from the document-type router. NULL is an answer: with state needs_engineer the "
         "router could not decide and an engineer is asked; otherwise it has not run.")
+    equipment_type_used: bool | None = Field(
+        None, description="True when a review uses the stored equipment type. False for an unconfirmed type on a "
+        "procedure, contract or similar paper whose own title does not name it (the header shows no type then). "
+        "Null when not judged (a list row).")
     document_kind_state: str | None = Field(
         None, description="suggested (a guess, until a person confirms) | needs_engineer | "
         "confirmed | null (not routed yet)")

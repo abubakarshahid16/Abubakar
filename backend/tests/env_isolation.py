@@ -133,6 +133,8 @@ LOCK3_PINNED: tuple[str, ...] = (
     "datasheet_one_value_enabled",
     "deferred_value_is_query_enabled",
     "document_kind_enabled",
+    # 2 Dec 2026: a way-back switch, on in production; the suite stays on the path its older tests were written for
+    "equipment_guess_by_kind_enabled",
     "kind_chooses_rules_enabled",
     "nothing_read_fails_enabled",
     "page_read_by_reading_enabled",
