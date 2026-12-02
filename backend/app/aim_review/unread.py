@@ -117,7 +117,7 @@ def with_unread(conn, paper_id: str, paper, _reload):
         # a drawing's symbols and connections; its pages with no lines (`pid_pages`)
         from . import pid_pages
 
-        pid_pages.add(conn, paper_id, paper)
+        pid_pages.add(conn, paper_id, paper, ref["path"])
         paper.unread_checked = True
     except Exception as exc:  # noqa: BLE001 - never a failed review: the pages are not claimed, and the run says the check failed
         from . import faults

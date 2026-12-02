@@ -267,7 +267,11 @@ def test_a6_the_review_material_of_a_drawing_page_carries_the_summary_with_its_l
     aim_db, tmp_path
 ):
     doc = _paper(aim_db, tmp_path, [pid, scan])
+    changes = aim_db.total_changes
     paper = _review_paper(aim_db, doc)
+    assert (
+        aim_db.total_changes == changes
+    )  # read in memory: a review run never writes the database
     assert G.LABEL in paper.readings[1] and "XV-201 (valve)" in paper.readings[1]
     assert (
         G.LABEL not in paper.pages[1]
@@ -372,10 +376,12 @@ def test_a6_a_paper_that_does_not_look_like_a_drawing_is_not_even_read_and_its_r
         )
 
     doc = _paper(aim_db, tmp_path, [prose, scan], doc="doc_prose")
+
+    def never(*_a, **_k):
+        raise AssertionError("a paper that does not look like a drawing is never read")
+
+    monkeypatch.setattr(G, "read_file", never)
     on = _review_paper(aim_db, doc)
-    assert (
-        G.current_pages(aim_db, doc) is None
-    )  # nothing was read: not a drawing by its name, class, kind or tags
     monkeypatch.setattr(settings, "pid_graph_enabled", False)
     off = _review_paper(aim_db, doc)
     assert (
@@ -404,7 +410,28 @@ def test_a6_a_drawing_whose_file_cannot_be_read_is_a_recorded_fault_never_no_con
     assert not [
         c for c in U.read_calls(paper) if c.step == PP.STEP
     ]  # nothing is said as read
-    assert G.current_pages(aim_db, doc) is None  # tried again next time
+
+
+def test_a6_a_stored_reading_is_used_and_an_old_files_reading_is_read_again_in_memory(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _paper(aim_db, tmp_path, [pid])
+    G.read_document(
+        aim_db, doc
+    )  # the store, as ingestion or the idle backfill fills it
+    calls = []
+    real = G.read_file
+    monkeypatch.setattr(
+        G, "read_file", lambda *a, **k: calls.append(1) or real(*a, **k)
+    )
+    assert (
+        G.LABEL in _review_paper(aim_db, doc).readings[1] and calls == []
+    )  # the stored reading, no file read
+    aim_db.execute("UPDATE documents SET sha256 = 'a-new-file' WHERE id = ?", (doc,))
+    aim_db.commit()
+    assert G.LABEL in _review_paper(aim_db, doc).readings[1] and calls == [
+        1
+    ]  # never the old file's reading
 
 
 def test_a6_the_way_back_switch_turns_it_all_off(aim_db, tmp_path, monkeypatch):

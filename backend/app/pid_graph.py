@@ -33,6 +33,7 @@ import json
 import logging
 import math
 import re
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -545,35 +546,16 @@ def graph_of(raw: dict) -> PageGraph:
 
 def _graph(shapes: list[Shape], owner: dict, runs: list, loose: int) -> PageGraph:
     linked = {i for _k, m, _n in runs for i in m}
-    order = sorted(
-        (
-            i
-            for i, s in enumerate(shapes)
-            if s.shape != DOT and (i in owner or i in linked)
-        ),
-        key=lambda i: (shapes[i].rect[1], shapes[i].rect[0]),
-    )
+    order = sorted((i for i, s in enumerate(shapes) if s.shape != DOT and (i in owner or i in linked)),
+                   key=lambda i: (shapes[i].rect[1], shapes[i].rect[0]))  # fmt: skip
     number = {i: n for n, i in enumerate(order, 1)}
-    nodes = [
-        Node(
-            number[i],
-            owner[i].tag if i in owner else "",
-            kind_of(shapes[i].shape, owner.get(i)),
-            shapes[i].shape,
-            tuple(round(v, 1) for v in shapes[i].rect),
-        )
-        for i in order
-    ]
+    nodes = [Node(number[i], owner[i].tag if i in owner else "", kind_of(shapes[i].shape, owner.get(i)), shapes[i].shape,
+                  tuple(round(v, 1) for v in shapes[i].rect)) for i in order]  # fmt: skip
     links = sorted(
         ([kind, sorted(number[i] for i in m), sorted(set(n))] for kind, m, n in runs),
         key=lambda x: (x[0] != PROCESS, x[1]),
     )
-    graph = PageGraph(
-        READ,
-        nodes,
-        [Link(n, k, m, ln) for n, (k, m, ln) in enumerate(links, 1)],
-        max(0, loose),
-    )
+    graph = PageGraph(READ, nodes, [Link(n, k, m, ln) for n, (k, m, ln) in enumerate(links, 1)], max(0, loose))  # fmt: skip
     named = [n for n in nodes if n.tag and n.shape in (CIRCLE, BOWTIE, CAPSULE)]
     if len(named) < 2 or not graph.links:
         return PageGraph(NOT_PID)  # a table, a form or a page of text: nothing
@@ -679,11 +661,33 @@ def _write(
         )  # fmt: skip
 
 
+def read_file(path, *, should_stop=None) -> tuple[str, dict[int, PageGraph]]:
+    """("read", {page: its graph}) of a PDF file, one page under the PDF lock at a time; nothing is stored. `should_stop()` is asked
+    between pages: (INTERRUPTED, {}). A file that cannot be opened or breaks part-way: ("failed: <class>", {}), never "no
+    connection"."""
+    from . import pdf_guard
+
+    pages: dict[int, PageGraph] = {}
+    try:
+        with pdf_guard.opened(str(path)) as pdf:
+            with pdf_guard.held():
+                total = pdf.page_count
+            for n in range(total):
+                if n and should_stop is not None and should_stop():
+                    return INTERRUPTED, {}
+                with pdf_guard.held():
+                    raw = raw_page(pdf.load_page(n))
+                pages[n + 1] = graph_of(raw)
+    except Exception as exc:  # noqa: BLE001 - said truthfully; nothing of a broken read is kept as current
+        log.info("pid graph: a document could not be read (%s)", type(exc).__name__)
+        return f"failed: {type(exc).__name__}", {}
+    return "read", pages
+
+
 def read_document(conn, document_id: str, *, should_stop=None) -> dict:
-    """Read one document's pages for symbols and connections and keep them (replacing an older reading), one page under the PDF
-    lock at a time. `should_stop()` is asked between pages (the idle backfill gives way to real work): nothing is kept then. A file
-    that cannot be opened or breaks part-way is recorded with its state and no page, never as "no connection"."""
-    from . import pdf_guard, stored_paths
+    """Read one document's pages for symbols and connections (`read_file`) and keep them, replacing an older reading. Interrupted:
+    nothing is kept. A failed read is recorded with its state and no page."""
+    from . import stored_paths
 
     ensure(conn)
     doc = conn.execute(
@@ -692,26 +696,16 @@ def read_document(conn, document_id: str, *, should_stop=None) -> dict:
     ).fetchone()
     if doc is None:
         return {"state": "missing"}
-    pages: dict[int, PageGraph] = {}
-    state = "read"
-    if not str(doc["filename"] or "").lower().endswith(".pdf") or (
-        dict(doc).get("pagination") == "flow"
+    state, pages = "not a PDF drawing", {}
+    if (
+        str(doc["filename"] or "").lower().endswith(".pdf")
+        and dict(doc).get("pagination") != "flow"
     ):
-        state = "not a PDF drawing"
-    else:
-        try:
-            with pdf_guard.opened(stored_paths.local(doc["stored_path"])) as pdf:
-                with pdf_guard.held():
-                    total = pdf.page_count
-                for n in range(total):
-                    if n and should_stop is not None and should_stop():
-                        return {"state": INTERRUPTED}
-                    with pdf_guard.held():
-                        raw = raw_page(pdf.load_page(n))
-                    pages[n + 1] = graph_of(raw)
-        except Exception as exc:  # noqa: BLE001 - recorded truthfully; nothing of a broken read is kept as current
-            log.info("pid graph: a document could not be read (%s)", type(exc).__name__)
-            state, pages = f"failed: {type(exc).__name__}", {}
+        state, pages = read_file(
+            stored_paths.local(doc["stored_path"]), should_stop=should_stop
+        )
+    if state == INTERRUPTED:
+        return {"state": INTERRUPTED}
     _write(conn, document_id, str(doc["sha256"] or ""), state, pages)
     read = sum(1 for g in pages.values() if g.state == READ)
     return {"state": state, "pages": len(pages), "with_connections": read}
@@ -719,19 +713,18 @@ def read_document(conn, document_id: str, *, should_stop=None) -> dict:
 
 def current_pages(conn, document_id: str) -> dict[int, PageGraph] | None:
     """{page: its graph} of the document's CURRENT file; None when it was never read for that file (or by this version), or the
-    read failed (it is tried again)."""
-    ensure(conn)
-    row = conn.execute(
-        "SELECT r.file_sha256, r.version, d.sha256, r.state FROM pid_graph_reads r JOIN documents d ON d.id = r.document_id "
-        "WHERE r.document_id = ?",
-        (document_id,),
-    ).fetchone()  # fmt: skip
-    if (
-        row is None
-        or row[0] != str(row[2] or "")
-        or row[1] != READ_VERSION
-        or str(row[3]).startswith("failed")
-    ):
+    read failed (it is tried again). READ-ONLY: a database without the tables has no reading (a review never writes)."""
+    try:
+        row = conn.execute(
+            "SELECT r.file_sha256, r.version, d.sha256, r.state FROM pid_graph_reads r JOIN documents d ON d.id = r.document_id "
+            "WHERE r.document_id = ?",
+            (document_id,),
+        ).fetchone()  # fmt: skip
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return None
+        raise
+    if row is None or row[0] != str(row[2] or "") or row[1] != READ_VERSION or str(row[3]).startswith("failed"):  # fmt: skip
         return None
     pages = {
         int(r[0]): PageGraph(r[1], loose_tags=int(r[2]))
@@ -745,17 +738,13 @@ def current_pages(conn, document_id: str) -> dict[int, PageGraph] | None:
         (document_id,),
     ):
         if int(r[0]) in pages:
-            pages[int(r[0])].nodes.append(
-                Node(int(r[1]), r[2], r[3], r[4], (r[5], r[6], r[7], r[8]))
-            )
+            pages[int(r[0])].nodes.append(Node(int(r[1]), r[2], r[3], r[4], (r[5], r[6], r[7], r[8])))  # fmt: skip
     for r in conn.execute(
         "SELECT page_no,link_no,kind,members,line_numbers FROM pid_graph_links WHERE document_id = ? ORDER BY page_no, link_no",
         (document_id,),
     ):
         if int(r[0]) in pages:
-            pages[int(r[0])].links.append(
-                Link(int(r[1]), r[2], json.loads(r[3]), json.loads(r[4]))
-            )
+            pages[int(r[0])].links.append(Link(int(r[1]), r[2], json.loads(r[3]), json.loads(r[4])))  # fmt: skip
     return pages
 
 

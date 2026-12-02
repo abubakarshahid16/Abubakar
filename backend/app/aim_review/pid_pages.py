@@ -2,8 +2,9 @@
 
 For the PAPER UNDER REVIEW, when it is a PDF: its pages' graphs (symbols, tags and the runs of line that join them, read by code
 from the drawing's own vector lines) are taken from the store, or, when the paper's current file has no reading yet and the paper
-looks like a drawing (`drawing_tags.looks_like_drawing`, or as below), read now (on the review's own line, through `pdf_guard`; no
-model, no network, USD 0). Then:
+looks like a drawing (`drawing_tags.looks_like_drawing`, or as below), read now IN MEMORY (on the review's own line, through
+`pdf_guard`; nothing is written: a review run never writes the database; the store is filled at ingestion and by the idle
+backfill; no model, no network, USD 0). Then:
 
   * a page where a process drawing was read gets its process-flow summary as a READING (`paper.readings`), under the label "read
     by code from the drawing's lines, AI, to be checked": it is shown to the reviewer with the page and never joins
@@ -44,8 +45,9 @@ def _drawing_paper(conn, paper_id: str) -> bool:
     return row is not None and str(row[0] or "").upper() == "P&ID"
 
 
-def add(conn, paper_id: str, paper) -> None:
-    """The paper with its drawing pages' summaries and its pages not read for connections (see the module). Never raises."""
+def add(conn, paper_id: str, paper, path) -> None:
+    """The paper with its drawing pages' summaries and its pages not read for connections (see the module). Never raises, never
+    writes the database (a review run writes nothing): a file with no stored reading is read in memory from `path`."""
     from app import pid_graph as G
     from app.drawing_tags import looks_like_drawing
 
@@ -54,13 +56,15 @@ def add(conn, paper_id: str, paper) -> None:
     try:
         drawing = _drawing_paper(conn, paper_id)
         graphs = G.current_pages(conn, paper_id)
-        # never read for this file: read now (on the review's line) a paper that looks like a drawing
+        # never read for this file: read now, in memory (on the review's line), a paper that looks like a drawing
         if graphs is None:
             if not (drawing or looks_like_drawing(conn, paper_id)):
                 return
-            state = str(G.read_document(conn, paper_id)["state"])
-            if state.startswith(
-                "failed"
+            state, graphs = (
+                G.read_file(path) if path is not None else ("failed: no file", {})
+            )
+            if (
+                state != "read"
             ):  # the file could not be read: said in the run, never "no connection"
                 from . import faults
 
@@ -70,7 +74,6 @@ def add(conn, paper_id: str, paper) -> None:
                     state.split(": ", 1)[-1],
                 )
                 return
-            graphs = G.current_pages(conn, paper_id) or {}
         read = sorted(n for n, g in graphs.items() if g.state == G.READ)
         if not read and not drawing:
             return
