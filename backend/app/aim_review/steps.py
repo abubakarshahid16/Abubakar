@@ -280,7 +280,10 @@ def _paper_numbers(
     # a design temperature was failed against the maximum operating temperature with the "shall not exceed" of a clause about
     # ANOTHER limit, the external-pressure chart). A comparator about another pair never orients this one.
     limit_quote = str(nums.get("limit_quote") or "")
-    op, op_from = paper_relation(rule_quote, quote, limit_quote), "the rule's verified words"
+    op, op_from = (
+        paper_relation(rule_quote, quote, limit_quote),
+        "the rule's verified words",
+    )
     oriented = paper_relation(check, quote, limit_quote)
     if oriented:
         op, op_from = (

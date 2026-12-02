@@ -1987,15 +1987,23 @@ def _temp(check, ai_op):
 
 
 def test_a_rule_comparator_about_another_limit_never_orients_a_paper_pair():
-    d = _temp("Design temperature is not below the maximum operating temperature.", "<=")
+    d = _temp(
+        "Design temperature is not below the maximum operating temperature.", "<="
+    )
     cmp_ = d["code_compare"]
     assert cmp_["op"] == ">=" and cmp_["result"] == "pass", cmp_
-    assert cmp_["op_from"] == "the checklist relationship between the quoted paper fields"
+    assert (
+        cmp_["op_from"] == "the checklist relationship between the quoted paper fields"
+    )
     assert not _sent(d)
 
 
 def test_with_no_checklist_relationship_the_other_limit_still_does_not_orient_the_pair():
     d = _temp("", ">=")
     cmp_ = d["code_compare"]
-    assert cmp_["op_from"] == "the AI's answer" and cmp_["op"] == ">=" and cmp_["result"] == "pass", cmp_
+    assert (
+        cmp_["op_from"] == "the AI's answer"
+        and cmp_["op"] == ">="
+        and cmp_["result"] == "pass"
+    ), cmp_
     assert d["label"] == "AI opinion"
