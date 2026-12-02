@@ -6,7 +6,8 @@
 import { useEffect, useState } from "react";
 
 import { pagesOf, type PagesUnderstood } from "../../../api/documents";
-import { ShowMore } from "../../kit/Kit";
+import { LinkButton, ShowMore } from "../../kit/Kit";
+import { useOpenSides } from "../sides";
 
 const STEP = 25;
 
@@ -14,6 +15,7 @@ export function PagesUnderstoodPanel({ runId }: { runId: string }) {
   const [data, setData] = useState<PagesUnderstood | null>(null);
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(STEP);
+  const sides = useOpenSides(); // on the review page, a row opens its page in the side-by-side view
   useEffect(() => {
     let live = true;
     setData(null); setFailed(false);
@@ -34,7 +36,12 @@ export function PagesUnderstoodPanel({ runId }: { runId: string }) {
       {data.record_words && <p data-testid="pages-understood-record" className="text-slateish-300">{data.record_words}</p>}
       <ul className="space-y-1">
         {data.pages.slice(0, shown).map((p) => (
-          <li key={p.page} data-testid="pages-understood-row" className={p.how === "not read" ? "text-slateish-100 font-medium" : "text-slateish-200"}>{p.sentence}.</li>
+          <li key={p.page} data-testid="pages-understood-row" className={p.how === "not read" ? "text-slateish-100 font-medium" : "text-slateish-200"}>
+            {p.sentence}.
+            {sides && (
+              <>{" "}<LinkButton tone="action" aria-label={`page ${p.page}`} onClick={() => sides.open({ paperId: sides.paperId, page: p.page })}>See the page</LinkButton></>
+            )}
+          </li>
         ))}
       </ul>
       <ShowMore testId="pages-understood-more" shown={Math.min(shown, data.pages.length)} total={data.pages.length} step={STEP} onMore={() => setShown((n) => n + STEP)} />

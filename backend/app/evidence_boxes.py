@@ -158,7 +158,6 @@ def checklist_standard(finding: dict, allowed_document_ids: frozenset[str]) -> d
     not held, not readable, or the clause is not found in it."""
     from . import standards
     from .applicability import find_standard
-    from .db import connect
 
     if finding.get("origin") != CHECKLIST_ORIGIN:
         return None
@@ -170,21 +169,33 @@ def checklist_standard(finding: dict, allowed_document_ids: frozenset[str]) -> d
                           name)
     if entry is None or entry["id"] not in allowed_document_ids:
         return None
+    return clause_place(entry["id"], clause)
+
+
+def clause_place(document_id: str, clause: str) -> dict | None:
+    """{document_id, page, text, how} of a clause in one held book: its stored requirement's page and sentence, or failing that
+    the first chunk that starts the clause (its heading line). None when the clause is not found. The caller has already
+    checked the caller may read the book. Read only."""
+    from .db import connect
+
+    clause = " ".join(str(clause or "").split())
+    if not clause:
+        return None
     conn = connect()
     row = conn.execute(
         "SELECT page, source_text, requirement_text FROM standard_requirements"
         " WHERE standard_document_id = ? AND clause = ? AND page IS NOT NULL"
-        " ORDER BY page LIMIT 1", (entry["id"], clause)).fetchone()
+        " ORDER BY page LIMIT 1", (document_id, clause)).fetchone()
     if row is not None:
-        return {"document_id": entry["id"], "page": int(row["page"]),
+        return {"document_id": document_id, "page": int(row["page"]),
                 "text": row["source_text"] or row["requirement_text"], "how": CLAUSE_TEXT}
     heading = re.compile(rf"(?:^|\n)\s*({re.escape(clause)}\s+\S[^\n]*)")
     for chunk in conn.execute(
             "SELECT page_start, text FROM chunks WHERE document_id = ? AND page_start IS NOT NULL"
-            " ORDER BY page_start, ordinal", (entry["id"],)):
+            " ORDER BY page_start, ordinal", (document_id,)):
         m = heading.search(chunk["text"] or "")
         if m:
-            return {"document_id": entry["id"], "page": int(chunk["page_start"]),
+            return {"document_id": document_id, "page": int(chunk["page_start"]),
                     "text": m[1].strip(), "how": CLAUSE_HEADING}
     return None
 

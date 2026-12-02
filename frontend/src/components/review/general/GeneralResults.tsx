@@ -16,6 +16,7 @@ import { CommentCards } from "./CommentCards";
 import { SignBar } from "./SignBar";
 import { HowReviewMade } from "./HowReviewMade";
 import { MeasuredBadge } from "./MeasuredBadge";
+import { useViewLine } from "../sides";
 import { Button, LinkButton, Notice, ShowMore, StatusChip } from "../../kit/Kit";
 import { formatDay } from "../../../format/when";
 
@@ -34,13 +35,14 @@ function PageLink({ page, onViewPage }: { page: number | null; onViewPage: (page
 }
 
 function Row({ line, mark, onViewPage }: { line: GeneralLine; mark: string; onViewPage: (page: number) => void }) {
+  const view = useViewLine(onViewPage); // the side-by-side view where the page owns one
   return (
     <li data-testid="general-row" className="space-y-1 rounded-[var(--radius-md)] border border-ink-600 bg-ink-850 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold text-slateish-100">{line.field || line.item_id}</span>
         <span className="rounded-[var(--radius-sm)] border border-ink-500 px-2 py-0.5 text-xs text-slateish-200">{line.shown_label}</span>
         <span className="text-xs text-slateish-400">{mark}</span>
-        <span className="ml-auto text-xs"><PageLink page={line.page} onViewPage={onViewPage} /></span>
+        <span className="ml-auto text-xs"><PageLink page={line.page} onViewPage={(page) => view(line, page)} /></span>
       </div>
       {line.comment && <p className="text-slateish-200">{line.comment}</p>}
       {line.quote && (

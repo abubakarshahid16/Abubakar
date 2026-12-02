@@ -13,7 +13,7 @@ import { costWords, engineWords, signWaits, tileLine, wontRunWords } from "./wor
 const api = {
   list: vi.fn(), plan: vi.fn(), decide: vi.fn(), keepAll: vi.fn(), add: vi.fn(), start: vi.fn(), confirmNa: vi.fn(), undoNa: vi.fn(),
   general: vi.fn(), method: vi.fn(), history: vi.fn(), downloadGeneral: vi.fn(),
-  ofDocument: vi.fn(), kinds: vi.fn(), confirmKind: vi.fn(), decideCode: vi.fn(), downloadCrs: vi.fn(), downloadAgentCrs: vi.fn(), downloadPaperCrs: vi.fn(),
+  evidencePage: vi.fn(), ofDocument: vi.fn(), kinds: vi.fn(), confirmKind: vi.fn(), decideCode: vi.fn(), downloadCrs: vi.fn(), downloadAgentCrs: vi.fn(), downloadPaperCrs: vi.fn(),
 };
 vi.mock("../../../api/reviewPoints", async (orig) => ({
   ...(await orig<typeof import("../../../api/reviewPoints")>()),
@@ -33,6 +33,7 @@ vi.mock("../../../api/documents", () => ({
     confirmKind: (...a: unknown[]) => api.confirmKind(...a),
   },
 }));
+vi.mock("../../../api/evidencePage", () => ({ fetchEvidencePage: (...a: unknown[]) => api.evidencePage(...a) }));
 vi.mock("../../../api/client", () => ({ reviews: { decideCode: (...a: unknown[]) => api.decideCode(...a) } }));
 vi.mock("../downloadCrs", () => ({ downloadCrs: (...a: unknown[]) => api.downloadCrs(...a) }));
 vi.mock("../agent/downloadAgentCrs", () => ({
@@ -1107,11 +1108,16 @@ describe("12 the general review's results page (order 14)", () => {
     expect(history).toHaveTextContent("Older kind of review");
   });
 
-  it("a page link opens the page viewer at that page", async () => {
+  // Owner, 2 Dec 2026: every page reference of the review opens the R21 side-by-side view (the paper's page, its quote boxed,
+  // beside the rule book's clause), no longer the plain page viewer: the assertion moved from that viewer to the side-by-side one.
+  it("a page link opens the side-by-side view at that page", async () => {
     api.general.mockResolvedValue(ok(general()));
+    api.evidencePage.mockResolvedValue({ url: "blob:p", located: true, box: "quote", page: 4, scanned: false, refused: null });
     mount(); await screen.findByTestId("general-results");
     fireEvent.click(screen.getByRole("button", { name: "page 4" }));
-    expect(await screen.findByTestId("viewer")).toHaveTextContent("page 4");
+    const view = await screen.findByTestId("side-by-side");
+    await waitFor(() => expect(api.evidencePage).toHaveBeenCalledWith({ documentId: "doc1", page: 4, quote: "invented quote 1", clause: null }));
+    expect(view).toHaveTextContent("The paper, page 4");
   });
 
   it("a paper whose latest review is an earlier one keeps the old page, under the heading Earlier version", async () => {

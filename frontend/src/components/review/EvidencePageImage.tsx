@@ -43,6 +43,18 @@ export function EvidencePageImage({ findingId, side, page, box, reason }: {
   reason?: string | null;
 }) {
   const image = useAuthedImage(reviewsApi.evidenceImageUrl(findingId, side));
+  return <EvidenceFigure image={image} page={page} box={box} reason={reason} alt={`${side === "submittal" ? "Submittal" : "Standard"} page ${page}`} />;
+}
+
+/** The boxed page and the sentence saying what the box is, or that there is none - one home for every evidence page: a finding's
+ *  side (above) and any other page reference (the side-by-side view's `SideBySideRefs`). */
+export function EvidenceFigure({ image, page, box, reason, alt }: {
+  image: { loading: boolean; failed: boolean; src: string | null; answerLocated: boolean | null };
+  page: number;
+  box?: string | null;
+  reason?: string | null;
+  alt: string;
+}) {
   if (image.loading) {
     return <p className="text-xs text-slateish-400">Loading page {page}…</p>;
   }
@@ -62,7 +74,7 @@ export function EvidencePageImage({ findingId, side, page, box, reason }: {
       </p>
       <img
         src={image.src}
-        alt={`${side === "submittal" ? "Submittal" : "Standard"} page ${page}`}
+        alt={alt}
         className="max-h-[32rem] w-full rounded-[var(--radius-sm)] border border-ink-700 bg-white object-contain max-sm:max-h-[20rem]"
       />
     </figure>

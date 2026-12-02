@@ -1,0 +1,53 @@
+/**
+ * R21 side by side from any page reference (`POST /documents/{id}/evidence-page`): the page, with `quote` boxed on it by the
+ * server's own evidence code, or - with no page - the page of `clause` in that book with the clause boxed. The quote goes in the
+ * BODY, never the URL. Loaded only with the side-by-side view (not part of the first load).
+ *
+ * `refused` says why there is no page: "hidden" (a document the reader may not open, or one that is not held: the server answers
+ * both the same), "no_clause" (the clause is not in that book), "no_page" (no such page, or a Word file with no printed pages),
+ * "failed" (no answer). The caller revokes `url`.
+ */
+import { BASE, markSession, signOutOn401 } from "./core";
+
+export interface EvidencePageAsk { documentId: string; page: number | null; quote?: string | null; clause?: string | null }
+export interface EvidencePageAnswer {
+  url: string | null;
+  located: boolean | null;
+  box: string | null;
+  page: number | null;
+  scanned: boolean;
+  refused: "hidden" | "no_clause" | "no_page" | "failed" | null;
+}
+
+export async function fetchEvidencePage(ask: EvidencePageAsk): Promise<EvidencePageAnswer> {
+  const none = (refused: EvidencePageAnswer["refused"]): EvidencePageAnswer => ({ url: null, located: null, box: null, page: null, scanned: false, refused });
+  try {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    markSession(headers);
+    const body: Record<string, unknown> = {};
+    if (ask.page != null) body.page = ask.page;
+    if (ask.quote && ask.quote.trim()) body.quote = ask.quote.slice(0, 4000);
+    if (ask.clause && ask.clause.trim()) body.clause = ask.clause.trim().slice(0, 80);
+    const response = await fetch(`${BASE}/documents/${encodeURIComponent(ask.documentId)}/evidence-page`, { method: "POST", headers, body: JSON.stringify(body) });
+    if (!response.ok) {
+      signOutOn401(response.status);
+      if (response.status !== 404) return none("failed");
+      let message = "";
+      try { message = String(((await response.json()) as { detail?: { message?: string } })?.detail?.message ?? ""); } catch { /* no body */ }
+      return none(/clause was not found/.test(message) ? "no_clause" : /out of range|word/i.test(message) ? "no_page" : "hidden");
+    }
+    const located = response.headers.get("X-Answer-Located");
+    const page = Number(response.headers.get("X-Evidence-Page"));
+    const box = response.headers.get("X-Evidence-Box");
+    return {
+      url: URL.createObjectURL(await response.blob()),
+      located: located === "1" ? true : located === "0" ? false : null,
+      box: box && box !== "none" ? box : null,
+      page: Number.isInteger(page) && page > 0 ? page : ask.page,
+      scanned: response.headers.get("X-Evidence-Scanned") === "1",
+      refused: null,
+    };
+  } catch {
+    return none("failed");
+  }
+}

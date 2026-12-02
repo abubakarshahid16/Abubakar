@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 
 import type { AnswerPassage, ChatSource } from "../../types/api";
 import { ProvenanceMark, isRecognised } from "./Provenance";
+import { hasPrintedPage } from "./citationWhere";
 import { Button } from "../kit/Kit";
 
 export interface PreviewSource {
@@ -112,10 +113,13 @@ function Marked({ text, quotes }: { text: string; quotes: string[] }) {
 export function SourcePreview({
   source,
   onOpenPage,
+  onSideBySide,
   onClose,
 }: {
   source: PreviewSource;
   onOpenPage: () => void;
+  /** R21: the source's page with its words boxed, in the side-by-side view (absent: no such button). */
+  onSideBySide?: () => void;
   onClose: () => void;
 }) {
   const p = source.passage;
@@ -148,6 +152,11 @@ export function SourcePreview({
               onClick={onOpenPage}
             >
               Open page
+            </Button>
+          )}
+          {p && onSideBySide && hasPrintedPage(p) && (
+            <Button variant="secondary" size="sm" onClick={onSideBySide}>
+              Side by side
             </Button>
           )}
           <Button variant="secondary" size="sm"

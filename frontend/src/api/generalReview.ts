@@ -18,6 +18,8 @@ export interface GeneralLine {
   item_id: string;
   standard: string;
   clause: string;
+  /** The rule book the line rests on, when it is ONE book the reader may open (the server leaves it out otherwise). */
+  book_document_id?: string | null;
   source: string;
   topic?: string;
   code_note?: string;

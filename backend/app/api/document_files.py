@@ -8,9 +8,11 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from .. import access, errors, schemas, stored_paths, word_pages
 from .. import applicability as applicability_mod
+from .. import evidence_boxes as evidence_boxes_mod
 from .. import highlight as highlight_mod
 from .. import page_ledger as page_ledger_mod
 from .. import pageimage as pageimage_mod
@@ -312,6 +314,125 @@ def page_image(
         # answer is not on it.
         headers["X-Answer-Located"] = "1" if rects else "0"
     return FileResponse(path, media_type="image/png", headers=headers)
+
+
+class EvidencePageAsk(BaseModel):
+    """What to show: a page (or, for a rule book, a clause whose page is looked up) and the words to box on it."""
+
+    model_config = ConfigDict(extra="forbid")
+    page: int | None = Field(None, ge=1)
+    quote: str | None = Field(None, max_length=4000)
+    clause: str | None = Field(None, max_length=80)
+
+
+@router.post(
+    "/api/documents/{document_id}/evidence-page",
+    response_class=FileResponse,
+    responses={
+        200: {
+            "content": {"image/png": {}},
+            "description": "The page, with the quote boxed when it was found",
+        },
+        **schemas.ERRORS_404,
+        **schemas.ERRORS_422,
+    },
+)
+def evidence_page(
+    document_id: str,
+    ask: EvidencePageAsk,
+    request: Request,
+    dpi: int = Query(150, ge=50, le=300),
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """R21 side by side, for a page reference that is not an old-engine finding (a general review's comment or point, a page of
+    the page-by-page list, a chat source): one page of one document, with the given quote boxed on it by the SAME code the
+    finding's evidence image uses (`highlight.locate` via `evidence_boxes.standard_box`: only shorter pieces of the same text,
+    never a looser match). With no page but a clause, the clause's page in this book is found as for a checklist row
+    (`evidence_boxes.clause_place`) and the clause's own sentence is boxed.
+
+    THE QUOTE IS IN THE BODY, NEVER IN THE URL (a URL reaches the access log). Read only: nothing is written, no model and no
+    network. When nothing can be placed the page comes back WITHOUT a box and `X-Answer-Located: 0` says so; `X-Evidence-Box`
+    names the kind of box, `X-Evidence-Page` the page shown, `X-Evidence-Scanned: 1` a page with no text layer.
+
+    Access: the same grant check as the page image (`require_document`): a document the caller may not read is the same 404 as
+    one that does not exist.
+    """
+    reject_unknown_params(request, {"dpi"})
+    doc = dict(require_document(document_id, scope))
+    if doc.get("pagination") == "flow":
+        return JSONResponse(
+            status_code=404,
+            content={
+                "detail": errors.safe_error(
+                    errors.NOT_FOUND,
+                    word_pages.no_image_words("a Word document has no printed pages"),
+                    document_id=document_id,
+                )
+            },
+        )
+    doc["stored_path"] = stored_paths.local(doc.get("stored_path"))
+    page_no, text, how = ask.page, ask.quote or "", evidence_boxes_mod.QUOTE
+    if page_no is None:
+        if not (ask.clause or "").strip():
+            raise HTTPException(
+                status_code=422,
+                detail=errors.safe_error(
+                    errors.INVALID_PARAMETER,
+                    "a page or a clause is needed",
+                    document_id=document_id,
+                ),
+            )
+        place = evidence_boxes_mod.clause_place(document_id, ask.clause or "")
+        if place is None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "detail": errors.safe_error(
+                        errors.NOT_FOUND,
+                        "the clause was not found in this document",
+                        document_id=document_id,
+                    )
+                },
+            )
+        page_no = place["page"]
+        if not text.strip():
+            text, how = place["text"] or "", place["how"]
+    try:
+        rects, box = (
+            evidence_boxes_mod.standard_box(text, doc["stored_path"], int(page_no), how)
+            if text.strip()
+            else ([], None)
+        )
+        scanned = (
+            not rects
+            and bool(text.strip())
+            and not evidence_boxes_mod.has_text_layer(doc["stored_path"], int(page_no))
+        )
+        path = (
+            pageimage_mod.render_page_with_highlight(doc, int(page_no), rects, dpi=dpi)
+            if rects
+            else pageimage_mod.render_page(doc, int(page_no), dpi=dpi)
+        )
+    except pageimage_mod.PageOutOfRange as e:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "detail": errors.safe_error(
+                    errors.NOT_FOUND, str(e), document_id=document_id
+                )
+            },
+        )
+    return FileResponse(
+        path,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Answer-Located": "1" if rects else "0",
+            "X-Evidence-Box": box or "none",
+            "X-Evidence-Page": str(page_no),
+            "X-Evidence-Scanned": "1" if scanned else "0",
+        },
+    )
 
 
 @router.get("/api/documents/{document_id}/chunks", response_model=schemas.ChunkPage,
