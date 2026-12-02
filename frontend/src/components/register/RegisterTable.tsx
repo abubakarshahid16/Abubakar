@@ -45,7 +45,7 @@ function Cell({ row, field }: { row: RegisterRow; field: RegisterField }) {
   if (value) {
     return <span title={row.where[field] ? `Read from the ${row.where[field]}` : undefined}>{value}</span>;
   }
-  if (flag) return <span title={flag.why}><Tag>{field === "type" ? `Unknown, ${flag.words}` : flag.words}</Tag></span>;
+  if (flag) return <span title={flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why}><Tag>{field === "type" ? `Unknown, ${flag.words}` : flag.words}</Tag></span>;
   return <span />;
 }
 

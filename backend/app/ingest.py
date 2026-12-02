@@ -939,6 +939,7 @@ class IngestionWorker(ReviewDrain):
                 _finish_ingestion_jobs(conn, doc_id)
             _refresh_page_ledger(doc_id)
             _recognise_correspondence(doc_id)
+            _read_register(doc_id)  # a scan with no text: the register still reads its file name
             return
 
         if row["embedded_count"] >= row["chunk_count"]:

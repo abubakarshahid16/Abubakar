@@ -573,7 +573,8 @@ def _superseded_by(conn, document_id) -> str | None:
 def latest_revision(built: dict, concepts: list[dict], standard_id: str, *, conn=None) -> dict:
     """Is this standard the latest revision - OF THE REVISIONS THIS LIBRARY
     HOLDS, which is all the graph can know. It rests on the stored record
-    that one document supersedes another (set by a person), re-read now; a
+    that one document supersedes another (set by a person or the standards
+    screen: the document register's reader never links a standard), re-read now; a
     revision label is never compared to guess an order. `{"state", "basis",
     ...}`: `superseded` names the document that replaced it; with several
     revisions held and no record that orders them, the answer is that the

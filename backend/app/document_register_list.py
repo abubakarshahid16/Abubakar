@@ -71,7 +71,7 @@ def _flag(evidence: dict, column: str, value) -> dict | None:
         return None
     e = evidence.get(column)
     if isinstance(e, dict) and e.get("read") is False:
-        return {"state": "not_read", "words": R.NOT_READ, "why": e.get("why") or R.NOT_READ}
+        return {"state": "not_read", "words": R.NOT_READ, "why": e.get("why") or R.NOT_READ, "seen": e.get("seen")}
     return {"state": "not_yet", "words": NOT_YET, "why": "the register reader has not read this document yet"}
 
 
@@ -205,9 +205,12 @@ def listing(
         "teams": sorted({t for r in rows for t in r["teams"]}),
         "teams_on": on_teams,
         "types": R.types(),
-        "boundary": "Counts cover every document in the library."
+        # exactly what the counts cover (review A of #2094): the readable set leaves out documents held out of search and query
+        # attachments not filed in the library, for an administrator too
+        "boundary": "Counts cover every library document you can open; documents held out of search and query attachments not "
+        "filed in the library are not counted."
         if scope.is_admin
-        else "Counts cover the documents you can open.",
+        else "Counts cover the library documents you can open.",
         "not_read": {name: sum(1 for r in base if r["flags"].get(name, {}).get("state") == "not_read") for name in R.FIELDS},
         "not_read_yet": sum(1 for r in base if any(f["state"] == "not_yet" for f in r["flags"].values())),
     }

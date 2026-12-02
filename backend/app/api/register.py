@@ -31,6 +31,7 @@ class RegisterFlagOut(BaseModel):
     state: str
     words: str
     why: str
+    seen: str | None = None
 
 
 class RegisterRowOut(BaseModel):
@@ -163,7 +164,8 @@ def register_record(document_id: str, scope: access.AccessScope = Depends(access
     row = next((r for r in L.all_rows(scope) if r["document_id"] == document_id), None)
     if row is None:
         raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no document with that id"))
-    return {"row": row, "history": S.history(document_id), "types": R.types(), "may_edit": scope.is_admin}
+    return {"row": row, "history": S.history(document_id, scope.allowed_document_ids), "types": R.types(),
+            "may_edit": scope.is_admin}
 
 
 @router.patch("/api/register/{document_id}", response_model=CorrectionOut,

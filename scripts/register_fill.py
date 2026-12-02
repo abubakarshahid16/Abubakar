@@ -89,7 +89,7 @@ def run(db: Path, *, apply: bool, ids: list[str] | None, out=print) -> dict:
     if apply:
         links = sum(len(f.links) for f in fills.values())
     else:
-        pending = {d: f.assignments for d, f in fills.items()}
+        pending = {d: {"columns": f.assignments, "where": f.where} for d, f in fills.items()}
         numbers: dict[str, str] = {}
         for d, f in fills.items():
             n = f.assignments.get("document_number") or (f.read.get("number") or (None,))[0]
@@ -106,6 +106,9 @@ def run(db: Path, *, apply: bool, ids: list[str] | None, out=print) -> dict:
     for name in R.FIELDS:
         out(f"{name:<12}{read[name]:>8}{wrote[name]:>12}{kept[name]:>8}{not_read[name]:>10}")
     out(f"revision links {'changed' if apply else 'that would change'}: {links}")
+    shielded = [f for f in fills.values() if f.protected]
+    given = [f for f in shielded if set(f.assignments) & S.OWN_COLUMNS]
+    out(f"contracts and possible rule books: {len(shielded)}; given a number, revision, title or discipline: {len(given)}")
     waiting = [d for d in chosen if d in awaiting and d in fills]
     got = [d for d in waiting if all(_has(fills[d], conn, k) for k in KEY_FIELDS)]
     missed = [d for d in waiting if d not in set(got)]
@@ -120,7 +123,7 @@ def run(db: Path, *, apply: bool, ids: list[str] | None, out=print) -> dict:
         out(f"    {d}  {why}")
     for line in failed:
         out(f"  failed: {line}")
-    return {"read": dict(read), "written": dict(wrote), "kept": dict(kept), "not_read": dict(not_read), "links": links,
+    return {"protected": len(shielded), "protected_given": len(given), "read": dict(read), "written": dict(wrote), "kept": dict(kept), "not_read": dict(not_read), "links": links,
             "awaiting": len(waiting), "awaiting_got": len(got), "awaiting_each": each, "awaiting_missed": missed, "failed": failed}
 
 
@@ -138,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="read and report, write nothing (the database is opened read only)")
     mode.add_argument("--apply", action="store_true", help="fill empty fields and link revisions through the app's modules")
-    ap.add_argument("--ids", help="only these document ids, comma separated")
+    ap.add_argument("--ids", help="only these document ids, comma separated; with --apply, the revision links of EVERY document "
+                                  "carrying one of their numbers are settled too")
     ap.add_argument("--groups", help="the client's document groups file (default: the data folder's)")
     ap.add_argument("--live", action="store_true", help="the database is the live one: back it up and verify first (live_guard)")
     ap.add_argument("--reason", default="", help="why a live database is written (required with --live)")

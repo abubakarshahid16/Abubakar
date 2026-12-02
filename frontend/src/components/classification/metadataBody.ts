@@ -41,6 +41,8 @@ export function confirmBody(record: DocumentClassification | null | undefined, e
     subject_ids: (record?.subjects ?? []).map((s) => s.id),
     document_role: edits.role === "" ? null : edits.role,
     equipment_tags: edits.tags.split(",").map((t) => t.trim()).filter(Boolean),
+    // the recorded revision link, unchanged: the form has no field for it, and a PUT without it would CLEAR it (review A of #2094)
+    superseded_by: record?.superseded_by ?? null,
   };
   for (const [field] of TEXT_FIELDS) body[field] = edits.text[field]?.trim() ? edits.text[field].trim() : null;
   return body;

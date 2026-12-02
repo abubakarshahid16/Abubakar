@@ -14,6 +14,8 @@ export interface RegisterFlag {
   state: "not_read" | "not_yet";
   words: string;
   why: string;
+  /** A value seen but not taken (a number quoted on the first page outside its Document No. line). */
+  seen?: string | null;
 }
 
 export interface RegisterRow {

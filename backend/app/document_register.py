@@ -66,11 +66,27 @@ CORRESPONDENCE_NUMBER = re.compile(
 #: "Rev 04", "Rev.04", "REV: B", "Revision 2", "Rev No. 3", "_Rev04". A value that is a word ("Rev No", "Revision History") is no
 #: revision: the value is one or two letters with up to three digits after, or one to three digits, standing alone, on the label's
 #: own line (a table's "REV" header over a column of numbers is not one revision).
+#: The value has a REAL revision shape (review A of #2094: "Rev up to date" is no revision UP, "Revision: ID 4" no ID, "Rev Ex" no
+#: EX): one to three digits, ONE capital letter, or one or two capital letters with one to three digits (C01, AB2). The label is read
+#: in any case; the value's letters must be capitals.
 REVISION = re.compile(
-    r"(?<![A-Za-z0-9])rev(?:ision)?(?:[ \t._:#-]*(?:no\b\.?|number\b))?[ \t._:#-]*([A-Za-z]{1,2}\d{0,3}|\d{1,3})(?![A-Za-z0-9])",
-    re.IGNORECASE,
+    r"(?<![A-Za-z0-9])(?i:rev(?:ision)?)(?:[ \t._:#-]*(?i:no\b\.?|number\b))?[ \t._:#-]*(\d{1,3}|[A-Z]{1,2}\d{1,3}|[A-Z])(?![A-Za-z0-9])"
 )
-_NOT_A_REVISION = frozenset({"NO", "OF", "BY", "IS", "TO", "AS", "AT", "ON", "IN", "OR", "AN"})
+_NOT_A_REVISION: frozenset[str] = frozenset()
+#: Where a number may come from and still be LINKED as a revision (review A of #2094, M3): the file name, the first page's own
+#: number line, or a person.
+WHERE_FILE_NAME = "file name"
+WHERE_NUMBER_LINE = "first page, the Document No. line"
+WHERE_OUR_REF = "first page, the Our Ref line"
+WHERE_BY_HAND = "set by hand"
+LINKABLE_WHERE = (WHERE_FILE_NAME, WHERE_NUMBER_LINE, WHERE_OUR_REF, WHERE_BY_HAND)
+#: The first page's own number line (`_own_numbers`). "Ref:" alone is not one (a query form's "Ref:" often cites another query).
+_OWN_NUMBER_LINE = re.compile(
+    r"^[ \t]*(?P<label>(?:contractor[ \t]+)?doc(?:ument)?\.?[ \t]*(?:no\b\.?|number)|data[ \t]*sheet[ \t]*no\b\.?"
+    r"|our[ \t]+ref(?:erence)?\b\.?(?:[ \t]*no\b\.?)?|code|(?:tq|cfc|iq)[ \t]*(?:no\b\.?|number))"
+    r"[ \t]*[:.#]?[ \t]*(?P<v>\S+)",
+    re.IGNORECASE | re.MULTILINE,
+)
 _TITLE_LINE = re.compile(r"^[ \t]*(?:document[ \t]+)?title[ \t]*[:\-][ \t]*(?P<v>\S[^\n]*?)[ \t]*$", re.IGNORECASE | re.MULTILINE)
 _DISCIPLINE_LINE = re.compile(r"^[ \t]*discipline[ \t]*[:\-][ \t]*(?P<v>\S[^\n]*?)[ \t]*$", re.IGNORECASE | re.MULTILINE)
 _ORIGINATOR_LINE = re.compile(
@@ -234,6 +250,9 @@ class Reading:
     value: str | None
     where: str | None = None
     why: str | None = None
+    #: A value SEEN but not taken (a number quoted on the first page outside its Document No. line): shown, never stored as the
+    #: field, never linked.
+    seen: str | None = None
 
     @property
     def read(self) -> bool:
@@ -242,7 +261,10 @@ class Reading:
     def as_evidence(self) -> dict:
         if self.read:
             return {"read": True, "where": self.where, "reader": READER_VERSION}
-        return {"read": False, "why": self.why or NOT_READ, "reader": READER_VERSION}
+        out = {"read": False, "why": self.why or NOT_READ, "reader": READER_VERSION}
+        if self.seen:
+            out["seen"] = self.seen
+        return out
 
 
 @dataclass(frozen=True)
@@ -279,31 +301,45 @@ def _one(values: list[str], key=lambda v: v.upper()) -> tuple[str | None, bool]:
     return distinct[0], True
 
 
-def read_number(filename: str, first: str) -> Reading:
-    stem = _stem(filename)
-    for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER):
-        m = shape.search(stem)
-        if m:
-            return Reading(m.group(1).upper(), "file name")
-    page = [m.group(1).upper() for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER) for m in shape.finditer(first)]
-    value, seen = _one(page)
-    if value:
-        return Reading(value, "first page")
-    if seen:
-        return Reading(None, why="the first page shows more than one document number")
-    from .classification import _DOC_NUMBER
-
-    labelled = []
-    for m in _DOC_NUMBER.finditer(first):
-        v = _clean(m.group("value"))
+def _own_numbers(first: str) -> list[tuple[str, str]]:
+    """(value, where) of every number on the first page's OWN number lines: "Document No.", "Doc. No.", "Data sheet No.", a
+    letter's "Our Ref", a query form's "Code:" or "TQ No.:" field. A value carries a digit and a separator."""
+    out = []
+    for m in _OWN_NUMBER_LINE.finditer(first):
+        v = _clean(m.group("v"))
         if v and re.search(r"\d", v) and re.search(r"[-/]", v):
-            labelled.append(v)
-    value, seen = _one(labelled)
-    if value:
-        return Reading(value, "first page, the Document No. line")
-    if seen:
-        return Reading(None, why="the first page shows more than one document number")
-    return Reading(None, why="no document number of a known shape in the file name or on the first page")
+            label = m.group("label").lower()
+            where = WHERE_OUR_REF if label.startswith("our") else WHERE_NUMBER_LINE
+            out.append((v.upper() if EPC_NUMBER.fullmatch(v) or CORRESPONDENCE_NUMBER.fullmatch(v) else v, where))
+    return out
+
+
+def read_number(filename: str, first: str) -> Reading:
+    """The document's OWN number: from the file name, or from the first page's own number line (`_own_numbers`). A number of a
+    known shape quoted elsewhere on the first page (a calculation citing a datasheet) is SEEN, never taken: it would link the
+    wrong document as a revision (review A of #2094, M3). Two different numbers in the file name are settled only by the first
+    page's own number line; else none is taken."""
+    stem = _stem(filename)
+    in_name = list(dict.fromkeys(m.group(1).upper() for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER) for m in shape.finditer(stem)))
+    own = _own_numbers(first)
+    if len(in_name) == 1:
+        return Reading(in_name[0], WHERE_FILE_NAME)
+    if len(in_name) > 1:
+        agreed = [n for n in in_name if any(number_key(n) == number_key(v) for v, _w in own)]
+        if len(agreed) == 1:
+            return Reading(agreed[0], WHERE_FILE_NAME)
+        return Reading(None, why="the file name holds more than one document number and the first page does not say which is its own")
+    values = list(dict.fromkeys(v for v, _w in own))
+    keys = {number_key(v) for v in values}
+    if len(keys) == 1:
+        return Reading(values[0], next(w for v, w in own if v == values[0]))
+    if len(keys) > 1:
+        return Reading(None, why="the first page's number lines show more than one document number")
+    loose = list(dict.fromkeys(m.group(1).upper() for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER) for m in shape.finditer(first)))
+    if loose:
+        return Reading(None, why="a number is quoted on the first page but not on its Document No. line: it may be another "
+                                 "document's, so it is not taken as this one's", seen=", ".join(loose[:3]))
+    return Reading(None, why="no document number of a known shape in the file name or on the first page's number line")
 
 
 def _revisions(text: str, *, line_start: bool | None = None) -> list[str]:

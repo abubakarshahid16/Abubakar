@@ -24,6 +24,7 @@ from app.main import app
 NOW = "2026-12-02T00:00:00Z"
 EPC = "999999X-1234-DW-0001-0001-001"
 EPC2 = "999998Y-1234-PR-0002-0003-004"
+SUB = "CONTRACTOR_SUBMITTAL"
 CFC = "10000-ABCDE-XYZ-CFC-00001"
 TQ = "10000-ABCDE-XYZ-TQ-00002"
 GROUPS = {
@@ -105,7 +106,7 @@ def test_the_correspondence_number_shape_is_read_with_its_kind(name, kind):
 def test_numbers_and_revisions_on_the_first_page_are_read_and_say_so():
     page = f"COMPANY\nDocument title: Delta method note for flushing\nDoc No: {EPC2}\nRev. B\nDate: 2025-04-03\nStatus: IFA\n"
     got = R.read("scan0001.pdf", page)
-    assert got.value("number") == EPC2 and got.fields["number"].where == "first page"
+    assert got.value("number") == EPC2 and got.fields["number"].where == R.WHERE_NUMBER_LINE
     assert got.value("revision") == "B" and got.fields["revision"].where == "first page, the Revision line"
     assert got.value("title") == "Delta method note for flushing"
     assert got.value("date") == "2025-04-03"
@@ -215,11 +216,10 @@ def test_the_reader_never_overwrites_a_value_held_or_set_by_a_person():
 
 def test_revisions_are_linked_latest_current_and_an_unorderable_code_never_linked():
     for i, rev in (("a", "02"), ("b", "03"), ("c", "04")):
-        _doc(i, f"{EPC} Rev {rev}.pdf")
-    _doc("x", f"{EPC}.pdf")
+        _doc(i, f"{EPC} Rev {rev}.pdf", role=SUB)
+    _doc("x", f"{EPC}.pdf", role=SUB)
     with connect() as c:
-        c.execute("INSERT INTO document_classification (document_id, document_number, revision, suggested_by)"
-                  " VALUES ('x', ?, 'IFR', 'none')", (EPC,))
+        c.execute("UPDATE document_classification SET document_number = ?, revision = 'IFR' WHERE document_id = 'x'", (EPC,))
     for i in ("a", "b", "c", "x"):
         S.fill(connect(), i)
     assert (_cls("a")["superseded_by"], _cls("b")["superseded_by"], _cls("c")["superseded_by"]) == ("b", "c", None)
@@ -243,11 +243,11 @@ def test_a_company_standards_own_fields_are_left_to_the_standards_library():
 def test_a_link_set_by_a_person_or_a_standard_is_never_changed():
     _doc("s1", f"{EPC2} Rev 1.pdf", role="COMPANY_STANDARD")
     _doc("s2", f"{EPC2} Rev 2.pdf", role="COMPANY_STANDARD")
-    _doc("p1", f"{EPC} Rev 1.pdf")
-    _doc("p2", f"{EPC} Rev 2.pdf")
+    _doc("p1", f"{EPC} Rev 1.pdf", role=SUB)
+    _doc("p2", f"{EPC} Rev 2.pdf", role=SUB)
     _doc("p3", "other.pdf")
     with connect() as c:
-        c.execute("INSERT INTO document_classification (document_id, superseded_by, suggested_by) VALUES ('p1', 'p3', 'none')")
+        c.execute("UPDATE document_classification SET superseded_by = 'p3' WHERE document_id = 'p1'")
     for i in ("s1", "s2", "p1", "p2"):
         S.fill(connect(), i)
     assert _cls("s1")["superseded_by"] is None  # a standard's editions are the standards screen's
@@ -256,8 +256,8 @@ def test_a_link_set_by_a_person_or_a_standard_is_never_changed():
 
 def test_an_engineer_correction_keeps_who_when_and_the_old_value_and_relinks():
     _user("ed", "admin", "capability")
-    _doc("a", f"{EPC} Rev 02.pdf")
-    _doc("b", f"{EPC} Rev 03.pdf")
+    _doc("a", f"{EPC} Rev 02.pdf", role=SUB)
+    _doc("b", f"{EPC} Rev 03.pdf", role=SUB)
     S.fill(connect(), "a")
     S.fill(connect(), "b")
     assert _cls("a")["superseded_by"] == "b"
@@ -342,7 +342,7 @@ def test_buttons_are_the_plain_words_and_the_counts_are_over_what_the_person_may
     assert by["all"] == 4 and by["contract"] == 1 and by["standard"] == 1 and by["drawing"] == 1 and by["correspondence"] == 1
     assert "LicensorFinalBEP" not in json.dumps(page)
     assert {r["document_id"] for r in page["rows"]} == {"c1", "s1", "d1", "q1"}
-    assert page["boundary"] == "Counts cover the documents you can open."
+    assert page["boundary"] == "Counts cover the library documents you can open."
 
 
 def test_sort_filter_and_page_happen_on_the_server(world):
@@ -405,6 +405,7 @@ def test_the_dry_run_writes_nothing_and_reports_the_awaiting_papers(tmp_path, ca
     _doc("a", f"{EPC} Rev 02 Alpha layout.pdf")
     _doc("b", f"{EPC} Rev 03.pdf")
     _doc("z", "scan0001.pdf")
+    _doc("k", f"{EPC2} Rev 01 Alpha layout.pdf", role="CONTRACT_DOCUMENT")
     db.reset_connection()
     path = Path(settings.db_path)
     before = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -412,7 +413,8 @@ def test_the_dry_run_writes_nothing_and_reports_the_awaiting_papers(tmp_path, ca
     out = mod.run(path, apply=False, ids=None, out=lambda *_: None)
     assert hashlib.sha256(path.read_bytes()).hexdigest() == before
     assert (out["awaiting"], out["awaiting_got"], out["awaiting_missed"]) == (3, 1, ["b", "z"])
-    assert out["links"] == 1  # a -> b would be linked
+    assert out["links"] == 0  # a and b are not of one type (b has none): never linked
+    assert (out["protected"], out["protected_given"]) == (1, 0)  # the contract gets no number, revision, title or discipline
     assert out["written"]["number"] == 2
     assert mod.main(["--db", str(path), "--dry-run", "--groups", str(Path(settings.data_dir) / document_groups.LOCAL_NAME)]) == 0
     printed = capsys.readouterr().out
@@ -422,7 +424,7 @@ def test_the_dry_run_writes_nothing_and_reports_the_awaiting_papers(tmp_path, ca
 
 def test_apply_goes_through_the_app_and_changes_no_document_content(tmp_path):
     _doc("a", f"{EPC} Rev 02 Alpha layout.pdf", "Title: Alpha layout plan\n")
-    _doc("b", f"{EPC} Rev 03.pdf")
+    _doc("b", f"{EPC} Rev 03 Alpha layout.pdf")
     S.set_field("b", "number", f"{EPC}", None)  # a person's value
     db.reset_connection()
     path = Path(settings.db_path)

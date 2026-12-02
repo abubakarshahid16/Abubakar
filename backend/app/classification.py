@@ -1371,6 +1371,10 @@ def set_role(document_id: str, role: str, *, only_if_unset: bool = False) -> boo
         ingest.on_role_changed(document_id)
         # WP008: the parts of a merged PDF take its role
         merged_split.pass_role(document_id)
+        # the register: a contract's or a standard's review fields are not the register reader's; its links are settled
+        from . import document_register_store
+
+        document_register_store.on_role_changed(document_id)
     return changed
 
 
@@ -1473,7 +1477,10 @@ def confirm(document_id: str, *, doc_type: str | None,
     """
     now = _now()
     conn = connect()
+    from . import document_register_store as register_store
+
     with conn:
+        before = conn.execute("SELECT * FROM document_classification WHERE document_id = ?", (document_id,)).fetchone()
         conn.execute(
             "INSERT INTO document_classification (document_id, doc_type,"
             " discipline, discipline_canonical, doc_class, register_id,"
@@ -1539,6 +1546,9 @@ def confirm(document_id: str, *, doc_type: str | None,
                 "INSERT OR IGNORE INTO document_subjects (document_id,"
                 " subject_id, suggested_by, confirmed_by) VALUES (?,?,?,?)",
                 (document_id, subject_id, SOURCE_NONE, confirmed_by))
+        # the register's history: a field this form changed or CLEARED is a person's choice the register reader never undoes
+        register_store.record_person_changes(conn, document_id, dict(before) if before else None, confirmed_by)
+    register_store.after_person_change(document_id, dict(before) if before else None)
     # THE OTHER HOME OF THE SAME CLAIM (rule 8, CLAUDE.md). `set_role` queues
     # extraction the moment a document BECOMES a COMPANY_STANDARD via the bulk
     # role action; this PUT is the other place `document_role` can become
