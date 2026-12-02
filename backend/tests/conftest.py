@@ -177,6 +177,16 @@ def _a_test_cannot_leave_the_process_settings_changed():
 
 
 @pytest.fixture(autouse=True)
+def _every_test_starts_with_an_empty_search_cache():
+    """A search result kept for repeat questions never carries from one test's library into the next."""
+    from app import search
+
+    search.clear_search_cache()
+    yield
+    search.clear_search_cache()
+
+
+@pytest.fixture(autouse=True)
 def _a_test_cannot_leave_a_sign_in_resolver_behind():
     """The identity resolver (`access._resolve_user_id`) is put back after each test.
 

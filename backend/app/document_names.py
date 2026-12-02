@@ -98,6 +98,9 @@ def rename(document_id: str, raw_name, user_id: str | None) -> dict:
             "INSERT INTO document_name_history (document_id, old_name, new_name, renamed_by, renamed_at)"
             " VALUES (?, ?, ?, ?, ?)", (document_id, current, name, user_id, _now()))
         conn.commit()
+        from . import search  # a kept search result still shows the old name
+
+        search.clear_search_cache()
     except BaseException:
         conn.rollback()
         raise
