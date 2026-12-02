@@ -282,3 +282,20 @@ def test_r_company_and_public_standards_are_counted_apart_exactly(library):
         count("how many public standards", library)
         == "1 public standard you may open (held with no role recorded)."
     )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "how many standards in the contract",  # a count INSIDE one paper: what it holds, not the library
+        "how many standards are cited by the review",
+        "how many documents were uploaded on 2 December",
+        "how many documents in december",
+    ],
+)
+def test_r_the_one_shared_narrowing_list_falls_through_here_and_in_the_library_count(question):
+    """`chat_counts` reads the library count's own list (`corpus.narrowed`), so the two can never drift (review of #2093/#2097)."""
+    from app import corpus
+
+    assert corpus.narrowed(question) or corpus.inventory_question(question) is None
+    assert chat_counts.asked(question) is None and corpus.inventory_question(question) is None

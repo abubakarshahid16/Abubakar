@@ -139,7 +139,17 @@ NARROWING = frozenset("""
     this that these those today yesterday tomorrow now currently ever so far open opened closed answered pending
     recent recently latest last newest oldest new old since before after during week weeks month months year years
     company contractor client vendor mine
-""".split())  # noqa: SIM905
+    january february march april june july august september october november december
+    jan feb apr jun jul aug sep sept oct nov dec monday tuesday wednesday thursday friday saturday sunday
+""".split())  # noqa: SIM905  ("may" is left out: it is a verb far more often than the month)
+#: A count INSIDE one thing ("standards in the contract", "documents of this package", "standards cited by the review") is no library
+#: count: it asks what that thing holds (review of #2097).
+_INSIDE = re.compile(
+    r"\b(?:in|of|within|inside|under|from|by|cited\s+(?:in|by)|referenced\s+(?:in|by)|listed\s+in|named\s+in)\s+"
+    r"(?:the|this|that|these|those|our|a|an|each|every|its|their)\s+"
+    r"(?:contracts?|documents?|papers?|datasheets?|drawings?|specifications?|specs?|standards?|reviews?|quer(?:y|ies)|packages?"
+    r"|projects?|submittals?|procedures?|files?)\b"
+)
 #: The phrases in which "company" or "contractor" NAME what is counted (a role), so they narrow nothing.
 _ROLE_PHRASES = re.compile(r"\b(?:company\s+(?:standards?|specifications?|specs?)|contractor\s+(?:submittals?|datasheets?))\b")
 
@@ -150,7 +160,7 @@ def narrowed(question: str) -> bool:
     the question is known (`classify`): alone beside the count it is no library count ("how many standards 610"); with real content
     the question is for the documents and carries the library's count apart, as before ("... for pump P-101A")."""
     text = _ROLE_PHRASES.sub(" ", _normalise(question))
-    return any(w.strip("'-") in NARROWING for w in text.split())
+    return bool(_INSIDE.search(text)) or any(w.strip("'-") in NARROWING for w in text.split())
 
 
 @dataclass(frozen=True)

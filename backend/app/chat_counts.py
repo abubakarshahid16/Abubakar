@@ -98,6 +98,10 @@ def asked(question: str) -> Asked | None:
     text = " ".join(text.split())
     if not _COUNT.search(text):
         return None
+    from . import corpus
+
+    if corpus.narrowed(question):  # the ONE list of narrowing words both library counts read (corpus.NARROWING), never two lists
+        return None
     found = list(
         dict.fromkeys(
             SUBJECTS[" ".join(m.group(1).split())] for m in _SUBJECT.finditer(text)
