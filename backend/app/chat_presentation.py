@@ -113,8 +113,11 @@ def sources(result: dict) -> list[dict]:
         return []
     meta = _roles(sorted({p["document_id"] for p in used}))
     cited = set(result.get("cited") or [])
+    from . import evidence_authority
+
+    kinds = evidence_authority.of_passages(used)  # what each source IS (owner, 2 Dec 2026, corrective action 2)
     out = []
-    for n, p in enumerate(used, start=1):
+    for n, (p, kind) in enumerate(zip(used, kinds, strict=True), start=1):
         m = meta.get(p["document_id"], {})
         out.append({
             "n": n,
@@ -135,6 +138,8 @@ def sources(result: dict) -> list[dict]:
             # Claude lane: the exact words each verified point stood on
             "quotes": [c["quote"] for c in (result.get("claims") or []) if c.get("n") == n],
             "rows": [],
+            "authority": kind,
+            "authority_words": evidence_authority.words(kind),
         })
     return out
 

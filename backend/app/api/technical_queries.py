@@ -1216,7 +1216,7 @@ def generate_query_draft(
         raise _refuse(409, fault)
     unresolved = [result.get("reason")] if result.get("reason") else []
     unresolved += investigated.marks() if investigated else []
-    unresolved += technical_query_auto.reply_marks(result, advice)
+    unresolved += technical_query_auto.reply_marks(result, advice, scope.allowed_document_ids)
     from ..technical_query_source_fit import marks as fit_marks
 
     unresolved += fit_marks(result["answer"], technical_query_auto.seen_sources(result))

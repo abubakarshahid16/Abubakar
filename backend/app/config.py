@@ -465,6 +465,11 @@ class Settings(SettingsExt, BaseSettings):
     aim_u8_enabled: bool = False
     #: Update 13's method part (`aim_review.updates.u13`): the always-on items G2 and G3 read the app's own form and pair data.
     aim_u13_enabled: bool = False
+    #: The contract's order of precedence decides (`aim_review/contract_precedence.py`, owner 2 Dec 2026, corrective action 2):
+    #: a contract comment that says two parts conflict gets the contract's own deciding sentence, or says plainly that the contract
+    #: does not resolve it. Code only, no model, contract papers only. Out of AIM_U13_ENABLED; ON. The way back: false (then only
+    #: with AIM_U13_ENABLED, as before). Env: AIM_CONTRACT_PRECEDENCE_ENABLED.
+    aim_contract_precedence_enabled: bool = True
     #: CRS ROUND 2 (`aim_round2`): the general review of a new revision also gives every comment of the earlier revision's latest
     #: comment sheet a status (closed / still open / not checked) and marks a finding that repeats one. The way back: off, no link,
     #: no step, no sheet; a review is exactly as before. Env: CRS_ROUND2_ENABLED.

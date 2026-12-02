@@ -23,7 +23,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from . import aim_review_gate, aim_round2_sheet
+from . import aim_review_gate, aim_round2_sheet, evidence_authority
 from .crs_completeness import CUT_MARK, team_statement
 from .crs_export import safe_cell_text
 
@@ -254,7 +254,7 @@ def comment_rows(model: dict, part: str = "comments") -> list[list]:
             "Rule says": p.get("rule_says") or None, "We ask": ask or None, "Applies to": applies_text(p.get("applies_to")),
             "Page": page, "Status": model["mark"], "Engineer decision": (p.get("decision") or {}).get("sentence"), "Team note (AI process)": local_team_note(model, team_note(p)), "Lines": lines_cell(lines), "Field": p["field"],
             "Shown label": p["shown_label"], "Comment": comment, "Quote": quote, "Standard": p["standard"], "Clause": p["clause"],
-            "Source": p["source"], "Item": p["item_id"], "Note": note,
+            "Source": evidence_authority.source_cell(p["source"], p.get("authority_words")), "Item": p["item_id"], "Note": note,
         }  # fmt: skip
         out.append([cells[h] for h in COMMENT_HEADERS])
     return out
@@ -287,7 +287,8 @@ def point_rows(model: dict) -> list[list]:
         quote, _ = cut(p["quote"], EXCEL_CELL_LIMIT)
         # no bare method word ("Met", "Not met") where a person reads: the file shows the shown label only (review R1, N2)
         out.append([p["n"], p["item_id"], p["field"], p["page"], p["shown_label"], p["topic"], comment, quote,
-                    "yes" if p["quote_unverified"] else None, p["code_note"], p["standard"], p["clause"], p["source"],
+                    "yes" if p["quote_unverified"] else None, p["code_note"], p["standard"], p["clause"],
+                    evidence_authority.source_cell(p["source"], p.get("authority_words")),
                     p.get("ask") or None, "yes" if p.get("deferred") else None, numbers_text(p.get("numbers")),
                     model["mark"]])  # fmt: skip
     return out
