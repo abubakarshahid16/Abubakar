@@ -175,10 +175,21 @@ def test_on_the_local_model_a_question_on_a_stated_value_that_breaks_the_rule_is
     with budget.using(budget.LOCAL):
         line = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
     assert line["label"] == "Not met" and CN.NOTE in line["code"]
+    # every engine since 2 Dec 2026 (owner: datasheet numbers must be compared by code where the rule has a limit)
+    on_claude = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
+    assert on_claude["label"] == "Not met" and CN.NOTE in on_claude["code"]
+
+
+def test_with_the_way_back_switch_off_claude_reads_no_numbers_itself(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "aim_code_reads_numbers_enabled", False)
     on_claude = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
     assert on_claude["label"] == "Question" and CN.NOTE not in (
         on_claude.get("code") or ""
-    )  # Claude: unchanged until scored
+    )  # as before the switch
+    with budget.using(budget.LOCAL):
+        assert S._decide(ITEM, dict(ANSWER), PAPER, {}, "")["label"] == "Not met"
 
 
 def test_a_value_left_open_or_an_unverified_quote_is_never_compared_by_code():
