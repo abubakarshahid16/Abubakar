@@ -8,11 +8,13 @@ first (a comment takes its most severe point). Each is decided by CODE from the 
   "Must fix"               (a) code's own verdict: shown "Fail, compared by code", not a provisional figure. Basis "Verified by code".
                            (b) the AI's non-compliance finding (label "Not met": the paper states something that breaks a clause)
                            on a HELD rule book, with a code-verified paper quote that states a value (not only the field's label),
-                           the rule's clause, two readers that did not differ, no provisional figure, no mark that the answer may be
-                           in a part not read, and NO number at stake (a number code did not prove is "Check a value"). Basis
-                           "AI judgment, to be checked".
-  "Check a value"          a number is at stake (`number_at_stake`): the judge's numbers, a comparison code ran or tried, a
-                           provisional figure, or a number with a unit in the verified paper quote (the app's unit reader).
+                           the rule's clause, the SECOND READER's recorded agreement (`aim_review.TWO_READERS_AGREE`: a single
+                           reader, a failed or skipped second read, or an older run with no reader mark is never enough), no
+                           provisional figure, no mark that the answer may be in a part not read, and NO number at stake (a number
+                           code did not prove is "Check a value"). Basis "AI judgment, to be checked".
+  "Check a value"          a number is at stake (`number_at_stake`): the judge's numbers holding a digit, a comparison code ran or
+                           tried, a provisional figure, or a number with a unit in the verified paper quote (the app's unit reader;
+                           "in" counts as inches only when no word follows it).
   "Missing information"    the value is left open or blank (the run's own flag or mark), or found on no page (as before).
   "Clarification question" a Question with no number at stake; also an AI finding on a held paper that falls short of (b).
   "Recommendation"         an AI finding (an AI opinion) from engineering knowledge, where no held rule book decides it; its
@@ -49,7 +51,7 @@ SEVERITIES_V1 = (MUST_FIX, CHECK, MISSING, CONFIRM)
 #: THE BASIS of a card, shown beside its class: how the finding is known (decided by code from the point's state).
 BASIS_CODE = "Verified by code"
 BASIS_AI = "AI judgment, to be checked"
-BASIS_QUESTION = "Question to the contractor"
+BASIS_QUESTION = "Question for the contractor"
 BASIS_ADVICE = "Engineering advice, no held rule book"
 BASES = (BASIS_CODE, BASIS_AI, BASIS_QUESTION, BASIS_ADVICE)
 #: A point's source when a HELD rule book is its rule (`aim_review.steps.HELD`).
@@ -147,20 +149,39 @@ def stake_of(numbers, compare_kind, quote: str, code_note) -> bool:
     from . import claims
 
     nums = numbers if isinstance(numbers, dict) else {}
-    if any(str(nums.get(k) or "").strip() for k in ("paper_value", "rule_value")):
-        return True
+    if any(
+        _DIGIT.search(str(nums.get(k) or "")) for k in ("paper_value", "rule_value")
+    ):
+        return True  # a figure, never "N/A", a material name or "not stated"
     if compare_kind or _provisional(_parts(code_note)):
         return True
-    return bool(quote) and bool(claims.extract_measurements(str(quote)))
+    found = claims.extract_measurements(str(quote)) if quote else ()
+    return any(not _word_after_in(m, str(quote)) for m in found)
+
+
+_DIGIT = re.compile(r"\d")
+
+
+def _word_after_in(m, quote: str) -> bool:
+    """A figure the unit reader read as INCHES ("in") that is the preposition: a word follows it ("see Note 3 in Annex B", "page 4
+    in the table"). "2 in", "2 in, ...", "2 in x 3 in" stay inches."""
+    if str(m.raw_unit).strip().casefold() != "in":
+        return False
+    after = re.compile(re.escape(str(m.raw_value)) + r"\s*in\b\s*(?P<next>\S*)")
+    hits = [h.group("next") for h in after.finditer(quote)]
+    return bool(hits) and all(
+        re.match(r"[A-Za-z]", n) and n not in ("x", "X") for n in hits
+    )
 
 
 def class_facts(row: dict, numbers, compare_kind: str) -> dict:
-    """The facts a class rests on, read from the STORED line before a hidden book's clause and numbers are masked
-    (`aim_review_view.line_view`), so every viewer sees the same class: {"number_at_stake", "has_clause"}."""
+    """The facts a class rests on, read from the STORED line before a hidden book's clause, numbers and code note are masked
+    (`aim_review_view.line_view`), so every viewer sees the same class: {"number_at_stake", "has_clause", "missing"}."""
     quote = place_text(row)
     return {
         "number_at_stake": stake_of(numbers, compare_kind, quote, row.get("code_note")),
         "has_clause": bool(str(row.get("clause") or "").strip()),
+        "missing": _missing(row, _parts(row.get("code_note"))),
     }
 
 
@@ -181,11 +202,14 @@ def _ai_must_fix(p: dict, parts: list[str]) -> bool:
     readers_differ = bool(p.get("readers")) or any(
         x.startswith(aim_review.READERS_DIFFER) for x in parts
     )
+    # the second reader's agreement must be RECORDED (a state word every viewer keeps): no mark means one reader only
+    agreed = aim_review.TWO_READERS_AGREE in {x.split(":", 1)[0].strip() for x in parts}
     return (
         p.get("label") == "Not met"
         and p.get("source") == HELD
         and bool(place_text(p))
         and clause
+        and agreed
         and not readers_differ
         and not held_mark
         and not _provisional(parts)
@@ -208,7 +232,7 @@ def point_class(p: dict) -> tuple[str, str]:
     basis = basis_of(p)
     if p.get("shown_label") == FAIL_BY_CODE and not _provisional(parts):
         return MUST_FIX, basis
-    if _missing(p, parts):
+    if p["missing"] if "missing" in p else _missing(p, parts):
         return MISSING, basis
     if number_at_stake(p):
         return CHECK, basis
@@ -406,19 +430,76 @@ def _class_of(first: dict, members: list[dict], v2: bool) -> tuple[str, str | No
 
 #: The word of an obligation, outside quotation marks (a quote of the paper or a book keeps its own words).
 _SHALL = re.compile(r"\b(S|s)hall\b")
-_QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
+#: The typographic quotation marks, by code point: double and single curly, low double, double and single angle, prime marks.
+_LDQ, _RDQ, _LSQ, _RSQ, _LOW = (
+    chr(0x201C),
+    chr(0x201D),
+    chr(0x2018),
+    chr(0x2019),
+    chr(0x201E),
+)
+_LAQ, _RAQ, _LSAQ, _RSAQ, _PRIMES = (
+    chr(0xAB),
+    chr(0xBB),
+    chr(0x2039),
+    chr(0x203A),
+    chr(0x2032) + chr(0x2033),
+)
+#: Every quotation form: its opening mark and the marks that may close it (straight double and single, curly double and single,
+#: low double closed by a curly one, double and single angle).
+_CLOSES = {
+    '"': '"',
+    "'": "'",
+    _LDQ: _RDQ,
+    _LSQ: _RSQ,
+    _LOW: _LDQ + _RDQ,
+    _LAQ: _RAQ,
+    _LSAQ: _RSAQ,
+}
+_STRAY_CLOSERS = _RDQ + _RSQ + _RAQ + _RSAQ
+#: An apostrophe inside a word ("contractor's", the same with a curly one) is no quotation mark.
+_APOSTROPHE = re.compile(r"(?<=[A-Za-z])['" + _RSQ + r"](?=[A-Za-z])")
+#: An inch or foot mark after a figure (2", 3') makes the pairing of quotation marks unreliable.
+_MEASURE_MARK = re.compile(r"\d\s?[\"'" + _PRIMES + "]")
+
+
+def _quoted_spans(text: str) -> list[tuple[int, int]] | None:
+    """The [start, end) of every quoted span, or None when the marks do not pair (then nothing may be rewritten)."""
+    if _MEASURE_MARK.search(text):
+        return None
+    plain = _APOSTROPHE.sub("a", text)  # same length: positions stay
+    spans, i = [], 0
+    while i < len(plain):
+        ch = plain[i]
+        if ch in _STRAY_CLOSERS:
+            return None  # a closing mark with no opening one
+        if ch in _CLOSES:
+            end = next(
+                (j for j in range(i + 1, len(plain)) if plain[j] in _CLOSES[ch]), None
+            )
+            if end is None:
+                return None  # an opening mark that never closes
+            spans.append((i, end + 1))
+            i = end + 1
+            continue
+        i += 1
+    return spans
 
 
 def as_advice(text: str) -> str:
-    """A Recommendation's ask is advice: "shall" outside quotation marks becomes "should" (no held rule book requires it)."""
+    """A Recommendation's ask is advice: "shall" OUTSIDE every quotation becomes "should" (no held rule book requires it). A quote
+    keeps its own words; when the quotation marks do not pair (or an inch or foot mark is present), nothing is rewritten."""
+    text = text or ""
+    spans = _quoted_spans(text)
+    if spans is None:
+        return text
     out, at = [], 0
-    for q in _QUOTED.finditer(text or ""):
+    for start, end in [*spans, (len(text), len(text))]:
         out += [
-            _SHALL.sub(lambda m: m.group(1) + "hould", text[at : q.start()]),
-            q.group(0),
+            _SHALL.sub(lambda m: m.group(1) + "hould", text[at:start]),
+            text[start:end],
         ]
-        at = q.end()
-    out.append(_SHALL.sub(lambda m: m.group(1) + "hould", (text or "")[at:]))
+        at = end
     return "".join(out)
 
 

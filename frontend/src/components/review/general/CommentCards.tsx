@@ -24,7 +24,7 @@ const TONE: Record<Severity, { badge: string; edge: string }> = {
   "Check a value": { badge: "border-pill-review-border bg-pill-review-bg text-pill-review-fg", edge: "border-l-pill-review-border" },
   "Missing information": { badge: "border-pill-cond-border bg-pill-cond-bg text-pill-cond-fg", edge: "border-l-pill-cond-border" },
   "Clarification question": { badge: "border-signal-400 bg-ink-700 text-slateish-100", edge: "border-l-signal-400" },
-  "Recommendation": { badge: "border-ink-500 bg-ink-800 text-slateish-300", edge: "border-l-ink-600" },
+  "Recommendation": { badge: "border-dashed border-ink-500 bg-ink-950 text-slateish-200", edge: "border-l-ink-600" },
   "Please confirm": { badge: "border-ink-500 bg-ink-700 text-slateish-200", edge: "border-l-ink-500" },
 };
 

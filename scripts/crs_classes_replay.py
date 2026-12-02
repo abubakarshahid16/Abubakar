@@ -84,7 +84,9 @@ def main(argv: list[str] | None = None) -> int:
     from app import aim_review_card as C
     from app import aim_review_store as S
 
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    conn = sqlite3.connect(
+        path.as_uri() + "?mode=ro", uri=True
+    )  # a path with spaces or # stays one path
     conn.row_factory = sqlite3.Row
     if not S.has_tables(conn):
         print("no general review in this library")
