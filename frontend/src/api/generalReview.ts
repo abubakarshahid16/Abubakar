@@ -27,6 +27,8 @@ export interface GeneralLine {
   compare_kind?: string;
   /** The comment card (code-decided, from the server; absent on an older answer): how serious, a short title, and the parts of the card. */
   severity?: Severity;
+  /** How the finding is known, shown beside its class ("Verified by code", ...); null or absent on a review signed before it. */
+  basis?: string | null;
   title?: string;
   paper_says?: string;
   rule_says?: string;
@@ -77,7 +79,9 @@ export interface CommentDecision {
   sentence?: string;
 }
 
-export type Severity = "Must fix" | "Check a value" | "Missing information" | "Please confirm";
+/** The classes of a comment, most severe first (decided by code on the server; a review signed before 2 Dec 2026 keeps the first
+ *  three and "Please confirm"). */
+export type Severity = "Must fix" | "Check a value" | "Missing information" | "Clarification question" | "Recommendation" | "Please confirm";
 
 /** One model or code call of the run, as the server recorded it. `usd` null: the cost of this call was not read. */
 export interface GeneralCall {

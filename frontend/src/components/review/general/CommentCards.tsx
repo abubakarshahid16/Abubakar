@@ -14,15 +14,17 @@ import { useEffect, useMemo, useState } from "react";
 
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
 import { dayTimeWords } from "../workspace/landing/dateWords";
-import { Button, LinkButton, ShowMore, Tiles } from "../../kit/Kit";
+import { Button, LinkButton, ShowMore, Small, Tag, Tiles } from "../../kit/Kit";
 
-export const SEVERITIES: Severity[] = ["Must fix", "Check a value", "Missing information", "Please confirm"];
+export const SEVERITIES: Severity[] = ["Must fix", "Check a value", "Missing information", "Clarification question", "Recommendation", "Please confirm"];
 
 /** Text label always shown beside the colour (colour is never the only signal). */
 const TONE: Record<Severity, { badge: string; edge: string }> = {
   "Must fix": { badge: "border-pill-fail-border bg-pill-fail-bg text-pill-fail-fg", edge: "border-l-pill-fail-border" },
   "Check a value": { badge: "border-pill-review-border bg-pill-review-bg text-pill-review-fg", edge: "border-l-pill-review-border" },
   "Missing information": { badge: "border-pill-cond-border bg-pill-cond-bg text-pill-cond-fg", edge: "border-l-pill-cond-border" },
+  "Clarification question": { badge: "border-signal-400 bg-ink-700 text-slateish-100", edge: "border-l-signal-400" },
+  "Recommendation": { badge: "border-ink-500 bg-ink-800 text-slateish-300", edge: "border-l-ink-600" },
   "Please confirm": { badge: "border-ink-500 bg-ink-700 text-slateish-200", edge: "border-l-ink-500" },
 };
 
@@ -128,7 +130,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
   line: GeneralLine; mark: string; onViewPage: (page: number) => void; decision?: CommentDecision | null; onDecide?: DecideFn; signed?: boolean;
 }) {
   const sev = (line.severity ?? "Check a value") as Severity;
-  const tone = TONE[sev];
+  const tone = TONE[sev] ?? TONE["Check a value"];
   const places = line.applies_to ?? [];
   const [allChips, setAllChips] = useState(false);
   const shownPlaces = allChips ? places : places.slice(0, CHIPS_SHOWN);
@@ -141,7 +143,11 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
           <p className="text-xs text-slateish-300">Comment {line.n}{pagesWords(line) || line.field ? ` · ${pagesWords(line) || line.field}` : ""}</p>
           <h3 data-testid="card-title" className="text-base font-semibold text-slateish-100">{line.title}</h3>
         </div>
-        <span data-testid="card-severity" className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${tone.badge}`}>{sev}</span>
+        <span className="flex flex-wrap items-center gap-1.5">
+          {/* how the finding is known, beside its class (null on a review signed before it: nothing is drawn) */}
+          {line.basis && <Tag testId="card-basis">{line.basis}</Tag>}
+          <span data-testid="card-severity" className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${tone.badge}`}>{sev}</span>
+        </span>
       </div>
       {/* the answer first: what we ask, then what the paper says and what the rule says (owner's picture, 28 Nov 2026) */}
       {line.we_ask && <p data-testid="card-ask" className="text-sm font-semibold text-slateish-100"><span>We ask: </span><span className="whitespace-pre-line">{line.we_ask}</span></p>}
@@ -218,15 +224,18 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
   );
 }
 
-/** The four summary tiles. A severity with no count in the answer is left out (null renders as nothing), never 0. */
-export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES }: {
+/** The summary tiles, one per class. A class with no count in the answer (a review signed before the six classes) is left out (null
+ *  renders as nothing), never 0. `boundary`: what was counted, said under the tiles (every count states its boundary). */
+export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES, boundary }: {
   counts: Partial<Record<Severity, number>> | undefined; active: Severity | null; onPick: (s: Severity | null) => void;
   /** The kinds drawn: the Comments tab leaves "Please confirm" out, because the points to confirm have their own tab. */
   kinds?: Severity[];
+  boundary?: string;
 }) {
   if (!counts) return null;
   return (
-    // one even row from the kit's tile grid (H's audit #58, 27 Nov 2026: each box was as wide as its own words)
+    <>
+    {/* one even row from the kit's tile grid (H's audit #58, 27 Nov 2026: each box was as wide as its own words) */}
     <Tiles label="How many comments of each kind of problem" testId="severity-tiles">
       {kinds.filter((s) => counts[s] != null).map((s) => (
         <button key={s} type="button" aria-pressed={active === s} onClick={() => onPick(active === s ? null : s)}
@@ -236,6 +245,8 @@ export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES }: {
         </button>
       ))}
     </Tiles>
+    {boundary && <p data-testid="severity-tiles-boundary"><Small>Counted over the comments of {boundary}.</Small></p>}
+    </>
   );
 }
 
@@ -287,7 +298,7 @@ export function CommentCards({ review, mark, onViewPage, renderPlain, onDecided,
   }
   return (
     <div className="space-y-3">
-      {anyCard && <SeverityTiles counts={review.counts.by_severity} active={severity} onPick={setSeverity} kinds={SEVERITIES.filter((s) => s !== "Please confirm")} />}
+      {anyCard && <SeverityTiles counts={review.counts.by_severity} active={severity} onPick={setSeverity} kinds={SEVERITIES.filter((s) => s !== "Please confirm")} boundary={review.counts.boundary} />}
       {anyCard && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span data-testid="card-filter-count" className="text-slateish-300">{shown.length === review.comments.length && severity == null && page == null ? `All ${shown.length}` : `${shown.length} of ${review.comments.length}`}</span>

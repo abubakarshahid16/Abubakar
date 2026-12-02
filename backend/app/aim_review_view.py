@@ -102,6 +102,14 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
         row.get("code_note")
     )  # read from the STORED note: the same for every viewer
     raw_note = row.get("code_note")
+    # the class facts, from the STORED line before a hidden book is masked: every viewer sees the same class (`aim_review_card`)
+    stake = aim_review_card.stake_of(
+        _numbers(row),
+        _compare_kind(row),
+        aim_review_card.place_text(row),
+        raw_note,
+    )
+    has_clause = bool(str(row.get("clause") or "").strip())
     if hidden:
         comment = str(row.get("comment") or "")
         names = [str(row.get("standard") or "")] + [
@@ -157,6 +165,8 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
         "deferred": bool(row.get("deferred")),
         "numbers": None if hidden else _numbers(row),
         "same_point_as": group,
+        "number_at_stake": stake,
+        "has_clause": has_clause,
     }
 
 

@@ -53,6 +53,8 @@ FIRST_HEADER = "No."
 COMMENT_HEADERS = (
     "No.",
     "Severity",
+    # how the finding is known (`aim_review_card.BASES`): team file only, never the contractor copy (its words may say "AI")
+    "Basis",
     "Title",
     "Paper says",
     "Rule says",
@@ -98,7 +100,7 @@ COLUMN_WIDTHS = {
     "No.": 6, "Lines": 9, "Item": 7, "Note": 14, "Status": 12, "Page": 7, "Field": 28, "Shown label": 20, "Comment": 70,
     "Quote": 45, "Standard": 18, "Clause": 10, "Source": 14, "Topic": 26, "Quote not verified by code": 30, "Code note": 20,
     "Asks": 10, "Value left open": 10, "Numbers": 22,
-    "Severity": 16, "Title": 36, "Paper says": 42, "Rule says": 34, "We ask": 48, "Applies to": 30, "Engineer decision": 34, "Team note (AI process)": 40,
+    "Severity": 16, "Basis": 22, "Title": 36, "Paper says": 42, "Rule says": 34, "We ask": 48, "Applies to": 30, "Engineer decision": 34, "Team note (AI process)": 40,
 }  # fmt: skip
 DEFAULT_WIDTH = 14
 
@@ -175,10 +177,13 @@ def applies_text(places) -> str | None:
     return "\n".join(seen) or None
 
 
+#: One colour per class, in the classes' order (most severe first; `aim_review_card.SEVERITIES`).
 SEVERITY_FILLS = {
     "Must fix": "F8D7D3",
     "Check a value": "FCE8B2",
     "Missing information": "D6E4F8",
+    "Clarification question": "E4DDF4",
+    "Recommendation": "DDEFE3",
     "Please confirm": "E6E6E6",
 }
 
@@ -250,7 +255,7 @@ def comment_rows(model: dict, part: str = "comments") -> list[list]:
         if p.get("rejected_before"):  # the learner's note leads (team file only)
             note = " ".join(x for x in (p["rejected_before"]["note"], note) if x)
         cells = {
-            "No.": p["n"], "Severity": p.get("severity"), "Title": p.get("title"), "Paper says": said or None,
+            "No.": p["n"], "Severity": p.get("severity"), "Basis": p.get("basis"), "Title": p.get("title"), "Paper says": said or None,
             "Rule says": p.get("rule_says") or None, "We ask": ask or None, "Applies to": applies_text(p.get("applies_to")),
             "Page": page, "Status": model["mark"], "Engineer decision": (p.get("decision") or {}).get("sentence"), "Team note (AI process)": local_team_note(model, team_note(p)), "Lines": lines_cell(lines), "Field": p["field"],
             "Shown label": p["shown_label"], "Comment": comment, "Quote": quote, "Standard": p["standard"], "Clause": p["clause"],
@@ -293,17 +298,18 @@ def point_rows(model: dict) -> list[list]:
     return out
 
 
-def severity_words(by_severity) -> str | None:
-    """ "Must fix 4 · Check a value 9 · Missing information 12 · Please confirm 16 (own sheet)"; None when the run has no card counts."""
+def severity_words(by_severity, boundary: str | None = None) -> str | None:
+    """ "Must fix 4 · Check a value 9 · Missing information 12 · Please confirm 16 (own sheet)", then what was counted ("the comments
+    of this paper, this review"); None when the run has no card counts."""
     if not isinstance(by_severity, dict) or not by_severity:
         return None
     parts = [f"{k} {by_severity[k]}" for k in SEVERITY_FILLS if k in by_severity]
-    return (
-        " · ".join(parts).replace(
-            "Please confirm", "Please confirm (own sheet, not sent)"
-        )
-        or None
+    words = " · ".join(parts).replace(
+        "Please confirm", "Please confirm (own sheet, not sent)"
     )
+    if words and boundary:
+        words += f" (counted over the comments of {boundary})"
+    return words or None
 
 
 def signoff_words(signoff) -> str | None:
@@ -365,7 +371,10 @@ def _summary(ws: Worksheet, model: dict) -> None:
         ),
         # piece G: the measured score of this paper's kind; a null prints as an empty cell ("below target" / "not measured yet")
         ("Measured score of this kind", (model.get("measured") or {}).get("sentence")),
-        ("Comments by severity", severity_words(counts.get("by_severity"))),
+        (
+            "Comments by severity",
+            severity_words(counts.get("by_severity"), counts.get("boundary")),
+        ),
         # the planner's measure (19 Nov 2026): count and denominator, never a bare share
         ("Decided by code", (counts.get("decided_by_code") or {}).get("sentence")),
         ("Sign-off", signoff_words(model.get("signoff"))),

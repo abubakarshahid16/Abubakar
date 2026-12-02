@@ -94,6 +94,33 @@ describe("comment cards", () => {
     expect(within(screen.getAllByTestId("general-row")[0]).getByTestId("card-title")).toHaveTextContent("Invented problem 3");
   });
 
+  it("the six classes: a tile each with the count's boundary, a badge and the basis beside it, and a filter per class (2 Dec 2026)", () => {
+    const six = [
+      card(1, { severity: "Must fix", basis: "AI judgment, to be checked" }),
+      card(2, { severity: "Clarification question", basis: "Question to the contractor" }),
+      card(3, { severity: "Recommendation", basis: "Engineering advice, no held rule book" }),
+    ];
+    const by = { "Must fix": 1, "Check a value": 0, "Missing information": 0, "Clarification question": 1, "Recommendation": 1, "Please confirm": 0 };
+    mount(review(six, [], by));
+    const tiles = screen.getByTestId("severity-tiles");
+    for (const word of ["Must fix", "Check a value", "Missing information", "Clarification question", "Recommendation"]) {
+      expect(within(tiles).getByRole("button", { name: new RegExp(word) })).toBeInTheDocument();
+    }
+    expect(screen.getByTestId("severity-tiles-boundary")).toHaveTextContent("Counted over the comments of this paper.");
+    const rows = screen.getAllByTestId("general-row");
+    expect(within(rows[1]).getByTestId("card-severity")).toHaveTextContent("Clarification question");
+    expect(within(rows[1]).getByTestId("card-basis")).toHaveTextContent("Question to the contractor");
+    expect(within(rows[2]).getByTestId("card-basis")).toHaveTextContent("Engineering advice, no held rule book");
+    fireEvent.click(within(tiles).getByRole("button", { name: /Recommendation/ }));
+    expect(screen.getAllByTestId("general-row")).toHaveLength(1);
+    expect(screen.getByTestId("card-severity")).toHaveTextContent("Recommendation");
+  });
+
+  it("a card of a review signed before the six classes has no basis tag", () => {
+    mount(review([card(1, { severity: "Check a value", basis: null })]));
+    expect(screen.queryByTestId("card-basis")).toBeNull();
+  });
+
   it("a severity with no count is left out of the tiles, never shown as 0", () => {
     render(<SeverityTiles counts={{ "Must fix": 2 }} active={null} onPick={() => undefined} />);
     expect(screen.getAllByRole("button")).toHaveLength(1);
