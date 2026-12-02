@@ -5,10 +5,17 @@ ONLY WHEN IT IS UNAMBIGUOUS: the item's rule quote states exactly ONE limit with
 and the judge's own quote (verified on its page by code) holds exactly ONE value of the same quantity. Then code builds the
 numbers and the method's one comparison (`steps._numbers`) decides, as it does for numbers a judge gives; a quote with two
 values of that quantity, or a rule with two limits, is left to the judge (code never chooses a pairing). Read with the app's
-one reader (`claims`, `numparse`); no number parser here. Used on the local model only (`steps._compare`), until it is scored
-on Claude. `several_limits` is the same "one limit" question asked of every compare of the general review (`verify`)."""
+one reader (`claims`, `numparse`); no number parser here. Used on every engine since 2 Dec 2026 (owner fault: "datasheet
+reviews: 0 compared by code"; it was the local model only), behind its way-back switch (`reads_more`). `several_limits` is the
+same "one limit" question asked of every compare of the general review (`verify`).
+
+Also here (2 Dec 2026): a rule figure completing a requirement headed by a limit word takes that operator (`requirement_op`: "The
+minimum orifice diameter shall be 3.2 mm"), and a field's value printed right after its quoted label on the page line is read as
+its table cell (`beside_label`). Both read only the verified quotes and the page's own text; nothing comes from the model."""
 
 from __future__ import annotations
+
+import re
 
 NOTE = "numbers read by code from the paper quote and the rule (one value each, the same quantity)"
 _OPS = {
@@ -26,15 +33,64 @@ _OPS = {
 SEVERAL_LIMITS = "the rule's verified words hold more than one limit of this quantity; code does not pass or fail from one of them"
 
 
+def reads_more() -> bool:
+    """The way-back switch of the datasheet comparisons (owner, 2 Dec 2026: "numbers in datasheet tables must be compared by
+    code where the rule has a limit"): code reads the numbers a judge did not hand over on EVERY engine, not only the local
+    model, and a rule figure takes the operator of the requirement it completes (`requirement_op`). Off: as before.
+    Env: AIM_CODE_READS_NUMBERS_ENABLED."""
+    from app.config import settings
+
+    return bool(getattr(settings, "aim_code_reads_numbers_enabled", True))
+
+
+#: The code note of a value code read right after the quoted label (`beside_label`).
+BESIDE = "the value printed right after the quoted label on the page, read by code"
+
+
+def limit_at_stake(it: dict, nums) -> bool:
+    """Is a held rule's number at stake, so code may read a field's value beside its quoted label (`reads_more`): the judge
+    gave numbers, or the rule's verified words state a limit (`limits`)."""
+    if not reads_more() or it.get("source") != "held standard":
+        return False
+    return bool(nums) or bool(limits(str(it.get("rule_quote") or "")))
+
+
+def cell_quote(
+    it: dict, nums, quote: str, page_text: str | None, deferred: bool, notes: list[str]
+) -> str:
+    """The verified quote, or, when a held rule's number is at stake (`limit_at_stake`) and the judge quoted a field's label only,
+    the label with the value printed right after it on its page line (`beside_label`; the note `BESIDE` says so). A quote on
+    no page (`page_text` None) or a value left open: the quote unchanged."""
+    if page_text is None or deferred or not limit_at_stake(it, nums):
+        return quote
+    beside = beside_label(quote, {0: page_text}, (nums or {}).get("paper_value"))
+    if not beside:
+        return quote
+    notes.append(BESIDE)
+    return beside
+
+
 def limits(rule_quote: str) -> list:
-    """Every limit the rule quote states with a comparator before its number ("not less than 3 mm"), read by `claims`."""
+    """Every limit the rule quote states with a comparator before its number ("not less than 3 mm"), read by `claims`; with
+    `reads_more`, also a figure that completes a requirement headed by a limit word ("The minimum X shall be 3 mm")."""
+    from dataclasses import replace
+
     from app import claims
 
-    return [
-        m
-        for m in claims.extract_measurements(rule_quote or "")
-        if _OPS.get(m.comparator or "")
-    ]
+    from .verify import _span
+
+    out = []
+    for m in claims.extract_measurements(rule_quote or ""):
+        if _OPS.get(m.comparator or ""):
+            out.append(m)
+            continue
+        span = (
+            _span(rule_quote, m.raw_value, m.raw_unit or "") if reads_more() else None
+        )
+        op = requirement_op(rule_quote, span[0]) if span else None
+        if op:
+            out.append(replace(m, comparator=op))
+    return out
 
 
 def several_limits(rule_quote: str, rule: dict) -> bool:
@@ -82,20 +138,38 @@ def numbers(rule_quote: str, quote: str) -> dict | None:
         return None
     limit = found[0]
     values = [
-        m
+        (m.raw_value, m.raw_unit)
         for m in claims.extract_measurements(quote or "")
         if m.raw_unit and claims.same_quantity(m.raw_unit, limit.raw_unit)
     ]
+    if not values and reads_more():
+        values = _label_valued(quote, limit.raw_unit)
     if len(values) != 1:
         return None
-    v = values[0]
+    value, unit = values[0]
     return {
-        "paper_value": v.raw_value,
-        "paper_unit": v.raw_unit,
+        "paper_value": value,
+        "paper_unit": unit,
         "operator": _OPS[limit.comparator],
         "rule_value": limit.raw_value,
         "rule_unit": limit.raw_unit,
     }
+
+
+def _label_valued(quote: str, unit: str) -> list[tuple[str, str]]:
+    """The quote's ONE number when it holds exactly one and the field's label gives it a unit of the limit's quantity ("Set
+    pressure (barg) : 12", read by `verify.quoted_value`); else []."""
+    from app import claims, numparse
+
+    from .verify import quoted_value
+
+    nums = [n for n in numparse.find_numbers(quote or "") if n.value is not None]
+    if len(nums) != 1:
+        return []
+    got = quoted_value(nums[0].value, quote)
+    if not got or not got["unit"] or not claims.same_quantity(got["unit"], unit):
+        return []
+    return [(got["value"], got["unit"])]
 
 
 def decided(
@@ -109,12 +183,13 @@ def decided(
     nums=None,
 ) -> tuple | None:
     """(label, code's comparison) when code read the numbers itself and the method's comparison (`compare`, `steps._compare`)
-    reached Pass or Fail on them; None otherwise (the AI's label stands, as before). Local model only, a held rule, a quote."""
+    reached Pass or Fail on them; None otherwise (the AI's label stands, as before). The local model, or every engine with
+    `reads_more`; a held rule, a quote."""
     from .budget import is_local
 
     if (
         nums
-        or not is_local()
+        or not (is_local() or reads_more())
         or it.get("source") != "held standard"
         or not quote
         or deferred
@@ -286,3 +361,83 @@ def _bounded(paper: dict, rule: dict) -> dict:
         f"(at the bound, {got['why']})",
         "paper_op": pop,
     }
+
+
+# ------------------------------------------------------------------ a rule's requirement words and a table cell
+
+#: A REQUIREMENT whose subject is headed by a limit word, the figure being what the subject "shall be": "The minimum orifice
+#: diameter shall be 3.2 mm", "7.1.2.3 The maximum C.A. shall be 3.2 mm" (the clause number may lead). The limit word must open
+#: the sentence's subject and at most three words without a figure stand between "shall be" and the number, so a condition ("for
+#: set pressures below 50 psig, ...") or a second figure is never read this way. "shall be limited to [a] <few words> [of]" is a
+#: maximum ("shall be limited to a rating of 225 kW").
+_HEAD_LIMIT = re.compile(
+    r"^\W*(?:\d+(?:\.\d+)*\s+)?(?:the\s+)?(?P<w>minimum|maximum|min\.|max\.)\s+(?:[^\s;:]+\s+){1,6}?"
+    r"(?:shall|must)\s+be\s+(?:[^\s\d;:]+\s+){0,3}$",
+    re.IGNORECASE,
+)
+_LIMITED_TO = re.compile(
+    r"(?:shall|must)\s+be\s+limited\s+to\s+(?:[^\s\d;:]+\s+){0,4}$", re.IGNORECASE
+)
+_SENTENCE_END = re.compile(r"(?<=[.;!?])\s+(?=[A-Z0-9])")
+
+
+def requirement_op(quote: str, start: int) -> str | None:
+    """The operator of a figure at `start` that is the complement of a requirement whose subject a limit word heads, or of
+    "shall be limited to" (`_HEAD_LIMIT`, `_LIMITED_TO`), read in the figure's own sentence; None otherwise."""
+    sentence = _SENTENCE_END.split(str(quote or "")[:start])[-1]
+    head = _HEAD_LIMIT.search(sentence)
+    if head:
+        return ">=" if head.group("w").lower().startswith("min") else "<="
+    return "<=" if _LIMITED_TO.search(sentence) else None
+
+
+#: A table cell in reading order: after a field's label, only separators (spaces, ":", "=", underscores) then ONE figure and its
+#: unit ("External design temperature :      149      °C"). Anything else between them (a word, another figure) reads nothing.
+_BESIDE = re.compile(
+    r"^[ \t:=_]*(?P<fig>[-+]?\d+(?:[.,]\d+)?)[ \t_]*(?P<unit>[A-Za-z"
+    + chr(0xB0)
+    + chr(0xB5)
+    + r"%][\w/"
+    + chr(0xB0)
+    + r"%]*)"
+)
+
+
+def beside_label(quote: str, pages: dict[int, str], value=None) -> str:
+    """A field's VALUE printed right after its verified label on the same line of the page (a form or table read in visual
+    order), when the judge quoted the label only: the label and the value as one quote, spacing collapsed ("External design
+    temperature : 149 °C"), else "". Only when the quote itself holds no figure with a unit, the quote stands word for word on a
+    page, the first thing after it on that line is one figure with a unit the app's unit code reads, and (when the judge named
+    one) that figure is the judge's value. The quote and the value are both the page's own text: nothing is taken from the model."""
+    from app import claims, numparse
+
+    if not quote or any(m.raw_unit for m in claims.extract_measurements(quote)):
+        return ""
+    for text in pages.values():
+        at = (text or "").find(quote)
+        if at < 0:
+            continue
+        line = text[at + len(quote) :].split("\n", 1)[0]
+        m = _BESIDE.match(line)
+        if not m:
+            return ""
+        figure = f"{m.group('fig')} {m.group('unit')}"
+        if not claims.extract_measurements(figure):
+            return ""
+        wanted = numparse.parse_value(str(value)) if value is not None else None
+        if value is not None and wanted != numparse.parse_value(m.group("fig")):
+            return ""
+        return " ".join(f"{quote} {figure}".split())
+    return ""
+
+
+def with_requirement_op(rule_quote: str, rule: dict | None) -> dict | None:
+    """A RULE figure (`quoted_value`) that has no operator of its own, with the operator of the requirement it completes
+    (`requirement_op`); only a figure with a unit the app's unit code reads, never a bare number. Anything else unchanged."""
+    if not rule or rule.get("op") or not rule.get("unit"):
+        return rule
+    from .verify import _span
+
+    span = _span(rule_quote, rule["value"], rule["unit"])
+    op = requirement_op(rule_quote, span[0]) if span else None
+    return {**rule, "op": op, "op_from": "the requirement's own words"} if op else rule
