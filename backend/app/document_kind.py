@@ -541,6 +541,9 @@ _STUDY_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 def _study_title_names(pages: Sequence[dict], label: str, quote: str | None) -> bool | None:
     """None when no cover title is a study or a report; else whether that title names the equipment."""
+    # Known limit: `_title_cue_hit` returns the FIRST matching line, and its "standard" branch matches
+    # a standard-number line on any cue list, so an earlier standard line can hide a later study title
+    # (then this returns None and the caller keeps the type, as before this check existed). Follow-up.
     hit = _title_cue_hit(_cover_lines(pages), _STUDY_CUES)
     if hit is None or hit[0] not in ("study", "report"):
         return None
