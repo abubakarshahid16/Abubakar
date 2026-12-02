@@ -68,8 +68,8 @@ WHY_WORDS = {
     # a drawing page whose connections were not read (`pid_pages`): what it joins is unknown, never missing
     "connections_not_read": "it holds no drawn lines (a scan or a picture), so what it joins was not read: unknown, never missing",
     "connections_too_dense": "it holds too many drawn lines to read their connections, so what it joins is unknown, never missing",
-    "connections_not_read_yet": "its drawn lines were not read for connections yet (past this review's limit of pages or time), so "
-    "what it joins is unknown, never missing",
+    "connections_not_read_yet": "it was not looked at for connections yet (past this review's limit of pages or time), so what it "
+    "joins is unknown, never missing",
 }
 #: Entries whose page WAS read (its text came back), only its drawing was not: said apart, never counted as a page not read.
 PART_READ = frozenset({"picture_part_not_read", "figure_part_not_read"})

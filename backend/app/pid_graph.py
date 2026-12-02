@@ -13,8 +13,10 @@ never a model) together with those tags, and keeps, per page, a small graph:
           said as a guess;
   links   the line segments chained into one run of line (ends that meet, or an end that lies on another line: a T), and the
           symbols that run touches. Two lines that only CROSS are not joined, unless a junction dot sits on the crossing.
-          A run that is a ruled grid or frame (level and upright lines only, nearly every end on another of its lines: a
-          table, a border) joins nothing.
+          A run that is a ruled grid or frame (level and upright lines only, closed on itself, nearly every end held by a line
+          across it: a table, a border) joins nothing, nor does TABLE RULING: three or more parallel long rules of the same
+          extent, evenly spaced, with text between them (each rule may be a run of its own), and the rules across them.
+          Rounded field boxes laid out as a form (three or more of one size, aligned, each with words inside) are no vessels.
           A dashed line is a signal line, kept apart from the process lines. A line number ("2"-P-0001-A1") is attached to the run
           it is printed on.
 
@@ -38,7 +40,7 @@ from dataclasses import dataclass, field
 
 log = logging.getLogger(__name__)
 
-READ_VERSION = "pid-graph-1"
+READ_VERSION = "pid-graph-2"  # 2: table ruling, form fields, collinear pieces (every older reading is read again)
 LABEL = "read by code from the drawing's lines, AI, to be checked"
 NOT_READ = "not read for connections"
 READ, NO_VECTORS, NOT_PID, TOO_DENSE = (
@@ -96,6 +98,11 @@ MIN_PAGE_CHARS = 20
 MAX_ITEMS = 60_000
 #: A run of only level and upright lines with at least this share of its ends on another of its lines is a grid or a frame.
 FRAME_ENDS = 0.9
+#: Table ruling: at least this many parallel rules of one extent, this long, most gaps within this share of the usual gap, and
+#: at least this share of the gaps holding words.
+MIN_RULES, MIN_RULE_PT, EVEN_GAPS, ROWS_WITH_TEXT = 3, 100.0, 0.2, 0.5
+#: Form fields: at least this many rounded boxes of one size (within this share), aligned on one edge.
+MIN_FIELDS, SAME_SIZE = 3, 0.1
 #: A capsule (a vessel's outline) is elongated, and no straight piece of its ends is longer than this share of its width.
 MIN_VESSEL_ASPECT, MAX_STRAIGHT_END = 1.2, 0.2
 _CELL = 24.0
@@ -465,12 +472,87 @@ def _frames(lines: list, root: list[int], grid: _Grid) -> set[int]:
             for k in ks
         ):
             continue
-        ends = [(k, p) for k in ks for p in lines[k]]
-        held = sum(1 for k, p in ends if any(m != k and root[m] == r and _point_seg(p, *lines[m]) <= TOL
-                                              for m in grid.near((p[0], p[1], p[0], p[1]), TOL)))  # fmt: skip
-        if held >= FRAME_ENDS * len(ends):
+        held, joins = 0, set()
+        for k in ks:
+            for p in lines[k]:
+                across = [m for m in grid.near((p[0], p[1], p[0], p[1]), TOL)
+                          if m != k and root[m] == r and _level(lines[m]) != _level(lines[k]) and _point_seg(p, *lines[m]) <= TOL]  # fmt: skip
+                held += bool(across)
+                joins |= {(min(k, m), max(k, m)) for m in across}
+        # a pipe drawn in many straight pieces holds its ends only by pieces in line with it, and a route never closes on itself
+        if held >= FRAME_ENDS * 2 * len(ks) and len(joins) >= len(ks):
             out.add(r)
     return out
+
+
+def _level(seg) -> bool:
+    return abs(seg[0][1] - seg[1][1]) < 0.5
+
+
+def _ruling(lines: list, words: list) -> set[int]:
+    """The segments that are TABLE RULING (see the module): never part of a connection."""
+    out: set[int] = set()
+    for axis in (
+        0,
+        1,
+    ):  # 0: level rules, stacked in y; 1: upright rules, side by side in x
+        groups: dict[tuple[int, int], list[tuple[float, int]]] = {}
+        for k, (a, b) in enumerate(lines):
+            if _level((a, b)) != (axis == 0) or abs(b[axis] - a[axis]) < MIN_RULE_PT:
+                continue
+            lo, hi = sorted((a[axis], b[axis]))
+            groups.setdefault((round(lo / 3), round(hi / 3)), []).append(
+                (a[1 - axis], k)
+            )
+        for members in groups.values():
+            members.sort()
+            pos = [q for q, _k in members]
+            gaps = [b - a for a, b in itertools.pairwise(pos) if b - a > TOL]
+            if len(members) < MIN_RULES or len(gaps) < MIN_RULES - 1:
+                continue
+            usual = sorted(gaps)[len(gaps) // 2]
+            even = (
+                sum(1 for g in gaps if abs(g - usual) <= EVEN_GAPS * usual)
+                >= 2 * len(gaps) / 3
+            )
+            a, b = lines[members[0][1]]
+            lo, hi = sorted((a[axis], b[axis]))
+            rows = sum(1 for p, q in itertools.pairwise(pos) if q - p > TOL and any(
+                lo <= (w[0] + w[2]) / 2 <= hi if axis == 0 else lo <= (w[1] + w[3]) / 2 <= hi for w in words
+                if p < ((w[1] + w[3]) / 2 if axis == 0 else (w[0] + w[2]) / 2) < q))  # fmt: skip
+            if not even or rows < ROWS_WITH_TEXT * len(gaps):
+                continue
+            out |= {k for _q, k in members}
+            span = (pos[0], pos[-1])
+            for k, (c, d) in enumerate(
+                lines
+            ):  # the rules across them: within the ruling, spanning most of it
+                if _level((c, d)) == (axis == 0):
+                    continue
+                c_lo, c_hi = sorted((c[1 - axis], d[1 - axis]))
+                if lo - TOL <= c[axis] <= hi + TOL and min(c_hi, span[1]) - max(
+                    c_lo, span[0]
+                ) >= 0.8 * (span[1] - span[0]):
+                    out.add(k)
+    return out
+
+
+def _form_fields(shapes: list[Shape], words: list) -> None:
+    """Rounded boxes laid out as a form (MIN_FIELDS or more of one size, aligned on one edge, each with words inside) are no
+    vessels: each becomes a symbol not recognised."""
+    caps = [s for s in shapes if s.shape == CAPSULE]
+    for s in caps:
+        w, h = s.rect[2] - s.rect[0], s.rect[3] - s.rect[1]
+        like = [t for t in caps if abs((t.rect[2] - t.rect[0]) - w) <= SAME_SIZE * w and abs((t.rect[3] - t.rect[1]) - h) <= SAME_SIZE * h
+                and any(abs(t.rect[e] - s.rect[e]) <= TOL for e in range(4))]  # fmt: skip
+        labelled = [
+            t
+            for t in like
+            if any(_inside(_centre(tuple(x[:4])), t.rect) for x in words)
+        ]
+        if len(labelled) >= MIN_FIELDS:
+            for t in labelled:
+                t.shape = UNKNOWN
 
 
 def _touches(seg, box) -> bool:
@@ -553,7 +635,9 @@ def graph_of(raw: dict) -> PageGraph:
         )
         return PageGraph(NO_VECTORS if scan else NOT_PID)
     shapes, segs, dots = _split(paths)
-    tags = drawing_tags.read_words(list(raw.get("words") or []))
+    words = list(raw.get("words") or [])
+    _form_fields(shapes, words)
+    tags = drawing_tags.read_words(words)
     owner = _name_shapes(shapes, [t for t in tags if t.kind != "line"])
     # an untagged box round a tagged symbol (a shared-display square round a bubble) is part of that symbol
     for i, s in enumerate(shapes):
@@ -566,6 +650,8 @@ def graph_of(raw: dict) -> PageGraph:
     keep = [i for i, s in enumerate(shapes) if s.shape != DOT]
     runs = []
     for kind, lines in segs.items():
+        ruled = _ruling(lines, words)
+        lines = [seg for k, seg in enumerate(lines) if k not in ruled]
         root, grid = _runs(lines, dots)
         frames = _frames(lines, root, grid)
         members: dict[int, set[int]] = {}
@@ -625,7 +711,11 @@ def node_name(node: Node) -> str:
 MAX_SUMMARY_SYMBOLS, MAX_SUMMARY_LINKS = 150, 80
 
 
-def summary(graph: PageGraph) -> str:
+#: How a run of line is said in a single-line or loop diagram (no process lines there).
+PLAIN_WORDS = {PROCESS: "line", SIGNAL: "dashed line"}
+
+
+def summary(graph: PageGraph, plain: bool = False) -> str:
     """The page's process-flow summary, made by code, under its label; "" for a page with nothing read."""
     if graph.state != READ:
         return ""
@@ -643,7 +733,8 @@ def summary(graph: PageGraph) -> str:
         linked |= set(link.members)
         said = " - ".join(node_name(by_no[m]) for m in link.members)
         numbers = f", line {', '.join(link.line_numbers)}" if link.line_numbers else ""
-        lines.append(f"- {link.kind}: {said}{numbers}")
+        kind = PLAIN_WORDS.get(link.kind, link.kind) if plain else link.kind
+        lines.append(f"- {kind}: {said}{numbers}")
     more = len(graph.links) - MAX_SUMMARY_LINKS
     if more > 0:
         lines.append(f"- and {more} more connections (not listed here)")

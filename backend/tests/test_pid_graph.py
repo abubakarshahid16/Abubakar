@@ -146,6 +146,63 @@ def circle_table(page):
         _text(page, x0 + h + 6, cy + 3, f"{letters}-{number}")
 
 
+INDEX = [("PT", "101"), ("FIC", "202"), ("LT", "303"), ("TT", "404")]
+
+
+def rows_table(page, *, left_rule=False):
+    """An instrument index ruled with LEVEL rules only (each rule a run of its own), or with a left rule and no right rule: circles
+    in the first column touch the rules above and below them. Not a drawing."""
+    x0, x1, y0, h = 40, 400, 100, 28
+    for r in range(len(INDEX) + 1):
+        page.draw_line((x0, y0 + r * h), (x1, y0 + r * h))
+    if left_rule:
+        page.draw_line((x0, y0), (x0, y0 + len(INDEX) * h))
+    for r, (letters, number) in enumerate(INDEX):
+        cy = y0 + r * h + h / 2
+        page.draw_circle((x0 + h / 2, cy), h / 2)
+        _text(page, x0 + h + 6, cy + 3, f"{letters}-{number}")
+        _text(page, x0 + 160, cy + 3, "invented service")
+
+
+def pill_form(page):
+    """A form of PILL-shaped field boxes (wholly rounded ends) of one size, aligned, each with a tag inside, joined by leader lines.
+    Not vessels; not a drawing."""
+    for i, tag in enumerate(["V-301", "V-302", "V-303"]):
+        x = 60 + i * 160
+        page.draw_rect(pymupdf.Rect(x, 200, x + 80, 224), radius=0.5)
+        _text(page, x + 22, 215, tag)
+        if i:
+            page.draw_line((x - 80, 212), (x, 212))
+    _text(page, 40, 60, "Invented data form: fill in every field below.", 9)
+
+
+def pieces(page):
+    """One pipe from a pump to a valve drawn as 12 collinear pieces (every inner end held by the next piece, in line with it)."""
+    page.draw_circle((100, 300), 20)
+    _text(page, 88, 340, "P-101")
+    for i in range(12):
+        page.draw_line((120 + i * 10, 300), (130 + i * 10, 300))
+    page.draw_polyline([(240, 294), (260, 306), (260, 294), (240, 306)], closePath=True)
+    _text(page, 236, 288, "XV-201")
+
+
+def staircase(page):
+    """One pipe from a pump to a valve routed with twelve bends: every inner end is held by a line across it, but a route never
+    closes on itself, so it is no frame."""
+    page.draw_circle((100, 300), 20)
+    _text(page, 88, 340, "P-101")
+    x, y = 120, 300
+    for _ in range(6):
+        page.draw_line((x, y), (x + 10, y))
+        page.draw_line((x + 10, y), (x + 10, y + 10))
+        x, y = x + 10, y + 10
+    page.draw_line((x, y), (240, y))
+    page.draw_polyline(
+        [(240, y - 6), (260, y + 6), (260, y - 6), (240, y + 6)], closePath=True
+    )
+    _text(page, 236, y - 12, "XV-201")
+
+
 def field_form(page):
     """A form of rounded field boxes holding tags, joined by leader lines: rounded corners, not a vessel's heads. Not a drawing."""
     for i, tag in enumerate(["V-301", "V-302", "TK-303"]):
@@ -261,9 +318,26 @@ def test_a3_a_page_past_the_item_cap_is_too_many_lines_and_nothing_is_converted(
 
 
 @pytest.mark.parametrize(
+    "make", [pieces, staircase], ids=["collinear-pieces", "twelve-bends"]
+)
+def test_a2_a_pipe_drawn_in_many_pieces_or_bends_is_a_connection_not_a_frame(make):
+    graph = _graph(make)
+    assert graph.state == G.READ
+    assert _links(graph) == {(G.PROCESS, frozenset({"P-101", "XV-201"}), ())}
+
+
+@pytest.mark.parametrize(
     "make",
-    [table, circle_table, field_form, text_page],
-    ids=["table", "circles", "fields", "text"],
+    [
+        table,
+        circle_table,
+        field_form,
+        text_page,
+        rows_table,
+        lambda p: rows_table(p, left_rule=True),
+        pill_form,
+    ],
+    ids=["table", "circles", "fields", "text", "level-rules", "left-rule", "pills"],
 )
 def test_a4_a_page_that_is_no_drawing_produces_nothing(make):
     graph = _graph(make)
@@ -531,6 +605,11 @@ def test_a6_the_review_reads_within_its_budget_and_honours_its_cancel(
     paper = _review_paper(aim_db, doc)
     assert LABEL_WORDS in paper.readings[1] and 2 not in paper.readings
     assert _named(paper) == [("page 2", PP.NOT_YET), ("page 3", PP.NOT_YET)]
+    said = U.from_calls([c.as_dict() for c in U.read_calls(paper)])[0]["sentence"]
+    assert said.startswith(
+        "Page 2: its connections were not read (it was not looked at for connections yet (past this review"
+    )
+    assert "drawn lines were not read" not in said
     monkeypatch.setattr(S, "REVIEW_PAGES", 20)
     paper = _review_paper(
         aim_db, doc, cancelled=lambda: True
@@ -631,3 +710,39 @@ def test_a6_the_way_back_switch_turns_it_all_off(aim_db, tmp_path, monkeypatch):
     assert all(LABEL_WORDS not in str(v) for v in paper.readings.values())
     assert S.backfill_one(aim_db) is False
     assert S.current_pages(aim_db, doc) is None  # nothing was read
+
+
+def test_a6_a_single_line_or_loop_diagram_says_line_not_process_line(aim_db, tmp_path):
+    doc = _paper(aim_db, tmp_path, [pid], doc="doc_single_line_9")
+    said = _review_paper(aim_db, doc).readings[1]
+    assert "- line: " in said and "process line" not in said
+    doc = _paper(aim_db, tmp_path, [pid], doc="doc_pid_9")
+    assert (
+        "- process line: " in _review_paper(aim_db, doc).readings[1]
+    )  # a P&ID keeps its process lines
+
+
+def test_a5_a_table_of_an_early_build_without_next_page_never_raises(aim_db, tmp_path):
+    aim_db.execute(
+        "CREATE TABLE pid_graph_reads (document_id TEXT PRIMARY KEY, file_sha256 TEXT NOT NULL, version TEXT NOT NULL, "
+        "state TEXT NOT NULL, read_at TEXT NOT NULL)"
+    )
+    doc = _paper(aim_db, tmp_path, [pid])
+    aim_db.execute(
+        "INSERT INTO pid_graph_reads VALUES (?, ?, 'pid-graph-1', 'read', 'x')",
+        (doc, "x"),
+    )
+    aim_db.commit()
+    assert (
+        S.current_pages(aim_db, doc) is None
+    )  # no such column: no reading, never an error (a review never alters it)
+    assert (
+        LABEL_WORDS in _review_paper(aim_db, doc).readings[1]
+    )  # the review reads in memory
+    assert (
+        S.read_document(aim_db, doc)["state"] == G.READ
+    )  # the store adds the column and reads again
+    assert S.current_pages(aim_db, doc)[1].state == G.READ
+    assert (
+        G.READ_VERSION != "pid-graph-1"
+    )  # every reading of the earlier rules is read again

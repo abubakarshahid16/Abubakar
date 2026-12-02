@@ -55,6 +55,14 @@ def ensure(conn) -> None:
     for statement in _SCHEMA.split(";"):
         if statement.strip():
             conn.execute(statement)
+    # a table made before `next_page` existed (an early build of this store) gets the column; its rows are of an older version
+    # and are read again
+    if "next_page" not in {
+        r[1] for r in conn.execute("PRAGMA table_info(pid_graph_reads)")
+    }:
+        conn.execute(
+            "ALTER TABLE pid_graph_reads ADD COLUMN next_page INTEGER NOT NULL DEFAULT 1"
+        )
 
 
 def read_file(
@@ -136,7 +144,8 @@ def _state(conn, document_id: str):
             (document_id,),
         ).fetchone()  # fmt: skip
     except sqlite3.OperationalError as exc:
-        if "no such table" in str(exc):
+        # no table yet, or a table of an early build without `next_page` (a review never alters it): no reading
+        if "no such table" in str(exc) or "no such column" in str(exc):
             return None
         raise
 
