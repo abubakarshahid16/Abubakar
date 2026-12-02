@@ -42,7 +42,11 @@ CREATE TEMP TABLE duplicate_scan_state (id INTEGER PRIMARY KEY, paused INTEGER N
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--db", required=True, help="a COPY of the library's database (opened read only)")
+    parser.add_argument(
+        "--db",
+        required=True,
+        help="a COPY of the library's database (opened read only)",
+    )
     args = parser.parse_args(argv)
     path = Path(args.db).resolve()
     if not path.is_file():
@@ -53,8 +57,19 @@ def main(argv: list[str] | None = None) -> int:
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     conn.executescript(_TEMP_TABLES)
-    D.ensure = lambda _conn: None  # the tables are this connection's temporary ones: nothing is written to the copy
-    D._cleared = lambda: None  # no search cache here
+    # the tables are this connection's temporary ones (nothing is written to the copy) and there is no search cache here;
+    # both put back afterwards, so a caller in the same process (a test) keeps the module as it was
+    saved = D.ensure, D._cleared
+    D.ensure, D._cleared = (lambda _conn: None), (lambda: None)
+    try:
+        _count(conn, D)
+    finally:
+        D.ensure, D._cleared = saved
+        conn.close()
+    return 0
+
+
+def _count(conn, D) -> None:
     started = time.monotonic()
     marks = ",".join("?" * len(D._answerable()))
     ids = [r[0] for r in conn.execute(f"SELECT id FROM documents WHERE status IN ({marks}) ORDER BY uploaded_at, id",
@@ -70,19 +85,24 @@ def main(argv: list[str] | None = None) -> int:
     pages, keyed = conn.execute(
         "SELECT COALESCE(SUM(pages), 0), COALESCE(SUM(keyed_pages), 0) FROM document_prints"
     ).fetchone()
-    print(f"documents read: {len(ids):,}; pages: {pages:,} ({keyed:,} with enough words to compare)")
+    print(
+        f"documents read: {len(ids):,}; pages: {pages:,} ({keyed:,} with enough words to compare)"
+    )
     counts = D.counts(conn)
     for relation in D.RELATIONS:
         row = counts[relation]
-        print(f"{relation}: " + ", ".join(f"{state} {row[state]:,}" for state in D.STATES if row[state]))
+        print(
+            f"{relation}: "
+            + ", ".join(f"{state} {row[state]:,}" for state in D.STATES if row[state])
+        )
     hiding = conn.execute(
         "SELECT COUNT(DISTINCT document_id) FROM document_links WHERE state IN ('linked', 'confirmed')"
         " AND relation IN ('same_content', 'near_same_content')"
     ).fetchone()[0]
-    print(f"documents that would be left out of a search by a person who may read their kept copy: {hiding:,}")
+    print(
+        f"documents a person who may open the kept copy would no longer see in a search: {hiding:,}"
+    )
     print(f"seconds: {time.monotonic() - started:,.0f}")
-    conn.close()
-    return 0
 
 
 if __name__ == "__main__":

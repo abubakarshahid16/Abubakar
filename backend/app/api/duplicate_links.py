@@ -47,7 +47,9 @@ class DuplicateLink(BaseModel):
     document: LinkSide
     other: LinkSide
     pages_matched: int
-    pages_close: int = Field(description="pages matched as two readings of one page (a different scan)")
+    pages_close: int = Field(
+        description="pages matched as two readings of one page (a different scan)"
+    )
     numbers_differ: bool
     words: str
     found_at: str
@@ -96,7 +98,11 @@ class ScanState(BaseModel):
     to_check_again: int = 0
 
 
-@router.get("/api/admin/duplicates", response_model=DuplicateLinkList, responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
+@router.get(
+    "/api/admin/duplicates",
+    response_model=DuplicateLinkList,
+    responses={**schemas.ERRORS_404, **schemas.ERRORS_422},
+)
 def admin_duplicates(
     request: Request,
     relation: Relation | None = Query(None),
@@ -110,39 +116,69 @@ def admin_duplicates(
     return page_body("links", D.listing(connect(), relation, state), limit, offset)
 
 
-@router.get("/api/admin/duplicates/count", response_model=DuplicateCounts, responses={**schemas.ERRORS_404})
+@router.get(
+    "/api/admin/duplicates/count",
+    response_model=DuplicateCounts,
+    responses={**schemas.ERRORS_404},
+)
 def admin_duplicates_count(_actor: dict | None = Depends(admin_mod.current_admin)):
     """Read only: how many links by kind and state, and how far the check of the library is."""
     conn = connect()
     return {"links": D.counts(conn), "progress": D.progress(conn)}
 
 
-@router.post("/api/admin/duplicates/{link_id}/{action}", response_model=DuplicateDecision,
-             responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
-def admin_duplicate_decide(link_id: int, action: Literal["confirm", "undo"],
-                           actor: dict | None = Depends(admin_mod.current_admin)):
+@router.post(
+    "/api/admin/duplicates/{link_id}/{action}",
+    response_model=DuplicateDecision,
+    responses={**schemas.ERRORS_404, **schemas.ERRORS_422},
+)
+def admin_duplicate_decide(
+    link_id: int,
+    action: Literal["confirm", "undo"],
+    actor: dict | None = Depends(admin_mod.current_admin),
+):
     """Confirm a link (it counts, and the automatic check never changes it) or undo it (it no longer counts, and the
     automatic check never makes it again). Audited; nothing else is touched."""
     try:
         out = D.decide(connect(), link_id, action, (actor or {}).get("id"))
     except D.UnknownLink:
-        raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no link with that id")) from None
+        raise HTTPException(
+            status_code=404,
+            detail=errors.safe_error(errors.NOT_FOUND, "no link with that id"),
+        ) from None
     if out["changed"]:
         admin_mod._audit("duplicate_link_confirmed" if action == "confirm" else "duplicate_link_undone", actor,
                          "document_link", str(link_id))  # fmt: skip
     return out
 
 
-@router.post("/api/admin/duplicates/scan", response_model=ScanState, responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
-def admin_duplicate_scan(body: ScanRequest, actor: dict | None = Depends(admin_mod.current_admin)):
+@router.post(
+    "/api/admin/duplicates/scan",
+    response_model=ScanState,
+    responses={**schemas.ERRORS_404, **schemas.ERRORS_422},
+)
+def admin_duplicate_scan(
+    body: ScanRequest, actor: dict | None = Depends(admin_mod.current_admin)
+):
     """Pause or resume the check of the library, or ask it to compare everything again (over idle time)."""
     conn = connect()
     D.ensure(conn)
     again = 0
     if body.paused is not None and body.paused != D.paused(conn):
         D.set_paused(conn, body.paused, (actor or {}).get("id"))
-        admin_mod._audit("duplicate_scan_paused" if body.paused else "duplicate_scan_resumed", actor, "duplicate_scan", None)
+        admin_mod._audit(
+            "duplicate_scan_paused" if body.paused else "duplicate_scan_resumed",
+            actor,
+            "duplicate_scan",
+            None,
+        )
     if body.check_again:
         again = D.recheck_all(conn)
-        admin_mod._audit("duplicate_scan_check_again", actor, "duplicate_scan", None, detail=f"{again} documents")
+        admin_mod._audit(
+            "duplicate_scan_check_again",
+            actor,
+            "duplicate_scan",
+            None,
+            detail=f"{again} documents",
+        )
     return {"progress": D.progress(conn), "to_check_again": again}

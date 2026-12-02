@@ -55,6 +55,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from . import merged_dedupe
+from .db import schema_once
 
 log = logging.getLogger(__name__)
 
@@ -80,11 +81,22 @@ BACK_OFF_SECONDS = 600.0
 #: The idle line rests this long after each document, so a long backfill never keeps the machine busy.
 STEP_PAUSE_SECONDS = 0.2
 
-SAME, NEAR, PART, REVISION = "same_content", "near_same_content", "part_of", "revision_of"
+SAME, NEAR, PART, REVISION = (
+    "same_content",
+    "near_same_content",
+    "part_of",
+    "revision_of",
+)
 RELATIONS = (SAME, NEAR, PART, REVISION)
 #: The relations that let search leave a copy out: the kept document holds every page of it.
 HIDING = frozenset({SAME, NEAR})
-LINKED, SUGGESTED, CONFIRMED, UNDONE, WITHDRAWN = "linked", "suggested", "confirmed", "undone", "withdrawn"
+LINKED, SUGGESTED, CONFIRMED, UNDONE, WITHDRAWN = (
+    "linked",
+    "suggested",
+    "confirmed",
+    "undone",
+    "withdrawn",
+)
 STATES = (LINKED, SUGGESTED, CONFIRMED, UNDONE, WITHDRAWN)
 ACTIVE = frozenset({LINKED, CONFIRMED})
 AUTOMATIC = "automatic"
@@ -184,7 +196,9 @@ CREATE TABLE IF NOT EXISTS duplicate_scan_state (
 """
 
 
+@schema_once
 def ensure(conn) -> None:
+    """The tables (additive only). Run once while the schema is unchanged (`db.schema_once`): a search never runs DDL."""
     conn.executescript(_SCHEMA)
 
 
@@ -217,11 +231,18 @@ def bands_of(words: set[str]) -> list[int]:
     if _COEF is None:
         _COEF = _coefficients()
     a, b = _COEF
-    x = np.fromiter((zlib.crc32(w.encode("utf-8")) for w in words), dtype=np.uint64, count=len(words))
+    x = np.fromiter(
+        (zlib.crc32(w.encode("utf-8")) for w in words),
+        dtype=np.uint64,
+        count=len(words),
+    )
     mins = ((a[:, None] * x[None, :] + b[:, None]) % np.uint64(_PRIME)).min(axis=1)
     out = []
     for n in range(BANDS):
-        digest = hashlib.blake2b(n.to_bytes(1, "big") + mins[n * ROWS : (n + 1) * ROWS].tobytes(), digest_size=8).digest()
+        digest = hashlib.blake2b(
+            n.to_bytes(1, "big") + mins[n * ROWS : (n + 1) * ROWS].tobytes(),
+            digest_size=8,
+        ).digest()
         out.append(int.from_bytes(digest, "big", signed=True))
     return out
 
@@ -233,7 +254,14 @@ def page_texts(conn, document_id: str) -> list[str]:
         " AND o.page_no = p.page_no WHERE p.document_id = ? ORDER BY p.page_no",
         (document_id,),
     ).fetchall()
-    return [(r["ocr"] if r["ocr"] and len(r["ocr"]) > len(r["text"] or "") else (r["text"] or "")) for r in rows]
+    return [
+        (
+            r["ocr"]
+            if r["ocr"] and len(r["ocr"]) > len(r["text"] or "")
+            else (r["text"] or "")
+        )
+        for r in rows
+    ]
 
 
 def _stamp_sql(alias: str = "d") -> str:
@@ -264,12 +292,20 @@ def make_print(conn, document_id: str) -> dict | None:
         return None
     texts = page_texts(conn, document_id)
     keys = [merged_dedupe.page_key(t) for t in texts]
-    signature = hashlib.blake2b(
-        b"".join((k if k is not None else b"-") for k in keys), digest_size=16
-    ).hexdigest() if keys else None
+    signature = (
+        hashlib.blake2b(
+            b"".join((k if k is not None else b"-") for k in keys), digest_size=16
+        ).hexdigest()
+        if keys
+        else None
+    )
     with conn:
-        conn.execute("DELETE FROM document_page_prints WHERE document_id = ?", (document_id,))
-        conn.execute("DELETE FROM document_page_bands WHERE document_id = ?", (document_id,))
+        conn.execute(
+            "DELETE FROM document_page_prints WHERE document_id = ?", (document_id,)
+        )
+        conn.execute(
+            "DELETE FROM document_page_bands WHERE document_id = ?", (document_id,)
+        )
         for n, (text, key) in enumerate(zip(texts, keys, strict=True), 1):
             words = _words(text)
             conn.execute(
@@ -286,7 +322,15 @@ def make_print(conn, document_id: str) -> dict | None:
             " VALUES (?, ?, ?, ?, ?, ?, ?, NULL) ON CONFLICT(document_id) DO UPDATE SET version = excluded.version,"
             " stamp = excluded.stamp, pages = excluded.pages, keyed_pages = excluded.keyed_pages,"
             " signature = excluded.signature, made_at = excluded.made_at, checked_at = NULL",
-            (document_id, PRINT_VERSION, row["stamp"], len(keys), sum(1 for k in keys if k is not None), signature, _now()),
+            (
+                document_id,
+                PRINT_VERSION,
+                row["stamp"],
+                len(keys),
+                sum(1 for k in keys if k is not None),
+                signature,
+                _now(),
+            ),
         )
     return {"pages": len(keys), "keyed_pages": sum(1 for k in keys if k is not None)}
 
@@ -359,7 +403,9 @@ def close_pages(a_text: str, b_text: str) -> bool:
         return False
     if len(sa & sb) / max(1, len(sa | sb)) < CLOSE_PAGE:
         return False
-    if {w for w in sa if any(c.isdigit() for c in w)} != {w for w in sb if any(c.isdigit() for c in w)}:
+    if {w for w in sa if any(c.isdigit() for c in w)} != {
+        w for w in sb if any(c.isdigit() for c in w)
+    }:
         return False
     return _revision_marks(wa) == _revision_marks(wb)
 
@@ -388,7 +434,11 @@ def _match_pages(conn, a: Side, b: Side) -> tuple[int, int]:
     for _shared, pa, pb in sorted(pairs, key=lambda p: (-p[0], p[1], p[2])):
         if pa in used_a or pb in used_b:
             continue
-        if pa <= len(a.texts) and pb <= len(b.texts) and close_pages(a.texts[pa - 1], b.texts[pb - 1]):
+        if (
+            pa <= len(a.texts)
+            and pb <= len(b.texts)
+            and close_pages(a.texts[pa - 1], b.texts[pb - 1])
+        ):
             used_a.add(pa)
             used_b.add(pb)
             close += 1
@@ -414,12 +464,25 @@ def judge(conn, a: Side, b: Side) -> Found | None:
     ra, rb = _rev_norm(a.revision), _rev_norm(b.revision)
     if na and na == nb and ra and rb and ra != rb:
         order = later(b.revision, a.revision)
-        if order is None:  # code cannot order the two marks: the earlier upload is said first, and the evidence says so
+        if (
+            order is None
+        ):  # code cannot order the two marks: the earlier upload is said first, and the evidence says so
             first, second = (a, b) if a.rank[2:] <= b.rank[2:] else (b, a)
         else:
             first, second = (a, b) if order else (b, a)
         evidence = _evidence(first, second, 0, 0) | {"order_known": order is not None}
-        return Found(first.id, second.id, REVISION, LINKED, METHOD_NUMBER, 0, 0, first.pages, second.pages, evidence)
+        return Found(
+            first.id,
+            second.id,
+            REVISION,
+            LINKED,
+            METHOD_NUMBER,
+            0,
+            0,
+            first.pages,
+            second.pages,
+            evidence,
+        )
     matched, close = _match_pages(conn, a, b)
     if matched == 0:
         return None
@@ -440,7 +503,18 @@ def judge(conn, a: Side, b: Side) -> Found | None:
         return Found(copy.id, kept.id, SAME if same else NEAR, state, METHOD_TEXT, matched, close, copy.pages, kept.pages,
                      evidence)  # fmt: skip
     if matched == small.keyed >= CONTAINED_MIN and big.pages > small.pages:
-        return Found(small.id, big.id, PART, LINKED, METHOD_TEXT, matched, close, small.pages, big.pages, evidence)
+        return Found(
+            small.id,
+            big.id,
+            PART,
+            LINKED,
+            METHOD_TEXT,
+            matched,
+            close,
+            small.pages,
+            big.pages,
+            evidence,
+        )
     return None
 
 
@@ -466,17 +540,24 @@ def _sides(conn, ids: list[str]) -> dict[str, Side]:
         ):
             doc = r["document_id"]
             # the kept one: a library document before an unfiled attachment, then more pages, then the earlier upload
-            rank = (doc in apart, -int(r["pages"] or 0), str(r["uploaded_at"] or ""), doc)
+            rank = (
+                doc in apart,
+                -int(r["pages"] or 0),
+                str(r["uploaded_at"] or ""),
+                doc,
+            )
             out[doc] = Side(doc, int(r["pages"] or 0), [None] * int(r["pages"] or 0), defaultdict(set),
                             str(r["document_number"] or ""), str(r["revision"] or ""), rank)  # fmt: skip
         for r in conn.execute(
-            f"SELECT document_id, page_no, page_key FROM document_page_prints WHERE document_id IN ({marks})", batch
+            f"SELECT document_id, page_no, page_key FROM document_page_prints WHERE document_id IN ({marks})",
+            batch,
         ):
             side = out.get(r["document_id"])
             if side is not None and 1 <= r["page_no"] <= side.pages:
                 side.keys[r["page_no"] - 1] = r["page_key"]
         for r in conn.execute(
-            f"SELECT document_id, page_no, band FROM document_page_bands WHERE document_id IN ({marks})", batch
+            f"SELECT document_id, page_no, band FROM document_page_bands WHERE document_id IN ({marks})",
+            batch,
         ):
             side = out.get(r["document_id"])
             if side is not None:
@@ -542,7 +623,12 @@ def candidates(conn, me: Side) -> list[str]:
                 (*wanted, me.id),
             ):
                 score[r["document_id"]] += r["n"]
-    best = [doc for doc, _n in sorted(score.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_CANDIDATES]]
+    best = [
+        doc
+        for doc, _n in sorted(score.items(), key=lambda kv: (-kv[1], kv[0]))[
+            :MAX_CANDIDATES
+        ]
+    ]
     number = _number_norm(me.number)
     if number:
         for r in conn.execute(
@@ -550,7 +636,10 @@ def candidates(conn, me: Side) -> list[str]:
             " ON p.document_id = c.document_id WHERE c.document_id != ? AND c.document_number IS NOT NULL",
             (me.id,),
         ):
-            if _number_norm(r["document_number"]) == number and r["document_id"] not in best:
+            if (
+                _number_norm(r["document_number"]) == number
+                and r["document_id"] not in best
+            ):
                 best.append(r["document_id"])
     return best
 
@@ -564,7 +653,11 @@ def check(conn, document_id: str) -> list[Found]:
     kin = _kin(conn, document_id)
     others = [doc for doc in candidates(conn, me) if doc not in kin]
     sides = _sides(conn, others)
-    found = [f for f in (judge(conn, me, sides[doc]) for doc in others if doc in sides) if f is not None]
+    found = [
+        f
+        for f in (judge(conn, me, sides[doc]) for doc in others if doc in sides)
+        if f is not None
+    ]
     changed = False
     with conn:
         for f in found:
@@ -576,10 +669,23 @@ def check(conn, document_id: str) -> list[Found]:
             (document_id, document_id, AUTOMATIC, LINKED, SUGGESTED),
         ).fetchall():
             if r["pair_key"] not in kept:
-                conn.execute("UPDATE document_links SET state = ? WHERE id = ?", (WITHDRAWN, r["id"]))
-                _event(conn, r["id"], "no longer found", WITHDRAWN, r["relation"], AUTOMATIC)
+                conn.execute(
+                    "UPDATE document_links SET state = ? WHERE id = ?",
+                    (WITHDRAWN, r["id"]),
+                )
+                _event(
+                    conn,
+                    r["id"],
+                    "no longer found",
+                    WITHDRAWN,
+                    r["relation"],
+                    AUTOMATIC,
+                )
                 changed = True
-        conn.execute("UPDATE document_prints SET checked_at = ? WHERE document_id = ?", (_now(), document_id))
+        conn.execute(
+            "UPDATE document_prints SET checked_at = ? WHERE document_id = ?",
+            (_now(), document_id),
+        )
     if changed:
         _cleared()
     return found
@@ -594,7 +700,9 @@ def _event(conn, link_id: int, action: str, state: str, relation: str, by: str) 
 
 def _record(conn, f: Found) -> bool:
     """Write what the check found. True when a link changed."""
-    row = conn.execute("SELECT * FROM document_links WHERE pair_key = ?", (f.pair_key,)).fetchone()
+    row = conn.execute(
+        "SELECT * FROM document_links WHERE pair_key = ?", (f.pair_key,)
+    ).fetchone()
     values = (f.document_id, f.other_id, f.relation, f.method, f.matched, f.close, f.pages_this, f.pages_other,
               json.dumps(f.evidence, sort_keys=True))  # fmt: skip
     if row is None:
@@ -631,7 +739,9 @@ def _cleared() -> None:
 
 
 def paused(conn) -> bool:
-    row = conn.execute("SELECT paused FROM duplicate_scan_state WHERE id = 1").fetchone()
+    row = conn.execute(
+        "SELECT paused FROM duplicate_scan_state WHERE id = 1"
+    ).fetchone()
     return bool(row and row["paused"])
 
 
@@ -733,7 +843,9 @@ def progress(conn) -> dict:
     """Counts over the whole library (for an administrator), never a name."""
     ensure(conn)
     marks = ",".join("?" * len(_answerable()))
-    held = conn.execute(f"SELECT COUNT(*) FROM documents WHERE status IN ({marks})", _answerable()).fetchone()[0]
+    held = conn.execute(
+        f"SELECT COUNT(*) FROM documents WHERE status IN ({marks})", _answerable()
+    ).fetchone()[0]
     return {
         "documents": held,
         "to_fingerprint": len(_to_print(conn, 1_000_000)),
@@ -755,7 +867,9 @@ def _active_hiding(conn) -> list[tuple[str, str]]:
     return [(r["document_id"], r["other_id"]) for r in rows]
 
 
-def hidden_among(edges: list[tuple[str, str]], allowed: frozenset[str]) -> frozenset[str]:
+def hidden_among(
+    edges: list[tuple[str, str]], allowed: frozenset[str]
+) -> frozenset[str]:
     """The copies to leave out of a search within `allowed`. Links run copy -> kept; a document with no link onward (within
     `allowed`) stays shown. A copy is left out only when a chain of links from it ends on a document that stays shown, so the
     content is always still there for the person. A loop that never ends on a shown document (never made, never trusted
@@ -814,7 +928,11 @@ def words_for(link: dict, me: str, other_name: str) -> str:
     ev = json.loads(link["evidence"] or "{}")
     if not ev.get("order_known", True):
         return f"Another revision of {other_name} (which came first is not known)"
-    return f"Earlier revision of {other_name}" if mine else f"Later revision of {other_name}"
+    return (
+        f"Earlier revision of {other_name}"
+        if mine
+        else f"Later revision of {other_name}"
+    )
 
 
 def notes_for(ids, scope) -> dict[str, list[dict]]:
@@ -844,7 +962,10 @@ def notes_for(ids, scope) -> dict[str, list[dict]]:
     names = shown_by_ids(doc for doc in sorted(ends) if scope.may_read(doc))
     out: dict[str, list[dict]] = defaultdict(list)
     for link in sorted(links, key=lambda link: link["id"]):
-        for me, other in ((link["document_id"], link["other_id"]), (link["other_id"], link["document_id"])):
+        for me, other in (
+            (link["document_id"], link["other_id"]),
+            (link["other_id"], link["document_id"]),
+        ):
             if me in wanted and other in names:
                 out[me].append({"link_id": link["id"], "relation": link["relation"], "document_id": other,
                                 "words": words_for(link, me, names[other])})  # fmt: skip
@@ -857,7 +978,9 @@ def notes_for(ids, scope) -> dict[str, list[dict]]:
 def counts(conn) -> dict:
     ensure(conn)
     by: dict[str, dict[str, int]] = {rel: dict.fromkeys(STATES, 0) for rel in RELATIONS}
-    for r in conn.execute("SELECT relation, state, COUNT(*) AS n FROM document_links GROUP BY relation, state"):
+    for r in conn.execute(
+        "SELECT relation, state, COUNT(*) AS n FROM document_links GROUP BY relation, state"
+    ):
         if r["relation"] in by and r["state"] in by[r["relation"]]:
             by[r["relation"]][r["state"]] = r["n"]
     return by
@@ -882,7 +1005,9 @@ def listing(conn, relation: str | None = None, state: str | None = None) -> list
         + " ORDER BY l.found_at DESC, l.id DESC"
     )
     rows = [dict(r) for r in conn.execute(sql, params)]
-    names = shown_by_ids({r["document_id"] for r in rows} | {r["other_id"] for r in rows})
+    names = shown_by_ids(
+        {r["document_id"] for r in rows} | {r["other_id"] for r in rows}
+    )
     out = []
     for r in rows:
         ev = json.loads(r["evidence"] or "{}")
@@ -918,7 +1043,9 @@ def decide(conn, link_id: int, action: str, user_id: str | None) -> dict:
     ensure(conn)
     state = {"confirm": CONFIRMED, "undo": UNDONE}[action]
     with conn:
-        row = conn.execute("SELECT * FROM document_links WHERE id = ?", (int(link_id),)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM document_links WHERE id = ?", (int(link_id),)
+        ).fetchone()
         if row is None:
             raise UnknownLink(link_id)
         changed = row["state"] != state
@@ -938,4 +1065,6 @@ def recheck_all(conn) -> int:
     Decisions a person made stand. Returns how many documents will be checked again."""
     ensure(conn)
     with conn:
-        return conn.execute("UPDATE document_prints SET checked_at = NULL WHERE checked_at IS NOT NULL").rowcount
+        return conn.execute(
+            "UPDATE document_prints SET checked_at = NULL WHERE checked_at IS NOT NULL"
+        ).rowcount

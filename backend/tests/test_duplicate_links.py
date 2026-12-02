@@ -35,7 +35,20 @@ from app import duplicate_links as D
 from app.access import AccessScope
 from app.config import settings
 
-_SYL = ["vor", "tel", "ban", "kix", "mur", "sol", "dap", "ren", "qua", "fip", "lor", "zen"]
+_SYL = [
+    "vor",
+    "tel",
+    "ban",
+    "kix",
+    "mur",
+    "sol",
+    "dap",
+    "ren",
+    "qua",
+    "fip",
+    "lor",
+    "zen",
+]
 VOCAB = [a + b + c for a in _SYL for b in _SYL for c in _SYL]
 
 
@@ -70,27 +83,51 @@ def lib(tmp_path, monkeypatch):
     conn = db.connect()
     D.ensure(conn)
     with conn:
-        conn.execute("INSERT INTO roles (id, name, description, created_at) VALUES ('r1', 'piping', 'x', 'x')")
+        conn.execute(
+            "INSERT INTO roles (id, name, description, created_at) VALUES ('r1', 'piping', 'x', 'x')"
+        )
     count = {"n": 0}
 
-    def put(doc_id: str, texts: list[str], *, name: str | None = None, number: str | None = None,
-            revision: str | None = None, status: str = "ready") -> str:
+    def put(
+        doc_id: str,
+        texts: list[str],
+        *,
+        name: str | None = None,
+        number: str | None = None,
+        revision: str | None = None,
+        status: str = "ready",
+    ) -> str:
         count["n"] += 1
         with conn:
             conn.execute(
                 "INSERT INTO documents (id, filename, sha256, size_bytes, stored_path, status, uploaded_at, indexed_at,"
                 " page_count) VALUES (?, ?, ?, 1, 'x', ?, ?, ?, ?)",
-                (doc_id, name or f"{doc_id}.pdf", f"sha-{doc_id}", status, f"2026-12-01T00:{count['n']:02d}:00",
-                 f"2026-12-01T01:{count['n']:02d}:00", len(texts)),
+                (
+                    doc_id,
+                    name or f"{doc_id}.pdf",
+                    f"sha-{doc_id}",
+                    status,
+                    f"2026-12-01T00:{count['n']:02d}:00",
+                    f"2026-12-01T01:{count['n']:02d}:00",
+                    len(texts),
+                ),
             )
             for n, t in enumerate(texts, 1):
-                conn.execute("INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?, ?, ?, ?, 0)",
-                             (doc_id, n, t, len(t)))
-            conn.execute("INSERT INTO document_role_access (document_id, role_id, permission, granted_at) VALUES (?, 'r1',"
-                         " 'read', 'x')", (doc_id,))
+                conn.execute(
+                    "INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?, ?, ?, ?, 0)",
+                    (doc_id, n, t, len(t)),
+                )
+            conn.execute(
+                "INSERT INTO document_role_access (document_id, role_id, permission, granted_at) VALUES (?, 'r1',"
+                " 'read', 'x')",
+                (doc_id,),
+            )
             if number or revision:
-                conn.execute("INSERT INTO document_classification (document_id, suggested_by, document_number, revision)"
-                             " VALUES (?, 'test', ?, ?)", (doc_id, number, revision))
+                conn.execute(
+                    "INSERT INTO document_classification (document_id, suggested_by, document_number, revision)"
+                    " VALUES (?, 'test', ?, ?)",
+                    (doc_id, number, revision),
+                )
         return doc_id
 
     yield put
@@ -106,7 +143,10 @@ def run_all() -> None:
 
 
 def links() -> list[dict]:
-    return [dict(r) for r in db.connect().execute("SELECT * FROM document_links ORDER BY id")]
+    return [
+        dict(r)
+        for r in db.connect().execute("SELECT * FROM document_links ORDER BY id")
+    ]
 
 
 def scope(*ids: str) -> AccessScope:
@@ -121,8 +161,18 @@ def test_d1_same_text_in_other_bytes_is_linked(lib):
     lib("again", pages("pump", 5))
     run_all()
     (link,) = links()
-    assert (link["document_id"], link["other_id"], link["relation"], link["state"]) == ("again", "orig", D.SAME, D.LINKED)
-    assert (link["pages_matched"], link["pages_this"], link["pages_other"], link["method"]) == (5, 5, 5, D.METHOD_TEXT)
+    assert (link["document_id"], link["other_id"], link["relation"], link["state"]) == (
+        "again",
+        "orig",
+        D.SAME,
+        D.LINKED,
+    )
+    assert (
+        link["pages_matched"],
+        link["pages_this"],
+        link["pages_other"],
+        link["method"],
+    ) == (5, 5, 5, D.METHOD_TEXT)
     notes = D.notes_for(["again", "orig"], scope("again", "orig"))
     assert notes["again"][0]["words"] == "Same content as orig.pdf (5 of 5 pages match)"
     assert notes["orig"][0]["words"] == "Same content as again.pdf (5 of 5 pages match)"
@@ -133,9 +183,15 @@ def test_d2_one_extra_cover_page_is_a_near_duplicate(lib):
     lib("covered", [page("a cover sheet"), *pages("valve", 5)])
     run_all()
     (link,) = links()
-    assert (link["relation"], link["state"], link["document_id"], link["other_id"]) == (D.NEAR, D.LINKED, "plain", "covered")
+    assert (link["relation"], link["state"], link["document_id"], link["other_id"]) == (
+        D.NEAR,
+        D.LINKED,
+        "plain",
+        "covered",
+    )
     assert D.notes_for(["plain"], scope("plain", "covered"))["plain"][0]["words"] == (
-        "Same content as covered.pdf (5 of 6 pages match)")
+        "Same content as covered.pdf (5 of 6 pages match)"
+    )
 
 
 def test_d3_two_revisions_of_one_number_are_never_duplicates(lib):
@@ -143,13 +199,27 @@ def test_d3_two_revisions_of_one_number_are_never_duplicates(lib):
     rev_b = [*rev_a[:5], page("spec-6 changed")]
     lib("a", rev_a, number="INV-0001-SP-001", revision="A")
     lib("b", rev_b, number="INV-0001-SP-001", revision="B")
-    lib("c", list(rev_b), number="INV 0001 SP 001", revision="C")  # the same text as Rev B, another revision
+    lib(
+        "c", list(rev_b), number="INV 0001 SP 001", revision="C"
+    )  # the same text as Rev B, another revision
     run_all()
-    got = {(link["document_id"], link["other_id"]): link["relation"] for link in links()}
-    assert got == {("a", "b"): D.REVISION, ("a", "c"): D.REVISION, ("b", "c"): D.REVISION}
+    got = {
+        (link["document_id"], link["other_id"]): link["relation"] for link in links()
+    }
+    assert got == {
+        ("a", "b"): D.REVISION,
+        ("a", "c"): D.REVISION,
+        ("b", "c"): D.REVISION,
+    }
     assert D.searchable({"a", "b", "c"}) == {"a", "b", "c"}
-    assert D.notes_for(["a"], scope("a", "b"))["a"][0]["words"] == "Earlier revision of b.pdf"
-    assert D.notes_for(["b"], scope("a", "b"))["b"][0]["words"] == "Later revision of a.pdf"
+    assert (
+        D.notes_for(["a"], scope("a", "b"))["a"][0]["words"]
+        == "Earlier revision of b.pdf"
+    )
+    assert (
+        D.notes_for(["b"], scope("a", "b"))["b"][0]["words"]
+        == "Later revision of a.pdf"
+    )
 
 
 def test_d3_an_unnumbered_edit_of_one_page_is_not_linked(lib):
@@ -176,10 +246,20 @@ def test_d5_a_part_uploaded_alone_is_part_of_its_package_never_a_duplicate(lib):
     lib("alone", pages("datasheet", 3))
     run_all()
     (link,) = links()
-    assert (link["document_id"], link["other_id"], link["relation"]) == ("alone", "package", D.PART)
-    assert D.searchable({"alone", "package"}) == {"alone", "package"}  # containment hides nothing
+    assert (link["document_id"], link["other_id"], link["relation"]) == (
+        "alone",
+        "package",
+        D.PART,
+    )
+    assert D.searchable({"alone", "package"}) == {
+        "alone",
+        "package",
+    }  # containment hides nothing
     notes = D.notes_for(["alone", "package"], scope("alone", "package"))
-    assert notes["alone"][0]["words"] == "Part of package.pdf (its 3 pages with words are inside it)"
+    assert (
+        notes["alone"][0]["words"]
+        == "Part of package.pdf (its 3 pages with words are inside it)"
+    )
     assert notes["package"][0]["words"] == "Holds alone.pdf (3 pages with words)"
 
 
@@ -187,8 +267,10 @@ def test_d5_a_merged_file_and_the_part_it_wrote_get_no_link(lib):
     lib("merged", pages("bundle", 4) + pages("form", 3))
     lib("child", pages("form", 3))
     with db.connect() as conn:
-        conn.execute("INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id)"
-                     " VALUES ('merged', 2, 5, 7, 'outline', 'form', 'written', 'child')")
+        conn.execute(
+            "INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id)"
+            " VALUES ('merged', 2, 5, 7, 'outline', 'form', 'written', 'child')"
+        )
     run_all()
     assert links() == []
 
@@ -199,9 +281,16 @@ def test_d6_a_different_scan_of_the_same_pages_is_linked_and_said(lib):
     lib("rescan", [misread(t) for t in original])
     run_all()
     (link,) = links()
-    assert (link["relation"], link["pages_matched"], link["pages_close"]) == (D.SAME, 4, 4)
-    assert D.notes_for(["rescan"], scope("rescan", "digital"))["rescan"][0]["words"] == (
-        "Same content as digital.pdf (4 of 4 pages match; 4 read as a different scan of the same page)")
+    assert (link["relation"], link["pages_matched"], link["pages_close"]) == (
+        D.SAME,
+        4,
+        4,
+    )
+    assert D.notes_for(["rescan"], scope("rescan", "digital"))["rescan"][0][
+        "words"
+    ] == (
+        "Same content as digital.pdf (4 of 4 pages match; 4 read as a different scan of the same page)"
+    )
 
 
 def test_d6_a_scan_where_a_number_differs_is_not_linked(lib):
@@ -242,10 +331,17 @@ def test_d8_a_copy_is_left_out_of_search_only_when_the_kept_one_is_readable(lib)
 
 
 def test_d8_a_chain_of_copies_always_leaves_one_shown(lib):
-    assert D.hidden_among([("a", "b"), ("b", "c")], frozenset({"a", "b", "c"})) == {"a", "b"}
-    assert D.hidden_among([("a", "b"), ("b", "c")], frozenset({"a", "c"})) == frozenset()
+    assert D.hidden_among([("a", "b"), ("b", "c")], frozenset({"a", "b", "c"})) == {
+        "a",
+        "b",
+    }
+    assert (
+        D.hidden_among([("a", "b"), ("b", "c")], frozenset({"a", "c"})) == frozenset()
+    )
     # a loop is never made, and never trusted either: nothing of it is hidden
-    assert D.hidden_among([("a", "b"), ("b", "a")], frozenset({"a", "b"})) == frozenset()
+    assert (
+        D.hidden_among([("a", "b"), ("b", "a")], frozenset({"a", "b"})) == frozenset()
+    )
 
 
 def test_d8_the_search_narrows_only_when_asked_and_never_widens(lib, monkeypatch):
@@ -254,12 +350,30 @@ def test_d8_the_search_narrows_only_when_asked_and_never_widens(lib, monkeypatch
     run_all()
     seen = []
     monkeypatch.setattr(search, "SEARCH_CACHE_SECONDS", 0)
-    monkeypatch.setattr(search, "_search", lambda *a, **kw: seen.append(kw["allowed_document_ids"]) or {"hits": []})
-    search.search("q", allowed_document_ids=frozenset({"kept", "copy"}), hide_duplicates=True)
-    search.search("q", allowed_document_ids=frozenset({"kept", "copy"}))  # the AI reviewer's own search: unchanged
-    search.search("q", document_id="copy", allowed_document_ids=frozenset({"kept", "copy"}), hide_duplicates=True)
+    monkeypatch.setattr(
+        search,
+        "_search",
+        lambda *a, **kw: seen.append(kw["allowed_document_ids"]) or {"hits": []},
+    )
+    search.search(
+        "q", allowed_document_ids=frozenset({"kept", "copy"}), hide_duplicates=True
+    )
+    search.search(
+        "q", allowed_document_ids=frozenset({"kept", "copy"})
+    )  # the AI reviewer's own search: unchanged
+    search.search(
+        "q",
+        document_id="copy",
+        allowed_document_ids=frozenset({"kept", "copy"}),
+        hide_duplicates=True,
+    )
     search.search("q", allowed_document_ids=frozenset({"copy"}), hide_duplicates=True)
-    assert seen == [frozenset({"kept"}), frozenset({"kept", "copy"}), frozenset({"kept", "copy"}), frozenset({"copy"})]
+    assert seen == [
+        frozenset({"kept"}),
+        frozenset({"kept", "copy"}),
+        frozenset({"kept", "copy"}),
+        frozenset({"copy"}),
+    ]
 
 
 # ------------------------------------------------------------------ D9, D10: undo, nothing deleted
@@ -267,8 +381,16 @@ def test_d8_the_search_narrows_only_when_asked_and_never_widens(lib, monkeypatch
 
 def _counts() -> dict:
     conn = db.connect()
-    return {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-            for t in ("documents", "pages", "chunks", "document_role_access", "document_classification")}
+    return {
+        t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+        for t in (
+            "documents",
+            "pages",
+            "chunks",
+            "document_role_access",
+            "document_classification",
+        )
+    }
 
 
 def test_d9_undo_restores_everything_and_is_never_redone(lib):
@@ -284,10 +406,17 @@ def test_d9_undo_restores_everything_and_is_never_redone(lib):
     assert D.notes_for(["copy", "kept"], scope("kept", "copy")) == {}
     D.recheck_all(db.connect())
     run_all()
-    assert [link["state"] for link in links()] == [D.UNDONE]  # the automatic check never makes it again
+    assert [link["state"] for link in links()] == [
+        D.UNDONE
+    ]  # the automatic check never makes it again
     assert D.decide(db.connect(), link["id"], "confirm", "u1")["state"] == D.CONFIRMED
     assert D.searchable({"kept", "copy"}) == {"kept"}
-    actions = [r["action"] for r in db.connect().execute("SELECT action FROM document_link_events ORDER BY id")]
+    actions = [
+        r["action"]
+        for r in db.connect().execute(
+            "SELECT action FROM document_link_events ORDER BY id"
+        )
+    ]
     assert actions == ["found", "undone", "confirmed"]
     assert _counts() == before
 
@@ -305,17 +434,31 @@ def test_d10_nothing_is_ever_deleted_and_the_history_is_append_only(lib):
     with pytest.raises(sqlite3.DatabaseError, match="append-only"):
         conn.execute("UPDATE document_link_events SET state = 'x'")
     source = Path(D.__file__).read_text(encoding="utf-8")
-    deletes = [line.strip() for line in source.splitlines() if "DELETE FROM" in line and "document_page" not in line]
-    assert all("document_link_events is append-only" in line or "BEFORE DELETE" in line for line in deletes), deletes
+    deletes = [
+        line.strip()
+        for line in source.splitlines()
+        if "DELETE FROM" in line and "document_page" not in line
+    ]
+    assert all(
+        "document_link_events is append-only" in line or "BEFORE DELETE" in line
+        for line in deletes
+    ), deletes
 
 
-def test_d10_a_re_read_document_is_printed_again_and_a_link_no_longer_found_is_withdrawn(lib):
+def test_d10_a_re_read_document_is_printed_again_and_a_link_no_longer_found_is_withdrawn(
+    lib,
+):
     lib("kept", pages("sheet", 3))
     lib("copy", pages("sheet", 3))
     run_all()
     with db.connect() as conn:
-        conn.execute("UPDATE pages SET text = ? WHERE document_id = 'copy' AND page_no = 2", (page("sheet new"),))
-        conn.execute("UPDATE documents SET indexed_at = '2026-12-02T00:00:00' WHERE id = 'copy'")
+        conn.execute(
+            "UPDATE pages SET text = ? WHERE document_id = 'copy' AND page_no = 2",
+            (page("sheet new"),),
+        )
+        conn.execute(
+            "UPDATE documents SET indexed_at = '2026-12-02T00:00:00' WHERE id = 'copy'"
+        )
     run_all()
     (link,) = links()
     assert link["state"] == D.WITHDRAWN
@@ -337,7 +480,12 @@ def test_d11_one_document_per_idle_step_and_paused_by_an_administrator(lib):
     assert D.progress(db.connect())["to_fingerprint"] == 1
     run_all()
     assert D.progress(db.connect()) | {"documents": 2} == {
-        "documents": 2, "to_fingerprint": 0, "to_check": 0, "paused": False, "switched_on": True}
+        "documents": 2,
+        "to_fingerprint": 0,
+        "to_check": 0,
+        "paused": False,
+        "switched_on": True,
+    }
 
 
 def test_d11_real_work_goes_first(lib):
@@ -351,7 +499,9 @@ def test_d11_a_new_upload_is_checked_after_indexing(lib):
     run_all()
     lib("new", pages("held", 3))
     D.on_indexed("new")
-    assert [(link["document_id"], link["relation"]) for link in links()] == [("new", D.SAME)]
+    assert [(link["document_id"], link["relation"]) for link in links()] == [
+        ("new", D.SAME)
+    ]
 
 
 def test_d11_the_way_back_switch_turns_everything_off(lib, monkeypatch):
@@ -378,27 +528,63 @@ def test_d12_the_administrators_routes(lib):
     run_all()
     with nullcontext(TestClient(app)) as client:
         count = client.get("/api/admin/duplicates/count").json()
-        assert count["links"][D.SAME][D.LINKED] == 1 and count["links"][D.REVISION][D.LINKED] == 1
+        assert (
+            count["links"][D.SAME][D.LINKED] == 1
+            and count["links"][D.REVISION][D.LINKED] == 1
+        )
         assert count["progress"]["to_check"] == 0
         listed = client.get("/api/admin/duplicates", params={"relation": D.SAME}).json()
         assert listed["total"] == 1
         row = listed["links"][0]
-        assert row["document"]["name"] == "copy.pdf" and row["other"]["name"] == "kept.pdf"
+        assert (
+            row["document"]["name"] == "copy.pdf" and row["other"]["name"] == "kept.pdf"
+        )
         assert row["words"] == "Same content as kept.pdf (3 of 3 pages match)"
-        assert client.post(f"/api/admin/duplicates/{row['id']}/undo").json()["state"] == D.UNDONE
-        assert client.post(f"/api/admin/duplicates/{row['id']}/confirm").json()["state"] == D.CONFIRMED
+        assert (
+            client.post(f"/api/admin/duplicates/{row['id']}/undo").json()["state"]
+            == D.UNDONE
+        )
+        assert (
+            client.post(f"/api/admin/duplicates/{row['id']}/confirm").json()["state"]
+            == D.CONFIRMED
+        )
         assert client.post("/api/admin/duplicates/999/undo").status_code == 404
-        assert client.post("/api/admin/duplicates/scan", json={"paused": True}).json()["progress"]["paused"] is True
+        assert (
+            client.post("/api/admin/duplicates/scan", json={"paused": True}).json()[
+                "progress"
+            ]["paused"]
+            is True
+        )
         doc = client.get("/api/documents/copy").json()
-        assert doc["linked_documents"] == [{"link_id": row["id"], "relation": D.SAME, "document_id": "kept",
-                                            "words": "Same content as kept.pdf (3 of 3 pages match)"}]
+        assert doc["linked_documents"] == [
+            {
+                "link_id": row["id"],
+                "relation": D.SAME,
+                "document_id": "kept",
+                "words": "Same content as kept.pdf (3 of 3 pages match)",
+            }
+        ]
         listed_docs = {d["id"]: d for d in client.get("/api/documents").json()}
-        assert listed_docs["rev1"]["linked_documents"][0]["words"] == "Earlier revision of rev2.pdf"
-    audit = [r["action"] for r in db.connect().execute("SELECT action FROM audit_events WHERE action LIKE 'duplicate%'")]
-    assert audit == ["duplicate_link_undone", "duplicate_link_confirmed", "duplicate_scan_paused"]
+        assert (
+            listed_docs["rev1"]["linked_documents"][0]["words"]
+            == "Earlier revision of rev2.pdf"
+        )
+    audit = [
+        r["action"]
+        for r in db.connect().execute(
+            "SELECT action FROM audit_events WHERE action LIKE 'duplicate%'"
+        )
+    ]
+    assert audit == [
+        "duplicate_link_undone",
+        "duplicate_link_confirmed",
+        "duplicate_scan_paused",
+    ]
 
 
-def test_d13_the_count_script_reads_a_copy_and_writes_nothing_to_it(lib, tmp_path, capsys):
+def test_d13_the_count_script_reads_a_copy_and_writes_nothing_to_it(
+    lib, tmp_path, capsys
+):
     import hashlib
     import importlib.util
 
@@ -415,6 +601,11 @@ def test_d13_the_count_script_reads_a_copy_and_writes_nothing_to_it(lib, tmp_pat
     assert module.main(["--db", str(path)]) == 0
     out = capsys.readouterr().out
     assert "same_content: linked 1" in out and "part_of: linked 2" in out
-    assert ".pdf" not in out and "sha-" not in out  # counts only, never a name or a file
+    assert (
+        ".pdf" not in out and "sha-" not in out
+    )  # counts only, never a name or a file
     assert hashlib.sha256(path.read_bytes()).hexdigest() == before
-    assert db.connect().execute("SELECT COUNT(*) FROM document_links").fetchone()[0] == 0
+    assert (
+        db.connect().execute("SELECT COUNT(*) FROM document_links").fetchone()[0] == 0
+    )
+    assert D.ensure.__name__ == "ensure" and D._cleared.__name__ == "_cleared"  # the module is put back as it was
