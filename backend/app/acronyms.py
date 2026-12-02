@@ -495,6 +495,8 @@ def expansion_phrases(
         if " " not in phrase.replace("-", " "):
             continue
         key = " ".join(phrase.replace("-", " ").split())
+        if key not in flat:  # cheap first: a regex is built only for the few phrases the question holds (M5: thousands per search)
+            continue
         if re.search(r"(?<![a-z])" + re.escape(key) + r"(?![a-z])", flat):
             out.extend(a for a in sorted(acronyms_) if a not in out)
     return out
