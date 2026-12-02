@@ -85,6 +85,8 @@ export interface PendingRoleGroup {
   role: string;
   kind: string;
   count: number;
+  /** How many ids the offer carries (at most 500); the button sets the role on these only. */
+  sent: number;
   guesses: number;
   parent_id: string | null;
   document_ids: string[];

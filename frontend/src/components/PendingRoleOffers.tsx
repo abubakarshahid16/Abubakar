@@ -60,7 +60,7 @@ export function PendingRoleOffers({ onDone }: { onDone?: () => void }) {
             {offerWords(g)}{" "}
             {offers.can_confirm ? (
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => void confirm(g)}>
-                {`Set role for these ${g.count}`}
+                {g.sent < g.count ? `Set role for the first ${g.sent} of ${g.count}` : `Set role for these ${g.count}`}
               </Button>
             ) : (
               "An administrator can set it."

@@ -68,6 +68,8 @@ class PendingGroup(BaseModel):
     #: The kind the code decided for these papers (the same for every paper of the group).
     kind: str
     count: int
+    #: How many ids are returned (at most MAX_IDS); the click sets the role on these only.
+    sent: int
     #: How many of them are a guess from the opening words or from a title-number disagreement (said, never hidden).
     guesses: int
     parent_id: str | None = None
@@ -98,7 +100,7 @@ def pending_groups(conn, scope: access.AccessScope) -> list[dict]:
     for r in rows:
         doc = r["document_id"]
         role = document_kind.ROLE_FOR_KIND.get(r["kind"] or "")
-        if role is None or not (scope.unrestricted or scope.may_read(doc)):
+        if role is None or not scope.may_read(doc):
             continue
         try:
             held = json.loads(r["evidence"] or "{}")
@@ -106,11 +108,14 @@ def pending_groups(conn, scope: access.AccessScope) -> list[dict]:
             held = {}
         guess = bool(held.get("guess")) if isinstance(held, dict) else False
         parent = r["parent_id"]
+        if parent is not None and not scope.may_read(parent):
+            parent = None  # a merged file the caller may not read is never named; its parts are listed as their own
         key = (parent, role, r["kind"])
         g = groups.setdefault(
             key,
             {
                 "scope": "package" if parent else "loose",
+                "sent": 0,
                 "role": role,
                 "kind": r["kind"],
                 "count": 0,
@@ -123,6 +128,7 @@ def pending_groups(conn, scope: access.AccessScope) -> list[dict]:
         g["guesses"] += int(guess)
         if len(g["document_ids"]) < MAX_IDS:
             g["document_ids"].append(doc)
+            g["sent"] += 1
     return sorted(groups.values(), key=lambda g: (g["scope"] != "package", -g["count"]))
 
 

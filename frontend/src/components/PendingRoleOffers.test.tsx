@@ -13,7 +13,7 @@ vi.mock("../api/documents", () => ({ classification: { setRoleBulk: (...a: unkno
 
 import { PendingRoleOffers } from "./PendingRoleOffers";
 
-const group = { scope: "package", role: "CONTRACT_DOCUMENT", kind: "contract", count: 3, guesses: 1, parent_id: "p", document_ids: ["a", "b", "c"] };
+const group = { scope: "package", role: "CONTRACT_DOCUMENT", kind: "contract", count: 3, sent: 3, guesses: 1, parent_id: "p", document_ids: ["a", "b", "c"] };
 
 beforeEach(() => {
   offers = null;
@@ -41,6 +41,12 @@ describe("PendingRoleOffers", () => {
     await userEvent.click(screen.getByRole("button", { name: "Set role for these 3" }));
     await waitFor(() => expect(setRoleBulk).toHaveBeenCalledWith({ document_ids: ["a", "b", "c"], document_role: "CONTRACT_DOCUMENT" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
+  });
+
+  it("says the real number sent when a group is past the cap", async () => {
+    offers = { can_confirm: true, total: 900, groups: [{ ...group, count: 900, sent: 500 }] };
+    render(<PendingRoleOffers />);
+    expect(await screen.findByRole("button", { name: "Set role for the first 500 of 900" })).toBeInTheDocument();
   });
 
   it("gives a person who is not an administrator the words and no button", async () => {

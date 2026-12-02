@@ -92,3 +92,27 @@ def test_a_paper_the_caller_may_not_read_is_neither_counted_nor_named():
     groups = mod.pending_groups(db.connect(), scope)
     assert [(g["count"], g["document_ids"]) for g in groups] == [(1, ["a1"])]
     assert scope.is_admin is False
+
+
+def test_an_unrestricted_scope_still_leaves_out_what_it_may_not_read_and_the_parent_is_not_named():
+    from app import access
+    from app.api import upload_role_suggestion as mod
+
+    _doc("parent1")
+    _doc("c1", kind="contract", parent="parent1", part=1)
+    _doc("held_out", kind="contract")
+    scope = access.AccessScope(user_id=None, allowed_document_ids=frozenset({"c1"}), unrestricted=True)
+    groups = mod.pending_groups(db.connect(), scope)
+    assert [(g["scope"], g["document_ids"], g["parent_id"]) for g in groups] == [("loose", ["c1"], None)]
+
+
+def test_a_group_past_the_cap_says_how_many_ids_it_returns(monkeypatch):
+    from app import access
+    from app.api import upload_role_suggestion as mod
+
+    monkeypatch.setattr(mod, "MAX_IDS", 2)
+    for n in range(3):
+        _doc(f"x{n}", kind="contract")
+    scope = access.AccessScope(user_id="u", allowed_document_ids=frozenset({"x0", "x1", "x2"}))
+    (g,) = mod.pending_groups(db.connect(), scope)
+    assert (g["count"], g["sent"], len(g["document_ids"])) == (3, 2, 2)
