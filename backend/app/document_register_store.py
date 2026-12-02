@@ -406,9 +406,8 @@ def record_person_changes(conn, document_id: str, before: dict | None, user_id: 
     """INSIDE a caller's transaction (`classification.confirm`, the classification form): one history row per register column the
     person's form changed, cleared included, so the reader never puts back what a person took out. Returns the columns changed.
     GUARDED (review A of #2094): it runs inside a savepoint, and any error rolls back only its own rows and is logged by type, so the
-    administrator's save is never lost because of the register. With the register switched off it records nothing."""
-    if not enabled():
-        return []
+    administrator's save is never lost because of the register. It records ALSO with the register switched off: a value a person
+    cleared while it was off stays cleared when it is switched back on (the reader would otherwise fill it again)."""
     try:
         conn.execute("SAVEPOINT register_history")
         changed = _record_person_changes(conn, document_id, before, user_id)
