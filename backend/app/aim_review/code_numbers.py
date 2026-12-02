@@ -55,6 +55,18 @@ def limit_at_stake(it: dict, nums) -> bool:
     return bool(nums) or bool(limits(str(it.get("rule_quote") or "")))
 
 
+def cell_quote(it: dict, nums, quote: str, page_text: str, notes: list[str]) -> str:
+    """The verified quote, or, when a held rule's number is at stake (`limit_at_stake`) and the judge quoted a field's label only,
+    the label with the value printed right after it on its page line (`beside_label`; the note `BESIDE` says so)."""
+    if not limit_at_stake(it, nums):
+        return quote
+    beside = beside_label(quote, {0: page_text}, (nums or {}).get("paper_value"))
+    if not beside:
+        return quote
+    notes.append(BESIDE)
+    return beside
+
+
 def limits(rule_quote: str) -> list:
     """Every limit the rule quote states with a comparator before its number ("not less than 3 mm"), read by `claims`; with
     `reads_more`, also a figure that completes a requirement headed by a limit word ("The minimum X shall be 3 mm")."""
