@@ -10,6 +10,7 @@ type Kinds = Awaited<ReturnType<typeof classification.kinds>>;
 /** Only a CONFIRMED kind says who decided it: a guessed kind is already said by the chip ("guessed, not confirmed"), and one line says it once. */
 const HOW: Record<string, string> = { confirmed: "an engineer" };
 
+
 export function KindLine({ documentId, pages, isAdmin, aiEquipment }: {
   documentId: string | null; pages: number | null | undefined; isAdmin: boolean | undefined;
   /** The equipment type the AI named for THIS review (its identity step); it wins over the stored suggestion, which can be another type. */
@@ -27,7 +28,9 @@ export function KindLine({ documentId, pages, isAdmin, aiEquipment }: {
   const c = cls && cls.ok ? cls.data : undefined;
   const k = kinds && kinds.ok ? kinds.data : undefined;
   const named = aiEquipment ? String(aiEquipment).replace(/_/g, " ") : null;
-  const equipment = named ?? (c?.equipment_type ? String(c.equipment_type).replace(/_/g, " ") : null);
+  const stored = c?.equipment_type ? String(c.equipment_type).replace(/_/g, " ") : null;
+  // the stored type is shown exactly when a review uses it (the backend's one rule)
+  const equipment = named ?? (stored && c?.equipment_type_used !== false ? stored : null);
   const how = c?.document_kind_state ? HOW[c.document_kind_state] : null;
   // The facts after the chip, joined with a dot only BETWEEN them: a line never starts with " · " (H's R9, 27 Nov 2026)
   const facts = [

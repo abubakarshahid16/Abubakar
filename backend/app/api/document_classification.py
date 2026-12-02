@@ -76,7 +76,9 @@ def get_document_classification(
         # 404: the document exists and the caller may read it, and "not
         # classified yet" is the answer.
         return classification_mod.empty_record(document_id)
-    return {**row, "document_id": document_id}
+    # the header shows the stored equipment type exactly when a review uses it (one rule, read again here)
+    used = classification_mod.equipment_type_used(document_id, row)
+    return {**row, "document_id": document_id, "equipment_type_used": used}
 
 
 @router.put("/api/documents/{document_id}/classification",

@@ -70,6 +70,7 @@ def test_the_list_carries_each_documents_classification_identical_to_the_single_
     assert set(listed) == {"a", "b"}
     for doc_id in ("a", "b"):
         single = client.get(f"/api/documents/{doc_id}/classification").json()
+        single["equipment_type_used"] = None  # judged on the single route only (it needs the pages); a list row says null
         assert listed[doc_id]["classification"] == single
     assert listed["a"]["classification"]["doc_type"] == "Datasheet"
     assert [s["name"] for s in listed["a"]["classification"]["subjects"]] == ["pump"]

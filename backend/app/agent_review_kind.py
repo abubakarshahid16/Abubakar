@@ -164,6 +164,9 @@ def read_equipment(
 
     facts = datasheets.list_facts(document_id, allowed_document_ids=allowed)
     record = classification.of_document(document_id) or {}
+    if not classification.equipment_type_used(document_id, record):
+        # an old guess on a procedure or contract that its own title does not name (no write)
+        record = {**record, "equipment_type": None}
     found, source, _doubt = subject_scope.read_equipment(
         record, facts, subject_scope.vocabulary()
     )

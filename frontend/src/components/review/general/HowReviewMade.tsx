@@ -534,9 +534,9 @@ export function HowReviewMade({ review, onOpenTab }: {
 
       {/* Wide: the list in the first column and the open panel beside it. Narrow: one column, the panel straight under its step.
           The seventh row takes the panel's extra height, so the six rows of the list keep their own height. */}
-      <ol data-testid="how-steps" className={open == null ? "space-y-2" : "space-y-2 md:grid md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] md:gap-x-4 md:space-y-0 md:[grid-template-rows:repeat(6,auto)_1fr]"}>
+      <ol data-testid="how-steps" className={open == null ? "space-y-2" : "space-y-2 xl:grid xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:gap-x-4 xl:space-y-0 xl:[grid-template-rows:repeat(6,auto)_1fr]"}>
         {steps.map((s, i) => [
-          <li key={s.key} data-testid={`how-step-${s.key}`} className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-center gap-2 md:col-start-1 md:pb-2">
+          <li key={s.key} data-testid={`how-step-${s.key}`} className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-center gap-2 xl:col-start-1 xl:pb-2">
             <span className="min-w-0">
               <RowButton selected={open === s.key} onClick={() => setOpen(open === s.key ? null : s.key)}
                 first={<>{i + 1}. {s.title}</>} second={s.line} />
@@ -544,7 +544,7 @@ export function HowReviewMade({ review, onOpenTab }: {
             <span className="justify-self-end"><StatusChip word={s.chip} why={s.chipWhy} /></span>
           </li>,
           open === s.key ? (
-            <li key={`${s.key}-panel`} className="md:col-start-2 md:row-start-1 md:[grid-row-end:span_7]">
+            <li key={`${s.key}-panel`} className="min-w-0 xl:col-start-2 xl:row-start-1 xl:[grid-row-end:span_7]">
               <section aria-label={`Step ${i + 1}: ${s.title}`} data-testid="how-panel" data-step={s.key} className="kit-card space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-base font-semibold text-slateish-100">Step {i + 1}: {s.title}</h3>

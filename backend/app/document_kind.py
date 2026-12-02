@@ -498,6 +498,66 @@ def body_equipment_allowed(pages: Sequence[dict], document_id: str, role) -> boo
     return decided.guess and decided.conflict == "datasheet"
 
 
+#: Kinds of paper that are not about one piece of equipment. For them an equipment type is
+#: used only when the paper's OWN title names it (never a running header, a section line or a
+#: body sentence). Names are the kinds of `reference/kind_list.json`.
+NON_EQUIPMENT_KINDS = frozenset(
+    {"procedure", "contract", "specification", "transmittal", "feed", "standard",
+     "study", "hazop", "schedule", "report", "letter", "test_record"}
+)
+
+def _names(text: str, label: str, quote: str | None) -> bool:
+    """Does `text` name the equipment: its quoted phrase, its whole label, or its head word
+    ("compressor" of "centrifugal compressor")?"""
+    low = _SPACE.sub(" ", text).lower()
+    label = _SPACE.sub(" ", str(label).replace("_", " ")).strip().lower()
+    quote = _SPACE.sub(" ", quote or "").strip().lower()
+    head = label.split(" ")[-1] if label else ""
+    return bool(
+        (quote and quote in low)
+        or (label and label in low)
+        or (len(head) >= 4 and re.search(rf"\b{re.escape(head)}s?\b", low))
+    )
+
+
+def _title_names(pages: Sequence[dict], label: str, quote: str | None) -> bool:
+    """The paper's own title line (the cover line that carries a kind word, whatever the
+    document number says) names the equipment. A neighbouring line never does: line shape
+    cannot tell a two-line title from a header line under it, so a title on two lines gets no
+    stored type (the AI identity step still names the equipment during the review)."""
+    hit = _title_cue_hit(_cover_lines(pages))
+    return hit is not None and _names(hit[2], label, quote)
+
+
+def equipment_suggestion_allowed(
+    pages: Sequence[dict], document_id: str, role, label: str, quote: str | None = None
+) -> bool:
+    """May the equipment type `label` be used for this paper? THE ONE RULE, at store time
+    (`equipment_title_block.decide`) and at read time (`classification.equipment_type_used`),
+    so a review and the header read the same answer. Always for a datasheet, a drawing or a
+    paper of unknown kind, and with `equipment_guess_by_kind_enabled` off. For a procedure,
+    contract, specification or the like: only when its own title names the equipment."""
+    from .config import settings
+
+    if not settings.equipment_guess_by_kind_enabled:
+        return True
+    stored = stored_kind(document_id)
+    if stored is not None and stored[1] == "confirmed":
+        kind = stored[0]
+    else:
+        decided = decide_document_kind(pages, document_role=role)
+        kind = decided.kind
+        if decided.guess and decided.conflict == "datasheet":
+            return True  # the number and the title disagree and one says datasheet
+        if not decided.guess and kind not in NON_EQUIPMENT_KINDS:
+            return True  # a decided (not guessed) equipment kind outranks an unconfirmed stored guess
+        if kind not in NON_EQUIPMENT_KINDS and stored is not None:
+            kind = stored[0]  # a guessed stored kind still says what the paper is not
+    if kind not in NON_EQUIPMENT_KINDS:
+        return True
+    return _title_names(pages, label, quote)
+
+
 def counts_from(conn, document_ids: Iterable[str] | None = None) -> dict:
     """Documents per kind in the ONE kind table, from any connection. `unknown`
     = kind empty and an engineer asked (this decider's answer and the router's
