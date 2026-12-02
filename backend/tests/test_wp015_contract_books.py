@@ -123,7 +123,7 @@ def world(tmp_path, monkeypatch):
         for doc, name, pages in (
             (HSE, "part-01.pdf", HSE_PAGES), (GT, "Invented General Conditions of Contract.pdf", GT_PAGES),
             (SCH_B, "part-03.pdf", SCH_B_PAGES), (APP_4, "part-04.pdf", APP_4_PAGES),
-            (CLAR, "Pre-Bid Clarifications.pdf", CLAR_PAGES), (OTHER, "part-06.pdf", OTHER_PAGES),
+            (CLAR, "Clarifications Issued No 1.pdf", CLAR_PAGES), (OTHER, "part-06.pdf", OTHER_PAGES),
             (HIDDEN, "Addendum 2.pdf", {1: "ADDENDUM\nA change the person may not read.\n"}),
             (BLOCKED, "General Terms copy.pdf", {1: "GENERAL TERMS\nA blocked copy.\n"}),
             (JOBSPEC, "part-09.pdf", JOBSPEC_PAGES),
@@ -239,7 +239,11 @@ def test_a_technical_part_keeps_its_cited_equipment_book_and_loses_the_pool(
     } <= set(before)
 
 
-def test_a_part_whose_stored_reading_names_equipment_is_technical(world, monkeypatch):
+def test_a_commercial_heading_wins_over_a_stored_equipment_type_and_its_saved_checklist_is_dropped(
+    world, monkeypatch
+):
+    """B residual: a contract paper with a stored equipment type has a saved checklist under contract__<type> (an EQUIPMENT key, never
+    the paper's commercial subject). Its heading is HSE, so it is commercial: the saved books are dropped and counted."""
     from app import agent_review_kind
 
     type_id = sorted(L.type_ids())[0]
@@ -249,10 +253,25 @@ def test_a_part_whose_stored_reading_names_equipment_is_technical(world, monkeyp
         lambda doc, allowed: (type_id, "classification"),
     )
     lib = L.library(world, exclude=frozenset({HSE}))
-    assert CP.subject(world, HSE, "contract", lib) == CP.TECHNICAL
+    assert CP.subject(world, HSE, "contract", lib) == CP.COMMERCIAL
     assert (
         CP.subject(world, HSE, "datasheet", lib) is None
     )  # only the contract kind is touched
+    store = MemoryStore()
+    store.put(
+        f"contract__{type_id}",
+        {"items": [], "books": [{"alias": "B01", "book": POOL_1}]},
+        run_id="r0",
+        usd=0.0,
+    )
+    c = aim_review.candidates(world, HSE, ALL, store)
+    assert c.checklist_saved and [(b["id"], b["why"]) for b in c.books] == [
+        (SAFETY, aim_review.WHY_CITED)
+    ]
+    assert c.left_out and c.left_out[0]["count"] >= 1
+    _off(monkeypatch)
+    before = aim_review.candidates(world, HSE, ALL, store)
+    assert (POOL_1, aim_review.WHY_SAVED) in [(b["id"], b["why"]) for b in before.books]
 
 
 def test_a_datasheet_book_list_is_identical_before_and_after(world, monkeypatch):
@@ -278,14 +297,20 @@ def blocked(monkeypatch):
 def test_the_package_proposes_general_terms_named_parts_and_clarifications_with_reasons(
     world, blocked
 ):
-    found, hidden = CP.propose(world, HSE, HSE_PAGES, ALL)
+    pack = CP.propose(world, HSE, HSE_PAGES, ALL)
+    found = pack.found
     assert [(p.doc_id, p.why, p.name) for p in found] == [
         (GT, CP.WHY_GENERAL_TERMS, CP.NAME_GENERAL_TERMS),
         (SCH_B, CP.WHY_NAMED_PART, "Schedule B"),
         (APP_4, CP.WHY_NAMED_PART, "Appendix 4"),
-        (CLAR, CP.WHY_CLARIFICATIONS, CP.NAME_CLARIFICATIONS),
+        (CLAR, CP.WHY_CLARIFICATIONS, CP.NAME_CLARIFICATION),
     ]
-    assert hidden == 1  # the addendum the person may not read: counted, never named
+    assert (
+        pack.hidden == 1
+    )  # the addendum the person may not read: counted, never named
+    assert (
+        pack.blocked == 1 and pack.cut == 0
+    )  # the blocked general-terms copy: counted, never proposed
     ids = {p.doc_id for p in found}
     assert (
         OTHER not in ids and BLOCKED not in ids and HSE not in ids and MERGED not in ids
@@ -300,15 +325,27 @@ def test_a_blocked_list_that_cannot_be_read_proposes_nothing(world, monkeypatch)
         raise claude_approved.BlockListUnreadable("x")
 
     monkeypatch.setattr(claude_approved, "blocked_hashes", unreadable)
-    assert CP.propose(world, HSE, HSE_PAGES, ALL) == ([], 0)
+    pack = CP.propose(world, HSE, HSE_PAGES, ALL)
+    assert pack.found == [] and pack.block_unreadable
+    out = review_leaving.general_leaving(
+        world,
+        HSE,
+        ALL,
+        SimpleNamespace(paper_approved=True, is_contract=True),
+        leaves=True,
+        explicit=True,
+    )
+    assert any(d.get("reason") == CP.BLOCK_UNREADABLE for d in out["not_sent"])
 
 
 def test_a_paper_outside_any_package_and_the_switch_off_propose_nothing(
     world, blocked, monkeypatch
 ):
-    assert CP.propose(world, PAPER, {1: "Schedule B and Appendix 4"}, ALL) == ([], 0)
+    assert CP.propose(
+        world, PAPER, {1: "Schedule B and Appendix 4"}, ALL
+    ) == CP.Package([])
     _off(monkeypatch)
-    assert CP.propose(world, HSE, HSE_PAGES, ALL) == ([], 0)
+    assert CP.propose(world, HSE, HSE_PAGES, ALL) == CP.Package([])
 
 
 def test_the_plan_lists_the_package_as_reference_papers_before_the_start(
@@ -331,7 +368,20 @@ def test_the_plan_lists_the_package_as_reference_papers_before_the_start(
     assert out["not_readable"] >= 1
     text = json.dumps(out)
     assert HIDDEN not in text and "Addendum 2" not in text  # counted, never named
-    assert BLOCKED not in text  # never proposed
+    assert (
+        BLOCKED not in text and "General Terms copy" not in text
+    )  # counted, never named
+    blocked_row = [
+        d for d in out["not_sent"] if d.get("reason") == review_leaving.BLOCKED_WORDS
+    ]
+    assert blocked_row == [
+        {
+            "name": "1 package paper(s)",
+            "kind": R.KIND_WORDS,
+            "why": CP.BOUNDARY,
+            "reason": review_leaving.BLOCKED_WORDS,
+        }
+    ]
     assert {"count": 3, "why": CP.WHY_NOT_SUBJECT[CP.COMMERCIAL]} in out["not_listed"]
 
 
@@ -428,3 +478,150 @@ def test_with_the_switch_off_the_run_reads_no_package_paper(
     assert not (
         {GT, CLAR} & {r.get("id") for r in record}
     )  # only main's own record of the Schedules it names
+
+
+# ---- review B of #2065: clarifications only when issued, counts with their boundary, subject by title first ------------------------
+
+
+def _add_parts(conn, docs: list[tuple[str, str, dict]], start: int = 20) -> None:
+    """More parts of the same invented merged file."""
+    with conn:
+        for no, (doc, name, pages) in enumerate(docs, start):
+            _doc(conn, doc, name, "CONTRACT_DOCUMENT", pages)
+            conn.execute(
+                "INSERT INTO merged_pdf_parts (parent_id, part_no, first_page, last_page, method, title, state, child_id)"
+                " VALUES (?, ?, ?, ?, 'bookmarks', ?, 'written', ?)",
+                (MERGED, no, no, no, f"part {no}", doc),
+            )
+
+
+NOT_ISSUED_TITLES = (
+    "Clarification Request Form.pdf",
+    "Technical clarification request from contractor.pdf",
+    "Addendum to Datasheet.pdf",
+    "Design basis addendum.pdf",
+    "Q&A log.pdf",
+    "Pre bid meeting minutes.pdf",
+)
+ISSUED_TITLES = (
+    "Clarifications issued to bidders.pdf",
+    "Q&A Responses.pdf",
+    "Notice to Bidders 3.pdf",
+    "Addendum No. 2 to the Tender.pdf",
+    "Responses to bidders questions.pdf",
+)
+
+
+def test_an_unanswered_request_is_never_proposed_as_a_clarification(world, blocked):
+    docs = [
+        (f"doc_w15_n{i}", t, {1: "Text of an invented paper.\n"})
+        for i, t in enumerate(NOT_ISSUED_TITLES)
+    ]
+    _add_parts(world, docs)
+    found = CP.propose(world, HSE, HSE_PAGES, ALL | {d for d, _t, _p in docs}).found
+    assert not ({d for d, _t, _p in docs} & {p.doc_id for p in found})
+
+
+def test_issued_clarifications_are_proposed_and_past_six_the_rest_are_counted(
+    world, blocked
+):
+    docs = [
+        (f"doc_w15_y{i}", t, {1: "Text of an invented paper.\n"})
+        for i, t in enumerate(ISSUED_TITLES)
+    ]
+    _add_parts(world, docs)
+    pack = CP.propose(world, HSE, HSE_PAGES, ALL | {d for d, _t, _p in docs})
+    clar = [p for p in pack.found if p.why == CP.WHY_CLARIFICATIONS]
+    assert all(
+        p.name == CP.NAME_CLARIFICATION for p in clar
+    )  # never "agreed" without a record
+    # general terms, Schedule B, Appendix 4, then 6 clarifications held: 9 readable, 6 proposed, 3 counted
+    assert (
+        len(pack.found) == CP.MAX_PACKAGE
+        and pack.cut == 3
+        and pack.blocked == 1
+        and pack.hidden == 1
+    )
+    facts = SimpleNamespace(paper_approved=True, is_contract=True)
+    out = review_leaving.general_leaving(
+        world, HSE, ALL | {d for d, _t, _p in docs}, facts, leaves=True, explicit=True
+    )
+    cut = [d for d in out["not_sent"] if d.get("reason") == CP.CUT_REASON]
+    assert cut == [
+        {
+            "name": "3 more package paper(s)",
+            "kind": R.KIND_WORDS,
+            "why": CP.BOUNDARY,
+            "reason": CP.CUT_REASON,
+        }
+    ]
+    assert {"count": 3, "why": f"{CP.BOUNDARY}: {CP.CUT_REASON}"} in out["not_listed"]
+
+
+def test_the_correspondence_record_decides_over_the_title(world, blocked):
+    from app import correspondence_store
+
+    answered, open_one = "doc_w15_rec_ok", "doc_w15_rec_open"
+    _add_parts(
+        world,
+        [
+            (answered, "Invented form 90012.pdf", {1: "A form.\n"}),
+            (open_one, "Q&A Responses 2.pdf", {1: "A form.\n"}),
+        ],
+    )
+    with world:
+        correspondence_store.ensure(world)
+        for doc, state in ((answered, "approved"), (open_one, "unanswered")):
+            world.execute(
+                "INSERT INTO correspondence_items (document_id, kind, state, read_from, recogniser_version, recognised_at)"
+                " VALUES (?, 'TQ', ?, 'text', 'test', 'x')",
+                (doc, state),
+            )
+    found = {
+        p.doc_id: p
+        for p in CP.propose(world, HSE, HSE_PAGES, ALL | {answered, open_one}).found
+    }
+    assert (
+        found[answered].name == CP.NAME_AGREED
+        and found[answered].why == CP.WHY_CLARIFICATIONS
+    )
+    assert (
+        open_one not in found
+    )  # its title reads as answered, but its record is not approved
+
+
+SUBJECTS = (
+    # (title, page 1, page 2, subject): a passing equipment word does not make a commercial paper technical, and back
+    ("Payment Schedule.pdf", "PAYMENT SCHEDULE\nMilestone payments for the centrifugal pump package.\n", "", "commercial"),
+    ("Liquidated Damages.pdf", "LIQUIDATED DAMAGES\nDelay in delivery of the compressor is charged per week.\n", "", "commercial"),
+    ("General Conditions.pdf", "GENERAL CONDITIONS\nThe heat exchanger is delivered to site.\n", "", "commercial"),
+    ("part-30.pdf", "SCHEDULE D\nPAYMENT TERMS\nThe pressure vessel is paid on delivery.\n", "", "commercial"),
+    ("Technical specification for tube bundle fabrication.pdf", "SCOPE\nRetention is held as agreed.\n", "", "technical"),
+    ("Nozzle loads and welding requirements.pdf", "SCOPE\nInvoices follow the contract.\n", "", "technical"),
+    ("Hydrotest and NDE requirements for the unit.pdf", "SCOPE\nThe price is fixed.\n", "", "technical"),
+    ("part-31.pdf", "SCHEDULE E\nSCOPE OF WORK\nThis part sets out the scope.\nIt applies to the whole works.\n",
+     "Welding of the shell to the approved procedure.\nHydrotest at one and a half times design pressure.\n"
+     "Radiography of every butt weld.\nNozzle loads to the attached table.\nThe price is fixed.\n", "technical"),
+    ("part-32.pdf", "SCHEDULE F\nSCOPE OF WORK\nThis part sets out the scope.\nIt applies to the whole works.\n",
+     "Payment is due in thirty days.\nRetention is released at handover.\nThe pump spares are listed.\nInvoices in two copies.\n",
+     "commercial"),
+)  # fmt: skip
+
+
+@pytest.mark.parametrize(("title", "one", "two", "want"), SUBJECTS)
+def test_the_subject_is_read_from_the_title_then_the_headings_then_the_body(
+    world, title, one, two, want
+):
+    doc = "doc_w15_subject"
+    with world:
+        _doc(
+            world,
+            doc,
+            title,
+            "CONTRACT_DOCUMENT",
+            {1: one, **({2: two} if two else {})},
+        )
+    assert (
+        CP.subject(world, doc, "contract", L.library(world, exclude=frozenset({doc})))
+        == want
+    )

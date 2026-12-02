@@ -536,10 +536,11 @@ def _package_papers(conn, document_id, allowed, gate, seen, out) -> set[str]:
     if not _is_contract(document_id):
         return set()
     pages = agent_review_standards.read_book(conn, document_id).pages
-    found, hidden = contract_package.propose(conn, document_id, pages, allowed)
-    out["not_readable"] += hidden
-    rows = _doc_rows(conn, [p.doc_id for p in found])
-    for p in found:
+    pack = contract_package.propose(conn, document_id, pages, allowed)
+    out["not_readable"] += pack.hidden
+    _package_counts(pack, out)
+    rows = _doc_rows(conn, [p.doc_id for p in pack.found])
+    for p in pack.found:
         row = rows.get(p.doc_id)
         if row is None or row["id"] in seen:
             continue
@@ -550,7 +551,23 @@ def _package_papers(conn, document_id, allowed, gate, seen, out) -> set[str]:
             out["not_sent"].append({**entry, "reason": reason})
         else:
             out["leaving"].append({**entry, "contract": _is_contract(row["id"])})
-    return {p.doc_id for p in found}
+    return {p.doc_id for p in pack.found}
+
+
+def _package_counts(pack, out) -> None:
+    """The package papers that are not listed, as counts with their boundary, never named: past the cap, blocked, or none proposed
+    because the block list could not be read. On the screen (`not_sent`) and in the plan's record (`not_listed`)."""
+    from .aim_review import contract_package as CP
+    from .aim_review import references
+
+    said = [(f"{pack.cut} more package paper(s)", CP.CUT_REASON, pack.cut),
+            (f"{pack.blocked} package paper(s)", BLOCKED_WORDS, pack.blocked)]  # fmt: skip
+    if pack.block_unreadable:
+        said.append(("This contract's package papers", CP.BLOCK_UNREADABLE, 0))
+    for name, reason, n in said:
+        if n or reason == CP.BLOCK_UNREADABLE:
+            out["not_sent"].append({"name": name, "kind": references.KIND_WORDS, "why": CP.BOUNDARY, "reason": reason})
+            out.setdefault("not_listed", []).append({"count": n, "why": f"{CP.BOUNDARY}: {reason}"})
 
 
 def _offered_schedules(

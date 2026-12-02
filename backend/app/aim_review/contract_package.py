@@ -3,14 +3,14 @@ papers, rule-book choice must come from the paper's subject: the contract's own 
 clarifications; equipment standards only when the paper is technical. Fix this generally.").
 
 BOOKS BY SUBJECT (`by_subject`, plan time, read by `library.candidates`). Only a paper whose decided kind is "contract" is touched; every
-other kind keeps its list exactly. A contract paper is TECHNICAL when its first page names an equipment type (`book_names.first_page_types`),
-its stored reading names one, or it cites a held rule book whose committee role is the equipment-design role (`library.committee_role`:
-named so in standard_roles.json, or governing an equipment type). Otherwise it is COMMERCIAL (a disputes, payment or HSE schedule):
+other kind keeps its list exactly. Whether it is COMMERCIAL or TECHNICAL is decided by its title, then its headings, then its body
+(`contract_subject`):
   * commercial: only the books the paper itself CITES stay (an HSE schedule citing a safety standard keeps it); no governing, method,
-    service, saved-checklist or "applied last time" book, and no "rules of this kind" book;
+    service, saved-checklist or "applied last time" book, and no "rules of this kind" book. A saved checklist's books are dropped too: at
+    plan time a contract paper's checklist key is its EQUIPMENT TYPE (`library.checklist_key`), never its commercial subject;
   * technical: every book stays except the "rules of this kind" pool, which comes only from the contract kind's label (agreement clauses
     inside equipment standards: shared words, not the paper's subject).
-The books left out are counted (never named) with the reason, for the plan's record.
+The books left out that the person may read are counted (never named) with the reason, for the plan's record.
 
 THE PACKAGE AS CONTEXT (`propose`, plan time and run time). The package of a contract paper is the documents split off the same merged
 file (`merged_pdf_parts`, same parent) and the contract papers with the same RECORDED project (`references.project_of`: the existing
@@ -19,11 +19,13 @@ link of a package, never a likeness of names or numbers). Within it, by the code
       conditions of contract / form of agreement;
   (b) the SCHEDULES THIS PAPER NAMES: a document that IS a part ("Schedule B", "Appendix 3", "Attachment II", "Exhibit 1") the paper
       names in its text (`contract_checks`: its first heading lines, else its title, say so); a part two documents are is not chosen;
-  (c) the AGREED CLARIFICATIONS: a document whose title reads as clarifications / pre-bid / questions and answers / addendum / notice
-      to bidders.
-At most MAX_PACKAGE, each with its reason. Only documents the person may read (a package document outside `allowed` is counted, never
-named; CLAUDE.md rule 5: intersection only); never a blocked one (the block file and the built-in name block; an unreadable block list
-proposes nothing); never a rule book and never the paper itself. The plan lists them in `documents.leaving` as reference papers through
+  (c) the CLARIFICATIONS ISSUED: a document whose correspondence record (`correspondence_items`) holds an APPROVED company reply, or,
+      with no record, whose title reads as issued or answered (clarifications issued, Q&A responses, notice to bidders, addendum No. N,
+      tender addendum); never one whose title reads as a request, a query, a datasheet, a form, minutes or a log, and never one whose
+      record is not approved (an unanswered contractor request is never read as the contract's answer).
+At most MAX_PACKAGE, each with its reason; more are counted ("N more package papers"). Only documents the person may read (a package
+document outside `allowed` is counted, never named; CLAUDE.md rule 5: intersection only); never a blocked one (counted, never named; an
+unreadable block list proposes nothing, and says so); never a rule book and never the paper itself. The plan lists them in `documents.leaving` as reference papers through
 the same send gate as any contract (`review_leaving`), so they are on the list shown before the start and in the run's consent record;
 the run reads them as CONTEXT for its open questions (`references.check`), never as rule books whose clauses are cited as standards.
 
@@ -48,28 +50,42 @@ log = logging.getLogger(__name__)
 
 CONTRACT_KIND = "contract"
 COMMERCIAL, TECHNICAL = "commercial", "technical"
-#: Why a book of the kind's pool is not on a contract paper's list (a count, recorded with the plan).
+#: Why a book is not on a contract paper's list (a count of the books the person may read, recorded with the plan).
 WHY_NOT_SUBJECT = {
-    COMMERCIAL: "hold rules labelled for contracts, but this contract paper is commercial: only the books it cites are listed",
-    TECHNICAL: "hold rules labelled for contracts only: a technical contract paper keeps the books it cites and those of its "
-    "equipment",
+    COMMERCIAL: "rule book(s) you may read not listed: this contract paper is commercial, only the books it cites are listed",
+    TECHNICAL: "rule book(s) you may read not listed: they hold rules labelled for contracts only; a technical contract paper keeps "
+    "the books it cites and those of its equipment",
 }
 
 WHY_GENERAL_TERMS = "general terms of this contract"
 WHY_NAMED_PART = "schedule this paper names"
-WHY_CLARIFICATIONS = "agreed clarifications"
+WHY_CLARIFICATIONS = "clarifications issued for this contract"
 #: The names a context paper carries in the run's record and on a settled line (never its file name).
 NAME_GENERAL_TERMS = "General terms of this contract"
-NAME_CLARIFICATIONS = "Agreed clarifications of this contract"
+NAME_CLARIFICATION = "A clarification of this contract"
+NAME_AGREED = "An agreed clarification of this contract"  # only when its correspondence record holds an approved reply
 #: At most this many package papers are proposed for one paper.
 MAX_PACKAGE = 6
+#: The words of the plan's counts (every count states its boundary: the package papers the person may read).
+BOUNDARY = "of this contract's package papers you may read"
+CUT_REASON = f"not listed: at most {MAX_PACKAGE} package papers are proposed"
+BLOCK_UNREADABLE = "not proposed: the block list could not be read"
 
 _GENERAL_TERMS = re.compile(
     r"\bgeneral (?:terms|conditions)\b|\bconditions of (?:the )?contract\b|\bform of (?:the )?agreement\b"
 )
-_CLARIFICATIONS = re.compile(
-    r"\bclarifications?\b|\bpre ?bid\b|\bquestions? (?:and|&) answers?\b|\bq ?& ?a\b|\baddend(?:um|a)\b"
-    r"|\bnotice to (?:bidders|tenderers)\b"
+_CLAR_ISSUED = re.compile(
+    r"\bclarifications? issued\b|\bissued clarifications?\b"
+    r"|\b(?:q ?& ?a|questions? (?:and|&) answers?|clarifications?|bidders?|tenderers?) responses?\b"
+    r"|\bresponses? to (?:bidders?|tenderers?|clarifications?|questions?|bid|tender)\b|\bnotice to (?:bidders|tenderers)\b"
+    r"|\baddend(?:um|a) (?:no |number |nr )?\d+\b|\b(?:tender|bid|contract) addend(?:um|a)\b"
+)
+#: A title that reads as a request or a working record is never the contract's issued answer, nor its terms.
+_NOT_ISSUED = re.compile(
+    r"\brequests?\b|\bquery\b|\bdata ?sheets?\b|\bform\b|\bminutes\b|\blog\b|\bdraft\b"
+)
+_NOT_TERMS = re.compile(
+    r"\brequests?\b|\bquery\b|\bdata ?sheets?\b|\bminutes\b|\blog\b"
 )
 
 
@@ -84,38 +100,37 @@ def on() -> bool:
 def subject(
     conn, paper_id: str, kind: str | None, lib: list[dict], allowed=frozenset()
 ) -> str | None:
-    """COMMERCIAL or TECHNICAL for a paper whose decided kind is "contract"; None for every other kind (or the switch off)."""
+    """COMMERCIAL or TECHNICAL for a paper whose decided kind is "contract" (`contract_subject.decide`: title, headings, then body);
+    None for every other kind (or the switch off)."""
     from . import book_names
+    from . import contract_subject as CS
     from . import library as L
 
     if not on() or kind != CONTRACT_KIND:
         return None
-    if book_names.first_page_types(conn, str(paper_id)):
-        return TECHNICAL
-    if _stored_equipment(paper_id, allowed):
-        return TECHNICAL
-    roles = L._json("standard_roles.json")
-    design = roles.get("governing_books_role")
-    for e, _name in L.cited_rule_books(conn, str(paper_id), lib):
-        if e is not None and design and L.committee_role(e) == design:
-            return TECHNICAL
-    return COMMERCIAL
+    design = L._json("standard_roles.json").get("governing_books_role")
+    cites = any(
+        e is not None and design and L.committee_role(e) == design
+        for e, _name in L.cited_rule_books(conn, str(paper_id), lib)
+    )
+    typed = _stored_equipment(paper_id, allowed) or bool(
+        book_names.last_run_type(conn, str(paper_id))
+    )
+    return CS.decide(conn, str(paper_id), _titles(conn, str(paper_id)), typed, cites)
 
 
 def _stored_equipment(paper_id: str, allowed) -> bool:
-    """The paper's STORED equipment reading names a type of the taxonomy (not the type a last review named: that one came from the
-    books it was given)."""
+    """The paper's STORED equipment reading names a type of the taxonomy."""
     from app import agent_review_kind
 
+    from . import faults
     from . import library as L
 
     try:
         equipment, _where = agent_review_kind.read_equipment(
             str(paper_id), frozenset(allowed or ())
         )
-    except Exception as exc:  # noqa: BLE001 - an unreadable reading names nothing (commercial: fewer books, never more)
-        from . import faults
-
+    except Exception as exc:  # noqa: BLE001 - an unreadable reading names nothing (it decides nothing)
         faults.record(
             "aim_contract_subject", "the stored reading of the paper's equipment", exc
         )
@@ -142,7 +157,7 @@ def by_subject(
         else (lambda w: w != WHY_RULES)
     )
     kept = [(d, w) for d, w in order if keep(w)]
-    left = len(order) - len(kept)
+    left = sum(1 for d, w in order if not keep(w) and d in set(allowed or ()))
     return kept, ([{"count": left, "why": WHY_NOT_SUBJECT[which]}] if left else [])
 
 
@@ -198,7 +213,14 @@ def _package_ids(conn, paper_id: str) -> list[str]:
 
 
 def _titles(conn, doc_id: str) -> list[str]:
-    """The document's recorded title, its split title and its file name, as lower-case words (separators as spaces)."""
+    """The document's titles as lower-case words (`contract_subject.norm`)."""
+    from .contract_subject import norm
+
+    return [norm(t) for t in _raw_titles(conn, doc_id)]
+
+
+def _raw_titles(conn, doc_id: str) -> list[str]:
+    """The document's recorded title, its split title and its file name, as stored."""
     got: list[str] = []
     row = conn.execute(
         "SELECT d.filename, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id"
@@ -217,19 +239,10 @@ def _titles(conn, doc_id: str) -> list[str]:
                 (doc_id,),
             )
         ]
-    return [
-        " ".join(
-            re.sub(r"\.[a-z0-9]{1,5}$", "", t.casefold())
-            .replace("_", " ")
-            .replace("-", " ")
-            .split()
-        )
-        for t in got
-        if t.strip()
-    ]
+    return [t for t in got if t.strip()]
 
 
-def _parts_of(conn, doc_id: str, titles: list[str]) -> list[tuple[str, str]]:
+def _parts_of(conn, doc_id: str) -> list[tuple[str, str]]:
     """The parts a package document IS: its first heading lines say so (`contract_checks.package_part`), else a title that starts with
     a part's label ("Appendix 3 - Drawings")."""
     row = conn.execute(
@@ -243,8 +256,8 @@ def _parts_of(conn, doc_id: str, titles: list[str]) -> list[tuple[str, str]]:
     )
     if found:
         return found
-    for t in titles:
-        head = CC._heading_part(t)
+    for t in _raw_titles(conn, doc_id):
+        head = CC._heading_part(re.sub(r"[_]+", " ", t))
         if head:
             return [head[0]]
     return []
@@ -284,49 +297,69 @@ def _blocked(conn, ids: list[str]) -> set[str] | None:
     return out
 
 
-def propose(
-    conn, paper_id: str, pages: dict[int, str], allowed
-) -> tuple[list[Proposal], int]:
-    """(the package papers proposed as context for a contract paper, in order: general terms, the parts it names, clarifications;
-    how many more the person may not read: counted, never named). [] for the switch off. Read-only."""
+@dataclass(frozen=True)
+class Package:
+    """What `propose` found: the papers proposed, and the counts of the rest (never their names)."""
+
+    found: list[Proposal]
+    hidden: int = 0  # package papers the person may not read
+    cut: int = 0  # readable ones past MAX_PACKAGE
+    blocked: int = 0  # readable ones that are blocked
+    block_unreadable: bool = False  # the block list could not be read: nothing proposed
+
+
+def propose(conn, paper_id: str, pages: dict[int, str], allowed) -> Package:
+    """The package papers proposed as context for a contract paper, in order: general terms, the parts it names, the clarifications
+    issued; with the counts of those the person may not read, those blocked and those past the cap. Nothing with the switch off."""
     if not on():
-        return [], 0
+        return Package([])
     ids = _package_ids(conn, str(paper_id))
     blocked = _blocked(conn, ids)
     if blocked is None:
-        return [], 0
-    ids = [d for d in ids if d not in blocked]
+        return Package([], block_unreadable=bool(ids))
     titles = {d: _titles(conn, d) for d in ids}
-    general = [
-        d
-        for d in ids
-        if not _is_clarification(titles[d])
-        and any(_GENERAL_TERMS.search(t) for t in titles[d])
-    ]
-    clar = [d for d in ids if _is_clarification(titles[d])]
+    clar = {d: name for d in ids if (name := _clarification(conn, d, titles[d]))}
+    general = [d for d in ids if d not in clar and _general_terms(titles[d])]
     parts: dict[tuple[str, str], list[str]] = {}
     for d in ids:
-        if d in general or d in clar:
-            continue
-        for key in _parts_of(conn, d, titles[d]):
-            parts.setdefault(key, []).append(d)
-    found: list[Proposal] = [
-        Proposal(d, WHY_GENERAL_TERMS, NAME_GENERAL_TERMS) for d in general
-    ]
+        if d not in general and d not in clar:
+            for key in _parts_of(conn, d):
+                parts.setdefault(key, []).append(d)
+    found = [Proposal(d, WHY_GENERAL_TERMS, NAME_GENERAL_TERMS) for d in general]
     for key in _named(pages):
         held = parts.get(key) or []
         if len(held) == 1:  # a part two documents are is not chosen and not guessed
             found.append(Proposal(held[0], WHY_NAMED_PART, _part_name(key), key))
-    found += [Proposal(d, WHY_CLARIFICATIONS, NAME_CLARIFICATIONS) for d in clar]
+    found += [Proposal(d, WHY_CLARIFICATIONS, n) for d, n in clar.items()]
     seen: set[str] = set()
     found = [p for p in found if not (p.doc_id in seen or seen.add(p.doc_id))]
     allowed = {str(a) for a in allowed or ()}
     readable = [p for p in found if p.doc_id in allowed]
-    return readable[:MAX_PACKAGE], len(found) - len(readable)
+    usable = [p for p in readable if p.doc_id not in blocked]
+    return Package(
+        usable[:MAX_PACKAGE],
+        hidden=len(found) - len(readable),
+        cut=max(0, len(usable) - MAX_PACKAGE),
+        blocked=len(readable) - len(usable),
+    )
 
 
-def _is_clarification(titles: list[str]) -> bool:
-    return any(_CLARIFICATIONS.search(t) for t in titles)
+def _general_terms(titles: list[str]) -> bool:
+    return any(_GENERAL_TERMS.search(t) and not _NOT_TERMS.search(t) for t in titles)
+
+
+def _clarification(conn, doc_id: str, titles: list[str]) -> str | None:
+    """The name of a package paper that holds clarifications ISSUED for the contract, else None. Its correspondence record decides
+    when there is one (an approved company reply: agreed; any other state: not a clarification of the contract); else its title must
+    read as issued or answered and not as a request or a working record."""
+    with contextlib.suppress(sqlite3.OperationalError):  # no correspondence table
+        row = conn.execute(
+            "SELECT state FROM correspondence_items WHERE document_id = ?", (doc_id,)
+        ).fetchone()
+        if row is not None:
+            return NAME_AGREED if row[0] == "approved" else None
+    ok = any(_CLAR_ISSUED.search(t) and not _NOT_ISSUED.search(t) for t in titles)
+    return NAME_CLARIFICATION if ok else None
 
 
 def _part_name(key: tuple[str, str]) -> str:
@@ -365,7 +398,7 @@ def check(
     from . import references as R
 
     try:
-        found, _hidden = propose(conn, paper.paper_id, paper.pages, allowed_books)
+        found = propose(conn, paper.paper_id, paper.pages, allowed_books).found
     except sqlite3.Error as exc:
         log.info("package papers not resolved (%s)", type(exc).__name__)
         return []
