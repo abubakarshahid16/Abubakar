@@ -1086,7 +1086,6 @@ def verify_claims(text: str, passages: list[dict], *,
             # the opposite-meaning check, nor its own figures to the figure check: review of #2101); SHOWN with a value-bearing
             # quote kept inline beside its citation (`_shown_citation`)
             plain = _QUOTED_CITATION.sub(lambda m: f"[S{m.group(1)}]", segment)
-            shown = _QUOTED_CITATION.sub(lambda m, seg=segment: _shown_citation(m, seg), segment)
             if not all(1 <= int(m.group(1)) <= len(passages) for m in cites):
                 total += 1
                 lost_tail = True
@@ -1097,6 +1096,14 @@ def verify_claims(text: str, passages: list[dict], *,
             quotes_ok = all(m.group(2)
                             and claim_quote_verified(m.group(2), passages[int(m.group(1)) - 1].get("text"))
                             for m in textual)
+            # SHOWN only once checked: a quote stays inline ONLY for a cite whose page has text and whose words were found on it
+            # (every textual cite here, once `quotes_ok`); a cite of an image-only page shows [Sn] alone, its quote never checked
+            # (second review of #2101: a model-written quote of a picture was shown as the document's words)
+            image_cites = {m.start() for m in from_image}
+            shown = _QUOTED_CITATION.sub(
+                lambda m, seg=segment, img=image_cites: f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg),
+                segment,
+            )
             if from_image:
                 if quotes_ok:
                     image_only += 1

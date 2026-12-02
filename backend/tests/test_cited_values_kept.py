@@ -177,3 +177,73 @@ def test_r_a_heading_whose_whole_block_was_removed_goes_too():
         clean
         == "**Settings**\nThe valve is limited as \u201cRelief valve shall not exceed 20 bar\u201d [S1]."
     )
+
+
+# ------------------------------------------------------------------ second review of #2101: a quote is shown only once checked
+
+IMAGE_PAGE = {"text": "", "page_start": 4, "page_end": 4, "document_id": "ds3", "filename": "INV-DS-3.pdf", "chunk_id": "c3",
+              "read_from_image": True, "has_text_layer": False}  # fmt: skip
+WITH_IMAGE = [PASSAGES[0], LIMIT[0], IMAGE_PAGE]
+
+
+@pytest.mark.parametrize("sentence,shown", [
+    # P4: a cite of an image-only page alone: its quote was never checked, so its words are never shown as the document's
+    ('The rating is listed [S3 "Flange rating: Class 900 RF made up"].', "The rating is listed [S3]."),
+    # P9: a checked text cite beside an unchecked image cite: only the checked one may show its words
+    ('Rating Class 300 RF [S1 "Flange rating: Class 300 RF"] and [S3 "Class 999 bogus words"].', "Rating Class 300 RF [S1] and [S3]."),
+])  # fmt: skip
+def test_r2_an_unchecked_quote_of_an_image_only_page_is_never_shown_as_the_documents_words(
+    sentence, shown
+):
+    clean, verification, _claims, _removed = answer.verify_claims(sentence, WITH_IMAGE)
+    assert clean == shown and verification.get("image_only") == 1
+    assert "made up" not in clean and "bogus" not in clean
+
+
+def test_r2_the_image_only_label_never_carries_an_unchecked_quote():
+    from app import chat_claude_first
+
+    clean, _v, _c, _r = answer.verify_claims(
+        'The rating is listed [S3 "Flange rating: Class 900 RF made up"].', WITH_IMAGE
+    )
+    relabelled, _n = chat_claude_first._relabel_image_only_citations(clean, WITH_IMAGE)
+    assert "made up" not in relabelled and "read from image" in relabelled
+
+
+def test_r2_the_figure_and_opposite_meaning_checks_never_read_the_inlined_quote(
+    monkeypatch,
+):
+    """The checks decide on the sentence with its citations reduced to [Sn]; the quote kept for display is never in what they read."""
+    seen = []
+    real_ground, real_polarity = answer.ground_numbers, answer.polarity_conflict
+
+    def ground(text, passages):
+        seen.append(text)
+        return real_ground(text, passages)
+
+    def polarity(text, quoted):
+        seen.append(text)
+        return real_polarity(text, quoted)
+
+    monkeypatch.setattr(answer, "ground_numbers", ground)
+    monkeypatch.setattr(answer, "polarity_conflict", polarity)
+    clean = check(
+        'The flange of relief valve A is listed as [S1 "Flange rating: Class 300 RF"].'
+    )
+    assert (
+        "\u201cFlange rating: Class 300 RF\u201d [S1]" in clean
+    )  # shown with the quote
+    assert seen and all(
+        "\u201c" not in t and "Class 300" not in t for t in seen
+    )  # checked without it
+
+
+@pytest.mark.parametrize("sentence", [
+    'Rating [S1 "Flange rating: Class 900 RTJ"] and [S3 "Class 999 bogus words"].',  # the text quote is not on its page
+    'The valve [S2 "Relief valve shall exceed 30 bar"] as drawn [S3 "the sketch shows it"].',
+])  # fmt: skip
+def test_r2_a_failed_text_quote_beside_an_image_cite_still_removes_the_sentence(
+    sentence,
+):
+    clean, verification, _claims, removed = answer.verify_claims(sentence, WITH_IMAGE)
+    assert clean == "" and removed == 1 and not verification.get("image_only")
