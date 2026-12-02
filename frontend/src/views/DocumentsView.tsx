@@ -569,12 +569,12 @@ export function DocumentsView({
       {NEW_LOOK ? (
         <>
           {uploader}
-          {finder}
+          {showCards && finder}
           <InfoFold title="What is being read now">{workerPanel}</InfoFold>
         </>
       ) : (
         <>
-          {finder}
+          {showCards && finder}
           {workerPanel}
           {uploader}
         </>
