@@ -244,6 +244,8 @@ class Investigation:
         self.sources: list[dict] = []  # S1.. citable: {"evidence_id", "document_id", "page_start", "page_end", "text", "label"}
         self.context: list[dict] = []  # C1.. context only: never stored, never cited
         self.named: set[str] = set()  # documents NAMED in a result (open_document's listing): declared like the ones read
+        self.tags_unread: str | None = None  # after a tag lookup: how many drawings were not read for tags yet (rule 4)
+        self.question_unread: str | None = None  # the same, for the tags the query itself names (said in the opening message)
         self.result = Result()
         self.consented: set[str] = set()
         self.sent_chars = 0
@@ -353,10 +355,12 @@ class Investigation:
         source; a word counts only when it is itself a tag by the drawing reader's rules (never a standard or material code)."""
         from . import drawing_tags
 
+        self.tags_unread = None
         if not drawing_tags.enabled():
             return []
         scope = self.readable if within is None else self.readable & within
         refs: list[str] = []
+        self.tags_unread = drawing_tags.unread_words(drawing_tags.not_read_yet(conn, scope)) if drawing_tags.names_a_tag(text) else None
         for word in dict.fromkeys(w.strip(drawing_tags._TRIM).upper() for w in (text or "").split()):
             if not drawing_tags.kind_of(word):
                 continue
@@ -373,12 +377,16 @@ class Investigation:
                 refs.append(f"C{known}")
         return refs
 
+    def _unread_line(self) -> str:
+        """The drawings not (wholly) read for tags yet, said after a lookup of a tag (rule 4: a tag not found is never absent)."""
+        return f"\n({self.tags_unread})" if self.tags_unread else ""
+
     def tool_search(self, conn, inp: dict) -> str:
         ids = inp.get("document_ids")
         within = self.readable & frozenset(str(d) for d in ids) if isinstance(ids, list) and ids else self.readable
         query = str(inp.get("query") or "")
         refs = [r for h in self._search(query, within) if (r := self.add(conn, h)) is not None]
-        return self.shown(refs + self.tag_places(conn, query, within))
+        return self.shown(refs + self.tag_places(conn, query, within)) + self._unread_line()
 
     def tool_clause(self, conn, inp: dict) -> str:
         from . import technical_query_cited as TC
@@ -431,9 +439,9 @@ class Investigation:
         places = self.tag_places(conn, number)  # a TAG's number: where it stands on the drawings (context, never a source)
         found = self.documents_numbered(conn, number)  # readable and not blocked only (`self.readable`)
         if not found and places:
-            return f"No document carries the number {number!r}; it is a tag on these drawings:\n{self.shown(places)}"
+            return f"No document carries the number {number!r}; it is a tag on these drawings:\n{self.shown(places)}{self._unread_line()}"
         if not found:
-            return f"no document you may read carries the number {number!r} (it may not be held here)"
+            return f"no document you may read carries the number {number!r} (it may not be held here){self._unread_line()}"
         from .aim_review import library as L
 
         shown = found[:8]
@@ -444,7 +452,7 @@ class Investigation:
         refs = [r for h in self._search(looking, frozenset(e["id"] for e in shown)) if (r := self.add(conn, h)) is not None]
         more = f"\n({len(found) - 8} more carry it)" if len(found) > 8 else ""
         tag_line = f"\n\nIt is also a tag on these drawings:\n{self.shown(places)}" if places else ""
-        return f"Documents carrying {number}:\n{listed}{more}\n\nTheir best passages for this:\n{self.shown(refs)}{tag_line}"
+        return f"Documents carrying {number}:\n{listed}{more}\n\nTheir best passages for this:\n{self.shown(refs)}{tag_line}{self._unread_line()}"
 
     def tool_replies(self, conn, inp: dict) -> str:
         from . import technical_query_contracts as C
@@ -475,6 +483,7 @@ class Investigation:
             for e in start:
                 self.number_row(conn, e)
             self.tag_places(conn, self.question)  # a tag the query names: where it stands on the drawings, as context
+            self.question_unread = self.tags_unread
         return self._head_text()
 
     def _head_text(self) -> str:
@@ -487,6 +496,8 @@ class Investigation:
             parts.append(f"ITS NUMBERED ITEMS:\n{listed}")
         if self.material:
             parts.append(f"THE QUERY'S OWN MAIL AND ATTACHMENTS (context, never an authority):\n{self.material}")
+        if self.question_unread:
+            parts.append(f"TAGS ON DRAWINGS: {self.question_unread}.")
         parts.append("Sources numbered S may be cited; passages numbered C are context, not an authority, and are never cited.")
         return "\n\n".join(parts)
 

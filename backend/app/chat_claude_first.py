@@ -390,6 +390,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                     content.append({"type": "text", "text": run.note})
                 elif not run.context:
                     content.append({"type": "text", "text": "no results"})
+                if run.caveat:  # said with every result, whatever it found (rule 4: never let an absence pass silently)
+                    content.append({"type": "text", "text": run.caveat})
                 if run.context:  # readings of pictures: context to read, never a numbered source to cite or quote
                     carried_ids.update(str(d) for d in run.context_documents if d)
                     context_ids.update(str(d) for d in run.context_documents if d)

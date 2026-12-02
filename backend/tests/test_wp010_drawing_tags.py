@@ -150,7 +150,7 @@ def test_t3_the_routes_answer_within_access_and_the_box_comes_from_the_stored_re
     library("dwg-a")
     library("dwg-hidden")
     scope = AccessScope("u1", frozenset({"dwg-a"}), capabilities=frozenset())
-    assert api.search_tags("FIC-101", scope)["not_read_words"] == "1 drawing(s) not read for tags yet"
+    assert api.search_tags("FIC-101", scope)["not_read_words"].startswith("1 drawing(s) not read for tags yet")
     listing = api.read_document_tags("dwg-a", scope)
     assert listing["state"] == "read" and len(listing["tags"]) == 10
     out = api.search_tags("FIC-101", scope)
@@ -186,6 +186,21 @@ def test_t4_chats_document_search_gives_each_stored_place_read_by_code_and_never
     assert [s["text"].split(" ")[0] for s in codes.sources_added] == ["E-301"]  # never W-010, API-610 or PN16
     none = chat_tools.run_search_documents({"query": "where is FIC-101 shown?"}, allowed_document_ids=frozenset())
     assert not none.sources_added
+
+
+def test_t4b_chat_says_how_many_drawings_were_not_read_for_tags_yet_when_the_query_names_a_tag(library, monkeypatch):
+    """Second review of #2057: a tag absent from the places is never presented as absent while drawings are unread (rule 4)."""
+    library("dwg-a")
+    monkeypatch.setattr(chat_tools.search_mod, "search", lambda *a, **k: {"hits": []})
+    scope = frozenset({"dwg-a"})
+    said = "1 drawing(s) not read for tags yet: a tag not found here may still stand on them"
+    assert said in chat_tools.run_search_documents({"query": "where is FIC-101?"}, allowed_document_ids=scope).note
+    assert said not in (chat_tools.run_search_documents({"query": "what is the flush plan?"}, allowed_document_ids=scope).note or "")
+    with db.connect() as conn:
+        D.read_document(conn, "dwg-a")
+    assert said not in (chat_tools.run_search_documents({"query": "where is FIC-101?"}, allowed_document_ids=scope).note or "")
+    monkeypatch.setattr(D, "not_read_yet", lambda *a: 1 / 0)
+    assert "could not be counted" in chat_tools.run_search_documents({"query": "where is FIC-101?"}, allowed_document_ids=scope).note
 
 
 def test_t5_the_way_back_switch_turns_it_off(library, monkeypatch):
@@ -398,4 +413,4 @@ def test_r5_a_read_that_fails_part_way_keeps_nothing_current_and_says_where_it_s
         found = D.find(conn, "P-101A", frozenset({"pid-y"}))
         assert found["hits"] == [] and found["not_read_yet"] == 1
     scope = AccessScope("u1", frozenset({"pid-y"}), capabilities=frozenset())
-    assert api.search_tags("P-101A", scope)["not_read_words"] == "1 drawing(s) not read for tags yet"
+    assert api.search_tags("P-101A", scope)["not_read_words"].startswith("1 drawing(s) not read for tags yet")

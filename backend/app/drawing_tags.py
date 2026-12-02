@@ -445,6 +445,17 @@ def not_read_yet(conn, allowed: frozenset[str]) -> int:
     return sum(1 for d in sorted(allowed) if _unread_drawing(conn, d))
 
 
+def unread_words(n: int) -> str | None:
+    """THE one sentence every tag lookup adds when drawings were not (wholly) read for tags yet (rule 4: a tag not found there is
+    never presented as absent): the tag route, chat and the query look-through. None when every drawing was read."""
+    return f"{n} drawing(s) not read for tags yet: a tag not found here may still stand on them" if n else None
+
+
+def names_a_tag(text: str) -> bool:
+    """`text` names at least one word that is itself a tag by the drawing reader's rules."""
+    return any(kind_of(w.strip(_TRIM).upper()) for w in (text or "").split())
+
+
 def find(conn, tag: str, allowed, *, limit: int = 50) -> dict:
     """{"tag", "hits": [{document_id, page_no, tag, kind, rect, how, drawing}], "not_read_yet"}: where `tag` stands, among the STORED
     tags of the documents the caller may read (nothing is read here: tags are read at ingestion or on request). The tag is matched

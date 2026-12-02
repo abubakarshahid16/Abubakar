@@ -60,3 +60,24 @@ def test_an_answer_that_read_a_reading_as_context_is_withheld_once_its_document_
     assert doc in chat.referenced_document_ids(stored.get("payload") or stored)
     withheld = chat.get_messages(convo, allowed_document_ids=frozenset())[-1]
     assert withheld["text"] == chat.WITHHELD_TEXT
+
+
+def test_the_drawings_not_read_for_tags_are_said_to_the_model_even_when_the_search_found_passages(monkeypatch, tmp_path):
+    """Second review of #2058: the sentence reached the model only when a search found nothing at all; with passages found it
+    was dropped, so a tag absent from them could be taken as absent (rule 4). It now goes with every result."""
+    from app import chat_tools
+
+    _on(monkeypatch, tmp_path)
+    client = TestClient(app)
+    doc = upload(client)
+    hit = {"chunk_id": "c1", "document_id": doc, "filename": "x.pdf", "page_start": 1, "page_end": 1, "text": "Invented passage.",
+           "score": 1.0}  # fmt: skip
+    monkeypatch.setattr(chat_tools.search_mod, "search", lambda *a, **k: {"hits": [hit]})
+    said = "1 drawing(s) not read for tags yet: a tag not found here may still stand on them"
+    monkeypatch.setattr(chat_tools, "drawing_tags_unread", lambda query, scope: said)
+    calls: list = []
+    _scripted(monkeypatch, [_tool_use("search_documents", {"query": "where is FIC-101?"}), _text("Not found on the pages read.")], calls)
+    convo = client.post("/api/conversations").json()["id"]
+    _ask(client, convo, "where is FIC-101?", document_id=doc, tier="generated")
+    result = calls[1]["messages"][-1]["content"][0]["content"]
+    assert any(b.get("text") == said for b in result) and any("Invented passage." in (b.get("text") or "") for b in result)
