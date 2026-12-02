@@ -744,15 +744,20 @@ _PREFERENCE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 def _build_prompt(question: str, passages: list[dict], history: str = "") -> str:
     """Sources, then the question - with the conversation, when there is one,
     BEFORE the sources and labelled as context (`chat_model.transcript`)."""
-    blocks = []
-    for i, p in enumerate(passages, start=1):
+    from . import evidence_authority
+
+    # what each source IS (owner, 2 Dec 2026, corrective action 2): said after its place, with one rule above the sources, only when
+    # some source's class is recorded (a prompt whose sources are all unknown reads exactly as before)
+    kinds = [evidence_authority.prompt_label(c) for c in evidence_authority.of_passages(passages)]
+    blocks = [evidence_authority.PROMPT_RULE] if any(kinds) else []
+    for i, (p, kind) in enumerate(zip(passages, kinds, strict=True), start=1):
         where = (
             f"{p['filename']}, {p['locator']}" if p.get("locator")
             else f"{p['filename']}, page {p['page_start']}"
             if p["page_start"] == p["page_end"]
             else f"{p['filename']}, pages {p['page_start']}-{p['page_end']}"
         )
-        blocks.append(f"[S{i}] ({where})\n{p['text']}")
+        blocks.append(f"[S{i}] ({where}{kind})\n{p['text']}")
     sources = "\n\n".join(blocks)
     return f"{history}{sources}\n\nQuestion: {question}"
 

@@ -1235,6 +1235,14 @@ def ask(
 
         result = chat_coverage.attach(result, original, allowed_document_ids & frozenset(document_ids),
                                       chat_coverage.sources_of(result))
+    if result.get("answer_type") in ("generated", "comparison") and result.get("answer"):
+        # what each cited source IS (owner, 2 Dec 2026, corrective action 2): a requirement resting only on the contractor's own
+        # proposal, unapproved correspondence or an AI reading, and two contract parts said to conflict, are marked (never changed)
+        from . import evidence_authority
+
+        marks = evidence_authority.check_answer(result["answer"], chat_presentation.used_passages(result), allowed_document_ids)
+        if marks:
+            result["notices"] = [*(result.get("notices") or []), *marks]
     result.update(chat_presentation.present(result))
     thought_seconds = result.pop("thought_seconds", None)
     if thought_seconds is not None:

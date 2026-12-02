@@ -23,7 +23,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from . import aim_review_gate, aim_round2_sheet
+from . import aim_review_gate, aim_round2_sheet, evidence_authority
 from .crs_completeness import CUT_MARK, team_statement
 from .crs_export import safe_cell_text
 
@@ -96,7 +96,7 @@ HEADER_ROW = 4
 #: Shown label 70). Short bookkeeping columns are narrow; the text columns are wide. A header not listed gets DEFAULT_WIDTH.
 COLUMN_WIDTHS = {
     "No.": 6, "Lines": 9, "Item": 7, "Note": 14, "Status": 12, "Page": 7, "Field": 28, "Shown label": 20, "Comment": 70,
-    "Quote": 45, "Standard": 18, "Clause": 10, "Source": 14, "Topic": 26, "Quote not verified by code": 30, "Code note": 20,
+    "Quote": 45, "Standard": 18, "Clause": 10, "Source": 34, "Topic": 26, "Quote not verified by code": 30, "Code note": 20,
     "Asks": 10, "Value left open": 10, "Numbers": 22,
     "Severity": 16, "Title": 36, "Paper says": 42, "Rule says": 34, "We ask": 48, "Applies to": 30, "Engineer decision": 34, "Team note (AI process)": 40,
 }  # fmt: skip
@@ -254,7 +254,7 @@ def comment_rows(model: dict, part: str = "comments") -> list[list]:
             "Rule says": p.get("rule_says") or None, "We ask": ask or None, "Applies to": applies_text(p.get("applies_to")),
             "Page": page, "Status": model["mark"], "Engineer decision": (p.get("decision") or {}).get("sentence"), "Team note (AI process)": local_team_note(model, team_note(p)), "Lines": lines_cell(lines), "Field": p["field"],
             "Shown label": p["shown_label"], "Comment": comment, "Quote": quote, "Standard": p["standard"], "Clause": p["clause"],
-            "Source": p["source"], "Item": p["item_id"], "Note": note,
+            "Source": evidence_authority.source_cell(p["source"], p.get("authority_words"), p.get("authority_note")), "Item": p["item_id"], "Note": note,
         }  # fmt: skip
         out.append([cells[h] for h in COMMENT_HEADERS])
     return out
@@ -287,7 +287,8 @@ def point_rows(model: dict) -> list[list]:
         quote, _ = cut(p["quote"], EXCEL_CELL_LIMIT)
         # no bare method word ("Met", "Not met") where a person reads: the file shows the shown label only (review R1, N2)
         out.append([p["n"], p["item_id"], p["field"], p["page"], p["shown_label"], p["topic"], comment, quote,
-                    "yes" if p["quote_unverified"] else None, p["code_note"], p["standard"], p["clause"], p["source"],
+                    "yes" if p["quote_unverified"] else None, p["code_note"], p["standard"], p["clause"],
+                    evidence_authority.source_cell(p["source"], p.get("authority_words"), p.get("authority_note")),
                     p.get("ask") or None, "yes" if p.get("deferred") else None, numbers_text(p.get("numbers")),
                     model["mark"]])  # fmt: skip
     return out

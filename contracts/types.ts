@@ -1329,6 +1329,11 @@ export interface ChatSource {
   /** the exact words each verified point stood on (Claude lane) */
   quotes: string[];
   rows: Record<string, unknown>[];
+  /** what the source is (`evidence_authority`): contract_requirement, engineering_standard, company_position_approved,
+   *  contractor_proposal, correspondence_unapproved, ai_interpretation or unknown; absent on a turn stored before it */
+  authority?: string | null;
+  /** the same in plain words, shown beside the source */
+  authority_words?: string | null;
 }
 
 /** Points found on the page - PRESENT ONLY WHERE LITERALLY TRUE. */

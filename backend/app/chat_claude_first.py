@@ -147,11 +147,25 @@ def _relabel_image_only_citations(text: str, sources: list[dict]) -> tuple[str, 
     return _ANY_CITATION.sub(repl, text), relabelled
 
 
-def _source_block(n: int, s: dict) -> str:
+def _source_block(n: int, s: dict, kind: str = "") -> str:
+    """One numbered source; `kind` is what it is (`evidence_authority.prompt_label`, "" when not recorded)."""
     where = (f"{s['filename']}, page {s['page_start']}"
              if s.get("page_start") == s.get("page_end")
              else f"{s['filename']}, pages {s.get('page_start')}-{s.get('page_end')}")
-    return f'[S{n}] ({where})\n{s["text"]}'
+    return f'[S{n}] ({where}{kind})\n{s["text"]}'
+
+
+def _source_blocks(first_n: int, added: list[dict], told: list[bool]) -> str:
+    """The numbered sources a tool added, each saying what it is (owner, 2 Dec 2026, corrective action 2); the rule on what each
+    kind may carry is said once per turn (`told`), above the first labelled source."""
+    from . import evidence_authority
+
+    kinds = [evidence_authority.prompt_label(c) for c in evidence_authority.of_passages(added)]
+    blocks = [_source_block(first_n + i, s, k) for i, (s, k) in enumerate(zip(added, kinds, strict=True))]
+    if any(kinds) and not told[0]:
+        told[0] = True
+        blocks.insert(0, evidence_authority.PROMPT_RULE)
+    return "\n\n".join(blocks)
 
 
 def _available_tools(*, web_enabled: bool, database: bool = False) -> tuple[dict, ...]:
@@ -228,6 +242,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     messages: list[dict] = [{"role": "user", "content": f"{block}\n\n{first}" if block else first}]
     tool_cap = chat_coverage.tool_cap(settings.chat_tool_max_calls, allowed_document_ids)
     sources: list[dict] = []
+    told = [False]  # the authority rule said once per turn (`_source_blocks`)
     steps: list[dict] = []
     pages_used: list = []
     #: #806 S3: every document whose content the NEXT request to Claude
@@ -380,8 +395,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                              "done": run.ok})
                 content: list[dict] = []
                 if run.sources_added:
-                    blocks_text = "\n\n".join(
-                        _source_block(first_n + i, s) for i, s in enumerate(run.sources_added))
+                    blocks_text = _source_blocks(first_n, run.sources_added, told)
                     content.append({"type": "text", "text": blocks_text})
                     if image is not None:
                         content.append({"type": "image", "source": {

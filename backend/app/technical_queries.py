@@ -957,6 +957,12 @@ def get(
             row["source_kind"], row["source_name"] = _tqc.source_of(
                 conn, row["document_id"]
             )
+        from . import evidence_authority as _ea
+
+        # what each source IS (owner, 2 Dec 2026, corrective action 2): a contract requirement, a standard, an approved COMPANY
+        # reply, the contractor's own proposal, unapproved correspondence or an AI reading, from recorded facts only
+        for row, cls in zip(result["evidence"], _ea.of_passages(result["evidence"], conn), strict=True):
+            row["authority"], row["authority_words"] = cls, _ea.words(cls)
         # the standing follows the source document, read now
         for row in result["evidence"]:
             row["supersession_state"] = passage_standing(
