@@ -18,6 +18,10 @@ _ATTACHMENTS: ContextVar[frozenset[str]] = ContextVar(
     "claude_app_lane_attachments", default=frozenset()
 )
 _APP_REQUEST: ContextVar[bool] = ContextVar("claude_app_lane_request", default=False)
+#: The documents ONE agentic chat answer hands to the connected Claude app (`chat_agentic`); consented only inside an app request.
+_CHAT: ContextVar[frozenset[str]] = ContextVar(
+    "claude_app_lane_chat", default=frozenset()
+)
 
 
 @contextlib.contextmanager
@@ -46,6 +50,25 @@ def in_app_request() -> bool:
 def own() -> frozenset[str]:
     """This query's own attachments, for a request going to the connected Claude app only (else none)."""
     return _ATTACHMENTS.get() if _APP_REQUEST.get() else frozenset()
+
+
+@contextlib.contextmanager
+def chat_documents(document_ids):
+    """The documents one agentic chat answer carries to the connected Claude app (`chat_agentic`; owner, #1584, 1 Dec 2026 21:43 PKT:
+    "For technical query and CFC replies, chat and reviews, Claude through MCP on my subscription may use every project document held
+    in the library"). Already narrowed by the caller to the person's grants and, when they picked documents, to that selection; the
+    block list is asked before this and wins. They count as consented only inside a request to the app (`chat_consented`), never on
+    the Claude API."""
+    token = _CHAT.set(frozenset(str(d) for d in (document_ids or ()) if d))
+    try:
+        yield
+    finally:
+        _CHAT.reset(token)
+
+
+def chat_consented() -> frozenset[str]:
+    """The agentic chat answer's documents, for a request going to the connected Claude app only (else none)."""
+    return _CHAT.get() if _APP_REQUEST.get() else frozenset()
 
 
 def held_back() -> frozenset[str]:

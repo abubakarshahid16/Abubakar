@@ -739,6 +739,12 @@ class SettingsExt(BaseModel):
     technical_query_agent_enabled: bool = True
     #: Minutes one investigation may take before the reply is written from what was found. Env: TECHNICAL_QUERY_AGENT_MINUTES.
     technical_query_agent_minutes: int = 15
+    #: AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): in Chat with Claude chosen and the Claude app connected (chat's MCP lane
+    #: above), a question that needs several documents is investigated by the same loop as a technical query (`agentic_rag`,
+    #: `chat_agentic`): search, whole clauses, documents by number, pages, a challenge; every quote checked by code, one correction.
+    #: Only documents the person may read (the picked ones when they picked), never the Claude API. The way-back switch: off, chat
+    #: is exactly as before. Env: CHAT_AGENTIC_ENABLED.
+    chat_agentic_enabled: bool = True
     #: The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "The register
     #: block is lifted"); never to the Claude API; owner-marked files stay blocked. The way-back switch. Env: CLAUDE_APP_REGISTER_ALLOWED.
     claude_app_register_allowed: bool = True
@@ -750,6 +756,11 @@ class SettingsExt(BaseModel):
     #: line tags read by code from a vector PDF's text layer, per page with their rectangles; searchable by tag and boxed on the
     #: page. Local only, sends nothing. The way-back switch. Env: DRAWING_TAGS_ENABLED.
     drawing_tags_enabled: bool = True
+    #: P&ID understanding (owner priority 3, 2 Dec 2026; `pid_graph`): a vector drawing page's symbols (shape and tag, the kind a
+    #: guess), and the runs of line joining them with their line numbers, read by code and kept per page; a review gives a drawing
+    #: page's summary to the reviewer as a labelled reading and names a drawing's pages with no lines "not read for connections".
+    #: Local only, sends nothing. The way-back switch. Env: PID_GRAPH_ENABLED.
+    pid_graph_enabled: bool = True
     #: The main search (`/api/search`) also returns the stored readings of pictures that hold its words, labelled with the AI mark
     #: and kept apart from the passages (never ranked among the author's text, never extracted text). Local only. The way-back
     #: switch. Env: PICTURE_READINGS_IN_SEARCH_ENABLED.
