@@ -336,14 +336,10 @@ def _local_models() -> set[str]:
 
 
 def _review_model_lines() -> list[str]:
-    """The Local only plan's two lines: the models it will use (`review_model_setting.plan_line`, with
-    `aim_review_gate.LOCAL_NOT_SCORED`) and their measured note (`aim_review_gate.local_measured_note`: a model's own numbers
-    only when every step uses that model)."""
-    from . import aim_review_gate, review_model_setting
+    """The Local only plan's model line (`review_model_setting.plan_line`, with `aim_review_gate.LOCAL_NOT_SCORED`). The measured
+    note (`aim_review_gate.local_measured_note`) is said once, in the plan's sentence (`local_plan_words`), never repeated here."""
+    from . import review_model_setting
     from .aim_review import local_model
 
     default, per_step = local_model.model_name(), local_model.step_models()
-    return [
-        review_model_setting.plan_line(default, per_step),
-        aim_review_gate.local_measured_note({default, *per_step.values()}),
-    ]
+    return [review_model_setting.plan_line(default, per_step)]

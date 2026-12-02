@@ -333,10 +333,11 @@ def test_a_plan_on_another_saved_model_shows_no_numbers(engine, world):
         params={"submittal_document_id": PAPERS["datasheet"][0], "engine": "local"},
         headers=world["headers"],
     )
-    notes = r.json()["notes"]
-    assert f"Local model ({OTHER}): {aim_review_gate.NOT_YET_SCORED}." in notes
-    assert aim_review_gate.LOCAL_TEST_NOTE not in notes
-    assert not any("of 10" in n for n in notes if n.startswith("Local model"))
+    body = r.json()
+    notes = body["notes"]
+    assert f"Local model ({OTHER}): {aim_review_gate.NOT_YET_SCORED}." in body["sentence"]
+    assert body["sentence"].count("Local model (") == 1 and not any(n.startswith("Local model (") for n in notes)
+    assert aim_review_gate.LOCAL_TEST_NOTE not in body["sentence"] and aim_review_gate.LOCAL_TEST_NOTE not in notes
 
 
 def test_the_plan_line_names_a_step_set_only_in_env(engine, world, monkeypatch):
@@ -447,17 +448,20 @@ def test_the_local_only_plan_on_the_9b_says_measured_and_never_not_yet_scored(
         },
     )
     review_model_setting.save({"default": nine}, "u1")
-    notes = (
+    body = (
         TestClient(app)
         .get(
             "/api/reviews/plan",
             params={"submittal_document_id": PAPERS["datasheet"][0], "engine": "local"},
             headers=world["headers"],
         )
-        .json()["notes"]
+        .json()
     )
+    notes = body["notes"]
     assert f"Review model: {nine} ({aim_review_gate.LOCAL_LABEL})." in notes
-    assert aim_review_gate.LOCAL_TEST_NOTE in notes
+    # said ONCE, in the sentence, never again as its own note
+    assert body["sentence"].count(aim_review_gate.LOCAL_TEST_NOTE) == 1
+    assert aim_review_gate.LOCAL_TEST_NOTE not in notes
     assert not any(aim_review_gate.NOT_YET_SCORED in n for n in notes)
     row = next(m for m in review_model_setting.options()["local"] if m["name"] == nine)
     assert row["score_words"] == aim_review_gate.LOCAL_LABEL
