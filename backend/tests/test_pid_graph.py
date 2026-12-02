@@ -26,6 +26,7 @@ import pytest
 
 from app import pid_graph as G
 from app import pid_graph_store as S
+from app import pid_layout as L
 from app.aim_review import faults
 from app.aim_review import pid_pages as PP
 from app.aim_review import unread as U
@@ -146,6 +147,196 @@ def circle_table(page):
         _text(page, x0 + h + 6, cy + 3, f"{letters}-{number}")
 
 
+INDEX = [("PT", "101"), ("FIC", "202"), ("LT", "303"), ("TT", "404")]
+
+
+def rows_table(page, *, left_rule=False):
+    """An instrument index ruled with LEVEL rules only (each rule a run of its own), or with a left rule and no right rule: circles
+    in the first column touch the rules above and below them. Not a drawing."""
+    x0, x1, y0, h = 40, 400, 100, 28
+    for r in range(len(INDEX) + 1):
+        page.draw_line((x0, y0 + r * h), (x1, y0 + r * h))
+    if left_rule:
+        page.draw_line((x0, y0), (x0, y0 + len(INDEX) * h))
+    for r, (letters, number) in enumerate(INDEX):
+        cy = y0 + r * h + h / 2
+        page.draw_circle((x0 + h / 2, cy), h / 2)
+        _text(page, x0 + h + 6, cy + 3, f"{letters}-{number}")
+        _text(page, x0 + 160, cy + 3, "invented service")
+
+
+def pill_form(page):
+    """A form of PILL-shaped field boxes (wholly rounded ends) of one size, aligned, each with a tag inside, joined by leader lines.
+    Not vessels; not a drawing."""
+    for i, tag in enumerate(["V-301", "V-302", "V-303"]):
+        x = 60 + i * 160
+        page.draw_rect(pymupdf.Rect(x, 200, x + 80, 224), radius=0.5)
+        _text(page, x + 22, 215, tag)
+        if i:
+            page.draw_line((x - 80, 212), (x, 212))
+    _text(page, 40, 60, "Invented data form: fill in every field below.", 9)
+
+
+def pieces(page):
+    """One pipe from a pump to a valve drawn as 12 collinear pieces (every inner end held by the next piece, in line with it)."""
+    page.draw_circle((100, 300), 20)
+    _text(page, 88, 340, "P-101")
+    for i in range(12):
+        page.draw_line((120 + i * 10, 300), (130 + i * 10, 300))
+    page.draw_polyline([(240, 294), (260, 306), (260, 294), (240, 306)], closePath=True)
+    _text(page, 236, 288, "XV-201")
+
+
+def staircase(page):
+    """One pipe from a pump to a valve routed with twelve bends: every inner end is held by a line across it, but a route never
+    closes on itself, so it is no frame."""
+    page.draw_circle((100, 300), 20)
+    _text(page, 88, 340, "P-101")
+    x, y = 120, 300
+    for _ in range(6):
+        page.draw_line((x, y), (x + 10, y))
+        page.draw_line((x + 10, y), (x + 10, y + 10))
+        x, y = x + 10, y + 10
+    page.draw_line((x, y), (240, y))
+    page.draw_polyline(
+        [(240, y - 6), (260, y + 6), (260, y - 6), (240, y + 6)], closePath=True
+    )
+    _text(page, 236, y - 12, "XV-201")
+
+
+def rack(
+    page,
+    *,
+    n=4,
+    gap=20.0,
+    x=60.0,
+    y=240.0,
+    length=300.0,
+    second_vessel=False,
+    numbers_between=False,
+    labels=False,
+    first=201,
+):
+    """A PIPE RACK: a vessel with `n` parallel lines `gap` apart, equal start and end x, each to its own valve (or all to a second
+    vessel), each with its line number printed just above it (or midway between the lines). A drawing, never a table."""
+    span = gap * (n + 1)
+    page.draw_rect(pymupdf.Rect(x, y, x + 60, y + span), radius=0.5)
+    _text(page, x + 15, y + span / 2 + 3, f"V-{first - 100}")
+    end = x + length
+    if second_vessel:
+        page.draw_rect(pymupdf.Rect(end, y, end + 60, y + span), radius=0.5)
+        _text(page, end + 15, y + span / 2 + 3, f"V-{first - 99}")
+    for i in range(n):
+        ly = y + gap * (i + 1)
+        page.draw_line((x + 60, ly), (end, ly))
+        if not second_vessel:
+            page.draw_polyline(
+                [(end, ly - 5), (end + 20, ly + 5), (end + 20, ly - 5), (end, ly + 5)],
+                closePath=True,
+            )
+            _text(page, end + 24, ly + 3, f"XV-{first + i}", 6)
+        _text(
+            page,
+            x + 110,
+            ly + (gap / 2 + 2 if numbers_between or labels else -2),
+            "STEAM" if labels else f'2"-P-{3001 + i}-A1',
+            6,
+        )
+
+
+INDEX5 = [*INDEX, ("PI", "505")]
+
+
+def index_from_tops(page, rows=None):
+    """An instrument index whose rules start at each first-column circle's TOP point and run across its row."""
+    x0, y0, h = 40, 100, 28
+    for r, (letters, number) in enumerate(rows or INDEX5):
+        cy = y0 + r * h + h / 2
+        page.draw_circle((x0 + h / 2, cy), h / 2)
+        page.draw_line((x0 + h / 2, cy - h / 2), (400, cy - h / 2))
+        _text(page, x0 + h + 6, cy + 3, f"{letters}-{number}")
+
+
+def tight_table(page, rows=INDEX5):
+    """A tight table: 11 pt rows, 8 pt text, row-height circles in the first column."""
+    x0, y0, h = 40, 100, 11
+    for r in range(len(rows) + 1):
+        page.draw_line((x0, y0 + r * h), (400, y0 + r * h))
+    for r, (letters, number) in enumerate(rows):
+        cy = y0 + r * h + h / 2
+        page.draw_circle((x0 + h / 2, cy), h / 2)
+        _text(page, x0 + h + 4, cy + 3, f"{letters}-{number}", 8)
+
+
+PUMPS = [("P", str(101 + i)) for i in range(5)]
+
+
+def pump_list(page):
+    """The tight table listing PUMPS (a circle with a pump tag reads as a pump)."""
+    tight_table(page, PUMPS)
+
+
+def pump_index(page):
+    """The index with rules from each circle's top point, listing PUMPS: its rules end ON the circles, so they are no table
+    ruling, and a pump is equipment: only the LIST rule tells it from a drawing."""
+    index_from_tops(page, PUMPS)
+
+
+def bubbles_only(page):
+    """Two instrument bubbles joined by a line and nothing else: a loop diagram's kind of page, no P&ID by itself."""
+    _bubble(page, 100, 200, "PT", "101")
+    _bubble(page, 300, 200, "PI", "102")
+    page.draw_line((114, 200), (286, 200))
+    _bubble(page, 500, 200, "TT", "103")
+    page.draw_line((314, 200), (486, 200))
+
+
+def ambiguous_tag(page):
+    """A tag printed midway above two valves: about as near each, so it names neither."""
+    page.draw_circle((20, 300), 20)
+    _text(page, 10, 340, "P-102")
+    for x in (100, 160):
+        page.draw_polyline(
+            [(x, 294), (x + 20, 306), (x + 20, 294), (x, 306)], closePath=True
+        )
+    page.draw_line((40, 300), (100, 300))
+    page.draw_line((120, 300), (160, 300))
+    page.draw_line((180, 300), (240, 300))
+    page.draw_circle((260, 300), 20)
+    _text(page, 255, 340, "P-101")
+    _text(page, 130, 285, "XV-777", 6)
+
+
+def dense_sheet(page, seed=7):
+    """About 10,000 drawn items: 400 bundles of 10 parallel 140 pt lines, 1,500 circles, 3,000 words (invented, seeded)."""
+    import random
+
+    rnd = random.Random(seed)
+    shape = page.new_shape()
+    for _ in range(400):
+        x, y = rnd.uniform(20, 2200), rnd.uniform(20, 1500)
+        for i in range(10):
+            shape.draw_line((x, y + i * 4), (x + 140, y + i * 4))
+            shape.finish()
+    for _ in range(1500):
+        shape.draw_circle(
+            (rnd.uniform(20, 2300), rnd.uniform(20, 1600)), rnd.choice((6, 8, 10))
+        )
+        shape.finish()
+    shape.commit()
+    writer = pymupdf.TextWriter(
+        page.rect
+    )  # one write for all the words (3,000 insert_text calls take seconds)
+    for i in range(3000):
+        word = (
+            rnd.choice(("PT", "FIC", "LT")) + f"-{100 + i % 900}"
+            if i % 2
+            else "invented"
+        )
+        writer.append((rnd.uniform(20, 2300), rnd.uniform(20, 1650)), word, fontsize=6)
+    writer.write_text(page)
+
+
 def field_form(page):
     """A form of rounded field boxes holding tags, joined by leader lines: rounded corners, not a vessel's heads. Not a drawing."""
     for i, tag in enumerate(["V-301", "V-302", "TK-303"]):
@@ -261,9 +452,138 @@ def test_a3_a_page_past_the_item_cap_is_too_many_lines_and_nothing_is_converted(
 
 
 @pytest.mark.parametrize(
+    "make", [pieces, staircase], ids=["collinear-pieces", "twelve-bends"]
+)
+def test_a2_a_pipe_drawn_in_many_pieces_or_bends_is_a_connection_not_a_frame(make):
+    graph = _graph(make)
+    assert graph.state == G.READ
+    assert _links(graph) == {(G.PROCESS, frozenset({"P-101", "XV-201"}), ())}
+
+
+@pytest.mark.parametrize(
+    ("kw", "expected"),
+    [
+        ({}, {(f"XV-{201 + i}", f'2"-P-{3001 + i}-A1') for i in range(4)}),
+        (
+            {"n": 6, "gap": 14},
+            {(f"XV-{201 + i}", f'2"-P-{3001 + i}-A1') for i in range(6)},
+        ),
+        (
+            {"n": 5, "second_vessel": True, "numbers_between": True},
+            {("V-102", f'2"-P-{3001 + i}-A1') for i in range(5)},
+        ),
+    ],
+    ids=["4-lines-20pt", "6-lines-14pt", "5-lines-between-vessels"],
+)
+def test_a2_a_pipe_rack_with_its_line_numbers_is_no_table(kw, expected):
+    graph = _graph(rack, **kw)
+    assert graph.state == G.READ
+    got = {
+        (next(t for t in members if t != "V-101"), numbers[0])
+        for _k, members, numbers in _links(graph)
+    }
+    assert got == expected and all(
+        len(m) == 2 and "V-101" in m for _k, m, _n in _links(graph)
+    )
+    assert "Not joined" not in G.summary(graph)
+
+
+def test_a2_a_pipe_rack_with_plain_labels_between_its_lines_is_still_no_table():
+    """Words that are no line number, between the lines: only the ends on the valves tell a rack from a table."""
+    graph = _graph(rack, labels=True)
+    assert {frozenset(m) for _k, m, _n in _links(graph)} == {
+        frozenset({"V-101", f"XV-{201 + i}"}) for i in range(4)
+    }
+
+
+def test_a2_each_word_rule_of_table_ruling_holds_on_its_own():
+    """Parallel rules with no symbol at their ends: words between them make a table, but a line number (wherever it stands) and
+    any word printed on a rule do not."""
+    lines = [((100.0, y), (400.0, y)) for y in (100.0, 120.0, 140.0, 160.0)]
+
+    def words(texts):
+        return [(150.0, y0, 190.0, y0 + 7, t) for y0, t in texts]
+
+    assert L._ruling(lines, words([(106, "duty"), (126, "duty"), (146, "duty")])) == {
+        0,
+        1,
+        2,
+        3,
+    }  # row text: a table
+    assert (
+        L._ruling(
+            lines,
+            words(
+                [(106, '2"-P-3001-A1'), (126, '2"-P-3002-A1'), (146, '2"-P-3003-A1')]
+            ),
+        )
+        == set()
+    )  # numbers
+    assert (
+        L._ruling(lines, words([(111.5, "STEAM"), (131.5, "STEAM"), (151.5, "STEAM")]))
+        == set()
+    )  # words on the rules
+    # the second rule ends on the pump's round outline
+    pump = G.Shape(G.CIRCLE, (400.0, 100.0, 440.0, 140.0))
+    assert 1 not in L._ruling(
+        lines, words([(106, "duty"), (126, "duty"), (146, "duty")]), [pump]
+    )  # a pipe is never a rule
+
+
+def test_a2_a_mixed_page_says_no_symbol_is_unjoined_that_a_line_joins():
+    def mixed(page):
+        pid(page)
+        rack(page, x=500, y=80, length=230, first=211)
+
+    graph = _graph(mixed)
+    links = _links(graph)
+    assert {
+        (G.PROCESS, frozenset({"V-111", f"XV-{211 + i}"}), (f'2"-P-{3001 + i}-A1',))
+        for i in range(4)
+    } <= links
+    assert (
+        G.PROCESS,
+        frozenset({"P-101", "XV-201"}),
+        (),
+    ) in links  # the P&ID part is read as before
+    alone = next(
+        ln for ln in G.summary(graph).splitlines() if ln.startswith("Not joined")
+    )
+    assert (
+        alone == "Not joined to another symbol by a line read here: TT-102."
+    )  # only the one truly not joined
+
+
+@pytest.mark.parametrize(
     "make",
-    [table, circle_table, field_form, text_page],
-    ids=["table", "circles", "fields", "text"],
+    [
+        table,
+        circle_table,
+        field_form,
+        text_page,
+        rows_table,
+        lambda p: rows_table(p, left_rule=True),
+        pill_form,
+        index_from_tops,
+        tight_table,
+        pump_list,
+        pump_index,
+        bubbles_only,
+    ],
+    ids=[
+        "table",
+        "circles",
+        "fields",
+        "text",
+        "level-rules",
+        "left-rule",
+        "pills",
+        "index-from-tops",
+        "tight-table",
+        "pump-list",
+        "pump-index",
+        "bubbles",
+    ],
 )
 def test_a4_a_page_that_is_no_drawing_produces_nothing(make):
     graph = _graph(make)
@@ -278,7 +598,7 @@ def test_a4_a_grid_joins_nothing_and_rounded_corners_are_no_vessel():
     raw = G.raw_page(page)
     shapes, segs, dots = G._split(raw["paths"])
     root, grid = G._runs(segs[G.PROCESS], dots)
-    assert set(root) == G._frames(
+    assert set(root) == L._frames(
         segs[G.PROCESS], root, grid
     )  # every run of the grid is a frame
     page = doc.new_page(width=842, height=595)
@@ -531,6 +851,11 @@ def test_a6_the_review_reads_within_its_budget_and_honours_its_cancel(
     paper = _review_paper(aim_db, doc)
     assert LABEL_WORDS in paper.readings[1] and 2 not in paper.readings
     assert _named(paper) == [("page 2", PP.NOT_YET), ("page 3", PP.NOT_YET)]
+    said = U.from_calls([c.as_dict() for c in U.read_calls(paper)])[0]["sentence"]
+    assert said.startswith(
+        "Page 2: its connections were not read (it was not looked at for connections yet (past this review"
+    )
+    assert "drawn lines were not read" not in said
     monkeypatch.setattr(S, "REVIEW_PAGES", 20)
     paper = _review_paper(
         aim_db, doc, cancelled=lambda: True
@@ -631,3 +956,89 @@ def test_a6_the_way_back_switch_turns_it_all_off(aim_db, tmp_path, monkeypatch):
     assert all(LABEL_WORDS not in str(v) for v in paper.readings.values())
     assert S.backfill_one(aim_db) is False
     assert S.current_pages(aim_db, doc) is None  # nothing was read
+
+
+def test_a6_a_single_line_or_loop_diagram_says_line_not_process_line(aim_db, tmp_path):
+    doc = _paper(aim_db, tmp_path, [pid], doc="doc_single_line_9")
+    said = _review_paper(aim_db, doc).readings[1]
+    assert "- line: " in said and "process line" not in said
+    doc = _paper(aim_db, tmp_path, [pid], doc="doc_pid_9")
+    assert (
+        "- process line: " in _review_paper(aim_db, doc).readings[1]
+    )  # a P&ID keeps its process lines
+
+
+def test_a5_a_table_of_an_early_build_without_next_page_never_raises(aim_db, tmp_path):
+    aim_db.execute(
+        "CREATE TABLE pid_graph_reads (document_id TEXT PRIMARY KEY, file_sha256 TEXT NOT NULL, version TEXT NOT NULL, "
+        "state TEXT NOT NULL, read_at TEXT NOT NULL)"
+    )
+    doc = _paper(aim_db, tmp_path, [pid])
+    aim_db.execute(
+        "INSERT INTO pid_graph_reads VALUES (?, ?, 'pid-graph-1', 'read', 'x')",
+        (doc, "x"),
+    )
+    aim_db.commit()
+    assert (
+        S.current_pages(aim_db, doc) is None
+    )  # no such column: no reading, never an error (a review never alters it)
+    assert (
+        LABEL_WORDS in _review_paper(aim_db, doc).readings[1]
+    )  # the review reads in memory
+    assert (
+        S.read_document(aim_db, doc)["state"] == G.READ
+    )  # the store adds the column and reads again
+    assert S.current_pages(aim_db, doc)[1].state == G.READ
+    assert (
+        G.READ_VERSION != "pid-graph-1"
+    )  # every reading of the earlier rules is read again
+
+
+def test_a1_a_loop_or_single_line_diagram_is_read_without_the_equipment_rule(
+    aim_db, tmp_path
+):
+    doc = pymupdf.open()
+    bubbles_only(doc.new_page(width=842, height=595))
+    raw = G.raw_page(doc[0])
+    assert (
+        G.graph_of(raw).state == G.NOT_PID
+    )  # bubbles joined to bubbles alone: no P&ID
+    relaxed = G.graph_of(raw, relaxed=True)
+    assert relaxed.state == G.READ and len(relaxed.links) == 2
+    paper = _paper(aim_db, tmp_path, [bubbles_only], doc="doc_Loop_Diagram_7")
+    S.read_document(aim_db, paper)  # the idle backfill reads it by the same rule
+    assert S.current_pages(aim_db, paper)[1].state == G.READ
+    aim_db.execute("DELETE FROM pid_graph_reads")
+    aim_db.commit()
+    said = _review_paper(aim_db, paper).readings[1]
+    assert (
+        "- line: PT-101 (instrument bubble) - PI-102 (instrument bubble)" in said
+        and "process line" not in said
+    )
+
+
+def test_a1_a_tag_about_as_near_two_symbols_names_neither():
+    graph = _graph(ambiguous_tag)
+    assert graph.state == G.READ and "XV-777" not in _by_tag(graph)
+    assert graph.loose_tags == 1
+    assert (
+        "1 tag(s) were not placed on a symbol (none recognised near it, or two about as near: never guessed)"
+        in G.summary(graph)
+    )
+
+
+def test_a1_a_dense_sheet_is_read_in_under_two_seconds():
+    import time
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=2384, height=1684)
+    dense_sheet(page)
+    began = time.perf_counter()
+    graph = G.read_page(page)
+    took = time.perf_counter() - began
+    raw = G.raw_page(page)
+    assert (
+        raw["items"] >= 9_000 and len(raw["words"]) == 3000
+    )  # the sheet really is dense
+    assert took < 2.0, f"{took:.2f} s"
+    assert graph.state in (G.READ, G.NOT_PID)
