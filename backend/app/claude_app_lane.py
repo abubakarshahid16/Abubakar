@@ -80,6 +80,31 @@ def chat_consented() -> frozenset[str]:
     return _CHAT.get() if _APP_REQUEST.get() else frozenset()
 
 
+#: The library document ONE background picture-reading pass hands to the connected Claude app (`drawing_pictures`); its consent record
+#: is written first, and it counts as consented only inside an app request.
+_LIBRARY: ContextVar[frozenset[str]] = ContextVar(
+    "claude_app_lane_library", default=frozenset()
+)
+
+
+@contextlib.contextmanager
+def library_documents(document_ids):
+    """The library documents a picture-reading pass carries to the connected Claude app (owner, 2 Dec 2026: "Every page that is
+    mainly a drawing or sketch ... must be read as a picture by the Claude app at ingestion"; owner decisions of 1 Dec 2026 21:43 and
+    21:45 PKT on #1584). Already checked by the caller: in the library, and someone who may open it is recorded. The block list is
+    asked before this and wins. Consented only inside a request to the app (`library_consented`), never on the Claude API."""
+    token = _LIBRARY.set(frozenset(str(d) for d in (document_ids or ()) if d))
+    try:
+        yield
+    finally:
+        _LIBRARY.reset(token)
+
+
+def library_consented() -> frozenset[str]:
+    """The picture-reading pass's document, for a request going to the connected Claude app only (else none)."""
+    return _LIBRARY.get() if _APP_REQUEST.get() else frozenset()
+
+
 def held_back() -> frozenset[str]:
     """A query's own attachments when the request is NOT going to the app: never consented to there."""
     return _ATTACHMENTS.get() - own()

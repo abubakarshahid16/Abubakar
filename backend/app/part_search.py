@@ -70,7 +70,10 @@ def as_hit(
         "status": AI_STATUS
         if origin == AI_INTERPRETATION
         else DP.METHOD_WORDS[DP.FILE],
-        "label": DP.label(part),
+        # a page read as a picture says so with its page (owner, 2 Dec 2026); every other part keeps the store's own label
+        "label": f"[picture reading, page {part.get('page_no')}, {DP.METHOD_WORDS.get(part['method'], part['method'])}]"
+        if part["kind"] == "page_picture"
+        else DP.label(part),
         "text": text[:MAX_TEXT]
         + (" [cut here: the reading is longer]" if len(text) > MAX_TEXT else ""),
         "score": round(float(score), 3),

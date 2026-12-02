@@ -432,6 +432,9 @@ class IngestionWorker(ReviewDrain):
         try:
             from . import drawing_tags, pid_graph_store
 
+            from . import drawing_pictures
+
+            drawing_pictures.kick()  # its own line reads pictures in idle time; never on this worker's line
             return drawing_tags.backfill_one() or pid_graph_store.backfill_one()
         except Exception as exc:  # noqa: BLE001
             self.last_error = errors.record_failure(exc, stage="drawing_tags_backfill")
@@ -983,6 +986,7 @@ class IngestionWorker(ReviewDrain):
             _recognise_correspondence(doc_id)
             _read_drawing_tags(doc_id)
             _read_register(doc_id)
+            _queue_drawing_pictures(doc_id)
 
 
 def _recognise_correspondence(doc_id: str) -> None:
@@ -1006,6 +1010,14 @@ def _read_drawing_tags(doc_id: str) -> None:
     from . import drawing_tags
 
     drawing_tags.on_indexed(doc_id)
+
+
+def _queue_drawing_pictures(doc_id: str) -> None:
+    """Its drawing and sketch pages are queued to be read as pictures by the connected Claude app on their own background line
+    (`drawing_pictures`; never read here, it never raises)."""
+    from . import drawing_pictures
+
+    drawing_pictures.on_indexed(doc_id)
 
 
 def _finish_ingestion_jobs(conn, doc_id: str) -> None:

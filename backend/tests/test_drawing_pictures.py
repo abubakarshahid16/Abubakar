@@ -1,0 +1,437 @@
+"""Drawing and sketch pages read as pictures by the connected Claude app at ingestion and in idle time (owner order, 2 Dec 2026:
+"Every page that is mainly a drawing or sketch ... must be read as a picture by the Claude app at ingestion, and the picture reading
+stored with its page, so chat, TQ and reviews can use it. Back-fill existing documents.").
+
+Acceptance points (invented PDFs made here, a thread plays the Claude app, no network, no Claude API, USD 0):
+  P1 which pages: a sketch drawn as lines and a scanned picture are read; a page of plain text is not;
+  P2 a pass: the consent record first (who, why, ids only), then one request at a time through the app (never the API), each
+     reading stored with its page as a page_picture part, method claude_mcp; part_search finds it labelled "picture reading,
+     page N"; the review's page view says "read as a picture"; a page read is never asked again;
+  P3 no app connected: nothing is sent and the pages say "not read yet (Claude app not connected)";
+  P4 the gate: a blocked file, a document nobody may open, an unfiled query attachment are never handed over;
+  P5 bounds: the automatic page limit per document (the next pages on an administrator's "read now"), giving way to any other
+     request waiting for the app; the background line picks new documents and back-fills;
+  P6 the way-back switch.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+
+import pymupdf
+import pytest
+
+from app import claude_host, part_search
+from app import document_parts as DP
+from app import drawing_pictures as DPIC
+from app.aim_review import figure_pages, host_queue
+from app.config import settings
+from tests.test_aim_method_helpers import _doc, open_aim_db
+
+SKETCH_TEXT = "Invented datasheet sheet 2: nozzle sketch. See notes."
+PLAIN = (
+    "An invented paragraph of plain text only, long enough to be a page of words and nothing else at all. "
+    * 2
+)
+READING = "Invented reading: vessel V-901 with nozzles N1 (2 in, 150#) and N2; level LT-901; notes not readable."
+
+
+def _sketch(page):
+    page.insert_text((40, 60), SKETCH_TEXT, fontsize=9)
+    for i in range(40):  # a sketch: many slanted strokes (a table's rules are level)
+        page.draw_line((100 + i * 5, 200), (140 + i * 5, 320))
+    page.draw_circle((300, 420), 40)
+
+
+def _scan(page):
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 60, 80), 0)
+    pix.clear_with(200)
+    page.insert_image(page.rect, pixmap=pix)
+
+
+def _plain(page):
+    page.insert_text((40, 60), PLAIN[:90], fontsize=9)
+    page.insert_text((40, 80), PLAIN[90:180], fontsize=9)
+
+
+@pytest.fixture
+def aim_db(tmp_path, monkeypatch):
+    yield from open_aim_db(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def lane(tmp_path, monkeypatch):
+    root = tmp_path / "mcp_lane"
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    monkeypatch.setattr(settings, "library_pictures_enabled", True)
+    monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: root)
+    monkeypatch.setattr(DPIC, "_paused_until", 0.0)
+    host_queue.touch_alive(root)
+    return root
+
+
+def _paper(conn, tmp_path, makers, doc="doc_dp1", filename=None):
+    path = tmp_path / f"{doc}.pdf"
+    pdf = pymupdf.open()
+    for make in makers:
+        make(pdf.new_page())
+    pdf.save(str(path))
+    with pymupdf.open(str(path)) as opened:
+        texts = {i + 1: p.get_text() for i, p in enumerate(opened)}
+    with conn:
+        _doc(conn, doc, filename or f"{doc}.pdf", "CONTRACTOR_SUBMITTAL", texts)
+        conn.execute(
+            "UPDATE documents SET stored_path = ? WHERE id = ?", (str(path), doc)
+        )
+    return doc
+
+
+def _app(root, seen, answer=None):
+    """A thread playing the connected Claude app: every request is kept (with its pictures) and answered."""
+    stop = threading.Event()
+    reply = answer or {"kind": "drawing", "reading": READING, "not_understood": ""}
+
+    def loop():
+        while not stop.is_set():
+            req = host_queue.next_request(root)
+            if req is None:
+                time.sleep(0.02)
+                continue
+            seen.append({**req, "_images": host_queue.images_of(root, req)})
+            host_queue.submit_answer(
+                root, req["id"], json.dumps(reply), "invented-model"
+            )
+
+    threading.Thread(target=loop, daemon=True).start()
+    return stop
+
+
+def _consents(conn, doc):
+    DPIC.ensure(conn)
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM picture_reading_consent WHERE document_id = ?", (doc,)
+        )
+    ]
+
+
+def _pages(conn, doc):
+    return {r["page_no"]: r for r in DP.of(conn, doc) if r["kind"] == figure_pages.KIND}
+
+
+def test_p1_the_sketch_and_the_scan_are_drawing_pages_and_plain_text_is_not(
+    aim_db, tmp_path
+):
+    doc = _paper(aim_db, tmp_path, [_plain, _sketch, _scan])
+    path = tmp_path / f"{doc}.pdf"
+    pages = {1: PLAIN[:180], 2: SKETCH_TEXT, 3: ""}
+    assert [n for n, _why in figure_pages.candidates(aim_db, doc, path, pages)] == [
+        2,
+        3,
+    ]
+
+
+def test_p2_a_pass_records_consent_then_reads_each_drawing_page_through_the_app(
+    aim_db, tmp_path, lane
+):
+    doc = _paper(aim_db, tmp_path, [_plain, _sketch, _scan])
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        got = DPIC.read_document(doc)
+    finally:
+        stop.set()
+    assert got == {"page_picture read": 2}, [
+        (r["page_no"], r["reason"]) for r in DP.of(aim_db, doc)
+    ]
+    assert len(seen) == 2 and all(
+        r["lane"] == host_queue.TASK_LANE and r["feature"] == claude_host.LIBRARY
+        for r in seen
+    )
+    assert all(
+        len(r["_images"]) == 1 for r in seen
+    )  # each page handed over as a picture
+    assert (
+        DPIC.DRAWING_NOTE in seen[0]["instructions"]
+        and "nozzles" in seen[0]["instructions"]
+    )
+    consents = _consents(aim_db, doc)
+    assert [(c["who"], c["why"]) for c in consents] == [
+        ("sign-in off", DPIC.WHY_INGESTION)
+    ]
+    assert set(consents[0]) == {
+        "id",
+        "document_id",
+        "user_id",
+        "who",
+        "why",
+        "created_at",
+    }  # ids only, never a title or text
+    stored = _pages(aim_db, doc)
+    assert {n: (r["state"], r["method"]) for n, r in stored.items()} == {
+        2: (DP.READ, DP.CLAUDE_MCP),
+        3: (DP.READ, DP.CLAUDE_MCP),
+    }
+    assert all(
+        READING in r["text"] for r in stored.values()
+    )  # the app's reading, kept with its page
+    hits = part_search.search(aim_db, "nozzles N1 vessel", {doc})
+    assert (
+        hits
+        and hits[0]["label"]
+        == "[picture reading, page 2, read from its picture by Claude (through MCP), AI, to be checked]"
+    )
+    assert hits[0]["origin"] == part_search.AI_INTERPRETATION
+    seen.clear()
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc) == {}  # a page read is never asked again
+    finally:
+        stop.set()
+    assert seen == []
+    assert doc not in DPIC.pending(
+        aim_db, 100
+    )  # the document's pass is done for this file
+
+
+def test_p2_the_page_view_says_read_as_a_picture():
+    from app import aim_review_pages as AP
+
+    assert (
+        AP.HOW_WORDS[AP.PICTURE]
+        == "read as a picture (AI reading of the picture, to be checked)"
+    )
+    assert (
+        AP._how(3, {"text": {}, "native": {}, "ocr": {}, "pictures": {3}, "tags": {}})
+        == AP.PICTURE
+    )
+
+
+def test_p3_with_no_app_connected_nothing_is_sent_and_the_pages_say_not_read_yet(
+    aim_db, tmp_path, lane
+):
+    doc = _paper(aim_db, tmp_path, [_plain, _sketch])
+    (lane / "alive").write_text(
+        "0", encoding="utf-8"
+    )  # the app's heartbeat is long gone
+    assert claude_host.ready(claude_host.LIBRARY)[0] is False
+    got = DPIC.read_document(doc)
+    assert (
+        got["waiting"] == claude_host.WHY["not_connected"]
+        and got["pages marked not read yet"] == 1
+    )
+    assert (
+        _pages(aim_db, doc)[2]["state"] == DP.REFUSED
+        and _pages(aim_db, doc)[2]["reason"] == DPIC.NOT_CONNECTED
+    )
+    assert (
+        _consents(aim_db, doc) == []
+    )  # nothing was handed over, so nothing was consented
+    assert host_queue.pending(lane) == []
+
+
+def test_p4_a_blocked_file_is_never_handed_over(aim_db, tmp_path, lane):
+    from tests.test_wp007_tq_material import _mark
+
+    doc = _paper(
+        aim_db, tmp_path, [_sketch], doc="doc_marked", filename="invented-marked.pdf"
+    )
+    _mark("invented-marked")
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc) == {
+            "skipped": "blocked: never handed to the Claude app"
+        }
+    finally:
+        stop.set()
+    assert seen == [] and _consents(aim_db, doc) == []
+
+
+def test_p4_the_apps_own_send_gate_is_asked_for_every_request(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    from app import claude_approved
+
+    doc = _paper(aim_db, tmp_path, [_sketch])
+    monkeypatch.setattr(
+        claude_approved, "refusal", lambda: ("not_approved", "invented refusal")
+    )
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        got = DPIC.read_document(doc)
+    finally:
+        stop.set()
+    assert (
+        got["refused"] == "the send gate refused it" and seen == []
+    )  # refused before anything was written
+    assert _pages(aim_db, doc)[1]["reason"] == DPIC.REFUSED_WORDS
+    assert doc not in DPIC.pending(aim_db, 100)  # not asked again for this file
+
+
+def test_p4_a_document_nobody_may_open_or_an_unfiled_attachment_is_never_read(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    from app import access
+
+    doc = _paper(aim_db, tmp_path, [_sketch])
+    monkeypatch.setattr(
+        access, "_unfiled_attachments", lambda: frozenset({doc})
+    )  # a query attachment nobody filed
+    assert DPIC.read_document(doc)["skipped"].startswith("no one who may open")
+    monkeypatch.setattr(access, "_unfiled_attachments", lambda: frozenset())
+    monkeypatch.setattr(
+        settings, "auth_mode", "required"
+    )  # sign-in on: the uploader has no grant to it, nor any admin
+    assert DPIC.who(aim_db, doc) is None
+    assert DPIC.who(aim_db, doc, "invented-user") is None
+    assert _consents(aim_db, doc) == []
+
+
+def test_p5_the_automatic_limit_per_document_and_the_administrators_read_now(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    monkeypatch.setattr(figure_pages, "MAX_PAGES", 1)
+    doc = _paper(aim_db, tmp_path, [_sketch, _scan])
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc) == {
+            "page_picture read": 1,
+            "page_picture refused": 1,
+        }
+        assert _pages(aim_db, doc)[2]["reason"] == DPIC.PAST_LIMIT
+        assert doc not in DPIC.pending(
+            aim_db, 100
+        )  # the automatic line is done with it
+        assert DPIC.read_document(doc, why=DPIC.WHY_ASKED) == {
+            "page_picture read": 1
+        }  # read now: the next page
+    finally:
+        stop.set()
+    assert len(seen) == 2 and [c["why"] for c in _consents(aim_db, doc)] == [
+        DPIC.WHY_INGESTION,
+        DPIC.WHY_ASKED,
+    ]
+
+
+def test_p5_it_gives_way_to_any_other_request_waiting_for_the_app(
+    aim_db, tmp_path, lane
+):
+    doc = _paper(aim_db, tmp_path, [_sketch])
+    host_queue._write_atomic(
+        lane / "requests" / "0000000000001-0001-review.json",
+        {"id": "0000000000001-0001-review", "lane": "review"},
+    )
+    got = DPIC.read_document(doc)
+    assert "waiting" in got and _consents(aim_db, doc) == []
+    assert doc in DPIC.pending(aim_db, 100)  # tried again later
+
+
+def test_p5_the_background_line_reads_new_documents_and_back_fills(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    old = _paper(aim_db, tmp_path, [_sketch], doc="doc_old")
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        DPIC.on_indexed(
+            "doc_new_missing"
+        )  # queued: a document that is not there is skipped, the line goes on
+        deadline = time.monotonic() + 10
+        while (
+            time.monotonic() < deadline
+            and _pages(aim_db, old).get(1, {}).get("state") != DP.READ
+        ):
+            time.sleep(0.05)
+    finally:
+        DPIC.stop()
+        stop.set()
+    assert _pages(aim_db, old)[1]["state"] == DP.READ  # back-filled in idle time
+    assert [c["why"] for c in _consents(aim_db, old)] == [DPIC.WHY_BACKFILL]
+
+
+def test_p6_the_way_back_switch_and_never_the_claude_api(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    doc = _paper(aim_db, tmp_path, [_sketch])
+    monkeypatch.setattr(settings, "library_pictures_enabled", False)
+    assert DPIC.read_document(doc) == {
+        "skipped": "reading drawing pages as pictures is switched off"
+    }
+    assert (
+        DPIC.enqueue(doc) is False and claude_host.lane_on(claude_host.LIBRARY) is False
+    )
+    monkeypatch.setattr(settings, "library_pictures_enabled", True)
+    monkeypatch.setattr(
+        settings, "aim_mcp_host_enabled", False
+    )  # the MCP lane off: nothing goes anywhere, never the API instead
+    assert DPIC.read_document(doc) == {
+        "waiting": claude_host.WHY["switched_off"],
+        "pages marked not read yet": 0,
+    }
+    assert _consents(aim_db, doc) == []
+
+
+def test_p4_the_document_is_consented_for_the_app_only_not_by_the_owners_cloud_list(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    """With the owner's approved list enforced, a library document NOT on it still goes to the connected app (owner decisions of
+    1 Dec 2026 21:43 / 21:45 PKT): its consent is the picture-reading lane's, inside an app request only."""
+    from app import claude_app_lane, claude_approved
+
+    monkeypatch.setattr(settings, "claude_approved_list_enforced", True)
+    doc = _paper(aim_db, tmp_path, [_sketch], doc="doc_not_listed")
+    with claude_approved.carrying({doc}):
+        assert (
+            claude_approved.refusal() is not None
+        )  # not on the owner's list: refused on its own
+        with claude_app_lane.library_documents({doc}):
+            assert (
+                claude_approved.refusal() is not None
+            )  # consented only inside a request to the app
+            with claude_app_lane.app_request():
+                assert claude_approved.refusal() is None
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc) == {"page_picture read": 1}
+    finally:
+        stop.set()
+
+
+def test_p5_ingestion_only_queues_it_and_the_administrators_read_now_route(
+    aim_db, tmp_path, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    from app import ingest
+    from app.main import app
+
+    doc = _paper(aim_db, tmp_path, [_sketch])
+    queued = []
+    monkeypatch.setattr(
+        DPIC, "kick", lambda: queued.append("kick")
+    )  # the line itself is its own test's
+    monkeypatch.setattr(DPIC, "_queue", {})
+    import inspect
+
+    assert "_queue_drawing_pictures(doc_id)" in inspect.getsource(
+        ingest
+    )  # called when a document is ready
+    # on the ingestion worker's line: queued, never read there
+    ingest._queue_drawing_pictures(doc)
+    assert DPIC._queue == {doc: (DPIC.WHY_INGESTION, None)} and queued == ["kick"]
+    client = TestClient(app)
+    got = client.post(f"/api/library/drawing-pictures/{doc}/read").json()
+    assert got["queued"] is True and DPIC._queue[doc] == (DPIC.WHY_ASKED, None)
+    assert (
+        client.post("/api/library/drawing-pictures/no-such-document/read").status_code
+        == 404
+    )
+    progress = client.get("/api/library/drawing-pictures/progress").json()
+    assert progress["waiting_in_queue"] == 1 and "passes" in progress

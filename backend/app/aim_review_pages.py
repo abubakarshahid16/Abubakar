@@ -24,7 +24,7 @@ TEXT_LAYER, RECOGNISED, PICTURE, TEXT_ONLY, NOT_READ = "text layer", "recognised
 HOW_WORDS = {
     TEXT_LAYER: "read from its text",
     RECOGNISED: "read from text the local recognition took off the picture",
-    PICTURE: "read from its picture reading (AI, to be checked)",
+    PICTURE: "read as a picture (AI reading of the picture, to be checked)",
     TEXT_ONLY: "read from its text",
 }
 #: Reasons that mean no picture reading came back; on a local-only review no page picture is ever sent, and the page says so.

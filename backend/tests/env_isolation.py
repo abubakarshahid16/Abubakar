@@ -176,7 +176,8 @@ EGRESS_SAFE: dict[str, object] = {
     # own tests turn the host switch on with a thread playing the app
     "technical_query_mcp_enabled": True,
     "chat_mcp_enabled": True,
-    "technical_query_pictures_enabled": True,  # needs the query lane, so the host switch above, off here
+    "technical_query_pictures_enabled": True,
+    "library_pictures_enabled": True,  # needs the MCP host switch (off here); its own tests turn it on with a thread playing the app  # needs the query lane, so the host switch above, off here
     # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app
     # for one draft request is not asked investigation rounds first; its own tests turn it on
     "technical_query_agent_enabled": False,
