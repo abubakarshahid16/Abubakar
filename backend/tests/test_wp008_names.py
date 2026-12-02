@@ -131,3 +131,32 @@ def test_a_scanned_first_page_is_named_from_its_recognised_text_when_the_split_i
     merged_split.accept_offer(parent)
     IngestionWorker().process(parent)
     assert _parts(parent)[1]["title"] == "Painting Procedure For Tanks.pdf"
+
+
+def test_a_running_header_stamps_and_table_lines_are_never_a_title():
+    """Owner, 2 Dec 2026 (71 parts named): a project's name printed atop many documents, an issue stamp, a contents line,
+    an amount and a numbered row named parts wrongly; the part's own title is taken instead."""
+    firsts = [
+        f"Northwind Plant Upgrade\nContract No. ZX-0042\nSCHEDULE {s} - General Conditions" for s in "ABCD"
+    ] + ["Northwind Plant Upgrade\nLump Sum Contract Price", "Something Else Entirely"]
+    running = merged_names.running_lines(firsts)
+    assert "northwind plant upgrade" in running and "something else entirely" not in running
+    assert merged_names.from_page(firsts[0], running) == "SCHEDULE A - General Conditions.pdf"
+    assert merged_names.from_page(firsts[4], running) == "Lump Sum Contract Price.pdf"
+    assert merged_names.from_page("Northwind Plant Upgrade", running) == "Northwind Plant Upgrade.pdf"  # nothing else: kept
+    assert merged_names.from_page("Issued For Construction\nTable Of Contents\nPiping Material Specification") == (
+        "Piping Material Specification.pdf"
+    )
+    assert merged_names.from_page("Scope Of Work ..........\nRate Per Hour 12.50\n1.1 Lead Engineer") is None
+    assert merged_names.from_page("a\nb\nc\nd\ne\nf\nLight Vehicle Hire") is None  # far down a table page: a cell
+
+
+def test_accepting_an_offer_names_every_part_again_with_the_running_headers_known(home):
+    pages = [["Northwind Plant Upgrade", f"Section {n} Requirements Book"] for n in ("One", "Two", "Three", "Four", "Five")]
+    parent = _upload(_bundle(pages), "bundle.pdf")
+    IngestionWorker().process(parent)
+    with db.connect() as conn:  # an offer made before running headers were known
+        conn.execute("UPDATE merged_pdf_parts SET title = 'Northwind Plant Upgrade.pdf' WHERE parent_id = ?", (parent,))
+    merged_split.accept_offer(parent)
+    IngestionWorker().process(parent)
+    assert [p["title"] for p in _parts(parent)] == [f"Section {n} Requirements Book.pdf" for n in ("One", "Two", "Three", "Four", "Five")]
