@@ -32,6 +32,7 @@ import { SESSION_HEADER, reportResponseStatus } from "../api/client";
 import { AdminView } from "./AdminView";
 import { CompanyStandardsSection } from "./admin/CompanyStandardsSection";
 import { DatabaseSection } from "./admin/DatabaseSection";
+import { DuplicatesSection } from "./admin/DuplicatesSection";
 import { ReviewModelSection } from "./admin/ReviewModelSection";
 import { TechnicalQueryReviewersSection } from "./admin/TechnicalQueryReviewersSection";
 
@@ -310,6 +311,7 @@ export function AdminScreen({
       databaseSection={<DatabaseSection client={api} />}
       reviewModelSection={<ReviewModelSection />}
       technicalQueryReviewersSection={<TechnicalQueryReviewersSection users={users} />}
+      duplicatesSection={<DuplicatesSection />}
     />
   );
 }

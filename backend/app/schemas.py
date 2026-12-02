@@ -189,6 +189,16 @@ class MergedPartOf(BaseModel):
     incomplete_note: str | None = None
 
 
+class DocumentLinkNote(BaseModel):
+    """Corrective action 3: what a document's screen says about one of its links (`duplicate_links.notes_for`): same content,
+    part of a package, or another revision. Only a document the caller may read is named; others are left out."""
+
+    link_id: int
+    relation: Literal["same_content", "near_same_content", "part_of", "revision_of"]
+    document_id: str
+    words: str
+
+
 class MergedPart(BaseModel):
     """WP008: one part of a merged PDF (GET /api/documents/{id}/parts). A linked document the caller may not
     read is null, never named."""
@@ -311,6 +321,8 @@ class Document(BaseModel):
     #: WP008: a merged PDF's split, and a part's place in its merged file (`merged_view`). Null when neither.
     split: MergedSplit | None = None
     part_of: MergedPartOf | None = None
+    #: Corrective action 3: same content as, part of, or another revision of a document the caller may read (`duplicate_links`).
+    linked_documents: list[DocumentLinkNote] = Field(default_factory=list)
 
 
 class OkfReport(BaseModel):

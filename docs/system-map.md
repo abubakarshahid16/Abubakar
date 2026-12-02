@@ -163,6 +163,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `answerability` | B8: the answer-level safety gate - does the evidence ANSWER the question? |
 | `api.documents` | Routes: upload, list, read and delete documents, the ingest steps and the bulk role change (moved out of main.py, order 73) |
 | `api.correspondence` | Admin routes: counts of recognised correspondence by kind, reply state and work-queue action (no text, no titles), and the numbers held out of search |
+| `api.duplicate_links` | Routes: an administrator's list of the duplicate documents found with their evidence, a read-only count, confirm and undo (audited), and pausing or re-running the check (2 Dec 2026) |
 | `api.drawing_tags` | Routes: where a tag stands on the drawings the caller may read (document, page, rectangle, how read), and every tag read on one drawing (2 Dec 2026) |
 | `api.document_classification` | Routes: what a document is - classification, kind, the playbook review |
 | `api.document_files` | Routes: a document's pages, page images, original file, workbook, chunks, excluded text and page ledger |
@@ -364,6 +365,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `sheet_chunks` | Chunks for an Excel workbook (#525 slice 2, INTAKE_IMAGES_XLSX_ENABLED): each chunk cited by sheet and cell range |
 | `docx_reader` | A structure-preserving reader for Word (.docx) documents (W5b-01, #525) |
 | `docx_unread` | What a Word file holds that the reader does not read (pictures, shapes, text boxes, equations, note bodies), counted from the file alone for the review's not-read list |
+| `duplicate_links` | Duplicate documents found by their page text and linked, never merged or deleted: a fingerprint per page and per document; same content, near same content (an extra cover page), part of a package, another revision; search and evidence lists leave a copy out only when its kept document is readable (corrective action 3, 2 Dec 2026) |
 | `drawing_tags` | Tags on a drawing read by code from a vector PDF's text layer with their rectangles: line numbers led by their size, instrument tags (an instrument circle's letters and number joined and said), equipment tags; kept per document and file, searched by tag within access, boxed on the page (2 Dec 2026) |
 | `document_parts` | The common store of what was read from a document's non-text parts (picture, equation, text box, note), each with its place and the method that read it |
 | `omml_text` | An Office equation (Office Math) written as one line of plain text by code |

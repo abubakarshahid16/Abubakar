@@ -193,8 +193,9 @@ def search_all(
     part from every part that holds it. THEN one search per contract (dense + rerank), PER_CONTRACT passages each, `fair_share` (every
     part's best, at most PER_PART_LISTED of a part, MAX_PASSAGES in all); a searched passage on the same page of the same part as one
     listed first is not listed twice. A search that fails is counted, logged by type, and never stops the others. No form: as before."""
-    from . import technical_query_cited
+    from . import duplicate_links, technical_query_cited
 
+    allowed = duplicate_links.searchable(allowed)  # a linked copy goes only when the kept one is readable too (never wider)
     contracts = contract_ids(allowed)
     replies = approved_reply_ids(frozenset(allowed) - frozenset(contracts))
     standards = standard_entries(frozenset(allowed) - frozenset(contracts) - frozenset(replies))

@@ -426,6 +426,16 @@ class IngestionWorker(ReviewDrain):
             self.last_error = errors.record_failure(exc, stage="standard_extraction")
             return False
 
+    def _drain_duplicate_links(self) -> bool:
+        """ONE step of the duplicate check of held documents (`duplicate_links.backfill_one`) when nothing else waits; never raises."""
+        try:
+            from . import duplicate_links
+
+            return duplicate_links.backfill_one()
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = errors.record_failure(exc, stage="duplicate_links_backfill")
+            return False
+
     def _drain_drawing_tags(self) -> bool:
         """ONE step of the drawing-tag backfill (`drawing_tags.backfill_one`) when nothing else waits; never raises."""
         try:
@@ -462,6 +472,9 @@ class IngestionWorker(ReviewDrain):
                         continue
                     # LOWER STILL: one already-held document looked at for drawing tags, then back to real work first
                     if self._drain_drawing_tags():
+                        continue
+                    # LOWEST: one already-held document fingerprinted and compared for duplicates, then real work first
+                    if self._drain_duplicate_links():
                         continue
                     self._stop.wait(self.poll_seconds)
                     continue
@@ -968,6 +981,7 @@ class IngestionWorker(ReviewDrain):
             _refresh_page_ledger(doc_id)
             _recognise_correspondence(doc_id)
             _read_drawing_tags(doc_id)
+            _check_duplicates(doc_id)
 
 
 def _recognise_correspondence(doc_id: str) -> None:
@@ -975,6 +989,14 @@ def _recognise_correspondence(doc_id: str) -> None:
     from . import correspondence_store
 
     correspondence_store.on_indexed(doc_id)
+
+
+def _check_duplicates(doc_id: str) -> None:
+    """A new document is fingerprinted and compared with the library: same content, part of a package or another revision is
+    LINKED, never merged or deleted (`duplicate_links`; it never raises)."""
+    from . import duplicate_links
+
+    duplicate_links.on_indexed(doc_id)
 
 
 def _read_drawing_tags(doc_id: str) -> None:

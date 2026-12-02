@@ -350,6 +350,8 @@ export interface AdminViewProps {
   reviewModelSection?: React.ReactNode;
   /** Who holds the technical-query reviewer role (owner, 26 Nov 2026), passed in already built; absent when not wanted. */
   technicalQueryReviewersSection?: React.ReactNode;
+  /** Documents held twice, found and linked (corrective action 3), passed in already built; absent when not wanted. */
+  duplicatesSection?: React.ReactNode;
 }
 
 export function AdminView(props: AdminViewProps) {
@@ -737,6 +739,8 @@ export function AdminView(props: AdminViewProps) {
       {props.reviewModelSection}
 
       {props.technicalQueryReviewersSection}
+
+      {props.duplicatesSection}
 
       {NEW_LOOK ? <InfoFold title="Database (technical)">{props.databaseSection}</InfoFold> : props.databaseSection}
 

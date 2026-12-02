@@ -183,6 +183,7 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_agentic_enabled": False,
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
     "drawing_tags_enabled": True,  # local only: tags on drawings read by code from the text layer; sends nothing out
+    "duplicate_links_enabled": True,  # local only: duplicates found by page text and linked, never deleted; sends nothing out
     "picture_readings_in_search_enabled": True,  # local only: stored picture readings beside the search's passages; sends nothing
     "search_holdout_policy": "normal",  # local only: which documents a benchmark keeps out of retrieval; sends nothing out
     "claude_host_task_timeout_seconds": 300,

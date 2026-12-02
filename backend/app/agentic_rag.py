@@ -314,7 +314,7 @@ class Loop:
         if not query.strip() or not within:
             return []
         res = search.search(query, limit=SEARCH_HITS, rerank=True, dense=True, allowed_document_ids=within,
-                            candidates=C.WIDE_CANDIDATES, rerank_candidates=C.WIDE_SHORTLIST)  # fmt: skip
+                            candidates=C.WIDE_CANDIDATES, rerank_candidates=C.WIDE_SHORTLIST, hide_duplicates=True)  # fmt: skip
         return [h for h in (res.get("hits") or []) if (h.get("text") or "").strip()]
 
     def tag_places(

@@ -697,7 +697,7 @@ def gather(question: str, scope: access.AccessScope, *, limit: int = 8,
 
     result = search_mod.search(
         question, limit=depth, document_id=document_id,
-        allowed_document_ids=allowed,
+        allowed_document_ids=allowed, hide_duplicates=True,
     )
     hits = list(result.get("hits") or [])
 

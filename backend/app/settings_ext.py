@@ -756,6 +756,11 @@ class SettingsExt(BaseModel):
     #: line tags read by code from a vector PDF's text layer, per page with their rectangles; searchable by tag and boxed on the
     #: page. Local only, sends nothing. The way-back switch. Env: DRAWING_TAGS_ENABLED.
     drawing_tags_enabled: bool = True
+    #: Duplicate documents found by their page text and LINKED, never merged or deleted (owner's corrective action 3, 2 Dec 2026;
+    #: `duplicate_links`): same content, near same content (an extra cover page), part of a package, another revision. A person's
+    #: search and evidence lists leave a copy out only when they may read the kept one. Local only, sends nothing. The way-back
+    #: switch. Env: DUPLICATE_LINKS_ENABLED.
+    duplicate_links_enabled: bool = True
     #: The main search (`/api/search`) also returns the stored readings of pictures that hold its words, labelled with the AI mark
     #: and kept apart from the passages (never ranked among the author's text, never extracted text). Local only. The way-back
     #: switch. Env: PICTURE_READINGS_IN_SEARCH_ENABLED.

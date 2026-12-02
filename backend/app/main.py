@@ -621,6 +621,7 @@ def search(
         dense=(mode == "hybrid"),
         # THE INTERSECTION, and the only id set that reaches retrieval.
         allowed_document_ids=narrowed.allowed_document_ids,
+        hide_duplicates=True,  # a linked copy goes only when the kept one is readable too
     )
     readings = picture_readings_for(q, narrowed.allowed_document_ids, document_id)
     return {**result, "picture_readings": readings, "applied_scope": _applied(wanted, applied, narrowed)}

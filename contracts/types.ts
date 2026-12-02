@@ -186,6 +186,17 @@ export interface DocumentRecord {
   /** WP008: on a part of a merged PDF, where it sits in the merged file: its page n is the merged file's
    *  page first_page + n - 1. Absent when the reader may not open the merged file. */
   part_of?: MergedPartOf | null;
+  /** Corrective action 3: same content as, part of, or another revision of a document this reader may open (the
+   *  link is never a merge: both documents stay). Others are left out, never named. */
+  linked_documents?: DocumentLinkNote[];
+}
+
+export interface DocumentLinkNote {
+  link_id: number;
+  relation: "same_content" | "near_same_content" | "part_of" | "revision_of";
+  document_id: string;
+  /** the sentence the screen shows, e.g. "Same content as A.pdf (5 of 5 pages match)" */
+  words: string;
 }
 
 export interface MergedSplit {

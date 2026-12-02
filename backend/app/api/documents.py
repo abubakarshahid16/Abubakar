@@ -23,6 +23,7 @@ from .. import (
     access,
     document_names,
     document_refs,
+    duplicate_links,
     errors,
     merged_split,
     merged_state,
@@ -327,6 +328,7 @@ def list_documents(request: Request, response: Response,
     classifications = classification_mod.of_documents(page_ids)
     # WP008: a merged PDF's split, a part's place in it
     merged = merged_view.fields_for(page_ids, scope)
+    linked = duplicate_links.notes_for(page_ids, scope)  # same content as, part of, another revision: within access
     out = []
     for row in rows:
         doc = upload_mod.to_api(row) | merged.get(row["id"], {})
@@ -341,6 +343,7 @@ def list_documents(request: Request, response: Response,
             doc[field] = meta.get(field)
         doc["review_status"] = review_status[row["id"]]
         doc["last_complete_review_at"] = last_complete.get(row["id"])
+        doc["linked_documents"] = linked.get(row["id"], [])
         info = dropped.get(row["id"], {})
         doc["pages_excluded"] = info.get("pages_excluded", 0)
         doc["pages_excluded_characters"] = info.get("characters_dropped", 0)
@@ -457,6 +460,7 @@ def get_document(document_id: str, request: Request,
     # FTU-1: the list's own derivation, never the schema's default "not_reviewed" for every paper
     doc["review_status"] = review_statuses([document_id])[document_id]
     doc["last_complete_review_at"] = last_complete_reviews([document_id]).get(document_id)
+    doc["linked_documents"] = duplicate_links.notes_for([document_id], scope).get(document_id, [])
     return doc
 
 
