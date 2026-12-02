@@ -176,9 +176,9 @@ def _one(c, doc, filename, text, display=None):
 
 
 def test_the_old_schedule_letter_is_carried_over(lib):
-    _one(lib, "e1", "SCHEDULE G.pdf", "ATTACHMENT VI\nWidget Mounting Notes\nbody")
+    _one(lib, "e1", "SCHEDULE N.pdf", "ATTACHMENT III\nWidget Mounting Notes\nbody")
     row = N.propose(lib, ["e1"])[0]
-    assert row["status"] == "will rename" and row["proposed"] == "Schedule G, Attachment VI - Widget Mounting Notes"
+    assert row["status"] == "will rename" and row["proposed"] == "Schedule N, Attachment III - Widget Mounting Notes"
 
 
 def test_the_old_revision_is_carried_over_and_a_conflict_is_kept(lib):
