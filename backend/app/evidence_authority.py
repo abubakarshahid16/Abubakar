@@ -89,7 +89,7 @@ MARK_STARTS = (MARK_START, CONFLICT_START)
 
 #: Told to the model once, above the numbered sources, when any source's class is known.
 PROMPT_RULE = (
-    "Each source below says what it is. Only a contract requirement, an engineering standard or an approved COMPANY position may "
+    "Each numbered source, here or in a later result, says what it is after its place. Only a contract requirement, an engineering standard or an approved COMPANY position may "
     "carry a requirement or COMPANY's position. A contractor's document, correspondence that is not a signed reply and an AI reading "
     'never do: when you use one, say whose words they are ("the contractor proposes ...") and never state it as required or as '
     "COMPANY's position. Where two contract parts disagree, say so; do not decide which governs unless a source states the contract's "
@@ -324,6 +324,22 @@ def _tags(sentence: str, count: int) -> list[int]:
     )
 
 
+#: A comma part that is an aside, not the subject: "The proposal, as submitted, requires ..." (its subject is "The proposal").
+_ASIDE = re.compile(
+    r"\s*(?:as|which|who|whom|whose|including|if|when|where|however|therefore|though|although)\b",
+    re.IGNORECASE,
+)
+
+
+def _subject_clause(subject: str) -> str:
+    """The clause right before the requirement word (an opening phrase is not the subject); an aside between commas, or nothing,
+    right before the word is passed over to the clause it qualifies."""
+    parts = subject.split(",")
+    while len(parts) > 1 and (not parts[-1].strip() or _ASIDE.match(parts[-1])):
+        parts.pop()
+    return parts[-1]
+
+
 def _states_requirement(sentence: str) -> bool:
     """The sentence itself states a requirement or COMPANY's position: a requirement word outside quotes, and neither a description of
     what a source does not state, nor a sentence whose subject (the clause right before that word) is the contractor, the AI
@@ -335,11 +351,7 @@ def _states_requirement(sentence: str) -> bool:
     subject = bare[: found.start()]
     if found.group(0).upper().startswith("COMPANY") or "COMPANY" in subject:
         return True  # COMPANY is the subject: "COMPANY requires WCB, as the contractor proposed" is a COMPANY position
-    clause = subject.rsplit(
-        ",", 1
-    )[
-        -1
-    ]  # the clause right before the requirement word: an opening phrase is not the subject
+    clause = _subject_clause(subject)
     head = _HEAD_WORD.search(
         _PHRASE_END.split(f" {clause} ", 1)[0]
     )  # the head noun of the subject phrase

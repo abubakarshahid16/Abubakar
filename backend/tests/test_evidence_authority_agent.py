@@ -107,3 +107,32 @@ def test_a_result_without_sources_has_no_authority_mark():
         ).authority_marks()
         == []
     )
+
+
+def _contractor_result(point: str) -> TA.Result:
+    result = TA.Result(points=[{"point": point, "sources": [1], "answered": True}])
+    result.authority_sources = [{"document_id": "x", "authority": EA.CONTRACTOR}]
+    result.allowed = frozenset({"x"})
+    return result
+
+
+def test_the_apps_point_text_is_inserted_as_plain_text_never_as_a_pattern():
+    # a point holding "\1", "\d" or "\le" once raised re.error inside marks(); the route reads marks() after the draft is written
+    point = r"The invented nozzle shall be 1\2 inch \d with \1 and \le gaskets."
+    result = _contractor_result(point)
+    assert result.authority_marks() == [
+        f"{EA.MARK_START} (look-through point: {point}): {EA.RESTS_ON[EA.CONTRACTOR]}"
+    ]
+    assert result.authority_marks()[0] in result.marks()
+
+
+def test_a_mark_that_fails_never_stops_the_marks(monkeypatch):
+    def boom(*_a, **_k):
+        raise RuntimeError("invented failure")
+
+    monkeypatch.setattr(EA, "check_answer", boom)
+    result = _contractor_result("The invented valve shall be WCB.")
+    assert result.authority_marks() == []
+    assert result.marks()  # the look-through's own lines are still there
+    monkeypatch.setattr(TA.Result, "authority_marks", boom)
+    assert result.marks()

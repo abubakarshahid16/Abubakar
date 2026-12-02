@@ -232,10 +232,22 @@ def test_a_sentence_that_says_whose_words_describes_a_source_or_states_no_requir
         "In response to the contractor's letter, the valve shall be WCB [S1].",
         "The nozzle shown on the drawing must be 4 inch [S1].",  # the head is "nozzle", not "drawing"
         "The valve in the attachment shall be WCB [S1].",
+        "The valve, as submitted, shall be WCB [S1].",  # an aside between commas: the subject is still "The valve"
     ],
 )
 def test_an_attribution_after_the_requirement_does_not_turn_the_mark_off(sentence):
     assert EA.check_answer(sentence, _letter_and_contract()) == [MARK_S1]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The proposal, as submitted, requires the valve to be WCB [S1].",  # the subject is "The proposal", past its aside
+        "The TQ form, which the contractor sent, requires a reply within 14 days [S1].",
+    ],
+)
+def test_an_aside_between_commas_never_hides_the_subject_document(sentence):
+    assert EA.check_answer(sentence, _letter_and_contract()) == []
 
 
 def test_a_sentence_that_only_says_what_is_not_stated_is_not_marked():
@@ -302,6 +314,27 @@ def test_the_tq_reply_marks_carry_the_authority_mark_and_it_is_read_back_with_th
     assert (
         stored == marks
     )  # the reply's own mark is read back with its draft; the question's own marks are worked out fresh
+
+
+def test_the_tq_reply_marks_hand_the_readable_set_on_to_the_authority_check(
+    monkeypatch,
+):
+    seen = []
+    monkeypatch.setattr(
+        EA,
+        "check_answer",
+        lambda answer, passages, allowed=None, **k: seen.append(allowed) or [],
+    )
+    allowed = frozenset({"letter", "contract"})
+    auto.reply_marks(
+        {
+            "answer": "COMPANY accepts the invented rating [S1].",
+            "passages": _letter_and_contract(),
+        },
+        None,
+        allowed,
+    )
+    assert seen == [allowed]
 
 
 # ------------------------------------------------------------------------------------------------ the order of precedence
