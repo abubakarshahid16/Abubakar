@@ -25,7 +25,6 @@ review. The way back: PID_GRAPH_ENABLED=false.
 from __future__ import annotations
 
 import logging
-import re
 
 log = logging.getLogger(__name__)
 
@@ -54,25 +53,6 @@ def _drawing_paper(conn, paper_id: str) -> bool:
     return row is not None and str(row[0] or "").upper() == "P&ID"
 
 
-#: A single-line or loop diagram by its recorded class, title or file name: its runs are said as "line", never "process line".
-_PLAIN_NAME = re.compile(
-    r"single[\s_-]*line|\bsld\b|\bloop[\s_-]*(?:diagram|drawing|sheet)", re.IGNORECASE
-)
-
-
-def _plain(conn, paper_id: str) -> bool:
-    row = conn.execute(
-        "SELECT d.filename, c.doc_class, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id "
-        "WHERE d.id = ?",
-        (paper_id,),
-    ).fetchone()  # fmt: skip
-    if row is None:
-        return False
-    return str(row[1] or "").upper() == "SLD" or bool(
-        _PLAIN_NAME.search(f"{row[0] or ''} {row[2] or ''}")
-    )
-
-
 def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
     """The paper with its drawing pages' summaries and its pages not read for connections (see the module). Never raises, never
     writes the database: a file with no whole stored reading is read in memory from `path`, within the review's budget."""
@@ -83,13 +63,13 @@ def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
     if not G.enabled():
         return
     try:
-        drawing = _drawing_paper(conn, paper_id)
+        drawing, plain = _drawing_paper(conn, paper_id), S.plain_diagram(conn, paper_id)
         graphs, later = S.current_pages(conn, paper_id), []
         if graphs is None:
             if not (drawing or looks_like_drawing(conn, paper_id)):
                 return
             state, graphs, next_page, total = (
-                S.read_file(path, should_stop=cancelled, max_pages=S.REVIEW_PAGES, max_seconds=S.REVIEW_SECONDS)
+                S.read_file(path, should_stop=cancelled, max_pages=S.REVIEW_PAGES, max_seconds=S.REVIEW_SECONDS, relaxed=plain)
                 if path is not None
                 else ("failed: no file", {}, 1, 0)
             )  # fmt: skip
@@ -103,7 +83,7 @@ def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
         read = sorted(n for n, g in graphs.items() if g.state == G.READ)
         if not read and not drawing:
             return
-        _apply(paper, graphs, read, later, _plain(conn, paper_id))
+        _apply(paper, graphs, read, later, plain)
     except Exception as exc:  # noqa: BLE001 - never a failed review: the run records that the lines were not read
         from . import faults
 

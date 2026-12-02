@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import time
 from datetime import UTC, datetime
@@ -65,8 +66,35 @@ def ensure(conn) -> None:
         )
 
 
+#: A single-line or loop diagram by its recorded class, title or file name: its runs are said as "line", never "process line", and a
+#: connection need not hold a valve, vessel, pump or other equipment (`pid_graph.graph_of(relaxed=True)`).
+_PLAIN_NAME = re.compile(
+    r"single[\s_-]*line|(?<![a-z])sld(?![a-z])|(?<![a-z])loop[\s_-]*(?:diagram|drawing|sheet)",
+    re.IGNORECASE,
+)
+
+
+def plain_diagram(conn, document_id: str) -> bool:
+    row = conn.execute(
+        "SELECT d.filename, c.doc_class, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id "
+        "WHERE d.id = ?",
+        (document_id,),
+    ).fetchone()  # fmt: skip
+    if row is None:
+        return False
+    return str(row[1] or "").upper() == "SLD" or bool(
+        _PLAIN_NAME.search(f"{row[0] or ''} {row[2] or ''}")
+    )
+
+
 def read_file(
-    path, *, start: int = 1, should_stop=None, max_pages=None, max_seconds=None
+    path,
+    *,
+    start: int = 1,
+    should_stop=None,
+    max_pages=None,
+    max_seconds=None,
+    relaxed: bool = False,
 ) -> tuple[str, dict, int, int]:
     """(state, {page: its graph}, next page, page count) of a PDF file from page `start`, one page under the PDF lock at a time;
     nothing is stored. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
@@ -92,7 +120,7 @@ def read_file(
                     return INTERRUPTED, pages, n, total
                 with pdf_guard.held():
                     raw = G.raw_page(pdf.load_page(n - 1))
-                pages[n] = G.graph_of(raw)
+                pages[n] = G.graph_of(raw, relaxed)
     except Exception as exc:  # noqa: BLE001 - said truthfully; nothing of a broken read is kept as current
         log.info("pid graph: a document could not be read (%s)", type(exc).__name__)
         return f"failed: {type(exc).__name__}", {}, start, 0
@@ -180,7 +208,7 @@ def read_document(
         and dict(doc).get("pagination") != "flow"
     ):
         state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
-                                                    max_seconds=max_seconds)  # fmt: skip
+                                                    max_seconds=max_seconds, relaxed=plain_diagram(conn, document_id))  # fmt: skip
     kept = READING if state == INTERRUPTED else state
     try:
         _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"))  # fmt: skip
