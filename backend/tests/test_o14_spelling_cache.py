@@ -119,3 +119,25 @@ def test_the_cache_is_bounded(monkeypatch):
     for word in ("galvanisinq", "paintinq", "structurel", "membres", "galvanizing"):
         fts_index.spelling_corrections(word, allowed_document_ids=frozenset({"a"}))
     assert len(fts_index._close_cache) <= 3
+
+
+def test_re_indexing_the_last_document_with_the_same_passage_count_reads_the_list_again():
+    """Review of #2083: delete-and-insert of the newest document keeps (COUNT, MAX(id)); indexing a document now empties the caches."""
+    conn = db.connect()
+    with conn:
+        conn.execute(
+            "INSERT INTO documents (id, filename, sha256, size_bytes, stored_path, status, uploaded_at) "
+            "VALUES ('b', 'b.pdf', 'shab', 1, '/tmp/b.pdf', 'ready', '2026-01-01T00:00:00Z')"
+        )
+        conn.execute(
+            "INSERT INTO chunks (id, document_id, filename, ordinal, page_start, page_end, section, kind, text, token_count, "
+            "content_hash, retrievable) VALUES ('b1', 'b', 'b.pdf', 0, 1, 1, 'Body', 'prose', 'Epoxy primer.', 2, 'h1', 1)"
+        )
+    fts_index.index_document("b")
+    assert fts_index.spelling_corrections("polyurethan", allowed_document_ids=frozenset({"b"})) == {}
+    with conn:
+        conn.execute("UPDATE chunks SET text = 'Polyurethane topcoat.' WHERE id = 'b1'")
+    fts_index.index_document("b")  # same passage count, re-indexed in place
+    assert fts_index.spelling_corrections("polyurethan", allowed_document_ids=frozenset({"b"})) == {
+        "polyurethan": "polyurethane"
+    }

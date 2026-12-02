@@ -419,6 +419,9 @@ def index_document(
                     "UPDATE documents SET status = ? WHERE id = ? AND status = ?",
                     (advance_to, document_id, expect_status),
                 )
+    # A re-index can leave the index's row count and newest row as they were (the last document indexed again, same passage count),
+    # so the term list and its spelling candidates are read again after every index write (review of #2083).
+    reset_vocabulary_cache()
 
     elapsed = timer.seconds()
     return {
