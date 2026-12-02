@@ -871,7 +871,9 @@ def ask(
         # ("Answer as COMPANY" is a voice, never a reason to stop searching); a follow-up ("and its curing time?") in a chat whose
         # earlier turns were document turns stays one. A self-contained general question ("what is a gate valve", "the boiling
         # point of water") stays general, even in such a chat. Access is unchanged.
-        if not routed.get("small_talk") and (
+        # A request for help with a task ("help me implement FEED documentation for an EPC project") stays general knowledge,
+        # labelled (owner order, chat redesign 2c, 26 Sep 2026): it asks for advice, not for what the documents say.
+        if not routed.get("small_talk") and intent_mod.classify(question) != intent_mod.ADVICE_REQUEST and (
             (route_kind in (intent_mod.EITHER, intent_mod.GENERAL) and chat_agentic.library_question(question))
             or (route_kind == intent_mod.EITHER and is_followup(question) and _library_conversation(conversation_id))
         ):
