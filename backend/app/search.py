@@ -16,9 +16,13 @@ Design constraints that shaped this:
 from __future__ import annotations
 
 import collections
+import copy
+import hashlib
 import itertools
 import re
 import sqlite3
+import threading
+import time
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -940,7 +944,87 @@ def apply_heading_precedence(candidates: list[Candidate]) -> str | None:
 SUPPORTING_WITHIN = 0.35
 
 
-def search(
+# ---------------------------------------------------------------- result cache
+#
+# Several engineers on the same question, or a chat asked again, repeat a search
+# exactly. The final result of a search is kept for a short time and served to
+# the same question, with the same parameters, from the same READABLE SCOPE, on
+# the same library. Never shared across scopes (a different set of readable
+# documents is a different key: access, rule 5). A library change (a chunk added,
+# removed, made retrievable or not) changes the stamp, so an old result is never
+# served after it. The lifetime is short on purpose: the vectors and a document's
+# shown name can change without moving the stamp.
+
+#: Seconds a result is kept; 0 switches the cache off.
+SEARCH_CACHE_SECONDS = 120.0
+SEARCH_CACHE_MAX = 256
+_cache: "collections.OrderedDict[tuple, tuple[float, dict]]" = collections.OrderedDict()
+_cache_lock = threading.Lock()
+
+
+def clear_search_cache() -> None:
+    with _cache_lock:
+        _cache.clear()
+
+
+def _library_stamp() -> tuple:
+    """What the library holds, cheaply: per retrievable flag, how many chunks and
+    the newest chunk row; plus the database it is. Any add, delete or flip moves it."""
+    rows = connect().execute(
+        "SELECT retrievable, COUNT(*), MAX(rowid) FROM chunks GROUP BY retrievable"
+    ).fetchall()
+    return (str(settings.db_path), tuple(sorted(tuple(r) for r in rows)))
+
+
+def _scope_hash(allowed: frozenset[str]) -> str:
+    return hashlib.sha256("\n".join(sorted(allowed)).encode()).hexdigest()
+
+
+def search(question: str, limit: int = 10, candidates: int | None = None,
+           document_id: str | None = None, rerank: bool = True, dense: bool = True,
+           *, allowed_document_ids: frozenset[str], progress_id: str | None = None,
+           soft_identifiers: tuple[str, ...] | list[str] = (),
+           rerank_candidates: int | None = None) -> dict:
+    """`_search`, with a short-lived cache of its final result (see above)."""
+    ttl = SEARCH_CACHE_SECONDS
+    if ttl <= 0:
+        return _search(question, limit, candidates, document_id, rerank, dense,
+                       allowed_document_ids=allowed_document_ids, progress_id=progress_id,
+                       soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates)
+    try:
+        key = (
+            " ".join(str(question).casefold().split()), limit,
+            candidates or settings.search_candidates,
+            rerank_candidates or settings.rerank_candidates,
+            document_id, bool(rerank), bool(dense), tuple(soft_identifiers),
+            _scope_hash(frozenset(allowed_document_ids)), _library_stamp(),
+        )
+    except Exception:  # noqa: BLE001 - a cache problem never breaks a search
+        key = None
+    now = time.monotonic()
+    if key is not None:
+        with _cache_lock:
+            hit = _cache.get(key)
+            if hit is not None and now - hit[0] <= ttl:
+                _cache.move_to_end(key)
+                out = copy.deepcopy(hit[1])
+                out["query"] = question
+                out["cached"] = True
+                progress.stage(progress_id, "reading", f"{len(out.get('hits') or [])} passages")
+                return out
+    result = _search(question, limit, candidates, document_id, rerank, dense,
+                     allowed_document_ids=allowed_document_ids, progress_id=progress_id,
+                     soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates)
+    if key is not None:
+        with _cache_lock:
+            _cache[key] = (time.monotonic(), copy.deepcopy(result))
+            _cache.move_to_end(key)
+            while len(_cache) > SEARCH_CACHE_MAX:
+                _cache.popitem(last=False)
+    return result
+
+
+def _search(
     question: str,
     limit: int = 10,
     candidates: int | None = None,

@@ -17,6 +17,7 @@ fails to load, retrieval falls back to the RRF ordering rather than failing.
 from __future__ import annotations
 
 import logging
+import queue
 import threading
 
 import numpy as np
@@ -38,6 +39,10 @@ MAX_TOKENS = settings.rerank_max_tokens
 _lock = threading.Lock()
 _session = None
 _tokenizer = None
+#: Idle sessions, one per slot. A search takes one for its run and gives it back,
+#: so at most `MAX_SLOTS` runs are in the engine at once and each has its own
+#: share of the cores (several searches at once used to fight over every core).
+_slots: "queue.Queue | None" = None
 _unavailable_reason: str | None = None
 
 
@@ -91,9 +96,25 @@ def thread_count() -> int:
     return min(_usable_cpus(), MAX_DEFAULT_THREADS)
 
 
+#: Searches that may run the model at the same time. Two is the measured balance:
+#: total throughput is kept (the cores stay busy) and a waiting search no longer
+#: shares every core with all the others, which is what lengthened the tail.
+MAX_SLOTS = 2
+
+
+def slot_count() -> int:
+    """Concurrent runs: MAX_SLOTS, but never so many that a run has under 2
+    threads (a 1 or 2 core machine keeps one slot with all its cores)."""
+    return max(1, min(MAX_SLOTS, thread_count() // 2))
+
+
+def threads_per_slot() -> int:
+    return max(1, thread_count() // slot_count())
+
+
 def _load():
     """Load once, and remember a failure rather than retrying on every query."""
-    global _session, _tokenizer, _unavailable_reason
+    global _session, _tokenizer, _unavailable_reason, _slots
     if _session is not None or _unavailable_reason is not None:
         return _session, _tokenizer
 
@@ -109,23 +130,30 @@ def _load():
                 _unavailable_reason = f"reranker model not staged at {path}"
                 return None, None
 
-            opts = ort.SessionOptions()
-            opts.intra_op_num_threads = thread_count()
-            opts.inter_op_num_threads = 1
-            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            # The arena reserves per-thread blocks sized for the worst-case
-            # padded batch and never releases them - 829 MB for a 22 MB model.
-            # See settings.onnx_cpu_arena for the measurement. Scores are
-            # bit-identical either way.
-            opts.enable_cpu_mem_arena = settings.onnx_cpu_arena_rerank
+            def make_session():
+                opts = ort.SessionOptions()
+                opts.intra_op_num_threads = threads_per_slot()
+                opts.inter_op_num_threads = 1
+                opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                # The arena reserves per-thread blocks sized for the worst-case
+                # padded batch and never releases them - 829 MB for a 22 MB model.
+                # See settings.onnx_cpu_arena for the measurement. Scores are
+                # bit-identical either way.
+                opts.enable_cpu_mem_arena = settings.onnx_cpu_arena_rerank
+                return ort.InferenceSession(
+                    str(path), sess_options=opts, providers=["CPUExecutionProvider"]
+                )
 
-            session = ort.InferenceSession(
-                str(path), sess_options=opts, providers=["CPUExecutionProvider"]
-            )
+            sessions = [make_session() for _ in range(slot_count())]
+            session = sessions[0]
             tok = Tokenizer.from_file(str(model_dir() / "tokenizer.json"))
             tok.enable_truncation(max_length=settings.rerank_max_tokens)
             tok.enable_padding(pad_id=0, pad_token="[PAD]")
 
+            idle: queue.Queue = queue.Queue()
+            for each in sessions:
+                idle.put(each)
+            _slots = idle
             _session, _tokenizer = session, tok
         except Exception as exc:  # noqa: BLE001 - never let this break retrieval
             log.warning("reranker: not loaded (%s)", type(exc).__name__)
@@ -135,9 +163,10 @@ def _load():
 
 
 def reset() -> None:
-    global _session, _tokenizer, _unavailable_reason
+    global _session, _tokenizer, _unavailable_reason, _slots
     with _lock:
         _session = _tokenizer = None
+        _slots = None
         _unavailable_reason = None
 
 
@@ -158,6 +187,10 @@ def rerank(
     if session is None or tok is None:
         return []
 
+    slots = _slots
+    if slots is None:  # a caller that set the session by hand
+        slots = queue.Queue()
+        slots.put(session)
     names = {i.name for i in session.get_inputs()}
     out: list[tuple[str, float]] = []
 
@@ -176,7 +209,11 @@ def rerank(
                 [e.type_ids for e in encodings], dtype=np.int64
             )
 
-        logits = session.run(None, feeds)[0]
+        run_session = slots.get()  # waits when every slot is busy
+        try:
+            logits = run_session.run(None, feeds)[0]
+        finally:
+            slots.put(run_session)
         scores = logits[:, 0] if logits.ndim == 2 and logits.shape[1] == 1 else logits.reshape(-1)
         for (chunk_id, _), score in zip(window, scores):
             out.append((chunk_id, float(score)))
