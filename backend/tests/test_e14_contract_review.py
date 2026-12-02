@@ -89,7 +89,11 @@ def test_the_kind_and_markers_go_into_the_copy_only(tmp_path, monkeypatch):
     c.close()
     monkeypatch.setattr(settings, "db_path", db)
     monkeypatch.setattr(settings, "data_dir", tmp_path)
+    from app import db as app_db
+
+    app_db.reset_connection()  # a connection another test left open would point at its own database
     w._prepare_copy("contract", "p", {"o": "MARKO"})
+    app_db.reset_connection()
     c = sqlite3.connect(db)
     assert c.execute(
         "SELECT kind, state FROM document_kinds WHERE document_id='p'"
