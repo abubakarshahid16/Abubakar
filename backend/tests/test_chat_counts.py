@@ -289,6 +289,8 @@ def test_r_company_and_public_standards_are_counted_apart_exactly(library):
     [
         "how many standards in the contract",  # a count INSIDE one paper: what it holds, not the library
         "how many standards are cited by the review",
+        "how many standards does the contract hold",  # what one paper holds (review of #2105)
+        "how many standards do the contracts hold",
         "how many documents were uploaded on 2 December",
         "how many documents in december",
     ],
