@@ -1,0 +1,84 @@
+"""Owner, #1584, 1 Dec 2026 21:43 / 21:45 PKT, repeated 2 Dec 2026: through the connected Claude app (MCP) every library document the
+person may open may go, contracts and kinds not yet scored included. Automatic on that lane carries the same consent as the explicit
+choice of Claude; on the Claude API it keeps every older refusal; the block list still wins. Invented documents only."""
+
+from __future__ import annotations
+
+import dataclasses
+
+from fastapi.testclient import TestClient
+
+from app import review_engine, review_engine_general, review_shown
+from app.config import settings
+from app.db import connect
+from app.main import app
+from tests.test_aim_dry_run import PAPERS
+from tests.test_p3_review_jobs import temp_storage  # noqa: F401 - fixture
+from tests.test_wp003_mcp_host import world  # noqa: F401 - fixture
+
+BASE = review_engine.Facts(kind="contract", agent_enabled=True, provider="ollama", lane_open=False, caps_ok=False,
+                           paper_approved=True, books_ok=True, scored_allowed=True, kind_scored=False,
+                           is_contract=True, contract_yes=False)  # fmt: skip
+
+
+def _automatic(f):
+    return review_engine_general.decide_general(
+        review_engine.AUTOMATIC,
+        review_engine_general.narrowed(review_engine.AUTOMATIC, f),
+    )
+
+
+def test_automatic_on_the_connected_app_takes_a_contract_and_an_unscored_kind():
+    plan = _automatic(dataclasses.replace(BASE, mcp_host=True))
+    assert plan.refused is None and plan.parts[1].engine == review_engine.ON_CLAUDE
+    assert plan.parts[1].why == review_engine_general.GENERAL_ON_CLAUDE_MCP
+    unscored = _automatic(
+        dataclasses.replace(BASE, mcp_host=True, is_contract=False, kind="calculation")
+    )
+    assert unscored.refused is None
+
+
+def test_on_the_claude_api_or_with_the_way_back_switch_off_automatic_still_refuses(
+    monkeypatch,
+):
+    api = _automatic(
+        dataclasses.replace(BASE, provider="claude", lane_open=True, caps_ok=True)
+    )
+    assert api.refused_code == "NEEDS_YES"  # the Claude API keeps every older limit
+    monkeypatch.setattr(settings, "automatic_mcp_consent_enabled", False)
+    assert (
+        _automatic(dataclasses.replace(BASE, mcp_host=True)).refused_code == "NEEDS_YES"
+    )
+
+
+def test_the_block_list_still_wins_on_the_connected_app():
+    plan = _automatic(dataclasses.replace(BASE, mcp_host=True, blocked=True))
+    assert plan.refused_code == "BLOCKED"
+
+
+def test_an_automatic_start_of_a_contract_lists_it_and_records_the_consent(world):  # noqa: F811
+    paper, _engine = PAPERS["contract"]
+    client = TestClient(app)
+    plan = client.get("/api/reviews/plan", params={"submittal_document_id": paper, "engine": "automatic"},
+                      headers=world["headers"]).json()  # fmt: skip
+    assert not plan.get("refused"), plan.get("refused")
+    leaving = {d["id"] for d in plan["documents"]["leaving"]}
+    assert (
+        paper in leaving
+    )  # listed before the start, as with the explicit choice of Claude
+    started = client.post("/api/reviews/start", headers=world["headers"],
+                          json={"submittal_document_id": paper, "engine": "automatic", "shown_document_ids": sorted(leaving)})  # fmt: skip
+    assert started.status_code == 200, started.text
+    body = started.json()
+    run_id = body["review_run_id"]
+    with connect() as conn:
+        consent = review_shown.consent_of(conn, run_id)
+        assert consent is not None and paper in consent["documents"]
+        engine = conn.execute(
+            f"SELECT engine FROM {review_shown.CONSENT_TABLE} WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()[0]
+        assert engine == "automatic"  # who chose what is kept as it was
+        assert paper in review_shown.consented_ids(
+            conn, run_id, [paper]
+        )  # so the send gate lets the listed contract go

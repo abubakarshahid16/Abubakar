@@ -163,6 +163,9 @@ EGRESS_SAFE: dict[str, object] = {
     # tests turn it on with a thread playing the app
     "aim_mcp_host_enabled": False,
     "aim_mcp_host_timeout_seconds": 1200,
+    # 2 Dec (#1584 1 Dec 21:43/21:45): Automatic on the connected app carries the consent; ON in code, inert while the host
+    # switch above is off here; its own tests turn the host on
+    "automatic_mcp_consent_enabled": True,
     # 1 Dec (package 007, owner's authorization): the shared MCP adapter for technical-query drafts and chat. ON by default in
     # code; each sends nothing unless aim_mcp_host_enabled (above, off here) is on too, so the pair stays shut in tests; their
     # own tests turn the host switch on with a thread playing the app

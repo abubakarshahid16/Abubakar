@@ -561,6 +561,13 @@ def _offered_schedules(
             out["leaving"].append({**entry, "contract": _is_contract(row["id"])})
 
 
+def _consented_choice(plan, facts) -> bool:
+    """The explicit choice of Claude, or Automatic on the connected Claude app (`review_engine_general.consent_by_automatic`)."""
+    from .review_engine_general import consent_by_automatic
+
+    return plan.choice == "claude" or consent_by_automatic(plan.choice, facts)
+
+
 def documents_block(ctx, plan, project_ids) -> dict:  # noqa: PLR0915
     """`documents` of the plan: the older keys (the last review's rule book names) and the list of what would leave.
     `ctx` is `(conn, document_id, allowed, facts, reading)`."""
@@ -578,7 +585,7 @@ def documents_block(ctx, plan, project_ids) -> dict:  # noqa: PLR0915
                 allowed,
                 facts,
                 leaves=leaves,
-                explicit=plan.choice == "claude",
+                explicit=_consented_choice(plan, facts),
                 project_ids=tuple(project_ids),
             )
         )
@@ -605,7 +612,7 @@ def documents_block(ctx, plan, project_ids) -> dict:  # noqa: PLR0915
             equipment_type=getattr(reading, "equipment_type", None),
             leaves=leaves,
             project_ids=tuple(project_ids),
-            explicit=plan.choice == "claude",
+            explicit=_consented_choice(plan, facts),
         )
     )
     # rule 1, the list before the start: the online search for books not held (off: no key, the plan is unchanged)

@@ -40,9 +40,23 @@ CHOOSE_CLAUDE = ", choose Claude to send it"
 GENERAL_ON_CLAUDE = "the general review reads the paper on Claude"
 
 
+def consent_by_automatic(choice: str, f: Facts) -> bool:
+    """OWNER, #1584, 1 Dec 2026 21:43 and 21:45 PKT, repeated 2 Dec 2026: through the connected Claude app (MCP) every library
+    document the person may open may go, contracts and kinds not yet scored included. So on that lane Automatic carries the same
+    consent as the explicit choice of Claude: the list is shown before the start and recorded with the run, the block list and
+    the person's access still decide, the Claude API keeps every older limit. Way back: AUTOMATIC_MCP_CONSENT_ENABLED=false."""
+    from .config import settings
+
+    return (
+        choice == AUTOMATIC
+        and bool(f.mcp_host)
+        and bool(settings.automatic_mcp_consent_enabled)
+    )
+
+
 def narrowed(choice: str, f: Facts) -> Facts:
     """What the choice does to the facts, for both methods."""
-    if choice == CLAUDE:
+    if choice == CLAUDE or consent_by_automatic(choice, f):
         # THE EXPLICIT CHOICE IS THE CONSENT (owner, 12 Nov 2026, #1584: "button is enough"): of any kind, a contract, a paper or
         # book not on the approved list, an unscored kind (a draft, internal copy only). The block list, the lane, the caps and
         # the kinds the AI review takes are not lifted by it.
@@ -54,7 +68,7 @@ def narrowed(choice: str, f: Facts) -> Facts:
             scored_allowed=True,
         )
     if choice == AUTOMATIC:
-        # AUTOMATIC NEVER SENDS A CONTRACT OR AN UNSCORED KIND TO CLAUDE BY ITSELF: it resolves to Local, and says why.
+        # ON THE CLAUDE API, AUTOMATIC NEVER SENDS A CONTRACT OR AN UNSCORED KIND BY ITSELF: it is refused, and says to choose Claude.
         return replace(
             f,
             contract_yes=False,
