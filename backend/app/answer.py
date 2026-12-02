@@ -2028,8 +2028,6 @@ def _answer_from_documents(
     # A carried-forward identifier is context, not the reader's subject: the
     # gate must not refuse "X does not appear in the documents" over a term
     # the reader did not type this turn. Everything else still gates.
-    if row_notice:
-        base.setdefault("notices", []).append(row_notice)
     gate_question = (search_mod.without_terms(question, soft_identifiers)
                      if soft_identifiers else question) or question
     lexical_verdict, gate_index = _assess_candidates(
@@ -2069,8 +2067,10 @@ def _answer_from_documents(
     model_question = vp.relax(base, lexical_verdict) or question
     if qualifiers:
         base["lexical"]["unmatched_qualifiers"] = qualifiers
-        base["notices"] = [*base.get("notices", []), qualifier_notice(qualifiers)]
+        base["notices"] = [qualifier_notice(qualifiers)]
         model_question = search_mod.without_terms(question, tuple(qualifiers)) or question
+    if row_notice:
+        base.setdefault("notices", []).append(row_notice)  # after the qualifier notice, which sets the list
 
     # The passage that PASSED the gate is the passage that gets quoted. Letting
     # the gate approve rank 4 while the answer quotes rank 0 would mean the

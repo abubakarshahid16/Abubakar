@@ -474,8 +474,8 @@ def test_the_stored_pages_of_an_old_extraction_are_listed_as_not_read(aim_db, tm
 
 DATASHEET = [
     ["Tag", "Set pressure", "Orifice", "Rating"],
-    ["PSV-101", "12 barg", "Orifice J", "150 x 300"],
-    ["PSV-102", "18 barg", "Orifice L", "300 x 300"],
+    ["Relief A", "12 barg", "Orifice J", "150 x 300"],
+    ["Relief B", "18 barg", "Orifice L", "300 x 300"],
 ]
 
 
@@ -549,7 +549,7 @@ def test_the_local_chat_gets_the_matching_table_row_with_its_page(
     table_parts.read_document(doc)
     answer = _title_only_search(monkeypatch, doc)
     result = answer.answer(
-        "What is the set pressure of PSV-102?",
+        "What is the set pressure of Relief B?",
         allowed_document_ids=frozenset({doc}),
         tier="extract",
     )
@@ -606,7 +606,7 @@ def test_when_no_row_matches_the_answer_says_what_could_not_be_read(
     table_parts.read_document(doc)
     answer = _title_only_search(monkeypatch, doc)
     result = answer.answer(
-        "What is the set pressure of PSV-102?",
+        "What is the set pressure of Relief B?",
         allowed_document_ids=frozenset({doc}),
         tier="extract",
     )
@@ -639,13 +639,13 @@ def test_a_document_the_caller_may_not_read_gives_no_row(aim_db, tmp_path):
     table_parts.read_document(doc)
     assert (
         table_parts.question_hits(
-            aim_db, "set pressure of PSV-102", frozenset({"another"}), None
+            aim_db, "set pressure of Relief B", frozenset({"another"}), None
         )
         == []
     )
     assert (
         table_parts.question_hits(
-            aim_db, "set pressure of PSV-102", frozenset({doc}), "another"
+            aim_db, "set pressure of Relief B", frozenset({doc}), "another"
         )
         == []
     )
