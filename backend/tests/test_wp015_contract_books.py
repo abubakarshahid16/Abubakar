@@ -656,3 +656,178 @@ def test_a_package_paper_outside_access_is_counted_and_nothing_of_it_is_read(
     assert (
         not ({OTHER, HIDDEN} & set(read)) and read
     )  # the readable ones were read, the others never
+
+
+# ---- live check of #2065: a part titled only by its letter, and the left-out count -----------------------------------------------
+
+
+def test_a_part_titled_only_by_its_letter_is_read_by_its_first_page_headings(
+    world, blocked, monkeypatch
+):
+    sentence = "The contractor shall comply with the general terms and conditions of this contract at all times.\n"
+    docs = [
+        (
+            "doc_w15_sa",
+            "SCHEDULE A.pdf",
+            {1: "SCHEDULE A\nGENERAL TERMS AND CONDITIONS\n1. Definitions apply.\n"},
+        ),
+        (
+            "doc_w15_sj",
+            "SCHEDULE J.pdf",
+            {
+                1: "SCHEDULE J\nPRE-BID CLARIFICATION AND NOTICES\nAnswers given to bidders.\n"
+            },
+        ),
+        (
+            "doc_w15_sk",
+            "SCHEDULE K.pdf",
+            {1: "SCHEDULE K\nPRE-BID CLARIFICATIONS CORRESPONDENCE\nLetters issued.\n"},
+        ),
+        (
+            "doc_w15_sl",
+            "SCHEDULE L.pdf",
+            {1: "SCHEDULE L\nPRE-BID CLARIFICATION REQUEST FORM\nTo be filled in.\n"},
+        ),
+        ("doc_w15_sm", "SCHEDULE M.pdf", {1: "SCHEDULE M\nSITE RULES\n" + sentence}),
+    ]
+    _add_parts(world, docs)
+    monkeypatch.setattr(CP, "MAX_PACKAGE", 20)
+    found = {
+        p.doc_id: p
+        for p in CP.propose(
+            world, HSE, HSE_PAGES, ALL | {d for d, _t, _p in docs}
+        ).found
+    }
+    assert found["doc_w15_sa"].why == CP.WHY_GENERAL_TERMS
+    assert found["doc_w15_sj"].why == found["doc_w15_sk"].why == CP.WHY_CLARIFICATIONS
+    assert (
+        found["doc_w15_sj"].name == CP.NAME_CLARIFICATION
+    )  # never "agreed" without an approved record
+    assert "doc_w15_sl" not in found  # a request form is never the contract's answer
+    assert "doc_w15_sm" not in found  # a sentence that mentions the terms is no heading
+
+
+def test_the_left_out_count_is_what_the_list_by_kind_would_have_shown(world):
+    """Live, 2 Dec 2026: the count said the whole library. It counts only the books the list by kind would have shown this person,
+    after the cap: here the cited book and 19 of 28 pool books were shown before, so 19 are left out, not 28."""
+    with world:
+        for i in range(25):
+            book = f"doc_w15_more{i:02d}"
+            _doc(
+                world,
+                book,
+                f"ISO 98{i:03d}.pdf",
+                "COMPANY_STANDARD",
+                {1: f"Heading\n2.{i} The vendor shall agree item {i}.\n"},
+            )
+            _rule(
+                world, book, f"2.{i}", f"The vendor shall agree item {i}.", "contract"
+            )
+    allowed = ALL | {f"doc_w15_more{i:02d}" for i in range(25)}
+    c = aim_review.candidates(world, HSE, allowed, MemoryStore())
+    assert [(b["id"], b["why"]) for b in c.books] == [(SAFETY, aim_review.WHY_CITED)]
+    assert c.left_out == [
+        {"count": aim_review.MAX_BOOKS - 1, "why": CP.WHY_NOT_SUBJECT[CP.COMMERCIAL]}
+    ]
+
+
+# ---- reviews of #2066: the heading is the first one or two lines, covered by the phrase -------------------------------------------
+
+HEADINGS = (
+    # (first page, read as: "general", "clar" or None) - titles say nothing ("SCHEDULE X.pdf")
+    (
+        "TABLE OF CONTENTS\nNotices to Bidders\n2. Scope\n",
+        None,
+    ),  # a contents page whose entry has no number
+    (
+        "CONTENTS\n1. General\n2. Notices to Bidders\n3. Scope\n",
+        None,
+    ),  # a contents page
+    (
+        "RE: Pre-bid clarifications\nDear Sir,\nPlease find the answers below.\n",
+        None,
+    ),  # a letter
+    (
+        "SCHEDULE J\nGeneral terms of payment for variations\nVariations are paid monthly.\n",
+        None,
+    ),  # the phrase covers 2 of 6 words
+    (
+        "AMENDMENTS TO THE GENERAL CONDITIONS OF CONTRACT\nClause 4 is replaced.\n",
+        None,
+    ),  # 3 of 7 words
+    # 3 of 11 words: does not fit the half-span rule; the paper is proposed only when its title says so
+    (
+        "GENERAL CONDITIONS OF CONTRACT FOR THE SUPPLY OF ROTATING EQUIPMENT PACKAGES\n1. Definitions.\n",
+        None,
+    ),
+    (
+        "CONDITIONS OF\nCONTRACT\n1. Definitions apply to this contract.\n",
+        "general",
+    ),  # a two-line heading
+    (
+        "CLARIFICATIONS\nISSUED\nThe answers given to the bidders are binding.\n",
+        "clar",
+    ),  # a two-line heading
+    (
+        "GENERAL CONDITIONS OF CONTRACT\n1. Definitions.\nFORM OF TENDER\nThe tender form is in Schedule T.\n",
+        "general",
+    ),
+    (
+        "SCHEDULE J\nPRE-BID CLARIFICATION AND NOTICES\nThe answers form part of the contract.\n",
+        "clar",
+    ),
+    (
+        "SCHEDULE J\nWORKS\nPRE-BID CLARIFICATIONS\nOnly lines one and two are the heading.\n",
+        None,
+    ),  # line 3 is never read
+)
+
+
+@pytest.mark.parametrize(("page", "want"), HEADINGS)
+def test_a_heading_is_the_first_one_or_two_lines_covered_by_the_phrase(
+    world, blocked, monkeypatch, page, want
+):
+    doc = "doc_w15_head"
+    _add_parts(world, [(doc, "SCHEDULE X.pdf", {1: page})])
+    monkeypatch.setattr(CP, "MAX_PACKAGE", 20)
+    found = {
+        p.doc_id: p.why for p in CP.propose(world, HSE, HSE_PAGES, ALL | {doc}).found
+    }
+    expect = {
+        "general": CP.WHY_GENERAL_TERMS,
+        "clar": CP.WHY_CLARIFICATIONS,
+        None: None,
+    }[want]
+    assert found.get(doc) == expect
+
+
+def test_a_running_header_on_most_parts_is_no_heading(world, blocked, monkeypatch):
+    """Most parts (8 of the 15 readable) open with the same invented banner: it is skipped, and the next line is the heading."""
+    banner = "GENERAL CONDITIONS APPLY"  # alone it would read as the general terms
+    docs = [
+        (
+            f"doc_w15_rh{i}",
+            f"SCHEDULE R{i}.pdf",
+            {1: f"{banner}\nPART {i}\nText of part {i}.\n"},
+        )
+        for i in range(7)
+    ]
+    docs.append(
+        (
+            "doc_w15_rhc",
+            "SCHEDULE RC.pdf",
+            {1: f"{banner}\nCLARIFICATIONS ISSUED\nAnswers.\n"},
+        )
+    )
+    _add_parts(world, docs)
+    monkeypatch.setattr(CP, "MAX_PACKAGE", 20)
+    found = {
+        p.doc_id: p.why
+        for p in CP.propose(
+            world, HSE, HSE_PAGES, ALL | {d for d, _t, _p in docs}
+        ).found
+    }
+    assert not any(
+        found.get(f"doc_w15_rh{i}") == CP.WHY_GENERAL_TERMS for i in range(7)
+    )
+    assert found["doc_w15_rhc"] == CP.WHY_CLARIFICATIONS
