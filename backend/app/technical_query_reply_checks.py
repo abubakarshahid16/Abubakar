@@ -50,9 +50,10 @@ _POSITION = re.compile(
     r"\bCOMPANY\s+(?:hereby\s+)?(?:confirms|accepts|agrees|approves|requires|rejects|finds|considers|has\s+no\s+objection|"
     r"does\s+not\s+(?:accept|agree|approve|object)|cannot\s+accept|is\s+not\s+in\s+agreement)\b"
 )
-#: A sentence ends at ". " / "! " / "? ", also when the end is inside bold (".** "), and a bold heading ends at "** " before a
-#: capital or a source label ("**2. Turning radius** The ..."): a heading is never taken out with the sentence after it.
-_SENTENCE = re.compile(r"(?<=[.!?])\s+|(?<=[.!?]\*\*)\s+|(?<=\*\*)\s+(?=[A-Z\[])")
+#: A sentence ends at ". " / "! " / "? ", also when the end is inside bold (".** ").
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|(?<=[.!?]\*\*)\s+")
+#: A bold heading that OPENS a line's text ("Turning radius** " after the marker "**2. "): never bold inside a sentence.
+_OPENING_HEADING = re.compile(r"^([^*\n]{1,120}?\*\*)\s+(?=\S)")
 _LINE_MARKER = re.compile(r"^\s*(?:[-*\u2022]\s+)?(?:\*\*)?\s*(?:\d{1,2}[.)]\s+)?")
 
 #: A request's answer that is only "Yes." / "No." / "Partly." (the prompt forbids a bare one: it hides what was found, N3).
@@ -210,6 +211,10 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
         marker = _LINE_MARKER.match(line)  # "1. " / "- " / "**2. ": kept with the line, never split off as a sentence of its own
         prefix = marker.group(0) if marker else ""
         pieces = _SENTENCE.split(line[len(prefix):])
+        heading = _OPENING_HEADING.match(pieces[0]) if prefix.rstrip().endswith("**") or prefix.strip().startswith("**") else None
+        if heading and not (raises_cost(heading.group(1)) or _COST_POSITION.search(heading.group(1)) or _POSITION.search(heading.group(1))):
+            # a heading that opens the line and holds no cost or position words stays when the sentence after it goes
+            pieces = [heading.group(1), pieces[0][heading.end() :], *pieces[1:]]
         keep = []
         for piece in pieces:
             bare = _QUOTED.sub(" ", piece)

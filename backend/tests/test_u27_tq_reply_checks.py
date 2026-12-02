@@ -370,3 +370,17 @@ def test_no_lone_bold_marker_is_left_and_a_bold_span_over_a_line_break_stays():
     assert reply == "1.\n- Detail line."
     reply, _ = R.split_unsourced_cost("**3.\nPipe spacing:** The spacing follows [S1]. There is no cost impact.\n- Detail.")
     assert reply == "**3.\nPipe spacing:** The spacing follows [S1].\n- Detail."
+
+
+def test_bold_inside_a_sourced_sentence_never_splits_it_and_a_cost_heading_goes_with_its_sentence():
+    """Review B of bc9dd102: only a heading that OPENS a line splits off, and only when it holds no cost or position words."""
+    from app import technical_query_reply_checks as R
+
+    for sourced in ("No additional cost shall apply per **ISO 9001** Clause 4 [S1].", "No additional cost applies **per CFC** [S1]."):
+        assert R.split_unsourced_cost(sourced) == (sourced, None)
+    for sourced in ("COMPANY confirms **ISO 9001** Clause 4 applies [S1].", "COMPANY accepts the **Rev B** Drawing as shown [S2]."):
+        assert R.unsourced_positions(sourced) == 0
+    for headed in ("**No additional cost** COMPANY confirms the contractor bears it.",
+                   "**Cost and schedule** No additional cost or delay is accepted."):
+        reply, moved = R.split_unsourced_cost(headed)
+        assert reply == "" and moved  # the whole line goes, as before: no unsourced position left behind, no bare heading
