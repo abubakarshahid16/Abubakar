@@ -182,7 +182,7 @@ def test_p2_a_pass_records_consent_then_reads_each_drawing_page_through_the_app(
     assert (
         hits
         and hits[0]["label"]
-        == "[picture reading, page 2, read from its picture by Claude (through MCP), AI, to be checked]"
+        == "[picture reading, page 2, AI reading of the picture, to be checked]"
     )
     assert hits[0]["origin"] == part_search.AI_INTERPRETATION
     seen.clear()
@@ -435,3 +435,123 @@ def test_p5_ingestion_only_queues_it_and_the_administrators_read_now_route(
     )
     progress = client.get("/api/library/drawing-pictures/progress").json()
     assert progress["waiting_in_queue"] == 1 and "passes" in progress
+
+
+# ------------------------------------------------------------------ live-shaped: the client's drawings are pictures in forms, or dense
+
+
+def _form_with_pasted_pid(page):
+    """A query form (text and a ruled table) whose P&ID is a RASTER picture pasted into it: the code's line reader sees only the
+    form; the picture lane reads the drawing."""
+    page.insert_text(
+        (40, 50),
+        "Invented technical query form TQ-90012: see the marked-up P&ID below.",
+        fontsize=9,
+    )
+    for r in range(10):
+        page.draw_rect(pymupdf.Rect(40, 60 + r * 9, 560, 69 + r * 9))
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 300, 200), 0)
+    pix.clear_with(230)
+    page.insert_image(
+        pymupdf.Rect(40, 160, 560, 560), pixmap=pix
+    )  # the pasted P&ID: about half the page
+
+
+def _form_text_only(page):
+    page.insert_text(
+        (40, 50),
+        "Invented form page of a document classed P&ID: answers continued from the previous page.",
+        fontsize=9,
+    )
+    for r in range(10):
+        page.draw_rect(pymupdf.Rect(40, 60 + r * 9, 560, 69 + r * 9))
+
+
+def test_live_a_form_with_a_pasted_pid_picture_goes_to_the_picture_lane_and_chat_and_the_page_view_show_it(
+    aim_db, tmp_path, lane
+):
+    from app import chat_tools, pid_graph, pid_graph_store
+
+    doc = _paper(
+        aim_db, tmp_path, [_form_with_pasted_pid, _form_text_only], doc="doc_tq_form"
+    )
+    aim_db.execute(
+        "UPDATE document_classification SET doc_class = 'P&ID' WHERE document_id = ?",
+        (doc,),
+    )
+    aim_db.commit()
+    pid_graph_store.read_document(
+        aim_db, doc
+    )  # what live holds: the line reader finds no P&ID on either page
+    assert {
+        n: g.state for n, g in pid_graph_store.current_pages(aim_db, doc).items()
+    } == {1: pid_graph.NOT_PID, 2: pid_graph.NOT_PID}
+    assert DPIC.drawing_pages(aim_db, doc) == {
+        1: DPIC.WHY_CLASS,
+        2: DPIC.WHY_CLASS,
+    }  # its class sends every page
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc) == {"page_picture read": 2}
+    finally:
+        stop.set()
+    assert (
+        "flow arrows" in seen[0]["instructions"]
+        and "line numbers" in seen[0]["instructions"]
+    )
+    said = chat_tools.picture_readings(frozenset({doc}), document_id=doc, pages={1})
+    assert said and said[0]["text"].startswith(
+        "[picture reading, page 1, AI reading of the picture, to be checked]"
+    )
+    from app import aim_review_pages as AP
+
+    lib = AP._library(aim_db, doc)
+    assert (
+        AP._how(1, lib) in (AP.TEXT_LAYER, AP.PICTURE) and 1 in lib["pictures"]
+    )  # the page view knows it was read as a picture
+
+
+def test_live_the_pasted_picture_alone_makes_a_form_page_a_drawing_page(
+    aim_db, tmp_path
+):
+    doc = _paper(
+        aim_db, tmp_path, [_form_with_pasted_pid, _form_text_only], doc="doc_tq_form2"
+    )
+    pages = {
+        1: "Invented technical query form TQ-90012: see the marked-up P&ID below.",
+        2: "Invented form page continued.",
+    }
+    assert figure_pages.candidates(aim_db, doc, tmp_path / f"{doc}.pdf", pages) == [
+        (1, figure_pages.IMAGE)
+    ]
+
+
+def test_live_a_page_too_dense_for_the_line_reader_goes_to_the_picture_lane_without_being_measured_again(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    from app import pid_graph, pid_graph_store
+
+    doc = _paper(aim_db, tmp_path, [_plain, _sketch], doc="doc_dense")
+    monkeypatch.setattr(
+        pid_graph, "MAX_ITEMS", 5
+    )  # page 2 stands for a CAD sheet past the line reader's cap
+    pid_graph_store.read_document(aim_db, doc)
+    assert pid_graph_store.current_pages(aim_db, doc)[2].state == pid_graph.TOO_DENSE
+    assert DPIC.drawing_pages(aim_db, doc) == {2: DPIC.WHY_DENSE}
+    measured = []
+    real = figure_pages._why
+    monkeypatch.setattr(
+        figure_pages,
+        "_why",
+        lambda page, *a, **k: measured.append(page.number + 1) or real(page, *a, **k),
+    )
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc) == {"page_picture read": 1}
+    finally:
+        stop.set()
+    assert (
+        measured == [1] and _pages(aim_db, doc)[2]["state"] == DP.READ
+    )  # the dense page was read, never measured

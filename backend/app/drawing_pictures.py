@@ -57,9 +57,15 @@ PAST_LIMIT = (
 BUDGET_SECONDS, YIELD_SECONDS, PAUSE_SECONDS = 600.0, 60.0, 600.0
 #: What the app is asked to give for a drawing or a sketch (added to the reader's own instructions).
 DRAWING_NOTE = (
-    " If it is a drawing, a sketch, a P&ID, a datasheet sketch or a figure: give, described plainly, its symbols and their tags, "
-    "the nozzles (with their marks, sizes and ratings where shown), levels, dimensions, notes, and the connections (what joins "
-    'what). Write "not readable" for any part you cannot read clearly; never guess a value.'
+    " If it is a drawing, a sketch, a P&ID (also one pasted as a picture into a form), a datasheet sketch or a figure: give, "
+    "described plainly, its symbols and their tags, the nozzles (with their marks, sizes and ratings where shown), levels, "
+    "dimensions, notes, the line numbers, the connections (what joins what) and the flow arrows where they are visible. Write "
+    '"not readable" for any part you cannot read clearly; never guess a value.'
+)
+#: Why a page goes to the picture lane although the page finder did not measure it so.
+WHY_DENSE, WHY_CLASS = (
+    "drawing: too many lines for the code's line reader",
+    "drawing: its document is classed as a drawing",
 )
 SCHEMA = {
     "type": "object",
@@ -261,6 +267,41 @@ def _relabel(conn, document_id: str, since: str, refused: bool = False) -> None:
         )
 
 
+def drawing_pages(conn, document_id: str) -> dict[int, str]:
+    """{page: why} of the pages that go to the picture lane although the page finder may not flag them (live finding, 2 Dec 2026:
+    the code's line reader read 0 of the client's drawings): a page too dense for the line reader (`pid_graph_store`,
+    too_many_lines), and every page of a document classed as a drawing (its recorded class P&ID, SLD or plot plan, or an engineer
+    confirmed it as a drawing), whose drawing is usually a picture pasted into a form."""
+    from . import pid_graph_store
+    from .aim_review import drawing_pages as DWG
+    from .pid_graph import TOO_DENSE
+
+    out: dict[int, str] = {}
+    row = conn.execute(
+        "SELECT doc_class FROM document_classification WHERE document_id = ?",
+        (document_id,),
+    ).fetchone()
+    if DWG.is_drawing(conn, document_id) or (
+        row is not None and str(row[0] or "").upper() in DRAWING_CLASSES
+    ):
+        out.update(
+            {
+                int(r[0]): WHY_CLASS
+                for r in conn.execute(
+                    "SELECT page_no FROM pages WHERE document_id = ?", (document_id,)
+                )
+            }
+        )
+    for n, graph in (pid_graph_store.current_pages(conn, document_id) or {}).items():
+        if graph.state == TOO_DENSE:
+            out[n] = WHY_DENSE
+    return out
+
+
+#: The recorded classes that make every page of a document a drawing page.
+DRAWING_CLASSES = frozenset({"P&ID", "SLD", "PLOT PLAN"})
+
+
 def _not_connected(conn, document_id: str, sha: str) -> int:
     """With no app connected: each candidate page without a final reading says "not read yet (Claude app not connected)" (nothing is
     sent). The number of pages marked."""
@@ -278,7 +319,9 @@ def _not_connected(conn, document_id: str, sha: str) -> int:
     }
     have = DP.state_of(DP.of(conn, document_id, sha))
     marked = 0
-    for n, _why in figure_pages.candidates(conn, document_id, ref["path"], pages):
+    for n, _why in figure_pages.candidates(
+        conn, document_id, ref["path"], pages, drawing_pages(conn, document_id)
+    ):
         if have.get((figure_pages.KIND, n), {}).get("state") in (
             DP.READ,
             DP.NO_TEXT,
@@ -364,6 +407,7 @@ def read_document(
                 SimpleNamespace(pages=pages),
                 reader,
                 cancelled=stopped,
+                extra=drawing_pages(conn, document_id),
             )
             _relabel(conn, document_id, since, reader.refused)
             counts: dict = {}

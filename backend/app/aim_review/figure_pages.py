@@ -59,19 +59,20 @@ def _why(
             if not r.is_empty and r.width * r.height / area >= MIN_IMAGE_SHARE:
                 return IMAGE
     strokes = 0
-    for path in page.get_drawings():
-        for it in path.get("items", []):
+    # raw tuples: a dense CAD sheet is not turned into PyMuPDF objects item by item
+    for path in page.get_cdrawings():
+        for it in path.get("items", ()):
             if it[0] == "c":
                 a, b = it[1], it[4]
             elif (
                 it[0] == "l"
-                and abs(it[1].x - it[2].x) > 1
-                and abs(it[1].y - it[2].y) > 1
+                and abs(it[1][0] - it[2][0]) > 1
+                and abs(it[1][1] - it[2][1]) > 1
             ):
                 a, b = it[1], it[2]
             else:
                 continue
-            if abs(a.x - b.x) + abs(a.y - b.y) >= MIN_STROKE_PT:
+            if abs(a[0] - b[0]) + abs(a[1] - b[1]) >= MIN_STROKE_PT:
                 strokes += 1
                 if strokes >= MIN_DRAWN_STROKES:
                     return DRAWN
@@ -79,9 +80,12 @@ def _why(
 
 
 def candidates(
-    conn, paper_id: str, path, pages: dict[int, str]
+    conn, paper_id: str, path, pages: dict[int, str], extra=None
 ) -> list[tuple[int, str]]:
-    """[(page, why)] of the pages that hold more than their text, in page order. Local; every PDF call under the PDF guard."""
+    """[(page, why)] of the pages that hold more than their text, in page order. `extra`: {page: why} the caller already knows are
+    drawings (a page too dense for the code's line reader, a page of a document classed as a drawing): candidates as they are,
+    never measured again. Local; every PDF call under the PDF guard."""
+    extra = extra or {}
     from app import pdf_guard
 
     heavy = {int(r[0]) for r in conn.execute(
@@ -96,6 +100,9 @@ def candidates(
                     seen[xref] = seen.get(xref, 0) + 1
         common = frozenset(x for x, k in seen.items() if count >= 4 and 2 * k > count)
         for n in range(1, count + 1):
+            if n in extra:
+                out.append((n, extra[n]))
+                continue
             with pdf_guard.held():
                 why = _why(
                     pdf.load_page(n - 1), str(pages.get(n) or ""), n in heavy, common
@@ -115,12 +122,20 @@ def _png(path, page_no: int) -> bytes | None:
 
 
 def read(
-    conn, paper_id: str, path, paper, model, sha: str, by_host: bool, cancelled=None
+    conn,
+    paper_id: str,
+    path,
+    paper,
+    model,
+    sha: str,
+    by_host: bool,
+    cancelled=None,
+    extra=None,
 ) -> list[dict]:
     """The not-read entries for the pages whose picture part has no reading after this pass ([] when every one was read).
     With `by_host`: each candidate page without a final reading is handed to the connected Claude app and stored. `cancelled`:
     the run's Stop, asked before each page."""
-    found = candidates(conn, paper_id, path, paper.pages)
+    found = candidates(conn, paper_id, path, paper.pages, extra)
     have = DP.state_of(DP.of(conn, paper_id, sha))
     stopped, asked = "", 0
     for n, why in found:

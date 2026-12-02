@@ -34,6 +34,8 @@ _STOP = frozenset(
     "show shows shown please tell me about any all".split()
 )
 MAX_TEXT = 1500
+#: How a page read as a picture is said to the people who use it (owner, 2 Dec 2026).
+PICTURE_WORDS = "AI reading of the picture, to be checked"
 
 
 def terms(text: str) -> list[str]:
@@ -71,7 +73,7 @@ def as_hit(
         if origin == AI_INTERPRETATION
         else DP.METHOD_WORDS[DP.FILE],
         # a page read as a picture says so with its page (owner, 2 Dec 2026); every other part keeps the store's own label
-        "label": f"[picture reading, page {part.get('page_no')}, {DP.METHOD_WORDS.get(part['method'], part['method'])}]"
+        "label": f"[picture reading, page {part.get('page_no')}, {PICTURE_WORDS}]"
         if part["kind"] == "page_picture"
         else DP.label(part),
         "text": text[:MAX_TEXT]
