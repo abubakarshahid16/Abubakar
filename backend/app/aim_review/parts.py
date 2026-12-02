@@ -124,7 +124,11 @@ def _merge(paper, rows: list[dict]) -> None:
     paper.parts, paper.readings, paper.read_spans = rows, {}, []
     last = max(paper.pages) if paper.pages else 1
     for r in rows:
-        if r["state"] != DP.READ or not str(r["text"]).strip() or r["kind"] in DP.TABLE_KINDS:
+        if (
+            r["state"] != DP.READ
+            or not str(r["text"]).strip()
+            or r["kind"] in DP.TABLE_KINDS
+        ):
             continue  # a table row or a formula is the paper's own text, already read: not a reading
         page = (
             r["page_no"]
