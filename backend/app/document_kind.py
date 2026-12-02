@@ -529,6 +529,24 @@ def _title_names(pages: Sequence[dict], label: str, quote: str | None) -> bool:
     return hit is not None and _names(hit[2], label, quote)
 
 
+#: Title words of a study or a report. NOT kind cues (they decide no kind): used only to see that a
+#: paper whose kind is a guess or unknown is a study or report, so a type taken from a line under
+#: its title (a header naming a compressor) is not used.
+_STUDY_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("study", re.compile(
+        r"\bhazop\b|\bhazard\s+and\s+operability\b|\bstud(?:y|ies)\b|\bsil\s+assess\w*", re.I)),
+    ("report", re.compile(r"\breports?\b", re.I)),
+)
+
+
+def _study_title_names(pages: Sequence[dict], label: str, quote: str | None) -> bool | None:
+    """None when no cover title is a study or a report; else whether that title names the equipment."""
+    hit = _title_cue_hit(_cover_lines(pages), _STUDY_CUES)
+    if hit is None or hit[0] not in ("study", "report"):
+        return None
+    return _names(hit[2], label, quote)
+
+
 def equipment_suggestion_allowed(
     pages: Sequence[dict], document_id: str, role, label: str, quote: str | None = None
 ) -> bool:
@@ -553,6 +571,11 @@ def equipment_suggestion_allowed(
             return True  # a decided (not guessed) equipment kind outranks an unconfirmed stored guess
         if kind not in NON_EQUIPMENT_KINDS and stored is not None:
             kind = stored[0]  # a guessed stored kind still says what the paper is not
+        if kind not in NON_EQUIPMENT_KINDS:
+            # a guessed or unknown kind: a study or report title that names no equipment still
+            # means a line under it (a header) is not the paper's subject
+            study = _study_title_names(pages, label, quote)
+            return study is None or study
     if kind not in NON_EQUIPMENT_KINDS:
         return True
     return _title_names(pages, label, quote)
