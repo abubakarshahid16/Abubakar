@@ -1982,7 +1982,7 @@ def _answer_from_documents(
         if rows:
             hits = rows + hits
         else:
-            row_notice = table_parts.cannot_read(_connect(), allowed_document_ids, document_id, hits[0]["text"] if hits else "")
+            row_notice = table_parts.cannot_read(_connect(), allowed_document_ids, document_id, hits[0]["text"] if hits else "", question)
     # Recorded from real questions actually asked, so the dashboard's latency
     # is what the reader experienced rather than a synthetic benchmark.
     telemetry.record(telemetry.RETRIEVAL, 1, results["seconds"], document_id)

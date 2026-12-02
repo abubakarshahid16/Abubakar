@@ -516,13 +516,13 @@ def _drain() -> int:
     return n
 
 
-def _title_only_search(monkeypatch, doc):
+def _title_only_search(monkeypatch, doc, text="Invented relief valve datasheet"):
     from app import answer, answerability
     from app import search as search_mod
 
     title = {
         "chunk_id": "c-title", "document_id": doc, "filename": "datasheet.pdf", "section": None, "page_start": 1, "page_end": 1,
-        "locator": None, "text": "Invented relief valve datasheet", "score": 0.4, "identifier_hits": [], "numeric_hits": [],
+        "locator": None, "text": text, "score": 0.4, "identifier_hits": [], "numeric_hits": [],
         "phrase_hits": [], "text_source": "extracted", "ocr_min_conf": None, "ocr_alphabet_violations": 0,
         "ocr_alphabet_sample": None, "context": "", "conflicts": [], "defines_term": False, "heading_declares": False,
     }  # fmt: skip
@@ -625,7 +625,7 @@ def test_a_question_no_row_holds_is_told_so_not_given_a_title(
     table_parts.read_document(doc)
     answer = _title_only_search(monkeypatch, doc)
     result = answer.answer(
-        "Who painted the valve housing?",
+        "What is the capacity of the valve?",
         allowed_document_ids=frozenset({doc}),
         tier="extract",
     )
@@ -648,4 +648,168 @@ def test_a_document_the_caller_may_not_read_gives_no_row(aim_db, tmp_path):
             aim_db, "set pressure of Relief B", frozenset({doc}), "another"
         )
         == []
+    )
+
+
+# ------------------------------------------------------------------------------------------ review of 546fc8dc
+
+
+def _break_the_reader(monkeypatch):
+    monkeypatch.setattr(
+        table_parts,
+        "read_pdf",
+        lambda *a, **k: (_ for _ in ()).throw(ValueError("broken")),
+    )
+
+
+def _age_the_markers(conn):
+    with conn:
+        conn.execute(
+            "UPDATE document_parts SET at = '2020-01-01T00:00:00+00:00' WHERE kind = 'table_read_done'"
+        )
+
+
+def test_a_failed_reading_is_said_as_a_failure_never_as_no_table(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _datasheet(aim_db, tmp_path)
+    _break_the_reader(monkeypatch)
+    _drain()
+    marker = next(p for p in DP.of(aim_db, doc) if p["kind"] == "table_read_done")
+    assert marker["state"] == DP.FAILED and marker["reason"].startswith("not read")
+    said = table_parts.cannot_read(
+        aim_db,
+        frozenset({doc}),
+        None,
+        "Invented relief valve datasheet",
+        "What is the set pressure?",
+    )
+    assert "its tables could not be read" in said and "no table was found" not in said
+    answer = _title_only_search(monkeypatch, doc)
+    result = answer.answer(
+        "What is the set pressure of Relief B?",
+        allowed_document_ids=frozenset({doc}),
+        tier="extract",
+    )
+    assert "its tables could not be read" in " ".join(result.get("notices") or [])
+
+
+def test_a_document_with_no_table_is_told_no_table_was_found(aim_db, tmp_path):
+    path = _pdf(tmp_path / "plain.pdf")
+    _add(
+        aim_db,
+        "doc_pl1",
+        path,
+        "plain.pdf",
+        {1: "An invented page of running text, no table."},
+        stored={1: None},
+    )
+    table_parts.read_document("doc_pl1")
+    said = table_parts.cannot_read(
+        aim_db,
+        frozenset({"doc_pl1"}),
+        None,
+        "Invented plain paper",
+        "What is the rating in the table?",
+    )
+    assert "no table was found in it" in said
+
+
+def test_a_short_prose_answer_and_a_non_table_question_get_no_table_notice(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _datasheet(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    prose = "The vessel shall be hydrotested at 1.5 times the design pressure."
+    assert table_parts.looks_like_title(
+        "Invented relief valve datasheet"
+    ) and not table_parts.looks_like_title(prose)
+    assert (
+        table_parts.cannot_read(
+            aim_db, frozenset({doc}), None, prose, "What is the capacity of the valve?"
+        )
+        is None
+    )
+    assert (
+        table_parts.cannot_read(
+            aim_db,
+            frozenset({doc}),
+            None,
+            "Invented relief valve datasheet",
+            "Who wrote this paper?",
+        )
+        is None
+    )
+    answer = _title_only_search(monkeypatch, doc, text=prose)
+    result = answer.answer(
+        "What is the capacity of the valve?",
+        allowed_document_ids=frozenset({doc}),
+        tier="extract",
+    )
+    assert not any("No table row" in n for n in result.get("notices") or [])
+    answer = _title_only_search(monkeypatch, doc)
+    result = answer.answer(
+        "Who wrote this paper?", allowed_document_ids=frozenset({doc}), tier="extract"
+    )
+    assert not any("No table row" in n for n in result.get("notices") or [])
+
+
+def test_a_failed_reading_is_retried_once_later_and_then_left(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _datasheet(aim_db, tmp_path)
+    _break_the_reader(monkeypatch)
+    _drain()
+    assert (
+        table_parts.backfill_one() is False
+    )  # a fresh failure is not tried again at once
+    _age_the_markers(aim_db)
+    assert _drain() >= 1  # the one retry: it fails again
+    assert (
+        next(p for p in DP.of(aim_db, doc) if p["kind"] == "table_read_done")["part_no"]
+        == 2
+    )
+    _age_the_markers(aim_db)
+    assert _drain() == 0  # final after the second failure
+    assert (
+        next(p for p in DP.of(aim_db, doc) if p["kind"] == "table_read_done")["part_no"]
+        == 2
+    )
+
+
+def test_a_retry_that_works_replaces_the_failure_with_the_rows(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _datasheet(aim_db, tmp_path)
+    with monkeypatch.context() as m:
+        _break_the_reader(m)
+        _drain()
+    _age_the_markers(aim_db)
+    assert table_parts.backfill_one() is True
+    assert len([p for p in DP.of(aim_db, doc) if p["kind"] == "table_row"]) == 2
+    assert [
+        p["state"] for p in DP.of(aim_db, doc) if p["kind"] == "table_read_done"
+    ] == [DP.NO_TEXT]
+
+
+def test_a_row_passage_keeps_its_page_and_text_through_the_answer_payload(
+    aim_db, tmp_path
+):
+    from app import answer, passages
+
+    doc = _datasheet(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    hits = table_parts.question_hits(
+        aim_db, "set pressure of Relief B", frozenset({doc})
+    )
+    hit = next(h for h in hits if "Relief B" in h["text"])
+    assert hit["chunk_id"].startswith("table-row:")
+    assert (
+        passages.expand_passage(hit["chunk_id"], doc) == {}
+    )  # not a chunk: nothing to expand
+    shown = answer._passage_payload(hit, "set pressure of Relief B")
+    assert shown["page_start"] == 1 and shown["page_end"] == 1
+    assert (
+        "(table row, page 1)" in shown["text"]
+        and "Set pressure: 18 barg" in shown["text"]
     )
