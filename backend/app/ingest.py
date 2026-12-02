@@ -437,6 +437,15 @@ class IngestionWorker(ReviewDrain):
             self.last_error = errors.record_failure(exc, stage="drawing_tags_backfill")
             return False
 
+    def _drain_table_parts(self) -> bool:
+        """ONE step of the table-row backfill (`table_parts.backfill_one`) for documents held before tables were read, when
+        nothing else waits; never raises."""
+        try:
+            return table_parts.backfill_one()
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = errors.record_failure(exc, stage="table_parts_backfill")
+            return False
+
     def _run(self) -> None:
         from . import local_model_gate
 
@@ -463,6 +472,9 @@ class IngestionWorker(ReviewDrain):
                         continue
                     # LOWER STILL: one already-held document looked at for drawing tags, then back to real work first
                     if self._drain_drawing_tags():
+                        continue
+                    # AND LAST: one held document gets its table rows (stored tables only; never re-chunked)
+                    if self._drain_table_parts():
                         continue
                     self._stop.wait(self.poll_seconds)
                     continue

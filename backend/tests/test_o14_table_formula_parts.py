@@ -467,3 +467,185 @@ def test_the_stored_pages_of_an_old_extraction_are_listed_as_not_read(aim_db, tm
     assert table_parts.not_read(aim_db, "doc_tp3") == [
         {"page": 1, "why": table_parts.WHY_LEGACY}
     ]
+
+
+# ------------------------------------------------------------------------------ local chat reads the rows, backfill
+
+
+DATASHEET = [
+    ["Tag", "Set pressure", "Orifice", "Rating"],
+    ["PSV-101", "12 barg", "Orifice J", "150 x 300"],
+    ["PSV-102", "18 barg", "Orifice L", "300 x 300"],
+]
+
+
+def _datasheet(conn, tmp_path, *, route="v1", with_tables=True):
+    """An invented relief valve datasheet: a title line, then a ruled table (stored as extraction stores it)."""
+    from app import extract
+
+    path = tmp_path / "datasheet.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((60, 60), "Invented relief valve datasheet", fontsize=12)
+    for r, row in enumerate(DATASHEET):
+        for c, cell in enumerate(row):
+            rect = pymupdf.Rect(
+                60 + c * 110, 100 + r * 24, 60 + (c + 1) * 110, 100 + (r + 1) * 24
+            )
+            page.draw_rect(rect, width=0.8)
+            page.insert_text((rect.x0 + 4, rect.y0 + 16), cell, fontsize=10)
+    doc.save(str(path))
+    doc.close()
+    got = extract.extract_batch(str(path), 1, 1)
+    _add(
+        conn,
+        "doc_ds1",
+        path,
+        "datasheet.pdf",
+        {1: got[0][1]},
+        stored={1: got[0][5] if with_tables else None},
+        route=route,
+    )
+    return "doc_ds1"
+
+
+def _drain() -> int:
+    n = 0
+    while table_parts.backfill_one() and n < 50:
+        n += 1
+    return n
+
+
+def _title_only_search(monkeypatch, doc):
+    from app import answer, answerability
+    from app import search as search_mod
+
+    title = {
+        "chunk_id": "c-title", "document_id": doc, "filename": "datasheet.pdf", "section": None, "page_start": 1, "page_end": 1,
+        "locator": None, "text": "Invented relief valve datasheet", "score": 0.4, "identifier_hits": [], "numeric_hits": [],
+        "phrase_hits": [], "text_source": "extracted", "ocr_min_conf": None, "ocr_alphabet_violations": 0,
+        "ocr_alphabet_sample": None, "context": "", "conflicts": [], "defines_term": False, "heading_declares": False,
+    }  # fmt: skip
+    found = {
+        "hits": [title],
+        "mode": "keyword",
+        "reranked": False,
+        "timings": {},
+        "total": 1,
+        "seconds": 0.0,
+        "shortlist_excluded": [],
+    }
+    monkeypatch.setattr(search_mod, "search", lambda *a, **k: found)
+    monkeypatch.setattr(
+        answerability, "judge", lambda q, r, v, p: v
+    )  # no model is asked
+    return answer
+
+
+def test_the_local_chat_gets_the_matching_table_row_with_its_page(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _datasheet(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    answer = _title_only_search(monkeypatch, doc)
+    result = answer.answer(
+        "What is the set pressure of PSV-102?",
+        allowed_document_ids=frozenset({doc}),
+        tier="extract",
+    )
+    shown = " ".join(p["text"] for p in result["passages"])
+    assert (
+        "(table row, page 1)" in shown
+        and "Set pressure: 18 barg" in shown
+        and "Orifice: Orifice L" in shown
+    )
+    assert result["passages"][0]["page_start"] == 1
+
+
+def test_a_document_from_before_the_change_gets_its_rows_from_the_idle_backfill(
+    aim_db, tmp_path
+):
+    doc = _datasheet(aim_db, tmp_path)
+    assert [
+        p for p in DP.of(aim_db, doc) if p["kind"] == "table_row"
+    ] == []  # no reading yet: held before the change
+    steps = _drain()  # one document per step; the other invented documents of the fixture have no file and are marked done
+    total = aim_db.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+    assert 1 <= steps <= total
+    rows = [p for p in DP.of(aim_db, doc) if p["kind"] == "table_row"]
+    assert len(rows) == 2 and rows[0]["page_no"] == 1
+    assert (
+        table_parts.backfill_one() is False
+    )  # nothing waits any more: never read twice
+
+
+def test_the_backfill_stops_with_the_switch_and_marks_a_file_that_breaks(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _datasheet(aim_db, tmp_path)
+    monkeypatch.setattr(settings, "table_formula_reading_enabled", False)
+    assert table_parts.backfill_one() is False and DP.of(aim_db, doc) == []
+    monkeypatch.setattr(settings, "table_formula_reading_enabled", True)
+    monkeypatch.setattr(
+        table_parts,
+        "read_pdf",
+        lambda *a, **k: (_ for _ in ()).throw(ValueError("broken")),
+    )
+    assert _drain() >= 1  # a broken file is marked done, not tried again
+    assert table_parts.backfill_one() is False
+    marker = next(p for p in DP.of(aim_db, doc) if p["kind"] == "table_read_done")
+    assert marker["reason"].startswith("not read")
+
+
+def test_when_no_row_matches_the_answer_says_what_could_not_be_read(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _datasheet(
+        aim_db, tmp_path, with_tables=False, route=None
+    )  # a page extracted before tables were stored
+    table_parts.read_document(doc)
+    answer = _title_only_search(monkeypatch, doc)
+    result = answer.answer(
+        "What is the set pressure of PSV-102?",
+        allowed_document_ids=frozenset({doc}),
+        tier="extract",
+    )
+    said = " ".join(result.get("notices") or [])
+    assert (
+        "No table row could be given" in said
+        and "could not be read" in said
+        and "page 1" in said
+    )
+
+
+def test_a_question_no_row_holds_is_told_so_not_given_a_title(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _datasheet(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    answer = _title_only_search(monkeypatch, doc)
+    result = answer.answer(
+        "Who painted the valve housing?",
+        allowed_document_ids=frozenset({doc}),
+        tier="extract",
+    )
+    assert "none of its 2 table rows holds the words of your question" in " ".join(
+        result.get("notices") or []
+    )
+
+
+def test_a_document_the_caller_may_not_read_gives_no_row(aim_db, tmp_path):
+    doc = _datasheet(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    assert (
+        table_parts.question_hits(
+            aim_db, "set pressure of PSV-102", frozenset({"another"}), None
+        )
+        == []
+    )
+    assert (
+        table_parts.question_hits(
+            aim_db, "set pressure of PSV-102", frozenset({doc}), "another"
+        )
+        == []
+    )

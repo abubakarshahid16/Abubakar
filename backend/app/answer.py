@@ -1970,6 +1970,19 @@ def _answer_from_documents(
     # in the list, below the document's clauses, unless the question asks
     # about it - see app/front_matter.py.
     hits = front_matter.rank_down(results["hits"], question)
+    # TABLE ROWS (owner fault, 2 Dec 2026: the local chat gave a datasheet's title line for a table question): the stored rows that
+    # hold the question's words join the passages, first, each saying "table row, page N"; none matched and only a title line
+    # came back: the answer says what could not be read. Not for a draft from given passages.
+    row_notice = None
+    if not vp.active():
+        from . import table_parts
+        from .db import connect as _connect
+
+        rows = table_parts.question_hits(_connect(), question, allowed_document_ids, document_id)
+        if rows:
+            hits = rows + hits
+        else:
+            row_notice = table_parts.cannot_read(_connect(), allowed_document_ids, document_id, hits[0]["text"] if hits else "")
     # Recorded from real questions actually asked, so the dashboard's latency
     # is what the reader experienced rather than a synthetic benchmark.
     telemetry.record(telemetry.RETRIEVAL, 1, results["seconds"], document_id)
@@ -2015,6 +2028,8 @@ def _answer_from_documents(
     # A carried-forward identifier is context, not the reader's subject: the
     # gate must not refuse "X does not appear in the documents" over a term
     # the reader did not type this turn. Everything else still gates.
+    if row_notice:
+        base.setdefault("notices", []).append(row_notice)
     gate_question = (search_mod.without_terms(question, soft_identifiers)
                      if soft_identifiers else question) or question
     lexical_verdict, gate_index = _assess_candidates(
@@ -2054,7 +2069,7 @@ def _answer_from_documents(
     model_question = vp.relax(base, lexical_verdict) or question
     if qualifiers:
         base["lexical"]["unmatched_qualifiers"] = qualifiers
-        base["notices"] = [qualifier_notice(qualifiers)]
+        base["notices"] = [*base.get("notices", []), qualifier_notice(qualifiers)]
         model_question = search_mod.without_terms(question, tuple(qualifiers)) or question
 
     # The passage that PASSED the gate is the passage that gets quoted. Letting
