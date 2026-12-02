@@ -47,8 +47,22 @@ ABSENCE = re.compile(
 #: A comment that asks the contractor to STATE something is absence-shaped too (2 Dec 2026: "State the limit" quoted the very clause
 #: that states the limit, and the whole-paper check could never answer it on its own place). Only the "state it" verbs of the
 #: `asks` request words: a request to revise, align or correct names a conflict, which stays sent.
-ASK_TO_STATE_WORDS = ("state", "specify", "define", "provide", "give", "identify", "indicate", "include", "supply", "describe", "add")
-ASK_TO_STATE = re.compile(r"\b(?:" + "|".join(ASK_TO_STATE_WORDS) + r")\b", re.IGNORECASE)
+ASK_TO_STATE_WORDS = (
+    "state",
+    "specify",
+    "define",
+    "provide",
+    "give",
+    "identify",
+    "indicate",
+    "include",
+    "supply",
+    "describe",
+    "add",
+)
+ASK_TO_STATE = re.compile(
+    r"\b(?:" + "|".join(ASK_TO_STATE_WORDS) + r")\b", re.IGNORECASE
+)
 #: A quote of the paper as code accepts it: words, at most this many.
 QUOTE_WORDS = (3, 40)
 #: The team-note part of a protected line whose side claim the paper covers (never a not-sent note: the line is sent).
@@ -198,7 +212,12 @@ def answer_reason(a: dict, shown: dict, paper) -> str | None:
         return None
     own, said = norm(str(shown[n].get("quote") or "")), norm(quote)
     claim = " ".join(str(a.get("claim") or "").split())
-    if page == shown[n].get("page") and own and (own in said or said in own) and not _extends_own(own, said, shown[n]):
+    if (
+        page == shown[n].get("page")
+        and own
+        and (own in said or said in own)
+        and not _extends_own(own, said, shown[n])
+    ):
         return None  # the line's own evidence (its quote, on its own page) is no answer: a value conflict is never dropped
     what = f'what it says ("{claim}")' if claim else "it"
     return f'{ANSWERED}: the paper covers {what} on page {page}: "{quote}"; an engineer to check'

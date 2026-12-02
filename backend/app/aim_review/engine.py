@@ -532,7 +532,7 @@ def _after_judge(
         )  # after the second reader: its words are claims too
     say(96, "judge")
     s5_edit(mdl, paper, state.decided, lead)
-    SUP.s4d_support(mdl, paper, state.decided, lead)  # the quote shows the claim? the app lane only; it marks or holds
+    SUP.s4d_support(mdl, paper, state.decided, lead)  # app lane only: marks or holds
     asks.mark(
         state.decided
     )  # last, after every AI step: a Question that asks nothing is kept on All points, not sent

@@ -157,7 +157,12 @@ def answer_reason(a: dict, shown: dict, paper) -> str | None:
         return None
     own, said = norm(str(shown[n].get("quote") or "")), norm(quote)
     claim = " ".join(str(a.get("claim") or "").split())[:120]
-    if page == shown[n].get("page") and own and (own in said or said in own) and not _extends_own(own, said, shown[n]):
+    if (
+        page == shown[n].get("page")
+        and own
+        and (own in said or said in own)
+        and not _extends_own(own, said, shown[n])
+    ):
         return None  # the line's own evidence (its quote, on its own page) is no answer: a value conflict is never dropped
     what = f'what it says ("{claim}")' if claim else "it"
     return f'{ANSWERED}: the paper covers {what} on page {page}: "{quote[:300]}"; an engineer to check'

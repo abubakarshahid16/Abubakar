@@ -123,7 +123,11 @@ def _content(text) -> set[str]:
     from .retry import _GRAMMAR
 
     grammar = set(_GRAMMAR.split())
-    return {w[:6] for w in re.findall(r"[a-z]{4,}", norm(str(text or ""))) if w not in grammar}
+    return {
+        w[:6]
+        for w in re.findall(r"[a-z]{4,}", norm(str(text or "")))
+        if w not in grammar
+    }
 
 
 def code_flags(d: dict) -> list[str]:
@@ -157,11 +161,17 @@ def s4d_support(model, paper, lines: list[dict], lead: str) -> dict:
     if not pool:
         return {}
     if budget.is_local() or host_of(model) is None:
-        faults.record_once(STEP, WHAT, NOT_APP_LANE)  # said, never silent: no line's quote was read against its claim
+        faults.record_once(
+            STEP, WHAT, NOT_APP_LANE
+        )  # said, never silent: no line's quote was read against its claim
         return {}
     flags = {n: code_flags(d) for n, d in pool.items()}
-    order = sorted(pool, key=lambda n: (not flags[n], n))  # flagged lines first: the only use of code's flags besides the note
-    counts = dict.fromkeys(("offered", "flagged", *ANSWERS, "no answer", "corrected", "held"), 0)
+    order = sorted(
+        pool, key=lambda n: (not flags[n], n)
+    )  # flagged lines first: the only use of code's flags besides the note
+    counts = dict.fromkeys(
+        ("offered", "flagged", *ANSWERS, "no answer", "corrected", "held"), 0
+    )
     counts.update(offered=len(pool), flagged=sum(1 for f in flags.values() if f))
     nots: dict[int, dict] = {}
     for part in (order[i : i + CHUNK] for i in range(0, len(order), CHUNK)):
@@ -189,7 +199,11 @@ def _carries(paper, rows: dict) -> set[str]:
     for d in rows.values():
         if d.get("book_document_id"):
             out.add(str(d["book_document_id"]))
-        out |= {str(b["id"]) for b in d.get("named_books") or [] if isinstance(b, dict) and b.get("id")}
+        out |= {
+            str(b["id"])
+            for b in d.get("named_books") or []
+            if isinstance(b, dict) and b.get("id")
+        }
     return out
 
 
@@ -198,10 +212,24 @@ def _read(model, paper, pool: dict, shown: dict, lead: str) -> dict[int, dict]:
     from .steps import _dumps
 
     rows = "\n".join(
-        _dumps({"n": n, "claim": pool[n]["comment"], "quote": q, "sentence": sentence_of(q, paper.pages.get(p, ""))})
+        _dumps(
+            {
+                "n": n,
+                "claim": pool[n]["comment"],
+                "quote": q,
+                "sentence": sentence_of(q, paper.pages.get(p, "")),
+            }
+        )
         for n, (q, p) in shown.items()
     )
-    out = _ask(model, STEP, READ_TASK % {"lines": rows}, _carries(paper, {n: pool[n] for n in shown}), None, lead)
+    out = _ask(
+        model,
+        STEP,
+        READ_TASK % {"lines": rows},
+        _carries(paper, {n: pool[n] for n in shown}),
+        None,
+        lead,
+    )
     got = {}
     for r in (out or {}).get("supports") or []:
         if isinstance(r, dict) and r.get("n") in shown and r.get("answer") in ANSWERS:
@@ -224,7 +252,9 @@ def _correct(model, paper, pool: dict, nots: dict, lead: str, counts: dict) -> N
             new = _new_words(r, nots, paper)
             if new:
                 found[r["n"]] = new
-    again = _read(model, paper, pool, {n: found[n] for n in found}, lead) if found else {}
+    again = (
+        _read(model, paper, pool, {n: found[n] for n in found}, lead) if found else {}
+    )
     for n, d in nots.items():
         verdict = (again.get(n) or {}).get("answer")
         if verdict in ("supported", "partly"):
@@ -233,7 +263,10 @@ def _correct(model, paper, pool: dict, nots: dict, lead: str, counts: dict) -> N
             counts["corrected"] += 1
         else:
             _add(d, QUOTE_NOT_SHOWN)
-            _add(d, f"{NOTE}: held: the quote does not show the claim; an engineer to check")
+            _add(
+                d,
+                f"{NOTE}: held: the quote does not show the claim; an engineer to check",
+            )
             counts["held"] += 1
 
 
@@ -245,20 +278,42 @@ def _new_words(r, nots: dict, paper) -> tuple[str, int] | None:
     page, quote = r.get("page"), " ".join(str(r.get("quote") or "").split())
     if not isinstance(page, int) or isinstance(page, bool) or page not in paper.pages:
         return None
-    if "..." in quote or "…" in quote or not QUOTE_WORDS[0] <= len(quote.split()) <= QUOTE_WORDS[1]:
+    if (
+        "..." in quote
+        or "…" in quote
+        or not QUOTE_WORDS[0] <= len(quote.split()) <= QUOTE_WORDS[1]
+    ):
         return None
-    if not quote_in(quote, paper.pages[page], loose=False) or norm(quote) == norm(nots[r["n"]]["quote"]):
+    if not quote_in(quote, paper.pages[page], loose=False) or norm(quote) == norm(
+        nots[r["n"]]["quote"]
+    ):
         return None
     return quote, page
 
 
-def _ask(model, step: str, prompt: str, carries: set[str], cached, lead: str) -> dict | None:
+def _ask(
+    model, step: str, prompt: str, carries: set[str], cached, lead: str
+) -> dict | None:
     from . import faults
 
     try:
-        out = model.ask(step=step, model=lead, system="", cached=cached, prompt=prompt, carries=carries, max_tokens=MAX_TOKENS)
-    except StepFailed as exc:  # nothing of a failed answer is applied; the run's calls say why
-        faults.record(step, WHAT if step == STEP else RETRY_WHAT, str(exc).split(":", 1)[-1].strip()[:80] or "failed")
+        out = model.ask(
+            step=step,
+            model=lead,
+            system="",
+            cached=cached,
+            prompt=prompt,
+            carries=carries,
+            max_tokens=MAX_TOKENS,
+        )
+    except (
+        StepFailed
+    ) as exc:  # nothing of a failed answer is applied; the run's calls say why
+        faults.record(
+            step,
+            WHAT if step == STEP else RETRY_WHAT,
+            str(exc).split(":", 1)[-1].strip()[:80] or "failed",
+        )
         return None
     return out if isinstance(out, dict) else None
 
@@ -279,4 +334,8 @@ def _counted(model, counts: dict) -> None:
     meter = getattr(model, "meter", None)
     if meter is not None and hasattr(meter, "calls"):
         words = ", ".join(f"{k} {v}" for k, v in counts.items())
-        meter.calls.append(CallRecord(step=STEP, model="code", prompt_chars=0, ok=True, code=f"lines {words}"))
+        meter.calls.append(
+            CallRecord(
+                step=STEP, model="code", prompt_chars=0, ok=True, code=f"lines {words}"
+            )
+        )
