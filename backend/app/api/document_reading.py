@@ -108,7 +108,7 @@ def document_reading(
     total = conn.execute(
         "SELECT COUNT(*) FROM pages WHERE document_id = ?", (document_id,)
     ).fetchone()[0]
-    parts = DP.current(conn, document_id)  # readings of the file as it is now
+    parts = [p for p in DP.current(conn, document_id) if p["kind"] not in DP.TABLE_KINDS]  # the file as it is now, no table rows
     by_page: dict[int | None, list[dict]] = {}
     for p in parts:
         by_page.setdefault(p["page_no"], []).append(_part(p))
@@ -131,6 +131,7 @@ class PartHit(BaseModel):
     page_no: int | None
     part: str
     kind: str
+    says: str | None = None
     part_no: int
     method: str
     how: str

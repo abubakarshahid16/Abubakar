@@ -41,8 +41,10 @@ SEARCH_KINDS = (KIND_ROW, KIND_FORMULA)
 #: Per document: at most this many PDF pages are searched for tables, and this many rows / formulas stored; the rest is said.
 MAX_PAGES, MAX_ROWS, MAX_FORMULAS = 300, 5000, 300
 MAX_CELL = 300
-WHY_SCAN = "this page has no text layer (a scan): a table on it is not read"
-WHY_CAP = f"past the limit of {MAX_PAGES} pages searched for tables: a table on this page is not read"
+WHY_SCAN = "this page is a scan (no text layer): a table on it is not read"
+WHY_BLANK = "no text on this page: a table on it, if any, is not read"
+WHY_FAILED = "the table reader failed on this page: a table on it may be missing"
+WHY_CAP = f"past the limit of {MAX_PAGES} pages read for tables: a table on {{where}} is not read"
 _LETTER = re.compile(r"[A-Za-z]")
 _DIGIT = re.compile(r"\d")
 
@@ -112,7 +114,81 @@ _SYM = r"[A-Za-z][A-Za-z0-9_]{0,7}"
 _FORMULA = re.compile(
     rf"^\s*({_SYM}(?:\s*[_^]\s*\{{?[A-Za-z0-9]+\}}?)?)\s*=\s*(.+?)\s*$"
 )
-_OPERATOR = re.compile(r"[*/^()+\u00d7\u00f7\u221a]|\s-\s")
+#: A real operator between operands: * ^ + x / (anywhere), or a minus or slash set apart by spaces. A bracket, a hyphen inside a
+#: tag ("P-101A") or a slash inside a unit ("m3/h") is not one.
+_OPERATOR = re.compile(r"[*^+\u00d7\u00f7]|\s[-/]\s")
+_WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+#: Words that are units or plain words, never a variable of a formula.
+UNITS = frozenset(
+    [
+        "m",
+        "mm",
+        "cm",
+        "km",
+        "h",
+        "hr",
+        "s",
+        "sec",
+        "min",
+        "kg",
+        "g",
+        "t",
+        "bar",
+        "barg",
+        "bara",
+        "pa",
+        "kpa",
+        "mpa",
+        "psi",
+        "psig",
+        "psia",
+        "c",
+        "f",
+        "k",
+        "in",
+        "ft",
+        "l",
+        "kw",
+        "w",
+        "hz",
+        "v",
+        "rpm",
+        "mol",
+        "m2",
+        "m3",
+        "nm",
+        "mw",
+        "kv",
+        "ma",
+        "deg",
+        "degc",
+        "degf",
+        "ph",
+        "at",
+        "of",
+        "to",
+        "by",
+        "and",
+        "or",
+        "the",
+        "for",
+    ]
+)
+
+
+def is_formula_expression(rhs: str) -> bool:
+    """True when the right side of "X = ..." states a calculation: it holds a real operator AND at least one symbol that is not a
+    unit (a word set right after a number is its unit: "46 C", "3.2 m"). "120 m3/h", "2 in (DN50)", "P-101A/B", "-46 C / -50 F"
+    are values, not formulas."""
+    if not _OPERATOR.search(rhs):
+        return False
+    for m in _WORD.finditer(rhs):
+        if re.search(r"[\d.]\s*$", rhs[: m.start()]) or m.group(0).lower() in UNITS:
+            continue
+        return True
+    return False
+
+
 _WHERE = re.compile(r"^\s*where\b[:\s]*(.*)$", re.IGNORECASE)
 _DEF = re.compile(rf"\b({_SYM})\s+(?:is|are|=|:|-|\u2013)\s+([^;\n]+)")
 #: Lines after a formula looked at for its "where" paragraph, and lines a definition list may run.
@@ -147,7 +223,7 @@ def formulas_in(text: str) -> list[dict]:
         if (
             not m
             or ":" in line.split("=")[0]
-            or not _OPERATOR.search(m.group(2))
+            or not is_formula_expression(m.group(2))
             or len(line) > 200
         ):
             continue
@@ -249,21 +325,38 @@ def _keep(conn, doc_id: str, sha: str, found: dict) -> dict:
     return counts
 
 
-def read_pdf(path: str, pages: dict[int, str]) -> dict:
-    """The tables, formulas and unread pages of a PDF. `pages`: its page texts (a page under 20 characters has no text layer)."""
-    from . import tables
+def read_pdf(
+    pages: dict[int, str],
+    stored: dict[int, str | None] | None = None,
+    scans: frozenset[int] = frozenset(),
+) -> dict:
+    """The tables, formulas and unread pages of a PDF, from what extraction already stored (no PDF is opened here): `pages` the
+    page texts, `stored` each page's `tables_json` (the same tables the chunker reads), `scans` the pages routed to recognition."""
+    import json
 
     found: dict = {"rows": [], "formulas": [], "unread": []}
+    stored = stored or {}
     for n in sorted(pages):
-        text = str(pages[n] or "")
         if n > MAX_PAGES:
-            found["unread"].append((n, WHY_CAP))
+            last = max(pages)
+            where = f"page {n}" if last == n else f"pages {n} to {last}"
+            found["unread"].append((n, WHY_CAP.format(where=where)))
             break
+        text = str(pages[n] or "")
         if len(text.strip()) < 20:
-            found["unread"].append((n, WHY_SCAN))
+            found["unread"].append((n, WHY_SCAN if n in scans else WHY_BLANK))
             continue
         found["formulas"] += [(n, f) for f in formulas_in(text)]
-        for rows in tables.parse_page_tables(path, n):
+        try:
+            record = json.loads(stored.get(n) or "{}")
+        except ValueError:
+            record = {}
+        if not isinstance(record, dict):
+            record = {}
+        if record.get("failed"):
+            found["unread"].append((n, WHY_FAILED))
+        for table in record.get("tables") or []:
+            rows = [[_cell(c) for c in r] for r in table.get("rows") or []]
             found["rows"] += [(n, t) for t in table_rows(rows)]
     return found
 
@@ -277,13 +370,17 @@ def read_word(path: str) -> dict:
     for b in st.blocks:
         if b.kind != docx_reader.KIND_TABLE or not b.rows:
             continue
-        header, data = split_header(b.rows)
-        skip = len(b.rows) - len(data) if header else 0
-        for i, r in enumerate(data):
+        # a row's page is matched to the row BEFORE empty rows are dropped, and the dropped rows leave with their pages
+        pairs = [
+            (r, b.row_pages[i] if b.row_pages and i < len(b.row_pages) else b.page)
+            for i, r in enumerate(b.rows)
+            if any(_cell(c) for c in r)
+        ]
+        header, data = split_header([r for r, _p in pairs])
+        skip = len(pairs) - len(data)
+        for r, (_row, page) in zip(data, pairs[skip:], strict=True):
             t = row_text(header, r)
             if t:
-                pages = b.row_pages
-                page = pages[i + skip] if pages and i + skip < len(pages) else b.page
                 found["rows"].append((page, t))
     for n, text in enumerate(st.pages, 1):
         found["formulas"] += [(n, f) for f in formulas_in(text)]
@@ -315,10 +412,14 @@ def read_document(doc_id: str) -> dict | None:
             path
         ).lower().endswith(".pdf"):
             rows = conn.execute(
-                "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
+                "SELECT page_no, text, tables_json, needs_ocr FROM pages WHERE document_id = ? ORDER BY page_no",
                 (doc_id,),
             ).fetchall()
-            found = read_pdf(path, {r["page_no"]: r["text"] for r in rows})
+            found = read_pdf(
+                {r["page_no"]: r["text"] for r in rows},
+                {r["page_no"]: r["tables_json"] for r in rows},
+                frozenset(r["page_no"] for r in rows if r["needs_ocr"]),
+            )
         else:
             return None
         return _keep(conn, doc_id, sha, found)

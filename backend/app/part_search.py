@@ -78,7 +78,7 @@ def as_hit(
 
 
 def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins=(AI_INTERPRETATION, AUTHOR_FILE),
-           document_ids=None) -> list[dict]:  # fmt: skip
+           document_ids=None, exclude_kinds=()) -> list[dict]:  # fmt: skip
     """The READ parts whose text holds the question's words, best first, from the documents the caller may read (and, when
     `document_ids` is given, only those). A part scores by the share of the question's words it holds (an identifier-like word,
     with a digit, counts double); a part holding none is never returned."""
@@ -92,14 +92,25 @@ def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins
     total = sum(weight.values())
     ids = sorted(allowed)
     rows: list[tuple] = []
+    # the origin and kind filters are made in SQL: a search for AI readings alone never loads the file-read parts (table rows grow)
+    sql_filter, sql_args = "", []
+    if AUTHOR_FILE not in origins:
+        sql_filter += " AND p.method != ?"
+        sql_args.append(DP.FILE)
+    if AI_INTERPRETATION not in origins:
+        sql_filter += " AND p.method = ?"
+        sql_args.append(DP.FILE)
+    if exclude_kinds:
+        sql_filter += f" AND p.kind NOT IN ({','.join('?' for _ in exclude_kinds)})"
+        sql_args += list(exclude_kinds)
     try:
         for i in range(0, len(ids), 500):
             chunk = ids[i : i + 500]
             rows += conn.execute(
                 f"SELECT p.document_id, p.kind, p.part_no, p.page_no, p.method, p.model, p.state, p.reason, p.text, p.file_sha256, "
                 f"p.at, d.sha256 FROM {DP.TABLE} p JOIN documents d ON d.id = p.document_id "
-                f"WHERE p.state = ? AND p.text != '' AND p.document_id IN ({','.join('?' for _ in chunk)})",
-                (DP.READ, *chunk),
+                f"WHERE p.state = ? AND p.text != '' AND p.document_id IN ({','.join('?' for _ in chunk)}){sql_filter}",
+                (DP.READ, *chunk, *sql_args),
             ).fetchall()
     except sqlite3.Error as exc:
         if "no such table" in str(exc):

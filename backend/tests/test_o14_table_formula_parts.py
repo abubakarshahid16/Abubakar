@@ -52,7 +52,7 @@ def _pdf(path, *, scanned_page=False):
     return path
 
 
-def _add(conn, doc_id, path, filename, pages, pagination=None):
+def _add(conn, doc_id, path, filename, pages, pagination=None, stored=None, scans=()):
     conn.execute(
         "INSERT INTO documents (id, filename, sha256, size_bytes, stored_path, page_count, status, uploaded_at)"
         " VALUES (?, ?, ?, 1, ?, ?, 'ready', '2026-12-01T00:00:00Z')",
@@ -64,17 +64,29 @@ def _add(conn, doc_id, path, filename, pages, pagination=None):
         )
     for n, t in pages.items():
         conn.execute(
-            "INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?, ?, ?, ?, 0)",
-            (doc_id, n, t, len(t)),
+            "INSERT INTO pages (document_id, page_no, text, char_count, batch_no, tables_json, needs_ocr) VALUES (?, ?, ?, ?, 0, ?, ?)",
+            (doc_id, n, t, len(t), (stored or {}).get(n), 1 if n in scans else 0),
         )
     conn.commit()
 
 
 def _pdf_doc(conn, tmp_path, scanned=False):
+    from app import extract
+
     path = _pdf(tmp_path / "invented.pdf", scanned_page=scanned)
     with pymupdf.open(str(path)) as d:
-        pages = {i + 1: d[i].get_text() for i in range(d.page_count)}
-    _add(conn, "doc_tp1", path, "invented.pdf", pages)
+        count = d.page_count
+    got = extract.extract_batch(
+        str(path), 1, count
+    )  # the real extraction: the pages and their stored tables
+    _add(
+        conn,
+        "doc_tp1",
+        path,
+        "invented.pdf",
+        {r[0]: r[1] for r in got},
+        stored={r[0]: r[5] for r in got},
+    )
     return "doc_tp1"
 
 
@@ -138,10 +150,10 @@ def test_formula_parser_takes_a_where_paragraph_over_lines_and_skips_label_lines
 def test_a_scanned_page_is_disclosed_as_not_read(aim_db, tmp_path):
     doc = _pdf_doc(aim_db, tmp_path, scanned=True)
     table_parts.read_document(doc)
-    assert table_parts.not_read(aim_db, doc) == [
-        {"page": 2, "why": table_parts.WHY_SCAN}
-    ]
-    assert "not read" in table_parts.WHY_SCAN
+    got = table_parts.not_read(aim_db, doc)
+    assert [g["page"] for g in got] == [2]
+    assert got[0]["why"] in (table_parts.WHY_SCAN, table_parts.WHY_BLANK)
+    assert "not read" in got[0]["why"]
 
 
 def test_a_word_table_is_stored_with_headers_and_found(aim_db, tmp_path):
@@ -204,3 +216,162 @@ def test_the_text_index_the_reviews_and_whole_document_readings_do_not_change(
     paper = Paper()
     P._merge(paper, DP.of(aim_db, doc))
     assert paper.readings == {} and paper.read_spans == []
+
+
+# ------------------------------------------------------------------------------------------ review of 9ecfbd24
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Flow = 120 m3/h",
+        "Q = 50 m3/h",
+        "Size = 2 in (DN50)",
+        "Class = 150 (PN20)",
+        "Rev = A (IFC)",
+        "TAG = P-101A/B",
+        "MDMT = -46 C / -50 F",
+        "NPSHr = 3.2 m (at rated flow)",
+        "Range = 10 - 20 bar",
+    ],
+)
+def test_a_datasheet_value_line_is_not_a_formula(line):
+    assert table_parts.formulas_in(line) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "t = P * D / (2 * S)",
+        "t = P*D/(2*S*E+2*y*P)",
+        "Q = m * cp * dT",
+        "A = pi * d^2 / 4",
+        "L = P + 5",
+    ],
+)
+def test_a_real_formula_is_still_a_formula(line):
+    assert len(table_parts.formulas_in(line)) == 1
+
+
+def _picture(conn, doc):
+    with conn:
+        DP.put(
+            conn,
+            doc,
+            "picture",
+            1,
+            method=DP.CLAUDE_MCP,
+            state=DP.READ,
+            page_no=1,
+            text="a sketch reading 316L",
+            file_sha256=_hex(doc),
+        )
+
+
+def test_the_compare_material_leaves_table_rows_out(aim_db, tmp_path):
+    from app import chat_documents_compare as C
+
+    doc = _pdf_doc(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    _picture(aim_db, doc)
+    text = " ".join(C.readings(doc).values())
+    assert (
+        "sketch reading" in text
+        and "Design pressure" not in text
+        and "outside diameter" not in text
+    )
+
+
+def test_the_reading_route_lists_no_table_part_and_search_says_what_a_hit_is(
+    aim_db, tmp_path
+):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    doc = _pdf_doc(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    _picture(aim_db, doc)
+    client = TestClient(app)
+    body = client.get(f"/api/documents/{doc}/reading").json()
+    kinds = {p["kind"] for pg in body["pages"] for p in pg["parts"]} | {
+        p["kind"] for p in body["parts_with_no_page"]
+    }
+    assert kinds == {"picture"} and set(body["part_counts"]) == {"picture"}
+    hits = client.get("/api/document-parts/search", params={"q": "316L"}).json()["hits"]
+    row = next(h for h in hits if h["kind"] == "table_row")
+    assert row["says"] == "table row, page 1"
+
+
+def test_the_origin_and_kind_filters_are_made_in_sql(aim_db, tmp_path):
+    doc = _pdf_doc(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    _picture(aim_db, doc)
+    seen: list[str] = []
+    aim_db.set_trace_callback(seen.append)
+    ai = part_search.search(
+        aim_db, "316L", {doc}, origins=(part_search.AI_INTERPRETATION,)
+    )
+    aim_db.set_trace_callback(None)
+    assert [h["kind"] for h in ai] == ["picture"]
+    assert any("method != 'file'" in q for q in seen)
+    assert [
+        h["kind"]
+        for h in part_search.search(aim_db, "316L", {doc}, exclude_kinds=DP.TABLE_KINDS)
+    ] == ["picture"]
+    assert {h["kind"] for h in part_search.search(aim_db, "316L", {doc})} == {
+        "picture",
+        "table_row",
+    }
+
+
+def test_chat_picture_slots_leave_table_rows_out(aim_db, tmp_path, monkeypatch):
+    from app import chat_tools
+
+    doc = _pdf_doc(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    monkeypatch.setattr(chat_tools, "connect", lambda: aim_db)
+    assert chat_tools.picture_readings(frozenset({doc}), query="316L") == []
+
+
+def test_a_long_document_says_the_whole_range_past_the_limit_is_not_read(monkeypatch):
+    monkeypatch.setattr(table_parts, "MAX_PAGES", 2)
+    pages = dict.fromkeys(range(1, 6), "An invented page of running text.")
+    found = table_parts.read_pdf(pages)
+    assert [n for n, _w in found["unread"]] == [3]
+    assert "pages 3 to 5" in found["unread"][0][1]
+
+
+def test_a_blank_page_is_not_called_a_scan_unless_it_was_routed_to_recognition():
+    pages = {1: "An invented page of running text.", 2: "", 3: ""}
+    found = dict(table_parts.read_pdf(pages, scans=frozenset({3}))["unread"])
+    assert found == {2: table_parts.WHY_BLANK, 3: table_parts.WHY_SCAN}
+
+
+def test_word_rows_after_a_blank_row_keep_their_own_page(tmp_path, monkeypatch):
+    from app import docx_reader
+
+    body = B.table([*TABLE, ["", "", ""], ["Valve V-3", "30 bar", "WCB"]])
+    path = B.build(tmp_path / "invented.docx", body)
+    real = docx_reader.read_structure
+
+    def paged(p, *a, **k):
+        st = real(p, *a, **k)
+        for b in st.blocks:
+            if b.kind == docx_reader.KIND_TABLE:
+                b.row_pages = [
+                    1,
+                    1,
+                    1,
+                    2,
+                    2,
+                ]  # the blank row (index 3) is on page 2, as is the last row
+        return st
+
+    monkeypatch.setattr(docx_reader, "read_structure", paged)
+    found = table_parts.read_word(str(path))
+    assert found["rows"][-1] == (
+        2,
+        "Item: Valve V-3 | Design pressure: 30 bar | Material: WCB",
+    )
+    assert [p for p, _t in found["rows"]][:2] == [1, 1]

@@ -46,7 +46,7 @@ def _library(conn, paper_id: str) -> dict:
     ocr = {int(r["page_no"]): (r["error"], int(r["char_count"] or 0)) for r in _rows(conn, "SELECT page_no, error, char_count FROM page_ocr WHERE document_id = ?", (paper_id,))}
     pictures = {n for n, st in picture_stage.recorded(conn, paper_id).items() if st == picture_stage.READ}
     with contextlib.suppress(sqlite3.Error):
-        pictures |= {int(p["page_no"]) for p in DP.current(conn, paper_id) if p["state"] == DP.READ and str(p["text"]).strip() and p["page_no"] is not None}
+        pictures |= {int(p["page_no"]) for p in DP.current(conn, paper_id) if p["state"] == DP.READ and str(p["text"]).strip() and p["page_no"] is not None and p["kind"] not in DP.TABLE_KINDS}
     tags: dict[int, int] = {}
     reads = _rows(conn, "SELECT state, file_sha256 FROM drawing_tag_reads WHERE document_id = ?", (paper_id,))
     if reads and str(reads[0]["state"]) == "read":

@@ -158,7 +158,7 @@ def _record(model, rows: list[dict], counts: dict) -> None:
     from .engine import CallRecord
 
     said = "; ".join(f"{kind}: " + ", ".join(f"{n} {state}" for state, n in sorted(by.items()))
-                     for kind, by in sorted(DP.counts(rows).items()))  # fmt: skip
+                     for kind, by in sorted(DP.counts([r for r in rows if r["kind"] not in DP.TABLE_KINDS]).items()))  # fmt: skip
     model.meter.calls.append(CallRecord(step=READ_STEP, model="code", prompt_chars=0, code=said or "no part to read",
                                         note="pictures asked in this run: " + (str(sum(counts.values())) if counts else "0")))  # fmt: skip
 

@@ -306,6 +306,7 @@ def picture_readings(allowed_document_ids: frozenset[str], *, query: str | None 
     """What was read from the pictures, equations and notes of the caller's documents (`document_parts`), as labelled sources: by
     words for a search, or one document's readings (of `pages` when given) for a read. Only documents the caller may read; only
     readings of the document's current file. Never stops a tool: a store it cannot read gives nothing."""
+    from . import document_parts as DP
     from . import part_search
 
     try:
@@ -315,7 +316,7 @@ def picture_readings(allowed_document_ids: frozenset[str], *, query: str | None 
             if pages is not None:
                 hits = [h for h in hits if h.get("page_no") in pages]
         else:
-            hits = part_search.search(conn, query or "", allowed_document_ids, limit=MAX_READINGS)
+            hits = part_search.search(conn, query or "", allowed_document_ids, limit=MAX_READINGS, exclude_kinds=DP.TABLE_KINDS)
     except Exception as exc:  # noqa: BLE001 - the readings are an extra; the tool's own answer stands
         log.info("chat tools: picture readings not read (%s)", type(exc).__name__)
         return []
