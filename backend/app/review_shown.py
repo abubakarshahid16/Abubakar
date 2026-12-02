@@ -333,6 +333,7 @@ def consent_of(conn, run_id: str | None) -> dict | None:
         return None
     return {
         "user_id": row["user_id"],
+        "engine": row["engine"],
         "at": row["consented_at"],
         "documents": {str(d.get("id")): d for d in docs if isinstance(d, dict)},
     }

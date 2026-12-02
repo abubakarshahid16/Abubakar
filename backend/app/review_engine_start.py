@@ -283,6 +283,8 @@ def _enqueue_ai(conn, got: dict, job) -> str | None:
                 job["created_by"],
                 list(consent["documents"].values()),
                 job_queue.now_iso(),
+                engine=consent.get("engine")
+                or "claude",  # the same choice the person made at the start
             )
         review_engine.record_in(
             txn_conn,

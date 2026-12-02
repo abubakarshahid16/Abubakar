@@ -45,12 +45,14 @@ def consent_by_automatic(choice: str, f: Facts) -> bool:
     document the person may open may go, contracts and kinds not yet scored included. So on that lane Automatic carries the same
     consent as the explicit choice of Claude: the list is shown before the start and recorded with the run, the block list and
     the person's access still decide, the Claude API keeps every older limit. Way back: AUTOMATIC_MCP_CONSENT_ENABLED=false."""
+    from . import aim_review_gate
     from .config import settings
 
     return (
         choice == AUTOMATIC
         and bool(f.mcp_host)
         and bool(settings.automatic_mcp_consent_enabled)
+        and aim_review_gate.general_on()  # only the general method runs on the app (review B of e0d8f4b8)
     )
 
 

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import dataclasses
 
+import pytest
+
 from fastapi.testclient import TestClient
 
 from app import review_engine, review_engine_general, review_shown
@@ -19,6 +21,13 @@ from tests.test_wp003_mcp_host import world  # noqa: F401 - fixture
 BASE = review_engine.Facts(kind="contract", agent_enabled=True, provider="ollama", lane_open=False, caps_ok=False,
                            paper_approved=True, books_ok=True, scored_allowed=True, kind_scored=False,
                            is_contract=True, contract_yes=False)  # fmt: skip
+
+
+@pytest.fixture(autouse=True)
+def _general_method(monkeypatch):
+    monkeypatch.setattr(
+        settings, "review_old_engine_enabled", False
+    )  # the general method, as live runs it
 
 
 def _automatic(f):
@@ -82,3 +91,19 @@ def test_an_automatic_start_of_a_contract_lists_it_and_records_the_consent(world
         assert paper in review_shown.consented_ids(
             conn, run_id, [paper]
         )  # so the send gate lets the listed contract go
+
+
+def test_with_the_old_method_in_force_automatic_keeps_the_api_refusals(monkeypatch):
+    """Review B of e0d8f4b8: the old method's AI review is the Claude API, so the app's consent never widens it."""
+    from app import aim_review_gate
+
+    monkeypatch.setattr(aim_review_gate, "general_on", lambda: False)
+    f = dataclasses.replace(
+        BASE, mcp_host=True, provider="claude", lane_open=True, caps_ok=True
+    )
+    assert (
+        review_engine_general.consent_by_automatic(review_engine.AUTOMATIC, f) is False
+    )
+    assert (
+        review_engine_general.narrowed(review_engine.AUTOMATIC, f).contract_yes is False
+    )
