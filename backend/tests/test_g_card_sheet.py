@@ -33,9 +33,10 @@ def _rows(ws):
 
 
 def test_the_comments_sheet_leads_with_the_card_columns():
-    assert S.COMMENT_HEADERS[:7] == (
+    assert S.COMMENT_HEADERS[:8] == (
         "No.",
         "Severity",
+        "Basis",  # how the finding is known, beside its class (corrective action 5, 2 Dec 2026)
         "Title",
         "Paper says",
         "Rule says",
@@ -56,7 +57,7 @@ def test_each_comment_row_is_a_card(workbook):
     assert rows
     for r in rows:
         assert (
-            r[at["Severity"]] in CARD.SEVERITIES[:3]
+            r[at["Severity"]] in CARD.SEVERITIES and r[at["Severity"]] != CARD.CONFIRM
         )  # a comment is never "Please confirm" (its own sheet)
         assert r[at["Title"]] and len(str(r[at["Title"]]).split()) <= CARD.TITLE_WORDS
         assert r[at["We ask"]]  # PAPER SAYS is a code-verified quote or nothing (planner 19 Nov, item 2): this fixture's quotes are not on its pages, so it is empty

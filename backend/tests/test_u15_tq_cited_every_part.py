@@ -586,3 +586,12 @@ def test_a_standard_named_in_the_requests_own_sentence_is_looked_up_first(monkey
     assert "std-pub" in {h["document_id"] for h in got["hits"]}
     assert "API 8888: not held among the standards you may read" in got["said"]
     assert CI.cited_standard_refs(["REF.1 API 9999 and API 8888 section 6.1"]) == [("API 9999", None), ("API 8888", None)]
+
+
+@__import__("pytest").fixture(autouse=True)
+def _each_contract_on_its_own(monkeypatch):
+    """These tests pin the way back of TQ_CONTRACTS_ONE_SEARCH_ENABLED: one search per contract (the default, one search over every
+    contract together, is pinned in test_o14_tq_contracts_together.py)."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "tq_contracts_one_search_enabled", False)

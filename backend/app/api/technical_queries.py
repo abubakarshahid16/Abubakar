@@ -34,6 +34,7 @@ from .. import (
     technical_query_contracts,
     technical_query_docx,
     technical_query_jobs,
+    technical_query_unfinished,
     verified_passages,
 )
 from .. import upload as upload_mod
@@ -1124,7 +1125,10 @@ def generate_query_draft(
                     attachment_documents=attachment_documents, user_id=scope.user_id)
             if investigated.first_failed:  # the app did not answer the very first question: said now, no reply written
                 raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
-            current = technical_queries.get(query_id, *_visible(scope)) or current
+            asked_job, current = current.get("evidence_job"), technical_queries.get(query_id, *_visible(scope)) or current
+            if technical_query_unfinished.finished_meanwhile(asked_job, current.get("evidence_job"), technical_query_jobs.DRAFTING_LABEL):
+                # the search finished during the look-through: the reply is written from the finished search's sources
+                usable_evidence = technical_query_auto.app_passages(current, scope.allowed_document_ids, attachment_documents)
             usable_evidence = technical_query_agent.draft_evidence(current, investigated, usable_evidence)
     elif engine == "claude":  # the Claude lane: only kept, current passages: the contracts the engineer chooses and the held standards
         usable_evidence = _claude_usable(current, attachment_documents, scope.allowed_document_ids)
@@ -1133,6 +1137,12 @@ def generate_query_draft(
     if not usable_evidence:
         raise _refuse(409, _no_usable_evidence(current, attachment_documents, scope) if engine == "claude" and not automatic
                       else technical_query_auto.none_usable_note(current))  # fmt: skip
+    # the evidence search queued, running or failed when the sources were read: the reply is still written, and says so at its top
+    # (owner, 2 Dec 2026); judged on the same read of the query the sources came from
+    with connect() as conn:
+        by_hand = technical_query_unfinished.added_by_hand(conn, query_id)
+    search_unfinished = technical_query_unfinished.search_note(current.get("evidence_job"), technical_query_jobs.DRAFTING_LABEL,
+                                                               used=[e.get("id") for e in usable_evidence], by_hand=by_hand)  # fmt: skip
     scope_ids = frozenset(item["document_id"] for item in usable_evidence)
     chosen: frozenset[str] = frozenset()
     unread_standards = 0
@@ -1216,13 +1226,14 @@ def generate_query_draft(
         raise _refuse(409, fault)
     unresolved = [result.get("reason")] if result.get("reason") else []
     unresolved += investigated.marks() if investigated else []
-    unresolved += technical_query_auto.reply_marks(result, advice)
+    unresolved += technical_query_auto.reply_marks(result, advice, scope.allowed_document_ids)
     from ..technical_query_source_fit import marks as fit_marks
 
     unresolved += fit_marks(result["answer"], technical_query_auto.seen_sources(result))
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
     if unread_standards:
         unresolved.append(f"{unread_standards} held standard(s) you may not read were not sent.")
+    unresolved = technical_query_unfinished.first(unresolved, search_unfinished, technical_query_unfinished.look_note(investigated))
     try:
         # the query may have moved while the reply was written (a minute or an hour): a MODEL's draft written meanwhile, with no
         # engineer's decision, is replaced by this newer one; an engineer's own reply or a decided query is never touched

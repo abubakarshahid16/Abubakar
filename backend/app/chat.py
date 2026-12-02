@@ -37,7 +37,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers
 from . import chat_db_tools, chat_records
-from . import chat_comparison, chat_documents_compare
+from . import chat_agentic, chat_comparison, chat_counts, chat_documents_compare
 from . import family_search
 from . import chat_model
 from . import chat_presentation
@@ -737,6 +737,12 @@ NO_DOCUMENTS_NOTICE = (
     "No documents were given to search, so this answer does not come from your documents. Choose documents with @, "
     "or use the local model to search the whole library."
 )
+#: The same notice when the Claude app is connected (owner's corrective action 1, 2 Dec 2026): a question about the documents is
+#: read by the app over the documents the person may open, so the local model is not the only way to search them.
+NO_DOCUMENTS_NOTICE_APP = (
+    "No documents were searched for this answer. Ask about your documents, or choose documents with @, and the Claude app on "
+    "this computer reads the documents you may open."
+)
 #: The notice of a "check in my documents" follow-up asked in Claude mode with no document chosen: searched locally.
 LOCAL_LIBRARY_NOTICE = (
     "No documents were chosen for Claude, so your whole library was searched on the local model on this computer; "
@@ -757,6 +763,7 @@ def ask(
     progress_id: str | None = None,
     model: str | None = None,
     include_unowned_records: bool = False,
+    query_attachment_ids: frozenset[str] = frozenset(),
     document_ids: frozenset[str] | None = None,
     web: bool = False,
 ) -> dict:
@@ -914,8 +921,22 @@ def ask(
     # capability it does not have. NOT when scoped to one document
     # (`corpus.classify`'s own rule: a document's own standards are content
     # for retrieval, not a library count) or mid Tier-2 upgrade.
-    collection_result = None
-    if explain_of is None and intent_mod.is_collection_summary(
+    # OWNER'S ITEM 8 (2 Dec 2026): a pure count question ("how many standards", "total documents", "how many CFCs") is answered
+    # by code from the app's own records, BEFORE any model, on both engines; counts only, never a name or a word of a document.
+    collection_result = (
+        chat_counts.answer(
+            original,
+            allowed_document_ids=allowed_document_ids,
+            query_attachment_ids=query_attachment_ids,
+            user_id=conversation.get("owner_user_id"),
+            is_admin=include_unowned_records,
+        )
+        if explain_of is None and not document_ids and document_id is None
+        else None
+    )
+    if collection_result is not None:
+        route_kind = intent_mod.GENERAL
+    elif explain_of is None and intent_mod.is_collection_summary(
             original, selected_document_count=len(document_ids or ())):
         # Pass the reader's actual selection to the collection gate. Passing
         # only the permission intersection would silently drop a revoked
@@ -953,6 +974,29 @@ def ask(
         if roles is not None:
             inventory_result = corpus_mod.inventory_statement(
                 roles, allowed_document_ids=retrieval_allowed)
+
+    # AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): Claude chosen, the Claude app connected and a question that needs
+    # several documents: the shared loop of the technical queries investigates it (`chat_agentic`), only through the app, only in
+    # the caller's grants (the picked documents when picked), every quote checked by code. None: everything below, as before.
+    agentic = chat_agentic.Turn()
+    if (
+        collection_result is None
+        and inventory_result is None
+        and explain_of is None
+        and model == chat_model.CLAUDE
+        and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
+    ):
+        agentic = chat_agentic.for_turn(
+            original,
+            allowed_document_ids=allowed_document_ids,
+            selected=claude_document_selection,
+            retrieval_allowed=retrieval_allowed,
+            history=lambda: memory(always=True),
+            key=user_message["id"],
+            document_question=route_kind == intent_mod.DOCUMENT,
+        )
+        collection_result = agentic.result
+        route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind
 
     # OWNER ORDER 2026-09-27 (Claude-first chat): when Model=Claude and Claude
     # is available, a DOCUMENT/EITHER/GENERAL turn goes to Claude WITH TOOLS
@@ -1005,6 +1049,9 @@ def ask(
         # A question about the library's RECORDS (which papers, their latest review) goes to Claude with the database tools
         # when their switch is on (`chat_db_tools.asks_the_records`): its document tools still read nothing unselected.
         claude_preference = chat_model.LOCAL
+    # the app did not answer (or is busy): this turn never waits on it again
+    if agentic.skip_app:
+        document_model = claude_preference = chat_model.LOCAL
     if (collection_result is None and inventory_result is None and explain_of is None
             and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
             and chat_comparison.is_comparison_question(resolved)):
@@ -1089,7 +1136,8 @@ def ask(
         result = claude_first_result
         if any(st.get("label") == chat_tools.NO_DOCUMENTS_LABEL for st in result.get("steps") or []):
             # code's words, whatever the model wrote: nothing was searched, the library was not found empty
-            result["notices"] = [*(result.get("notices") or []), NO_DOCUMENTS_NOTICE]
+            notice = NO_DOCUMENTS_NOTICE_APP if chat_model._host_ready() else NO_DOCUMENTS_NOTICE
+            result["notices"] = [*(result.get("notices") or []), notice]
         if routed.get("small_talk") and result.get("answer_type") == "general" and not result.get("passages"):
             result["examples"] = intent_mod.example_questions(allowed_document_ids=retrieval_allowed)
     elif explain_of is not None or route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER):
@@ -1125,15 +1173,27 @@ def ask(
         # Model=Claude with no document chosen: the library is searched on the LOCAL model, never sent (privacy rule 1;
         # the same narrowing `document_model` makes for a document question), and the answer says so
         local_only = model == chat_model.CLAUDE and not claude_document_selection
-        result, resolved = _document_answer(
+        # with the Claude app connected, the documents the person may open are read by the app (corrective action 1, 2 Dec 2026)
+        checked = chat_agentic.Turn()
+        if local_only:
+            checked = chat_agentic.for_turn(
+                asked or original,
+                allowed_document_ids=allowed_document_ids,
+                selected=frozenset(),
+                retrieval_allowed=retrieval_allowed,
+                history=lambda: memory(always=True),
+                key=user_message["id"],
+                document_question=True,
+            )
+        result, resolved = (checked.result, asked or original) if checked.result is not None else _document_answer(
             conversation_id, asked or original, None, tier="generated", document_id=document_id,
             selected_document=selected_document, limit=limit,
             # the @-picked documents narrow this search too (intersection,
             # CLAUDE.md rule 5) - it used to search every readable document
             allowed_document_ids=retrieval_allowed, progress_id=progress_id,
             model=chat_model.LOCAL if local_only else document_model, history=memory(always=True))
-        if local_only:
-            result["notices"] = [*(result.get("notices") or []), LOCAL_LIBRARY_NOTICE]
+        if local_only and checked.result is None:
+            result["notices"] = [*(result.get("notices") or []), LOCAL_LIBRARY_NOTICE, *checked.notices]
     elif route_kind == intent_mod.REWRITE:
         result = chat_answers.rewrite(previous, styles=routed["styles"], history=memory(always=True),
                                       preference=model, question=original)
@@ -1169,6 +1229,9 @@ def ask(
         result["removed_points"] = claude_unverified[0]
     if family_notice:
         result["notices"] = [*(result.get("notices") or []), family_notice]
+    # why the investigation's answer is not the one shown (plain words, counts only)
+    if agentic.notices:
+        result["notices"] = [*(result.get("notices") or []), *agentic.notices]
     over = chat_documents_compare.over_limit_notice(original, len(document_ids or ()))
     for extra in (no_comparison, over):
         if extra:
@@ -1187,6 +1250,14 @@ def ask(
 
         result = chat_coverage.attach(result, original, allowed_document_ids & frozenset(document_ids),
                                       chat_coverage.sources_of(result))
+    if result.get("answer_type") in ("generated", "comparison") and result.get("answer"):
+        # what each cited source IS (owner, 2 Dec 2026, corrective action 2): a requirement resting only on the contractor's own
+        # proposal, unapproved correspondence or an AI reading, and two contract parts said to conflict, are marked (never changed)
+        from . import evidence_authority
+
+        marks = evidence_authority.check_answer(result["answer"], chat_presentation.used_passages(result), allowed_document_ids)
+        if marks:
+            result["notices"] = [*(result.get("notices") or []), *marks]
     result.update(chat_presentation.present(result))
     thought_seconds = result.pop("thought_seconds", None)
     if thought_seconds is not None:

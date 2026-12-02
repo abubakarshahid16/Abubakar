@@ -180,6 +180,8 @@ export function ChatView({
     };
   }, [chooseModel]);
   const claude = model === "claude";
+  // Claude through the Claude app connected to this computer (the subscription, no paid API), not the Claude API
+  const claudeViaApp = models?.models.find((m) => m.id === "claude")?.via === "app";
 
   const refreshRecent = useCallback(async () => {
     const r = await api.conversations(3);
@@ -557,7 +559,9 @@ export function ChatView({
   const footer = (
     <p className="mt-2 text-center text-xs text-slateish-500">
       AI can be wrong. Open a source to check the page it came from.
-      {model === "claude" &&
+      {model === "claude" && claudeViaApp &&
+        " Answered by the Claude app on this computer through your subscription; documents you may open can be read; no paid API. "}
+      {model === "claude" && !claudeViaApp &&
         " Claude sends this question and only the documents you selected for this request to Anthropic. With no selected documents, document content stays local. Standard API retention is up to 30 days, with exceptions. "}
       {model === "local" && " The AI on this computer writes these answers; your question is not sent to Claude."}
     </p>

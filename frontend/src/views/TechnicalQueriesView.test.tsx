@@ -142,6 +142,18 @@ describe("Technical Queries screen", () => {
     expect(link?.getAttribute("title")).toBe("Open ZQ-STD-001, page 9");
   });
 
+  it("says what each source IS: a contract requirement, or the contractor's own proposal (owner, 2 Dec 2026, corrective action 2)", async () => {
+    api.get.mockResolvedValue({ ok: true, data: { ...query,
+      evidence: [
+        { id: "e1", document_id: "c1", page_start: 4, source_kind: "contract document", source_name: "ZQ-INVENTED-SCHEDULE-B", authority: "contract_requirement", authority_words: "contract requirement", exact_quote: "x", evidence_state: "proposed", supersession_state: "current" },
+        { id: "e2", document_id: "l1", page_start: 2, source_kind: "document", source_name: "ZQ-INVENTED-LETTER", authority: "contractor_proposal", authority_words: "contractor's document, not a COMPANY requirement", exact_quote: "y", evidence_state: "proposed", supersession_state: "current" },
+        { id: "e3", document_id: "x1", page_start: 1, source_kind: "document", source_name: "ZQ-OLD", exact_quote: "z", evidence_state: "proposed", supersession_state: "current" },
+      ] } });
+    render(<TechnicalQueriesView />);
+    const kinds = (await screen.findAllByTestId("evidence-authority")).map((node) => node.textContent);
+    expect(kinds).toEqual(["contract requirement", "contractor's document, not a COMPANY requirement"]); // a row stored without it shows none
+  });
+
   it("tells the engineer, before and after keeping, that a passage counts once its source document is confirmed (F's live check, 26 Nov 2026)", async () => {
     api.get.mockResolvedValue({ ok: true, data: { ...query,
       evidence: [

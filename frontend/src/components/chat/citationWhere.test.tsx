@@ -10,7 +10,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Citation, EvidencePanel, PassageLocation } from "./EvidencePanel";
-import { previewSources, SourceChips } from "./SourcePreview";
+import { previewSources, SourceChips, SourcePreview } from "./SourcePreview";
 import { citationWhere, hasPrintedPage } from "./citationWhere";
 import type { AnswerPassage, ChatSource } from "../../types/api";
 
@@ -89,6 +89,20 @@ describe("the numbered source chip", () => {
     render(<SourceChips sources={previewSources([WORD, PDF], meta)} open={null} onOpen={() => {}} />);
     expect(screen.getByText(/4 > 4\.2 > para 3/)).toBeTruthy();
     expect(screen.getByText(/p\.7/)).toBeTruthy();
+  });
+
+  it("says what the source IS, on the chip and in its preview (owner, 2 Dec 2026, corrective action 2)", () => {
+    const meta: ChatSource[] = [
+      { n: 1, kind: "document", document_id: "doc2", display_name: "letter.pdf", document_number: null,
+        page: 7, page_end: 7, clause: null, text_source: "extracted", ocr_min_conf: null, url: null,
+        cited: true, quotes: [], rows: [], authority: "contractor_proposal",
+        authority_words: "contractor's document, not a COMPANY requirement" },
+    ];
+    const [source] = previewSources([PDF], meta);
+    render(<SourceChips sources={[source]} open={null} onOpen={() => {}} />);
+    expect(screen.getByRole("button", { name: /Source 1/ }).getAttribute("title")).toBe("contractor's document, not a COMPANY requirement");
+    render(<SourcePreview source={source} onOpenPage={() => {}} onClose={() => {}} />);
+    expect(screen.getByTestId("source-authority").textContent).toBe("contractor's document, not a COMPANY requirement");
   });
 });
 

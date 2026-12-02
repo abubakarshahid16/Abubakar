@@ -176,6 +176,14 @@ def page_of(before: str, pages: dict[int, str], start: int = 1) -> int | None:
     return None
 
 
+def _format_reason(reason) -> bool:
+    """The picture was "not readable" because of its FORMAT (old vector or old-format image), which a converter may change."""
+    from . import vector_convert
+
+    why = str(reason or "")
+    return why == WHY_FORMAT or why.startswith(vector_convert.WHY_PREFIX)
+
+
 def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[dict], ask: Callable[[bytes, str], tuple[dict | None, str]],
                   *, method: str, sha: str = "", cancelled: Callable[[], bool] | None = None) -> dict[str, int]:  # fmt: skip
     """Give each stored image of the file that has no final reading yet to `ask(png, part name) -> (answer, model)` and store
@@ -185,8 +193,18 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
     from .word_pictures import _image_bytes, is_vector
 
     have = DP.state_of(DP.of(conn, document_id, sha))
-    todo = [p for p in parts if p["kind"] == "picture" and p.get("target")
-            and have.get(("picture", p["no"]), {}).get("state") not in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)]  # fmt: skip
+    tag = vector_convert.version_tag()
+
+    def final(row: dict) -> bool:
+        """A stored reading is final, except a picture said "not readable" for its FORMAT (an old vector or old-format image) under
+        another converter state than now: it is tried again once (a converter installed later, e.g. LibreOffice for EMF/WMF;
+        2 Dec 2026, the live HAZOP/SIL procedure's picture 5 kept its 1 Dec "cannot be opened" after the converter came)."""
+        state = row.get("state")
+        if state == DP.NOT_READABLE and _format_reason(row.get("reason")) and str(row.get("model") or "") != tag:
+            return False
+        return state in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)
+
+    todo = [p for p in parts if p["kind"] == "picture" and p.get("target") and not final(have.get(("picture", p["no"]), {}))]  # fmt: skip
     counts: dict[str, int] = {}
     stopped = ""
     tried = 0  # EMF/WMF pictures converted in this pass (at most `vector_convert.MAX_PER_FILE`)
@@ -219,13 +237,13 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
                 # an old vector picture: LibreOffice makes a PNG of it when it can, read like any picture and said to be converted
                 data, why = vector_convert.to_png(data, "wmf" if str(p["target"]).lower().endswith(".wmf") else "emf")
                 if data is None:
-                    keep(p, DP.NOT_READABLE, reason=why, by=DP.FILE)  # said and counted, never sent
+                    keep(p, DP.NOT_READABLE, reason=why, by=DP.FILE, model=tag)  # said and counted, never sent; tried again on a new converter
                     continue
                 converted = True
             png, why = to_png(data) if data is not None else (None, why or WHY_FORMAT)
             if png is None:
                 keep(
-                    p, DP.NOT_READABLE, reason=why, by=DP.FILE
+                    p, DP.NOT_READABLE, reason=why, by=DP.FILE, model=tag if _format_reason(why) else ""
                 )  # never sent: the file could not give it
                 continue
             try:

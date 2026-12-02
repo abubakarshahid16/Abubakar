@@ -1,0 +1,294 @@
+"""THE KEPT READINGS OF A DRAWING'S LINES, AND HOW MUCH ONE READ MAY COST (`pid_graph`; owner priority 3, 2 Dec 2026).
+
+Per document and file (`pid_graph_reads`, `pid_graph_pages`, `pid_graph_nodes`, `pid_graph_links`): a new file of the document is
+read again and an old file's reading is never served; only a WHOLE reading ("read") is served.
+
+COST IS BOUNDED. A dense CAD sheet can take many seconds, so a document is never read in one go on a shared line:
+  * the idle backfill (`backfill_one`, on the ingestion worker's line only when no document waits) reads at most
+    BACKFILL_SECONDS per step, gives way between pages as soon as real work waits, and KEEPS what it read: the next step goes on
+    from the next page ("reading" record with its next page), so a long set is finished over several idle steps;
+  * nothing is read at ingestion itself: a new drawing is picked up by the backfill once its tags are read;
+  * a review never writes: it reads in memory at most REVIEW_PAGES pages within REVIEW_SECONDS (`read_file`, honouring the run's
+    cancel), and names the pages past that limit "not read for connections yet" (`aim_review.pid_pages`).
+A read whose record cannot be written is recorded as failed, else set aside for an hour, so it never heads the queue forever.
+All PDF work goes through `pdf_guard`, one page under the lock at a time. Local only, no model, nothing sent.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import sqlite3
+import time
+from datetime import UTC, datetime
+
+from . import pid_graph as G
+
+log = logging.getLogger(__name__)
+
+READING, INTERRUPTED, NOT_PDF = "reading", "interrupted", "not a PDF drawing"
+BACKFILL_SECONDS = 20.0
+REVIEW_PAGES, REVIEW_SECONDS = 20, 30.0
+#: Documents whose record could not even be written: not asked again for an hour (in memory; a restart asks again).
+_BACK_OFF: dict[str, float] = {}
+BACK_OFF_SECONDS = 3600.0
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS pid_graph_reads (
+    document_id TEXT PRIMARY KEY, file_sha256 TEXT NOT NULL, version TEXT NOT NULL, state TEXT NOT NULL,
+    next_page INTEGER NOT NULL DEFAULT 1, read_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS pid_graph_pages (
+    document_id TEXT NOT NULL, page_no INTEGER NOT NULL, state TEXT NOT NULL, loose_tags INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (document_id, page_no));
+CREATE TABLE IF NOT EXISTS pid_graph_nodes (
+    document_id TEXT NOT NULL, page_no INTEGER NOT NULL, node_no INTEGER NOT NULL, tag TEXT NOT NULL, kind TEXT NOT NULL,
+    shape TEXT NOT NULL, x0 REAL NOT NULL, y0 REAL NOT NULL, x1 REAL NOT NULL, y1 REAL NOT NULL,
+    PRIMARY KEY (document_id, page_no, node_no));
+CREATE TABLE IF NOT EXISTS pid_graph_links (
+    document_id TEXT NOT NULL, page_no INTEGER NOT NULL, link_no INTEGER NOT NULL, kind TEXT NOT NULL, members TEXT NOT NULL,
+    line_numbers TEXT NOT NULL, PRIMARY KEY (document_id, page_no, link_no));
+"""
+
+
+def ensure(conn) -> None:
+    """The tables (statement by statement: `executescript` would commit a caller's open transaction)."""
+    for statement in _SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+    # a table made before `next_page` existed (an early build of this store) gets the column; its rows are of an older version
+    # and are read again
+    if "next_page" not in {
+        r[1] for r in conn.execute("PRAGMA table_info(pid_graph_reads)")
+    }:
+        conn.execute(
+            "ALTER TABLE pid_graph_reads ADD COLUMN next_page INTEGER NOT NULL DEFAULT 1"
+        )
+
+
+#: A single-line or loop diagram by its recorded class, title or file name: its runs are said as "line", never "process line", and a
+#: connection need not hold a valve, vessel, pump or other equipment (`pid_graph.graph_of(relaxed=True)`).
+_PLAIN_NAME = re.compile(
+    r"single[\s_-]*line|(?<![a-z])sld(?![a-z])|(?<![a-z])loop[\s_-]*(?:diagram|drawing|sheet)",
+    re.IGNORECASE,
+)
+
+
+def plain_diagram(conn, document_id: str) -> bool:
+    row = conn.execute(
+        "SELECT d.filename, c.doc_class, c.title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id "
+        "WHERE d.id = ?",
+        (document_id,),
+    ).fetchone()  # fmt: skip
+    if row is None:
+        return False
+    return str(row[1] or "").upper() == "SLD" or bool(
+        _PLAIN_NAME.search(f"{row[0] or ''} {row[2] or ''}")
+    )
+
+
+def read_file(
+    path,
+    *,
+    start: int = 1,
+    should_stop=None,
+    max_pages=None,
+    max_seconds=None,
+    relaxed: bool = False,
+) -> tuple[str, dict, int, int]:
+    """(state, {page: its graph}, next page, page count) of a PDF file from page `start`, one page under the PDF lock at a time;
+    nothing is stored. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
+    INTERRUPTED with the pages read so far and the next page. A file that cannot be opened or breaks part-way: ("failed: <class>",
+    {}, start, 0), never "no connection"."""
+    from . import pdf_guard
+
+    pages: dict[int, G.PageGraph] = {}
+    began, n, total = time.monotonic(), start, 0
+    try:
+        with pdf_guard.opened(str(path)) as pdf:
+            with pdf_guard.held():
+                total = pdf.page_count
+            for n in range(start, total + 1):
+                if pages and (
+                    (should_stop is not None and should_stop())
+                    or (max_pages is not None and len(pages) >= max_pages)
+                    or (
+                        max_seconds is not None
+                        and time.monotonic() - began >= max_seconds
+                    )
+                ):
+                    return INTERRUPTED, pages, n, total
+                with pdf_guard.held():
+                    raw = G.raw_page(pdf.load_page(n - 1))
+                pages[n] = G.graph_of(raw, relaxed)
+    except Exception as exc:  # noqa: BLE001 - said truthfully; nothing of a broken read is kept as current
+        log.info("pid graph: a document could not be read (%s)", type(exc).__name__)
+        return f"failed: {type(exc).__name__}", {}, start, 0
+    return G.READ, pages, total + 1, total
+
+
+def _record(conn, document_id: str, sha: str, state: str, next_page: int) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO pid_graph_reads(document_id,file_sha256,version,state,next_page,read_at) VALUES (?,?,?,?,?,?)",
+        (document_id, sha, G.READ_VERSION, state, int(next_page), datetime.now(UTC).isoformat(timespec="seconds")),
+    )  # fmt: skip
+
+
+def _write(
+    conn,
+    document_id: str,
+    sha: str,
+    state: str,
+    next_page: int,
+    pages: dict,
+    fresh: bool,
+) -> None:
+    """Keep the pages read (`fresh`: the document's older rows are cleared first) and the record."""
+    with conn:
+        if fresh:
+            for table in ("pid_graph_pages", "pid_graph_nodes", "pid_graph_links"):
+                conn.execute(
+                    f"DELETE FROM {table} WHERE document_id = ?", (document_id,)
+                )
+        for n, g in pages.items():
+            conn.execute("INSERT OR REPLACE INTO pid_graph_pages(document_id,page_no,state,loose_tags) VALUES (?,?,?,?)",
+                         (document_id, n, g.state, g.loose_tags))  # fmt: skip
+            conn.executemany(
+                "INSERT OR REPLACE INTO pid_graph_nodes(document_id,page_no,node_no,tag,kind,shape,x0,y0,x1,y1) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [(document_id, n, x.no, x.tag, x.kind, x.shape, *x.rect) for x in g.nodes],
+            )  # fmt: skip
+            conn.executemany(
+                "INSERT OR REPLACE INTO pid_graph_links(document_id,page_no,link_no,kind,members,line_numbers) VALUES (?,?,?,?,?,?)",
+                [(document_id, n, k.no, k.kind, json.dumps(k.members), json.dumps(k.line_numbers)) for k in g.links],
+            )  # fmt: skip
+        _record(conn, document_id, sha, state, next_page)
+
+
+def _state(conn, document_id: str):
+    try:
+        return conn.execute(
+            "SELECT r.file_sha256, r.version, d.sha256, r.state, r.next_page FROM pid_graph_reads r JOIN documents d "
+            "ON d.id = r.document_id WHERE r.document_id = ?",
+            (document_id,),
+        ).fetchone()  # fmt: skip
+    except sqlite3.OperationalError as exc:
+        # no table yet, or a table of an early build without `next_page` (a review never alters it): no reading
+        if "no such table" in str(exc) or "no such column" in str(exc):
+            return None
+        raise
+
+
+def read_document(
+    conn, document_id: str, *, should_stop=None, max_seconds=None
+) -> dict:
+    """Read one document's lines and keep them, going on from where an unfinished reading of the SAME file stopped. Stopped by
+    `should_stop()` or `max_seconds`: what was read is kept and the record says "reading" with its next page. A file that cannot be
+    read is recorded as failed (no page kept); a record that cannot be written is tried as a failed record, else set aside for an
+    hour."""
+    from . import stored_paths
+
+    ensure(conn)
+    doc = conn.execute(
+        "SELECT filename, sha256, stored_path, pagination FROM documents WHERE id = ?",
+        (document_id,),
+    ).fetchone()
+    if doc is None:
+        return {"state": "missing"}
+    sha, row = str(doc["sha256"] or ""), _state(conn, document_id)
+    resume = (
+        row is not None
+        and row[0] == sha
+        and row[1] == G.READ_VERSION
+        and row[3] == READING
+    )
+    start = int(row[4]) if resume else 1
+    state, pages, next_page = NOT_PDF, {}, 1
+    if (
+        str(doc["filename"] or "").lower().endswith(".pdf")
+        and dict(doc).get("pagination") != "flow"
+    ):
+        state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
+                                                    max_seconds=max_seconds, relaxed=plain_diagram(conn, document_id))  # fmt: skip
+    kept = READING if state == INTERRUPTED else state
+    try:
+        _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"))  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - the record could not be written: a failed record, else an hour's back-off
+        log.warning("pid graph: the reading could not be kept (%s)", type(exc).__name__)
+        try:
+            with conn:
+                _record(conn, document_id, sha, f"failed: {type(exc).__name__}", 1)
+        except Exception as again:  # noqa: BLE001 - not even that: set aside in memory
+            log.warning(
+                "pid graph: the failure could not be recorded either (%s)",
+                type(again).__name__,
+            )
+            _BACK_OFF[document_id] = time.monotonic() + BACK_OFF_SECONDS
+        return {"state": "failed"}
+    read = sum(1 for g in pages.values() if g.state == G.READ)
+    return {
+        "state": kept,
+        "pages": len(pages),
+        "with_connections": read,
+        "next_page": next_page,
+    }
+
+
+def current_pages(conn, document_id: str) -> dict[int, G.PageGraph] | None:
+    """{page: its graph} of the document's CURRENT file, only for a WHOLE reading; None when it was never (wholly) read for that
+    file or by this version, or the read failed. READ-ONLY: a database without the tables has no reading (a review never writes)."""
+    row = _state(conn, document_id)
+    if (
+        row is None
+        or row[0] != str(row[2] or "")
+        or row[1] != G.READ_VERSION
+        or row[3] != G.READ
+    ):
+        return None
+    pages = {int(r[0]): G.PageGraph(r[1], loose_tags=int(r[2]))
+             for r in conn.execute("SELECT page_no, state, loose_tags FROM pid_graph_pages WHERE document_id = ?", (document_id,))}  # fmt: skip
+    for r in conn.execute("SELECT page_no,node_no,tag,kind,shape,x0,y0,x1,y1 FROM pid_graph_nodes WHERE document_id = ? "
+                          "ORDER BY page_no, node_no", (document_id,)):  # fmt: skip
+        if int(r[0]) in pages:
+            pages[int(r[0])].nodes.append(
+                G.Node(int(r[1]), r[2], r[3], r[4], (r[5], r[6], r[7], r[8]))
+            )
+    for r in conn.execute("SELECT page_no,link_no,kind,members,line_numbers FROM pid_graph_links WHERE document_id = ? "
+                          "ORDER BY page_no, link_no", (document_id,)):  # fmt: skip
+        if int(r[0]) in pages:
+            pages[int(r[0])].links.append(
+                G.Link(int(r[1]), r[2], json.loads(r[3]), json.loads(r[4]))
+            )
+    return pages
+
+
+def backfill_one(conn=None) -> bool:
+    """ONE step of the idle backfill: the oldest drawing whose tags were read for its current file and whose lines are not wholly
+    read is read for at most BACKFILL_SECONDS, giving way between pages when real work waits (what it read is kept). False: nothing
+    left, or switched off."""
+    if not G.enabled():
+        return False
+    from . import drawing_tags
+    from .db import connect
+
+    conn = conn or connect()
+    ensure(conn)
+    drawing_tags.ensure(conn)
+    rows = conn.execute(
+        "SELECT t.document_id FROM drawing_tag_reads t JOIN documents d ON d.id = t.document_id "
+        "LEFT JOIN pid_graph_reads g ON g.document_id = t.document_id "
+        "WHERE t.drawing = 1 AND t.state = 'read' AND t.file_sha256 = COALESCE(d.sha256, '') "
+        "AND (g.document_id IS NULL OR g.file_sha256 != COALESCE(d.sha256, '') OR g.version != ? OR g.state = ?) "
+        "ORDER BY d.uploaded_at, d.id LIMIT ?",
+        (G.READ_VERSION, READING, 1 + len(_BACK_OFF)),
+    ).fetchall()  # fmt: skip
+    now = time.monotonic()
+    pending = [r[0] for r in rows if _BACK_OFF.get(r[0], 0.0) <= now]
+    if not pending:
+        return False
+    read_document(
+        conn,
+        pending[0],
+        should_stop=lambda: drawing_tags.work_waiting(conn),
+        max_seconds=BACKFILL_SECONDS,
+    )
+    return True

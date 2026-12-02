@@ -103,14 +103,14 @@ def _cut_check(
             ("Paper says", "paper_says"),
             ("We ask", "we_ask"),
         ):  # columns found by their header, never by a number
-            cell = _text(r[aim_review_sheet.COMMENT_HEADERS.index(col)])
+            cell = _text(r[aim_review_sheet.comment_headers(view).index(col)])
             whole = safe_cell_text(by_n[n].get(name) or "")
             if cell == whole:
                 continue
             if (
                 cell.endswith(CUT_MARK)
                 and whole.startswith(cell[:-1])
-                and _text(r[aim_review_sheet.COMMENT_HEADERS.index("Note")])
+                and _text(r[aim_review_sheet.comment_headers(view).index("Note")])
             ):
                 marked += 1
             else:
@@ -128,7 +128,7 @@ def _lines_check(comments_rows: list[list], view: dict) -> list[str]:
     sent = sorted(p["n"] for p in view["points"] if aim_review.sendable(p))
     covered: list[int] = []
     for r in comments_rows:
-        cell = _text(r[aim_review_sheet.COMMENT_HEADERS.index("Lines")])
+        cell = _text(r[aim_review_sheet.comment_headers(view).index("Lines")])
         covered += [int(x) for x in cell.replace(" ", "").split(",") if x.isdigit()]
     problems = []
     twice = sorted({n for n in covered if covered.count(n) > 1})
@@ -155,7 +155,7 @@ def _row_problems(
     mark = aim_review_gate.AI_MARK
     problems = [f"the sheet {s} does not carry the mark" for s in aim_review_sheet.SHEETS
                 if s not in wb.sheetnames or wb[s].cell(row=1, column=1).value != mark]  # fmt: skip
-    status_at = aim_review_sheet.COMMENT_HEADERS.index("Status")
+    status_at = aim_review_sheet.comment_headers(view).index("Status")
     point_status_at = aim_review_sheet.POINT_HEADERS.index("Status")
     if (
         any(r[status_at] != mark for r in comments_rows)

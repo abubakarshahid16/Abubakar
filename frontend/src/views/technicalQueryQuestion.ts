@@ -210,11 +210,14 @@ export interface ReadyState {
   /** The reply shown is an AI draft from before today's checks; today's rewrite of it was stopped (draft_note says why). */
   draft_old?: boolean | null;
   marks?: string[];
+  /** A search runs, but the reply shown stays: the search only writes a reply for a query still being drafted (2 Dec 2026). */
+  reply_stays?: boolean | null;
 }
 
 /** One plain line on where the sources and the draft stand (builder A's `ready`), or null when nothing is under way. */
 export function readyLine(r: ReadyState | null | undefined): string | null {
   if (!r) return null;
+  if (r.evidence === "refreshing" && r.reply_stays) return "Finding the sources for this question. The reply below stays as it is: write it again once the search has finished.";
   if (r.evidence === "refreshing") return "Finding the sources for this question. The reply follows.";
   if (r.draft === "refreshing") return "Writing the reply from the sources found.";
   if (r.evidence === "failed") return "The sources could not be found. Try Find the sources again.";
@@ -514,9 +517,10 @@ export function matchWords(e: { match_count?: number | null; match_terms?: numbe
   return { words: ok ? "Many words in common with the question" : "Few words in common with the question", counts };
 }
 
-/** While the sources or the reply are being prepared again, the reply on screen is the OLD one (owner's live walk, 27 Nov 2026 01:15). */
-export function replyBeingRewritten(ready: { evidence?: string; draft?: string } | null | undefined): boolean {
-  return ready?.evidence === "refreshing" || ready?.draft === "refreshing";
+/** While the sources or the reply are being prepared again, the reply on screen is the OLD one (owner's live walk, 27 Nov 2026 01:15);
+ *  unless the server says the reply stays (a search for a query no longer being drafted writes no reply). */
+export function replyBeingRewritten(ready: { evidence?: string; draft?: string; reply_stays?: boolean | null } | null | undefined): boolean {
+  return !ready?.reply_stays && (ready?.evidence === "refreshing" || ready?.draft === "refreshing");
 }
 
 /** The sources grouped under the request they were found for (builder A's per-item search, 27 Nov 2026: `item_no`, 1-based into

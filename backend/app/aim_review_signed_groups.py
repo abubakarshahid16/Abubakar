@@ -94,6 +94,18 @@ def _marked_again(members: list[dict]) -> dict | None:
 
 
 def groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The comments and confirmations of the page (`_groups`), with what each point and each group rests on (owner, 2 Dec 2026,
+    corrective action 2: `evidence_authority.label_points` first, so a point resting only on the contractor's own words is never
+    worded as a requirement in any group; then each group's class from its own lines)."""
+    from . import evidence_authority
+
+    evidence_authority.label_points(conn, points, run.get("paper_document_id"))
+    comments, confirmations = _groups(conn, run, points)
+    evidence_authority.label_groups(points, [*comments, *confirmations])
+    return comments, confirmations
+
+
+def _groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]:
     """`aim_review_view.comments_and_confirmations`; for a SIGNED review, each group it was signed with is rebuilt from its own
     lines when every one of them is still sent and in no other signed group (else never guessed: those lines keep today's
     grouping), and the lines in no signed group are grouped as today."""

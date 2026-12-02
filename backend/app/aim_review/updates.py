@@ -12,7 +12,9 @@ Code-only and screen-only parts stay on.
   * AIM_ALWAYS_BY_FIELD_ENABLED (ON by default, F 27 Nov 2026): one comment per field for the always-on items G1-G3, out of
     AIM_U7B_ENABLED's "one point one comment" (view code only; the editor's groups stay with 7b).
   * AIM_U13_ENABLED: the always-on items G2 and G3 read the app's own consistency pairs and form entries (planner, 26 Nov 2026).
-    With it on, also the nine-role read record (`roles`: what each role sent and produced; lead-4 26 Nov: no new switch)."""
+    With it on, also the nine-role read record (`roles`: what each role sent and produced; lead-4 26 Nov: no new switch).
+  * AIM_CONTRACT_PRECEDENCE_ENABLED (ON by default, owner 2 Dec 2026, corrective action 2): the contract's order of precedence
+    decides a conflict between two parts (`contract_precedence`), out of AIM_U13_ENABLED (code only, contract papers only)."""
 
 from __future__ import annotations
 
@@ -35,6 +37,12 @@ def u13() -> bool:
     """Update 13's method part, OFF until a quick score: G2 is given the app's consistency pairs and G3 the entries this kind of
     paper must state (`always.form_context`); off: G2 and G3 exactly as main."""
     return bool(settings.aim_u13_enabled)
+
+
+def precedence() -> bool:
+    """The contract's order of precedence decides a conflict between two parts (`contract_precedence.decide`), out of update 13's
+    switch: code only, contract papers only, ON (owner, 2 Dec 2026, corrective action 2). Off: only with update 13, as before."""
+    return bool(getattr(settings, "aim_contract_precedence_enabled", True)) or u13()
 
 
 def challenge() -> bool:
