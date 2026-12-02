@@ -67,6 +67,8 @@ ROLE_OF_STEP = {
     "aim_attack_items": 6,
     "aim_second_read": 6,
     "aim_answered": 6,
+    "aim_quote_support": 6,
+    "aim_quote_support_retry": 6,
     "aim_edit": 9,
 }
 CODE_ROLES = (7, 8)  # roles that make no call: code's own work, recorded as counts

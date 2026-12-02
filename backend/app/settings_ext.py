@@ -706,6 +706,11 @@ class SettingsExt(BaseModel):
     #: (`claude_approved.refusal`: the block list, the listed documents, contracts) and the same code checks apply. OFF by
     #: default: this is the way-back switch of this one lane. Env: AIM_MCP_HOST_ENABLED.
     aim_mcp_host_enabled: bool = False
+    #: THE QUOTE SUPPORT READER (2 Dec 2026: a sent comment quoted the clause that states what it asked the contractor to state;
+    #: code proves only that a quote stands on its page). On the connected Claude app lane only (USD 0), after the editor: each
+    #: sent line's claim, quote and the quote's own sentence; "not" is noted, retried once, and held for the engineer if the
+    #: retry fails. It only marks or holds. ON; this is the way back. Env: AIM_QUOTE_SUPPORT_ENABLED.
+    aim_quote_support_enabled: bool = True
     #: AUTOMATIC ON THE CONNECTED CLAUDE APP CARRIES THE CONSENT (owner, #1584, 1 Dec 2026 21:43 and 21:45 PKT, repeated 2 Dec 2026):
     #: through MCP every library document the person may open may go, contracts and unscored kinds included, so Automatic on
     #: that lane no longer refuses them and records the same consent as the explicit choice of Claude. The block list and the
