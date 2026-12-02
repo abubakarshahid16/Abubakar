@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from .. import (
     access,
+    aim_round2,
     contract_yes,
     errors,
     review_engine,
@@ -45,6 +46,9 @@ class ReviewStartRequest(BaseModel):
     #: The ids of the documents the pre-start screen listed as leaving this Mac. A review started with this list sends only those;
     #: absent, no list was shown: the paper and rule books as before, no cited specification.
     shown_document_ids: list[str] | None = Field(default=None, max_length=200)
+    #: CRS Round 2: the earlier revision the engineer picked (it must be a document the caller may read). Absent: the earlier
+    #: revision recorded for this paper (superseded by it, or the same number at an earlier revision), if any.
+    previous_document_id: str | None = None
 
 
 class PlanPart(BaseModel):
@@ -109,19 +113,23 @@ def review_plan(
     submittal_document_id: str = Query(...),
     engine: Literal["automatic", "claude", "local"] = Query("automatic"),
     project_document_ids: list[str] = Query(default=[], max_length=10),
+    previous_document_id: str | None = Query(default=None),
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     """The plan for this paper and this choice, in plain facts. Writes nothing and calls nothing."""
-    reject_unknown_params(request, {"submittal_document_id", "engine", "project_document_ids"})
+    known = {"submittal_document_id", "engine", "project_document_ids"}
+    known.add("previous_document_id")  # CRS Round 2
+    reject_unknown_params(request, known)
     require_document(submittal_document_id, scope)
     conn = connect()
-    got = review_engine.plan_for(
-        conn,
-        submittal_document_id,
-        scope.allowed_document_ids,
-        engine,
-        project_ids=tuple(i for i in project_document_ids if i in scope.allowed_document_ids),
-    )
+    with aim_round2.picking(previous_document_id):  # CRS Round 2: the pick
+        got = review_engine.plan_for(
+            conn,
+            submittal_document_id,
+            scope.allowed_document_ids,
+            engine,
+            project_ids=tuple(i for i in project_document_ids if i in scope.allowed_document_ids),
+        )
     record = contract_yes.record_of(submittal_document_id)
     if record is not None and not _is_admin(request):  # who approved is for admins; anyone sees that a yes stands
         record = {k: v for k, v in record.items() if k in ("document_id", "status")}
@@ -166,6 +174,7 @@ def start_review(
             shown_document_ids=None
             if body.shown_document_ids is None
             else tuple(body.shown_document_ids),
+            previous_document_id=body.previous_document_id,
         )
     except review_engine_start.StartRefused as exc:
         detail = errors.safe_error(errors.INVALID_PARAMETER, exc.sentence)

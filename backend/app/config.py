@@ -465,6 +465,10 @@ class Settings(SettingsExt, BaseSettings):
     aim_u8_enabled: bool = False
     #: Update 13's method part (`aim_review.updates.u13`): the always-on items G2 and G3 read the app's own form and pair data.
     aim_u13_enabled: bool = False
+    #: CRS ROUND 2 (`aim_round2`): the general review of a new revision also gives every comment of the earlier revision's latest
+    #: comment sheet a status (closed / still open / not checked) and marks a finding that repeats one. The way back: off, no link,
+    #: no step, no sheet; a review is exactly as before. Env: CRS_ROUND2_ENABLED.
+    crs_round2_enabled: bool = True
     #: THE SECOND READER CHALLENGES THE CHECKLIST (work package 004, 1 Dec 2026): besides wrong and foreign items it must name
     #: every requirement of the clauses that no item covers, the relations between the paper's own values that an engineer
     #: always checks, and the exceptions a clause states; it may not agree by silence. Off: the attack prompt is main's.

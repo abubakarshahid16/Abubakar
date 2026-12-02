@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-from . import claude_approved
+from . import aim_round2, claude_approved
 
 log = logging.getLogger(__name__)
 
@@ -483,6 +483,7 @@ def _general_fill(
     _reference_papers(conn, document_id, allowed, gate, seen, out)
     proposed = _package_papers(conn, document_id, allowed, gate, seen, out)
     _offered_schedules(conn, document_id, allowed, gate, seen, out, project_ids, proposed)
+    aim_round2.leaving_entry(conn, document_id, allowed, gate, seen, out)  # Round 2
     for n in found.not_held:
         out["not_sent"].append(
             {

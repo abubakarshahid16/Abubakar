@@ -34,6 +34,7 @@ from . import (
     aim_review_completeness,
     aim_review_gate,
     aim_review_store,
+    aim_round2_store,
     claude_auto_approve,
     job_queue,
     reasoning_provider,
@@ -223,7 +224,8 @@ def allowed_books(
     shown = review_shown.shown_ids(conn, run_id)
     if not shown:
         return frozenset()
-    return frozenset(d for d in shown if d != paper_id and d in scope)
+    earlier = aim_round2_store.earlier_ids(conn, run_id)  # Round 2: not a book
+    return frozenset(d for d in shown if d != paper_id and d in scope) - earlier
 
 
 def _store_end(
@@ -305,6 +307,7 @@ def _roles_end(run_id: str, result: dict) -> None:
 def _done(conn, job_id: str, run_id: str, result: dict) -> str:
     aim_review_store.finish_run(conn, run_id, result, _now())
     _roles_end(run_id, result)
+    aim_round2_store.keep(conn, run_id, result)  # CRS Round 2: each earlier status
     aim_review_completeness.record_after_run(run_id)
     outcome = {
         "general_review": True,
@@ -485,7 +488,7 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
     # checklist and the found count moved between runs of one paper). A local model's checklist is still never saved.
     host = getattr(model, "engine", "") == model_socket_key_mcp()
     apart = local or host
-    from .aim_review import host_model
+    from .aim_review import host_model, round2
 
     with (
         review_engine.barring() if apart else nullcontext(),
@@ -503,6 +506,7 @@ def _method(conn, job_id, run_id, paper_id, books, progress, model, local: bool)
             cancelled=lambda: _cancel_requested(conn, job_id),
             model=model,
         )
+        result.round2 = round2.after_run(conn, run_id, paper_id, model, result)
     from .aim_review import parts
 
     parts.after_run(
