@@ -40,7 +40,9 @@ LANE = "task"
 #: The features that may use this lane, each with its own way-back switch (setting name).
 TECHNICAL_QUERY = "technical_query"
 CHAT = "chat"
-_SWITCH = {TECHNICAL_QUERY: "technical_query_mcp_enabled", CHAT: "chat_mcp_enabled"}
+DOCUMENT_NAMES = "document_names"  # a short title for a contract part the code could not name (`contract_part_names_ai`)
+_SWITCH = {TECHNICAL_QUERY: "technical_query_mcp_enabled", CHAT: "chat_mcp_enabled",
+           DOCUMENT_NAMES: "contract_part_names_ai_enabled"}
 MODEL_PREFIX = "claude (through MCP)"
 POLL_SECONDS = 0.5
 #: The longest a feature's request may wait for the connected app, whatever the setting says (seconds).

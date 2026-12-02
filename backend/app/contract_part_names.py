@@ -568,8 +568,10 @@ def _shown_names(conn) -> dict[str, list[str]]:
     return out
 
 
-def propose(conn, ids=None) -> list[dict]:
-    """Current name against proposed name, with the evidence. Writes nothing (the connection may be read-only)."""
+def propose(conn, ids=None, ai=None) -> list[dict]:
+    """Current name against proposed name, with the evidence. Writes nothing (the connection may be read-only). `ai`: a callable
+    `(conn, document_id) -> {"title", "label", "pages"} | None` (`ai_asker`), asked ONLY for a weakly named part whose every code
+    source found nothing; its answer is always "for review", labelled as the AI's, never applied without the id being approved."""
     from . import document_names, merged_names
     from .aim_review import contract_package
 
@@ -593,6 +595,12 @@ def propose(conn, ids=None) -> list[dict]:
             row["status"] = "kept: set by hand"
             continue
         found = find(firsts[i], running, outer=lambda i=i: from_merged_file(conn, i, cache), deep=True)
+        if found is None and ai is not None and is_weak(current):
+            proposal = ai(conn, i)
+            if proposal:
+                found = Found(name=proposal["title"], title=proposal["title"], review=True, source=proposal["label"],
+                              evidence=[(1, f"the connected Claude app read the first {proposal['pages']} page(s) of this part")])
+                row["ai"] = True
         if found is None:
             row["reason"] = why_none(firsts[i], running)
             continue
@@ -623,6 +631,15 @@ def propose(conn, ids=None) -> list[dict]:
     return rows
 
 
+def ai_asker(root=None):
+    """The asker for `propose(ai=...)` when the AI titles are on (the way-back switch and the host lane), else None."""
+    from . import contract_part_names_ai as AI
+
+    if not AI.on():
+        return None
+    return lambda conn, document_id: AI.ask(conn, document_id, root=root)
+
+
 def _flag_duplicates(conn, rows) -> None:
     """A name already shown by another document, or proposed twice in this batch, is flagged and not renamed."""
     shown = _shown_names(conn)
@@ -640,13 +657,13 @@ def _flag_duplicates(conn, rows) -> None:
             r["status"], r["reason"] = "not renamed: another document already shows this name", None
 
 
-def apply(conn, ids, approve_review=()) -> list[dict]:
+def apply(conn, ids, approve_review=(), ai=None) -> list[dict]:
     """Rename the listed documents whose proposal says "will rename", through `document_names.rename` only. A row "for review"
     (a heading line, a mixed-case title that may carry the page's own typos) is renamed only when its id is in `approve_review`."""
     from . import document_names
 
     out = []
-    for row in propose(conn, list(ids)):
+    for row in propose(conn, list(ids), ai=ai):
         if row["status"] == FOR_REVIEW and row["id"] not in set(approve_review):
             row["reason"] = "listed for review: a person checks the proposed name, then names its id in --approve-review-ids"
         elif row["status"] in (WILL, FOR_REVIEW):
