@@ -37,6 +37,10 @@ GENERAL_NOT_ON_LOCAL = "GENERAL_NOT_ON_LOCAL"
 #: The blockers an explicit choice of Claude lifts (`decide` replaces those facts for Claude): Automatic says so.
 LIFTED_BY_CLAUDE = ("NEEDS_YES", "NOT_APPROVED", "BOOKS_NOT_APPROVED", "UNSCORED")
 CHOOSE_CLAUDE = ", choose Claude to send it"
+UNKNOWN_KIND_DRAFT = (
+    "The kind of this paper is not known, so the review cannot be scored against an answer key: treat every line as a draft, "
+    "internal copy only, and have an engineer name the kind"
+)
 GENERAL_ON_CLAUDE = "the general review reads the paper on Claude"
 
 
@@ -141,7 +145,8 @@ def decide_general(choice: str, f: Facts) -> Plan:
     from . import aim_review_gate
 
     plan = Plan(choice=choice)
-    plan.unscored = bool(f.kind) and not f.kind_scored
+    # a kind not known is not scored either: the review is a draft and the plan says so (owner's universal review: never rejected)
+    plan.unscored = not f.kind_scored
     plan.needs_yes = bool(f.is_contract and not f.contract_yes)
     off = Part(RULE_CHECK, NOT_RUN, aim_review_gate.OLD_ENGINE_OFF_WORDS)
     if choice == LOCAL:
@@ -229,6 +234,8 @@ def _unscored_note(facts) -> str:
     called "not scored" beside that score (planner 19 Nov, item 6): it says it is measured but not yet on the automatic list."""
     from . import agent_review_gate, aim_review_measured
 
+    if getattr(facts, "kind", None) is None:
+        return UNKNOWN_KIND_DRAFT
     got = aim_review_measured.for_run({"kind": getattr(facts, "kind", None)})
     if got and got.get("found") is not None:
         return (
