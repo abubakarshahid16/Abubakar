@@ -587,6 +587,13 @@ def rule_operator(rule_quote: str) -> str | None:
     return found.pop() if len(found) == 1 else None
 
 
+def side(op: str) -> str:
+    """Which way a comparator points: "<" and "<=" one side, ">" and ">=" the other; anything else itself."""
+    return {"<": "low", "<=": "low", ">": "high", ">=": "high"}.get(
+        str(op or "").strip(), str(op or "").strip()
+    )
+
+
 def paper_relation(check: str, value_quote: str, limit_quote: str) -> str | None:
     """Orient a checklist relationship using the two quoted field names.
 

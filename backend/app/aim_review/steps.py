@@ -42,6 +42,9 @@ from .verify import (
     rule_operator,
     value_in,
 )
+from .verify import (
+    side as _side,
+)
 
 log = logging.getLogger(__name__)
 
@@ -316,19 +319,6 @@ def _paper_numbers(
         "the AI chose which paper value is the limit: an AI opinion, never a code verdict"
     )
     return "AI opinion", code_cmp
-
-
-DIRECTION_NOT_SETTLED = (
-    "the direction of this comparison is not settled: the rule's words name a comparison that does not name these two paper"
-    " fields and the AI read the other way"
-)
-
-
-def _side(op: str) -> str:
-    """Which way a comparator points: "<" and "<=" are one side, ">" and ">=" the other; anything else is itself."""
-    return {"<": "low", "<=": "low", ">": "high", ">=": "high"}.get(
-        str(op or "").strip(), str(op or "").strip()
-    )
 
 
 def _paper_compare(code_cmp, page: int | None) -> bool:
@@ -769,6 +759,7 @@ def _code_note(notes: list[str], code_cmp: dict | None, said: str | None = None)
     return "; ".join([*notes, PAPER_COMPARE_PASSED] if held else notes)
 
 
+DIRECTION_NOT_SETTLED = "the direction of this comparison is not settled: the rule names a comparison of other fields and the AI read the other way"
 AI_SAID_NOT_MET = (
     "the AI said Not met; held back because the values pass in the direction given by "
 )
