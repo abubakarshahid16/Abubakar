@@ -30,6 +30,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -128,6 +129,17 @@ def _alone(items: list, i: int, j: int, height: float) -> bool:
     return True
 
 
+#: A pressure gauge's words on the page: with them, a low-numbered PG tag is a gauge; without, "PG-12" is a page marker.
+_GAUGE = re.compile(r"\bgauges?\b|\bgages?\b|\bpressure\s+indicat", re.IGNORECASE)
+_PG = re.compile(r"^PG-?(\d+)")
+
+
+def _page_marker(tag: str, gauge_words: bool) -> bool:
+    """"PG-12" below 200 on a page with no gauge words: a page marker, never a pressure gauge (review of e7294840)."""
+    m = _PG.match(tag)
+    return bool(m) and int(m.group(1)) < 200 and not gauge_words
+
+
 def read_words(words: list[tuple]) -> list[Tag]:
     """The tags among a page's words (`page.get_text("words")`: x0, y0, x1, y1, text, ...). Pure: no file, no database."""
     items = [((float(w[0]), float(w[1]), float(w[2]), float(w[3])), str(w[4]).strip(_TRIM)) for w in words]
@@ -162,7 +174,8 @@ def read_words(words: list[tuple]) -> list[Tag]:
         kind = kind_of(word)
         if kind:
             tags.append(Tag(word, kind, r, FROM_TEXT))
-    return tags
+    gauge_words = bool(_GAUGE.search(" ".join(w for _r, w in items)))
+    return [t for t in tags if not _page_marker(t.tag, gauge_words)]
 
 
 # ------------------------------------------------------------------ the store
@@ -209,6 +222,10 @@ def named_drawing(conn, document_id: str) -> bool:
     return bool(_DRAWING_NAME.search(f"{row['filename'] or ''} {row['title'] or ''}"))
 
 
+#: The pages a document's text is looked at to decide it is a drawing (said apart in the progress counts when a document is longer).
+LOOK_PAGES = 20
+
+
 def looks_like_drawing(conn, document_id: str) -> bool:
     """A PDF named a drawing, or whose pages are sparse text holding at least three different tags on one page (a drawing is
     words placed on a picture; a specification is paragraphs)."""
@@ -217,15 +234,17 @@ def looks_like_drawing(conn, document_id: str) -> bool:
     row = conn.execute("SELECT filename FROM documents WHERE id = ?", (document_id,)).fetchone()
     if row is None or not str(row["filename"] or "").lower().endswith(".pdf"):
         return False
-    for page in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no LIMIT 20", (document_id,)):
+    for page in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no LIMIT ?", (document_id, LOOK_PAGES)):
         words = str(page["text"] or "").split()
-        if 0 < len(words) <= 400 and len({w.strip(_TRIM) for w in words if kind_of(w.strip(_TRIM))}) >= 3:  # three DIFFERENT tags
+        # three DIFFERENT tags, never counting PG markers (a page number "PG-12" is no sign of a drawing)
+        if 0 < len(words) <= 400 and len({w.strip(_TRIM) for w in words if kind_of(w.strip(_TRIM)) and not _PG.match(w.strip(_TRIM))}) >= 3:
             return True
     return False
 
 
 #: The state kept for a document the idle backfill looked at and found no drawing (asked again only for a new file).
 NOT_A_DRAWING = "not a drawing: not read"
+NOT_A_DRAWING_FIRST_PAGES = "not a drawing by its first 20 pages: not read"
 
 
 def _pending(conn, limit: int = 20) -> list[str]:
@@ -239,9 +258,18 @@ def _pending(conn, limit: int = 20) -> list[str]:
             WHERE d.status IN ({marks}) AND LOWER(d.filename) LIKE '%.pdf'
               AND (r.document_id IS NULL OR r.file_sha256 != COALESCE(d.sha256, '') OR r.version != ?)
             ORDER BY d.uploaded_at, d.id LIMIT ?""",
-        (*sorted(states.ANSWERABLE_STATES), READ_VERSION, int(limit)),
+        (*sorted(states.ANSWERABLE_STATES), READ_VERSION, int(limit) + len(_BACK_OFF)),
     ).fetchall()
-    return [r[0] for r in rows]
+    now = time.monotonic()
+    return [r[0] for r in rows if _BACK_OFF.get(r[0], 0.0) <= now][: int(limit)]
+
+
+def work_waiting(conn) -> bool:
+    """A document waits for ingestion (any not-settled state): the idle backfill gives way at once."""
+    from . import states
+
+    settled = sorted(states.TERMINAL_STATES | {states.PARTIALLY_SEARCHABLE})
+    return conn.execute(f"SELECT 1 FROM documents WHERE status NOT IN ({','.join('?' * len(settled))}) LIMIT 1", settled).fetchone() is not None
 
 
 def backfill_one(conn=None) -> bool:
@@ -258,15 +286,13 @@ def backfill_one(conn=None) -> bool:
         return False
     doc = pending[0]
     if looks_like_drawing(conn, doc):
-        read_document(conn, doc)
+        read_document(conn, doc, should_stop=lambda: work_waiting(conn))  # gives way between slices when real work arrives
         return True
     row = _document(conn, doc)
+    pages = int((row["page_count"] if row and "page_count" in row.keys() else 0) or 0)
+    state = NOT_A_DRAWING_FIRST_PAGES if pages > LOOK_PAGES else NOT_A_DRAWING  # said apart: only its first pages were looked at
     with conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO drawing_tag_reads(document_id,file_sha256,version,pages_read,pages_no_text,tags,state,read_at,drawing)"
-            " VALUES (?,?,?,0,0,0,?,?,0)",
-            (doc, str(row["sha256"] or "") if row else "", READ_VERSION, NOT_A_DRAWING, datetime.now(UTC).isoformat(timespec="seconds")),
-        )
+        _state_row(conn, doc, str(row["sha256"] or "") if row else "", 0, 0, 0, state, 0)
     return True
 
 
@@ -278,6 +304,8 @@ def backfill_progress(conn) -> dict:
         "WHERE r.file_sha256 = COALESCE(d.sha256, '') AND r.version = ?", (READ_VERSION,),
     ).fetchall()  # fmt: skip
     return {"looked_at": len(rows), "drawings_read": sum(1 for r in rows if r["state"] == "read"),
+            "not_a_drawing_by_first_20_pages": sum(1 for r in rows if r["state"] == NOT_A_DRAWING_FIRST_PAGES),
+            "failed": sum(1 for r in rows if str(r["state"]).startswith("failed")),
             "tags": sum(int(r["tags"] or 0) for r in rows), "pending": len(_pending(conn, limit=1_000_000))}  # fmt: skip
 
 
@@ -298,7 +326,7 @@ def on_indexed(document_id: str) -> None:
 
 def _document(conn, document_id: str):
     return conn.execute(
-        "SELECT id, filename, sha256, stored_path, pagination FROM documents WHERE id = ?", (document_id,)
+        "SELECT id, filename, sha256, stored_path, pagination, page_count FROM documents WHERE id = ?", (document_id,)
     ).fetchone()
 
 
@@ -308,9 +336,39 @@ def read_state(conn, document_id: str) -> dict | None:
     return dict(row) if row else None
 
 
-def read_document(conn, document_id: str) -> dict:
-    """Read one document's tags from its text layer and keep them (replacing an older reading). A document that is no PDF, or whose
-    file cannot be opened, is recorded with its state, never as "no tag"."""
+#: Pages read under the PDF lock at a time; the lock is released between slices (review of e7294840: a 3,000-page file held every PDF
+#: read and new uploads for minutes).
+SLICE_PAGES = 50
+INTERRUPTED = "interrupted"
+#: Documents whose tag record could not even be written: not asked again for an hour (kept in memory; a restart asks again).
+_BACK_OFF: dict[str, float] = {}
+BACK_OFF_SECONDS = 3600.0
+
+
+def _write(conn, document_id: str, sha: str, found: list, pages_read: int, pages_no_text: int, state: str, drawing: int) -> None:
+    with conn:
+        conn.execute("DELETE FROM drawing_tags WHERE document_id = ?", (document_id,))
+        conn.executemany(
+            "INSERT INTO drawing_tags(document_id,file_sha256,page_no,tag,norm,kind,x0,y0,x1,y1,how) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            [(document_id, sha, page, t.tag, norm(t.tag), t.kind, *t.rect, t.how) for page, t in found],
+        )
+        _state_row(conn, document_id, sha, pages_read, pages_no_text, len(found), state, drawing)
+
+
+def _state_row(conn, document_id: str, sha: str, pages_read: int, pages_no_text: int, tags: int, state: str, drawing: int) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO drawing_tag_reads(document_id,file_sha256,version,pages_read,pages_no_text,tags,state,read_at,drawing)"
+        " VALUES (?,?,?,?,?,?,?,?,?)",
+        (document_id, sha, READ_VERSION, pages_read, pages_no_text, tags, state, datetime.now(UTC).isoformat(timespec="seconds"), drawing),
+    )
+
+
+def read_document(conn, document_id: str, *, should_stop=None) -> dict:
+    """Read one document's tags from its text layer and keep them (replacing an older reading), SLICE_PAGES pages at a time with the
+    PDF lock released between slices. `should_stop()` (the idle backfill: real work is waiting) is asked between slices: when it says
+    yes, nothing is kept and {"state": "interrupted"} comes back (the document is read again from its start later). A document that
+    is no PDF, or whose file cannot be opened, is recorded with its state, never as "no tag"; when even the record cannot be written,
+    a "failed" record is tried, else the document is set aside for an hour, so it never heads the queue forever."""
     from . import pdf_guard, stored_paths
 
     ensure(conn)
@@ -323,30 +381,35 @@ def read_document(conn, document_id: str) -> dict:
         state = "not a PDF drawing"
     else:
         try:
-            with pdf_guard.open_pdf(stored_paths.local(doc["stored_path"])) as pdf:
-                for index in range(pdf.page_count):
-                    words = pdf.load_page(index).get_text("words")
-                    if not words:
-                        pages_no_text += 1  # a scan, or a blank page: not read here, never "no tag"
-                        continue
-                    pages_read += 1
-                    found += [(index + 1, t) for t in read_words(words)]
+            with pdf_guard.opened(stored_paths.local(doc["stored_path"])) as pdf:
+                with pdf_guard.held():
+                    total = pdf.page_count
+                for start in range(0, total, SLICE_PAGES):
+                    if start and should_stop is not None and should_stop():
+                        return {"state": INTERRUPTED, "pages_read": pages_read}
+                    with pdf_guard.held():  # one slice under the lock, never the whole file
+                        slice_words = [(n + 1, pdf.load_page(n).get_text("words")) for n in range(start, min(total, start + SLICE_PAGES))]
+                    for page_no, words in slice_words:
+                        if not words:
+                            pages_no_text += 1  # a scan, or a blank page: not read here, never "no tag"
+                            continue
+                        pages_read += 1
+                        found += [(page_no, t) for t in read_words(words)]
         except Exception as exc:  # noqa: BLE001 - a file that cannot be opened is recorded as such, never as "no tag"
             log.info("drawing tags: a document could not be read (%s)", type(exc).__name__)
             state = "could not be opened"
-    drawing = 1 if named_drawing(conn, document_id) or looks_like_drawing(conn, document_id) else 0
-    with conn:
-        conn.execute("DELETE FROM drawing_tags WHERE document_id = ?", (document_id,))
-        conn.executemany(
-            "INSERT INTO drawing_tags(document_id,file_sha256,page_no,tag,norm,kind,x0,y0,x1,y1,how) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            [(document_id, sha, page, t.tag, norm(t.tag), t.kind, *t.rect, t.how) for page, t in found],
-        )
-        conn.execute(
-            "INSERT OR REPLACE INTO drawing_tag_reads(document_id,file_sha256,version,pages_read,pages_no_text,tags,state,read_at,"
-            "drawing) VALUES (?,?,?,?,?,?,?,?,?)",
-            (document_id, sha, READ_VERSION, pages_read, pages_no_text, len(found), state, datetime.now(UTC).isoformat(timespec="seconds"),
-             drawing),
-        )
+    try:
+        drawing = 1 if named_drawing(conn, document_id) or looks_like_drawing(conn, document_id) else 0
+        _write(conn, document_id, sha, found, pages_read, pages_no_text, state, drawing)
+    except Exception as exc:  # noqa: BLE001 - the record could not be written: a failed record, else an hour's back-off
+        log.warning("drawing tags: the reading could not be kept (%s)", type(exc).__name__)
+        try:
+            with conn:
+                _state_row(conn, document_id, sha, 0, 0, 0, f"failed: {type(exc).__name__}", 0)
+        except Exception as again:  # noqa: BLE001 - not even that: set aside in memory
+            log.warning("drawing tags: the failure could not be recorded either (%s)", type(again).__name__)
+            _BACK_OFF[document_id] = time.monotonic() + BACK_OFF_SECONDS
+        return {"state": "failed", "pages_read": pages_read, "pages_no_text": pages_no_text, "tags": 0}
     return {"state": state, "pages_read": pages_read, "pages_no_text": pages_no_text, "tags": len(found)}
 
 

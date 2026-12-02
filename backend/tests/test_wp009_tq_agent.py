@@ -560,3 +560,35 @@ def test_d1_a_tag_the_query_names_is_given_as_context_from_the_stored_drawing_ta
     assert "No document carries the number 'P-101A'; it is a tag on these drawings" in app.seen[1]["transcript"]
     with db.connect() as conn:
         assert not conn.execute("SELECT 1 FROM query_evidence WHERE query_id=? AND document_id='pid'", (item["id"],)).fetchone()
+
+
+
+@pytest.mark.parametrize("policy", ["operational", "strict"])
+def test_d2_under_a_benchmark_policy_a_tag_on_the_querys_own_answer_is_never_given(library, monkeypatch, policy):
+    """Review of e7294840: the drawing that holds the tested query's own answer gives no tag place, under either policy."""
+    item, readable = library
+    _doc("own-dwg", "INV-CFC-00042-sketch.pdf", "P&ID", role="CONTRACT_DOCUMENT", number="INV-CFC-00042")
+    _tag("own-dwg", "P-101A")
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET ref_key='INV-CFC-42', ref_type='CFC', ref_number='42' WHERE id=?", (item["id"],))
+        conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at,"
+                     "numbers) VALUES ('own-dwg','CFC','INV-CFC-42','42','approved','pages','t','x','INV-CFC-42')")  # fmt: skip
+    monkeypatch.setattr(settings, "search_holdout_policy", policy)
+    item = tq.get(item["id"], "u1", False, True)
+    run = TA.Investigation(item["id"], "Which seal for P-101A?", allowed=readable | {"own-dwg"}, attachment_documents=frozenset(),
+                           provider=None, item=item)  # fmt: skip
+    with db.connect() as conn:
+        assert run.tag_places(conn, "Which seal for P-101A?") == []
+
+
+def test_d3_a_tag_context_document_is_in_the_querys_consent_record(library):
+    item, readable = library
+    _doc("pid", "INV-PID-0100.pdf", "P&ID", number="INV-PID-0100")
+    _tag("pid", "P-101A")
+    app = App([[_finish([])], [_finish([])]])
+    run = TA.Investigation(item["id"], "1. Which seal for pump P-101A?", allowed=readable | {"pid"}, attachment_documents=frozenset(),
+                           provider=app, user_id="u1")  # fmt: skip
+    run.run([])
+    with db.connect() as conn:
+        recorded = set().union(*(set(e["document_ids"]) for e in C.entries(conn, item["id"])))
+    assert "pid" in recorded  # recorded before the first request that carried its tag place

@@ -224,7 +224,8 @@ def test_b1_the_idle_backfill_reads_held_drawings_one_at_a_time_and_records_the_
         assert D.backfill_progress(conn)["pending"] == 1
         assert D.backfill_one(conn) is True and D.read_state(conn, "spec-b")["state"] == D.NOT_A_DRAWING
         assert D.backfill_one(conn) is False  # nothing left: the spec is not looked at again
-        assert D.backfill_progress(conn) == {"looked_at": 2, "drawings_read": 1, "tags": 10, "pending": 0}
+        assert D.backfill_progress(conn) == {"looked_at": 2, "drawings_read": 1, "not_a_drawing_by_first_20_pages": 0, "failed": 0,
+                                             "tags": 10, "pending": 0}  # fmt: skip
         conn.execute("UPDATE documents SET sha256='sha-spec-new' WHERE id='spec-b'")  # a new file: looked at again
         conn.commit()
         assert D.backfill_progress(conn)["pending"] == 1
@@ -265,13 +266,16 @@ def test_b3_the_progress_route_is_for_an_administrator_and_counts_only(library):
         api.backfill_progress(AccessScope("u1", frozenset({"dwg-a"}), capabilities=frozenset()))
     assert nope.value.status_code == 403
     admin = AccessScope("u1", frozenset({"dwg-a"}), capabilities=frozenset({"admin"}))
-    assert api.backfill_progress(admin) == {"looked_at": 0, "drawings_read": 0, "tags": 0, "pending": 1}
+    assert api.backfill_progress(admin) == {"looked_at": 0, "drawings_read": 0, "not_a_drawing_by_first_20_pages": 0, "failed": 0,
+                                            "tags": 0, "pending": 1}  # fmt: skip
 
 
 def test_c1_a_pressure_gauge_tag_is_read(tmp_path):
     """Review A of c2645522: PG is the pressure-gauge code, never a page header to leave out."""
     assert D.kind_of("PG-101") == "instrument"
-    words = [(10, 10, 22, 20, "PG"), (10, 22, 28, 32, "101")]  # a PG circle over its number
+    # a PG circle over its number, on a page that names a gauge (review of e7294840: without gauge words, a PG number below 200 is
+    # a page marker)
+    words = [(10, 10, 22, 20, "PG"), (10, 22, 28, 32, "101"), (200, 300, 240, 310, "GAUGE")]
     assert [(t.tag, t.kind) for t in D.read_words(words)] == [("PG-101", "instrument")]
 
 
@@ -289,3 +293,83 @@ def test_c2_a_tag_on_a_document_that_is_no_drawing_is_said_to_be_on_its_page(lib
     run = chat_tools.run_search_documents({"query": "seal of P-101A"}, allowed_document_ids=frozenset({"spec-b"}))
     place = next(s for s in run.sources_added if s["chunk_id"].startswith(highlight.TAG_CHUNK))
     assert place["section"] == "tag on page 1" and "found on page 1 at" in place["text"]
+
+
+
+# ------------------------------------------------------------------ review of e7294840 (#2057)
+
+
+def _spec(tmp_path, doc_id: str, page_texts: list[str], page_count: int | None = None) -> None:
+    path = tmp_path / f"{doc_id}.pdf"
+    pdf = pymupdf.open()
+    for text in page_texts:
+        pdf.new_page().insert_text((72, 72), text, fontsize=8)
+    pdf.save(str(path))
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) "
+                     "VALUES (?,?,?,1,?,'ready','y',?)", (doc_id, f"{doc_id}.pdf", f"sha-{doc_id}", str(path), page_count or len(page_texts)))  # fmt: skip
+        for n, t in enumerate(page_texts, 1):
+            conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,?,?,?,0)", (doc_id, n, t, len(t)))
+
+
+def test_r1_the_read_goes_in_slices_releasing_the_lock_and_gives_way_to_real_work(library, tmp_path, monkeypatch):
+    from app import pdf_guard
+
+    _spec(tmp_path, "big-dwg", ["P-101A V-2001 E-301", "P-102A", "P-103A"])  # three pages; one page a slice here
+    monkeypatch.setattr(D, "SLICE_PAGES", 1)
+    free = []
+
+    def stop():
+        free.append(pdf_guard._lock.acquire(blocking=False))  # the lock is free between slices
+        if free[-1]:
+            pdf_guard._lock.release()
+        return len(free) >= 2  # real work arrives before the third slice
+
+    with db.connect() as conn:
+        assert D.read_document(conn, "big-dwg", should_stop=stop)["state"] == D.INTERRUPTED
+        assert all(free) and len(free) == 2 and D.read_state(conn, "big-dwg") is None  # nothing kept: read again later
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) "
+                     "VALUES ('new-upload','u.pdf','sha-u',1,'u.pdf','queued','z')")  # fmt: skip
+        assert D.work_waiting(conn) is True
+        assert D.read_document(conn, "big-dwg")["tags"] == 5  # the upload path reads the whole file, slice by slice
+
+
+def test_r2_a_record_that_cannot_be_written_never_heads_the_queue_forever(library, tmp_path, monkeypatch):
+    import sqlite3
+
+    _spec(tmp_path, "pid-x", ["P-101A V-2001 E-301"])
+    monkeypatch.setattr(D, "_write", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("invented")))
+    with db.connect() as conn:
+        assert D.read_document(conn, "pid-x")["state"] == "failed"
+        assert D.read_state(conn, "pid-x")["state"] == "failed: OperationalError"
+        assert "pid-x" not in D._pending(conn, limit=50)  # asked again only for a new file or read version
+        assert D.backfill_progress(conn)["failed"] == 1
+        monkeypatch.setattr(D, "_state_row", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("invented")))
+        conn.execute("UPDATE documents SET sha256='sha-new' WHERE id='pid-x'")
+        conn.commit()
+        D.read_document(conn, "pid-x")
+        assert "pid-x" not in D._pending(conn, limit=50)  # not even the failure recorded: set aside for an hour
+    D._BACK_OFF.clear()
+
+
+def test_r3_a_pg_page_marker_is_no_tag_and_a_pressure_gauge_is(tmp_path):
+    markers = [(10, 10, 30, 20, "PG-12"), (40, 10, 60, 20, "PG-13")]
+    assert D.read_words(markers) == []  # page markers, no gauge words on the page
+    gauge = [(10, 10, 30, 20, "PG-101"), (10, 40, 60, 50, "PRESSURE"), (62, 40, 90, 50, "GAUGE")]
+    assert [t.tag for t in D.read_words(gauge)] == ["PG-101"]
+    assert [t.tag for t in D.read_words([(10, 10, 30, 20, "PG-205")])] == ["PG-205"]  # a high number: a gauge's own number
+
+
+def test_r3_pg_markers_never_make_a_specification_look_like_a_drawing(library, tmp_path):
+    _spec(tmp_path, "spec-pg", ["Section 1 general requirements PG-10 PG-11 PG-12 for the supply"])
+    with db.connect() as conn:
+        assert D.looks_like_drawing(conn, "spec-pg") is False
+
+
+def test_r4_a_long_document_judged_by_its_first_pages_is_counted_apart(library, tmp_path):
+    _spec(tmp_path, "long-spec", ["General requirements for the supply of pumps."], page_count=25)
+    with db.connect() as conn:
+        while D.backfill_one(conn):
+            pass
+        assert D.read_state(conn, "long-spec")["state"] == D.NOT_A_DRAWING_FIRST_PAGES
+        assert D.backfill_progress(conn)["not_a_drawing_by_first_20_pages"] == 1

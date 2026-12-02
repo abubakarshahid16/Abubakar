@@ -44,6 +44,8 @@ class DocumentTagsOut(BaseModel):
 class BackfillOut(BaseModel):
     looked_at: int
     drawings_read: int
+    not_a_drawing_by_first_20_pages: int
+    failed: int
     tags: int
     pending: int
 
