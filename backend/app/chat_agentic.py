@@ -22,6 +22,9 @@ THE GATES, in code (CLAUDE.md rules 1 and 5):
     documents (`claude_app_lane.chat_documents`); the send gate (`claude_approved.refusal`) still asks the block list first.
   * nothing here logs document text: one log line names an exception's type; the answer stores ids, pages and the passages shown.
   * confidence is never claimed: the answer says what the documents say; a compliance verdict is never written here.
+  * it never makes the person wait twice: at most `CONCURRENT` investigations run at once, none starts while a review step waits for
+    the app, and when the app does not answer (time-out, not reachable) `chat.ask` writes the answer with the normal search, never
+    asking the app again for that turn (`on_fallback(words, skip_app)`); a fault reading the library falls back the same way.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ import logging
 import re
 import threading
 import time
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from . import agentic_rag
@@ -45,16 +49,24 @@ ROUNDS = 12
 #: The fewest picked papers that make a question one over several documents by itself.
 MIN_PICKED = 2
 
-#: A question that joins or compares documents (several documents by its own words).
+#: The words that name a document (or what documents hold) near a comparing word, when nothing is picked.
+_DOC = r"(?:documents?|papers?|standards?|contracts?|specs?|specifications?|datasheets?|procedures?|drawings?|clauses?|requirements?)"
+_CMP = r"(?:compar\w*|differences?|differs?|versus|vs\.?|contradict\w*|conflicts?|conflicting|inconsisten\w*|consistent with|agrees?)"
+#: A question that joins or compares DOCUMENTS (a comparing word only counts with a document word near it: "compare two numbers in
+#: Excel" or "the difference between a gate valve and a globe valve" asks nothing of the documents), asks which standards apply or
+#: what the standards are, or asks for a summary across documents. A request to LIST documents is the records' (never this).
 _SEVERAL = re.compile(
-    r"\b(?:compar\w*|differences?\b|differs?\b|versus\b|vs\.?\s|contradict\w*|conflicts?\b|conflicting\b|inconsisten\w*|consistent with\b"
-    r"|across (?:the|all|these|both)\b"
-    r"|(?:all|these|those|both|several|multiple|the two|\d+) (?:\w+ )?(?:documents|papers|standards|contracts|specifications|datasheets"
-    r"|procedures|drawings)\b"
-    r"|(?:contract|specification|spec|standard|datasheet|procedure|drawing)s?\b[^?.]{0,60}?\b(?:and|vs\.?|against|with)\b[^?.]{0,30}?"
-    r"\b(?:contract|specification|spec|standard|datasheet|procedure|drawing)s?\b)",
+    rf"\b{_CMP}\b[^?.]{{0,60}}?\b{_DOC}\b"
+    rf"|\b{_DOC}\b[^?.]{{0,60}}?\b{_CMP}\b"
+    rf"|\b{_DOC}\b[^?.]{{0,60}}?\b(?:and|vs\.?|against|with)\b[^?.]{{0,30}}?\b{_DOC}\b"
+    r"|\bwhich (?:\w+ )?(?:standards?|specifications?|contracts?) (?:appl\w*|govern\w*|cover\w*)\b"
+    r"|\b(?:what|which) (?:are|is) the (?:\w+ )?(?:standards|specifications|contracts|requirements)\b"
+    r"|\bsummar\w*\b[^?.]{0,40}?\b(?:documents|papers|standards|contracts|specifications|datasheets|procedures|drawings)\b",
     re.IGNORECASE,
 )
+#: At most this many chat investigations wait on the connected app at once (each holds a chat turn open for minutes).
+CONCURRENT = 2
+SLOTS = threading.BoundedSemaphore(CONCURRENT)
 
 _WHERE = "the documents"
 SEARCH = {
@@ -123,11 +135,21 @@ CORRECTION = (
     "answer again. Quote each source's exact words inside the quotation marks, or leave the point out. Do not call a tool."
 )
 
-#: Said when the investigation's answer is not shown because code removed every point of it.
+#: Said when the investigation's answer is not shown because every point of it was removed by the quote check.
 DROPPED_NOTICE = (
-    "The Claude app's look through the documents was not shown: code removed every point of it, because no quote "
-    "was word for word on its source."
+    "The Claude app's search through the documents is not shown, because none of its quotes could be found word for word "
+    "on the pages. This answer comes from the normal search instead."
 )
+#: Said when the investigation could not give the answer and the normal search writes it (`on_fallback`).
+TIMED_OUT = "The Claude app did not answer in time, so this answer comes from the normal search."
+NOT_REACHED = (
+    "The Claude app could not be reached, so this answer comes from the normal search."
+)
+BUSY = "The Claude app is busy with other questions now, so this answer comes from the normal search."
+REVIEW_WAITING = "The Claude app is answering a review step now, so this answer comes from the normal search."
+NOT_READ = "The documents could not be read for the Claude app's search, so this answer comes from the normal search."
+#: Said beside an answer that quotes no document (it makes no document claim, so nothing was removed from it).
+NO_QUOTE = "This answer quotes no document: the Claude app did not find it written in the documents."
 #: The rest of a chat result's fields that `schemas.AnswerResult` requires.
 _REQUIRED = {"retrieval_mode": "agentic", "reranked": False, "timings": {}}
 
@@ -335,31 +357,122 @@ def _check(
 
 
 def answer(question: str, *, allowed_document_ids: frozenset[str], selected: frozenset[str] | None = None, history: str = "",
-           key: str = "", provider=None, cancel=None, on_unverified=None) -> dict | None:  # fmt: skip
-    """The investigated answer, or None to leave the turn to the existing chat path exactly as it is (switch off, app not ready,
-    nothing readable, the app gave no answer, or code removed every point: `on_unverified(removed points)` is told)."""
+           key: str = "", provider=None, cancel=None, on_unverified=None, on_fallback=None) -> dict | None:  # fmt: skip
+    """The investigated answer, or None to leave the turn to the existing chat path (switch off, app not ready, nothing readable, the
+    app gave no answer, or every point was removed by the quote check: `on_unverified(removed points)` is told). When the app could not
+    be asked or did not answer, `on_fallback(words, skip_app)` says why; `skip_app` True: the turn must not wait on the app again."""
+    from . import claude_host
     from .config import settings
 
     if not bool(getattr(settings, "chat_agentic_enabled", True)) or (
         provider is None and not enabled()
     ):
         return None  # the way-back switch is asked on every path; the app lane when no provider is given (a test gives its own)
-    with connect() as conn:
-        readable, not_readable, left_out = scope(conn, allowed_document_ids, selected)
-    if not readable:
+    tell = on_fallback or (lambda _words, _skip: None)
+    root = (
+        getattr(provider, "root", None)
+        if provider is not None
+        else claude_host.queue_dir()
+    )
+    if root is not None and claude_host.busy_with_review(root):
+        tell(
+            REVIEW_WAITING, True
+        )  # a review step waits for the app: this turn would queue behind it
         return None
-    if provider is None:
-        from . import claude_host
+    if not SLOTS.acquire(blocking=False):
+        tell(BUSY, True)
+        return None
+    try:
+        return _investigate(
+            question,
+            allowed_document_ids,
+            selected,
+            history,
+            key,
+            provider,
+            cancel,
+            on_unverified,
+            tell,
+        )
+    finally:
+        SLOTS.release()
 
-        provider = claude_host.HostProvider(claude_host.CHAT, step=STEP)
-    if cancel is None:
-        from . import chat_stream
 
-        turn = chat_stream.current()
-        cancel = turn.cancel if turn is not None else None
-    started = time.time()
-    run = ChatInvestigation(key or f"chat-{started}", question, readable=readable, selected=selected, history=history,
-                            provider=provider)  # fmt: skip
+@dataclass
+class Turn:
+    """What a chat turn takes from the investigation: its answer (None: the existing path answers), the notices to show beside
+    whatever answers, and whether the turn must not wait on the app again (it did not answer, or is busy)."""
+
+    result: dict | None = None
+    notices: list[str] = field(default_factory=list)
+    skip_app: bool = False
+
+
+def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: frozenset[str], retrieval_allowed: frozenset[str],
+             history, key: str) -> Turn:  # fmt: skip
+    """`chat.ask`'s one call (Claude chosen, a document question): the switch and the app lane, a question that needs several
+    documents, and never a comparison of two standards the question NAMES (that one keeps its own code-checked path,
+    `chat_comparison`). `history` is called only when the loop runs."""
+    turn = Turn()
+    if not enabled() or not wants(question, len(selected)):
+        return turn
+    if _names_standards(question, retrieval_allowed):
+        return turn
+
+    def fallback(words: str, skip_app: bool) -> None:
+        turn.notices.append(words)
+        turn.skip_app = turn.skip_app or skip_app
+
+    turn.result = answer(question, allowed_document_ids=allowed_document_ids, selected=selected or None, history=history(), key=key,
+                         on_unverified=lambda _dropped: turn.notices.append(DROPPED_NOTICE), on_fallback=fallback)  # fmt: skip
+    return turn
+
+
+def _names_standards(question: str, retrieval_allowed: frozenset[str]) -> bool:
+    """The question names two or more held standards by name (`chat_comparison.resolve_sides`)."""
+    from . import chat_comparison
+    from . import understanding as understanding_mod
+
+    sides, _missing = chat_comparison.resolve_sides(
+        question, understanding_mod.document_names(retrieval_allowed)
+    )
+    return len(sides) >= 2
+
+
+def _investigate(
+    question,
+    allowed_document_ids,
+    selected,
+    history,
+    key,
+    provider,
+    cancel,
+    on_unverified,
+    tell,
+) -> dict | None:
+    from . import claude_host
+
+    try:
+        with connect() as conn:
+            readable, not_readable, left_out = scope(
+                conn, allowed_document_ids, selected
+            )
+        if not readable:
+            return None
+        if provider is None:
+            provider = claude_host.HostProvider(claude_host.CHAT, step=STEP)
+        if cancel is None:
+            from . import chat_stream
+
+            turn = chat_stream.current()
+            cancel = turn.cancel if turn is not None else None
+        started = time.time()
+        run = ChatInvestigation(key or f"chat-{started}", question, readable=readable, selected=selected, history=history,
+                                provider=provider)  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - a fault reading the library never becomes a chat error: the normal search answers
+        log.info("chat investigation: not started (%s)", type(exc).__name__)
+        tell(NOT_READ, False)
+        return None
     result = run.run([], cancel)
     if run.cancel.is_set() or result.stopped == "the person stopped it":
         return {**_REQUIRED, "answer_type": "cancelled", "answer": None, "reason": "stopped by the reader", "cancelled": True,
@@ -372,28 +485,41 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], selected: fro
             result.stopped,
             result.requests,
         )
+        if result.stopped.startswith(
+            "the Claude app"
+        ):  # timed out or not reachable: never waited on again this turn
+            tell(TIMED_OUT if "in time" in result.stopped else NOT_REACHED, True)
         return None
     passages = run.shown_passages()
     checked = _check(text, passages, question)
     corrected = False
-    if checked[3]:  # code removed a point: ONE correction, then the same check again
+    if checked[
+        3
+    ]:  # the quote check removed a point: ONE correction, then the same check again
         again = run.correct(text, checked[4])
         if again:
             second = _check(again, passages, question)
             if second[1].get("verified", 0) >= checked[1].get("verified", 0):
                 checked, corrected = second, True
     clean, verification, claims, removed, dropped = checked
-    if not clean.strip() or not claims:
-        if on_unverified is not None:
+    if not clean.strip() or (not claims and removed):
+        if (
+            removed and on_unverified is not None
+        ):  # said only when points WERE removed (never for an answer with nothing to check)
             on_unverified(dropped)
         return None
     notices = [_used_line(run, result, corrected)]
+    if not claims:  # an honest answer with no document claim ("the documents do not say X"): shown as it is, said so
+        notices.append(NO_QUOTE)
     if not_readable:
         notices.append(
             f"{not_readable} picked document(s) you may not read were left out (not named)."
         )
-    if left_out or run.outside:
-        notices.append(f"{left_out + len(run.outside)} document(s) were not read: blocked for the Claude app, not filed into the "
+    not_read = (left_out if selected else 0) + len(
+        run.outside
+    )  # never the whole library's blocked count on every turn
+    if not_read:
+        notices.append(f"{not_read} document(s) were not read: blocked for the Claude app, not filed into the "
                        "library, or outside what you may read (not named).")  # fmt: skip
     if result.unanswered():
         notices.append(
@@ -407,7 +533,8 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], selected: fro
         "seconds": round(time.time() - started, 3), "candidates_considered": len(passages), "truncated": False,
         "rejected_citations": [], "notices": notices,
     }  # fmt: skip
-    context_ids = sorted({c["document_id"] for c in run.context})
+    # every document whose text or title the app was given, beyond the cited ones: a revoked grant withholds the stored answer
+    context_ids = sorted({c["document_id"] for c in run.context} | set(run.named))
     if context_ids:
         out["context_document_ids"] = context_ids
     return out

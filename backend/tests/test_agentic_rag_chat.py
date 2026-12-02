@@ -435,3 +435,257 @@ def test_c6_through_the_chat_turn_the_answer_is_stored_and_a_revoked_grant_withh
     assert "Plan 53B" not in (
         withheld.get("text") or ""
     )  # a revoked grant withholds it
+
+
+# ------------------------------------------------------------------ review of 23873bb0 (A and B): each fix tested first
+
+PICKED = frozenset({"ctr", "std"})
+HONEST = "The documents read do not say which barrier fluid suits the seal flush."
+
+
+class Down(App):
+    """The app that never answers: a time-out, or not reachable."""
+
+    def __init__(self, words):
+        super().__init__([])
+        self.words = words
+
+    def reason(self, packet, cancel=None):
+        self.seen.append({"step": packet.step})
+        raise claude_host.HostRefused(self.words)
+
+
+def fallbacks():
+    told = []
+    return told, lambda words, skip: told.append((words, skip))
+
+
+@pytest.fixture
+def app_lane(monkeypatch):
+    """Chat's app lane on and the app connected; the normal search stubbed (no local model); what it was asked with recorded."""
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (True, None))
+    asked = []
+
+    def normal(conversation_id, resolved, understood, **kw):
+        asked.append(kw["model"])
+        return {"retrieval_mode": "hybrid", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "generated",
+                "answer": "an answer from the normal search", "reason": None, "passages": [], "provider": "ollama"}, resolved  # fmt: skip
+
+    monkeypatch.setattr(chat, "_document_answer", normal)
+    return asked
+
+
+def test_b1_an_honest_answer_with_no_quote_is_shown_and_the_removed_notice_only_follows_removed_points(
+    app_lane, monkeypatch
+):
+    told = []
+    shown = ask(App(two_document_rounds(HONEST)), on_unverified=told.append)
+    assert (
+        shown["answer"] == HONEST
+        and shown["claims"] == []
+        and shown["claims_removed"] == 0
+    )
+    assert (
+        chat_agentic.NO_QUOTE in shown["notices"] and told == []
+    )  # nothing was removed, so nothing is said to be
+    # an answer that is only an empty promise leaves nothing to show; still nothing was removed, so the notice is not said
+    assert (
+        ask(
+            App(two_document_rounds("Let me check the pages.")),
+            on_unverified=told.append,
+        )
+        is None
+        and told == []
+    )
+    for text, expected in ((HONEST, []), (INVENTED, [chat_agentic.DROPPED_NOTICE])):
+        app = App(two_document_rounds(text), corrected=text)
+        monkeypatch.setattr(claude_host, "HostProvider", lambda *a, _app=app, **k: _app)
+        turn = chat_agentic.for_turn("what do the contract and the standard say about the barrier fluid?", allowed_document_ids=ALL,
+                                     selected=frozenset(), retrieval_allowed=ALL, history=lambda: "", key="k")  # fmt: skip
+        assert turn.notices == expected and (turn.result is None) == bool(expected)
+    assert (
+        "code" not in chat_agentic.DROPPED_NOTICE
+        and "normal search" in chat_agentic.DROPPED_NOTICE
+    )
+
+
+def test_a1_the_local_model_never_reaches_the_loop(lane, monkeypatch):
+    monkeypatch.setattr(chat, "_document_answer", lambda cid, resolved, understood, **kw: ({
+        "retrieval_mode": "hybrid", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "generated",
+        "answer": "a local answer", "reason": None, "passages": [], "provider": "ollama"}, resolved))  # fmt: skip
+    chat.ask(chat.create_conversation()["id"], "what do they say about the barrier fluid?", allowed_document_ids=ALL,
+             document_ids=frozenset({"ctr", "std"}), model="local")  # fmt: skip
+    assert (
+        lane["agentic"] == 0
+    )  # the lane is on and the switch is on: Local still never reaches it
+
+
+def test_a2_a_checksum_in_the_block_file_and_an_unfiled_query_attachment_are_left_out(
+    monkeypatch,
+):
+    from app import technical_queries
+
+    with db.connect() as conn:
+        sha = conn.execute("SELECT sha256 FROM documents WHERE id = 'std'").fetchone()[
+            0
+        ]
+    claude_approved.block_file_path().write_text(
+        json.dumps({"blocked_sha256": [sha]}), encoding="utf-8"
+    )
+    with db.connect() as conn:
+        assert chat_agentic.scope(conn, ALL, frozenset({"ctr", "std"})) == (
+            frozenset({"ctr"}),
+            0,
+            1,
+        )
+    claude_approved.block_file_path().write_text(json.dumps({}), encoding="utf-8")
+    monkeypatch.setattr(
+        technical_queries, "unfiled_attachment_ids", lambda conn: frozenset({"ctr"})
+    )
+    with db.connect() as conn:
+        assert chat_agentic.scope(conn, ALL, frozenset({"ctr", "std"})) == (
+            frozenset({"std"}),
+            0,
+            1,
+        )
+
+
+def test_a3_a_document_only_named_by_an_open_listing_is_kept_with_the_answer():
+    first = GOOD.split(" The company")[0]
+    app = App([
+        [("search_library", {"query": "hazardous service", "document_ids": ["ctr"]})],
+        [("open_document", {"number": "INV-STD-200", "looking_for": "zzzz"})],
+        [finish(first)], [finish(first)],
+    ])  # fmt: skip
+    result = ask(app)
+    assert {p["document_id"] for p in result["passages"]} == {"ctr"}
+    assert (
+        "std" in result["context_document_ids"]
+    )  # its title went to the app: a revoked grant withholds the stored answer
+
+
+def test_a4_the_not_read_line_only_when_picked_or_asked_for():
+    claude_approved.block_file_path().write_text(
+        json.dumps({"blocked_names": ["INV-BLOCKED-300"]}), encoding="utf-8"
+    )
+    whole = ask(App(two_document_rounds()))
+    assert not any(
+        "were not read" in n for n in whole["notices"]
+    )  # the library's blocked files are not news on every turn
+    picked = ask(App(two_document_rounds()), selected=frozenset({"ctr", "std", "blk"}))
+    assert any(n.startswith("1 document(s) were not read") for n in picked["notices"])
+
+
+@pytest.mark.parametrize("words,said", [
+    ("claude_mcp: the connected Claude app did not answer in time", chat_agentic.TIMED_OUT),
+    ("claude_mcp: the Claude app is not connected to this computer", chat_agentic.NOT_REACHED),
+])  # fmt: skip
+def test_b6_a_time_out_or_a_lost_app_falls_back_at_once_and_never_waits_again(
+    words, said
+):
+    told, tell = fallbacks()
+    app = Down(words)
+    assert ask(app, on_fallback=tell) is None
+    assert told == [(said, True)] and len(app.seen) == 1
+
+
+def test_a5_through_the_chat_turn_the_app_is_not_asked_again_and_the_normal_search_answers(
+    app_lane, monkeypatch
+):
+    app = Down("claude_mcp: the connected Claude app did not answer in time")
+    monkeypatch.setattr(claude_host, "HostProvider", lambda *a, **k: app)
+    result = chat.ask(chat.create_conversation()["id"], "what do they say about the barrier fluid?", allowed_document_ids=ALL,
+                      document_ids=frozenset({"ctr", "std"}), model="claude")  # fmt: skip
+    assert (
+        len(app.seen) == 1
+    )  # the Claude-first path did not wait on the app a second time
+    assert (
+        app_lane == ["local"] and result["answer"] == "an answer from the normal search"
+    )
+    assert chat_agentic.TIMED_OUT in result["notices"]
+
+
+def test_b6_stop_ends_the_investigation_and_says_so():
+    import threading
+
+    stop = threading.Event()
+
+    class Stopping(App):
+        def reason(self, packet, cancel=None):
+            response = super().reason(packet, cancel)
+            stop.set()  # the person presses Stop while the first answer comes back
+            return response
+
+    app = Stopping(two_document_rounds())
+    result = ask(app, cancel=stop)
+    assert (
+        result["answer_type"] == "cancelled"
+        and result["answer"] is None
+        and len(app.seen) == 1
+    )
+
+
+def test_b2_only_questions_about_several_documents_start_the_loop():
+    for question in ("How do I compare two numbers in Excel?", "difference between a gate valve and a globe valve",
+                     "list all documents about pumps"):  # fmt: skip
+        assert not chat_agentic.wants(question, 0), question
+    for question in ("Which standard applies to the pump and what does it require?", "What are the standards for piping and valves",
+                     "compare the requirements of the contract and the standard"):  # fmt: skip
+        assert chat_agentic.wants(question, 0), question
+
+
+def test_b3_two_named_standards_keep_their_own_comparison(lane, monkeypatch):
+    from app import chat_comparison
+
+    monkeypatch.setattr(
+        chat_comparison, "resolve_sides", lambda question, names: (["one", "two"], [])
+    )
+    turn = chat_agentic.for_turn("compare INV-STD-200 and INV-STD-300", allowed_document_ids=ALL, selected=PICKED,
+                                 retrieval_allowed=ALL, history=lambda: "", key="k")  # fmt: skip
+    assert turn.result is None and lane["agentic"] == 0
+    monkeypatch.setattr(
+        chat_comparison, "resolve_sides", lambda question, names: (["one"], [])
+    )
+    chat_agentic.for_turn("compare INV-STD-200 and the contract", allowed_document_ids=ALL, selected=PICKED,
+                          retrieval_allowed=ALL, history=lambda: "", key="k")  # fmt: skip
+    assert lane["agentic"] == 1
+
+
+def test_b5_at_most_two_at_once_and_never_while_a_review_step_waits(monkeypatch):
+    told, tell = fallbacks()
+    taken = [
+        chat_agentic.SLOTS.acquire(blocking=False)
+        for _ in range(chat_agentic.CONCURRENT)
+    ]
+    try:
+        app = App(two_document_rounds())
+        assert all(taken) and ask(app, on_fallback=tell) is None and app.seen == []
+    finally:
+        for _ in taken:
+            chat_agentic.SLOTS.release()
+    assert told == [(chat_agentic.BUSY, True)]
+    told.clear()
+    app = App(two_document_rounds())
+    app.root = "a queue"
+    monkeypatch.setattr(claude_host, "busy_with_review", lambda root: True)
+    assert ask(app, on_fallback=tell) is None and app.seen == []
+    assert told == [(chat_agentic.REVIEW_WAITING, True)]
+    monkeypatch.setattr(claude_host, "busy_with_review", lambda root: False)
+    assert (
+        ask(App(two_document_rounds()))["answer_type"] == "generated"
+    )  # the slots are free again
+
+
+def test_b7_a_fault_reading_the_library_falls_back_with_a_notice(monkeypatch):
+    import sqlite3
+
+    def broken(*a, **k):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(chat_agentic, "scope", broken)
+    told, tell = fallbacks()
+    app = App(two_document_rounds())
+    assert ask(app, on_fallback=tell) is None and app.seen == []
+    assert told == [(chat_agentic.NOT_READ, False)]

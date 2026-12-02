@@ -957,24 +957,23 @@ def ask(
     # AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): Claude chosen, the Claude app connected and a question that needs
     # several documents: the shared loop of the technical queries investigates it (`chat_agentic`), only through the app, only in
     # the caller's grants (the picked documents when picked), every quote checked by code. None: everything below, as before.
-    agentic_dropped: list[list[dict]] = []
+    agentic = chat_agentic.Turn()
     if (
         collection_result is None
         and inventory_result is None
         and explain_of is None
         and model == chat_model.CLAUDE
         and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
-        and chat_agentic.enabled()
-        and chat_agentic.wants(original, len(claude_document_selection))
     ):
-        collection_result = chat_agentic.answer(
+        agentic = chat_agentic.for_turn(
             original,
             allowed_document_ids=allowed_document_ids,
-            selected=claude_document_selection or None,
-            history=memory(always=True),
+            selected=claude_document_selection,
+            retrieval_allowed=retrieval_allowed,
+            history=lambda: memory(always=True),
             key=user_message["id"],
-            on_unverified=agentic_dropped.append,
         )
+        collection_result = agentic.result
         route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind
 
     # OWNER ORDER 2026-09-27 (Claude-first chat): when Model=Claude and Claude
@@ -1028,6 +1027,9 @@ def ask(
         # A question about the library's RECORDS (which papers, their latest review) goes to Claude with the database tools
         # when their switch is on (`chat_db_tools.asks_the_records`): its document tools still read nothing unselected.
         claude_preference = chat_model.LOCAL
+    # the app did not answer (or is busy): this turn never waits on it again
+    if agentic.skip_app:
+        document_model = claude_preference = chat_model.LOCAL
     if (collection_result is None and inventory_result is None and explain_of is None
             and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
             and chat_comparison.is_comparison_question(resolved)):
@@ -1192,11 +1194,9 @@ def ask(
         result["removed_points"] = claude_unverified[0]
     if family_notice:
         result["notices"] = [*(result.get("notices") or []), family_notice]
-    if agentic_dropped:  # the investigation's answer is not shown: no point of it quoted its source word for word
-        result["notices"] = [
-            *(result.get("notices") or []),
-            chat_agentic.DROPPED_NOTICE,
-        ]
+    # why the investigation's answer is not the one shown (plain words, counts only)
+    if agentic.notices:
+        result["notices"] = [*(result.get("notices") or []), *agentic.notices]
     over = chat_documents_compare.over_limit_notice(original, len(document_ids or ()))
     for extra in (no_comparison, over):
         if extra:
