@@ -28,11 +28,15 @@ def main(argv=None) -> int:
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")
     ap.add_argument("--ids", nargs="+", default=None, help="document ids (default for --dry-run: every split part and contract)")
+    ap.add_argument("--approve-review-ids", nargs="+", default=[],
+                    help="ids of rows the dry-run marked \"for review\" that you checked and accept (a normal --ids run never applies them)")
     ap.add_argument("--live", action="store_true", help="write a live database, after a verified backup and restore drill")
     ap.add_argument("--backup-dir", type=Path, default=None)
     args = ap.parse_args(argv)
     if args.apply and not args.ids:
         raise SystemExit("--apply needs --ids (apply only what the dry-run listed and you checked)")
+    if set(args.approve_review_ids) - set(args.ids or []):
+        raise SystemExit("--approve-review-ids must also be listed in --ids")
     target = args.db.resolve()
 
     from app import contract_part_names
@@ -53,7 +57,7 @@ def main(argv=None) -> int:
         db.reset_connection()
         db.init_db()  # additive: a copy made before a table existed still opens (apply only, after the guard)
         conn = db.connect()
-        rows = contract_part_names.apply(conn, args.ids)
+        rows = contract_part_names.apply(conn, args.ids, args.approve_review_ids)
     else:
         # the dry-run opens the file READ-ONLY: no schema step, no WAL write, nothing the guard would have to clear
         import sqlite3

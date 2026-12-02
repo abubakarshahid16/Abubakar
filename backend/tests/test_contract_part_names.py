@@ -86,8 +86,8 @@ def lib(tmp_path, monkeypatch):
     db.init_db()
     c = connect()
     pages = {
-        "d1": ("Part 1 - merged pages 1-9.pdf", "SCHEDULE B\nScope of Supply\nbody"),
-        "d2": ("Part 2 - merged pages 10-19.pdf", "ATTACHMENT 2 TO SCHEDULE B\nTest Plan Form\nbody"),
+        "d1": ("Part 1 - merged pages 1-9.pdf", "SCHEDULE B\nSCOPE OF SUPPLY\nbody"),
+        "d2": ("Part 2 - merged pages 10-19.pdf", "ATTACHMENT 2 TO SCHEDULE B\nTEST PLAN FORM\nbody"),
         "d3": ("Part 3 - merged pages 20-29.pdf", "SCHEDULE C\nSafety Terms\nbody"),
         "d4": ("Part 4 - merged pages 30-39.pdf", "plain prose with no heading at all"),
     }
@@ -176,7 +176,7 @@ def _one(c, doc, filename, text, display=None):
 
 
 def test_the_old_schedule_letter_is_carried_over(lib):
-    _one(lib, "e1", "SCHEDULE N.pdf", "ATTACHMENT III\nWidget Mounting Notes\nbody")
+    _one(lib, "e1", "SCHEDULE N.pdf", "ATTACHMENT III\nWIDGET MOUNTING NOTES\nbody")
     row = N.propose(lib, ["e1"])[0]
     assert row["status"] == "will rename" and row["proposed"] == "Schedule N, Attachment III - Widget Mounting Notes"
 
@@ -337,7 +337,8 @@ def test_a_heading_line_is_for_review_and_applied_only_by_id(lib):
     _one(lib, "v1", "Part 7 - merged pages 7-9.pdf", "Pressure Vessel Fabrication Procedure\nbody text")
     row = N.propose(lib, ["v1"])[0]
     assert row["status"] == N.FOR_REVIEW and row["proposed"] == "Pressure Vessel Fabrication Procedure"
-    assert N.apply(lib, ["v1"])[0]["status"] == "renamed"
+    assert N.apply(lib, ["v1"])[0]["status"] == N.FOR_REVIEW  # a normal run never applies it
+    assert N.apply(lib, ["v1"], approve_review=["v1"])[0]["status"] == "renamed"
 
 
 def test_another_document_already_shows_the_name_in_propose_and_at_apply_time(lib, monkeypatch):
@@ -346,7 +347,7 @@ def test_another_document_already_shows_the_name_in_propose_and_at_apply_time(li
     assert N.propose(lib, ["t1"])[0]["status"] == "not renamed: another document already shows this name"
     # the apply-time re-check holds even when the proposal step let it through
     monkeypatch.setattr(N, "_flag_duplicates", lambda conn, rows: None)
-    assert N.apply(lib, ["t1"])[0]["status"] == "not renamed: another document already shows this name"
+    assert N.apply(lib, ["t1"], approve_review=["t1"])[0]["status"] == "not renamed: another document already shows this name"
     assert lib.execute("SELECT COUNT(*) FROM document_name_history").fetchone()[0] == 0
 
 
@@ -368,3 +369,55 @@ def test_the_merged_file_is_found_by_its_relative_stored_path(lib, tmp_path):
         lib.execute("INSERT INTO merged_pdf_parts (parent_id,part_no,first_page,last_page,method,title,child_id)"
                     " VALUES ('m0',2,2,3,'outline','x','m1')")
     assert N.propose(lib, ["m1"])[0]["proposed"] == "Schedule T - Test Rules"
+
+
+# ------------------------------------------------------------ round 4
+
+def test_every_attachment_type_label_of_the_old_name_is_kept(lib):
+    old = N._facts("SCHEDULE G - Attachment III Exhibit I.pdf")
+    assert old["attachments"] == [("attachment", "III"), ("exhibit", "I")]
+    _one(lib, "x1", "SCHEDULE G - Attachment III Exhibit I.pdf", "SCHEDULE G\nSUPPLY TERMS\nbody")
+    row = N.propose(lib, ["x1"])[0]
+    assert row["proposed"] == "Schedule G, Attachment III, Exhibit I - Supply Terms"
+    _one(lib, "x2", "SCHEDULE G - Attachment III Exhibit I.pdf", "SCHEDULE G - ATTACHMENT IV\nSUPPLY TERMS\nbody")
+    assert N.propose(lib, ["x2"])[0]["status"].startswith("kept: the new name would lose")
+
+
+def test_the_title_is_found_past_a_repeated_label_and_a_revision_line():
+    f = N.find(["SCHEDULE “H” - Attachment III\nATTACHMENT III\nRev 04\nSAFETY PLAN\nbody"])
+    assert f.name == "Schedule H, Attachment III - Safety Plan - Rev 04"
+    assert N.find(["SCHEDULE H\nATTACHMENT III\n12 March 2026\nSAFETY PLAN\nbody"]).title == "Safety Plan"
+
+
+def test_a_mixed_case_title_is_for_review_and_an_all_caps_one_is_not(lib):
+    _one(lib, "m1", "Part 1 - merged pages 1-3.pdf", "SCHEDULE M\nSite Rules\nbody")
+    assert N.propose(lib, ["m1"])[0]["status"] == N.FOR_REVIEW
+    _one(lib, "m2", "Part 2 - merged pages 4-6.pdf", "SCHEDULE P\nSITE RULES\nbody")
+    assert N.propose(lib, ["m2"])[0]["status"] == N.WILL
+    assert N.apply(lib, ["m1", "m2"])[0]["status"] == N.FOR_REVIEW
+    assert lib.execute("SELECT display_name FROM documents WHERE id = 'm1'").fetchone()[0] is None
+
+
+def test_a_generic_form_heading_is_never_a_title(lib):
+    assert N.find(["SCHEDULE R\nOption Description\nbody"]).title is None
+    _one(lib, "g1", "Part 3 - merged pages 7-9.pdf", "Option Description\nbody text")
+    assert N.propose(lib, ["g1"])[0]["status"] == "no reliable name found"
+
+
+def test_the_script_applies_a_review_row_only_with_its_own_flag(lib, tmp_path):
+    import importlib.util
+    from pathlib import Path
+
+    _one(lib, "s1", "Part 1 - merged pages 1-3.pdf", "SCHEDULE M\nSite Rules\nbody")
+    db.reset_connection()
+    spec = importlib.util.spec_from_file_location("cpn2", Path(__file__).resolve().parents[2] / "scripts" / "contract_part_names.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    base = ["--db", str(tmp_path / "t.sqlite"), "--apply", "--ids", "s1"]
+    assert mod.main(base) == 0
+    db.reset_connection()
+    assert connect().execute("SELECT display_name FROM documents WHERE id = 's1'").fetchone()[0] is None
+    db.reset_connection()
+    assert mod.main([*base, "--approve-review-ids", "s1"]) == 0
+    db.reset_connection()
+    assert connect().execute("SELECT display_name FROM documents WHERE id = 's1'").fetchone()[0] == "Schedule M - Site Rules"

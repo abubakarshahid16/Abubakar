@@ -28,7 +28,7 @@ import sqlite3
 from dataclasses import dataclass, field
 
 WILL = "will rename"
-FOR_REVIEW = "for review: a heading line, check it"
+FOR_REVIEW = "for review: check the proposed name"
 FINDER = "name-finder"  # `document_name_history.renamed_by` of a rename made here
 TOP_LINES = 10
 DEEP_PAGES = 5
@@ -60,6 +60,7 @@ class Found:
     revision: str | None = None
     evidence: list[tuple[int, str]] = field(default_factory=list)
     source: str = "printed label"
+    review: bool = False  # a mixed-case printed title may carry the page's own typos: a person checks it
 
 
 def _one_apart(a: str, b: str) -> bool:
@@ -156,6 +157,18 @@ def _tablish(line: str) -> bool:
     return bool(words) and sum(w in _TABLE_WORDS for w in words) >= max(2, -(-len(words) * 3 // 5))
 
 
+#: Words of a form or a column heading ("Option Description"): a line made only of them names no document.
+_GENERIC = frozenset({"option", "options", "description", "item", "items", "no", "number", "qty", "quantity", "unit", "units", "remarks",
+                      "remark", "comments", "comment", "details", "detail", "type", "name", "value", "values", "date", "sr", "sl",
+                      "serial", "ref", "reference", "page", "sheet", "table", "form", "tag", "status", "yes", "na", "sno", "particulars",
+                      "sl.", "and", "of", "the", "for", "to", "or", "by", "in", "on", "a", "an"})
+
+
+def _generic(text: str) -> bool:
+    words = [w.lower() for w in re.findall(r"[A-Za-z]+", text)]
+    return bool(words) and all(w in _GENERIC for w in words)
+
+
 def _title_ok(line: str) -> bool:
     from . import classification, merged_detect, pdf_headings
     from .merged_names import _NOT_TITLE, _STAMP
@@ -164,7 +177,8 @@ def _title_ok(line: str) -> bool:
         return False
     if classification._revision_hits(1, line) or _STAMP.match(line) or _NOT_TITLE.search(line) or _REV.match(line):
         return False
-    return len(line.split()) >= 2 and pdf_headings._reads_as_title(line) and not _split_label(line) and not _tablish(line)
+    return (len(line.split()) >= 2 and pdf_headings._reads_as_title(line) and not _split_label(line) and not _tablish(line)
+            and not _generic(line))
 
 
 #: Words that make a line a TITLE of a document. A heading that is only a company or project name has none of them.
@@ -226,12 +240,12 @@ def _printed_label(items, running):
             schedule, attachment, tail = got
             evidence = [(page_no, line)]
             title = None
-            if tail and _is_plain(tail) and not _label_word(tail.split()[0]) and not re.match(r"(?:to|of|in)\b", tail, re.I):
-                title = _title_case(tail)
+            if tail and _is_plain(tail) and not _generic(tail) and not _label_word(tail.split()[0]) and not re.match(r"(?:to|of|in)\b", tail, re.I):
+                title = tail
             elif not tail:
-                for nxt in lines[i + 1:i + 3]:
+                for nxt in lines[i + 1:i + 6]:  # past a repeated label, a revision line or a date
                     if _title_ok(nxt):
-                        title = _title_case(nxt)
+                        title = nxt
                         evidence.append((page_no, nxt))
                         break
             return _compose(schedule, attachment, title, "\n".join(lines), page_no, evidence)
@@ -247,7 +261,7 @@ def _number_and_title(first_no, first_lines):
         return None  # a labelled title block is read as one (source c)
     titles = [ln for ln in first_lines if _title_ok(ln) and _has_title_words(ln)]
     if classification._document_number_hits(1, top) and titles:
-        return _compose(None, None, _title_case(titles[0]), top, first_no, [(first_no, titles[0])], "document number and title")
+        return _compose(None, None, titles[0], top, first_no, [(first_no, titles[0])], "document number and title")
     return None
 
 
@@ -265,7 +279,7 @@ def _heading_line(items, running):
             if got:
                 return _printed_label([(page_no, text)], running)
             if _title_ok(line) and _has_title_words(line) and len(re.findall(r"[A-Za-z]{3,}", line)) >= 2:
-                return _compose(None, None, _title_case(line), "", page_no, [(page_no, line)], f"heading line on page {page_no}")
+                return _compose(None, None, line, "", page_no, [(page_no, line)], f"heading line on page {page_no}")
     return None
 
 
@@ -275,8 +289,8 @@ def _title_block(items, running):
         lines = _lines(text, running, limit=40)
         for line in lines:
             m = _FIELD_TITLE.match(line)
-            if m and len(m.group("v")) > 2 and not _tablish(m.group("v")):
-                return _compose(None, None, _title_case(m.group("v")), "\n".join(lines), page_no, [(page_no, line)],
+            if m and len(m.group("v")) > 2 and not _tablish(m.group("v")) and not _generic(m.group("v")):
+                return _compose(None, None, m.group("v"), "\n".join(lines), page_no, [(page_no, line)],
                                 f"title block on page {page_no}")
     return None
 
@@ -312,7 +326,8 @@ def _compose(schedule, attachment, title, top: str, page_no: int, evidence, sour
         evidence.append((page_no, rev_lines[0]))
     head = ", ".join(x for x in (schedule, attachment) if x)
     tail = f" - Rev {revision}" if revision else ""
-    clean_title = _clean(title) if title else None
+    review = bool(title) and title != title.upper()
+    clean_title = _clean(_title_case(title)) if title else None
     middle = clean_title
     if number and not head:
         middle = f"{middle} - {number}" if middle else number
@@ -321,7 +336,7 @@ def _compose(schedule, attachment, title, top: str, page_no: int, evidence, sour
         middle = middle[:max(budget, 0)].rsplit(" ", 1)[0].strip(" .-") if budget > 0 else ""
     name = " - ".join(b for b in (head, middle) if b) + tail
     return Found(name=name, schedule=schedule, attachment=attachment, title=clean_title, number=number,
-                 revision=revision, evidence=evidence, source=source)
+                 revision=revision, evidence=evidence, source=source, review=review)
 
 
 # ---------------------------------------------------------------- (a) the merged file's own bookmarks and contents
@@ -389,7 +404,7 @@ def _from_titles(titles: list[str], page: int, what: str) -> Found | None:
         return found
     for t in titles:
         if (_title_ok(t) or (len(t.split()) >= 2 and not _tablish(t))) and _has_title_words(t):
-            return _compose(None, None, _title_case(t), "", page, [(page, f"{what} of the merged file: {t}")],
+            return _compose(None, None, t, "", page, [(page, f"{what} of the merged file: {t}")],
                             f"{what} of the merged file")
     return None
 
@@ -440,9 +455,12 @@ def _facts(name: str) -> dict:
     m = re.search(r"\b(?:schedule|sched|sch)\.?[\s_-]+([A-Za-z]{1,2}|\d{1,3})\b", s, re.I)
     if m:
         out["schedule"] = m.group(1).upper()
-    m = re.search(r"\b(attachment|appendix|annexure|annex|exhibit)[\s_-]+(\d{1,3}|[IVXivx]{1,5}|[A-Za-z])\b", s, re.I)
-    if m:
-        out["attachment"] = (m.group(1).lower(), m.group(2).upper())
+    pairs = [(m.group(1).lower(), m.group(2).upper())
+             for m in re.finditer(r"\b(attachment|appendix|annexure|annex|exhibit)[\s_-]+(\d{1,3}|[IVXivx]{1,5}|[A-Za-z])\b", s, re.I)]
+    pairs = list(dict.fromkeys(pairs))
+    if pairs:
+        out["attachment"] = pairs[0]
+        out["attachments"] = pairs
     m = re.search(r"\brev(?:ision)?[\s._-]*(\d{1,2}|[A-Za-z])\b", s, re.I)
     if m:
         out["revision"] = m.group(1).upper()
@@ -465,26 +483,25 @@ def reconcile(current: str, found: Found):
         if schedule and schedule.split()[-1].upper() != old["schedule"]:
             return None, f"the page prints Schedule {schedule.split()[-1]}, the old name says Schedule {old['schedule']}"
         schedule = schedule or f"Schedule {old['schedule']}"
-    if "attachment" in old:
-        word, val = old["attachment"]
+    atts = [f"{w.title()} {v}" for w, v in old.get("attachments", [])]
+    if atts:
         if attachment:
             fword, fval = attachment.split()[0].lower(), attachment.split()[-1].upper()
-            if fval != val or fword != word:
-                return None, f"the page prints {attachment}, the old name says {word.title()} {val}"
+            if (fword, fval) not in old["attachments"]:
+                return None, f"the page prints {attachment}, the old name says {', '.join(atts)}"
         elif schedule and "schedule" not in old:
-            return None, f"the old name's {word.title()} {val} would be put under a schedule only the page prints"
-        else:
-            attachment = f"{word.title()} {val}"
+            return None, f"the old name's {atts[0]} would be put under a schedule only the page prints"
+    all_atts = atts or ([attachment] if attachment else [])
     if "revision" in old:
         if revision and revision != old["revision"]:
             return None, f"the page prints Rev {revision}, the old name says Rev {old['revision']}"
         revision = revision or old["revision"]
     if "query" in old:
         return None, f"the old name carries the query id {old['query']}"
-    if (schedule, attachment, revision) == (found.schedule, found.attachment, found.revision):
+    if (schedule, all_atts, revision) == (found.schedule, [found.attachment] if found.attachment else [], found.revision):
         name = found.name
     else:
-        head = ", ".join(x for x in (schedule, attachment) if x)
+        head = ", ".join(x for x in (schedule, *all_atts) if x)
         middle = found.title
         if found.number and not head and middle:
             middle = f"{middle} - {found.number}"
@@ -588,7 +605,7 @@ def propose(conn, ids=None) -> list[dict]:
             continue
         if _compare(row["proposed"]) == _compare(current):
             row["status"] = "already named"
-        elif found.source.startswith("heading line"):
+        elif found.source.startswith("heading line") or found.review:
             row["status"] = FOR_REVIEW  # a bare heading may carry the page's own typos: a person checks it, then applies by id
         else:
             row["status"] = WILL
@@ -613,13 +630,16 @@ def _flag_duplicates(conn, rows) -> None:
             r["status"], r["reason"] = "not renamed: another document already shows this name", None
 
 
-def apply(conn, ids) -> list[dict]:
-    """Rename the listed documents whose proposal says "will rename", through `document_names.rename` only."""
+def apply(conn, ids, approve_review=()) -> list[dict]:
+    """Rename the listed documents whose proposal says "will rename", through `document_names.rename` only. A row "for review"
+    (a heading line, a mixed-case title that may carry the page's own typos) is renamed only when its id is in `approve_review`."""
     from . import document_names
 
     out = []
     for row in propose(conn, list(ids)):
-        if row["status"] in (WILL, FOR_REVIEW):
+        if row["status"] == FOR_REVIEW and row["id"] not in set(approve_review):
+            row["reason"] = "listed for review: a person checks the proposed name, then names its id in --approve-review-ids"
+        elif row["status"] in (WILL, FOR_REVIEW):
             taken = _shown_names(conn).get(_compare(row["proposed"]), [])
             if any(d != row["id"] for d in taken):
                 row["status"] = "not renamed: another document already shows this name"
