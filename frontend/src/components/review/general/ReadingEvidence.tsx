@@ -12,6 +12,9 @@ import { LinkButton } from "../../kit/Kit";
 import { useAuthedImage } from "../../useAuthedImage";
 import { ZoomablePage } from "../sheet/ZoomablePage";
 
+/** The page-by-page list loads with the reading evidence: one lazy part, so the first load stays as it was. */
+export { PagesUnderstoodPanel } from "./PagesUnderstood";
+
 const NAMES: Record<string, string> = { picture: "Picture", equation: "Equation", footnote: "Footnote", endnote: "Endnote", page_picture: "Page picture" };
 const nameOf = (p: PartRead) => `${NAMES[p.kind] ?? "Part"} ${p.number}`;
 

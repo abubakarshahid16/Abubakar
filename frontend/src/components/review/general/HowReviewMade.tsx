@@ -183,6 +183,7 @@ function Fact({ label, value }: { label: string; value: string | number | null |
 
 /** Its content is made only once the fold it sits in was opened (nothing is fetched for a fold nobody opens). */
 /** The evidence viewer is fetched only when its fold is opened: it is not part of the page's first load. */
+const PagesUnderstoodPanel = lazy(() => import("./ReadingEvidence").then((m) => ({ default: m.PagesUnderstoodPanel })));
 const ReadingEvidence = lazy(() => import("./ReadingEvidence").then((m) => ({ default: m.ReadingEvidence })));
 
 function Opened({ children }: { children: () => ReactNode }) {
@@ -281,6 +282,7 @@ function PanelRead({ review }: { review: GeneralReview }) {
       <Part title="The proof">
         <p>Every comment names its page. Open the page from the comment to compare it with the paper.</p>
         <Fold title="See how each page was read" testId="general-reading-evidence"><Opened>{() => <Suspense fallback={<p>Loading how the paper was read…</p>}><ReadingEvidence documentId={review.paper_document_id} /></Suspense>}</Opened></Fold>
+        <Fold title="Page by page: what was understood and what was not" testId="general-pages-understood"><Opened>{() => <Suspense fallback={<p>Loading the page-by-page list…</p>}><PagesUnderstoodPanel runId={review.run_id} /></Suspense>}</Opened></Fold>
       </Part>
     </>
   );

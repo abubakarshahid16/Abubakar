@@ -433,3 +433,13 @@ export interface DocumentReading {
 }
 export const documentReading = (id: string, page: number) =>
   request<DocumentReading>(`/documents/${encodeURIComponent(id)}/reading?limit=1&offset=${Math.max(0, page - 1)}`);
+
+/** One page of the run's page-by-page answer (`GET /reviews/runs/{id}/pages`); read where the reading evidence is read (a lazy screen). */
+export interface PageUnderstood { page: number; how: string; why: string | null; part_not_read: string | null; comments: number; tags: number; not_recorded_by_run: boolean; sentence: string }
+export interface PagesUnderstood {
+  run_id: string; record: string; record_words: string | null; pages: PageUnderstood[];
+  other_parts_not_read: { where: string; why: string; sentence: string }[];
+  totals: { pages: number; read: number; not_read: number; picture_part_not_read: number; comments_on_pages: number; comments_sent: number; comments_without_page: number };
+}
+export const pagesOf = (runId: string) =>
+  request<PagesUnderstood>(`/reviews/runs/${encodeURIComponent(runId)}/pages`, undefined, (b) => typeof b === "object" && b !== null && Array.isArray((b as PagesUnderstood).pages) && typeof (b as PagesUnderstood).totals === "object");

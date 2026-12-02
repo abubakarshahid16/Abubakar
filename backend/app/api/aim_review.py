@@ -25,6 +25,8 @@ from .. import (
     access,
     aim_review_completeness,
     aim_review_decisions,
+    aim_review_pages,
+    aim_review_store,
     aim_review_signoff,
     aim_review_view,
     crs_one,
@@ -95,6 +97,25 @@ def general_review(
     if view is None:
         raise _not_found(document_id)
     return view
+
+
+@router.get(
+    "/api/reviews/runs/{run_id}/pages",
+    responses={**schemas.ERRORS_404},
+)
+def review_pages(run_id: str, request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    """Page by page: what this general review understood of its paper, what it did not, and why (read-only; the run's own access:
+    a run whose paper the caller may not read is 404, the same as a run that does not exist)."""
+    reject_unknown_params(request, set())
+    conn = connect()
+    run = aim_review_store.run(conn, run_id)
+    if run is None or not aim_review_store.is_general(conn, run_id):
+        raise _not_found(run_id)
+    require_document(run["paper_document_id"], scope)
+    try:
+        return aim_review_pages.build(conn, run, scope)
+    except aim_review_view.NotFinished as exc:
+        raise _not_finished(exc) from exc
 
 
 @router.get(
