@@ -181,13 +181,15 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
     """Give each stored image of the file that has no final reading yet to `ask(png, part name) -> (answer, model)` and store
     what came back. `ask` raising stops the pass: that picture and the rest are stored as REFUSED (a cap, the lane, the
     approval or the connection said no). Counts by state come back."""
-    from .word_pictures import WHY_VECTOR, _image_bytes, is_vector
+    from . import vector_convert
+    from .word_pictures import _image_bytes, is_vector
 
     have = DP.state_of(DP.of(conn, document_id, sha))
     todo = [p for p in parts if p["kind"] == "picture" and p.get("target")
             and have.get(("picture", p["no"]), {}).get("state") not in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)]  # fmt: skip
     counts: dict[str, int] = {}
     stopped = ""
+    tried = 0  # EMF/WMF pictures converted in this pass (at most `vector_convert.MAX_PER_FILE`)
 
     def keep(p: dict, state: str, text: str = "", reason: str = "", model: str = "", by: str = method) -> None:  # fmt: skip
         with conn:
@@ -208,9 +210,18 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
                 )
                 continue
             data, why = _image_bytes(zf, p["target"])
-            if data is not None and is_vector(data, p["target"]):
-                keep(p, DP.NOT_READABLE, reason=WHY_VECTOR, by=DP.FILE)  # an old vector picture: said and counted, never sent
+            converted = False
+            if data is not None and is_vector(data, p["target"]) and tried >= vector_convert.MAX_PER_FILE:
+                keep(p, DP.NOT_READABLE, reason=vector_convert.WHY_OVER_LIMIT, by=DP.FILE)  # counted, never sent
                 continue
+            if data is not None and is_vector(data, p["target"]):
+                tried += 1
+                # an old vector picture: LibreOffice makes a PNG of it when it can, read like any picture and said to be converted
+                data, why = vector_convert.to_png(data, "wmf" if str(p["target"]).lower().endswith(".wmf") else "emf")
+                if data is None:
+                    keep(p, DP.NOT_READABLE, reason=why, by=DP.FILE)  # said and counted, never sent
+                    continue
+                converted = True
             png, why = to_png(data) if data is not None else (None, why or WHY_FORMAT)
             if png is None:
                 keep(
@@ -230,6 +241,6 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
                 DP.READ if text else DP.NO_TEXT,
                 text=text,
                 reason="" if text else WHY_NO_ANSWER,
-                model=model,
+                model=f"{model}; {vector_convert.CONVERTED_NOTE}" if converted else model,
             )
     return counts

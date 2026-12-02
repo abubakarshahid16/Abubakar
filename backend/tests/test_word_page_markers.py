@@ -627,6 +627,9 @@ def _stub_engine(monkeypatch, answers: dict[int, str | Exception]):
 def test_pictures_go_to_the_local_engine_and_a_repeat_read_asks_nothing(
     tmp_path, monkeypatch
 ):
+    from app import vector_convert
+
+    monkeypatch.setattr(vector_convert, "converter_path", lambda: None)
     path = _picture_doc(tmp_path)
     asked = _stub_engine(monkeypatch, {1: "Tank label", 3: ""})
     result = word_pictures.read_document(path)
