@@ -505,7 +505,7 @@ NON_EQUIPMENT_KINDS = frozenset(
     {"procedure", "contract", "specification", "transmittal", "feed", "standard",
      "study", "hazop", "schedule", "report", "letter", "test_record"}
 )
-#: An equipment tag on a title line: P-101, K101, PSV-2204A.
+#: An equipment tag on a title line: a few capitals, then digits.
 _TAG = re.compile(r"\b[A-Z]{1,4}-?\d{2,5}[A-Z]?\b")
 
 
