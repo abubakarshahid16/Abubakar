@@ -87,6 +87,10 @@ NOT_APPLIED_WORDS = {
     "aim_answered": "The whole-paper check did not run on this sheet ({why}): no comment was taken off for a claim the paper "
     "contradicts.",
     "aim_edit": "The editor did not run on this sheet ({why}): repeated comments are not grouped or taken off.",
+    "aim_quote_support": "The check that each comment's quote shows its claim did not run on this sheet ({why}): a quote only "
+    "shows where the point is on the paper; an engineer checks that it supports the comment.",
+    "aim_quote_support_retry": "The second ask for words that show a comment's claim did not run ({why}): each comment whose "
+    "quote did not show its claim is held for the engineer.",
     # code steps that fail and let the review go on (planner 26 Nov 2026, D2: a failed step is reported; `aim_review.faults`)
     "aim_unread_check": "The check of which pages were read did not run on this sheet ({why}): pages with no text are not "
     "named, so do not take every page as read.",

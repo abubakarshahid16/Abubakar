@@ -156,8 +156,11 @@ STATED_NOT_VERIFIED = "stated_value_not_verified"
 #: `code_note` part of a Question on a paper with parts that were NOT READ (a picture, an equation, a text box, a note, a page:
 #: `unread`), when its answer may sit in such a part: held for the engineer like the line above, never sent as an omission.
 MAY_BE_UNREAD = "the answer may be in a part of the paper that was not read"
+#: `code_note` part of a sent line whose quote, by the quote support reader and its one retry (`support.py`, 2 Dec 2026), does not
+#: show what its comment claims: HELD FOR THE ENGINEER, never sent by itself, never lost; its label is unchanged.
+QUOTE_NOT_SHOWN = "quote_not_showing_claim"
 #: The marks of a line held for the engineer (`held_for_engineer`): shown the same to every viewer.
-HELD_MARKS = (STATED_NOT_VERIFIED, MAY_BE_UNREAD, DIFFERENT_ITEMS_HELD)
+HELD_MARKS = (STATED_NOT_VERIFIED, MAY_BE_UNREAD, DIFFERENT_ITEMS_HELD, QUOTE_NOT_SHOWN)
 NOT_SENT_NOTES = (
     NOT_JUDGED,
     PROVISIONAL,
@@ -188,6 +191,8 @@ def held_for_engineer(line: dict) -> bool:
     parts = {p.strip() for p in str(line.get("code_note") or "").split(";")}
     if two_items_held(line) and line.get("label") in SENDABLE:
         return True  # two items named by the AI: the engineer decides (`items.py`); never dropped, never sent by itself
+    if QUOTE_NOT_SHOWN in parts and line.get("label") in SENDABLE:
+        return True  # the quote does not show the claim (`support.py`): the engineer decides
     if line.get("deferred"):
         return False
     if MAY_BE_UNREAD in parts and line.get("label") == "AI opinion":
@@ -271,6 +276,7 @@ __all__ = [
     "PROVISIONAL",
     "PROVISIONAL_FAILS",
     "PROVISIONAL_UNCHECKED",
+    "QUOTE_NOT_SHOWN",
     "READERS_DIFFER",
     "SENDABLE",
     "STATED_NOT_VERIFIED",
