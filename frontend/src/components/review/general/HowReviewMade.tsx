@@ -15,6 +15,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } 
 
 import type { GeneralCall, GeneralCompleteness, GeneralLine, GeneralReview } from "../../../api/generalReview";
 import { Fold, LinkButton, RowButton, SelectField, ShowMore, StatusChip, Table, TextField, Tile, Tiles } from "../../kit/Kit";
+import { useOpenSides } from "../sides";
 
 /** The completeness result in words. Three counts of 0 compared nothing: never "all three agree" (REVIEW.md: 0 == 0 is not a pass;
  *  H's one-real-file pass, 27 Nov 2026, R5). */
@@ -211,6 +212,16 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 
 const CHECKS_PAGE = 20;
 
+/** A row's page: on the review page it opens the side-by-side view (the paper's page beside the rule book's clause); drawn on its
+ *  own, the number alone, as before. No page renders as nothing, never "page 0". */
+function PageCell({ line }: { line: GeneralLine }) {
+  const sides = useOpenSides();
+  const page = line.page;
+  if (page == null) return <>{""}</>;
+  if (!sides) return <>{page}</>;
+  return <LinkButton tone="action" aria-label={`page ${page}`} onClick={() => sides.open({ paperId: sides.paperId, line, page })}>{page}</LinkButton>;
+}
+
 /** The points of the review, filtered by how much to trust them, by the result shown, and by a word. Folded to 20 rows at a time. */
 function Checks({ points, group, onGroup }: { points: GeneralLine[]; group: TrustGroup | null; onGroup: (g: TrustGroup | null) => void }) {
   const [text, setText] = useState("");
@@ -240,7 +251,7 @@ function Checks({ points, group, onGroup }: { points: GeneralLine[]; group: Trus
             p.n,
             p.shown_label,
             <>{p.field || p.item_id}{p.topic ? <span className="block text-slateish-400">{p.topic}</span> : null}</>,
-            p.page ?? "",
+            <PageCell line={p} />,
             <>{bookOf(p)}{p.source ? <span className="block text-slateish-400">{p.source}</span> : null}</>,
             p.compared ? <>{p.compared}{p.compare_kind ? <span className="block text-slateish-400">{p.compare_kind}</span> : null}</> : <span className="text-slateish-400">nothing compared by code</span>,
             <>{p.comment}{p.quote ? <span className="block italic text-slateish-300">Paper: “{p.quote}”{p.quote_unverified ? " (code could not find this quote on the page)" : ""}</span> : null}</>,
@@ -446,7 +457,7 @@ function PanelCounted({ review }: { review: GeneralReview }) {
           <Fold title={`The comment sheet: the ${plural(review.comments.length, "row")} that ${review.comments.length === 1 ? "is" : "are"} sent`}>
             {review.comments.length === 0 ? <p className="text-slateish-300">This review has no comments.</p> : (
               <Table caption="The rows of the comment sheet" columns={["#", "Result", "Field", "Page", "Rule book, clause", "Comment"]}
-                rows={review.comments.map((l) => ({ key: `${l.n}-${l.item_id}`, cells: [l.n, l.shown_label, l.field || l.item_id, l.page ?? "", bookOf(l), <span className="whitespace-pre-line">{l.comment}</span>] }))} />
+                rows={review.comments.map((l) => ({ key: `${l.n}-${l.item_id}`, cells: [l.n, l.shown_label, l.field || l.item_id, <PageCell line={l} />, bookOf(l), <span className="whitespace-pre-line">{l.comment}</span>] }))} />
             )}
           </Fold>
         </div>

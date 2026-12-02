@@ -15,6 +15,7 @@ import { Spinner } from "../states";
 import { useAuthedImage } from "../useAuthedImage";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../kit/Kit";
+import { useSideBySide } from "../review/sides";
 
 /** Exported because the answer card needs it too.
  *
@@ -147,6 +148,7 @@ export function EvidencePanel({
     return Number.isFinite(stored) && stored >= 320 && stored <= 640 ? stored : 352;
   });
   const resizing = useRef(false);
+  const sides = useSideBySide(); // R21: the cited page, its words boxed, in the side-by-side view
   useEffect(() => {
     try { window.localStorage.setItem("evidence-panel-width", String(width)); }
     catch { /* the width just is not remembered */ }
@@ -257,6 +259,9 @@ export function EvidencePanel({
             </span>
           )}
         </h3>
+        <Button variant="secondary" size="sm" onClick={() => sides.open({ passage })}>
+          Side by side
+        </Button>
         <p className="mt-1 text-xs text-slateish-500">
           {boxed && image.answerLocated !== false
             ? "The answering sentence is outlined on the page as printed. Read as text, tables and equations can lose their shape."
@@ -298,6 +303,7 @@ export function EvidencePanel({
         </div>
         </>)}
       </div>
+      {sides.viewer}
     </aside>
   );
 }

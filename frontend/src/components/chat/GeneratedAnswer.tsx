@@ -16,6 +16,7 @@ import { type AnswerView, asksForComparison, documentsAnsweredFrom, sourcesOf } 
 import { ComparisonScopeNotice as ComparisonScopeNoticeView } from "./ComparisonScopeNotice";
 import { Markdown } from "./Markdown";
 import { SourceChips, SourcePreview, previewSources } from "./SourcePreview";
+import { useSideBySide } from "../review/sides";
 
 // no model file name on the screen (owner, 27 Nov 2026): the parameter stays for callers; the name stays in the answer's technical record
 export const MODEL_WORDS_LABEL = (_model?: string | null) => "Written by the AI, not the document's own words";
@@ -40,6 +41,7 @@ export function GeneratedAnswer({
   const answeredFrom = documentsAnsweredFrom(view);
   const comparisonFromOneDocument = asksForComparison(question) && answeredFrom.length === 1;
   const current = open != null ? sources[open] : undefined;
+  const sides = useSideBySide(); // R21: a source's page, its words boxed, in the side-by-side view
 
   return (
     <div>
@@ -101,9 +103,11 @@ export function GeneratedAnswer({
         <SourcePreview
           source={current}
           onOpenPage={() => onOpenPage(open!)}
+          onSideBySide={current.passage ? () => sides.open({ passage: current.passage!, quote: current.meta?.quotes?.[0] }) : undefined}
           onClose={() => setOpen(null)}
         />
       )}
+      {sides.viewer}
 
     </div>
   );

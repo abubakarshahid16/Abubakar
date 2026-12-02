@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import { type CommentDecision, type DecisionState, type GeneralLine, type GeneralReview, type Severity, generalReview } from "../../../api/generalReview";
 import { dayTimeWords } from "../workspace/landing/dateWords";
 import { Button, LinkButton, ShowMore, Small, Tag, Tiles } from "../../kit/Kit";
+import { useViewLine } from "../sides";
 
 export const SEVERITIES: Severity[] = ["Must fix", "Check a value", "Missing information", "Clarification question", "Recommendation", "Please confirm"];
 
@@ -129,6 +130,7 @@ function DecisionBar({ line, decision, onDecide, signed = false }: { line: Gener
 export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed = false }: {
   line: GeneralLine; mark: string; onViewPage: (page: number) => void; decision?: CommentDecision | null; onDecide?: DecideFn; signed?: boolean;
 }) {
+  const view = useViewLine(onViewPage); // the side-by-side view where the page owns one
   const sev = (line.severity ?? "Check a value") as Severity;
   const tone = TONE[sev] ?? TONE["Check a value"];
   const places = line.applies_to ?? [];
@@ -166,7 +168,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
             const title = (p: number) => `Open page ${p}${a.field ? `: ${a.field}` : ""}${a.value ? `: ${a.value}` : ""}`;
             const cls = "rounded-[var(--radius-sm)] border border-ink-500 px-2 py-0.5 text-slateish-200";
             if (pages.length === 1) {
-              return <button key={i} type="button" aria-label={`page ${pages[0]}`} title={title(pages[0])} onClick={() => onViewPage(pages[0])}
+              return <button key={i} type="button" aria-label={`page ${pages[0]}`} title={title(pages[0])} onClick={() => view(line, pages[0])}
                 className={`${cls} hover:bg-ink-700`}>{[name, `p${pages[0]}`, value].filter(Boolean).join(" · ")}</button>;
             }
             if (pages.length === 0) return <span key={i} className={cls}>{label}</span>;
@@ -175,7 +177,7 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
               <span key={i} className={`${cls} inline-flex flex-wrap items-center gap-1`} data-testid="chip-field">
                 <span>{label}</span>
                 {pages.map((p) => (
-                  <Button variant="secondary" key={p} aria-label={`page ${p}`} title={title(p)} onClick={() => onViewPage(p)}>p{p}</Button>
+                  <Button variant="secondary" key={p} aria-label={`page ${p}`} title={title(p)} onClick={() => view(line, p)}>p{p}</Button>
                 ))}
               </span>
             );

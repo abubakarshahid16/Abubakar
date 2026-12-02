@@ -21,7 +21,7 @@
  * its stored position or its label. Until that answer arrives, or if it
  * fails, the panes use the finding's own cited pages as before.
  */
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { reviews as reviewsApi } from "../../api/client";
 import type {
@@ -29,6 +29,7 @@ import type {
 } from "../../types/api";
 import { EvidencePageImage } from "./EvidencePageImage";
 import { orNothing } from "./reviewFormat";
+import type { SideRefs } from "./sides";
 import { Button } from "../kit/Kit";
 
 export interface SideBySideEvidenceProps {
@@ -39,7 +40,43 @@ export interface SideBySideEvidenceProps {
   onClose: () => void;
 }
 
-export function SideBySideEvidence(
+/** A page reference that is not an old-engine finding (owner, 2 Dec 2026: the viewer opens from EVERY page or clause reference):
+ *  the paper's page with its quote on the left, the rule book's clause on the right - or, with no rule book page, the paper alone
+ *  and the right pane saying why. */
+export interface SideBySideRefsProps {
+  refs: SideRefs;
+  /** Absent inside a panel that has its own Close (the viewer's drawer). */
+  onClose?: () => void;
+}
+
+export function SideBySideEvidence(props: SideBySideEvidenceProps | SideBySideRefsProps) {
+  return "refs" in props ? <RefsSideBySide {...props} /> : <FindingSideBySide {...props} />;
+}
+
+/** The panes of a page reference load only when one is opened: they are not part of the first load. */
+const RefPanes = lazy(() => import("./SideBySideRefs"));
+
+function RefsSideBySide({ refs, onClose }: SideBySideRefsProps) {
+  const leftTitle = refs.leftTitle ?? "The paper";
+  const rightTitle = refs.rightTitle ?? "The rule book";
+  return (
+    <section
+      aria-label={`${leftTitle} and ${rightTitle.toLowerCase()} side by side`}
+      data-testid="side-by-side"
+      className="space-y-2"
+    >
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-sm text-slateish-300">{leftTitle} and {rightTitle.toLowerCase()}, side by side</p>
+        {onClose ? <Button variant="secondary" size="sm" onClick={onClose}>Close</Button> : null}
+      </div>
+      <Suspense fallback={<p className="text-xs text-slateish-400">Opening the pages…</p>}>
+        <RefPanes refs={refs} />
+      </Suspense>
+    </section>
+  );
+}
+
+function FindingSideBySide(
   { finding, submittal, standard, standardName, onClose }: SideBySideEvidenceProps,
 ) {
   // undefined: still asking; null: the route failed (fall back to the
