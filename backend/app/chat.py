@@ -470,7 +470,7 @@ def _lifted(raw: str | None) -> dict:
 WITHHELD_TEXT = (
     "This answer cited a document you no longer have access to, so it is not shown."
 )
-_ID_LIST_KEYS = frozenset({"scope_ids", "document_ids", "derived_document_ids"})
+_ID_LIST_KEYS = frozenset({"scope_ids", "document_ids", "derived_document_ids", "context_document_ids"})
 
 
 def referenced_document_ids(value) -> set[str]:
@@ -667,6 +667,8 @@ _PAYLOAD_KEYS = (
     # (chat_answers.rewrite), so a revoked grant withholds the reworded copy
     # exactly as it withholds the original.
     "derived_document_ids",
+    # the documents whose picture readings an answer read as context: a revoked grant withholds the answer too
+    "context_document_ids",
     # Chat redesign PR 6: the web lane's consent and what it sent.
     "web_phrase", "web_available", "web_searched",
 )

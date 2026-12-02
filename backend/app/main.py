@@ -353,6 +353,8 @@ app.include_router(correspondence_api_mod.router)
 from .api import uploads as api_uploads  # noqa: E402  owner order of 2 Dec 2026: a large upload in parts
 
 app.include_router(api_uploads.router)
+from .api import drawing_tags as drawing_tags_api_mod  # noqa: E402  owner 2 Dec 2026: tags on drawings with where they stand
+app.include_router(drawing_tags_api_mod.router)
 
 # THE CLAUDE LANE (#222, revived by owner decision 2026-09-25). Every route is
 # gated on the reader's two egress flags and answers 409 model_disabled when
@@ -619,7 +621,27 @@ def search(
         # THE INTERSECTION, and the only id set that reaches retrieval.
         allowed_document_ids=narrowed.allowed_document_ids,
     )
-    return {**result, "applied_scope": _applied(wanted, applied, narrowed)}
+    readings = picture_readings_for(q, narrowed.allowed_document_ids, document_id)
+    return {**result, "picture_readings": readings, "applied_scope": _applied(wanted, applied, narrowed)}
+
+
+def picture_readings_for(q: str, allowed: frozenset[str], document_id: str | None = None, limit: int = 3) -> list[dict]:
+    """Readings of pictures that hold the search's words (`part_search`, an AI's readings only: what code read from the file is in the
+    passages already), from the documents searched; labelled, kept apart from the passages, never ranked among them (rule 4)."""
+    if not settings.picture_readings_in_search_enabled:
+        return []
+    from . import part_search
+
+    within = frozenset({document_id}) & allowed if document_id else allowed
+    conn = connect()
+    hits = part_search.search(conn, q, within, limit=limit, origins=(part_search.AI_INTERPRETATION,))
+    names = {}
+    for h in hits:
+        if h["document_id"] not in names:
+            row = conn.execute("SELECT filename FROM documents WHERE id = ?", (h["document_id"],)).fetchone()
+            names[h["document_id"]] = row[0] if row else None
+    return [{"document_id": h["document_id"], "filename": names[h["document_id"]], "page_no": h.get("page_no"), "part": h["part"],
+             "how": h["how"], "status": h["status"], "label": h["label"], "text": h["text"]} for h in hits]  # fmt: skip
 
 
 @app.get("/api/answer", response_model=schemas.AnswerResult,

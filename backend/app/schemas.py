@@ -1497,6 +1497,19 @@ class AppliedScope(BaseModel):
                     "the filter and the caller's own grants were intersected")
 
 
+class PictureReadingHit(BaseModel):
+    """A stored reading of a picture (`document_parts`, `part_search`) that holds the search's words: an AI's words, kept APART from
+    the passages (`hits`, the author's text) and labelled with the AI mark (`aim_review_gate.AI_MARK`) in `label` and `status`, never extracted text."""
+    document_id: str
+    filename: str | None = None
+    page_no: int | None = None
+    part: str
+    how: str
+    status: str
+    label: str
+    text: str
+
+
 class SearchResult(BaseModel):
     query: str
     mode: Literal["hybrid", "keyword_only"] = Field(
@@ -1509,6 +1522,8 @@ class SearchResult(BaseModel):
     seconds: float
     timings: dict[str, float]
     hits: list[Passage]
+    picture_readings: list[PictureReadingHit] = Field(
+        [], description="readings of pictures holding the search's words: an AI's words, apart from the passages, labelled")
     #: THE FILTER THAT WAS APPLIED, echoed so a reader can judge an absence. "no
     #: evidence" and "no evidence in the slice you filtered to" are different findings,
     #: and a screen that cannot tell them apart will show the first when it means the

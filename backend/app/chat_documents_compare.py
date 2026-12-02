@@ -421,7 +421,7 @@ Every point quotes AT LEAST TWO documents: for each, the label ("D2"), the page 
 from that page (5 to 30 words). A quote that is not word for word on its page is removed, and so is a point left with fewer than two.
 Never say a document "does not mention" something: compare only what you can quote.
 Text under a label like "[picture 2, read from its picture ..., AI, to be checked]" is an AI's reading of a picture, not the
-author's words: you may quote it, and then say "(picture reading)" in the point. A reading whose page was not found cannot be quoted.
+author's words: read it to understand a drawing, but NEVER quote it; quote only the documents' own text.
 At most 12 points in each list. Plain words; name a document by its label (D1)."""
 
 _POINTS = {
@@ -472,12 +472,10 @@ def _locate(quote: str, pages: dict, page) -> object:
     return hits[0] if len(hits) == 1 else None
 
 
-def check_points(raw: list, papers_by_label: dict[str, dict], texts: dict[str, dict[int, str]],
-                 read: dict[str, dict] | None = None) -> tuple[list[dict], dict[str, int]]:  # fmt: skip
+def check_points(raw: list, papers_by_label: dict[str, dict], texts: dict[str, dict[int, str]]) -> tuple[list[dict], dict[str, int]]:
     """The points whose quotes stand on their pages in two or more papers, with any page corrected by code; and what was dropped. A
-    quote found in the AUTHOR's page text is "page"; one found only in a picture reading of a page is "reading" (an AI's words, never
-    counted as found on the page); one found nowhere, or only in a reading with no page, is not a source."""
-    read = read or {}
+    quote is a source only where it stands in the AUTHOR's page text; one found only in a picture reading (an AI's words, context
+    only: owner's decision of 2 Dec 2026), or nowhere, is not a source."""
     kept, dropped = [], {"quote_not_found": 0, "fewer_than_two": 0, "number_not_quoted": 0, "malformed": 0}
     for item in (raw or [])[:MAX_POINTS]:
         if not isinstance(item, dict) or not isinstance(item.get("point"), str) or not isinstance(item.get("sources"), list):
@@ -495,13 +493,12 @@ def check_points(raw: list, papers_by_label: dict[str, dict], texts: dict[str, d
                 page = int(s.get("page"))
             except (TypeError, ValueError):
                 page = None
-            origin, found = "page", _locate(quote, texts.get(paper["id"], {}), page)
-            if found is None:
-                origin, found = "reading", _locate(quote, {p: t for p, t in read.get(paper["id"], {}).items() if p is not None}, page)
+            # only the AUTHOR's page text is a source: a picture reading is context, never quoted as a claim (owner, 2 Dec 2026)
+            found = _locate(quote, texts.get(paper["id"], {}), page)
             if found is None:
                 continue
             if not any(g["document_id"] == paper["id"] and _squash(g["quote"]) == _squash(quote) for g in good):
-                good.append({"label": paper["label"], "document_id": paper["id"], "page": found, "quote": quote, "origin": origin})
+                good.append({"label": paper["label"], "document_id": paper["id"], "page": found, "quote": quote})
         if len(good) < len(item["sources"]) and len({g["document_id"] for g in good}) < 2:
             dropped["quote_not_found"] += 1
             continue
@@ -515,7 +512,7 @@ def check_points(raw: list, papers_by_label: dict[str, dict], texts: dict[str, d
         if synthesis.first_unsupported_value(bare, held) is not None:
             dropped["number_not_quoted"] += 1
             continue
-        kept.append({"point": point, "sources": good, "on_pages": all(g["origin"] == "page" for g in good)})
+        kept.append({"point": point, "sources": good})
     return kept, dropped
 
 
@@ -727,8 +724,8 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
     by_id = {p["id"]: p for p in papers}
     agree, differ, dropped = [], [], {"quote_not_found": 0, "fewer_than_two": 0, "number_not_quoted": 0, "malformed": 0}
     if parsed is not None:
-        agree, d1 = check_points(parsed.get("agree") if isinstance(parsed.get("agree"), list) else [], by_label, texts, read)
-        differ, d2 = check_points(parsed.get("differ") if isinstance(parsed.get("differ"), list) else [], by_label, texts, read)
+        agree, d1 = check_points(parsed.get("agree") if isinstance(parsed.get("agree"), list) else [], by_label, texts)
+        differ, d2 = check_points(parsed.get("differ") if isinstance(parsed.get("differ"), list) else [], by_label, texts)
         dropped = {k: d1[k] + d2[k] for k in dropped}
     removed = sum(dropped.values())
 
@@ -736,16 +733,13 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
     passages, number = [], {}
 
     def cite(src: dict) -> str:
-        key = (src["document_id"], src["page"], _squash(src["quote"]), src["origin"])
-        if key not in number:
+        key = (src["document_id"], src["page"], _squash(src["quote"]))
+        if key not in number:  # every source is the author's page text (`check_points`)
             paper = next(p for p in papers if p["id"] == src["document_id"])
-            reading = src["origin"] == "reading"  # an AI's reading of a picture on that page, never the page's own words
             passages.append({
                 "chunk_id": f"compare-{src['document_id']}-{src['page']}-{len(passages) + 1}", "document_id": src["document_id"],
-                "filename": paper["filename"], "page_start": src["page"], "page_end": src["page"],
-                "section": "AI reading of a picture, to be checked" if reading else None,
-                "text": ("AI reading, to be checked: " if reading else "") + src["quote"], "kind": "prose", "score": 0.0,
-                "text_source": "extracted",
+                "filename": paper["filename"], "page_start": src["page"], "page_end": src["page"], "section": None,
+                "text": src["quote"], "kind": "prose", "score": 0.0, "text_source": "extracted",
             })  # fmt: skip
             number[key] = len(passages)
         return f"[S{number[key]}]"
@@ -842,7 +836,7 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
     }  # fmt: skip
     if lines:
         total = len(agree) + len(differ) + removed
-        on_pages = sum(1 for pt in agree + differ if pt["on_pages"])  # a point resting on a picture reading is not "found on the page"
+        on_pages = len(agree) + len(differ)  # every kept point quotes the author's page text in two papers
         return {**base, "answer_type": "generated", "answer": "\n".join(lines), "reason": None,
                 "verification": {"verified": on_pages, "total": total, "method": "quotes found on their pages"}}  # fmt: skip
     if failure:
