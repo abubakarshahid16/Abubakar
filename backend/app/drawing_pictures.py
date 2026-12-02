@@ -654,6 +654,8 @@ def kick() -> None:
     if not on():
         return
     with _lock:
+        if not _queue and not auto_on():
+            return  # nothing asked and the automatic lines are off: no line is started
         if _thread is None or not _thread.is_alive():
             _stop.clear()
             _thread = threading.Thread(
