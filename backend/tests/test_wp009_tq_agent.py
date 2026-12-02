@@ -526,3 +526,69 @@ def test_rb1_under_operational_the_querys_own_answer_never_reaches_a_tool_result
         sent_docs = {r[0] for r in conn.execute(f"SELECT document_id FROM query_evidence WHERE id IN ({','.join('?' * len(sent[0]['evidence']))})",
                                                 sent[0]["evidence"])}  # fmt: skip
     assert "own" not in sent_docs
+
+
+# ------------------------------------------------------------------ stored drawing tags in the look-through (next increment)
+
+
+def _tag(doc: str, tag: str, kind: str = "equipment") -> None:
+    from app import drawing_tags as D
+
+    with db.connect() as conn:
+        D.ensure(conn)
+        sha = conn.execute("SELECT sha256 FROM documents WHERE id = ?", (doc,)).fetchone()[0]
+        conn.execute("INSERT INTO drawing_tags(document_id,file_sha256,page_no,tag,norm,kind,x0,y0,x1,y1,how) VALUES (?,?,1,?,?,?,10,20,30,40,?)",
+                     (doc, sha, tag, D.norm(tag), kind, D.FROM_TEXT))  # fmt: skip
+        conn.execute("INSERT OR REPLACE INTO drawing_tag_reads(document_id,file_sha256,version,pages_read,pages_no_text,tags,state,read_at,"
+                     "drawing) VALUES (?,?,?,1,0,1,'read','x',1)", (doc, sha, D.READ_VERSION))  # fmt: skip
+
+
+def test_d1_a_tag_the_query_names_is_given_as_context_from_the_stored_drawing_tags_never_a_source(library):
+    item, readable = library
+    _doc("pid", "INV-PID-0100.pdf", "P&ID", role="CONTRACT_DOCUMENT", number="INV-PID-0100")  # a contract drawing: still context
+    _tag("pid", "P-101A")
+    _tag("secret", "P-101A")  # a drawing the person may not read: never shown
+    app = App([[("open_document", {"number": "P-101A"}), ("search_library", {"query": "seal for P-101A"})], [_finish([])], [_finish([])]])
+    question = "1. Which seal flush plan applies to pump P-101A?"
+    run = TA.Investigation(item["id"], question, allowed=readable | {"pid"}, attachment_documents=frozenset(), provider=app)
+    run.run([])
+    first = app.seen[0]["transcript"]
+    assert "P-101A (looks like an equipment tag) found on the drawing at x 10-30, y 20-40 of page 1" in first
+    assert "a tag on a drawing, context, not an authority" in first and "document secret" not in first
+    assert all(s["document_id"] != "pid" for s in run.sources)  # never an S source
+    assert "pid" in app.seen[0]["carried"]  # declared like every document whose words go
+    assert "No document carries the number 'P-101A'; it is a tag on these drawings" in app.seen[1]["transcript"]
+    with db.connect() as conn:
+        assert not conn.execute("SELECT 1 FROM query_evidence WHERE query_id=? AND document_id='pid'", (item["id"],)).fetchone()
+
+
+
+@pytest.mark.parametrize("policy", ["operational", "strict"])
+def test_d2_under_a_benchmark_policy_a_tag_on_the_querys_own_answer_is_never_given(library, monkeypatch, policy):
+    """Review of e7294840: the drawing that holds the tested query's own answer gives no tag place, under either policy."""
+    item, readable = library
+    _doc("own-dwg", "INV-CFC-00042-sketch.pdf", "P&ID", role="CONTRACT_DOCUMENT", number="INV-CFC-00042")
+    _tag("own-dwg", "P-101A")
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET ref_key='INV-CFC-42', ref_type='CFC', ref_number='42' WHERE id=?", (item["id"],))
+        conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at,"
+                     "numbers) VALUES ('own-dwg','CFC','INV-CFC-42','42','approved','pages','t','x','INV-CFC-42')")  # fmt: skip
+    monkeypatch.setattr(settings, "search_holdout_policy", policy)
+    item = tq.get(item["id"], "u1", False, True)
+    run = TA.Investigation(item["id"], "Which seal for P-101A?", allowed=readable | {"own-dwg"}, attachment_documents=frozenset(),
+                           provider=None, item=item)  # fmt: skip
+    with db.connect() as conn:
+        assert run.tag_places(conn, "Which seal for P-101A?") == []
+
+
+def test_d3_a_tag_context_document_is_in_the_querys_consent_record(library):
+    item, readable = library
+    _doc("pid", "INV-PID-0100.pdf", "P&ID", number="INV-PID-0100")
+    _tag("pid", "P-101A")
+    app = App([[_finish([])], [_finish([])]])
+    run = TA.Investigation(item["id"], "1. Which seal for pump P-101A?", allowed=readable | {"pid"}, attachment_documents=frozenset(),
+                           provider=app, user_id="u1")  # fmt: skip
+    run.run([])
+    with db.connect() as conn:
+        recorded = set().union(*(set(e["document_ids"]) for e in C.entries(conn, item["id"])))
+    assert "pid" in recorded  # recorded before the first request that carried its tag place

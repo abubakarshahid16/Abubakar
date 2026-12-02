@@ -426,6 +426,16 @@ class IngestionWorker(ReviewDrain):
             self.last_error = errors.record_failure(exc, stage="standard_extraction")
             return False
 
+    def _drain_drawing_tags(self) -> bool:
+        """ONE step of the drawing-tag backfill (`drawing_tags.backfill_one`) when nothing else waits; never raises."""
+        try:
+            from . import drawing_tags
+
+            return drawing_tags.backfill_one()
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = errors.record_failure(exc, stage="drawing_tags_backfill")
+            return False
+
     def _run(self) -> None:
         from . import local_model_gate
 
@@ -449,6 +459,9 @@ class IngestionWorker(ReviewDrain):
                     # that would compete for the same 16 GB.
                     # Reviews run on their own lane (update 7, #1913): extraction of a new standard never waits behind one.
                     if self._drain_standard_extraction():
+                        continue
+                    # LOWER STILL: one already-held document looked at for drawing tags, then back to real work first
+                    if self._drain_drawing_tags():
                         continue
                     self._stop.wait(self.poll_seconds)
                     continue
