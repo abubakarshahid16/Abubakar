@@ -200,6 +200,16 @@ def _has_title_words(text: str) -> bool:
     return any(w in _TITLE_SET or w.rstrip("s") in _TITLE_SET or w.removesuffix("es") in _TITLE_SET for w in low)
 
 
+_NOT_A_WORD_TITLE = frozenset({"revision", "approved", "confidential", "restricted", "contents", "drawing", "document", "internal",
+                               "proprietary", "continued", "attachment", "appendix", "schedule", "annexure", "exhibit"})
+
+
+def _single_word_title(line: str) -> bool:
+    """One all-caps word of 6 letters or more right after a label ("INSURANCES") is a title. Used only in the label's follow-up."""
+    word = line.strip()
+    return bool(re.fullmatch(r"[A-Z]{6,}", word)) and word.lower() not in _NOT_A_WORD_TITLE and not _generic(word) and not _label_word(word)
+
+
 def _is_plain(tail: str) -> bool:
     return bool(tail) and len(tail.split()) <= 12 and not tail.endswith((".", ";", ","))
 
@@ -244,7 +254,7 @@ def _printed_label(items, running):
                 title = tail
             elif not tail:
                 for nxt in lines[i + 1:i + 6]:  # past a repeated label, a revision line or a date
-                    if _title_ok(nxt):
+                    if _title_ok(nxt) or _single_word_title(nxt):
                         title = nxt
                         evidence.append((page_no, nxt))
                         break
