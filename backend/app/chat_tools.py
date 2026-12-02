@@ -528,8 +528,8 @@ DOCUMENT_TOOLS = frozenset({"search_documents", "read_document", "get_datasheet_
 NO_DOCUMENTS_LABEL = "No documents were given to search"
 NO_DOCUMENTS_NOTE = (
     "No documents were given to search: the reader chose no documents for this question, so nothing was searched. "
-    "Do not say the documents hold nothing. Tell the reader that no documents were given to search, and that they can "
-    "choose documents with @, or use the local model to search the whole library."
+    "Do not say the documents hold nothing. Tell the reader that no documents were given to search for this question, and "
+    "that they can choose documents with @ or ask about their documents directly."
 )
 
 

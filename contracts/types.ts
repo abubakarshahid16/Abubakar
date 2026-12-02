@@ -1420,6 +1420,8 @@ export interface ChatModelOption {
   available: boolean;
   /** why it is unavailable; never a key */
   reason: string | null;
+  /** Claude only: "app" = the Claude app connected to this computer (subscription, no paid API); "api" = the Claude API */
+  via?: "app" | "api" | null;
 }
 
 /** `POST /api/conversations/{id}/ask/{turn_id}/cancel`. */

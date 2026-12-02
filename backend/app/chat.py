@@ -737,6 +737,12 @@ NO_DOCUMENTS_NOTICE = (
     "No documents were given to search, so this answer does not come from your documents. Choose documents with @, "
     "or use the local model to search the whole library."
 )
+#: The same notice when the Claude app is connected (owner's corrective action 1, 2 Dec 2026): a question about the documents is
+#: read by the app over the documents the person may open, so the local model is not the only way to search them.
+NO_DOCUMENTS_NOTICE_APP = (
+    "No documents were searched for this answer. Ask about your documents, or choose documents with @, and the Claude app on "
+    "this computer reads the documents you may open."
+)
 #: The notice of a "check in my documents" follow-up asked in Claude mode with no document chosen: searched locally.
 LOCAL_LIBRARY_NOTICE = (
     "No documents were chosen for Claude, so your whole library was searched on the local model on this computer; "
@@ -972,6 +978,7 @@ def ask(
             retrieval_allowed=retrieval_allowed,
             history=lambda: memory(always=True),
             key=user_message["id"],
+            document_question=route_kind == intent_mod.DOCUMENT,
         )
         collection_result = agentic.result
         route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind
@@ -1114,7 +1121,8 @@ def ask(
         result = claude_first_result
         if any(st.get("label") == chat_tools.NO_DOCUMENTS_LABEL for st in result.get("steps") or []):
             # code's words, whatever the model wrote: nothing was searched, the library was not found empty
-            result["notices"] = [*(result.get("notices") or []), NO_DOCUMENTS_NOTICE]
+            notice = NO_DOCUMENTS_NOTICE_APP if chat_model._host_ready() else NO_DOCUMENTS_NOTICE
+            result["notices"] = [*(result.get("notices") or []), notice]
         if routed.get("small_talk") and result.get("answer_type") == "general" and not result.get("passages"):
             result["examples"] = intent_mod.example_questions(allowed_document_ids=retrieval_allowed)
     elif explain_of is not None or route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER):
@@ -1150,15 +1158,27 @@ def ask(
         # Model=Claude with no document chosen: the library is searched on the LOCAL model, never sent (privacy rule 1;
         # the same narrowing `document_model` makes for a document question), and the answer says so
         local_only = model == chat_model.CLAUDE and not claude_document_selection
-        result, resolved = _document_answer(
+        # with the Claude app connected, the documents the person may open are read by the app (corrective action 1, 2 Dec 2026)
+        checked = chat_agentic.Turn()
+        if local_only:
+            checked = chat_agentic.for_turn(
+                asked or original,
+                allowed_document_ids=allowed_document_ids,
+                selected=frozenset(),
+                retrieval_allowed=retrieval_allowed,
+                history=lambda: memory(always=True),
+                key=user_message["id"],
+                document_question=True,
+            )
+        result, resolved = (checked.result, asked or original) if checked.result is not None else _document_answer(
             conversation_id, asked or original, None, tier="generated", document_id=document_id,
             selected_document=selected_document, limit=limit,
             # the @-picked documents narrow this search too (intersection,
             # CLAUDE.md rule 5) - it used to search every readable document
             allowed_document_ids=retrieval_allowed, progress_id=progress_id,
             model=chat_model.LOCAL if local_only else document_model, history=memory(always=True))
-        if local_only:
-            result["notices"] = [*(result.get("notices") or []), LOCAL_LIBRARY_NOTICE]
+        if local_only and checked.result is None:
+            result["notices"] = [*(result.get("notices") or []), LOCAL_LIBRARY_NOTICE, *checked.notices]
     elif route_kind == intent_mod.REWRITE:
         result = chat_answers.rewrite(previous, styles=routed["styles"], history=memory(always=True),
                                       preference=model, question=original)

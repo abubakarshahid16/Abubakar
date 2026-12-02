@@ -75,6 +75,10 @@ export interface TechnicalQuery {
     /** The reply shown is an AI draft from before today's checks, and today's rewrite of it was stopped. */
     draft_old?: boolean | null;
     marks?: string[];
+    /** The reply was written before its search had finished (the evidence search, or the Claude app's look-through): said above it. */
+    unfinished?: string[];
+    /** A search runs, but the reply shown is not replaced by it (the query is no longer being drafted). */
+    reply_stays?: boolean | null;
     /** What the contractor's form cites, one plain line each, and whether we hold it (builder A, 27 Nov 2026); empty when it cites nothing. */
     cited?: Array<{ line: string; held: boolean }>;
     /** The current wording's numbered requests, in order; [] for a single request (builder A, 27 Nov 2026). */

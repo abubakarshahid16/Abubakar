@@ -119,6 +119,8 @@ def test_one_job_proposes_finds_and_drafts_with_no_click_and_the_local_model_onl
         "question_terms": 3,
         "draft_old": False,
         "cross_refs": [],  # other queries the request names (none here)
+        "unfinished": [],  # written after the search had finished: nothing to say above the reply
+        "reply_stays": False,
     }  # fmt: skip
     assert (
         json.loads(draft["unresolved_json"]) == ready["ready"]["marks"]

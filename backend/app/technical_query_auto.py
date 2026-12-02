@@ -326,10 +326,10 @@ def checked_reply(
 
 
 def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> list[str]:
-    """The marks beside a reply that passed `checked_reply`: the advice taken out of it, a COMPANY position with no source, and the
-    authority marks (`evidence_authority.check_answer`: a requirement or COMPANY position resting only on the contractor's own
-    proposal, unapproved correspondence or an AI reading; two cited contract parts that conflict, decided by the contract's order of
-    precedence or said to be unresolved). `allowed`: the ids the caller may read (where the order of precedence is looked for)."""
+    """The marks beside a reply that passed `checked_reply`: the advice taken out of it, a COMPANY position and an engineering conclusion
+    with no source, and the authority marks (`evidence_authority.check_answer`: a requirement or COMPANY position resting only on the
+    contractor's own document, correspondence that is not a signed reply or an AI reading; two cited contract parts that conflict,
+    decided by the contract's order of precedence or said to be unresolved). `allowed`: the ids the caller may read."""
     from . import evidence_authority
 
     out = [RC.ADVICE_MARK + advice] if advice else []
@@ -337,6 +337,9 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
         out.append(RC.COST_MARK + result["cost_words"])
     if RC.unsourced_positions(result.get("answer") or ""):
         out.append(RC.UNSOURCED_MARK)
+    conclusions = RC.conclusions_mark(RC.unsourced_conclusions(result.get("answer") or ""))
+    if conclusions:  # a judging sentence with no source in its point: not a finding (owner, 2 Dec 2026)
+        out.append(conclusions)
     out += evidence_authority.check_answer(result.get("answer") or "", result.get("passages") or [], allowed)
     return out
 
@@ -594,7 +597,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
 
-    starts = (RC.ADVICE_MARK, RC.COST_MARK, RC.UNSOURCED_MARK, fit_start, NOT_CHECKED, *MARK_STARTS)
+    starts = (RC.ADVICE_MARK, RC.COST_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, fit_start, NOT_CHECKED, *MARK_STARTS)
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 
@@ -652,6 +655,7 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         if stored not in found_marks:
             found_marks.append(stored)
     from .technical_query_position import offer
+    from .technical_query_unfinished import stored as unfinished
 
     return {
         "question": question,
@@ -690,6 +694,10 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         and latest.get("prompt_version") != SYSTEM_DRAFT,
         "draft_note": None if busy else item.get("draft_note"),
         "marks": found_marks,
+        # the reply was written before its search had finished: said ABOVE the reply, never only among the marks (owner, 2 Dec 2026)
+        "unfinished": unfinished(latest),
+        # a search runs, but the reply shown is not replaced by it: the job writes a draft only for a query still being drafted
+        "reply_stays": busy and bool(latest) and item.get("status") not in PREPARABLE,
         "cited": cited_by_contractor(item),
         "items": items_of_question(question),
         "position": offer(
