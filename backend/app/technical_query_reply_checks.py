@@ -73,9 +73,19 @@ _CONCLUSION = re.compile(
     r"sufficient|insufficient|adequate|inadequate|suitable|unsuitable|satisfactory|unsatisfactory|permitted|allowed|required|"
     r"mandatory|correct|incorrect|in\s+(?:line|accordance|compliance)\s+with)\b"
     r"|\b(?:complies|comply|conforms?|meets|satisfies|exceeds|falls\s+short|does\s+not\s+(?:comply|conform|meet|satisfy)|"
-    r"shall\s+be|must\s+be|should\s+be)\b",
+    r"shall\s+be)\b",  # "must be" / "should be" are instructions ("the weld must be inspected"), not judgements
     re.IGNORECASE,
 )
+#: Someone else's words reported, or a question echoed back: "the contractor states ...", "you asked whether ...". Not COMPANY's judgement.
+_REPORTED = re.compile(
+    r"\b(?:states|says|claims|asserts|reports|asks|proposes|requests|asked|said|claimed|whether|"
+    r"(?:stated|reported|proposed|requested)\s+that)\b",
+    re.IGNORECASE,
+)
+#: A paragraph that opens with a source label ("[S1] ...", "See [S1].", "Source: [S2]"): it belongs to the point before it.
+_SOURCE_LEAD = re.compile(r"^\s*(?:\(?\s*(?:see|source|sources|ref(?:erence)?)\s*:?\s*)?\[S\d+", re.IGNORECASE)
+#: At most this many unsourced conclusions are written into their mark; the rest are counted ("and N more").
+CONCLUSIONS_SHOWN = 3
 #: Words that leave a point open or say nothing was found: such a sentence is a disclosure, never a conclusion.
 _OPEN_WORDS = re.compile(
     r"\b(?:no\s+source|not\s+(?:found|stated|specified|covered|mentioned|confirmed)|could\s+not\s+(?:be\s+)?(?:found|confirm\w*)|"
@@ -178,27 +188,44 @@ def unsourced_positions(answer: str) -> int:
 
 
 def _points(answer: str) -> list[str]:
-    """The reply's points: a numbered request runs to the next one or to a blank line; any other paragraph is a point of its own."""
+    """The reply's points: a numbered request runs to the next one or to a blank line; any other paragraph is a point of its own; a
+    paragraph that opens with a source label ("See [S1].") stays with the point before it."""
     out: list[list[str]] = [[]]
+    blank = False
     for line in (answer or "").replace("\r", "").split("\n"):
-        if not line.strip() or _ITEM_START.match(line):
+        if not line.strip():
+            blank = True
+            continue
+        # a new point at a numbered request, or after a blank line, unless that paragraph opens with the point's source label
+        if _ITEM_START.match(line) or (blank and not _SOURCE_LEAD.match(line)):
             out.append([])
-        if line.strip():
-            out[-1].append(line)
+        blank = False
+        out[-1].append(line)
     return ["\n".join(p) for p in out if p]
 
 
 def unsourced_conclusions(answer: str) -> list[str]:
     """The sentences that state an engineering conclusion in a point that cites no source at all (a COMPANY position has its own mark,
-    and a sentence that says nothing was found is not a conclusion). A point with a source anywhere in it is the source's."""
+    a sentence that says nothing was found, a question and someone else's reported words are not conclusions). A point with a source
+    anywhere in it is the source's."""
     found: list[str] = []
     for point in _points(answer):
         if _LABEL.search(point):
             continue
         for sentence in _SENTENCE.split(_QUOTED.sub(" ", point)):
+            if sentence.rstrip(" *").endswith("?") or _REPORTED.search(sentence):  # a question, or someone else's words reported
+                continue
             if _CONCLUSION.search(sentence) and not _POSITION.search(sentence) and not _OPEN_WORDS.search(sentence):
                 found.append(" ".join(sentence.replace("*", "").split()))
     return found
+
+
+def conclusions_mark(conclusions: list[str]) -> str | None:
+    """The mark for the unsourced conclusions: the first CONCLUSIONS_SHOWN in their own words, the rest counted; None when there are none."""
+    if not conclusions:
+        return None
+    more = len(conclusions) - CONCLUSIONS_SHOWN
+    return CONCLUSION_MARK + " ".join(conclusions[:CONCLUSIONS_SHOWN]) + (f" (and {more} more)" if more > 0 else "")
 
 
 def drop_cost_standin(answer: str) -> str:

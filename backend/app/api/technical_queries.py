@@ -1105,8 +1105,6 @@ def generate_query_draft(
     if current is None:
         raise HTTPException(status_code=404, detail="technical query not found")
     technical_query_auto.reopen(current)  # a new draft replaces a model-written one that is awaiting review
-    # asked for while the evidence search is queued, running or failed: the reply is still written, and says so at its top (owner, 2 Dec)
-    search_unfinished = technical_query_unfinished.search_note(current.get("evidence_job"), technical_query_jobs.DRAFTING_LABEL)
     with connect() as conn:
         attachment_documents = technical_queries.query_attachment_document_ids(conn)
     # the wording the system works from: confirmed, else the engineer's own, else the proposal (confirming is never needed first)
@@ -1127,7 +1125,10 @@ def generate_query_draft(
                     attachment_documents=attachment_documents, user_id=scope.user_id)
             if investigated.first_failed:  # the app did not answer the very first question: said now, no reply written
                 raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
-            current = technical_queries.get(query_id, *_visible(scope)) or current
+            asked_job, current = current.get("evidence_job"), technical_queries.get(query_id, *_visible(scope)) or current
+            if technical_query_unfinished.finished_meanwhile(asked_job, current.get("evidence_job"), technical_query_jobs.DRAFTING_LABEL):
+                # the search finished during the look-through: the reply is written from the finished search's sources
+                usable_evidence = technical_query_auto.app_passages(current, scope.allowed_document_ids, attachment_documents)
             usable_evidence = technical_query_agent.draft_evidence(current, investigated, usable_evidence)
     elif engine == "claude":  # the Claude lane: only kept, current passages: the contracts the engineer chooses and the held standards
         usable_evidence = _claude_usable(current, attachment_documents, scope.allowed_document_ids)
@@ -1136,6 +1137,12 @@ def generate_query_draft(
     if not usable_evidence:
         raise _refuse(409, _no_usable_evidence(current, attachment_documents, scope) if engine == "claude" and not automatic
                       else technical_query_auto.none_usable_note(current))  # fmt: skip
+    # the evidence search queued, running or failed when the sources were read: the reply is still written, and says so at its top
+    # (owner, 2 Dec 2026); judged on the same read of the query the sources came from
+    with connect() as conn:
+        by_hand = technical_query_unfinished.added_by_hand(conn, query_id)
+    search_unfinished = technical_query_unfinished.search_note(current.get("evidence_job"), technical_query_jobs.DRAFTING_LABEL,
+                                                               used=[e.get("id") for e in usable_evidence], by_hand=by_hand)  # fmt: skip
     scope_ids = frozenset(item["document_id"] for item in usable_evidence)
     chosen: frozenset[str] = frozenset()
     unread_standards = 0

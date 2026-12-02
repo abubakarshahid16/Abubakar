@@ -333,9 +333,9 @@ def reply_marks(result: dict[str, Any], advice: str | None) -> list[str]:
         out.append(RC.COST_MARK + result["cost_words"])
     if RC.unsourced_positions(result.get("answer") or ""):
         out.append(RC.UNSOURCED_MARK)
-    conclusions = RC.unsourced_conclusions(result.get("answer") or "")
+    conclusions = RC.conclusions_mark(RC.unsourced_conclusions(result.get("answer") or ""))
     if conclusions:  # a judging sentence with no source in its point: not a finding (owner, 2 Dec 2026)
-        out.append(RC.CONCLUSION_MARK + " ".join(conclusions))
+        out.append(conclusions)
     return out
 
 

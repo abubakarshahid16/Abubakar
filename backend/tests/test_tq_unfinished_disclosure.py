@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import zipfile
 
+from app import db
 from app import technical_queries as tq
 from app import technical_query_auto as auto
 from app import technical_query_jobs as J
@@ -240,3 +241,192 @@ def test_the_line_stays_at_the_top_whatever_the_reply_checks_add(query, monkeypa
     assert body.index(
         "The evidence search for this query had not finished"
     ) < body.index("Proposed answer")
+
+
+# ------------------------------------------------------------------ the independent review of 5a4644cc
+
+
+def _look_through_with_a_search(monkeypatch, item, readable, *, done_after: bool):
+    """The Claude-app reply asked for while the query's search runs; the search finishes during the look-through, or does not."""
+    job_id = J.enqueue(item["id"], readable, "u1", False, True, start_thread=False)
+    J._set(
+        job_id,
+        state="running",
+        progress_done=1,
+        progress_total=10,
+        label="searching item 2 of 10",
+    )
+
+    def on_round(n):
+        if (
+            done_after and n == 1
+        ):  # the search finishes, and the source it found last is stored
+            with db.connect() as conn:
+                conn.execute("INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,exact_quote,quote_hash,supersession_state,"
+                             "evidence_state,created_at,found_for,rank_score) VALUES ('found-late',?,'spec',1,1,?,'hl','unknown','proposed','x',?,0.9)",
+                             (item["id"], "Every seal shall be tested at the vendor works before shipment.",
+                              auto.key(auto.working(item)[0])))  # fmt: skip
+            J._set(job_id, state="done", label="done")
+
+    finish = (
+        "finish",
+        {"points": [{"point": "Which flush plan?", "sources": [1], "answered": True}]},
+    )
+    _out, sent = _route(
+        monkeypatch, item, readable, App([[finish], [finish]], on_round=on_round)
+    )
+    got = tq.get(item["id"], "u1", False, True)
+    return json.loads(got["drafts"][-1]["unresolved_json"]), got, sent
+
+
+def test_a_search_that_finished_during_the_look_through_is_not_called_unfinished(
+    library, monkeypatch
+):
+    item, readable = library
+    unresolved, got, sent = _look_through_with_a_search(
+        monkeypatch, item, readable, done_after=True
+    )
+    assert (
+        not any(m.startswith(U.HEADS) for m in unresolved)
+        and got["ready"]["unfinished"] == []
+    )
+    assert (
+        "found-late" in sent[0]["evidence"]
+    )  # the reply is written from the finished search's sources, so the line is true
+
+
+def test_a_search_still_running_after_the_look_through_is_said(library, monkeypatch):
+    item, readable = library
+    unresolved, _got, _sent = _look_through_with_a_search(
+        monkeypatch, item, readable, done_after=False
+    )
+    assert unresolved[0] == RUNNING
+
+
+def test_a_reply_still_being_drafted_is_replaced_by_the_running_search(
+    query, monkeypatch
+):
+    item, scope, _ = query
+    _prepared(item, scope, monkeypatch)
+    tq.add_draft(
+        item["id"],
+        "An invented system reply.",
+        [],
+        [],
+        None,
+        "u1",
+        False,
+        False,
+        model="synthetic-system",
+        question="x",
+    )
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],)
+        )
+    _job(
+        item["id"],
+        scope,
+        state="running",
+        progress_done=1,
+        progress_total=10,
+        label="searching item 2 of 10",
+    )
+    ready = tq.get(item["id"], "u1", False, False)["ready"]
+    assert (
+        ready["reply_stays"] is False and ready["draft"] == "refreshing"
+    )  # the page keeps "a new one ... will replace it"
+
+
+def test_a_company_position_and_a_not_found_sentence_are_not_counted_as_conclusions():
+    assert (
+        RC.unsourced_conclusions("1. COMPANY confirms the weld shall be redone.") == []
+    )  # the COMPANY position mark covers it
+    assert auto.reply_marks(
+        {"answer": "1. COMPANY confirms the weld shall be redone."}, None
+    ) == [RC.UNSOURCED_MARK]
+    assert (
+        RC.unsourced_conclusions(
+            "2. The paint system is acceptable but this was not found in the sources."
+        )
+        == []
+    )
+
+
+def test_reported_words_questions_instructions_and_a_label_in_the_next_paragraph_are_not_unsourced_conclusions():
+    assert (
+        RC.unsourced_conclusions("The contractor states the design is compliant.") == []
+    )
+    assert RC.unsourced_conclusions("You asked whether the weld is acceptable?") == []
+    assert RC.unsourced_conclusions("Is the weld acceptable?") == []
+    assert (
+        RC.unsourced_conclusions(
+            "The weld must be inspected. The coating should be checked."
+        )
+        == []
+    )
+    assert RC.unsourced_conclusions("1. The pipe is acceptable.\n\nSee [S1].") == []
+    assert RC.unsourced_conclusions("The pipe is acceptable.\n\n[S1] Clause 4.2.") == []
+    # and the cases that still are: a paragraph of its own with no source, and two numbered points with none
+    assert RC.unsourced_conclusions(
+        "The pipe is acceptable.\n\nThe valve is suitable [S1]."
+    ) == ["The pipe is acceptable."]
+    assert RC.unsourced_conclusions(
+        "1. The pipe is acceptable.\n\n2. The valve is suitable."
+    ) == [
+        "The pipe is acceptable.",
+        "The valve is suitable.",
+    ]
+
+
+def test_the_conclusion_mark_shows_three_and_counts_the_rest():
+    reply = "\n".join(f"{n}. Part {n} is acceptable." for n in range(1, 6))
+    mark = RC.conclusions_mark(RC.unsourced_conclusions(reply))
+    assert (
+        mark
+        == RC.CONCLUSION_MARK
+        + "Part 1 is acceptable. Part 2 is acceptable. Part 3 is acceptable. (and 2 more)"
+    )
+    assert RC.conclusions_mark([]) is None
+    assert (
+        RC.conclusions_mark(["A is acceptable."])
+        == RC.CONCLUSION_MARK + "A is acceptable."
+    )
+
+
+def test_a_failed_search_whose_reply_used_only_sources_added_by_hand_says_so(
+    query, monkeypatch
+):
+    item, scope, _ = query
+    _prepared(item, scope, monkeypatch)
+    with (
+        db.connect() as conn
+    ):  # the automatic finds are rejected; a person adds one source
+        conn.execute(
+            "UPDATE query_evidence SET evidence_state='rejected' WHERE query_id=?",
+            (item["id"],),
+        )
+    _job(
+        item["id"],
+        scope,
+        state="failed",
+        error="the evidence could not be prepared; try again",
+        label="stopped",
+    )
+    tq.add_evidence(
+        item["id"],
+        "d1",
+        QUOTE,
+        3,
+        3,
+        None,
+        scope.allowed_document_ids,
+        "u1",
+        False,
+        False,
+        "u1",
+    )
+    unresolved, got = _draft(item, scope, monkeypatch)
+    hand = ("The automatic search for this query failed; only the sources added by hand were used. Points may be missing. "
+            "Find the sources again, then write the reply again.")  # fmt: skip
+    assert unresolved[0] == hand and got["ready"]["unfinished"] == [hand]
