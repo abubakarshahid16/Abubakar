@@ -479,9 +479,10 @@ def _general_fill(
     out["not_listed"] = book_names.not_listed(
         conn, document_id, found.kind, found.equipment_type, aim_review_store.unlisted_of_last(conn, document_id),
         aim_review_store.DbChecklistStore(conn), allowed,
-    )  # fmt: skip
+    ) + list(found.left_out or [])  # fmt: skip
     _reference_papers(conn, document_id, allowed, gate, seen, out)
-    _offered_schedules(conn, document_id, allowed, gate, seen, out, project_ids)
+    proposed = _package_papers(conn, document_id, allowed, gate, seen, out)
+    _offered_schedules(conn, document_id, allowed, gate, seen, out, project_ids, proposed)
     for n in found.not_held:
         out["not_sent"].append(
             {
@@ -523,8 +524,54 @@ def _reference_papers(conn, document_id, allowed, gate, seen, out) -> None:
             out["leaving"].append({**entry, "contract": _is_contract(row["id"])})
 
 
+def _package_papers(conn, document_id, allowed, gate, seen, out) -> set[str]:
+    """A contract paper's own PACKAGE as context (`aim_review.contract_package.propose`, owner 2 Dec 2026): its general terms, the
+    parts it names and the agreed clarifications, LISTED by default as reference papers with their reason, through the same send gate
+    as any contract, so they are on the list shown before the start and in the run's consent. A package paper the caller may not read
+    is counted, never named. Returns the ids proposed. Nothing for a paper that is not a contract."""
+    from app import agent_review_standards
+
+    from .aim_review import contract_package, references
+
+    if not _is_contract(document_id):
+        return set()
+    pages = agent_review_standards.read_book(conn, document_id).pages
+    pack = contract_package.propose(conn, document_id, pages, allowed)
+    out["not_readable"] += pack.hidden
+    _package_counts(pack, out)
+    rows = _doc_rows(conn, [p.doc_id for p in pack.found])
+    for p in pack.found:
+        row = rows.get(p.doc_id)
+        if row is None or row["id"] in seen:
+            continue
+        seen.add(row["id"])
+        entry = {"id": row["id"], "title": _title(row), "kind": references.KIND_WORDS, "why": p.why, "part": p.name}
+        reason = gate.why_not(row, references.KIND_WORDS)
+        if reason:
+            out["not_sent"].append({**entry, "reason": reason})
+        else:
+            out["leaving"].append({**entry, "contract": _is_contract(row["id"])})
+    return {p.doc_id for p in pack.found}
+
+
+def _package_counts(pack, out) -> None:
+    """The package papers that are not listed, as counts with their boundary, never named: past the cap, blocked, or none proposed
+    because the block list could not be read. On the screen (`not_sent`) and in the plan's record (`not_listed`)."""
+    from .aim_review import contract_package as CP
+    from .aim_review import references
+
+    said = [(f"{pack.cut} more package paper(s)", CP.CUT_REASON, pack.cut),
+            (f"{pack.blocked} package paper(s)", BLOCKED_WORDS, pack.blocked)]  # fmt: skip
+    if pack.block_unreadable:
+        said.append(("This contract's package papers", CP.BLOCK_UNREADABLE, 0))
+    for name, reason, n in said:
+        if n or reason == CP.BLOCK_UNREADABLE:
+            out["not_sent"].append({"name": name, "kind": references.KIND_WORDS, "why": CP.BOUNDARY, "reason": reason})
+            out.setdefault("not_listed", []).append({"count": n, "why": f"{CP.BOUNDARY}: {reason}"})
+
+
 def _offered_schedules(
-    conn, document_id, allowed, gate, seen, out, project_ids
+    conn, document_id, allowed, gate, seen, out, project_ids, proposed=frozenset()
 ) -> None:
     """A contract's cited Schedules that are HELD but that no recorded link ties to it (not the same recorded project): OFFERED, unticked
     (`offered`: id, title, the Schedule's name, why, `ticked`). The ones the engineer ticked (named in `project_ids`) join the list
@@ -540,7 +587,7 @@ def _offered_schedules(
         row = rows.get(ref.doc_id)
         if row is None:
             continue
-        ticked = ref.doc_id in set(project_ids)
+        ticked = ref.doc_id in set(project_ids) or ref.doc_id in proposed  # a package paper proposed above is on the list
         out["offered"].append(
             {"id": row["id"], "title": _title(row), "part": ref.name, "why": references.WHY_OFFER, "ticked": ticked}
         )  # fmt: skip

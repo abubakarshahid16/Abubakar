@@ -684,15 +684,13 @@ def candidates(
     store,
     earlier_unlisted: frozenset[str] = frozenset(),
 ):
-    """PLAN TIME. The rule books the general review MAY use, by library metadata only. No model, no socket, no write.
-    A saved checklist for the paper's key: its books, then the governing and method books now held and the books an earlier
-    review of this paper wanted but could not send (so a book held after the checklist was saved is listed and "review again"
-    is true for it; light check e1c61001). Otherwise: books governing the stored equipment
-    type, method books of the stored kind, books an earlier review of this paper wanted but could not send, books the paper cites
-    (resolved by code), then books holding the most rules labelled for the kind (and type). Intersected with `allowed` (rule 5):
-    a book outside it is counted in `unreadable`, never named. A book is offered when it is public, one of the client's own
-    standards (its recorded role) or cited by the paper (`usable`). At most MAX_CANDIDATES books."""
-    from . import Candidates, book_names
+    """PLAN TIME. The rule books the general review MAY use, by library metadata only. No model, no socket, no write. With a saved
+    checklist for the paper's key: its books, then the governing and method books now held and the books an earlier review wanted but
+    could not send (a book held after the checklist was saved is listed; light check e1c61001). Otherwise: governing books of the
+    stored type, method books of the kind, books an earlier review wanted, books the paper cites (by code), then books with the most rules of
+    the kind (and type). A CONTRACT paper's list follows its subject (`contract_package.by_subject`). Inside `allowed` only (rule 5):
+    others are counted in `unreadable`, never named. Offered when public, the client's own (role) or cited (`usable`); <= MAX_CANDIDATES."""
+    from . import Candidates, book_names, contract_package
 
     paper_id = str(paper_id)
     kind, type_id, source = stored_reading(conn, paper_id, allowed)
@@ -707,6 +705,7 @@ def candidates(
     # a book is used when it is public, one of the client's own standards (its recorded role), or cited by the paper
     by_id = {e["id"]: e for e in library(conn, exclude=frozenset({paper_id}))}
     order = [(d, w) for d, w in order if usable(by_id.get(d))]
+    order, left = contract_package.by_subject(conn, paper_id, kind, order, allowed)
     readable = [(d, w) for d, w in order if d in allowed]
     unreadable = sum(1 for d, _w in order if d not in allowed)
     books = [{"id": d, "why": w} for d, w in readable[:MAX_CANDIDATES]]
@@ -719,6 +718,7 @@ def candidates(
         unreadable=unreadable,
         checklist_key=key,
         checklist_saved=saved is not None,
+        left_out=left,
     )
 
 

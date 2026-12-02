@@ -481,6 +481,11 @@ class Settings(SettingsExt, BaseSettings):
     #: Word file's equations, text boxes and notes by code; its pictures by the connected Claude app in an MCP run (no API
     #: call). ON; this is the way back. Env: AIM_PART_READING_ENABLED.
     aim_part_reading_enabled: bool = True
+    #: A contract paper's rule books by its subject and its own package as context (owner, 2 Dec 2026; `aim_review.contract_package`):
+    #: a commercial contract paper keeps only the books it cites, a technical one loses the kind's pool; the general terms, the parts it
+    #: names and the agreed clarifications are listed before the start and read for its open questions. ON; this is the way back.
+    #: Env: CONTRACT_PACKAGE_CONTEXT_ENABLED.
+    contract_package_context_enabled: bool = True
     #: Page pictures in a review (owner, 26 Nov 2026, #1584 7188761254; `aim_review.pictures`): off until a scored run.
     aim_page_pictures_enabled: bool = False
     #: Discipline reviewers (owner 25 Nov 2026): the judge with a mechanical or contract section and worked examples

@@ -359,7 +359,7 @@ def _status(
 
 
 def _ask_part(
-    conn, mdl, paper, ref: Ref, mine: list[dict], lead: str
+    conn, mdl, paper, ref: Ref, mine: list[dict], lead: str, task=REF_TASK, say=True
 ) -> tuple[int, set[int], int, str]:
     """One reference paper's questions asked in batches over WINDOWS of the part (a long Schedule is read whole, not cut at its first
     pages): a question settles in the first window that answers it ("agrees" / "differs" with a quote code finds on that page); a window
@@ -397,7 +397,7 @@ def _ask_part(
                     model=lead,
                     system="",
                     cached=S.paper_block(paper),
-                    prompt=REF_TASK
+                    prompt=task
                     % {
                         "name": ref.name,
                         "range": f": pages {first} to {last} of {held} only"
@@ -435,7 +435,7 @@ def _ask_part(
     for ln in (
         pending
     ):  # every window read and the last answer for the line was "does not state it"
-        if id(ln) in said_not_stated:
+        if say and id(ln) in said_not_stated:  # `say` False: a context paper's note
             _apply(ln, ref, {"result": "not_stated"}, part_pages, partial)
     return settled, answered, held, ""
 
@@ -756,4 +756,7 @@ def check(
             continue
         carried.add(ref.doc_id)
         record.append(_check_ref(conn, mdl, paper, ref, lines, lead))
+    from .contract_package import check as package_check  # the package as context
+
+    record += package_check(conn, mdl, paper, lines, allowed_books, lead, carried)
     return record, carried
