@@ -178,6 +178,10 @@ def test_triage_requires_admin_and_updates_filtered_metrics():
 def test_question_in_pdf_attachment_is_extracted_but_not_used_as_answer_evidence(
     monkeypatch,
 ):
+    from app.config import settings as _settings
+
+    # pins the way back of TQ_CONTRACTS_ONE_SEARCH_ENABLED: its fake search answers one contract at a time (document_id)
+    monkeypatch.setattr(_settings, "tq_contracts_one_search_enabled", False)
     with db.connect() as conn:
         conn.execute(
             "INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,?,?,?,?)",

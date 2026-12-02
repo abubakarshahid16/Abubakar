@@ -43,6 +43,7 @@ MAX_PAGES, MAX_ROWS, MAX_FORMULAS = 300, 5000, 300
 MAX_CELL = 300
 WHY_SCAN = "this page is a scan (no text layer): a table on it is not read"
 WHY_BLANK = "no text on this page: a table on it, if any, is not read"
+WHY_LEGACY = "tables of this page were not read (extracted before tables were stored)"
 WHY_FAILED = "the table reader failed on this page: a table on it may be missing"
 WHY_CAP = f"past the limit of {MAX_PAGES} pages read for tables: a table on {{where}} is not read"
 _LETTER = re.compile(r"[A-Za-z]")
@@ -114,10 +115,17 @@ _SYM = r"[A-Za-z][A-Za-z0-9_]{0,7}"
 _FORMULA = re.compile(
     rf"^\s*({_SYM}(?:\s*[_^]\s*\{{?[A-Za-z0-9]+\}}?)?)\s*=\s*(.+?)\s*$"
 )
-#: A real operator between operands: * ^ + x / (anywhere), or a minus or slash set apart by spaces. A bracket, a hyphen inside a
-#: tag ("P-101A") or a slash inside a unit ("m3/h") is not one.
+#: A real operator between operands: * ^ + x / (anywhere), a minus or slash set apart by spaces, or an unspaced slash between two
+#: short symbols ("F/A", "PD/2S"; never "N/A", a tag "P-101A/B" or a unit "m3/h"). A bracket alone is not one.
 _OPERATOR = re.compile(r"[*^+\u00d7\u00f7]|\s[-/]\s")
+_SLASH = re.compile(
+    r"(?<![\w.\-])(?:\d+)?([A-Za-z]{1,2})\s*/\s*(?:\d+)?([A-Za-z]{1,2})(?![\w])"
+)
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+#: Function words a formula may hold.
+FUNCTIONS = frozenset(
+    ["pi", "sqrt", "log", "ln", "exp", "sin", "cos", "tan", "min", "max", "abs"]
+)
 #: Words that are units or plain words, never a variable of a formula.
 UNITS = frozenset(
     [
@@ -176,17 +184,45 @@ UNITS = frozenset(
 )
 
 
-def is_formula_expression(rhs: str) -> bool:
-    """True when the right side of "X = ..." states a calculation: it holds a real operator AND at least one symbol that is not a
-    unit (a word set right after a number is its unit: "46 C", "3.2 m"). "120 m3/h", "2 in (DN50)", "P-101A/B", "-46 C / -50 F"
-    are values, not formulas."""
-    if not _OPERATOR.search(rhs):
-        return False
-    for m in _WORD.finditer(rhs):
-        if re.search(r"[\d.]\s*$", rhs[: m.start()]) or m.group(0).lower() in UNITS:
-            continue
+def _has_operator(rhs: str) -> bool:
+    if _OPERATOR.search(rhs):
         return True
-    return False
+    return any((m.group(1) + m.group(2)).upper() != "NA" for m in _SLASH.finditer(rhs))
+
+
+def is_formula_expression(rhs: str) -> bool:
+    """True when the right side of "X = ..." states a calculation: a real operator between operands, at least one symbol that is
+    not a unit, and nothing in it that is a material, a standard or a designation. A word set right after a number is its unit
+    ("46 C", "3.2 m"); a unit word next to an operator is a symbol ("m * c^2") unless it continues a unit already begun
+    ("50 m3 / h"). A long word ("Stellite"), a letter with several digits ("A105") and a word followed by a number ("API 610")
+    are names and designations, never operands. "120 m3/h", "2 in (DN50)", "P-101A/B", "-46 C / -50 F", "SS + Stellite" and
+    "API 610 / ISO 13709" are values, not formulas."""
+    if not _has_operator(rhs):
+        return False
+    symbol = False
+    unit_end = -1  # where the last unit that follows a number ended
+    for m in _WORD.finditer(rhs):
+        word, before, after = m.group(0), rhs[: m.start()], rhs[m.end() :]
+        low = word.lower()
+        if re.search(r"[\d.]\s*$", before):
+            unit_end = m.end()
+            continue  # a unit, set after its number
+        if re.search(r"[A-Za-z]\d{2,}", word) or re.match(r"\s+\d", after):
+            return False  # a designation ("A105", "API 610")
+        if len(word) >= 4 and low not in UNITS and low not in FUNCTIONS:
+            return False  # a name ("Stellite")
+        if low in FUNCTIONS:
+            continue
+        if low in UNITS:
+            beside = re.search(r"[*^+/\u00d7\u00f7]\s*$", before) or re.match(
+                r"\s*[*^+/\u00d7\u00f7]", after
+            )
+            if not beside or (
+                unit_end >= 0 and re.fullmatch(r"\s*[/*]\s*", rhs[unit_end : m.start()])
+            ):
+                continue  # a unit, alone or continuing one
+        symbol = True
+    return symbol
 
 
 _WHERE = re.compile(r"^\s*where\b[:\s]*(.*)$", re.IGNORECASE)
@@ -329,6 +365,7 @@ def read_pdf(
     pages: dict[int, str],
     stored: dict[int, str | None] | None = None,
     scans: frozenset[int] = frozenset(),
+    legacy: frozenset[int] = frozenset(),
 ) -> dict:
     """The tables, formulas and unread pages of a PDF, from what extraction already stored (no PDF is opened here): `pages` the
     page texts, `stored` each page's `tables_json` (the same tables the chunker reads), `scans` the pages routed to recognition."""
@@ -347,6 +384,10 @@ def read_pdf(
             found["unread"].append((n, WHY_SCAN if n in scans else WHY_BLANK))
             continue
         found["formulas"] += [(n, f) for f in formulas_in(text)]
+        if not stored.get(n) and n in legacy:
+            found["unread"].append(
+                (n, WHY_LEGACY)
+            )  # no table state was stored for this page: never taken as "no table"
         try:
             record = json.loads(stored.get(n) or "{}")
         except ValueError:
@@ -412,13 +453,14 @@ def read_document(doc_id: str) -> dict | None:
             path
         ).lower().endswith(".pdf"):
             rows = conn.execute(
-                "SELECT page_no, text, tables_json, needs_ocr FROM pages WHERE document_id = ? ORDER BY page_no",
+                "SELECT page_no, text, tables_json, needs_ocr, ocr_route_version FROM pages WHERE document_id = ? ORDER BY page_no",
                 (doc_id,),
             ).fetchall()
             found = read_pdf(
                 {r["page_no"]: r["text"] for r in rows},
                 {r["page_no"]: r["tables_json"] for r in rows},
                 frozenset(r["page_no"] for r in rows if r["needs_ocr"]),
+                frozenset(r["page_no"] for r in rows if r["ocr_route_version"] is None),
             )
         else:
             return None
