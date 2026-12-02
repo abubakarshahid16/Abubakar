@@ -185,7 +185,7 @@ class Result(agentic_rag.Result):
             tags = "".join(f"[S{n}]" for n in p["sources"])
             if not tags:
                 continue
-            text = re.sub(r"([.!?])(?=\s|$)", lambda m: f" {tags}{m.group(1)}", p["point"])
+            text = re.sub(r"([.!?])(?=\s|$)", lambda m, t=tags: f" {t}{m.group(1)}", p["point"])
             text = text if tags in text else f"{text} {tags}"
             for m in EA.check_answer(text, sources, allowed):
                 out.append(re.sub(r" \((?:\[S\d+\](?: and )?)+\):", f" (look-through point: {p['point']}):", m, count=1))

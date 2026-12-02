@@ -9,8 +9,16 @@ import json
 
 from app import evidence_authority as EA
 from app import technical_query_agent as TA
-from tests.test_tq_g_feature_off import storage  # noqa: F401 - the autouse database fixture
-from tests.test_wp009_tq_agent import App, _doc, _finish, _run, library  # noqa: F401 - the invented library
+from tests.test_tq_g_feature_off import (
+    storage,  # noqa: F401 - the autouse database fixture
+)
+from tests.test_wp009_tq_agent import (  # noqa: F401 - the invented library
+    App,
+    _doc,
+    _finish,
+    _run,
+    library,
+)
 
 POINT = "Schedule A and Schedule C conflict on the invented delivery period."
 
