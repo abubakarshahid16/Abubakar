@@ -377,6 +377,10 @@ def write_draft(
     from . import technical_queries as tq
     from . import verified_passages
 
+    from . import technical_query_jobs
+
+    if technical_query_jobs.is_drafting(query_id):  # a person's own request is writing the reply now: it is not raced by this one
+        return None
     item = tq.get(query_id, user_id, is_admin, unrestricted)
     if item is None or item["status"] not in PREPARABLE:
         return None
@@ -485,6 +489,18 @@ def reopen(item: dict[str, Any]) -> bool:
                      (tq.now(), item["id"]))  # fmt: skip
     item["status"] = "drafting"
     return True
+
+
+def reopen_for_new_draft(query_id: str, user_id, is_admin: bool, unrestricted: bool) -> bool:
+    """A reply a person asked for has just been written: a query that meanwhile awaits review on a MODEL's draft, with no engineer's
+    decision on it, goes back to drafting so the newer reply replaces it (the old draft stays in the history). Never an engineer's own
+    reply, an approved, sent or closed query, or one an engineer already decided on. True when it was reopened."""
+    from . import technical_queries as tq
+
+    item = tq.get(query_id, user_id, is_admin, unrestricted)
+    if item is None or item["status"] != "awaiting_review" or item.get("decisions"):
+        return False
+    return reopen(item)
 
 
 def approve_question(conn, item: dict[str, Any], actor_user_id) -> None:

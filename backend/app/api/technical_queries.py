@@ -1223,17 +1223,23 @@ def generate_query_draft(
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
     if unread_standards:
         unresolved.append(f"{unread_standards} held standard(s) you may not read were not sent.")
-    item = technical_queries.add_draft(
-        query_id,
-        result["answer"],
-        [],
-        unresolved,
-        scope.user_id,
-        *_visible(scope),
-        citations=citations,
-        model=result.get("model"),
-        question=question,
-    )
+    try:
+        # the query may have moved while the reply was written (a minute or an hour): a MODEL's draft written meanwhile, with no
+        # engineer's decision, is replaced by this newer one; an engineer's own reply or a decided query is never touched
+        technical_query_auto.reopen_for_new_draft(query_id, *_visible(scope))
+        item = technical_queries.add_draft(
+            query_id,
+            result["answer"],
+            [],
+            unresolved,
+            scope.user_id,
+            *_visible(scope),
+            citations=citations,
+            model=result.get("model"),
+            question=question,
+        )
+    except ValueError as exc:
+        raise _refuse(409, f"{exc}. The reply that was written is not saved; it was written after the query moved on, so ask for it again if it is still needed.") from exc
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")
     return _safe_item(item, scope)
