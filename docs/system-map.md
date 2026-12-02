@@ -684,6 +684,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `word_flow` | #1473: a Word file read as `docx_reader` pages for the datasheet fact reader (PAGE_READ_BY_READING_ENABLED) |
 | `word_pages` | What a reviewer is told about a Word file's pages, tables and pictures: real page, partial, or the section heading (WORD_PAGE_MARKERS_ENABLED) |
 | `word_pictures` | A Word file's pictures read by the local OCR engine, stored per file; no Claude lane, no reader model (WORD_PAGE_MARKERS_ENABLED) |
+| `vector_convert` | An EMF/WMF picture of a Word file turned into a PNG by the local LibreOffice program (one child process, private folder, time limit); none found or a failure says "not readable", never silent |
 
 ## Target structure (planner order 71c on #692; the design for #736)
 
