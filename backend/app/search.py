@@ -973,7 +973,10 @@ def _library_stamp() -> tuple:
     rows = connect().execute(
         "SELECT retrievable, COUNT(*), MAX(rowid) FROM chunks GROUP BY retrievable"
     ).fetchall()
-    return (str(settings.db_path), tuple(sorted(tuple(r) for r in rows)))
+    # the corpus generation token: a trigger replaces it with a random value on EVERY chunk or vector write (db.VECTOR_GENERATION_SQL),
+    # so a re-index that reuses the same row numbers and the same count still moves the stamp
+    token = connect().execute("SELECT token FROM vector_generation WHERE document_id = ''").fetchone()
+    return (str(settings.db_path), tuple(sorted(tuple(r) for r in rows)), None if token is None else token[0])
 
 
 def _scope_hash(allowed: frozenset[str]) -> str:
@@ -993,7 +996,7 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
                        soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates)
     try:
         key = (
-            " ".join(str(question).casefold().split()), limit,
+            " ".join(str(question).split()), limit,
             candidates or settings.search_candidates,
             rerank_candidates or settings.rerank_candidates,
             document_id, bool(rerank), bool(dense), tuple(soft_identifiers),

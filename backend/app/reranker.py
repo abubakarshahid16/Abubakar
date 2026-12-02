@@ -100,6 +100,8 @@ def thread_count() -> int:
 #: total throughput is kept (the cores stay busy) and a waiting search no longer
 #: shares every core with all the others, which is what lengthened the tail.
 MAX_SLOTS = 2
+#: The longest a search waits for a free slot before it goes on without re-ranking (it never blocks every later search).
+MAX_WAIT_SECONDS = 20.0
 
 
 def slot_count() -> int:
@@ -209,7 +211,11 @@ def rerank(
                 [e.type_ids for e in encodings], dtype=np.int64
             )
 
-        run_session = slots.get()  # waits when every slot is busy
+        try:
+            run_session = slots.get(timeout=MAX_WAIT_SECONDS)  # waits when every slot is busy, but not for ever
+        except queue.Empty:
+            log.warning("reranker: no free slot in %.0f s; the passages keep their earlier order", MAX_WAIT_SECONDS)
+            return []  # the caller reads [] as "not reranked" and keeps the fused order, marked reranked: false
         try:
             logits = run_session.run(None, feeds)[0]
         finally:

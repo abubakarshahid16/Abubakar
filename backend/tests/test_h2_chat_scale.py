@@ -56,10 +56,38 @@ def counted(private_database, monkeypatch):
 def test_a_repeated_identical_search_is_served_from_the_cache(counted):
     scope = frozenset({"d1"})
     first = search.search("Rated  flow?", allowed_document_ids=scope)
-    again = search.search("rated flow?", allowed_document_ids=scope)  # same words, case and spacing aside
+    again = search.search("Rated flow?", allowed_document_ids=scope)  # same words, spacing aside
     assert len(counted) == 1
     assert again["hits"] == first["hits"] and again["cached"] is True and "cached" not in first
-    assert again["query"] == "rated flow?"  # the reader is shown what they typed
+    assert again["query"] == "Rated flow?"  # the reader is shown what they typed
+
+
+def test_a_re_index_with_the_same_row_numbers_and_count_is_a_miss(counted):
+    scope = frozenset({"d1"})
+    search.search("rated flow", allowed_document_ids=scope)
+    with db.connect() as conn:  # the same chunk deleted and written again with other text: same rowid slot, same count
+        conn.execute("DELETE FROM chunks WHERE document_id = 'd1'")
+    add_chunk("d1", 0, "Rated flow 250 m3/h")
+    search.search("rated flow", allowed_document_ids=scope)
+    assert len(counted) == 2
+
+
+def test_the_case_of_a_question_is_part_of_the_key(counted):
+    scope = frozenset({"d1"})
+    search.search("PSV set pressure", allowed_document_ids=scope)  # the abbreviation rules are case-sensitive
+    search.search("psv set pressure", allowed_document_ids=scope)
+    search.search("PSV  set pressure", allowed_document_ids=scope)  # spacing alone is not
+    assert len(counted) == 2
+
+
+def test_a_rename_ends_the_cached_result(counted):
+    scope = frozenset({"d1"})
+    search.search("rated flow", allowed_document_ids=scope)
+    from app import document_names
+
+    document_names.rename("d1", "A better name.pdf", None)
+    search.search("rated flow", allowed_document_ids=scope)
+    assert len(counted) == 2
 
 
 def test_a_different_parameter_is_a_miss(counted):
@@ -197,6 +225,17 @@ def test_at_most_the_slot_count_of_runs_are_in_the_model_at_once(monkeypatch):
     results = _twenty_at_once(passages)
     assert _Session.gauge["peak"] == 2
     assert all(r == results[0] for r in results)  # every search got the same scores
+
+
+def test_a_search_never_waits_for_ever_for_a_slot(monkeypatch):
+    _install(monkeypatch, 1)
+    monkeypatch.setattr(reranker, "MAX_WAIT_SECONDS", 0.2)
+    held = reranker._slots.get()  # every slot is busy
+    started = time.monotonic()
+    assert reranker.rerank("q", [("p0", "x")]) == []  # [] = not re-ranked: the caller keeps the fused order
+    assert time.monotonic() - started < 2
+    reranker._slots.put(held)
+    assert len(reranker.rerank("q", [("p0", "x")])) == 1  # and the slot works again once it is free
 
 
 def test_the_scores_are_the_same_with_one_slot_and_with_two(monkeypatch):
