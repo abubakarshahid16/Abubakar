@@ -53,6 +53,8 @@ FIRST_HEADER = "No."
 COMMENT_HEADERS = (
     "No.",
     "Severity",
+    # how the finding is known (`aim_review_card.BASES`): team file only, never the contractor copy (its words may say "AI")
+    "Basis",
     "Title",
     "Paper says",
     "Rule says",
@@ -98,7 +100,7 @@ COLUMN_WIDTHS = {
     "No.": 6, "Lines": 9, "Item": 7, "Note": 14, "Status": 12, "Page": 7, "Field": 28, "Shown label": 20, "Comment": 70,
     "Quote": 45, "Standard": 18, "Clause": 10, "Source": 34, "Topic": 26, "Quote not verified by code": 30, "Code note": 20,
     "Asks": 10, "Value left open": 10, "Numbers": 22,
-    "Severity": 16, "Title": 36, "Paper says": 42, "Rule says": 34, "We ask": 48, "Applies to": 30, "Engineer decision": 34, "Team note (AI process)": 40,
+    "Severity": 16, "Basis": 22, "Title": 36, "Paper says": 42, "Rule says": 34, "We ask": 48, "Applies to": 30, "Engineer decision": 34, "Team note (AI process)": 40,
 }  # fmt: skip
 DEFAULT_WIDTH = 14
 
@@ -142,7 +144,7 @@ def _table(ws: Worksheet, headers: tuple[str, ...], rows: list[list]) -> None:
     for c, h in enumerate(headers, 1):
         dim = ws.column_dimensions[get_column_letter(c)]
         dim.width = COLUMN_WIDTHS.get(h, DEFAULT_WIDTH)
-        if headers is COMMENT_HEADERS and h in HIDDEN_COLUMNS:
+        if "Lines" in headers and h in HIDDEN_COLUMNS:  # a comment table
             dim.hidden = True
     # a filter on the header row, so an engineer can sort and filter the table
     ws.auto_filter.ref = f"A{HEADER_ROW}:{get_column_letter(len(headers))}{HEADER_ROW + max(len(rows), 1)}"
@@ -175,10 +177,13 @@ def applies_text(places) -> str | None:
     return "\n".join(seen) or None
 
 
+#: One colour per class, in the classes' order (most severe first; `aim_review_card.SEVERITIES`).
 SEVERITY_FILLS = {
     "Must fix": "F8D7D3",
     "Check a value": "FCE8B2",
     "Missing information": "D6E4F8",
+    "Clarification question": "E4DDF4",
+    "Recommendation": "DDEFE3",
     "Please confirm": "E6E6E6",
 }
 
@@ -250,13 +255,13 @@ def comment_rows(model: dict, part: str = "comments") -> list[list]:
         if p.get("rejected_before"):  # the learner's note leads (team file only)
             note = " ".join(x for x in (p["rejected_before"]["note"], note) if x)
         cells = {
-            "No.": p["n"], "Severity": p.get("severity"), "Title": p.get("title"), "Paper says": said or None,
+            "No.": p["n"], "Severity": p.get("severity"), "Basis": p.get("basis"), "Title": p.get("title"), "Paper says": said or None,
             "Rule says": p.get("rule_says") or None, "We ask": ask or None, "Applies to": applies_text(p.get("applies_to")),
             "Page": page, "Status": model["mark"], "Engineer decision": (p.get("decision") or {}).get("sentence"), "Team note (AI process)": local_team_note(model, team_note(p)), "Lines": lines_cell(lines), "Field": p["field"],
             "Shown label": p["shown_label"], "Comment": comment, "Quote": quote, "Standard": p["standard"], "Clause": p["clause"],
             "Source": evidence_authority.source_cell(p["source"], p.get("authority_words"), p.get("authority_note")), "Item": p["item_id"], "Note": note,
         }  # fmt: skip
-        out.append([cells[h] for h in COMMENT_HEADERS])
+        out.append([cells[h] for h in comment_headers(model)])
     return out
 
 
@@ -294,17 +299,44 @@ def point_rows(model: dict) -> list[list]:
     return out
 
 
-def severity_words(by_severity) -> str | None:
-    """ "Must fix 4 · Check a value 9 · Missing information 12 · Please confirm 16 (own sheet)"; None when the run has no card counts."""
+def severity_words(by_severity, boundary: str | None = None) -> str | None:
+    """ "Must fix 4 · Check a value 9 · Missing information 12 · Please confirm 16 (own sheet)", then what was counted ("the comments
+    of this paper, this review"); None when the run has no card counts."""
     if not isinstance(by_severity, dict) or not by_severity:
         return None
     parts = [f"{k} {by_severity[k]}" for k in SEVERITY_FILLS if k in by_severity]
-    return (
-        " · ".join(parts).replace(
-            "Please confirm", "Please confirm (own sheet, not sent)"
-        )
-        or None
+    words = " · ".join(parts).replace(
+        "Please confirm", "Please confirm (own sheet, not sent)"
     )
+    if words and boundary:
+        words += f" (counted over the comments of {boundary})"
+    return words or None
+
+
+def classes_v2(model: dict) -> bool:
+    """Does the review show the six classes (`aim_review_card.RULE_CLASSES_V2`)? Its tiles then hold "Clarification question". A review
+    signed before them has the four tiles: its team file keeps the columns and words it was signed with (no Basis, no count suffix)."""
+    from .aim_review_card import CLARIFY
+
+    by = (model.get("counts") or {}).get("by_severity")
+    return not isinstance(by, dict) or not by or CLARIFY in by
+
+
+def comment_headers(model: dict) -> tuple[str, ...]:
+    """The columns of the comment tables: `COMMENT_HEADERS`, without "Basis" for a review signed before the six classes."""
+    return (
+        COMMENT_HEADERS
+        if classes_v2(model)
+        else tuple(h for h in COMMENT_HEADERS if h != "Basis")
+    )
+
+
+def tile_line(model: dict) -> str | None:
+    """The first sheet's tile line: the count per class with what was counted (`severity_words`; a review signed before the six
+    classes keeps its words, without the count's suffix)."""
+    counts = model.get("counts") or {}
+    boundary = counts.get("boundary") if classes_v2(model) else None
+    return severity_words(counts.get("by_severity"), boundary)
 
 
 def signoff_words(signoff) -> str | None:
@@ -366,7 +398,7 @@ def _summary(ws: Worksheet, model: dict) -> None:
         ),
         # piece G: the measured score of this paper's kind; a null prints as an empty cell ("below target" / "not measured yet")
         ("Measured score of this kind", (model.get("measured") or {}).get("sentence")),
-        ("Comments by severity", severity_words(counts.get("by_severity"))),
+        ("Comments by severity", tile_line(model)),
         # the planner's measure (19 Nov 2026): count and denominator, never a bare share
         ("Decided by code", (counts.get("decided_by_code") or {}).get("sentence")),
         ("Sign-off", signoff_words(model.get("signoff"))),
@@ -540,7 +572,7 @@ def build(model: dict) -> bytes:
     )
     _table(
         ws,
-        COMMENT_HEADERS,
+        comment_headers(model),
         comment_rows(model),
     )
     ws = wb.create_sheet(CONFIRMATIONS)
@@ -552,7 +584,7 @@ def build(model: dict) -> bytes:
         "Points the AI only asks the vendor to confirm (the value is stated and nothing is suspected): kept here, not sent; "
         f"every point is on the sheet {ALL_POINTS}.",
     )
-    _table(ws, COMMENT_HEADERS, comment_rows(model, "confirmations"))
+    _table(ws, comment_headers(model), comment_rows(model, "confirmations"))
     if model.get("rejected_before"):
         ws = wb.create_sheet(REJECTED_BEFORE)
         n = len(model["rejected_before"])
@@ -563,7 +595,7 @@ def build(model: dict) -> bytes:
             1,
             f"{n} comments an engineer rejected before on the same rule and kind: kept here, never sent.",
         )
-        _table(ws, COMMENT_HEADERS, comment_rows(model, "rejected_before"))
+        _table(ws, comment_headers(model), comment_rows(model, "rejected_before"))
     ws = wb.create_sheet(ALL_POINTS)
     _head(ws, f"All points: {model['counts']['points']}")
     _put(ws, 3, 1, team_statement(model["counts"]["points"]))

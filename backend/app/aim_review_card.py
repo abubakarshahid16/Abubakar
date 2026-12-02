@@ -3,12 +3,25 @@ every comment the page and the file show, a SEVERITY decided by CODE from the co
 TITLE built from the checklist item or the field (no model call), and the parts PAPER SAYS / RULE SAYS / WE ASK / APPLIES TO as
 separate fields, so the results page and the Excel lay the card out without parsing text.
 
-Severity, most severe first (a comment takes its most severe point):
-  "Must fix"            code's own verdict: the point is shown "Fail, compared by code" (a held rule's verified quote against
-                        the paper's), never a provisional figure; an AI opinion beside a comparison is never "Must fix";
-  "Check a value"       any other finding or question on a stated value: AI-judged, provisional, readers differ;
-  "Missing information" the value is left open or blank (the run's own flag or mark), or found on no page;
-  "Please confirm"      a confirmation (its own sheet and closed part of the page)."""
+THE CLASSES (owner's corrective action 5, 2 Dec 2026, "professional CRS classification"; card rule `RULE_CLASSES_V2`), most severe
+first (a comment takes its most severe point). Each is decided by CODE from the point's stored state only, never from its words:
+  "Must fix"               (a) code's own verdict: shown "Fail, compared by code", not a provisional figure. Basis "Verified by code".
+                           (b) the AI's non-compliance finding (label "Not met": the paper states something that breaks a clause)
+                           on a HELD rule book, with a code-verified paper quote that states a value (not only the field's label),
+                           the rule's clause, the SECOND READER's recorded agreement (`aim_review.TWO_READERS_AGREE`: a single
+                           reader, a failed or skipped second read, or an older run with no reader mark is never enough), no
+                           provisional figure, no mark that the answer may be in a part not read, and NO number at stake (a number
+                           code did not prove is "Check a value"). Basis "AI judgment, to be checked".
+  "Check a value"          a number is at stake (`number_at_stake`): the judge's numbers holding a digit, a comparison code ran or
+                           tried, a provisional figure, or a number with a unit in the verified paper quote (the app's unit reader;
+                           "in" counts as inches only when no word follows it).
+  "Missing information"    the value is left open or blank (the run's own flag or mark), or found on no page (as before).
+  "Clarification question" a Question with no number at stake; also an AI finding on a held paper that falls short of (b).
+  "Recommendation"         an AI finding (an AI opinion) from engineering knowledge, where no held rule book decides it; its
+                           ask is advice ("should", never "shall").
+  "Please confirm"         a confirmation (its own sheet and closed part of the page).
+A review signed before this rule keeps the four classes it was signed with (`_severity_v1`): "Must fix" for (a) only, "Check a
+value" for every other finding, "Missing information", "Please confirm"."""
 
 from __future__ import annotations
 
@@ -23,14 +36,36 @@ from .aim_review.fail_words import PAIRED_MARK
 from .aim_review_gate import AI_MARK
 from .aim_review_store import FAIL_BY_CODE, PASS_BY_CODE
 
-MUST_FIX, CHECK, MISSING, CONFIRM = (
+MUST_FIX, CHECK, MISSING, CLARIFY, RECOMMEND, CONFIRM = (
     "Must fix",
     "Check a value",
     "Missing information",
+    "Clarification question",
+    "Recommendation",
     "Please confirm",
 )
 #: Most severe first: the order of the summary tiles and of a comment's points.
-SEVERITIES = (MUST_FIX, CHECK, MISSING, CONFIRM)
+SEVERITIES = (MUST_FIX, CHECK, MISSING, CLARIFY, RECOMMEND, CONFIRM)
+#: The classes of a review signed before `RULE_CLASSES_V2` (it keeps them).
+SEVERITIES_V1 = (MUST_FIX, CHECK, MISSING, CONFIRM)
+#: THE BASIS of a card, shown beside its class: how the finding is known (decided by code from the point's state).
+BASIS_CODE = "Verified by code"
+BASIS_AI = "AI judgment, to be checked"
+BASIS_QUESTION = "Question for the contractor"
+BASIS_ADVICE = "Engineering advice, no held rule book"
+BASES = (BASIS_CODE, BASIS_AI, BASIS_QUESTION, BASIS_ADVICE)
+#: A point's source when a HELD rule book is its rule (`aim_review.steps.HELD`).
+HELD = "held standard"
+#: The stored sources of an item from engineering knowledge, where no held rule book is its rule (`aim_review.checklist.KNOWLEDGE`,
+#: `KNOWLEDGE_NOT_HELD`, and `book_names`' cited-not-held line). Another source (a held contract paper of the same package, an
+#: older line with none) is not advice: its AI finding is a clarification question.
+ADVICE_SOURCES = frozenset(
+    {
+        "not from a held standard",
+        "engineering knowledge (book not held)",
+        "cited by the paper (book not held)",
+    }
+)
 #: G2 (lead-4, 26 Nov 2026): a Question that asks to confirm, or raises a concern about, a value the paper is said to state, with
 #: NO code-verified quote of it at any place, is never shown as if the paper stated it: it is open, "Missing information", and
 #: its ask starts with this sentence. It is said both when no quote exists and when a quote exists that code could not find on
@@ -42,7 +77,20 @@ VALUE_NOT_SHOWN = (
 #: rules in force when it was signed (`aim_review_signoff.card_rules`), and a rule it did not record is not applied to it
 #: (lead-4, 26 Nov 2026). An unsigned review takes every rule.
 RULE_VALUE_NOT_SHOWN = "value_not_shown"
-CARD_RULES = (RULE_VALUE_NOT_SHOWN,)
+#: The six classes with their basis (owner's corrective action 5, 2 Dec 2026). A review signed before it keeps the four classes.
+RULE_CLASSES_V2 = "classes_v2"
+CARD_RULES = (RULE_VALUE_NOT_SHOWN, RULE_CLASSES_V2)
+
+
+def rules_in_force() -> tuple[str, ...]:
+    """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
+    (CRS_CLASSES_V2_ENABLED). A signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
+    from .config import settings
+
+    on = bool(getattr(settings, "crs_classes_v2_enabled", True))
+    return tuple(r for r in CARD_RULES if on or r != RULE_CLASSES_V2)
+
+
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
 #: The shown labels of code's own verdict: the only ones that are "compared by code".
 BY_CODE = frozenset({FAIL_BY_CODE, PASS_BY_CODE})
@@ -72,21 +120,134 @@ def _parts(code_note) -> list[str]:
     return [x.strip() for x in str(code_note or "").split(";") if x.strip()]
 
 
-def point_severity(p: dict) -> str:
-    """The severity of ONE point, by code from its recorded state only."""
-    parts = _parts(p.get("code_note"))
-    provisional = any(x.startswith(aim_review.PROVISIONAL) for x in parts)
-    if (
-        p.get("shown_label") == FAIL_BY_CODE and not provisional
-    ):  # code's own verdict only, never an AI opinion
-        return MUST_FIX
-    if (
+def _provisional(parts: list[str]) -> bool:
+    return any(x.startswith(aim_review.PROVISIONAL) for x in parts)
+
+
+def _missing(p: dict, parts: list[str]) -> bool:
+    """The value is left open (the run's own flag or the Question's ask) or found on no page."""
+    return bool(
         p.get("deferred")
         or p.get("ask") == "open"
         or any(x.startswith(_steps.NOT_ON_ANY_PAGE) for x in parts)
+    )
+
+
+def _severity_v1(p: dict) -> str:
+    """The four classes a review signed before `RULE_CLASSES_V2` keeps: "Must fix" only for code's own Fail, "Check a value" for
+    every other finding."""
+    parts = _parts(p.get("code_note"))
+    if p.get("shown_label") == FAIL_BY_CODE and not _provisional(parts):
+        return MUST_FIX  # code's own verdict only, never an AI opinion
+    return MISSING if _missing(p, parts) else CHECK
+
+
+def stake_of(numbers, compare_kind, quote: str, code_note) -> bool:
+    """Is a NUMBER at stake? By code from the stored state: the judge gave a paper figure or a rule limit, code ran or tried a
+    comparison (`compare_kind`), the figure is provisional (a stated figure beside a who-supplies note), or the code-verified paper
+    quote holds a number with a unit the app's unit reader knows (`claims.extract_measurements`, never a word list)."""
+    from . import claims
+
+    nums = numbers if isinstance(numbers, dict) else {}
+    if any(
+        _DIGIT.search(str(nums.get(k) or "")) for k in ("paper_value", "rule_value")
     ):
-        return MISSING
-    return CHECK
+        return True  # a figure, never "N/A", a material name or "not stated"
+    if compare_kind or _provisional(_parts(code_note)):
+        return True
+    found = claims.extract_measurements(str(quote)) if quote else ()
+    return any(not _word_after_in(m, str(quote)) for m in found)
+
+
+_DIGIT = re.compile(r"\d")
+
+
+def _word_after_in(m, quote: str) -> bool:
+    """A figure the unit reader read as INCHES ("in") that is the preposition: a word follows it ("see Note 3 in Annex B", "page 4
+    in the table"). "2 in", "2 in, ...", "2 in x 3 in" stay inches."""
+    if str(m.raw_unit).strip().casefold() != "in":
+        return False
+    after = re.compile(re.escape(str(m.raw_value)) + r"\s*in\b\s*(?P<next>\S*)")
+    hits = [h.group("next") for h in after.finditer(quote)]
+    return bool(hits) and all(
+        re.match(r"[A-Za-z]", n) and n not in ("x", "X") for n in hits
+    )
+
+
+def class_facts(row: dict, numbers, compare_kind: str) -> dict:
+    """The facts a class rests on, read from the STORED line before a hidden book's clause, numbers and code note are masked
+    (`aim_review_view.line_view`), so every viewer sees the same class: {"number_at_stake", "has_clause", "missing"}."""
+    quote = place_text(row)
+    return {
+        "number_at_stake": stake_of(numbers, compare_kind, quote, row.get("code_note")),
+        "has_clause": bool(str(row.get("clause") or "").strip()),
+        "missing": _missing(row, _parts(row.get("code_note"))),
+    }
+
+
+def number_at_stake(p: dict) -> bool:
+    """`stake_of` for a point. The page's points carry it computed from the STORED line before a hidden book is masked
+    (`aim_review_view.line_view`), so every viewer sees the same class."""
+    if "number_at_stake" in p:
+        return bool(p["number_at_stake"])
+    return stake_of(
+        p.get("numbers"), p.get("compare_kind"), place_text(p), p.get("code_note")
+    )
+
+
+def _ai_must_fix(p: dict, parts: list[str]) -> bool:
+    """Must fix (b): the AI's non-compliance finding, substantiated as far as code can check it without a number (see the module)."""
+    clause = p["has_clause"] if "has_clause" in p else bool(p.get("clause"))
+    held_mark = any(x.split(":", 1)[0].strip() in aim_review.HELD_MARKS for x in parts)
+    readers_differ = bool(p.get("readers")) or any(
+        x.startswith(aim_review.READERS_DIFFER) for x in parts
+    )
+    # the second reader's agreement must be RECORDED (a state word every viewer keeps): no mark means one reader only
+    agreed = aim_review.TWO_READERS_AGREE in {x.split(":", 1)[0].strip() for x in parts}
+    return (
+        p.get("label") == "Not met"
+        and p.get("source") == HELD
+        and bool(place_text(p))
+        and clause
+        and agreed
+        and not readers_differ
+        and not held_mark
+        and not _provisional(parts)
+        and not number_at_stake(p)
+    )
+
+
+def basis_of(p: dict) -> str:
+    """How a point is known: code's own comparison, a Question, advice from engineering knowledge, else an AI judgment."""
+    if p.get("shown_label") in BY_CODE:
+        return BASIS_CODE
+    if p.get("shown_label") == "Question" or p.get("label") == "Question":
+        return BASIS_QUESTION
+    return BASIS_ADVICE if p.get("source") in ADVICE_SOURCES else BASIS_AI
+
+
+def point_class(p: dict) -> tuple[str, str]:
+    """(class, basis) of ONE point under `RULE_CLASSES_V2`, by code from its recorded state only (the module says each class)."""
+    parts = _parts(p.get("code_note"))
+    basis = basis_of(p)
+    if p.get("shown_label") == FAIL_BY_CODE and not _provisional(parts):
+        return MUST_FIX, basis
+    if p["missing"] if "missing" in p else _missing(p, parts):
+        return MISSING, basis
+    if number_at_stake(p):
+        return CHECK, basis
+    if _ai_must_fix(p, parts):
+        return MUST_FIX, basis
+    if basis == BASIS_ADVICE:
+        return RECOMMEND, basis
+    return CLARIFY, basis
+
+
+def point_severity(p: dict, rules: tuple[str, ...] | None = None) -> str:
+    """The class of ONE point, by code from its recorded state only, under the card `rules` that apply (`rules_in_force` when none
+    is given): the six classes, or a signed review's four."""
+    rules = rules_in_force() if rules is None else rules
+    return point_class(p)[0] if RULE_CLASSES_V2 in rules else _severity_v1(p)
 
 
 def title(p: dict) -> str:
@@ -258,14 +419,100 @@ def _rules_said(first: dict, members: list[dict], lead) -> str:
     return "; ".join(dict.fromkeys(r for r in map(rule_says, [first, *members]) if r))
 
 
+def _class_of(first: dict, members: list[dict], v2: bool) -> tuple[str, str | None]:
+    """(class, basis) of a comment: its most severe point's, the lead point first on a tie. A signed review's four classes carry
+    no basis."""
+    if not v2:
+        return min(map(_severity_v1, members), key=SEVERITIES.index), None
+    ordered = [first, *(m for m in members if m is not first)]
+    return min(map(point_class, ordered), key=lambda c: SEVERITIES.index(c[0]))
+
+
+#: The word of an obligation, outside quotation marks (a quote of the paper or a book keeps its own words).
+_SHALL = re.compile(r"\b(S|s)hall\b")
+#: The typographic quotation marks, by code point: double and single curly, low double, double and single angle, prime marks.
+_LDQ, _RDQ, _LSQ, _RSQ, _LOW = (
+    chr(0x201C),
+    chr(0x201D),
+    chr(0x2018),
+    chr(0x2019),
+    chr(0x201E),
+)
+_LAQ, _RAQ, _LSAQ, _RSAQ, _PRIMES = (
+    chr(0xAB),
+    chr(0xBB),
+    chr(0x2039),
+    chr(0x203A),
+    chr(0x2032) + chr(0x2033),
+)
+#: Every quotation form: its opening mark and the marks that may close it (straight double and single, curly double and single,
+#: low double closed by a curly one, double and single angle).
+_CLOSES = {
+    '"': '"',
+    "'": "'",
+    _LDQ: _RDQ,
+    _LSQ: _RSQ,
+    _LOW: _LDQ + _RDQ,
+    _LAQ: _RAQ,
+    _LSAQ: _RSAQ,
+}
+_STRAY_CLOSERS = _RDQ + _RSQ + _RAQ + _RSAQ
+#: An apostrophe inside a word ("contractor's", the same with a curly one) is no quotation mark.
+_APOSTROPHE = re.compile(r"(?<=[A-Za-z])['" + _RSQ + r"](?=[A-Za-z])")
+#: An inch or foot mark after a figure (2", 3') makes the pairing of quotation marks unreliable.
+_MEASURE_MARK = re.compile(r"\d\s?[\"'" + _PRIMES + "]")
+
+
+def _quoted_spans(text: str) -> list[tuple[int, int]] | None:
+    """The [start, end) of every quoted span, or None when the marks do not pair (then nothing may be rewritten)."""
+    if _MEASURE_MARK.search(text):
+        return None
+    plain = _APOSTROPHE.sub("a", text)  # same length: positions stay
+    spans, i = [], 0
+    while i < len(plain):
+        ch = plain[i]
+        if ch in _STRAY_CLOSERS:
+            return None  # a closing mark with no opening one
+        if ch in _CLOSES:
+            end = next(
+                (j for j in range(i + 1, len(plain)) if plain[j] in _CLOSES[ch]), None
+            )
+            if end is None:
+                return None  # an opening mark that never closes
+            spans.append((i, end + 1))
+            i = end + 1
+            continue
+        i += 1
+    return spans
+
+
+def as_advice(text: str) -> str:
+    """A Recommendation's ask is advice: "shall" OUTSIDE every quotation becomes "should" (no held rule book requires it). A quote
+    keeps its own words; when the quotation marks do not pair (or an inch or foot mark is present), nothing is rewritten."""
+    text = text or ""
+    spans = _quoted_spans(text)
+    if spans is None:
+        return text
+    out, at = [], 0
+    for start, end in [*spans, (len(text), len(text))]:
+        out += [
+            _SHALL.sub(lambda m: m.group(1) + "hould", text[at:start]),
+            text[start:end],
+        ]
+        at = end
+    return "".join(out)
+
+
 def card(
     comment: dict,
     members: list[dict],
     confirmation: bool = False,
-    rules: tuple[str, ...] = CARD_RULES,
+    rules: tuple[str, ...] | None = None,
 ) -> dict:
-    """The card fields of one comment, from its member points (in line order). `rules`: the wording rules that apply
-    (`CARD_RULES` unless the review's sign-off recorded fewer)."""
+    """The card fields of one comment, from its member points (in line order). `rules`: the card rules that apply
+    (`rules_in_force` unless the review's sign-off recorded fewer)."""
+    rules = rules_in_force() if rules is None else rules
+    v2 = RULE_CLASSES_V2 in rules
     lead = comment.get(
         "joined_lead"
     )  # one issue raised as a Question and an AI opinion (`aim_review_merge.joined`)
@@ -273,16 +520,18 @@ def card(
     unshown = (
         RULE_VALUE_NOT_SHOWN in rules and not confirmation and value_not_shown(members)
     )
-    severity = (
-        CONFIRM
-        if confirmation
-        else MISSING
-        if unshown
-        else min((point_severity(m) for m in members), key=SEVERITIES.index)
-    )
+    severity, basis = _class_of(first, members, v2)
+    if confirmation:
+        severity, basis = CONFIRM, (basis_of(first) if v2 else None)
+    elif unshown:
+        severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     ask = _ask_of(first) if lead is None else joined_ask(first, members)
+    if severity == RECOMMEND:
+        ask = as_advice(ask)
     return {
         "severity": severity,
+        # how the finding is known, beside its class (None: a review signed before the six classes)
+        "basis": basis,
         "title": title(first),
         "paper_says": paper_says(members) if members else comment.get("quote") or "",
         "rule_says": _rules_said(first, members, lead),
@@ -308,12 +557,14 @@ def add(
     comments: list[dict],
     confirmations: list[dict],
     points: list[dict],
-    rules: tuple[str, ...] = CARD_RULES,
+    rules: tuple[str, ...] | None = None,
 ) -> dict[str, int]:
-    """Every comment and confirmation gets its card fields (in place), under the wording `rules` that apply to this review.
-    Returns the count per severity (the summary tiles)."""
+    """Every comment and confirmation gets its card fields (in place), under the card `rules` that apply to this review
+    (`rules_in_force` when none is given). Returns the count per class (the summary tiles): the six classes, or a signed
+    review's four."""
+    rules = rules_in_force() if rules is None else rules
     by_n = {p["n"]: p for p in points}
-    counts = dict.fromkeys(SEVERITIES, 0)
+    counts = dict.fromkeys(SEVERITIES if RULE_CLASSES_V2 in rules else SEVERITIES_V1, 0)
     for group, confirm in ((comments, False), (confirmations, True)):
         for c in group:
             members = [by_n[n] for n in sorted(c.get("lines") or [c["n"]]) if n in by_n]

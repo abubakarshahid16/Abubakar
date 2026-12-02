@@ -474,6 +474,11 @@ class Settings(SettingsExt, BaseSettings):
     #: comment sheet a status (closed / still open / not checked) and marks a finding that repeats one. The way back: off, no link,
     #: no step, no sheet; a review is exactly as before. Env: CRS_ROUND2_ENABLED.
     crs_round2_enabled: bool = True
+    #: The six comment classes with their basis (owner's corrective action 5, 2 Dec 2026; `aim_review_card.point_class`): Must fix
+    #: (code's Fail, or a substantiated AI non-compliance on a held rule with no number at stake), Check a value (a number at
+    #: stake), Missing information, Clarification question, Recommendation, Please confirm. A signed review keeps the classes it was
+    #: signed with. ON; this is the way back (off: the four classes as before). Env: CRS_CLASSES_V2_ENABLED.
+    crs_classes_v2_enabled: bool = True
     #: THE SECOND READER CHALLENGES THE CHECKLIST (work package 004, 1 Dec 2026): besides wrong and foreign items it must name
     #: every requirement of the clauses that no item covers, the relations between the paper's own values that an engineer
     #: always checks, and the exceptions a clause states; it may not agree by silence. Off: the attack prompt is main's.
