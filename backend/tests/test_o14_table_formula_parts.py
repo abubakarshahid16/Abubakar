@@ -1,0 +1,206 @@
+"""Tables and formulas as structured, searchable evidence (owner priority 2). INVENTED documents only, built here."""
+
+from __future__ import annotations
+
+import pymupdf
+import pytest
+
+from app import document_parts as DP
+from app import part_search, table_parts
+from app.config import settings
+from tests import docx_builder as B
+from tests.test_aim_method_helpers import _hex, open_aim_db
+
+
+@pytest.fixture
+def aim_db(tmp_path, monkeypatch):
+    yield from open_aim_db(tmp_path, monkeypatch)
+
+
+TABLE = [
+    ["Item", "Design pressure", "Material"],
+    ["Pump P-1", "12 bar", "A105"],
+    ["Flange F-2", "20 bar", "316L"],
+]
+TEXT_FORMULA = "Wall thickness\nt = P * D / (2 * S)\nwhere P is the design pressure; D is the outside diameter\nand S is the allowable stress\n"
+
+
+def _pdf(path, *, scanned_page=False):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text(
+        (60, 60), "Invented data sheet for a test item, page one.", fontsize=11
+    )
+    x0, y0, cw, rh = 60, 100, 120, 24
+    for r, row in enumerate(TABLE):
+        for c, cell in enumerate(row):
+            rect = pymupdf.Rect(
+                x0 + c * cw, y0 + r * rh, x0 + (c + 1) * cw, y0 + (r + 1) * rh
+            )
+            page.draw_rect(rect, width=0.8)
+            page.insert_text((rect.x0 + 4, rect.y0 + 16), cell, fontsize=10)
+    page.insert_text((60, 260), "t = P * D / (2 * S)", fontsize=11)
+    page.insert_text(
+        (60, 280),
+        "where P is the design pressure; D is the outside diameter",
+        fontsize=11,
+    )
+    if scanned_page:
+        doc.new_page()  # a page with no text layer
+    doc.save(str(path))
+    doc.close()
+    return path
+
+
+def _add(conn, doc_id, path, filename, pages, pagination=None):
+    conn.execute(
+        "INSERT INTO documents (id, filename, sha256, size_bytes, stored_path, page_count, status, uploaded_at)"
+        " VALUES (?, ?, ?, 1, ?, ?, 'ready', '2026-12-01T00:00:00Z')",
+        (doc_id, filename, _hex(doc_id), str(path), len(pages)),
+    )
+    if pagination:
+        conn.execute(
+            "UPDATE documents SET pagination = ? WHERE id = ?", (pagination, doc_id)
+        )
+    for n, t in pages.items():
+        conn.execute(
+            "INSERT INTO pages (document_id, page_no, text, char_count, batch_no) VALUES (?, ?, ?, ?, 0)",
+            (doc_id, n, t, len(t)),
+        )
+    conn.commit()
+
+
+def _pdf_doc(conn, tmp_path, scanned=False):
+    path = _pdf(tmp_path / "invented.pdf", scanned_page=scanned)
+    with pymupdf.open(str(path)) as d:
+        pages = {i + 1: d[i].get_text() for i in range(d.page_count)}
+    _add(conn, "doc_tp1", path, "invented.pdf", pages)
+    return "doc_tp1"
+
+
+def test_a_pdf_table_is_stored_row_by_row_with_headers_and_page(aim_db, tmp_path):
+    doc = _pdf_doc(aim_db, tmp_path)
+    got = table_parts.read_document(doc)
+    assert got["rows"] == 2
+    rows = [p for p in DP.of(aim_db, doc) if p["kind"] == table_parts.KIND_ROW]
+    assert [r["page_no"] for r in rows] == [1, 1]
+    assert (
+        rows[0]["text"] == "Item: Pump P-1 | Design pressure: 12 bar | Material: A105"
+    )
+    assert rows[0]["method"] == DP.FILE
+
+
+def test_a_search_for_a_cell_value_returns_that_row_with_its_headers(aim_db, tmp_path):
+    doc = _pdf_doc(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    hits = part_search.search(aim_db, "316L", {doc})
+    assert [h["kind"] for h in hits] == ["table_row"]
+    assert (
+        "Design pressure: 20 bar" in hits[0]["text"]
+        and "Item: Flange F-2" in hits[0]["text"]
+    )
+    assert hits[0]["says"] == "table row, page 1"
+    assert "page 1" in hits[0]["label"]
+    by_header = part_search.search(aim_db, "design pressure of the pump", {doc})
+    assert by_header[0]["kind"] == "table_row" and "Pump P-1" in by_header[0]["text"]
+
+
+def test_a_formula_is_stored_with_its_variables_and_found_by_a_meaning(
+    aim_db, tmp_path
+):
+    doc = _pdf_doc(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    f = [p for p in DP.of(aim_db, doc) if p["kind"] == table_parts.KIND_FORMULA]
+    assert len(f) == 1 and f[0]["page_no"] == 1
+    assert table_parts.variables_of(f[0]["text"]) == {
+        "P": "design pressure",
+        "D": "outside diameter",
+    }
+    hit = part_search.search(aim_db, "outside diameter", {doc})[0]
+    assert hit["kind"] == "formula" and hit["says"] == "formula, page 1"
+
+
+def test_formula_parser_takes_a_where_paragraph_over_lines_and_skips_label_lines():
+    got = table_parts.formulas_in(TEXT_FORMULA)
+    assert got[0]["variables"] == {
+        "P": "design pressure",
+        "D": "outside diameter",
+        "S": "allowable stress",
+    }
+    assert (
+        table_parts.formulas_in(
+            "Design pressure: 12 bar\nRating = 150\nSet pressure = 10 barg"
+        )
+        == []
+    )
+
+
+def test_a_scanned_page_is_disclosed_as_not_read(aim_db, tmp_path):
+    doc = _pdf_doc(aim_db, tmp_path, scanned=True)
+    table_parts.read_document(doc)
+    assert table_parts.not_read(aim_db, doc) == [
+        {"page": 2, "why": table_parts.WHY_SCAN}
+    ]
+    assert "not read" in table_parts.WHY_SCAN
+
+
+def test_a_word_table_is_stored_with_headers_and_found(aim_db, tmp_path):
+    body = (
+        B.para("Invented Word paper.")
+        + B.table(TABLE)
+        + B.para("t = P * D / (2 * S)")
+        + B.para("where P is the design pressure")
+    )
+    path = B.build(tmp_path / "invented.docx", body)
+    _add(
+        aim_db,
+        "doc_tp2",
+        path,
+        "invented.docx",
+        {1: "Invented Word paper."},
+        pagination="flow",
+    )
+    got = table_parts.read_document("doc_tp2")
+    assert got["rows"] == 2 and got["formulas"] == 1
+    hit = part_search.search(aim_db, "A105", {"doc_tp2"})[0]
+    assert (
+        hit["text"] == "Item: Pump P-1 | Design pressure: 12 bar | Material: A105"
+        and hit["says"] == "table row, page 1"
+    )
+    assert part_search.search(
+        aim_db, "design pressure", {"doc_tp2"}, origins=("author_file",)
+    )
+
+
+def test_reading_is_once_per_file_and_the_switch_is_a_way_back(
+    aim_db, tmp_path, monkeypatch
+):
+    doc = _pdf_doc(aim_db, tmp_path)
+    assert table_parts.read_document(doc) is not None
+    assert table_parts.read_document(doc) is None  # the marker row: not read again
+    monkeypatch.setattr(settings, "table_formula_reading_enabled", False)
+    DP.drop(aim_db, doc, DP.TABLE_KINDS)
+    assert table_parts.read_document(doc) is None
+    assert DP.of(aim_db, doc) == []
+
+
+def test_the_text_index_the_reviews_and_whole_document_readings_do_not_change(
+    aim_db, tmp_path
+):
+    doc = _pdf_doc(aim_db, tmp_path)
+    pages = [(1, "Invented page text.")]
+    table_parts.read_document(doc)
+    assert (
+        DP.folded(aim_db, doc, pages) == pages
+    )  # table rows and formulas are not folded into the text index
+    assert part_search.readings_of(aim_db, doc, {doc}) == []
+    assert DP.request_index(aim_db, doc) is False
+    from app.aim_review import parts as P
+
+    class Paper:
+        def __init__(self):
+            self.pages = {1: "x"}
+
+    paper = Paper()
+    P._merge(paper, DP.of(aim_db, doc))
+    assert paper.readings == {} and paper.read_spans == []

@@ -1,0 +1,336 @@
+"""TABLES AND FORMULAS AS STRUCTURED, SEARCHABLE EVIDENCE (owner priority 2: complete multimodal RAG).
+
+A table that is chunked as running text separates a value from its header ("12 bar" from "Design pressure"). Here each ROW of
+each table the file holds (a PDF's ruled tables, a Word file's tables) is stored as ONE part of the common store
+(`document_parts`, kind "table_row", method FILE: code read it from the file, no model) with its header cells and its page:
+
+    Design pressure: 12 bar | Material: A105 | Rating: 150
+
+A formula the text states ("t = P * D / (2 * S)") with the meaning of its variables where the text defines them ("where P is
+the design pressure") is stored the same way (kind "formula"). Both are found by `part_search` (a search by a value or a header
+word), say what they are ("table row, page 3", "formula, page 2"), and are never folded into the main text index: the table's own
+chunk is already there, and ordinary search results must not change.
+
+A page with no text layer (a scan) cannot give its tables to code: it is stored as "not read" (kind "table_unread") with its
+reason, so a table that may stand on it is never taken as absent.
+
+Reading runs once per file at ingestion (`read_document`, before chunking) and never raises: a break is logged by class and the
+document is chunked as before. All PDF work goes through `pdf_guard` (via `tables.parse_page_tables`). No model, no socket, no
+document text in a log. The way back: TABLE_FORMULA_READING_ENABLED=false.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+
+from . import document_parts as DP
+
+log = logging.getLogger(__name__)
+
+KIND_ROW, KIND_FORMULA, KIND_UNREAD, KIND_DONE = (
+    "table_row",
+    "formula",
+    "table_unread",
+    "table_read_done",
+)
+#: The kinds this module writes. They are searched (`part_search`) but kept out of the text index, the review's readings and a
+#: whole-document dump of readings: their words are already in the document's own text.
+KINDS = DP.TABLE_KINDS
+SEARCH_KINDS = (KIND_ROW, KIND_FORMULA)
+#: Per document: at most this many PDF pages are searched for tables, and this many rows / formulas stored; the rest is said.
+MAX_PAGES, MAX_ROWS, MAX_FORMULAS = 300, 5000, 300
+MAX_CELL = 300
+WHY_SCAN = "this page has no text layer (a scan): a table on it is not read"
+WHY_CAP = f"past the limit of {MAX_PAGES} pages searched for tables: a table on this page is not read"
+_LETTER = re.compile(r"[A-Za-z]")
+_DIGIT = re.compile(r"\d")
+
+
+def enabled() -> bool:
+    from .config import settings
+
+    return bool(getattr(settings, "table_formula_reading_enabled", True))
+
+
+def says(kind: str, page_no) -> str:
+    """What a hit is, in plain words: "table row, page 3"."""
+    name = {KIND_ROW: "table row", KIND_FORMULA: "formula"}.get(
+        kind, kind.replace("_", " ")
+    )
+    return f"{name}, page {page_no}" if page_no else f"{name}, page not found"
+
+
+# ------------------------------------------------------------------------------------------------------------- tables
+
+
+def _cell(value) -> str:
+    return " ".join(str(value or "").split())[:MAX_CELL]
+
+
+def split_header(rows: list[list[str]]) -> tuple[list[str] | None, list[list[str]]]:
+    """(header, data rows). The first row is a header when every filled cell carries a letter and it is not a label / value pair
+    ("Rating | 150"). A header that runs over several lines folds as the table reader folds it (`tables._compose_header`)."""
+    from . import tables
+
+    clean = [[_cell(c) for c in r] for r in rows if any(_cell(c) for c in r)]
+    if len(clean) < 2:
+        return None, clean
+    first = [c for c in clean[0] if c]
+    if not first or not all(_LETTER.search(c) for c in first):
+        return None, clean
+    if len(clean[0]) == 2 and _DIGIT.search(clean[0][1] or ""):
+        return None, clean
+    header, data = tables._compose_header(clean)
+    return header, data
+
+
+def row_text(header: list[str] | None, row: list[str]) -> str:
+    """One row with its header cells: "Header: value | Header: value". Without a header, a two-cell row reads "label: value"."""
+    cells = [_cell(c) for c in row]
+    if header:
+        pairs = [
+            f"{h}: {c}" if h else c for h, c in zip(header, cells, strict=False) if c
+        ]
+        pairs += [c for c in cells[len(header) :] if c]
+        return " | ".join(pairs)
+    filled = [c for c in cells if c]
+    if len(cells) == 2 and len(filled) == 2:
+        return f"{cells[0]}: {cells[1]}"
+    return " | ".join(filled)
+
+
+def table_rows(rows: list[list[str]]) -> list[str]:
+    header, data = split_header(rows)
+    return [t for t in (row_text(header, r) for r in data) if t]
+
+
+# ----------------------------------------------------------------------------------------------------------- formulas
+
+_SYM = r"[A-Za-z][A-Za-z0-9_]{0,7}"
+#: A formula line: a symbol, "=", then an expression that holds an operator or a bracket (not "Label: value", not a bare value).
+_FORMULA = re.compile(
+    rf"^\s*({_SYM}(?:\s*[_^]\s*\{{?[A-Za-z0-9]+\}}?)?)\s*=\s*(.+?)\s*$"
+)
+_OPERATOR = re.compile(r"[*/^()+\u00d7\u00f7\u221a]|\s-\s")
+_WHERE = re.compile(r"^\s*where\b[:\s]*(.*)$", re.IGNORECASE)
+_DEF = re.compile(rf"\b({_SYM})\s+(?:is|are|=|:|-|\u2013)\s+([^;\n]+)")
+#: Lines after a formula looked at for its "where" paragraph, and lines a definition list may run.
+LOOK_AHEAD, MAX_DEF_LINES = 4, 12
+
+
+def _definitions(lines: list[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in lines:
+        for part in re.split(r";|\s{3,}", line):
+            m = _DEF.search(part)
+            if m and m.group(1) not in out:
+                meaning = re.sub(
+                    r"^(?:the|a|an)\s+",
+                    "",
+                    m.group(2).strip(" .,"),
+                    flags=re.IGNORECASE,
+                )
+                if meaning and len(meaning) <= 160:
+                    out[m.group(1)] = meaning
+    return out
+
+
+def formulas_in(text: str) -> list[dict]:
+    """The formulas a page's text states, each {expression, variables {symbol: meaning}}. A formula is a line "X = <expression with
+    an operator or a bracket>" (a "label: value" line and a bare value are not); its variables are the meanings of a "where ..."
+    paragraph that follows it within a few lines. A formula with no definition is still a formula (variables {})."""
+    lines = str(text or "").split("\n")
+    out: list[dict] = []
+    for i, line in enumerate(lines):
+        m = _FORMULA.match(line)
+        if (
+            not m
+            or ":" in line.split("=")[0]
+            or not _OPERATOR.search(m.group(2))
+            or len(line) > 200
+        ):
+            continue
+        defs: dict[str, str] = {}
+        for j in range(i + 1, min(i + 1 + LOOK_AHEAD, len(lines))):
+            w = _WHERE.match(lines[j])
+            if w:
+                block = [w.group(1), *lines[j + 1 : j + MAX_DEF_LINES]]
+                taken = []
+                for b in block:
+                    if _FORMULA.match(b) and not _DEF.search(b):
+                        break
+                    taken.append(b)
+                defs = _definitions(taken)
+                break
+            if lines[j].strip() and not _DEF.search(lines[j]) and j > i + 1:
+                break
+        out.append({"expression": " ".join(line.split()), "variables": defs})
+    return out
+
+
+def formula_text(f: dict) -> str:
+    """The stored reading of a formula: its expression, then one line per variable ("P: design pressure")."""
+    lines = [f["expression"]] + [f"{k}: {v}" for k, v in f["variables"].items()]
+    return "\n".join(lines)
+
+
+def variables_of(text: str) -> dict[str, str]:
+    """The variables back out of a stored formula reading."""
+    out = {}
+    for line in str(text or "").split("\n")[1:]:
+        k, _, v = line.partition(": ")
+        if k and v:
+            out[k] = v
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------------ reading
+
+
+def _keep(conn, doc_id: str, sha: str, found: dict) -> dict:
+    """Store what was found. `found`: {"rows": [(page, text)], "formulas": [(page, dict)], "unread": [(page, why)]}."""
+    DP.drop(conn, doc_id, KINDS)
+    counts = {"rows": 0, "formulas": 0, "unread": 0}
+    with conn:
+        for n, (page, text) in enumerate(found["rows"][:MAX_ROWS], 1):
+            DP.put(
+                conn,
+                doc_id,
+                KIND_ROW,
+                n,
+                method=DP.FILE,
+                state=DP.READ,
+                text=text,
+                page_no=page,
+                file_sha256=sha,
+            )
+            counts["rows"] += 1
+        for n, (page, f) in enumerate(found["formulas"][:MAX_FORMULAS], 1):
+            DP.put(
+                conn,
+                doc_id,
+                KIND_FORMULA,
+                n,
+                method=DP.FILE,
+                state=DP.READ,
+                text=formula_text(f),
+                page_no=page,
+                file_sha256=sha,
+            )
+            counts["formulas"] += 1
+        for page, why in found["unread"]:
+            DP.put(
+                conn,
+                doc_id,
+                KIND_UNREAD,
+                int(page),
+                method=DP.FILE,
+                state=DP.NOT_READABLE,
+                reason=why,
+                page_no=page,
+                file_sha256=sha,
+            )
+            counts["unread"] += 1
+        capped = len(found["rows"]) > MAX_ROWS or len(found["formulas"]) > MAX_FORMULAS
+        note = f"{counts['rows']} table rows, {counts['formulas']} formulas" + (
+            "; the rest was past the limit" if capped else ""
+        )
+        DP.put(
+            conn,
+            doc_id,
+            KIND_DONE,
+            0,
+            method=DP.FILE,
+            state=DP.NO_TEXT,
+            reason=note,
+            file_sha256=sha,
+        )
+    return counts
+
+
+def read_pdf(path: str, pages: dict[int, str]) -> dict:
+    """The tables, formulas and unread pages of a PDF. `pages`: its page texts (a page under 20 characters has no text layer)."""
+    from . import tables
+
+    found: dict = {"rows": [], "formulas": [], "unread": []}
+    for n in sorted(pages):
+        text = str(pages[n] or "")
+        if n > MAX_PAGES:
+            found["unread"].append((n, WHY_CAP))
+            break
+        if len(text.strip()) < 20:
+            found["unread"].append((n, WHY_SCAN))
+            continue
+        found["formulas"] += [(n, f) for f in formulas_in(text)]
+        for rows in tables.parse_page_tables(path, n):
+            found["rows"] += [(n, t) for t in table_rows(rows)]
+    return found
+
+
+def read_word(path: str) -> dict:
+    """The tables and formulas of a Word file, by the structure reader (a row carries its reading page)."""
+    from . import docx_reader
+
+    st = docx_reader.read_structure(path)
+    found: dict = {"rows": [], "formulas": [], "unread": []}
+    for b in st.blocks:
+        if b.kind != docx_reader.KIND_TABLE or not b.rows:
+            continue
+        header, data = split_header(b.rows)
+        skip = len(b.rows) - len(data) if header else 0
+        for i, r in enumerate(data):
+            t = row_text(header, r)
+            if t:
+                pages = b.row_pages
+                page = pages[i + skip] if pages and i + skip < len(pages) else b.page
+                found["rows"].append((page, t))
+    for n, text in enumerate(st.pages, 1):
+        found["formulas"] += [(n, f) for f in formulas_in(text)]
+    return found
+
+
+def read_document(doc_id: str) -> dict | None:
+    """Read and store one document's tables and formulas once per file (a marker row says it was done). Never raises."""
+    if not enabled():
+        return None
+    try:
+        from . import stored_paths
+        from .db import connect
+
+        conn = connect()
+        doc = conn.execute("SELECT * FROM documents WHERE id = ?", (doc_id,)).fetchone()
+        if doc is None or not doc["stored_path"]:
+            return None
+        sha = str(doc["sha256"] or "")
+        done = [p for p in DP.of(conn, doc_id, sha) if p["kind"] == KIND_DONE]
+        if done:
+            return None
+        path = stored_paths.local(doc["stored_path"])
+        if dict(doc).get("pagination") == "flow" or str(
+            doc["filename"] or ""
+        ).lower().endswith(".docx"):
+            found = read_word(path)
+        elif str(doc["filename"] or "").lower().endswith(".pdf") or str(
+            path
+        ).lower().endswith(".pdf"):
+            rows = conn.execute(
+                "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
+                (doc_id,),
+            ).fetchall()
+            found = read_pdf(path, {r["page_no"]: r["text"] for r in rows})
+        else:
+            return None
+        return _keep(conn, doc_id, sha, found)
+    except Exception as exc:  # noqa: BLE001 - tables are an extra: the document is chunked as it always was
+        log.info("table parts: not read (%s)", type(exc).__name__)
+        return None
+
+
+def not_read(conn, doc_id: str) -> list[dict]:
+    """The pages whose tables could not be read, each {page, why}: said in a screen or a reply, never taken as "no table"."""
+    return [
+        {"page": p["page_no"], "why": p["reason"]}
+        for p in DP.current(conn, doc_id)
+        if p["kind"] == KIND_UNREAD
+    ]

@@ -24,6 +24,7 @@ import re
 import sqlite3
 
 from . import document_parts as DP
+from . import table_parts
 from .aim_review_gate import AI_MARK as AI_STATUS
 
 AI_INTERPRETATION, AUTHOR_FILE = "ai_interpretation", "author_file"
@@ -60,6 +61,7 @@ def as_hit(
         "page_no": part.get("page_no"),
         "part": f"{str(part['kind']).replace('_', ' ')} {part['part_no']}",
         "kind": part["kind"],
+        "says": table_parts.says(part["kind"], part.get("page_no")) if part["kind"] in DP.TABLE_KINDS else None,
         "part_no": int(part["part_no"]),
         "method": part["method"],
         "how": DP.METHOD_WORDS.get(part["method"], part["method"]),
@@ -144,7 +146,7 @@ def readings_of(conn, document_id: str, allowed_document_ids) -> list[dict]:
     return [
         as_hit(document_id, p, sha=sha)
         for p in DP.current(conn, document_id)
-        if p["state"] == DP.READ and str(p["text"]).strip()
+        if p["state"] == DP.READ and str(p["text"]).strip() and p["kind"] not in DP.TABLE_KINDS
     ]
 
 

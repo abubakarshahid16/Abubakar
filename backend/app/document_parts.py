@@ -47,6 +47,9 @@ METHOD_WORDS = {
     CLAUDE_MCP: "read from its picture by Claude (through MCP), AI, to be checked",
     CLAUDE_API: "read from its picture by Claude, AI, to be checked",
 }
+#: Parts of tables and formulas (`table_parts`): searched by `part_search`, but kept out of the text index, the review's readings
+#: and a whole-document dump of readings (their words are already in the document's own text).
+TABLE_KINDS = ("table_row", "formula", "table_unread", "table_read_done")
 #: A state that is asked again by a later pass (a failure, a refusal); the others are final for that file.
 RETRY = (FAILED, REFUSED)
 
@@ -111,8 +114,21 @@ def state_of(parts: list[dict]) -> dict[tuple[str, int], dict]:
     return {(p["kind"], int(p["part_no"])): p for p in parts}
 
 
+def drop(conn, document_id: str, kinds) -> None:
+    """Remove the stored parts of the given kinds of one document (a part kind is read again from the whole file)."""
+    marks = ",".join("?" for _ in kinds)
+    try:
+        with conn:
+            conn.execute(f"DELETE FROM {TABLE} WHERE document_id = ? AND kind IN ({marks})", (document_id, *kinds))
+    except sqlite3.Error as exc:  # only "the table was never made" is nothing to remove
+        if "no such table" not in str(exc):
+            raise
+
+
 def label(part: dict) -> str:
     """The line in front of a reading wherever it is shown or given to a reader: what it is and how it was read."""
+    if part["kind"] in TABLE_KINDS and part.get("page_no"):
+        return f"[{part['kind'].replace('_', ' ')} {part['part_no']}, page {part['page_no']}, {METHOD_WORDS.get(part['method'], part['method'])}]"
     return f"[{part['kind'].replace('_', ' ')} {part['part_no']}, {METHOD_WORDS.get(part['method'], part['method'])}]"
 
 
@@ -169,7 +185,7 @@ def folded(
         parts = [
             p
             for p in current(conn, document_id)
-            if p["state"] == READ and p["method"] == FILE
+            if p["state"] == READ and p["method"] == FILE and p["kind"] not in TABLE_KINDS
         ]
     except Exception as exc:  # noqa: BLE001 - the index is never stopped by this store; the pages go in as they are
         log.info("document parts: not folded into the index (%s)", type(exc).__name__)
@@ -197,8 +213,9 @@ def request_index(conn, document_id: str) -> bool:
     through `folded`), as a recognised scan does. True when it was sent back."""
     try:
         newest = conn.execute(
-            f"SELECT MAX(at) FROM {TABLE} WHERE document_id = ? AND state = ? AND method = ?",
-            (document_id, READ, FILE),
+            f"SELECT MAX(at) FROM {TABLE} WHERE document_id = ? AND state = ? AND method = ?"
+            f" AND kind NOT IN ({','.join('?' for _ in TABLE_KINDS)})",
+            (document_id, READ, FILE, *TABLE_KINDS),
         ).fetchone()[0]
     except sqlite3.Error as exc:  # only "the table was never made" is nothing to index
         if "no such table" in str(exc):
