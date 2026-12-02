@@ -118,6 +118,9 @@ TEST_PINS: dict[str, object] = {
     # 2 Dec 2026: the investigation of a technical query (ON in production, behind the query lane) would be rounds of app requests
     # before every app draft a test plays; its own tests (`test_wp009_tq_agent.py`) turn it on.
     "technical_query_agent_enabled": False,
+    # 2 Dec 2026: agentic chat (ON in production, behind chat's app lane) would be rounds of app requests before a chat answer a
+    # test plays; its own tests (`test_agentic_rag_chat.py`) turn it on.
+    "chat_agentic_enabled": False,
 }
 
 #: Lock 3 (#1626): on by default. The suite stays on the off path these tests were written for
@@ -176,6 +179,8 @@ EGRESS_SAFE: dict[str, object] = {
     # for one draft request is not asked investigation rounds first; its own tests turn it on
     "technical_query_agent_enabled": False,
     "technical_query_agent_minutes": 15,
+    # agentic chat (ON in code) needs chat's app lane, so the host switch above; off here too, its own tests turn it on
+    "chat_agentic_enabled": False,
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
     "drawing_tags_enabled": True,  # local only: tags on drawings read by code from the text layer; sends nothing out
     "picture_readings_in_search_enabled": True,  # local only: stored picture readings beside the search's passages; sends nothing

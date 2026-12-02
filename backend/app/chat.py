@@ -37,7 +37,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers
 from . import chat_db_tools, chat_records
-from . import chat_comparison, chat_documents_compare
+from . import chat_agentic, chat_comparison, chat_documents_compare
 from . import family_search
 from . import chat_model
 from . import chat_presentation
@@ -954,6 +954,18 @@ def ask(
             inventory_result = corpus_mod.inventory_statement(
                 roles, allowed_document_ids=retrieval_allowed)
 
+    # AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): Claude chosen, the Claude app connected and a question that needs
+    # several documents: the shared loop of the technical queries investigates it (`chat_agentic`), only through the app, only in
+    # the caller's grants (the picked documents when picked), every quote checked by code. None: everything below, as before.
+    agentic_dropped: list[list[dict]] = []
+    if (collection_result is None and inventory_result is None and explain_of is None and model == chat_model.CLAUDE
+            and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER) and chat_agentic.enabled()
+            and chat_agentic.wants(original, len(claude_document_selection))):
+        collection_result = chat_agentic.answer(
+            original, allowed_document_ids=allowed_document_ids, selected=claude_document_selection or None,
+            history=memory(always=True), key=user_message["id"], on_unverified=agentic_dropped.append)
+        route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind
+
     # OWNER ORDER 2026-09-27 (Claude-first chat): when Model=Claude and Claude
     # is available, a DOCUMENT/EITHER/GENERAL turn goes to Claude WITH TOOLS
     # instead of the router+gate+template pipeline below - Claude decides
@@ -1169,6 +1181,8 @@ def ask(
         result["removed_points"] = claude_unverified[0]
     if family_notice:
         result["notices"] = [*(result.get("notices") or []), family_notice]
+    if agentic_dropped:  # the investigation's answer is not shown: no point of it quoted its source word for word
+        result["notices"] = [*(result.get("notices") or []), chat_agentic.DROPPED_NOTICE]
     over = chat_documents_compare.over_limit_notice(original, len(document_ids or ()))
     for extra in (no_comparison, over):
         if extra:
