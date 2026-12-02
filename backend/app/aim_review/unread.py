@@ -65,9 +65,19 @@ WHY_WORDS = {
     "drawing_picture_only": "it holds only a few words of text (under 50 characters): the drawing is a picture, and its picture reading has not run",
     "picture_part_not_read": "its text and title block were read; the drawing itself (its lines and symbols) was not",
     "figure_part_not_read": "its text was read; what it shows as a picture (a drawing, a diagram, a graph, an image or equations) was not",
+    # a drawing page whose connections were not read (`pid_pages`): what it joins is unknown, never missing
+    "connections_not_read": "it holds no drawn lines (a scan or a picture), so what it joins was not read: unknown, never missing",
+    "connections_too_dense": "it holds too many drawn lines to read their connections, so what it joins is unknown, never missing",
+    "connections_not_read_yet": "its drawn lines were not read for connections yet (past this review's limit of pages or time), so "
+    "what it joins is unknown, never missing",
 }
 #: Entries whose page WAS read (its text came back), only its drawing was not: said apart, never counted as a page not read.
 PART_READ = frozenset({"picture_part_not_read", "figure_part_not_read"})
+#: Entries whose page's text was read and only its CONNECTIONS were not (`pid_pages`): said in their own words, never as a picture
+#: part not read, and never counted as a page not read.
+CONNECTIONS = frozenset(
+    {"connections_not_read", "connections_too_dense", "connections_not_read_yet"}
+)
 
 STEP = "aim_unread_pages"
 #: The run's calls row when the check itself failed (`faults`); its own step, so `record_state` still reads "not checked".
@@ -77,7 +87,7 @@ NONE, NOT_CHECKED = "none", "not_checked"
 LISTED, ALL_READ, NOT_RECORDED = "listed", "all_read", "not_recorded"
 
 
-def with_unread(conn, paper_id: str, paper, _reload):
+def with_unread(conn, paper_id: str, paper, _reload, cancelled=None):
     """The paper with its `unread` list filled: a PDF's pages with no usable text (waiting pages are named, not read here), or a Word
     file's pictures with no reading. `_reload` is kept for the caller's signature (the review no longer reloads the paper). Never raises."""
     try:
@@ -110,6 +120,10 @@ def with_unread(conn, paper_id: str, paper, _reload):
             (i["where"], i["why"]) for i in paper.unread
         }  # a PDF page whose picture part has no reading
         paper.unread += [i for i in getattr(paper, "figure_unread", []) if (i["where"], i["why"]) not in named]  # fmt: skip
+        # a drawing's symbols and connections; its pages with no lines (`pid_pages`)
+        from . import pid_pages
+
+        pid_pages.add(conn, paper_id, paper, ref["path"], cancelled)
         paper.unread_checked = True
     except Exception as exc:  # noqa: BLE001 - never a failed review: the pages are not claimed, and the run says the check failed
         from . import faults
@@ -307,6 +321,8 @@ def record_state(calls) -> str:
 
 
 def sentence(where: str, why: str) -> str:
+    if why in CONNECTIONS:
+        return f"{where[0].upper()}{where[1:]}: its connections were not read ({WHY_WORDS[why]})."
     if why in PART_READ:
         return f"{where[0].upper()}{where[1:]}: the picture part was not read ({WHY_WORDS[why]})."
     return f"{where[0].upper()}{where[1:]} was not read: {WHY_WORDS.get(why, 'no reading came back')}."
@@ -319,12 +335,15 @@ def summary(items: list[dict]) -> str:
         for i in items
         if i.get("why") in PART_READ and i["where"].startswith("page")
     ]
-    items = [i for i in items if i.get("why") not in PART_READ]
+    joined = [i["where"].split()[1] for i in items if i.get("why") in CONNECTIONS]
+    items = [i for i in items if i.get("why") not in PART_READ | CONNECTIONS]
     tail = (
         f" Picture part not read (text and title block read): page{'s' if len(part) > 1 else ''} {', '.join(part)}."
         if part
         else ""
     )
+    if joined:
+        tail += f" Connections not read: page{'s' if len(joined) > 1 else ''} {', '.join(joined)}."
     if not items:
         return tail.strip()
     parts = []
@@ -364,7 +383,9 @@ def read_calls(paper):
         else (NONE if getattr(paper, "unread_checked", False) else NOT_CHECKED)
     )
     calls.append(CallRecord(step=STEP, model="code", prompt_chars=0, code=code))
-    return calls
+    from .pid_pages import call_rows
+
+    return calls + call_rows(paper)
 
 
 # ------------------------------------------------------------------ told to the AI reader; a point that may sit there is held

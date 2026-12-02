@@ -54,6 +54,7 @@ ROLE_OF_STEP = {
     "aim_unread_pages": 1,
     "aim_unread_check": 1,
     "aim_page_pictures": 1,
+    "aim_pid_graph": 1,
     "aim_identify": 1,
     "aim_reference": 2,
     "aim_select": 3,

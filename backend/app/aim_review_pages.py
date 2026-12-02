@@ -107,7 +107,7 @@ def build(conn, run: dict, scope=None) -> dict:
     for n in range(1, last + 1):
         item = by_page.get(n)
         part = item["why"] if item and item["why"] in unread.PART_READ else None
-        recorded_unread = item is not None and part is None
+        recorded_unread = item is not None and part is None and item["why"] not in unread.CONNECTIONS
         how = NOT_READ if recorded_unread else _how(n, lib)
         why = None
         if how == NOT_READ:

@@ -427,11 +427,12 @@ class IngestionWorker(ReviewDrain):
             return False
 
     def _drain_drawing_tags(self) -> bool:
-        """ONE step of the drawing-tag backfill (`drawing_tags.backfill_one`) when nothing else waits; never raises."""
+        """ONE step of the drawing-tag backfill (`drawing_tags.backfill_one`), else of the drawing-lines backfill
+        (`pid_graph_store.backfill_one`), when nothing else waits; never raises."""
         try:
-            from . import drawing_tags
+            from . import drawing_tags, pid_graph_store
 
-            return drawing_tags.backfill_one()
+            return drawing_tags.backfill_one() or pid_graph_store.backfill_one()
         except Exception as exc:  # noqa: BLE001
             self.last_error = errors.record_failure(exc, stage="drawing_tags_backfill")
             return False
