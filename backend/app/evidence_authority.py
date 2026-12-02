@@ -267,10 +267,18 @@ _ATTRIBUTED = re.compile(
     r"|\bthe\s+AI\s+reading\b",
     re.IGNORECASE,
 )
-#: Before the requirement word: the subject is a document itself ("The TQ form requires a reply within 14 days"): it describes the
-#: source, it states no requirement.
-_SOURCE_SUBJECT = re.compile(
-    r"\b(?:form|letter|document|submittal|data\s?sheet|drawing|attachment|e-?mail|query|TQ|CFC|IQ|proposal|reply|response|note)s?\b",
+#: The HEAD noun of the clause right before the requirement word is a document itself ("The TQ form requires a reply within 14
+#: days"): it describes the source, it states no requirement. Only the head counts: "In response to the query, the valve shall be
+#: WCB" names a document in an opening phrase and still states a requirement ("note" is not here: a note on a drawing states one).
+_SOURCE_HEAD = re.compile(
+    r"(?:form|letter|document|submittal|datasheet|sheet|drawing|attachment|e-?mail|query|TQ|CFC|IQ|proposal|reply|response)s?",
+    re.IGNORECASE,
+)
+_HEAD_WORD = re.compile(r"([A-Za-z][\w-]*)[^\w]*$")
+#: Where a clause's subject phrase ends: a preposition or a participle that starts what qualifies it ("The nozzle shown on the
+#: drawing": the head is "nozzle", never "drawing").
+_PHRASE_END = re.compile(
+    r"\s(?:on|in|of|with|for|to|from|by|at|under|per|as|within|shown|given|listed|stated|described|named|referred)\s",
     re.IGNORECASE,
 )
 #: A sentence that says what a source does NOT state, or asks whether: no requirement is stated.
@@ -318,7 +326,8 @@ def _tags(sentence: str, count: int) -> list[int]:
 
 def _states_requirement(sentence: str) -> bool:
     """The sentence itself states a requirement or COMPANY's position: a requirement word outside quotes, and neither a description of
-    what a source does not state, nor a sentence whose subject (before that word) is the contractor, the AI reading or a document."""
+    what a source does not state, nor a sentence whose subject (the clause right before that word) is the contractor, the AI
+    reading, or has a document as its head noun."""
     bare = _QUOTED.sub(" ", _TAG.sub(" ", sentence))
     found = _REQUIRES.search(bare)
     if not found or _DESCRIBES.search(bare):
@@ -326,7 +335,17 @@ def _states_requirement(sentence: str) -> bool:
     subject = bare[: found.start()]
     if found.group(0).upper().startswith("COMPANY") or "COMPANY" in subject:
         return True  # COMPANY is the subject: "COMPANY requires WCB, as the contractor proposed" is a COMPANY position
-    return not (_ATTRIBUTED.search(subject) or _SOURCE_SUBJECT.search(subject))
+    clause = subject.rsplit(
+        ",", 1
+    )[
+        -1
+    ]  # the clause right before the requirement word: an opening phrase is not the subject
+    head = _HEAD_WORD.search(
+        _PHRASE_END.split(f" {clause} ", 1)[0]
+    )  # the head noun of the subject phrase
+    return not (
+        _ATTRIBUTED.search(clause) or (head and _SOURCE_HEAD.fullmatch(head.group(1)))
+    )
 
 
 def weak_marks(answer: str, classes: list[str]) -> list[str]:

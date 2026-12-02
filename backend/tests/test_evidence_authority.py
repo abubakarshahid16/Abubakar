@@ -223,6 +223,15 @@ def test_a_sentence_that_says_whose_words_describes_a_source_or_states_no_requir
     [
         "COMPANY requires WCB, as the contractor proposed [S1].",
         "The invented body shall be WCB, as the contractor proposed [S1].",  # the contractor is named, but not as the subject
+        # a document or the contractor named in an OPENING phrase is not the subject (review of #2090, S1)
+        "In response to the query, the valve shall be WCB [S1].",
+        "Regarding the TQ, the flange shall be class 300 [S1].",
+        "In line with the attachment, the flange shall be class 300 [S1].",
+        "As shown on the drawing, the nozzle must be 4 inch [S1].",
+        "The note requires the valve to be WCB [S1].",
+        "In response to the contractor's letter, the valve shall be WCB [S1].",
+        "The nozzle shown on the drawing must be 4 inch [S1].",  # the head is "nozzle", not "drawing"
+        "The valve in the attachment shall be WCB [S1].",
     ],
 )
 def test_an_attribution_after_the_requirement_does_not_turn_the_mark_off(sentence):
@@ -598,6 +607,31 @@ def test_the_generate_draft_route_passes_the_callers_readable_set_to_the_authori
     )
     api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
     assert seen == [scope.allowed_document_ids]
+
+
+def test_the_background_draft_passes_its_readable_set_to_the_authority_check(
+    query, monkeypatch
+):
+    # S2: the evidence job's own draft (`technical_query_auto.write_draft`) hands reply_marks the readable set it was queued with
+    from app import technical_query_jobs as J
+
+    item, scope, _ = query
+    monkeypatch.setattr("app.answer.answer", lambda q, **k: {
+        "answer_type": "generated", "answer": "1. The contract requires class 300 [S1].", "cited": [1], "model": "synthetic-local",
+        "passages": [{"document_id": "d1", "page_start": 3, "page_end": 3, "text": "Invented clause 7.1: the flange rating shall be class 300."}]})  # fmt: skip
+    seen = []
+    real = auto.reply_marks
+    monkeypatch.setattr(
+        auto,
+        "reply_marks",
+        lambda result, advice, allowed=None: (
+            seen.append(allowed) or real(result, advice, allowed)
+        ),
+    )
+    J.enqueue(item["id"], scope.readable_with_attachments, "u1", False, False)
+    _run(item["id"])
+    assert len(seen) == 1 and seen[0] is not None
+    assert frozenset(seen[0]) == frozenset(scope.readable_with_attachments)
 
 
 # ------------------------------------------------------------------------------------------------ the CRS sheet

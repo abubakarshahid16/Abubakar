@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import threading
 import time
 from typing import Any
@@ -169,7 +170,26 @@ class Result(agentic_rag.Result):
         if not self.points:
             out.append("No point-by-point check was made: the look-through ended before the Claude app listed the points.")
         out += [f"Still unanswered after the look-through: {p}" for p in self.unanswered()]
-        return out
+        return out + self.authority_marks()
+
+    def authority_marks(self) -> list[str]:
+        """The authority marks of the look-through's own points (`evidence_authority.check_answer`, as every reply gets): a point
+        that states a requirement or a COMPANY position resting only on the contractor's documents, correspondence that is not a
+        signed reply or an AI reading, and two cited contract parts said to conflict. Each names its point, not the look-through's
+        own source numbers (the reply numbers its sources again)."""
+        from . import evidence_authority as EA
+
+        sources, allowed = getattr(self, "authority_sources", None), getattr(self, "allowed", None)
+        out: list[str] = []
+        for p in self.points if sources else ():
+            tags = "".join(f"[S{n}]" for n in p["sources"])
+            if not tags:
+                continue
+            text = re.sub(r"([.!?])(?=\s|$)", lambda m: f" {tags}{m.group(1)}", p["point"])
+            text = text if tags in text else f"{text} {tags}"
+            for m in EA.check_answer(text, sources, allowed):
+                out.append(re.sub(r" \((?:\[S\d+\](?: and )?)+\):", f" (look-through point: {p['point']}):", m, count=1))
+        return list(dict.fromkeys(out))
 
 
 _cut = agentic_rag.cut
@@ -226,10 +246,22 @@ class Investigation(agentic_rag.Loop):
     # ------------------------------------------------------------ sources
 
     def label(self, conn, document_id: str) -> str:
+        """What the source is: its kind and name, then its authority (`evidence_authority`: "; contract requirement", "; contractor's
+        document, not a COMPANY requirement", nothing when not recorded), as every other path numbers its sources."""
+        from . import evidence_authority as EA
         from . import technical_query_contracts as C
 
         kind, name = C.source_of(conn, document_id)
-        return f"{kind}: {name}" if name else kind
+        cls = EA.classes_of(conn, [document_id]).get(str(document_id), EA.UNKNOWN)
+        return (f"{kind}: {name}" if name else kind) + EA.prompt_label(cls)
+
+    def on_finish(self, inp: dict) -> None:
+        """The points, and what the result needs to mark them by authority: its numbered sources (in order) and the readable set."""
+        from . import evidence_authority as EA
+
+        super().on_finish(inp)
+        self.result.authority_sources = EA.label([{"document_id": s["document_id"]} for s in self.sources])
+        self.result.allowed = self.readable
 
     def store(self, conn, passage: dict) -> dict | None:
         """An authority's passage, kept as a proposed source of the query (`technical_queries.store_found`: verbatim on its pages)."""
@@ -287,6 +319,9 @@ class Investigation(agentic_rag.Loop):
         if self.question_unread:
             parts.append(f"TAGS ON DRAWINGS: {self.question_unread}.")
         parts.append("Sources numbered S may be cited; passages numbered C are context, not an authority, and are never cited.")
+        from .evidence_authority import PROMPT_RULE
+
+        parts.append(PROMPT_RULE)  # what each source's label says it is, and what it may carry (owner, 2 Dec 2026, corrective action 2)
         return "\n\n".join(parts)
 
     def round_cap(self) -> int:
