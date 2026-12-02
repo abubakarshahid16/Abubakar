@@ -34,6 +34,7 @@ from .. import (
     technical_query_contracts,
     technical_query_docx,
     technical_query_jobs,
+    technical_query_unfinished,
     verified_passages,
 )
 from .. import upload as upload_mod
@@ -1104,6 +1105,8 @@ def generate_query_draft(
     if current is None:
         raise HTTPException(status_code=404, detail="technical query not found")
     technical_query_auto.reopen(current)  # a new draft replaces a model-written one that is awaiting review
+    # asked for while the evidence search is queued, running or failed: the reply is still written, and says so at its top (owner, 2 Dec)
+    search_unfinished = technical_query_unfinished.search_note(current.get("evidence_job"), technical_query_jobs.DRAFTING_LABEL)
     with connect() as conn:
         attachment_documents = technical_queries.query_attachment_document_ids(conn)
     # the wording the system works from: confirmed, else the engineer's own, else the proposal (confirming is never needed first)
@@ -1223,6 +1226,7 @@ def generate_query_draft(
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
     if unread_standards:
         unresolved.append(f"{unread_standards} held standard(s) you may not read were not sent.")
+    unresolved = technical_query_unfinished.first(unresolved, search_unfinished, technical_query_unfinished.look_note(investigated))
     try:
         # the query may have moved while the reply was written (a minute or an hour): a MODEL's draft written meanwhile, with no
         # engineer's decision, is replaced by this newer one; an engineer's own reply or a decided query is never touched

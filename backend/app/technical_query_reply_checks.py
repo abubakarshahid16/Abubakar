@@ -12,6 +12,9 @@ A reply is COMPANY's words to a contractor, so:
      the reply's own cited sources, is a fault (`unknown_sources`). The citation rows themselves are matched by `citations_of`.
   3. A COMPANY POSITION WITH A SOURCE. A sentence that states COMPANY's position ("COMPANY confirms ...", "COMPANY does not accept ...")
      and cites no source is marked on the reply for the engineer (`unsourced_positions`); it is not stopped: the engineer may know it.
+  3b. AN ENGINEERING CONCLUSION WITH A SOURCE (owner, 2 Dec 2026: "produce only evidence-supported findings"). A point of the reply
+     that judges ("... is acceptable", "... does not comply", "... shall be ...") and cites no source anywhere in that point is marked
+     for the engineer with its own words (`unsourced_conclusions`): it is not a finding until an engineer checks it. Not stopped either.
   4. ONE COST / SCHEDULE MESSAGE. The page always offers COMPANY's usual cost/schedule sentence beside the reply
      (`technical_query_position`), so the prompt's old stand-in sentence is taken out of a new draft (`drop_cost_standin`).
 
@@ -64,6 +67,21 @@ _COST_POSITION = re.compile(
     r"reimburs\w*|claims?|(?:additional|extra)\s+(?:cost|costs|time|payment)|cost\s+implications?|delay\s+damages)\b",
     re.IGNORECASE,
 )  # a real position word: "COMPANY confirms the coating schedule" names no cost or time position (builder H's replay of #1992)
+#: Words that judge: a sentence holding one states an engineering conclusion (compliance, acceptance, a requirement, a sufficiency).
+_CONCLUSION = re.compile(
+    r"\b(?:is|are|was|were|be|remains?)\s+(?:not\s+|therefore\s+|also\s+)?(?:acceptable|unacceptable|compliant|non-compliant|"
+    r"sufficient|insufficient|adequate|inadequate|suitable|unsuitable|satisfactory|unsatisfactory|permitted|allowed|required|"
+    r"mandatory|correct|incorrect|in\s+(?:line|accordance|compliance)\s+with)\b"
+    r"|\b(?:complies|comply|conforms?|meets|satisfies|exceeds|falls\s+short|does\s+not\s+(?:comply|conform|meet|satisfy)|"
+    r"shall\s+be|must\s+be|should\s+be)\b",
+    re.IGNORECASE,
+)
+#: Words that leave a point open or say nothing was found: such a sentence is a disclosure, never a conclusion.
+_OPEN_WORDS = re.compile(
+    r"\b(?:no\s+source|not\s+(?:found|stated|specified|covered|mentioned|confirmed)|could\s+not\s+(?:be\s+)?(?:found|confirm\w*)|"
+    r"cannot\s+be\s+confirmed|to\s+be\s+confirmed|COMPANY\s+to\s+confirm|does\s+not\s+(?:state|specify|mention|cover))\b",
+    re.IGNORECASE,
+)
 #: A last line that stops mid-sentence: it ends on a lower-case word or a comma, colon, semicolon or dash (N1).
 _MID_SENTENCE = re.compile(r"[a-z,;:\u2013-]\s*$")
 
@@ -95,6 +113,8 @@ ADVICE_MARK = "The AI also gave advice. It is not part of the reply to the contr
 FIRST_PERSON_MARK = "This reply speaks as \u201cI\u201d, not as COMPANY."
 #: The mark on a COMPANY position that cites no source.
 UNSOURCED_MARK = "A COMPANY position in this reply cites no source. Check it before you approve."
+#: The mark on an engineering conclusion that cites no source, with its own words (for the engineer only).
+CONCLUSION_MARK = "A conclusion in this reply cites no source, so it is not a finding until an engineer checks it: "
 
 
 def split_advice(answer: str) -> tuple[str, str | None]:
@@ -155,6 +175,30 @@ def unsourced_positions(answer: str) -> int:
         if _POSITION.search(sentence) and not _LABEL.search(sentence):
             count += 1
     return count
+
+
+def _points(answer: str) -> list[str]:
+    """The reply's points: a numbered request runs to the next one or to a blank line; any other paragraph is a point of its own."""
+    out: list[list[str]] = [[]]
+    for line in (answer or "").replace("\r", "").split("\n"):
+        if not line.strip() or _ITEM_START.match(line):
+            out.append([])
+        if line.strip():
+            out[-1].append(line)
+    return ["\n".join(p) for p in out if p]
+
+
+def unsourced_conclusions(answer: str) -> list[str]:
+    """The sentences that state an engineering conclusion in a point that cites no source at all (a COMPANY position has its own mark,
+    and a sentence that says nothing was found is not a conclusion). A point with a source anywhere in it is the source's."""
+    found: list[str] = []
+    for point in _points(answer):
+        if _LABEL.search(point):
+            continue
+        for sentence in _SENTENCE.split(_QUOTED.sub(" ", point)):
+            if _CONCLUSION.search(sentence) and not _POSITION.search(sentence) and not _OPEN_WORDS.search(sentence):
+                found.append(" ".join(sentence.replace("*", "").split()))
+    return found
 
 
 def drop_cost_standin(answer: str) -> str:
