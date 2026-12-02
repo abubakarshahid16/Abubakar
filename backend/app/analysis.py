@@ -849,6 +849,11 @@ def collection_claude_generate(
     )
 
 
+#: A whole-library summary with nothing picked, the Claude app connected: written on this computer, and how to have the app write it.
+APP_PICK_NOTE = ("Choose the documents to summarise with @ and the Claude app on this computer writes the summary through your "
+                 "subscription, with no paid API. This summary was written on this computer.")
+
+
 def collection_summary(question: str, document_ids: frozenset[str], *,
                        allowed_document_ids: frozenset[str], generate=None,
                        model: str | None = None,
@@ -985,7 +990,8 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
         if not explicit_document_selection:
             # Model=Claude is not consent to guess which files the user meant.
             # Do not forward an implicit conversation/library scope.
-            local_note = ("Choose one or more documents in the chat document picker "
+            local_note = (APP_PICK_NOTE if chat_model._host_ready() else
+                          "Choose one or more documents in the chat document picker "
                           "to send them to Claude. This request stayed local.")
         else:
             # Per-request user choice is limited to this selected set. It

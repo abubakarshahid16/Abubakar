@@ -178,9 +178,14 @@ class HostProvider(rp.ClaudeProvider):
         # the app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts); asked
         # as a request to the connected app (a query's own attachments may pass only here, never on the Claude API)
         with claude_app_lane.app_request():
-            claude_spend._refuse_unapproved(
-                [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
-            )
+            try:
+                claude_spend._refuse_unapproved(
+                    [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False
+                )
+            except claude_spend.DocumentNotApproved as refused:
+                # the app's refusal in its own words: never "not approved for the cloud model" (corrective action 1, 2 Dec 2026)
+                refused.app_words = claude_app_lane.NOT_ALLOWED_WORDS
+                raise
 
         # the audit line names what this request carries: document ids and file hashes, never a title (as the API lane's ledger)
         row["documents"] = claude_approved.carried_hashes()

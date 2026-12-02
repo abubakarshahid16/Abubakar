@@ -186,7 +186,7 @@ def available_models() -> dict:
         ok = False
     models = [
         {"id": CLAUDE, "label": "Claude", "model": settings.claude_reasoning_model,
-         "available": ok,
+         "available": ok, "via": "app" if via_app else "api",
          "reason": None if ok else _no_credit_words() if refused
          else _PICKER_WORDS.get(code, "Claude cannot be used on this computer right now.")},
         {"id": LOCAL, "label": "The AI on this computer", "model": answer_model_choice.name(),
@@ -271,6 +271,8 @@ def fallback_words(exc: BaseException | None) -> str | None:
     if exc is None:
         return None
     if isinstance(exc, claude_spend.DocumentNotApproved):
+        if getattr(exc, "app_words", None):  # refused inside a request to the connected app: never a "cloud" approval
+            return "a document here may not be read by the Claude app on this computer (blocked or outside your access); answered locally"
         # #806 S3, the planner's wording: the local model answers instead.
         return "a document here is not approved for the cloud model; answered locally"
     if isinstance(exc, claude_spend.BudgetExceeded):
