@@ -39,7 +39,6 @@ from .verify import (
     met_unproven,
     norm,
     paper_relation,
-    rule_operator,
     value_in,
 )
 
@@ -267,7 +266,7 @@ def _paper_numbers(
 ) -> tuple[str, dict | None]:
     """PAPER vs PAPER (the lead, 18 Nov 2026): the rule's words hold no value, the paper states both the value and its limit. Code
     reads both from verified paper quotes and compares them by the app's unit code, with the operator of the rule's verified words
-    (`rule_operator`), else the AI's. It is NEVER a code verdict: the model chose which paper number is the limit, so code did
+    when they relate these two quoted fields (`paper_relation`), else the checklist relationship, else the AI's. It is NEVER a code verdict: the model chose which paper number is the limit, so code did
     not prove the pairing. The line is an AI opinion (a Question when provisional), the comparison in its code note; a failed
     compare is sent with both numbers, a passed one is held back (`_code_note`). "Compared by code" stays for a paper value
     against a number of the VERIFIED RULE quote only (review R1, B1)."""
@@ -277,8 +276,12 @@ def _paper_numbers(
             "the rule value is not in the rule's verified words nor in a verified quote of the paper"
         )
         return "Question", None
-    op, op_from = rule_operator(rule_quote), "the rule's verified words"
-    oriented = paper_relation(check, quote, str(nums.get("limit_quote") or ""))
+    # The rule's words give the direction ONLY when they relate the same two quoted paper fields (3 Dec 2026, a second reviewer:
+    # a design temperature was failed against the maximum operating temperature with the "shall not exceed" of a clause about
+    # ANOTHER limit, the external-pressure chart). A comparator about another pair never orients this one.
+    limit_quote = str(nums.get("limit_quote") or "")
+    op, op_from = paper_relation(rule_quote, quote, limit_quote), "the rule's verified words"
+    oriented = paper_relation(check, quote, limit_quote)
     if oriented:
         op, op_from = (
             oriented,
@@ -722,14 +725,16 @@ def _comment(
 
 def _code_note(notes: list[str], code_cmp: dict | None, said: str | None = None) -> str:
     """The line's code note: its notes joined. A PASSED compare of two paper values (an AI pairing) is held back from the comments
-    by APPENDING `PAPER_COMPARE_PASSED` (the notes say why): when the operator came from the rule's verified words, or from the AI
+    by APPENDING `PAPER_COMPARE_PASSED` (the notes say why): when the operator came from the rule's verified words or the checklist relationship, or from the AI
     when the AI itself (`said`, its own label) did not say Not met. The AI's Not met on its own operator stays a sent AI opinion."""
     held = (
         isinstance(code_cmp, dict)
         and code_cmp.get("read_from") == "verified paper quotes"
         and code_cmp.get("result") == "pass"
         and (
-            code_cmp.get("op_from") == "the rule's verified words" or said != "Not met"
+            # an operator NOT taken from the AI (the rule's words or the checklist relationship of the two quoted fields) outranks
+            # the AI's own "Not met" (3 Dec 2026: a design temperature above its operating temperature was sent as a gap)
+            code_cmp.get("op_from") != "the AI's answer" or said != "Not met"
         )
     )
     return "; ".join([*notes, PAPER_COMPARE_PASSED] if held else notes)

@@ -1963,3 +1963,39 @@ def test_an_ai_met_on_two_bare_paper_numbers_stays_internal_and_is_never_sent():
                      "limit_quote": "Invented tolerance class 15", "limit_page": 2}}  # fmt: skip
     d = S._decide(_item(kind="limit", rule_quote=NO_OP), j, paper, BOOKS, "")
     assert not _sent(d) and "ai_met_unproven" in d["code"]
+
+
+# 3 Dec 2026, a second reviewer: a design temperature was FAILED against the paper's maximum operating temperature because the
+# rule quote's "shall not exceed" was about ANOTHER limit (an external-pressure chart). The rule's words orient a paper-vs-paper
+# compare only when they relate the same two quoted fields. Invented values.
+TEMP_PAGES = {
+    1: "Internal maximum design temperature : 95 degC\n",
+    2: "Maximum operating temperature : 60 degC\n",
+}
+OTHER_LIMIT = (
+    "In addition, design temperatures for vessels under external pressure shall not exceed the maximum temperatures given on the"
+    " external pressure charts."
+)
+
+
+def _temp(check, ai_op):
+    j = {"label": "Not met", "quote": "Internal maximum design temperature : 95 degC", "page": 1, "comment": "the model's words",
+         "numbers": {"paper_value": "95", "paper_unit": "degC", "operator": ai_op, "rule_value": "60", "rule_unit": "degC",
+                     "limit_quote": "Maximum operating temperature : 60 degC", "limit_page": 2}}  # fmt: skip
+    item = _item(kind="consistency", rule_quote=OTHER_LIMIT, what_to_check=check)
+    return S._decide(item, j, Paper("doc_temp", TEMP_PAGES), BOOKS, "")
+
+
+def test_a_rule_comparator_about_another_limit_never_orients_a_paper_pair():
+    d = _temp("Design temperature is not below the maximum operating temperature.", "<=")
+    cmp_ = d["code_compare"]
+    assert cmp_["op"] == ">=" and cmp_["result"] == "pass", cmp_
+    assert cmp_["op_from"] == "the checklist relationship between the quoted paper fields"
+    assert not _sent(d)
+
+
+def test_with_no_checklist_relationship_the_other_limit_still_does_not_orient_the_pair():
+    d = _temp("", ">=")
+    cmp_ = d["code_compare"]
+    assert cmp_["op_from"] == "the AI's answer" and cmp_["op"] == ">=" and cmp_["result"] == "pass", cmp_
+    assert d["label"] == "AI opinion"
