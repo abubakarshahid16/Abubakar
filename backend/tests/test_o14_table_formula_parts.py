@@ -52,7 +52,17 @@ def _pdf(path, *, scanned_page=False):
     return path
 
 
-def _add(conn, doc_id, path, filename, pages, pagination=None, stored=None, scans=()):
+def _add(
+    conn,
+    doc_id,
+    path,
+    filename,
+    pages,
+    pagination=None,
+    stored=None,
+    scans=(),
+    route="v1",
+):
     conn.execute(
         "INSERT INTO documents (id, filename, sha256, size_bytes, stored_path, page_count, status, uploaded_at)"
         " VALUES (?, ?, ?, 1, ?, ?, 'ready', '2026-12-01T00:00:00Z')",
@@ -64,8 +74,16 @@ def _add(conn, doc_id, path, filename, pages, pagination=None, stored=None, scan
         )
     for n, t in pages.items():
         conn.execute(
-            "INSERT INTO pages (document_id, page_no, text, char_count, batch_no, tables_json, needs_ocr) VALUES (?, ?, ?, ?, 0, ?, ?)",
-            (doc_id, n, t, len(t), (stored or {}).get(n), 1 if n in scans else 0),
+            "INSERT INTO pages (document_id, page_no, text, char_count, batch_no, tables_json, needs_ocr, ocr_route_version) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
+            (
+                doc_id,
+                n,
+                t,
+                len(t),
+                (stored or {}).get(n),
+                1 if n in scans else 0,
+                route,
+            ),
         )
     conn.commit()
 
@@ -233,6 +251,12 @@ def test_the_text_index_the_reviews_and_whole_document_readings_do_not_change(
         "MDMT = -46 C / -50 F",
         "NPSHr = 3.2 m (at rated flow)",
         "Range = 10 - 20 bar",
+        "Trim = SS + Stellite",
+        "Material = A105 + HFS",
+        "Type = API 610 / ISO 13709",
+        "Remarks = N/A",
+        "Q = 50 m3 / h",
+        "Size = DN50/DN80",
     ],
 )
 def test_a_datasheet_value_line_is_not_a_formula(line):
@@ -247,6 +271,10 @@ def test_a_datasheet_value_line_is_not_a_formula(line):
         "Q = m * cp * dT",
         "A = pi * d^2 / 4",
         "L = P + 5",
+        "P = F/A",
+        "v = Q/A",
+        "t = PD/2S",
+        "E = m * c^2",
     ],
 )
 def test_a_real_formula_is_still_a_formula(line):
@@ -375,3 +403,67 @@ def test_word_rows_after_a_blank_row_keep_their_own_page(tmp_path, monkeypatch):
         "Item: Valve V-3 | Design pressure: 30 bar | Material: WCB",
     )
     assert [p for p, _t in found["rows"]][:2] == [1, 1]
+
+
+# ------------------------------------------------------------------------------------------ follow-up (non-blocking items)
+
+
+def test_the_review_pages_picture_set_leaves_table_rows_out(aim_db, tmp_path):
+    from app import aim_review_pages
+
+    doc = _pdf_doc(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    assert [
+        p for p in DP.of(aim_db, doc) if p["kind"] == "table_row" and p["page_no"] == 1
+    ]  # rows sit on page 1
+    assert 1 not in aim_review_pages._library(aim_db, doc)["pictures"]
+    _picture(aim_db, doc)
+    assert (
+        1 in aim_review_pages._library(aim_db, doc)["pictures"]
+    )  # a real picture reading still counts
+
+
+def test_the_review_part_count_leaves_table_rows_out(aim_db, tmp_path):
+    from types import SimpleNamespace
+
+    from app.aim_review import parts as P
+
+    doc = _pdf_doc(aim_db, tmp_path)
+    table_parts.read_document(doc)
+    calls: list = []
+    model = SimpleNamespace(meter=SimpleNamespace(calls=calls))
+    P._record(model, DP.of(aim_db, doc), {})
+    assert calls[-1].code == "no part to read"
+    _picture(aim_db, doc)
+    P._record(model, DP.of(aim_db, doc), {})
+    assert calls[-1].code == "picture: 1 read"
+
+
+def test_a_text_page_with_no_stored_table_state_is_not_read_and_says_so():
+    pages = {
+        1: "An invented page of running text.",
+        2: "Another invented page of text.",
+    }
+    stored = {1: None, 2: None}
+    found = table_parts.read_pdf(pages, stored, legacy=frozenset({1}))
+    assert found["unread"] == [(1, table_parts.WHY_LEGACY)]
+    assert "extracted before tables were stored" in table_parts.WHY_LEGACY
+    assert (
+        table_parts.read_pdf(pages, stored)["unread"] == []
+    )  # a page extracted with the table reader and holding none
+
+
+def test_the_stored_pages_of_an_old_extraction_are_listed_as_not_read(aim_db, tmp_path):
+    path = _pdf(tmp_path / "invented.pdf")
+    _add(
+        aim_db,
+        "doc_tp3",
+        path,
+        "invented.pdf",
+        {1: "An invented page of running text."},
+        route=None,
+    )
+    table_parts.read_document("doc_tp3")
+    assert table_parts.not_read(aim_db, "doc_tp3") == [
+        {"page": 1, "why": table_parts.WHY_LEGACY}
+    ]
