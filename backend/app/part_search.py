@@ -78,7 +78,7 @@ def as_hit(
 
 
 def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins=(AI_INTERPRETATION, AUTHOR_FILE),
-           document_ids=None, exclude_kinds=()) -> list[dict]:  # fmt: skip
+           document_ids=None, exclude_kinds=(), only_kinds=()) -> list[dict]:  # fmt: skip
     """The READ parts whose text holds the question's words, best first, from the documents the caller may read (and, when
     `document_ids` is given, only those). A part scores by the share of the question's words it holds (an identifier-like word,
     with a digit, counts double); a part holding none is never returned."""
@@ -100,6 +100,9 @@ def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins
     if AI_INTERPRETATION not in origins:
         sql_filter += " AND p.method = ?"
         sql_args.append(DP.FILE)
+    if only_kinds:
+        sql_filter += f" AND p.kind IN ({','.join('?' for _ in only_kinds)})"
+        sql_args += list(only_kinds)
     if exclude_kinds:
         sql_filter += f" AND p.kind NOT IN ({','.join('?' for _ in exclude_kinds)})"
         sql_args += list(exclude_kinds)

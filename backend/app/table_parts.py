@@ -441,7 +441,11 @@ def read_document(doc_id: str) -> dict | None:
         if doc is None or not doc["stored_path"]:
             return None
         sha = str(doc["sha256"] or "")
-        done = [p for p in DP.of(conn, doc_id, sha) if p["kind"] == KIND_DONE]
+        done = [
+            p
+            for p in DP.of(conn, doc_id, sha)
+            if p["kind"] == KIND_DONE and p["state"] != DP.FAILED
+        ]  # a failed reading is asked again
         if done:
             return None
         path = stored_paths.local(doc["stored_path"])
@@ -477,3 +481,202 @@ def not_read(conn, doc_id: str) -> list[dict]:
         for p in DP.current(conn, doc_id)
         if p["kind"] == KIND_UNREAD
     ]
+
+
+# ------------------------------------------------------------------------- chat, the local engine reads the rows
+
+#: Table rows given to a question at most, and the share of the question's words a row must hold to be given.
+MAX_QUESTION_ROWS, MIN_ROW_SCORE = 3, 0.5
+#: A first passage shorter than this is a title line, not an answer to a table question.
+TITLE_LINE_CHARS = 200
+ROW_CHUNK = "table-row:"
+
+
+def question_hits(
+    conn, question: str, allowed, document_id: str | None = None
+) -> list[dict]:
+    """The stored table rows and formulas that hold the question's words, as search passages (the shape `search.search` returns),
+    each saying what it is: "(table row, page 2) Item: ... | Design pressure: 12 bar". Only documents the caller may read; none
+    when the switch is off or nothing holds half the question's words. The chunk id is not a chunk: a passage the page shows as it
+    is. Never raises."""
+    if not enabled():
+        return []
+    try:
+        from . import document_names, part_search
+
+        scope = (
+            frozenset(allowed) & frozenset({document_id})
+            if document_id
+            else frozenset(allowed)
+        )
+        hits = part_search.search(
+            conn,
+            question,
+            scope,
+            limit=MAX_QUESTION_ROWS * 2,
+            origins=(part_search.AUTHOR_FILE,),
+            only_kinds=SEARCH_KINDS,
+        )
+        out = []
+        for h in [h for h in hits if h["score"] >= MIN_ROW_SCORE][:MAX_QUESTION_ROWS]:
+            row = conn.execute(
+                f"SELECT {document_names.shown_sql('')} AS n FROM documents WHERE id = ?",
+                (h["document_id"],),
+            ).fetchone()
+            out.append({
+                "chunk_id": f"{ROW_CHUNK}{h['document_id']}:{h['kind']}:{h['part_no']}",
+                "document_id": h["document_id"], "filename": row["n"] if row else "", "section": h["says"],
+                "page_start": h["page_no"], "page_end": h["page_no"], "locator": None,
+                "text": f"({h['says']}) {h['text']}", "score": 1.0 + h["score"], "identifier_hits": [], "numeric_hits": [],
+                "phrase_hits": [], "text_source": "extracted", "ocr_min_conf": None, "ocr_alphabet_violations": 0,
+                "ocr_alphabet_sample": None, "context": "", "kind": "table",
+            })  # fmt: skip
+        return out
+    except Exception as exc:  # noqa: BLE001 - the rows are an extra: the search's own answer stands
+        log.info("table parts: question rows not searched (%s)", type(exc).__name__)
+        return []
+
+
+#: Words of a question that ask for a table's values: a table, a datasheet, a row or a column, or a field a datasheet holds.
+_TABLE_QUESTION = re.compile(
+    r"\b(?:tables?|data\s*sheets?|rows?|columns?|schedules?|ratings?|orifice|set\s+pressure|design\s+(?:pressure|temperature)|"
+    r"operating\s+(?:pressure|temperature)|capacity|flow\s*rate|size|diameter|material|weight|power|speed|rpm|flange|class|"
+    r"model|tag|dimensions?|connection)\b",
+    re.IGNORECASE,
+)
+_FINITE = re.compile(
+    r"\b(?:shall|must|should|will|may|can|is|are|was|were|be|has|have)\b", re.IGNORECASE
+)
+
+
+def looks_like_title(text: str) -> bool:
+    """A title or heading: a short line of at most twelve words, no sentence end, no finite verb ("shall", "is", "are" ...)."""
+    t = " ".join(str(text or "").split())
+    return (
+        bool(t)
+        and len(t) < TITLE_LINE_CHARS
+        and len(t.split()) <= 12
+        and not t.endswith((".", "!", "?"))
+        and not _FINITE.search(t)
+    )
+
+
+def cannot_read(
+    conn, allowed, document_id: str | None, lead_text: str, question: str = ""
+) -> str | None:
+    """When a question that asks for a table's values (its words point to a table or a datasheet field) found no table row, for one
+    to three documents: a plain sentence saying what could not be read (a reading that failed, pages with no table state or scans,
+    a table never read, no table in it). "Only a title line matched" is said only when the first passage really is a title or
+    heading. None for any other question or a first passage that is prose, a wider scope, or when nothing is to be said. Never
+    raises."""
+    if not enabled() or not _TABLE_QUESTION.search(str(question or "")):
+        return None
+    lead = str(lead_text or "").strip()
+    if lead and not looks_like_title(lead):
+        return None  # a real passage came back: no table notice
+    try:
+        scope = (
+            sorted(frozenset(allowed) & frozenset({document_id}))
+            if document_id
+            else sorted(allowed)
+        )
+        if not scope or len(scope) > 3:
+            return None
+        said = []
+        for doc in scope:
+            parts = DP.current(conn, doc)
+            rows = sum(1 for p in parts if p["kind"] == KIND_ROW)
+            unread = sorted(
+                {
+                    p["page_no"]
+                    for p in parts
+                    if p["kind"] == KIND_UNREAD and p["page_no"]
+                }
+            )
+            markers = [p for p in parts if p["kind"] == KIND_DONE]
+            if not markers:
+                said.append("its tables have not been read yet")
+            elif any(
+                m["state"] == DP.FAILED or str(m["reason"]).startswith("not read")
+                for m in markers
+            ):
+                said.append("its tables could not be read")
+            elif unread:
+                said.append(
+                    f"its tables on page{'s' if len(unread) > 1 else ''} {', '.join(str(n) for n in unread[:8])} could not be read"
+                )
+            elif rows:
+                said.append(
+                    f"none of its {rows} table rows holds the words of your question"
+                )
+            else:
+                said.append("no table was found in it")
+        return (
+            "No table row could be given for this question: "
+            + "; ".join(dict.fromkeys(said))
+            + (". Only a title line matched." if lead else ".")
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.info("table parts: no sentence made (%s)", type(exc).__name__)
+        return None
+
+
+# ---------------------------------------------------------------------- backfill: documents held before tables were read
+
+
+#: A reading that failed is asked again once, after this long; a second failure is final for that file.
+RETRY_AFTER_SECONDS, MAX_ATTEMPTS = 3600, 2
+
+
+def backfill_one() -> bool:
+    """ONE step of the idle backfill: the newest ready PDF or Word document with no table reading for its file is read from what
+    extraction already stored (`pages.tables_json`, or the Word structure): never re-chunked, never re-extracted. A reading that
+    FAILS is kept as a failure (state failed, never as "no table"), asked again once after an hour, and final after the second
+    failure. True when one was tried; False when none waits or the switch is off. The worker calls it only when no document
+    waits, one document per step, so a stop is honoured between documents. Never raises."""
+    if not enabled():
+        return False
+    try:
+        from datetime import UTC, datetime, timedelta
+
+        from . import states
+        from .db import connect
+
+        conn = connect()
+        DP.create_table(conn)
+        cutoff = (datetime.now(UTC) - timedelta(seconds=RETRY_AFTER_SECONDS)).isoformat(
+            timespec="seconds"
+        )
+        mark = f"SELECT 1 FROM {DP.TABLE} p WHERE p.document_id = d.id AND p.kind = ? AND p.file_sha256 = d.sha256"
+        row = conn.execute(
+            "SELECT d.id, d.sha256 FROM documents d WHERE d.status = ? AND d.stored_path IS NOT NULL"
+            " AND (LOWER(d.filename) LIKE '%.pdf' OR LOWER(d.filename) LIKE '%.docx')"
+            f" AND NOT EXISTS ({mark} AND p.state != ?)"
+            f" AND NOT EXISTS ({mark} AND p.state = ? AND (p.part_no >= ? OR p.at > ?))"
+            " ORDER BY d.uploaded_at DESC LIMIT 1",
+            (
+                states.READY,
+                KIND_DONE,
+                DP.FAILED,
+                KIND_DONE,
+                DP.FAILED,
+                MAX_ATTEMPTS,
+                cutoff,
+            ),
+        ).fetchone()
+        if row is None:
+            return False
+        if read_document(row["id"]) is None:
+            tries = [
+                p["part_no"]
+                for p in DP.of(conn, row["id"])
+                if p["kind"] == KIND_DONE and p["state"] == DP.FAILED
+            ]
+            DP.drop(conn, row["id"], (KIND_DONE,))
+            with conn:
+                DP.put(conn, row["id"], KIND_DONE, (max(tries) if tries else 0) + 1, method=DP.FILE, state=DP.FAILED,
+                       reason="not read: the file could not be read for tables", file_sha256=str(row["sha256"] or ""))  # fmt: skip
+        return True
+    except Exception as exc:  # noqa: BLE001 - an idle extra never stops the worker
+        log.info("table parts: backfill step failed (%s)", type(exc).__name__)
+        return False

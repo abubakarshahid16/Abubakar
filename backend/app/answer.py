@@ -1970,6 +1970,19 @@ def _answer_from_documents(
     # in the list, below the document's clauses, unless the question asks
     # about it - see app/front_matter.py.
     hits = front_matter.rank_down(results["hits"], question)
+    # TABLE ROWS (owner fault, 2 Dec 2026: the local chat gave a datasheet's title line for a table question): the stored rows that
+    # hold the question's words join the passages, first, each saying "table row, page N"; none matched and only a title line
+    # came back: the answer says what could not be read. Not for a draft from given passages.
+    row_notice = None
+    if not vp.active():
+        from . import table_parts
+        from .db import connect as _connect
+
+        rows = table_parts.question_hits(_connect(), question, allowed_document_ids, document_id)
+        if rows:
+            hits = rows + hits
+        else:
+            row_notice = table_parts.cannot_read(_connect(), allowed_document_ids, document_id, hits[0]["text"] if hits else "", question)
     # Recorded from real questions actually asked, so the dashboard's latency
     # is what the reader experienced rather than a synthetic benchmark.
     telemetry.record(telemetry.RETRIEVAL, 1, results["seconds"], document_id)
@@ -2056,6 +2069,8 @@ def _answer_from_documents(
         base["lexical"]["unmatched_qualifiers"] = qualifiers
         base["notices"] = [qualifier_notice(qualifiers)]
         model_question = search_mod.without_terms(question, tuple(qualifiers)) or question
+    if row_notice:
+        base.setdefault("notices", []).append(row_notice)  # after the qualifier notice, which sets the list
 
     # The passage that PASSED the gate is the passage that gets quoted. Letting
     # the gate approve rank 4 while the answer quotes rank 0 would mean the
