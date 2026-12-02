@@ -312,6 +312,11 @@ def severity_words(by_severity, boundary: str | None = None) -> str | None:
     return words or None
 
 
+def tile_line(counts: dict) -> str | None:
+    """The first sheet's tile line: the count per class with what was counted (`severity_words`)."""
+    return severity_words(counts.get("by_severity"), counts.get("boundary"))
+
+
 def signoff_words(signoff) -> str | None:
     """ "Signed by Name, 2026-11-18, Approved with Comments" / "Not signed" / "Changed since the sign-off"; None for a model with none."""
     if not isinstance(signoff, dict):
@@ -371,10 +376,7 @@ def _summary(ws: Worksheet, model: dict) -> None:
         ),
         # piece G: the measured score of this paper's kind; a null prints as an empty cell ("below target" / "not measured yet")
         ("Measured score of this kind", (model.get("measured") or {}).get("sentence")),
-        (
-            "Comments by severity",
-            severity_words(counts.get("by_severity"), counts.get("boundary")),
-        ),
+        ("Comments by severity", tile_line(counts)),
         # the planner's measure (19 Nov 2026): count and denominator, never a bare share
         ("Decided by code", (counts.get("decided_by_code") or {}).get("sentence")),
         ("Sign-off", signoff_words(model.get("signoff"))),

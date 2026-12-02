@@ -154,6 +154,16 @@ def stake_of(numbers, compare_kind, quote: str, code_note) -> bool:
     return bool(quote) and bool(claims.extract_measurements(str(quote)))
 
 
+def class_facts(row: dict, numbers, compare_kind: str) -> dict:
+    """The facts a class rests on, read from the STORED line before a hidden book's clause and numbers are masked
+    (`aim_review_view.line_view`), so every viewer sees the same class: {"number_at_stake", "has_clause"}."""
+    quote = place_text(row)
+    return {
+        "number_at_stake": stake_of(numbers, compare_kind, quote, row.get("code_note")),
+        "has_clause": bool(str(row.get("clause") or "").strip()),
+    }
+
+
 def number_at_stake(p: dict) -> bool:
     """`stake_of` for a point. The page's points carry it computed from the STORED line before a hidden book is masked
     (`aim_review_view.line_view`), so every viewer sees the same class."""
