@@ -150,10 +150,14 @@ def test_w2_nothing_picked_a_document_question_is_read_by_the_app(
     assert result["answer"] == HONEST and chat_agentic.NO_QUOTE in result["notices"]
     monkeypatch.setattr(
         settings, "chat_agentic_enabled", False
-    )  # the way back: as before, no document is read for it
+    )  # the way back: no investigation; the library is searched on the local model (owner's rule, 2 Dec 2026 21:15 PKT)
+    searched = []
+    monkeypatch.setattr(chat, "_document_answer", lambda cid, resolved, understood, **kw: searched.append(kw["model"]) or ({
+        "retrieval_mode": "hybrid", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "generated",
+        "answer": "a local answer", "reason": None, "passages": [], "provider": "ollama"}, resolved))  # fmt: skip
     before = chat.ask(chat.create_conversation()["id"], "what does the contract say about the flush plan?", allowed_document_ids=ALL,
                       model="claude")  # fmt: skip
-    assert before["retrieval_mode"] != "agentic" and not before.get("passages")
+    assert before["retrieval_mode"] != "agentic" and searched == ["local"]
     # a request to list documents is the records' question, never an investigation
     assert not chat_agentic.about_documents("list all documents about pumps")
     assert chat_agentic.about_documents(
