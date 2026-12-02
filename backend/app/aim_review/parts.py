@@ -44,7 +44,9 @@ def on() -> bool:
     return bool(getattr(settings, "aim_part_reading_enabled", True))
 
 
-def read(conn, paper_id: str, paper, model, cancelled=None):
+def read(
+    conn, paper_id: str, paper, model, cancelled=None, extra=None, only=None, skip=()
+):
     """The paper with its parts read and added to its pages (`paper.parts`: the stored rows; `paper.ai_read`: the texts read by
     AI, for `qualify`; `paper.figure_unread`: a PDF's pages whose picture part has no reading). Never raises: a break is a
     recorded fault and the paper goes on as it was."""
@@ -70,7 +72,7 @@ def read(conn, paper_id: str, paper, model, cancelled=None):
                 else {}
             )
         else:
-            paper.figure_unread = figure_pages.read(conn, paper_id, ref["path"], paper, model, sha, by_host, cancelled)  # fmt: skip
+            paper.figure_unread = figure_pages.read(conn, paper_id, ref["path"], paper, model, sha, by_host, cancelled, extra, only, skip)  # fmt: skip
         rows = DP.of(conn, paper_id, sha)
         _merge(paper, rows)
         _record(model, rows, counts)

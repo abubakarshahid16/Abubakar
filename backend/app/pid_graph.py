@@ -28,7 +28,10 @@ of one size in a column or a row at an even pitch: an instrument index) are no s
 neither and is counted as not placed: never a guess. So a table's ruled cells, an index, a form or a page of text produces NOTHING
 (state "not_a_pid_page"). Every symbol, word and line lookup goes through a spatial index (`_Grid`), never all against all. A page with
 (almost) no vector paths that is a scan or a picture is "no_vectors": NOT READ FOR CONNECTIONS, never "no connection" (an unread page
-is never the contractor's omission). A page with more than MAX_ITEMS drawn items is "too_many_lines" (counted before anything is
+is never the contractor's omission). A DENSE sheet is read TILE BY TILE (owner, 2 Dec 2026: "split each page into tiles instead of
+a hard 60,000-item cap"): the page is cut into TILES x TILES parts, a part holding more than TILE_ITEMS drawn items is left out and
+said ("N of 16 parts ... not followed"), and the rest is read as ONE graph, so a line crossing a part's border joins as anywhere
+else. Only a page past the ceiling MAX_ITEMS (or with every part too dense) is "too_many_lines" (counted before anything is
 converted): not read for connections either. Flow direction (arrowheads) is not read.
 
 This module reads (`raw_page` under `pdf_guard`, then `graph_of`, pure) and words the summary; `pid_graph_store` keeps the readings.
@@ -41,11 +44,12 @@ import itertools
 import logging
 import math
 import re
+import time
 from dataclasses import dataclass, field
 
 log = logging.getLogger(__name__)
 
-READ_VERSION = "pid-graph-2"  # 2: table ruling, form fields, collinear pieces (every older reading is read again)
+READ_VERSION = "pid-graph-3"  # 3: a dense sheet read tile by tile (every older reading is read again)
 LABEL = "read by code from the drawing's lines, AI, to be checked"
 NOT_READ = "not read for connections"
 READ, NO_VECTORS, NOT_PID, TOO_DENSE = (
@@ -100,7 +104,22 @@ MIN_SCAN_SHARE = (
 )
 MIN_PAGE_CHARS = 20
 #: A page with more drawn items than this is not followed (counted before any item is converted): "too_many_lines".
-MAX_ITEMS = 60_000
+MAX_ITEMS = 400_000
+#: A dense sheet is read in TILES x TILES parts; a part with more drawn items than TILE_ITEMS is left out (and said), the rest read.
+TILES, TILE_ITEMS = 4, 40_000
+#: The longest the line reader spends on one page (seconds); past it the page is "too_many_lines" and goes to the picture lane.
+GRAPH_SECONDS = 5.0
+
+
+class _TooSlow(Exception):
+    """The page's lines took longer than GRAPH_SECONDS to follow."""
+
+
+def _check(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() > deadline:
+        raise _TooSlow
+
+
 #: A tag about as near two symbols (the second within this factor of the nearest gap, plus this many points) names neither.
 AMBIGUOUS = (1.15, 0.5)
 #: A capsule (a vessel's outline) is elongated, and no straight piece of its ends is longer than this share of its width.
@@ -152,6 +171,9 @@ class PageGraph:
     links: list[Link] = field(default_factory=list)
     loose_tags: int = (
         0  # tags that stand on no symbol found here (not in the connections)
+    )
+    dense_tiles: int = (
+        0  # parts of a dense sheet left out (too many drawn items in them)
     )
 
 
@@ -239,9 +261,19 @@ def raw_page(page) -> dict:
     drawings = page.get_cdrawings()
     count = sum(len(p.get("items") or ()) for p in drawings)
     paths = []
+    tile_of = _tiler(page.rect)
+    per_tile: dict[int, int] = {}
+    for p in drawings if count <= MAX_ITEMS else ():
+        t = tile_of(p.get("rect"))
+        per_tile[t] = per_tile.get(t, 0) + len(p.get("items") or ())
+    dense = {
+        t for t, n in per_tile.items() if n > TILE_ITEMS
+    }  # a part with too many items is left out, the rest is read
     for p in (
         drawings if count <= MAX_ITEMS else ()
-    ):  # a page past the cap: nothing is converted
+    ):  # a page past the ceiling: nothing is converted
+        if dense and tile_of(p.get("rect")) in dense:
+            continue
         items = []
         for it in p.get("items") or ():
             if it[0] == "l":
@@ -262,11 +294,28 @@ def raw_page(page) -> dict:
                 pictures += r.width * r.height
     return {
         "items": count,
+        "dense_tiles": len(dense),
+        "drawn_tiles": len(per_tile),
         "paths": paths,
         "words": [tuple(w[:5]) for w in page.get_text("words")],
         "picture_share": min(1.0, pictures / area),
         "chars": len(str(page.get_text("text") or "").strip()),
     }
+
+
+def _tiler(rect):
+    """The tile (0 .. TILES*TILES - 1) a path's box belongs to: the one holding its middle."""
+    x0, y0, w, h = rect.x0, rect.y0, rect.width or 1.0, rect.height or 1.0
+
+    def tile(box) -> int:
+        if not box:
+            return 0
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        i = min(TILES - 1, max(0, int((cx - x0) / w * TILES)))
+        j = min(TILES - 1, max(0, int((cy - y0) / h * TILES)))
+        return j * TILES + i
+
+    return tile
 
 
 def read_page(page) -> PageGraph:
@@ -438,19 +487,30 @@ def _joined(a, b, dots: list) -> bool:
     return x is not None and any(_dist(x, d) <= DOT_RADIUS + TOL for d in dots)
 
 
-def _runs(segs: list, dots: list) -> tuple[list[int], _Grid]:
-    """Each segment's run (the root of its chain) and the grid the segments are indexed in."""
+def _runs(
+    segs: list, dots: list, deadline: float | None = None
+) -> tuple[list[int], _Grid]:
+    """Each segment's run (the root of its chain) and the grid the segments are indexed in. Past `deadline`: `_TooSlow`."""
     grid = _Grid()
-    for k, s in enumerate(segs):
-        grid.add(k, _seg_box(s), TOL)
+    boxes = [_seg_box(s) for s in segs]
+    for k, box in enumerate(boxes):
+        grid.add(k, box, TOL)
     parent = list(range(len(segs)))
     for k, s in enumerate(segs):
-        for m in grid.near(_seg_box(s), TOL):
+        if k % 2000 == 0:
+            _check(deadline)
+        a = boxes[k]
+        for m in grid.near(a, TOL):
+            b = boxes[m]
             if (
-                m > k
-                and _find(parent, m) != _find(parent, k)
-                and _joined(s, segs[m], dots)
+                m <= k
+                or b[0] > a[2] + TOL
+                or b[2] < a[0] - TOL
+                or b[1] > a[3] + TOL
+                or b[3] < a[1] - TOL
             ):
+                continue  # boxes apart: they cannot meet (the cheap test first; a dense sheet has many neighbours per cell)
+            if _find(parent, m) != _find(parent, k) and _joined(s, segs[m], dots):
                 parent[_find(parent, m)] = _find(parent, k)
     return [_find(parent, k) for k in range(len(segs))], grid
 
@@ -541,13 +601,24 @@ def _name_shapes(shapes: list[Shape], tags: list) -> tuple[dict[int, object], in
 
 def graph_of(raw: dict, relaxed: bool = False) -> PageGraph:
     """The page's graph from its raw paths and words (pure: no file, no database). `relaxed`: the paper is a single-line or loop
-    diagram by its recorded class or name, so a connection need not hold a valve, vessel, pump or other equipment."""
+    diagram by its recorded class or name, so a connection need not hold a valve, vessel, pump or other equipment. A page whose lines
+    take longer than GRAPH_SECONDS to follow is "too_many_lines" (it goes to the picture lane)."""
+    try:
+        return _graph_of(raw, relaxed, time.monotonic() + GRAPH_SECONDS)
+    except _TooSlow:
+        return PageGraph(TOO_DENSE)
+
+
+def _graph_of(raw: dict, relaxed: bool, deadline: float) -> PageGraph:
     from . import drawing_tags
     from . import pid_layout as L
 
     paths = raw.get("paths") or []
     items = int(raw.get("items", sum(len(p["items"]) for p in paths)))
-    if items > MAX_ITEMS:
+    dense_tiles = int(raw.get("dense_tiles", 0))
+    if items > MAX_ITEMS or (
+        dense_tiles and dense_tiles >= int(raw.get("drawn_tiles", 0))
+    ):
         return PageGraph(TOO_DENSE)
     if items < MIN_VECTOR_ITEMS:
         scan = (
@@ -576,7 +647,9 @@ def graph_of(raw: dict, relaxed: bool = False) -> PageGraph:
     for kind, lines in segs.items():
         ruled = L._ruling(lines, words, [shapes[i] for i in keep])
         lines = [seg for k, seg in enumerate(lines) if k not in ruled]
-        root, grid = _runs(lines, dots)
+        _check(deadline)
+        root, grid = _runs(lines, dots, deadline)
+        _check(deadline)
         frames = L._frames(lines, root, grid)
         members: dict[int, set[int]] = {}
         for i in keep:
@@ -596,7 +669,9 @@ def graph_of(raw: dict, relaxed: bool = False) -> PageGraph:
             (kind, m, numbers.get(r, [])) for r, m in members.items() if len(m) >= 2
         ]
     loose = len(tags) - sum(1 for t in tags if t.kind == "line") - len(owner)
-    return _graph(shapes, owner, runs, loose, relaxed)
+    graph = _graph(shapes, owner, runs, loose, relaxed)
+    graph.dense_tiles = dense_tiles if graph.state == READ else 0
+    return graph
 
 
 #: The kinds a connection must hold one of for the page to be a P&ID (never bubbles alone, never shapes not recognised).
@@ -688,6 +763,11 @@ def summary(graph: PageGraph, plain: bool = False) -> str:
     if alone:
         lines.append(
             f"Not joined to another symbol by a line read here: {', '.join(alone)}."
+        )
+    if graph.dense_tiles:
+        lines.append(
+            f"{graph.dense_tiles} of {TILES * TILES} parts of this page held too many drawn lines to follow and were not read for "
+            "connections: what they join is unknown, never missing."
         )
     if graph.loose_tags:
         lines.append(

@@ -24,7 +24,7 @@ TEXT_LAYER, RECOGNISED, PICTURE, TEXT_ONLY, NOT_READ = "text layer", "recognised
 HOW_WORDS = {
     TEXT_LAYER: "read from its text",
     RECOGNISED: "read from text the local recognition took off the picture",
-    PICTURE: "read from its picture reading (AI, to be checked)",
+    PICTURE: "read as a picture (AI reading of the picture, to be checked)",
     TEXT_ONLY: "read from its text",
 }
 #: Reasons that mean no picture reading came back; on a local-only review no page picture is ever sent, and the page says so.
@@ -47,12 +47,17 @@ def _library(conn, paper_id: str) -> dict:
     pictures = {n for n, st in picture_stage.recorded(conn, paper_id).items() if st == picture_stage.READ}
     with contextlib.suppress(sqlite3.Error):
         pictures |= {int(p["page_no"]) for p in DP.current(conn, paper_id) if p["state"] == DP.READ and str(p["text"]).strip() and p["page_no"] is not None and p["kind"] not in DP.TABLE_KINDS}
+    partly: dict[int, str] = {}
+    with contextlib.suppress(sqlite3.Error):  # a sheet read as a picture in parts, some of them not read (`drawing_pictures`)
+        partly = {int(p["page_no"]): str(p["reason"]) for p in DP.current(conn, paper_id)
+                  if p["state"] == DP.READ and p["page_no"] is not None and str(p["reason"]).startswith("read in ")
+                  and "not read" in str(p["reason"])}  # fmt: skip
     tags: dict[int, int] = {}
     reads = _rows(conn, "SELECT state, file_sha256 FROM drawing_tag_reads WHERE document_id = ?", (paper_id,))
     if reads and str(reads[0]["state"]) == "read":
         for r in _rows(conn, "SELECT page_no, COUNT(*) AS n FROM drawing_tags WHERE document_id = ? AND file_sha256 = ? GROUP BY page_no", (paper_id, reads[0]["file_sha256"])):
             tags[int(r["page_no"])] = int(r["n"])
-    return {"text": text, "native": native, "ocr": ocr, "pictures": pictures, "tags": tags}
+    return {"text": text, "native": native, "ocr": ocr, "pictures": pictures, "tags": tags, "partly": partly}
 
 
 def _how(n: int, lib: dict) -> str:
@@ -116,6 +121,8 @@ def build(conn, run: dict, scope=None) -> dict:
         else:
             code = None
         part_words = unread.WHY_WORDS[part] if part else None
+        if part_words is None and n in lib.get("partly", {}):  # read as a picture in parts, some of them not
+            part_words = f"its picture was {lib['partly'][n]}"
         pages.append({
             "page": n, "how": how, "why": why, "why_code": code if how == NOT_READ else None, "part_not_read": part_words,
             "comments": cited.get(n, 0), "tags": lib["tags"].get(n, 0),

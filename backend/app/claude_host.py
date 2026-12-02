@@ -40,7 +40,13 @@ LANE = "task"
 #: The features that may use this lane, each with its own way-back switch (setting name).
 TECHNICAL_QUERY = "technical_query"
 CHAT = "chat"
-_SWITCH = {TECHNICAL_QUERY: "technical_query_mcp_enabled", CHAT: "chat_mcp_enabled"}
+#: Library pages that are mainly a drawing or sketch, read as pictures at ingestion and in idle time (`drawing_pictures`).
+LIBRARY = "library_pictures"
+_SWITCH = {
+    TECHNICAL_QUERY: "technical_query_mcp_enabled",
+    CHAT: "chat_mcp_enabled",
+    LIBRARY: "library_pictures_enabled",
+}
 MODEL_PREFIX = "claude (through MCP)"
 POLL_SECONDS = 0.5
 #: The longest a feature's request may wait for the connected app, whatever the setting says (seconds).

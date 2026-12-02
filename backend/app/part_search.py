@@ -34,6 +34,8 @@ _STOP = frozenset(
     "show shows shown please tell me about any all".split()
 )
 MAX_TEXT = 1500
+#: How a page read as a picture is said to the people who use it (owner, 2 Dec 2026).
+PICTURE_WORDS = "AI reading of the picture, to be checked"
 
 
 def terms(text: str) -> list[str]:
@@ -49,6 +51,14 @@ def origin_of(method: str) -> str:
     return AUTHOR_FILE if method == DP.FILE else AI_INTERPRETATION
 
 
+def _partly(part: dict) -> str:
+    """ "; read in 12 parts, 3 not read" for a sheet read in parts of which some were not read; "" otherwise."""
+    reason = str(part.get("reason") or "")
+    return (
+        f"; {reason}" if reason.startswith("read in ") and "not read" in reason else ""
+    )
+
+
 def as_hit(
     document_id: str, part: dict, *, score: float = 0.0, sha: str | None = None
 ) -> dict:
@@ -61,7 +71,9 @@ def as_hit(
         "page_no": part.get("page_no"),
         "part": f"{str(part['kind']).replace('_', ' ')} {part['part_no']}",
         "kind": part["kind"],
-        "says": table_parts.says(part["kind"], part.get("page_no")) if part["kind"] in DP.TABLE_KINDS else None,
+        "says": table_parts.says(part["kind"], part.get("page_no"))
+        if part["kind"] in DP.TABLE_KINDS
+        else None,
         "part_no": int(part["part_no"]),
         "method": part["method"],
         "how": DP.METHOD_WORDS.get(part["method"], part["method"]),
@@ -70,7 +82,10 @@ def as_hit(
         "status": AI_STATUS
         if origin == AI_INTERPRETATION
         else DP.METHOD_WORDS[DP.FILE],
-        "label": DP.label(part),
+        # a page read as a picture says so with its page (owner, 2 Dec 2026); every other part keeps the store's own label
+        "label": f"[picture reading, page {part.get('page_no')}, {PICTURE_WORDS}{_partly(part)}]"
+        if part["kind"] == "page_picture"
+        else DP.label(part),
         "text": text[:MAX_TEXT]
         + (" [cut here: the reading is longer]" if len(text) > MAX_TEXT else ""),
         "score": round(float(score), 3),
@@ -129,7 +144,7 @@ def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins
             method,
             model,
             _state,
-            _reason,
+            reason,
             text,
             sha_part,
             _at,
@@ -144,7 +159,7 @@ def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins
         if got <= 0:
             continue
         part = {"kind": kind, "part_no": no, "page_no": page, "method": method, "model": model, "text": text,
-                "file_sha256": sha_part}  # fmt: skip
+                "file_sha256": sha_part, "reason": reason}  # fmt: skip
         hits.append(as_hit(doc, part, score=got / total, sha=sha_doc))
     hits.sort(
         key=lambda h: (-h["score"], h["document_id"], h["page_no"] or 0, h["part"])
@@ -160,7 +175,9 @@ def readings_of(conn, document_id: str, allowed_document_ids) -> list[dict]:
     return [
         as_hit(document_id, p, sha=sha)
         for p in DP.current(conn, document_id)
-        if p["state"] == DP.READ and str(p["text"]).strip() and p["kind"] not in DP.TABLE_KINDS
+        if p["state"] == DP.READ
+        and str(p["text"]).strip()
+        and p["kind"] not in DP.TABLE_KINDS
     ]
 
 

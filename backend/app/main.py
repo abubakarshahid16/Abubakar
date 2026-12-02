@@ -358,6 +358,8 @@ from .api import drawing_tags as drawing_tags_api_mod  # noqa: E402  owner 2 Dec
 app.include_router(drawing_tags_api_mod.router)
 from .api import register as register_api_mod  # noqa: E402  owner 2 Dec 2026: the document register and its type buttons
 app.include_router(register_api_mod.router)
+from .api import drawing_pictures as drawing_pictures_api_mod  # noqa: E402  owner 2 Dec 2026: drawing pages read as pictures
+app.include_router(drawing_pictures_api_mod.router)
 
 # THE CLAUDE LANE (#222, revived by owner decision 2026-09-25). Every route is
 # gated on the reader's two egress flags and answers 409 model_disabled when

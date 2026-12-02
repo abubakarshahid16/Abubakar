@@ -737,6 +737,16 @@ class SettingsExt(BaseModel):
     #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
     #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
     technical_query_pictures_enabled: bool = True
+    #: Owner order, 2 Dec 2026: every library page that is mainly a drawing or sketch (a PDF page drawn as lines, a picture covering
+    #: the page, a page with no text; a Word file's pictures) is read as a picture by the connected Claude app at ingestion and in
+    #: idle time (`drawing_pictures`), through the app's own send gate and a consent record, never the Claude API (USD 0); the
+    #: readings are stored with their pages for chat, queries and reviews. Needs AIM_MCP_HOST_ENABLED. The way-back switch.
+    #: Env: LIBRARY_PICTURES_ENABLED.
+    library_pictures_enabled: bool = True
+    #: Owner, 2 Dec 2026: "Do the full back-fill only after the Sunday allowance reset, unless I add usage." The AUTOMATIC lines of
+    #: `drawing_pictures` (a new upload queued at ingestion, the idle back-fill of the library) run only with this on; off, pages are
+    #: read only on an administrator's "read drawing pages now" (one document, or chosen pages). Env: LIBRARY_PICTURES_AUTO_ENABLED.
+    library_pictures_auto_enabled: bool = False
     #: AGENTIC INVESTIGATION of a technical query (owner's permanent direction, 2 Dec 2026): before a Claude-app reply with nothing
     #: ticked, the connected app searches, reads whole clauses, follows document numbers, looks at earlier approved replies and
     #: challenges its own points, in a bounded loop of requests (`technical_query_agent`). Needs the query lane above. The way-back

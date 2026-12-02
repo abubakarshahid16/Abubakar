@@ -1042,3 +1042,64 @@ def test_a1_a_dense_sheet_is_read_in_under_two_seconds():
     )  # the sheet really is dense
     assert took < 2.0, f"{took:.2f} s"
     assert graph.state in (G.READ, G.NOT_PID)
+
+
+def _dense_cad_sheet(page, n=64_000, region=(20, 700, 2360, 1660)):
+    """An invented dense CAD sheet: `n` tiny strokes (hatching, text drawn as lines) in `region`, and above them a pump and a valve
+    either side of the first tile border (x = 596 on an A1 sheet), the line between them CROSSING that border."""
+    import random
+
+    rnd = random.Random(3)
+    shape = page.new_shape()
+    for _ in range(n):
+        x, y = rnd.uniform(region[0], region[2]), rnd.uniform(region[1], region[3])
+        shape.draw_line((x, y), (x + 1.2, y + 0.9))
+        shape.finish()
+    shape.commit()
+    page.draw_circle((540, 300), 20)
+    _text(page, 528, 340, "P-101")
+    page.draw_line((560, 300), (640, 300))
+    page.draw_polyline([(640, 294), (660, 306), (660, 294), (640, 306)], closePath=True)
+    _text(page, 636, 288, "XV-201")
+
+
+def test_a3_a_dense_sheet_past_60000_items_is_read_tile_by_tile_and_a_line_crossing_a_tile_border_joins():
+    import time
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=2384, height=1684)
+    _dense_cad_sheet(page)
+    began = time.perf_counter()
+    raw = G.raw_page(page)
+    graph = G.graph_of(raw)
+    took = time.perf_counter() - began
+    assert (
+        raw["items"] > 60_000 and raw["dense_tiles"] == 0
+    )  # past the old hard cap; no part over its budget
+    assert graph.state == G.READ
+    assert _links(graph) == {
+        (G.PROCESS, frozenset({"P-101", "XV-201"}), ())
+    }  # joined across the tile border
+    assert took < 10.0, f"{took:.2f} s"  # bounded
+
+
+def test_a3_a_part_of_a_sheet_past_its_budget_is_left_out_and_said_and_the_rest_is_read(
+    monkeypatch,
+):
+    monkeypatch.setattr(G, "TILE_ITEMS", 1_000)
+    doc = pymupdf.open()
+    page = doc.new_page(width=2384, height=1684)
+    _dense_cad_sheet(
+        page, n=2_000, region=(1800, 1300, 2300, 1650)
+    )  # all the hatching in the bottom-right part
+    graph = G.read_page(page)
+    assert graph.state == G.READ and graph.dense_tiles == 1
+    assert _links(graph) == {(G.PROCESS, frozenset({"P-101", "XV-201"}), ())}
+    assert (
+        "1 of 16 parts of this page held too many drawn lines to follow"
+        in G.summary(graph)
+    )
+    monkeypatch.setattr(
+        G, "TILE_ITEMS", 1
+    )  # every part past its budget: the page is too dense
+    assert G.read_page(page).state == G.TOO_DENSE
