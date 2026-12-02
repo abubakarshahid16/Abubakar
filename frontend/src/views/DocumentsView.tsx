@@ -17,6 +17,7 @@ import { DocumentFilters, EMPTY_FILTERS, type DocumentFilterState } from "../com
 import { ExcludedViewer } from "../components/ExcludedViewer";
 import { PageImageViewer } from "../components/PageImageViewer";
 import type { Connection } from "../components/Shell";
+import { PendingRoleOffers } from "../components/PendingRoleOffers";
 import { Uploader } from "../components/Uploader";
 import { WorkerPanel } from "../components/WorkerPanel";
 import { useDocumentClassifications } from "../components/classification/useDocumentClassifications";
@@ -562,6 +563,8 @@ export function DocumentsView({
           {uploader}
         </>
       )}
+
+      <PendingRoleOffers onDone={() => void refresh()} />
 
       {notice && (
         <p role="status" aria-live="polite" className="text-xs text-slateish-400">

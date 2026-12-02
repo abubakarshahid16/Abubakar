@@ -78,3 +78,30 @@ export function suggestionWords(s: RoleSuggestion): string {
   const other = s.kind_says ? `; its contents read as a ${ROLE_WORDS[s.kind_says] ?? s.kind_says}` : "";
   return `Suggested role: ${role} (${why}${other}). Suggested, confirm or change.`;
 }
+
+/** One offer of the Documents page: papers with NO role whose kind the code decided, with the one role that kind points to. */
+export interface PendingRoleGroup {
+  scope: "package" | "loose";
+  role: string;
+  kind: string;
+  count: number;
+  guesses: number;
+  parent_id: string | null;
+  document_ids: string[];
+}
+
+export interface PendingRoleSuggestions {
+  can_confirm: boolean;
+  total: number;
+  groups: PendingRoleGroup[];
+}
+
+/** `GET /api/document-kinds/role-suggestions/pending`. Read only. Anything but a clear answer is "no offer". */
+export async function pendingRoleSuggestions(): Promise<PendingRoleSuggestions | null> {
+  try {
+    const r = await request<PendingRoleSuggestions>("/document-kinds/role-suggestions/pending");
+    return r.ok && Array.isArray(r.data?.groups) ? r.data : null;
+  } catch {
+    return null;
+  }
+}
