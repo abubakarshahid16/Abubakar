@@ -37,7 +37,7 @@ BACK_OFF_SECONDS = 3600.0
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS pid_graph_reads (
     document_id TEXT PRIMARY KEY, file_sha256 TEXT NOT NULL, version TEXT NOT NULL, state TEXT NOT NULL,
-    next_page INTEGER NOT NULL DEFAULT 1, read_at TEXT NOT NULL);
+    next_page INTEGER NOT NULL DEFAULT 1, read_at TEXT NOT NULL, relaxed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pid_graph_pages (
     document_id TEXT NOT NULL, page_no INTEGER NOT NULL, state TEXT NOT NULL, loose_tags INTEGER NOT NULL DEFAULT 0,
     dense_tiles INTEGER NOT NULL DEFAULT 0,
@@ -59,9 +59,8 @@ def ensure(conn) -> None:
             conn.execute(statement)
     # a table made before `next_page` existed (an early build of this store) gets the column; its rows are of an older version
     # and are read again
-    if "next_page" not in {
-        r[1] for r in conn.execute("PRAGMA table_info(pid_graph_reads)")
-    }:
+    have = {r[1] for r in conn.execute("PRAGMA table_info(pid_graph_reads)")}
+    if "next_page" not in have:
         conn.execute(
             "ALTER TABLE pid_graph_reads ADD COLUMN next_page INTEGER NOT NULL DEFAULT 1"
         )
@@ -71,6 +70,12 @@ def ensure(conn) -> None:
     }:
         conn.execute(
             "ALTER TABLE pid_graph_pages ADD COLUMN dense_tiles INTEGER NOT NULL DEFAULT 0"
+        )
+    if (
+        "relaxed" not in have
+    ):  # read as a single-line or loop diagram (`plain_diagram`) when it was read
+        conn.execute(
+            "ALTER TABLE pid_graph_reads ADD COLUMN relaxed INTEGER NOT NULL DEFAULT 0"
         )
 
 
@@ -135,10 +140,12 @@ def read_file(
     return G.READ, pages, total + 1, total
 
 
-def _record(conn, document_id: str, sha: str, state: str, next_page: int) -> None:
+def _record(
+    conn, document_id: str, sha: str, state: str, next_page: int, relaxed: bool = False
+) -> None:
     conn.execute(
-        "INSERT OR REPLACE INTO pid_graph_reads(document_id,file_sha256,version,state,next_page,read_at) VALUES (?,?,?,?,?,?)",
-        (document_id, sha, G.READ_VERSION, state, int(next_page), datetime.now(UTC).isoformat(timespec="seconds")),
+        "INSERT OR REPLACE INTO pid_graph_reads(document_id,file_sha256,version,state,next_page,read_at,relaxed) VALUES (?,?,?,?,?,?,?)",
+        (document_id, sha, G.READ_VERSION, state, int(next_page), datetime.now(UTC).isoformat(timespec="seconds"), int(relaxed)),
     )  # fmt: skip
 
 
@@ -150,6 +157,7 @@ def _write(
     next_page: int,
     pages: dict,
     fresh: bool,
+    relaxed: bool = False,
 ) -> None:
     """Keep the pages read (`fresh`: the document's older rows are cleared first) and the record."""
     with conn:
@@ -169,13 +177,13 @@ def _write(
                 "INSERT OR REPLACE INTO pid_graph_links(document_id,page_no,link_no,kind,members,line_numbers) VALUES (?,?,?,?,?,?)",
                 [(document_id, n, k.no, k.kind, json.dumps(k.members), json.dumps(k.line_numbers)) for k in g.links],
             )  # fmt: skip
-        _record(conn, document_id, sha, state, next_page)
+        _record(conn, document_id, sha, state, next_page, relaxed)
 
 
 def _state(conn, document_id: str):
     try:
         return conn.execute(
-            "SELECT r.file_sha256, r.version, d.sha256, r.state, r.next_page FROM pid_graph_reads r JOIN documents d "
+            "SELECT r.file_sha256, r.version, d.sha256, r.state, r.next_page, r.relaxed FROM pid_graph_reads r JOIN documents d "
             "ON d.id = r.document_id WHERE r.document_id = ?",
             (document_id,),
         ).fetchone()  # fmt: skip
@@ -203,11 +211,13 @@ def read_document(
     if doc is None:
         return {"state": "missing"}
     sha, row = str(doc["sha256"] or ""), _state(conn, document_id)
+    relaxed = plain_diagram(conn, document_id)
     resume = (
         row is not None
         and row[0] == sha
         and row[1] == G.READ_VERSION
         and row[3] == READING
+        and bool(row[5]) == relaxed
     )
     start = int(row[4]) if resume else 1
     state, pages, next_page = NOT_PDF, {}, 1
@@ -216,10 +226,10 @@ def read_document(
         and dict(doc).get("pagination") != "flow"
     ):
         state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
-                                                    max_seconds=max_seconds, relaxed=plain_diagram(conn, document_id))  # fmt: skip
+                                                    max_seconds=max_seconds, relaxed=relaxed)  # fmt: skip
     kept = READING if state == INTERRUPTED else state
     try:
-        _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"))  # fmt: skip
+        _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"), relaxed=relaxed)  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - the record could not be written: a failed record, else an hour's back-off
         log.warning("pid graph: the reading could not be kept (%s)", type(exc).__name__)
         try:
@@ -250,6 +260,8 @@ def current_pages(conn, document_id: str) -> dict[int, G.PageGraph] | None:
         or row[0] != str(row[2] or "")
         or row[1] != G.READ_VERSION
         or row[3] != G.READ
+        # its class changed since (a single-line or loop diagram now, or no longer): read again
+        or bool(row[5]) != plain_diagram(conn, document_id)
     ):
         return None
     pages = {int(r[0]): G.PageGraph(r[1], loose_tags=int(r[2]), dense_tiles=int(r[3] or 0))
@@ -290,8 +302,15 @@ def backfill_one(conn=None) -> bool:
         "ORDER BY d.uploaded_at, d.id LIMIT ?",
         (G.READ_VERSION, READING, 1 + len(_BACK_OFF)),
     ).fetchall()  # fmt: skip
+    # a drawing read whole whose class changed since (a single-line or loop diagram now, or no longer): read again
+    changed = [r[0] for r in conn.execute(
+        "SELECT g.document_id, g.relaxed FROM pid_graph_reads g JOIN documents d ON d.id = g.document_id "
+        "WHERE g.state = ? AND g.version = ? AND g.file_sha256 = COALESCE(d.sha256, '') ORDER BY d.uploaded_at, d.id",
+        (G.READ, G.READ_VERSION)) if bool(r[1]) != plain_diagram(conn, r[0])]  # fmt: skip
     now = time.monotonic()
-    pending = [r[0] for r in rows if _BACK_OFF.get(r[0], 0.0) <= now]
+    pending = [
+        d for d in [r[0] for r in rows] + changed if _BACK_OFF.get(d, 0.0) <= now
+    ]
     if not pending:
         return False
     read_document(
