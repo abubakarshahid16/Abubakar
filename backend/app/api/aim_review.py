@@ -62,6 +62,51 @@ class GeneralReviewOut(BaseModel):
     points: list[dict]
 
 
+class PageUnderstoodOut(BaseModel):
+    """One page of `GET /api/reviews/runs/{run_id}/pages`."""
+
+    page: int
+    how: str
+    why: str | None = None
+    why_code: str | None = None
+    part_not_read: str | None = None
+    comments: int
+    tags: int
+    not_recorded_by_run: bool
+    sentence: str
+
+
+class PartNotReadOut(BaseModel):
+    where: str
+    why: str
+    sentence: str
+
+
+class PagesTotalsOut(BaseModel):
+    pages: int
+    read: int
+    not_read: int
+    read_by: dict[str, int]
+    picture_part_not_read: int
+    comments_on_pages: int
+    comments_sent: int
+    comments_without_page: int
+
+
+class RunPagesOut(BaseModel):
+    """What the review understood of each page of its paper, and why not (`aim_review_pages.build`)."""
+
+    run_id: str
+    paper_document_id: str
+    record: str
+    record_words: str | None = None
+    totals_are: str
+    pages: list[PageUnderstoodOut]
+    other_parts_not_read: list[PartNotReadOut]
+    totals: PagesTotalsOut
+    engine_local: bool
+
+
 def _not_found(document_id: str) -> HTTPException:
     return HTTPException(
         status_code=404,
@@ -101,7 +146,8 @@ def general_review(
 
 @router.get(
     "/api/reviews/runs/{run_id}/pages",
-    responses={**schemas.ERRORS_404},
+    response_model=RunPagesOut,
+    responses={**schemas.ERRORS_404, **schemas.ERRORS_409},
 )
 def review_pages(run_id: str, request: Request, scope: access.AccessScope = Depends(access.current_scope)):
     """Page by page: what this general review understood of its paper, what it did not, and why (read-only; the run's own access:
