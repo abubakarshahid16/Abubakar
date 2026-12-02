@@ -82,7 +82,7 @@ def search_tags(tag: str = Query(..., min_length=3, max_length=60), scope: acces
         found = drawing_tags.find(conn, tag, scope.allowed_document_ids)
         n = found["not_read_yet"]
         return {"tag": tag, "hits": _named(conn, found["hits"]), "not_read_yet": n,
-                "not_read_words": f"{n} drawing(s) not read for tags yet" if n else None}  # fmt: skip
+                "not_read_words": drawing_tags.unread_words(n)}  # fmt: skip
 
 
 def _listing(conn, document_id: str) -> dict:

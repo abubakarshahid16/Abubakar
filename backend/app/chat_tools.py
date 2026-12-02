@@ -232,7 +232,8 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
     readings = picture_readings(scope, query=query)
     tags = drawing_tag_sources(query, scope)
     notes = [f"{len(readings)} reading(s) of pictures, an AI's words to be checked, as context only" if readings else "",
-             f"{len(tags)} place(s) where a tag of the query stands, read from the text layer by code" if tags else ""]
+             f"{len(tags)} place(s) where a tag of the query stands, read from the text layer by code" if tags else "",
+             drawing_tags_unread(query, scope) or ""]
     return ToolRun("search_documents", input, "Searched your documents", True, sources + tags,
                    note="; ".join(n for n in notes if n), context=[r["text"] for r in readings],
                    context_documents=[r["document_id"] for r in readings])
@@ -276,6 +277,20 @@ def drawing_tag_sources(query: str, allowed_document_ids: frozenset[str]) -> lis
         log.info("chat tools: drawing tags not searched (%s)", type(exc).__name__)
         return []
     return out[:MAX_TAG_PLACES]
+
+
+def drawing_tags_unread(query: str, allowed_document_ids: frozenset[str]) -> str | None:
+    """When the query names a tag: the sentence saying how many of the caller's drawings were not (wholly) read for tags yet, so a tag
+    not found among the places is never taken as absent (rule 4); None when none is unread or no tag is named. A fault says so."""
+    from . import drawing_tags
+
+    if not drawing_tags.enabled() or not drawing_tags.names_a_tag(query):
+        return None
+    try:
+        return drawing_tags.unread_words(drawing_tags.not_read_yet(connect(), frozenset(allowed_document_ids)))
+    except Exception as exc:  # noqa: BLE001 - never stops the search; it is said instead of silence
+        log.info("chat tools: drawings not read for tags not counted (%s)", type(exc).__name__)
+        return "the drawings not read for tags yet could not be counted: a tag not found here may still stand on them"
 
 
 def _filename(document_id: str) -> str:

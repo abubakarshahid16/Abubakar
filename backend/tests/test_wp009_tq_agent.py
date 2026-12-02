@@ -592,3 +592,32 @@ def test_d3_a_tag_context_document_is_in_the_querys_consent_record(library):
     with db.connect() as conn:
         recorded = set().union(*(set(e["document_ids"]) for e in C.entries(conn, item["id"])))
     assert "pid" in recorded  # recorded before the first request that carried its tag place
+
+
+def test_d4_a_tag_lookup_says_how_many_drawings_were_not_read_for_tags_yet(library):
+    """Second review of #2057: the look-through never let a tag's absence pass silently while drawings were still unread (rule 4)."""
+    item, readable = library
+    _doc("pid", "INV-PID-0100.pdf", "P&ID", role="CONTRACT_DOCUMENT", number="INV-PID-0100")
+    _tag("pid", "P-101A")
+    _doc("pid-unread", "INV-PID-0200.pdf", "P&ID", role="CONTRACT_DOCUMENT", number="INV-PID-0200")  # a drawing not read yet
+    app = App([[("open_document", {"number": "P-777Z"}), ("search_library", {"query": "seal for P-101A"}),
+                ("open_document", {"number": "INV-PID-0100"})], [_finish([])], [_finish([])]])  # fmt: skip
+    run = TA.Investigation(item["id"], "1. Which seal flush plan applies to pump P-101A?", allowed=readable | {"pid", "pid-unread"},
+                           attachment_documents=frozenset(), provider=app)  # fmt: skip
+    run.run([])
+    said = "1 drawing(s) not read for tags yet: a tag not found here may still stand on them"
+    assert f"TAGS ON DRAWINGS: {said}." in app.seen[0]["transcript"]  # the opening message, for the tag the query names
+    later = app.seen[1]["transcript"].replace("\\n", "\n")  # the rounds travel JSON-encoded
+    assert f"no document you may read carries the number 'P-777Z' (it may not be held here)\n({said})" in later
+    assert later.count(f"({said})") == 2  # the tag search too; opening a document by its NUMBER names no tag: nothing said
+    with db.connect() as conn:
+        assert run.tag_places(conn, "the seal flush plan") == [] and run.tags_unread is None  # no tag named: nothing to say
+
+
+def test_d5_with_every_drawing_read_nothing_is_said(library):
+    item, readable = library
+    _doc("pid", "INV-PID-0100.pdf", "P&ID", role="CONTRACT_DOCUMENT", number="INV-PID-0100")
+    _tag("pid", "P-101A")
+    run = TA.Investigation(item["id"], "Which seal for P-101A?", allowed=readable | {"pid"}, attachment_documents=frozenset(), provider=None)
+    with db.connect() as conn:
+        assert run.tag_places(conn, "Which seal for P-101A?") and run.tags_unread is None
