@@ -394,3 +394,4 @@ def test_a_held_draft_logs_only_the_shape_of_its_last_line():
     shape = R.line_shape("Reply.\nSee the Pump Seal plan 4b in [S2], item c")
     assert shape == "Xxx xxx Xxxx Xxxx xxxx 9x xx [X9], xxxx x"
     assert not any(w in shape for w in ("Pump", "Seal", "plan", "item"))
+    assert R.line_shape("Vanne à bille ٣ قطعة") == "Xxxxx x xxxxx 9 xxxx"  # any script, any digit

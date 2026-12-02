@@ -181,7 +181,8 @@ def line_shape(answer: str) -> str:
     """The LAST non-empty line's shape with no text: letters become x / X, digits 9, the rest kept, the last 60 characters.
     Logged when a draft is held as cut off, so a check that misfires can be found again without keeping any document text."""
     last = next((line for line in reversed((answer or "").splitlines()) if line.strip()), "")
-    return re.sub(r"[a-z]", "x", re.sub(r"[A-Z]", "X", re.sub(r"\d", "9", last.strip())))[-60:]
+    masked = "".join(("X" if ch.isupper() else "x") if ch.isalpha() else "9" if ch.isdigit() else ch for ch in last.strip())
+    return masked[-60:]  # every letter and digit of any script is masked: no text survives
 
 
 def cut_off(result: dict[str, Any]) -> bool:
