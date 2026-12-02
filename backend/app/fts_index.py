@@ -419,6 +419,9 @@ def index_document(
                     "UPDATE documents SET status = ? WHERE id = ? AND status = ?",
                     (advance_to, document_id, expect_status),
                 )
+    # A re-index can leave the index's row count and newest row as they were (the last document indexed again, same passage count),
+    # so the term list and its spelling candidates are read again after every index write (review of #2083).
+    reset_vocabulary_cache()
 
     elapsed = timer.seconds()
     return {
@@ -535,8 +538,15 @@ FUZZY_MIN_WORD = 5
 #: as no hit, and it is what "sumbittal requirements" produces.
 FUZZY_MIN_HITS = 3
 
-#: Vocabulary is rebuilt when the number of indexed chunks changes.
-_vocab_cache: dict[tuple[str | None, int], list[str]] = {}
+#: Vocabulary is rebuilt when the index changes (its row count or its newest row). The term list is CORPUS-WIDE (fts5vocab cannot be
+#: filtered), so the key is the whole index's state, never a document or a scope: keyed by document before, a search run once per
+#: contract re-read the whole term list for every contract (2 Dec 2026: about three quarters of a technical query's evidence time).
+_vocab_cache: dict[tuple[int, int], list[str]] = {}
+#: The spelling candidates `difflib` finds for a word in the CURRENT vocabulary, best first: {(vocabulary key, word): candidates}. They
+#: depend on the corpus-wide term list only; each candidate is still checked against the caller's scope before it is offered (B12).
+#: Emptied whenever the vocabulary is rebuilt; at most CLOSE_CACHE_MAX words.
+_close_cache: dict[tuple[tuple[int, int], str], list[str]] = {}
+CLOSE_CACHE_MAX = 5000
 
 
 def vocabulary(
@@ -559,12 +569,10 @@ def vocabulary(
     that, a correction could name a word occurring only in a document the
     caller may not read).
     """
+    del document_id, allowed_document_ids  # the term list is corpus-wide whatever the scope (above); the callers' arguments are kept
     conn = connect()
     ensure_schema(conn)
-    key = (
-        document_id,
-        indexed_count(document_id, allowed_document_ids=allowed_document_ids),
-    )
+    key = _index_state(conn)
     cached = _vocab_cache.get(key)
     if cached is not None:
         return cached
@@ -582,12 +590,47 @@ def vocabulary(
     except sqlite3.OperationalError:
         terms = []
     _vocab_cache.clear()          # one corpus state at a time; keep it small
+    _close_cache.clear()
     _vocab_cache[key] = terms
     return terms
 
 
+def _index_state(conn) -> tuple[int, int]:
+    """(rows, newest row id) of the WHOLE keyword index: what the corpus-wide term list depends on. Read from the index's own row-size
+    table (one row per indexed passage; milliseconds), else from the index itself (a full scan, about half a second on the live size)."""
+    try:
+        rows, newest = conn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM chunks_fts_docsize").fetchone()
+    except sqlite3.OperationalError:
+        rows, newest = conn.execute("SELECT COUNT(*), COALESCE(MAX(rowid), 0) FROM chunks_fts").fetchone()
+    return int(rows), int(newest)
+
+
+def _close_matches(lowered: str, terms: list[str]) -> list[str]:
+    """`difflib`'s spelling candidates for `lowered` among `terms` (the current vocabulary), best first; remembered per vocabulary."""
+    vocab = next((k for k, v in list(_vocab_cache.items()) if v is terms), None)  # None: not the cached list, so nothing is kept
+    key = (vocab, lowered)
+    hit = _close_cache.get(key) if vocab is not None else None
+    if hit is not None:
+        return hit
+    # A candidate more than three characters different in length cannot reach
+    # the cutoff; skipping them keeps this linear-but-cheap on a large corpus.
+    near = [t for t in terms if abs(len(t) - len(lowered)) <= 3]
+    # No word close enough in length: none. `difflib.get_close_matches` raises on n=0, and it did: a question whose word had no
+    # length-neighbour in the vocabulary crashed the search instead of simply having no correction.
+    if not near:
+        found: list[str] = []
+    else:
+        found = difflib.get_close_matches(lowered, near, n=len(near), cutoff=FUZZY_CUTOFF)
+    if vocab is not None:
+        if len(_close_cache) >= CLOSE_CACHE_MAX:
+            _close_cache.clear()
+        _close_cache[key] = found
+    return found
+
+
 def reset_vocabulary_cache() -> None:
     _vocab_cache.clear()
+    _close_cache.clear()
 
 
 def _correctable(word: str) -> bool:
@@ -632,22 +675,11 @@ def fuzzy_corpus_match(
     terms = vocabulary(document_id, allowed_document_ids=allowed_document_ids)
     if not terms:
         return None
-    # A candidate more than three characters different in length cannot reach
-    # the cutoff; skipping them keeps this linear-but-cheap on a large corpus.
-    near = [t for t in terms if abs(len(t) - len(lowered)) <= 3]
-    if not near:
-        # No word close enough in length to be a misspelling of this one.
-        # `difflib.get_close_matches` raises on n=0, and it did: a question
-        # whose word had no length-neighbour in the vocabulary crashed the
-        # search instead of simply having no correction.
-        return None
     # B12: `terms` is the WHOLE index's vocabulary - fts5vocab cannot be
     # filtered by document - so every candidate is checked against this
     # caller's scope before it is offered, best first. A closer word that
     # occurs only in a document they may not read is skipped, never named.
-    for candidate in difflib.get_close_matches(
-        lowered, near, n=len(near), cutoff=FUZZY_CUTOFF
-    ):
+    for candidate in _close_matches(lowered, terms):
         if candidate == lowered:
             continue
         if term_occurrences(
