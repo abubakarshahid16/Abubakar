@@ -126,6 +126,45 @@
       "scored": false,
       "contractor_copy_ai_verdict": false
     },
+    "hazop": {
+      "review": "none",
+      "rules_of_kind": [],
+      "ask_rules": false,
+      "checklist_skill_ending": null,
+      "checklist_slot": "none",
+      "no_main_equipment": false,
+      "window_tokens": 0,
+      "overlap_pages": 0,
+      "crs_discipline": "",
+      "scored": false,
+      "contractor_copy_ai_verdict": false
+    },
+    "schedule": {
+      "review": "none",
+      "rules_of_kind": [],
+      "ask_rules": false,
+      "checklist_skill_ending": null,
+      "checklist_slot": "none",
+      "no_main_equipment": false,
+      "window_tokens": 0,
+      "overlap_pages": 0,
+      "crs_discipline": "",
+      "scored": false,
+      "contractor_copy_ai_verdict": false
+    },
+    "letter": {
+      "review": "none",
+      "rules_of_kind": [],
+      "ask_rules": false,
+      "checklist_skill_ending": null,
+      "checklist_slot": "none",
+      "no_main_equipment": false,
+      "window_tokens": 0,
+      "overlap_pages": 0,
+      "crs_discipline": "",
+      "scored": false,
+      "contractor_copy_ai_verdict": false
+    },
     "unknown": {
       "review": "none",
       "rules_of_kind": [],

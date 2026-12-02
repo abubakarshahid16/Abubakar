@@ -20,8 +20,10 @@
     "report": {"label": "Report", "noun": "report", "family": "written_document", "routed": true, "code_decided": false, "cover_decided": false, "picker_needs_switch": false},
     "feed": {"label": "FEED", "noun": "FEED document", "family": "written_document", "routed": true, "code_decided": false, "cover_decided": true, "picker_needs_switch": false},
     "standard": {"label": "Standard", "noun": "standard", "family": "written_document", "routed": true, "code_decided": false, "cover_decided": true, "picker_needs_switch": false},
-    "letter": {"label": "Letter", "noun": "letter", "family": "written_document", "routed": true, "code_decided": false, "cover_decided": false, "picker_needs_switch": false},
+    "letter": {"label": "Letter", "noun": "letter", "family": "written_document", "routed": true, "code_decided": true, "cover_decided": false, "picker_needs_switch": false},
     "test_record": {"label": "Test record", "noun": "test record", "family": "certificate_record", "routed": false, "code_decided": true, "cover_decided": false, "picker_needs_switch": true},
-    "calculation": {"label": "Calculation", "noun": "calculation", "family": "study_calculation", "routed": false, "code_decided": true, "cover_decided": false, "picker_needs_switch": true}
+    "calculation": {"label": "Calculation", "noun": "calculation", "family": "study_calculation", "routed": false, "code_decided": true, "cover_decided": false, "picker_needs_switch": true},
+    "hazop": {"label": "HAZOP worksheet", "noun": "HAZOP worksheet", "family": "study_calculation", "routed": false, "code_decided": true, "cover_decided": false, "picker_needs_switch": true},
+    "schedule": {"label": "Schedule", "noun": "schedule", "family": "list_register", "routed": false, "code_decided": true, "cover_decided": false, "picker_needs_switch": true}
   }
 }

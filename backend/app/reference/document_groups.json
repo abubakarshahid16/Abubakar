@@ -23,6 +23,8 @@
     "standard": {"label": "Standard", "family": "written_document", "kind": "standard", "words": ["standard", "code of practice"]},
     "letter": {"label": "Letter", "family": "written_document", "kind": "letter", "words": ["letter", "memorandum"]},
     "test_record": {"label": "Test record", "family": "certificate_record", "kind": "test_record", "words": ["test record", "test report", "certificate", "inspection record"]},
-    "calculation": {"label": "Calculation", "family": "study_calculation", "kind": "calculation", "words": ["calculation", "sizing", "calc"]}
+    "calculation": {"label": "Calculation", "family": "study_calculation", "kind": "calculation", "words": ["calculation", "sizing", "calc"]},
+    "hazop": {"label": "HAZOP worksheet", "family": "study_calculation", "kind": "hazop", "words": ["hazop", "hazard and operability"]},
+    "schedule": {"label": "Schedule", "family": "list_register", "kind": "schedule", "words": ["project schedule", "construction schedule", "programme"]}
   }
 }
