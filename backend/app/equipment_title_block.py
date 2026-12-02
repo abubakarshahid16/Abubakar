@@ -188,12 +188,8 @@ def _for_the_kind(evidence, document_id: str, pages, role):
         return None
     from . import document_kind
 
-    try:
-        if document_kind.equipment_suggestion_allowed(pages, document_id, role, evidence):
-            return evidence
-    except Exception:  # noqa: BLE001 - kind not decidable: the type is left as it was
-        return evidence
-    return None
+    allowed = document_kind.equipment_suggestion_allowed(pages, document_id, role, evidence)
+    return evidence if allowed else None
 
 
 def store_to_confirm(document_id: str, reading: TitleReading) -> None:
