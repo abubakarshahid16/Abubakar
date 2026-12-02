@@ -11,6 +11,9 @@ import pytest
 
 from app import aim_review
 from app.aim_review import answered as A
+from app.aim_review import (
+    answered_v0 as A0,
+)  # the check the live run used (update 6b off)
 from app.aim_review import support as Q
 from app.aim_review.engine import Meter, StepFailed, to_line
 from app.aim_review.paper import Paper
@@ -336,7 +339,10 @@ def test_the_held_mark_is_a_held_mark_and_never_a_not_sent_note():
 # ----------------------------------------------------------------- fix 1: the whole-paper check's own-evidence rule
 
 
-def test_a_request_shaped_claim_is_answered_by_its_own_place_only_with_a_quote_that_extends_its_own():
+@pytest.mark.parametrize("A", [A, A0], ids=["guard_v3", "main_v0_live"])
+def test_a_request_shaped_claim_is_answered_by_its_own_place_only_with_a_quote_that_extends_its_own(
+    A,
+):
     shown = {1: _line()}
     assert (
         A.answer_reason(
@@ -357,7 +363,8 @@ def test_a_request_shaped_claim_is_answered_by_its_own_place_only_with_a_quote_t
     )
 
 
-def test_the_own_evidence_rule_still_keeps_a_conflict_and_a_not_met():
+@pytest.mark.parametrize("A", [A, A0], ids=["guard_v3", "main_v0_live"])
+def test_the_own_evidence_rule_still_keeps_a_conflict_and_a_not_met(A):
     ext = SUBST.rstrip(".")  # holds the line's whole quote and more words
     conflict = _line(comment="Six years here differs from eight years on page 2.")
     assert (
