@@ -252,6 +252,7 @@ EGRESS_SAFE: dict[str, object] = {
     "merged_pdf_split_enabled": True,  # WP008, 2 Dec: a merged PDF is split into its documents; ON as live, the way back
     "contract_package_context_enabled": True,  # 2 Dec: a contract paper's books by subject + its package as context; ON, the way back
     "aim_part_reading_enabled": True,  # 1 Dec: the paper's pictures, equations and notes are read (pictures: MCP runs only); ON, the way back
+    "table_formula_reading_enabled": True,  # 2 Dec: table rows and formulas read at ingestion; ON, the way back
     "aim_page_pictures_enabled": False,  # J3: page pictures in a review, off by default (owner 26 Nov, #1584 7188761254)
     "aim_always_by_field_enabled": True,  # one comment per field for the always-on items, ON by default (F, 27 Nov 2026)
     "aim_formula_checks_enabled": True,  # the formula checks, ON by default (update 9); "all off = main" pins it off itself

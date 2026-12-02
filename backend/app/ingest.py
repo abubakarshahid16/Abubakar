@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from . import acronyms as acronyms_mod
 from . import claude_auto_approve
 from . import doc_router, document_kind, errors, intake, job_queue, page_ledger, sheet_chunks, states, startup_repairs
-from . import intake_blocks, merged_split, picture_stage, reading_control
+from . import intake_blocks, merged_split, picture_stage, reading_control, table_parts
 from .chunker import chunk_document
 from . import reading_state, telemetry
 from .config import settings
@@ -593,6 +593,7 @@ class IngestionWorker(ReviewDrain):
                     continue
 
                 if status == states.CHUNKING:
+                    table_parts.read_document(doc_id)  # table rows and formulas with their headers (never raises; switch inside)
                     result["chunk"] = chunk_document(doc_id)
                     _route_document_kind(doc_id, result)
                     document_kind.after_read_in(doc_id)  # order 14 lane E: suggested kind and role, switch inside

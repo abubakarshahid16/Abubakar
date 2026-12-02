@@ -143,7 +143,7 @@ def readings(document_id: str) -> dict[int | None, str]:
     """{page or None (its place was not found): the stored picture readings, each under its label}. Kept apart from the page text."""
     try:
         conn = connect()
-        return DP.as_page_text([p for p in DP.current(conn, document_id) if p["state"] == DP.READ])
+        return DP.as_page_text([p for p in DP.current(conn, document_id) if p["state"] == DP.READ and p["kind"] not in DP.TABLE_KINDS])
     except Exception as exc:  # noqa: BLE001 - a comparison is never stopped by the parts store
         log.info("documents compare: picture readings not read (%s)", type(exc).__name__)
         return {}
