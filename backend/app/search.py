@@ -987,8 +987,16 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
            document_id: str | None = None, rerank: bool = True, dense: bool = True,
            *, allowed_document_ids: frozenset[str], progress_id: str | None = None,
            soft_identifiers: tuple[str, ...] | list[str] = (),
-           rerank_candidates: int | None = None) -> dict:
-    """`_search`, with a short-lived cache of its final result (see above)."""
+           rerank_candidates: int | None = None, hide_duplicates: bool = False) -> dict:
+    """`_search`, with a short-lived cache of its final result (see above).
+
+    `hide_duplicates` (a person's search and evidence lists; never the AI reviewer's own search): a linked copy is left out
+    when the person may also read the document kept (`duplicate_links.searchable`: an intersection, never wider). A search
+    of one named document is never narrowed."""
+    if hide_duplicates and not document_id:
+        from . import duplicate_links
+
+        allowed_document_ids = duplicate_links.searchable(allowed_document_ids)
     ttl = SEARCH_CACHE_SECONDS
     if ttl <= 0:
         return _search(question, limit, candidates, document_id, rerank, dense,

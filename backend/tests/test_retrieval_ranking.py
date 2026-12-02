@@ -60,7 +60,8 @@ def _hit(i: int, text: str, *, section: str | None = None, rerank: float = 1.0) 
 
 def _fake_search(monkeypatch, hits: list[dict], seen: dict | None = None):
     def fake(question, limit=10, candidates=None, document_id=None, rerank=True,
-             dense=True, *, allowed_document_ids, progress_id=None, soft_identifiers=()):
+             dense=True, *, allowed_document_ids, progress_id=None, soft_identifiers=(),
+             hide_duplicates=False):  # the real signature (duplicate links: a person's search leaves a linked copy out)
         if seen is not None:
             seen.update(question=question, limit=limit, soft=tuple(soft_identifiers))
         return {"query": question, "mode": "hybrid", "reranked": True,

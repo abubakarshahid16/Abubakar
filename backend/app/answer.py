@@ -318,7 +318,7 @@ def _past_front_matter(question: str, gate_question: str, hits: list[dict], *, l
     results = vp.search_or_given(search_mod.search)(
         question, limit=2 * limit, document_id=document_id,
         allowed_document_ids=allowed_document_ids, progress_id=progress_id,
-        soft_identifiers=soft_identifiers)
+        soft_identifiers=soft_identifiers, hide_duplicates=True)
     ranked = front_matter.rank_down(results["hits"], question)
     own = [h for h in ranked if h["document_id"] in documents
            and not front_matter.demoted(h, question)]
@@ -1959,6 +1959,7 @@ def _answer_from_documents(
         allowed_document_ids=allowed_document_ids,
         progress_id=progress_id,
         soft_identifiers=soft_identifiers,
+        hide_duplicates=True,  # a linked copy goes only when the kept one is readable too
     )
     # FRONT MATTER LAST (#610): a foreword or revision history shares every
     # word of a topic question and states none of its requirements. It stays

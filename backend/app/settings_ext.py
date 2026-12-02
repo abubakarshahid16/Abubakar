@@ -756,6 +756,11 @@ class SettingsExt(BaseModel):
     #: line tags read by code from a vector PDF's text layer, per page with their rectangles; searchable by tag and boxed on the
     #: page. Local only, sends nothing. The way-back switch. Env: DRAWING_TAGS_ENABLED.
     drawing_tags_enabled: bool = True
+    #: Duplicate documents found by their page text and LINKED, never merged or deleted (owner's corrective action 3, 2 Dec 2026;
+    #: `duplicate_links`): same content, near same content (an extra cover page), part of a package, another revision. A person's
+    #: search and evidence lists leave a copy out only when they may read the kept one. Local only, sends nothing. The way-back
+    #: switch. Env: DUPLICATE_LINKS_ENABLED.
+    duplicate_links_enabled: bool = True
     #: P&ID understanding (owner priority 3, 2 Dec 2026; `pid_graph`): a vector drawing page's symbols (shape and tag, the kind a
     #: guess), and the runs of line joining them with their line numbers, read by code and kept per page; a review gives a drawing
     #: page's summary to the reviewer as a labelled reading and names a drawing's pages with no lines "not read for connections".

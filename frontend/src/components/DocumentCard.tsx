@@ -284,6 +284,9 @@ export function DocumentCard({
           </p>
 
           {mergedLine(doc) && <p className="mt-1 text-xs text-slateish-400" data-testid="merged-line">{mergedLine(doc)}</p>}
+          {(doc.linked_documents ?? []).map((link) => (
+            <p key={link.link_id} className="mt-1 text-xs text-slateish-400" data-testid="linked-document-line">{link.words}.</p>
+          ))}
           {doc.split?.offer && doc.split.may_split && actions.onSplit && (
             <div className="mt-1">
               <Action label={`Split it into ${doc.split.parts_total} documents`} onClick={() => actions.onSplit?.(doc)} disabled={actions.busy !== null} />

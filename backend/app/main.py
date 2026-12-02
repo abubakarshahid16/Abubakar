@@ -167,6 +167,9 @@ async def lifespan(app: FastAPI):
     if technical_queries_mod.enabled():  # the way-back switch (default off): no tables, no poller, no routes
         technical_queries_mod.ensure_schema()
     aim_review_store_mod.ensure_schema()  # order 14: the general review's tables (additive only)
+    from . import duplicate_links as _duplicate_links
+
+    _duplicate_links.ensure(connect())  # corrective action 3: the duplicate links' tables (additive only)
     review_model_setting_mod.ensure_schema()  # the Review model setting and its history (additive only)
     crs_issue_mod.ensure_indexes()  # order 109: an index for the review runs list
     # THE DISCIPLINE OVERLAY. `discipline_canonical` is derived from the raw
@@ -621,6 +624,7 @@ def search(
         dense=(mode == "hybrid"),
         # THE INTERSECTION, and the only id set that reaches retrieval.
         allowed_document_ids=narrowed.allowed_document_ids,
+        hide_duplicates=True,  # a linked copy goes only when the kept one is readable too
     )
     readings = picture_readings_for(q, narrowed.allowed_document_ids, document_id)
     return {**result, "picture_readings": readings, "applied_scope": _applied(wanted, applied, narrowed)}

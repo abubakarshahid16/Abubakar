@@ -226,7 +226,7 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
                 for h in (search_mod.search(query, limit=PER_PAPER, allowed_document_ids=frozenset({doc}))
                           .get("hits") or [])[:PER_PAPER]][:MAX_PASSAGES]
     else:
-        hits = search_mod.search(query, limit=6, allowed_document_ids=scope).get("hits") or []
+        hits = search_mod.search(query, limit=6, allowed_document_ids=scope, hide_duplicates=True).get("hits") or []
     sources = [{
         "chunk_id": h["chunk_id"], "document_id": h["document_id"], "filename": h["filename"],
         "page_start": h["page_start"], "page_end": h["page_end"], "section": h.get("section"),
