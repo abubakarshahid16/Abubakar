@@ -149,7 +149,7 @@ BUSY = "The Claude app is busy with other questions now, so this answer comes fr
 REVIEW_WAITING = "The Claude app is answering a review step now, so this answer comes from the normal search."
 NOT_READ = "The documents could not be read for the Claude app's search, so this answer comes from the normal search."
 #: Said beside an answer that quotes no document (it makes no document claim, so nothing was removed from it).
-NO_QUOTE = "This answer quotes no document: the Claude app did not find it written in the documents."
+NO_QUOTE = "This answer quotes no document; it is the Claude app's own wording, not checked against the pages."
 #: The rest of a chat result's fields that `schemas.AnswerResult` requires.
 _REQUIRED = {"retrieval_mode": "agentic", "reranked": False, "timings": {}}
 
@@ -163,6 +163,16 @@ def enabled() -> bool:
         bool(getattr(settings, "chat_agentic_enabled", True))
         and claude_host.ready(claude_host.CHAT)[0]
     )
+
+
+#: A request to LIST or COUNT documents: the records' and the inventory's (never an investigation).
+_LISTING = re.compile(r"^\s*(?:list|show me (?:all|the list)|count|how many)\b", re.IGNORECASE)
+
+
+def about_documents(question: str) -> bool:
+    """The question names a document (a contract, a standard, a datasheet, ...) and is not a request to list or count them."""
+    q = question or ""
+    return bool(re.search(rf"\b{_DOC}\b", q, re.IGNORECASE)) and not _LISTING.search(q)
 
 
 def wants(question: str, picked: int) -> bool:
@@ -409,12 +419,18 @@ class Turn:
 
 
 def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: frozenset[str], retrieval_allowed: frozenset[str],
-             history, key: str) -> Turn:  # fmt: skip
+             history, key: str, document_question: bool = False) -> Turn:  # fmt: skip
     """`chat.ask`'s one call (Claude chosen, a document question): the switch and the app lane, a question that needs several
     documents, and never a comparison of two standards the question NAMES (that one keeps its own code-checked path,
-    `chat_comparison`). `history` is called only when the loop runs."""
+    `chat_comparison`). `history` is called only when the loop runs.
+
+    `document_question`: the router read it as a question about the documents. With NOTHING picked such a question is investigated
+    over the documents the person may open, through the connected app only (owner's MANDATORY CORRECTIVE ACTION 1, 2 Dec 2026, on
+    the decisions of 1 Dec 2026 21:43 and 21:45 PKT: every authorized library document through the subscription's MCP connection,
+    never the paid API); before, it was searched on the local model only."""
     turn = Turn()
-    if not enabled() or not wants(question, len(selected)):
+    asked_of_documents = document_question or about_documents(question)
+    if not enabled() or not (wants(question, len(selected)) or (asked_of_documents and not selected)):
         return turn
     if _names_standards(question, retrieval_allowed):
         return turn

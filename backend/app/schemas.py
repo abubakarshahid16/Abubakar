@@ -3987,6 +3987,7 @@ class ChatModelOption(BaseModel):
     model: str
     available: bool
     reason: str | None = Field(None, description="why it is unavailable; never a key")
+    via: Literal["app", "api"] | None = Field(None, description="Claude only: the connected Claude app (no paid API) or the Claude API")
 
 
 class ChatModels(BaseModel):

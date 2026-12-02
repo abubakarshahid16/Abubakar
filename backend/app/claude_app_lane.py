@@ -24,6 +24,15 @@ _CHAT: ContextVar[frozenset[str]] = ContextVar(
 )
 
 
+#: A refusal inside a request to the connected Claude app (owner's corrective action 1, 2 Dec 2026): through the app every document
+#: the person may open may be read, so only a blocked or unfiled file, or one outside their access, is refused; never "the cloud".
+NOT_ALLOWED_WORDS = (
+    "a document this answer needs may not be read by the Claude app on this computer (it is blocked, not filed into "
+    "the library, or outside what you may open), so nothing was handed to it; choose the AI on this computer to answer "
+    "from this document"
+)
+
+
 @contextlib.contextmanager
 def attachments(document_ids):
     token = _ATTACHMENTS.set(frozenset(str(d) for d in (document_ids or ()) if d))
