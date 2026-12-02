@@ -343,3 +343,30 @@ def test_an_older_ai_reply_whose_rewrite_was_stopped_is_said_to_be_old(query, mo
     _answers(monkeypatch, {"answer": "1. Class 300 applies [S1]."})  # a rewrite that succeeds: current again
     assert auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False) is None
     assert tq.get(item["id"], "u1", False, False)["ready"]["draft_old"] is False
+
+
+# ---- 2 Dec 2026 (independent score of TQ round 3): headings lost with a cost sentence; a lone "**" left behind (invented text)
+
+
+def test_a_heading_stays_when_the_unsourced_cost_sentence_after_it_is_taken_out():
+    from app import technical_query_reply_checks as R
+
+    reply, moved = R.split_unsourced_cost("**2. Turning radius** The CONTRACTOR shall bear any additional cost and schedule impact. COMPANY notes it.")
+    assert reply == "**2. Turning radius** COMPANY notes it." and moved.startswith("The CONTRACTOR shall bear")
+
+
+def test_a_sentence_ending_inside_bold_is_its_own_sentence():
+    from app import technical_query_reply_checks as R
+
+    reply, moved = R.split_unsourced_cost("**1. No cost or schedule impact.** COMPANY accepts the change [S2].\n- Detail line.")
+    assert reply == "1. COMPANY accepts the change [S2].\n- Detail line."  # the non-cost sentence stays; no lone "**"
+    assert moved == "No cost or schedule impact."
+
+
+def test_no_lone_bold_marker_is_left_and_a_bold_span_over_a_line_break_stays():
+    from app import technical_query_reply_checks as R
+
+    reply, _ = R.split_unsourced_cost("**1.\nCost impact:** The CONTRACTOR shall bear any additional cost.\n- Detail line.")
+    assert reply == "1.\n- Detail line."
+    reply, _ = R.split_unsourced_cost("**3.\nPipe spacing:** The spacing follows [S1]. There is no cost impact.\n- Detail.")
+    assert reply == "**3.\nPipe spacing:** The spacing follows [S1].\n- Detail."
