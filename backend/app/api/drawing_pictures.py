@@ -57,6 +57,15 @@ def read_now(
     in parts). This works with the automatic lines off. Nothing is read on this request."""
     require_document(document_id, scope)
     _admin(scope)
+    with connect() as conn:
+        apart = drawing_pictures.not_eligible(conn, document_id)
+    if apart:
+        return {
+            "document_id": document_id,
+            "queued": False,
+            "pages": None,
+            "words": f"not queued: {apart}",
+        }
     pages = (
         sorted({int(n) for n in body.pages if int(n) >= 1})
         if body and body.pages
@@ -75,6 +84,27 @@ def read_now(
         "queued": queued,
         "pages": pages,
         "words": words,
+    }
+
+
+class StopOut(BaseModel):
+    stopped: bool
+    words: str
+
+
+@router.post(
+    "/api/library/drawing-pictures/stop",
+    response_model=StopOut,
+    responses={**schemas.ERRORS_404},
+)
+def stop_now(scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """Stop reading drawing pages as pictures: the request in hand is the last, and what is queued is dropped (a page not reached
+    stays "not read yet"). A later read-now starts again. Disconnecting the Claude app stops it too."""
+    _admin(scope)
+    drawing_pictures.stop()
+    return {
+        "stopped": True,
+        "words": "stopped: nothing more is handed to the Claude app; what was queued is dropped",
     }
 
 

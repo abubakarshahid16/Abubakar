@@ -44,6 +44,7 @@ import itertools
 import logging
 import math
 import re
+import time
 from dataclasses import dataclass, field
 
 log = logging.getLogger(__name__)
@@ -106,6 +107,19 @@ MIN_PAGE_CHARS = 20
 MAX_ITEMS = 400_000
 #: A dense sheet is read in TILES x TILES parts; a part with more drawn items than TILE_ITEMS is left out (and said), the rest read.
 TILES, TILE_ITEMS = 4, 40_000
+#: The longest the line reader spends on one page (seconds); past it the page is "too_many_lines" and goes to the picture lane.
+GRAPH_SECONDS = 5.0
+
+
+class _TooSlow(Exception):
+    """The page's lines took longer than GRAPH_SECONDS to follow."""
+
+
+def _check(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() > deadline:
+        raise _TooSlow
+
+
 #: A tag about as near two symbols (the second within this factor of the nearest gap, plus this many points) names neither.
 AMBIGUOUS = (1.15, 0.5)
 #: A capsule (a vessel's outline) is elongated, and no straight piece of its ends is longer than this share of its width.
@@ -473,14 +487,18 @@ def _joined(a, b, dots: list) -> bool:
     return x is not None and any(_dist(x, d) <= DOT_RADIUS + TOL for d in dots)
 
 
-def _runs(segs: list, dots: list) -> tuple[list[int], _Grid]:
-    """Each segment's run (the root of its chain) and the grid the segments are indexed in."""
+def _runs(
+    segs: list, dots: list, deadline: float | None = None
+) -> tuple[list[int], _Grid]:
+    """Each segment's run (the root of its chain) and the grid the segments are indexed in. Past `deadline`: `_TooSlow`."""
     grid = _Grid()
     boxes = [_seg_box(s) for s in segs]
     for k, box in enumerate(boxes):
         grid.add(k, box, TOL)
     parent = list(range(len(segs)))
     for k, s in enumerate(segs):
+        if k % 2000 == 0:
+            _check(deadline)
         a = boxes[k]
         for m in grid.near(a, TOL):
             b = boxes[m]
@@ -583,7 +601,15 @@ def _name_shapes(shapes: list[Shape], tags: list) -> tuple[dict[int, object], in
 
 def graph_of(raw: dict, relaxed: bool = False) -> PageGraph:
     """The page's graph from its raw paths and words (pure: no file, no database). `relaxed`: the paper is a single-line or loop
-    diagram by its recorded class or name, so a connection need not hold a valve, vessel, pump or other equipment."""
+    diagram by its recorded class or name, so a connection need not hold a valve, vessel, pump or other equipment. A page whose lines
+    take longer than GRAPH_SECONDS to follow is "too_many_lines" (it goes to the picture lane)."""
+    try:
+        return _graph_of(raw, relaxed, time.monotonic() + GRAPH_SECONDS)
+    except _TooSlow:
+        return PageGraph(TOO_DENSE)
+
+
+def _graph_of(raw: dict, relaxed: bool, deadline: float) -> PageGraph:
     from . import drawing_tags
     from . import pid_layout as L
 
@@ -621,7 +647,9 @@ def graph_of(raw: dict, relaxed: bool = False) -> PageGraph:
     for kind, lines in segs.items():
         ruled = L._ruling(lines, words, [shapes[i] for i in keep])
         lines = [seg for k, seg in enumerate(lines) if k not in ruled]
-        root, grid = _runs(lines, dots)
+        _check(deadline)
+        root, grid = _runs(lines, dots, deadline)
+        _check(deadline)
         frames = L._frames(lines, root, grid)
         members: dict[int, set[int]] = {}
         for i in keep:

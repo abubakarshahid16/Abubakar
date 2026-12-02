@@ -708,3 +708,396 @@ def test_a_dense_sheet_is_read_in_parts_and_a_stop_leaves_it_for_later(
         _pages(aim_db, doc)[2]["state"] == DP.REFUSED
         and _pages(aim_db, doc)[2]["reason"] == DPIC.WHY_LATER
     )
+
+
+# ------------------------------------------------------------------ review of 1ceeb0d0 (reviewers A and B): one test per item
+
+
+def _a1_doc(conn, tmp_path, doc="doc_a1b"):
+    path = tmp_path / f"{doc}.pdf"
+    pdf = pymupdf.open()
+    _a1_sheet(pdf.new_page(width=2384, height=1684))
+    pdf.save(str(path))
+    with conn:
+        _doc(
+            conn,
+            doc,
+            f"{doc}.pdf",
+            "CONTRACTOR_SUBMITTAL",
+            {1: "Invented A1 drawing sheet: process and instrument diagram, unit 9."},
+        )
+        conn.execute(
+            "UPDATE documents SET stored_path = ? WHERE id = ?", (str(path), doc)
+        )
+        conn.execute(
+            "UPDATE document_classification SET doc_class = 'P&ID' WHERE document_id = ?",
+            (doc,),
+        )
+    return doc
+
+
+def test_b1_a_sheet_whose_parts_all_fail_is_never_stored_as_read(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    doc = _a1_doc(aim_db, tmp_path)
+    monkeypatch.setattr(
+        DPIC, "_tile_png", lambda path, n, box: (None, (0.0, 0.0, 2384.0, 1684.0))
+    )
+    assert DPIC.read_document(doc) == {"page_picture not_readable": 1}
+    row = _pages(aim_db, doc)[1]
+    assert (
+        row["state"] == DP.NOT_READABLE and row["text"] == ""
+    )  # never "read in 12 parts"
+    assert part_search.search(aim_db, "drawing sheet", {doc}) == []
+
+
+def test_b1_a_sheet_read_only_in_part_says_so_in_its_reason_on_the_page_view_and_in_chat(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    from app import aim_review_pages as AP
+    from app import chat_tools
+
+    doc = _a1_doc(aim_db, tmp_path, doc="doc_a1c")
+    real = DPIC._tile_png
+    monkeypatch.setattr(
+        DPIC,
+        "_tile_png",
+        lambda path, n, box: (
+            (None, real(path, n, box)[1])
+            if box[0] == 0 and box[1] == 0
+            else real(path, n, box)
+        ),
+    )
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc) == {"page_picture read": 1}
+    finally:
+        stop.set()
+    assert (
+        len(seen) == 11
+        and _pages(aim_db, doc)[1]["reason"] == "read in 12 parts, 1 not read"
+    )
+    lib = AP._library(aim_db, doc)
+    assert lib["partly"] == {1: "read in 12 parts, 1 not read"}
+    said = chat_tools.picture_readings(frozenset({doc}), document_id=doc)
+    assert said[0]["text"].startswith(
+        "[picture reading, page 1, AI reading of the picture, to be checked; read in 12 parts, 1 not read]"
+    )
+
+
+def test_b2_a_pass_asks_nothing_more_after_the_app_leaves_a_request_unanswered(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    path = (
+        tmp_path / "doc_a1d.pdf"
+    )  # two A1 sheets (each read in parts) and an A4 sketch (read whole), classed P&ID
+    pdf = pymupdf.open()
+    _a1_sheet(pdf.new_page(width=2384, height=1684))
+    _a1_sheet(pdf.new_page(width=2384, height=1684))
+    _sketch(pdf.new_page())
+    pdf.save(str(path))
+    with aim_db:
+        _doc(
+            aim_db,
+            "doc_a1d",
+            "doc_a1d.pdf",
+            "CONTRACTOR_SUBMITTAL",
+            {1: "Invented A1 sheet.", 2: "Invented A1 sheet.", 3: SKETCH_TEXT},
+        )
+        aim_db.execute(
+            "UPDATE documents SET stored_path = ? WHERE id = 'doc_a1d'", (str(path),)
+        )
+        aim_db.execute(
+            "UPDATE document_classification SET doc_class = 'P&ID' WHERE document_id = 'doc_a1d'"
+        )
+    doc = "doc_a1d"
+    asked = []
+
+    def silent(self, packet, cancel=None):
+        asked.append(packet.step)
+        raise claude_host.HostRefused(
+            "claude_mcp: the connected Claude app did not answer in time"
+        )
+
+    monkeypatch.setattr(claude_host.HostProvider, "reason", silent)
+    other = _paper(aim_db, tmp_path, [_sketch, _scan], doc="doc_two_pages")
+    got = DPIC.read_document(doc)
+    # one part asked, then nothing more: not the other parts, not the second sheet, not the A4 page
+    assert len(asked) == 1 and got.get("paused")
+    assert {r["state"] for r in _pages(aim_db, doc).values()} == {DP.REFUSED}
+    monkeypatch.setattr(DPIC, "_paused_until", 0.0)
+    asked.clear()
+    DPIC.read_document(other)
+    assert (
+        len(asked) == 1
+    )  # the whole-page reader stops at the first unanswered page too
+
+
+def test_b3_a_page_too_slow_for_the_line_reader_is_too_many_lines(monkeypatch):
+    from app import pid_graph
+    from tests.test_pid_graph import _dense_cad_sheet
+
+    monkeypatch.setattr(pid_graph, "GRAPH_SECONDS", 0.0)  # the time cap reached at once
+    sheet = pymupdf.open()
+    page = sheet.new_page(width=2384, height=1684)
+    _dense_cad_sheet(page, n=5_000)
+    assert (
+        pid_graph.read_page(page).state == pid_graph.TOO_DENSE
+    )  # it goes to the picture lane
+
+
+def test_b4_an_administrators_stop_and_a_disconnect_stop_a_pass(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    monkeypatch.setattr(DPIC, "kick", lambda: None)
+    monkeypatch.setattr(DPIC, "_queue", {"doc-x": (DPIC.WHY_ASKED, None, None)})
+    got = TestClient(app).post("/api/library/drawing-pictures/stop").json()
+    assert got["stopped"] is True and DPIC._queue == {}  # what was queued is dropped
+    doc = _a1_doc(aim_db, tmp_path, doc="doc_a1e")
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        (lane / "disconnect").write_text("1", encoding="utf-8")  # Settings, Disconnect
+        assert "waiting" in DPIC.read_document(doc) and seen == []
+    finally:
+        stop.set()
+
+
+def test_b5_a_text_page_is_not_sent_unless_an_administrator_chose_it_also_in_a_class_document(
+    aim_db, tmp_path, lane
+):
+    def text_with_a_few_strokes(page):
+        for i in range(60):
+            page.insert_text(
+                (40, 40 + i * 12),
+                "Invented clause text of a long answer page, continued line after line. "
+                * 2,
+                fontsize=6,
+            )
+        for i in range(
+            30
+        ):  # a few slanted strokes: enough for the page finder, far too few for a drawing
+            page.draw_line((40 + i * 4, 780), (60 + i * 4, 820))
+
+    doc = _paper(
+        aim_db, tmp_path, [text_with_a_few_strokes, _sketch], doc="doc_textual"
+    )
+    aim_db.execute(
+        "UPDATE pages SET char_count = 9000 WHERE document_id = ? AND page_no = 1",
+        (doc,),
+    )
+    aim_db.execute(
+        "UPDATE document_classification SET doc_class = 'P&ID' WHERE document_id = ?",
+        (doc,),
+    )
+    aim_db.commit()
+    assert DPIC.text_pages(aim_db, doc, tmp_path / f"{doc}.pdf") == {1}
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(doc) == {"page_picture read": 1}
+        assert sorted(_pages(aim_db, doc)) == [
+            2
+        ]  # the class did not send the text page
+        assert DPIC.read_document(doc, why=DPIC.WHY_ASKED, pages=frozenset({1})) == {
+            "page_picture read": 1
+        }  # chosen: read
+    finally:
+        stop.set()
+
+
+def test_b6_the_line_ends_when_nothing_is_asked_and_a_stop_then_read_now_is_never_stranded(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    assert DPIC.auto_on() is False
+    monkeypatch.setattr(DPIC, "_thread", None)
+    DPIC.kick()
+    assert (
+        DPIC._thread is None
+    )  # the automatic lines off and nothing asked: no line is started
+    doc = _paper(aim_db, tmp_path, [_sketch], doc="doc_stop_then_read")
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        DPIC.stop()
+        assert (
+            DPIC.enqueue(doc, why=DPIC.WHY_ASKED) is True
+        )  # right after a stop: a new line takes it
+        deadline = time.monotonic() + 10
+        while (
+            time.monotonic() < deadline
+            and _pages(aim_db, doc).get(1, {}).get("state") != DP.READ
+        ):
+            time.sleep(0.05)
+        assert _pages(aim_db, doc)[1]["state"] == DP.READ
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and DPIC._thread is not None:
+            time.sleep(0.05)
+        assert (
+            DPIC._thread is None
+        )  # the queue empty and the automatic lines off: the line has ended
+    finally:
+        stop.set()
+
+
+def test_a1_a_split_merged_file_whose_part_is_blocked_sends_nothing(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    from tests.test_wp007_tq_material import _mark
+
+    parent = _paper(aim_db, tmp_path, [_sketch, _scan], doc="doc_merged_parent")
+    child = _paper(
+        aim_db,
+        tmp_path,
+        [_sketch],
+        doc="doc_merged_part",
+        filename="invented-marked-part.pdf",
+    )
+    _mark("invented-marked-part")
+    with aim_db:
+        aim_db.execute(
+            "UPDATE documents SET status = 'split_into_parts' WHERE id = ?", (parent,)
+        )
+        aim_db.execute(
+            "DELETE FROM pages WHERE document_id = ?", (parent,)
+        )  # a split parent has no pages of its own
+        aim_db.execute("INSERT INTO merged_pdf_parts(parent_id, part_no, first_page, last_page, method, title, state, child_id) "
+                       "VALUES (?, 1, 1, 1, 'invented', 'invented part', 'written', ?)", (parent, child))  # fmt: skip
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        assert DPIC.read_document(parent) == {
+            "skipped": "a merged file read through its parts"
+        }
+        assert DPIC.read_document(child) == {
+            "skipped": "blocked: never handed to the Claude app"
+        }
+    finally:
+        stop.set()
+    assert (
+        seen == []
+        and _consents(aim_db, parent) == []
+        and parent not in DPIC.pending(aim_db, 100)
+    )
+    # a parent still being split is still "ready": it is left out all the same
+    monkeypatch.setattr(settings, "merged_pdf_split_enabled", True)
+    being = _paper(aim_db, tmp_path, [_sketch], doc="doc_being_split")
+    with aim_db:
+        aim_db.execute(
+            "UPDATE documents SET pages_done = 0, chunk_count_total = 0 WHERE id = ?",
+            (being,),
+        )
+        aim_db.execute("INSERT INTO merged_pdf_plans(document_id, outcome, checked_at, accepted_at) VALUES (?, 'merged', 'x', 'x')",
+                       (being,))  # fmt: skip
+    assert DPIC.not_eligible(
+        aim_db, being
+    ) == "a merged file read through its parts" and being not in DPIC.pending(
+        aim_db, 100
+    )
+
+
+def test_a3_every_request_declares_its_document_to_the_gate_and_none_is_handed_over_without_one(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    from app import claude_approved
+
+    carried = []
+    real = claude_approved.refusal
+    monkeypatch.setattr(
+        claude_approved,
+        "refusal",
+        lambda: carried.append(claude_approved.carried()) or real(),
+    )
+    whole = _paper(aim_db, tmp_path, [_sketch], doc="doc_whole_gate")
+    tiled = _a1_doc(aim_db, tmp_path, doc="doc_tiled_gate")
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        DPIC.read_document(whole)
+        assert carried and all(c == frozenset({whole}) for c in carried)
+        carried.clear()
+        DPIC.read_document(tiled)
+        assert len(carried) == 12 and all(c == frozenset({tiled}) for c in carried)
+    finally:
+        stop.set()
+    reader = DPIC._AppReader(lambda: False)
+    with pytest.raises(
+        DPIC._Unanswered
+    ):  # fail closed: nothing declared, nothing handed over
+        reader.ask(
+            step="x",
+            model="",
+            system="",
+            cached=None,
+            prompt="p",
+            carries=(),
+            max_tokens=10,
+            images=(),
+        )
+    assert reader.refused is True
+
+
+def test_a4_read_now_with_sign_in_on_queues_the_requesting_administrator(
+    aim_db, tmp_path, monkeypatch
+):
+    from app import access
+    from app.api import drawing_pictures as api
+
+    doc = _paper(aim_db, tmp_path, [_sketch], doc="doc_signed_in")
+    monkeypatch.setattr(DPIC, "kick", lambda: None)
+    monkeypatch.setattr(DPIC, "_queue", {})
+    scope = access.AccessScope(
+        user_id="u-admin-1",
+        allowed_document_ids=frozenset({doc}),
+        capabilities=frozenset({"admin"}),
+    )
+    got = api.read_now(doc, api.ReadNowIn(pages=[1]), scope)
+    assert got["queued"] is True and DPIC._queue[doc] == (
+        DPIC.WHY_ASKED,
+        "u-admin-1",
+        frozenset({1}),
+    )
+
+
+def test_a2_the_automatic_fallback_never_names_an_administrator_who_did_not_ask(
+    aim_db, tmp_path, monkeypatch
+):
+    from app import access
+
+    doc = _paper(aim_db, tmp_path, [_sketch], doc="doc_no_uploader")
+    monkeypatch.setattr(settings, "auth_mode", "required")
+    admin_scope = access.AccessScope(
+        user_id="u-admin-2",
+        allowed_document_ids=frozenset({doc}),
+        capabilities=frozenset({"admin"}),
+    )
+    monkeypatch.setattr(
+        access,
+        "scope_for_user",
+        lambda uid: admin_scope if uid == "u-admin-2" else access.empty_scope(uid),
+    )
+    with aim_db:
+        aim_db.execute(
+            "INSERT INTO users(id,email,display_name,password_hash,created_at) VALUES ('u-admin-2','a@example.test','A','x','x')"
+        )
+        aim_db.execute(
+            "INSERT OR IGNORE INTO roles(id, name, description, kind, created_at) VALUES ('role-admin-x', 'admin', 'invented', 'capability', 'x')"
+        )
+        aim_db.execute(
+            "INSERT INTO user_roles(user_id, role_id, granted_at) SELECT 'u-admin-2', id, 'x' FROM roles WHERE name = 'admin'"
+        )
+    assert (
+        aim_db.execute(
+            "SELECT COUNT(*) FROM user_roles WHERE user_id = 'u-admin-2'"
+        ).fetchone()[0]
+        == 1
+    )
+    assert DPIC.who(aim_db, doc) == (
+        None,
+        DPIC.AUTOMATIC,
+    )  # recorded as automatic, never in the administrator's name

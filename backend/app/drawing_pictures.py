@@ -117,6 +117,10 @@ def _now() -> str:
 # ------------------------------------------------------------------ who may have it read, and the consent record
 
 
+#: The consent record's role when no person asked and no uploader may open the document (the automatic lines only).
+AUTOMATIC = "automatic, owner order of 2 Dec 2026, checked against administrator access"
+
+
 def who(
     conn, document_id: str, user_id: str | None = None
 ) -> tuple[str | None, str] | None:
@@ -150,7 +154,33 @@ def who(
     ).fetchall()  # fmt: skip
     for (admin,) in admins:
         if access.scope_for_user(admin).may_read(document_id):
-            return admin, "administrator"
+            # no person asked: recorded as automatic, never in an administrator's name
+            return None, AUTOMATIC
+    return None
+
+
+def not_eligible(conn, document_id: str) -> str | None:
+    """Why this document is never read here, or None. Only a READY document (`states.ANSWERABLE_STATES`) that is not a merged file
+    kept apart (`merged_state.kept_apart_sql`: split into its parts, or being split): such a file is read through its parts, each a
+    document of its own with its own name, checksum and block check; its own pages are never rendered and sent."""
+    from . import merged_state, states
+
+    row = conn.execute(
+        "SELECT status FROM documents WHERE id = ?", (document_id,)
+    ).fetchone()
+    if row is None:
+        return "not in the library"
+    apart = merged_state.not_kept_apart(conn, "id")
+    if (
+        apart
+        and conn.execute(
+            f"SELECT 1 FROM documents WHERE id = ?{apart}", (document_id,)
+        ).fetchone()
+        is None
+    ):
+        return "a merged file read through its parts"
+    if row[0] not in states.ANSWERABLE_STATES:
+        return "not ready"
     return None
 
 
@@ -206,6 +236,10 @@ class _AppReader:
 
         del model, effort, step
         docs = frozenset(str(c) for c in carries or ())
+        # fail closed: the gate is always told which document a picture belongs to
+        if not docs:
+            self.refused = True
+            raise _Unanswered("no document declared")
         packet = rp.Packet(prompt=prompt, system=system + DRAWING_NOTE + (cached or ""), num_ctx=8192, num_predict=int(max_tokens),
                            step=STEP, images=tuple(tqp._image(i) for i in images), json_schema=SCHEMA)  # fmt: skip
         try:
@@ -310,6 +344,41 @@ def drawing_pages(conn, document_id: str) -> dict[int, str]:
     return out
 
 
+#: A page holding this much text, fewer drawn items than FEW_PATHS and no picture covering MIN_PICTURE_SHARE of it is a TEXT page:
+#: never sent unless a person chose it (a class P&ID document's answer pages, a standard's clause pages with an equation or two).
+TEXT_HEAVY_CHARS, FEW_PATHS, MIN_PICTURE_SHARE = 3000, 300, 0.25
+
+
+def text_pages(conn, document_id: str, path) -> set[int]:
+    """The document's text pages (see TEXT_HEAVY_CHARS), measured locally under the PDF guard."""
+    from . import pdf_guard
+
+    heavy = [int(r[0]) for r in conn.execute(
+        "SELECT page_no FROM pages WHERE document_id = ? AND COALESCE(char_count, 0) >= ?", (document_id, TEXT_HEAVY_CHARS))]  # fmt: skip
+    out: set[int] = set()
+    if not heavy or path is None:
+        return out
+    with pdf_guard.opened(str(path)) as pdf:
+        for n in heavy:
+            if not 1 <= n <= pdf.page_count:
+                continue
+            with pdf_guard.held():
+                page = pdf.load_page(n - 1)
+                items = sum(len(p.get("items") or ()) for p in page.get_cdrawings())
+                area = abs(page.rect.width * page.rect.height) or 1.0
+                share = (
+                    sum(
+                        (r & page.rect).width * (r & page.rect).height
+                        for img in page.get_images(full=True)
+                        for r in page.get_image_rects(img[0])
+                    )
+                    / area
+                )
+            if items < FEW_PATHS and share < MIN_PICTURE_SHARE:
+                out.add(n)
+    return out
+
+
 #: The recorded classes that make every page of a document a drawing page.
 DRAWING_CLASSES = frozenset({"P&ID", "SLD", "PLOT PLAN"})
 
@@ -330,6 +399,7 @@ TILE_NOTE = (
     "The parts overlap a little: a tag cut at an edge is whole in the next part. Read only what this part shows."
 )
 WHY_PARTS = "read in {total} parts"
+PARTS_MISSED = ", {missed} not read"
 
 
 def tiles(rect) -> list[tuple[float, float, float, float]]:
@@ -421,7 +491,7 @@ def _read_one_in_parts(
     with pdf_guard.opened(str(path)) as pdf, pdf_guard.held():
         rect = pdf.load_page(n - 1).rect
     boxes = tiles(pymupdf.Rect(rect))
-    said, used = [], ""
+    said, used, read, missed = [], "", 0, 0
     for k, box in enumerate(boxes, 1):
         if stopped():
             with conn:
@@ -432,6 +502,7 @@ def _read_one_in_parts(
         place = {"x0": (box[0] - x0) / w * 100, "x1": (box[2] - x0) / w * 100, "y0": (box[1] - y0) / h * 100,
                  "y1": (box[3] - y0) / h * 100}  # fmt: skip
         if png is None:
+            missed += 1
             said.append(f"[part {k} of {len(boxes)}: x {place['x0']:.0f}-{place['x1']:.0f}%, y {place['y0']:.0f}-{place['y1']:.0f}%] "
                         "not read: the part could not be made into a picture small enough to hand over")  # fmt: skip
             continue
@@ -446,12 +517,27 @@ def _read_one_in_parts(
                        reason=REFUSED_WORDS if reader.refused else WHY_LATER, file_sha256=sha)  # fmt: skip
             return
         text, _kind = PR.said(answer)
+        read += 1 if text else 0
         used = reader.meter.calls[-1].model if reader.meter.calls else used
         said.append(f"[part {k} of {len(boxes)}: x {place['x0']:.0f}-{place['x1']:.0f}%, y {place['y0']:.0f}-{place['y1']:.0f}%]\n"
                     + (text or "nothing more than its text"))  # fmt: skip
+    if not read:  # no part read: never stored as read; a sheet whose parts could not be handed over says so
+        state = DP.NOT_READABLE if missed == len(boxes) else DP.NO_TEXT
+        reason = (
+            PR.WHY_HUGE
+            if state == DP.NOT_READABLE
+            else "the page's picture holds nothing more than its text"
+        )
+        with conn:
+            DP.put(conn, document_id, figure_pages.KIND, n, method=DP.CLAUDE_MCP, state=state, page_no=n, model=used,
+                   reason=reason, file_sha256=sha)  # fmt: skip
+        return
+    words = WHY_PARTS.format(total=len(boxes)) + (
+        PARTS_MISSED.format(missed=missed) if missed else ""
+    )
     with conn:
         DP.put(conn, document_id, figure_pages.KIND, n, method=DP.CLAUDE_MCP, state=DP.READ, page_no=n, model=used,
-               text="\n\n".join(said), reason=WHY_PARTS.format(total=len(boxes)), file_sha256=sha)  # fmt: skip
+               text="\n\n".join(said), reason=words, file_sha256=sha)  # fmt: skip
 
 
 def _not_connected(conn, document_id: str, sha: str) -> int:
@@ -507,6 +593,11 @@ def read_document(
         return {"skipped": "picture reading is switched off"}
     try:
         with connect() as conn:
+            apart = not_eligible(conn, document_id)
+            if apart:
+                return {
+                    "skipped": apart
+                }  # nothing marked, nothing recorded, nothing sent
             sha = DP.file_sha(conn, document_id) or ""
             ready, why_not = claude_host.ready(claude_host.LIBRARY)
             if not ready:
@@ -543,9 +634,14 @@ def read_document(
         def stopped() -> bool:
             return (
                 not on()
+                or reader.unanswered  # the app left a request unanswered: nothing more is asked in this pass
+                or reader.refused
                 or time.monotonic() > deadline
                 or (stop is not None and stop())
                 or others_waiting()
+                or not claude_host.ready(claude_host.LIBRARY)[
+                    0
+                ]  # the app was disconnected (Settings, Disconnect)
             )
 
         reader = _AppReader(stopped)
@@ -559,10 +655,24 @@ def read_document(
         with connect() as conn:
             texts = {int(r[0]): str(r[1] or "") for r in conn.execute(
                 "SELECT page_no, text FROM pages WHERE document_id = ?", (document_id,))}  # fmt: skip
-            extra = drawing_pages(conn, document_id)
+            from .aim_review import unread
+
+            ref = unread._ref(conn, document_id)
+            prose = (
+                text_pages(
+                    conn, document_id, ref["path"] if ref and not ref["word"] else None
+                )
+                if only is None
+                else set()
+            )
+            extra = {
+                n: w
+                for n, w in drawing_pages(conn, document_id).items()
+                if n not in prose
+            }
             tiled = read_in_parts(conn, document_id, sha, extra, only, reader, stopped)
             parts.read(conn, document_id, SimpleNamespace(pages=texts), reader, cancelled=stopped, extra=extra, only=only,
-                       skip=tiled)  # fmt: skip
+                       skip=tiled | prose)  # fmt: skip
             _relabel(conn, document_id, since, reader.refused)
             counts: dict = {}
             for row in DP.of(conn, document_id, sha):
@@ -603,16 +713,19 @@ def read_document(
 
 def pending(conn, limit: int = 1) -> list[str]:
     """Ready documents (PDF or Word) whose current file has no finished pass: drawings first, then the newest."""
-    from . import states
+    from . import merged_state, states
 
     ensure(conn)
     marks = ",".join("?" * len(states.ANSWERABLE_STATES))
+    apart = merged_state.not_kept_apart(
+        conn, "d.id"
+    )  # a merged file is read through its parts
     rows = conn.execute(
         f"""SELECT d.id FROM documents d LEFT JOIN picture_reading_passes p ON p.document_id = d.id
             LEFT JOIN document_kinds k ON k.document_id = d.id
             WHERE d.status IN ({marks})
               AND (LOWER(d.filename) LIKE '%.pdf' OR LOWER(d.filename) LIKE '%.docx' OR LOWER(d.filename) LIKE '%.dotx')
-              AND (p.document_id IS NULL OR p.file_sha256 != COALESCE(d.sha256, '') OR p.state = ?)
+              AND (p.document_id IS NULL OR p.file_sha256 != COALESCE(d.sha256, '') OR p.state = ?){apart}
             ORDER BY CASE WHEN LOWER(COALESCE(k.kind, '')) IN ('drawing', 'datasheet') THEN 0 ELSE 1 END, d.uploaded_at DESC, d.id
             LIMIT ?""",
         (*sorted(states.ANSWERABLE_STATES), WAITING, int(limit) + len(_BACK_OFF)),
@@ -624,8 +737,11 @@ def pending(conn, limit: int = 1) -> list[str]:
 _queue: dict[str, tuple[str, str | None, frozenset[int] | None]] = {}
 _lock = threading.Lock()
 _wake = threading.Event()
-_stop = threading.Event()
 _thread: threading.Thread | None = None
+#: Each start of the line is one generation; `stop` ends the current one (its pass stops after the request in hand). A line started
+#: after a stop first waits for the stopped one to end, so there is never more than one request at a time and nothing queued after
+#: a stop is stranded.
+_gen = 0
 
 
 def enqueue(
@@ -649,25 +765,35 @@ def enqueue(
 
 
 def kick() -> None:
-    """Start the background line if it is not running, and wake it (the ingestion worker calls this when it is idle)."""
+    """Start the background line if it is not running for the current generation, and wake it (the ingestion worker calls this when it
+    is idle). Nothing is started while nothing is asked and the automatic lines are off."""
     global _thread
     if not on():
         return
     with _lock:
         if not _queue and not auto_on():
-            return  # nothing asked and the automatic lines are off: no line is started
-        if _thread is None or not _thread.is_alive():
-            _stop.clear()
+            return
+        if (
+            _thread is None
+            or not _thread.is_alive()
+            or getattr(_thread, "gen", None) != _gen
+        ):
+            old = _thread
             _thread = threading.Thread(
-                target=_loop, name="library-pictures", daemon=True
+                target=_loop, args=(_gen, old), name="library-pictures", daemon=True
             )
+            _thread.gen = _gen  # type: ignore[attr-defined]
             _thread.start()
     _wake.set()
 
 
 def stop() -> None:
-    """Stop the background line after the request in hand (a waiting request is cancelled)."""
-    _stop.set()
+    """Stop the background line after the request in hand (a waiting request is cancelled) and drop what is queued: an administrator's
+    Stop (`POST /api/library/drawing-pictures/stop`). A later read-now starts a new line."""
+    global _gen
+    with _lock:
+        _gen += 1
+        _queue.clear()
     _wake.set()
 
 
@@ -690,17 +816,30 @@ def _next() -> tuple[str, str, str | None, frozenset[int] | None] | None:
     return (found[0], WHY_BACKFILL, None, None) if found else None
 
 
-def _loop() -> None:
-    while not _stop.is_set() and on():
+def _loop(gen: int, old: threading.Thread | None = None) -> None:
+    global _thread
+    if old is not None:
+        old.join()  # the stopped line finishes its request first: one request at a time
+    current = threading.current_thread()
+
+    def stopped() -> bool:
+        return gen != _gen
+
+    while not stopped() and on():
         item = _next()
         if item is None:
+            with _lock:  # decided under the lock: an item queued now starts a new line (`kick` sees this one gone)
+                if not _queue and not auto_on():
+                    if _thread is current:
+                        _thread = None
+                    return
             _wake.wait(YIELD_SECONDS)
             _wake.clear()
             continue
         doc, why, user_id, pages = item
         try:
             got = read_document(
-                doc, why=why, user_id=user_id, stop=_stop.is_set, pages=pages
+                doc, why=why, user_id=user_id, stop=stopped, pages=pages
             )
         except Exception as exc:  # noqa: BLE001 - the line keeps running for the next document
             log.warning("library pictures: pass failed (%s)", type(exc).__name__)
