@@ -27,7 +27,7 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import docx_reader, errors
+from . import docx_reader, errors, vector_convert
 from .config import settings
 from .db import connect
 from .docx_pages import PICTURE_IMAGE, PictureReading
@@ -45,7 +45,7 @@ WHY_OUTSIDE = "the picture points outside the file's media folder, so it is refu
 WHY_MISSING = "the picture's image is missing from the file"
 #: An old vector picture (EMF/WMF) cannot be drawn here: Pillow draws them on Windows only and no converter (LibreOffice,
 #: Inkscape, ImageMagick) is a dependency of this app. It is said once per picture and counted, never skipped in silence.
-WHY_VECTOR = "picture not readable: EMF/WMF (an old vector picture; this computer has no converter for it)"
+WHY_VECTOR = vector_convert.WHY_NO_CONVERTER
 WHY_NO_TEXT = "the recogniser found no text in it (a photo or a drawing with no words)"
 #: One child process runs the batch, one picture at a time.
 BATCH_TIMEOUT_S = 600
@@ -126,7 +126,7 @@ def _readable(data: bytes, name: str = "") -> str | None:
     import io
 
     if is_vector(data, name):
-        return WHY_VECTOR
+        return WHY_VECTOR  # the caller tries the converter first (`_read_pictures`)
 
     from PIL import Image, UnidentifiedImageError
 
@@ -211,7 +211,7 @@ def _recognise(items: list[tuple[int, str]]) -> list[tuple]:
 
 
 def _store(
-    conn, sha: str, no: int, status: str, text: str, mean, seconds, reason
+    conn, sha: str, no: int, status: str, text: str, mean, seconds, reason, engine: str | None = None
 ) -> None:
     conn.execute(
         "INSERT OR REPLACE INTO word_picture_readings"
@@ -225,7 +225,7 @@ def _store(
             mean,
             seconds,
             reason,
-            settings.ocr_rec_model,
+            engine or settings.ocr_rec_model,
             datetime.now(UTC).isoformat(timespec="seconds"),
         ),
     )
@@ -263,13 +263,20 @@ def _read_pictures(path: str | os.PathLike) -> dict:
     sha = _sha256(path)
     conn = connect()
     _ensure_table(conn)
+    have_converter = vector_convert.converter_path() is not None
     done = {
         r["picture_no"]
         for r in conn.execute(
-            "SELECT picture_no, status FROM word_picture_readings WHERE file_sha256 = ?",
+            "SELECT picture_no, status, reason FROM word_picture_readings WHERE file_sha256 = ?",
             (sha,),
         )
+        # an EMF/WMF said "not readable" is asked again once a converter is there (or the last conversion failed)
         if r["status"] in _FINAL
+        and not (
+            r["status"] == STATUS_NOT_READABLE
+            and str(r["reason"] or "").startswith(vector_convert.WHY_PREFIX)
+            and have_converter
+        )
     }
     pictures = docx_reader.read_structure(path, picture_readings={}).pictures
     todo = [p for p in pictures if p.kind == PICTURE_IMAGE and p.no not in done]
@@ -295,13 +302,22 @@ def _read_pictures(path: str | os.PathLike) -> dict:
     ):
         items: list[tuple[int, str]] = []
         refused: dict[int, str] = {}
+        converted: set[int] = set()
         for pic in todo:
             data, why = _image_bytes(zf, pic.targets[0])
-            why = why or _readable(data, pic.targets[0])
+            target = pic.targets[0]
+            if data is not None and not why and is_vector(data, target):
+                # an old vector picture: LibreOffice makes a PNG of it when it can; the PNG is read like any picture
+                kind = "wmf" if target.lower().endswith(".wmf") else "emf"
+                data, why = vector_convert.to_png(data, kind)
+                if data is not None:
+                    target = f"{pic.no}.png"
+                    converted.add(pic.no)
+            why = why or _readable(data, target)
             if why:
                 refused[pic.no] = why
                 continue
-            image = Path(folder) / f"{pic.no}{Path(pic.targets[0]).suffix.lower()}"
+            image = Path(folder) / f"{pic.no}{Path(target).suffix.lower()}"
             image.write_bytes(data)
             items.append((pic.no, str(image)))
         rows = _recognise(items) if items else []
@@ -310,14 +326,19 @@ def _read_pictures(path: str | os.PathLike) -> dict:
             _store(conn, sha, no, STATUS_NOT_READABLE, "", None, None, why)
         for no, text, mean, seconds, error in rows:
             text = (text or "").strip()
+            engine = (
+                f"{settings.ocr_rec_model}; {vector_convert.CONVERTED_NOTE}" if no in converted else None
+            )
             if error:
-                _store(conn, sha, no, STATUS_FAILED, "", mean, seconds, error)
+                _store(conn, sha, no, STATUS_FAILED, "", mean, seconds, error, engine)
             elif text:
-                _store(conn, sha, no, STATUS_READ, text, mean, seconds, None)
+                _store(conn, sha, no, STATUS_READ, text, mean, seconds, None, engine)
             else:
-                _store(conn, sha, no, STATUS_NO_TEXT, "", mean, seconds, WHY_NO_TEXT)
+                _store(conn, sha, no, STATUS_NO_TEXT, "", mean, seconds, WHY_NO_TEXT, engine)
     result = {"asked": len(items), "not_readable": len(refused)}
-    vectors = sum(1 for why in refused.values() if why == WHY_VECTOR)
+    vectors = sum(1 for why in refused.values() if why.startswith(vector_convert.WHY_PREFIX))
     if vectors:
         result["emf_wmf_not_readable"] = vectors  # counted apart: the picture is in the file and was not read
+    if converted:
+        result["emf_wmf_converted"] = len(converted)
     return result

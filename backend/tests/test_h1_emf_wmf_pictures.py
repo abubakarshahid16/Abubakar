@@ -30,6 +30,9 @@ def _wmf() -> bytes:
 
 @pytest.fixture(autouse=True)
 def temp_storage(tmp_path, monkeypatch):
+    from app import vector_convert
+
+    monkeypatch.setattr(vector_convert, "converter_path", lambda: None)  # these tests are about NO converter
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
     monkeypatch.setattr(settings, "db_path", tmp_path / "pages.sqlite")

@@ -325,6 +325,9 @@ class SettingsExt(BaseModel):
     #: this must not go on for Word files with no markers. OFF: reading parts as before, nothing recognised,
     #: nothing stored. Env: WORD_PAGE_MARKERS_ENABLED.
     word_page_markers_enabled: bool = False
+    #: The LibreOffice program that turns an EMF/WMF picture of a Word file into a PNG (`vector_convert`). Empty: `soffice` on the PATH,
+    #: else the macOS app path; none found: the picture says "picture not readable: EMF/WMF". Local only. Env: SOFFICE_PATH.
+    soffice_path: str = ""
     #: #525 slice 2 (with ONE_INTAKE_ENABLED on as well): the upload accepts PNG, JPEG and TIFF images
     #: (stored as picture-only PDF pages beside the original, so OCR reads them like a scanned page) and
     #: indexes .xlsx workbooks, each sheet chunked with a sheet + cell-range citation. Local only, no
