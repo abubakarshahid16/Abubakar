@@ -1623,3 +1623,12 @@ def test_the_upload_route_files_a_held_attachment_and_answers_with_the_document_
         data={"document_role": "NOPE"},
     )
     assert bad.status_code == 422
+
+
+@__import__("pytest").fixture(autouse=True)
+def _each_contract_on_its_own(monkeypatch):
+    """These tests pin the way back of TQ_CONTRACTS_ONE_SEARCH_ENABLED: one search per contract (the default, one search over every
+    contract together, is pinned in test_o14_tq_contracts_together.py)."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "tq_contracts_one_search_enabled", False)

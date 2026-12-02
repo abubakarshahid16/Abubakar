@@ -300,3 +300,12 @@ def test_the_new_columns_exist_after_the_schema_runs(setting, monkeypatch):
     with db.connect() as conn:
         columns = {r["name"] for r in conn.execute("PRAGMA table_info(query_evidence)")}
     assert {"match_count", "match_terms", "match_ok", "locator"} <= columns
+
+
+@__import__("pytest").fixture(autouse=True)
+def _each_contract_on_its_own(monkeypatch):
+    """These tests pin the way back of TQ_CONTRACTS_ONE_SEARCH_ENABLED: one search per contract (the default, one search over every
+    contract together, is pinned in test_o14_tq_contracts_together.py)."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "tq_contracts_one_search_enabled", False)
