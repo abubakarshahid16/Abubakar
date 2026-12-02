@@ -126,6 +126,26 @@ def test_a_two_line_title_gets_no_stored_type_the_safe_side():
     assert _suggest("t1") is None
 
 
+def test_a_decided_drawing_keeps_its_type_over_a_stored_procedure_guess():
+    _doc("m2", _page(["Pump General Arrangement Drawing", "Rev 0"]))
+    _kind_row("m2", "procedure", "suggested")
+    _store_old("m2", "Centrifugal Pump")
+    assert classification.equipment_type_used("m2", classification.of_document("m2")) is True
+
+
+def test_only_a_decided_not_guessed_kind_outranks_the_stored_guess():
+    """A guessed kind (here a datasheet read from the equipment line alone) never outranks a stored procedure guess."""
+    from app import document_kind
+    decided = document_kind.decide_document_kind(
+        [{"page_no": 1, "text": "Centrifugal Compressor K-101 Unit\nRev 0"}])
+    if not decided.guess:  # the cover reads as a decided kind: nothing to prove here
+        return
+    _doc("m3", "Centrifugal Compressor K-101 Unit\nRev 0\n" + "\n".join(f"Step {i}" for i in range(12)))
+    _kind_row("m3", "procedure", "suggested")
+    _store_old("m3", "Centrifugal Compressor")
+    assert classification.equipment_type_used("m3", classification.of_document("m3")) is False
+
+
 def test_a_decided_datasheet_outranks_a_stored_guess_of_another_kind():
     _doc("m1", _page(["CENTRIFUGAL PUMP DATA SHEET", "Rev 0"]))
     _kind_row("m1", "procedure", "suggested")

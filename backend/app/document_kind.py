@@ -549,8 +549,8 @@ def equipment_suggestion_allowed(
         kind = decided.kind
         if decided.guess and decided.conflict == "datasheet":
             return True  # the number and the title disagree and one says datasheet
-        if kind == "datasheet":
-            return True  # a decided datasheet outranks an unconfirmed stored guess of another kind
+        if not decided.guess and kind not in NON_EQUIPMENT_KINDS:
+            return True  # a decided (not guessed) equipment kind outranks an unconfirmed stored guess
         if kind not in NON_EQUIPMENT_KINDS and stored is not None:
             kind = stored[0]  # a guessed stored kind still says what the paper is not
     if kind not in NON_EQUIPMENT_KINDS:
