@@ -7,7 +7,10 @@
  * watches the run (`reviewAgain` -> `watchRun`), so the "ready" notice
  * appears wherever the reader goes (L6).
  */
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+
+import { api } from "../../../../api/client";
+import { roleSuggestionSwitch } from "../../../../api/roleSuggestion";
 
 import type { DocumentRecord, ReviewRunSummary } from "../../../../types/api";
 import { truncationNote } from "../../reviewFormat";
@@ -24,12 +27,45 @@ export function StartReviewBar({ documents, submittalsTotal, runs, onStarted }: 
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState("");
   const selectId = useId();
+  // Papers the SERVER found for the typed words, across everything the caller may read (the page itself loaded only the newest
+  // ones). The server applies the caller's access; shown name and automatic name are both searched there.
+  const [found, setFound] = useState<DocumentRecord[]>([]);
+  useEffect(() => {
+    const text = query.trim();
+    if (text.length < 2) {
+      setFound([]);
+      return;
+    }
+    let stale = false;
+    const timer = window.setTimeout(() => {
+      // the same roles the page lists (the general review takes every paper that is not a rule book)
+      void roleSuggestionSwitch().then((listing) => {
+        const exclude = listing.exclude_roles ?? [];
+        return exclude.length > 0
+          ? api.documents({ q: text, exclude_role: exclude, limit: 50 })
+          : api.documents({ q: text, document_role: listing.review_roles, limit: 50 });
+      }).then((result) => {
+        if (!stale && result.ok) setFound(result.data);
+      });
+    }, 250);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+  const pool = useMemo(() => {
+    const seen = new Set(documents.map((d) => d.id));
+    return [...documents, ...found.filter((d) => !seen.has(d.id))];
+  }, [documents, found]);
   const sorted = useMemo(
-    () => [...documents].sort((a, b) => a.filename.localeCompare(b.filename)),
-    [documents],
+    () => [...pool].sort((a, b) => a.filename.localeCompare(b.filename)),
+    [pool],
   );
-  const shown = sorted.filter((d) => matchesName(d.filename, query) || d.id === chosen);
-  const chosenDoc = documents.find((d) => d.id === chosen) ?? null;
+  const foundIds = useMemo(() => new Set(found.map((d) => d.id)), [found]);
+  const shown = sorted.filter(
+    (d) => d.id === chosen || foundIds.has(d.id) || matchesName(d.filename, query) || matchesName(d.automatic_name ?? "", query),
+  );
+  const chosenDoc = pool.find((d) => d.id === chosen) ?? null;
   const boundary = truncationNote(documents.length, submittalsTotal, "papers");
 
   return (

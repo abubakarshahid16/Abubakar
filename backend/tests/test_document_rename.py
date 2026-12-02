@@ -186,3 +186,11 @@ def test_undo_clears_the_choice_chain_is_consistent_and_no_email_shown(world):
 def test_the_refusal_names_the_allowed_characters(world):
     r = world.patch("/api/documents/d1/name", json={"name": "bad;name"}, headers=H("ed"))
     assert "letters" in str(r.json()) and "digits" in str(r.json())
+
+
+def test_the_listing_search_finds_by_either_name_across_the_whole_scope_and_never_outside_it(world):
+    world.patch("/api/documents/d1/name", json={"name": "Valve datasheet"}, headers=H("ed"))
+    ids = lambda q, u: [d["id"] for d in world.get(f"/api/documents?q={q}&limit=1", headers=H(u)).json()]  # noqa: E731
+    assert ids("valve", "reader") == ["d1"] and ids("auto-made", "reader") == ["d1"]
+    assert ids("hidden", "reader") == []  # d2 is outside the reader's access
+    assert ids("hidden", "ed") == ["d2"]

@@ -41,7 +41,9 @@ def test_local_only_shows_the_measured_line_and_claude_and_automatic_do_not(worl
     paper_id = PAPERS["datasheet"][0]
     local = _plan(world, paper_id, "local")
     assert local["refused"] is None and local["text_leaves"] is False
-    assert local["notes"].count(aim_review_gate.LOCAL_TEST_NOTE) == 1
+    # said ONCE: in the plan's sentence, not again as a note
+    assert local["sentence"].count(aim_review_gate.LOCAL_TEST_NOTE) == 1
+    assert aim_review_gate.LOCAL_TEST_NOTE not in local["notes"]
     for engine in ("automatic", "claude"):
         assert (
             aim_review_gate.LOCAL_TEST_NOTE
