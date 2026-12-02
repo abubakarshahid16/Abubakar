@@ -304,15 +304,57 @@ def test_an_error_in_the_registers_history_never_loses_the_admins_save(monkeypat
     assert _cls("a")["title"] == "Saved by the admin"
 
 
-def test_with_the_register_off_a_form_save_records_nothing(monkeypatch):
+def test_a_number_cleared_while_the_register_is_off_stays_cleared_when_it_is_on(monkeypatch):
     _doc("a", f"{EPC} Rev 01.pdf", role=SUB)
+    S.fill(connect(), "a")
+    assert _cls("a")["document_number"] == EPC
     monkeypatch.setattr(settings, "document_register_enabled", False)
     record = classification.of_document("a")
-    meta = {k: record.get(k) for k in classification.METADATA_FIELDS} | {"title": "T"}
+    meta = {k: record.get(k) for k in classification.METADATA_FIELDS} | {"document_number": None}
     classification.confirm("a", doc_type=None, discipline=None, doc_class=None, subject_ids=[], confirmed_by=None, metadata=meta)
-    assert _cls("a")["title"] == "T" and S.history("a") == []
+    last = [h for h in S.history("a") if h["field"] == "number"][-1]
+    assert last["by_person"] and last["old_value"] == EPC and last["new_value"] is None  # recorded while off
+    monkeypatch.setattr(settings, "document_register_enabled", True)
+    S.fill(connect(), "a")
+    S.on_indexed("a")
+    assert _cls("a")["document_number"] is None
+
+
+@pytest.mark.parametrize("name", [
+    "TQ-000027 10000-ABCDE-XYZ-TQ-00028 seal flush.pdf",     # a six-digit label against a five-digit code: 27 is not 28
+    "CFC-00008 10000-ABCDE-XYZ-CFC-00015 seal flush.pdf",    # a five-digit label against a different code
+    "10000-ABCDE-XYZ-TQ-00028 reply to TQ-000027 seal flush.pdf",  # a label after the code
+    "CFC-00028 10000-ABCDE-XYZ-TQ-00028 seal flush.pdf",     # another kind with the same running number
+])
+def test_a_label_that_conflicts_with_the_code_leaves_the_number_blank_and_never_titles(name):
+    got = R.read(name, "")
+    assert got.value("number") is None and "disagree" in got.fields["number"].why
+    title = got.value("title") or ""
+    assert "0000" not in title and "TQ" not in title and "CFC" not in title
+    assert "seal flush" in title
+
+
+@pytest.mark.parametrize("name", ["TQ-000028 10000-ABCDE-XYZ-TQ-00028 seal.pdf", "TQ 28 - 10000-ABCDE-XYZ-TQ-00028.pdf"])
+def test_a_label_that_agrees_with_the_code_compared_as_integers(name):
+    assert R.read(name, "").value("number") == "10000-ABCDE-XYZ-TQ-00028"
 
 
 def test_a_sheet_titles_discipline_is_never_taken():
     assert R.read("sheet.pdf", "MECHANICAL DATASHEET\nInstrument transmitter\n").value("discipline") is None
     assert R.read("sheet.pdf", "Discipline: Instrumentation\n").value("discipline") == "Instrumentation"
+
+
+def test_an_epc_number_whose_code_is_tq_or_iq_is_never_cut_as_a_label():
+    for code in ("TQ", "IQ"):
+        name = f"999999X-1234-{code}-0001-0001-001 Rev 02 Alpha layout.pdf"
+        got = R.read(name, "")
+        assert got.value("number") == f"999999X-1234-{code}-0001-0001-001"
+        assert got.value("title") == "Alpha layout"
+        assert got.value("revision") == "02"
+
+
+def test_a_label_word_beside_a_correspondence_number_blanks_it_on_purpose():
+    # conservative and deliberate: "IQ 3" may be an area, but it reads as a label that disagrees with the code, so the number is
+    # left blank (never a wrong value); a change to this is a decision, not an accident
+    got = R.read("10000-ABCDE-XYZ-TQ-00028 Area IQ 3 layout.pdf", "")
+    assert got.value("number") is None and "disagree" in got.fields["number"].why

@@ -320,19 +320,29 @@ def _own_numbers(first: str) -> list[tuple[str, str]]:
     return out
 
 
-#: A label in FRONT of a file name ("CFC-00012 ...", "TQ 7 - ..."): kind and running number. When the name also holds a shaped
-#: correspondence number that says something else, the two disagree (review B of #2094).
-_LEAD_LABEL = re.compile(r"^[\s_]*(TQ|CFC|IQ)[\s_-]*0*(\d{1,6})(?![0-9])", re.IGNORECASE)
+#: A TQ / CFC / IQ LABEL anywhere in a file name outside its shaped correspondence number ("CFC-00012 ...", "TQ 7 - ...", "...
+#: reply to TQ-000027"): kind and running number, any number of digits and leading zeros.
+_LABEL = re.compile(r"(?<![A-Za-z0-9])(TQ|CFC|IQ)[\s_#.-]*(?:no\b\.?[\s_#.-]*)?0*(\d{1,9})(?![0-9])", re.IGNORECASE)
+
+
+def _labels(stem: str) -> tuple[str, list[re.Match]]:
+    """(the file name with its shaped numbers blanked, the labels found in what is left). EPC numbers are blanked too: their
+    two-letter code may be TQ or IQ ("...-1234-TQ-0001-..."), which is part of the number, never a label."""
+    rest = stem
+    for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER):
+        rest = shape.sub(lambda m: " " * len(m.group(0)), rest)
+    return rest, list(_LABEL.finditer(rest))
 
 
 def _lead_conflict(stem: str) -> bool:
-    """Does a leading TQ / CFC / IQ label disagree with the shaped correspondence number in the same file name?"""
-    lead = _LEAD_LABEL.match(stem)
+    """Does a TQ / CFC / IQ label in the file name disagree with its shaped correspondence number: another kind, or another running
+    number? The running numbers are compared as INTEGERS (a six-digit "TQ-000027" against "...-TQ-00028" disagrees; "TQ-000028"
+    agrees), never as strings of equal shape."""
     shaped = CORRESPONDENCE_NUMBER.search(stem)
-    if not lead or not shaped:
+    if not shaped:
         return False
     running = int(re.search(r"(\d+)$", shaped.group(1)).group(1))
-    return lead.group(1).upper() != shaped.group(2).upper() or int(lead.group(2)) != running
+    return any(m.group(1).upper() != shaped.group(2).upper() or int(m.group(2)) != running for m in _labels(stem)[1])
 
 
 def read_number(filename: str, first: str) -> Reading:
@@ -346,7 +356,7 @@ def read_number(filename: str, first: str) -> Reading:
     if len(in_name) == 1 and _lead_conflict(stem):
         if any(number_key(in_name[0]) == number_key(v) for v, _w in own):
             return Reading(in_name[0], WHERE_FILE_NAME)
-        return Reading(None, why="the file name's leading TQ / CFC label and its number disagree, and the first page's number "
+        return Reading(None, why="a TQ / CFC label in the file name and its number disagree, and the first page's number "
                                  "line does not settle it")
     if len(in_name) == 1:
         return Reading(in_name[0], WHERE_FILE_NAME)
@@ -420,9 +430,10 @@ def read_title(filename: str, first: str, correspondence: bool = False) -> Readi
         if subject:
             return Reading(subject, "first page, the Subject line")
         seen = seen or seen_s
-    stem = _LEAD_LABEL.sub(" ", _stem(filename), count=1)
-    for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER, REVISION):
-        stem = shape.sub(" ", stem)
+    # the shaped numbers go FIRST (an EPC number's code may be TQ or IQ: removing that as a label would break the number), then
+    # every TQ / CFC / IQ label (a reference, never a title; a label that conflicts with the code above all), then the revision
+    stem = _labels(_stem(filename))[0]
+    stem = REVISION.sub(" ", _LABEL.sub(" ", stem))
     from .aim_round2 import ISSUE_CODES
 
     words = [w for w in re.split(r"[\s_]+|(?<=\s)-|-(?=\s)", stem) if w]
