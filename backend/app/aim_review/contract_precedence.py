@@ -50,9 +50,7 @@ NO_LIST = (
     "This paper states no order of precedence, so this conflict is not resolved here: the engineer decides, by the contract's order of "
     "precedence where another part of the contract states one."
 )
-NOT_RANKED = (
-    "The order of precedence (page {page}) does not rank {parts}, so the contract does not resolve this conflict: the engineer decides."
-)
+NOT_RANKED = "The order of precedence (page {page}) does not rank {parts}, so the contract does not resolve this conflict: the engineer decides."
 
 
 def _unresolved(text: str, ranks: list, rank_of: dict) -> str | None:
@@ -65,7 +63,9 @@ def _unresolved(text: str, ranks: list, rank_of: dict) -> str | None:
     missing = [k for k in named if k not in rank_of]
     if not missing:
         return None
-    return NOT_RANKED.format(page=ranks[0][2], parts=" or ".join(CC._name((k, None)) for k in missing))
+    return NOT_RANKED.format(
+        page=ranks[0][2], parts=" or ".join(CC._name((k, None)) for k in missing)
+    )
 
 
 def decide(lines: list[dict], pages: dict[int, str]) -> int:

@@ -60,7 +60,12 @@ def test_every_class_has_plain_words_and_the_weak_ones_have_their_mark_sentence(
 # ------------------------------------------------------------------------------------------------ the facts from the database
 
 
-def _doc(doc: str, filename: str = "invented.pdf", role: str | None = None, pages: tuple[str, ...] = ()) -> None:
+def _doc(
+    doc: str,
+    filename: str = "invented.pdf",
+    role: str | None = None,
+    pages: tuple[str, ...] = (),
+) -> None:
     with db.connect() as conn:
         conn.execute(
             "INSERT OR IGNORE INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,1,?,'ready','x')",
@@ -73,7 +78,8 @@ def _doc(doc: str, filename: str = "invented.pdf", role: str | None = None, page
             )
         for n, text in enumerate(pages, 1):
             conn.execute(
-                "INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,?,?,?,0)", (doc, n, text, len(text))
+                "INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,?,?,?,0)",
+                (doc, n, text, len(text)),
             )
 
 
@@ -92,7 +98,9 @@ def _correspondence(doc: str, kind: str, state: str, reference: str | None) -> N
 def test_the_classes_are_read_from_the_recorded_role_and_the_correspondence_record():
     _doc("c1", role="CONTRACT_DOCUMENT")
     _doc("s1", role="COMPANY_STANDARD")
-    _doc("p1", filename="API 9999 invented pump rules.pdf")  # no role, a public standard by its identifier
+    _doc(
+        "p1", filename="API 9999 invented pump rules.pdf"
+    )  # no role, a public standard by its identifier
     _doc("sub1", role="CONTRACTOR_SUBMITTAL")
     _doc("r1")
     _correspondence("r1", "TQ", "approved", "TQ-90012")
@@ -102,7 +110,9 @@ def test_the_classes_are_read_from_the_recorded_role_and_the_correspondence_reco
     _correspondence("l1", "LETTER", "no_form", None)
     _doc("x1")
     with db.connect() as conn:
-        got = EA.classes_of(conn, ["c1", "s1", "p1", "sub1", "r1", "r2", "l1", "x1", "never-held"])
+        got = EA.classes_of(
+            conn, ["c1", "s1", "p1", "sub1", "r1", "r2", "l1", "x1", "never-held"]
+        )
     assert got == {
         "c1": EA.CONTRACT, "s1": EA.STANDARD, "p1": EA.STANDARD, "sub1": EA.CONTRACTOR, "r1": EA.COMPANY_APPROVED,
         "r2": EA.CORRESPONDENCE, "l1": EA.CORRESPONDENCE, "x1": EA.UNKNOWN, "never-held": EA.UNKNOWN,
@@ -111,7 +121,10 @@ def test_the_classes_are_read_from_the_recorded_role_and_the_correspondence_reco
 
 def test_an_ai_reading_of_a_picture_is_an_ai_interpretation_whatever_its_document():
     _doc("c1", role="CONTRACT_DOCUMENT")
-    passages = [{"document_id": "c1"}, {"document_id": "c1", "origin": "ai_interpretation"}]
+    passages = [
+        {"document_id": "c1"},
+        {"document_id": "c1", "origin": "ai_interpretation"},
+    ]
     assert EA.of_passages(passages) == [EA.CONTRACT, EA.AI]
 
 
@@ -121,12 +134,17 @@ def test_an_ai_reading_of_a_picture_is_an_ai_interpretation_whatever_its_documen
 def _letter_and_contract():
     _doc("letter", role="CONTRACTOR_SUBMITTAL")
     _doc("contract", role="CONTRACT_DOCUMENT")
-    return [{"document_id": "letter", "text": "x"}, {"document_id": "contract", "text": "y"}]
+    return [
+        {"document_id": "letter", "text": "x"},
+        {"document_id": "contract", "text": "y"},
+    ]
 
 
 def test_a_reply_citing_only_the_contractors_letter_for_a_company_requirement_is_marked():
     passages = _letter_and_contract()
-    marks = EA.check_answer("COMPANY requires the invented flange rating of 300 [S1].", passages)
+    marks = EA.check_answer(
+        "COMPANY requires the invented flange rating of 300 [S1].", passages
+    )
     assert marks == [
         "Not a COMPANY requirement yet ([S1]): This rests only on the contractor's own proposal; it is not a COMPANY requirement "
         "until approved."
@@ -135,9 +153,19 @@ def test_a_reply_citing_only_the_contractors_letter_for_a_company_requirement_is
 
 def test_a_reply_citing_a_contract_clause_is_not_marked():
     passages = _letter_and_contract()
-    assert EA.check_answer("COMPANY requires the invented flange rating of 300 [S2].", passages) == []
+    assert (
+        EA.check_answer(
+            "COMPANY requires the invented flange rating of 300 [S2].", passages
+        )
+        == []
+    )
     # one sentence resting on the contract AND the letter rests on the contract
-    assert EA.check_answer("The invented coating shall be applied in two coats [S1][S2].", passages) == []
+    assert (
+        EA.check_answer(
+            "The invented coating shall be applied in two coats [S1][S2].", passages
+        )
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -148,7 +176,9 @@ def test_a_reply_citing_a_contract_clause_is_not_marked():
         "Not found in the documents searched.",  # cites nothing
     ],
 )
-def test_a_sentence_that_says_whose_words_or_states_no_requirement_is_not_marked(sentence):
+def test_a_sentence_that_says_whose_words_or_states_no_requirement_is_not_marked(
+    sentence,
+):
     assert EA.check_answer(sentence, _letter_and_contract()) == []
 
 
@@ -156,8 +186,14 @@ def test_unapproved_correspondence_and_an_ai_reading_get_their_own_words():
     _doc("r2")
     _correspondence("r2", "CFC", "reply_unsigned", "CFC-90001")
     _doc("c1", role="CONTRACT_DOCUMENT")
-    passages = [{"document_id": "r2"}, {"document_id": "c1", "origin": "ai_interpretation"}]
-    marks = EA.check_answer("The invented valve must be tested twice [S1]. The invented sketch is required [S2].", passages)
+    passages = [
+        {"document_id": "r2"},
+        {"document_id": "c1", "origin": "ai_interpretation"},
+    ]
+    marks = EA.check_answer(
+        "The invented valve must be tested twice [S1]. The invented sketch is required [S2].",
+        passages,
+    )
     assert marks == [
         f"Not a COMPANY requirement yet ([S1]): {EA.RESTS_ON[EA.CORRESPONDENCE]}",
         f"Not a COMPANY requirement yet ([S2]): {EA.RESTS_ON[EA.AI]}",
@@ -166,13 +202,25 @@ def test_unapproved_correspondence_and_an_ai_reading_get_their_own_words():
 
 def test_the_tq_reply_marks_carry_the_authority_mark_and_it_is_read_back_with_the_stored_draft():
     passages = _letter_and_contract()
-    result = {"answer": "COMPANY accepts the invented rating [S1].", "passages": passages}
+    result = {
+        "answer": "COMPANY accepts the invented rating [S1].",
+        "passages": passages,
+    }
     marks = auto.reply_marks(result, None, frozenset({"letter", "contract"}))
-    assert marks == [f"Not a COMPANY requirement yet ([S1]): {EA.RESTS_ON[EA.CONTRACTOR]}"]
+    assert marks == [
+        f"Not a COMPANY requirement yet ([S1]): {EA.RESTS_ON[EA.CONTRACTOR]}"
+    ]
     import json
 
-    stored = auto.stored_reply_marks({"model": "local", "unresolved_json": json.dumps(marks + ["a question's own mark"])})
-    assert stored == marks  # the reply's own mark is read back with its draft; the question's own marks are worked out fresh
+    stored = auto.stored_reply_marks(
+        {
+            "model": "local",
+            "unresolved_json": json.dumps(marks + ["a question's own mark"]),
+        }
+    )
+    assert (
+        stored == marks
+    )  # the reply's own mark is read back with its draft; the question's own marks are worked out fresh
 
 
 # ------------------------------------------------------------------------------------------------ the order of precedence
@@ -184,8 +232,20 @@ _CONFLICT = "Schedule C states 30 days [S2] whereas Schedule A states 45 days [S
 
 
 def _parts(agreement: bool) -> list[dict]:
-    _doc("sa", role="CONTRACT_DOCUMENT", pages=("SCHEDULE A\nInvented payment terms for the invented works of this contract.",))
-    _doc("sc", role="CONTRACT_DOCUMENT", pages=("SCHEDULE C\nInvented delivery terms for the invented works of this contract.",))
+    _doc(
+        "sa",
+        role="CONTRACT_DOCUMENT",
+        pages=(
+            "SCHEDULE A\nInvented payment terms for the invented works of this contract.",
+        ),
+    )
+    _doc(
+        "sc",
+        role="CONTRACT_DOCUMENT",
+        pages=(
+            "SCHEDULE C\nInvented delivery terms for the invented works of this contract.",
+        ),
+    )
     if agreement:
         _doc("ag", role="CONTRACT_DOCUMENT", pages=_AGREEMENT)
     return [{"document_id": "sa", "text": "a"}, {"document_id": "sc", "text": "c"}]
@@ -211,13 +271,21 @@ def test_an_unresolved_conflict_is_disclosed_when_the_contract_has_no_list():
 
 def test_the_order_of_precedence_of_a_document_the_caller_may_not_read_is_never_used():
     passages = _parts(agreement=True)
-    marks = EA.check_answer(_CONFLICT, passages, allowed=frozenset({"sa", "sc"}))  # the agreement is not readable: not looked at
+    marks = EA.check_answer(
+        _CONFLICT, passages, allowed=frozenset({"sa", "sc"})
+    )  # the agreement is not readable: not looked at
     assert "no order of precedence was found" in marks[0]
 
 
 def test_a_list_that_does_not_rank_a_cited_part_leaves_the_conflict_unresolved_and_says_so():
     passages = _parts(agreement=True)
-    _doc("sz", role="CONTRACT_DOCUMENT", pages=("SCHEDULE Z\nInvented other terms for the invented works of this contract.",))
+    _doc(
+        "sz",
+        role="CONTRACT_DOCUMENT",
+        pages=(
+            "SCHEDULE Z\nInvented other terms for the invented works of this contract.",
+        ),
+    )
     passages[1] = {"document_id": "sz", "text": "z"}
     marks = EA.check_answer("Schedule Z states 30 days [S2] whereas Schedule A states 45 days [S1].", passages,
                             allowed=frozenset({"sa", "sz", "ag"}))  # fmt: skip
@@ -229,8 +297,13 @@ def test_a_list_that_does_not_rank_a_cited_part_leaves_the_conflict_unresolved_a
 
 def test_a_sentence_that_already_says_which_part_governs_or_names_no_conflict_is_left_alone():
     passages = _parts(agreement=True)
-    for text in ("Schedule A governs over Schedule C here [S1][S2].", "Schedule A and Schedule C both give the invented rate [S1][S2]."):
-        assert EA.check_answer(text, passages, allowed=frozenset({"sa", "sc", "ag"})) == []
+    for text in (
+        "Schedule A governs over Schedule C here [S1][S2].",
+        "Schedule A and Schedule C both give the invented rate [S1][S2].",
+    ):
+        assert (
+            EA.check_answer(text, passages, allowed=frozenset({"sa", "sc", "ag"})) == []
+        )
 
 
 # ------------------------------------------------------------------------------------------------ chat and TQ evidence carry the words
@@ -243,12 +316,30 @@ def test_chat_sources_carry_the_class_and_its_words():
         "answer_type": "generated",
         "cited": [1, 2],
         "passages": [
-            {"document_id": "contract", "filename": "contract.pdf", "page_start": 1, "page_end": 1, "text": "x"},
-            {"document_id": "letter", "filename": "letter.pdf", "page_start": 2, "page_end": 2, "text": "y"},
+            {
+                "document_id": "contract",
+                "filename": "contract.pdf",
+                "page_start": 1,
+                "page_end": 1,
+                "text": "x",
+            },
+            {
+                "document_id": "letter",
+                "filename": "letter.pdf",
+                "page_start": 2,
+                "page_end": 2,
+                "text": "y",
+            },
         ],
     }
-    got = [(s["authority"], s["authority_words"]) for s in chat_presentation.sources(result)]
-    assert got == [(EA.CONTRACT, "contract requirement"), (EA.CONTRACTOR, "contractor's proposal or request, not approved")]
+    got = [
+        (s["authority"], s["authority_words"])
+        for s in chat_presentation.sources(result)
+    ]
+    assert got == [
+        (EA.CONTRACT, "contract requirement"),
+        (EA.CONTRACTOR, "contractor's proposal or request, not approved"),
+    ]
 
 
 def test_the_prompt_tells_the_model_what_each_source_is_and_an_unknown_prompt_reads_as_before():
@@ -260,16 +351,32 @@ def test_the_prompt_tells_the_model_what_each_source_is_and_an_unknown_prompt_re
         {"document_id": "contract", "filename": "contract.pdf", "page_start": 3, "page_end": 3, "text": "y"},
     ])  # fmt: skip
     assert labelled.startswith(EA.PROMPT_RULE)
-    assert "[S1] (letter.pdf, page 1; contractor's proposal or request, not approved)\nx" in labelled
+    assert (
+        "[S1] (letter.pdf, page 1; contractor's proposal or request, not approved)\nx"
+        in labelled
+    )
     assert "[S2] (contract.pdf, page 3; contract requirement)\ny" in labelled
-    plain = _build_prompt("What applies?", [{"document_id": "nobody", "filename": "a.pdf", "page_start": 1, "page_end": 1, "text": "x"}])
+    plain = _build_prompt(
+        "What applies?",
+        [
+            {
+                "document_id": "nobody",
+                "filename": "a.pdf",
+                "page_start": 1,
+                "page_end": 1,
+                "text": "x",
+            }
+        ],
+    )
     assert plain == "[S1] (a.pdf, page 1)\nx\n\nQuestion: What applies?"
 
 
 def test_tq_evidence_rows_carry_the_class_words(monkeypatch):
     item, _scope = draft_ready(monkeypatch, docs=("d1",))
     rows = tq.get(item["id"], "u1", True, False)["evidence"]
-    assert [(r["authority"], r["authority_words"]) for r in rows] == [(EA.CONTRACT, "contract requirement")]
+    assert [(r["authority"], r["authority_words"]) for r in rows] == [
+        (EA.CONTRACT, "contract requirement")
+    ]
 
 
 # ------------------------------------------------------------------------------------------------ the CRS sheet
@@ -279,17 +386,39 @@ def test_a_crs_point_says_its_class_and_one_resting_only_on_the_contractors_word
     _doc("book", role="COMPANY_STANDARD")
     _doc("other", role="CONTRACTOR_SUBMITTAL")
     points = [
-        {"n": 1, "book_document_id": "book", "source": "held standard", "comment": "The invented rating shall be 300."},
-        {"n": 2, "book_document_id": "other", "source": "held standard", "comment": "The invented rating shall be 600."},
-        {"n": 3, "book_document_id": None, "source": "not from a held standard", "comment": "The invented gasket must be spiral."},
+        {
+            "n": 1,
+            "book_document_id": "book",
+            "source": "held standard",
+            "comment": "The invented rating shall be 300.",
+        },
+        {
+            "n": 2,
+            "book_document_id": "other",
+            "source": "held standard",
+            "comment": "The invented rating shall be 600.",
+        },
+        {
+            "n": 3,
+            "book_document_id": None,
+            "source": "not from a held standard",
+            "comment": "The invented gasket must be spiral.",
+        },
     ]
     with db.connect() as conn:
         EA.label_points(conn, points)
     assert [p["authority"] for p in points] == [EA.STANDARD, EA.CONTRACTOR, EA.AI]
     assert points[0]["comment"] == "The invented rating shall be 300."
-    assert points[1]["comment"] == f"The invented rating shall be 600. {EA.RESTS_ON[EA.CONTRACTOR]}"
-    assert points[2]["comment"] == "The invented gasket must be spiral."  # an AI knowledge line is labelled as such, not reworded
-    with db.connect() as conn:  # labelled twice (a second build of the view): the qualifier is never added twice
+    assert (
+        points[1]["comment"]
+        == f"The invented rating shall be 600. {EA.RESTS_ON[EA.CONTRACTOR]}"
+    )
+    assert (
+        points[2]["comment"] == "The invented gasket must be spiral."
+    )  # an AI knowledge line is labelled as such, not reworded
+    with (
+        db.connect() as conn
+    ):  # labelled twice (a second build of the view): the qualifier is never added twice
         EA.label_points(conn, points)
     assert points[1]["comment"].count(EA.RESTS_ON[EA.CONTRACTOR]) == 1
 
@@ -303,13 +432,33 @@ def test_the_crs_source_cell_says_the_class():
         "authority": EA.STANDARD, "authority_words": EA.words(EA.STANDARD),
     }  # fmt: skip
     row = S.point_rows({"points": [point], "mark": "AI, to be checked"})[0]
-    assert row[S.POINT_HEADERS.index("Source")] == "held standard · engineering standard"
+    assert (
+        row[S.POINT_HEADERS.index("Source")] == "held standard · engineering standard"
+    )
     crow = S.comment_rows({"comments": [point], "mark": "AI, to be checked"})[0]
-    assert crow[S.COMMENT_HEADERS.index("Source")] == "held standard · engineering standard"
+    assert (
+        crow[S.COMMENT_HEADERS.index("Source")]
+        == "held standard · engineering standard"
+    )
 
 
 def test_a_comment_of_several_points_names_each_class():
-    assert EA.group_words([{"authority": EA.CONTRACT}, {"authority": EA.CONTRACT}]) == (EA.CONTRACT, "contract requirement")
-    assert EA.group_words([{"authority": EA.CONTRACT}, {"authority": EA.AI}]) == (
-        EA.UNKNOWN, "contract requirement; AI reading, to be checked"
+    assert EA.group_words([{"authority": EA.CONTRACT}, {"authority": EA.CONTRACT}]) == (
+        EA.CONTRACT,
+        "contract requirement",
     )
+    assert EA.group_words([{"authority": EA.CONTRACT}, {"authority": EA.AI}]) == (
+        EA.UNKNOWN,
+        "contract requirement; AI reading, to be checked",
+    )
+
+
+def test_the_page_groups_carry_the_class_of_their_own_lines():
+    points = [{"n": 1, "authority": EA.STANDARD}, {"n": 2, "authority": EA.CONTRACTOR}]
+    groups = [{"n": 1, "lines": [1]}, {"n": 2, "lines": [1, 2]}, {"n": 3}]
+    EA.label_groups(points, groups)
+    assert [g.get("authority_words") for g in groups] == [
+        "engineering standard",
+        "engineering standard; contractor's proposal or request, not approved",
+        None,  # a group with no line of the page says nothing
+    ]

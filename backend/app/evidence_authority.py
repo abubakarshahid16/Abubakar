@@ -46,7 +46,15 @@ CONTRACTOR = "contractor_proposal"
 CORRESPONDENCE = "correspondence_unapproved"
 AI = "ai_interpretation"
 UNKNOWN = "unknown"
-CLASSES = (CONTRACT, STANDARD, COMPANY_APPROVED, CONTRACTOR, CORRESPONDENCE, AI, UNKNOWN)
+CLASSES = (
+    CONTRACT,
+    STANDARD,
+    COMPANY_APPROVED,
+    CONTRACTOR,
+    CORRESPONDENCE,
+    AI,
+    UNKNOWN,
+)
 
 #: The plain words a person reads beside each source.
 WORDS = {
@@ -79,12 +87,16 @@ MARK_STARTS = (MARK_START, CONFLICT_START)
 PROMPT_RULE = (
     "Each source below says what it is. Only a contract requirement, an engineering standard or an approved COMPANY position may "
     "carry a requirement or COMPANY's position. A contractor's proposal or request, correspondence not approved by COMPANY and an "
-    "AI reading never do: when you use one, say whose words they are (\"the contractor proposes ...\") and never state it as "
+    'AI reading never do: when you use one, say whose words they are ("the contractor proposes ...") and never state it as '
     "required or as COMPANY's position. Where two contract parts disagree, say so; do not decide which governs unless a source "
     "states the contract's order of precedence."
 )
 
-_CONTRACT_ROLE, _STANDARD_ROLE, _SUBMITTAL_ROLE = "CONTRACT_DOCUMENT", "COMPANY_STANDARD", "CONTRACTOR_SUBMITTAL"
+_CONTRACT_ROLE, _STANDARD_ROLE, _SUBMITTAL_ROLE = (
+    "CONTRACT_DOCUMENT",
+    "COMPANY_STANDARD",
+    "CONTRACTOR_SUBMITTAL",
+)
 #: Roles that say nothing of authority: the correspondence record and the rest decide.
 _OPEN_ROLES = frozenset({"", "SUPPORTING_DOCUMENT"})
 _QUERY_FORMS = frozenset({"TQ", "CFC"})
@@ -127,7 +139,9 @@ def _rows(conn, sql: str, ids: list[str]) -> list:
     marks = ",".join("?" for _ in ids)
     try:
         return conn.execute(sql.format(marks=marks), ids).fetchall()
-    except sqlite3.OperationalError:  # a table not made yet in this database: that fact is not recorded
+    except (
+        sqlite3.OperationalError
+    ):  # a table not made yet in this database: that fact is not recorded
         return []
 
 
@@ -142,9 +156,21 @@ def facts_of(conn, document_ids: Iterable[str]) -> dict[str, dict]:
     for r in _rows(conn, "SELECT d.id, d.filename, c.document_role, c.document_number FROM documents d "
                          "LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN ({marks})", ids):  # fmt: skip
         role = str(r[2] or "")
-        out[r[0]].update(role=role, public_standard=not role and L.is_public({"filename": r[1], "document_number": r[3]}))
-    for r in _rows(conn, "SELECT document_id, kind, state, reference FROM correspondence_items WHERE document_id IN ({marks})", ids):
-        out[r[0]].update(correspondence_kind=r[1], correspondence_state=r[2], correspondence_reference=r[3])
+        out[r[0]].update(
+            role=role,
+            public_standard=not role
+            and L.is_public({"filename": r[1], "document_number": r[3]}),
+        )
+    for r in _rows(
+        conn,
+        "SELECT document_id, kind, state, reference FROM correspondence_items WHERE document_id IN ({marks})",
+        ids,
+    ):
+        out[r[0]].update(
+            correspondence_kind=r[1],
+            correspondence_state=r[2],
+            correspondence_reference=r[3],
+        )
     for r in _rows(conn, "SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
                          "WHERE m.is_inbound = 1 AND a.document_id IN ({marks})", ids):  # fmt: skip
         out[r[0]]["query_attachment"] = True
@@ -165,7 +191,11 @@ def of_passages(passages: list[dict], conn=None) -> list[str]:
     """The class of each passage, in order. A passage that already carries `authority` keeps it; a database that cannot be read
     gives unknown (never a guess)."""
     passages = list(passages or [])
-    need = {str(p.get("document_id")) for p in passages if p.get("document_id") and p.get("authority") not in CLASSES}
+    need = {
+        str(p.get("document_id"))
+        for p in passages
+        if p.get("document_id") and p.get("authority") not in CLASSES
+    }
     by_doc: dict[str, str] = {}
     if need:
         try:
@@ -189,7 +219,10 @@ def of_passages(passages: list[dict], conn=None) -> list[str]:
 
 def label(passages: list[dict], conn=None) -> list[dict]:
     """The passages with `authority` and `authority_words` set (new dicts; the input is not changed)."""
-    return [{**p, "authority": c, "authority_words": words(c)} for p, c in zip(passages, of_passages(passages, conn), strict=True)]
+    return [
+        {**p, "authority": c, "authority_words": words(c)}
+        for p, c in zip(passages, of_passages(passages, conn), strict=True)
+    ]
 
 
 def prompt_label(cls: str | None) -> str:
@@ -218,10 +251,12 @@ _ATTRIBUTED = re.compile(
 )
 #: Two parts that do not agree, and a sentence that already says which prevails (the general review's own words).
 _CONFLICT = re.compile(
-    r"\b(?:conflicts?|conflicting|inconsisten\w*|contradict\w*|discrepan\w*|differs?|different|mismatch\w*|whereas)\b", re.I
+    r"\b(?:conflicts?|conflicting|inconsisten\w*|contradict\w*|discrepan\w*|differs?|different|mismatch\w*|whereas)\b",
+    re.I,
 )
 _DECIDED = re.compile(
-    r"\b(?:prevails?|governs?|takes? precedence|order of precedence|ranks? (?:above|below|higher|lower|first|ahead))\b", re.I
+    r"\b(?:prevails?|governs?|takes? precedence|order of precedence|ranks? (?:above|below|higher|lower|first|ahead))\b",
+    re.I,
 )
 
 
@@ -233,7 +268,9 @@ def sentences(answer: str) -> list[str]:
 
 
 def _tags(sentence: str, count: int) -> list[int]:
-    return list(dict.fromkeys(int(n) for n in _TAG.findall(sentence) if 1 <= int(n) <= count))
+    return list(
+        dict.fromkeys(int(n) for n in _TAG.findall(sentence) if 1 <= int(n) <= count)
+    )
 
 
 def weak_marks(answer: str, classes: list[str]) -> list[str]:
@@ -299,7 +336,9 @@ def _part_of(conn, document_id: str):
     return found[0] if len(found) == 1 else None
 
 
-def conflict_marks(conn, answer: str, passages: list[dict], classes: list[str], allowed=None) -> list[str]:
+def conflict_marks(
+    conn, answer: str, passages: list[dict], classes: list[str], allowed=None
+) -> list[str]:
     """For each sentence that says two cited CONTRACT documents disagree and does not already say which prevails: which part governs
     by the contract's own order of precedence, or a plain statement that the contract does not resolve it. The order of precedence
     is looked for in the contract documents of `allowed` (the caller's readable ids), else in the cited ones only."""
@@ -309,7 +348,9 @@ def conflict_marks(conn, answer: str, passages: list[dict], classes: list[str], 
     found: tuple | None = None
     for sentence in sentences(answer):
         tags = [n for n in _tags(sentence, len(classes)) if classes[n - 1] == CONTRACT]
-        docs = list(dict.fromkeys(str(passages[n - 1].get("document_id") or "") for n in tags))
+        docs = list(
+            dict.fromkeys(str(passages[n - 1].get("document_id") or "") for n in tags)
+        )
         bare = _QUOTED.sub(" ", sentence)
         if len(docs) < 2 or not _CONFLICT.search(bare) or _DECIDED.search(bare):
             continue
@@ -320,7 +361,12 @@ def conflict_marks(conn, answer: str, passages: list[dict], classes: list[str], 
         parts = [_part_of(conn, d) for d in docs]
         rank_of = {k: (r, p) for r, k, p in ranks}
         known = [k for k in dict.fromkeys(parts) if k is not None]
-        if ranks and len(docs) == 2 and len(known) == 2 and all(k in rank_of for k in known):
+        if (
+            ranks
+            and len(docs) == 2
+            and len(known) == 2
+            and all(k in rank_of for k in known)
+        ):
             hi, lo = sorted(known, key=lambda k: rank_of[k][0])
             top, low = CC._name((hi, None)), CC._name((lo, None))
             out.append(f"{CONFLICT_START} ({cited}): the contract's order of precedence (page {rank_of[hi][1]}) ranks {top} above "
@@ -334,7 +380,9 @@ def conflict_marks(conn, answer: str, passages: list[dict], classes: list[str], 
     return list(dict.fromkeys(out))
 
 
-def check_answer(answer: str, passages: list[dict], allowed=None, conn=None) -> list[str]:
+def check_answer(
+    answer: str, passages: list[dict], allowed=None, conn=None
+) -> list[str]:
     """Every authority mark of one answer or draft reply: `weak_marks` and `conflict_marks`. `passages` are the numbered sources
     ([S1] is the first). Marks only: the answer is never changed or stopped here. A failure to read is logged by its class and
     gives no mark (never a false one)."""
@@ -346,7 +394,9 @@ def check_answer(answer: str, passages: list[dict], allowed=None, conn=None) -> 
 
             conn = connect()
         classes = of_passages(passages, conn)
-        return weak_marks(answer, classes) + conflict_marks(conn, answer, list(passages), classes, allowed)
+        return weak_marks(answer, classes) + conflict_marks(
+            conn, answer, list(passages), classes, allowed
+        )
     except Exception as exc:  # noqa: BLE001 - a mark is help for the engineer; its failure never stops an answer
         log.info("evidence authority: answer not checked (%s)", type(exc).__name__)
         return []
@@ -355,7 +405,9 @@ def check_answer(answer: str, passages: list[dict], allowed=None, conn=None) -> 
 # ------------------------------------------------------------------------------------------------ the comment sheet
 
 
-def point_class(point: dict, book_classes: dict[str, str], paper_class: str | None = None) -> str:
+def point_class(
+    point: dict, book_classes: dict[str, str], paper_class: str | None = None
+) -> str:
     """A comment-sheet point's class: its rule book's (by the book's recorded facts), a point code read off the paper itself (the
     contract checked by code) by the paper's own class, a point from engineering knowledge (no held book) an AI reading, and
     anything else unknown."""
@@ -370,7 +422,11 @@ def point_class(point: dict, book_classes: dict[str, str], paper_class: str | No
         return CONTRACT
     if str(point.get("topic") or "") == PAPER_ITSELF:
         return paper_class or UNKNOWN
-    if source in (KNOWLEDGE, KNOWLEDGE_NOT_HELD) or "book not held" in source or "not from a held standard" in source:
+    if (
+        source in (KNOWLEDGE, KNOWLEDGE_NOT_HELD)
+        or "book not held" in source
+        or "not from a held standard" in source
+    ):
         return AI
     return UNKNOWN
 
@@ -379,7 +435,9 @@ def label_points(conn, points: list[dict], paper_id: str | None = None) -> None:
     """Each point gets `authority` and `authority_words`, in place; a point whose class is the contractor's proposal or unapproved
     correspondence and whose comment states a requirement gets the plain qualifier after its comment (never worded as a
     requirement). A point whose book is hidden from the viewer has no book id here and is not classed by it."""
-    books = {str(p.get("book_document_id")) for p in points if p.get("book_document_id")}
+    books = {
+        str(p.get("book_document_id")) for p in points if p.get("book_document_id")
+    }
     try:
         book_classes = classes_of(conn, books | ({paper_id} if paper_id else set()))
     except Exception as exc:  # noqa: BLE001 - the class is then not known; the sheet is built as before
@@ -390,7 +448,11 @@ def label_points(conn, points: list[dict], paper_id: str | None = None) -> None:
         cls = point_class(p, book_classes, paper_class)
         p["authority"], p["authority_words"] = cls, words(cls)
         comment = str(p.get("comment") or "")
-        if cls in (CONTRACTOR, CORRESPONDENCE) and _REQUIRES.search(_QUOTED.sub(" ", comment)) and RESTS_ON[cls] not in comment:
+        if (
+            cls in (CONTRACTOR, CORRESPONDENCE)
+            and _REQUIRES.search(_QUOTED.sub(" ", comment))
+            and RESTS_ON[cls] not in comment
+        ):
             p["comment"] = f"{comment.rstrip()} {RESTS_ON[cls]}".strip()
 
 
@@ -402,6 +464,17 @@ def group_words(members: list[dict]) -> tuple[str, str]:
     return UNKNOWN, "; ".join(words(k) for k in kinds)
 
 
+def label_groups(points: list[dict], groups: list[dict]) -> None:
+    """Each comment or confirmation gets the class of the points it is made of (`group_words`), in place."""
+    by_n = {p["n"]: p for p in points}
+    for g in groups:
+        members = [by_n[n] for n in g.get("lines") or [g.get("n")] if n in by_n]
+        if members:
+            g["authority"], g["authority_words"] = group_words(members)
+
+
 def source_cell(source: str | None, authority_words: str | None) -> str:
     """The sheet's Source cell: the recorded source and, after it, what it is."""
-    return " · ".join(x for x in (str(source or "").strip(), str(authority_words or "").strip()) if x)
+    return " · ".join(
+        x for x in (str(source or "").strip(), str(authority_words or "").strip()) if x
+    )

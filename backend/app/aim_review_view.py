@@ -682,21 +682,11 @@ def build(conn, run: dict, scope=None) -> dict:
     points = [
         line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)
     ]
-    # what each point rests on (owner, 2 Dec 2026, corrective action 2): its class beside its source, and a point resting only on the
-    # contractor's own words is never worded as a requirement (`evidence_authority.label_points`)
-    from . import evidence_authority
-
-    evidence_authority.label_points(conn, points, run.get("paper_document_id"))
     # a "not judged" Question stays a point, never a comment; one point's lines make ONE comment; each comment gets its card
     comments, confirmations = signed_groups(conn, run, points)
     by_severity = aim_review_card.add(comments, confirmations, points, aim_review_signoff.card_rules(conn, run["run_id"]))  # fmt: skip
     aim_review_decisions.attach(conn, run["run_id"], comments, confirmations)
     comments, rejected_before = learner_split(conn, run, comments, scope, by_severity)
-    by_n = {p["n"]: p for p in points}
-    for c in [*comments, *confirmations]:  # a comment of several points says each class its points rest on
-        members = [by_n[n] for n in c.get("lines") or [c.get("n")] if n in by_n]
-        if members:
-            c["authority"], c["authority_words"] = evidence_authority.group_words(members)
     by_label = {
         label: sum(1 for p in points if p["label"] == label)
         for label in aim_review.LABELS
