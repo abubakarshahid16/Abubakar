@@ -605,6 +605,16 @@ SUBJECTS = (
     ("part-32.pdf", "SCHEDULE F\nSCOPE OF WORK\nThis part sets out the scope.\nIt applies to the whole works.\n",
      "Payment is due in thirty days.\nRetention is released at handover.\nThe pump spares are listed.\nInvoices in two copies.\n",
      "commercial"),
+    # both reviewers of 5536938a: a line with a commercial AND a technical word decides nothing (the next step reads); "commercial" and
+    # "guarantee" are no commercial subject (a confidentiality banner, a datasheet's guarantee point)
+    ("Fire and Gas Detection HSE Specification.pdf", "SCOPE OF WORK\nThis part sets out the scope.\nIt applies to the whole works.\n",
+     "Detector spacing to the layout drawing.\nWiring to the design basis.\nInspection and test at the works.\n", "technical"),
+    ("Technical and Commercial Specification.pdf", "SCOPE\nRetention is held as agreed.\n", "", "technical"),
+    ("Performance Guarantee Test Procedure for Pumps.pdf", "SCOPE\nInvoices follow the contract.\n", "", "technical"),
+    ("part-33.pdf", "COMMERCIAL IN CONFIDENCE\nNOZZLE LOADS AND WELDING REQUIREMENTS\nLoads are given per nozzle.\n", "",
+     "technical"),
+    ("Schedule 7 - Payment Terms.pdf", "SCHEDULE 7\nThe compressor is paid in three stages.\n", "", "commercial"),
+    ("Insurance requirements for turbine package.pdf", "INSURANCE\nCover for the turbine during transport.\n", "", "commercial"),
 )  # fmt: skip
 
 
@@ -625,3 +635,24 @@ def test_the_subject_is_read_from_the_title_then_the_headings_then_the_body(
         CP.subject(world, doc, "contract", L.library(world, exclude=frozenset({doc})))
         == want
     )
+
+
+def test_a_package_paper_outside_access_is_counted_and_nothing_of_it_is_read(
+    world, blocked, monkeypatch
+):
+    """Review A of #2065: access first. Every package paper the person may not read is counted (whatever its title or record), and
+    none of its titles, records or pages is read."""
+    allowed = ALL - {
+        OTHER
+    }  # OTHER (a Schedule nobody names) and HIDDEN are outside access
+    read: list[str] = []
+    for name in ("_titles", "_parts_of"):
+        real = getattr(CP, name)
+        monkeypatch.setattr(
+            CP, name, lambda conn, d, *a, _r=real: (read.append(d), _r(conn, d, *a))[1]
+        )
+    pack = CP.propose(world, HSE, HSE_PAGES, allowed)
+    assert pack.hidden == 2
+    assert (
+        not ({OTHER, HIDDEN} & set(read)) and read
+    )  # the readable ones were read, the others never

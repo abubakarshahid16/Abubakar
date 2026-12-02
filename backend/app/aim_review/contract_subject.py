@@ -3,8 +3,8 @@
 
 Decided by the paper's own TITLE first, then its HEADING lines, then its body; by code, no model:
   1. the titles (the recorded title, the split title of a merged file's part, the file name): a commercial word (payment, price,
-     liquidated damages, disputes, insurance, taxes, HSE, general terms or conditions, bonds, guarantees, termination...) makes it
-     COMMERCIAL whatever equipment word follows; else a technical word (specification, datasheet, welding, NDE, hydrotest, fabrication,
+     liquidated damages, disputes, insurance, taxes, HSE, general terms or conditions, bonds, termination...) makes it COMMERCIAL
+     whatever equipment word follows, unless the same line holds a technical word too (then that line decides nothing); a technical word (specification, datasheet, welding, NDE, hydrotest, fabrication,
      design, drawing, P&ID, inspection and test...) or an equipment type of the app's vocabulary makes it TECHNICAL;
   2. the same reading of the first heading lines of page 1, when the titles decide nothing;
   3. only when neither decides: a cited held book of the equipment-design role is TECHNICAL; the body's lines are counted (lines with a
@@ -27,7 +27,7 @@ BODY_PAGES = 20  # the body is counted on its first pages only
 _COMMERCIAL = re.compile(
     r"\b(?:payments?|prices?|pricing|liquidated damages|delay damages|disputes?|arbitration|insurances?|tax(?:es|ation)?|hse"
     r"|health (?:and )?safety|safety and environment|general (?:terms|conditions)|conditions of (?:the )?contract"
-    r"|form of (?:the )?agreement|bonds?|guarantees?|termination|invoic(?:e|es|ing)|retention|penalt(?:y|ies)|commercial)\b"
+    r"|form of (?:the )?agreement|bonds?|termination|invoic(?:e|es|ing)|retention|penalt(?:y|ies))\b"
 )
 _TECHNICAL = re.compile(
     r"\b(?:technical|specifications?|datasheets?|data sheets?|welding|welds?|nde|ndt|non destructive|hydro ?tests?|hydrostatic"
@@ -49,14 +49,21 @@ def _equipment(line: str) -> bool:
     return any(L.type_id_of(n) for n in subject_scope.vocabulary().equipment_in(line))
 
 
-def read_lines(lines: list[str]) -> str | None:
-    """COMMERCIAL when any line holds a commercial word; else TECHNICAL when any holds a technical word or an equipment type; else None."""
-    lines = [norm(x) for x in lines if str(x or "").strip()]
-    if any(_COMMERCIAL.search(x) for x in lines):
+def line_reads(line: str) -> str | None:
+    """One normalised line: COMMERCIAL (a commercial word, no technical word), TECHNICAL (a technical word or an equipment type, no
+    commercial word), or None (neither, or a commercial AND a technical word: "HSE specification" decides nothing)."""
+    comm, tech = bool(_COMMERCIAL.search(line)), bool(_TECHNICAL.search(line))
+    if comm and tech:
+        return None
+    if comm:
         return COMMERCIAL
-    if any(_TECHNICAL.search(x) or _equipment(x) for x in lines):
-        return TECHNICAL
-    return None
+    return TECHNICAL if tech or _equipment(line) else None
+
+
+def read_lines(lines: list[str]) -> str | None:
+    """COMMERCIAL or TECHNICAL when the lines that decide all say so; None when none decides or they disagree (the next step reads)."""
+    said = {line_reads(norm(x)) for x in lines if str(x or "").strip()} - {None}
+    return said.pop() if len(said) == 1 else None
 
 
 def headings(conn, paper_id: str) -> list[str]:
@@ -80,10 +87,9 @@ def body_counts(conn, paper_id: str) -> tuple[int, int]:
             n = norm(line)
             if not n:
                 continue
-            if _COMMERCIAL.search(n):
-                comm += 1
-            elif _TECHNICAL.search(n) or _equipment(n):
-                tech += 1
+            said = line_reads(n)
+            comm += said == COMMERCIAL
+            tech += said == TECHNICAL
     return tech, comm
 
 

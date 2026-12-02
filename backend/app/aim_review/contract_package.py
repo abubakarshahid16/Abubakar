@@ -310,13 +310,18 @@ class Package:
 
 def propose(conn, paper_id: str, pages: dict[int, str], allowed) -> Package:
     """The package papers proposed as context for a contract paper, in order: general terms, the parts it names, the clarifications
-    issued; with the counts of those the person may not read, those blocked and those past the cap. Nothing with the switch off."""
+    issued; with the counts of the package papers the person may not read (every one, whatever it is), of those blocked and of those
+    past the cap. Nothing with the switch off."""
     if not on():
         return Package([])
-    ids = _package_ids(conn, str(paper_id))
+    # access FIRST (review A of #2065): a package paper outside it is counted, and nothing of it is read (no title, no record, no page)
+    every = _package_ids(conn, str(paper_id))
+    allowed = {str(a) for a in allowed or ()}
+    ids = [d for d in every if d in allowed]
+    hidden = len(every) - len(ids)
     blocked = _blocked(conn, ids)
     if blocked is None:
-        return Package([], block_unreadable=bool(ids))
+        return Package([], hidden=hidden, block_unreadable=bool(ids))
     titles = {d: _titles(conn, d) for d in ids}
     clar = {d: name for d in ids if (name := _clarification(conn, d, titles[d]))}
     general = [d for d in ids if d not in clar and _general_terms(titles[d])]
@@ -333,14 +338,12 @@ def propose(conn, paper_id: str, pages: dict[int, str], allowed) -> Package:
     found += [Proposal(d, WHY_CLARIFICATIONS, n) for d, n in clar.items()]
     seen: set[str] = set()
     found = [p for p in found if not (p.doc_id in seen or seen.add(p.doc_id))]
-    allowed = {str(a) for a in allowed or ()}
-    readable = [p for p in found if p.doc_id in allowed]
-    usable = [p for p in readable if p.doc_id not in blocked]
+    usable = [p for p in found if p.doc_id not in blocked]
     return Package(
         usable[:MAX_PACKAGE],
-        hidden=len(found) - len(readable),
+        hidden=hidden,
         cut=max(0, len(usable) - MAX_PACKAGE),
-        blocked=len(readable) - len(usable),
+        blocked=len(found) - len(usable),
     )
 
 
