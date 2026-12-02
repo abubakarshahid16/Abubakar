@@ -1,0 +1,257 @@
+"""Owner's item 8 (2 Dec 2026): count questions in Chat are answered from the app's own records, by code, before any model, on both
+engines (`chat_counts`). Invented documents, queries and reviews only; no model, no network.
+
+  K1 each kind and the total: documents (the Documents page's own count), standards (company + unroled public), contracts (role or
+     recorded kind), specifications, submittals, recorded kinds with their boundary, TQ / CFC / total queries, reviews and signed;
+  K2 technical-query attachments nobody filed are kept apart and said apart, never counted as documents (the owner's "628 + 55");
+  K3 a document the person may not read is never counted and never named;
+  K4 both engines give the same answer from the records, and Claude is never asked (it never says it cannot count);
+  K5 no text leaves: the answer is counts only, no document name and no page text; the reader is told how it was counted;
+  K6 a content question ("how many standards cover hydrotesting") is not a count: it goes to the documents.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import access, chat_counts, db, technical_queries
+from app.config import settings
+from app.main import app
+
+NOW = "2026-12-02T00:00:00Z"
+
+
+@pytest.fixture(autouse=True)
+def storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "db_path", tmp_path / "counts.sqlite")
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_DISABLED)
+    db.reset_connection()
+    db.init_db()
+    yield
+    app.dependency_overrides.clear()
+    db.reset_connection()
+
+
+def doc(
+    doc_id: str,
+    *,
+    role: str | None = None,
+    kind: str | None = None,
+    number: str | None = None,
+    status: str = "ready",
+) -> None:
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at) "
+                     "VALUES (?,?,?,1,?,?,1,?)", (doc_id, f"INV-{doc_id}.pdf", f"sha-{doc_id}", f"{doc_id}.pdf", status, NOW))  # fmt: skip
+        conn.execute("INSERT INTO pages (document_id,page_no,text,char_count,batch_no) VALUES (?,1,?,?,0)",
+                     (doc_id, f"secret page words of {doc_id}", 20))  # fmt: skip
+        if role or number:
+            conn.execute("INSERT INTO document_classification (document_id,document_role,document_number,suggested_by) "
+                         "VALUES (?,?,?,'rules')", (doc_id, role, number))  # fmt: skip
+        if kind:
+            conn.execute(
+                "INSERT INTO document_kinds (document_id,kind,state,routed_at) VALUES (?,?,'suggested',?)",
+                (doc_id, kind, NOW),
+            )
+
+
+@pytest.fixture
+def library(monkeypatch):
+    doc("ctr1", role="CONTRACT_DOCUMENT")
+    doc("ctr2", kind="contract")  # no role: recorded as a contract
+    doc("std1", role="COMPANY_STANDARD", number="INV-STD-100")
+    doc("pub1", number="ISO 99999")  # an unroled public standard
+    doc("spec1", role="SPECIFICATION")
+    doc("sub1", role="CONTRACTOR_SUBMITTAL", kind="datasheet")
+    doc("proc1", kind="procedure", status="processing")
+    doc(
+        "hidden", role="COMPANY_STANDARD", number="INV-STD-999"
+    )  # outside the person's grants
+    doc("att1")  # a technical-query attachment nobody filed
+    doc("att2")
+    # technical queries: two TQs, one CFC; one of the TQs is someone else's
+    monkeypatch.setattr(settings, "technical_queries_enabled", True)
+    technical_queries.ensure_schema()
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES "
+            "('u1','u1@invented.test','u1','x',?), ('u2','u2@invented.test','u2','x',?)",
+            (NOW, NOW),
+        )
+        for qid, owner, ref in (
+            ("q1", "u1", "TQ"),
+            ("q2", "u1", "CFC"),
+            ("q3", "u2", "TQ"),
+        ):
+            conn.execute("INSERT INTO technical_queries (id, owner_user_id, subject, status, received_at, created_at, updated_at, ref_type) "
+                         "VALUES (?,?,?,'received',?,?,?,?)", (qid, owner, f"invented subject {qid}", NOW, NOW, NOW, ref))  # fmt: skip
+    # general reviews: two of a readable paper (one signed), one of the hidden paper
+    from app import aim_review_face, aim_review_store
+
+    aim_review_store.ensure_schema()
+    with db.connect() as conn:
+        for run, paper, status in (
+            ("r1", "sub1", "done"),
+            ("r2", "sub1", "running"),
+            ("r3", "hidden", "done"),
+        ):
+            conn.execute(f"INSERT INTO {aim_review_store.RUNS} (run_id, paper_document_id, status, created_at) VALUES (?,?,?,?)",
+                         (run, paper, status, NOW))  # fmt: skip
+    monkeypatch.setattr(
+        aim_review_face,
+        "signoff_state",
+        lambda conn, run_id: "signed" if run_id in ("r1", "r3") else "not_signed",
+    )
+    return frozenset({"ctr1", "ctr2", "std1", "pub1", "spec1", "sub1", "proc1"})
+
+
+def count(question: str, allowed, **kw) -> str:
+    out = chat_counts.answer(question, allowed_document_ids=allowed, **kw)
+    assert out is not None, question
+    return out["answer"]
+
+
+# ------------------------------------------------------------------ K1, K3
+
+
+def test_k1_k3_each_kind_and_the_total_and_nothing_outside_the_grants(library):
+    allowed = library
+    assert count("how many documents do we have in total?", allowed).startswith(
+        "7 documents you may open (the same count as the Documents page); 1 of them is still being read or could not be read."
+    )
+    assert count("total documents", allowed).startswith("7 documents you may open")
+    assert count("how many standards", allowed) == (
+        "2 standards you may open: 1 company standard and 1 public standard held with no role recorded."
+    )
+    assert count("how many contracts are there?", allowed).startswith(
+        "2 contract documents you may open"
+    )
+    assert count("number of specifications", allowed).startswith(
+        "1 specification you may open"
+    )
+    assert count("how many contractor submittals", allowed).startswith(
+        "1 contractor submittal you may open"
+    )
+    procedures = count("how many procedures", allowed)
+    assert procedures.startswith("1 document you may open is recorded as procedures.")
+    assert (
+        "4 documents you may open have no recorded kind yet" in procedures
+    )  # the count's boundary (rule 4)
+    assert count("how many datasheets", allowed).startswith(
+        "1 document you may open is recorded as datasheets."
+    )
+    assert count("how many TQs and CFCs", allowed, user_id="u1") == (
+        "1 TQ you may see (your own or assigned to you; an administrator sees all), of 2 technical queries.\n"
+        "1 CFC you may see (your own or assigned to you; an administrator sees all), of 2 technical queries."
+    )
+    assert count("how many technical queries", allowed, user_id="u1").startswith(
+        "2 technical queries you may see"
+    )
+    assert count("how many queries", allowed, is_admin=True).startswith(
+        "3 technical queries you may see"
+    )  # an administrator
+    assert count("how many reviews", allowed) == (
+        "2 reviews of the papers you may open: 1 finished, 1 of them signed; 1 not finished (running, stopped or failed)."
+    )
+    assert count("how many reviews are signed?", allowed).startswith(
+        "1 signed review of the papers you may open"
+    )
+    # the hidden standard, its review and its name: never counted, never named
+    everything = " ".join(
+        count(q, allowed, is_admin=True)
+        for q in ("how many documents", "how many standards", "how many reviews")
+    )
+    assert "hidden" not in everything and "INV-STD-999" not in everything
+
+
+# ------------------------------------------------------------------ K2
+
+
+def test_k2_query_attachments_are_kept_apart_and_the_total_is_the_documents_pages_own(
+    library,
+):
+    """The Documents page counts `X-Total-Count` over the person's scope (`api.documents.list_documents`); attachments nobody filed
+    are outside it (`access`). The chat's total is the same number, and the attachments are said apart."""
+    with db.connect() as conn:
+        conn.execute("INSERT INTO query_messages (id, query_id, provider, provider_message_id, from_address, to_addresses, "
+                     "cc_addresses, subject, body, received_at, created_at) "
+                     "VALUES ('m1','q1','gmail','pm1','someone@invented.test','[]','[]','s','b',?,?)", (NOW, NOW))  # fmt: skip
+        for n, d in enumerate(("att1", "att2")):
+            conn.execute("INSERT INTO query_attachments (id, message_id, filename, media_type, size_bytes, document_id, created_at) "
+                         "VALUES (?,'m1',?,'application/pdf',1,?,?)", (f"a{n}", f"{d}.pdf", d, NOW))  # fmt: skip
+    scope = access.unrestricted_scope()
+    assert scope.query_attachment_ids == frozenset({"att1", "att2"})
+    page = TestClient(app).get("/api/documents?limit=1")
+    total = int(page.headers["X-Total-Count"])
+    said = count(
+        "how many documents",
+        scope.allowed_document_ids,
+        query_attachment_ids=scope.query_attachment_ids,
+    )
+    assert said.startswith(
+        f"{total} documents you may open (the same count as the Documents page)"
+    )
+    assert (
+        total == 8
+    )  # the seven readable ones and the hidden one (no grants narrow this scope), never the two attachments
+    assert (
+        "2 technical-query attachments you may see are kept apart and not counted (not filed into the library)."
+        in said
+    )
+
+
+# ------------------------------------------------------------------ K4, K5
+
+
+@pytest.mark.parametrize("model", ["local", "claude"])
+def test_k4_k5_both_engines_answer_from_the_records_and_nothing_is_sent(
+    library, model, monkeypatch
+):
+    from app import chat_claude_first, chat_model
+
+    asked_a_model = []
+    monkeypatch.setattr(
+        chat_claude_first,
+        "answer",
+        lambda *a, **k: asked_a_model.append("claude-first"),
+    )
+    monkeypatch.setattr(
+        chat_model, "generate", lambda *a, **k: asked_a_model.append("generate")
+    )
+    app.dependency_overrides[access.current_scope] = lambda: access.AccessScope(user_id=None, allowed_document_ids=library,
+                                                                                unrestricted=True)  # fmt: skip
+    client = TestClient(app)
+    conversation = client.post("/api/conversations", json={}).json()["id"]
+    body = client.post(
+        f"/api/conversations/{conversation}/ask",
+        json={"question": "total documents", "model": model},
+    ).json()
+    assert asked_a_model == []  # answered before any model, on both engines
+    assert body["answer_type"] == "metadata" and body["answer"].startswith(
+        "7 documents you may open"
+    )
+    assert body["reason"] == chat_counts.REASON
+    assert "cannot" not in body["answer"].lower() and not body.get("passages")
+    text = json.dumps(body)
+    assert (
+        "secret page words" not in text and "INV-" not in text
+    )  # counts only: no page text, no document name
+
+
+# ------------------------------------------------------------------ K6
+
+
+@pytest.mark.parametrize("question", [
+    "how many standards cover hydrotesting",  # content: for the documents
+    "how many bolts does the flange need",  # no record named
+    "what is the total pressure",
+    "how many queries are waiting for evidence",  # the records' own answer (chat_records)
+    "which standards are loaded?",  # a list: the library's list answer
+])  # fmt: skip
+def test_k6_a_question_that_is_not_a_pure_count_is_not_answered_here(question):
+    assert chat_counts.asked(question) is None
