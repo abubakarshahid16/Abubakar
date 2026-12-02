@@ -37,7 +37,7 @@ from . import answer as answer_mod
 from . import analysis as analysis_mod
 from . import chat_answers
 from . import chat_db_tools, chat_records
-from . import chat_agentic, chat_comparison, chat_documents_compare
+from . import chat_agentic, chat_comparison, chat_counts, chat_documents_compare
 from . import family_search
 from . import chat_model
 from . import chat_presentation
@@ -763,6 +763,7 @@ def ask(
     progress_id: str | None = None,
     model: str | None = None,
     include_unowned_records: bool = False,
+    query_attachment_ids: frozenset[str] = frozenset(),
     document_ids: frozenset[str] | None = None,
     web: bool = False,
 ) -> dict:
@@ -920,8 +921,22 @@ def ask(
     # capability it does not have. NOT when scoped to one document
     # (`corpus.classify`'s own rule: a document's own standards are content
     # for retrieval, not a library count) or mid Tier-2 upgrade.
-    collection_result = None
-    if explain_of is None and intent_mod.is_collection_summary(
+    # OWNER'S ITEM 8 (2 Dec 2026): a pure count question ("how many standards", "total documents", "how many CFCs") is answered
+    # by code from the app's own records, BEFORE any model, on both engines; counts only, never a name or a word of a document.
+    collection_result = (
+        chat_counts.answer(
+            original,
+            allowed_document_ids=allowed_document_ids,
+            query_attachment_ids=query_attachment_ids,
+            user_id=conversation.get("owner_user_id"),
+            is_admin=include_unowned_records,
+        )
+        if explain_of is None and not document_ids and document_id is None
+        else None
+    )
+    if collection_result is not None:
+        route_kind = intent_mod.GENERAL
+    elif explain_of is None and intent_mod.is_collection_summary(
             original, selected_document_count=len(document_ids or ())):
         # Pass the reader's actual selection to the collection gate. Passing
         # only the permission intersection would silently drop a revoked

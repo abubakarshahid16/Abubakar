@@ -419,10 +419,10 @@ def test_the_route_returns_the_database_answer_and_keeps_it_on_replay():
     conversation = client.post("/api/conversations", json={}).json()["id"]
 
     body = client.post(f"/api/conversations/{conversation}/ask",
-                       json={"question": "how many standards are loaded?"}).json()
+                       json={"question": "which standards are loaded?"}).json()  # a list question; counts: chat_counts
 
     assert body["answer_type"] == "metadata"
-    assert body["answer"] == "2 company standards are loaded and readable by you."
+    assert body["answer"].startswith("2 company standards are loaded and readable by you.")
     assert body["corpus"]["loaded"] == 2
 
     replay = client.get(f"/api/conversations/{conversation}").json()
@@ -520,7 +520,9 @@ def test_inventory_statement_respects_the_callers_permissions():
 def _ask_inventory(client, conversation_id: str, model: str | None) -> dict:
     return client.post(
         f"/api/conversations/{conversation_id}/ask",
-        json={"question": "how many standards do we have and contractor submittals",
+        # the LIST form: a pure count ("how many ...") is answered by `chat_counts` since the owner's item 8 (2 Dec 2026), with
+        # its own tests (`test_chat_counts.py`); this path still answers the list on both engines
+        json={"question": "what standards do you have and contractor submittals",
              "model": model},
     ).json()
 
