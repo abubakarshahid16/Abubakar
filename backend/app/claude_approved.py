@@ -560,10 +560,19 @@ def _consented(ids) -> frozenset[str]:
     from .db import connect
 
     try:
+        conn = connect()
+        got = review_shown.consent_of(conn, run)
+        if (
+            got
+            and got.get("engine") == "automatic"
+            and not claude_app_lane.in_app_request()
+        ):
+            # an Automatic start's consent is the connected Claude app's only (owner, #1584, 1 Dec 2026): never the Claude API's
+            return chosen
         caller = _CALLER.get()
         if caller is _NO_CALLER:
-            return chosen | review_shown.consented_ids(connect(), run, ids)
-        return chosen | review_shown.consented_ids(connect(), run, ids, caller)
+            return chosen | review_shown.consented_ids(conn, run, ids)
+        return chosen | review_shown.consented_ids(conn, run, ids, caller)
     except sqlite3.Error:
         return chosen
 

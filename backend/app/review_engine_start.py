@@ -99,11 +99,14 @@ def start(
     # and each listed document's kind, role and file hash (ids only, no title, no text). Automatic and Local only record none.
     consent = (
         review_shown.consent_documents(conn, plan, shown)
-        if shown is not None and plan["choice"] == review_engine.CLAUDE
+        if shown is not None
+        and (plan["choice"] == review_engine.CLAUDE or _automatic_on_the_app(plan))
         else None
     )
 
-    writer = _writer(stored_plan, requested_by, then_ai, bar, shown, consent)
+    writer = _writer(
+        stored_plan, requested_by, then_ai, bar, shown, consent, plan["choice"]
+    )
     # Order 14: with the general review on, the ONE Review button runs it; the rule check and the old AI review queue nothing.
     if general:
         run_id, _job = aim_review_jobs.enqueue(
@@ -122,7 +125,36 @@ def start(
     return run_id, plan
 
 
-def _writer(stored_plan: dict, requested_by, then_ai: bool, bar: bool, shown, consent):
+def _automatic_on_the_app(plan: dict) -> bool:
+    """Automatic whose AI review the connected Claude app answers, with the owner's MCP consent on: the same consent record as
+    the explicit choice of Claude (`review_engine_general.consent_by_automatic`)."""
+    from .config import settings
+    from .review_engine_general import GENERAL_ON_CLAUDE_MCP
+
+    ai = next(
+        (
+            p
+            for p in plan.get("parts") or []
+            if p.get("name") == review_engine.AI_REVIEW
+        ),
+        {},
+    )
+    return (
+        plan.get("choice") == review_engine.AUTOMATIC
+        and ai.get("why") == GENERAL_ON_CLAUDE_MCP
+        and bool(settings.automatic_mcp_consent_enabled)
+    )
+
+
+def _writer(
+    stored_plan: dict,
+    requested_by,
+    then_ai: bool,
+    bar: bool,
+    shown,
+    consent,
+    engine: str = "claude",
+):
     """What the start writes in the SAME transaction as the job: a worker that claims the job finds its choice (and so its bar),
     the list shown and the consent already there."""
 
@@ -140,7 +172,12 @@ def _writer(stored_plan: dict, requested_by, then_ai: bool, bar: bool, shown, co
             review_shown.record_in(txn_conn, new_run_id, shown, job_queue.now_iso())
         if consent is not None:
             review_shown.record_consent_in(
-                txn_conn, new_run_id, requested_by, consent, job_queue.now_iso()
+                txn_conn,
+                new_run_id,
+                requested_by,
+                consent,
+                job_queue.now_iso(),
+                engine=engine,
             )
 
     return choice_with_the_job
@@ -246,6 +283,8 @@ def _enqueue_ai(conn, got: dict, job) -> str | None:
                 job["created_by"],
                 list(consent["documents"].values()),
                 job_queue.now_iso(),
+                engine=consent.get("engine")
+                or "claude",  # the same choice the person made at the start
             )
         review_engine.record_in(
             txn_conn,

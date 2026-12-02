@@ -291,7 +291,12 @@ def ensure_consent_schema(conn) -> None:
 
 
 def record_consent_in(
-    conn, run_id: str, user_id: str | None, documents: list[dict], now: str
+    conn,
+    run_id: str,
+    user_id: str | None,
+    documents: list[dict],
+    now: str,
+    engine: str = "claude",
 ) -> None:
     """Write, WITHOUT committing (the start's own transaction), that this user started this run with the explicit choice of Claude
     and which documents the screen listed: each one's id, kind, role and file hash. Ids, kinds, roles and hashes only: never a
@@ -300,7 +305,7 @@ def record_consent_in(
     rows = [{k: d.get(k) for k in ("id", "kind", "role", "sha256")} for d in documents]
     conn.execute(
         f"INSERT OR REPLACE INTO {CONSENT_TABLE} (run_id, user_id, engine, documents_json, consented_at) VALUES (?,?,?,?,?)",
-        (run_id, user_id, "claude", json.dumps(rows, sort_keys=True), now),
+        (run_id, user_id, engine, json.dumps(rows, sort_keys=True), now),
     )
 
 
@@ -328,6 +333,7 @@ def consent_of(conn, run_id: str | None) -> dict | None:
         return None
     return {
         "user_id": row["user_id"],
+        "engine": row["engine"],
         "at": row["consented_at"],
         "documents": {str(d.get("id")): d for d in docs if isinstance(d, dict)},
     }

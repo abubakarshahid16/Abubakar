@@ -703,6 +703,12 @@ class SettingsExt(BaseModel):
     #: (`claude_approved.refusal`: the block list, the listed documents, contracts) and the same code checks apply. OFF by
     #: default: this is the way-back switch of this one lane. Env: AIM_MCP_HOST_ENABLED.
     aim_mcp_host_enabled: bool = False
+    #: AUTOMATIC ON THE CONNECTED CLAUDE APP CARRIES THE CONSENT (owner, #1584, 1 Dec 2026 21:43 and 21:45 PKT, repeated 2 Dec 2026):
+    #: through MCP every library document the person may open may go, contracts and unscored kinds included, so Automatic on
+    #: that lane no longer refuses them and records the same consent as the explicit choice of Claude. The block list and the
+    #: person's access still decide; the Claude API keeps every older limit. ON from that decision; the way-back switch.
+    #: Env: AUTOMATIC_MCP_CONSENT_ENABLED.
+    automatic_mcp_consent_enabled: bool = True
     #: Seconds a review step waits for the connected Claude app to answer before the run stops with "host_timeout".
     #: Env: AIM_MCP_HOST_TIMEOUT_SECONDS.
     aim_mcp_host_timeout_seconds: int = 1200

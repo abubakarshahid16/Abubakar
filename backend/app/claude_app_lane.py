@@ -38,6 +38,11 @@ def app_request():
         _APP_REQUEST.reset(token)
 
 
+def in_app_request() -> bool:
+    """True inside a request to the connected Claude app (`app_request`), never on the Claude API."""
+    return bool(_APP_REQUEST.get())
+
+
 def own() -> frozenset[str]:
     """This query's own attachments, for a request going to the connected Claude app only (else none)."""
     return _ATTACHMENTS.get() if _APP_REQUEST.get() else frozenset()
