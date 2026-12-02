@@ -326,9 +326,9 @@ def test_quoted_labels_are_not_doubled(lib):
 
 
 def test_the_old_attachment_is_carried_but_never_put_under_a_page_only_schedule(lib):
-    _one(lib, "k1", "Schedule G - Attachment VI.pdf", "SCHEDULE G\nPump Data Sheets\nbody")
-    assert N.propose(lib, ["k1"])[0]["proposed"] == "Schedule G, Attachment VI - Pump Data Sheets"
-    _one(lib, "k2", "Attachment VI.pdf", "SCHEDULE G\nPump Data Sheets\nbody")
+    _one(lib, "k1", "Schedule N - Attachment III.pdf", "SCHEDULE N\nPump Data Sheets\nbody")
+    assert N.propose(lib, ["k1"])[0]["proposed"] == "Schedule N, Attachment III - Pump Data Sheets"
+    _one(lib, "k2", "Attachment III.pdf", "SCHEDULE N\nPump Data Sheets\nbody")
     row = N.propose(lib, ["k2"])[0]
     assert row["status"].startswith("kept") and "only the page prints" in row["reason"]
 
