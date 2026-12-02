@@ -114,6 +114,16 @@ def _title(text: str, running: frozenset[str] = frozenset()) -> str | None:
 def from_page(text: str | None, running: frozenset[str] = frozenset()) -> str | None:
     """The name a page gives itself, or None when it gives none. `running`: the merged file's running headers."""
     text = text or ""
+    from . import (
+        contract_part_names,  # a printed schedule or attachment label names the part first
+    )
+
+    found = contract_part_names.find([text], running)
+    if found and (found.schedule or found.attachment):
+        name = _safe(found.name)  # the comma of a library display name is not kept: an upload's file name cannot hold it
+        if len(name) > MAX_CHARS - 4:
+            name = name[: MAX_CHARS - 4].rsplit(" ", 1)[0].strip(" .-")
+        return f"{name}.pdf" if name else None
     numbers = classification._document_number_hits(1, text)
     revisions = classification._revision_hits(1, text)
     title = _title(text, running)
