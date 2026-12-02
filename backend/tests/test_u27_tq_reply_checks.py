@@ -384,3 +384,13 @@ def test_bold_inside_a_sourced_sentence_never_splits_it_and_a_cost_heading_goes_
                    "**Cost and schedule** No additional cost or delay is accepted."):
         reply, moved = R.split_unsourced_cost(headed)
         assert reply == "" and moved  # the whole line goes, as before: no unsourced position left behind, no bare heading
+
+
+def test_a_held_draft_logs_only_the_shape_of_its_last_line():
+    """2 Dec 2026: a draft held as cut off is logged by the SHAPE of its last line only (no text), so a misfiring check can be
+    found again (invented text)."""
+    from app import technical_query_reply_checks as R
+
+    shape = R.line_shape("Reply.\nSee the Pump Seal plan 4b in [S2], item c")
+    assert shape == "Xxx xxx Xxxx Xxxx xxxx 9x xx [X9], xxxx x"
+    assert not any(w in shape for w in ("Pump", "Seal", "plan", "item"))
