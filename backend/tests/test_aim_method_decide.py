@@ -2050,3 +2050,19 @@ def test_two_checklist_sentences_that_disagree_give_no_orientation():
         )
         is None
     )
+
+
+def test_no_disagreement_note_when_the_ai_did_not_say_not_met():
+    j = {"label": "Met", "quote": "Internal maximum design temperature : 95 degC", "page": 1, "comment": "the model's words",
+         "numbers": {"paper_value": "95", "paper_unit": "degC", "operator": ">=", "rule_value": "60", "rule_unit": "degC",
+                     "limit_quote": "Maximum operating temperature : 60 degC", "limit_page": 2}}  # fmt: skip
+    item = _item(
+        kind="consistency",
+        rule_quote=OTHER_LIMIT,
+        what_to_check="Design temperature is not below the maximum operating temperature.",
+    )
+    d = S._decide(item, j, Paper("doc_temp", TEMP_PAGES), BOOKS, "")
+    assert (
+        d["code"].endswith("; paper_compare_passed")
+        and S.AI_SAID_NOT_MET not in d["code"]
+    )
