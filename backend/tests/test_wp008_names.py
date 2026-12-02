@@ -131,3 +131,70 @@ def test_a_scanned_first_page_is_named_from_its_recognised_text_when_the_split_i
     merged_split.accept_offer(parent)
     IngestionWorker().process(parent)
     assert _parts(parent)[1]["title"] == "Painting Procedure For Tanks.pdf"
+
+
+def test_a_running_header_stamps_and_table_lines_are_never_a_title():
+    """Owner, 2 Dec 2026 (71 parts named): a project's name printed atop many documents, an issue stamp, a contents line,
+    an amount and a numbered row named parts wrongly; the part's own title is taken instead."""
+    firsts = [
+        f"Northwind Plant Upgrade\nContract No. ZX-0042\nSCHEDULE {s} - General Conditions" for s in "ABCD"
+    ] + ["Northwind Plant Upgrade\nLump Sum Contract Price", "Something Else Entirely"]
+    running = merged_names.running_lines(firsts)
+    assert "northwind plant upgrade" in running and "something else entirely" not in running
+    # the shared line is kept beside the part's own line: nothing a person reads in it is lost
+    assert merged_names.from_page(firsts[0], running) == "Northwind Plant Upgrade - SCHEDULE A - General Conditions.pdf"
+    assert merged_names.from_page(firsts[4], running) == "Northwind Plant Upgrade - Lump Sum Contract Price.pdf"
+    assert merged_names.from_page("Northwind Plant Upgrade", running) == "Northwind Plant Upgrade.pdf"  # nothing else: kept
+    assert merged_names.from_page("Issued For Construction\nTable Of Contents\nPiping Material Specification") == (
+        "Piping Material Specification.pdf"
+    )
+    assert merged_names.from_page("Scope Of Work ..........\nRate Per Hour 12.50\n1.1 Lead Engineer\n2. Scope\n1    Site Crew") is None
+    assert merged_names.from_page("a\nb\nc\nd\ne\nf\nLight Vehicle Hire") is None  # far down a table page: a cell
+    for title in ("3 Phase Separator", "4 Stage Compressor", "Index Of Drawings"):
+        assert merged_names.from_page(title) == f"{title}.pdf"  # review A of #2059: a title opening with a number stays
+    assert merged_names.from_page("Index\nPiping Class Index Book") == "Piping Class Index Book.pdf"
+
+
+def test_accepting_an_offer_names_every_part_again_with_the_running_headers_known(home):
+    pages = [["Northwind Plant Upgrade", f"Section {n} Requirements Book"] for n in ("One", "Two", "Three", "Four", "Five")]
+    parent = _upload(_bundle(pages), "bundle.pdf")
+    IngestionWorker().process(parent)
+    with db.connect() as conn:  # an offer made before running headers were known
+        conn.execute("UPDATE merged_pdf_parts SET title = 'Northwind Plant Upgrade.pdf' WHERE parent_id = ?", (parent,))
+    merged_split.accept_offer(parent)
+    IngestionWorker().process(parent)
+    assert [p["title"] for p in _parts(parent)] == [
+        f"Northwind Plant Upgrade - Section {n} Requirements Book.pdf" for n in ("One", "Two", "Three", "Four", "Five")
+    ]
+
+
+def test_a_shared_kind_of_document_keeps_its_name():
+    """Review A of #2059: four inspection and test plans share their first line; it stays in each name."""
+    firsts = [f"Inspection And Test Plan\nFor {k}" for k in ("Pumps", "Valves", "Vessels", "Tanks")]
+    running = merged_names.running_lines(firsts)
+    assert [merged_names.from_page(t, running) for t in firsts] == [
+        f"Inspection And Test Plan - For {k}.pdf" for k in ("Pumps", "Valves", "Vessels", "Tanks")
+    ]
+
+
+def test_unique_never_repeats_a_name_and_never_takes_a_name_that_is_not_to_change():
+    assert merged_names.unique(["A - 2.pdf", "A.pdf", "A.pdf"]) == ["A - 2.pdf", "A.pdf", "A - 3.pdf"]
+    assert merged_names.unique(["Pump Datasheet.pdf"], taken=["Pump Datasheet.pdf"]) == ["Pump Datasheet - 2.pdf"]
+
+
+def test_a_bookmark_name_and_a_made_part_never_change_when_another_part_is_named_again(home):
+    """Review A of #2059: a gap part named again to a bookmark's name took the name and pushed a suffix onto the bookmark."""
+    pages = [["Pump Datasheet"], ["Inspection And Test Plan"], ["Method Statement"]]
+    parent = _upload(_bundle(pages), "bundle.pdf")
+    IngestionWorker().process(parent)
+    with db.connect() as conn:  # part 1: a gap part still unnamed; part 2: named by a file-name bookmark; part 3: already made
+        conn.execute("UPDATE merged_pdf_parts SET title = 'Part 1 - merged pages 1-2.pdf', method = 'gap' WHERE parent_id = ? AND part_no = 1",
+                     (parent,))  # fmt: skip
+        conn.execute("UPDATE merged_pdf_parts SET title = 'Pump Datasheet.pdf', method = 'outline' WHERE parent_id = ? AND part_no = 2",
+                     (parent,))  # fmt: skip
+        conn.execute("UPDATE merged_pdf_parts SET title = 'Pump Datasheet - 2.pdf', state = 'duplicate' WHERE parent_id = ? AND part_no = 3",
+                     (parent,))  # fmt: skip
+        merged_split._rename_from_read_pages(conn, parent)
+    titles = [p["title"] for p in _parts(parent)]
+    assert titles[1:] == ["Pump Datasheet.pdf", "Pump Datasheet - 2.pdf"]  # unchanged
+    assert titles[0] == "Pump Datasheet - 3.pdf"  # the part named again takes the free suffix

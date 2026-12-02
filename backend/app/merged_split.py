@@ -195,13 +195,14 @@ def part_names(parts, heads: list[str]) -> list[str]:
     """Each part's name: its bookmark when that is a file name, else what its own first page says it is
     (`merged_names.from_page`), else "Part N, merged pages X-Y". Never the same name twice."""
     names = []
-    for number, part in enumerate(parts, start=1):
+    firsts = [heads[p.first_page - 1] if p.first_page - 1 < len(heads) else "" for p in parts]
+    running = merged_names.running_lines(firsts)
+    for number, (part, head) in enumerate(zip(parts, firsts, strict=True), start=1):
         if part.title and merged_detect.FILE_NAME.search(part.title):
             names.append(part.title)
             continue
-        head = heads[part.first_page - 1] if part.first_page - 1 < len(heads) else ""
         names.append(
-            merged_names.from_page(head)
+            merged_names.from_page(head, running)
             or merged_names.fallback(number, part.first_page, part.last_page)
         )
     return merged_names.unique(names)
@@ -584,29 +585,55 @@ def _stopped(conn, parent_id: str, error: str) -> dict:
 
 
 def _rename_from_read_pages(conn, parent_id: str) -> None:
-    """A part still named "Part N - merged pages X-Y" is named from the text the app read of its first page since:
-    the page text, or where that names nothing, the text recognised from its picture (`page_ocr`)."""
+    """Each part still to be made, unless a file-name bookmark named it, is named again from the text the app read of
+    its first page since: the page text, or where that names nothing, the text recognised from its picture
+    (`page_ocr`), with the merged file's running headers known (`merged_names.running_lines`). A part the page names
+    nothing for keeps its name."""
     parts = conn.execute(
-        "SELECT part_no, first_page, title, state FROM merged_pdf_parts WHERE parent_id = ? ORDER BY part_no",
+        "SELECT part_no, first_page, title, state, method FROM merged_pdf_parts WHERE parent_id = ? ORDER BY part_no",
         (parent_id,),
     ).fetchall()
-    names = []
-    for part in parts:
-        name = part["title"]
-        if part["state"] == PLANNED and merged_names.is_fallback(name):
-            texts = conn.execute(
+    texts = [
+        tuple(
+            conn.execute(
                 "SELECT p.text, o.text FROM pages p LEFT JOIN page_ocr o"
                 " ON o.document_id = p.document_id AND o.page_no = p.page_no"
                 " WHERE p.document_id = ? AND p.page_no = ?",
                 (parent_id, part["first_page"]),
             ).fetchone()
-            for text in texts or ():
-                name = merged_names.from_page(text) or name
-                if not merged_names.is_fallback(name):
-                    break
+            or ()
+        )
+        for part in parts
+    ]
+    running = merged_names.running_lines(
+        next((t for t in found if (t or "").strip()), "") for found in texts
+    )
+    eligible = [
+        part["state"] == PLANNED
+        and not (
+            part["method"] == merged_detect.OUTLINE
+            and not merged_names.is_fallback(part["title"])
+        )
+        for part in parts
+    ]  # a bookmark's name and a part already made never change, not even by a suffix
+    names = []
+    for part, found, may in zip(parts, texts, eligible, strict=True):
+        name = part["title"]
+        for text in found if may else ():
+            better = merged_names.from_page(text, running)
+            if better:
+                name = better
+                break
         names.append(name)
+    fixed = [p["title"] for p, may in zip(parts, eligible, strict=True) if not may]
+    renamed = iter(
+        merged_names.unique(
+            [n for n, may in zip(names, eligible, strict=True) if may], taken=fixed
+        )
+    )
+    final = [next(renamed) if may else p["title"] for p, may in zip(parts, eligible, strict=True)]
     with conn:
-        for part, name in zip(parts, merged_names.unique(names), strict=True):
+        for part, name in zip(parts, final, strict=True):
             if name != part["title"]:
                 conn.execute(
                     "UPDATE merged_pdf_parts SET title = ? WHERE parent_id = ? AND part_no = ?",
