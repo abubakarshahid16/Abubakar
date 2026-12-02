@@ -544,6 +544,23 @@ def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
     return messages
 
 
+def _library_conversation(conversation_id: str, recent: int = 4) -> bool:
+    """One of the last `recent` answers of this chat was a document turn (its route, or the passages it read). Read for routing
+    only: a yes or no; nothing of the earlier turn is carried by it."""
+    rows = connect().execute(
+        "SELECT payload FROM messages WHERE conversation_id = ? AND role = 'assistant' ORDER BY ordinal DESC LIMIT ?",
+        (conversation_id, recent),
+    ).fetchall()
+    for r in rows:
+        try:
+            payload = json.loads(r["payload"] or "{}") or {}
+        except (TypeError, ValueError):
+            continue
+        if payload.get("route") == intent_mod.DOCUMENT or payload.get("passages"):
+            return True
+    return False
+
+
 def prior_user_questions(conversation_id: str, window: int = FOLLOWUP_WINDOW) -> list[str]:
     """The last `window` USER questions, oldest first.
 
@@ -849,6 +866,17 @@ def ask(
                 routed = again
         route_kind = routed["kind"]
         tier = routed.get("tier") or tier
+        # OWNER'S RULE (live test, 2 Dec 2026 21:15 PKT): a question about the project, contract, documents, queries or standards
+        # searches the library, in new chats and follow-ups alike, on both engines. Project words make it one whatever the phrasing
+        # ("Answer as COMPANY" is a voice, never a reason to stop searching); a follow-up ("and its curing time?") in a chat whose
+        # earlier turns were document turns stays one. A self-contained general question ("what is a gate valve", "the boiling
+        # point of water") stays general, even in such a chat. Access is unchanged.
+        if not routed.get("small_talk") and (
+            (route_kind in (intent_mod.EITHER, intent_mod.GENERAL) and chat_agentic.library_question(question))
+            or (route_kind == intent_mod.EITHER and is_followup(question) and _library_conversation(conversation_id))
+        ):
+            route_kind = intent_mod.DOCUMENT
+        earlier_questions = prior_user_questions(conversation_id)
         carried: list[str] = []
         resolved = question
         collection_request = intent_mod.is_collection_summary(
@@ -994,6 +1022,7 @@ def ask(
             history=lambda: memory(always=True),
             key=user_message["id"],
             document_question=route_kind == intent_mod.DOCUMENT,
+            earlier=earlier_questions,
         )
         collection_result = agentic.result
         route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind
