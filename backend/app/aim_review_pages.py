@@ -129,6 +129,8 @@ def build(conn, run: dict, scope=None) -> dict:
         "record_words": ("This review did not record which pages it could not read (an older review, or the check did not run). "
                          "Each page shows what the library holds for it; none is claimed as read by this review." if record == unread.NOT_RECORDED else None),
         "pages": pages, "other_parts_not_read": other,
+        # a run that recorded nothing about its unread pages has no "read by this review": the counts are then the LIBRARY's, and say so
+        "totals_are": "the library's" if record == unread.NOT_RECORDED else "this review's",
         "totals": {
             "pages": len(pages), "read": len(read), "not_read": len(pages) - len(read),
             "read_by": {k: sum(1 for p in read if p["how"] == k) for k in (TEXT_LAYER, TEXT_ONLY, RECOGNISED, PICTURE)},

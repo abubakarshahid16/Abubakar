@@ -26,7 +26,9 @@ export function PagesUnderstoodPanel({ runId }: { runId: string }) {
   return (
     <div data-testid="pages-understood" className="space-y-2 text-sm">
       <p data-testid="pages-understood-totals" className="text-slateish-100">
-        {t.read} of {t.pages} page{t.pages === 1 ? "" : "s"} read; {t.not_read} not read.
+        {data.record === "not_recorded"
+          ? `This review did not record which pages it read. The library holds text for ${t.read} of ${t.pages} page${t.pages === 1 ? "" : "s"}.`
+          : `${t.read} of ${t.pages} page${t.pages === 1 ? "" : "s"} read; ${t.not_read} not read.`}
         {t.picture_part_not_read > 0 ? ` ${t.picture_part_not_read} page${t.picture_part_not_read === 1 ? "" : "s"} read on text only (a picture on it was not read).` : ""}
       </p>
       {data.record_words && <p data-testid="pages-understood-record" className="text-slateish-300">{data.record_words}</p>}

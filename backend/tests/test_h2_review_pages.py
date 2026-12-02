@@ -37,6 +37,14 @@ def _get(run=RUN, allowed=(PAPER, BOOK)):
     return client(*allowed).get(f"/api/reviews/runs/{run}/pages")
 
 
+def _get_listed():
+    with db.connect() as conn:
+        calls = [{"step": "aim_unread_pages", "code": "page 5: no_text", "ok": True}]
+        conn.execute(f"UPDATE {aim_review_store.RUNS} SET calls_json = ? WHERE run_id = ?", (json.dumps(calls), RUN))
+        conn.commit()
+    return _get().json()
+
+
 def test_each_page_says_how_it_was_read_what_it_was_used_for_and_why_not(world):  # noqa: F811
     _pages("page 5: no_text; page 6: picture_reading_failed")
     body = _get().json()
@@ -66,6 +74,7 @@ def test_a_run_with_no_record_never_claims_its_pages_read(world):  # noqa: F811
     _pages(None)
     body = _get().json()
     assert body["record"] == "not_recorded" and body["record_words"]
+    assert body["totals_are"] == "the library's" and _get_listed()["totals_are"] == "this review's"
     assert all(p["not_recorded_by_run"] for p in body["pages"])
     assert all("(this review did not record it)" in p["sentence"] for p in body["pages"])
 

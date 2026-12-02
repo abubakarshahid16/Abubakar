@@ -437,7 +437,7 @@ export const documentReading = (id: string, page: number) =>
 /** One page of the run's page-by-page answer (`GET /reviews/runs/{id}/pages`); read where the reading evidence is read (a lazy screen). */
 export interface PageUnderstood { page: number; how: string; why: string | null; part_not_read: string | null; comments: number; tags: number; not_recorded_by_run: boolean; sentence: string }
 export interface PagesUnderstood {
-  run_id: string; record: string; record_words: string | null; pages: PageUnderstood[];
+  run_id: string; record: string; totals_are?: string; record_words: string | null; pages: PageUnderstood[];
   other_parts_not_read: { where: string; why: string; sentence: string }[];
   totals: { pages: number; read: number; not_read: number; picture_part_not_read: number; comments_on_pages: number; comments_sent: number; comments_without_page: number };
 }

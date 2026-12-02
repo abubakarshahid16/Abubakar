@@ -40,6 +40,9 @@ describe("PagesUnderstoodPanel", () => {
     pages.mockResolvedValue(answer(60, { record: "not_recorded", record_words: "This review did not record which pages it could not read." }));
     render(<PagesUnderstoodPanel runId="r1" />);
     await waitFor(() => expect(screen.getByTestId("pages-understood-record").textContent).toContain("did not record"));
+    const first = screen.getByTestId("pages-understood-totals").textContent ?? "";
+    expect(first).toContain("This review did not record which pages it read. The library holds text for 59 of 60 pages.");
+    expect(first).not.toContain("pages read;");
     expect(screen.getAllByTestId("pages-understood-row")).toHaveLength(25);
     fireEvent.click(screen.getByText(/Show 25 more/));
     expect(screen.getAllByTestId("pages-understood-row")).toHaveLength(50);
