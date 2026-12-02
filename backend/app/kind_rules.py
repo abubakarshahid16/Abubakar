@@ -216,7 +216,9 @@ def profile(document_id: str, allowed) -> tuple[dict, tuple]:
     if reason is None:
         return profile, (None, unknown_mark(document_id))
     library = ap._library(allowed)
-    would = ap._match_attribute(library, profile, "equipment_type", ap.METHOD_EQUIPMENT)
+    # the stored type, for this disclosure ONLY (what it would have chosen); books are never chosen from it here
+    would = ap._match_attribute(
+        library, ap._submittal_profile(document_id, raw=True), "equipment_type", ap.METHOD_EQUIPMENT)
     # LPB: the books our rule sorting tagged for the equipment are equipment-type books too: not chosen for this kind
     would.update(ap.equipment_rule_candidates(document_id, library))
     token = _IGNORE.set(True)
