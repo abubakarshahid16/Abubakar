@@ -23,7 +23,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from . import aim_review_gate
+from . import aim_review_gate, aim_round2_sheet
 from .crs_completeness import CUT_MARK, team_statement
 from .crs_export import safe_cell_text
 
@@ -573,6 +573,7 @@ def build(model: dict) -> bytes:
     )
     ws = wb.create_sheet(HOW)
     _how(ws, model)
+    aim_round2_sheet.add(wb, model)  # CRS Round 2: its sheet and its counts on the first sheet; nothing for any other run
     out = BytesIO()
     wb.save(out)
     return out.getvalue()

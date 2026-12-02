@@ -23,7 +23,13 @@ from io import BytesIO
 
 from openpyxl import load_workbook
 
-from . import aim_review_gate, aim_review_sheet, aim_review_store, aim_review_view
+from . import (
+    aim_review_gate,
+    aim_review_sheet,
+    aim_review_store,
+    aim_review_view,
+    aim_round2_sheet,
+)
 from .crs_completeness import CUT_MARK, Incomplete, team_statement
 from .crs_export import safe_cell_text
 from .db import connect
@@ -256,6 +262,7 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
         "problems": problems,
         "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
+    aim_round2_sheet.extend_report(rep, wb, view, conn)  # CRS Round 2's sheet: page = database = rows too (adds to problems)
     same = (
         rep["page"] == rep["database"] == rep["file_rows"]
         and rep["comments"] == rep["comment_rows"]
