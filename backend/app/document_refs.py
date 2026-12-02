@@ -176,6 +176,10 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     # deleted, so a deleted document's shown names stay in it (a person's chosen names, not the document's text)
     ("document_name_history", "document_id"): (
         HOLDS_TEXT, "the audit history of a document's shown name; append-only by design, so it outlives the document"),
+    # The document register (2 Dec 2026): the same kind of append-only record for the register's fields (number, title, revision,
+    # type, discipline, originator, status, date, revision link): old and new value, who, when; it generalises the rename history
+    ("document_field_history", "document_id"): (
+        HOLDS_TEXT, "the history of a document's register fields; append-only by design, like the rename history"),
     # #437: removed by the delete route (`field_naming.forget_document`), so a
     # quote no longer outlives its document. Its own section because it is a
     # side table with no foreign key, like the keyword rows.
