@@ -544,6 +544,25 @@ def get_messages(conversation_id: str, *, allowed_document_ids: frozenset[str],
     return messages
 
 
+#: Words that point back at what an earlier turn talked about.
+_BACK_REFERENCE = re.compile(r"\b(?:it|its|that|this|they|them|their|those|these|there|the\s+same)\b", re.IGNORECASE)
+
+
+def _leans_back(question: str) -> bool:
+    """The question leans on an earlier turn: it points back (an anaphor: "and ITS curing time?") or has no complete subject of its
+    own ("and the second one?"). An "and ..." opener alone is not enough: "and what is the boiling point of water?" is a complete,
+    self-contained question (review of #2099)."""
+    lowered = (question or "").strip().lower()
+    if _BACK_REFERENCE.search(lowered):
+        return True
+    rest = _OPENER_ALONE.sub("", lowered)  # judged without its "and ..." opener; a substantial request stands on its own (is_followup)
+    return bool(rest) and is_followup(rest)
+
+
+#: The openers of a continuation ("and", "also", "what about"), taken off before the question itself is judged.
+_OPENER_ALONE = re.compile(r"^(?:and|also|plus|then|so|but|what\s+about|how\s+about)\b[\s,]*", re.IGNORECASE)
+
+
 def _library_conversation(conversation_id: str, recent: int = 4) -> bool:
     """One of the last `recent` answers of this chat was a document turn (its route, or the passages it read). Read for routing
     only: a yes or no; nothing of the earlier turn is carried by it."""
@@ -875,7 +894,7 @@ def ask(
         # labelled (owner order, chat redesign 2c, 26 Sep 2026): it asks for advice, not for what the documents say.
         if not routed.get("small_talk") and intent_mod.classify(question) != intent_mod.ADVICE_REQUEST and (
             (route_kind in (intent_mod.EITHER, intent_mod.GENERAL) and chat_agentic.library_question(question))
-            or (route_kind == intent_mod.EITHER and is_followup(question) and _library_conversation(conversation_id))
+            or (route_kind == intent_mod.EITHER and _leans_back(question) and _library_conversation(conversation_id))
         ):
             route_kind = intent_mod.DOCUMENT
         elif route_kind == intent_mod.DOCUMENT and chat_agentic.everyday_phrase(question) and not chat_agentic.library_question(question):

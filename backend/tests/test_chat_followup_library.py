@@ -200,3 +200,40 @@ def test_f6_a_specific_cue_or_a_generic_word_with_a_second_signal_is_a_library_q
     from app import chat_agentic
 
     assert chat_agentic.library_question(question)
+
+
+# ------------------------------------------------------------------ review of 555c178d
+
+
+@pytest.mark.parametrize("question", ["and what is the boiling point of water?", "and how do I convert psi to bar?"])
+def test_f7_an_and_opener_alone_does_not_make_a_self_contained_question_a_follow_up(app_lane, question):
+    existing = chat.create_conversation()["id"]
+    ask(existing, "what does the contract say about the flush plan?")
+    asked_app = len(app_lane["app"])
+    ask(existing, question)
+    assert app_lane["general"] == [question] and len(app_lane["app"]) == asked_app
+
+
+def test_f7_a_follow_up_that_points_back_still_searches(app_lane):
+    existing = chat.create_conversation()["id"]
+    ask(existing, "what does the contract say about the flush plan?")
+    assert ask(existing, "and its curing time?")["retrieval_mode"] == "agentic" and app_lane["general"] == []
+
+
+def test_f8_a_follow_up_in_a_chat_with_no_document_turn_stays_general(app_lane):
+    existing = chat.create_conversation()["id"]
+    ask(existing, "what is a gate valve?")
+    ask(existing, "and its curing time?")
+    assert app_lane["app"] == [] and app_lane["general"] == ["what is a gate valve?", "and its curing time?"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How do I write a good contract for a freelance developer?",
+        "i would like to implement FEED documentation for an EPC project, can you please help me with that?",
+    ],
+)
+def test_f9_a_request_for_advice_stays_general_even_with_a_project_word(app_lane, question):
+    ask(chat.create_conversation()["id"], question)
+    assert app_lane["app"] == [] and app_lane["local"] == []  # never the library: the owner's order for advice
