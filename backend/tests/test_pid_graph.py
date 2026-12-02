@@ -203,6 +203,46 @@ def staircase(page):
     _text(page, 236, y - 12, "XV-201")
 
 
+def rack(
+    page,
+    *,
+    n=4,
+    gap=20.0,
+    x=60.0,
+    y=240.0,
+    length=300.0,
+    second_vessel=False,
+    numbers_between=False,
+    labels=False,
+    first=201,
+):
+    """A PIPE RACK: a vessel with `n` parallel lines `gap` apart, equal start and end x, each to its own valve (or all to a second
+    vessel), each with its line number printed just above it (or midway between the lines). A drawing, never a table."""
+    span = gap * (n + 1)
+    page.draw_rect(pymupdf.Rect(x, y, x + 60, y + span), radius=0.5)
+    _text(page, x + 15, y + span / 2 + 3, f"V-{first - 100}")
+    end = x + length
+    if second_vessel:
+        page.draw_rect(pymupdf.Rect(end, y, end + 60, y + span), radius=0.5)
+        _text(page, end + 15, y + span / 2 + 3, f"V-{first - 99}")
+    for i in range(n):
+        ly = y + gap * (i + 1)
+        page.draw_line((x + 60, ly), (end, ly))
+        if not second_vessel:
+            page.draw_polyline(
+                [(end, ly - 5), (end + 20, ly + 5), (end + 20, ly - 5), (end, ly + 5)],
+                closePath=True,
+            )
+            _text(page, end + 24, ly + 3, f"XV-{first + i}", 6)
+        _text(
+            page,
+            x + 110,
+            ly + (gap / 2 + 2 if numbers_between or labels else -2),
+            "STEAM" if labels else f'2"-P-{3001 + i}-A1',
+            6,
+        )
+
+
 def field_form(page):
     """A form of rounded field boxes holding tags, joined by leader lines: rounded corners, not a vessel's heads. Not a drawing."""
     for i, tag in enumerate(["V-301", "V-302", "TK-303"]):
@@ -324,6 +364,100 @@ def test_a2_a_pipe_drawn_in_many_pieces_or_bends_is_a_connection_not_a_frame(mak
     graph = _graph(make)
     assert graph.state == G.READ
     assert _links(graph) == {(G.PROCESS, frozenset({"P-101", "XV-201"}), ())}
+
+
+@pytest.mark.parametrize(
+    ("kw", "expected"),
+    [
+        ({}, {(f"XV-{201 + i}", f'2"-P-{3001 + i}-A1') for i in range(4)}),
+        (
+            {"n": 6, "gap": 14},
+            {(f"XV-{201 + i}", f'2"-P-{3001 + i}-A1') for i in range(6)},
+        ),
+        (
+            {"n": 5, "second_vessel": True, "numbers_between": True},
+            {("V-102", f'2"-P-{3001 + i}-A1') for i in range(5)},
+        ),
+    ],
+    ids=["4-lines-20pt", "6-lines-14pt", "5-lines-between-vessels"],
+)
+def test_a2_a_pipe_rack_with_its_line_numbers_is_no_table(kw, expected):
+    graph = _graph(rack, **kw)
+    assert graph.state == G.READ
+    got = {
+        (next(t for t in members if t != "V-101"), numbers[0])
+        for _k, members, numbers in _links(graph)
+    }
+    assert got == expected and all(
+        len(m) == 2 and "V-101" in m for _k, m, _n in _links(graph)
+    )
+    assert "Not joined" not in G.summary(graph)
+
+
+def test_a2_a_pipe_rack_with_plain_labels_between_its_lines_is_still_no_table():
+    """Words that are no line number, between the lines: only the ends on the valves tell a rack from a table."""
+    graph = _graph(rack, labels=True)
+    assert {frozenset(m) for _k, m, _n in _links(graph)} == {
+        frozenset({"V-101", f"XV-{201 + i}"}) for i in range(4)
+    }
+
+
+def test_a2_each_word_rule_of_table_ruling_holds_on_its_own():
+    """Parallel rules with no symbol at their ends: words between them make a table, but a line number (wherever it stands) and
+    any word printed on a rule do not."""
+    lines = [((100.0, y), (400.0, y)) for y in (100.0, 120.0, 140.0, 160.0)]
+
+    def words(texts):
+        return [(150.0, y0, 190.0, y0 + 7, t) for y0, t in texts]
+
+    assert G._ruling(lines, words([(106, "duty"), (126, "duty"), (146, "duty")])) == {
+        0,
+        1,
+        2,
+        3,
+    }  # row text: a table
+    assert (
+        G._ruling(
+            lines,
+            words(
+                [(106, '2"-P-3001-A1'), (126, '2"-P-3002-A1'), (146, '2"-P-3003-A1')]
+            ),
+        )
+        == set()
+    )  # numbers
+    assert (
+        G._ruling(lines, words([(111.5, "STEAM"), (131.5, "STEAM"), (151.5, "STEAM")]))
+        == set()
+    )  # words on the rules
+    # the second rule ends on the pump's round outline
+    pump = G.Shape(G.CIRCLE, (400.0, 100.0, 440.0, 140.0))
+    assert 1 not in G._ruling(
+        lines, words([(106, "duty"), (126, "duty"), (146, "duty")]), [pump]
+    )  # a pipe is never a rule
+
+
+def test_a2_a_mixed_page_says_no_symbol_is_unjoined_that_a_line_joins():
+    def mixed(page):
+        pid(page)
+        rack(page, x=500, y=80, length=230, first=211)
+
+    graph = _graph(mixed)
+    links = _links(graph)
+    assert {
+        (G.PROCESS, frozenset({"V-111", f"XV-{211 + i}"}), (f'2"-P-{3001 + i}-A1',))
+        for i in range(4)
+    } <= links
+    assert (
+        G.PROCESS,
+        frozenset({"P-101", "XV-201"}),
+        (),
+    ) in links  # the P&ID part is read as before
+    alone = next(
+        ln for ln in G.summary(graph).splitlines() if ln.startswith("Not joined")
+    )
+    assert (
+        alone == "Not joined to another symbol by a line read here: TT-102."
+    )  # only the one truly not joined
 
 
 @pytest.mark.parametrize(

@@ -15,7 +15,8 @@ never a model) together with those tags, and keeps, per page, a small graph:
           symbols that run touches. Two lines that only CROSS are not joined, unless a junction dot sits on the crossing.
           A run that is a ruled grid or frame (level and upright lines only, closed on itself, nearly every end held by a line
           across it: a table, a border) joins nothing, nor does TABLE RULING: three or more parallel long rules of the same
-          extent, evenly spaced, with text between them (each rule may be a run of its own), and the rules across them.
+          extent, evenly spaced, with text between them (each rule may be a run of its own), and the rules across them. A pipe
+          rack is no ruling: a line ending on a symbol is no rule, and a line number or a word printed on a rule is no row text.
           Rounded field boxes laid out as a form (three or more of one size, aligned, each with words inside) are no vessels.
           A dashed line is a signal line, kept apart from the process lines. A line number ("2"-P-0001-A1") is attached to the run
           it is printed on.
@@ -101,6 +102,8 @@ FRAME_ENDS = 0.9
 #: Table ruling: at least this many parallel rules of one extent, this long, most gaps within this share of the usual gap, and
 #: at least this share of the gaps holding words.
 MIN_RULES, MIN_RULE_PT, EVEN_GAPS, ROWS_WITH_TEXT = 3, 100.0, 0.2, 0.5
+#: A word this close to a rule is printed ON it (a line number above its pipe), never a table row's text.
+ON_RULE = 3.0
 #: Form fields: at least this many rounded boxes of one size (within this share), aligned on one edge.
 MIN_FIELDS, SAME_SIZE = 3, 0.1
 #: A capsule (a vessel's outline) is elongated, and no straight piece of its ends is longer than this share of its width.
@@ -489,9 +492,23 @@ def _level(seg) -> bool:
     return abs(seg[0][1] - seg[1][1]) < 0.5
 
 
-def _ruling(lines: list, words: list) -> set[int]:
-    """The segments that are TABLE RULING (see the module): never part of a connection."""
+def _on_symbol(p, shape: Shape) -> bool:
+    """A line's end lies ON a symbol: on a circle's round outline (a box's corner beside a circle is not on it), or in or on any
+    other symbol's box."""
+    if shape.shape == CIRCLE:
+        r = (shape.rect[2] - shape.rect[0]) / 2
+        return abs(_dist(p, _centre(shape.rect)) - r) <= ATTACH
+    return _inside(p, shape.rect, ATTACH)
+
+
+def _ruling(lines: list, words: list, shapes: list[Shape] = ()) -> set[int]:
+    """The segments that are TABLE RULING (see the module): never part of a connection. A pipe is never ruling: a line with an end
+    on a symbol is not a rule (a pipe runs to its symbols; a table's rule does not), and a line number (drawing_tags' "line" kind)
+    or a word printed on a rule (within ON_RULE points of it) is no table text, so a pipe rack with its numbers is no table."""
+    from .drawing_tags import kind_of
+
     out: set[int] = set()
+    words = [w for w in words if kind_of(str(w[4]).strip(".,;:()[]{}?!'\"")) != "line"]
     for axis in (
         0,
         1,
@@ -500,6 +517,8 @@ def _ruling(lines: list, words: list) -> set[int]:
         for k, (a, b) in enumerate(lines):
             if _level((a, b)) != (axis == 0) or abs(b[axis] - a[axis]) < MIN_RULE_PT:
                 continue
+            if any(_on_symbol(e, sh) for e in (a, b) for sh in shapes):
+                continue  # a pipe: it ends on a symbol
             lo, hi = sorted((a[axis], b[axis]))
             groups.setdefault((round(lo / 3), round(hi / 3)), []).append(
                 (a[1 - axis], k)
@@ -517,8 +536,15 @@ def _ruling(lines: list, words: list) -> set[int]:
             )
             a, b = lines[members[0][1]]
             lo, hi = sorted((a[axis], b[axis]))
+            text = [
+                w
+                for w in words
+                if all(
+                    _seg_box_gap(lines[k], tuple(w[:4])) > ON_RULE for _q, k in members
+                )
+            ]
             rows = sum(1 for p, q in itertools.pairwise(pos) if q - p > TOL and any(
-                lo <= (w[0] + w[2]) / 2 <= hi if axis == 0 else lo <= (w[1] + w[3]) / 2 <= hi for w in words
+                lo <= (w[0] + w[2]) / 2 <= hi if axis == 0 else lo <= (w[1] + w[3]) / 2 <= hi for w in text
                 if p < ((w[1] + w[3]) / 2 if axis == 0 else (w[0] + w[2]) / 2) < q))  # fmt: skip
             if not even or rows < ROWS_WITH_TEXT * len(gaps):
                 continue
@@ -650,7 +676,7 @@ def graph_of(raw: dict) -> PageGraph:
     keep = [i for i, s in enumerate(shapes) if s.shape != DOT]
     runs = []
     for kind, lines in segs.items():
-        ruled = _ruling(lines, words)
+        ruled = _ruling(lines, words, [s for s in shapes if s.shape != DOT])
         lines = [seg for k, seg in enumerate(lines) if k not in ruled]
         root, grid = _runs(lines, dots)
         frames = _frames(lines, root, grid)
