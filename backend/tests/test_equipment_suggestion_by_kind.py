@@ -77,7 +77,7 @@ def test_a_procedure_whose_own_title_names_a_compressor_keeps_it(monkeypatch, sw
 
 
 @pytest.mark.parametrize("switch", [True, False])
-@pytest.mark.parametrize("number", ["Doc. No.: AB-123-PD-0001", "Doc. No.: AB-123-SP-0007"])
+@pytest.mark.parametrize("number", ["Doc. No.: ABC-PD-0001", "Doc. No.: ABC-SP-0007"])
 def test_a_numbered_procedure_or_spec_whose_title_names_the_equipment_keeps_it(monkeypatch, switch, number):
     monkeypatch.setattr(settings, "equipment_from_title_block_enabled", switch)
     _doc("n1", _page(["Centrifugal Pump Commissioning Procedure", number, "Rev 0"]))
@@ -85,13 +85,13 @@ def test_a_numbered_procedure_or_spec_whose_title_names_the_equipment_keeps_it(m
 
 
 def test_a_numbered_procedure_with_a_compressor_only_in_a_header_gets_nothing():
-    _doc("n2", _page(["Commissioning Procedure", "Doc. No.: AB-123-PD-0002",
+    _doc("n2", _page(["Commissioning Procedure", "Doc. No.: ABC-PD-0002",
                       "Centrifugal Compressor K-101 Unit"]))
     assert _suggest("n2") is None
 
 
 def test_a_datasheet_page_with_a_specification_number_keeps_its_type():
-    _doc("n3", _page(["CENTRIFUGAL PUMP DATA SHEET", "Doc. No.: AB-123-SP-0009", "Rev 0"]))
+    _doc("n3", _page(["CENTRIFUGAL PUMP DATA SHEET", "Doc. No.: ABC-SP-0009", "Rev 0"]))
     assert _suggest("n3") == "Centrifugal Pump"
 
 
