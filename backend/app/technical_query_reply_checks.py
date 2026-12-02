@@ -50,7 +50,10 @@ _POSITION = re.compile(
     r"\bCOMPANY\s+(?:hereby\s+)?(?:confirms|accepts|agrees|approves|requires|rejects|finds|considers|has\s+no\s+objection|"
     r"does\s+not\s+(?:accept|agree|approve|object)|cannot\s+accept|is\s+not\s+in\s+agreement)\b"
 )
-_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+#: A sentence ends at ". " / "! " / "? ", also when the end is inside bold (".** ").
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|(?<=[.!?]\*\*)\s+")
+#: A bold heading that OPENS a line's text ("Turning radius** " after the marker "**2. "): never bold inside a sentence.
+_OPENING_HEADING = re.compile(r"^([^*\n]{1,120}?\*\*)\s+(?=\S)")
 _LINE_MARKER = re.compile(r"^\s*(?:[-*\u2022]\s+)?(?:\*\*)?\s*(?:\d{1,2}[.)]\s+)?")
 
 #: A request's answer that is only "Yes." / "No." / "Partly." (the prompt forbids a bare one: it hides what was found, N3).
@@ -208,6 +211,10 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
         marker = _LINE_MARKER.match(line)  # "1. " / "- " / "**2. ": kept with the line, never split off as a sentence of its own
         prefix = marker.group(0) if marker else ""
         pieces = _SENTENCE.split(line[len(prefix):])
+        heading = _OPENING_HEADING.match(pieces[0]) if prefix.rstrip().endswith("**") or prefix.strip().startswith("**") else None
+        if heading and not (raises_cost(heading.group(1)) or _COST_POSITION.search(heading.group(1)) or _POSITION.search(heading.group(1))):
+            # a heading that opens the line and holds no cost or position words stays when the sentence after it goes
+            pieces = [heading.group(1), pieces[0][heading.end() :], *pieces[1:]]
         keep = []
         for piece in pieces:
             bare = _QUOTED.sub(" ", piece)
@@ -220,8 +227,25 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
         # a line that held only such sentences goes with them
     if not moved:
         return answer, None
-    reply = re.sub(r"\n{3,}", "\n\n", "\n".join(kept_lines)).strip()
+    reply = re.sub(r"\n{3,}", "\n\n", "\n".join(_close_bold(kept_lines))).strip()
     return reply, " ".join(m.replace("*", "") for m in moved).strip() or None
+
+
+def _close_bold(lines: list[str]) -> list[str]:
+    """No line is left with a lone "**" once a sentence was taken out ("**1." whose heading went): two neighbouring lines that
+    each hold an odd number of "**" are one bold span over a line break and stay as they are."""
+    out = list(lines)
+    i = 0
+    while i < len(out):
+        if out[i].count("**") % 2:
+            nxt = next((j for j in range(i + 1, len(out)) if out[j].strip()), None)
+            if nxt is not None and out[nxt].count("**") % 2:
+                i = nxt + 1
+                continue
+            at = out[i].find("**")
+            out[i] = (out[i][:at] + out[i][at + 2 :]).rstrip()
+        i += 1
+    return out
 
 
 def states_cost(answer: str) -> bool:
