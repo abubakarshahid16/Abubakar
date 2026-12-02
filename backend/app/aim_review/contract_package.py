@@ -385,7 +385,47 @@ def _heading(conn, doc_id: str, running=frozenset()) -> list[str]:
     lines = [ln for ln in lines if CS.norm(ln) not in running][:2]
     if lines and _CONTENTS.search(CS.norm(lines[0])):
         return []
-    return [CS.norm(ln) for ln in lines if not _NOT_HEADING.search(ln)]
+    return [_spelled(CS.norm(ln)) for ln in lines if not _NOT_HEADING.search(ln)]
+
+
+#: The long words the heading rules look for. A heading word one letter away from one of them is read as it (a typed or OCR slip in
+#: the document itself, e.g. a heading spelling "clarifcation"); never a short word, never a word the rules exclude.
+_KEY_WORDS = (
+    "clarification",
+    "clarifications",
+    "conditions",
+    "condition",
+    "addendum",
+    "addenda",
+    "responses",
+    "tenderers",
+)
+
+
+def _one_apart(a: str, b: str) -> bool:
+    """`a` and `b` differ by exactly one letter added, dropped or changed."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) == 1
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1 :] == short for i in range(len(long_)))
+
+
+def _spelled(line: str) -> str:
+    """The heading with a word one letter away from a key word (8 letters or more) read as that key word."""
+    out = []
+    for word in line.split(" "):
+        core = word.strip("\"'\u201c\u201d\u2018\u2019()[]:;,.")
+        fix = (
+            None
+            if core in _KEY_WORDS
+            else next(
+                (k for k in _KEY_WORDS if len(core) >= 8 and _one_apart(core, k)), None
+            )
+        )
+        out.append(word.replace(core, fix) if fix else word)
+    return " ".join(out)
 
 
 def _running_headers(conn, ids: list[str]) -> frozenset[str]:
