@@ -298,6 +298,7 @@ def checked_reply(
     if RC.cut_off(
         result
     ):  # judged on the model's own text, before anything is taken out of it
+        log.info("draft held as cut off; last line shape %r", RC.line_shape(result.get("answer") or ""))
         return result, [], None, RC.CUT_OFF_NOTE
     reply, advice = RC.split_advice(result.get("answer") or "")
     reply, cost = RC.split_unsourced_cost(RC.drop_cost_standin(reply))
