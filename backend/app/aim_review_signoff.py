@@ -135,14 +135,14 @@ def latest(conn, run_id: str):
 
 
 def card_rules(conn, run_id: str) -> tuple[str, ...]:
-    """The card wording rules that apply to this review: every rule (`aim_review_card.CARD_RULES`) while it is unsigned; once
-    signed, only the rules its latest sign-off recorded, so a later update never changes a signed review's wording. A sign-off
-    made before rules were recorded recorded none."""
-    from .aim_review_card import CARD_RULES
+    """The card rules that apply to this review: every rule in force (`aim_review_card.rules_in_force`) while it is unsigned; once
+    signed, only the rules its latest sign-off recorded, so a later update never changes a signed review's wording or classes. A
+    sign-off made before rules were recorded recorded none."""
+    from .aim_review_card import CARD_RULES, rules_in_force
 
     signed = latest(conn, run_id)
     if signed is None:
-        return CARD_RULES
+        return rules_in_force()
     try:
         recorded = json.loads(signed["counts_json"] or "{}").get("card_rules") or []
     except (TypeError, ValueError):

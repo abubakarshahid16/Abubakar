@@ -13,13 +13,20 @@ never a model) together with those tags, and keeps, per page, a small graph:
           said as a guess;
   links   the line segments chained into one run of line (ends that meet, or an end that lies on another line: a T), and the
           symbols that run touches. Two lines that only CROSS are not joined, unless a junction dot sits on the crossing.
-          A run that is a ruled grid or frame (level and upright lines only, nearly every end on another of its lines: a
-          table, a border) joins nothing.
+          A run that is a ruled grid or frame (level and upright lines only, closed on itself, nearly every end held by a line
+          across it: a table, a border) joins nothing, nor does TABLE RULING: three or more parallel long rules of the same
+          extent, evenly spaced, with text between them (each rule may be a run of its own), and the rules across them. A pipe
+          rack is no ruling: a line ending on a symbol is no rule, and a line number or a word printed on a rule is no row text.
+          Rounded field boxes laid out as a form (three or more of one size, aligned, each with words inside) are no vessels.
           A dashed line is a signal line, kept apart from the process lines. A line number ("2"-P-0001-A1") is attached to the run
           it is printed on.
 
 A page is a P&ID page only when at least two tagged symbols of a recognised round, bow-tie or vessel shape are found and at least one
-run of line joins two symbols: a table's ruled cells, a form or a page of text produces NOTHING (state "not_a_pid_page"). A page with
+run of line joins two symbols, one of them a VALVE, VESSEL, PUMP OR OTHER EQUIPMENT (bubbles joined to bubbles alone are no P&ID; a
+single-line or loop diagram, by its recorded class or name, is read without this rule). Circles laid out as a LIST (three or more
+of one size in a column or a row at an even pitch: an instrument index) are no symbols. A tag about as near two symbols names
+neither and is counted as not placed: never a guess. So a table's ruled cells, an index, a form or a page of text produces NOTHING
+(state "not_a_pid_page"). Every symbol, word and line lookup goes through a spatial index (`_Grid`), never all against all. A page with
 (almost) no vector paths that is a scan or a picture is "no_vectors": NOT READ FOR CONNECTIONS, never "no connection" (an unread page
 is never the contractor's omission). A page with more than MAX_ITEMS drawn items is "too_many_lines" (counted before anything is
 converted): not read for connections either. Flow direction (arrowheads) is not read.
@@ -38,7 +45,7 @@ from dataclasses import dataclass, field
 
 log = logging.getLogger(__name__)
 
-READ_VERSION = "pid-graph-1"
+READ_VERSION = "pid-graph-2"  # 2: table ruling, form fields, collinear pieces (every older reading is read again)
 LABEL = "read by code from the drawing's lines, AI, to be checked"
 NOT_READ = "not read for connections"
 READ, NO_VECTORS, NOT_PID, TOO_DENSE = (
@@ -94,8 +101,8 @@ MIN_SCAN_SHARE = (
 MIN_PAGE_CHARS = 20
 #: A page with more drawn items than this is not followed (counted before any item is converted): "too_many_lines".
 MAX_ITEMS = 60_000
-#: A run of only level and upright lines with at least this share of its ends on another of its lines is a grid or a frame.
-FRAME_ENDS = 0.9
+#: A tag about as near two symbols (the second within this factor of the nearest gap, plus this many points) names neither.
+AMBIGUOUS = (1.15, 0.5)
 #: A capsule (a vessel's outline) is elongated, and no straight piece of its ends is longer than this share of its width.
 MIN_VESSEL_ASPECT, MAX_STRAIGHT_END = 1.2, 0.2
 _CELL = 24.0
@@ -448,29 +455,16 @@ def _runs(segs: list, dots: list) -> tuple[list[int], _Grid]:
     return [_find(parent, k) for k in range(len(segs))], grid
 
 
-def _frames(lines: list, root: list[int], grid: _Grid) -> set[int]:
-    """The runs that are a ruled grid or a frame: four or more segments, all level or upright, and at least FRAME_ENDS of their
-    ends on another segment of the same run (a pipe's run ends at its symbols; a table's lines end on each other)."""
-    by_run: dict[int, list[int]] = {}
-    for k, r in enumerate(root):
-        by_run.setdefault(r, []).append(k)
-    out = set()
-    for r, ks in by_run.items():
-        if len(ks) < 4 or not all(
-            min(
-                abs(lines[k][0][0] - lines[k][1][0]),
-                abs(lines[k][0][1] - lines[k][1][1]),
-            )
-            < 0.5
-            for k in ks
-        ):
-            continue
-        ends = [(k, p) for k in ks for p in lines[k]]
-        held = sum(1 for k, p in ends if any(m != k and root[m] == r and _point_seg(p, *lines[m]) <= TOL
-                                              for m in grid.near((p[0], p[1], p[0], p[1]), TOL)))  # fmt: skip
-        if held >= FRAME_ENDS * len(ends):
-            out.add(r)
-    return out
+def _index(boxes, pad: float = 0.0) -> _Grid:
+    """A spatial index of boxes: every symbol and word lookup goes through one (never all against all)."""
+    grid = _Grid()
+    for k, box in enumerate(boxes):
+        grid.add(k, box, pad)
+    return grid
+
+
+def _point(p) -> tuple[float, float, float, float]:
+    return (p[0], p[1], p[0], p[1])
 
 
 def _touches(seg, box) -> bool:
@@ -510,37 +504,46 @@ def _split(paths: list) -> tuple[list[Shape], dict[str, list], list]:
     return [s for s in shapes if s.shape != DOT], segs, dots
 
 
-def _name_shapes(shapes: list[Shape], tags: list) -> dict[int, object]:
-    """{shape index: the tag that names it}: a tag inside a symbol (the smallest that holds it), then the nearest free pairs."""
+def _name_shapes(shapes: list[Shape], tags: list) -> tuple[dict[int, object], int]:
+    """({shape index: the tag that names it}, tags not placed). A tag inside a symbol names the smallest that holds it; any other
+    tag names its nearest free symbol within NEAR_TAG, unless a second symbol is about as near (within AMBIGUOUS of it): then it
+    names none and is counted as not placed. Never a guess."""
     owner: dict[int, object] = {}
+    at = _index([s.rect for s in shapes])
     free = []
     for t in tags:
+        c = _centre(t.rect)
         holders = [
             i
-            for i, s in enumerate(shapes)
-            if i not in owner and _inside(_centre(t.rect), s.rect)
+            for i in at.near(_point(c), 0.0)
+            if i not in owner and _inside(c, shapes[i].rect)
         ]
         if holders:
             owner[min(holders, key=lambda i: _area(shapes[i].rect))] = t
         else:
             free.append(t)
-    pairs = sorted(
-        (_box_gap(t.rect, s.rect), ti, i)
-        for ti, t in enumerate(free)
-        for i, s in enumerate(shapes)
-        if i not in owner
-    )
-    named: set[int] = set()
-    for gap, ti, i in pairs:
-        if gap <= NEAR_TAG and ti not in named and i not in owner:
+    pairs, unplaced = [], 0
+    for ti, t in enumerate(free):
+        near = sorted(
+            (g, i)
+            for i in at.near(t.rect, NEAR_TAG)
+            if i not in owner and (g := _box_gap(t.rect, shapes[i].rect)) <= NEAR_TAG
+        )
+        if len(near) >= 2 and near[1][0] <= AMBIGUOUS[0] * near[0][0] + AMBIGUOUS[1]:
+            unplaced += 1  # about equally near two symbols: left unplaced
+            continue
+        pairs += [(g, ti, i) for g, i in near[:1]]
+    for _g, ti, i in sorted(pairs):
+        if i not in owner:
             owner[i] = free[ti]
-            named.add(ti)
-    return owner
+    return owner, unplaced
 
 
-def graph_of(raw: dict) -> PageGraph:
-    """The page's graph from its raw paths and words (pure: no file, no database)."""
+def graph_of(raw: dict, relaxed: bool = False) -> PageGraph:
+    """The page's graph from its raw paths and words (pure: no file, no database). `relaxed`: the paper is a single-line or loop
+    diagram by its recorded class or name, so a connection need not hold a valve, vessel, pump or other equipment."""
     from . import drawing_tags
+    from . import pid_layout as L
 
     paths = raw.get("paths") or []
     items = int(raw.get("items", sum(len(p["items"]) for p in paths)))
@@ -553,12 +556,17 @@ def graph_of(raw: dict) -> PageGraph:
         )
         return PageGraph(NO_VECTORS if scan else NOT_PID)
     shapes, segs, dots = _split(paths)
-    tags = drawing_tags.read_words(list(raw.get("words") or []))
-    owner = _name_shapes(shapes, [t for t in tags if t.kind != "line"])
+    words = list(raw.get("words") or [])
+    L._lists(shapes)
+    L._form_fields(shapes, words, _index([tuple(w[:4]) for w in words]))
+    shapes = [s for s in shapes if s.shape != IGNORED]
+    tags = drawing_tags.read_words(words)
+    owner, _unplaced = _name_shapes(shapes, [t for t in tags if t.kind != "line"])
+    at = _index([s.rect for s in shapes])
     # an untagged box round a tagged symbol (a shared-display square round a bubble) is part of that symbol
     for i, s in enumerate(shapes):
         if i not in owner:
-            inner = [k for k in owner if k != i and _inside(_centre(shapes[k].rect), s.rect)
+            inner = [k for k in at.near(s.rect, 0.0) if k in owner and k != i and _inside(_centre(shapes[k].rect), s.rect)
                      and _area(shapes[k].rect) < _area(s.rect) <= 4 * _area(shapes[k].rect)]  # fmt: skip
             if inner:
                 shapes[inner[0]].rect = _union(shapes[inner[0]].rect, s.rect)
@@ -566,8 +574,10 @@ def graph_of(raw: dict) -> PageGraph:
     keep = [i for i, s in enumerate(shapes) if s.shape != DOT]
     runs = []
     for kind, lines in segs.items():
+        ruled = L._ruling(lines, words, [shapes[i] for i in keep])
+        lines = [seg for k, seg in enumerate(lines) if k not in ruled]
         root, grid = _runs(lines, dots)
-        frames = _frames(lines, root, grid)
+        frames = L._frames(lines, root, grid)
         members: dict[int, set[int]] = {}
         for i in keep:
             for k in grid.near(shapes[i].rect, ATTACH):
@@ -585,15 +595,29 @@ def graph_of(raw: dict) -> PageGraph:
         runs += [
             (kind, m, numbers.get(r, [])) for r, m in members.items() if len(m) >= 2
         ]
-    return _graph(
-        shapes,
-        owner,
-        runs,
-        len(tags) - sum(1 for t in tags if t.kind == "line") - len(owner),
-    )
+    loose = len(tags) - sum(1 for t in tags if t.kind == "line") - len(owner)
+    return _graph(shapes, owner, runs, loose, relaxed)
 
 
-def _graph(shapes: list[Shape], owner: dict, runs: list, loose: int) -> PageGraph:
+#: The kinds a connection must hold one of for the page to be a P&ID (never bubbles alone, never shapes not recognised).
+_EQUIPMENT_LIKE = frozenset(
+    {
+        VALVE,
+        CONTROL_VALVE,
+        RELIEF_VALVE,
+        PUMP,
+        VESSEL,
+        TANK,
+        EXCHANGER,
+        COMPRESSOR,
+        EQUIPMENT,
+    }
+)
+
+
+def _graph(
+    shapes: list[Shape], owner: dict, runs: list, loose: int, relaxed: bool = False
+) -> PageGraph:
     linked = {i for _k, m, _n in runs for i in m}
     order = sorted((i for i, s in enumerate(shapes) if s.shape != DOT and (i in owner or i in linked)),
                    key=lambda i: (shapes[i].rect[1], shapes[i].rect[0]))  # fmt: skip
@@ -606,8 +630,12 @@ def _graph(shapes: list[Shape], owner: dict, runs: list, loose: int) -> PageGrap
     )
     graph = PageGraph(READ, nodes, [Link(n, k, m, ln) for n, (k, m, ln) in enumerate(links, 1)], max(0, loose))  # fmt: skip
     named = [n for n in nodes if n.tag and n.shape in (CIRCLE, BOWTIE, CAPSULE)]
-    if len(named) < 2 or not graph.links:
-        return PageGraph(NOT_PID)  # a table, a form or a page of text: nothing
+    kinds = {n.no: n.kind for n in nodes}
+    equipment = any(
+        kinds[m] in _EQUIPMENT_LIKE for link in graph.links for m in link.members
+    )
+    if len(named) < 2 or not graph.links or not (equipment or relaxed):
+        return PageGraph(NOT_PID)  # a table, a list, a form or a page of text: nothing
     return graph
 
 
@@ -625,7 +653,11 @@ def node_name(node: Node) -> str:
 MAX_SUMMARY_SYMBOLS, MAX_SUMMARY_LINKS = 150, 80
 
 
-def summary(graph: PageGraph) -> str:
+#: How a run of line is said in a single-line or loop diagram (no process lines there).
+PLAIN_WORDS = {PROCESS: "line", SIGNAL: "dashed line"}
+
+
+def summary(graph: PageGraph, plain: bool = False) -> str:
     """The page's process-flow summary, made by code, under its label; "" for a page with nothing read."""
     if graph.state != READ:
         return ""
@@ -643,7 +675,8 @@ def summary(graph: PageGraph) -> str:
         linked |= set(link.members)
         said = " - ".join(node_name(by_no[m]) for m in link.members)
         numbers = f", line {', '.join(link.line_numbers)}" if link.line_numbers else ""
-        lines.append(f"- {link.kind}: {said}{numbers}")
+        kind = PLAIN_WORDS.get(link.kind, link.kind) if plain else link.kind
+        lines.append(f"- {kind}: {said}{numbers}")
     more = len(graph.links) - MAX_SUMMARY_LINKS
     if more > 0:
         lines.append(f"- and {more} more connections (not listed here)")
@@ -658,6 +691,7 @@ def summary(graph: PageGraph) -> str:
         )
     if graph.loose_tags:
         lines.append(
-            f"{graph.loose_tags} tag(s) stand on no symbol recognised here and are not in the connections."
+            f"{graph.loose_tags} tag(s) were not placed on a symbol (none recognised near it, or two about as near: never "
+            "guessed) and are not in the connections."
         )
     return "\n".join(lines)
