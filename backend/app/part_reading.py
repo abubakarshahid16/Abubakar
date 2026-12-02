@@ -189,6 +189,7 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
             and have.get(("picture", p["no"]), {}).get("state") not in (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)]  # fmt: skip
     counts: dict[str, int] = {}
     stopped = ""
+    tried = 0  # EMF/WMF pictures converted in this pass (at most `vector_convert.MAX_PER_FILE`)
 
     def keep(p: dict, state: str, text: str = "", reason: str = "", model: str = "", by: str = method) -> None:  # fmt: skip
         with conn:
@@ -210,7 +211,11 @@ def read_pictures(conn, document_id: str, path: str | os.PathLike, parts: list[d
                 continue
             data, why = _image_bytes(zf, p["target"])
             converted = False
+            if data is not None and is_vector(data, p["target"]) and tried >= vector_convert.MAX_PER_FILE:
+                keep(p, DP.NOT_READABLE, reason=vector_convert.WHY_OVER_LIMIT, by=DP.FILE)  # counted, never sent
+                continue
             if data is not None and is_vector(data, p["target"]):
+                tried += 1
                 # an old vector picture: LibreOffice makes a PNG of it when it can, read like any picture and said to be converted
                 data, why = vector_convert.to_png(data, "wmf" if str(p["target"]).lower().endswith(".wmf") else "emf")
                 if data is None:

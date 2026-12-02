@@ -263,19 +263,20 @@ def _read_pictures(path: str | os.PathLike) -> dict:
     sha = _sha256(path)
     conn = connect()
     _ensure_table(conn)
-    have_converter = vector_convert.converter_path() is not None
+    tag = vector_convert.version_tag()
     done = {
         r["picture_no"]
         for r in conn.execute(
-            "SELECT picture_no, status, reason FROM word_picture_readings WHERE file_sha256 = ?",
+            "SELECT picture_no, status, reason, engine FROM word_picture_readings WHERE file_sha256 = ?",
             (sha,),
         )
-        # an EMF/WMF said "not readable" is asked again once a converter is there (or the last conversion failed)
+        # an EMF/WMF said "not readable" (no converter, a failure, a time-out, over the limit) is kept for this file and this
+        # converter version, and asked again only when the converter changes (the reading itself carries the version tag)
         if r["status"] in _FINAL
         and not (
             r["status"] == STATUS_NOT_READABLE
             and str(r["reason"] or "").startswith(vector_convert.WHY_PREFIX)
-            and have_converter
+            and r["engine"] != tag
         )
     }
     pictures = docx_reader.read_structure(path, picture_readings={}).pictures
@@ -303,13 +304,18 @@ def _read_pictures(path: str | os.PathLike) -> dict:
         items: list[tuple[int, str]] = []
         refused: dict[int, str] = {}
         converted: set[int] = set()
+        attempted = 0
         for pic in todo:
             data, why = _image_bytes(zf, pic.targets[0])
             target = pic.targets[0]
             if data is not None and not why and is_vector(data, target):
                 # an old vector picture: LibreOffice makes a PNG of it when it can; the PNG is read like any picture
                 kind = "wmf" if target.lower().endswith(".wmf") else "emf"
-                data, why = vector_convert.to_png(data, kind)
+                if attempted >= vector_convert.MAX_PER_FILE:
+                    data, why = None, vector_convert.WHY_OVER_LIMIT
+                else:
+                    attempted += 1
+                    data, why = vector_convert.to_png(data, kind)
                 if data is not None:
                     target = f"{pic.no}.png"
                     converted.add(pic.no)
@@ -323,7 +329,9 @@ def _read_pictures(path: str | os.PathLike) -> dict:
         rows = _recognise(items) if items else []
     with conn:
         for no, why in refused.items():
-            _store(conn, sha, no, STATUS_NOT_READABLE, "", None, None, why)
+            # an EMF/WMF's reading is stamped with the converter version it was tried with (see `done` above)
+            stamp = tag if why.startswith(vector_convert.WHY_PREFIX) else None
+            _store(conn, sha, no, STATUS_NOT_READABLE, "", None, None, why, stamp)
         for no, text, mean, seconds, error in rows:
             text = (text or "").strip()
             engine = (
