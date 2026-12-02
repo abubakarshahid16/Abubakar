@@ -55,3 +55,12 @@ def test_the_search_accepts_a_wider_shortlist_and_defaults_to_the_setting():
     from app import search
 
     assert inspect.signature(search.search).parameters["rerank_candidates"].default is None
+
+
+@__import__("pytest").fixture(autouse=True)
+def _each_contract_on_its_own(monkeypatch):
+    """These tests pin the way back of TQ_CONTRACTS_ONE_SEARCH_ENABLED: one search per contract (the default, one search over every
+    contract together, is pinned in test_o14_tq_contracts_together.py)."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "tq_contracts_one_search_enabled", False)
