@@ -465,6 +465,11 @@ class Settings(SettingsExt, BaseSettings):
     aim_u8_enabled: bool = False
     #: Update 13's method part (`aim_review.updates.u13`): the always-on items G2 and G3 read the app's own form and pair data.
     aim_u13_enabled: bool = False
+    #: The contract's order of precedence decides (`aim_review/contract_precedence.py`, owner 2 Dec 2026, corrective action 2):
+    #: a contract comment that says two parts conflict gets the contract's own deciding sentence, or says plainly that the contract
+    #: does not resolve it. Code only, no model, contract papers only. Out of AIM_U13_ENABLED; ON. The way back: false (then only
+    #: with AIM_U13_ENABLED, as before). Env: AIM_CONTRACT_PRECEDENCE_ENABLED.
+    aim_contract_precedence_enabled: bool = True
     #: CRS ROUND 2 (`aim_round2`): the general review of a new revision also gives every comment of the earlier revision's latest
     #: comment sheet a status (closed / still open / not checked) and marks a finding that repeats one. The way back: off, no link,
     #: no step, no sheet; a review is exactly as before. Env: CRS_ROUND2_ENABLED.
@@ -475,6 +480,11 @@ class Settings(SettingsExt, BaseSettings):
     #: empty fields and links the revisions of one number (`document_register_store`). The way back: off, nothing is read at
     #: ingestion, `/api/register` answers 404 and the page shows its earlier list. Env: DOCUMENT_REGISTER_ENABLED.
     document_register_enabled: bool = True
+    #: The six comment classes with their basis (owner's corrective action 5, 2 Dec 2026; `aim_review_card.point_class`): Must fix
+    #: (code's Fail, or a substantiated AI non-compliance on a held rule with no number at stake), Check a value (a number at
+    #: stake), Missing information, Clarification question, Recommendation, Please confirm. A signed review keeps the classes it was
+    #: signed with. ON; this is the way back (off: the four classes as before). Env: CRS_CLASSES_V2_ENABLED.
+    crs_classes_v2_enabled: bool = True
     #: THE SECOND READER CHALLENGES THE CHECKLIST (work package 004, 1 Dec 2026): besides wrong and foreign items it must name
     #: every requirement of the clauses that no item covers, the relations between the paper's own values that an engineer
     #: always checks, and the exceptions a clause states; it may not agree by silence. Off: the attack prompt is main's.

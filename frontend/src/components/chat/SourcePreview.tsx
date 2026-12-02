@@ -64,6 +64,7 @@ export function SourceChips({
             type="button"
             aria-pressed={active}
             aria-label={`Source ${s.n}: ${nameOf(s)}${page ? `, ${page}` : ""}`}
+            title={s.meta?.authority_words ?? undefined}
             onClick={() => onOpen(active ? null : i)}
             className={[
               "inline-flex items-center gap-1.5 rounded-[var(--radius-full)] border px-2.5 py-1 motion-safe:transition-colors",
@@ -136,6 +137,9 @@ export function SourcePreview({
               .filter(Boolean)
               .join(" · ")}
           </p>
+          {meta?.authority_words && (
+            <p data-testid="source-authority" className="mt-0.5 text-xs text-slateish-400">{meta.authority_words}</p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {p && (

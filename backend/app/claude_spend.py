@@ -489,7 +489,7 @@ def refusal_words(exc: BaseException, cap_words: str) -> str:
     wording for `DocumentNotApproved`, else the caller's own spending-cap
     wording (`cap_words`). The exception's text follows in brackets."""
     words = NOT_APPROVED_WORDS if isinstance(exc, DocumentNotApproved) else cap_words
-    return f"{words} ({exc})"
+    return getattr(exc, "app_words", None) or f"{words} ({exc})"
 
 
 def _refuse_unapproved(

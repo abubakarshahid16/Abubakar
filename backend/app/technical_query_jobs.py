@@ -31,6 +31,8 @@ WAITING_WORDS = (
 INTERRUPTED_WORDS = (
     "the server stopped while this was running; prepare the evidence again"
 )
+#: The label while the job writes its own draft: its search has finished (a reply asked for now is not "unfinished").
+DRAFTING_LABEL = "writing the draft with the local model"
 
 #: False in tests, which run a job by hand (`run_job`) instead of on the thread.
 AUTO_START = True
@@ -269,7 +271,7 @@ def run_job(job_id: str, *, wait_for_review: bool = True) -> None:
         return
     # the proposed reply follows at once, written by the LOCAL model, so the query opens ready (owner, 26 Nov 2026 21:36); a draft that
     # cannot be written leaves its reason on the query and the job still ends done (the evidence is there)
-    _set(job_id, label="writing the draft with the local model")
+    _set(job_id, label=DRAFTING_LABEL)
     from . import technical_query_auto
 
     try:

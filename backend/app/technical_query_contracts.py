@@ -162,6 +162,33 @@ def _standard_parts(
     return False, list(by_doc.values())
 
 
+#: ONE SEARCH OVER EVERY CONTRACT (`together`): the candidate pool per side (dense and keyword), the reranker's shortlist and the passages
+#: kept; sized so the right passage of a split contract's part is reached (measured against one search per part, 2 Dec 2026).
+TOGETHER_CANDIDATES = 200
+TOGETHER_SHORTLIST = 80
+TOGETHER_LIMIT = 60
+
+
+def together(question: str, contracts: list[str]) -> list[list[dict]]:
+    """ONE search over every contract in `contracts` (ids the caller may read; dense + keyword, one rerank), grouped per document, at most
+    PER_CONTRACT passages each, in the reranker's order; a document with no passage in the field is simply absent (no hit). The search
+    itself keeps at most MAX_PASSAGES_PER_DOCUMENT (3) of one document once the field spans two or more, so 3 is the working limit here
+    (the fair share lists 3 a part); a part outside the reranked shortlist or the returned field has no passage this time (a lower
+    "hits in", never "not searched")."""
+    from . import search
+
+    inside = frozenset(contracts)
+    res = search.search(question, limit=TOGETHER_LIMIT, rerank=True, dense=True, allowed_document_ids=inside,
+                        candidates=TOGETHER_CANDIDATES, rerank_candidates=TOGETHER_SHORTLIST)  # fmt: skip
+    by_doc: dict[str, list[dict]] = {}
+    for h in res.get("hits") or []:
+        if (h.get("text") or "").strip() and h.get("document_id") in inside:
+            found = by_doc.setdefault(h["document_id"], [])
+            if len(found) < PER_CONTRACT:
+                found.append(h)
+    return list(by_doc.values())
+
+
 def _one(question: str, document_id: str) -> list[dict]:
     """The general search of ONE contract (dense + rerank), its PER_CONTRACT best passages with text."""
     from . import search
@@ -221,10 +248,24 @@ def search_all(
             }
     per_part: list[list[dict]] = []
     searched = failed = hits_in = 0
-    for n, document_id in enumerate(contracts, 1):
+    from .config import settings
+
+    if contracts and getattr(settings, "tq_contracts_one_search_enabled", True):
+        if progress:
+            progress(0, 1, f"searching the {len(contracts)} contracts together")
+        try:
+            per_part = together(question, contracts)
+            searched, hits_in = len(contracts), len(per_part)
+        except Exception as exc:  # noqa: BLE001 - counted as not searched and said in the coverage line; the standards still run
+            log.warning("technical query: the contracts could not be searched (%s)", type(exc).__name__)
+            failed = len(contracts)
+        contracts_each: list[str] = []
+    else:
+        contracts_each = contracts
+    for n, document_id in enumerate(contracts_each, 1):
         if progress:
             progress(
-                n - 1, len(contracts), f"searching contract {n} of {len(contracts)}"
+                n - 1, len(contracts_each), f"searching contract {n} of {len(contracts_each)}"
             )
         try:
             found = _one(question, document_id)

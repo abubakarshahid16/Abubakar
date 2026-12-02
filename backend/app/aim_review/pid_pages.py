@@ -63,13 +63,13 @@ def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
     if not G.enabled():
         return
     try:
-        drawing = _drawing_paper(conn, paper_id)
+        drawing, plain = _drawing_paper(conn, paper_id), S.plain_diagram(conn, paper_id)
         graphs, later = S.current_pages(conn, paper_id), []
         if graphs is None:
             if not (drawing or looks_like_drawing(conn, paper_id)):
                 return
             state, graphs, next_page, total = (
-                S.read_file(path, should_stop=cancelled, max_pages=S.REVIEW_PAGES, max_seconds=S.REVIEW_SECONDS)
+                S.read_file(path, should_stop=cancelled, max_pages=S.REVIEW_PAGES, max_seconds=S.REVIEW_SECONDS, relaxed=plain)
                 if path is not None
                 else ("failed: no file", {}, 1, 0)
             )  # fmt: skip
@@ -78,26 +78,27 @@ def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
 
                 faults.record(STEP, WHAT, state.split(": ", 1)[-1])
                 return
-            later = list(
-                range(next_page, total + 1)
-            )  # past the budget, or the run was cancelled
+            # past the budget, or the run was cancelled
+            later = list(range(next_page, total + 1))
         read = sorted(n for n, g in graphs.items() if g.state == G.READ)
         if not read and not drawing:
             return
-        _apply(paper, graphs, read, later)
+        _apply(paper, graphs, read, later, plain)
     except Exception as exc:  # noqa: BLE001 - never a failed review: the run records that the lines were not read
         from . import faults
 
         faults.record(STEP, WHAT, exc)
 
 
-def _apply(paper, graphs: dict, read: list[int], later: list[int]) -> None:
+def _apply(
+    paper, graphs: dict, read: list[int], later: list[int], plain: bool = False
+) -> None:
     from app import document_parts as DP
     from app import pid_graph as G
 
     spans = list(getattr(paper, "read_spans", None) or [])
     for n in read:
-        said = G.summary(graphs[n])
+        said = G.summary(graphs[n], plain)
         before = paper.readings.get(n)
         paper.readings[n] = f"{before}\n{said}" if before else said
         spans.append((n, said, FROM_LINES))

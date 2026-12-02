@@ -243,6 +243,24 @@ describe("the first screen", () => {
     expect(screen.getByText(/Standard API retention is up to 30 days, with exceptions/i)).toBeInTheDocument();
     expect(screen.queryByText(/nothing you type leaves this machine/i)).toBeNull();
   });
+
+  it("says the Claude app on this computer answers, with no paid API, when Claude comes through the app", async () => {
+    mockApi({
+      models: {
+        default: "claude",
+        models: [
+          { id: "claude", label: "Claude", model: "m", available: true, reason: null, via: "app" },
+          { id: "local", label: "Local model", model: "l", available: true, reason: null },
+        ],
+      },
+    });
+    await openChat();
+    expect(await screen.findByText(/Answered by the Claude app on this computer through your subscription/i)).toBeInTheDocument();
+    expect(screen.getByText(/documents you may open can be read; no paid API/i)).toBeInTheDocument();
+    // never the Claude API's words when the request goes to the app
+    expect(screen.queryByText(/to Anthropic/i)).toBeNull();
+    expect(screen.queryByText(/Standard API retention/i)).toBeNull();
+  });
 });
 
 // ------------------------------------------------------- the engine is chosen first

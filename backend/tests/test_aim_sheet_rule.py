@@ -139,8 +139,10 @@ def test_the_page_json_has_the_contract_shape(world):
     )
     assert body["counts"] == {
         "points": 6, "comments": 3, "confirmations": 0, "comment_lines": 3, "confirmation_lines": 0,
-        # by code's own verdict: line 1 is shown "Fail, compared by code" (Must fix); the others are "Check a value"
-        "by_severity": {"Must fix": 1, "Check a value": 2, "Missing information": 0, "Please confirm": 0},
+        # by code's own verdict: line 1 is shown "Fail, compared by code" (Must fix); the others hold no number at stake (a Question
+        # and an AI opinion whose quote code did not find): clarification questions (the six classes, corrective action 5, 2 Dec 2026)
+        "by_severity": {"Must fix": 1, "Check a value": 0, "Missing information": 0, "Clarification question": 2,
+                        "Recommendation": 0, "Please confirm": 0},
         "not_sent": {"edited": 0, "answered": 0},
         "by_label": {"Met": 2, "Not met": 1, "Question": 1, "Does not apply": 1, "AI opinion": 1},
         "by_shown_label": body["counts"]["by_shown_label"], "boundary": "this paper, this review",
@@ -1597,12 +1599,16 @@ def test_the_severity_of_a_card_is_decided_by_code_never_by_its_words(world):
         cm["lines"][0]: cm["severity"]
         for cm in body["comments"] + body["confirmations"]
     }
-    assert sev == {1: "Must fix", 2: "Check a value", 3: "Check a value", 4: "Check a value", 5: "Missing information",
+    # line 4: the AI's non-compliance whose quote code did not verify (this fixture stores "0" as the unverified text) and no number:
+    # a clarification question by its STATE (the six classes, corrective action 5); its words "Must fix" decide nothing
+    assert sev == {1: "Must fix", 2: "Check a value", 3: "Check a value", 4: "Clarification question", 5: "Missing information",
                    6: "Missing information", 7: "Missing information", 8: "Please confirm"}  # fmt: skip
     assert body["counts"]["by_severity"] == {
         "Must fix": 1,
-        "Check a value": 3,
+        "Check a value": 2,
         "Missing information": 3,
+        "Clarification question": 1,
+        "Recommendation": 0,
         "Please confirm": 1,
     }
     proven = {cm["lines"][0]: cm["proven"] for cm in body["comments"]}
@@ -1612,7 +1618,8 @@ def test_the_severity_of_a_card_is_decided_by_code_never_by_its_words(world):
 def test_a_card_takes_its_most_severe_point(world):
     rows = [
         _line(1, "Question", "Question", item_id="C01", deferred=1, comment="Left open."),  # Missing information
-        _line(2, "Question", "Question", item_id="C01", comment="A value to check."),  # Check a value
+        # Check a value: a number with a unit in its verified quote (the six classes: a Question with no number is a clarification)
+        _line(2, "Question", "Question", item_id="C01", comment="A value to check.", quote="invented flow 25 m3/h", quote_unverified=""),
     ]  # fmt: skip
     body = _cards("gen_card_max", rows)
     assert [(cm["lines"], cm["severity"]) for cm in body["comments"]] == [

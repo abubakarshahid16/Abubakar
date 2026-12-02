@@ -3716,6 +3716,10 @@ class ChatSource(BaseModel):
     cited: bool = True
     quotes: list[str] = Field([], description="the exact words each verified point stood on")
     rows: list[dict] = Field([], description="extracted rows for the preview; the cited one flagged")
+    authority: str | None = Field(
+        None, description="what the source is (`evidence_authority.CLASSES`): contract requirement, standard, approved COMPANY "
+                          "position, contractor proposal, unapproved correspondence, AI reading or unknown")
+    authority_words: str | None = Field(None, description="the same in plain words, shown beside the source")
 
 
 class ChatVerification(BaseModel):
@@ -3987,6 +3991,7 @@ class ChatModelOption(BaseModel):
     model: str
     available: bool
     reason: str | None = Field(None, description="why it is unavailable; never a key")
+    via: Literal["app", "api"] | None = Field(None, description="Claude only: the connected Claude app (no paid API) or the Claude API")
 
 
 class ChatModels(BaseModel):

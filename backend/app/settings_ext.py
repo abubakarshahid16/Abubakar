@@ -712,6 +712,11 @@ class SettingsExt(BaseModel):
     #: person's access still decide; the Claude API keeps every older limit. ON from that decision; the way-back switch.
     #: Env: AUTOMATIC_MCP_CONSENT_ENABLED.
     automatic_mcp_consent_enabled: bool = True
+    #: ONE SEARCH OVER EVERY CONTRACT (owner, 2 Dec 2026): a technical query's evidence searches the contracts the person may read
+    #: TOGETHER (one dense + keyword pool, one rerank, then grouped per document), not one search per contract (about 90 per question
+    #: item once the contract was split into its parts). Each document keeps its own best passages (`fair_share`). Off: one search per
+    #: contract, as before. Env: TQ_CONTRACTS_ONE_SEARCH_ENABLED.
+    tq_contracts_one_search_enabled: bool = True
     #: Seconds a review step waits for the connected Claude app to answer before the run stops with "host_timeout".
     #: Env: AIM_MCP_HOST_TIMEOUT_SECONDS.
     aim_mcp_host_timeout_seconds: int = 1200
