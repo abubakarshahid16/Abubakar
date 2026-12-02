@@ -934,6 +934,46 @@ def _is_filler_narration(segment: str) -> bool:
             and not bare.endswith(":") and len(bare.split()) <= 14)
 
 
+_QUOTE_WORD = re.compile(r"[a-z0-9]+(?:[.,][0-9]+)*")
+
+
+def _shown_citation(match: re.Match, segment: str) -> str:
+    """What a checked `[Sn "words"]` becomes in the answer shown: `[Sn]` alone when the sentence already says what the quote holds;
+    otherwise the quoted words are KEPT in the sentence, the citation beside them ("set pressure “15.5 barg” [S3]").
+
+    FOUND 2 Dec 2026 (second reviewer's live test, two datasheets): the model wrote a value only inside the quote ("listed as
+    [S10 "Class 300"]"); dropping the quote left "listed as [S10]", and the screen showed the citation's number where the value
+    belonged ("listed as 10"). A figure of the quote missing from the rest of the sentence keeps it; a quote with no figure is kept
+    when most of its words are missing from the sentence."""
+    n, quote = match.group(1), (match.group(2) or "").strip()
+    if not quote:
+        return f"[S{n}]"
+    rest = set(_QUOTE_WORD.findall(_QUOTED_CITATION.sub(" ", segment).lower()))
+    words = [w for w in _QUOTE_WORD.findall(quote.lower()) if len(w) > 2 or any(c.isdigit() for c in w)]
+    figures = [w for w in words if any(c.isdigit() for c in w)]
+    missing = [w for w in words if w not in rest]
+    lost = any(f not in rest for f in figures) if figures else len(missing) * 2 > len(words)
+    return f"\u201c{quote}\u201d [S{n}]" if lost else f"[S{n}]"
+
+
+#: A bold heading that opens a line ("**3. Flange rating.** The flange is ..."): its own segment, so a sentence removed after it never
+#: takes the heading's title with it, and an item number inside it ("**3.") is never read as the end of a sentence.
+_OPENING_BOLD = re.compile(r"^(\s*(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}?\*\*:?)\s+(?=\S)(.*)$")
+
+
+#: A line that is only a bold heading ("**3. Flange rating**", "**Response:**").
+_HEADING_LINE = re.compile(r"^\s*(?:#{1,6}\s+|(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}\*\*:?\s*$)")
+
+
+def _segments(line: str) -> list[str]:
+    """The sentences of one line; a bold heading that opens it is one segment of its own (found 2 Dec 2026 in Claude-app query drafts:
+    "several headings lost their titles" when the sentence after them was removed)."""
+    m = _OPENING_BOLD.match(line)
+    if m:
+        return [m.group(1), *_SEGMENT.split(m.group(2))]
+    return _SEGMENT.split(line)
+
+
 def _hollow_markers(segment: str) -> bool:
     """Nothing but citation markers and punctuation: no words to show."""
     rest = _QUOTED_CITATION.sub("", segment)
@@ -1019,9 +1059,10 @@ def verify_claims(text: str, passages: list[dict], *,
 
     for line_index, line in enumerate(text.splitlines()):
         kept_segments: list[list] = []
+        opening = _OPENING_BOLD.match(line)
         lost_tail = False
         narration_on = narration_from_line is not None and line_index >= narration_from_line
-        for segment in _join_stranded_citations(_SEGMENT.split(line)):
+        for segment in _join_stranded_citations(_segments(line)):
             cites = list(_QUOTED_CITATION.finditer(segment))
             if not cites:
                 bare = re.sub(r"^[\s>*#\-\d.)]+", "", segment)
@@ -1041,6 +1082,9 @@ def verify_claims(text: str, passages: list[dict], *,
                 lost_tail = True
                 note(segment, "citation numbers with no words")
                 continue
+            # CHECKED on the sentence with its citations reduced to [Sn], as always (the quote must never supply its own "not" to
+            # the opposite-meaning check, nor its own figures to the figure check: review of #2101); SHOWN with a value-bearing
+            # quote kept inline beside its citation (`_shown_citation`)
             plain = _QUOTED_CITATION.sub(lambda m: f"[S{m.group(1)}]", segment)
             if not all(1 <= int(m.group(1)) <= len(passages) for m in cites):
                 total += 1
@@ -1052,10 +1096,18 @@ def verify_claims(text: str, passages: list[dict], *,
             quotes_ok = all(m.group(2)
                             and claim_quote_verified(m.group(2), passages[int(m.group(1)) - 1].get("text"))
                             for m in textual)
+            # SHOWN only once checked: a quote stays inline ONLY for a cite whose page has text and whose words were found on it
+            # (every textual cite here, once `quotes_ok`); a cite of an image-only page shows [Sn] alone, its quote never checked
+            # (second review of #2101: a model-written quote of a picture was shown as the document's words)
+            image_cites = {m.start() for m in from_image}
+            shown = _QUOTED_CITATION.sub(
+                lambda m, seg=segment, img=image_cites: f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg),
+                segment,
+            )
             if from_image:
                 if quotes_ok:
                     image_only += 1
-                    kept_segments.append([plain, "image", []])
+                    kept_segments.append([shown, "image", []])
                     lost_tail = False
                 else:
                     total += 1
@@ -1087,15 +1139,19 @@ def verify_claims(text: str, passages: list[dict], *,
                 # already counted in `total` above; never in `verified`,
                 # and never reported as removed - it is shown
                 front += 1
-                kept_segments.append([plain, "front", []])
+                kept_segments.append([shown, "front", []])
                 lost_tail = False
                 continue
             verified += 1
-            kept_segments.append([plain, "verified",
+            kept_segments.append([shown, "verified",
                                   [{"n": int(m.group(1)), "quote": m.group(2)} for m in cites]])
             lost_tail = False
+        if opening and [seg[0] for seg in kept_segments] == [opening.group(1)]:
+            # the line's heading is all that is left of it: its content was removed, so the title goes too
+            note(opening.group(1), "heading whose content was removed")
+            kept_segments = []
         lines.append({"segments": kept_segments, "lost_tail": lost_tail,
-                      "blank": not line.strip(), "drop": False})
+                      "blank": not line.strip(), "drop": False, "heading": bool(_HEADING_LINE.match(line))})
 
     claims: list[dict] = []
 
@@ -1127,6 +1183,19 @@ def verify_claims(text: str, passages: list[dict], *,
                 drop_segment(segs.pop())
                 if not segs:
                     entry["drop"] = True
+        # a heading on a line of its own whose block below was all removed (up to the next heading or the end): no bare title
+        for i, entry in enumerate(lines):
+            if not entry["heading"] or not entry["segments"]:
+                continue
+            block = []
+            for nxt in lines[i + 1:]:
+                if nxt["heading"]:
+                    break
+                if not nxt["blank"]:
+                    block.append(nxt)
+            if block and all(b["drop"] or not b["segments"] for b in block):
+                note(entry["segments"][0][0], "heading whose content was removed")
+                entry["drop"] = True
     kept_lines = []
     for entry in lines:
         if entry["drop"] or (not entry["segments"] and not entry["blank"]):
