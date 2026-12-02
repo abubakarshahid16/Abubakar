@@ -260,3 +260,27 @@ def test_a_link_to_a_document_the_person_may_not_open_is_never_named(monkeypatch
     assert "secret" not in str(rec)
     rec = client.get("/api/register/a", headers={"x-test-user": "ed"}).json()
     assert [h for h in rec["history"] if h["field"] == "revision link"][-1]["new_value"] == "secret"
+
+
+# ------------------------------------------------------------------ review B of #2094 (second round)
+
+
+def test_a_leading_label_that_disagrees_with_the_shaped_number_leaves_the_number_blank():
+    name = "CFC-00012 10000-ABCDE-XYZ-CFC-00011 pump seal query.pdf"
+    got = R.read(name, "")
+    assert got.value("number") is None and "disagree" in got.fields["number"].why
+    assert "00012" not in (got.value("title") or "")
+    assert R.read(name, "Code: 10000-ABCDE-XYZ-CFC-00011\n").value("number") == "10000-ABCDE-XYZ-CFC-00011"
+    assert R.read("CFC-00011 10000-ABCDE-XYZ-CFC-00011.pdf", "").value("number") == "10000-ABCDE-XYZ-CFC-00011"
+
+
+def test_a_query_or_letter_takes_its_title_from_the_subject_line():
+    got = R.read("10000-ABCDE-XYZ-TQ-00002.pdf", "Subject: Seal flush plan for the invented pump\nDear Sir\n")
+    assert got.value("title") == "Seal flush plan for the invented pump"
+    assert got.fields["title"].where == "first page, the Subject line"
+    assert R.read("Unit layout.pdf", "Subject: something else\n").value("title") == "Unit layout"  # not a letter or a query
+
+
+def test_a_sheet_titles_discipline_is_never_taken():
+    assert R.read("sheet.pdf", "MECHANICAL DATASHEET\nInstrument transmitter\n").value("discipline") is None
+    assert R.read("sheet.pdf", "Discipline: Instrumentation\n").value("discipline") == "Instrumentation"

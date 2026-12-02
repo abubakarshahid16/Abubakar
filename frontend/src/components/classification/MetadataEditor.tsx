@@ -27,13 +27,9 @@ import { confirmBody, TEXT_FIELDS } from "./metadataBody";
  *
  *  The VALUE is the contract and the LABEL is for people. They are kept
  *  together here so a renamed label can never silently change what is sent. */
-export const ROLE_OPTIONS: ReadonlyArray<{ value: DocumentRole; label: string }> = [
-  { value: "CONTRACTOR_SUBMITTAL", label: "Contractor submittal" },
-  { value: "COMPANY_STANDARD", label: "Company standard" },
-  { value: "CONTRACT_DOCUMENT", label: "Contract document" },
-  { value: "SUPPORTING_DOCUMENT", label: "Supporting document" },
-  { value: "CRS_TEMPLATE", label: "CRS template" },
-];
+// the one list lives in its own small file (first-load budget); re-exported here for the screens that already read it from here
+import { ROLE_OPTIONS } from "./roleOptions";
+export { ROLE_OPTIONS };
 
 type TextField = (typeof TEXT_FIELDS)[number][0];
 

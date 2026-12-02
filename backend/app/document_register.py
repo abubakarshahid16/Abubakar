@@ -314,6 +314,21 @@ def _own_numbers(first: str) -> list[tuple[str, str]]:
     return out
 
 
+#: A label in FRONT of a file name ("CFC-00012 ...", "TQ 7 - ..."): kind and running number. When the name also holds a shaped
+#: correspondence number that says something else, the two disagree (review B of #2094).
+_LEAD_LABEL = re.compile(r"^[\s_]*(TQ|CFC|IQ)[\s_-]*0*(\d{1,6})(?![0-9])", re.IGNORECASE)
+
+
+def _lead_conflict(stem: str) -> bool:
+    """Does a leading TQ / CFC / IQ label disagree with the shaped correspondence number in the same file name?"""
+    lead = _LEAD_LABEL.match(stem)
+    shaped = CORRESPONDENCE_NUMBER.search(stem)
+    if not lead or not shaped:
+        return False
+    running = int(re.search(r"(\d+)$", shaped.group(1)).group(1))
+    return lead.group(1).upper() != shaped.group(2).upper() or int(lead.group(2)) != running
+
+
 def read_number(filename: str, first: str) -> Reading:
     """The document's OWN number: from the file name, or from the first page's own number line (`_own_numbers`). A number of a
     known shape quoted elsewhere on the first page (a calculation citing a datasheet) is SEEN, never taken: it would link the
@@ -322,6 +337,11 @@ def read_number(filename: str, first: str) -> Reading:
     stem = _stem(filename)
     in_name = list(dict.fromkeys(m.group(1).upper() for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER) for m in shape.finditer(stem)))
     own = _own_numbers(first)
+    if len(in_name) == 1 and _lead_conflict(stem):
+        if any(number_key(in_name[0]) == number_key(v) for v, _w in own):
+            return Reading(in_name[0], WHERE_FILE_NAME)
+        return Reading(None, why="the file name's leading TQ / CFC label and its number disagree, and the first page's number "
+                                 "line does not settle it")
     if len(in_name) == 1:
         return Reading(in_name[0], WHERE_FILE_NAME)
     if len(in_name) > 1:
@@ -380,11 +400,21 @@ def _labelled(pattern: re.Pattern, first: str) -> list[str]:
     return [v for v in (_clean(m.group("v")) for m in pattern.finditer(first)) if v]
 
 
-def read_title(filename: str, first: str) -> Reading:
+_SUBJECT_LINE = re.compile(r"^[ \t]*(?:subject|re)[ \t]*:[ \t]*(?P<v>\S[^\n]*?)[ \t]*$", re.IGNORECASE | re.MULTILINE)
+
+
+def read_title(filename: str, first: str, correspondence: bool = False) -> Reading:
+    """The Title line; for a letter or a query its Subject line; else the words of the file name (never a leading TQ / CFC label,
+    which is a reference, not a title)."""
     value, seen = _one(_labelled(_TITLE_LINE, first), key=lambda v: v.casefold())
     if value:
         return Reading(value, "first page, the Title line")
-    stem = _stem(filename)
+    if correspondence:
+        subject, seen_s = _one(_labelled(_SUBJECT_LINE, first), key=lambda v: v.casefold())
+        if subject:
+            return Reading(subject, "first page, the Subject line")
+        seen = seen or seen_s
+    stem = _LEAD_LABEL.sub(" ", _stem(filename), count=1)
     for shape in (EPC_NUMBER, CORRESPONDENCE_NUMBER, REVISION):
         stem = shape.sub(" ", stem)
     from .aim_round2 import ISSUE_CODES
@@ -403,13 +433,9 @@ def read_discipline(first: str) -> Reading:
     value, seen = _one(_labelled(_DISCIPLINE_LINE, first), key=lambda v: v.casefold())
     if value:
         return Reading(value, "first page, the Discipline line")
-    from .classification import _DISCIPLINE_LABELS, _DISCIPLINE_TITLE
-
-    titled = [_DISCIPLINE_LABELS[m.group("value").upper()] for m in _DISCIPLINE_TITLE.finditer(first)]
-    v2, seen2 = _one(titled)
-    if v2:
-        return Reading(v2, "first page, the sheet's title")
-    if seen or seen2:
+    # A sheet's title ("MECHANICAL DATASHEET") is NOT taken: the form's discipline is not always the subject's (a mechanical sheet
+    # of an instrument), and code cannot judge that reliably, so it is left blank (review B of #2094).
+    if seen:
         return Reading(None, why="the first page names more than one discipline")
     return Reading(None, why="no Discipline line on the first page")
 
@@ -543,12 +569,13 @@ def read(filename: str, first_page: str | None, role: str | None = None) -> Regi
     first = str(first_page or "")
     number = read_number(filename, first)
     revision = read_revision(filename, first)
+    kind = read_type(filename, first, role)
     return RegisterReading(
         {
             "number": number,
-            "title": read_title(filename, first),
+            "title": read_title(filename, first, kind.value in (TQ, CFC, IQ, LETTER)),
             "revision": revision,
-            "type": read_type(filename, first, role),
+            "type": kind,
             "discipline": read_discipline(first),
             "originator": read_originator(first),
             "status": read_status(filename, first),

@@ -14,7 +14,7 @@ import { useState } from "react";
 
 import type { ClassificationSource, DocumentClassification, DocumentKindOption, DocumentRecord } from "../types/api";
 import { DocumentKindChip } from "./DocumentKindChip";
-import { ROLE_OPTIONS } from "./classification/MetadataEditor";
+import { ROLE_OPTIONS } from "./classification/roleOptions";
 import { NOT_IN_REGISTER_HINT, NOT_IN_REGISTER_LABEL } from "./classification/registerLabels";
 import {
   LOW_RETRIEVABLE_THRESHOLD,
