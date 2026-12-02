@@ -380,24 +380,33 @@ def read_document(conn, document_id: str, *, should_stop=None) -> dict:
     if not str(doc["filename"] or "").lower().endswith(".pdf") or (dict(doc).get("pagination") == "flow"):
         state = "not a PDF drawing"
     else:
+        opened, page_at = False, 0
         try:
             with pdf_guard.opened(stored_paths.local(doc["stored_path"])) as pdf:
+                opened = True
                 with pdf_guard.held():
                     total = pdf.page_count
                 for start in range(0, total, SLICE_PAGES):
+                    page_at = start + 1
                     if start and should_stop is not None and should_stop():
                         return {"state": INTERRUPTED, "pages_read": pages_read}
+                    slice_words = []
                     with pdf_guard.held():  # one slice under the lock, never the whole file
-                        slice_words = [(n + 1, pdf.load_page(n).get_text("words")) for n in range(start, min(total, start + SLICE_PAGES))]
+                        for n in range(start, min(total, start + SLICE_PAGES)):
+                            page_at = n + 1
+                            slice_words.append((n + 1, pdf.load_page(n).get_text("words")))
                     for page_no, words in slice_words:
                         if not words:
                             pages_no_text += 1  # a scan, or a blank page: not read here, never "no tag"
                             continue
                         pages_read += 1
                         found += [(page_no, t) for t in read_words(words)]
-        except Exception as exc:  # noqa: BLE001 - a file that cannot be opened is recorded as such, never as "no tag"
+        except Exception as exc:  # noqa: BLE001 - recorded truthfully, never as "no tag"; nothing of a broken read is kept as current
             log.info("drawing tags: a document could not be read (%s)", type(exc).__name__)
-            state = "could not be opened"
+            # review of f8ca4745 (rule 4): the tags of the slices before the fault are NOT kept, or the pages after it would read as
+            # holding no tag; the record says where the read stopped
+            state = f"stopped at page {page_at} ({type(exc).__name__})" if opened else "could not be opened"
+            found, pages_read = [], 0
     try:
         drawing = 1 if named_drawing(conn, document_id) or looks_like_drawing(conn, document_id) else 0
         _write(conn, document_id, sha, found, pages_read, pages_no_text, state, drawing)
@@ -419,10 +428,21 @@ def _current(conn, document_id: str) -> bool:
     return bool(doc and state and state["file_sha256"] == str(doc["sha256"] or "") and state["version"] == READ_VERSION)
 
 
+def _unread_drawing(conn, document_id: str) -> bool:
+    """A drawing-like document whose current record is not a whole reading: no record yet (a named drawing), or a read that failed,
+    could not open the file or stopped part-way. A document recorded as no drawing is not one."""
+    state = read_state(conn, document_id) if _current(conn, document_id) else None
+    if state is None:
+        return named_drawing(conn, document_id)
+    said = str(state["state"] or "")
+    return said != "read" and not said.startswith("not a")  # "not a drawing ...", "not a PDF drawing": no drawing to read
+
+
 def not_read_yet(conn, allowed: frozenset[str]) -> int:
-    """How many documents the caller may read are named drawings whose tags are not read yet (for their current file)."""
+    """How many documents the caller may read are drawings whose tags were not (wholly) read for their current file: every lookup
+    says so ("N drawing(s) not read for tags yet"), so a tag not found there is never presented as absent."""
     ensure(conn)
-    return sum(1 for d in sorted(allowed) if named_drawing(conn, d) and not _current(conn, d))
+    return sum(1 for d in sorted(allowed) if _unread_drawing(conn, d))
 
 
 def find(conn, tag: str, allowed, *, limit: int = 50) -> dict:

@@ -373,3 +373,29 @@ def test_r4_a_long_document_judged_by_its_first_pages_is_counted_apart(library, 
             pass
         assert D.read_state(conn, "long-spec")["state"] == D.NOT_A_DRAWING_FIRST_PAGES
         assert D.backfill_progress(conn)["not_a_drawing_by_first_20_pages"] == 1
+
+
+def test_r5_a_read_that_fails_part_way_keeps_nothing_current_and_says_where_it_stopped(library, tmp_path, monkeypatch):
+    """Review of f8ca4745 (rule 4): page 3 of an invented 3-page drawing fails to load after the first slice: no tag of the earlier
+    pages is kept as current, the record names the page, and every lookup counts the drawing as not read."""
+    import pymupdf as P
+
+    _spec(tmp_path, "pid-y", ["P-101A V-2001 E-301", "P-102A", "P-103A"])
+    monkeypatch.setattr(D, "SLICE_PAGES", 2)
+    real = P.Document.load_page
+
+    def load(self, n, *a, **k):
+        if n == 2:
+            raise RuntimeError("invented broken page")
+        return real(self, n, *a, **k)
+
+    monkeypatch.setattr(P.Document, "load_page", load)
+    with db.connect() as conn:
+        out = D.read_document(conn, "pid-y")
+        assert out["state"] == "stopped at page 3 (RuntimeError)" and out["tags"] == 0
+        assert D.tags_of(conn, "pid-y") == [] and D.read_state(conn, "pid-y")["state"] == "stopped at page 3 (RuntimeError)"
+        assert D.not_read_yet(conn, frozenset({"pid-y"})) == 1
+        found = D.find(conn, "P-101A", frozenset({"pid-y"}))
+        assert found["hits"] == [] and found["not_read_yet"] == 1
+    scope = AccessScope("u1", frozenset({"pid-y"}), capabilities=frozenset())
+    assert api.search_tags("P-101A", scope)["not_read_words"] == "1 drawing(s) not read for tags yet"
