@@ -69,8 +69,17 @@ def _snapshot(doc_id: str) -> dict:
     doc = dict(c.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone())
     doc.pop("display_name")
     doc.pop("filename")
+    tables = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+              if r[0] not in ("documents", "chunks", "document_name_history", "audit_events")]
+    others = {}
+    for t in tables:
+        cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
+        if "document_id" in cols:
+            others[t] = sorted(repr(tuple(r)) for r in c.execute(f"SELECT * FROM {t} WHERE document_id=?", (doc_id,)).fetchall())
+    others["fts"] = sorted(repr(tuple(r)) for r in c.execute("SELECT * FROM chunks_fts").fetchall()) if "chunks_fts" in tables else None
     return {
         "doc": doc,
+        "tables": others,
         "chunks": [tuple(r) for r in c.execute("SELECT * FROM chunks WHERE document_id=? ORDER BY id", (doc_id,))],
         "grants": [tuple(r) for r in c.execute("SELECT * FROM document_role_access WHERE document_id=? ORDER BY role_id", (doc_id,))],
         "filename": c.execute("SELECT filename FROM documents WHERE id=?", (doc_id,)).fetchone()[0],
@@ -120,7 +129,9 @@ def test_bad_names_are_refused(world, bad):
 def test_identity_index_grants_and_files_are_unchanged(world):
     before = _snapshot("d1")
     world.patch("/api/documents/d1/name", json={"name": "New shown name"}, headers=H("ed"))
-    assert _snapshot("d1") == before
+    after = _snapshot("d1")
+    assert {t: v for t, v in after["tables"].items() if v != before["tables"][t]} == {}
+    assert after == before
 
 
 def test_the_resolver_is_used_by_listing_detail_and_search_label(world):
@@ -141,3 +152,37 @@ def test_chat_and_standard_labels_use_the_shown_name(world):
     world.patch("/api/documents/d1/name", json={"name": "Shown name"}, headers=H("ed"))
     assert chat_tools._filename("d1") == "Shown name"
     assert standard_labels.filenames(["d1"]) == {"d1": "Shown name"}
+
+
+def test_the_shown_name_is_stripped_from_outbound_phrases_and_named_questions(world):
+    from app import analysis, chat_web, market_phrase
+    world.patch("/api/documents/d1/name", json={"name": "Quenchwater Pump Datasheet"}, headers=H("ed"))
+    names = chat_web.filenames(frozenset({"d1"}))
+    assert "Quenchwater Pump Datasheet" in names and "auto-made-name.pdf" in names
+    phrase = chat_web.sendable_phrase("what is the flow in Quenchwater Pump Datasheet", allowed_document_ids=frozenset({"d1"}))
+    assert phrase is None or "quenchwater" not in phrase.lower()
+    scope = access.unrestricted_scope()
+    both = analysis._corpus_filenames(scope)
+    assert "Quenchwater Pump Datasheet" in both and "auto-made-name.pdf" in both
+    assert "quenchwater" not in (market_phrase.market_phrase("rated flow of Quenchwater Pump Datasheet pumps", both) or "").lower()
+    named = analysis.named_documents("summarise Quenchwater Pump Datasheet please", both)
+    assert analysis._as_shown(scope, named) == ["Quenchwater Pump Datasheet"]
+    assert analysis.named_document_ids(scope, ["Quenchwater Pump Datasheet"]) == frozenset({"d1"})
+    assert analysis.named_document_ids(scope, ["auto-made-name.pdf"]) == frozenset({"d1"})
+
+
+def test_undo_clears_the_choice_chain_is_consistent_and_no_email_shown(world):
+    world.patch("/api/documents/d1/name", json={"name": "First"}, headers=H("ed"))
+    world.patch("/api/documents/d1/name", json={"name": "Second"}, headers=H("ed"))
+    world.patch("/api/documents/d1/name", json={"name": "auto-made-name.pdf"}, headers=H("ed"))
+    assert connect().execute("SELECT display_name FROM documents WHERE id='d1'").fetchone()[0] is None
+    h = world.get("/api/documents/d1/name-history", headers=H("reader")).json()["history"]
+    assert [(x["old_name"], x["new_name"]) for x in h] == [
+        ("auto-made-name.pdf", "First"), ("First", "Second"), ("Second", "auto-made-name.pdf")]
+    assert all(x["old_name"] == p["new_name"] for p, x in zip(h, h[1:]))
+    assert "example.test" not in str(h) and all(x["renamed_by_name"] for x in h)
+
+
+def test_the_refusal_names_the_allowed_characters(world):
+    r = world.patch("/api/documents/d1/name", json={"name": "bad;name"}, headers=H("ed"))
+    assert "letters" in str(r.json()) and "digits" in str(r.json())

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { api } from "../api/client";
 import type { DocumentRecord } from "../types/api";
+import { isWorkbook } from "./DocumentPreview";
 import { RenameDocument } from "./RenameDocument";
 
 const doc = {
@@ -41,5 +42,13 @@ describe("RenameDocument", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Other" } });
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
     expect(await screen.findByText(/needs the library editor permission/)).toBeTruthy();
+  });
+});
+
+describe("the kind of a renamed document follows its automatic name", () => {
+  it("a workbook renamed without .xlsx is still a workbook; a PDF renamed x.xlsx is not", () => {
+    expect(isWorkbook({ filename: "Pump list", automatic_name: "list.xlsx" })).toBe(true);
+    expect(isWorkbook({ filename: "Pump list.xlsx", automatic_name: "list.pdf" })).toBe(false);
+    expect(isWorkbook({ filename: "old.xlsx" })).toBe(true);
   });
 });

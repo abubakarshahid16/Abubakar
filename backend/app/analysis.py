@@ -194,8 +194,33 @@ def _corpus_filenames(scope: access.AccessScope) -> list[str]:
     if not ids:
         return []
     marks = ",".join("?" * len(ids))
-    return [r["filename"] for r in connect().execute(
-        f"SELECT filename FROM documents WHERE id IN ({marks}) ORDER BY filename", ids)]
+    out: list[str] = []
+    # BOTH names (WP011): the automatic one and a person's shown name (non-empty), for matching and for the outbound-phrase strip
+    for r in connect().execute(
+            f"SELECT filename, display_name FROM documents WHERE id IN ({marks}) ORDER BY filename", ids):
+        out.extend(n for n in (r["filename"], r["display_name"]) if n)
+    return list(dict.fromkeys(out))
+
+
+def _as_shown(scope: access.AccessScope, names: list[str]) -> list[str]:
+    """The named documents under their SHOWN name (what evidence labels carry), in the order named, once each."""
+    if not names:
+        return names
+    ids = sorted(scope.allowed_document_ids)
+    if not ids:
+        return names
+    marks = ",".join("?" * len(ids))
+    shown = {}
+    try:
+        rows = connect().execute(f"SELECT filename, display_name FROM documents WHERE id IN ({marks})", ids).fetchall()
+    except sqlite3.Error:
+        return names
+    for r in rows:
+        label = r["display_name"] or r["filename"]
+        shown.setdefault(r["filename"], label)
+        if r["display_name"]:
+            shown.setdefault(r["display_name"], label)
+    return list(dict.fromkeys(shown.get(n, n) for n in names))
 
 
 # ------------------------------------------------- named-document narrowing
@@ -228,8 +253,9 @@ def named_document_ids(
     try:
         rows = connect().execute(
             f"""SELECT id FROM documents
-                WHERE filename IN ({name_marks}) AND id IN ({id_marks})""",
-            [*filenames, *ids],
+                WHERE (filename IN ({name_marks}) OR display_name IN ({name_marks}))
+                  AND id IN ({id_marks})""",
+            [*filenames, *filenames, *ids],
         ).fetchall()
     except sqlite3.Error:
         # A lookup that cannot run must not narrow anything: the fallback is
@@ -660,7 +686,7 @@ def gather(question: str, scope: access.AccessScope, *, limit: int = 8,
     untouched - it reports what retrieval found; this decides what the model
     is shown, and records its own decisions alongside it.
     """
-    names = named_documents(question, _corpus_filenames(scope))
+    names = _as_shown(scope, named_documents(question, _corpus_filenames(scope)))
     allowed, narrowed = narrow_to_named(scope, names)
     # #633: A NAMED DOCUMENT THAT COULD NOT BE READ IS SAID. Narrowing stands
     # down when nothing resolves (a broad answer beats an empty one), but the

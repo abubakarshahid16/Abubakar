@@ -60,7 +60,7 @@ def validate(raw) -> str:
     if len(name) > MAX_CHARS:
         raise InvalidName(f"the name may be at most {MAX_CHARS} characters")
     if _UNSAFE.search(name):
-        raise InvalidName("use only letters, digits, space, dot, underscore and dash")
+        raise InvalidName("use only the letters A to Z (no accents), digits 0 to 9, space, dot, underscore and dash")
     return name
 
 
@@ -71,7 +71,7 @@ def _now() -> str:
 def history(document_id: str) -> list[dict]:
     rows = connect().execute(
         "SELECT h.old_name, h.new_name, h.renamed_by, h.renamed_at,"
-        " COALESCE(NULLIF(u.display_name, ''), u.email) AS renamed_by_name"
+        " COALESCE(NULLIF(u.display_name, ''), 'an editor') AS renamed_by_name"
         " FROM document_name_history h LEFT JOIN users u ON u.id = h.renamed_by"
         " WHERE h.document_id = ? ORDER BY h.id", (document_id,)).fetchall()
     return [dict(r) for r in rows]
@@ -81,15 +81,24 @@ def rename(document_id: str, raw_name, user_id: str | None) -> dict:
     """Set the shown name and record it, in one transaction. A name equal to the one shown now changes nothing."""
     name = validate(raw_name)
     conn = connect()
-    with conn:
+    # read the current name and write inside ONE immediate transaction, so "was" is always the name current at that write
+    conn.execute("BEGIN IMMEDIATE") if not conn.in_transaction else None
+    try:
         row = conn.execute("SELECT filename, display_name FROM documents WHERE id = ?", (document_id,)).fetchone()
         if row is None:
             raise KeyError(document_id)
         current = shown(row)
         if name == current:
+            conn.commit()
             return {"document_id": document_id, "name": current, "changed": False}
-        conn.execute("UPDATE documents SET display_name = ? WHERE id = ?", (name, document_id))
+        # undoing to the automatic name clears the choice (NULL), and still writes the history row
+        chosen = None if name == row["filename"] else name
+        conn.execute("UPDATE documents SET display_name = ? WHERE id = ?", (chosen, document_id))
         conn.execute(
             "INSERT INTO document_name_history (document_id, old_name, new_name, renamed_by, renamed_at)"
             " VALUES (?, ?, ?, ?, ?)", (document_id, current, name, user_id, _now()))
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
     return {"document_id": document_id, "name": name, "changed": True}

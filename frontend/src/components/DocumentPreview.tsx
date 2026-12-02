@@ -41,8 +41,9 @@ export interface SheetData {
 /** Is this document a workbook? Decided from the FILENAME the server stored,
  *  which it derived from the validated bytes - not from anything the uploader
  *  typed. See `upload.sanitise_filename`. */
-export function isWorkbook(doc: Pick<DocumentRecord, "filename">): boolean {
-  return doc.filename.toLowerCase().endsWith(".xlsx");
+export function isWorkbook(doc: Pick<DocumentRecord, "filename" | "automatic_name">): boolean {
+  // the AUTOMATIC name decides the kind (WP011): a person may rename the shown name to anything
+  return (doc.automatic_name ?? doc.filename).toLowerCase().endsWith(".xlsx");
 }
 
 /*  THE WORKBOOK IS READ ON THE SERVER, not here.
@@ -80,7 +81,7 @@ export function DocumentPreview(
       return () => { cancelled = true; };
     }
 
-    void api.originalFile(doc.id, doc.filename).then((result) => {
+    void api.originalFile(doc.id, doc.automatic_name ?? doc.filename).then((result) => {
       if (cancelled) return;
       if (!result.ok) {
         setPhase({
@@ -104,10 +105,10 @@ export function DocumentPreview(
       // lifetime of the document otherwise.
       if (created) URL.revokeObjectURL(created);
     };
-  }, [doc.id, doc.filename, workbook]);
+  }, [doc.id, doc.filename, doc.automatic_name, workbook]);
 
   const download = useCallback(() => {
-    void api.originalFile(doc.id, doc.filename).then((result) => {
+    void api.originalFile(doc.id, doc.automatic_name ?? doc.filename).then((result) => {
       if (!result.ok) return;
       const url = URL.createObjectURL(result.blob);
       const a = document.createElement("a");
@@ -116,7 +117,7 @@ export function DocumentPreview(
       a.click();
       URL.revokeObjectURL(url);
     });
-  }, [doc.id, doc.filename]);
+  }, [doc.id, doc.filename, doc.automatic_name]);
 
   return (
     <section
