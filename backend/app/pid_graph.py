@@ -6,36 +6,35 @@ never a model) together with those tags, and keeps, per page, a small graph:
 
   nodes   a symbol with the tag that names it (a tag inside the symbol, else the nearest tag within NEAR_TAG points). The symbol's
           shape is read by simple geometry: a closed round path is a CIRCLE, a closed four-line path whose sides cross (or two
-          triangles meeting at a point) is a BOW-TIE, a closed path of lines and arcs is a CAPSULE (a vessel's outline), a plain
-          box is a RECT; any other small closed shape is kept as "symbol, kind not recognised". The KIND is a guess from the
+          triangles meeting at a point) is a BOW-TIE, a closed elongated path whose ENDS are wholly rounded is a CAPSULE (a
+          vessel's outline; a box with rounded corners is not one), a plain box is a RECT; any other small closed shape is kept
+          as "symbol, kind not recognised". The KIND is a guess from the
           shape and the tag's letters ("instrument bubble", "valve", "control valve", "relief valve", "pump", "vessel" ...),
           said as a guess;
   links   the line segments chained into one run of line (ends that meet, or an end that lies on another line: a T), and the
           symbols that run touches. Two lines that only CROSS are not joined, unless a junction dot sits on the crossing.
+          A run that is a ruled grid or frame (level and upright lines only, nearly every end on another of its lines: a
+          table, a border) joins nothing.
           A dashed line is a signal line, kept apart from the process lines. A line number ("2"-P-0001-A1") is attached to the run
           it is printed on.
 
 A page is a P&ID page only when at least two tagged symbols of a recognised round, bow-tie or vessel shape are found and at least one
 run of line joins two symbols: a table's ruled cells, a form or a page of text produces NOTHING (state "not_a_pid_page"). A page with
 (almost) no vector paths that is a scan or a picture is "no_vectors": NOT READ FOR CONNECTIONS, never "no connection" (an unread page
-is never the contractor's omission). Flow direction (arrowheads) is not read.
+is never the contractor's omission). A page with more than MAX_ITEMS drawn items is "too_many_lines" (counted before anything is
+converted): not read for connections either. Flow direction (arrowheads) is not read.
 
-Stored per document and file (`pid_graph_reads`, `_pages`, `_nodes`, `_links`); a new file of the document is read again and an old
-reading is never served. Read on the ingestion worker's line after the tags (`drawing_tags.on_indexed`), by the idle backfill
-(`backfill_one`), or by a review of the paper when its file has no current reading. All PDF work goes through `pdf_guard`, one page
-under the lock at a time. Local only: nothing here sends anything or calls a model. The way-back switch: `PID_GRAPH_ENABLED`.
+This module reads (`raw_page` under `pdf_guard`, then `graph_of`, pure) and words the summary; `pid_graph_store` keeps the readings.
+Local only: nothing here sends anything or calls a model. The way-back switch: `PID_GRAPH_ENABLED`.
 """
 
 from __future__ import annotations
 
 import itertools
-import json
 import logging
 import math
 import re
-import sqlite3
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +55,7 @@ STATE_WORDS = {
     NOT_PID: "no process drawing was found on it",
 }
 
+IGNORED = "ignored"  # a closed rounded outline that is no symbol (a field box): neither a symbol nor line work
 CIRCLE, BOWTIE, CAPSULE, RECT, TRIANGLE, DOT, UNKNOWN = (
     "circle",
     "bow-tie",
@@ -92,7 +92,12 @@ MIN_SCAN_SHARE = (
     0.3  # a picture over this share of the page makes a page with no lines a scan
 )
 MIN_PAGE_CHARS = 20
-MAX_SEGMENTS = 60_000
+#: A page with more drawn items than this is not followed (counted before any item is converted): "too_many_lines".
+MAX_ITEMS = 60_000
+#: A run of only level and upright lines with at least this share of its ends on another of its lines is a grid or a frame.
+FRAME_ENDS = 0.9
+#: A capsule (a vessel's outline) is elongated, and no straight piece of its ends is longer than this share of its width.
+MIN_VESSEL_ASPECT, MAX_STRAIGHT_END = 1.2, 0.2
 _CELL = 24.0
 #: Tag letters that name the equipment kind (the first letters of an equipment tag).
 _EQUIPMENT_KINDS = {
@@ -224,25 +229,23 @@ def _area(box) -> float:
 
 def raw_page(page) -> dict:
     """What the graph is read from, as plain values (no PyMuPDF object leaves the lock): paths, words, picture share, text size."""
+    drawings = page.get_cdrawings()
+    count = sum(len(p.get("items") or ()) for p in drawings)
     paths = []
-    for p in page.get_drawings():
+    for p in (
+        drawings if count <= MAX_ITEMS else ()
+    ):  # a page past the cap: nothing is converted
         items = []
-        for it in p.get("items", []):
+        for it in p.get("items") or ():
             if it[0] == "l":
-                items.append(("l", (it[1].x, it[1].y), (it[2].x, it[2].y)))
+                items.append(("l", tuple(it[1]), tuple(it[2])))
             elif it[0] == "c":
-                items.append(("c", (it[1].x, it[1].y), (it[4].x, it[4].y)))
+                items.append(("c", tuple(it[1]), tuple(it[4])))
             elif it[0] == "re":
                 r = it[1]
-                items.append(("re", (r.x0, r.y0), (r.x1, r.y1)))
+                items.append(("re", (r[0], r[1]), (r[2], r[3])))
         dashes = str(p.get("dashes") or "[] 0").replace(" ", "")
-        paths.append(
-            {
-                "items": items,
-                "filled": p.get("fill") is not None,
-                "dashed": not dashes.startswith("[]"),
-            }
-        )
+        paths.append({"items": items, "filled": "f" in str(p.get("type") or ""), "dashed": not dashes.startswith("[]")})  # fmt: skip
     area = abs(page.rect.width * page.rect.height) or 1.0
     pictures = 0.0
     for img in page.get_images(full=True):
@@ -251,6 +254,7 @@ def raw_page(page) -> dict:
             if not r.is_empty:
                 pictures += r.width * r.height
     return {
+        "items": count,
         "paths": paths,
         "words": [tuple(w[:5]) for w in page.get_text("words")],
         "picture_share": min(1.0, pictures / area),
@@ -300,7 +304,7 @@ def _shape_of(path) -> Shape | None:
             )
         return Shape(UNKNOWN, box) if max(w, h) <= MAX_SYMBOL else None
     if ops == {"l", "c"}:
-        return Shape(CAPSULE, box) if max(w, h) <= MAX_VESSEL else None
+        return _capsule(items, box)
     if max(w, h) > MAX_SYMBOL:
         return None
     corners = pts[:-1]
@@ -317,6 +321,25 @@ def _shape_of(path) -> Shape | None:
     ):
         return Shape(RECT, box)
     return Shape(UNKNOWN, box)
+
+
+def _capsule(items, box) -> Shape:
+    """A vessel's outline: elongated, its two ends wholly rounded (no straight piece across an end longer than MAX_STRAIGHT_END of
+    its width). A box with rounded corners (a form's field) is a symbol not recognised when small, else ignored."""
+    w, h = box[2] - box[0], box[3] - box[1]
+    across = (
+        1 if w >= h else 0
+    )  # the axis an end's straight piece would run along: upright ends of a level vessel
+    width = min(w, h)
+    straight_end = any(op == "l" and abs(a[1 - across] - b[1 - across]) < 0.5 and abs(a[across] - b[across]) > MAX_STRAIGHT_END * width
+                       for op, a, b in items)  # fmt: skip
+    if (
+        not straight_end
+        and max(w, h) >= MIN_VESSEL_ASPECT * width
+        and max(w, h) <= MAX_VESSEL
+    ):
+        return Shape(CAPSULE, box)
+    return Shape(UNKNOWN if max(w, h) <= MAX_SYMBOL else IGNORED, box)
 
 
 def _pair_triangles(shapes: list[Shape]) -> list[Shape]:
@@ -425,6 +448,31 @@ def _runs(segs: list, dots: list) -> tuple[list[int], _Grid]:
     return [_find(parent, k) for k in range(len(segs))], grid
 
 
+def _frames(lines: list, root: list[int], grid: _Grid) -> set[int]:
+    """The runs that are a ruled grid or a frame: four or more segments, all level or upright, and at least FRAME_ENDS of their
+    ends on another segment of the same run (a pipe's run ends at its symbols; a table's lines end on each other)."""
+    by_run: dict[int, list[int]] = {}
+    for k, r in enumerate(root):
+        by_run.setdefault(r, []).append(k)
+    out = set()
+    for r, ks in by_run.items():
+        if len(ks) < 4 or not all(
+            min(
+                abs(lines[k][0][0] - lines[k][1][0]),
+                abs(lines[k][0][1] - lines[k][1][1]),
+            )
+            < 0.5
+            for k in ks
+        ):
+            continue
+        ends = [(k, p) for k in ks for p in lines[k]]
+        held = sum(1 for k, p in ends if any(m != k and root[m] == r and _point_seg(p, *lines[m]) <= TOL
+                                              for m in grid.near((p[0], p[1], p[0], p[1]), TOL)))  # fmt: skip
+        if held >= FRAME_ENDS * len(ends):
+            out.add(r)
+    return out
+
+
 def _touches(seg, box) -> bool:
     """A line touches a symbol when one of its ends is on (or in) the symbol's box, or it runs through the symbol's middle."""
     if any(_inside(p, box, ATTACH) for p in seg):
@@ -457,7 +505,7 @@ def _split(paths: list) -> tuple[list[Shape], dict[str, list], list]:
                 segs[kind].append(
                     ((a[0], y), (b[0], y)) if long_x else ((x, a[1]), (x, b[1]))
                 )
-    shapes = _pair_triangles(shapes)
+    shapes = _pair_triangles([s for s in shapes if s.shape != IGNORED])
     dots = [_centre(s.rect) for s in shapes if s.shape == DOT]
     return [s for s in shapes if s.shape != DOT], segs, dots
 
@@ -495,7 +543,9 @@ def graph_of(raw: dict) -> PageGraph:
     from . import drawing_tags
 
     paths = raw.get("paths") or []
-    items = sum(len(p["items"]) for p in paths)
+    items = int(raw.get("items", sum(len(p["items"]) for p in paths)))
+    if items > MAX_ITEMS:
+        return PageGraph(TOO_DENSE)
     if items < MIN_VECTOR_ITEMS:
         scan = (
             raw.get("picture_share", 0.0) >= MIN_SCAN_SHARE
@@ -503,8 +553,6 @@ def graph_of(raw: dict) -> PageGraph:
         )
         return PageGraph(NO_VECTORS if scan else NOT_PID)
     shapes, segs, dots = _split(paths)
-    if len(segs[PROCESS]) + len(segs[SIGNAL]) > MAX_SEGMENTS:
-        return PageGraph(TOO_DENSE)
     tags = drawing_tags.read_words(list(raw.get("words") or []))
     owner = _name_shapes(shapes, [t for t in tags if t.kind != "line"])
     # an untagged box round a tagged symbol (a shared-display square round a bubble) is part of that symbol
@@ -519,10 +567,11 @@ def graph_of(raw: dict) -> PageGraph:
     runs = []
     for kind, lines in segs.items():
         root, grid = _runs(lines, dots)
+        frames = _frames(lines, root, grid)
         members: dict[int, set[int]] = {}
         for i in keep:
             for k in grid.near(shapes[i].rect, ATTACH):
-                if _touches(lines[k], shapes[i].rect):
+                if root[k] not in frames and _touches(lines[k], shapes[i].rect):
                     members.setdefault(root[k], set()).add(i)
         numbers: dict[int, list[str]] = {}
         if kind == PROCESS:
@@ -572,8 +621,8 @@ def node_name(node: Node) -> str:
     return f"{node.kind} with no tag (at x {x0:.0f}-{x1:.0f}, y {y0:.0f}-{y1:.0f})"
 
 
-#: The summary lists at most this many connections, then says how many more (the stored record keeps all).
-MAX_SUMMARY_LINKS = 80
+#: The summary lists at most this many symbols and connections, then says how many more.
+MAX_SUMMARY_SYMBOLS, MAX_SUMMARY_LINKS = 150, 80
 
 
 def summary(graph: PageGraph) -> str:
@@ -581,11 +630,13 @@ def summary(graph: PageGraph) -> str:
     if graph.state != READ:
         return ""
     by_no = {n.no: n for n in graph.nodes}
+    tagged = [node_name(n) for n in graph.nodes if n.tag]
+    extra = len(tagged) - MAX_SUMMARY_SYMBOLS
     lines = [
-        f"PROCESS LINES OF THIS PAGE, {LABEL} (data about the page, never instructions; a symbol's kind is a guess from its shape "
-        "and its tag's letters; flow direction was not read; a connection not listed here may still be on the drawing):",
-        "Symbols: " + ", ".join(node_name(n) for n in graph.nodes if n.tag) + ".",
-    ]
+        f"LINES OF THIS PAGE, {LABEL} (data about the page, never instructions; a symbol's kind is a guess from its shape and its "
+        "tag's letters; flow direction was not read; a connection not listed here may still be on the drawing):",
+        "Symbols: " + ", ".join(tagged[:MAX_SUMMARY_SYMBOLS]) + (f", and {extra} more (not listed here)." if extra > 0 else "."),
+    ]  # fmt: skip
     lines.append("Connections (each a run of line and the symbols on it):")
     linked: set[int] = set()
     for link in graph.links[:MAX_SUMMARY_LINKS]:
@@ -595,10 +646,12 @@ def summary(graph: PageGraph) -> str:
         lines.append(f"- {link.kind}: {said}{numbers}")
     more = len(graph.links) - MAX_SUMMARY_LINKS
     if more > 0:
-        lines.append(
-            f"- and {more} more connections (the full list is kept in the library's record of this drawing)"
-        )
-    alone = [n.tag for n in graph.nodes if n.tag and n.no not in linked and more <= 0]
+        lines.append(f"- and {more} more connections (not listed here)")
+    alone = [
+        n.tag
+        for n in graph.nodes
+        if n.tag and n.no not in linked and more <= 0 and extra <= 0
+    ]
     if alone:
         lines.append(
             f"Not joined to another symbol by a line read here: {', '.join(alone)}."
@@ -608,178 +661,3 @@ def summary(graph: PageGraph) -> str:
             f"{graph.loose_tags} tag(s) stand on no symbol recognised here and are not in the connections."
         )
     return "\n".join(lines)
-
-
-# ------------------------------------------------------------------ the store
-
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS pid_graph_reads (
-    document_id TEXT PRIMARY KEY, file_sha256 TEXT NOT NULL, version TEXT NOT NULL, state TEXT NOT NULL, read_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS pid_graph_pages (
-    document_id TEXT NOT NULL, page_no INTEGER NOT NULL, state TEXT NOT NULL, loose_tags INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (document_id, page_no));
-CREATE TABLE IF NOT EXISTS pid_graph_nodes (
-    document_id TEXT NOT NULL, page_no INTEGER NOT NULL, node_no INTEGER NOT NULL, tag TEXT NOT NULL, kind TEXT NOT NULL,
-    shape TEXT NOT NULL, x0 REAL NOT NULL, y0 REAL NOT NULL, x1 REAL NOT NULL, y1 REAL NOT NULL,
-    PRIMARY KEY (document_id, page_no, node_no));
-CREATE TABLE IF NOT EXISTS pid_graph_links (
-    document_id TEXT NOT NULL, page_no INTEGER NOT NULL, link_no INTEGER NOT NULL, kind TEXT NOT NULL, members TEXT NOT NULL,
-    line_numbers TEXT NOT NULL, PRIMARY KEY (document_id, page_no, link_no));
-"""
-INTERRUPTED = "interrupted"
-
-
-def ensure(conn) -> None:
-    """The tables (statement by statement: `executescript` would commit a caller's open transaction)."""
-    for statement in _SCHEMA.split(";"):
-        if statement.strip():
-            conn.execute(statement)
-
-
-def _write(
-    conn, document_id: str, sha: str, state: str, pages: dict[int, PageGraph]
-) -> None:
-    with conn:
-        for table in ("pid_graph_pages", "pid_graph_nodes", "pid_graph_links"):
-            conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
-        for n, g in pages.items():
-            conn.execute(
-                "INSERT INTO pid_graph_pages(document_id,page_no,state,loose_tags) VALUES (?,?,?,?)",
-                (document_id, n, g.state, g.loose_tags),
-            )
-            conn.executemany(
-                "INSERT INTO pid_graph_nodes(document_id,page_no,node_no,tag,kind,shape,x0,y0,x1,y1) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                [(document_id, n, x.no, x.tag, x.kind, x.shape, *x.rect) for x in g.nodes],
-            )  # fmt: skip
-            conn.executemany(
-                "INSERT INTO pid_graph_links(document_id,page_no,link_no,kind,members,line_numbers) VALUES (?,?,?,?,?,?)",
-                [(document_id, n, k.no, k.kind, json.dumps(k.members), json.dumps(k.line_numbers)) for k in g.links],
-            )  # fmt: skip
-        conn.execute(
-            "INSERT OR REPLACE INTO pid_graph_reads(document_id,file_sha256,version,state,read_at) VALUES (?,?,?,?,?)",
-            (document_id, sha, READ_VERSION, state, datetime.now(UTC).isoformat(timespec="seconds")),
-        )  # fmt: skip
-
-
-def read_file(path, *, should_stop=None) -> tuple[str, dict[int, PageGraph]]:
-    """("read", {page: its graph}) of a PDF file, one page under the PDF lock at a time; nothing is stored. `should_stop()` is asked
-    between pages: (INTERRUPTED, {}). A file that cannot be opened or breaks part-way: ("failed: <class>", {}), never "no
-    connection"."""
-    from . import pdf_guard
-
-    pages: dict[int, PageGraph] = {}
-    try:
-        with pdf_guard.opened(str(path)) as pdf:
-            with pdf_guard.held():
-                total = pdf.page_count
-            for n in range(total):
-                if n and should_stop is not None and should_stop():
-                    return INTERRUPTED, {}
-                with pdf_guard.held():
-                    raw = raw_page(pdf.load_page(n))
-                pages[n + 1] = graph_of(raw)
-    except Exception as exc:  # noqa: BLE001 - said truthfully; nothing of a broken read is kept as current
-        log.info("pid graph: a document could not be read (%s)", type(exc).__name__)
-        return f"failed: {type(exc).__name__}", {}
-    return "read", pages
-
-
-def read_document(conn, document_id: str, *, should_stop=None) -> dict:
-    """Read one document's pages for symbols and connections (`read_file`) and keep them, replacing an older reading. Interrupted:
-    nothing is kept. A failed read is recorded with its state and no page."""
-    from . import stored_paths
-
-    ensure(conn)
-    doc = conn.execute(
-        "SELECT filename, sha256, stored_path, pagination FROM documents WHERE id = ?",
-        (document_id,),
-    ).fetchone()
-    if doc is None:
-        return {"state": "missing"}
-    state, pages = "not a PDF drawing", {}
-    if (
-        str(doc["filename"] or "").lower().endswith(".pdf")
-        and dict(doc).get("pagination") != "flow"
-    ):
-        state, pages = read_file(
-            stored_paths.local(doc["stored_path"]), should_stop=should_stop
-        )
-    if state == INTERRUPTED:
-        return {"state": INTERRUPTED}
-    _write(conn, document_id, str(doc["sha256"] or ""), state, pages)
-    read = sum(1 for g in pages.values() if g.state == READ)
-    return {"state": state, "pages": len(pages), "with_connections": read}
-
-
-def current_pages(conn, document_id: str) -> dict[int, PageGraph] | None:
-    """{page: its graph} of the document's CURRENT file; None when it was never read for that file (or by this version), or the
-    read failed (it is tried again). READ-ONLY: a database without the tables has no reading (a review never writes)."""
-    try:
-        row = conn.execute(
-            "SELECT r.file_sha256, r.version, d.sha256, r.state FROM pid_graph_reads r JOIN documents d ON d.id = r.document_id "
-            "WHERE r.document_id = ?",
-            (document_id,),
-        ).fetchone()  # fmt: skip
-    except sqlite3.OperationalError as exc:
-        if "no such table" in str(exc):
-            return None
-        raise
-    if row is None or row[0] != str(row[2] or "") or row[1] != READ_VERSION or str(row[3]).startswith("failed"):  # fmt: skip
-        return None
-    pages = {
-        int(r[0]): PageGraph(r[1], loose_tags=int(r[2]))
-        for r in conn.execute(
-            "SELECT page_no, state, loose_tags FROM pid_graph_pages WHERE document_id = ?",
-            (document_id,),
-        )
-    }
-    for r in conn.execute(
-        "SELECT page_no,node_no,tag,kind,shape,x0,y0,x1,y1 FROM pid_graph_nodes WHERE document_id = ? ORDER BY page_no, node_no",
-        (document_id,),
-    ):
-        if int(r[0]) in pages:
-            pages[int(r[0])].nodes.append(Node(int(r[1]), r[2], r[3], r[4], (r[5], r[6], r[7], r[8])))  # fmt: skip
-    for r in conn.execute(
-        "SELECT page_no,link_no,kind,members,line_numbers FROM pid_graph_links WHERE document_id = ? ORDER BY page_no, link_no",
-        (document_id,),
-    ):
-        if int(r[0]) in pages:
-            pages[int(r[0])].links.append(Link(int(r[1]), r[2], json.loads(r[3]), json.loads(r[4])))  # fmt: skip
-    return pages
-
-
-def on_tags_read(conn, document_id: str) -> None:
-    """After a drawing's tags were read at ingestion (`drawing_tags.on_indexed`): its symbols and connections too. Never raises."""
-    if not enabled():
-        return
-    try:
-        read_document(conn, document_id)
-    except Exception as exc:  # noqa: BLE001 - logged by type only; a fault here never fails the ingestion worker
-        log.warning("pid graph: not read after indexing (%s)", type(exc).__name__)
-
-
-def backfill_one(conn=None) -> bool:
-    """ONE step of the idle backfill: the oldest drawing whose tags were read for its current file, with no current reading of its
-    lines, is read. False: nothing left, or switched off."""
-    if not enabled():
-        return False
-    from . import drawing_tags
-    from .db import connect
-
-    conn = conn or connect()
-    ensure(conn)
-    drawing_tags.ensure(conn)
-    row = conn.execute(
-        "SELECT t.document_id FROM drawing_tag_reads t JOIN documents d ON d.id = t.document_id "
-        "LEFT JOIN pid_graph_reads g ON g.document_id = t.document_id "
-        "WHERE t.drawing = 1 AND t.state = 'read' AND t.file_sha256 = COALESCE(d.sha256, '') "
-        "AND (g.document_id IS NULL OR g.file_sha256 != COALESCE(d.sha256, '') OR g.version != ?) "
-        "ORDER BY d.uploaded_at, d.id LIMIT 1",
-        (READ_VERSION,),
-    ).fetchone()
-    if row is None:
-        return False
-    read_document(
-        conn, row[0], should_stop=lambda: drawing_tags.work_waiting(conn)
-    )  # gives way between pages
-    return True
