@@ -124,8 +124,12 @@ def _merge(paper, rows: list[dict]) -> None:
     paper.parts, paper.readings, paper.read_spans = rows, {}, []
     last = max(paper.pages) if paper.pages else 1
     for r in rows:
-        if r["state"] != DP.READ or not str(r["text"]).strip():
-            continue
+        if (
+            r["state"] != DP.READ
+            or not str(r["text"]).strip()
+            or r["kind"] in DP.TABLE_KINDS
+        ):
+            continue  # a table row or a formula is the paper's own text, already read: not a reading
         page = (
             r["page_no"]
             if isinstance(r["page_no"], int) and r["page_no"] >= 1
@@ -154,7 +158,7 @@ def _record(model, rows: list[dict], counts: dict) -> None:
     from .engine import CallRecord
 
     said = "; ".join(f"{kind}: " + ", ".join(f"{n} {state}" for state, n in sorted(by.items()))
-                     for kind, by in sorted(DP.counts(rows).items()))  # fmt: skip
+                     for kind, by in sorted(DP.counts([r for r in rows if r["kind"] not in DP.TABLE_KINDS]).items()))  # fmt: skip
     model.meter.calls.append(CallRecord(step=READ_STEP, model="code", prompt_chars=0, code=said or "no part to read",
                                         note="pictures asked in this run: " + (str(sum(counts.values())) if counts else "0")))  # fmt: skip
 
