@@ -999,7 +999,7 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
             document_id, bool(rerank), bool(dense), tuple(soft_identifiers),
             _scope_hash(frozenset(allowed_document_ids)), _library_stamp(),
         )
-    except Exception:  # noqa: BLE001 - a cache problem never breaks a search
+    except (sqlite3.Error, OSError):  # a cache problem never breaks a search
         key = None
     now = time.monotonic()
     if key is not None:

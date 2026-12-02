@@ -144,8 +144,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         id="M1290", phase=_PHASE,
         description="L1: the reranker session is hard-set to num_thread (12) again",
         path=APP / "reranker.py",
-        anchor="            opts.intra_op_num_threads = thread_count()\n",
-        replacement="            opts.intra_op_num_threads = settings.num_thread\n",
+        anchor="                opts.intra_op_num_threads = threads_per_slot()\n",
+        replacement="                opts.intra_op_num_threads = settings.num_thread\n",
         target=_T, keyword="session_is_created_with_the_derived_thread_count",
     ),
     # ---- follow-up: rounding tolerance in the local-lane figure check ------
