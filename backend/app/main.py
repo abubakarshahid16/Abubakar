@@ -13,6 +13,7 @@ from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
+from . import document_names
 from . import classification as classification_mod
 from . import absence as absence_mod
 from . import ai_engineering_check as ai_engineering_check_mod
@@ -638,7 +639,7 @@ def picture_readings_for(q: str, allowed: frozenset[str], document_id: str | Non
     names = {}
     for h in hits:
         if h["document_id"] not in names:
-            row = conn.execute("SELECT filename FROM documents WHERE id = ?", (h["document_id"],)).fetchone()
+            row = conn.execute(f"SELECT {document_names.shown_sql('')} FROM documents WHERE id = ?", (h["document_id"],)).fetchone()
             names[h["document_id"]] = row[0] if row else None
     return [{"document_id": h["document_id"], "filename": names[h["document_id"]], "page_no": h.get("page_no"), "part": h["part"],
              "how": h["how"], "status": h["status"], "label": h["label"], "text": h["text"]} for h in hits]  # fmt: skip
@@ -3145,7 +3146,7 @@ def _crs_standards(review_run_id: str, submittal_id: str,
     if ids:
         marks = ",".join("?" for _ in ids)
         names = {r["id"]: r["filename"] for r in connect().execute(
-            f"SELECT id, filename FROM documents WHERE id IN ({marks})", ids)}
+            f"SELECT d.id, {document_names.shown_sql('d')} AS filename FROM documents d WHERE d.id IN ({marks})", ids)}
     out = []
     for row in rows:
         included = bool(row.get("included", 1))

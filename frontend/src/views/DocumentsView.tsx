@@ -11,6 +11,7 @@ import { DocumentCard, type DocumentActions } from "../components/DocumentCard";
 import { Drawer } from "../components/Drawer";
 import { DocumentPreview } from "../components/DocumentPreview";
 import { DocumentTechnicalDetails } from "../components/DocumentTechnicalDetails";
+import { RenameDocument } from "../components/RenameDocument";
 import { MetadataEditor, ROLE_OPTIONS } from "../components/classification/MetadataEditor";
 import { DocumentFilters, EMPTY_FILTERS, type DocumentFilterState } from "../components/classification/DocumentFilters";
 import { ExcludedViewer } from "../components/ExcludedViewer";
@@ -866,6 +867,16 @@ export function DocumentsView({
         <Drawer title={`Details - ${drawer.doc.filename}`} onClose={() => setDrawer({ kind: "none" })}>
           <div className="flex flex-col gap-6">
             <DocumentTechnicalDetails doc={drawer.doc} />
+            {isAdmin && (
+              <RenameDocument
+                key={drawer.doc.id}
+                doc={drawer.doc}
+                onRenamed={(name) => {
+                  setDrawer((d) => (d.kind === "details" ? { ...d, doc: { ...d.doc, filename: name, display_name: name } } : d));
+                  void refresh();
+                }}
+              />
+            )}
             <section aria-label="Edit details">
               <h4 className="mb-2 text-xs font-medium opacity-80">Edit details</h4>
               <MetadataEditorForDocument

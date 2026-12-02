@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from . import applicability, datasheets, standards, stored_paths
+from . import applicability, datasheets, document_names, standards, stored_paths
 from . import search as search_mod
 from .db import connect
 from .pdf_guard import open_pdf
@@ -297,7 +297,7 @@ def drawing_tags_unread(query: str, allowed_document_ids: frozenset[str]) -> str
 
 
 def _filename(document_id: str) -> str:
-    row = connect().execute("SELECT filename FROM documents WHERE id = ?", (document_id,)).fetchone()
+    row = connect().execute(f"SELECT {document_names.shown_sql('')} AS filename FROM documents WHERE id = ?", (document_id,)).fetchone()
     return str(row["filename"]) if row else ""
 
 

@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 
 from .. import (
     access,
+    document_names,
     document_refs,
     errors,
     merged_split,
@@ -197,7 +198,7 @@ def list_documents(request: Request, response: Response,
     reject_unknown_params(request, {"limit", "offset", "sort", "direction", "q",
                                     "status", "document_role", "exclude_role", "discipline",
                                     "equipment_type", "project"})
-    sort_columns = {"uploaded_at": "uploaded_at", "filename": "filename",
+    sort_columns = {"uploaded_at": "uploaded_at", "filename": document_names.shown_sql(""),
                     "status": "status", "size_bytes": "size_bytes"}
     if sort not in sort_columns:
         raise HTTPException(status_code=422, detail=errors.safe_error(
@@ -263,8 +264,8 @@ def list_documents(request: Request, response: Response,
         where = [f"id IN ({marks})"]
         params = list(allowed)
     if q:
-        where.append("LOWER(filename) LIKE ?")
-        params.append(f"%{q.strip().lower()}%")
+        where.append(f"(LOWER(filename) LIKE ? OR LOWER({document_names.shown_sql('')}) LIKE ?)")
+        params.extend([f"%{q.strip().lower()}%"] * 2)
     if status:
         where.append("status = ?")
         params.append(status)
@@ -793,3 +794,41 @@ def bulk_set_document_role(
                 f"of {len(ids)} requested"))
     return {"document_role": body.document_role, "requested": len(ids),
             "updated": updated, "unchanged": unchanged, "failed": failed}
+
+
+def _may_edit_names(scope: access.AccessScope, document_id: str) -> dict | None:
+    """The library-metadata capability (the admin capability, as for a classification change), asked AFTER the read check:
+    a document outside the caller's access answers 404 and is never named; a reader without the capability answers 403."""
+    require_document(document_id, scope)
+    if not scope.is_admin:
+        raise HTTPException(status_code=403, detail=errors.safe_error(
+            errors.EDITOR_ONLY, "renaming a document needs the library editor permission"))
+    if not scope.user_id:
+        return None
+    row = connect().execute("SELECT id, email FROM users WHERE id = ?", (scope.user_id,)).fetchone()
+    return dict(row) if row else {"id": scope.user_id}
+
+
+@router.patch("/api/documents/{document_id}/name", response_model=schemas.DocumentName,
+              responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
+def rename_document(document_id: str, body: schemas.DocumentNameUpdate,
+                    scope: access.AccessScope = Depends(access.current_scope)):
+    """Correct the NAME SHOWN for a document. Display only: the id, checksum, stored file, index, grants, role,
+    classification, citations and review runs are untouched. The old name goes to the history with who and when."""
+    actor = _may_edit_names(scope, document_id)
+    try:
+        result = document_names.rename(document_id, body.name, (actor or {}).get("id"))
+    except document_names.InvalidName as exc:
+        raise HTTPException(status_code=422, detail=errors.safe_error(errors.INVALID_PARAMETER, str(exc))) from exc
+    if result["changed"]:
+        admin_mod._audit("documents.rename", actor, "document", document_id, detail="shown name changed")
+    return result
+
+
+@router.get("/api/documents/{document_id}/name-history", response_model=schemas.DocumentNameHistory,
+            responses={**schemas.ERRORS_404})
+def document_name_history(document_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """Every rename of the shown name, oldest first (who, when, was, now). Readable by anyone who may read the document."""
+    row = require_document(document_id, scope)
+    return {"document_id": document_id, "shown_name": document_names.shown(row),
+            "history": document_names.history(document_id)}

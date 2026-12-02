@@ -24,7 +24,7 @@ from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from . import answer_field_label, answer_prompts, corpus as corpus_mod
 from . import intent as intent_mod
-from . import fts_index
+from . import document_names, fts_index
 from . import condition_choice as cc
 from . import context_budget
 from . import claims as claims_mod
@@ -344,7 +344,7 @@ def _filenames(document_ids: frozenset[str]) -> dict[str, str]:
 
     marks = ",".join("?" * len(document_ids))
     rows = connect().execute(
-        f"SELECT id, filename FROM documents WHERE id IN ({marks})",
+        f"SELECT d.id, {document_names.shown_sql('d')} AS filename FROM documents d WHERE d.id IN ({marks})",
         list(document_ids),
     ).fetchall()
     return {row["id"]: row["filename"] for row in rows}

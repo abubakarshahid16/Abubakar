@@ -19,6 +19,8 @@ from __future__ import annotations
 import contextlib
 import contextvars
 
+from . import document_names
+
 #: The verified passages of the draft being written now (None: the ordinary search and gates).
 _GIVEN: contextvars.ContextVar[list[dict] | None] = contextvars.ContextVar(
     "verified_passages", default=None
@@ -75,7 +77,7 @@ def hits_from_evidence(conn, evidence: list[dict]) -> list[dict]:
         doc = e["document_id"]
         if doc not in names:
             row = conn.execute(
-                "SELECT filename FROM documents WHERE id = ?", (doc,)
+                f"SELECT {document_names.shown_sql('')} FROM documents WHERE id = ?", (doc,)
             ).fetchone()
             names[doc] = (row[0] if row else None) or doc
         out.append({
