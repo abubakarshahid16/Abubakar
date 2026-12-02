@@ -21,10 +21,13 @@ Pure: no database, no network, no model. `document_register_store` stores and li
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 READER_VERSION = "register-reader-v1"
 #: Written in the field history for a value the reader filled (a person's change names the person).
@@ -464,7 +467,8 @@ def read_type(filename: str, first: str, role: str | None) -> Reading:
 
     try:
         item = correspondence.recognise(filename, [first])
-    except Exception:  # noqa: BLE001 - a reading that fails reads nothing; the next evidence is tried
+    except Exception as exc:  # noqa: BLE001 - a reading that fails reads nothing; the next evidence is tried
+        log.warning("register reader: the correspondence reading failed (%s)", type(exc).__name__)
         item = None
     if item is not None and item.kind:
         return Reading(item.kind.lower(), "file name and first page (correspondence form)")
@@ -487,7 +491,8 @@ def read_type(filename: str, first: str, role: str | None) -> Reading:
 
     try:
         found = decide_document_kind([{"page_no": 1, "text": first}], document_role=role)
-    except Exception:  # noqa: BLE001 - as above
+    except Exception as exc:  # noqa: BLE001 - as above
+        log.warning("register reader: the title-block reading failed (%s)", type(exc).__name__)
         found = None
     if found is not None and found.kind and found.kind != UNKNOWN and not found.guess:
         groups = [g for g, row in _groups().items() if row.get("kind") == found.kind]

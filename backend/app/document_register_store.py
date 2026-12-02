@@ -335,5 +335,5 @@ def on_indexed(document_id: str) -> None:
         from .db import connect
 
         fill(connect(), document_id, write=True)
-    except (sqlite3.Error, KeyError, ValueError, OSError) as exc:
+    except Exception as exc:  # noqa: BLE001 - advice must never fail a document that is ready; logged by type only
         log.warning("register reading failed for %s (%s)", document_id, type(exc).__name__)
