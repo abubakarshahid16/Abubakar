@@ -509,6 +509,7 @@ def _after_judge(
     editor (S5), and last the no-ask mark (code: a Question that asks nothing is kept on All points, not sent)."""
     from . import asks, contract_code
     from . import references as R
+    from . import support as SUP
     from .updates import s4b
 
     s4b_answered = s4b()  # 6b's guard v3, else main's check
@@ -531,6 +532,7 @@ def _after_judge(
         )  # after the second reader: its words are claims too
     say(96, "judge")
     s5_edit(mdl, paper, state.decided, lead)
+    SUP.s4d_support(mdl, paper, state.decided, lead)  # app lane only: marks or holds
     asks.mark(
         state.decided
     )  # last, after every AI step: a Question that asks nothing is kept on All points, not sent

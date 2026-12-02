@@ -44,6 +44,25 @@ ABSENCE = re.compile(
     r"absent)\b",
     re.IGNORECASE,
 )
+#: A comment that asks the contractor to STATE something is absence-shaped too (2 Dec 2026: "State the limit" quoted the very clause
+#: that states the limit, and the whole-paper check could never answer it on its own place). Only the "state it" verbs of the
+#: `asks` request words: a request to revise, align or correct names a conflict, which stays sent.
+ASK_TO_STATE_WORDS = (
+    "state",
+    "specify",
+    "define",
+    "provide",
+    "give",
+    "identify",
+    "indicate",
+    "include",
+    "supply",
+    "describe",
+    "add",
+)
+ASK_TO_STATE = re.compile(
+    r"\b(?:" + "|".join(ASK_TO_STATE_WORDS) + r")\b", re.IGNORECASE
+)
 #: A quote of the paper as code accepts it: words, at most this many.
 QUOTE_WORDS = (3, 40)
 #: The team-note part of a protected line whose side claim the paper covers (never a not-sent note: the line is sent).
@@ -197,7 +216,7 @@ def answer_reason(a: dict, shown: dict, paper) -> str | None:
         page == shown[n].get("page")
         and own
         and (own in said or said in own)
-        and not _says_absent(shown[n])
+        and not _extends_own(own, said, shown[n])
     ):
         return None  # the line's own evidence (its quote, on its own page) is no answer: a value conflict is never dropped
     what = f'what it says ("{claim}")' if claim else "it"
@@ -205,13 +224,20 @@ def answer_reason(a: dict, shown: dict, paper) -> str | None:
 
 
 def _says_absent(line: dict) -> bool:
-    """The line's own comment says its value is absent, and the line is neither a Not met nor compared by code: only then may
-    its own quote disprove it."""
+    """The line's own comment says its value is absent, or asks the contractor to state it (`ASK_TO_STATE`), and the line is
+    neither a Not met nor compared by code: only then may its own place disprove it."""
+    said = str(line.get("comment") or "")
     return (
         line.get("label") != "Not met"
         and not line.get("code_compare")
-        and bool(ABSENCE.search(str(line.get("comment") or "")))
+        and bool(ABSENCE.search(said) or ASK_TO_STATE.search(said))
     )
+
+
+def _extends_own(own: str, said: str, line: dict) -> bool:
+    """An answer on the line's own place is taken only for an absence-shaped line (`_says_absent`) and only when its quote holds the
+    line's whole quote AND more words: the same words (or fewer) are the line's own pointer, never proof that the paper states it."""
+    return _says_absent(line) and own in said and len(said) > len(own)
 
 
 def _apply(out: dict, shown: dict, paper, record: list | None = None) -> int:

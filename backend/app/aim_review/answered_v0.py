@@ -8,7 +8,10 @@ beside a right one was never answered, so nothing was taken off). Code checks ev
 page and is not the line's own evidence. Such a line stays in "All points" with the claim, the page and the quote (`ANSWERED`, a
 not-sent note: an engineer checks it) and is never a comment. Code comparisons, provisional figures, values left open and lines
 a reference paper checked are never offered. One call per `ANSWER_CHUNK` lines, each applied whole
-or not at all; a failed or cut call applies nothing and the run's calls say so."""
+or not at all; a failed or cut call applies nothing and the run's calls say so.
+
+One change since main (2 Dec 2026, the quote-supports-claim fix): the own-place rule is the shared `answered._extends_own`, so a
+comment asking the contractor to state something is absence-shaped here too, and its own place answers it only with a longer quote."""
 
 from __future__ import annotations
 
@@ -158,21 +161,19 @@ def answer_reason(a: dict, shown: dict, paper) -> str | None:
         page == shown[n].get("page")
         and own
         and (own in said or said in own)
-        and not _says_absent(shown[n])
+        and not _extends_own(own, said, shown[n])
     ):
         return None  # the line's own evidence (its quote, on its own page) is no answer: a value conflict is never dropped
     what = f'what it says ("{claim}")' if claim else "it"
     return f'{ANSWERED}: the paper covers {what} on page {page}: "{quote[:300]}"; an engineer to check'
 
 
-def _says_absent(line: dict) -> bool:
-    """The line's own comment says its value is absent, and the line is neither a Not met nor compared by code: only then may
-    its own quote disprove it."""
-    return (
-        line.get("label") != "Not met"
-        and not line.get("code_compare")
-        and bool(ABSENCE.search(str(line.get("comment") or "")))
-    )
+def _extends_own(own: str, said: str, line: dict) -> bool:
+    """The own-place rule of the guard v3 (`answered._extends_own`, 2 Dec 2026), shared by both checks: an absence-shaped line ("not
+    stated", or "state X") is answered on its own place only by a quote that holds its whole quote and more words."""
+    from .answered import _extends_own as shared
+
+    return shared(own, said, line)
 
 
 def _apply(out: dict, shown: dict, paper, record: list | None = None) -> int:
