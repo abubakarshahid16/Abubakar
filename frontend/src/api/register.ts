@@ -1,0 +1,128 @@
+/**
+ * The document register (owner, 2 Dec 2026): the type buttons and one page of rows, one document's register record with its
+ * history, and an engineer's correction. Kept out of the shared client (in the first load): only the Documents screen calls these,
+ * and it loads when opened. Sorting, filtering and paging happen on the server; a button's count is the number of rows its list
+ * holds (the server counts both from the same rows).
+ */
+import { request, type ShapeCheck } from "./core";
+
+export const REGISTER_FIELDS = ["number", "title", "revision", "type", "discipline", "originator", "status", "date"] as const;
+export type RegisterField = (typeof REGISTER_FIELDS)[number];
+export type RegisterSort = RegisterField | "state" | "name" | "uploaded_at";
+
+export interface RegisterFlag {
+  state: "not_read" | "not_yet";
+  words: string;
+  why: string;
+  /** A value seen but not taken (a number quoted on the first page outside its Document No. line). */
+  seen?: string | null;
+}
+
+export interface RegisterRow {
+  document_id: string;
+  name: string;
+  uploaded_at: string;
+  role: string | null;
+  number: string | null;
+  title: string | null;
+  revision: string | null;
+  type: string | null;
+  type_words: string;
+  discipline: string | null;
+  originator: string | null;
+  status: string | null;
+  date: string | null;
+  state: "current" | "superseded" | null;
+  state_words: string | null;
+  superseded_by: string | null;
+  duplicate_of: string[];
+  teams: string[];
+  button: string;
+  flags: Partial<Record<RegisterField, RegisterFlag>>;
+  where: Partial<Record<RegisterField, string>>;
+}
+
+export interface RegisterButton {
+  id: string;
+  label: string;
+  count: number;
+  hidden_by_team: number;
+}
+
+export interface RegisterType {
+  id: string;
+  label: string;
+  button: string;
+}
+
+export interface RegisterPage {
+  enabled: boolean;
+  buttons: RegisterButton[];
+  button: string;
+  total: number;
+  offset: number;
+  limit: number;
+  rows: RegisterRow[];
+  teams: string[];
+  teams_on: string[];
+  types: RegisterType[];
+  boundary: string;
+}
+
+export interface RegisterHistoryEntry {
+  field: string;
+  field_words: string;
+  old_value: string | null;
+  new_value: string | null;
+  by: string;
+  by_person: boolean;
+  changed_at: string;
+}
+
+export interface RegisterRecord {
+  row: RegisterRow;
+  history: RegisterHistoryEntry[];
+  types: RegisterType[];
+  may_edit: boolean;
+}
+
+export interface RegisterQuery {
+  button?: string;
+  sort?: RegisterSort;
+  direction?: "asc" | "desc";
+  limit?: number;
+  offset?: number;
+  q?: string;
+  team?: string[];
+  filters?: Partial<Record<RegisterField | "state", string>>;
+}
+
+const isPage: ShapeCheck = (b) =>
+  !!b && typeof b === "object" && Array.isArray((b as RegisterPage).buttons) && Array.isArray((b as RegisterPage).rows);
+const isRecord: ShapeCheck = (b) =>
+  !!b && typeof b === "object" && !!(b as RegisterRecord).row && Array.isArray((b as RegisterRecord).history);
+
+export function registerQueryString(q: RegisterQuery): string {
+  const p = new URLSearchParams();
+  if (q.button && q.button !== "all") p.set("button", q.button);
+  if (q.sort) p.set("sort", q.sort);
+  if (q.direction) p.set("direction", q.direction);
+  if (q.limit) p.set("limit", String(q.limit));
+  if (q.offset) p.set("offset", String(q.offset));
+  if (q.q?.trim()) p.set("q", q.q.trim());
+  for (const t of q.team ?? []) p.append("team", t);
+  for (const [k, v] of Object.entries(q.filters ?? {})) if (v && v.trim()) p.set(k, v.trim());
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+export const registerPage = (q: RegisterQuery) => request<RegisterPage>(`/register${registerQueryString(q)}`, undefined, isPage);
+
+export const registerRecord = (id: string) =>
+  request<RegisterRecord>(`/register/${encodeURIComponent(id)}`, undefined, isRecord);
+
+export const correctRegisterField = (id: string, field: RegisterField, value: string) =>
+  request<{ document_id: string; field: string; value: string | null; changed: boolean }>(
+    `/register/${encodeURIComponent(id)}`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ field, value }) },
+  );

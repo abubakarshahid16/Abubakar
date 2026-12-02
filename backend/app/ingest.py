@@ -951,6 +951,7 @@ class IngestionWorker(ReviewDrain):
                 _finish_ingestion_jobs(conn, doc_id)
             _refresh_page_ledger(doc_id)
             _recognise_correspondence(doc_id)
+            _read_register(doc_id)  # a scan with no text: the register still reads its file name
             return
 
         if row["embedded_count"] >= row["chunk_count"]:
@@ -981,6 +982,7 @@ class IngestionWorker(ReviewDrain):
             _refresh_page_ledger(doc_id)
             _recognise_correspondence(doc_id)
             _read_drawing_tags(doc_id)
+            _read_register(doc_id)
 
 
 def _recognise_correspondence(doc_id: str) -> None:
@@ -988,6 +990,14 @@ def _recognise_correspondence(doc_id: str) -> None:
     from . import correspondence_store
 
     correspondence_store.on_indexed(doc_id)
+
+
+def _read_register(doc_id: str) -> None:
+    """The document register reads the number, title, revision, type, discipline, originator, status and date from the file name
+    and first page, fills only empty fields and links the number's revisions (`document_register_store`; it never raises)."""
+    from . import document_register_store
+
+    document_register_store.on_indexed(doc_id)
 
 
 def _read_drawing_tags(doc_id: str) -> None:

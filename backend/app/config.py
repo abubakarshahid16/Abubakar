@@ -474,6 +474,12 @@ class Settings(SettingsExt, BaseSettings):
     #: comment sheet a status (closed / still open / not checked) and marks a finding that repeats one. The way back: off, no link,
     #: no step, no sheet; a review is exactly as before. Env: CRS_ROUND2_ENABLED.
     crs_round2_enabled: bool = True
+    #: The document register (owner, 2 Dec 2026 20:15 PKT): the Documents page is a document controller's register (number, title,
+    #: revision, type, discipline, originator, status, date, each read from the file name and first page, never invented) with
+    #: plain type buttons whose counts are counted over the same rows as their lists, and the register reader at ingestion fills
+    #: empty fields and links the revisions of one number (`document_register_store`). The way back: off, nothing is read at
+    #: ingestion, `/api/register` answers 404 and the page shows its earlier list. Env: DOCUMENT_REGISTER_ENABLED.
+    document_register_enabled: bool = True
     #: The six comment classes with their basis (owner's corrective action 5, 2 Dec 2026; `aim_review_card.point_class`): Must fix
     #: (code's Fail, or a substantiated AI non-compliance on a held rule with no number at stake), Check a value (a number at
     #: stake), Missing information, Clarification question, Recommendation, Please confirm. A signed review keeps the classes it was

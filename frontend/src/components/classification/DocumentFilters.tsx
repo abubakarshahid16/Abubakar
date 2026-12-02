@@ -18,7 +18,7 @@
  */
 import type { DocumentRole } from "../../types/api";
 
-import { ROLE_OPTIONS } from "./MetadataEditor";
+import { ROLE_OPTIONS } from "./roleOptions";
 import { NEW_LOOK } from "../../look";
 import { Button, LinkButton, SelectField } from "../kit/Kit";
 

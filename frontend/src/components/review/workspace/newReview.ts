@@ -31,7 +31,7 @@ import { api, auth, classification, reviews as reviewsApi } from "../../../api/c
 import { hasAdminCapability } from "../../Shell";
 import { uploadOne } from "../../uploadOne";
 import { type RoleSuggestion, roleSuggestionOf, roleSuggestionSwitch, suggestionWords } from "../../../api/roleSuggestion";
-import { ROLE_OPTIONS } from "../../classification/MetadataEditor";
+import { ROLE_OPTIONS } from "../../classification/roleOptions";
 import type { ApiError, ReviewRunSummary } from "../../../types/api";
 import { groupRunsByDocument } from "../reviewFormat";
 import type { NewReviewOutcome, NewReviewPhase } from "./contract";

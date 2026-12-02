@@ -58,6 +58,24 @@ CREATE TRIGGER IF NOT EXISTS document_name_history_no_update BEFORE UPDATE ON do
 BEGIN SELECT RAISE(ABORT, 'document name history is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS document_name_history_no_delete BEFORE DELETE ON document_name_history
 BEGIN SELECT RAISE(ABORT, 'document name history is append-only'); END;
+-- The document register (owner, 2 Dec 2026): every change of a register field (number, title, revision, type, discipline,
+-- originator, status, date, and the revision link `superseded_by`): the old value, the new value, who or what changed it, when.
+-- `source` is 'person' (changed_by = the user) or 'register_reader'. Append-only, no foreign key (it outlives the document row).
+CREATE TABLE IF NOT EXISTS document_field_history (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id TEXT NOT NULL,
+    field       TEXT NOT NULL,
+    old_value   TEXT,
+    new_value   TEXT,
+    source      TEXT NOT NULL,
+    changed_by  TEXT,
+    changed_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_document_field_history_doc ON document_field_history(document_id, field, id);
+CREATE TRIGGER IF NOT EXISTS document_field_history_no_update BEFORE UPDATE ON document_field_history
+BEGIN SELECT RAISE(ABORT, 'document field history is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS document_field_history_no_delete BEFORE DELETE ON document_field_history
+BEGIN SELECT RAISE(ABORT, 'document field history is append-only'); END;
 CREATE TABLE IF NOT EXISTS intake_blocks (document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, page_no INTEGER NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, rows_json TEXT, block_hash TEXT, reason TEXT, PRIMARY KEY (document_id, page_no, seq));
 CREATE TABLE IF NOT EXISTS intake_reasons (document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, page_no INTEGER NOT NULL, code TEXT NOT NULL, reason TEXT NOT NULL, PRIMARY KEY (document_id, page_no, code));
 -- W5b-02 (#526): what SORT of document this is (datasheet, procedure, study,
@@ -910,7 +928,15 @@ CREATE TABLE IF NOT EXISTS document_classification (
     -- precedent (db.py:212-215). Deleting the superseding document must not
     -- erase the record that this one was superseded; that record is the reason
     -- an engineer does not quote a revision that was replaced.
-    superseded_by      TEXT
+    superseded_by      TEXT,
+    -- The document register (owner, 2 Dec 2026; `document_register_store`): the type id (a client group, a kind of the kind
+    -- list, or a fixed type), originator, issue status (IFR, IFA ...), the document's date (ISO), and a JSON map of where the
+    -- register reader read each field or why it could not. NULL = not read yet.
+    register_kind      TEXT,
+    originator         TEXT,
+    issue_status       TEXT,
+    document_date      TEXT,
+    register_evidence  TEXT
 );
 
 -- MANY-TO-MANY ON PURPOSE. A firewater layout for the substation has two
@@ -1385,6 +1411,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
             # existing row gains NULL, meaning no classifier wrote any of
             # its fields - which is true of every row written before it.
             "field_evidence",
+            # The document register (owner, 2 Dec 2026): the type (a group or kind id), originator, issue status, date, and where
+            # the register reader read each field (`document_register_store`). Additive and nullable: NULL is "not read yet".
+            "register_kind", "originator", "issue_status", "document_date", "register_evidence",
         ):
             if _column not in classification_cols:
                 conn.execute(

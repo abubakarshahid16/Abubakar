@@ -133,13 +133,16 @@ MUTATIONS: tuple[Mutation, ...] = (
                     "unaccounted for - the pages most at risk of vanishing (B3)",
         path=APP / "ingest.py",
         # Re-anchored 2026-09-30: the jobs update became
-        # `_finish_ingestion_jobs` (M1469).
+        # `_finish_ingestion_jobs` (M1469). Re-anchored 2026-12-02: the document
+        # register reads a scan's file name on the same branch (#2094).
         anchor="                _finish_ingestion_jobs(conn, doc_id)\n"
                "            _refresh_page_ledger(doc_id)\n"
                "            _recognise_correspondence(doc_id)\n"
+               "            _read_register(doc_id)  # a scan with no text: the register still reads its file name\n"
                "            return\n",
         replacement="                _finish_ingestion_jobs(conn, doc_id)\n"
                     "            _recognise_correspondence(doc_id)\n"
+                    "            _read_register(doc_id)  # a scan with no text: the register still reads its file name\n"
                     "            return\n",
         target=_B3_TEST, keyword="nothing_searchable_still_has_its_pages",
         tags=("honesty",),

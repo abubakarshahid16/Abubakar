@@ -1,0 +1,191 @@
+/**
+ * THE DOCUMENT REGISTER (owner, 2 Dec 2026 20:15 PKT): the Documents page as a document controller's register. One table (number,
+ * title, revision, type, discipline, originator, status, date, and whether a revision is current), sorted and filtered by any
+ * column, paged, all ON THE SERVER. The type buttons are plain words and each button's number is the number of rows its list holds:
+ * the server counts both from the same rows. A team filter that hides documents says so on the button ("12, 3 more hidden by your
+ * team filter"). A value that could not be read is shown as such, never filled in. Kit parts only (kitPages).
+ *
+ * `onAvailable(false)` when the server has no register (switched off, or an older server): the page then shows its earlier list.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  REGISTER_FIELDS,
+  registerPage,
+  type RegisterField,
+  type RegisterPage,
+  type RegisterRow,
+  type RegisterSort,
+} from "../../api/register";
+import { Button, Fold, Notice, Row, SelectField, Small, Stack, StatusChip, Table, Tag, TextField } from "../kit/Kit";
+
+const PAGE = 100;
+export const COLUMN_WORDS: Record<RegisterField | "state", string> = {
+  number: "Number",
+  title: "Title",
+  revision: "Revision",
+  type: "Type",
+  discipline: "Discipline",
+  originator: "Originator",
+  status: "Status",
+  date: "Date",
+  state: "Current or superseded",
+};
+const FILTER_COLUMNS = [...REGISTER_FIELDS, "state"] as const;
+type FilterColumn = (typeof FILTER_COLUMNS)[number];
+
+/** What a button says: its count, and what a team filter hides ("12, 3 more hidden by your team filter"). */
+export function buttonWords(label: string, count: number, hidden: number): string {
+  return hidden > 0 ? `${label} ${count}, ${hidden} more hidden by your team filter` : `${label} ${count}`;
+}
+
+function Cell({ row, field }: { row: RegisterRow; field: RegisterField }) {
+  const value = field === "type" ? (row.type ? row.type_words : null) : row[field];
+  const flag = row.flags[field];
+  if (value) {
+    return <span title={row.where[field] ? `Read from the ${row.where[field]}` : undefined}>{value}</span>;
+  }
+  if (flag) return <span title={flag.seen ? `${flag.why} (seen: ${flag.seen})` : flag.why}><Tag>{field === "type" ? `Unknown, ${flag.words}` : flag.words}</Tag></span>;
+  return <span />;
+}
+
+export function RegisterTable({
+  onAvailable,
+  onOpen,
+  onDetails,
+  refreshKey = 0,
+}: {
+  onAvailable?: (available: boolean) => void;
+  /** Open the document itself (its preview). */
+  onOpen: (documentId: string) => void;
+  /** Open its register record: where each value was read, the correction form and the history. */
+  onDetails: (documentId: string) => void;
+  /** Bumped by the page after a correction, so the table reads again. */
+  refreshKey?: number;
+}) {
+  const [page, setPage] = useState<RegisterPage | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [button, setButton] = useState("all");
+  const [sort, setSort] = useState<RegisterSort>("number");
+  const [direction, setDirection] = useState<"asc" | "desc">("asc");
+  const [offset, setOffset] = useState(0);
+  const [q, setQ] = useState("");
+  const [teams, setTeams] = useState<string[]>([]);
+  const [filters, setFilters] = useState<Partial<Record<FilterColumn, string>>>({});
+  const seq = useRef(0);
+  const told = useRef(false);
+
+  const read = useCallback(async () => {
+    const mine = ++seq.current;
+    const r = await registerPage({ button, sort, direction, offset, limit: PAGE, q, team: teams, filters });
+    if (mine !== seq.current) return;
+    if (r.ok) {
+      setPage(r.data);
+      setFailed(null);
+      if (!told.current) { told.current = true; onAvailable?.(true); }
+    } else if (!told.current) {
+      told.current = true;
+      onAvailable?.(false);
+    } else {
+      setFailed(r.error.message);
+    }
+  }, [button, sort, direction, offset, q, teams, filters, onAvailable]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void read(); }, page ? 200 : 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `page` only decides the first read's delay
+  }, [read, refreshKey]);
+
+  if (!page) return failed ? <Notice tone="problem">{failed}</Notice> : <Small>Loading the register…</Small>;
+
+  const choose = (id: string) => { setButton(id); setOffset(0); };
+  const toggleTeam = (t: string) => { setTeams((now) => (now.includes(t) ? now.filter((x) => x !== t) : [...now, t])); setOffset(0); };
+  const setFilter = (c: FilterColumn, v: string) => { setFilters((now) => ({ ...now, [c]: v })); setOffset(0); };
+  const shownFrom = page.total === 0 ? 0 : page.offset + 1;
+  const shownTo = page.offset + page.rows.length;
+
+  return (
+    <Stack gap={3} label="Document register">
+      <Row gap={2} label="Document types">
+        {page.buttons.map((b) => (
+          <Button key={b.id} size="sm" aria-pressed={button === b.id} onClick={() => choose(b.id)}
+            data-testid={`register-button-${b.id}`}>
+            {buttonWords(b.label, b.count, b.hidden_by_team)}
+          </Button>
+        ))}
+      </Row>
+      <Small>{page.boundary} Each number is the number of documents its list shows.</Small>
+      <Row gap={3} label="Find and sort">
+        <TextField id="register-find" label="Find" placeholder="Number, title or file name" value={q}
+          onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
+        <SelectField id="register-sort" label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value as RegisterSort); setOffset(0); }}>
+          {FILTER_COLUMNS.map((c) => <option key={c} value={c}>{COLUMN_WORDS[c]}</option>)}
+          <option value="name">File name</option>
+          <option value="uploaded_at">Date added</option>
+        </SelectField>
+        <SelectField id="register-direction" label="Order" value={direction}
+          onChange={(e) => { setDirection(e.target.value as "asc" | "desc"); setOffset(0); }}>
+          <option value="asc">A to Z, oldest first</option>
+          <option value="desc">Z to A, newest first</option>
+        </SelectField>
+      </Row>
+      <Fold title="Filter by column or team" testId="register-filters">
+        <Stack gap={3}>
+          <Row gap={3} label="Filter by column">
+            {FILTER_COLUMNS.map((c) => (
+              <TextField key={c} id={`register-filter-${c}`} label={`${COLUMN_WORDS[c]} contains`} value={filters[c] ?? ""}
+                onChange={(e) => setFilter(c, e.target.value)} />
+            ))}
+          </Row>
+          {page.teams.length > 0 && (
+            <Row gap={2} label="Teams">
+              {page.teams.map((t) => (
+                <Button key={t} size="sm" aria-pressed={teams.includes(t)} onClick={() => toggleTeam(t)}>{t}</Button>
+              ))}
+            </Row>
+          )}
+        </Stack>
+      </Fold>
+      {failed && <Notice tone="problem">{failed}</Notice>}
+      {page.rows.length === 0 ? (
+        <Notice tone="quiet">No document matches these choices.</Notice>
+      ) : (
+        <Table
+          caption="Document register"
+          columns={["Number", "Title", "Revision", "Type", "Discipline", "Originator", "Status", "Date", "Current", ""]}
+          rows={page.rows.map((r) => ({
+            key: r.document_id,
+            cells: [
+              <Cell key="n" row={r} field="number" />,
+              r.title ? <span title={r.name}>{r.title}</span> : <span title={r.flags.title?.why}>{r.name}</span>,
+              <Cell key="r" row={r} field="revision" />,
+              <Cell key="t" row={r} field="type" />,
+              <Cell key="d" row={r} field="discipline" />,
+              <Cell key="o" row={r} field="originator" />,
+              <Cell key="s" row={r} field="status" />,
+              <Cell key="dt" row={r} field="date" />,
+              <span key="c">
+                {r.state_words ? <StatusChip word={r.state === "current" ? "Current" : "Superseded"} why={r.state_words} /> : null}
+                {r.duplicate_of.length > 0 ? <Tag>Same content as another document</Tag> : null}
+              </span>,
+              <Row key="a" gap={2}>
+                <Button size="sm" onClick={() => onOpen(r.document_id)}>Open</Button>
+                <Button size="sm" variant="secondary" onClick={() => onDetails(r.document_id)}>Details</Button>
+              </Row>,
+            ],
+          }))}
+        />
+      )}
+      <Row gap={3} label="Pages">
+        <Small>Showing {shownFrom} to {shownTo} of {page.total}.</Small>
+        <Button size="sm" variant="secondary" disabled={page.offset === 0} onClick={() => setOffset(Math.max(0, page.offset - PAGE))}>
+          Previous
+        </Button>
+        <Button size="sm" variant="secondary" disabled={shownTo >= page.total} onClick={() => setOffset(page.offset + PAGE)}>
+          Next
+        </Button>
+      </Row>
+    </Stack>
+  );
+}

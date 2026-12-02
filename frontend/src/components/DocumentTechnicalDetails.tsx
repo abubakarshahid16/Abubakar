@@ -17,7 +17,7 @@
  */
 import { formatDay, formatWhen } from "../format/when";
 import type { DocumentRecord, DocumentReviewStatus } from "../types/api";
-import { ROLE_OPTIONS } from "./classification/MetadataEditor";
+import { ROLE_OPTIONS } from "./classification/roleOptions";
 
 /** The words for a derived review status. `not_reviewed` is a real answer and
  *  says so plainly - it is not an absence to be rendered as nothing. */

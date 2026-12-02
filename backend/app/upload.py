@@ -563,6 +563,9 @@ def ingest(
     from . import correspondence_store
 
     correspondence_store.on_upload(doc_id, filename)  # a held-out number is out of search before any page is indexed
+    from . import document_register_store
+
+    document_register_store.on_upload(doc_id)  # the register: what the file name says, also for a scan that never gives text
     return row, (job_id if indexed else None), None
 
 

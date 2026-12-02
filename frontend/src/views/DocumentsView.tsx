@@ -36,6 +36,8 @@ import {
 } from "./documentTypeGroups";
 import { NOT_IN_REGISTER_LABEL } from "../components/classification/registerLabels";
 import { Button, LinkButton, SelectField, TextField } from "../components/kit/Kit";
+import { RegisterTable } from "../components/register/RegisterTable";
+import { RegisterRecordPanel } from "../components/register/RegisterRecord";
 
 type Load =
   | { state: "loading" }
@@ -143,6 +145,20 @@ export function DocumentsView({
     });
     return () => { cancelled = true; };
   }, [initialDocumentId]);
+  // THE DOCUMENT REGISTER (owner, 2 Dec 2026): the page is a register table with plain type buttons whose counts are the lists'
+  // own (`/api/register`). "unknown" until the server answers; "off" (switched off, or an older server): the earlier list below.
+  const [register, setRegister] = useState<"unknown" | "on" | "off">("unknown");
+  const [view, setView] = useState<"register" | "cards">("register");
+  const [registerDetails, setRegisterDetails] = useState<string | null>(null);
+  const [registerRefresh, setRegisterRefresh] = useState(0);
+  const onRegisterAvailable = useCallback((available: boolean) => setRegister(available ? "on" : "off"), []);
+  const openFromRegister = useCallback((id: string) => {
+    void api.document(id).then((result) => {
+      if (result.ok) setDrawer({ kind: "preview", doc: result.data });
+      else setNotice(result.error.message);
+    });
+  }, []);
+  const showCards = register === "off" || (register === "on" && view === "cards");
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
   const [listQuery, setListQuery] = useState("");
   const [sort, setSort] = useState("uploaded_at");
@@ -553,12 +569,12 @@ export function DocumentsView({
       {NEW_LOOK ? (
         <>
           {uploader}
-          {finder}
+          {showCards && finder}
           <InfoFold title="What is being read now">{workerPanel}</InfoFold>
         </>
       ) : (
         <>
-          {finder}
+          {showCards && finder}
           {workerPanel}
           {uploader}
         </>
@@ -616,6 +632,32 @@ export function DocumentsView({
         </div>
       )}
 
+      {register !== "off" && (
+        <section aria-labelledby="register-heading" className="space-y-3">
+          <h2 id="register-heading" className="sr-only">Document register</h2>
+          {register === "on" && (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" aria-pressed={view === "register"} onClick={() => setView("register")}>Register</Button>
+              <Button size="sm" aria-pressed={view === "cards"} onClick={() => setView("cards")}>Document cards</Button>
+            </div>
+          )}
+          {view === "register" && (
+            <RegisterTable
+              onAvailable={onRegisterAvailable}
+              onOpen={openFromRegister}
+              onDetails={setRegisterDetails}
+              refreshKey={registerRefresh}
+            />
+          )}
+        </section>
+      )}
+      {registerDetails && (
+        <Drawer title="Register record" onClose={() => setRegisterDetails(null)}>
+          <RegisterRecordPanel documentId={registerDetails} onChanged={() => setRegisterRefresh((n) => n + 1)} />
+        </Drawer>
+      )}
+
+      {showCards && (<>
       {/* THE METADATA FILTERS, and note the difference from the type filter
           below: these are sent to the SERVER, which intersects them with the
           caller's grants and returns a narrower list. The type filter under it
@@ -645,7 +687,7 @@ export function DocumentsView({
           that component's "documents in scope" count is the SERVER'S echo of
           a search it just ran - it does not apply to a list already sitting
           on screen. This filter never leaves the browser. */}
-      {vocabulary && vocabulary.types.length > 0 && load.state === "ready" && (
+      {register === "off" && vocabulary && vocabulary.types.length > 0 && load.state === "ready" && (
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="me-1 text-xs font-semibold uppercase tracking-wide text-slateish-400">
@@ -842,6 +884,8 @@ export function DocumentsView({
           </div>
         )}
       </section>
+
+      </>)}
 
       {drawer.kind === "chunks" && (
         <ChunkInspector doc={drawer.doc} onClose={() => setDrawer({ kind: "none" })} />
