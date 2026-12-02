@@ -324,6 +324,9 @@ def on_indexed(document_id: str) -> None:
         conn = connect()
         if looks_like_drawing(conn, document_id):
             read_document(conn, document_id)
+            from . import pid_graph
+
+            pid_graph.on_tags_read(conn, document_id)  # its symbols and connections too (own switch)
     except Exception as exc:  # noqa: BLE001 - logged by type only; a fault here never fails the ingestion worker
         log.warning("drawing tags: not read after indexing (%s)", type(exc).__name__)
 

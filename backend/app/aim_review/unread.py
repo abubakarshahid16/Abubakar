@@ -65,9 +65,13 @@ WHY_WORDS = {
     "drawing_picture_only": "it holds only a few words of text (under 50 characters): the drawing is a picture, and its picture reading has not run",
     "picture_part_not_read": "its text and title block were read; the drawing itself (its lines and symbols) was not",
     "figure_part_not_read": "its text was read; what it shows as a picture (a drawing, a diagram, a graph, an image or equations) was not",
+    # a drawing page with no drawn lines (`pid_pages`): its connections are unknown, never missing
+    "connections_not_read": "it holds no drawn lines (a scan or a picture), so it was not read for connections: what it joins is unknown, never missing",
 }
 #: Entries whose page WAS read (its text came back), only its drawing was not: said apart, never counted as a page not read.
-PART_READ = frozenset({"picture_part_not_read", "figure_part_not_read"})
+PART_READ = frozenset(
+    {"picture_part_not_read", "figure_part_not_read", "connections_not_read"}
+)
 
 STEP = "aim_unread_pages"
 #: The run's calls row when the check itself failed (`faults`); its own step, so `record_state` still reads "not checked".
@@ -110,6 +114,10 @@ def with_unread(conn, paper_id: str, paper, _reload):
             (i["where"], i["why"]) for i in paper.unread
         }  # a PDF page whose picture part has no reading
         paper.unread += [i for i in getattr(paper, "figure_unread", []) if (i["where"], i["why"]) not in named]  # fmt: skip
+        # a drawing's symbols and connections; its pages with no lines (`pid_pages`)
+        from . import pid_pages
+
+        pid_pages.add(conn, paper_id, paper)
         paper.unread_checked = True
     except Exception as exc:  # noqa: BLE001 - never a failed review: the pages are not claimed, and the run says the check failed
         from . import faults
@@ -364,7 +372,9 @@ def read_calls(paper):
         else (NONE if getattr(paper, "unread_checked", False) else NOT_CHECKED)
     )
     calls.append(CallRecord(step=STEP, model="code", prompt_chars=0, code=code))
-    return calls
+    from .pid_pages import call_rows
+
+    return calls + call_rows(paper)
 
 
 # ------------------------------------------------------------------ told to the AI reader; a point that may sit there is held

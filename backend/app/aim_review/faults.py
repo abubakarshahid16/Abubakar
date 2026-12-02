@@ -91,6 +91,8 @@ NOT_APPLIED_WORDS = {
     "aim_unread_check": "The check of which pages were read did not run on this sheet ({why}): pages with no text are not "
     "named, so do not take every page as read.",
     "aim_picture_readings": "The stored picture readings could not be read ({why}): every picture is named as not read.",
+    "aim_pid_graph": "The drawing's lines were not read for its symbols and connections ({why}): the reviewer was given no "
+    "connection, so do not read a connection that is not mentioned as one the drawing lacks.",
     "aim_kind_table": "The kind table was not read ({why}): the checklist was made with no coverage floor for its kind.",
     "aim_kind_reading": "The stored reading of the paper's kind was not read ({why}): the review named the kind itself.",
     "aim_equipment_reading": "The stored reading of the paper's equipment was not read ({why}): the books were chosen without "

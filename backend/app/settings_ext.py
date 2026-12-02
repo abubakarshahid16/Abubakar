@@ -750,6 +750,11 @@ class SettingsExt(BaseModel):
     #: line tags read by code from a vector PDF's text layer, per page with their rectangles; searchable by tag and boxed on the
     #: page. Local only, sends nothing. The way-back switch. Env: DRAWING_TAGS_ENABLED.
     drawing_tags_enabled: bool = True
+    #: P&ID understanding (owner priority 3, 2 Dec 2026; `pid_graph`): a vector drawing page's symbols (shape and tag, the kind a
+    #: guess), and the runs of line joining them with their line numbers, read by code and kept per page; a review gives a drawing
+    #: page's summary to the reviewer as a labelled reading and names a drawing's pages with no lines "not read for connections".
+    #: Local only, sends nothing. The way-back switch. Env: PID_GRAPH_ENABLED.
+    pid_graph_enabled: bool = True
     #: The main search (`/api/search`) also returns the stored readings of pictures that hold its words, labelled with the AI mark
     #: and kept apart from the passages (never ranked among the author's text, never extracted text). Local only. The way-back
     #: switch. Env: PICTURE_READINGS_IN_SEARCH_ENABLED.
