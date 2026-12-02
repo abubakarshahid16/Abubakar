@@ -80,6 +80,28 @@ def chat_consented() -> frozenset[str]:
     return _CHAT.get() if _APP_REQUEST.get() else frozenset()
 
 
+#: The ONE document a contract-part-name request carries to the connected Claude app (`contract_part_names_ai`; owner's corrective action 4,
+#: 2 Dec 2026). Its own record, never chat's: consent reason "document names, owner order".
+_NAMES: ContextVar[frozenset[str]] = ContextVar("claude_app_lane_names", default=frozenset())
+NAMES_CONSENT = "document names, owner order"
+
+
+@contextlib.contextmanager
+def document_names(document_ids):
+    """The part (or parts) a request for a document name carries to the connected app. Consented only inside a request to the app
+    (`names_consented`), never on the Claude API; the block list, Local only and the person's access are asked first and win."""
+    token = _NAMES.set(frozenset(str(d) for d in (document_ids or ()) if d))
+    try:
+        yield
+    finally:
+        _NAMES.reset(token)
+
+
+def names_consented() -> frozenset[str]:
+    """The document-name request's documents, for a request going to the connected Claude app only (else none)."""
+    return _NAMES.get() if _APP_REQUEST.get() else frozenset()
+
+
 def held_back() -> frozenset[str]:
     """A query's own attachments when the request is NOT going to the app: never consented to there."""
     return _ATTACHMENTS.get() - own()

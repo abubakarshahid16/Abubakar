@@ -5,7 +5,7 @@ Only for a part whose every code source (`contract_part_names`: a printed label,
 heading line, a title block) found nothing. The request goes through `claude_host.HostProvider` ONLY (the Claude app connected to
 this computer, USD 0, never the Claude API), behind the way-back switch `CONTRACT_PART_NAMES_AI_ENABLED` (off by default) and
 `AIM_MCP_HOST_ENABLED`. It carries the text of the part's first 3 pages and nothing else; the document is declared to the send gate
-(`claude_approved.carrying`, with a per-request consent for that one document, `claude_app_lane.chat_documents`) so the block list,
+(`claude_approved.carrying`, with its OWN per-request consent for that one document, "document names, owner order": `claude_app_lane.document_names`, never chat's) so the block list,
 Local only, contracts and the person's access are asked exactly as for any other request to the app, and the call is refused, not
 made, when the gate says no. The answer is a PROPOSAL, labelled as the AI's: `contract_part_names` keeps it "for review" and it is
 renamed only when an engineer names its id. Nothing here writes a name.
@@ -83,7 +83,7 @@ def ask(conn, document_id: str, *, provider=None, root=None) -> dict | None:
     packet = rp.Packet(prompt=material, system=SYSTEM, num_ctx=8192, num_predict=200, step=STEP, json_schema=SCHEMA)
     provider = provider or claude_host.HostProvider(claude_host.DOCUMENT_NAMES, step=STEP, root=root)
     try:
-        with claude_approved.carrying({document_id}), claude_app_lane.chat_documents({document_id}):
+        with claude_approved.carrying({document_id}), claude_app_lane.document_names({document_id}):
             response = provider.reason(packet)
     except (claude_host.HostRefused, claude_spend_refusal()) as exc:
         log.info("contract part title: not asked or not answered (%s)", type(exc).__name__)

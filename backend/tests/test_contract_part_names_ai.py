@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import claude_app_lane, claude_approved, claude_spend, db
+from app import claude_app_lane, claude_approved, claude_host, claude_spend, db
 from app import contract_part_names as N
 from app import contract_part_names_ai as AI
 from app.config import settings
@@ -44,7 +44,7 @@ class FakeApp:
         self.calls = []
 
     def reason(self, packet, cancel=None):
-        self.calls.append({"carried": set(claude_approved.carried() or ()), "chat": set(claude_app_lane._CHAT.get()),
+        self.calls.append({"carried": set(claude_approved.carried() or ()), "names": set(claude_app_lane._NAMES.get()), "chat": set(claude_app_lane._CHAT.get()),
                            "step": packet.step, "prompt": packet.prompt})
         return SimpleNamespace(text=json.dumps({"title": self.title}), finish_reason="stop")
 
@@ -54,7 +54,7 @@ def test_the_app_is_asked_with_the_parts_id_declared_to_the_gate(lib):
     app = FakeApp()
     got = AI.ask(lib, "n1", provider=app)
     assert got == {"title": "Pressure Test Procedure", "label": AI.LABEL, "pages": 1}
-    assert app.calls[0]["carried"] == {"n1"} and app.calls[0]["chat"] == {"n1"} and app.calls[0]["step"] == AI.STEP
+    assert app.calls[0]["carried"] == {"n1"} and app.calls[0]["names"] == {"n1"} and app.calls[0]["chat"] == set() and app.calls[0]["step"] == AI.STEP
     assert "page 1" in app.calls[0]["prompt"]
 
 
@@ -65,13 +65,16 @@ def test_the_real_gate_is_asked_for_the_part_before_anything_is_sent(lib, monkey
     seen = []
 
     def gate(steps, *, model, prompt_sha256, batch):
-        seen.append((tuple(steps), claude_approved.carried(), claude_app_lane.in_app_request(), claude_app_lane.chat_consented()))
+        seen.append((tuple(steps), claude_approved.carried(), claude_app_lane.in_app_request(), claude_app_lane.names_consented(),
+                     claude_app_lane.chat_consented()))
         raise claude_spend.DocumentNotApproved("blocked", "the gate said no")
 
     monkeypatch.setattr(claude_spend, "_refuse_unapproved", gate)
     assert AI.on()
     assert AI.ask(lib, "n2") is None  # refused: no proposal, nothing sent
-    assert seen == [((AI.STEP,), frozenset({"n2"}), True, frozenset({"n2"}))]
+    # the consent is its own record ("document names, owner order"), not chat's
+    assert seen == [((AI.STEP,), frozenset({"n2"}), True, frozenset({"n2"}), frozenset())]
+    assert claude_app_lane.NAMES_CONSENT == "document names, owner order"
 
 
 def test_switched_off_nothing_is_asked(lib):
@@ -118,4 +121,8 @@ def test_a_host_that_is_not_connected_gives_no_proposal(lib, monkeypatch, tmp_pa
     monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
     monkeypatch.setattr(settings, "contract_part_names_ai_enabled", True)
     monkeypatch.setattr(claude_spend, "_refuse_unapproved", lambda *a, **k: None)
+    lines = []
+    monkeypatch.setattr(claude_host, "_usage", lambda row: lines.append(row))
     assert AI.ask(lib, "n5", root=tmp_path / "no_app_here") is None
+    # the audit line says what the request rests on: its own consent, never a chat request
+    assert lines and lines[-1]["feature"] == "document_names" and lines[-1]["consent"] == "document names, owner order"
