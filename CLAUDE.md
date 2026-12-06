@@ -307,6 +307,15 @@ How it is built: `backend/app/crs_completeness.py` is the one home of the compar
 - One review round, by a different model in a fresh session, for the PR that goes live.
 - One PR per live update. No new switch except a way-back switch. General fixes only, never for one sheet or one wording.
 
+## Standing order (owner, 6 Dec 2026)
+1. Model per task: Haiku for mechanical work, Sonnet for routine coding, Opus for engineering logic, verdicts, security and hard bugs. App reviews always use the smartest allowed engine. Report the real model used; never claim a switch that did not happen.
+2. Two similar failures = stop, find the root cause, change approach. No retry loops, no repeated identical AI runs.
+3. Keep context small: targeted reads; compact or start fresh before it gets confused, after updating the handoff.
+4. One reviewer for normal changes, two for risky ones; no re-review of unchanged work.
+5. Before a job over 10% of the week's allowance, say so in one line. No paid usage ever.
+6. Do not spend time reworking hooks or settings unless something is broken.
+- Every fix and every acceptance test is proven on the LIVE app (127.0.0.1:5173) as a user would use it, with screenshots or downloaded files; built or tested elsewhere is not accepted (owner, 6 Dec 2026).
+
 ## Facts
 - Backend: Python 3.12 FastAPI, port 8000 (`python run.py`). Frontend: React, port 5173. Database: SQLite (WAL: copy all
   three files) in backend/data. Local models: Ollama. Verify the model from the run record, not from the config.
