@@ -322,7 +322,7 @@ def run(
     )
 
 
-#: Failures raised BEFORE anything was sent: the documents of that call were not carried.
+#: Failures raised BEFORE anything was sent (read by `roles.not_sent`, on the whole code): their documents were not carried.
 _NOT_SENT = ("run_cap", "gate_closed", "bad_shape", "stop", "build_saw_paper", "undeclared_paper")  # fmt: skip
 
 
@@ -346,8 +346,9 @@ class _Carried:
         try:
             out = self.model.ask(**kw)
         except StepFailed as exc:
-            code = str(exc).split(":", 1)[-1].strip().split(" ", 1)[0]
-            if code not in _NOT_SENT:
+            from .roles import not_sent  # the whole code: a stop after the send counts
+
+            if not not_sent(exc):
                 with self._lock:
                     self.books |= ids
             raise
