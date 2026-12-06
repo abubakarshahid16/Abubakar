@@ -10,14 +10,7 @@ import pytest
 
 from app import aim_review_signed_groups, aim_review_to_confirm, aim_review_view
 from app.aim_review_decisions import key_of
-from tests.test_aim_sheet_rule import (
-    BOOK,
-    PAPER,
-    RUN,
-    _doc,
-    before_one_field_per_row,  # noqa: F401 - fixture: the grouping before one field per row (A2)
-    make_run,
-)
+from tests.test_aim_sheet_rule import BOOK, PAPER, RUN, _doc, make_run
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 from tests.test_g_signoff import CODE, client
 
@@ -92,7 +85,6 @@ def test_a_signed_review_keeps_its_signed_comments_after_a_regrouping(
     assert _contractor(c) == issued  # the contractor copy, byte for byte
 
 
-@pytest.mark.usefixtures("before_one_field_per_row")
 def test_an_unsigned_review_takes_todays_grouping(signed, monkeypatch):
     c, signed_keys = signed
     _a_later_update_that_joins_two_comments(monkeypatch)

@@ -102,12 +102,11 @@ RULE_BOOKS_GAVE_POINTS = "books_gave_points"
 #: builder's comment-by-comment read of a live datasheet review, 6 Dec 2026). A review signed before them keeps its file byte for byte.
 RULE_ONE_FINDING = "one_finding_all_bases"
 RULE_BLANK_CARD = "vendor_blank_one_card"
-#: ONE FIELD, ONE ROW (CRS output audit A2, 7 Dec 2026; `aim_review_one_finding.per_field` and `_same_missing`): a comment or
-#: confirmation whose lines speak about several fields (the exact folded field name, `aim_review_one_finding.field_of`) is one per
-#: field, whatever joined them (one checklist item, one clause, the editor's same-point group); the card of blanks is one card per
-#: field and page; and on one field and page, the rows asking for a value the paper does not give (class "Missing information") are
-#: one row with every basis. The contractor answers and closes each value on its own; one decision maps to one row. A group an
-#: engineer decided keeps its lines; a review signed before it keeps its comments and files byte for byte.
+#: ONE MISSING VALUE, ONE ROW (CRS output audit A2, 7 Dec 2026; `aim_review_one_finding.per_field` and `_same_missing`): a comment or
+#: confirmation whose lines are ALL of class "Missing information" and speak about several fields (the exact folded field name,
+#: `aim_review_one_finding.field_of`) is one per field, whatever joined them (it is a list of separate requests); on one field and
+#: page those lines are one row with every basis. Every other comment keeps its grouping (one finding over related fields stays one
+#: row: no duplicates). A group an engineer decided keeps its lines; a review signed before it keeps its files byte for byte.
 RULE_ONE_FIELD_PER_ROW = "one_field_per_row"
 #: ONE DEFINITION OF ISSUED, AND THE CLIENT SHEET'S PROFESSIONAL LAYOUT (CRS output audit A9, A6, A7, A3, 7 Dec 2026): every file and
 #: the page state the contractor's rows and points from ONE function (`aim_review_contractor.counts_of`, worded by

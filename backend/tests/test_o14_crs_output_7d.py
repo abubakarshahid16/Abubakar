@@ -30,8 +30,8 @@ BASE = f"/api/reviews/papers/{PAPER}/general"
 MIXED = [
     _line(1, "Not met", FAIL_BY_CODE),
     _line(2, "Question", "Question", item_id="Q02", page=4, ask="concern"),
-    _line(3, "Question", "Question", item_id="C03", page=5, ask="confirm", quote_unverified="", field="Invented confirm field"),
-    _line(4, "Question", "Question", item_id="C03", page=6, ask="confirm", quote_unverified="", field="Invented confirm field"),
+    _line(3, "Question", "Question", item_id="C03", page=5, ask="confirm", quote_unverified=""),
+    _line(4, "Question", "Question", item_id="C03", page=6, ask="confirm", quote_unverified=""),
     _line(5, "Met", "AI opinion: met"),
     _line(6, "Does not apply", "AI opinion: does not apply"),
 ]  # fmt: skip
@@ -270,32 +270,20 @@ def _one(members: list[dict]) -> dict:
     return V._same_point(members)
 
 
-def test_a_comment_over_several_fields_is_one_row_per_field_and_a_decided_one_keeps_its_lines():
-    """The editor's same-point group (or one checklist item, or one clause) over three fields is three rows; a group an engineer
-    decided keeps its lines; the same verified quote under two field names is two rows too."""
-    by_n = {
-        p["n"]: p
-        for p in (
-            _bl(1, "Invented rated power"),
-            _bl(2, "Invented nameplate power", 7),
-            _bl(3, "invented  RATED power:"),
-        )
-    }
+def test_a_row_of_missing_values_over_several_fields_is_one_row_per_field_and_any_other_row_keeps_its_grouping():
+    """The editor's same-point group (or one checklist item, or one clause) of values left blank over three fields is a list of
+    separate requests: one row per field. A group an engineer decided keeps its lines. One finding over several fields (a Question on
+    a stated value) and a mixed row (a blank line and a Question) are kept whole: never several rows asking the same thing."""
+    rules = (K.RULE_CLASSES_V2, K.RULE_ONE_FIELD_PER_ROW)
+    by_n = {p["n"]: p for p in (_bl(1, "Invented rated power"), _bl(2, "Invented nameplate power", 7), _bl(3, "invented  RATED power:"))}
     joined = _one(list(by_n.values()))
-    assert [c["lines"] for c in OF.per_field([joined], by_n)] == [[1, 3], [2]]
-    assert [c["lines"] for c in OF.per_field([joined], by_n, decided=[[1, 2, 3]])] == [
-        [1, 2, 3]
-    ]
-    quoted = {
-        n: {
-            **p,
-            "quote": "Invented rating 25 barg at 40 C",
-            "ask": "concern",
-            "deferred": False,
-        }
-        for n, p in by_n.items()
-    }
-    assert [c["lines"] for c in OF.per_field([_one(list(quoted.values()))], quoted)] == [[1, 3], [2]]  # fmt: skip
+    assert [c["lines"] for c in OF.per_field([joined], by_n, rules)] == [[1, 3], [2]]
+    assert [c["lines"] for c in OF.per_field([joined], by_n, rules, decided=[[1, 2, 3]])] == [[1, 2, 3]]
+    stated = {"quote": "Invented rating 25 barg at 40 C", "ask": "concern", "deferred": False}
+    finding = {n: {**p, **stated} for n, p in by_n.items()}
+    assert [c["lines"] for c in OF.per_field([_one(list(finding.values()))], finding, rules)] == [[1, 2, 3]]
+    mixed = {**by_n, 2: {**by_n[2], **stated}}
+    assert [c["lines"] for c in OF.per_field([_one(list(mixed.values()))], mixed, rules)] == [[1, 2, 3]]  # fmt: skip
 
 
 def test_a_blank_row_and_a_request_for_the_same_missing_value_are_one_row_with_both_bases():

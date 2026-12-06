@@ -16,10 +16,11 @@ live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen 
     own words in the comment, and the card says that an edited text may cover fewer fields than its count. One page may list many
     fields. Per page whatever the count, so a decision on one page's card never reshapes another page's card (its lines and its
     comment number stay).
-  * `RULE_ONE_FIELD_PER_ROW` (CRS output audit A2, 7 Dec 2026): ONE FIELD, ONE ROW. First (`per_field`) a comment or confirmation
-    whose lines speak about several fields (`field_of`, exact equality, never containment) is cut into one per field, whatever joined
-    them (one checklist item, one cited clause, the editor's same-point group); each part is made from its own lines by the review's
-    lossless rules. Then, in place of the card of blanks, `_same_missing` joins on ONE field and ONE page (the comment's lowest page)
+  * `RULE_ONE_FIELD_PER_ROW` (CRS output audit A2, 7 Dec 2026): ONE MISSING VALUE, ONE ROW. First (`per_field`) a comment or
+    confirmation whose lines are ALL missing-value lines (class "Missing information") and speak about several fields (`field_of`,
+    exact equality, never containment) is cut into one per field, whatever joined them (one checklist item, one cited clause, the
+    editor's same-point group): it is a list of separate requests. Every other comment keeps its grouping (one finding over related
+    fields stays one row: no duplicates); a mixed one is kept whole. Then, in place of the card of blanks, `_same_missing` joins on ONE field and ONE page (the comment's lowest page)
     the plain lines of class "Missing information" (a value left blank or to be confirmed, or a request to supply a value the paper
     does not give): one decision, one row, every basis kept (a held rule book's line leads). A Question on a stated value's
     correctness is another class and never joins. The key (field, page) is fixed, so deciding one row never reshapes another. A
@@ -342,11 +343,23 @@ def _passes(rules: tuple[str, ...]) -> tuple:
     )
 
 
-def per_field(groups: list[dict], by_n: dict, decided=()) -> list[dict]:
-    """ONE FIELD, ONE ROW (`RULE_ONE_FIELD_PER_ROW`): each comment (or confirmation) whose lines speak about several fields (`field_of`)
-    as one per field, in its place, each made from its own lines by the review's lossless rules (`aim_review_signed_groups._group`)
-    and keeping its reading group (`issue_group`) and to-confirm mark. Never cut: a group that shares a line with one an engineer
-    `decided`. The same quote under two field names is two rows too (each field is closed on its own). Every line stays in exactly one."""
+def _all_missing(c: dict, by_n: dict, rules: tuple[str, ...]) -> bool:
+    """Is every line of the comment a missing-value line (class "Missing information": a value left blank, to be confirmed or to the
+    vendor, or a request to supply a value the paper does not give)? Such a comment is a list of separate requests."""
+    from .aim_review_card import MISSING
+
+    return all(point_severity(by_n[n], rules) == MISSING for n in _lines(c))
+
+
+def per_field(
+    groups: list[dict], by_n: dict, rules: tuple[str, ...], decided=()
+) -> list[dict]:
+    """ONE FIELD, ONE ROW FOR MISSING VALUES (`RULE_ONE_FIELD_PER_ROW`): each comment (or confirmation) whose lines are ALL missing-value
+    lines (`_all_missing`) and speak about several fields (`field_of`) is one per field, in its place, each made from its own lines
+    by the review's lossless rules (`aim_review_signed_groups._group`), keeping its reading group (`issue_group`) and to-confirm
+    mark. Every other comment keeps its grouping, even over several fields: one finding over related fields (the same quote under
+    two names, one requirement across fields) is ONE row, never several rows asking the same thing. A mixed comment (missing-value
+    lines and others) is kept whole. Never cut: a group that shares a line with one an engineer `decided`. Lossless."""
     from .aim_review_signed_groups import _group
 
     held = [set(d) for d in decided]
@@ -355,7 +368,11 @@ def per_field(groups: list[dict], by_n: dict, decided=()) -> list[dict]:
         names: dict[str, list[dict]] = {}
         for n in _lines(c):
             names.setdefault(field_of(by_n[n]), []).append(by_n[n])
-        if len(names) < 2 or any(set(_lines(c)) & d for d in held):
+        if (
+            len(names) < 2
+            or not _all_missing(c, by_n, rules)
+            or any(set(_lines(c)) & d for d in held)
+        ):
             out.append(c)
             continue
         keep = {k: c[k] for k in ("issue_group", "to_confirm") if k in c}
