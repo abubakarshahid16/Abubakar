@@ -365,7 +365,8 @@ def drawing_pages(conn, document_id: str, path=None) -> dict[int, str]:
 #:           larger), or lines drawn as a drawing (`figure_pages.MIN_DRAWN_STROKES` slanted or curved strokes AND MIN_RULED_LINES
 #:           long level or upright lines; a text page whose letters were turned into outlines has only short curves).
 #: Either way the page must hold something: a picture covering MIN_PICTURE_SHARE of it, or drawn strokes; a blank page is never a
-#: drawing. A scanned TEXT page (no such heading before it, an A4 or letter sheet, no drawn lines) is not a drawing page: it stays an
+#: drawing. A scanned TEXT page (no such heading before it, an A4 or letter sheet, no drawn lines; or a picture of text lines,
+#: `scanned_text`, under either rule) is not a drawing page: it stays an
 #: ordinary picture page (`figure_pages.candidates`, "no text"). Found locally by code; nothing is sent here.
 WHY_HEADED = "drawing: a page with no text layer after a page headed as drawings"
 WHY_SHEET = "drawing: a page with no text layer, shaped as a drawing sheet"
@@ -460,6 +461,46 @@ def _shape(page) -> tuple[float, int, int]:
     return min(share, 1.0), strokes, ruled
 
 
+#: A page that is only a picture (no drawn strokes) and shows SCANNED TEXT is never a drawing page, under either rule (a scanned
+#: letter after a drawings heading, a scanned A3 text sheet): rendered at 72 dpi (a point a pixel), it shows at least TEXT_LINES
+#: bands of text-line height (TEXT_LINE_PX), nearly all of one height (LINE_REGULAR of them within 35% of their median), and no
+#: band taller than MAX_BLOCK of the page (a drawing's lines join its rows into tall blocks). Measured on the backup copy of live
+#: (6 Dec 2026): it drops none of the drawing pages found there, and reads 55 of 292 other picture-only pages as scanned text.
+TEXT_LINES, TEXT_LINE_PX, LINE_REGULAR, MAX_BLOCK, INK = 25, (4, 30), 0.8, 0.15, 140
+_DARK = bytes(1 if v < INK else 0 for v in range(256))
+
+
+def scanned_text(page) -> bool:
+    """The page's picture shows lines of text (see TEXT_LINES), measured on a greyscale rendering; no model, nothing sent."""
+    import statistics
+
+    import pymupdf
+
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(1, 1), colorspace=pymupdf.csGRAY)
+    w, h, data = pix.width, pix.height, pix.samples
+    if not w or not h:
+        return False
+    runs, start = [], None
+    for y in range(h + 1):
+        ink = (
+            y < h
+            and data[y * pix.stride : y * pix.stride + w].translate(_DARK).count(1)
+            > 0.004 * w
+        )
+        if ink and start is None:
+            start = y
+        elif not ink and start is not None:
+            runs.append(y - start)
+            start = None
+    lines = [r for r in runs if TEXT_LINE_PX[0] <= r <= TEXT_LINE_PX[1]]
+    if len(lines) < TEXT_LINES or max(runs) > MAX_BLOCK * h:
+        return False
+    median = statistics.median(lines)
+    return sum(
+        1 for r in lines if abs(r - median) <= 0.35 * median
+    ) >= LINE_REGULAR * len(lines)
+
+
 def picture_drawing_pages(conn, document_id: str, path) -> dict[int, str]:
     """{page: WHY_HEADED or WHY_SHEET} of the document's pages with no text layer that are drawings (see WHY_HEADED), measured
     locally under the PDF guard; {} for a file that is not a PDF or cannot be opened."""
@@ -481,9 +522,15 @@ def picture_drawing_pages(conn, document_id: str, path) -> dict[int, str]:
                     page = pdf.load_page(n - 1)
                     side = max(abs(page.rect.width), abs(page.rect.height))
                     share, strokes, ruled = _shape(page)
-                drawn = strokes >= figure_pages.MIN_DRAWN_STROKES
-                if share < MIN_PICTURE_SHARE and not drawn:
-                    continue  # nothing on it: a blank page is never a drawing
+                    drawn = strokes >= figure_pages.MIN_DRAWN_STROKES
+                    if share < MIN_PICTURE_SHARE and not drawn:
+                        continue  # nothing on it: a blank page is never a drawing
+                    if (
+                        not drawn
+                        and (n in headed or side >= LARGE_SHEET_PT)
+                        and scanned_text(page)
+                    ):
+                        continue  # a picture of text lines: a scanned text page, never a drawing
                 if n in headed:
                     out[n] = WHY_HEADED
                 elif side >= LARGE_SHEET_PT or (drawn and ruled >= MIN_RULED_LINES):
