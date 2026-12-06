@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 
 def _key_of(p: dict, extra) -> tuple | None:
@@ -119,6 +121,38 @@ def _with_lead(members: list[dict]) -> dict:
 def same_group(comments: list[dict], by_n: dict) -> list[dict]:
     """The comments the editor (S5) grouped as ONE point: those whose lines ALL carry the same group mark and the same kind."""
     return _merge(comments, by_n, group_key, lead_first)
+
+
+# ---- THE EDITOR'S GROUPS HONOURED (2 Dec 2026, measured on 18 stored runs: 69 groups the editor judged ONE point were sent as two or
+# more comments, because the item key holds the editor's mark only behind update 7b, so one item's comment kept lines of several
+# groups and `same_group` could never join them). Only in a run that recorded `PER_ISSUE` when it started (`by_editor`, from
+# `aim_review_signed_groups`): every key holds the mark (`editor_mark`), and the confirmations get the same join (`editor_groups`).
+# Every other run, signed or not, is grouped exactly as before. Lossless: each line keeps its own words; distinct points stay apart.
+_BY_EDITOR: ContextVar[bool] = ContextVar("aim_review_by_editor", default=False)
+
+
+@contextmanager
+def by_editor(on: bool):
+    token = _BY_EDITOR.set(bool(on))
+    try:
+        yield
+    finally:
+        _BY_EDITOR.reset(token)
+
+
+def editor_mark(p: dict) -> int | None:
+    """The editor's group mark for the merge keys: in a `by_editor` grouping the line's own mark; else update 7b's (`group_mark`)."""
+    from .aim_review.updates import group_mark
+
+    if not _BY_EDITOR.get():
+        return group_mark(p)
+    mark = p.get("same_point_as")
+    return mark if isinstance(mark, int) and not isinstance(mark, bool) else None
+
+
+def editor_groups(comments: list[dict], by_n: dict) -> list[dict]:
+    """The confirmations in a `by_editor` grouping: the editor's groups joined (`same_group`); else unchanged."""
+    return same_group(comments, by_n) if _BY_EDITOR.get() else comments
 
 
 # ---- the SAME ISSUE raised twice at one clause, page and quoted place (Milestone 2; owner direction, 2 Dec 2026) ----------------------

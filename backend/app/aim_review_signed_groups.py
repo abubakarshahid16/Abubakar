@@ -110,7 +110,9 @@ def groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]
 
         by_n = {p["n"]: p for p in points}
         comments = M.per_issue(
-            comments, by_n, V.comments_and_confirmations(points, by_clause=True)[0]
+            comments,
+            by_n,
+            V.comments_and_confirmations(points, by_clause=True, by_editor=True)[0],
         )
     evidence_authority.label_groups(points, [*comments, *confirmations])
     return comments, confirmations
@@ -127,9 +129,14 @@ def _groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]
     by_clause = clause_merge_for(
         run
     )  # only a run that recorded the marker when it started (every older run: grouped as before)
+    by_editor = M.per_issue_for(
+        run
+    )  # the editor's groups honoured: a run that recorded the marker when it started
     signed = _signed_groups(conn, run["run_id"])
     if not signed:
-        return V.comments_and_confirmations(points, by_clause=by_clause)
+        return V.comments_and_confirmations(
+            points, by_clause=by_clause, by_editor=by_editor
+        )
     by_n = {p["n"]: p for p in points}
     sendable = {p["n"] for p in points if aim_review.sendable(p)}
     used: set[int] = set()
@@ -140,7 +147,9 @@ def _groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]
                 kept[part].append(_rebuilt([by_n[n] for n in lines], by_clause))
                 used |= set(lines)
     rest_c, rest_f = V.comments_and_confirmations(
-        [p for p in points if p["n"] not in used], by_clause=by_clause
+        [p for p in points if p["n"] not in used],
+        by_clause=by_clause,
+        by_editor=by_editor,
     )
     return (
         sorted([*kept["comment"], *rest_c], key=lambda g: g["n"]),
