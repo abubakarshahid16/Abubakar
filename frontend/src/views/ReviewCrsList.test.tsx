@@ -1,95 +1,147 @@
 /**
- * #725 F7: the "CRS & Reports" page lists each review run's CRS, and the
- * CRS preview's transmittal numbers are entered by an engineer.
+ * C.11 (owner correction, 6 Dec 2026): the CRS & Reports page opens with a register of reviews: document, date, status, comments,
+ * points and one button per CRS file that exists. Invented papers only. Also the CRS preview's transmittal numbers (#725 F7).
  *
- * MUTATION PROOF: render nothing from ReviewCrsList and "lists each run"
- * fails; drop the setCrsTransmittals call and "saves what was typed" fails.
+ * MUTATION PROOF: draw the contractor button for an unsigned review and "offers the contractor copy only once signed" fails; show a
+ * refusal as a plain no-op and "shows a refused download's sentence on its row" fails.
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const reviewRuns = vi.fn();
 const reviewRunsPage = vi.fn();
 const exportCrs = vi.fn();
 const setCrsTransmittals = vi.fn();
+const downloadSheet = vi.fn();
 
 vi.mock("../api/client", () => ({
   api: {},
   reviews: {
-    reviewRuns: (...args: unknown[]) => reviewRuns(...args),
     reviewRunsPage: (...args: unknown[]) => reviewRunsPage(...args),
     exportCrs: (...args: unknown[]) => exportCrs(...args),
     setCrsTransmittals: (...args: unknown[]) => setCrsTransmittals(...args),
   },
 }));
+vi.mock("../api/generalReview", () => ({ downloadGeneralSheet: (...a: unknown[]) => downloadSheet(...a) }));
 
-import { RUNS_PAGE, ReviewCrsList } from "./ReviewCrsList";
+import { RUNS_PAGE, ReviewCrsList, filesOf, registerStatus } from "./ReviewCrsList";
 import { CrsTransmittalsForm } from "../components/review/CrsPreviewSheet";
-import { NEW_LOOK } from "../look";
+import type { ReviewRunSummary } from "../types/api";
 
-/** The new look says "reviews" where the classic look says "review runs" (everyday words, E3). */
-const RUNS_WORD = NEW_LOOK ? "reviews" : "review runs";
+type Row = Record<string, unknown>;
+const general = (id: string, over: Row = {}): ReviewRunSummary => ({
+  review_run_id: id, submittal_document_id: `d-${id}`, submittal_filename: `${id}.pdf`, status: "completed", created_at: "2026-10-02T10:00:00Z",
+  method: "general", general_counts: { points: 40, comments: 7 }, general_signoff: "not_signed", findings_total: 0, ...over,
+}) as unknown as ReviewRunSummary;
+const earlier = (id: string, over: Row = {}): ReviewRunSummary => ({
+  review_run_id: id, submittal_document_id: `d-${id}`, submittal_filename: `${id}.pdf`, status: "completed", created_at: "2026-09-02T10:00:00Z",
+  findings_total: 12, ...over,
+}) as unknown as ReviewRunSummary;
+const page = (runs: ReviewRunSummary[], total = runs.length) => ({ ok: true, data: { runs, total, limit: RUNS_PAGE, offset: 0 } });
+const rowOf = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
 
 beforeEach(() => {
-  reviewRuns.mockReset();
   reviewRunsPage.mockReset();
   exportCrs.mockReset();
   setCrsTransmittals.mockReset();
+  downloadSheet.mockReset().mockResolvedValue(null);
 });
 
-describe("ReviewCrsList", () => {
-  it.runIf(NEW_LOOK)("says a shared state and what each file is once, and each row's button is one word (C's walk, 27 Nov 2026)", async () => {
-    const run = (id: string, file: string) => ({ review_run_id: id, submittal_document_id: "d-" + id, submittal_filename: file, status: "completed", created_at: "2026-10-02T10:00:00Z" });
-    reviewRunsPage.mockResolvedValue({ ok: true, data: { total: 2, limit: RUNS_PAGE, offset: 0, runs: [run("r1", "invented-a.pdf"), run("r2", "invented-b.pdf")] } });
+describe("the register of reviews", () => {
+  it("lists one row per review with document, date, status, comments and points, and says whose documents it counts", async () => {
+    reviewRunsPage.mockResolvedValue(page([
+      general("alpha"), general("beta", { status: "running", general_counts: null }), general("gamma", { status: "failed", general_counts: null }),
+      general("delta", { general_signoff: "signed" }),
+    ]));
     render(<ReviewCrsList />);
-    // the new look lists them at once (the classic look waits for "Show"); the one word keeps its full name for screen readers
-    const button = await screen.findByRole("button", { name: "Download CRS (internal review copy) of invented-a.pdf" });
-    expect(button.textContent).toBe("Download");
-    expect(screen.getByTestId("crs-said-once").textContent).toBe("Every review below is completed; each file is the internal review copy.");
-    expect(screen.queryByText(/^completed/)).toBeNull();
+    await screen.findByText("alpha.pdf");
+    expect(screen.getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Document", "Date", "Status", "Comments", "Points", "CRS files"]);
+    const cells = (n: string) => within(rowOf(n)).getAllByRole("cell").map((c) => c.textContent);
+    expect(cells("alpha.pdf").slice(0, 5)).toEqual(["alpha.pdf", expect.stringMatching(/2026|Oct/), "Finished", "7", "40"]);
+    expect(cells("beta.pdf")[2]).toBe("Running");
+    expect(cells("gamma.pdf")[2]).toBe("Failed");
+    expect(cells("delta.pdf")[2]).toBe("Signed");
+    // a running review has no counts: nothing is drawn, never 0
+    expect(cells("beta.pdf").slice(3, 5)).toEqual(["", ""]);
+    expect(screen.getByTestId("crs-runs-count")).toHaveTextContent("4 reviews on documents you may open");
   });
 
-  it("lists each run and downloads its CRS", async () => {
-    reviewRunsPage.mockResolvedValue({ ok: true, data: { total: 1, limit: RUNS_PAGE, offset: 0, runs: [
-      { review_run_id: "run-1", submittal_document_id: "d1", submittal_filename: "psv-sheet.pdf",
-        status: "completed", created_at: "2026-10-02T10:00:00Z" },
-    ] } });
+  it("offers each file that exists: team copy and client sheet when finished, the contractor copy only once signed", async () => {
+    reviewRunsPage.mockResolvedValue(page([general("alpha"), general("delta", { general_signoff: "signed" }), general("beta", { status: "running", general_counts: null })]));
+    render(<ReviewCrsList />);
+    await screen.findByText("alpha.pdf");
+    const buttons = (n: string) => within(rowOf(n)).queryAllByRole("button").map((b) => b.textContent);
+    expect(buttons("alpha.pdf")).toEqual(["Team copy", "Client sheet"]);
+    expect(screen.getByText("A row offers its contractor copy once an engineer has signed that review.")).toBeInTheDocument();
+    expect(buttons("delta.pdf")).toEqual(["Team copy", "Client sheet", "Contractor copy"]);
+    expect(buttons("beta.pdf")).toEqual([]);
+    expect(within(rowOf("beta.pdf")).getByText(/No file yet/)).toBeInTheDocument();
+  });
+
+  it("downloads the file asked for, from the paper and the run it belongs to", async () => {
+    reviewRunsPage.mockResolvedValue(page([general("delta", { general_signoff: "signed" })]));
+    render(<ReviewCrsList />);
+    await userEvent.click(await screen.findByRole("button", { name: "Client sheet of delta.pdf" }));
+    expect(downloadSheet).toHaveBeenCalledWith("d-delta", "delta", "crs");
+    await userEvent.click(screen.getByRole("button", { name: "Contractor copy of delta.pdf" }));
+    expect(downloadSheet).toHaveBeenLastCalledWith("d-delta", "delta", "contractor");
+  });
+
+  it("shows a refused download's sentence on its row, and the other rows say nothing", async () => {
+    reviewRunsPage.mockResolvedValue(page([general("alpha"), general("beta")]));
+    downloadSheet.mockResolvedValue("There is no client sheet: the COMPANY issued this paper.");
+    render(<ReviewCrsList />);
+    await userEvent.click(await screen.findByRole("button", { name: "Client sheet of alpha.pdf" }));
+    expect(await within(rowOf("alpha.pdf")).findByRole("alert")).toHaveTextContent("There is no client sheet: the COMPANY issued this paper. Nothing has been saved.");
+    expect(within(rowOf("beta.pdf")).queryByRole("alert")).toBeNull();
+  });
+
+  it("lists an earlier-method review with its one team copy and its point count", async () => {
+    reviewRunsPage.mockResolvedValue(page([earlier("old1", { crs_issued_at: "2026-09-03T10:00:00Z" }), earlier("old2")]));
     exportCrs.mockResolvedValue({ ok: false, error: { message: "offline" } });
     render(<ReviewCrsList />);
-    expect(reviewRunsPage).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: /show the review runs/i }));
-    expect(await screen.findByText("psv-sheet.pdf")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: /download crs/i }));
-    expect(exportCrs).toHaveBeenCalledWith("run-1", "internal");
-    expect(await screen.findByRole("alert")).toBeTruthy();
+    await screen.findByText("old1.pdf");
+    expect(within(rowOf("old1.pdf")).getAllByRole("cell")[2]).toHaveTextContent("Signed");
+    expect(within(rowOf("old2.pdf")).getAllByRole("cell")[2]).toHaveTextContent("Finished");
+    expect(within(rowOf("old2.pdf")).getAllByRole("cell")[4]).toHaveTextContent("12");
+    await userEvent.click(screen.getByRole("button", { name: "Team copy of old2.pdf" }));
+    expect(exportCrs).toHaveBeenCalledWith("old2", "internal");
+    expect(await within(rowOf("old2.pdf")).findByRole("alert")).toHaveTextContent("offline");
   });
 
-  it("says when there are no runs", async () => {
-    reviewRunsPage.mockResolvedValue({ ok: true, data: { runs: [], total: 0, limit: RUNS_PAGE, offset: 0 } });
+  it("says when there are no reviews, and a failed load is not an empty list", async () => {
+    reviewRunsPage.mockResolvedValueOnce(page([]));
+    const first = render(<ReviewCrsList />);
+    expect(await screen.findByText("No reviews on documents you can read yet.")).toBeInTheDocument();
+    first.unmount();
+    reviewRunsPage.mockResolvedValueOnce({ ok: false, error: { code: "internal", message: "The server did not answer" } });
     render(<ReviewCrsList />);
-    await userEvent.click(screen.getByRole("button", { name: /show the review runs/i }));
-    expect(await screen.findByText(NEW_LOOK ? /no reviews on documents you can read/i : /no review runs/i)).toBeTruthy();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server did not answer");
+    expect(screen.queryByText("No reviews on documents you can read yet.")).toBeNull();
+  });
+
+  it("tells the status words by the facts: a signed review changed after signing says so", () => {
+    expect(registerStatus(general("a", { general_signoff: "changed" }))).toBe("Changed since signing");
+    expect(registerStatus(general("a", { general_counts: { points: 3, comments: 1, stopped: true } }))).toBe("Finished (stopped early)");
+    expect(filesOf(general("a", { status: "stopped" }), true).map((f) => f.copy)).toEqual(["team", "crs"]);
+    expect(filesOf(earlier("o"), false)).toEqual([]);
   });
 });
 
-describe("ReviewCrsList pages (#1131)", () => {
-  const run = (i: number) => ({ review_run_id: `run-${i}`, submittal_document_id: `d${i}`,
-    submittal_filename: `sheet-${i}.pdf`, status: "completed", created_at: "2026-10-02T10:00:00Z" });
+describe("the register's pages (#1131)", () => {
+  const run = (i: number) => earlier(`sheet-${i}`);
 
   it("asks for one page, says how many of how many, and adds the next page on Show more", async () => {
     reviewRunsPage.mockImplementation(async (offset: number, limit: number) => ({ ok: true, data: {
       total: 3, limit, offset, runs: [run(1), run(2), run(3)].slice(offset, offset + 2) } }));
     render(<ReviewCrsList />);
-    await userEvent.click(screen.getByRole("button", { name: /show the review runs/i }));
-    expect(await screen.findByTestId("crs-runs-count")).toHaveTextContent(`Showing 2 of 3 ${RUNS_WORD} on submittals you can read`);
+    expect(await screen.findByTestId("crs-runs-count")).toHaveTextContent("3 reviews on documents you may open");
+    expect(screen.getByText("Showing 2 of 3.")).toBeInTheDocument();
     expect(reviewRunsPage).toHaveBeenCalledWith(0, RUNS_PAGE);
-    expect(reviewRuns).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await userEvent.click(screen.getByRole("button", { name: /Show 1 more/ }));
     expect(await screen.findByText("sheet-3.pdf")).toBeTruthy();
     expect(reviewRunsPage).toHaveBeenLastCalledWith(2, RUNS_PAGE);
-    expect(screen.getByTestId("crs-runs-count")).toHaveTextContent(`Showing 3 of 3 ${RUNS_WORD} on submittals you can read`);
-    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
   });
 
   it("never lists a run twice when the list moved between pages", async () => {
@@ -97,22 +149,19 @@ describe("ReviewCrsList pages (#1131)", () => {
       .mockResolvedValueOnce({ ok: true, data: { total: 3, limit: 2, offset: 0, runs: [run(1), run(2)] } })
       .mockResolvedValueOnce({ ok: true, data: { total: 3, limit: 2, offset: 2, runs: [run(2), run(3)] } });
     render(<ReviewCrsList />);
-    await userEvent.click(screen.getByRole("button", { name: /show the review runs/i }));
-    await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Show 1 more/ }));
     expect(await screen.findByText("sheet-3.pdf")).toBeTruthy();
     expect(screen.getAllByText("sheet-2.pdf")).toHaveLength(1);
   });
 
   it("does not skip a run when runs were deleted between pages", async () => {
-    // Page 1 showed run-1, run-2 of 4; run-1 is then deleted, so run-3 moves
-    // to offset 1 and reading on from offset 2 would skip it.
+    // Page 1 showed run-1, run-2 of 4; run-1 is then deleted, so run-3 moves to offset 1 and reading on from offset 2 would skip it.
     reviewRunsPage
       .mockResolvedValueOnce({ ok: true, data: { total: 4, limit: 2, offset: 0, runs: [run(1), run(2)] } })
       .mockResolvedValueOnce({ ok: true, data: { total: 3, limit: 2, offset: 2, runs: [run(4)] } })
       .mockResolvedValueOnce({ ok: true, data: { total: 3, limit: 3, offset: 1, runs: [run(3), run(4)] } });
     render(<ReviewCrsList />);
-    await userEvent.click(screen.getByRole("button", { name: /show the review runs/i }));
-    await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Show 2 more/ }));
     expect(await screen.findByText("sheet-3.pdf")).toBeTruthy();
     expect(reviewRunsPage).toHaveBeenLastCalledWith(1, RUNS_PAGE + 1);
     expect(screen.getAllByText("sheet-4.pdf")).toHaveLength(1);
@@ -133,13 +182,4 @@ describe("CrsTransmittalsForm", () => {
     expect(onChanged).toHaveBeenCalled();
     expect(await screen.findByRole("status")).toBeTruthy();
   });
-  it.runIf(NEW_LOOK)("a clear majority is said once and only a row that differs keeps its state", async () => {
-    const run = (id: string, status: string) => ({ review_run_id: id, submittal_document_id: "d-" + id, submittal_filename: id + ".pdf", status, created_at: "2026-10-02T10:00:00Z" });
-    reviewRunsPage.mockResolvedValue({ ok: true, data: { total: 3, limit: RUNS_PAGE, offset: 0, runs: [run("r1", "completed"), run("r2", "completed"), run("r3", "failed")] } });
-    render(<ReviewCrsList />);
-    expect((await screen.findByTestId("crs-said-once")).textContent).toBe("Every review below is completed unless its row says otherwise; each file is the internal review copy.");
-    expect(screen.getAllByText(/^failed/)).toHaveLength(1);
-    expect(screen.queryByText(/^completed/)).toBeNull();
-  });
 });
-

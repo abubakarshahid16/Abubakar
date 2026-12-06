@@ -1,0 +1,124 @@
+/**
+ * The review page's paper picker (owner correction C.10, 6 Dec 2026): a searchable list of every document the reader may open, in five
+ * groups (Submittals, Contracts and Specifications, Drawings, Correspondence, Other), each with its count. Typing narrows the lists by
+ * title, file name or number. There is no cap: a long group shows its first rows and "Show more" reaches the rest; the counts are the
+ * lists' own lengths. The server decides who may read what (`GET /api/reviews/paper-picker`); nothing here widens it.
+ */
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
+
+import { paperPicker, type PaperPickerList, type PickerGroup, type PickerItem } from "../../../../api/paperPicker";
+import { Button, LinkButton, RowButton, ShowMore, Small, Stack, TextField } from "../../../kit/Kit";
+
+/** Rows drawn per group at first, and added by each press of "Show more". */
+export const PICKER_PAGE = 50;
+
+export function matches(item: PickerItem, query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = `${item.name} ${item.title ?? ""} ${item.number ?? ""}`.toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+function secondLine(item: PickerItem): string | undefined {
+  const parts = [item.number, item.title && item.title !== item.name ? item.title : null].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+export function PaperPicker({ chosen, onChoose, onLoaded }: {
+  chosen: string;
+  /** Said once the list is known: how many papers it holds (null when it could not be loaded). */
+  onLoaded?: (total: number | null) => void;
+  /** The paper chosen, or null when the choice is cleared. */
+  onChoose: (item: PickerItem | null) => void;
+}) {
+  const fieldId = useId();
+  const [list, setList] = useState<PaperPickerList | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const [limits, setLimits] = useState<Record<string, number>>({});
+
+  const load = useCallback(async () => {
+    setFailed(null);
+    const result = await paperPicker.load();
+    if (result.ok) setList(result.data);
+    else setFailed(result.error.message);
+    onLoaded?.(result.ok ? result.data.total : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the callback is only told the outcome
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  // a new search starts every group again from its first rows
+  useEffect(() => setLimits({}), [query]);
+
+  const searching = query.trim() !== "";
+  const shown = useMemo(
+    () => (list?.groups ?? []).map((g): { group: PickerGroup; items: PickerItem[] } => ({ group: g, items: g.items.filter((i) => matches(i, query)) })),
+    [list, query],
+  );
+  const matching = shown.reduce((n, g) => n + g.items.length, 0);
+  const chosenItem = useMemo(() => list?.groups.flatMap((g) => g.items).find((i) => i.id === chosen) ?? null, [list, chosen]);
+  // the first group that holds papers is open on arrival; a search opens every group that has a match
+  // (Standards, the rule books, stay folded until asked for or searched)
+  const firstFull = list?.groups.find((g) => g.count > 0 && g.name !== "Standards")?.name ?? null;
+  const isOpen = (name: string, matchesHere: number) => (searching ? matchesHere > 0 && opened[name] !== false : opened[name] ?? name === firstFull);
+
+  if (failed !== null) {
+    return (
+      <Stack gap={2}>
+        <p role="alert" className="kit-small">The list of documents could not be loaded. {failed}</p>
+        <div><Button size="sm" onClick={() => void load()}>Try again</Button></div>
+      </Stack>
+    );
+  }
+  if (list === null) return <Small>Loading the documents you may open…</Small>;
+  if (list.total === 0) return <Small>No documents to choose from yet. Drop a file below instead.</Small>;
+
+  return (
+    <Stack gap={3}>
+      <TextField
+        id={`${fieldId}-find`}
+        label="Find a document"
+        hint="Type part of a title, a file name or a number"
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <Small>
+        {searching ? `${matching.toLocaleString("en-US")} of ${list.total.toLocaleString("en-US")} match` : list.boundary}
+      </Small>
+      {/* the lists scroll inside their own box, so the Start button stays near the find box however long a group is */}
+      <div role="group" aria-label="Choose a paper" className="max-h-[26rem] overflow-y-auto pr-1">
+        <Stack gap={3}>
+          {shown.map(({ group, items }) => {
+            const open = isOpen(group.name, items.length);
+            const count = searching ? `${items.length.toLocaleString("en-US")} of ${group.count.toLocaleString("en-US")}` : group.count.toLocaleString("en-US");
+            const limit = limits[group.name] ?? PICKER_PAGE;
+            return (
+              <div key={group.name} data-testid={`picker-group-${group.name}`}>
+                {items.length === 0 ? (
+                  <Small>{group.name} ({count}){group.count === 0 ? ": none yet" : ": no match"}</Small>
+                ) : (
+                  <LinkButton tone="action" aria-expanded={open}
+                    onClick={() => setOpened((o) => ({ ...o, [group.name]: !open }))}>
+                    {group.name} ({count})
+                  </LinkButton>
+                )}
+                {open && items.length > 0 && (
+                  <Stack gap={2} label={group.name}>
+                    {items.slice(0, limit).map((item) => (
+                      <RowButton key={item.id} selected={item.id === chosen} first={item.name} second={secondLine(item)}
+                        onClick={() => onChoose(item.id === chosen ? null : item)} />
+                    ))}
+                    <ShowMore shown={Math.min(limit, items.length)} total={items.length} step={PICKER_PAGE}
+                      onMore={() => setLimits((l) => ({ ...l, [group.name]: limit + PICKER_PAGE }))} />
+                  </Stack>
+                )}
+              </div>
+            );
+          })}
+        </Stack>
+      </div>
+      {chosenItem && <Small>Chosen: {chosenItem.name}</Small>}
+    </Stack>
+  );
+}
