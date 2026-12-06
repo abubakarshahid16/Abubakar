@@ -136,7 +136,12 @@ def _named(text: str, names: list[str]) -> set[str]:
     }
 
     def free(n: str, s: int, e: int) -> bool:
-        return not any(a <= s and e <= b for o, got in spans.items() if len(o) > len(n) for a, b in got)
+        return not any(
+            a <= s and e <= b
+            for o, got in spans.items()
+            if len(o) > len(n)
+            for a, b in got
+        )
 
     return {n for n, got in spans.items() if any(free(n, s, e) for s, e in got)}
 
@@ -237,7 +242,11 @@ def same_figures(members: list[dict]) -> bool:
     of at least `FIGURES_MIN` figures, one field (`field_of`) or one quoted value (`_value`) across every line, and at most one
     editor mark (no mark joins a mark; two different marks are two points)?"""
     sets = [_figures_of(m) for m in members]
-    if any(s is None for s in sets) or len(set(sets)) != 1 or len(sets[0]) < FIGURES_MIN:
+    if (
+        any(s is None for s in sets)
+        or len(set(sets)) != 1
+        or len(sets[0]) < FIGURES_MIN
+    ):
         return False
     fields = {field_of(m) for m in members}
     values = {_value(m) for m in members}
@@ -245,7 +254,10 @@ def same_figures(members: list[dict]) -> bool:
     return (
         len({m.get("page") for m in members}) == 1
         and len(marks) <= 1
-        and ((len(fields) == 1 and "" not in fields) or (len(values) == 1 and "" not in values))
+        and (
+            (len(fields) == 1 and "" not in fields)
+            or (len(values) == 1 and "" not in values)
+        )
     )
 
 
@@ -256,7 +268,10 @@ def _basis(m: dict) -> str:
 
 
 def _bases(
-    members: list[dict], rules: tuple[str, ...], also: str = ALSO_BASES, kind: str = BASES
+    members: list[dict],
+    rules: tuple[str, ...],
+    also: str = ALSO_BASES,
+    kind: str = BASES,
 ) -> dict:
     """ONE comment for the lines of one finding: the strongest first, then every other line's own words and basis."""
     from .aim_review_view import _same_point
@@ -418,7 +433,9 @@ def edit_marks(comments: list[dict]) -> None:
         d = c.get("decision") or {}
         if d.get("state") != EDIT:
             continue
-        listed = list(dict.fromkeys(_exact(a.get("field")) for a in c.get("applies_to") or []))
+        listed = list(
+            dict.fromkeys(_exact(a.get("field")) for a in c.get("applies_to") or [])
+        )
         listed = [f for f in listed if f]
         found = _named(_exact(d.get("text")), listed)
         gone = [f for f in listed if f not in found]
