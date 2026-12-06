@@ -582,7 +582,11 @@ def _type_changed(conn, paper_id: str, allowed_books, run_type: str | None) -> b
         return False
     try:
         plan_type = L.stored_reading(conn, paper_id, frozenset(allowed_books))[1]
-    except Exception:  # noqa: BLE001 - not known: nothing said
+    except Exception as exc:  # noqa: BLE001 - not known: nothing said
+        log.info(
+            "contract parts: the plan's stored type could not be read (%s)",
+            type(exc).__name__,
+        )
         return False
     return bool(plan_type) and plan_type != run_type
 
