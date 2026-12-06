@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from . import applicability, datasheets, document_names, standards, stored_paths
+from . import applicability, datasheets, document_names, picture_sources, standards, stored_paths
 from . import search as search_mod
 from .db import connect
 from .pdf_guard import open_pdf
@@ -246,56 +246,15 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
 MAX_READINGS = 3
 
 
-#: The most characters of one reading a numbered source holds (a long reading is cut at a line and is several sources).
-READING_PIECE = 1400
 #: The most pieces of readings one search or read hands back.
 MAX_PIECES_SEARCH, MAX_PIECES_READ = 6, 14
-#: What a person reads beside a reading used as a source (the part store's own words for a code reading otherwise).
-AI_READING_WORDS = "AI reading of the picture, to be checked"
-
-
-def _pieces(text: str, size: int = READING_PIECE) -> list[str]:
-    """A reading cut at line ends into pieces of at most `size` characters (a longer line is cut hard)."""
-    out: list[str] = []
-    current = ""
-    for line in str(text or "").splitlines() or [""]:
-        while len(line) > size:
-            if current:
-                out.append(current)
-                current = ""
-            out.append(line[:size])
-            line = line[size:]
-        if current and len(current) + len(line) + 1 > size:
-            out.append(current)
-            current = ""
-        current = f"{current}\n{line}" if current else line
-    if current.strip():
-        out.append(current)
-    return [p for p in out if p.strip()]
+READING_PIECE, AI_READING_WORDS = picture_sources.READING_PIECE, picture_sources.AI_READING_WORDS
+_pieces = picture_sources.pieces
 
 
 def _reading_sources(hit: dict, words: list[str] | None = None) -> list[dict]:
-    """One stored reading (`part_search.as_hit`, whole) as numbered SOURCES for the model, a piece each, scored by the question's
-    words when given. An AI's reading carries `ai_reading` (the evidence class "AI reading": it never states a requirement) and says
-    what it is in its section; a quote from it is checked against the reading's OWN text (`answer.verify_claims`), never the page's
-    text layer. A reading code made from the file itself (an equation, a note) says so instead."""
-    from . import part_search
-
-    ai = hit.get("origin") == part_search.AI_INTERPRETATION
-    page = hit.get("page_no")
-    out = []
-    for i, piece in enumerate(_pieces(hit["text"])):
-        low = piece.lower()
-        score = sum(1.0 for w in (words or []) if w in low)
-        out.append({
-            "chunk_id": f"reading:{hit['document_id']}:{hit['kind']}-{hit['part_no']}:{i}", "document_id": hit["document_id"],
-            "filename": _filename(hit["document_id"]), "page_start": page, "page_end": page,
-            "section": AI_READING_WORDS if ai else "read from the file by code",
-            # each piece opens with the store's own label (a sheet read in part says how many parts were not read)
-            "text": f"{hit['label']}\n{piece}", "score": score,
-            "ai_reading": ai, "reading_origin": hit.get("origin"), "reading_label": hit["label"],
-        })  # fmt: skip
-    return out
+    """One stored reading as numbered sources (the shared `picture_sources.sources`, with the document's shown name)."""
+    return picture_sources.sources(hit, words, filename=_filename(hit["document_id"]))
 
 
 MAX_TAG_PLACES = 6

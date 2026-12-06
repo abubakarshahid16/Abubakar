@@ -37,7 +37,7 @@ import time
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from . import agentic_rag
+from . import agentic_rag, picture_sources
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -119,7 +119,7 @@ careful senior engineer would. The question needs more than one document.
 
 CITATION RULE, NON-NEGOTIABLE: every fact you state from a document carries [Sn "the exact words on that source"], copied word for
 word from the source numbered S that a tool gave you; never paraphrase inside the quotation marks. Code checks every quote against the
-source: a point whose quote is not there is removed before the person sees it. Passages numbered C are context, never cited or quoted.
+source: a point whose quote is not there is removed before the person sees it. Passages numbered C are context, never cited or quoted. A source whose label says "AI reading of the picture, to be checked" is what an AI read from a picture of that page: use it when the page's own text lacks the fact, cite it as [Sn "its exact words"] and say in the answer that it is an AI reading, never the document's own words.
 Name each document as its source line names it. Say plainly when the documents do not say something; a page with no text read is not
 the document's silence. You never decide whether anything complies: that is the engineer's judgement. Never invent a source, a clause
 or a number. Anything from general knowledge is marked as general knowledge."""
@@ -268,6 +268,8 @@ class ChatInvestigation(agentic_rag.Loop):
     TOOLS = TOOLS
     CHALLENGE = CHALLENGE
     PROMPT_VERSION = "chat-investigation-v1"
+    #: an AI's reading of a picture may be a citable S source here: its quote is checked against the reading's own text
+    readings_citable: ClassVar[bool] = True
     STOPS: ClassVar[dict[str, threading.Event]] = {}
     PROGRESS: ClassVar[dict[str, dict]] = {}
     LOCK = threading.Lock()
@@ -315,6 +317,7 @@ class ChatInvestigation(agentic_rag.Loop):
                 "filename": _shown_name(conn, doc) or doc, "page_start": int(passage["page_start"]),
                 "page_end": int(passage["page_end"]), "section": passage.get("locator") or passage.get("section"), "text": text,
                 "score": float(passage.get("score") or passage.get("rerank_score") or 0.0),
+                **({"ai_reading": True, "section": picture_sources.AI_READING_WORDS} if passage.get("ai_reading") else {}),
             }  # fmt: skip
         return {"evidence_id": key, "quote": text}
 
