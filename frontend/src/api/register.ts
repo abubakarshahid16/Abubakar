@@ -11,7 +11,8 @@ export type RegisterField = (typeof REGISTER_FIELDS)[number];
 export type RegisterSort = RegisterField | "state" | "name" | "uploaded_at";
 
 export interface RegisterFlag {
-  state: "not_read" | "not_yet";
+  /** not_applicable: the field is not on this kind of paper (a TQ has no issue status), never a failed read (W32). */
+  state: "not_read" | "not_yet" | "not_applicable";
   words: string;
   why: string;
   /** A value seen but not taken (a number quoted on the first page outside its Document No. line). */

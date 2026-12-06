@@ -69,4 +69,14 @@ describe("CommandPalette", () => {
     expect(screen.getByRole("button", { name: "Invented-2.pdf" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Invented-9.pdf (page header or footer)" })).toBeInTheDocument();
   });
+
+  it("a found passage with no label is shown by the document's plain name, never dropped (the #2157 review)", async () => {
+    search.mockResolvedValue({ ok: true, data: {
+      hits: [hit(1)],
+      labelled_passages: [{ ...labelled(31, "contents page"), label: null }, { ...labelled(1, "index page"), label: null }],
+    } });
+    openAndType("gasket");
+    expect(await screen.findByRole("button", { name: "Invented-31.pdf" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Invented-1.pdf" })).toBeInTheDocument();   // nothing added, no "(also: )"
+  });
 });

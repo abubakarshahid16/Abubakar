@@ -56,15 +56,16 @@ export function CommandPalette({ onNavigate, auth, connection }: {
           // its own line ("also: contents page"), which says where else the words stand; any other document gets its own line.
           const labelled = new Map<string, { name: string; labels: string[] }>();
           for (const extra of plain.data.labelled_passages ?? []) {
-            if (!extra.label) continue;
+            // a passage with no label still found the document: shown by its plain name (the #2157 review), never dropped
+            const label = extra.label || null;
             const listed = body.get(extra.document_id);
             const own = labelled.get(extra.document_id);
             if (listed) {
-              if (!listed.also.includes(extra.label)) listed.also.push(extra.label);
+              if (label && !listed.also.includes(label)) listed.also.push(label);
             } else if (own) {
-              if (!own.labels.includes(extra.label)) own.labels.push(extra.label);
+              if (label && !own.labels.includes(label)) own.labels.push(label);
             } else if (labelled.size < LABELLED_SHOWN) {
-              labelled.set(extra.document_id, { name: extra.filename ?? "document", labels: [extra.label] });
+              labelled.set(extra.document_id, { name: extra.filename ?? "document", labels: label ? [label] : [] });
             }
           }
           for (const [id, { name, also }] of body) {
@@ -75,7 +76,7 @@ export function CommandPalette({ onNavigate, auth, connection }: {
           }
           for (const [id, { name, labels }] of labelled) {
             links.set(`document:${id}`, {
-              key: `document:${id}`, label: `${name} (${labels.join(", ")})`, view: "documents", recordId: id,
+              key: `document:${id}`, label: labels.length ? `${name} (${labels.join(", ")})` : name, view: "documents", recordId: id,
             });
           }
         }
