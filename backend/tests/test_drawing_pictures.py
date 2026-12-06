@@ -1101,3 +1101,194 @@ def test_a2_the_automatic_fallback_never_names_an_administrator_who_did_not_ask(
         None,
         DPIC.AUTOMATIC,
     )  # recorded as automatic, never in the administrator's name
+
+
+# ------------------------------------------------------------------ drawing pages with NO text layer, found by a general rule (6 Dec 2026)
+# The owner's second reviewer found real P&ID markup sheets that are picture-only pages after a page headed as P&ID markups, in a
+# contract part of no drawing kind; the drawing reader had looked at 71 of 628 documents. Invented pages only.
+
+HEADED = (
+    "Invented attachment 1 - P&IDs markup\nThe sheets that follow are marked-up copies."
+)
+#: The same heading over a page of text (a text layer of its own, as on the live contract part)
+HEADED_PAGE = HEADED + "\n" + PLAIN[:90] + "\n" + PLAIN[90:180]
+LISTED = "Invented drawing list\nSheet 1, sheet 2 and sheet 3 of the invented unit."
+FIELD = "Drawing No. 90012-INV\nInvented vendor document, section 4: test records."
+
+
+def _heading(text):
+    def make(page):
+        y = 60
+        for line in text.splitlines():
+            page.insert_text((40, y), line, fontsize=11)
+            y += 16
+
+    return make
+
+
+def _blank(page):
+    del page  # nothing on it
+
+
+def _a3_scan(page):
+    page.set_mediabox(
+        pymupdf.Rect(0, 0, 1191, 842)
+    )  # an A3 landscape sheet scanned as one picture
+    _scan(page)
+
+
+def _cad_no_text(page):
+    """A vector drawing whose words were turned into lines: no text layer, slanted strokes and long ruled lines."""
+    page.set_mediabox(pymupdf.Rect(0, 0, 842, 595))
+    for i in range(30):
+        page.draw_line((60 + i * 20, 100), (90 + i * 20, 160))
+        page.draw_line((40, 200 + i * 10), (780, 200 + i * 10))
+
+
+def _outlined_text(page):
+    """A TEXT page whose letters are outlines: many short curves, no long ruled line, no text layer."""
+    for row in range(40):
+        for col in range(60):
+            x, y = 40 + col * 8, 60 + row * 18
+            page.draw_bezier((x, y), (x + 2, y - 3), (x + 4, y - 3), (x + 5, y))
+
+
+def test_g1_picture_only_pages_after_a_page_headed_as_drawings_are_drawing_pages(
+    aim_db, tmp_path
+):
+    makers = [_plain, _heading(HEADED_PAGE), _scan, _scan, _blank, _plain, _scan]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_headed")
+    path = tmp_path / f"{doc}.pdf"
+    assert DPIC.headed_pages(aim_db, doc) == {
+        3,
+        4,
+        5,
+    }  # the run after the heading page (stored pages only)
+    found = DPIC.picture_drawing_pages(aim_db, doc, path)
+    # measured: pages 3 and 4 are pictures after the heading; page 5 holds nothing (never a drawing); page 7 follows a plain page
+    assert found == {3: DPIC.WHY_HEADED, 4: DPIC.WHY_HEADED}
+    assert (
+        DPIC.drawing_pages(aim_db, doc, path) == found
+    )  # the one finder of the picture lane holds them
+    assert (
+        DPIC.drawing_pages(aim_db, doc) == {}
+    )  # without the file nothing is measured (as before)
+
+
+def test_g1_a_short_divider_page_with_only_the_heading_has_no_text_layer_and_still_leads_the_run(
+    aim_db, tmp_path
+):
+    makers = [_plain, _heading("Invented P&IDs"), _scan, _scan]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_divider")
+    with aim_db:  # what the page model says of a page under 100 characters
+        aim_db.execute(
+            "UPDATE pages SET needs_ocr = 1 WHERE document_id = ? AND page_no = 2",
+            (doc,),
+        )
+    found = DPIC.picture_drawing_pages(aim_db, doc, tmp_path / f"{doc}.pdf")
+    # the divider itself holds nothing drawn: not a drawing page
+    assert found == {3: DPIC.WHY_HEADED, 4: DPIC.WHY_HEADED}
+
+
+def test_g1_a_form_page_the_page_model_called_image_dominant_counts_as_no_text_layer(
+    aim_db, tmp_path
+):
+    makers = [_heading(HEADED), _form_with_pasted_pid]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_form_after_heading")
+    with aim_db:  # the page model's verdict at upload: a picture with a short header text over it (image_dominant)
+        aim_db.execute(
+            "UPDATE pages SET needs_ocr = 1 WHERE document_id = ? AND page_no = 2",
+            (doc,),
+        )
+    assert DPIC.picture_drawing_pages(aim_db, doc, tmp_path / f"{doc}.pdf") == {
+        2: DPIC.WHY_HEADED
+    }
+
+
+def test_g2_a_scanned_text_page_is_not_mistaken_for_a_drawing(aim_db, tmp_path):
+    makers = [_plain, _scan, _scan, _outlined_text]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_scanned_text")
+    path = tmp_path / f"{doc}.pdf"
+    # A4 scans after a plain page, and a page whose letters are outlines
+    assert DPIC.picture_drawing_pages(aim_db, doc, path) == {}
+    assert DPIC.drawing_pages(aim_db, doc, path) == {}
+    # it stays an ordinary picture page: read as a scan ("no text"), never as a drawing
+    texts = {1: PLAIN[:180], 2: "", 3: "", 4: ""}
+    whys = [
+        w for n, w in figure_pages.candidates(aim_db, doc, path, texts) if n in (2, 3)
+    ]
+    assert whys == [figure_pages.NO_TEXT, figure_pages.NO_TEXT]
+
+
+def test_g2_a_heading_naming_a_list_of_drawings_or_a_drawing_number_field_leads_no_run(
+    aim_db, tmp_path
+):
+    makers = [_heading(LISTED), _scan, _heading(FIELD), _scan]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_lists")
+    assert DPIC.headed_pages(aim_db, doc) == set()
+    assert DPIC.picture_drawing_pages(aim_db, doc, tmp_path / f"{doc}.pdf") == {}
+    assert DPIC.names_drawings("Invented general arrangement\nof the unit")
+    assert not DPIC.names_drawings("Invented list of drawings")
+    assert not DPIC.names_drawings("DWG No. 90012\nInvented test report")
+
+
+def test_g3_a_sheet_shaped_page_with_no_text_layer_is_a_drawing_page_in_any_document(
+    aim_db, tmp_path
+):
+    makers = [_plain, _a3_scan, _cad_no_text, _outlined_text]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_sheets")
+    found = DPIC.picture_drawing_pages(aim_db, doc, tmp_path / f"{doc}.pdf")
+    # an A3 scan, and a CAD sheet whose words are lines; the outlined text page (short curves only) is not a drawing
+    assert found == {2: DPIC.WHY_SHEET, 3: DPIC.WHY_SHEET}
+
+
+def test_g4_the_pass_reads_the_drawing_pages_first_and_says_there_is_no_text_layer(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    monkeypatch.setattr(figure_pages, "MAX_PAGES", 2)
+    # three ordinary scans first, then the heading and two picture-only P&ID pages at the end of the document
+    makers = [_scan, _scan, _scan, _heading(HEADED_PAGE), _scan, _scan]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_markups_last")
+    seen = []
+    stop = _app(lane, seen)
+    try:
+        got = DPIC.read_document(doc)
+    finally:
+        stop.set()
+    assert got == {"page_picture read": 2, "page_picture refused": 3}
+    stored = _pages(aim_db, doc)
+    # the drawing pages, not the first scans; the scans wait for an administrator's "read now"
+    assert {n for n, r in stored.items() if r["state"] == DP.READ} == {5, 6}
+    assert all(stored[n]["reason"] == DPIC.PAST_LIMIT for n in (1, 2, 3))
+    assert len(seen) == 2 and all(
+        figure_pages.NO_TEXT_NOTE in r["instructions"]
+        and DPIC.DRAWING_NOTE in r["instructions"]
+        for r in seen
+    )
+
+
+def test_g4_without_drawing_pages_the_page_finder_keeps_page_order_as_before(
+    aim_db, tmp_path
+):
+    """A review passes no drawing pages: its candidates keep their page order and their reasons."""
+    makers = [_scan, _heading(HEADED), _scan]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_review_order")
+    texts = {1: "", 2: HEADED, 3: ""}
+    found = figure_pages.candidates(aim_db, doc, tmp_path / f"{doc}.pdf", texts)
+    assert found == [(1, figure_pages.NO_TEXT), (3, figure_pages.NO_TEXT)]
+
+
+def test_g5_pending_puts_a_document_with_headed_drawing_pages_first_whatever_its_kind(
+    aim_db, tmp_path
+):
+    plain = _paper(aim_db, tmp_path, [_plain, _scan], doc="doc_g5_plain")
+    marked = _paper(
+        aim_db, tmp_path, [_plain, _heading(HEADED), _scan], doc="doc_g5_marked"
+    )
+    with aim_db:  # the plain one is newer: by date alone it would come first
+        aim_db.execute(
+            "UPDATE documents SET uploaded_at = '2026-12-01T00:00:00Z' WHERE id = ?",
+            (plain,),
+        )
+    assert DPIC.pending(aim_db, 2) == [marked, plain]
+    assert DPIC.headed_documents(aim_db, [plain, marked]) == {marked}

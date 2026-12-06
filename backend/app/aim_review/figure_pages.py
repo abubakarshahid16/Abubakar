@@ -142,6 +142,9 @@ def read(
     With `by_host`: each candidate page without a final reading is handed to the connected Claude app and stored. `cancelled`:
     the run's Stop, asked before each page."""
     found = candidates(conn, paper_id, path, paper.pages, extra, only, skip)
+    if extra:
+        # the pages a caller knows are drawings are read first, so the page limit never leaves them behind ordinary picture pages
+        found.sort(key=lambda c: (c[0] not in extra, c[0]))
     have = DP.state_of(DP.of(conn, paper_id, sha))
     stopped, asked = "", 0
     for n, why in found:
@@ -164,7 +167,12 @@ def read(
             _keep(conn, paper_id, n, DP.NOT_READABLE, sha, reason=PR.WHY_HUGE)
             continue
         asked += 1
-        note = PAGE_NOTE.format(text=NO_TEXT_NOTE if why == NO_TEXT else HAS_TEXT)
+        # no text layer (measured so, or a drawing page the caller found with none): the app transcribes its text too
+        blank = (
+            why == NO_TEXT
+            or len(str(paper.pages.get(n) or "").strip()) < MIN_PAGE_CHARS
+        )
+        note = PAGE_NOTE.format(text=NO_TEXT_NOTE if blank else HAS_TEXT)
         try:
             answer = model.ask(step=PR.STEP, model="", system=PR.SYSTEM + note, cached=None, prompt=f"This is page {n} of the paper. Read it.",
                                carries={paper_id}, max_tokens=PR.MAX_OUTPUT_TOKENS, images=(png,))  # fmt: skip
