@@ -99,6 +99,8 @@ export function ReviewCrsList({ isAdmin }: {
   const [query, setQuery] = useState("");
   const asked = useRef(query);
   asked.current = query;
+  // counts the lists a refresh or a new search has put on the page, so a slower "Show more" can tell a newer list landed meanwhile
+  const landed = useRef(0);
 
   const load = useCallback(async (words: string, keep = 0) => {
     setError(null);
@@ -124,6 +126,7 @@ export function ReviewCrsList({ isAdmin }: {
       if (res.ok) res = { ...res, data: { ...res.data, runs: rows, total } };
     }
     if (asked.current !== words) return; // the reader typed something else meanwhile
+    landed.current += 1;
     setOlderOffered(offered);
     if (res.ok) {
       setRuns(res.data.runs);
@@ -152,6 +155,7 @@ export function ReviewCrsList({ isAdmin }: {
     const words = query;
     // one request never asks for more than the server allows (a long change in the list is read from the overlap, never skipped)
     const clamp = (n: number) => Math.min(Math.max(n, 1), RUNS_MAX);
+    const landedAtStart = landed.current;
     setMore(true);
     let res = await reviewsApi.reviewRunsPage(runs.length, RUNS_PAGE, words);
     // The list moved while it was open. Runs deleted move the rest up, so reading on from runs.length would skip as many rows: start
@@ -177,7 +181,8 @@ export function ReviewCrsList({ isAdmin }: {
       const seen = new Set(base.map((r) => r.review_run_id));
       return [...base, ...added.filter((r) => !seen.has(r.review_run_id))];
     });
-    setTotal(res.data.total);
+    // the count is kept from the newer list when a refresh landed while this page loaded (as the rows are: it is not overwritten)
+    if (landed.current === landedAtStart) setTotal(res.data.total);
   }
 
   async function download(run: ReviewRunSummary, copy: SheetCopy | "older", roughDraftOk = false) {

@@ -318,7 +318,7 @@ describe("the register, follow-up", () => {
       calls += 1;
       if (calls === 1) return { ok: true, data: { total: 60, limit: RUNS_PAGE, offset: 0, runs: [general("a", { status: "running", general_counts: null })] } };
       if (offset > 0) return late; // Show more, still on its way
-      return { ok: true, data: { total: 60, limit: RUNS_PAGE, offset: 0, runs: [general("a"), general("fresh")] } }; // the refresh
+      return { ok: true, data: { total: 61, limit: RUNS_PAGE, offset: 0, runs: [general("a"), general("fresh")] } }; // the refresh: 61 now
     });
     render(<ReviewCrsList />);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -327,6 +327,7 @@ describe("the register, follow-up", () => {
     expect(await screen.findByText("fresh.pdf")).toBeInTheDocument();
     await act(async () => { release({ ok: true, data: { total: 60, limit: RUNS_PAGE, offset: 1, runs: [general("later")] } }); });
     expect(screen.getByText("fresh.pdf")).toBeInTheDocument(); // not overwritten by the older list
+    expect(screen.getByTestId("crs-runs-count")).toHaveTextContent("61 reviews"); // nor is the newer count (the late page said 60)
     expect(screen.getByText("later.pdf")).toBeInTheDocument();
   });
 
