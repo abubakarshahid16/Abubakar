@@ -109,7 +109,9 @@ def render(query: dict, output: Path | None = None) -> Path:
     if citations:
         paragraphs += [_p("Cited passages", True)] + [
             _p(
-                f"[{c['label']}] {names.get(c['document_id'], c['document_id'])} page {c['page']}: {c['exact_quote']}"
+                f"[{c['label']}] {names.get(c['document_id'], c['document_id'])} page {c['page']}"
+                + (" (AI reading of the picture, to be checked)" if c.get("evidence_kind") else "")
+                + f": {c['exact_quote']}"
             )
             for c in citations
         ]
@@ -133,7 +135,9 @@ def render(query: dict, output: Path | None = None) -> Path:
                 + (f", {e['locator']}" if e.get("locator") else "")
                 + f", p{e.get('page_start') or '?'} "
                 + (f"({e['match_count']} of {e['match_terms']} key terms) " if e.get("match_terms") else "")
-                + f"[{e.get('evidence_state', 'unknown')}; {e.get('supersession_state', 'unknown')}]: "
+                + f"[{e.get('evidence_state', 'unknown')}; {e.get('supersession_state', 'unknown')}"
+                + ("; AI reading of the picture, to be checked" if e.get("evidence_kind") else "")
+                + "]: "
                 f"{e['exact_quote']}"
             )
             for e in listed

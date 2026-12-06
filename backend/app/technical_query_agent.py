@@ -48,7 +48,7 @@ import threading
 import time
 from typing import Any
 
-from . import agentic_rag
+from . import agentic_rag, picture_sources
 from .agentic_rag import (  # noqa: F401 - the loop's limits, named here as before (the shared loop holds them: `agentic_rag`)
     CALLS_PER_ROUND,
     CLAUSE_CHARS,
@@ -281,15 +281,24 @@ class Investigation(agentic_rag.Loop):
         self.result.authority_sources = EA.label([{"document_id": s["document_id"]} for s in self.sources])
         self.result.allowed = self.readable
 
+    #: an AI's reading of an authority's picture may be a citable S source: kept as evidence of kind "AI reading of the picture"
+    #: (`technical_queries.store_reading`), never as page text; the reply says it rests on an AI reading
+    readings_citable = True
+
     def store(self, conn, passage: dict) -> dict | None:
-        """An authority's passage, kept as a proposed source of the query (`technical_queries.store_found`: verbatim on its pages)."""
+        """An authority's passage, kept as a proposed source of the query (`technical_queries.store_found`: verbatim on its pages);
+        a picture reading is kept as a quote of the reading itself (`store_reading`)."""
         from . import technical_queries
+
+        if passage.get("ai_reading"):
+            return technical_queries.store_reading(conn, self.query_id, passage, terms=self.terms, found_for=self.found_for)
 
         return technical_queries.store_found(conn, self.query_id, passage, terms=self.terms, found_for=self.found_for, refresh=False)
 
     def number_row(self, conn, row: dict) -> str | None:
         """Number a source the query already holds (the automatic selection), as it is: never stored again. Only an authority's."""
         doc = str(row.get("document_id") or "")
+        reading = row.get("evidence_kind") == "AI reading of the picture"  # technical_queries.EVIDENCE_AI_READING
         if doc not in self.authority or not (row.get("exact_quote") or "").strip():
             return None
         for n, s in enumerate(self.sources, 1):
@@ -297,7 +306,8 @@ class Investigation(agentic_rag.Loop):
                 return f"S{n}"
         self.sources.append({"evidence_id": row["id"], "document_id": doc, "page_start": row.get("page_start"),
                              "page_end": row.get("page_end"), "text": _cut(row["exact_quote"], SOURCE_CHARS),
-                             "label": self.label(conn, doc), "locator": row.get("locator"), "seq": self._next()})  # fmt: skip
+                             "label": self.label(conn, doc) + (f" ({picture_sources.AI_READING_WORDS})" if reading else ""),
+                             "ai_reading": reading, "locator": row.get("locator"), "seq": self._next()})  # fmt: skip
         return f"S{len(self.sources)}"
 
     # ------------------------------------------------------------ the query's own tool

@@ -200,7 +200,9 @@ def citations_of(
         if match is None:
             return None
         out.append({"label": f"S{index}", "evidence_id": match["id"], "document_id": match["document_id"], "page": match["page_start"],
-                    "exact_quote": match["exact_quote"]})  # fmt: skip
+                    "exact_quote": match["exact_quote"],
+                    **({"evidence_kind": match["evidence_kind"], "ai_reading": True} if match.get("evidence_kind") else {}),
+                    })  # fmt: skip
     if not cited and not result.get("not_found"):
         return None
     return out
