@@ -323,7 +323,7 @@ def run(
 
 
 #: Failures raised BEFORE anything was sent: the documents of that call were not carried.
-_NOT_SENT = ("run_cap", "gate_closed", "bad_shape", "stop", "build_saw_paper")
+_NOT_SENT = ("run_cap", "gate_closed", "bad_shape", "stop", "build_saw_paper", "undeclared_paper")  # fmt: skip
 
 
 class _Carried:
