@@ -500,7 +500,8 @@ def _steps(
     if not state.stop_reason:
         from .updates import numeric_lines
 
-        numeric_lines(paper, state, checklist)  # last: calculations, quote labels, why not compared (own way-back switch)
+        # last: calculations, quote labels, why not compared (own way-back switch)
+        numeric_lines(paper, state, checklist)
 
 
 def _after_judge(

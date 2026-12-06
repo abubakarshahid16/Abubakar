@@ -19,11 +19,11 @@ from app.config import settings
 
 #: An invented sheet laid out as a form is read in visual order: label, unit cell, value cell, note cell, two or more spaces apart.
 SHEET = (
-    "10      SPECIFIC GRAVITY:            0.974 @ 170 F            OTHER FIELD : (1.2.3)\n"
-    "18      DISCHARGE PRESSURE:   bar g (psig)          [Note 3]\n"
-    "20      DIFFERENTIAL PRESSURE:   bar (psi)          7.6 (110)        [Note 2]\n"
-    "21      DIFFERENTIAL HEAD:    m (ft)          78 (256)        [Note 2]\n"
-    "23      HYDRAULIC POWER:     kW        *\n"
+    "4    Specific gravity:      0.974 @ 77 C       Remark : (9.8.7)\n"
+    "7    Discharge pressure:   barg (psig)      [see remark B]\n"
+    "8    Differential pressure:   bar (psi)      7.6 (110)      [see remark A]\n"
+    "9    Differential head:   m (ft)      78 (255.9)      [see remark A]\n"
+    "12   Hydraulic power:   kW      *\n"
 )
 
 
@@ -81,7 +81,7 @@ def test_two_points_resting_on_one_calculation_carry_one_key_and_no_point_is_add
         "label": "Question",
         "page": 2,
         "field": "DIFFERENTIAL HEAD / DIFFERENTIAL PRESSURE",
-        "quote": "78 (256)",
+        "quote": "78 (255.9)",
         "code": "",
     }
     b = {
@@ -95,7 +95,7 @@ def test_two_points_resting_on_one_calculation_carry_one_key_and_no_point_is_add
         "label": "Question",
         "page": 2,
         "field": "Differential head",
-        "quote": "78 (256)",
+        "quote": "78 (255.9)",
         "code": "",
     }
     decided = [a, b, other]

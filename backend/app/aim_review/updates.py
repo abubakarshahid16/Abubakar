@@ -113,9 +113,21 @@ def numeric_lines(paper, state, checklist: dict) -> None:
     from . import faults, not_compared, quote_checks, relations
 
     for step, what, run in (
-        ("aim_value_relations", "the calculations by code", lambda: relations.apply(state.decided, paper.pages)),
-        ("aim_quote_checks", "the quote checks by code", lambda: quote_checks.mark(state.decided, paper.pages)),
-        ("aim_not_compared", "the reasons code did not compare", lambda: not_compared.mark(state.decided, _items(checklist))),
+        (
+            "aim_value_relations",
+            "the calculations by code",
+            lambda: relations.apply(state.decided, paper.pages),
+        ),
+        (
+            "aim_quote_checks",
+            "the quote checks by code",
+            lambda: quote_checks.mark(state.decided, paper.pages),
+        ),
+        (
+            "aim_not_compared",
+            "the reasons code did not compare",
+            lambda: not_compared.mark(state.decided, _items(checklist)),
+        ),
     ):
         try:
             run()
@@ -126,7 +138,11 @@ def numeric_lines(paper, state, checklist: dict) -> None:
 def _items(checklist: dict) -> dict[str, dict]:
     """The checklist's items by id."""
     found = (checklist or {}).get("items")
-    return {str(it["id"]): it for it in found if isinstance(it, dict) and it.get("id")} if isinstance(found, list) else {}
+    return (
+        {str(it["id"]): it for it in found if isinstance(it, dict) and it.get("id")}
+        if isinstance(found, list)
+        else {}
+    )
 
 
 def checklist_method() -> str:
