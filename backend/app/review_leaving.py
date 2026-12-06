@@ -584,8 +584,8 @@ def _contract_parts(conn, document_id, allowed, gate, seen, out, equipment_type,
     said = [(f"{found.cut} more contract part(s)", found.cut_reason(), found.cut),
             (f"{found.blocked} contract part(s)", BLOCKED_WORDS, found.blocked)]  # fmt: skip
     said = [x for x in said if x[2]]  # a count of 0 is never said
-    if found.subject_failed:
-        said.append(("Contract parts by subject", CR.BS.SEARCH_FAILED, None))
+    if found.subject_note:
+        said.append(("Contract parts by subject", found.subject_note, None))
     if found.block_unreadable:
         said.append(("This paper's contract parts", "not listed: the block list could not be read", None))
     for name, reason, n in said:

@@ -4,104 +4,364 @@ equipment tags or an arbitrary six-part limit").
 
 Routes 1 to 3 of `contract_reqs` need a citation, a recorded tag or a recorded contract package. On the live copy of 6 Dec 2026 none of
 the 91 contract documents had a project recorded and the papers cited no part, so 4 of 5 contractor papers got no part at all. This
-route finds the held contract parts and specifications that STATE REQUIREMENTS ABOUT what the paper is about, the way the general
-review picks rule books: by the paper's EQUIPMENT TYPE (the app's taxonomy), never by words the paper and a part happen to share.
+route finds the held contract parts and specifications that STATE REQUIREMENTS ABOUT the paper's EQUIPMENT TYPE (the app's taxonomy),
+the way the general review picks rule books, never by words the paper and a part happen to share.
 
-HOW (`found`), with the app's own search and readers, nothing new:
-  1. THE SUBJECT (`paper_types`): the review's own equipment type (the stored reading at plan time, the AI's "named the paper" at run
-     time), else the type the paper's first page names (`book_names.first_page_types`), else the paper's RECORDED equipment
-     (`document_classification.equipment_type`) read by the app's vocabulary (`subject_scope`). The search phrase is the type's own
-     name in the taxonomy (`library.taxonomy`), never the paper's words. No type: this route finds nothing.
-  2. THE SEARCH (`search_hits`): the app's hybrid search (`search.search`: keyword and dense, fused, reranked; the technical query's
-     wide reach), INSIDE the ids it is given only (the parts the person may read; at run time the parts on the run's stored list).
-     Nothing leaves this computer: the search is local.
-  3. A REQUIREMENT ABOUT THE TYPE, by code (`about`): a sentence of a found passage (`claims.split_sentences`) that OBLIGES something
-     (shall, must, is to be: `standards.subject_of` reads a subject only before a mandatory verb or a limit) and whose SUBJECT names
-     the type by the app's vocabulary, unambiguously (a family word that can mean several types, one of them the paper's, does
-     not count). A mention in a table, a legend, a man-hour or training list states no obligation, so it never counts (measured on the
-     live copy: the first form of this route, which counted mentions, gave 3 WRONG of 3 parts read).
-  4. A part APPLIES when at least MIN_REQUIREMENTS different such sentences were found in it, and it is TECHNICAL by its own title
-     and headings (`contract_subject`), so a commercial schedule never applies.
-The parts are in the order of their count, then of their best passage. Read only: no model, no write, no socket."""
+HOW (`found`), by code, read only (no model, no search ranking, no write, no socket):
+  1. THE TYPE: the REVIEW'S OWN reading only (the stored reading at plan time, `library.candidates`; the AI's "named the paper" at run
+     time). Nothing is guessed from a first page or a recorded name (the engineering review of #2145 on live data: both procedures got
+     parts of other equipment from a guessed type). No type: nothing is looked for, and the plan and the run say so (`NO_TYPE`).
+  2. THE SPELLINGS (`spellings`, from the reference files only): every type's taxonomy name (each part of "X or Y"), its id, the
+     mapping's and the vocabulary's spellings, each with its plural; and the PARENT words that also apply to it: its family's name
+     ("valves" for any valve type) and a head noun two types of one family share (so "valve" for every valve type), never a head
+     shared by three families or more (too general to name a type). A type with no spelling is said (`NO_SPELLING`).
+  3. EVERY PAGE of every part given (the parts the person may read; at run time only those on the run's stored list) is looked
+     through as the run reads it (`_scan`: the page text, else its recognised text; pages that hold no spelling's stem are skipped;
+     cached per part, type and the part's text). A sentence
+     counts when it OBLIGES something (`standards.subject_of` reads a subject only before a mandatory verb or a limit) and the HEAD of
+     its subject (`head`: the noun phrase next to the verb, at most HEAD_WORDS words, no clause after it) names the type: the longest
+     spelling there means the paper's type or a parent of it (a sub-type's own name is another type; "the Contractor shall ensure the items" is
+     about the Contractor). A subject longer than SUBJECT_MAX characters is a run-on or unreadable text, never read.
+  4. A part APPLIES when it holds at least MIN_REQUIREMENTS DIFFERENT such sentences (`_key`: the same words, numbers aside, in their
+     first KEY_WORDS words are one sentence: table rows that differ in a trailing cell count once), and it is TECHNICAL by its own
+     title and headings (`contract_subject`), so a commercial schedule never applies.
+The parts are in order: specifications first, then by requirements weighed against their length (count / sqrt(pages)), so a long
+register does not come before a short specification. Known misses, said not hidden: "should" and "will" sentences, tables, sentences
+whose subject is the Contractor, and sections that apply by service (sour service, materials, painting) without naming the type."""
 
 from __future__ import annotations
 
 import logging
+import math
 import re
-from collections import defaultdict
+import sqlite3
+from dataclasses import dataclass, field
+from functools import lru_cache
 
 log = logging.getLogger(__name__)
 
 WHY_SUBJECT = "contract requirement: found by subject (it states requirements about this paper's equipment type)"
-#: Passages the search returns and the reranker reads (the technical query's wide reach, `technical_query_contracts`).
-LIMIT = 60
-CANDIDATES = 80
 #: A part applies when at least this many different requirement sentences about the type were found in it (one is a passing word).
 MIN_REQUIREMENTS = 2
-#: Said when the search could not be run: the other routes still stand.
-SEARCH_FAILED = "the search for contract parts by subject could not be run: only the parts found by citation, tag or package are listed"
+#: The head of a subject: at most this many words; a longer subject than SUBJECT_MAX characters is not read.
+HEAD_WORDS, SUBJECT_MAX = 8, 300
+#: Two sentences whose first KEY_WORDS words agree (numbers aside) are one requirement.
+KEY_WORDS = 8
+#: A head noun shared by types of this many families or more is too general to name a type.
+GENERAL_HEAD_FAMILIES = 3
+NO_TYPE = "no contract part was looked for by subject: the review read no equipment type for this paper"
+NO_SPELLING = "no contract part was looked for by subject: the paper's equipment type has no spelling the app can look for"
+SCAN_FAILED = "the look-through of contract parts by subject could not be run: only the parts found by citation, tag or package are listed"
+#: Words that start a clause after the head noun phrase ("the items supplied UNDER this contract").
+_AFTER_HEAD = frozenset(
+    [
+        "which",
+        "that",
+        "who",
+        "whose",
+        "where",
+        "when",
+        "if",
+        "unless",
+        "in",
+        "for",
+        "under",
+        "with",
+        "to",
+        "from",
+        "by",
+        "at",
+        "on",
+        "as",
+        "during",
+        "within",
+        "including",
+        "except",
+        "after",
+        "before",
+        "between",
+        "into",
+        "per",
+        "than",
+        "via",
+        "near",
+        "around",
+        "above",
+        "below",
+        "beside",
+        "behind",
+        "over",
+        "inside",
+        "outside",
+        "against",
+    ]
+)
 
 
-def _taxonomy_name(type_id: str) -> str:
-    from . import library as L
+#: The only words a parent word may stand behind and still name the type ("all valves").
+_BARE = frozenset(
+    [
+        "the",
+        "all",
+        "each",
+        "every",
+        "any",
+        "such",
+        "these",
+        "those",
+        "a",
+        "an",
+        "both",
+        "other",
+    ]
+)
 
-    name = next((t["name"] for t in L.taxonomy() if t["id"] == type_id), type_id)
-    return re.sub(r"\s*\([^)]*\)", "", str(name)).strip() or str(type_id)
+
+@dataclass
+class Subject:
+    parts: list[str] = field(default_factory=list)
+    note: str = ""  # said in the plan and the run: no type, no spelling, or the look-through failed
 
 
-def recorded_types(conn, paper_id: str) -> list[str]:
-    """The taxonomy ids the paper's RECORDED equipment names, read by the app's vocabulary (a recorded name the taxonomy maps is
-    taken as it is)."""
+def _fold(text) -> str:
+    from app import subject_scope
+
+    return subject_scope._fold(text)
+
+
+def _plural(phrase: str) -> str:
+    if re.search(r"(s|x|ch|sh)$", phrase):
+        return phrase + "es"
+    if re.search(r"[^aeiou]y$", phrase):
+        return phrase[:-1] + "ies"
+    return phrase + "s"
+
+
+def _forms(phrase: str) -> set[str]:
+    p = _fold(phrase)
+    if not p:
+        return set()
+    if p.endswith("s") and not p.endswith("ss"):
+        return {
+            p,
+            p[:-1],
+        }  # already a plural ("valves", a spelling the vocabulary lists in the plural): its singular too
+    return {p, _plural(p)}
+
+
+def _names(name: str) -> list[str]:
+    """A taxonomy name's spellings: without its bracket, each part of "X or Y" / "X and Y"."""
+    bare = re.sub(r"\s*\([^)]*\)", "", str(name or "")).strip()
+    return [p for p in re.split(r"\s+(?:or|and)\s+", bare) if p.strip()]
+
+
+@lru_cache(maxsize=4)
+def _table(
+    _vocab_id: int,
+) -> tuple[dict[str, frozenset[str]], re.Pattern | None, dict[str, frozenset[str]]]:
+    """({folded spelling: the taxonomy types it can mean}, the pattern that finds them (longest first), {spelling: the types it
+    names DIRECTLY: a type's own name, the mapping's or the vocabulary's spelling; not a parent word})."""
     from app import subject_scope
 
     from . import library as L
 
-    row = conn.execute(
-        "SELECT equipment_type FROM document_classification WHERE document_id = ?",
-        (str(paper_id),),
-    ).fetchone()
-    said = str((row[0] if row else "") or "").strip()
-    if not said:
-        return []
-    direct = L.type_id_of(said)
-    if direct:
-        return [direct]
-    named = subject_scope.vocabulary().equipment_in(said)
-    return sorted({L.type_id_of(n) for n in named} - {None, ""})
+    tax = L.taxonomy()
+    meant: dict[str, set[str]] = {}
+    direct: dict[str, set[str]] = {}
+
+    def add(spelling: str, types, own: bool = True) -> None:
+        for f in _forms(spelling):
+            meant.setdefault(f, set()).update(types)
+            if own:
+                direct.setdefault(f, set()).update(types)
+
+    for t in tax:
+        for n in [*_names(t["name"]), t["id"].replace("_", " ")]:
+            add(n, {t["id"]})
+    for key, tid in (L._json("equipment_mapping.json").get("map") or {}).items():
+        if tid in L.type_ids():
+            add(key, {tid})
+    vocab = subject_scope.vocabulary()
+    for phrase, canon in vocab.phrases.items():
+        types = {
+            L.type_id_of(c)
+            for c in canon
+            if vocab.kind.get(c) == subject_scope.EQUIPMENT
+        } - {None, ""}
+        if types:
+            add(phrase, types)
+    # PARENT WORDS: a family's name means each of its types; a head noun two types of one family share means every type it heads
+    families = {t["family"] for t in tax}
+    for fam in L._json("equipment_taxonomy.json")["families"]:
+        # the WHOLE name ("instrumentation and control"), never a part of it: "control" alone names no equipment
+        bare = re.sub(r"\s*\([^)]*\)", "", str(fam.get("name") or "")).strip()
+        add(bare, {t["id"] for t in tax if t["family"] == fam["id"]}, own=False)
+    heads: dict[str, list[dict]] = {}
+    for t in tax:
+        for n in _names(t["name"]):
+            heads.setdefault(_fold(n).split(" ")[-1], []).append(t)
+    for h, ts in heads.items():
+        fams = [x["family"] for x in ts]
+        shared = any(fams.count(f) >= 2 for f in families)
+        if h and shared and len(set(fams)) < GENERAL_HEAD_FAMILIES:
+            add(h, {x["id"] for x in ts}, own=False)
+    order = sorted(meant, key=len, reverse=True)
+    pattern = (
+        re.compile(
+            r"(?<![a-z0-9])(?:"
+            + "|".join(re.escape(p) for p in order)
+            + r")(?![a-z0-9])"
+        )
+        if order
+        else None
+    )
+    return (
+        {k: frozenset(v) for k, v in meant.items()},
+        pattern,
+        {k: frozenset(v) for k, v in direct.items()},
+    )
 
 
-def paper_type(conn, paper_id: str, type_id: str | None) -> str | None:
-    """The ONE type the review reads the paper as: the review's own, else its first page's, else its recorded equipment's (only when
-    that names one type)."""
-    from .book_names import first_page_types
+def table():
+    from app import subject_scope
 
-    if type_id:
-        return type_id
-    first = first_page_types(conn, str(paper_id))
-    if first:
-        return first[0]
-    recorded = recorded_types(conn, paper_id)
-    return recorded[0] if len(recorded) == 1 else None
+    return _table(id(subject_scope.vocabulary()))
 
 
-def paper_types(conn, paper_id: str, type_id: str | None) -> tuple[set[str], str]:
-    """(the taxonomy types the paper is about: its type and the types it also applies as; the search phrase: the type's name)."""
-    from . import library as L
-
-    tid = paper_type(conn, paper_id, type_id)
-    types, _family = L.type_set(tid)
-    return types, (_taxonomy_name(tid) if tid and types else "")
+def spellings(types: set[str]) -> list[str]:
+    """The folded spellings that can mean one of `types` (the type, a parent of it, a family word)."""
+    meant = table()[0]
+    return sorted(s for s, ts in meant.items() if ts & set(types))
 
 
-def search_hits(phrase: str, ids: frozenset[str]) -> list[dict]:
-    """The app's hybrid search (`search.search`) of `phrase`, inside `ids` only (the access scope is applied inside its SQL)."""
-    from app import search
+def head(subject: str | None) -> str:
+    """The head noun phrase of a requirement's subject, folded: the words next to the verb up to the first clause word, at most
+    HEAD_WORDS of them. "" for a subject longer than SUBJECT_MAX (a run-on or unreadable text)."""
+    s = str(subject or "").strip()
+    if not s or len(s) > SUBJECT_MAX:
+        return ""
+    segments = [_fold(x) for x in re.split(r"[;:()\[\]]|\s-\s", s)]
+    segments = [x for x in segments if x and x.split(" ")[0] not in _AFTER_HEAD] or [""]
+    words = []
+    for w in segments[-1].split(" "):
+        if w in _AFTER_HEAD and words:
+            break
+        words.append(w)
+    return " ".join(words[:HEAD_WORDS])
 
-    if not phrase or not ids:
-        return []
-    res = search.search(phrase, limit=LIMIT, candidates=CANDIDATES, rerank=True, dense=True,
-                        allowed_document_ids=frozenset(ids), rerank_candidates=LIMIT)  # fmt: skip
-    return list(res.get("hits") or [])
+
+def names_type(subject: str | None, types: set[str]) -> bool:
+    """Does the HEAD of a requirement's subject name one of `types`: the longest spelling at a place names it DIRECTLY (all it can
+    mean is the type or a type it also applies as: "booster pumps"), or it is a PARENT word of it standing BARE as the head noun,
+    narrowed by no other word ("valves", "all valves"; never "block valves", a kind the taxonomy does not hold, nor "valve
+    numbering", whose head is another noun)."""
+    meant, pattern, direct = table()
+    h, types = head(subject), set(types)
+    if not h or pattern is None:
+        return False
+    for m in pattern.finditer(h):
+        own = direct.get(m.group(0), frozenset())
+        if own and own <= types:
+            return True
+        # a parent word names the type only as the head noun itself: nothing narrows it before, nothing follows it
+        bare = (
+            all(w in _BARE for w in h[: m.start()].split()) and not h[m.end() :].strip()
+        )
+        if bare and meant.get(m.group(0), frozenset()) & types:
+            return True
+    return False
+
+
+def _key(sentence: str) -> str:
+    return " ".join(re.sub(r"\d+", " ", _fold(sentence)).split()[:KEY_WORDS])
+
+
+def about(text: str, types: set[str]) -> dict[str, str]:
+    """{key: sentence} of the sentences of `text` that oblige something and whose subject's head names the type."""
+    from app import claims, standards
+
+    out: dict[str, str] = {}
+    sieve = _sieve(frozenset(types))
+    for sentence in claims.split_sentences(str(text or "")):
+        # a sentence that holds no spelling of the type cannot name it in its subject: its subject is not read (speed only)
+        if sieve is None or not sieve.search(sentence):
+            continue
+        if names_type(standards.subject_of(sentence), types):
+            out.setdefault(_key(sentence), " ".join(sentence.split()))
+    return out
+
+
+@lru_cache(maxsize=256)
+def _sieve(types: frozenset[str]) -> re.Pattern | None:
+    """Any spelling of `types` in a raw sentence (any case, any punctuation between its words)."""
+    words = [s.split(" ") for s in spellings(set(types))]
+    if not words:
+        return None
+    alts = sorted(
+        {r"[\W_]+".join(re.escape(w) for w in ws) for ws in words},
+        key=len,
+        reverse=True,
+    )
+    return re.compile(
+        r"(?<![A-Za-z0-9])(?:" + "|".join(alts) + r")(?![A-Za-z0-9])", re.IGNORECASE
+    )
+
+
+def _stems(types: set[str]) -> list[str]:
+    """The page sieve: a page that holds none of these letters can hold no spelling of the type (a stem of each last word)."""
+    stems = sorted(
+        {w[: max(3, len(w) - 3)] for s in spellings(types) for w in [s.split(" ")[-1]]},
+        key=len,
+    )
+    out: list[str] = []
+    for s in stems:
+        if not any(s.startswith(o) for o in out):
+            out.append(s)
+    return out
+
+
+_CACHE: dict[tuple, frozenset[str]] = {}
+_CACHE_MOST = 4096
+
+
+def _state(conn, doc_id: str) -> tuple:
+    """What the part's text is now (its pages and their recognised text): a change reads it again."""
+    out = tuple(
+        conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) FROM pages WHERE document_id = ?",
+            (doc_id,),
+        ).fetchone()
+    )
+    try:
+        return out + tuple(
+            conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) FROM page_ocr WHERE document_id = ? AND error IS NULL",
+                (doc_id,),
+            ).fetchone()
+        )
+    except sqlite3.Error:  # an older database without recognised text
+        return out
+
+
+def _scan(conn, doc_id: str, types: frozenset[str], stems: list[str]) -> frozenset[str]:
+    """The requirement keys about the type on every page of the part, as the run reads it (`agent_review_standards.read_book`: the
+    page text, else its recognised text, so a scanned page is looked through too). Cached per part, type and the part's text."""
+    from app import agent_review_standards
+
+    key = (doc_id, types, _state(conn, doc_id))
+    if key in _CACHE:
+        return _CACHE[key]
+    keys: set[str] = set()
+    for text in agent_review_standards.read_book(conn, doc_id).pages.values():
+        low = str(text or "").lower()
+        if any(
+            st in low for st in stems
+        ):  # a page that holds no spelling's stem cannot name the type (speed only)
+            keys.update(about(text, set(types)))
+    if len(_CACHE) >= _CACHE_MOST:
+        _CACHE.clear()
+    _CACHE[key] = frozenset(keys)
+    return _CACHE[key]
 
 
 def technical(conn, doc_id: str) -> bool:
@@ -114,57 +374,33 @@ def technical(conn, doc_id: str) -> bool:
     )
 
 
-def names_type(subject: str, types: set[str]) -> bool:
-    """Does a requirement's SUBJECT name one of `types` unambiguously: a spelling of the app's vocabulary whose every meaning is one
-    of `types` (the type's own name; never a family word that also means a sibling type the paper is not)."""
-    from app import subject_scope
+def _rank(conn, doc_id: str, n: int) -> tuple:
+    row = conn.execute(
+        "SELECT c.document_role, d.page_count FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id"
+        " WHERE d.id = ?",
+        (doc_id,),
+    ).fetchone()
+    role, pages = (row[0], row[1]) if row else (None, None)
+    return (
+        role != "SPECIFICATION",
+        -n / math.sqrt(max(1, int(pages or 1))),
+        -n,
+        doc_id,
+    )
 
+
+def found(conn, ids, type_id: str | None) -> Subject:
+    """Of `ids` (contract parts and specifications the person may read), those that state requirements about the REVIEW'S equipment
+    type (`type_id`; none: nothing, said), best first. Raises what reading the pages raises (the caller says it, other routes stand)."""
     from . import library as L
 
-    vocab = subject_scope.vocabulary()
-    if vocab.pattern is None:
-        return False
-    for m in vocab.pattern.finditer(subject_scope._fold(subject)):
-        meant = {L.type_id_of(n) for n in vocab.equipment_in(m.group(0))} - {None, ""}
-        if meant and meant <= types:
-            return True
-    return False
-
-
-def about(text: str, types: set[str]) -> list[str]:
-    """The sentences of `text` that oblige something and whose subject names the type (`names_type`), each in one line."""
-    from app import claims, standards
-
-    out = []
-    for sentence in claims.split_sentences(str(text or "")):
-        subject = standards.subject_of(sentence)
-        if subject and names_type(subject, types):
-            out.append(" ".join(sentence.split()))
-    return out
-
-
-def found(conn, paper_id: str, ids, type_id: str | None) -> list[str]:
-    """Of `ids` (contract parts and specifications the person may read), those that state requirements about the paper's equipment
-    type (the module says how), best first. Raises what the search raises (the caller says it and keeps the other routes)."""
-    ids = frozenset(str(d) for d in ids or ())
-    types, phrase = paper_types(conn, paper_id, type_id)
-    if not types or not ids:
-        return []
-    said: dict[str, set[str]] = defaultdict(set)
-    best: dict[str, float] = {}
-    for h in search_hits(phrase, ids):
-        d = str(h.get("document_id") or "")
-        if d not in ids:
-            continue  # outside the scope given: never (the search applies it); kept as a second fence
-        got = about(h.get("text"), types)
-        if got:
-            said[d].update(got)
-            score = h.get("rerank_score")
-            best[d] = max(
-                best.get(d, float("-inf")), float(score) if score is not None else 0.0
-            )
-    hit = [d for d, s in said.items() if len(s) >= MIN_REQUIREMENTS]
-    return sorted(
-        (d for d in hit if technical(conn, d)),
-        key=lambda d: (-len(said[d]), -best[d], d),
-    )
+    ids = sorted({str(d) for d in ids or ()})
+    types, _family = L.type_set(type_id)
+    if not types:
+        return Subject(note=NO_TYPE if ids else "")
+    stems = _stems(types)
+    if not stems:
+        return Subject(note=NO_SPELLING)
+    count = {d: len(_scan(conn, d, frozenset(types), stems)) for d in ids}
+    hit = [d for d, n in count.items() if n >= MIN_REQUIREMENTS and technical(conn, d)]
+    return Subject(parts=sorted(hit, key=lambda d: _rank(conn, d, count[d])))

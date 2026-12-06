@@ -20,10 +20,10 @@ specification (`ROLES`), never the paper, never a merged file that was split (it
      (`contract_subject`), and its first page names the paper's equipment type by the app's own vocabulary
      (`book_names.first_page_types`);
   4. SUBJECT (`WHY_SUBJECT`, owner's correction C.4 of 6 Dec 2026, `contract_by_subject`): of the parts the person may read and not
-     recorded under another project, those whose CONTENT is about the paper's equipment type, found by the app's own hybrid search
-     and confirmed by the app's vocabulary and the reranker (no citation, tag or recorded package needed; never shared words).
-The paper's type for routes 3 and 4 is the review's own, else its first page's, else its recorded equipment's
-(`contract_by_subject.paper_type`).
+     recorded under another project, those that STATE REQUIREMENTS about the paper's equipment type (every page looked through by
+     code; no citation, tag or recorded package needed; never shared words). Its type is the REVIEW'S OWN reading only: none, and
+     nothing is looked for by subject, said in the plan and the run (`Found.subject_note`).
+Route 3's type is the review's own, else the one its first page names (`first_type`, as before C.4).
 ACCESS FIRST (CLAUDE.md rule 5), at plan time and at run time: routes 2 and 3 read text, so they look only at the parts the person may
 read (the run: only the parts on its stored list, inside the starter's access); a cited part or a package part outside that is counted,
 never named, and nothing of it is read. A blocked part is counted.
@@ -98,6 +98,7 @@ NOT_ON_LIST = (
 STEP_FAILED = "the step that checks them failed: this paper was reviewed against the standards only"
 #: Statuses of the run's record (the words of `references`).
 READ, READ_IN_PART, NOT_SENT, FAILED = "read", "read in part", "not sent", "failed"
+NOT_LOOKED = "not looked for"
 
 
 def on() -> bool:
@@ -139,8 +140,9 @@ class Found:
     cut: int = 0  # readable applicable parts past the lane's size (`kept`)
     block_unreadable: bool = False  # the block list could not be read: nothing used
     lane: bool = False  # sized for the connected Claude app (MCP)
-    #: the search by subject could not be run (the other routes stand)
-    subject_failed: bool = False
+    #: why nothing was looked for by subject, or that the look-through failed (`contract_by_subject`: NO_TYPE, NO_SPELLING,
+    #: SCAN_FAILED); the other routes stand
+    subject_note: str = ""
 
     def cut_reason(self) -> str:
         return cut_reason(self.lane, len(self.parts), len(self.parts) + self.cut)
@@ -280,6 +282,12 @@ def _package(conn, paper_id: str, seeds: list[str], ids: set[str]) -> list[str]:
     return [d for d in dict.fromkeys(out) if d in ids]
 
 
+def first_type(conn, paper_id: str) -> str | None:
+    from . import book_names as BN
+
+    return next(iter(BN.first_page_types(conn, str(paper_id))), None)
+
+
 def _about_type(conn, ids: list[str], type_id: str | None) -> list[str]:
     """Of `ids`, the TECHNICAL parts whose first page names the equipment type (or a type it applies as)."""
     from . import book_names as BN
@@ -299,7 +307,7 @@ def _about_type(conn, ids: list[str], type_id: str | None) -> list[str]:
 def ordered(conn, paper_id: str, readable, type_id: str | None, pages=None, said=None):
     """([(doc id, why)] every applicable source the person may read, in order: cited, tag, type, subject; uncapped), and the count
     of the sources the paper CITES that are outside `readable` (never read, never named). A search by subject that fails is said in
-    `said` (a list), and the other routes stand."""
+    `said` (a list: no type, no spelling, or a failed look-through), and the other routes stand."""
     lib = _sources(conn, paper_id)
     if not lib:
         return [], 0
@@ -313,18 +321,25 @@ def ordered(conn, paper_id: str, readable, type_id: str | None, pages=None, said
         _naming_tag(conn, _same_project(conn, paper_id, mine), tags) if tags else []
     )
     package = _package(conn, paper_id, [*cited, *tagged], ids)
-    the_type = BS.paper_type(conn, paper_id, type_id)
-    typed = _about_type(conn, [d for d in package if d in readable], the_type)
-    # 4. SUBJECT: the readable parts not yet found and not recorded under another project, searched by the paper's type
+    typed = _about_type(
+        conn,
+        [d for d in package if d in readable],
+        type_id or first_type(conn, paper_id),
+    )
+    # 4. SUBJECT: the readable parts not yet found and not recorded under another project, looked through for requirements about
+    # the REVIEW'S OWN type (never a guessed one)
     before = {*cited, *tagged, *typed}
     rest = [d for d in _same_project(conn, paper_id, mine) if d not in before]
     try:
-        subject = BS.found(conn, paper_id, rest, the_type) if rest else []
+        by = BS.found(conn, rest, type_id)
     except Exception as exc:  # noqa: BLE001 - said; the parts of the other routes still apply
-        log.info("contract parts by subject not searched (%s)", type(exc).__name__)
-        subject = []
-        if said is not None:
-            said.append(BS.SEARCH_FAILED)
+        log.info(
+            "contract parts by subject not looked through (%s)", type(exc).__name__
+        )
+        by = BS.Subject(note=BS.SCAN_FAILED)
+    subject = by.parts
+    if by.note and said is not None:
+        said.append(by.note)
     order = (
         [(d, WHY_CITED) for d in cited]
         + [(d, WHY_TAG) for d in tagged]
@@ -356,13 +371,13 @@ def applicable(
         return Found(lane=lane)
     said: list[str] = []
     order, hidden = ordered(conn, paper_id, allowed, type_id, pages, said)
-    failed = bool(said)
+    note = said[0] if said else ""
     blocked = CP._blocked(conn, [d for d, _w in order])
     if blocked is None:
-        return Found(hidden=hidden, block_unreadable=bool(order), lane=lane, subject_failed=failed)  # fmt: skip
+        return Found(hidden=hidden, block_unreadable=bool(order), lane=lane, subject_note=note)  # fmt: skip
     usable = [(d, w) for d, w in order if d not in blocked]
     parts, cut = kept(conn, usable, lane)
-    return Found(parts, hidden, len(order) - len(usable), cut, lane=lane, subject_failed=failed)  # fmt: skip
+    return Found(parts, hidden, len(order) - len(usable), cut, lane=lane, subject_note=note)  # fmt: skip
 
 
 def local_ids(conn, paper_id: str, scope, type_id: str | None) -> frozenset[str]:
@@ -436,9 +451,17 @@ def _pick(text, doc_id: str, tags: list[str], types: set[str]) -> dict[int, str]
 
 
 def _row(
-    conn, doc_id: str, status: str, reason: str, items: int = 0, read=None, held=None
+    conn,
+    doc_id: str,
+    status: str,
+    reason: str,
+    items: int = 0,
+    read=None,
+    held=None,
+    why: str = "",
 ) -> dict:
-    return {"id": doc_id, "part": _name(conn, doc_id), "status": status, "reason": reason,
+    """One part's row of the run's record, with the route it was found by (`why`), whatever became of it."""
+    return {"id": doc_id, "part": _name(conn, doc_id), "why": why, "status": status, "reason": reason,
             "questions": items, "settled": None, "pages_read": read, "pages_held": held, "kind": KIND_WORDS}  # fmt: skip
 
 
@@ -521,12 +544,15 @@ def _with_items(
         record.append({"part": f"{cut} more contract part(s)", "status": NOT_SENT,
                        "reason": cut_reason(lane, len(listed), len(order))})  # fmt: skip
     if said:
-        record.append({"part": "Contract parts by subject", "status": FAILED, "reason": said[0]})  # fmt: skip
+        record.append({"part": "Contract parts by subject", "why": WHY_SUBJECT, "reason": said[0],
+                       "status": FAILED if said[0] == BS.SCAN_FAILED else NOT_LOOKED})  # fmt: skip
     gate_ok, parts = gate_checker(), []
     for d, w in listed:
         code = gate_ok(d)
         if code:
-            record.append(_row(conn, d, NOT_SENT, f"the send gate refused it ({code})"))
+            record.append(
+                _row(conn, d, NOT_SENT, f"the send gate refused it ({code})", why=w)
+            )
         else:
             parts.append((d, w))
     if not parts:
@@ -547,9 +573,7 @@ def _items(conn, state, mdl, ident: dict, parts, text, lead: str):
     books = [{"alias": f"P{n:02d}", "book": d, "identifier": f"contract requirement: {_name(conn, d)}", "committee": "", "why": w,
               "chosen_subjects": "all", "required": True} for n, (d, w) in enumerate(parts, 1)]  # fmt: skip
     sel = {"books": books, "_pool": [], "not_held": []}
-    types, _family = L.type_set(
-        BS.paper_type(conn, state.paper_id, ident.get("equipment_type"))
-    )
+    types, _family = L.type_set(ident.get("equipment_type"))
     tags = tags_of(conn, state.paper_id)
     rows, stats = material(
         sel, _Picked(text, {d: _pick(text, d, tags, types) for d, _w in parts})
@@ -612,7 +636,9 @@ def _joined(
         status = READ if offered.get(d, 0) >= held else READ_IN_PART
         if status == READ_IN_PART:
             said += f"; {offered.get(d, 0)} of its {held} pages were read (those naming this paper's equipment first)"
-        record.append(_row(conn, d, status, said, made, offered.get(d, 0), held))
+        record.append(
+            _row(conn, d, status, said, made, offered.get(d, 0), held, why[d])
+        )
     _keep(state, record, why)
     if not mine:
         return checklist
