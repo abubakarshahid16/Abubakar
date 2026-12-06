@@ -31,8 +31,8 @@ by its pages, `material`) are read by the checklist step's own task ("aim_checkl
 item passes) and an item whose quote is not found is left out and counted; the items are then judged with the checklist's (the judge,
 the second reader, code's number comparison: Pass or Fail only when code compared a value; the checklist's attack step is not run on
 them, the quote check and the second reader are their challenge). They are never saved in the type's
-checklist: a contract belongs to one project. A cited or package part that is not on the list is never sent or read and is
-counted (`NOT_ON_LIST`); a part the send gate refuses is not sent and is said; any failure of this step is recorded and never stops the
+checklist: a contract belongs to one project. A part the paper cites that is not on the list is never sent or read and is
+counted (a package part outside the list is not read, so it is not counted) (`NOT_ON_LIST`); a part the send gate refuses is not sent and is said; any failure of this step is recorded and never stops the
 review (only a stop of the whole run, the run cap or a closed gate, stops it). Each
 call declares the parts it carries (`claude_approved.carrying`), so the gate that stops a contract without consent stops it here too.
 
@@ -76,11 +76,11 @@ STEP = "aim_checklist"  # the checklist step's own task, answer shape and caps
 FAULT = "aim_contract_requirements"
 #: The counts' boundary (every count states whose documents it counts).
 BOUNDARY = "of the contract parts that apply to this paper"
-HIDDEN_WORDS = "contract part(s) cited by this paper or of its contract package that you may not read"
+HIDDEN_WORDS = "contract part(s) cited by this paper that you may not read"
 CUT_REASON = f"not listed: at most {MAX_PARTS} contract parts are read for one paper"
-#: Cited or package parts that were not on the run's list (not listed, or not readable by the person who started it): counted only.
+#: Parts the paper cites that were not on the run's list (not listed, or not readable by the person who started it): counted only.
 NOT_ON_LIST = (
-    "{n} more contract part(s) cited by this paper or of its contract package were not on the list shown before the start "
+    "{n} more contract part(s) cited by this paper were not on the list shown before the start "
     "(or you may not read them): nothing of them was sent or checked."
 )
 STEP_FAILED = "the step that checks them failed: this paper was reviewed against the standards only"
@@ -122,7 +122,7 @@ def source_of(line: dict) -> str:
 @dataclass(frozen=True)
 class Found:
     parts: list[tuple[str, str]] = field(default_factory=list)  # (doc id, why)
-    hidden: int = 0  # cited or package parts the person may not read
+    hidden: int = 0  # parts the paper cites that the person may not read
     blocked: int = 0  # readable applicable parts that are blocked
     cut: int = 0  # readable applicable parts past MAX_PARTS
     block_unreadable: bool = False  # the block list could not be read: nothing used
@@ -255,7 +255,7 @@ def _about_type(conn, ids: list[str], type_id: str | None) -> list[str]:
 
 def ordered(conn, paper_id: str, readable, type_id: str | None, pages=None):
     """([(doc id, why)] every applicable source the person may read, in order: cited, tag, type; uncapped), and the count of the
-    cited or package sources outside `readable` (never read, never named)."""
+    sources the paper CITES that are outside `readable` (never read, never named)."""
     lib = _sources(conn, paper_id)
     if not lib:
         return [], 0
@@ -283,7 +283,8 @@ def ordered(conn, paper_id: str, readable, type_id: str | None, pages=None):
     order = [
         (d, w) for d, w in order if d in readable and not (d in seen or seen.add(d))
     ]
-    return order, len({d for d in [*cited, *package] if d not in readable})
+    # only CITED parts are counted: a package part outside `readable` is never read, so whether it applies is not known
+    return order, len({d for d in cited if d not in readable})
 
 
 def applicable(
@@ -392,9 +393,19 @@ def with_items(
     (`faults`, and one row of its record) and the review goes on against the standards with its checklist unchanged."""
     from .engine import StepFailed
 
+    # the parts a call may have carried: on a failure they are still the run's contract parts, never "rules of this kind"
+    tried: set[str] = set()
     try:
         return _with_items(
-            conn, state, mdl, ident, checklist, frozenset(allowed_books), text, lead
+            conn,
+            state,
+            mdl,
+            ident,
+            checklist,
+            frozenset(allowed_books),
+            text,
+            lead,
+            tried,
         )
     except StepFailed as exc:
         if exc.stops_run:
@@ -411,20 +422,28 @@ def with_items(
                 "reason": STEP_FAILED,
             }
         ],
-        (),
+        tried,
     )
     return checklist
 
 
 def _with_items(
-    conn, state, mdl, ident: dict, checklist: dict, allowed_books, text, lead: str
+    conn,
+    state,
+    mdl,
+    ident: dict,
+    checklist: dict,
+    allowed_books,
+    text,
+    lead: str,
+    tried,
 ) -> dict:
     from .engine import gate_checker
 
     if not on() or not contractor_paper(conn, state.paper_id):
         return checklist
     # ACCESS FIRST at run time too: only the parts on the run's list (shown before the start, inside the starter's access) are read;
-    # a cited or package part that is not on it is only counted
+    # a part the paper cites that is not on it is only counted
     order, hidden = ordered(
         conn, state.paper_id, allowed_books, ident.get("equipment_type")
     )
@@ -443,6 +462,7 @@ def _with_items(
     if not parts:
         _keep(state, record, ())
         return checklist
+    tried.update(d for d, _w in parts)
     made = _items(conn, state, mdl, ident, parts, text, lead)
     return _joined(conn, state, checklist, parts, made, record, text)
 

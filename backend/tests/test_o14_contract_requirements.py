@@ -262,6 +262,35 @@ def test_a_failed_contract_step_is_said_and_never_stops_the_review(world):
     assert any(c.get("step") == CR.FAULT and not c.get("ok") for c in r.calls)
 
 
+def test_a_part_whose_call_was_sent_before_the_step_failed_is_never_a_rule_book_of_the_run(
+    world,
+):
+    _shown(world, "run_cr_5c", LISTED | {JS}, consent=[JS])
+    model = _model()
+
+    def fails(step, cached, prompt):
+        if "contract requirement:" in prompt:
+            raise E.StepFailed("aim_checklist: no_json")
+        return model.fake_answer(step, cached, prompt)
+
+    model.answers["aim_checklist"] = fails
+    r, _ = _run(world, "run_cr_5c", LISTED | {JS}, model)
+    assert r.status == "done"
+    assert any(JS in c["carries"] for c in model.asked)  # the call carried the part
+    # so it stays the run's contract part, never a rule book listed as "rules of this kind"
+    assert JS not in r.books
+
+
+def test_a_package_part_the_person_may_not_read_is_not_counted(world):
+    with world:
+        world.execute("UPDATE document_classification SET project = 'Invented Project One' WHERE document_id IN (?, ?, ?)",
+                      (PAPER, PAY, JS))  # fmt: skip
+    found = CR.applicable(world, PAPER, {JS})
+    assert dict(found.parts).get(JS) == CR.WHY_CITED
+    # the payment schedule was never read: whether it applies is not known, so it is not counted
+    assert found.hidden == 0
+
+
 @pytest.mark.parametrize("where", ["_pick", "_cited", "_joined"])
 def test_any_fault_of_the_contract_step_is_said_and_never_stops_the_review_or_the_plan(
     world, monkeypatch, where
