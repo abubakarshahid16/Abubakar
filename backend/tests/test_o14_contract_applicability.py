@@ -150,24 +150,109 @@ def test_the_type_named_only_as_the_object_is_not_the_subject():
     )
 
 
-def test_the_subject_is_cut_to_its_head_noun_phrase():
-    """Planted fault: matching the whole subject (it can run to a thousand characters) lets a later word name the type."""
+def test_the_subject_is_the_words_before_the_first_modal():
+    """Third review of #2145: guessing the head noun of free English leaked again and again. The subject is now the words before the
+    first modal, without a clause number, leading determiners, one trailing bracket group and trailing punctuation. Planted faults:
+    another modal list; no clause-number strip; no determiner strip; no trailing-bracket strip; a heading run into the sentence kept;
+    a long subject read."""
+    assert BS.subject("6.1 All of the pumps (code 12) shall be tested.") == "pumps"
+    assert BS.subject("Each pump must be tagged.") == "pump"
+    assert BS.subject("The pumps should be painted.") == "pumps"
+    assert BS.subject("The pumps will be flushed.") == "pumps"
+    assert BS.subject("The pumps are to be grouted.") == "pumps"
+    assert BS.subject("Every one of the pumps is to be tested.") == "pumps"
     assert (
-        BS.head("All pumps supplied under the contract for the compressor station")
-        == "all pumps supplied"
+        BS.subject("6 Pumps\n6.1 Pumps shall have a minimum flow.") == "pumps"
+    )  # the heading above is not the subject
+    assert (
+        BS.subject("Booster\npumps shall be tested.") == "booster pumps"
+    )  # a wrapped line is one subject
+    assert BS.subject("Pumps are red.") is None  # no modal: no requirement
+    assert (
+        BS.subject("x " * 200 + "shall be read.") == ""
+    )  # a run-on or unreadable subject is never read
+    assert BS.names_type("Each of the pumps shall be tagged.", {"pump"})
+    assert BS.names_type(
+        "Centrifugal pumps (API 610) shall be tested.", L_set("centrifugal_pump")
     )
-    assert BS.head("x " * 200) == ""  # a run-on or unreadable subject is never read
-    assert not BS.names_type(
-        "Pipe supports near the pumps of the invented unit and their bolts", {"pump"}
-    )
-    assert not BS.names_type("Seal pots of the pumps", {"pump"})  # about the seal pots
-    assert BS.names_type("Each of the pumps", {"pump"})
-    assert (
-        BS.head("Centrifugal pumps (API 610)") == "centrifugal pumps"
-    )  # the first segment, not the last
-    assert (
-        BS.head("Motors driving the pumps") == "motors"
-    )  # an -ing word after a plural noun starts a clause
+
+
+def L_set(type_id: str) -> set[str]:
+    from app.aim_review import library as L
+
+    return set(L.type_set(type_id)[0])
+
+
+NOT_THE_TYPE = [
+    ("centrifugal_pump", "The building housing the pumps shall be ventilated."),
+    ("centrifugal_pump", "The foundation supporting the pump shall be level."),
+    ("centrifugal_pump", "Information about the pumps shall be submitted."),
+    (
+        "centrifugal_pump",
+        "The Contractor shall supply pumps with a capacity of at least 50 m3/h.",
+    ),
+    ("centrifugal_pump", "Heat pumps shall be serviced."),
+    ("centrifugal_pump", "Booster pumps shall be tested."),
+    ("centrifugal_pump", "Pump nameplates shall be of steel."),
+    ("centrifugal_pump", "Motors driving centrifugal pumps shall be rated."),
+    ("centrifugal_pump", "Pump drivers shall be electric."),
+    ("centrifugal_pump", "Seal pots of the pumps shall be fitted with gauges."),
+    ("centrifugal_pump", "The Contractor shall ensure pumps are flushed."),
+    ("centrifugal_pump", "In outdoor areas, pumps shall be covered."),
+    ("storage_tank", "The bund surrounding the tank shall hold the tank's volume."),
+    ("storage_tank", "Septic tanks shall be emptied."),
+    ("piping", "Fencing along the pipeline shall be two metres high."),
+    ("pressure_vessel", "Cable drums shall be stored indoors."),
+    ("pressure_vessel", "Drums shall be labelled."),
+    ("pressure_vessel", "Supply vessels shall be inspected."),
+    ("filter", "Harmonic filters shall be tuned."),
+    ("transmitter", "Radio transmitters shall be licensed."),
+    ("detector", "Metal detectors shall be calibrated."),
+    ("heat_exchanger", "Water coolers shall be provided."),
+    ("mixer", "Concrete mixers shall be cleaned."),
+    ("cable", "Steel cables shall be greased."),
+    ("analyzer", "Spectrum analyzers shall be calibrated."),
+    ("manifold", "Exhaust manifolds shall be insulated."),
+    ("condenser", "Synchronous condensers shall be run."),
+    ("elevator", "Bucket elevators shall be guarded."),
+    ("inverter", "Start-up of the plant shall be witnessed."),
+    ("inverter", "Back-up power shall be available."),
+    ("inverter", "The set-up of each unit shall be recorded."),
+    ("inverter", "Start-ups shall be witnessed."),
+    ("dcs", "DC power supplies shall be duplicated."),
+    ("dcs", "The DC system shall be earthed."),
+]
+
+
+@pytest.mark.parametrize("type_id,sentence", NOT_THE_TYPE)
+def test_a_subject_that_is_not_exactly_the_type_never_counts(type_id, sentence):
+    """Third review of #2145 (invented sentences): another thing near the type, a compound naming another thing, an abbreviation cut
+    short, or a requirement on the Contractor. Planted faults: the spelling anywhere in the subject; the subject ending in a spelling;
+    a spelling that alone means another thing used."""
+    assert not BS.names_type(sentence, L_set(type_id)), BS.subject(sentence)
+    assert BS.about(sentence, L_set(type_id)) == {}
+
+
+THE_TYPE = [
+    ("centrifugal_pump", "The pumps shall be tested."),
+    ("centrifugal_pump", "All centrifugal pumps shall be tested."),
+    ("centrifugal_pump", "Centrifugal pumps (API 610) shall be tested."),
+    ("centrifugal_pump", "Each of the pumps shall be tagged."),
+    ("pump", "Pumps shall have drains."),
+    ("pressure_vessel", "Each pressure vessel shall be stamped."),
+    ("pressure_vessel", "Vessels shall be checked for added loads."),
+    ("inverter", "The UPS shall be rated for 30 minutes."),
+    ("ball_valve", "Valves shall be tested."),
+    ("ball_valve", "All ball valves shall be tested."),
+    ("relief_valve", "All relief valves shall be set."),
+    ("pressure_gauge", "All gauges shall be calibrated."),
+]
+
+
+@pytest.mark.parametrize("type_id,sentence", THE_TYPE)
+def test_a_subject_that_is_exactly_a_spelling_of_the_type_counts(type_id, sentence):
+    """The type's own spelling, a generic type's bare spelling for its sub-types, a family word, a head noun one family shares."""
+    assert BS.names_type(sentence, L_set(type_id)), BS.subject(sentence)
 
 
 def test_every_type_of_the_taxonomy_can_be_found_by_its_own_name():
@@ -187,55 +272,26 @@ def test_every_type_of_the_taxonomy_can_be_found_by_its_own_name():
 
 def test_a_parent_word_applies_and_a_siblings_name_does_not():
     """A family word ("valves" for a valve type) states requirements about it; another type's own name ("gate valves" for a ball
-    valve, "dosing pumps" for a centrifugal pump) does not. Planted faults: the parent words dropped; any spelling at a place
-    counted (the longest one decides); a parent word counted when another word narrows it."""
-    from app.aim_review import library as L
-
-    ball, _f = L.type_set("ball_valve")
+    valve, "dosing pumps" for a centrifugal pump) does not, nor a sub-type's name for the generic type. Planted faults: the parent
+    words dropped; a sub-type's or a sibling's spelling counted."""
+    ball = L_set("ball_valve")
     assert BS.names_type("Valves", ball) and BS.names_type("Ball valves", ball)
     assert not BS.names_type("Gate valves", ball)
-    assert BS.names_type("All valves", ball) and not BS.names_type(
-        "Block valves", ball
-    )  # a parent word narrowed: another kind
-    relief, _f = L.type_set("relief_valve")
-    assert BS.names_type("All relief valves", relief)
+    assert BS.names_type("All valves", ball) and not BS.names_type("Block valves", ball)
+    relief = L_set("relief_valve")
     assert not BS.names_type("The inlet block valve", relief)
-    assert not BS.names_type("Valve numbering", ball)  # the head noun is the numbering
-    gauge, _f = L.type_set("pressure_gauge")
-    assert BS.names_type(
-        "All gauges", gauge
-    )  # a head noun several types of one family share (no family name or vocabulary word)
-    pump, _f = L.type_set(PUMP)
+    assert not BS.names_type("Valve numbering", ball)
+    pump = L_set(PUMP)
     assert BS.names_type("Rotating equipment", pump) and not BS.names_type(
         "Dosing pumps", pump
     )
-    assert BS.names_type(
-        "Booster pumps", pump
-    )  # the type's own name narrowed is still the type
-
-
-def test_a_generic_type_names_a_sub_type_only_as_the_bare_head_noun():
-    """Fresh review of #2145: "pump" (the generic type a centrifugal pump also applies as) counted anywhere in the head ("Pump
-    nameplates", "The pump vendor", "Motors driving centrifugal pumps"). Planted faults: a direct name not ending the head; a generic
-    type in a sub-type's set counted when narrowed."""
-    from app.aim_review import library as L
-
-    cp, _f = L.type_set("centrifugal_pump")
-    assert BS.names_type("Pumps", cp) and BS.names_type("All pumps", cp)
-    assert BS.names_type(
-        "Booster centrifugal pumps", cp
-    )  # the paper's own type, narrowed
-    for said in (
-        "Booster pumps",
-        "Pump nameplates",
-        "The pump vendor",
-        "Motors driving centrifugal pumps",
-        "Pump drivers",
-    ):
-        assert not BS.names_type(said, cp), said
+    cp = L_set("centrifugal_pump")
+    assert BS.names_type("Pumps", cp) and BS.names_type(
+        "All pumps", cp
+    )  # the generic type's bare spelling, for a sub-type
     assert not BS.names_type(
-        "Pump drivers", {"pump"}
-    )  # a thing of the pump, never the pump
+        "Booster centrifugal pumps", cp
+    )  # narrowed: not exactly the type (a recall loss, said)
 
 
 def test_no_abbreviation_is_cut_into_a_shorter_word():
@@ -243,7 +299,7 @@ def test_no_abbreviation_is_cut_into_a_shorter_word():
     inverter. Planted faults: every spelling ending in s de-pluralised; a short spelling counted when narrowed."""
     from app.aim_review import library as L
 
-    meant, _pattern, _direct = BS.table()
+    meant = BS.table()
     assert [s for s in meant if len(s) <= 2] == []
     inverter, _f = L.type_set("inverter")
     said = "Start-up of the plant shall be witnessed. Back-up power shall be available. The set-up of each unit shall be recorded."
@@ -419,7 +475,7 @@ def test_a_look_through_that_fails_is_said_and_the_other_routes_stand(
 
 
 def test_a_type_with_no_spelling_is_said(world, monkeypatch):
-    monkeypatch.setattr(BS, "table", lambda: ({}, None, {}))
+    monkeypatch.setattr(BS, "table", lambda: {})
     found = CR.applicable(world, PAPER, READABLE, PUMP)
     assert found.parts == [] and found.subject_note == BS.NO_SPELLING
 
@@ -440,31 +496,28 @@ def test_the_switch_off_finds_nothing_by_subject(world):
 @pytest.fixture
 def many(world):
     ids = [f"doc_ca_spec{n}" for n in range(8)]
-    said = [
-        ("Booster pumps shall be painted grey.", "Every pump must carry a plate."),
+    said = [  # the type as the whole subject of each sentence
+        ("Pumps shall be painted grey.", "Every pump must carry a plate."),
         (
-            "Firewater pumps shall start within ten seconds.",
-            "Diesel driven pumps shall hold fuel for eight hours.",
+            "The pumps shall start within ten seconds.",
+            "Each pump shall hold fuel for eight hours.",
         ),
-        ("Sump pumps shall be vertical.", "A sump pump shall have a strainer basket."),
+        ("Pumps shall be vertical.", "A pump shall have a strainer basket."),
         (
-            "Vertical pumps shall be of the can type.",
-            "Each vertical pump shall have a calibration pot.",
+            "All pumps shall be of the can type.",
+            "Each pump shall have a calibration pot.",
         ),
+        ("Pumps shall be stored indoors.", "The pumps shall start on low pressure."),
         (
-            "Spare pumps shall be stored indoors.",
-            "Standby pumps shall start on low pressure.",
-        ),
-        (
-            "Pumps in hydrocarbon service shall have dual seals.",
-            "Transfer pumps shall be fitted with level gauges.",
+            "Pumps shall have dual seals.",
+            "All pumps shall be fitted with level gauges.",
         ),
         (
-            "Canned pumps shall have a rotor position monitor.",
+            "The pumps shall have a rotor position monitor.",
             "The pumps shall be tested at the vendor works.",
         ),
         (
-            "Skid mounted pumps shall be grouted after alignment.",
+            "Pumps shall be grouted after alignment.",
             "Pumps shall be aligned with laser tools.",
         ),
     ]

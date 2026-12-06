@@ -17,17 +17,21 @@ HOW (`found`), by code, read only (no model, no search ranking, no write, no soc
      shared by three families or more (too general to name a type). A type with no spelling is said (`NO_SPELLING`).
   3. EVERY PAGE of every part given (the parts the person may read; at run time only those on the run's stored list) is looked
      through as the run reads it (`_scan`: the page text, else its recognised text; pages that hold no spelling's stem are skipped;
-     cached per part, type and the part's text). A sentence
-     counts when it OBLIGES something (`standards.subject_of` reads a subject only before a mandatory verb or a limit) and the HEAD of
-     its subject (`head`: the noun phrase next to the verb, at most HEAD_WORDS words, no clause after it) names the type: the longest
-     spelling there means the paper's type or a parent of it (a sub-type's own name is another type; "the Contractor shall ensure the items" is
-     about the Contractor). A subject longer than SUBJECT_MAX characters is a run-on or unreadable text, never read.
+     only the count is cached, per part, type and a hash of the part's text). A sentence counts ONLY when its SUBJECT, the words
+     before its first modal (shall, must, should, will, is to, are to; `subject`), with a leading clause number, leading determiners
+     and quantifiers ("the", "all", "each of the", ...), one trailing bracket group and trailing punctuation removed, is EXACTLY one
+     spelling that can mean the paper's type (`names_type`). Nothing else is guessed: no head noun, no compound, no list, no "X in Y
+     service". Precision first: "booster widgets", "widget nameplates", "the building housing the widgets" and "the Contractor shall
+     supply widgets" name no type; a generic type's bare spelling ("widgets") names each of its sub-types; a sibling's spelling never names
+     the type, and a sub-type's names the generic type only where the reference files list it among the generic type's spellings. A spelling that alone usually means another thing (`_NOT_ALONE`) is not used.
   4. A part APPLIES when it holds at least MIN_REQUIREMENTS DIFFERENT such sentences (`_key`: the same words, numbers aside, in their
      first KEY_WORDS words are one sentence: table rows that differ in a trailing cell count once), and it is TECHNICAL by its own
      title and headings (`contract_subject`), so a commercial schedule never applies.
 The parts are in order: specifications first, then by requirements weighed against their length (count / sqrt(pages)), so a long
-register does not come before a short specification. Known misses, said not hidden: "should" and "will" sentences, tables, sentences
-whose subject is the Contractor, and sections that apply by service (sour service, materials, painting) without naming the type."""
+register does not come before a short specification. Known misses, said not hidden (the cost of precision): subjects naming the type
+with another thing ("X and Y shall"), in a service or place ("X in sour service shall"), narrowed ("booster X"), or after an
+introductory phrase ("In outdoor areas, X shall"); tables; sentences whose subject is the Contractor; sections that apply by service
+(sour service, materials, painting) without naming the type."""
 
 from __future__ import annotations
 
@@ -43,89 +47,45 @@ log = logging.getLogger(__name__)
 WHY_SUBJECT = "contract requirement: found by subject (it states requirements about this paper's equipment type)"
 #: A part applies when at least this many different requirement sentences about the type were found in it (one is a passing word).
 MIN_REQUIREMENTS = 2
-#: The head of a subject: at most this many words; a longer subject than SUBJECT_MAX characters is not read.
-HEAD_WORDS, SUBJECT_MAX = 8, 300
+#: A subject longer than this many characters is a run-on or unreadable text, never read.
+SUBJECT_MAX = 300
 #: Two sentences whose first KEY_WORDS words agree (numbers aside) are one requirement.
 KEY_WORDS = 8
 #: A spelling ending in s is taken as a plural only when its singular's last word has at least this many letters.
 SINGULAR_MIN = 4
-#: A spelling of at most this many letters (an abbreviation such as "ABC") names the type only standing bare ("the ABC"),
-#: never narrowed ("start-ups").
-SHORT_MAX = 3
 #: A head noun shared by types of this many families or more is too general to name a type.
 GENERAL_HEAD_FAMILIES = 3
 NO_TYPE = "no contract part was looked for by subject: the review read no equipment type for this paper"
 NO_SPELLING = "no contract part was looked for by subject: the paper's equipment type has no spelling the app can look for"
 SCAN_FAILED = "the look-through of contract parts by subject could not be run: only the parts found by citation, tag or package are listed"
-#: Words that start a clause after the head noun phrase ("the items supplied UNDER this contract").
-_AFTER_HEAD = frozenset(
-    [
-        "which",
-        "that",
-        "who",
-        "whose",
-        "where",
-        "when",
-        "if",
-        "unless",
-        "in",
-        "for",
-        "under",
-        "with",
-        "to",
-        "from",
-        "by",
-        "at",
-        "on",
-        "as",
-        "during",
-        "within",
-        "including",
-        "except",
-        "after",
-        "before",
-        "between",
-        "into",
-        "per",
-        "than",
-        "via",
-        "near",
-        "around",
-        "above",
-        "below",
-        "beside",
-        "behind",
-        "over",
-        "inside",
-        "outside",
-        "against",
-    ]
+#: The first modal of a sentence ends its subject.
+_MODAL = re.compile(r"\b(?:shall|must|should|will|is\s+to|are\s+to)\b", re.IGNORECASE)
+#: A clause number or list mark that starts a sentence ("6.1", "(b)", "iv)").
+_NUMBER = re.compile(
+    r"^\s*(?:\(?\d+(?:\.\d+)*\)?\.?|\(?[a-z]\)|\(?[ivx]+\))\s+", re.IGNORECASE
 )
-
-
-#: The only words a parent word may stand behind and still name the type ("all valves").
-_BARE = frozenset(
-    [
-        "of",
-        "none",
-        "some",
-        "either",
-        "neither",
-        "most",
-        "the",
-        "all",
-        "each",
-        "every",
-        "any",
-        "such",
-        "these",
-        "those",
-        "a",
-        "an",
-        "both",
-        "other",
-    ]
+#: One trailing bracket group of a subject ("X (code 12)").
+_TRAILING_BRACKET = re.compile(r"\s*[(\[][^()\[\]]*[)\]]\s*$")
+#: The only words stripped from the front of a subject (longest first).
+_LEAD = (
+    "every one of the",
+    "each of the",
+    "all of the",
+    "any of the",
+    "the",
+    "a",
+    "an",
+    "all",
+    "each",
+    "every",
+    "any",
+    "such",
+    "these",
+    "those",
+    "both",
 )
+#: Spellings that, standing alone, usually mean another thing (a spool, a barrel): never used to name a type.
+_NOT_ALONE = frozenset(["drum", "drums"])
 
 
 @dataclass
@@ -167,24 +127,20 @@ def _names(name: str) -> list[str]:
 
 
 @lru_cache(maxsize=4)
-def _table(
-    _vocab_id: int,
-) -> tuple[dict[str, frozenset[str]], re.Pattern | None, dict[str, frozenset[str]]]:
-    """({folded spelling: the taxonomy types it can mean}, the pattern that finds them (longest first), {spelling: the types it
-    names DIRECTLY: a type's own name, the mapping's or the vocabulary's spelling; not a parent word})."""
+def _table(_vocab_id: int) -> dict[str, frozenset[str]]:
+    """{folded spelling: the taxonomy types it can mean}: each type's own spellings and the parent words (a family's whole name, a
+    head noun two types of one family share), each in the singular and the plural. A `_NOT_ALONE` spelling is left out."""
     from app import subject_scope
 
     from . import library as L
 
     tax = L.taxonomy()
     meant: dict[str, set[str]] = {}
-    direct: dict[str, set[str]] = {}
 
-    def add(spelling: str, types, own: bool = True) -> None:
+    def add(spelling: str, types) -> None:
         for f in _forms(spelling):
-            meant.setdefault(f, set()).update(types)
-            if own:
-                direct.setdefault(f, set()).update(types)
+            if f not in _NOT_ALONE:
+                meant.setdefault(f, set()).update(types)
 
     for t in tax:
         for n in [*_names(t["name"]), t["id"].replace("_", " ")]:
@@ -208,7 +164,7 @@ def _table(
     for fam in L._json("equipment_taxonomy.json")["families"]:
         # the WHOLE name ("instrumentation and control"), never a part of it: "control" alone names no equipment
         bare = re.sub(r"\s*\([^)]*\)", "", str(fam.get("name") or "")).strip()
-        add(bare, {t["id"] for t in tax if t["family"] == fam["id"]}, own=False)
+        add(bare, {t["id"] for t in tax if t["family"] == fam["id"]})
     heads: dict[str, list[dict]] = {}
     for t in tax:
         for n in _names(t["name"]):
@@ -217,22 +173,8 @@ def _table(
         fams = [x["family"] for x in ts]
         shared = any(fams.count(f) >= 2 for f in families)
         if h and shared and len(set(fams)) < GENERAL_HEAD_FAMILIES:
-            add(h, {x["id"] for x in ts}, own=False)
-    order = sorted(meant, key=len, reverse=True)
-    pattern = (
-        re.compile(
-            r"(?<![a-z0-9])(?:"
-            + "|".join(re.escape(p) for p in order)
-            + r")(?![a-z0-9])"
-        )
-        if order
-        else None
-    )
-    return (
-        {k: frozenset(v) for k, v in meant.items()},
-        pattern,
-        {k: frozenset(v) for k, v in direct.items()},
-    )
+            add(h, {x["id"] for x in ts})
+    return {k: frozenset(v) for k, v in meant.items()}
 
 
 def table():
@@ -243,76 +185,44 @@ def table():
 
 def spellings(types: set[str]) -> list[str]:
     """The folded spellings that can mean one of `types` (the type, a parent of it, a family word)."""
-    meant = table()[0]
+    meant = table()
     return sorted(s for s, ts in meant.items() if ts & set(types))
 
 
-def head(subject: str | None) -> str:
-    """The head noun phrase of a requirement's subject, folded: the FIRST bracket, colon or dash segment that does not start with a
-    clause word ("Booster widgets (code 12)" -> "booster widgets"), up to the first clause word or an "of" after a noun ("seal
-    pots of the widgets" -> "seal pots"; "each of the widgets" stays) or an -ing word after a plural noun ("motors driving ..." ->
-    "motors"), at most HEAD_WORDS words. "" for a subject longer than
-    SUBJECT_MAX (a run-on or unreadable text)."""
-    s = str(subject or "").strip()
-    if not s or len(s) > SUBJECT_MAX:
+def subject(sentence: str | None) -> str | None:
+    """The subject of a requirement sentence, folded: the words before its first modal (None: no modal, no requirement), from its
+    last line when that line starts with a clause number (a heading run into the sentence), with the clause number, one trailing
+    bracket group, trailing punctuation and the leading determiners and quantifiers removed ("6.1 All of the widgets (code 12) shall"
+    -> "widgets"). "" for a subject longer than SUBJECT_MAX characters."""
+    m = _MODAL.search(str(sentence or ""))
+    if not m:
+        return None
+    raw = str(sentence)[: m.start()]
+    lines = [x for x in raw.splitlines() if x.strip()]
+    if len(lines) > 1 and _NUMBER.match(lines[-1]):
+        raw = lines[-1]
+    raw = raw.strip()
+    if len(raw) > SUBJECT_MAX:
         return ""
-    segments = [_fold(x) for x in re.split(r"[;:()\[\]]|\s-\s", s)]
-    segments = [x for x in segments if x and x.split(" ")[0] not in _AFTER_HEAD] or [""]
-    words: list[str] = []
-    for w in segments[0].split(" "):
-        if words and (
-            w in _AFTER_HEAD
-            or (w == "of" and not all(x in _BARE for x in words))
-            or _participle(words[-1], w)
-        ):
-            break
-        words.append(w)
-    return " ".join(words[:HEAD_WORDS])
+    raw = _TRAILING_BRACKET.sub("", _NUMBER.sub("", raw, count=1)).rstrip(" .,;:-")
+    folded = _fold(raw)
+    previous = None
+    while folded != previous:
+        previous = folded
+        for lead in _LEAD:
+            if folded.startswith(lead + " "):
+                folded = folded[len(lead) + 1 :]
+                break
+    return folded
 
 
-def _participle(before: str, w: str) -> bool:
-    """A plural noun followed by an -ing word starts a clause about it ("motors DRIVING the widgets", "tanks HOLDING sour gas")."""
-    return (
-        len(w) >= 6
-        and w.endswith("ing")
-        and before.endswith("s")
-        and not before.endswith("ss")
-    )
-
-
-def names_type(subject: str | None, types: set[str]) -> bool:
-    """Does the HEAD NOUN of a requirement's subject name one of `types`. The longest spelling at a place decides, and it must END the
-    head phrase (nothing after it: "widget nameplates" is about nameplates). It counts when:
-      - it names the paper's OWN type directly (`_exact`: the type, not only a type it also applies as), narrowed or not ("booster
-        widgets" on a widget paper), unless it is a short spelling (an abbreviation, SHORT_MAX letters at most: never "start-ups");
-      - or it is a PARENT word (a family's name, a shared head noun, a generic type the paper's type also applies as: "widgets" on a
-        booster widget paper) standing BARE, narrowed by no other word ("valves", "all valves", "each of the widgets"; never "block
-        valves")."""
-    meant, pattern, direct = table()
-    h, types = head(subject), set(types)
-    if not h or pattern is None:
-        return False
-    exact = _exact(frozenset(types))
-    for m in pattern.finditer(h):
-        if h[m.end() :].strip():
-            continue  # not the head noun
-        sp = m.group(0)
-        bare = all(w in _BARE for w in h[: m.start()].split())
-        own = direct.get(sp, frozenset())
-        if own and own & exact and own <= types and (bare or len(sp) > SHORT_MAX):
-            return True
-        if bare and meant.get(sp, frozenset()) & types:
-            return True
-    return False
-
-
-@lru_cache(maxsize=256)
-def _exact(types: frozenset[str]) -> frozenset[str]:
-    """The paper's own type of a type set: not one that another of the set also applies as."""
-    from . import library as L
-
-    parents = set().union(*[L.type_set(t)[0] - {t} for t in types]) if types else set()
-    return frozenset(types - parents) or types
+def names_type(text: str | None, types: set[str]) -> bool:
+    """Is the subject (`text`: a sentence, or the words of a subject without its modal) EXACTLY one spelling that can mean one of
+    `types` (the paper's type and the types it also applies as). Nothing more: "booster widgets", "widget nameplates", "the
+    Contractor shall supply widgets" never; "widgets", "all widgets", "each of the widgets" yes."""
+    said = str(text or "")
+    found = subject(said if _MODAL.search(said) else said + " shall")
+    return bool(found) and bool(table().get(found, frozenset()) & set(types))
 
 
 def _key(sentence: str) -> str:
@@ -320,8 +230,8 @@ def _key(sentence: str) -> str:
 
 
 def about(text: str, types: set[str]) -> dict[str, str]:
-    """{key: sentence} of the sentences of `text` that oblige something and whose subject's head names the type."""
-    from app import claims, standards
+    """{key: sentence} of the sentences of `text` that hold a modal and whose subject is exactly a spelling of the type."""
+    from app import claims
 
     out: dict[str, str] = {}
     sieve = _sieve(frozenset(types))
@@ -329,7 +239,7 @@ def about(text: str, types: set[str]) -> dict[str, str]:
         # a sentence that holds no spelling of the type cannot name it in its subject: its subject is not read (speed only)
         if sieve is None or not sieve.search(sentence):
             continue
-        if names_type(standards.subject_of(sentence), types):
+        if _MODAL.search(sentence) and names_type(sentence, types):
             out.setdefault(_key(sentence), " ".join(sentence.split()))
     return out
 
