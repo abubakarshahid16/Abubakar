@@ -705,6 +705,10 @@ def candidates(
     by_id = {e["id"]: e for e in library(conn, exclude=frozenset({paper_id}))}
     order = [(d, w) for d, w in order if usable(by_id.get(d))]
     order, left = contract_package.by_subject(conn, paper_id, kind, order, allowed)
+    from . import scope_books  # U1: no equipment type: "rules of this kind" follow the paper's recorded scope
+
+    order, left_scope = scope_books.narrow_plan(conn, paper_id, kind, type_id, order, allowed)  # fmt: skip
+    left = [*left, *left_scope]
     readable = [(d, w) for d, w in order if d in allowed]
     unreadable = sum(1 for d, _w in order if d not in allowed)
     books = [{"id": d, "why": w} for d, w in readable[:MAX_CANDIDATES]]

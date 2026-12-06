@@ -25,6 +25,10 @@ def _calls(run: dict) -> list:
 WORDS = "{pages} {verb} read, but no point of this review is on {it}: nothing on {it} was checked against a rule or by the AI."
 
 
+#: Added for a Word file, whose "pages" are reading units of the stored text, not print pages.
+WORD_NOTE = " (A Word file has no fixed pages: page numbers are this app's reading units.)"
+
+
 def _flowing(pagination, filename) -> bool:
     """A Word file (flowing text): its page count and page numbers are an estimate, the same test `aim_review.unread` uses."""
     return (pagination or "") == "flow" or str(filename or "").lower().endswith(
@@ -46,10 +50,10 @@ def pages(conn, run: dict, points: list[dict], rules=(RULE,)) -> dict | None:
         ).fetchone()
     except sqlite3.Error:  # an older database: nothing is said, nothing is guessed
         return None
-    if row and _flowing(
-        row[1], row[2]
-    ):  # a Word file's pages are an estimate: a page number named here could not exist
-        return None
+    # A Word file is judged by the SAME rule as a PDF (live walk of 7 Dec 2026: pages 10, 17 and 24 of a Word procedure held text and
+    # no point, and the line was missing). Its page numbers are the app's own reading units, the numbers every point, quote and
+    # "not read" line of the review already uses, so the same numbers are named here; the sentence says so.
+    word = bool(row) and _flowing(row[1], row[2])
     count = row[0] if row else None
     if not isinstance(count, int) or count <= 0 or count > 2000:
         return None
@@ -75,4 +79,6 @@ def pages(conn, run: dict, points: list[dict], rules=(RULE,)) -> dict | None:
         verb="was" if one else "were",
         it="it" if one else "them",
     )
+    if word:
+        words += WORD_NOTE
     return {"pages": pages, "sentence": words}
