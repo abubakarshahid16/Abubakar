@@ -175,9 +175,18 @@ export function ChunkInspector({
                 )}
               </p>
 
+              {c.search_label && (
+                // owner C.3: search finds it, shown apart from the main text with what it is (a contents page, a short fragment)
+                <p className="mt-1 text-xs text-slateish-400">
+                  Found by search as: <Tag testId="chunk-search-label">{c.search_label}</Tag>, not the main text
+                </p>
+              )}
+
               {c.quality_flags && (
                 <details className="mt-1 text-xs text-warn-500">
-                  <summary className="cursor-pointer">Why it was left out (technical detail)</summary>
+                  <summary className="cursor-pointer">
+                    {c.search_label ? "Why it is not the main text (technical detail)" : "Why it was left out (technical detail)"}
+                  </summary>
                   <p className="font-mono">{c.quality_flags}</p>
                 </details>
               )}

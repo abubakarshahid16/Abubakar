@@ -17,6 +17,15 @@ labelled keyword table; a live database is cleared through `live_guard.prepare_l
 and a restore drill; the backup path is the rollback point). Body text is never written: a body row today's rule would
 set otherwise (a document chunked before duplicates were left out) is counted, and re-chunking decides it. Output:
 counts only - never a document's name, id or text.
+
+THE SERVER MUST BE STOPPED. On the live database, --apply refuses while the app's server is running (something listening
+on 127.0.0.1:8000, or a `run.py` process), with a plain sentence, and changes nothing.
+
+THE DENSE INDEX REBUILDS ONCE. Flipping `retrievable` gives each changed document a new vector-generation token (the
+`vecgen_chunks_update` trigger, `db._vector_generation_triggers`), so the in-memory dense index rebuilds once, on the
+first searches after the restart. No passage is re-embedded: the stored vectors are reused as they are.
+
+NO WAY-BACK SWITCH. The rollback is the verified backup `prepare_live_write` makes before the write (its path is printed).
 """
 
 from __future__ import annotations
@@ -24,6 +33,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -74,7 +84,28 @@ def apply(conn: sqlite3.Connection) -> dict:
     # two transactions above and here is finished by the next run, which finds nothing left to relabel. Idempotent.
     written = fts_index.index_labelled(conn)
     return {"documents": len(docs), "documents_changed": len(touched), "chunks_changed": changed,
-            "body_rows_left_as_they_are_older_chunking": differs, "labelled_keyword_rows_written": written}
+            "body_rows_left_as_they_are_older_chunking": differs, "labelled_keyword_rows_written": written,
+            "dense_index": DENSE_NOTE if touched else "unchanged: no document changed"}
+
+
+#: Said with every apply that changed something (see the module docstring).
+DENSE_NOTE = ("each changed document has a new vector-generation token, so the dense index rebuilds once on the first searches "
+              "after the restart; nothing is re-embedded")
+
+
+def server_running() -> str | None:
+    """Why the app's server looks up - something listening on 127.0.0.1:8000, or a `run.py` process - or None. A check that cannot
+    run counts as up (the safe side). Reads the process table only; opens no socket."""
+    checks = ((["lsof", "-nP", "-iTCP@127.0.0.1:8000", "-sTCP:LISTEN", "-t"], "something is listening on port 8000"),
+              (["pgrep", "-f", "run.py"], "a run.py process is running"))
+    for command, why in checks:
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            return f"it could not be checked whether the server is running ({command[0]} did not run)"
+        if done.stdout.strip():
+            return why
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -99,6 +130,11 @@ def main(argv: list[str] | None = None) -> int:
 
     settings.db_path = path
     if live_guard.is_live_shaped(path):
+        up = server_running()
+        if up:
+            print(f"Not applied: the app's server is running ({up}). Stop the server, then run this again with --apply. "
+                  "Nothing was changed.", file=sys.stderr)
+            return 2
         clearance = live_guard.prepare_live_write(path, reason="label_searchable_passages: owner C.3")
         print(f"rollback point: {clearance.backup_path}", file=sys.stderr)
     from app import db

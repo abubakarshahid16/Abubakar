@@ -47,6 +47,19 @@ describe("the document's words in the reader panels", () => {
     }
   });
 
+  it("'What was read': a passage search finds but that is not the main text shows its label in a kit Tag (owner C.3)", async () => {
+    const { api } = await import("../api/client");
+    vi.mocked(api.chunks).mockResolvedValueOnce({ ok: true, data: { total_matching: 2, chunks: [
+      { ...chunk("chunk-c", "prose", "7.3 Invented gasket ........ 12"), search_label: "contents page", quality_flags: null },
+      chunk("chunk-d", "prose", "The pump shall be tested."),
+    ] } } as never);
+    render(<ChunkInspector doc={doc} onClose={() => undefined} />);
+    const tags = await screen.findAllByTestId("chunk-search-label");
+    expect(tags.map((t) => t.textContent)).toEqual(["contents page"]);   // only the labelled one
+    expect(tags[0].className).toBe("kit-tag");
+    expect(tags[0].closest("p")!.textContent).toBe("Found by search as: contents page, not the main text");
+  });
+
   it("'Left out': the dropped words in the reading face, the rule a kit Tag under Technical detail, no mono", async () => {
     const { container } = render(<ExcludedViewer doc={doc} onClose={() => undefined} />);
     const sample = (await screen.findByText("Contents 1 Scope 2 Duties")).closest("pre")!;
