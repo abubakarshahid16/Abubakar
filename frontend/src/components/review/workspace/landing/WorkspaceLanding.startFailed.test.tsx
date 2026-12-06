@@ -21,6 +21,12 @@ vi.mock("../../../../api/reviewPlan", () => ({
   reviewPlan: { plan: (...a: unknown[]) => planFor(...a), start: (...a: unknown[]) => startReviewRun(...a) },
 }));
 vi.mock("../reviewWatch", () => ({ watchRun: vi.fn() }));
+vi.mock("../../../../api/paperPicker", () => {
+  const items = [["d1", "Invented paper one.pdf"], ["d2", "Invented paper two.pdf"]].map(([id, name]) => ({ id, name, number: null, title: null, role: null }));
+  const empty = (name: string) => ({ name, count: 0, items: [] });
+  return { paperPicker: { load: async () => ({ ok: true, data: { total: 2, boundary: "2 documents you may open",
+    groups: [empty("Submittals"), empty("Contracts and Specifications"), empty("Drawings"), empty("Correspondence"), { name: "Other", count: 2, items }] } }) } };
+});
 vi.mock("../NewReviewDropZone", () => ({ NewReviewDropZone: () => <p data-testid="drop-zone" /> }));
 
 import { LoginView } from "../../../../views/LoginView";
@@ -44,7 +50,8 @@ const rowOf = (name: string) => screen.getAllByTestId("landing-row").find((r) =>
 
 async function pressStartOn(name: string) {
   const card = screen.getByTestId("new-review-card");
-  await userEvent.selectOptions(within(card).getByLabelText("Choose a paper"), DOCS.find((d) => d.filename === name)!.id);
+  await within(card).findByRole("button", { name: "Other (2)" }); // the first group that holds papers is open
+  await userEvent.click(within(card).getByRole("button", { name: new RegExp(name.replace(".", "\\.")) }));
   await userEvent.click(within(card).getByRole("button", { name: "Start review" }));
   await userEvent.click(await within(card).findByRole("button", { name: "Start review" }));
   return card;

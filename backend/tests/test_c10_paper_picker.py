@@ -1,0 +1,131 @@
+"""C.10 (owner, 6 Dec 2026): the review page's paper picker lists every paper the caller may read, in five groups, with no cap."""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import access, db, paper_picker
+from app.config import settings
+from app.db import connect
+from app.main import app
+
+NOW = "2026-09-05T00:00:00Z"
+
+
+@pytest.fixture(autouse=True)
+def temp_storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "db_path", tmp_path / "c10.sqlite")
+    db.reset_connection(); db.init_db()
+    yield
+    access.set_user_resolver(None)
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_DISABLED)
+    db.reset_connection()
+
+
+def _doc(doc_id, *, role=None, kind=None, doc_type=None, number=None, at=NOW):
+    conn = connect()
+    with conn:
+        conn.execute("""INSERT INTO documents
+            (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at)
+            VALUES (?,?,?,1,?,'ready',1,?)""", (doc_id, f"{doc_id}.pdf", f"sha-{doc_id}", f"{doc_id}.pdf", at))
+        if role or doc_type or number:
+            conn.execute("""INSERT INTO document_classification
+                (document_id,suggested_by,doc_type,document_role,document_number) VALUES (?,?,?,?,?)""",
+                (doc_id, "pattern", doc_type, role, number))
+        if kind:
+            conn.execute("INSERT INTO document_kinds (document_id,kind,state,routed_at) VALUES (?,?,?,?)",
+                         (doc_id, kind, "suggested", NOW))
+
+
+def _grant(user_id, document_ids):
+    conn = connect()
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO users (id,email,display_name,password_hash,created_at) VALUES (?,?,?,?,?)",
+                     (user_id, f"{user_id}@x", user_id, "h", NOW))
+        rid = f"role_{user_id}"
+        conn.execute("INSERT OR IGNORE INTO roles (id,name,description,created_at) VALUES (?,?,?,?)", (rid, rid, rid, NOW))
+        conn.execute("INSERT OR IGNORE INTO user_roles (user_id,role_id,granted_at) VALUES (?,?,?)", (user_id, rid, NOW))
+        for d in document_ids:
+            conn.execute("INSERT OR IGNORE INTO document_role_access (document_id,role_id,permission,granted_at)"
+                         " VALUES (?,?,'read',?)", (d, rid, NOW))
+
+
+def _names(body):
+    return {g["name"]: [i["id"] for i in g["items"]] for g in body["groups"]}
+
+
+def test_every_paper_is_in_exactly_one_of_the_five_groups():
+    _doc("s", role="CONTRACTOR_SUBMITTAL")
+    _doc("c", role="CONTRACT_DOCUMENT")
+    _doc("sp", kind="specification")
+    _doc("dw", kind="drawing")
+    _doc("dt", doc_type="Piping Drawing")
+    _doc("lt", kind="letter")
+    _doc("tm", doc_type="Meeting Minutes")
+    _doc("ot", kind="datasheet")
+    _doc("none")
+    body = TestClient(app).get("/api/reviews/paper-picker").json()
+    assert [g["name"] for g in body["groups"]] == list(paper_picker.GROUPS)
+    got = _names(body)
+    assert got["Submittals"] == ["s"]
+    assert sorted(got["Contracts and Specifications"]) == ["c", "sp"]
+    assert sorted(got["Drawings"]) == ["dt", "dw"]
+    assert sorted(got["Correspondence"]) == ["lt", "tm"]
+    assert sorted(got["Other"]) == ["none", "ot"]
+    # every count equals its list, and the total equals every paper held
+    assert all(g["count"] == len(g["items"]) for g in body["groups"])
+    assert body["total"] == 9 == sum(g["count"] for g in body["groups"])
+    assert "9 documents you may open" in body["boundary"]
+
+
+def test_a_drawing_or_a_letter_inside_a_contract_package_is_still_a_drawing_or_a_letter():
+    _doc("cd", role="CONTRACT_DOCUMENT", kind="drawing")
+    _doc("cl", role="CONTRACT_DOCUMENT", kind="letter")
+    _doc("sd", role="CONTRACTOR_SUBMITTAL", kind="drawing")  # a contractor submittal stays a Submittal
+    got = _names(TestClient(app).get("/api/reviews/paper-picker").json())
+    assert got["Drawings"] == ["cd"] and got["Correspondence"] == ["cl"] and got["Submittals"] == ["sd"]
+
+
+def test_there_is_no_cap():
+    for i in range(1200):
+        _doc(f"d{i:04d}", role="CONTRACTOR_SUBMITTAL")
+    body = TestClient(app).get("/api/reviews/paper-picker").json()
+    assert body["total"] == 1200
+    assert body["groups"][0]["count"] == len(body["groups"][0]["items"]) == 1200
+
+
+def test_a_rule_book_and_the_template_are_not_papers():
+    _doc("book", role="COMPANY_STANDARD")
+    _doc("tpl", role="CRS_TEMPLATE")
+    _doc("paper", role="CONTRACTOR_SUBMITTAL")
+    body = TestClient(app).get("/api/reviews/paper-picker").json()
+    assert _names(body)["Submittals"] == ["paper"]
+    assert body["total"] == 1
+    assert "not counting rule books" in body["boundary"]
+
+
+def test_a_caller_sees_only_the_papers_they_may_read(monkeypatch):
+    _doc("mine", role="CONTRACTOR_SUBMITTAL", number="XX-100")
+    _doc("hidden", role="CONTRACTOR_SUBMITTAL", number="SECRET-9")
+    _grant("u1", ["mine"])
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
+    access.set_user_resolver(lambda req: "u1")
+    response = TestClient(app).get("/api/reviews/paper-picker")
+    body = response.json()
+    assert _names(body)["Submittals"] == ["mine"]  # positive first
+    assert body["total"] == 1
+    assert "hidden" not in response.text and "SECRET-9" not in response.text
+
+
+def test_newest_first_inside_a_group_and_the_number_travels():
+    _doc("old", role="CONTRACTOR_SUBMITTAL", at="2026-01-01T00:00:00Z")
+    _doc("new", role="CONTRACTOR_SUBMITTAL", number="PO-7", at="2026-06-01T00:00:00Z")
+    body = TestClient(app).get("/api/reviews/paper-picker").json()
+    items = body["groups"][0]["items"]
+    assert [i["id"] for i in items] == ["new", "old"]
+    assert items[0]["number"] == "PO-7" and items[1]["number"] is None
+
+
+def test_an_unknown_parameter_is_refused():
+    assert TestClient(app).get("/api/reviews/paper-picker?limit=5").status_code == 422

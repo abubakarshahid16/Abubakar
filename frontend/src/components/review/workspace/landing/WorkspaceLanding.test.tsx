@@ -37,6 +37,14 @@ vi.mock("../../../../api/reviewPlan", () => ({
   reviewPlan: { plan: (...a: unknown[]) => planFor(...a), start: (...a: unknown[]) => startReviewRun(...a) },
 }));
 vi.mock("../reviewWatch", () => ({ watchRun: (...a: unknown[]) => watchRun(...a) }));
+/** The picker's own list: the same four invented papers, in the Submittals group. */
+vi.mock("../../../../api/paperPicker", () => {
+  const names: [string, string][] = [["doc-1", "Pump datasheet rev B.pdf"], ["doc-2", "Valve list.pdf"], ["doc-3", "Motor sheet.pdf"], ["doc-4", "Heat exchanger sheet.pdf"]];
+  const items = names.map(([id, name]) => ({ id, name, number: null, title: null, role: "CONTRACTOR_SUBMITTAL" }));
+  const empty = (name: string) => ({ name, count: 0, items: [] });
+  return { paperPicker: { load: async () => ({ ok: true, data: { total: 4, boundary: "4 documents you may open",
+    groups: [{ name: "Submittals", count: 4, items }, empty("Contracts and Specifications"), empty("Drawings"), empty("Correspondence"), empty("Other")] } }) } };
+});
 vi.mock("../NewReviewDropZone", () => ({
   NewReviewDropZone: ({ isAdmin }: { isAdmin?: boolean }) => <p data-testid="drop-zone">{`admin: ${String(isAdmin)}`}</p>,
 }));
@@ -102,23 +110,23 @@ function renderLanding(over: Partial<Parameters<typeof WorkspaceLanding>[0]> = {
 const rowOf = (name: string) => screen.getAllByTestId("landing-row").find((r) => r.textContent?.includes(name))!;
 
 describe("WorkspaceLanding: the New review card (L1)", () => {
-  it("holds the searchable list of every contractor submittal and the drop zone", async () => {
+  it("holds the searchable, grouped list of every paper and the drop zone", async () => {
     renderLanding();
     const card = screen.getByTestId("new-review-card");
     expect(within(card).getByTestId("drop-zone")).toHaveTextContent("admin: true");
-    const select = within(card).getByLabelText("Choose a paper");
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "Choose one of 4", "Heat exchanger sheet.pdf", "Motor sheet.pdf", "Pump datasheet rev B.pdf", "Valve list.pdf",
+    const group = await within(card).findByTestId("picker-group-Submittals");
+    expect(within(group).getAllByRole("button").slice(1).map((b) => b.textContent)).toEqual([
+      "Pump datasheet rev B.pdf", "Valve list.pdf", "Motor sheet.pdf", "Heat exchanger sheet.pdf",
     ]);
-    await userEvent.type(within(card).getByLabelText("Find a document by file name"), "valve");
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose one of 1", "Valve list.pdf"]);
+    await userEvent.type(within(card).getByLabelText("Find a document"), "valve");
+    expect(within(group).getAllByRole("button").slice(1).map((b) => b.textContent)).toEqual(["Valve list.pdf"]);
     expect(within(card).getByRole("button", { name: "Start review" })).toBeDisabled();
   });
 
   it("L1: Start review ALWAYS starts a fresh review (even of a reviewed document), watches it and opens it", async () => {
     const { onOpenRun } = renderLanding();
     const card = screen.getByTestId("new-review-card");
-    await userEvent.selectOptions(within(card).getByLabelText("Choose a paper"), "doc-1");
+    await userEvent.click(await within(card).findByRole("button", { name: /Pump datasheet rev B/ }));
     await userEvent.click(within(card).getByRole("button", { name: "Start review" }));
     // THE ONE START: the pre-start step opens first (engine, what will leave this Mac, the list); nothing has started yet
     expect(await within(card).findByTestId("start-review-step")).toBeInTheDocument();
@@ -134,7 +142,7 @@ describe("WorkspaceLanding: the New review card (L1)", () => {
     readiness.mockResolvedValue({ ok: true, data: { nothing_changed: true } });
     renderLanding();
     const card = screen.getByTestId("new-review-card");
-    await userEvent.selectOptions(within(card).getByLabelText("Choose a paper"), "doc-1");
+    await userEvent.click(await within(card).findByRole("button", { name: /Pump datasheet rev B/ }));
     await userEvent.click(within(card).getByRole("button", { name: "Start review" }));
     expect(await within(card).findByText(/Nothing has changed since the latest review/)).toBeInTheDocument();
     await userEvent.click(within(card).getByRole("button", { name: "Cancel" }));

@@ -5,7 +5,6 @@
  * the sign-off's working copy is the paper's one CRS (team copy). On: everything as before. Made-up data only.
  */
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CrsSheetPage, OLD_CRS_FILE_OFF_LINE } from "./panels/BehindTheScenes";
@@ -67,12 +66,11 @@ describe("the older per-review CRS files, switched off", () => {
     expect(screen.queryByRole("button", { name: /Export CRS - internal review copy/ })).toBeNull();
   });
 
-  it("the CRS & Reports list does not offer the per-review file, and says where the file is", async () => {
+  it("the CRS & Reports register does not offer the older per-review file, and says where the file is", async () => {
     render(<ReviewCrsList />);
-    await userEvent.click(screen.getByRole("button", { name: /Show the review runs' CRSs/ }));
-    expect(await screen.findByTestId("crs-runs-off")).toHaveTextContent(RUN_CRS_OFF_LINE);
-    expect(reviewRunsPage).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /Download CRS/ })).toBeNull();
+    expect(await screen.findByText(RUN_CRS_OFF_LINE)).toBeInTheDocument();
+    expect(await screen.findByText("a.pdf")).toBeInTheDocument(); // the register still lists the review
+    expect(screen.queryByRole("button", { name: /Team copy/ })).toBeNull();
   });
 
   it("the working copy is the paper's one CRS, team copy, never the older file", async () => {
@@ -103,9 +101,8 @@ describe("the older per-review CRS files, switched on", () => {
 
   it("the CRS & Reports list offers the per-review file", async () => {
     render(<ReviewCrsList />);
-    await userEvent.click(screen.getByRole("button", { name: /Show the review runs' CRSs/ }));
-    expect(await screen.findByRole("button", { name: /Download CRS \(internal review copy\)/ })).toBeInTheDocument();
-    expect(screen.queryByTestId("crs-runs-off")).toBeNull();
+    expect(await screen.findByRole("button", { name: /Team copy of a\.pdf/ })).toBeInTheDocument();
+    expect(screen.queryByText(RUN_CRS_OFF_LINE)).toBeNull();
   });
 
   it("the working copy is the older file, as before", async () => {

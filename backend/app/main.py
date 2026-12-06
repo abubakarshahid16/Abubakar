@@ -325,6 +325,7 @@ from .api import document_reading as api_document_reading  # noqa: E402
 from .api import documents as api_documents  # noqa: E402
 from .api import review_points as api_review_points  # noqa: E402
 from .api import review_start as api_review_start  # noqa: E402
+from .api import paper_picker as api_paper_picker  # noqa: E402
 from .api import review_templates as api_review_templates  # noqa: E402
 from .api import run_standards as api_run_standards  # noqa: E402
 from .api import run_summary as api_run_summary  # noqa: E402
@@ -338,6 +339,7 @@ for _r in (api_documents, api_document_classification, api_document_files, api_d
 app.include_router(auth_session_mod.router)
 app.include_router(api_run_summary.router)
 app.include_router(api_review_start.router)
+app.include_router(api_paper_picker.router)
 app.include_router(api_review_points.router)
 app.include_router(api_review_templates.router)
 app.include_router(api_standards.router)

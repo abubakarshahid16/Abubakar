@@ -4,7 +4,7 @@
  * mounts this.)
  *
  *   +- New review ------------------------------------------------------+
- *   | Choose a paper [find...] [select v] [Start review]          (L1)  |
+ *   | Choose a paper [find...] [grouped list] [Start review]      (L1)  |
  *   | or drop a contractor's file here                       (drop zone) |
  *   +--------------------------------------------------------------------+
  *   [Review all not reviewed (N of the contractor documents listed here)]
@@ -225,7 +225,7 @@ export function WorkspaceLanding({
                 The list of papers could not be loaded, so there is nothing to choose from. You can still drop a file.
               </p>
             )}
-            <StartReviewBar documents={documents} submittalsTotal={submittalsTotal} runs={runs} onStarted={onOpenRun} />
+            <StartReviewBar runs={runs} onStarted={onOpenRun} />
             <p className="text-xs font-semibold uppercase tracking-wide text-slateish-400">or</p>
             <NewReviewDropZone onStarted={onOpenRun} isAdmin={isAdmin} heading={null} />
           </>
