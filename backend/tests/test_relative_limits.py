@@ -761,3 +761,118 @@ def test_a_label_after_a_row_number_a_value_or_a_note_is_still_read():
         TIMES_RULE, _judge("3   Hydrotest pressure   16 barg", "16", "barg", ">="), page
     )
     assert _shown(d) == ST.PASS_BY_CODE  # 1.3 x 12 = 15.6 barg
+
+
+# ------------------------------------------------------------------ the reviewer's must-fix on #2176: a label wrapped onto a line of its own
+
+OVER_OP_RULE = "The set pressure shall be at least 10 % above the operating pressure."
+
+
+@pytest.mark.parametrize(
+    "rule, rows, quote, value, reference",
+    [
+        # "Maximum" / "Operating pressure" is the maximum operating pressure, not the operating pressure (10.5 < 11 would Fail)
+        (OVER_OP_RULE, ("Maximum", "Operating pressure   10 barg", "Set pressure   10.5 barg"),
+         "Set pressure   10.5 barg", "10.5", "operating pressure"),
+        # "Minimum" / "Design pressure" is the minimum design pressure (6 < 6.5 would Fail)
+        (TIMES_RULE, ("Minimum", "Design pressure   5 barg", "Hydrotest pressure   6 barg"),
+         "Hydrotest pressure   6 barg", "6", "design pressure"),
+        # a three-line wrap
+        (TIMES_RULE, ("Minimum", "Allowable", "Design pressure   5 barg", "Hydrotest pressure   6 barg"),
+         "Hydrotest pressure   6 barg", "6", "design pressure"),
+        # a heading line with a trailing colon
+        (TIMES_RULE, ("Upset case:", "Design pressure   5 barg", "Hydrotest pressure   6 barg"),
+         "Hydrotest pressure   6 barg", "6", "design pressure"),
+        # the start of the label on a numbered line, its end on an unnumbered one
+        (OVER_OP_RULE, ("3   Maximum", "Operating pressure   10 barg", "4   Set pressure   10.5 barg"),
+         "4   Set pressure   10.5 barg", "10.5", "operating pressure"),
+        # a word line holding a figure with no unit ("Stage 2" / "Operating pressure")
+        (OVER_OP_RULE, ("Stage 2", "Operating pressure   10 barg", "Set pressure   10.5 barg"),
+         "Set pressure   10.5 barg", "10.5", "operating pressure"),
+        # the label in a second column of an unnumbered row
+        (OVER_OP_RULE, ("Maximum", "Set pressure   10.5 barg   Operating pressure   10 barg"),
+         "Set pressure   10.5 barg", "10.5", "operating pressure"),
+    ],
+)  # fmt: skip
+def test_a_label_under_a_line_of_words_only_is_never_decided_by_code(
+    rule, rows, quote, value, reference
+):
+    page = _page(*rows)
+    assert RLIM.on_page(page, 1, reference)[0] == []
+    for limit_quote in (
+        None,
+        next(
+            r
+            for r in rows
+            if r.split("   ")[-1].endswith("barg") and reference in r.casefold()
+        ),
+    ):
+        more = {"limit_quote": limit_quote, "limit_page": 1} if limit_quote else {}
+        d = _decide(rule, _judge(quote, value, "barg", ">=", **more), page)
+        assert not _verdict(d)
+        assert d["code_compare"] is None or d["code_compare"]["result"] not in (
+            "pass",
+            "fail",
+        )
+    assert (
+        RLIM.code_read(
+            _item(rule), None, quote, [], Paper(paper_id="doc_r", pages=page), False, 1
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "rows, shown",
+    [
+        (("Maximum", "4   Operating pressure   10 barg", "5   Set pressure   11.5 barg"), ST.PASS_BY_CODE),  # its own row number
+        (("Relief valve data", "Set pressure   10.5 barg   Operating pressure   10 barg"), None),  # (the case above: not read)
+        (("Set pressure   11.5 barg", "Operating pressure   10 barg"), ST.PASS_BY_CODE),  # under a row holding a value
+        (("Design   Operating", "Operating pressure   10 barg", "Set pressure   10.5 barg"), ST.FAIL_BY_CODE),  # two cells
+    ],
+)  # fmt: skip
+def test_a_label_under_a_value_row_or_with_its_own_row_number_is_still_read(
+    rows, shown
+):
+    quote = next(r for r in rows if "Set pressure" in r)
+    if "   Operating" in quote:
+        quote = quote.split("   Operating")[0]
+    value = quote.split()[-2]
+    d = _decide(OVER_OP_RULE, _judge(quote, value, "barg", ">="), _page(*rows))
+    assert (_shown(d) if shown else _verdict(d)) == (shown or False)
+
+
+# ------------------------------------------------------------------ the judge's limit quote: the page's one row that holds the whole quote
+
+
+def test_a_limit_quote_held_by_two_page_rows_is_not_read_from_either():
+    # (N3) two rows hold the quote's figure with different labels: code does not pick one
+    page = _page(
+        "Minimum design pressure   5 barg",
+        "Normal design pressure   5 barg",
+        "Hydrotest pressure   7 barg",
+    )
+    nums = {"limit_quote": "design pressure   5 barg", "limit_page": 1}
+    assert RLIM.from_limit_quote(nums, page, "design pressure") is None
+    rule = "The hydrotest pressure shall be at least 1.3 times the maximum design pressure."
+    d = _decide(
+        rule, _judge("Hydrotest pressure   7 barg", "7", "barg", ">=", **nums), page
+    )
+    assert d["code_compare"] is None and _reason(d, rule) == "relative_no_reference"
+
+
+def test_a_limit_quote_is_read_only_from_a_row_whose_own_line_holds_the_whole_quote():
+    # (N7) the quote starts on the line above ("... Maximum" / "Design pressure 5 barg"): that row is not the quote's row
+    page = _page(
+        "Set pressure   10 barg   Maximum",
+        "Design pressure   5 barg",
+        "Hydrotest pressure   7 barg",
+    )
+    nums = {"limit_quote": "Maximum Design pressure 5 barg", "limit_page": 1}
+    assert V.find_page(nums["limit_quote"], page, 1) == 1  # the quote is on the page
+    assert RLIM.from_limit_quote(nums, page, "maximum design pressure") is None
+    rule = "The hydrotest pressure shall be at least 1.3 times the maximum design pressure."
+    d = _decide(
+        rule, _judge("Hydrotest pressure   7 barg", "7", "barg", ">=", **nums), page
+    )
+    assert d["code_compare"] is None and _reason(d, rule) == "relative_no_reference"

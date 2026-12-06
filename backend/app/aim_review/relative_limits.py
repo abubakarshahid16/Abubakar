@@ -327,12 +327,16 @@ def _rows(text: str) -> list[tuple[str, str, str]]:
     own cell ("Set pressure 615 psig") or the cell before it, past a cell holding only a unit ("Set pressure | barg | 12"); a value
     with no unit of its own takes the unit its label or unit cell prints ("Set pressure (barg) 12"). A value cell followed by another
     figure (a second value of the row, "20 barg   25 barg") gives the value text "" (unreadable): a row number of the sheet's other
-    half (a bare number followed by a label) is not a second value."""
+    half (a bare number followed by a label) is not a second value. A label with no row number of its own under a line holding only
+    words (`_words_only`) may be the end of a name wrapped from that line ("Maximum" / "Operating pressure 10 barg"): unreadable."""
     from app import claims
 
-    out = []
+    out, above = [], ""
     for line in str(text or "").splitlines():
         cells = [c.strip() for c in _CELLS.split(line.strip()) if c.strip()]
+        if not cells:
+            continue
+        wrapped, above = _words_only(above), line
         for i, cell in enumerate(cells):
             m = re.search(r"[-+]?\d", cell)
             if m is None:
@@ -367,8 +371,31 @@ def _rows(text: str) -> list[tuple[str, str, str]]:
                 value = ""  # two values in one row: never chosen
             if _part_of_label(cells[k - 1] if k else "", head):
                 value = ""  # the label may go on in the cell or line before it: never read as the whole name
+            numbered = bool(_ROW_NUMBER.match(head)) or bool(
+                k and re.fullmatch(r"\d{1,3}[.)]?", cells[k - 1])
+            )
+            if wrapped and not numbered:
+                value = ""  # the line above may hold the start of this label: never read as the whole name
             out.append((head, value, line))
     return out
+
+
+def _words_only(line: str) -> bool:
+    """Does a page line hold only words: one cell (past a row number) with a letter and no figure with a unit ("Maximum",
+    "Vessel A", "Upset case:", "3   Maximum")? Such a line may be the start of a label wrapped onto the next line, whatever the
+    case of that line's first letter."""
+    from app import claims
+
+    cells = [c.strip() for c in _CELLS.split(str(line or "").strip()) if c.strip()]
+    if cells and re.fullmatch(r"\d{1,3}[.)]?", cells[0]):
+        cells = cells[1:]
+    if len(cells) != 1:
+        return False
+    cell = _ROW_NUMBER.sub("", cells[0])
+    return bool(re.search(r"[A-Za-z]", cell)) and not any(
+        m.raw_unit and claims.is_unit(m.raw_unit)
+        for m in claims.extract_measurements(cell)
+    )
 
 
 def _part_of_label(before: str, head: str) -> bool:
