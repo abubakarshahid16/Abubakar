@@ -233,11 +233,13 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
 
 /** The summary tiles, one per class. A class with no count in the answer (a review signed before the six classes) is left out (null
  *  renders as nothing), never 0. `boundary`: what was counted, said under the tiles (every count states its boundary). */
-export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES, boundary }: {
+export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES, boundary, issued = false }: {
   counts: Partial<Record<Severity, number>> | undefined; active: Severity | null; onPick: (s: Severity | null) => void;
   /** The kinds drawn: the Comments tab leaves "Please confirm" out, because the points to confirm have their own tab. */
   kinds?: Severity[];
   boundary?: string;
+  /** The review takes the one definition of issued (CRS output audit A9): a please-confirm question is issued, never "not sent". */
+  issued?: boolean;
 }) {
   if (!counts) return null;
   return (
@@ -248,7 +250,7 @@ export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES, boun
         <button key={s} type="button" aria-pressed={active === s} onClick={() => onPick(active === s ? null : s)}
           className={`rounded-[var(--radius-md)] border px-3 py-2 text-left ${active === s ? "border-signal-400" : "border-ink-600"} bg-ink-800`}>
           <b className="block text-xl text-slateish-100">{counts[s]}</b>
-          <span className="text-xs text-slateish-300">{s}{s === "Please confirm" ? " (not sent)" : ""}</span>
+          <span className="text-xs text-slateish-300">{s}{s === "Please confirm" && !issued ? " (not sent)" : ""}</span>
         </button>
       ))}
     </Tiles>
@@ -292,7 +294,9 @@ export function CommentCards({ review, mark, onViewPage, renderPlain, onDecided,
     return (
       <div className="space-y-3" data-testid="general-confirmations">
         <p className="text-sm text-slateish-200">
-          Points to confirm, not sent ({confirmations.length}): the value is stated and nothing is suspected; the vendor is only asked to confirm it.
+          {review.counts.issued
+            ? `To confirm (${confirmations.length}): the value is stated and nothing is suspected; the vendor is asked to confirm it in a please-confirm row. ${review.counts.issued.sentence}`
+            : `Points to confirm, not sent (${confirmations.length}): the value is stated and nothing is suspected; the vendor is only asked to confirm it.`}
         </p>
         {confirmations.length === 0 && <p className="text-sm text-slateish-300">This review has no points to confirm.</p>}
         <ul className="space-y-3">
@@ -305,7 +309,7 @@ export function CommentCards({ review, mark, onViewPage, renderPlain, onDecided,
   }
   return (
     <div className="space-y-3">
-      {anyCard && <SeverityTiles counts={review.counts.by_severity} active={severity} onPick={setSeverity} kinds={SEVERITIES.filter((s) => s !== "Please confirm")} boundary={review.counts.boundary} />}
+      {anyCard && <SeverityTiles counts={review.counts.by_severity} active={severity} onPick={setSeverity} kinds={SEVERITIES.filter((s) => s !== "Please confirm")} boundary={review.counts.boundary} issued={!!review.counts.issued} />}
       {anyCard && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span data-testid="card-filter-count" className="text-slateish-300">{shown.length === review.comments.length && severity == null && page == null ? `All ${shown.length}` : `${shown.length} of ${review.comments.length}`}</span>

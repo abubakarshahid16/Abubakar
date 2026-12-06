@@ -254,7 +254,11 @@ def status(conn, run: dict, view: dict, may_sign: bool = False) -> dict:
             "code": row["review_code"],
             "statement": row["statement"],
             "counts": counts,
-            "copy_statement": aim_review_contractor.statement(counts),
+            # a sign-off under the one definition of issued keeps its rows in its counts and says them (CRS output audit A9); an
+            # older one keeps its sentence
+            "copy_statement": aim_review_contractor.issued_statement(counts)
+            if aim_review_contractor.issued_on(counts) and "rows" in counts
+            else aim_review_contractor.statement(counts),
             "rough_draft": ROUGH_DRAFT_SIGNED if counts.get("rough_draft") else None,
         }
     return out

@@ -4,8 +4,10 @@ Three counts of ONE general run are compared, and the file is refused when they 
   page       the points the page serves (`aim_review_view.build`),
   database   the lines stored for the run (a separate `COUNT(*)` on `aim_lines`),
   file rows  the rows on the sheet "All points" of the workbook AS BUILT, read back from the bytes (never the builder's own number);
-and the comments the page serves = the rows on the sheet "Comments", the confirmations not sent = the rows on the sheet
-"Confirmations (not sent)" (`aim_review_view.comments_and_confirmations`), and every sent line is in exactly one comment or
+and the comments the page serves = the rows on the sheet "Comments", the confirmations = the rows on the sheet "To confirm" (a
+review signed before the one definition of issued: "Confirmations (not sent)"; `aim_review_view.comments_and_confirmations`), and
+the first sheet's one sentence of what goes to the contractor is read back against `aim_review_contractor.counts_of` (M + K = N,
+rows = comments + please-confirm questions), and every sent line is in exactly one comment or
 confirmation (its "Lines" cell, read back): comment lines + confirmation lines = sent lines.
 Also read back: every sheet carries the mark, the first sheet states "N points reviewed, N in this file", a cell cut on "Comments" is
 cut only with `crs_completeness.CUT_MARK` and is whole on "All points", and "All points" holds every text whole.
@@ -194,7 +196,7 @@ def _row_problems(
     view: dict, wb, comments_rows: list[list], points_rows: list[list]
 ) -> list[str]:
     mark = aim_review_gate.AI_MARK
-    problems = [f"the sheet {s} does not carry the mark" for s in aim_review_sheet.SHEETS
+    problems = [f"the sheet {s} does not carry the mark" for s in aim_review_sheet.sheets(view)
                 if s not in wb.sheetnames or wb[s].cell(row=1, column=1).value != mark]  # fmt: skip
     status_at = aim_review_sheet.comment_headers(view).index("Status")
     point_status_at = aim_review_sheet.POINT_HEADERS.index("Status")
@@ -209,10 +211,9 @@ def _row_problems(
         else None
     )
     statement = team_statement(view["counts"]["points"], view["counts"]["comments"])
-    counts = view["counts"]
-    sent = aim_review_sheet.sent_statement(
-        counts["points"], counts["comments"], counts.get("confirmations") or 0
-    )
+    # what goes to the contractor: the one sentence of every file and the page (`aim_review_contractor.issued_statement`), or a
+    # review signed before it: the older `sent_statement`
+    sent = aim_review_sheet.issued_line(view)
     cells = (
         [_text(c) for r in first.iter_rows(values_only=True) for c in r]
         if first is not None
@@ -220,6 +221,8 @@ def _row_problems(
     )
     if not any(statement in c for c in cells) or not any(sent in c for c in cells):
         problems.append("the first sheet does not state the counts")
+    elif aim_review_sheet.issued_on(view):
+        problems += _issued_check(view, cells)
     problems += _first_sheet_lines(view, cells)
     by_n = {p["n"]: p for p in view["points"]}
     for r in (
@@ -236,6 +239,31 @@ def _row_problems(
                 f"the text of point {r[0]} is cut on the sheet {aim_review_sheet.ALL_POINTS}"
             )
     return problems
+
+
+def _issued_check(view: dict, cells: list[str]) -> list[str]:
+    """The one sentence of what goes to the contractor, READ BACK from the first sheet (`aim_review_contractor.parse_issued`): M + K =
+    N, the reasons add up to K, N is the page's points, and the rows are the comments plus the please-confirm questions the client
+    sheet and the contractor copy carry (`aim_review_contractor.counts_of`)."""
+    from . import aim_review_contractor as C
+
+    got = next((x for c in cells if (x := C.parse_issued(c)) is not None), None)
+    want = C.counts_of(view)
+    if got is None:
+        return ["the first sheet does not state what goes to the contractor"]
+    if not (
+        got["points"] == view["counts"]["points"] == want["points"]
+        and got["in_file"] + got["not_issued"] == got["points"]
+        and got["reasons_sum"] == got["not_issued"]
+        and (got["in_file"], got["rows"], got["comments"], got["confirmations"])
+        == (want["in_file"], want["rows"], want["comments"], want["confirmations"])
+        and got["rows"] == got["comments"] + got["confirmations"]
+    ):
+        return [
+            f"the first sheet says {got['rows']} rows and {got['in_file']} points for the contractor; the review has "
+            f"{want['rows']} rows covering {want['in_file']} points"
+        ]
+    return []
 
 
 def _first_sheet_lines(view: dict, cells: list[str]) -> list[str]:
@@ -258,7 +286,7 @@ def _sentence(rep: dict) -> str:
         f"This general review's file is not complete and was not given out: the page has {rep['page']} points, "
         f"the database holds {rep['database']} lines, the file has {rep['file_rows']} rows on the sheet {aim_review_sheet.ALL_POINTS} "
         f"and {rep['comment_rows']} on the sheet {aim_review_sheet.COMMENTS} (the page has {rep['comments']} comments) and "
-        f"{rep['confirmation_rows']} on the sheet {aim_review_sheet.CONFIRMATIONS} (the page has {rep['confirmations']})."
+        f"{rep['confirmation_rows']} on the sheet {rep.get('confirmation_sheet') or aim_review_sheet.CONFIRMATIONS} (the page has {rep['confirmations']})."
     ]
     # counted apart, never hidden: the stored lines of cited books not held
     if rep.get("cited_not_held"):
@@ -288,7 +316,7 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
     wb = load_workbook(BytesIO(data))
     points_rows = _table(wb, aim_review_sheet.ALL_POINTS)
     comments_rows = _table(wb, aim_review_sheet.COMMENTS)
-    confirmation_rows = _table(wb, aim_review_sheet.CONFIRMATIONS)
+    confirmation_rows = _table(wb, aim_review_sheet.confirm_sheet(view))
     # the learner's team-only sheet (absent with its switch off): its comments still cover their lines, once each
     before_rows = _table(wb, aim_review_sheet.REJECTED_BEFORE)
     db_lines, cited_problems = _cited_apart(_database_lines(conn, run["run_id"]), view)
@@ -319,6 +347,7 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
         "comment_rows": len(comments_rows),
         "confirmations": view["counts"].get("confirmations") or 0,
         "confirmation_rows": len(confirmation_rows),
+        "confirmation_sheet": aim_review_sheet.confirm_sheet(view),
         "missing": [_named(ln) for ln in db_lines if ln["n"] not in in_file],
         "rejected_before": len(view.get("rejected_before") or []),
         "rejected_before_rows": len(before_rows),

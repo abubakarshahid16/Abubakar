@@ -748,9 +748,9 @@ def build(conn, run: dict, scope=None) -> dict:
         "created_at": run.get("created_at"),
         "finished_at": run.get("finished_at"),
     }
-    view["signoff"] = aim_review_signoff.status(
-        conn, run, view, bool(getattr(scope, "is_admin", False))
-    )
+    from . import aim_review_contractor  # card rules; one count (A9)
+
+    view["signoff"] = aim_review_signoff.status(conn, run, aim_review_contractor.attach_issued(view, rules, conn), bool(getattr(scope, "is_admin", False)))  # fmt: skip
     return aim_round2_sheet.attach(conn, run, view, scope)  # CRS Round 2 only
 
 

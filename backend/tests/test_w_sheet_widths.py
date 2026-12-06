@@ -28,7 +28,10 @@ def workbook(temp_db):
 
 TABLES = [
     (S.COMMENTS, S.COMMENT_HEADERS),
-    (S.CONFIRMATIONS, S.COMMENT_HEADERS),
+    (
+        S.TO_CONFIRM,
+        S.COMMENT_HEADERS,
+    ),  # "Confirmations (not sent)" for a review signed before the one definition of issued
     (S.ALL_POINTS, S.POINT_HEADERS),
 ]
 
