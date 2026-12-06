@@ -18,7 +18,7 @@ import sqlite3
 from . import aim_review_merge as M
 from . import aim_review_one_finding as one_finding
 from .aim_review_card import RULE_BLANK_CARD, RULE_ONE_FIELD_PER_ROW, RULE_ONE_FINDING
-from .aim_review_decisions import SHOWN_MISSING
+from .aim_review_decisions import SHOWN_MISSING, marked
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ def _signed_groups(
             if (
                 shown is not None
                 and r["part"] == "comment"
-                and r["original"] == SHOWN_MISSING
+                and marked(r["original"], SHOWN_MISSING)
             ):
                 shown.add(frozenset(lines))
     return out

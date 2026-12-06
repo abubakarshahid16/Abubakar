@@ -40,6 +40,14 @@ DECIDED = "decided by an engineer while the editor was asked"
 LOCAL_WORDS = "a Local only review: the editor pass needs Claude"
 STOPPED_WORDS = "the review stopped before its end"
 OFF_WORDS = "switched off"
+COMPANY_WORDS = "a paper the COMPANY issued has no client sheet"
+NOT_SENT = (
+    "not offered: a document the send gate or the starter's access does not let go"
+)
+PAPER_REFUSED = "gate_closed"
+#: The longest the editor call may wait for the connected app (seconds): the run already shows done, so a slow app must not hold
+#: the review lane for the whole step limit of a review (`aim_mcp_host_timeout_seconds`).
+EDITOR_SECONDS = 300.0
 EDITED = "Edited by the review's editor pass"
 
 
@@ -60,22 +68,24 @@ def _key(c: dict) -> tuple[int, ...]:
 # ------------------------------------------------------------------ the stored record and what it may change
 
 
-def record_of(conn, run: dict, rules) -> dict | None:
-    """The run's applied record when the card rule applies to this review (a signed review: only one it recorded, and only a record
-    made before that sign-off); else None."""
-    from .aim_review_card import RULE_EDITOR_PASS
-
+def _applied(run: dict) -> dict | None:
+    """The run's stored record when the pass applied it, else None (whatever the card rule or the switch says)."""
     rec = run.get("editor")
     if rec is None and run.get("editor_json"):
         try:
             rec = json.loads(run["editor_json"])
         except (TypeError, ValueError):
             rec = None
-    if (
-        RULE_EDITOR_PASS not in (rules or ())
-        or not isinstance(rec, dict)
-        or rec.get("status") != APPLIED
-    ):
+    return rec if isinstance(rec, dict) and rec.get("status") == APPLIED else None
+
+
+def record_of(conn, run: dict, rules) -> dict | None:
+    """The run's applied record when the card rule applies to this review (a signed review: only one it recorded, and only a record
+    made before that sign-off); else None. (A row decided on the editor's words keeps them anyway: `reword`.)"""
+    from .aim_review_card import RULE_EDITOR_PASS
+
+    rec = _applied(run)
+    if RULE_EDITOR_PASS not in (rules or ()) or rec is None:
         return None
     from . import aim_review_signoff
 
@@ -89,18 +99,15 @@ def record_of(conn, run: dict, rules) -> dict | None:
     return rec
 
 
-def _decided(conn, run_id: str, at: str | None = None) -> dict[str, list[set[int]]]:
-    """{part: [the points of each group an engineer decided]} (with `at`: first decided at or before it). A decided group is never
-    regrouped; one decided before the pass is never reworded either (one decided after it was decided on the editor's words)."""
+def _decided(conn, run_id: str) -> dict[str, list[set[int]]]:
+    """{part: [the points of each group an engineer decided]}, whatever shape it was decided in. A decided group is never regrouped,
+    and reworded only when it was decided on the editor's words (`_on_editor_words`)."""
     from .aim_review_store import DECISIONS
 
     out: dict[str, list[set[int]]] = {}
     sql = f"SELECT part, comment_key FROM {DECISIONS} WHERE run_id = ? GROUP BY part, comment_key"
     try:
-        rows = conn.execute(
-            sql + (" HAVING MIN(decided_at) <= ?" if at is not None else ""),
-            (run_id, at) if at is not None else (run_id,),
-        ).fetchall()
+        rows = conn.execute(sql, (run_id,)).fetchall()
     except sqlite3.Error:  # no decision table yet: nothing was decided
         return out
     for r in rows:
@@ -108,6 +115,40 @@ def _decided(conn, run_id: str, at: str | None = None) -> dict[str, list[set[int
             int(n) for n in str(r["comment_key"]).split(",") if n.strip().isdigit()
         }
         out.setdefault(r["part"], []).append(lines)
+    return out
+
+
+def _on_editor_words(conn, run_id: str) -> dict[str, set[tuple[int, ...]]]:
+    """{part: {the points of each group whose latest decision (up to the sign-off, if signed) was made on the editor's words}}
+    (`aim_review_decisions.SHOWN_EDITED`): such a row keeps those words whatever the switch or the card rule says later."""
+    from . import aim_review_signoff
+    from .aim_review_decisions import SHOWN_EDITED, marked
+    from .aim_review_store import DECISIONS
+
+    try:
+        signed = (
+            aim_review_signoff.latest(conn, run_id)
+            if aim_review_signoff._has(conn)
+            else None
+        )
+        until = signed["signed_at"] if signed is not None else None
+        rows = conn.execute(
+            f"SELECT part, comment_key, original FROM {DECISIONS} WHERE run_id = ?"
+            + (" AND decided_at <= ?" if until is not None else "")
+            + " ORDER BY decided_at, rowid",
+            (run_id, until) if until is not None else (run_id,),
+        ).fetchall()
+    except sqlite3.Error:  # no decision table yet: nothing was decided
+        return {}
+    latest: dict[tuple[str, str], object] = {}
+    for r in rows:
+        latest[(r["part"], str(r["comment_key"]))] = r["original"]
+    out: dict[str, set[tuple[int, ...]]] = {}
+    for (part, key), original in latest.items():
+        if marked(original, SHOWN_EDITED):
+            out.setdefault(part, set()).add(
+                tuple(sorted(int(n) for n in key.split(",") if n.strip().isdigit()))
+            )
     return out
 
 
@@ -173,22 +214,34 @@ def reword(
     points: list[dict],
 ) -> None:
     """Each row's request from the record in place of the drafted one (`we_ask`; the draft kept as `we_ask_drafted`), after the
-    request's form is checked again (`crs_editor.form_refusal`: the internal-word guard of now). Never a row sharing a point with a
-    group decided before the pass, whatever its shape (one decided after the pass was decided on the editor's words, which it keeps);
-    a row resting on a rule book this viewer may not open keeps the drafted (masked) words."""
+    request's form is checked again (`crs_editor.form_refusal`: the internal-word guard of now). A row decided ON the editor's words
+    keeps them whatever the switch or the card rule says (`_on_editor_words`); any other row sharing a point with a decided group,
+    whatever its shape, keeps its drafted words; an undecided row gets them only while the card rule applies (`record_of`). A row
+    resting on a rule book this viewer may not open keeps the drafted (masked) words."""
     from .aim_review_decisions import key_of
     from .aim_review_view import HIDDEN_BOOK_WORDS
 
-    rec = record_of(conn, run, rules)
-    if rec is None:
+    stored = _applied(run)
+    if stored is None:
         return
-    asked = _requests(rec)
-    frozen = _decided(conn, run["run_id"], str(rec.get("at") or ""))
+    live, asked = record_of(conn, run, rules) is not None, _requests(stored)
+    decided, edited = (
+        _decided(conn, run["run_id"]),
+        _on_editor_words(conn, run["run_id"]),
+    )
     by_n = {p["n"]: p for p in points}
     for part, rows in (("comment", comments), ("confirmation", confirmations)):
         for c in rows:
-            text = asked.get((part, _key(c)))
-            if text is None or any(set(_key(c)) & d for d in frozen.get(part, [])):
+            k = _key(c)
+            text = asked.get((part, k))
+            if text is None or (
+                k not in edited.get(part, set())
+                and (
+                    not live
+                    or c.get("decision")
+                    or any(set(k) & d for d in decided.get(part, []))
+                )
+            ):
                 continue
             members = [by_n[n] for n in _key(c) if n in by_n] or [c]
             facts = c.setdefault("editor", {"kind": "rewrite"})
@@ -262,12 +315,33 @@ def team_words(p: dict) -> str | None:
 # ------------------------------------------------------------------ the rows the editor sees
 
 
+def _named(conn, run_id: str) -> dict[int, list[str] | None]:
+    """{point n: the ids of the other papers and books its STORED line names (`named_books`; the page's points do not carry them)};
+    None for a line that compares this paper with another (`tag_cross`, `cross_doc`, `cross_doc_meaning`) but stores no id."""
+    from . import aim_review_store, cross_doc, cross_doc_meaning, tag_cross
+
+    cross = {tag_cross.SOURCE, cross_doc.SOURCE, cross_doc_meaning.SOURCE}
+    out: dict[int, list[str] | None] = {}
+    for n, d in enumerate(aim_review_store.lines(conn, run_id), start=1):
+        ids = [
+            str(b.get("id"))
+            for b in d.get("named_books") or []
+            if isinstance(b, dict) and b.get("id")
+        ]
+        other = d.get("source") in cross or str(d.get("code_note") or "").startswith(
+            tag_cross.NOTE
+        )
+        out[n] = None if other and not ids else ids
+    return out
+
+
 def rows_for(
-    view: dict, decided: dict | None = None
+    view: dict, decided: dict | None = None, named: dict | None = None
 ) -> tuple[list[dict], dict, set[str]]:
     """(the draft client rows, the run's universe of field and standard names, the documents their words come from). Only rows the
     contractor would get that no engineer has decided: a row with a decision, or sharing a point with any group an engineer decided
-    (`decided`, `_decided`: whatever shape it was decided in), is never offered."""
+    (`decided`, `_decided`: whatever shape it was decided in), is never offered. Each row's `docs`: the books and other papers its
+    words come from (`named`, from the stored lines: `_named`), None when it names another paper whose id is not stored."""
     from . import aim_review_client_crs as X
     from . import aim_review_contractor as C
     from .aim_review_view import HIDDEN_BOOK_WORDS
@@ -295,15 +369,20 @@ def rows_for(
             "request": request or " ".join(str(c.get("title") or "").split()),
             "lines": [{"n": m["n"], "field": m.get("field") or "", "page": m.get("page"), "ask": m.get("comment") or ""} for m in members],
         })  # fmt: skip
+        docs: set[str] | None = set()
         for m in members:
-            carries |= (
-                {str(m["book_document_id"])} if m.get("book_document_id") else set()
-            )
-            carries |= {
+            other = (named or {}).get(m.get("n"), [])
+            if other is None or docs is None:
+                docs = None
+                continue
+            docs |= {str(m["book_document_id"])} if m.get("book_document_id") else set()
+            docs |= set(other) | {
                 str(b.get("id"))
                 for b in m.get("named_books") or []
                 if isinstance(b, dict) and b.get("id")
             }
+        rows[-1]["docs"] = docs
+        carries |= docs or set()
     points = view.get("points") or []
     universe = {
         "fields": {E.fold(p.get("field")) for p in points if p.get("field")},
@@ -325,27 +404,35 @@ def rows_after(rows_before: int, changes: list[dict]) -> int:
 # ------------------------------------------------------------------ the pass
 
 
-def _store(conn, run_id: str, rec: dict, calls: list[dict], usd=None) -> None:
+def _store(
+    conn, run_id: str, rec: dict, calls: list[dict], usd=None, settle=None
+) -> None:
+    """The record and the run's call lines, in ONE write that holds the database's write lock from its first read (`settle`, given
+    the record, runs inside it and returns more call lines: no decision can land between its check and the write)."""
     from .aim_review_store import RUNS
 
-    row = conn.execute(
-        f"SELECT calls_json FROM {RUNS} WHERE run_id = ?", (run_id,)
-    ).fetchone()
-    try:
-        before = json.loads(row["calls_json"] or "[]") if row else []
-    except (TypeError, ValueError):
-        before = []
-    sql = (
-        f"UPDATE {RUNS} SET editor_json = ?, calls_json = ?"
-        + (", usd = ?" if usd is not None else "")
-        + " WHERE run_id = ?"
-    )
-    args = (
-        [json.dumps(rec), json.dumps([*before, *calls])]
-        + ([usd] if usd is not None else [])
-        + [run_id]
-    )
     with conn:
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        if settle is not None:
+            calls = [*calls, *settle(rec)]
+        row = conn.execute(
+            f"SELECT calls_json FROM {RUNS} WHERE run_id = ?", (run_id,)
+        ).fetchone()
+        try:
+            before = json.loads(row["calls_json"] or "[]") if row else []
+        except (TypeError, ValueError):
+            before = []
+        sql = (
+            f"UPDATE {RUNS} SET editor_json = ?, calls_json = ?"
+            + (", usd = ?" if usd is not None else "")
+            + " WHERE run_id = ?"
+        )
+        args = (
+            [json.dumps(rec), json.dumps([*before, *calls])]
+            + ([usd] if usd is not None else [])
+            + [run_id]
+        )
         conn.execute(sql, args)
 
 
@@ -365,14 +452,21 @@ def _skip(conn, run_id: str, why: str) -> dict:
     return rec
 
 
-def _model(model, run: dict):
-    """(the model, its engine's name, whether it is the connected app). None: the Claude API with what is left of the run's meter."""
+def _model(model, run: dict, cancelled=None):
+    """(the model, its engine's name, whether it is the connected app). None: the Claude API with what is left of the run's meter.
+    The connected app: its own instance for this one call, on the run's meter, waiting at most `EDITOR_SECONDS` and ending on Stop."""
     from . import aim_review_gate
-    from .aim_review import engine
+    from .aim_review import engine, host_model
 
     if model is None:
         left = max(0.0, aim_review_gate.max_usd() - float(run.get("usd") or 0.0))
         model = engine.ClaudeModel(engine.Meter(cap=left))
+    host = host_model.host_of(model)
+    if host is not None:
+        model = host_model.HostModel(
+            host.meter, root=host.root, timeout=min(float(host.timeout), EDITOR_SECONDS), run_id=host.run_id, lane=host.lane,
+            stop=cancelled,
+        )  # fmt: skip
     name = str(getattr(model, "engine", "") or "claude_api")
     return model, name, name == "claude_mcp"
 
@@ -386,27 +480,32 @@ def viewer(scope):
     return scope
 
 
-def run_pass(conn, run_id: str, model=None, scope=None, *, local: bool = False) -> dict:
-    """The pass on one finished run; returns its record (stored with the run). Never raises for a model failure."""
-    from . import aim_review_store, aim_review_view, review_engine
-    from .aim_review import engine, faults, host_model
+def run_pass(
+    conn, run_id: str, model=None, scope=None, *, local: bool = False, cancelled=None
+) -> dict:
+    """The pass on one finished run; returns its record (stored with the run). Never raises for a model failure. Writes NOTHING for
+    a signed review, the way-back switch off, a Local only review or a paper the COMPANY issued (no client sheet): as main."""
+    from . import aim_review_store, aim_review_view
+    from .aim_review_signoff import _has, latest
 
     run = aim_review_store.run(conn, run_id)
     if run is None:
         raise LookupError("no such general run")
-    from .aim_review_signoff import _has, latest
-
-    # a signed review is never edited: nothing is written
     if _has(conn) and latest(conn, run_id) is not None:
         return {"version": VERSION, "status": SKIPPED, "why": "the review is signed"}
-    if not on():
-        return _skip(conn, run_id, OFF_WORDS)
-    if local:
-        return _skip(conn, run_id, LOCAL_WORDS)
+    if not on() or local:
+        return {
+            "version": VERSION,
+            "status": SKIPPED,
+            "why": OFF_WORDS if not on() else LOCAL_WORDS,
+        }
     if run.get("status") != "done":
         return _skip(conn, run_id, STOPPED_WORDS)
-    rows, universe, carries = rows_for(
-        aim_review_view.build(conn, run, viewer(scope)), _decided(conn, run_id)
+    view = aim_review_view.build(conn, run, viewer(scope))
+    if view.get("company_issued"):
+        return {"version": VERSION, "status": SKIPPED, "why": COMPANY_WORDS}
+    rows, universe, _carries = rows_for(
+        view, _decided(conn, run_id), _named(conn, run_id)
     )
     rec = {
         "version": VERSION,
@@ -416,44 +515,114 @@ def run_pass(conn, run_id: str, model=None, scope=None, *, local: bool = False) 
         "changes": [],
         "refused": {},
     }
-    if not rows:
-        rec["rows_after"] = 0
-        _store(conn, run_id, rec, [])
-        return rec
-    model, rec["engine"], host = _model(model, run)
-    meter = getattr(model, "meter", None)
-    start, calls = len(getattr(meter, "calls", []) or []), []
-    with (
-        review_engine.barring() if host else nullcontext(),
-        host_model.host_run() if host else nullcontext(),
-        faults.during_run(run_id, calls),
-    ):
-        try:
-            answer = E.ask(model, rows, carries, engine._models()[1])
-        except E.StepFailed as exc:
-            answer, why = None, str(exc).split(":", 1)[-1].strip() or "failed"
-    made = [c.as_dict() for c in (getattr(meter, "calls", []) or [])[start:]]
-    made += [c.as_dict() if hasattr(c, "as_dict") else c for c in calls]
-    if answer is None:
+    model, rec["engine"], host = _model(model, run, cancelled)
+    answer, why, made, offered = _asked(
+        model,
+        host,
+        run_id,
+        str(view["paper_document_id"]),
+        rows,
+        viewer(scope),
+        rec,
+        cancelled,
+    )
+    if why is not None:
         rec.update(status=FAILED, why=why[:120])
         _store(conn, run_id, rec, [*made, _note(why[:120], False)])
         return rec
-    rec["changes"], rec["refused"] = E.checked(answer, rows, universe)
-    _drop_decided(conn, run_id, rec)
-    rec["rows_after"] = rows_after(len(rows), rec["changes"])
-    kinds = [ch["kind"] for ch in rec["changes"]]
-    said = (f"editor pass applied: {kinds.count('join')} joins, {kinds.count('split')} splits, {kinds.count('rewrite')} rewrites; "
-            f"{sum(rec['refused'].values())} proposals refused by code; rows {len(rows)} -> {rec['rows_after']}")  # fmt: skip
+    rec["changes"], refused = E.checked(answer or {}, offered, universe)
+    for k, n in refused.items():
+        rec["refused"][k] = rec["refused"].get(k, 0) + n
     usd = None
     if any(float(c.get("usd") or 0) > 0 for c in made) and run.get("usd") is not None:
+        from .aim_review import engine
+
         usd = engine._ledger_cost(run_id, [*(run.get("calls") or []), *made])
-    _store(conn, run_id, rec, [*made, _note(said, True)], usd)
+    _store(conn, run_id, rec, made, usd, settle=lambda r: _settle(conn, run_id, r))
     return rec
 
 
-def _drop_decided(conn, run_id: str, rec: dict) -> None:
-    """The changes touching a group an engineer decided while the editor was asked (on the drafted rows) are dropped and counted,
-    and the record's time becomes now: a decision after it was made on the editor's rows and words."""
+def _asked(
+    model,
+    host: bool,
+    run_id: str,
+    paper: str,
+    rows: list[dict],
+    scope,
+    rec: dict,
+    cancelled,
+):
+    """(the answer, why it failed or None, the run's call lines) of the ONE editor call, made under the run's own lane (the app: its
+    API bar and host run; both: the run's ledger, its stored list and its Stop). Only the rows every document of which the send gate
+    and the starter's access let go are offered (`_sendable`; the others are counted in `rec`), and returned last."""
+    from . import review_engine
+    from .aim_review import engine, faults, host_model
+
+    meter = getattr(model, "meter", None)
+    start, calls = len(getattr(meter, "calls", []) or []), []
+    answer, why = None, None
+    with (
+        review_engine.barring() if host else nullcontext(),
+        host_model.host_run() if host else nullcontext(),
+        faults.during_run(run_id, calls, cancelled),
+    ):
+        offered, left = _sendable(rows, paper, host, scope)
+        if offered is None:
+            why = PAPER_REFUSED
+        elif left:
+            rec["refused"][NOT_SENT] = left
+        if offered:
+            carries = {paper} | {d for r in offered for d in r["docs"]}
+            try:
+                answer = E.ask(model, offered, carries, engine._models()[1])
+            except E.StepFailed as exc:
+                why = str(exc).split(":", 1)[-1].strip() or "failed"
+    made = [c.as_dict() for c in (getattr(meter, "calls", []) or [])[start:]]
+    made += [c.as_dict() if hasattr(c, "as_dict") else c for c in calls]
+    return answer, why, made, offered or []
+
+
+def _sendable(
+    rows: list[dict], paper: str, host: bool, scope
+) -> tuple[list[dict] | None, int]:
+    """(the rows whose every document may go, how many may not); (None, all) when the gate does not let the paper itself go. A document goes when the starter may read it and the run's own
+    send gate lets it go WITH the paper (the connected app: `host_model.gate_refusal`; the API: `claude_approved.refusal`). A row
+    naming another paper whose id is not stored (`docs` None) never goes."""
+    from . import claude_approved
+    from .aim_review import host_model
+
+    seen: dict[str, bool] = {}
+    if host:
+        paper_goes = host_model.gate_refusal({paper}) is None
+    else:
+        with claude_approved.carrying([paper]):
+            paper_goes = claude_approved.refusal() is None
+    if not paper_goes:
+        return None, len(rows)
+
+    def goes(doc: str) -> bool:
+        if doc not in seen:
+            if scope is not None and not scope.may_read(doc):
+                seen[doc] = False
+            elif host:
+                seen[doc] = host_model.gate_refusal({paper, doc}) is None
+            else:
+                with claude_approved.carrying(sorted({paper, doc})):
+                    seen[doc] = claude_approved.refusal() is None
+        return seen[doc]
+
+    kept = [
+        r
+        for r in rows
+        if r["docs"] is not None and all(goes(d) for d in sorted(r["docs"] - {paper}))
+    ]
+    return kept, len(rows) - len(kept)
+
+
+def _settle(conn, run_id: str, rec: dict) -> list[dict]:
+    """Inside the record's write: the changes touching a group an engineer decided while the editor was asked (on the drafted rows)
+    are dropped and counted; the record's time becomes now (a decision after it was made on the editor's rows and words); the run's
+    calls get the pass's line of counts."""
     decided = _decided(conn, run_id)
     kept = []
     for ch in rec["changes"]:
@@ -467,12 +636,17 @@ def _drop_decided(conn, run_id: str, rec: dict) -> None:
         else:
             kept.append(ch)
     rec["changes"], rec["at"] = kept, _now()
+    rec["rows_after"] = rows_after(rec["rows_before"], kept)
+    kinds = [ch["kind"] for ch in kept]
+    said = (f"editor pass applied: {kinds.count('join')} joins, {kinds.count('split')} splits, {kinds.count('rewrite')} rewrites; "
+            f"{sum(rec['refused'].values())} proposals refused by code; rows {rec['rows_before']} -> {rec['rows_after']}")  # fmt: skip
+    return [_note(said, True)]
 
 
-def at_end(conn, run_id: str, model, local: bool, scope) -> None:
+def at_end(conn, run_id: str, model, local: bool, scope, cancelled=None) -> None:
     """`run_pass` from the review's job: a fault of the pass never changes the review's end; the run's calls say it did not run."""
     try:
-        run_pass(conn, run_id, model, scope, local=local)
+        run_pass(conn, run_id, model, scope, local=local, cancelled=cancelled)
     except Exception as exc:  # noqa: BLE001 - the review stands without the pass, and its calls say so
         log.warning(
             "general review %s: the editor pass did not run (%s)",

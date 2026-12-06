@@ -70,6 +70,11 @@ NUMBER_LOST, NUMBER_ADDED, UNIT, STANDARD, FIELD_LOST, FIELD_ADDED = (
     "a field name was dropped",
     "a field name was added",
 )
+MEANING, MOVED, NAME_ADDED = (
+    "a comparison or negation word was dropped or added",
+    "a value was put with another field",
+    "a capitalised name or code was added",
+)
 
 _PAGE_REF = re.compile(
     r"\(?\b(?:on\s+|see\s+)?(?:pages?|pg\.?|p\.)\s*\d+(?:\s*(?:,|and|to|&|-|\u2013)\s*\d+)*\)?",
@@ -77,9 +82,20 @@ _PAGE_REF = re.compile(
 )
 _NUMBER = re.compile(r"\d+(?:\.\d+)*")
 _OBLIGATION = re.compile(
-    r"\b(?:requires?|required|requirements?|shall|must|mandatory|mandates?|obligatory)\b",
+    r"\b(?:requires?|required|requirements?|shall|must|mandatory|mandates?|obligatory|should|ought to|needs? to)\b",
     re.IGNORECASE,
 )
+#: Words that bound or turn a value round: a request keeps each one its draft has and adds none (sign words count as written).
+_COMPARE = re.compile(
+    r"\b(?:at least|at most|not less than|not more than|no less than|no more than|less than|more than|greater than|lower than|"
+    r"higher than|minimum|maximum|min|max|below|above|up to|exceeds?|exceeding|within|between)\b|[\u2264\u2265<>]",
+    re.IGNORECASE,
+)
+_NEGATION = re.compile(r"\b(?:not|no|never|none|without|cannot)\b|n't\b", re.IGNORECASE)
+#: A capitalised name or code (two or more capitals: a standard's publisher, a tag prefix): a request names none its rows do not.
+_CAPITALS = re.compile(r"\b[A-Z][A-Z0-9&]+\b")
+#: The parties a COMPANY request may name although the draft did not.
+_PARTIES = {"COMPANY", "CONTRACTOR", "VENDOR", "SUPPLIER"}
 #: The draft's own template and the app's process words: never in a request the editor writes.
 _TEMPLATE = re.compile(
     r"leaves? blank or marks? to be confirmed|\bpaper says\b|\brule says\b|\bwe ask\b|\bthe same point at\b|\bthe paper\b"
@@ -100,11 +116,12 @@ any that breaks a rule below (the row then stays as drafted).
    of the row in exactly one part) and has ONE request.
 3. REWRITE a row's request concisely: one or two sentences, COMPANY voice addressed to the contractor ("Please state ...",
    "Please provide ...", "Please confirm ..."), actionable.
-RULES for every request you write: keep every number with its unit, every standard and clause identifier and every field name the
-row's request has (a joined row: every joined row's); add no number, standard, clause or field that the request does not have; no
+RULES for every request you write: keep every number with its unit and sign as written, every word that bounds or negates a value
+("at least", "maximum", "not", ...), every standard and clause identifier and every field name the row's request has (a joined row:
+every joined row's), each value with its own field; add no number, standard, clause, field or name that the request does not have; no
 page number (the sheet shows each row's page); none of the draft's template words ("leaves blank or marks to be confirmed", "Paper says",
-"We ask", "the paper"); never name the AI, a model, a reviewer, the checklist or a library; write "requires", "shall" or "must" only when the
-row's contract is "yes", otherwise write "per <standard> (contract applicability to be confirmed)"; at most 400 characters.
+"We ask", "the paper"); never name the AI, a model, a reviewer, the checklist or a library; write "requires", "shall", "must",
+"should" or "needs to" only when the row's contract is "yes", otherwise write "per <standard> (contract applicability to be confirmed)"; at most 400 characters.
 Leave a row out of your answer when its request is already concise and correct.
 Reply with ONE JSON object only and no other words:
 {"joins": [{"rows": ["R1", "R4"], "request": "..."}],
@@ -160,12 +177,19 @@ def _has(text_folded: str, name_folded: str) -> bool:
     return bool(name_folded) and f" {name_folded} " in f" {text_folded} "
 
 
-def _numbers(text: str) -> set[str]:
-    return set(_NUMBER.findall(_PAGE_REF.sub(" ", text)))
+def _numbers(text: str) -> set:
+    """Every number as written (digits) and every stated value with its sign (the app's own reader, `numparse`)."""
+    from app import numparse
+
+    plain = _PAGE_REF.sub(" ", text)
+    return set(_NUMBER.findall(plain)) | {
+        ("value", k) for k in numparse.stated_number_keys(plain)
+    }
 
 
 def _measures(text: str) -> set[tuple[str, str]] | None:
-    """(value, unit) of every number with a unit the app's unit reader knows; None when it cannot read the text."""
+    """(value, unit, comparator) of every number with a unit the app's unit reader knows, the value and the unit AS WRITTEN (never
+    converted or normalised: "10 barg" is not "10 bar", "1.6 mm" not "1.6 in", "5 MW" not "5 mW"); None when it cannot read the text."""
     from app import claims
 
     try:
@@ -176,10 +200,7 @@ def _measures(text: str) -> set[tuple[str, str]] | None:
         ArithmeticError,
     ):  # an unreadable text is refused (the draft stays), never guessed
         return None
-    return {
-        (str(m.raw_value), str(m.normalized_unit or m.raw_unit).casefold())
-        for m in found
-    }
+    return {(str(m.raw_value), str(m.raw_unit), str(m.comparator or "")) for m in found}
 
 
 def _identifiers(text: str) -> set[str]:
@@ -199,6 +220,82 @@ def _without(text: str, names: list[str]) -> str:
     for name in sorted({n for n in names if n}, key=len, reverse=True):
         out = re.sub(re.escape(name), " ", out, flags=re.IGNORECASE)
     return out
+
+
+def _words(pattern: re.Pattern, text: str) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for m in pattern.finditer(text):
+        w = " ".join(m.group(0).casefold().split())
+        out[w] = out.get(w, 0) + 1
+    return out
+
+
+def _fewer(a: dict[str, int], b: dict[str, int]) -> bool:
+    """`b` lacks some word of `a` (counted)."""
+    return any(b.get(w, 0) < n for w, n in a.items())
+
+
+def _negated_values(text: str) -> int:
+    """How many negation words stand in a sentence that holds a number (a negated value: "is not 25 kW")."""
+    parts = re.split(r"[.;!?](?:\s|$)", text)
+    return sum(sum(_words(_NEGATION, x).values()) for x in parts if re.search(r"\d", x))
+
+
+def meaning_refusal(
+    text: str, original: str, said: str, own: list[str], keep: bool = True
+) -> str | None:
+    """A comparison word ("at least", "maximum", ...) dropped (with `keep`) or added, a negation added, or a negated value's
+    negation dropped; field names are taken out first (a field called "minimum ..." is no comparison)."""
+    t, o, w = (_without(x, own) for x in (text, original, said))
+    if (keep and _fewer(_words(_COMPARE, o), _words(_COMPARE, t))) or _fewer(
+        _words(_COMPARE, t), _words(_COMPARE, w)
+    ):
+        return MEANING
+    if _fewer(_words(_NEGATION, t), _words(_NEGATION, w)):
+        return MEANING
+    if keep and _negated_values(o) > sum(_words(_NEGATION, t).values()):
+        return MEANING
+    return None
+
+
+def _pairs(text: str, fields: list[str]) -> tuple[set[tuple], set[str]]:
+    """({(field, value, unit, comparator)} of each value with a unit and the nearest field named before it, {the fields named})."""
+    low, spots = text.casefold(), []
+    for f in {fold(x) for x in fields if len(fold(x)) >= 3}:
+        pat = (
+            r"(?<![0-9a-z])"
+            + r"[^0-9a-z]+".join(map(re.escape, f.split()))
+            + r"(?![0-9a-z])"
+        )
+        spots += [(m.end(), -m.start(), f) for m in re.finditer(pat, low)]
+    spots.sort()
+    out = set()
+    for value, unit, comp in _measures(text) or ():
+        pat = (
+            r"(?<![0-9.])"
+            + re.escape(value.casefold())
+            + r"\s*"
+            + re.escape(unit.casefold())
+        )
+        for m in re.finditer(pat, low):
+            before = [sp for sp in spots if sp[0] <= m.start()]
+            out.add((before[-1][2] if before else None, value, unit, comp))
+    return out, {sp[2] for sp in spots}
+
+
+def moved_refusal(text: str, said: str, own: list[str]) -> str | None:
+    """With two or more fields named, every value must stand after the field the rows said it with (no value moved to another field)."""
+    new, named = _pairs(text, own)
+    if len(named) < 2:
+        return None
+    old, _named = _pairs(said, own)
+    return MOVED if any(p[0] is not None and p not in old for p in new) else None
+
+
+def names_refusal(text: str, said: str) -> str | None:
+    """A capitalised name or code the rows did not say (a standard's publisher named bare, "per NORSOK"): refused."""
+    have = set(_CAPITALS.findall(said)) | _PARTIES
+    return NAME_ADDED if set(_CAPITALS.findall(text)) - have else None
 
 
 def _form(text) -> str | None:
@@ -271,6 +368,13 @@ def content_refusal(
     own_keys = {fold(f) for f in own}
     if keep and any(_has(old, f) and not _has(new, f) for f in own_keys):
         return FIELD_LOST
+    why = (
+        meaning_refusal(text, original, said, own, keep)
+        or moved_refusal(text, said, own)
+        or names_refusal(text, said)
+    )
+    if why:
+        return why
     if any(
         len(f) >= 3 and f not in own_keys and _has(new, f) and not _has(allowed, f)
         for f in universe.get("fields", ())
@@ -310,9 +414,14 @@ def _whole_kept(parts: list[str], original: str, own: list[str]) -> str | None:
     if _identifiers(original) - _identifiers(joined):
         return STANDARD
     old, new = fold(original), fold(joined)
+    if any(_has(old, f) and not _has(new, f) for f in {fold(x) for x in own}):
+        return FIELD_LOST
     return (
-        FIELD_LOST
-        if any(_has(old, f) and not _has(new, f) for f in {fold(x) for x in own})
+        MEANING
+        if _fewer(
+            _words(_COMPARE, _without(original, own)),
+            _words(_COMPARE, _without(joined, own)),
+        )
         else None
     )
 

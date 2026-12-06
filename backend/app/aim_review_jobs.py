@@ -305,7 +305,7 @@ def _roles_end(run_id: str, result: dict) -> None:
 
 
 def _done(conn, job_id: str, run_id: str, result: dict, editor=None) -> str:
-    """The run's end. `editor` (the run's model, whether it ran locally, the starter's scope): the CRS editor pass runs on the stored
+    """The run's end. `editor` (the run's model, whether it ran locally, the starter's scope, its Stop): the CRS editor pass runs on the stored
     rows before the completeness check (`aim_review_editor_pass`); a fault of it never changes the run's end."""
     aim_review_store.finish_run(conn, run_id, result, _now())
     _roles_end(run_id, result)
@@ -665,4 +665,10 @@ def run(job_id: str, worker_id: str, heartbeat=None, *, model=None) -> str:
             "general review failed: %s", type(exc).__name__
         )  # the class only, never a text
         return _fail(conn, job_id, run_id, paper_id, exc)
-    return _done(conn, job_id, run_id, holder["result"], (model, local, scope))
+    return _done(
+        conn,
+        job_id,
+        run_id,
+        holder["result"],
+        (model, local, scope, lambda: _cancel_requested(conn, job_id)),
+    )

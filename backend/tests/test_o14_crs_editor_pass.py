@@ -473,15 +473,37 @@ def test_a_refused_send_changes_nothing(world, monkeypatch):
     assert rec["status"] == EP.FAILED and _shape(_view()) == _shape(before)
 
 
-def test_a_local_only_run_makes_no_call_and_says_so(world):
+def test_a_local_only_run_or_the_switch_off_makes_no_call_and_writes_nothing(
+    world, monkeypatch
+):
+    """As main: a Local only review (the review itself says it ran on this computer) and the way-back switch write no record, no
+    line in the run's calls and no line in the sheet."""
+    with db.connect() as conn:
+        before = dict(
+            conn.execute(
+                f"SELECT editor_json, calls_json FROM {aim_review_store.RUNS} WHERE run_id = ?",
+                (RUN,),
+            ).fetchone()
+        )
     model = FakeModel(answers={E.STEP: scripted})
     with db.connect() as conn:
         rec = EP.run_pass(conn, RUN, model, None, local=True)
-    assert rec["status"] == EP.SKIPPED and model.asked == []
-    sentences = [
-        s["sentence"] for s in _view()["steps_not_applied"] if s["step"] == E.STEP
-    ]
-    assert len(sentences) == 1 and EP.LOCAL_WORDS in sentences[0]
+    assert (
+        rec["status"] == EP.SKIPPED
+        and rec["why"] == EP.LOCAL_WORDS
+        and model.asked == []
+    )
+    monkeypatch.setattr(settings, "crs_editor_pass_enabled", False)
+    with db.connect() as conn:
+        rec = EP.run_pass(conn, RUN, model, None)
+        after = dict(
+            conn.execute(
+                f"SELECT editor_json, calls_json FROM {aim_review_store.RUNS} WHERE run_id = ?",
+                (RUN,),
+            ).fetchone()
+        )
+    assert rec["status"] == EP.SKIPPED and model.asked == [] and after == before
+    assert not [s for s in _view()["steps_not_applied"] if s["step"] == E.STEP]
 
 
 def test_the_way_back_switch_stops_the_pass_and_its_rule(world, monkeypatch):

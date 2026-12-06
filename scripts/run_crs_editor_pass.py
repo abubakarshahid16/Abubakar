@@ -11,7 +11,8 @@ is no longer running is otherwise never handed over), so the app hands it over u
 Refused (exit 2, nothing written): a run that is not a finished general review, a signed review, a review already edited, a Local
 only review or one whose plan did not put the AI review on Claude, the way-back switch off (CRS_EDITOR_PASS_ENABLED), the MCP lane off
 (AIM_MCP_HOST_ENABLED) or no Claude app connected. A live database is written only with --live, which takes the project's verified
-backup and restore drill first (`live_guard.prepare_live_write`); otherwise pass --db with a COPY. --dry-run (on a COPY only) asks
+backup and restore drill first (`live_guard.prepare_live_write`); otherwise pass --db with a COPY, whose step goes into the COPY's
+own data folder (never the live queue): a Claude app must watch that folder, or the run is refused. --dry-run (on a COPY only) asks
 nothing and edits nothing: it prints the counts before and the rows that would be offered.
 
 Prints counts only (no document text, no field name): the client rows before and after, the points, the points in the file and not
@@ -48,7 +49,7 @@ def _counts(conn, run_id: str, scope) -> dict:
         sheet = "none (the COMPANY issued this paper)"
     except Incomplete:
         sheet = "DIFFERENT"
-    return {"offered": len(EP.rows_for(view, EP._decided(conn, run_id))[0]), "rows": counts["rows"], "points": counts["points"], "in_file": counts["in_file"],
+    return {"offered": len(EP.rows_for(view, EP._decided(conn, run_id), EP._named(conn, run_id))[0]), "rows": counts["rows"], "points": counts["points"], "in_file": counts["in_file"],
             "not_issued": counts["not_issued"], "completeness": "agrees" if report.get("ok") else "DIFFERENT", "sheet": sheet}  # fmt: skip
 
 
@@ -109,6 +110,14 @@ def _scope(conn, run_id: str):
     return EP.viewer(review_jobs._scope_of(row["created_by"] if row else None))
 
 
+def queue_root(target: Path, live: bool) -> Path:
+    """The MCP queue the step is written to: the app's own (which its MCP server watches) for the live database; a COPY's own data
+    folder for a copy, so a run on a copy never writes into the live queue (with no Claude app watching that folder it is refused)."""
+    from app.aim_review import host_model
+
+    return host_model.queue_dir() if live else host_model.queue_dir(target.parent)
+
+
 def _print(label: str, c: dict) -> None:
     print(f"{label:<8} client rows {c['rows']}  (offered to the editor {c['offered']}); points {c['points']}: "
           f"{c['in_file']} in the file, {c['not_issued']} not issued; completeness {c['completeness']}; client sheet {c['sheet']}")  # fmt: skip
@@ -137,8 +146,8 @@ def main(argv: list[str] | None = None) -> int:
     from app.config import settings
 
     settings.startup_warmup = False
-    root = host_model.queue_dir()  # the app's own queue, which the MCP server watches, whatever database is named below
     target = Path(args.db).resolve() if args.db else Path(settings.db_path).resolve()
+    root = queue_root(target, live_guard.is_live_shaped(target))
     if live_guard.is_live_shaped(target):
         if args.dry_run:
             print("refused: a dry run reads a COPY of the database (--db)")
