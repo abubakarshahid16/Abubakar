@@ -664,6 +664,13 @@ def _cost(run: dict) -> dict:
     )
 
 
+def listed(conn, run: dict, carried: list[str], rows: list[dict], rules) -> dict | None:
+    """`aim_review_book_why.listed_and_used`, with the stored lines (how many used books gave a point) only for a review that takes
+    that card rule: a review signed before it keeps its sentence byte for byte."""
+    gave = rows if aim_review_card.RULE_BOOKS_GAVE_POINTS in rules else None
+    return aim_review_book_why.listed_and_used(conn, run, carried, gave)
+
+
 def build(conn, run: dict, scope=None) -> dict:
     """The page's JSON for ONE stored general run, without the completeness answer (that needs the built file). Raises
     `NotFinished` for a run that has not ended."""
@@ -718,7 +725,7 @@ def build(conn, run: dict, scope=None) -> dict:
         "references": _references(conn, run, scope),
         "books_not_readable": hidden,
         # the documents listed before the start (besides the paper) and how many of them the run used; None for an older run
-        "documents_listed": aim_review_book_why.listed_and_used(conn, run, carried),
+        "documents_listed": listed(conn, run, carried, rows, rules),
         "points_from_books_not_readable": sum(
             1 for p in points if p["standard"] == HIDDEN_BOOK_WORDS
         ),

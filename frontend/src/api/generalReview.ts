@@ -159,7 +159,7 @@ export interface GeneralReview {
   books: { id: string; title: string; why: string }[];
   books_not_readable?: number;
   /** The documents listed before the start (besides the paper) and how many the run used; null for a run with no stored list. */
-  documents_listed?: { listed: number; used: number; sentence: string } | null;
+  documents_listed?: { listed: number; used: number; gave?: number; sentence: string } | null;
   not_held: { name: string; why: string }[];
   /** The parts of the contract package a contract review read (a Schedule), and what was done with each; absent for other papers. */
   references?: GeneralReference[];

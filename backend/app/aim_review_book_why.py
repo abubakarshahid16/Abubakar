@@ -122,9 +122,13 @@ def served(
     return out
 
 
-def listed_and_used(conn, run: dict, ids: list[str]) -> dict | None:
+def listed_and_used(
+    conn, run: dict, ids: list[str], rows: list[dict] | None = None
+) -> dict | None:
     """{"listed": M, "used": N}: the documents listed before the start (besides the paper) and how many of them the run carried.
-    Hidden books count in both, never named. None when no list was stored for the run (an older run): nothing is said."""
+    Hidden books count in both, never named. None when no list was stored for the run (an older run): nothing is said. With the
+    review's stored lines (`rows`, a review that takes `RULE_BOOKS_GAVE_POINTS`), also "gave": how many of the used ones are the
+    book of at least one point, so "used" is never read as "gave a comment"."""
     from . import review_shown
 
     try:
@@ -135,9 +139,28 @@ def listed_and_used(conn, run: dict, ids: list[str]) -> dict | None:
         return None
     paper = str(run.get("paper_document_id") or "")
     listed = {d for d in shown if d != paper}
-    n, m = len({i for i in ids if i in listed}), len(listed)
-    return {
+    used = {i for i in ids if i in listed}
+    n, m = len(used), len(listed)
+    out = {
         "listed": m,
         "used": n,
         "sentence": f"Of the {m} other document{'' if m == 1 else 's'} listed before the start, {n} {'was' if n == 1 else 'were'} used.",
     }
+    if rows is None or not n:
+        return out
+    gave = len(
+        used
+        & {str(r.get("book_document_id")) for r in rows if r.get("book_document_id")}
+    )
+    some = (
+        "none of them"
+        if not gave
+        else "all of them"
+        if gave == n
+        else f"{gave} of them"
+    )
+    out["gave"] = gave
+    out["sentence"] = (
+        out["sentence"][:-1] + f"; {some} gave at least one point of this review."
+    )
+    return out
