@@ -177,6 +177,8 @@ export interface GeneralReview {
   pages_not_read?: { where: string; why: string; sentence: string }[];
   /** "all_read" only when the check ran and every page had text or a picture reading; "not_recorded" for an older review or a check that did not run. */
   pages_not_read_record?: "listed" | "all_read" | "not_recorded";
+  /** Pages READ but with no point of this review on them (nothing on them was checked); null when every read page has a point. */
+  pages_without_points?: { pages: number[]; sentence: string } | null;
   /** Every call of the run, in order: the "How this review was made" view groups them by step. */
   calls?: GeneralCall[];
   seconds?: number | null;
