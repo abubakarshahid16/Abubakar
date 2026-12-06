@@ -196,6 +196,13 @@ describe("the list page's words", () => {
     expect(mailboxChip([{ connection_state: "pending" }], true)?.words).toBe("Mailbox needs a label");
     expect(mailboxChip([{ connection_state: "active", import_job: { state: "running", kind: "import", done: 12, total: 77 } }], true)?.words).toBe("Mailbox: importing, 12 of 77 read");
     expect(mailboxChip([{ connection_state: "active", import_job: { state: "failed", kind: "import", done: 1, total: 77, error: "x" } }], true)?.tone).toBe("problem");
+    // a connected mailbox whose checks have been failing for days is a problem, not "connected" (walk of 6 Dec 2026)
+    const now = Date.parse("2026-01-10T12:00:00Z");
+    const stale = mailboxChip([{ connection_state: "active", last_checked_at: "2026-01-07T09:00:00Z" }], true, now);
+    expect(stale?.tone).toBe("problem");
+    expect(stale?.words).toBe("Mailbox problem · last checked on 7 Jan");
+    const fresh = mailboxChip([{ connection_state: "active", last_checked_at: "2026-01-10T11:00:00Z" }], true, now);
+    expect(fresh).toEqual({ words: "Mailbox connected · checked 1 h ago", tone: "ok" });
   });
   it("puts each row in the bucket whose word its chip says, never 'approved' for a sent one (review of #1938)", () => {
     const rows = ["approved", "send_pending", "sent", "awaiting_confirmation", "resolved", "duplicate", "cancelled", "drafting"].map((status) => ({ status, ref_type: "TQ" }));

@@ -47,6 +47,10 @@ def run_once() -> int:
                 )
             )
             gmail_import_jobs._checked(mailbox["id"])  # noqa: SLF001 - "last checked at" on the screen
+        except gmail_auth.GrantWithdrawn:  # the grant is gone: waiting never helps, the screen asks to connect again
+            gmail_import_jobs.stop_mailbox(mailbox["id"], "revoked", gmail_import_jobs.REVOKED_SENTENCE)
+            _failed_last = True
+            _log.warning("technical-query mailbox sync failed: the Google grant is gone")
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code == 401:
                 gmail_import_jobs.stop_mailbox(mailbox["id"], "revoked", gmail_import_jobs.REVOKED_SENTENCE)
