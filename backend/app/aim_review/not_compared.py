@@ -92,6 +92,30 @@ REASONS = {
         "the limit is another value of the paper, chosen by the AI: an AI opinion, never a code verdict",
     ),
     "direction": (PAIRING, "the direction of the comparison is not settled"),
+    "relative_no_reference": (
+        PAIRING,
+        "the rule's limit is relative to another value of the paper, and code read no value of it on the paper value's page",
+    ),
+    "relative_several": (
+        PAIRING,
+        "the rule's limit is relative to another value the page states more than once with different figures",
+    ),
+    "relative_same_value": (
+        PAIRING,
+        "the paper value is the rule's reference value itself",
+    ),
+    "relative_condition": (
+        NO_LIMIT,
+        "the rule's relative limit holds a condition or another figure code does not decide",
+    ),
+    "relative_unnamed": (
+        NO_LIMIT,
+        "the rule's relative limit does not name the value it is relative to",
+    ),
+    "relative_ambiguous": (
+        NO_LIMIT,
+        "the rule's relative limit gives a percentage and an amount without saying which one counts",
+    ),
     "does_not_apply": (NOT_TRIED, "the point was judged not to apply"),
     "not_judged": (NOT_TRIED, "the point was not judged"),
     "approximate": (
@@ -107,6 +131,21 @@ REASONS = {
 #: Code's earlier notes (a part of the code note starting with these words) -> the reason. The first that matches wins.
 _FROM_NOTES = (
     ("not_judged", "not_judged"),
+    (
+        "the rule's limit is relative to another value of the paper, and code read no value",
+        "relative_no_reference",
+    ),
+    (
+        "the rule's limit is relative to another value of the paper, and the page states",
+        "relative_several",
+    ),
+    ("the paper value is the rule's reference value itself", "relative_same_value"),
+    ("the rule's relative limit holds a condition", "relative_condition"),
+    ("the rule's relative limit does not name", "relative_unnamed"),
+    (
+        "the rule's relative limit gives a percentage and an amount",
+        "relative_ambiguous",
+    ),
     ("the paper value is not in the verified quote", "value_not_in_quote"),
     ("the rule value is not in the rule's verified words", "limit_not_in_rule"),
     ("the rule's verified words give no comparison", "no_comparison_words"),
@@ -230,12 +269,34 @@ def _from_rule(rule_quote: str, quote: str) -> str:
     if len(same) == 1:
         return "undecided"
     if claims.unit_dimension(limit.raw_unit or "") == "percent" and figures:
-        return "share_of_other"
+        return _relative(rule_quote) or "share_of_other"
     if any(m.raw_unit for m in figures):
         return "other_quantity"
     if [n for n in numparse.find_numbers(quote) if n.value is not None]:
         return "figure_no_unit"
     return "quote_no_figure"
+
+
+#: `relative_limits.parse`'s reason -> the reason key (a relative limit code does not read as one).
+_RELATIVE = {
+    "CONDITION": "relative_condition",
+    "UNNAMED": "relative_unnamed",
+    "AMBIGUOUS": "relative_ambiguous",
+}
+
+
+def _relative(rule_quote: str) -> str | None:
+    """The reason key when the rule's percentage is a relative limit code does not read as one (a condition, no reference named, an
+    amount not chosen: `relative_limits.parse`); None otherwise. Behind A10's switch."""
+    from . import relative_limits as RLIM
+    from .updates import numeric_checks
+
+    if not numeric_checks():
+        return None
+    got = RLIM.parse(rule_quote)
+    return next(
+        (k for name, k in _RELATIVE.items() if got == getattr(RLIM, name)), None
+    )
 
 
 def note_of(key: str) -> str:

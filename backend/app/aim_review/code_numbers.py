@@ -77,10 +77,15 @@ def limits(rule_quote: str) -> list:
 
     from app import claims
 
+    from .figure_words import extra_op
     from .verify import _span
 
     out, bare = [], []
     for m in claims.extract_measurements(rule_quote or ""):
+        at = _span(rule_quote, m.raw_value, m.raw_unit or "")
+        if at and (ex := extra_op(rule_quote[: at[0]])):
+            # "equal to or less than" is at most, "not lower than" at least (A10)
+            m = replace(m, comparator=ex)
         if _OPS.get(m.comparator or ""):
             out.append(m)
             continue

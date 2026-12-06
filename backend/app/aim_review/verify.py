@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
+from . import figure_words as FW
+
 #: Typography folded before a quote is looked for (by code point): curly quotes, dashes, the minus sign, no-break space, bullet.
 _SUBS = {
     chr(0x2018): "'",
@@ -370,12 +372,12 @@ def _bound(quote: str, start: int, ends: tuple[int, ...]) -> str | None:
     UNREAD_NEGATION, so the figure is never compared."""
     from app import claims
 
-    before = quote[:start]
+    before = FW.past_spelt(quote[:start])
     known = re.search(
         r"(?:" + claims._COMPARATOR_RE + r")\s*(?:of\s+)?$", before, re.IGNORECASE
     )
     head, op = (before[: known.start()], "") if known else (before, None)
-    for words, b in () if known else _BOUND_BEFORE:
+    for words, b in () if known else _BOUND_BEFORE + FW.within():
         m = re.search(r"\b(?:" + words + r")\s*$", before, re.IGNORECASE)
         if m:
             head, op = before[: m.start()], b
@@ -462,13 +464,7 @@ def _bare_number(quote: str, n, numbers) -> dict:
 
     words = claims.comparator_ending(quote[: n.start]) or ""
     inch = _inch(quote, n)
-    after = None if inch else _WORD_AFTER.match(quote[n.end :])
-    word = (
-        after.group(1)
-        if after and after.group(1).casefold() not in _PLAIN_WORDS
-        else ""
-    )
-    end = n.end + (1 if inch else after.end() if word else 0)
+    word, end = FW.word_after(quote, n, inch)
     unit = "in" if inch else ""
     if word.casefold() in _PERCENT_WORDS:  # "10 percent" is 10 %
         unit, word = "%", ""
@@ -476,10 +472,11 @@ def _bare_number(quote: str, n, numbers) -> dict:
         not unit and not word
     ):  # a form prints the unit in the field's label: "Overpressure (%) 21", "Allowed pressure (barg) 23.5"
         unit = _label_unit(quote, n.start)
+    op = FW.extra_op(quote[: n.start]) or _OP_OF.get(words) or op_after(quote, end)
     figure = {
         "value": quote[n.start : n.end].strip(),
         "unit": unit,
-        "op": _OP_OF.get(words) or op_after(quote, end),
+        "op": op,
         "word": word or _scale_before(quote, n.start),
     }
     return _qualified(quote, n, numbers, figure, end)
@@ -499,6 +496,8 @@ def _label_unit(quote: str, start: int) -> str:
     (`claims.unit_dimension`). "" otherwise: a bracketed note, a letter that is no unit here, or a number in between reads none."""
     from app import claims
 
+    if bare := FW.unit_before(quote[:start]):  # "Over pressure % 10" (A10)
+        return bare
     last = None
     for m in _BRACKETED_BEFORE.finditer(quote[:start]):
         last = m
@@ -560,8 +559,7 @@ def quoted_value(value, quote: str) -> dict | None:
             figure = {
                 "value": str(m.raw_value),
                 "unit": str(m.raw_unit or ""),
-                "op": _OP_OF.get(str(m.comparator or ""))
-                or (op_after(quote, end) if end is not None else None),
+                "op": FW.op_of(quote, span, m.comparator, end),
                 "word": "",
             }
             return _qualified(quote, n, numbers, figure, end)

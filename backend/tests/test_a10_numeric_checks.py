@@ -395,6 +395,38 @@ CASES = {
         _item(),
     ),
     "undecided": (_line(), _item()),
+    "relative_no_reference": (
+        _line(
+            code="the rule's limit is relative to another value of the paper, and code read no value of it on the page"
+        ),
+        _item(),
+    ),
+    "relative_several": (
+        _line(
+            code="the rule's limit is relative to another value of the paper, and the page states it twice"
+        ),
+        _item(),
+    ),
+    "relative_same_value": (
+        _line(code="the paper value is the rule's reference value itself"),
+        _item(),
+    ),
+    "relative_condition": (
+        _line(code="the rule's relative limit holds a condition or another figure"),
+        _item(),
+    ),
+    "relative_unnamed": (
+        _line(
+            code="the rule's relative limit does not name the value it is relative to"
+        ),
+        _item(),
+    ),
+    "relative_ambiguous": (
+        _line(
+            code="the rule's relative limit gives a percentage and an amount without saying which one counts"
+        ),
+        _item(),
+    ),
 }
 
 

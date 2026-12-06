@@ -59,6 +59,9 @@ def _fails_comment(
     rule = f"{_num(rv)} {ru}".strip() + (
         f" ({code_cmp['converted']})" if code_cmp.get("converted") else ""
     )
+    # a limit code computed from another value of the paper: how (`relative_limits`)
+    if isinstance(code_cmp.get("relative"), dict):
+        rule += f" ({code_cmp['relative'].get('formula')})"
     who = blank_markers.who_supplies(quote)
     if who:
         stated = f"{stated} ({who.lower()})"

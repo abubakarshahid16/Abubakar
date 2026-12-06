@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from functools import partial
 
 from . import (
     CONTRACTOR_FILLED,
@@ -23,6 +24,7 @@ from . import items as I
 from . import library as L
 from . import places as PL
 from . import prompts as P
+from . import relative_limits as RLIM
 from . import unread as U
 from .budget import cap
 from .clause_text import CLAUSE_WINDOW  # noqa: F401 - one home: clause_text
@@ -174,9 +176,7 @@ def _ask(j: dict, label: str, deferred: bool, code_cmp, nums, note: str = "") ->
     return ASK_CONFIRM if j.get("ask") == ASK_CONFIRM else ASK_CONCERN
 
 
-def _compare(
-    it: dict, label: str, nums, quote: str, notes: list[str], paper, deferred: bool
-):
+def _compare(it: dict, label: str, nums, quote: str, notes: list[str], paper, deferred: bool, page=None):  # fmt: skip
     """(label, code's comparison). CODE DOES EVERY NUMBER AND UNIT COMPARISON (the project's top rule): a Met / Not met with
     numbers is decided by code (a held or always-on item); and a Question or AI opinion whose numbers code reads from VERIFIED
     quotes against a HELD rule's limit is decided by code too, whatever the AI's label: a fail is a Fail by code, a pass a Pass
@@ -185,17 +185,17 @@ def _compare(
     is never compared."""
     held = it["source"] == HELD
     rule_quote = str(it.get("rule_quote") or "")
-    if got := CN.decided(it, label, quote, notes, paper, deferred, _compare, nums):
+    again = partial(_compare, page=page)  # code's own read, on this line's page
+    if got := CN.decided(it, label, quote, notes, paper, deferred, again, nums):
         return got  # the local model gives few numbers: code reads them
+    if got := RLIM.code_read(it, nums, quote, notes, paper, deferred, page):
+        return got  # a limit relative to another value of the paper, read by code (`relative_limits`)
+    check = it.get("what_to_check") or ""
     if nums and quote and label in ("Met", "Not met") and (held or it.get("always_on")):
-        return _numbers(
-            nums, quote, rule_quote, notes, paper, it.get("what_to_check") or ""
-        )
+        return _numbers(nums, quote, rule_quote, notes, paper, check, page)
     if nums and held and quote and not deferred and label in ("Question", "AI opinion"):
         tried: list[str] = []
-        new, cmp_ = _numbers(
-            nums, quote, rule_quote, tried, paper, it.get("what_to_check") or ""
-        )
+        new, cmp_ = _numbers(nums, quote, rule_quote, tried, paper, check, page)
         if (
             isinstance(cmp_, dict)
             and cmp_.get("read_from") == "verified quotes"
@@ -203,6 +203,10 @@ def _compare(
         ):
             notes.extend(tried)
             return new, cmp_
+        # the AI's pairing: its label stands, code's calculation is shown
+        if (cmp_ or {}).get("result") == RLIM.CALCULATED:
+            notes.extend(tried)
+            return label, cmp_
         if not isinstance(cmp_, dict) or cmp_.get("result") == "cannot":
             # why code compared nothing (C2): code's own fixed reasons and figures, never the quote's words
             notes.extend(tried)
@@ -679,9 +683,7 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
     nums = j.get("numbers") if isinstance(j.get("numbers"), dict) else None
     quote = CN.cell_quote(it, nums, quote, paper.pages.get(page), deferred, notes)
     # code compares ONLY a quote it found on the paper (review of update 5, B1): an unfound quote is never compared, never firm
-    label, code_cmp = _compare(
-        it, label, nums, quote if page is not None else "", notes, paper, deferred
-    )
+    label, code_cmp = _compare(it, label, nums, quote if page is not None else "", notes, paper, deferred, page)  # fmt: skip
     if it["source"] != HELD and label in (
         "Met",
         "Not met",
@@ -763,6 +765,7 @@ def _numbers(
     notes: list[str],
     paper_doc=None,
     check: str = "",
+    page: int | None = None,
 ) -> tuple[str, dict | None]:
     """A held item's numbers. A code stamp rests ONLY on the verified quotes (review R1, B1): the paper value and its unit are read
     by code from the verified paper quote, the rule value, its unit and the operator from the item's verified rule quote
@@ -775,6 +778,8 @@ def _numbers(
     if paper is None:
         notes.append("the paper value is not in the verified quote")
         return "Question", None
+    if got := RLIM.attempt(nums, paper, quote, rule_quote, paper_doc, page, notes):
+        return got  # the rule's limit is relative to another value of the paper (`relative_limits`)
     rule = value_in(nums.get("rule_value"), nums.get("rule_unit"), rule_quote)
     rule = CN.with_requirement_op(rule_quote, rule) if CN.reads_more() else rule
     if rule is None and paper_doc is not None:
