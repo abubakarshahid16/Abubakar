@@ -235,7 +235,7 @@ def test_the_upload_hook_reads_the_file_name(tmp_path):
         r = TestClient(app).post("/api/documents", files={"file": (path.name, fh, "application/pdf")})
     doc_id = r.json()["document"]["id"]
     # the register's own columns only: the shared ones are left to the readers that run after the pages (never pre-empted)
-    assert _cls(doc_id)["register_kind"] == "g01"
+    assert _cls(doc_id)["register_kind"] == "drawing"
     assert (_cls(doc_id)["document_number"], _cls(doc_id)["revision"]) == (None, None)
     # a scan that ends without searchable content is read in full there
     source = (Path(__file__).resolve().parents[1] / "app" / "ingest.py").read_text()

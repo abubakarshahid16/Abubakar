@@ -92,7 +92,7 @@ def test_the_epc_number_and_its_revision_are_read_from_the_file_name():
     assert got.value("number") == EPC and got.fields["number"].where == "file name"
     assert got.value("revision") == "04" and got.fields["revision"].where == "file name"
     assert got.value("title") == "Alpha layout"
-    assert got.value("type") == "g01"  # the local groups file's words, in the file name
+    assert got.value("type") == "drawing"  # the local groups file's words in the file name: the group's KIND, never its raw id
 
 
 @pytest.mark.parametrize("name, kind", [(f"{CFC}.pdf", "cfc"), (f"{TQ} reply.pdf", "tq"), ("10000-ABCDE-XYZ-IQ-00003.docx", "iq")])
@@ -111,7 +111,7 @@ def test_numbers_and_revisions_on_the_first_page_are_read_and_say_so():
     assert got.value("title") == "Delta method note for flushing"
     assert got.value("date") == "2025-04-03"
     assert got.value("status") == "IFA"
-    assert got.value("type") == "g04"
+    assert got.value("type") == "procedure"
 
 
 @pytest.mark.parametrize("text", ["Rev 04", "REV: 04", "Revision 04", "rev.04", "Rev No. 04", "_Rev04_"])
@@ -193,7 +193,7 @@ def test_fill_writes_empty_fields_with_history_by_the_reader():
     f = S.fill(connect(), "d1")
     assert set(f.written) >= {"number", "revision", "type", "title", "discipline", "originator"}
     c = _cls("d1")
-    assert (c["document_number"], c["revision"], c["register_kind"], c["discipline"]) == (EPC, "04", "g01", "Piping")
+    assert (c["document_number"], c["revision"], c["register_kind"], c["discipline"]) == (EPC, "04", "drawing", "Piping")
     assert c["originator"] == "Invented Works Ltd"
     ev = json.loads(c["register_evidence"])
     assert ev["document_number"]["where"] == "file name" and ev["issue_status"]["read"] is False
@@ -350,7 +350,7 @@ def test_sort_filter_and_page_happen_on_the_server(world):
     numbered = [r["number"] for r in rows if r["number"]]
     assert numbered == sorted(numbered) and rows[-1]["number"] is None  # blanks last
     assert [r["document_id"] for r in _get(world, "ed", sort="revision", direction="desc", number=EPC)["rows"]] == ["d2", "d1"]
-    assert {r["document_id"] for r in _get(world, "ed", type="alpha")["rows"]} == {"d1", "d2"}
+    assert {r["document_id"] for r in _get(world, "ed", type="drawing")["rows"]} == {"d1", "d2"}
     assert _get(world, "ed", limit=3, offset=0)["total"] == 8 and len(_get(world, "ed", limit=3, offset=6)["rows"]) == 2
     row = next(r for r in _get(world, "ed")["rows"] if r["document_id"] == "u2")
     assert row["flags"]["number"]["words"] == R.NOT_READ and row["type_words"] == "Unknown"
@@ -437,3 +437,38 @@ def test_apply_goes_through_the_app_and_changes_no_document_content(tmp_path):
     hist = S.history("a")
     assert hist and all(h["by"] == R.BY_READER for h in hist)
     assert any(h["field"] == "number" and h["by_person"] for h in S.history("b"))
+
+
+# ------------------------------------------------------------------ contractor submittals: type faults of the dry run (6 Dec)
+
+
+def test_a_das_coded_datasheet_with_a_discipline_letter_and_a_pid_reference_line_is_a_datasheet_not_a_pid():
+    page = "Page 1 of 5\nINVENTED OIL CO\nDATA SHEET FOR RELIEF VALVES\nDOCUMENT NO. DS-0000-DAS-E-01\nSheet 1 of 6\nP&ID Reference\n10-05-497\n"
+    got = R.read("DS-0000-DAS-E-01.pdf", page)
+    assert got.value("type") == "datasheet"
+    assert R.read("DS-0000-DAS-E-01.pdf", "").value("type") == "datasheet"  # the file name's own code
+    assert R.read("DS-0000-DAS-M-02.pdf", "").value("type") == "datasheet"
+
+
+def test_pid_still_wins_when_it_is_the_type_or_the_title():
+    assert R.read("ZZ0000-PID-E-01.pdf", "").value("type") == "pid"
+    assert R.read("scan.pdf", "INVENTED OIL CO\nPIPING AND INSTRUMENT DIAGRAM\nUnit 10\n").value("type") == "pid"
+    assert R.read("scan.pdf", "Notes\nP&ID Reference: 10-05-497\nsome paper\n").value("type") is None
+
+
+def test_a_group_with_a_kind_is_typed_by_its_kind_and_an_unknown_group_never_shows_as_a_type():
+    # g04 (invented) is a procedure group: the type is the kind, so a .docx and a .pdf copy of one paper agree
+    pdf = R.read("Delta method note 1.pdf", "")
+    docx = R.read("Delta method note 1.docx", "")
+    assert pdf.value("type") == docx.value("type") == "procedure"
+    assert R._group_type("g04") == "procedure"
+    assert R._group_type("g03") == "g03"  # no kind: its own id, whose words are looked up when shown
+    assert R._group_type("g99") is None and R._group_type(None) is None  # not a known group: Unknown
+
+
+def test_a_datasheet_heading_decides_when_the_number_code_says_specification():
+    page = "INVENTED OIL CO\nCONTRACT NO: ZZ000\nMECHANICAL DATASHEET\nINVENTED FACILITY\nTEST DRUMS\nCONTRACTOR DOC NO: 123456C-2003-SP-0810-0003\n"
+    assert R.read("123456C-2003-SP-0810-0003_00.pdf", page).value("type") == "datasheet"
+    # a specification that merely mentions data sheets in a sentence stays what its number says
+    spec = "INVENTED OIL CO\nSPECIFICATION FOR PUMPS\nDOC NO: 123456C-2003-SP-0810-0004\nSee the data sheet for details\n"
+    assert R.read("123456C-2003-SP-0810-0004_00.pdf", spec).value("type") == "specification"

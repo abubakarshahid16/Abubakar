@@ -54,6 +54,7 @@ _NUMBER_TYPE_CODES: dict[str, str] = {
     "PRO": "procedure",
     "PROC": "procedure",
     "DS": "datasheet",
+    "DAS": "datasheet",
     "DTS": "datasheet",
     "DSH": "datasheet",
     "DW": "drawing",
@@ -190,7 +191,14 @@ def _type_code_hit(lines: Sequence[tuple[int, str]]) -> tuple[str, int, str] | N
             continue
         tokens = re.split(r"[^A-Za-z0-9]+", line.upper())
         for i, token in enumerate(tokens[:-1]):
-            if token in _NUMBER_TYPE_CODES and tokens[i + 1].isdigit():
+            if token not in _NUMBER_TYPE_CODES:
+                continue
+            nxt = tokens[i + 1]
+            # a one-letter discipline code may stand between the type code and the serial ("DS-0000-DAS-E-01"): it is the discipline,
+            # never the type
+            if not nxt.isdigit() and len(nxt) == 1 and i + 2 < len(tokens):
+                nxt = tokens[i + 2]
+            if nxt.isdigit():
                 return _NUMBER_TYPE_CODES[token], page, line
     return None
 

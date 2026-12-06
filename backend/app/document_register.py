@@ -530,6 +530,26 @@ def _title_lines(first: str) -> str:
     return "\n".join([ln.strip() for ln in first.splitlines() if ln.strip()][:_TITLE_LINES])
 
 
+def _group_type(group: str | None) -> str | None:
+    """A client group becomes its KIND (procedure, datasheet ...); a group with no kind keeps its own id only while the groups
+    list knows it (its words are looked up when shown); an unknown group id is never a type: None is Unknown."""
+    row = _groups().get(group or "")
+    if not row:
+        return None
+    return str(row["kind"]) if row.get("kind") else str(group)
+
+
+#: A first-page line that names a P&ID as the TITLE: short, no label colon, and not a reference to one ("P&ID Reference").
+_PID_NOT_TITLE = re.compile(r"\b(?:ref(?:erence)?s?|no|number|nr|drawing|dwg|tag)\b", re.IGNORECASE)
+
+
+def _pid_title(head: str) -> bool:
+    for line in head.splitlines():
+        if _PID.search(line) and ":" not in line and len(line.split()) <= 8 and not _PID_NOT_TITLE.search(line):
+            return True
+    return False
+
+
 def read_type(filename: str, first: str, role: str | None) -> Reading:
     """The type, strongest evidence first: the role an administrator set (Contract, Standard); a correspondence number or form
     (TQ, CFC, IQ, letter); "P&ID" in the name or title; the client's group whose words stand in the file name, then in the first
@@ -552,9 +572,17 @@ def read_type(filename: str, first: str, role: str | None) -> Reading:
     if item is not None and item.kind:
         return Reading(item.kind.lower(), "file name and first page (correspondence form)")
     head = _title_lines(first)
+    from . import document_kind as DK
+
+    # A datasheet's own number code (DAS / DS, with or without a discipline letter before the serial) comes before any "P&ID" word:
+    # the discipline letter "I" and a "P&ID Reference" line of a datasheet do not make it a P&ID.
+    cover = [(1, ln.strip()) for ln in first.splitlines()[:40] if ln.strip()]
+    coded = DK._type_code_hit([(1, stem)] + cover)
+    if coded is not None and coded[0] == "datasheet":
+        return Reading("datasheet", "the number's type code")
     if _PID.search(stem.replace("_", " ")):
         return Reading(PID, "file name")
-    if _PID.search(head):
+    if _pid_title(head):
         return Reading(PID, "first page title")
     from . import document_groups
 
@@ -565,7 +593,10 @@ def read_type(filename: str, first: str, role: str | None) -> Reading:
         except document_groups.DocumentGroupsError:
             placed = None
         if placed is not None and placed.how == document_groups.GROUP and placed.group:
-            return Reading(placed.group, where)
+            kind = _group_type(placed.group)
+            if kind is None:
+                continue
+            return Reading(kind, where)
     from .document_kind import decide_document_kind
 
     try:
@@ -574,9 +605,14 @@ def read_type(filename: str, first: str, role: str | None) -> Reading:
         log.warning("register reader: the title-block reading failed (%s)", type(exc).__name__)
         found = None
     if found is not None and found.kind and found.kind != UNKNOWN and not found.guess:
-        groups = [g for g, row in _groups().items() if row.get("kind") == found.kind]
         where = "first page, the number's type code" if found.method == "number_type_code" else "first page title"
-        return Reading(groups[0] if len(groups) == 1 else found.kind, where)
+        return Reading(found.kind, where)
+    # The number's code says one thing (e.g. "SP") and a heading on the first page names a data sheet: the title words of page 1
+    # decide "datasheet".
+    if found is not None and found.guess and found.conflict == "datasheet" and found.method == "number_type_code":
+        hit = DK._title_cue_hit(DK._cover_lines([{"page_no": 1, "text": first}]))
+        if hit is not None and hit[0] == "datasheet":
+            return Reading("datasheet", "first page title (a data sheet heading)")
     # Unknown is allowed and never refused: nothing is stored, the row shows "Unknown" flagged, and a later reading may still name it
     return Reading(None, why="no group, number code or title names the type: Unknown until an engineer sets it")
 
