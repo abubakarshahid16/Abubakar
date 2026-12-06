@@ -220,6 +220,11 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 <LinkButton tone="inherit" onClick={() => setTab("how")}>see How this review was made</LinkButton>.
               </p>
             )}
+            {review.pages_without_points && (
+              <p data-testid="general-pages-without-points" className="text-sm text-pill-review-fg">
+                {review.pages_without_points.sentence}
+              </p>
+            )}
             {/* three counts of 0: there is no file to give out, so no button that can only be refused (H on #1981) */}
             {!review.completeness?.nothing_to_compare && (
               <div className="flex flex-wrap items-center gap-3">

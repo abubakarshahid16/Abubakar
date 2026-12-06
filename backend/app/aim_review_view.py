@@ -27,6 +27,7 @@ from . import (
     review_shown,
     tag_cross,
 )
+from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
 from .aim_review import references as aim_review_references
 from .aim_review import unread
@@ -732,6 +733,7 @@ def build(conn, run: dict, scope=None) -> dict:
         "steps_not_applied": steps_not_applied(_json(run.get("calls_json"), [])),
         "pages_not_read": unread.from_calls(_json(run.get("calls_json"), [])),
         "pages_not_read_record": unread.record_state(_json(run.get("calls_json"), [])),
+        "pages_without_points": no_point.pages(conn, run, points, rules),
         "cost": _cost(run),
         "seconds": run.get("seconds"),
         "created_at": run.get("created_at"),

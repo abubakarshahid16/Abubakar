@@ -361,6 +361,20 @@ def signoff_words(signoff) -> str | None:
     return "Not signed"
 
 
+def _page_rows(model: dict) -> list[tuple[str, str]]:
+    """The Summary's page lines: the pages not read, then the pages read with no point on them (`aim_review_pages_no_point`): said,
+    never silent; no row at all when that line is absent, so a review signed before the rule keeps its file byte for byte."""
+    not_read = " ".join(x["sentence"] for x in model.get("pages_not_read") or []) or (
+        "none: every page had text or a picture reading"
+        if model.get("pages_not_read_record") == "all_read"
+        else "not recorded for this review"
+    )
+    line = model.get("pages_without_points")
+    return [("Pages not read", not_read)] + (
+        [("Pages read with no point", line["sentence"])] if line else []
+    )
+
+
 def _summary(ws: Worksheet, model: dict) -> None:
     _head(ws, "General review: summary")
     counts = model["counts"]
@@ -407,15 +421,7 @@ def _summary(ws: Worksheet, model: dict) -> None:
         # the planner's measure (19 Nov 2026): count and denominator, never a bare share
         ("Decided by code", (counts.get("decided_by_code") or {}).get("sentence")),
         ("Sign-off", signoff_words(model.get("signoff"))),
-        (
-            "Pages not read",
-            " ".join(x["sentence"] for x in model.get("pages_not_read") or [])
-            or (
-                "none: every page had text or a picture reading"
-                if model.get("pages_not_read_record") == "all_read"
-                else "not recorded for this review"
-            ),
-        ),
+        *_page_rows(model),
         (
             "Steps that did not run",
             " ".join(x["sentence"] for x in model.get("steps_not_applied") or [])

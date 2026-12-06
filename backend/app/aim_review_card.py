@@ -92,7 +92,15 @@ RULE_CLASSES_V2 = "classes_v2"
 RULE_COMPANY_WORDS = "company_words"
 #: The points a review used to hide, shown and labelled (`aim_review_to_confirm`, owner, 6 Dec 2026): a signed review keeps its points.
 RULE_HIDDEN_CONFIRM = "hidden_points_confirm"
-CARD_RULES = (RULE_VALUE_NOT_SHOWN, RULE_CLASSES_V2, RULE_HIDDEN_CONFIRM)
+#: A page READ but with no point of the review on it is said on the page and in the file (`aim_review_view.pages_without_points`,
+#: builder's live walk of 6 Dec 2026). A review signed before it keeps its file byte for byte.
+RULE_PAGES_WITHOUT_POINTS = "pages_without_points"
+CARD_RULES = (
+    RULE_VALUE_NOT_SHOWN,
+    RULE_CLASSES_V2,
+    RULE_HIDDEN_CONFIRM,
+    RULE_PAGES_WITHOUT_POINTS,
+)
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
 
