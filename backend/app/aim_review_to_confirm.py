@@ -26,6 +26,7 @@ from __future__ import annotations
 from collections import Counter
 
 from . import aim_review
+from .aim_review import book_names
 from .aim_review_card import (
     ADVICE_SOURCES,
     _ask_of,
@@ -41,6 +42,14 @@ CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
 #: The ONE first-sheet line of the names the paper cites with no number (a bare family name such as a publisher's initials): no
 #: standard can be named from them, so none is a line of its own.
 BARE_WORDS = "Named without a number: {names}"
+#: The ONE first-sheet line each for the references the paper cites that are not rule books (W37): the project's own document
+#: numbers, and fragments cut off at a separator.
+PROJECT_WORDS = (
+    "Project documents cited, not held in the library: ask for them: {n}: {names}"
+)
+CUT_OFF_WORDS = (
+    "Cut-off references (no standard can be named, not rule books): {n}: {names}"
+)
 #: How a point from engineering knowledge is labelled where the first sheet counts them (team file only: it names the AI).
 KNOWLEDGE_LABEL = "Engineering knowledge, no held rule book, AI opinion"
 #: The judge's code note when an engineering-knowledge item was read as Met (`aim_review.steps._decide`: shown "Does not apply").
@@ -71,14 +80,25 @@ def not_held_of(run: dict) -> list[dict]:
     """The rule books not held, each standard said ONCE (the page and the team file read this one list; a run stored before the
     engine de-duplicated them is read the same way: `book_names.unique_not_held`, the first of each key stays). Moved here from
     `aim_review_view` unchanged."""
-    from .aim_review import book_names
+    return [_plain(d) for d in _split_run(run)[0]]
+
+
+def _plain(d: dict) -> dict:
+    return {"name": str(d.get("name") or ""), "why": str(d.get("why") or "")}
+
+
+def _split_run(run: dict) -> tuple[list[dict], list[dict]]:
     from .aim_review_view import _json
 
     named = [d for d in _json(run.get("not_held_json"), []) if isinstance(d, dict)]
-    return [
-        {"name": str(d.get("name") or ""), "why": str(d.get("why") or "")}
-        for d in book_names.unique_not_held(named)
-    ]
+    return book_names.split_not_held(book_names.unique_not_held(named))
+
+
+def project_documents_of(run: dict) -> list[dict]:
+    """The references a review's paper cites that are NOT rule books: the project's own document numbers and cut-off fragments
+    (W37: they were listed as "rule books not held"). [{name, kind, why}], the kind said in `book_names.KIND_WORDS`. Read-time, so
+    a run stored earlier shows it too."""
+    return [{**_plain(d), "kind": d["kind"]} for d in _split_run(run)[1]]
 
 
 def on(rules) -> bool:
@@ -121,14 +141,17 @@ def cited_list(placeholders: list[dict]) -> list[dict]:
     out = []
     for p in sorted(placeholders, key=lambda x: x["n"]):
         name = cited_name(p.get("standard") or p.get("field"))
+        kind = book_names.reference_kind(name)
         out.append(
             {
                 "n": p["n"],
                 "name": name,
                 "page": p.get("page"),
-                # a name with no number: said once on `BARE_WORDS` (an empty name keeps its own line, as before)
+                "kind": kind,
+                # a name with no number: said once on `BARE_WORDS` (an empty name keeps its own line, as before); a project
+                # document number or a cut-off fragment is no rule book: said once on its own line (`cited_lines`)
                 "words": CITED_WORDS.format(name=name)
-                if numbered(name) or not name
+                if kind == book_names.STANDARD and (numbered(name) or not name)
                 else None,
             }
         )
@@ -138,9 +161,22 @@ def cited_list(placeholders: list[dict]) -> list[dict]:
 def cited_lines(cited: list[dict]) -> list[str]:
     """The first-sheet lines of the cited books not held: one per numbered name, then one line of every name with no number (each
     said once, in line order)."""
-    bare = list(dict.fromkeys(c["name"] for c in cited if not c.get("words")))
-    return [c["words"] for c in cited if c.get("words")] + (
-        [BARE_WORDS.format(names=", ".join(bare))] if bare else []
+    std = [
+        c for c in cited if c.get("kind", book_names.STANDARD) == book_names.STANDARD
+    ]
+    bare = list(dict.fromkeys(c["name"] for c in std if not c.get("words")))
+    apart = []
+    for kind, template in (
+        (book_names.PROJECT_DOCUMENT, PROJECT_WORDS),
+        (book_names.CUT_OFF, CUT_OFF_WORDS),
+    ):
+        names = list(dict.fromkeys(c["name"] for c in cited if c.get("kind") == kind))
+        if names:
+            apart.append(template.format(n=len(names), names=", ".join(names)))
+    return (
+        [c["words"] for c in cited if c.get("words")]
+        + ([BARE_WORDS.format(names=", ".join(bare))] if bare else [])
+        + apart
     )
 
 

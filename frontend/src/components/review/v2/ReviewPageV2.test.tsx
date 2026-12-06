@@ -967,7 +967,7 @@ describe("12 the general review's results page (order 14)", () => {
     const part = screen.getByTestId("general-confirmations");
     expect(within(part).getByText(/Points to confirm, not sent \(1\)/)).toBeInTheDocument();
     const rows = within(results).getAllByTestId("general-row");
-    expect(rows.filter((r) => !part.contains(r))).toHaveLength(1); // the comments sent: the confirmation is not among them
+    expect(rows.filter((r) => !part.contains(r))).toHaveLength(1); // the comments for the contractor: the confirmation is not among them
     expect(within(part).getAllByTestId("general-row")).toHaveLength(1);
   });
 

@@ -28,7 +28,7 @@ function review(over: Partial<GeneralReview> = {}): GeneralReview {
 }
 const signoff = (state: "not_signed" | "signed" | "changed") => ({
   state, undecided: [], undecided_count: state === "not_signed" ? 2 : 0, codes: ["B"], can_sign: false, may_sign: true, may_sign_words: null,
-  signed: state === "not_signed" ? null : { by: "Dana Engineer", at: "2026-11-28T06:20:00+00:00", code: "B", statement: null, copy_statement: "2 comments sent" },
+  signed: state === "not_signed" ? null : { by: "Dana Engineer", at: "2026-11-28T06:20:00+00:00", code: "B", statement: null, copy_statement: "2 comments for the contractor" },
 }) as unknown as GeneralReview["signoff"];
 const mount = (r: GeneralReview) => render(<GeneralResults review={r} howTab={null} onViewPage={() => undefined} />);
 const tab = (name: string | RegExp) => fireEvent.click(screen.getByRole("tab", { name }));

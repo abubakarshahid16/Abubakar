@@ -726,12 +726,12 @@ def build(conn, run: dict, scope=None) -> dict:
         "books": books,
         "references": _references(conn, run, scope),
         "books_not_readable": hidden,
-        # the documents listed before the start (besides the paper) and how many of them the run used; None for an older run
         "documents_listed": listed(conn, run, carried, rows, rules),
         "points_from_books_not_readable": sum(
             1 for p in points if p["standard"] == HIDDEN_BOOK_WORDS
         ),
         "not_held": to_confirm.not_held_of(run),
+        "project_documents_cited": to_confirm.project_documents_of(run),
         "cited_not_held": cited,  # None: a review signed under the older rules (its cited books stay points, as signed)
         "unlisted_books": {
             "count": len(unlisted),

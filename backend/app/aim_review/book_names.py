@@ -270,6 +270,7 @@ def with_cited_knowledge(
         for n in not_held or []
         if isinstance(n, dict) and n.get("why") == WHY_CITED_NOT_HELD and n.get("name")
         and L.identifier_key(str(n["name"])) not in covered
+        and reference_kind(n["name"]) == STANDARD  # a project document number or a cut-off fragment is no book (W37)
     ]  # fmt: skip
     if not want:
         return checklist
@@ -286,6 +287,50 @@ def with_cited_knowledge(
     for n, it in enumerate(added, top + 1):
         it["id"] = f"C{n:03d}"
     return {**checklist, "items": items + added}
+
+
+#: What a cited reference is (`reference_kind`).
+STANDARD, PROJECT_DOCUMENT, CUT_OFF = "standard", "project_document", "cut_off"
+#: Words for each kind that is not a rule book (plain, for the page and the files).
+KIND_WORDS = {PROJECT_DOCUMENT: "project document number", CUT_OFF: "cut-off reference"}
+#: A reference with no space whose parts are joined by dashes, at least three parts ("99-AB-4567", "ABC-DAS-E-9912"): the shape of
+#: the project's own document numbers, never of a standard's name (a standard is written with a space, or with two parts; a
+#: body's own dashed form is read by `standard_ids`).
+_PROJECT_SHAPE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}")
+#: A reference that stops on a dash or slash: it was cut off, so no standard (or document) can be named from it.
+_DANGLING = re.compile(r"[-/,;:(&]\s*$")
+
+
+def reference_kind(name) -> str:
+    """STANDARD, PROJECT_DOCUMENT or CUT_OFF for a cited reference, by its SHAPE only (no list of numbers). When in doubt: STANDARD (a
+    real book dropped from "not held" would hide a missing rule book). CUT_OFF: it ends on a dash or slash AND `standard_ids` reads
+    no standard in it (a standard's name followed by a stray mark stays a standard). PROJECT_DOCUMENT: no space, three or more
+    dash-joined parts, the FIRST part holds a digit, and `standard_ids` reads no standard in it (a company series written with its
+    number first stays a standard)."""
+    from app import standard_ids
+
+    text = " ".join(str(name or "").split())
+    if not text or standard_ids.find_citations(text):
+        return STANDARD
+    if _DANGLING.search(text):
+        return CUT_OFF
+    if _PROJECT_SHAPE.fullmatch(text) and any(
+        ch.isdigit() for ch in text.split("-")[0]
+    ):
+        return PROJECT_DOCUMENT
+    return STANDARD
+
+
+def split_not_held(not_held: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(the rule books not held, the project documents and cut-off references the paper cites: not rule books). Read-time: a run
+    stored before this rule is split the same way. Each second row carries its `kind`."""
+    books, apart = [], []
+    for n in not_held or []:
+        kind = reference_kind(n.get("name")) if isinstance(n, dict) else STANDARD
+        (books if kind == STANDARD else apart).append(
+            n if kind == STANDARD else {**n, "kind": kind}
+        )
+    return books, apart
 
 
 def unique_not_held(not_held: list[dict]) -> list[dict]:

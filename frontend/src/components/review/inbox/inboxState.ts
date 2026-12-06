@@ -96,14 +96,14 @@ export interface GeneralRunCounts {
   stopped?: boolean;
 }
 
-/** "General review: 129 points reviewed, 66 comments sent (20 confirmations not sent)": the new method's own numbers, labelled as
+/** "General review: 129 points reviewed, 66 comments for the contractor (20 confirmations not included)": the new method's own numbers, labelled as
  *  such; a count not known is left out (never 0). */
 export function generalLine(g: GeneralRunCounts): string {
   const n = (x: number) => x.toLocaleString("en-US");
   const plural = (x: number, word: string) => `${n(x)} ${word}${x === 1 ? "" : "s"}`;
-  const held = typeof g.confirmations === "number" ? ` (${plural(g.confirmations, "confirmation")} not sent)` : "";
+  const held = typeof g.confirmations === "number" ? ` (${plural(g.confirmations, "confirmation")} not included)` : "";
   const early = g.stopped ? "; stopped early" : "";
-  return `Review: ${plural(g.points, "point")} reviewed, ${plural(g.comments, "comment")} sent${held}${early}`;
+  return `Review: ${plural(g.points, "point")} reviewed, ${plural(g.comments, "comment")} for the contractor${held}${early}`;
 }
 
 /** "Found by the review: 12 findings, 3 needing your judgement": the

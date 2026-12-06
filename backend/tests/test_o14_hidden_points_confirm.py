@@ -793,6 +793,23 @@ def test_each_cited_book_not_held_is_checked_with_engineering_knowledge_labelled
     ]
 
 
+def test_a_project_number_or_cut_fragment_gets_no_knowledge_item(temp_db, monkeypatch):
+    monkeypatch.setattr(CL, "NoPaper", lambda model, conn, paper_id: model)
+    nh = [
+        {"name": "99-AB-4567", "why": BN.WHY_CITED_NOT_HELD},
+        {"name": "99-AB-", "why": BN.WHY_CITED_NOT_HELD},
+    ]
+    m = _Model([_item("x", "99-AB-4567")])
+    # nothing but project references: the checklist is returned as it is and the model is never asked
+    assert BN.with_cited_knowledge(m, None, PAPER, {}, CHECKLIST, nh, "lead") is CHECKLIST and not m.asked
+    # a paper citing no project numbers: the same books asked as before (identical checklist input)
+    m2 = _Model([_item("a", CITED_A), _item("b", CITED_B)])
+    BN.with_cited_knowledge(m2, None, PAPER, {}, CHECKLIST, NOT_HELD, "lead")
+    mixed = _Model([_item("a", CITED_A), _item("b", CITED_B)])
+    BN.with_cited_knowledge(mixed, None, PAPER, {}, CHECKLIST, [*NOT_HELD, *nh], "lead")
+    assert mixed.asked[0]["prompt"] == m2.asked[0]["prompt"]
+
+
 def test_a_book_already_stood_in_for_or_a_failed_call_adds_nothing(
     temp_db, monkeypatch
 ):
