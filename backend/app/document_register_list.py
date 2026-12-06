@@ -15,11 +15,14 @@ said on the button: "12, 3 more hidden by your team filter". Sorting, filtering 
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 
 from . import access, document_names, merged_state
 from . import document_register as R
 from .db import connect
+
+log = logging.getLogger(__name__)
 
 SORTS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name", "uploaded_at")
 FILTERS = ("number", "title", "revision", "type", "discipline", "originator", "status", "date", "state", "name")
@@ -119,8 +122,8 @@ def _query_record_fields(
             ):
                 if r[0] in ids:
                     links[r[0]] = r[1]  # the recogniser's own link wins
-        except sqlite3.OperationalError:
-            pass
+        except sqlite3.OperationalError as exc:  # no recogniser table yet: the attachment links stand alone
+            log.info("register: correspondence links not read (%s)", type(exc).__name__)
         if not links:
             return {}
         if scope.is_admin:
