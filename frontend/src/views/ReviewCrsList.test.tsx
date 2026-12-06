@@ -23,7 +23,13 @@ vi.mock("../api/client", () => ({
     setCrsTransmittals: (...args: unknown[]) => setCrsTransmittals(...args),
   },
 }));
-vi.mock("../api/generalReview", () => ({ downloadGeneralSheet: (...a: unknown[]) => downloadSheet(...a) }));
+// a test answers with the server's sentence (a refusal), null (handed over), or { message, code } when the code matters
+vi.mock("../api/generalReview", () => ({
+  downloadGeneralSheetWithCode: async (...a: unknown[]) => {
+    const got = await downloadSheet(...a);
+    return got !== null && typeof got === "object" ? got : { message: got, code: null };
+  },
+}));
 
 import { REFRESH_SECONDS, ROUGH_DRAFT_WORDS, RUNS_PAGE, ReviewCrsList, filesOf, noStop, registerStatus } from "./ReviewCrsList";
 import { CrsTransmittalsForm } from "../components/review/CrsPreviewSheet";
@@ -284,7 +290,7 @@ describe("the register, follow-up", () => {
   it("shows the confirm step, not a dead-end refusal, when the server asks for confirmation the page did not ask for", async () => {
     // the run's engine is not in the list, so the page did not ask first; the server answers with its confirm sentence
     reviewRunsPage.mockResolvedValue(page([general("quiet")]));
-    downloadSheet.mockResolvedValueOnce(ROUGH_DRAFT_WORDS).mockResolvedValue(null);
+    downloadSheet.mockResolvedValueOnce({ message: "Any sentence the server chooses.", code: "confirm_required" }).mockResolvedValue(null);
     render(<ReviewCrsList />);
     await userEvent.click(await screen.findByRole("button", { name: "Team copy of quiet.pdf" }));
     expect(downloadSheet).toHaveBeenLastCalledWith("d-quiet", "quiet", "team", false);
@@ -292,6 +298,36 @@ describe("the register, follow-up", () => {
     expect(within(rowOf("quiet.pdf")).queryByRole("alert")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Confirm and download" }));
     expect(downloadSheet).toHaveBeenLastCalledWith("d-quiet", "quiet", "team", true);
+  });
+
+  it("treats the same sentence under another code as a refusal, not a confirm step", async () => {
+    reviewRunsPage.mockResolvedValue(page([general("quiet")]));
+    downloadSheet.mockResolvedValueOnce({ message: ROUGH_DRAFT_WORDS, code: "conflict" });
+    render(<ReviewCrsList />);
+    await userEvent.click(await screen.findByRole("button", { name: "Team copy of quiet.pdf" }));
+    expect(await within(rowOf("quiet.pdf")).findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm and download" })).toBeNull();
+  });
+
+  it("appends Show more to the list as it is now, so a refresh that landed meanwhile is kept", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let release: (v: unknown) => void = () => {};
+    const late = new Promise((resolve) => { release = resolve; });
+    let calls = 0;
+    reviewRunsPage.mockImplementation(async (offset: number) => {
+      calls += 1;
+      if (calls === 1) return { ok: true, data: { total: 60, limit: RUNS_PAGE, offset: 0, runs: [general("a", { status: "running", general_counts: null })] } };
+      if (offset > 0) return late; // Show more, still on its way
+      return { ok: true, data: { total: 60, limit: RUNS_PAGE, offset: 0, runs: [general("a"), general("fresh")] } }; // the refresh
+    });
+    render(<ReviewCrsList />);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(await screen.findByRole("button", { name: /Show \d+ more/ }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_SECONDS * 1000 + 100); });
+    expect(await screen.findByText("fresh.pdf")).toBeInTheDocument();
+    await act(async () => { release({ ok: true, data: { total: 60, limit: RUNS_PAGE, offset: 1, runs: [general("later")] } }); });
+    expect(screen.getByText("fresh.pdf")).toBeInTheDocument(); // not overwritten by the older list
+    expect(screen.getByText("later.pdf")).toBeInTheDocument();
   });
 
   it("never ends a refusal with two full stops", async () => {

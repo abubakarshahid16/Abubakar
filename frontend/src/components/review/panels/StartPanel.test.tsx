@@ -112,7 +112,12 @@ describe("StartPanel", () => {
     const cancel = screen.getByRole("button", { name: "Cancel" });
     const engine = screen.getByRole("radio", { name: "Automatic" });
     const list = screen.getByText("These documents will be sent to Claude");
-    // document order: engine choice, buttons, then the lists
+    // document order: engine choice, what leaves and how many, buttons, then the lists
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(engine, screen.getByText("Text leaves this Mac: yes"))).toBe(true);
+    expect(follows(screen.getByText("Text leaves this Mac: yes"), start)).toBe(true);
+    expect(follows(screen.getByTestId("start-counts"), start)).toBe(true);
+    expect(follows(screen.getByTestId("start-counts"), cancel)).toBe(true);
     expect(engine.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(start.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(cancel.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -195,6 +200,8 @@ describe("StartPanel", () => {
     expect(await screen.findByTestId("contract-line")).toHaveTextContent(
       "This sends the contract's text to Claude (Anthropic). You chose Claude for this review.",
     );
+    // and it is said before the Start button, not below it
+    expect(screen.getByTestId("contract-line").compareDocumentPosition(screen.getByRole("button", { name: "Start review" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("adds the draft sentence for an unscored kind on the explicit choice, internal copy only", async () => {

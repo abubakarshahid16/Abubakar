@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { reviews as reviewsApi } from "../api/client";
-import { downloadGeneralSheet, type SheetCopy } from "../api/generalReview";
+import { downloadGeneralSheetWithCode, type SheetCopy } from "../api/generalReview";
 import { oldCrsDownloadOffered } from "../api/reviewPoints";
 import { formatWhen } from "../format/when";
 import { runStatusLabel } from "../components/review/reviewFormat";
@@ -170,8 +170,13 @@ export function ReviewCrsList({ isAdmin }: {
       setError(res.error.message);
       return;
     }
-    const seen = new Set(runs.map((r) => r.review_run_id));
-    setRuns([...runs, ...res.data.runs.filter((r) => !seen.has(r.review_run_id))]);
+    // appended to the list as it stands NOW: a refresh that landed while this page loaded is not overwritten
+    const added = res.data.runs;
+    setRuns((now) => {
+      const base = now ?? runs;
+      const seen = new Set(base.map((r) => r.review_run_id));
+      return [...base, ...added.filter((r) => !seen.has(r.review_run_id))];
+    });
     setTotal(res.data.total);
   }
 
@@ -180,6 +185,7 @@ export function ReviewCrsList({ isAdmin }: {
     setAsking(null);
     setRefused((r) => ({ ...r, [run.review_run_id]: "" }));
     let message: string | null;
+    let code: string | null = null;
     if (copy === "older") {
       const result = await reviewsApi.exportCrs(run.review_run_id, "internal");
       if (result.ok) {
@@ -192,12 +198,12 @@ export function ReviewCrsList({ isAdmin }: {
         message = null;
       } else message = result.error.message;
     } else {
-      message = await downloadGeneralSheet(run.submittal_document_id, run.review_run_id, copy, roughDraftOk);
+      ({ message, code } = await downloadGeneralSheetWithCode(run.submittal_document_id, run.review_run_id, copy, roughDraftOk));
     }
     setBusy(null);
     // The server asks for the reader's word (409 confirm_required) although this page did not ask first (the run's engine was not known
     // here): show the confirm step, never a dead-end refusal.
-    if (message && !roughDraftOk && copy !== "older" && message.trim() === ROUGH_DRAFT_WORDS) {
+    if (message && !roughDraftOk && copy !== "older" && code === "confirm_required") {
       setAsking({ id: run.review_run_id, copy });
       return;
     }

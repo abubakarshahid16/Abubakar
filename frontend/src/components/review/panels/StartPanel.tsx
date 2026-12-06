@@ -83,8 +83,22 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
           </label>
         ))}
       </fieldset>
-      {/* Start and Cancel sit by the engine choice, above the (long) lists, so the step is seen at once (walk finding W20). The lists
-          below are shown in full before anything starts; this line says how many go and how many do not. */}
+      {/* Walk finding W20: Start and Cancel sit by the engine choice, above the (long) lists, so the step is seen at once. What the
+          reader must know before pressing Start comes first: whether text leaves, how many documents go and how many do not, and that a
+          contract's text goes. The lists below are shown in full before anything starts. */}
+      {plan && (
+        <>
+          <p className="font-medium text-slateish-100">Text leaves this Mac: {plan.text_leaves ? "yes" : "no"}</p>
+          {plan.text_leaves && (
+            <p className="text-slateish-200" data-testid="start-counts">{countsLine(plan.documents.leaving.length, plan.documents.not_sent.length)}</p>
+          )}
+          {sendsContract && (
+            <p role="note" className="font-medium text-slateish-100" data-testid="contract-line">
+              This sends the contract's text to Claude (Anthropic). You chose Claude for this review.
+            </p>
+          )}
+        </>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" onClick={start} disabled={!canStart}>
           Start review
@@ -93,9 +107,6 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
           Cancel
         </Button>
       </div>
-      {plan && plan.text_leaves && (
-        <p className="text-slateish-200" data-testid="start-counts">{countsLine(plan.documents.leaving.length, plan.documents.not_sent.length)}</p>
-      )}
       {loaded.kind === "loading" && <p className="text-slateish-300" aria-live="polite">Working out what would run…</p>}
       {failed && (
         <p role="alert" className="text-danger-500">
@@ -105,7 +116,6 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
       {plan && (
         <>
           {plan.sentence && <p className="text-slateish-200">{plan.sentence}</p>}
-          <p className="font-medium text-slateish-100">Text leaves this Mac: {plan.text_leaves ? "yes" : "no"}</p>
           {/* Claude answers through this computer: is it connected? (drawn only when that lane is switched on) */}
           {plan.text_leaves && <ClaudeConnection />}
           {/* what else the plan says before the start, the same lines the review page's own start bar shows: the pictures and
@@ -118,11 +128,6 @@ export function StartPanel({ submittalId, starting, onStart, onCancel }: {
           {listUnreadable && (
             <p role="alert" className="text-danger-500">
               {plan.documents.summary ?? "The documents that would leave could not be worked out, so no Claude start is offered."}
-            </p>
-          )}
-          {sendsContract && (
-            <p role="note" className="font-medium text-slateish-100" data-testid="contract-line">
-              This sends the contract's text to Claude (Anthropic). You chose Claude for this review.
             </p>
           )}
           {draftNote && <p role="note" className="text-slateish-300">{draftNote} Internal copy only.</p>}
