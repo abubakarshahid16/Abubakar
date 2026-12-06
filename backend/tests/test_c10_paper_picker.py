@@ -23,16 +23,16 @@ def temp_storage(tmp_path, monkeypatch):
     db.reset_connection()
 
 
-def _doc(doc_id, *, role=None, kind=None, doc_type=None, number=None, at=NOW):
+def _doc(doc_id, *, role=None, kind=None, doc_type=None, number=None, at=NOW, register_kind=None):
     conn = connect()
     with conn:
         conn.execute("""INSERT INTO documents
             (id,filename,sha256,size_bytes,stored_path,status,page_count,uploaded_at)
             VALUES (?,?,?,1,?,'ready',1,?)""", (doc_id, f"{doc_id}.pdf", f"sha-{doc_id}", f"{doc_id}.pdf", at))
-        if role or doc_type or number:
+        if role or doc_type or number or register_kind:
             conn.execute("""INSERT INTO document_classification
-                (document_id,suggested_by,doc_type,document_role,document_number) VALUES (?,?,?,?,?)""",
-                (doc_id, "pattern", doc_type, role, number))
+                (document_id,suggested_by,doc_type,document_role,document_number,register_kind) VALUES (?,?,?,?,?,?)""",
+                (doc_id, "pattern", doc_type, role, number, register_kind))
         if kind:
             conn.execute("INSERT INTO document_kinds (document_id,kind,state,routed_at) VALUES (?,?,?,?)",
                          (doc_id, kind, "suggested", NOW))
@@ -60,9 +60,9 @@ def test_every_paper_is_in_exactly_one_of_the_five_groups():
     _doc("c", role="CONTRACT_DOCUMENT")
     _doc("sp", kind="specification")
     _doc("dw", kind="drawing")
-    _doc("dt", doc_type="Piping Drawing")
+    _doc("dt", register_kind="drawing")
     _doc("lt", kind="letter")
-    _doc("tm", doc_type="Meeting Minutes")
+    _doc("tm", register_kind="tq")
     _doc("ot", kind="datasheet")
     _doc("none")
     body = TestClient(app).get("/api/reviews/paper-picker").json()
@@ -134,3 +134,30 @@ def test_newest_first_inside_a_group_and_the_number_travels():
 
 def test_an_unknown_parameter_is_refused():
     assert TestClient(app).get("/api/reviews/paper-picker?limit=5").status_code == 422
+
+
+def test_a_technical_query_paper_is_correspondence_and_a_register_typed_contract_is_a_contract():
+    """The picker reads the one kind home (`document_register_list.kinds`), so a paper the register typed as a technical query, CFC or IQ
+    is Correspondence, and one typed as a contract is in Contracts, whatever the sorter's own kind says (or says nothing)."""
+    _doc("q1", register_kind="tq")
+    _doc("q2", register_kind="cfc")
+    _doc("q3", register_kind="iq")
+    _doc("k1", register_kind="contract")
+    _doc("x1")
+    got = _names(TestClient(app).get("/api/reviews/paper-picker").json())
+    assert sorted(got["Correspondence"]) == ["q1", "q2", "q3"]
+    assert got["Contracts and Specifications"] == ["k1"]
+    assert got["Other"] == ["x1"]
+
+
+def test_the_kind_groups_never_show_a_paper_the_caller_may_not_open(monkeypatch):
+    _doc("mine", register_kind="tq")
+    _doc("theirs", register_kind="tq")
+    _grant("u1", ["mine"])
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
+    access.set_user_resolver(lambda req: "u1")
+    body = TestClient(app).get("/api/reviews/paper-picker").json()
+    got = _names(body)
+    assert got["Correspondence"] == ["mine"]  # positive first
+    assert "theirs" not in [i for ids in got.values() for i in ids]
+    assert body["total"] == 1
