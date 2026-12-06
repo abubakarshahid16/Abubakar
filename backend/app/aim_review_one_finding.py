@@ -5,10 +5,11 @@ live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen 
     is the SAME field name as written, only its case, its runs of spaces and one trailing ":" or "." folded (`field_of`); nothing
     else is folded or set aside, not a sign, a mark, a letter or a unit ("head tolerance (+)" is not "(-)", "Pressure (barg)" is not
     "Pressure (bara)", "Speed (rpm)" is not "Speed": a missed join is a weak comment, a false join a wrong one), and never one name
-    inside another ("minimum design temperature" is not "design temperature"). The value is compared the same way ("+3 %" is not
-    "-3 %"). The lines must also stand on the same page, unless the value carries a number with a unit (a generic cell such as "see
-    note 4", "TBA" or "Later" on two pages is two findings). The line with the strongest class leads (`aim_review_card.SEVERITIES`; on a tie a held rule book before engineering knowledge, then the AI opinion as in
-    `aim_review_merge.joined`); every other line follows with its own words, page, quote and basis, so the card's "Rule says" names
+    inside another ("minimum design temperature" is not "design temperature"). The value is compared the same way but with its
+    case KEPT ("+3 %" is not "-3 %", "5 MW" is not "5 mW", "1 MPa" is not "1 mPa"). The lines must also stand on the same page,
+    unless the value carries a number with a unit (a generic cell such as "see note 4", "TBA" or "Later" on two pages is two
+    findings). The line with the strongest class leads (`aim_review_card.SEVERITIES`; on a tie a held rule book before engineering
+    knowledge, then the AI opinion as in `aim_review_merge.joined`); every other line follows with its own words, page, quote and basis, so the card's "Rule says" names
     every basis and its "We ask" every ask.
   * `RULE_BLANK_CARD`: the comments whose lines are all Questions on a value the vendor left open (the run's own deferred flag, ask
     "open") become one card PER PAGE (a comment goes with its lowest page) that lists each field with its page; every line keeps its
@@ -32,6 +33,8 @@ these rules keeps its words: it is made again from its lines (`_decided`). Pure 
 """
 
 from __future__ import annotations
+
+import re
 
 from .aim_review_card import (
     CLAUSE_SOURCES,
@@ -90,16 +93,27 @@ def blank(p: dict) -> bool:
 
 
 def _value(p: dict) -> str:
-    """The stated value as quoted (`_exact`): "+3 %" is not "-3 %"."""
-    return _exact(place_text(p))
+    """The stated value as quoted, its case KEPT (`_spaced`): "+3 %" is not "-3 %", "5 MW" is not "5 mW", "1 MPa" is not "1 mPa"."""
+    return _spaced(place_text(p))
+
+
+def _spaced(text) -> str:
+    """Text as written: each run of spaces one space, stripped, ONE trailing ":" or "." removed; NOTHING else folded or removed, its
+    case included."""
+    got = " ".join(str(text or "").split())
+    return got[:-1].rstrip() if got.endswith((":", ".")) else got
 
 
 def _exact(text) -> str:
-    """Text as written, casefolded (`str.casefold`), each run of spaces one space, stripped, ONE trailing ":" or "." removed; NOTHING
-    else folded or removed: a sign, a comparison mark, a non-English letter, a unit and a punctuation mark inside stay ("(+)" is not
-    "(-)", "> 100" is not "< 100", "ΔP" is not "P", "2.5" is not "2-5", "Class 150" is not "Class-150")."""
-    got = " ".join(str(text or "").casefold().split())
-    return got[:-1].rstrip() if got.endswith((":", ".")) else got
+    """A NAME as written (`_spaced`), casefolded (`str.casefold`); nothing else folded or removed: a sign, a comparison mark, a
+    non-English letter, a unit and a punctuation mark inside stay ("(+)" is not "(-)", "> 100" is not "< 100", "ΔP" is not "P", "2.5"
+    is not "2-5", "Class 150" is not "Class-150")."""
+    return _spaced(str(text or "").casefold())
+
+
+def _names(text: str, name: str) -> bool:
+    """Does `text` (`_exact`) name `name` as a WHOLE name: "field 10" does not name "field 1"."""
+    return re.search(rf"(?<!\w){re.escape(_exact(name))}(?!\w)", text) is not None
 
 
 def field_of(p: dict) -> str:
@@ -297,7 +311,7 @@ def edit_marks(comments: list[dict]) -> None:
             continue
         listed = list(dict.fromkeys(a["field"] for a in c.get("applies_to") or [] if a.get("field")))  # fmt: skip
         said = _exact(d.get("text"))
-        gone = [f for f in listed if _exact(f) not in said]
+        gone = [f for f in listed if not _names(said, f)]
         if gone:
             d["warning"] = EDIT_GAP.format(n=len(gone), m=len(listed))
             d["sentence"] = f"{d.get('sentence') or ''} [{d['warning']}]".strip()

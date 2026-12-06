@@ -28,6 +28,7 @@ from .. import (
     aim_review_client_crs,
     aim_review_completeness,
     aim_review_decisions,
+    aim_review_one_finding,
     aim_review_pages,
     aim_review_signoff,
     aim_review_store,
@@ -152,7 +153,11 @@ def general_review(
     response_model=RunPagesOut,
     responses={**schemas.ERRORS_404, **schemas.ERRORS_409},
 )
-def review_pages(run_id: str, request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+def review_pages(
+    run_id: str,
+    request: Request,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
     """Page by page: what this general review understood of its paper, what it did not, and why (read-only; the run's own access:
     a run whose paper the caller may not read is 404, the same as a run that does not exist)."""
     reject_unknown_params(request, set())
@@ -242,7 +247,10 @@ def _client_crs(document_id: str, run: dict, scope) -> Response:
         )
     except aim_review_view.NotFinished as exc:
         raise _not_finished(exc) from exc
-    except (aim_review_client_crs.InternalOnly, aim_review_completeness.Incomplete) as exc:
+    except (
+        aim_review_client_crs.InternalOnly,
+        aim_review_completeness.Incomplete,
+    ) as exc:
         # the sentence is made of counts and numbers, or the company's name (no document text): given whole
         detail = {**errors.safe_error(errors.CRS_NOT_FINISHED, ""), "message": str(exc)}
         raise HTTPException(status_code=409, detail=detail) from exc
@@ -372,6 +380,9 @@ def decide_comment(
         [comment] if body.part == "comment" else [],
         [comment] if body.part == "confirmation" else [],
     )
+    # a card of blanks: its edit label in the answer, as soon as the edit is saved
+    if body.part == "comment":
+        aim_review_one_finding.edit_marks([comment])
     return {
         "run_id": run["run_id"],
         "comment": comment["n"],

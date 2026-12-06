@@ -315,8 +315,9 @@ def test_an_edit_that_leaves_out_listed_fields_is_labelled_on_the_page_and_in_th
         },
     )
     assert r.status_code == 200, r.text
-    d = _view()["comments"][0]["decision"]
     label = OF.EDIT_GAP.format(n=13, m=13)
+    assert r.json()["decision"]["warning"] == label  # in the answer to the save itself
+    d = _view()["comments"][0]["decision"]
     assert d["state"] == "edit" and d["warning"] == label and label in d["sentence"]
     team = c.get(f"{BASE}/sheet?run_id={RUN}")
     assert team.status_code == 200, team.text
@@ -345,6 +346,34 @@ def test_an_edit_that_names_every_listed_field_carries_no_label(temp_db):
     )
     assert r.status_code == 200, r.text
     assert "warning" not in _view()["comments"][0]["decision"]
+
+
+def test_the_edit_label_counts_whole_field_names_field_10_is_not_field_1(temp_db):
+    """12 fields; the edit names field 10 and field 3: 10 of the 12 are not named ("field 10" never names "field 1")."""
+    _make([_blank(i) for i in range(1, 13)])
+    c = client(PAPER, BOOK)
+    card = _view()["comments"][0]
+    text = "Please state invented blank field 10 and Invented Blank Field 3."
+    r = c.post(
+        f"{BASE}/decision",
+        json={"run_id": RUN, "comment": card["n"], "state": "edit", "text": text},
+    )
+    assert r.status_code == 200, r.text
+    label = OF.EDIT_GAP.format(n=10, m=12)
+    assert r.json()["decision"]["warning"] == label
+    assert _view()["comments"][0]["decision"]["warning"] == label
+
+
+def test_the_decision_answer_of_an_accept_or_a_full_edit_carries_no_label(temp_db):
+    _make([_blank(i) for i in range(1, 4)])
+    c = client(PAPER, BOOK)
+    card = _view()["comments"][0]
+    r = c.post(
+        f"{BASE}/decision",
+        json={"run_id": RUN, "comment": card["n"], "state": "accept"},
+    )
+    assert r.status_code == 200, r.text
+    assert "warning" not in r.json()["decision"]
 
 
 def _files(c) -> tuple[bytes, bytes]:
@@ -572,10 +601,25 @@ def test_one_field_name_with_one_value_joins(first, second, value, pages):
 
 
 @pytest.mark.parametrize(
-    ("a", "b"), [("+3 %", "-3 %"), ("> 100 m", "< 100 m"), ("2.5 bar", "2-5 bar")]
+    ("a", "b"),
+    [
+        ("+3 %", "-3 %"),
+        ("> 100 m", "< 100 m"),
+        ("2.5 bar", "2-5 bar"),
+        ("5 MW", "5 mW"),
+        ("1 MPa", "1 mPa"),
+    ],
 )
 def test_one_field_with_another_sign_or_mark_in_its_value_never_joins(a, b):
     assert not _joined({"quote": a}, {"quote": b})
+
+
+@pytest.mark.parametrize(
+    ("a", "b"), [("5 MW", "5  MW"), ("5 MW", "5 MW."), ("1 MPa", " 1 MPa:")]
+)
+def test_one_value_with_only_its_spaces_or_one_trailing_mark_apart_joins(a, b):
+    """The value keeps its case; only runs of spaces and one trailing ":" or "." are folded."""
+    assert _joined({"quote": a}, {"quote": b})
 
 
 @pytest.mark.parametrize(("a", "b"), [(None, 7), (7, None), (7, 8)])
