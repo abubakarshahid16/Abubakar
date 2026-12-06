@@ -144,7 +144,9 @@ def test_the_page_and_the_file_say_how_many_listed_documents_were_used(world):
         and page["documents_listed"]["used"] == 2
     )
     sentence = page["documents_listed"]["sentence"]
-    assert sentence == "Of the 3 other documents listed before the start, 2 were used."
+    # the used books also say how many gave a point (card rule books_gave_points, builder's live walk of 6 Dec 2026)
+    assert sentence.startswith("Of the 3 other documents listed before the start, 2 were used; ")
+    assert sentence.endswith(" gave at least one point of this review.")
     assert sentence in _summary_text(PAPER, BOOK)
     assert "invented-secret" not in json.dumps(
         page
