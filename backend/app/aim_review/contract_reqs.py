@@ -351,9 +351,12 @@ def _pick(text, doc_id: str, tags: list[str], types: set[str]) -> dict[int, str]
 
     from . import library as L
     from .material import TEXT_BOOK_BUDGET
+    from .mcp_sizes import size
 
+    # the same size `material` reads a book by its pages with (the MCP lane's own on that lane)
+    budget = size(TEXT_BOOK_BUDGET, "text_book")
     pages = text.pages(doc_id)
-    if sum(len(t) for t in pages.values()) <= TEXT_BOOK_BUDGET:
+    if sum(len(t) for t in pages.values()) <= budget:
         return pages
     named = subject_scope.vocabulary().equipment_in
 
@@ -367,7 +370,7 @@ def _pick(text, doc_id: str, tags: list[str], types: set[str]) -> dict[int, str]
     )
     chosen, used = {}, 0
     for p in [*near, *sorted(pages)]:
-        if p not in chosen and used + len(pages[p]) <= TEXT_BOOK_BUDGET:
+        if p not in chosen and used + len(pages[p]) <= budget:
             chosen[p], used = pages[p], used + len(pages[p])
     return chosen
 

@@ -291,6 +291,47 @@ def test_a_package_part_the_person_may_not_read_is_not_counted(world):
     assert found.hidden == 0
 
 
+def test_a_stop_during_the_contract_step_stops_the_run(world):
+    _shown(world, "run_cr_5d", LISTED | {JS}, consent=[JS])
+    model = _model()
+
+    def stopped(step, cached, prompt):
+        if "contract requirement:" in prompt:
+            raise E.StepFailed("aim_checklist: stop cancelled")
+        return model.fake_answer(step, cached, prompt)
+
+    model.answers["aim_checklist"] = stopped
+    r, _ = _run(world, "run_cr_5d", LISTED | {JS}, model)
+    assert (
+        r.status != "done"
+    )  # the run's Stop is never swallowed as a failed contract step
+    assert not [x for x in r.references if x.get("status") == CR.FAILED]
+
+
+def test_a_part_read_by_its_pages_takes_the_lanes_own_size(world, monkeypatch):
+    from app.aim_review import mcp_sizes
+    from app.aim_review.material import TEXT_BOOK_BUDGET
+
+    big = {
+        p: f"Page {p} of an invented specification. " + "x " * 4000 for p in range(1, 9)
+    }
+    with world:
+        _doc(world, HX_SPEC, "big.pdf", "CONTRACT_DOCUMENT", big)
+    from app.aim_review import library as L
+
+    text = L.BookText(world)
+    off = CR._pick(text, HX_SPEC, [], set())
+    assert (
+        sum(len(t) for t in off.values())
+        <= TEXT_BOOK_BUDGET
+        < sum(len(t) for t in big.values())
+    )
+    monkeypatch.setattr(mcp_sizes, "on", lambda: True)
+    assert len(CR._pick(text, HX_SPEC, [], set())) == len(
+        big
+    )  # the lane reads the whole part
+
+
 @pytest.mark.parametrize("where", ["_pick", "_cited", "_joined"])
 def test_any_fault_of_the_contract_step_is_said_and_never_stops_the_review_or_the_plan(
     world, monkeypatch, where
