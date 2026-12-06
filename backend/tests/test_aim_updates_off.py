@@ -55,6 +55,7 @@ def _record(tmp_path, monkeypatch, kind: str) -> dict:
     monkeypatch.setattr(
         settings, "aim_answered_check_enabled", True
     )  # live has the whole-paper check on: 6b is exercised
+    monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False)  # A10/A4/A5 (7 Dec 2026): its own way back, pinned off here
     conn = next(open_aim_db(tmp_path, monkeypatch))
     entry = MAIN.get(
         kind, {}

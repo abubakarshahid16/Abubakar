@@ -497,6 +497,10 @@ def _steps(
     state.decided += BN.cited_points(
         state.not_held
     )  # a cited book not held: one stored line each, listed on every file's first sheet (`aim_review_to_confirm`)
+    if not state.stop_reason:
+        from .updates import numeric_lines
+
+        numeric_lines(paper, state, checklist)  # last: calculations, quote labels, why not compared (own way-back switch)
 
 
 def _after_judge(
