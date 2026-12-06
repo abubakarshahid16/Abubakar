@@ -152,3 +152,61 @@ def test_qualify_itself_never_lets_a_reading_stand_as_a_verdict():
             _paper(),
         )
         assert out["label"] == "Question" and out["ask"] == "concern"
+
+
+def _judged(quote):
+    return {"label": "Question", "quote": "", "quote_unverified": quote, "page": None, "code": "paper quote not found by code",
+            "comment": "c", "field": "f", "code_compare": None}  # fmt: skip
+
+
+def test_the_two_items_check_never_reads_a_reading_line_against_the_page_text():
+    """`items.check` returns a reading line as `qualify` left it: its two-items check reads the page's text, where these words are
+    not (review of #2129)."""
+    from app.aim_review import items as I
+
+    j = {
+        "other": {"page": 2, "quote": ON_TEXT},
+        "items": ["pump P-901", "invented vessel"],
+    }
+    assert I.check(_judged(IN_READING), j, _paper()) == PA.qualify(
+        _judged(IN_READING), _paper()
+    )
+
+
+def test_a_reading_point_is_a_clarification_question_never_check_a_value():
+    """The reading holds figures ("25 m3/h"), but code compared nothing: the page, the file and the contractor copy (all read the
+    card's class) say "Clarification question", basis "AI reading of the picture" (honesty review of #2129)."""
+    from app import aim_review_card as C
+    from app import aim_review_view as V
+
+    point = V.line_view(to_line(1, _line(IN_READING)), 1)
+    assert point["from_reading"] and not point["number_at_stake"]
+    assert C.point_class(point) == (C.CLARIFY, C.BASIS_READING)
+    comments, confirm = V.comments_and_confirmations([point])
+    C.add(comments, confirm, [point], (C.RULE_VALUE_NOT_SHOWN, C.RULE_CLASSES_V2))
+    assert (
+        comments[0]["severity"] == C.CLARIFY and comments[0]["basis"] == C.BASIS_READING
+    )
+    text = V.line_view(to_line(1, _line(ON_TEXT, page=2)), 1)
+    assert not text["from_reading"]  # a quote on the text layer keeps its own class
+
+
+def test_a_reading_is_matched_word_for_word_never_loosely():
+    """The local model's loose match (words in order, punctuation ignored) never applies to a reading (`reading_of`)."""
+    from app.aim_review import budget
+
+    p = Paper(paper_id="doc_pic", pages=dict(PAGES))
+    p.read_spans = [(1, "Flow: 25 m3/h at nozzle N1 of the invented pump", PA.AI_READ)]
+    with budget.using(budget.LOCAL):
+        assert PA.reading_of("Flow: 25 m3/h at nozzle N1", p) == (1, PA.AI_READ)
+        assert (
+            PA.reading_of("Flow 25 m3/h at nozzle N1", p) is None
+        )  # found only by the loose match
+
+
+def test_a_quote_in_two_readings_takes_the_hinted_page():
+    p = Paper(paper_id="doc_pic", pages=dict(PAGES))
+    p.read_spans = [(1, READING, PA.AI_READ), (2, READING, PA.AI_READ)]
+    assert PA.reading_of(IN_READING, p, 2) == (2, PA.AI_READ)
+    assert PA.reading_of(IN_READING, p, 1) == (1, PA.AI_READ)
+    assert PA.reading_of(IN_READING, p) == (1, PA.AI_READ)

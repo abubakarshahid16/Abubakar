@@ -53,6 +53,9 @@ BASIS_CODE = "Verified by code"
 BASIS_AI = "AI judgment, to be checked"
 BASIS_QUESTION = "Question for the contractor"
 BASIS_ADVICE = "Engineering advice, no held rule book"
+#: A point whose quote stands only in an AI's reading of a picture (or an equation as code wrote it): code compared nothing, so it is
+#: never "Check a value" however many figures the reading holds (honesty review of #2129).
+BASIS_READING = "AI reading of the picture"
 BASES = (BASIS_CODE, BASIS_AI, BASIS_QUESTION, BASIS_ADVICE)
 #: A point's source when a HELD rule book is its rule (`aim_review.steps.HELD`).
 HELD = "held standard"
@@ -178,18 +181,30 @@ def class_facts(row: dict, numbers, compare_kind: str) -> dict:
     """The facts a class rests on, read from the STORED line before a hidden book's clause, numbers and code note are masked
     (`aim_review_view.line_view`), so every viewer sees the same class: {"number_at_stake", "has_clause", "missing"}."""
     quote = place_text(row)
+    reading = from_reading(row.get("code_note"))
     return {
-        "number_at_stake": stake_of(numbers, compare_kind, quote, row.get("code_note")),
+        "number_at_stake": not reading
+        and stake_of(numbers, compare_kind, quote, row.get("code_note")),
+        "from_reading": reading,
         "has_clause": bool(str(row.get("clause") or "").strip()),
         "missing": _missing(row, _parts(row.get("code_note"))),
     }
 
 
+def from_reading(code_note) -> bool:
+    """Does the point's quote stand only in a reading (`aim_review.parts.qualify`'s note)? Read on the STORED note."""
+    from .aim_review.parts import AI_READ, EQUATION
+
+    return any(x.startswith((AI_READ, EQUATION)) for x in _parts(code_note))
+
+
 def number_at_stake(p: dict) -> bool:
     """`stake_of` for a point. The page's points carry it computed from the STORED line before a hidden book is masked
-    (`aim_review_view.line_view`), so every viewer sees the same class."""
+    (`aim_review_view.line_view`), so every viewer sees the same class. A point resting on a reading: never."""
     if "number_at_stake" in p:
         return bool(p["number_at_stake"])
+    if from_reading(p.get("code_note")):
+        return False
     return stake_of(
         p.get("numbers"), p.get("compare_kind"), place_text(p), p.get("code_note")
     )
@@ -234,6 +249,9 @@ def point_class(p: dict) -> tuple[str, str]:
         return MUST_FIX, basis
     if p["missing"] if "missing" in p else _missing(p, parts):
         return MISSING, basis
+    # code compared nothing on a reading: a question to clarify, never "Check a value"
+    if p["from_reading"] if "from_reading" in p else from_reading(p.get("code_note")):
+        return CLARIFY, BASIS_READING
     if number_at_stake(p):
         return CHECK, basis
     if _ai_must_fix(p, parts):
