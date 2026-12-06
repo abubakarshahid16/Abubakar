@@ -297,10 +297,14 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     def cancelled() -> bool:
         return bool(turn and turn.cancel.is_set())
 
+    #: what the send gate left out of this turn's tool results (`chat_tools.through_gate`): passages and their documents, told to
+    #: the person in a notice (`_told`), by number only
+    left_out: dict = {"passages": 0, "documents": set()}
+
     try:
         while True:
             if cancelled():
-                return _with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids)
+                return _told(_with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids), left_out)
             # FOUND 2026-09-30 (real machine, real Claude): a request whose
             # history holds tool_use/tool_result blocks MUST still define
             # `tools`, so after the cap the tools stay defined and
@@ -335,10 +339,10 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 turn_cost += float(getattr(exc, "cost_usd", 0.0) or 0.0)
                 if tool_calls_made == 0 and not sources:
                     raise _Fallback(str(exc)) from exc
-                return _budget_or_provider_failure(exc, sources, steps, started, turn_cost)
+                return _told(_budget_or_provider_failure(exc, sources, steps, started, turn_cost), left_out)
             turn_cost += float(response.cost_usd or 0.0)
             if response.finish_reason == "cancelled":
-                return _with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids)
+                return _told(_with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids), left_out)
 
             if thinking_budget and thinking_seconds is None:
                 # `or 0.0`, never a falsy skip: a fast answer that still
@@ -358,22 +362,24 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 done = _finish(response, sources, steps, started, thinking_seconds,
                                turn_cost, text="\n\n".join(round_texts), question=question)
                 done = _with_context(done, context_ids)
-                return chat_coverage.attach(done, question, allowed_document_ids, sources)
+                return _told(chat_coverage.attach(done, question, allowed_document_ids, sources), left_out)
 
             tool_results = []
             for block in tool_uses:
                 if cancelled():
-                    return _with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids)
+                    return _told(_with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids), left_out)
                 tool_calls_made += 1
                 tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
+                may_send = _gate_lets_through(engine, carried_ids)
                 if block.get("name") not in chat_db_tools.NAMES:  # a database answer carries no document text
                     # only a document the person may read in this turn: any other name (a file name the model guessed, an id
                     # outside the grants) gets the tools' "not found" and carries nothing; declaring it made the send gate
-                    # refuse the whole turn as an unknown document (live walk of 6 Dec 2026)
+                    # refuse the whole turn as an unknown document (live walk of 6 Dec 2026). And only one the send gate lets
+                    # through on this lane: the tool leaves any other out (`chat_tools.dispatch`), so it is never declared
                     listed = tool_input.get("document_ids")
                     listed = listed if isinstance(listed, list) else []  # a malformed input is the tool's "invalid input", never a crash
-                    carried_ids.update(str(d) for d in [tool_input.get("document_id"), *listed]
-                                       if isinstance(d, str) and d and d in allowed_document_ids)
+                    carried_ids.update(may_send({d for d in [tool_input.get("document_id"), *listed]
+                                                 if isinstance(d, str) and d and d in allowed_document_ids}))
                 try:
                     if database and block.get("name") in chat_db_tools.NAMES:
                         # titles, ids, counts and review comments of the caller's own documents: the owner's database lane,
@@ -384,7 +390,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                         run, image = chat_tools.dispatch(
                             block.get("name"), block.get("input") or {},
                             allowed_document_ids=allowed_document_ids, pages_used=pages_used,
-                            papers_listed=bool(papers), may_send=_gate_lets_through(engine, carried_ids))
+                            papers_listed=bool(papers), may_send=may_send)
                 except chat_tools.ConsentRequired as consent:
                     from . import chat_web
                     # The phrase is built from Claude's query and STORED with
@@ -403,6 +409,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                     run, image = chat_tools.ToolRun(
                         str(block.get("name")), {}, "Used a tool", False,
                         note=f"invalid tool input ({type(exc).__name__})"), None
+                left_out["passages"] += run.left_out_passages
+                left_out["documents"].update(run.left_out_documents)
                 first_n = len(sources) + 1
                 sources.extend(run.sources_added)
                 carried_ids.update(str(s["document_id"]) for s in run.sources_added if s.get("document_id"))
@@ -454,29 +462,41 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
         return None
 
 
+def _told(result: dict | None, left_out: dict) -> dict | None:
+    """The person SEES what the send gate left out of this turn, as Claude was told it (`chat_tools.left_out_words`, numbers
+    only, never a name): before #2165 such a turn fell back with a notice of its own."""
+    if result is None or not left_out["documents"]:
+        return result
+    said = chat_tools.left_out_words(left_out["passages"], len(left_out["documents"]))
+    result["notices"] = [*(result.get("notices") or []), said[0].upper() + said[1:] + "."]
+    return result
+
+
 def _gate_lets_through(engine, carried: set[str]):
     """The send gate asked BEFORE a tool's note names a document: of the ids given, each one the gate lets through on this turn's
     lane (the connected Claude app or the Claude API) together with what the turn already carries - the approved list, the block
     list, consent and the grants, exactly as the next request will be asked (`claude_approved.refusal`). One the gate would refuse
-    is counted in the note, never named, so it never fails the whole turn (review of #2162). A gate that cannot be asked lets
-    none through."""
-    import contextlib
+    is counted in the note, never named, so it never fails the whole turn (review of #2162). The same answer decides which
+    documents a tool may read and which passages it hands over (`chat_tools.dispatch`). A gate that cannot be asked lets none
+    through. Asking writes nothing (no spend or consent line)."""
+    from . import claude_approved
+    from .claude_host import send_lane
 
-    from . import claude_app_lane, claude_approved
-    from .claude_host import HostProvider
+    asked: dict[str, bool] = {}  # once per document for one tool call (a fresh `may_send` is made for each call)
 
     def may_send(ids) -> frozenset[str]:
-        out: set[str] = set()
-        lane = claude_app_lane.app_request() if isinstance(engine, HostProvider) else contextlib.nullcontext()
-        with lane:
-            for d in sorted({str(i) for i in ids or () if i}):
+        # the lane the request itself is gated in (`claude_host.send_lane`, the same call `HostProvider.reason` makes), and only
+        # `refusal()`: never `claude_spend._refuse_unapproved`, so asking ahead writes no line to the spend ledger
+        wanted = sorted({str(i) for i in ids or () if i})
+        with send_lane(engine):
+            for d in (d for d in wanted if d not in asked):
+                asked[d] = False
                 with claude_approved.carrying({*carried, d}):
                     try:
-                        if claude_approved.refusal() is None:
-                            out.add(d)
+                        asked[d] = claude_approved.refusal() is None
                     except Exception as exc:  # noqa: BLE001 - a gate that cannot be asked names nothing
                         log.info("chat: send gate not asked for a named document (%s)", type(exc).__name__)
-        return frozenset(out)
+        return frozenset(d for d in wanted if asked[d])
 
     return may_send
 
