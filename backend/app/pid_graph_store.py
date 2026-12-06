@@ -198,12 +198,13 @@ def _state(conn, document_id: str):
 
 
 def read_document(
-    conn, document_id: str, *, should_stop=None, max_seconds=None
+    conn, document_id: str, *, should_stop=None, max_seconds=None, drawing: bool | None = None
 ) -> dict:
     """Read one document's lines and keep them, going on from where an unfinished reading of the SAME file stopped. Stopped by
     `should_stop()` or `max_seconds`: what was read is kept and the record says "reading" with its next page. A file that cannot be
     read is recorded as failed (no page kept); a record that cannot be written is tried as a failed record, else set aside for an
-    hour."""
+    hour. `drawing`: an engineer confirmed the document as a drawing (or its class is P&ID): it is read on ALL its pages, never only
+    the pages that pass the tag test (None: looked up here, as the review's own step does)."""
     from . import stored_paths
 
     ensure(conn)
@@ -230,9 +231,13 @@ def read_document(
     ):
         from . import drawing_tags
 
+        if drawing is None:
+            from .aim_review.pid_pages import _drawing_paper
+
+            drawing = _drawing_paper(conn, document_id)
         state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
                                                     max_seconds=max_seconds, relaxed=relaxed,
-                                                    only=drawing_tags.pages_to_read(conn, document_id))  # fmt: skip
+                                                    only=None if drawing else drawing_tags.pages_to_read(conn, document_id))  # fmt: skip
     kept = READING if state == INTERRUPTED else state
     try:
         _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"), relaxed=relaxed)  # fmt: skip

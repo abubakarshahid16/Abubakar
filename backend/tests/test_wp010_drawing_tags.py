@@ -382,7 +382,8 @@ def test_r3_pg_markers_never_make_a_specification_look_like_a_drawing(library, t
 
 
 TEXT_PAGE = "General requirements for the supply of pumps."
-DRAWING_PAGE = "P-101A V-2001 E-301"
+DRAWING_PAGE = "P-101A V-2001 E-301 P-102B"  # four different tags: a strong sign on its own
+WEAK_PAGE = "P-101A V-2001 E-301"  # three: one such page alone is no sign of a drawing
 
 
 def test_r4_a_long_document_is_judged_by_all_its_pages(library, tmp_path):
@@ -410,6 +411,27 @@ def test_r4_a_drawing_page_past_page_20_is_found_and_only_it_is_read_for_lines(l
         assert (state["state"], state["drawing"]) == ("read", 1)
         S.read_document(conn, "long-contract")  # the line reader's own step
         assert set(S.current_pages(conn, "long-contract")) == {23}  # the 24 text pages are never read for lines
+
+
+def test_r6_one_page_of_three_tags_is_no_drawing_but_two_pages_or_four_tags_are(library, tmp_path):
+    _spec(tmp_path, "std-one", [TEXT_PAGE, WEAK_PAGE, TEXT_PAGE])
+    _spec(tmp_path, "std-two", [TEXT_PAGE, WEAK_PAGE, TEXT_PAGE, WEAK_PAGE])
+    _spec(tmp_path, "dwg-four", [TEXT_PAGE, DRAWING_PAGE])
+    with db.connect() as conn:
+        assert D.drawing_text_pages(conn, "std-one") == [2]  # the page passes; the document is not called a drawing by it
+        assert D.looks_like_drawing(conn, "std-one") is False
+        assert D.looks_like_drawing(conn, "std-two") is True
+        assert D.looks_like_drawing(conn, "dwg-four") is True
+
+
+def test_r6_a_confirmed_drawing_is_read_on_all_its_pages_by_the_line_reader(library, tmp_path):
+    from app import pid_graph_store as S
+
+    _spec(tmp_path, "conf", [TEXT_PAGE] * 22 + [DRAWING_PAGE] + [TEXT_PAGE] * 2)
+    with db.connect() as conn:
+        assert D.pages_to_read(conn, "conf") == frozenset({23})
+        S.read_document(conn, "conf", drawing=True)
+        assert set(S.current_pages(conn, "conf")) == set(range(1, 26))
 
 
 def test_r4_a_drawing_set_is_read_for_lines_on_every_page(library, tmp_path):
@@ -454,6 +476,26 @@ def test_r4_a_review_reads_lines_only_on_the_pages_that_pass(library, tmp_path, 
     with db.connect() as conn:
         pid_pages.add(conn, "paper-long", paper, tmp_path / "paper-long.pdf")
     assert asked == [frozenset({23})]
+
+
+def test_r6_the_later_pages_of_a_review_past_its_budget_honour_only(library, tmp_path, monkeypatch):
+    """The pages left for a later reading are the pages that pass, never every page after the budget."""
+    from types import SimpleNamespace
+
+    from app import pid_graph as G
+    from app import pid_graph_store as S
+    from app.aim_review import pid_pages
+
+    _spec(tmp_path, "paper-budget", [TEXT_PAGE] * 22 + [DRAWING_PAGE] + [TEXT_PAGE] * 2)
+    seen = {}
+    # the budget ran out after the first slice: page 23 was read, the reading goes on from page 1 of the pages that pass
+    monkeypatch.setattr(S, "read_file", lambda path, **kw: (S.READING, {23: SimpleNamespace(state=G.READ)}, 1, 25))
+    monkeypatch.setattr(pid_pages, "_apply", lambda paper, graphs, read, later, plain=False: seen.update(later=later))
+    monkeypatch.setattr(G, "enabled", lambda: True)
+    paper = SimpleNamespace(readings={}, unread=[], parts=[])
+    with db.connect() as conn:
+        pid_pages.add(conn, "paper-budget", paper, tmp_path / "paper-budget.pdf")
+    assert seen["later"] == [23]
 
 
 def test_r5_a_read_that_fails_part_way_keeps_nothing_current_and_says_where_it_stopped(library, tmp_path, monkeypatch):

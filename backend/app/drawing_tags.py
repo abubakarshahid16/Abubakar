@@ -232,31 +232,57 @@ def _named_row(row) -> bool:
 LOOK_PAGES = 20
 
 
-def _sparse_with_tags(text: str) -> bool:
+def _tag_count(text: str) -> int:
+    """The number of DIFFERENT tags on a sparse page (400 words or fewer), never counting PG markers (a page number "PG-12" is no
+    sign of a drawing); 0 for a page of more words."""
     words = str(text or "").split()
-    # three DIFFERENT tags, never counting PG markers (a page number "PG-12" is no sign of a drawing)
-    return 0 < len(words) <= 400 and len({w.strip(_TRIM) for w in words if kind_of(w.strip(_TRIM)) and not _PG.match(w.strip(_TRIM))}) >= 3
+    if not 0 < len(words) <= 400:
+        return 0
+    return len({w.strip(_TRIM) for w in words if kind_of(w.strip(_TRIM)) and not _PG.match(w.strip(_TRIM))})
+
+
+#: The tag test alone calls a document a drawing only on a stronger sign than one page of three tags (7 Dec 2026, review: on a live
+#: copy 12 of 16 documents so found were company standards, one text page of 200 to 370 words holding three tag-like words):
+#: two or more pages that pass, or one page with at least this many different tags.
+STRONG_PAGE_TAGS = 4
+
+
+def _passing(conn, document_id: str):
+    """(page_no, different tags) for each page that passes the test (three different tags on a sparse page), in page order."""
+    row = conn.execute("SELECT filename FROM documents WHERE id = ?", (document_id,)).fetchone()
+    if row is None or not str(row["filename"] or "").lower().endswith(".pdf"):
+        return
+    for page in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)):
+        n = _tag_count(page["text"])
+        if n >= 3:
+            yield int(page["page_no"]), n
 
 
 def drawing_text_pages(conn, document_id: str, *, first: bool = False) -> list[int]:
     """The pages of a PDF whose text is sparse and holds at least three different tags (a drawing is words placed on a picture; a
     specification is paragraphs), over ALL its pages (owner's second reviewer, 6 Dec 2026: drawing pages deep inside a long document
     were never looked at when only the first 20 pages were). `first`: stop at the first such page."""
-    row = conn.execute("SELECT filename FROM documents WHERE id = ?", (document_id,)).fetchone()
-    if row is None or not str(row["filename"] or "").lower().endswith(".pdf"):
-        return []
     out = []
-    for page in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)):
-        if _sparse_with_tags(page["text"]):
-            out.append(int(page["page_no"]))
-            if first:
-                break
+    for n, _tags in _passing(conn, document_id):
+        out.append(n)
+        if first:
+            break
     return out
 
 
+def tag_test_says_drawing(conn, document_id: str) -> bool:
+    """The tag test alone: two or more passing pages, or one page with STRONG_PAGE_TAGS or more different tags."""
+    seen = 0
+    for _n, tags in _passing(conn, document_id):
+        seen += 1
+        if seen >= 2 or tags >= STRONG_PAGE_TAGS:
+            return True
+    return False
+
+
 def looks_like_drawing(conn, document_id: str) -> bool:
-    """A PDF named a drawing, or with a page anywhere whose text is sparse and holds at least three different tags."""
-    return named_drawing(conn, document_id) or bool(drawing_text_pages(conn, document_id, first=True))
+    """A PDF named a drawing, or one the tag test says is a drawing (`tag_test_says_drawing`)."""
+    return named_drawing(conn, document_id) or tag_test_says_drawing(conn, document_id)
 
 
 def pages_to_read(conn, document_id: str) -> frozenset[int] | None:
