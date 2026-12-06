@@ -626,13 +626,16 @@ def label_groups(points: list[dict], groups: list[dict]) -> None:
 def source_cell(
     source: str | None, authority_words: str | None, note: str | None = None
 ) -> str:
-    """The sheet's Source cell (team file): the recorded source, what it is, and the team-only note."""
+    """The sheet's Source cell (team file): the recorded source, what it is, and the team-only note; each said once (a contract
+    requirement's source and class are the same words)."""
     return " · ".join(
-        x
-        for x in (
-            str(source or "").strip(),
-            str(authority_words or "").strip(),
-            str(note or "").strip(),
+        dict.fromkeys(
+            x
+            for x in (
+                str(source or "").strip(),
+                str(authority_words or "").strip(),
+                str(note or "").strip(),
+            )
+            if x
         )
-        if x
     )

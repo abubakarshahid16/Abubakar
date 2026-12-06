@@ -515,6 +515,11 @@ class Settings(SettingsExt, BaseSettings):
     #: names and the agreed clarifications are listed before the start and read for its open questions. ON; this is the way back.
     #: Env: CONTRACT_PACKAGE_CONTEXT_ENABLED.
     contract_package_context_enabled: bool = True
+    #: The project contract and its specifications as a requirement source of a CONTRACTOR paper's review (owner's goal 1, 6 Dec
+    #: 2026; `aim_review.contract_reqs`): the parts the paper cites, that name its equipment tag, or of that contract package about
+    #: its equipment type, listed before the start; comments labelled "contract requirement". ON; this is the way back.
+    #: Env: CONTRACT_REQUIREMENTS_ENABLED.
+    contract_requirements_enabled: bool = True
     #: Page pictures in a review (owner, 26 Nov 2026, #1584 7188761254; `aim_review.pictures`): off until a scored run.
     aim_page_pictures_enabled: bool = False
     #: Discipline reviewers (owner 25 Nov 2026): the judge with a mechanical or contract section and worked examples

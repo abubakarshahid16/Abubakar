@@ -59,6 +59,9 @@ BASIS_READING = "AI reading of the picture"
 BASES = (BASIS_CODE, BASIS_AI, BASIS_QUESTION, BASIS_ADVICE)
 #: A point's source when a HELD rule book is its rule (`aim_review.steps.HELD`).
 HELD = "held standard"
+#: The sources whose rule is a held document's verified clause: a held standard, or a clause of the project contract or a
+#: specification (`aim_review.contract_reqs`): judged and classed alike, never engineering advice.
+CLAUSE_SOURCES = frozenset({HELD, aim_review.CONTRACT_REQUIREMENT})
 #: The stored sources of an item from engineering knowledge, where no held rule book is its rule (`aim_review.checklist.KNOWLEDGE`,
 #: `KNOWLEDGE_NOT_HELD`, and `book_names`' cited-not-held line). Another source (a held contract paper of the same package, an
 #: older line with none) is not advice: its AI finding is a clarification question.
@@ -229,7 +232,7 @@ def _ai_must_fix(p: dict, parts: list[str]) -> bool:
     agreed = aim_review.TWO_READERS_AGREE in {x.split(":", 1)[0].strip() for x in parts}
     return (
         p.get("label") == "Not met"
-        and p.get("source") == HELD
+        and p.get("source") in CLAUSE_SOURCES
         and bool(place_text(p))
         and clause
         and agreed
@@ -291,7 +294,7 @@ def title(p: dict) -> str:
 def rule_says(p: dict) -> str:
     """The rule a point rests on as the viewer may see it (a hidden book is already masked): the checklist item's own few words (its
     topic), then the book and clause, with code's comparison when made."""
-    if p.get("source") != "held standard":
+    if p.get("source") not in CLAUSE_SOURCES:
         return KNOWLEDGE
     rule = " ".join(
         x for x in (p.get("standard"), p.get("clause") and f"clause {p['clause']}") if x
