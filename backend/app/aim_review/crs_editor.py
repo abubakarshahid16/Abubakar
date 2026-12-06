@@ -5,9 +5,13 @@ point's number, field, page and own words). No page of the paper, no quote and n
 already carry. The model PROPOSES; code checks every proposal here and anything that breaks a rule is ignored (the row stays as
 drafted) and counted:
 
-  * JOIN rows that ask the contractor for the same thing (one decision): only rows of the same part and the same class family
-    (`FAMILIES`), never a row holding a value code compared (a held standard's Pass or Fail by code), and the rows must be linked by
-    a shared page, a shared field (exact folded name) or a shared standard clause. A join takes effect only with ONE valid request.
+  * JOIN rows that ask the contractor for the same thing (one decision): the comments among them of one class family (`FAMILIES`),
+    the please-confirm rows among them of one family too (a please-confirm row joins the comment asking the same thing: the joined
+    row is a comment), never a row holding a value code compared (a held standard's Pass or Fail by code), and the rows must be linked
+    by a shared page, a shared field (exact folded name) or a shared standard clause. A join takes effect only with ONE valid request.
+  * MOVE points of a row listing many asks into the rows that already ask the same thing (each target under the join's rules, its
+    request keeping what it asked and naming each field it takes); the row keeps the rest; together the requests keep everything the
+    row's request said.
   * SPLIT a row of several points into parts: the parts must partition the row's points exactly (every point once), each with one
     valid request; together they keep everything the row's request said.
   * REWRITE a request: it keeps every number (with its unit), every identifier (standard, clause, tag), every standard name of the
@@ -110,11 +114,15 @@ row of several points its points (n, field, page, own words).
 Make the sheet read as a senior COMPANY engineer writes it. You may propose three kinds of change; code checks every one and ignores
 any that breaks a rule below (the row then stays as drafted).
 1. JOIN rows that ask the contractor for the SAME thing, so it is one decision: the same value, document or concern asked by
-   several rows (for example the same value asked once per tag, or one value asked under two standards). Only rows of the same part
-   and class. Give the row ids and ONE request for the joined row. Never join rows that ask for different things, even on one page.
-2. SPLIT a row that holds two or more UNRELATED asks: give its parts; each part lists the point numbers (n) it keeps (every point
+   several rows, also under different checklist items or field names (for example the same value asked once per tag, one value asked
+   under two standards, a please-confirm row asking what a comment already asks: it joins the comment). Comments of one class only.
+   Give the row ids and ONE request for the joined row. Never join rows that ask for different things, even on one page.
+2. MOVE points out of a row that lists many asks into the rows that already ask the same thing: for each target row its id, the
+   point numbers (n) it takes and ONE request covering what it asked and what it takes; "rest" is the request for the points left
+   (leave "rest" out when none are left).
+3. SPLIT a row that holds two or more UNRELATED asks: give its parts; each part lists the point numbers (n) it keeps (every point
    of the row in exactly one part) and has ONE request.
-3. REWRITE a row's request concisely: one or two sentences, COMPANY voice addressed to the contractor ("Please state ...",
+4. REWRITE a row's request concisely: one or two sentences, COMPANY voice addressed to the contractor ("Please state ...",
    "Please provide ...", "Please confirm ..."), actionable.
 RULES for every request you write: keep every number with its unit and sign as written, every word that bounds or negates a value
 ("at least", "maximum", "not", ...), every standard and clause identifier and every field name the row's request has (a joined row:
@@ -125,6 +133,7 @@ page number (the sheet shows each row's page); none of the draft's template word
 Leave a row out of your answer when its request is already concise and correct.
 Reply with ONE JSON object only and no other words:
 {"joins": [{"rows": ["R1", "R4"], "request": "..."}],
+ "moves": [{"row": "R9", "into": [{"row": "R3", "lines": [21, 22], "request": "..."}], "rest": "..."}],
  "splits": [{"row": "R7", "parts": [{"lines": [12, 13], "request": "..."}, {"lines": [14], "request": "..."}]}],
  "rewrites": [{"row": "R2", "request": "..."}]}
 THE ROWS:
@@ -453,6 +462,113 @@ def _linked(rows: list[dict]) -> bool:
     return len(seen) == len(rows)
 
 
+#: Where a joined row goes: a please-confirm row joined with a comment on the same subject becomes part of that comment.
+def target_part(rows: list[dict]) -> str:
+    return "comment" if any(r["part"] == "comment" for r in rows) else rows[0]["part"]
+
+
+def _mixable(rows: list[dict]) -> str | None:
+    """Why these rows may not become one, or None: never a value code compared; the comments among them of one class family, and
+    the please-confirm rows among them of one family too (a please-confirm row may join the comment that asks the same thing)."""
+    if any(r["compared"] for r in rows):
+        return CODE
+    for part in ("comment", "confirmation"):
+        if len({family(r["class"]) for r in rows if r["part"] == part}) > 1:
+            return CLASS
+    if not _linked(rows):
+        return UNLINKED
+    return None
+
+
+def _move(
+    prop, by_id: dict, used: set, universe: dict
+) -> tuple[dict | None, str | None]:
+    """MOVE points of one row (a row that lists many asks) into the rows that already ask the same thing: each target gets ONE
+    request covering what it asked and the points it takes; the row keeps the rest (`rest`), or goes when nothing is left. Every
+    point stays in exactly one row; together the requests keep everything the moved row's request said."""
+    row = by_id.get(str(prop.get("row"))) if isinstance(prop, dict) else None
+    into = prop.get("into") if isinstance(prop, dict) else None
+    if (
+        row is None
+        or not isinstance(into, list)
+        or not into
+        or not all(isinstance(t, dict) for t in into)
+    ):
+        return None, UNKNOWN
+    targets = [by_id.get(str(t.get("row"))) for t in into]
+    if (
+        any(t is None for t in targets)
+        or len({t["id"] for t in targets}) != len(targets)
+        or row in targets
+    ):
+        return None, UNKNOWN
+    if used & {row["id"], *(t["id"] for t in targets)}:
+        return None, TWICE
+    groups = [t.get("lines") for t in into]
+    if not all(
+        isinstance(g, list)
+        and g
+        and all(isinstance(n, int) and not isinstance(n, bool) for n in g)
+        for g in groups
+    ):
+        return None, LINES
+    moved = [n for g in groups for n in g]
+    if len(moved) != len(set(moved)) or not set(moved) <= set(row["key"]):
+        return None, LINES
+    by_n = {ln["n"]: ln for ln in row["lines"]}
+    rest_lines = sorted(set(row["key"]) - set(moved))
+    texts, made = [], []
+    for t, g, prop_t in zip(targets, groups, into, strict=True):
+        piece = _piece(row, g, by_n)
+        why = _mixable([t, piece])
+        if why:
+            return None, why
+        own = [*t["fields"], *piece["fields"]]
+        why = text_refusal(
+            prop_t.get("request"), "\n".join([t["request"], *piece["fields"]]), own, t["contract"] and row["contract"],
+            universe, said="\n".join([said_of(t), said_of(row)]),
+        )  # fmt: skip
+        if why:
+            return None, why
+        texts.append(_form(prop_t["request"]))
+        made.append(
+            {
+                "part": target_part([t, piece]),
+                "lines": sorted({*t["key"], *g}),
+                "request": texts[-1],
+            }
+        )
+    if rest_lines:
+        rest = prop.get("rest")
+        own = [by_n[n]["field"] for n in rest_lines if by_n.get(n, {}).get("field")]
+        why = text_refusal(
+            rest,
+            row["request"],
+            own,
+            row["contract"],
+            universe,
+            keep=False,
+            said=said_of(row),
+        )
+        if why:
+            return None, why
+        texts.append(_form(rest))
+        made.append({"part": row["part"], "lines": rest_lines, "request": texts[-1]})
+    why = _whole_kept(texts, row["request"], row["fields"])
+    if why:
+        return None, why
+    return {"kind": "move", "part": row["part"], "from": [row["key"], *(t["key"] for t in targets)],
+            "from_parts": [row["part"], *(t["part"] for t in targets)], "parts": made}, None  # fmt: skip
+
+
+def _piece(row: dict, lines: list[int], by_n: dict) -> dict:
+    """The moved points of `row` as a row of their own (for the link and class checks)."""
+    got = [by_n[n] for n in lines]
+    return {**row, "id": row["id"] + "*", "key": lines, "lines": got, "cites": [],
+            "fields": list(dict.fromkeys(ln["field"] for ln in got if ln["field"])),
+            "pages": sorted({ln["page"] for ln in got if ln["page"] is not None})}  # fmt: skip
+
+
 def _join(
     prop, by_id: dict, used: set, universe: dict
 ) -> tuple[dict | None, str | None]:
@@ -467,14 +583,9 @@ def _join(
     rows = [by_id[str(i)] for i in ids]
     if used & {r["id"] for r in rows}:
         return None, TWICE
-    if len({r["part"] for r in rows}) != 1:
-        return None, PART
-    if any(r["compared"] for r in rows):
-        return None, CODE
-    if len({family(r["class"]) for r in rows}) != 1:
-        return None, CLASS
-    if not _linked(rows):
-        return None, UNLINKED
+    why = _mixable(rows)
+    if why:
+        return None, why
     own = [f for r in rows for f in r["fields"]]
     original = "\n".join(r["request"] for r in rows)
     said = "\n".join(said_of(r) for r in rows)
@@ -489,8 +600,8 @@ def _join(
     if why:
         return None, why
     lines = sorted(n for r in rows for n in r["key"])
-    return {"kind": "join", "part": rows[0]["part"], "from": [r["key"] for r in rows], "lines": lines,
-            "request": _form(prop["request"])}, None  # fmt: skip
+    return {"kind": "join", "part": target_part(rows), "from": [r["key"] for r in rows], "from_parts": [r["part"] for r in rows],
+            "lines": lines, "request": _form(prop["request"])}, None  # fmt: skip
 
 
 def _split(
@@ -581,7 +692,7 @@ def _rewrite(
 def checked(
     answer: dict, rows: list[dict], universe: dict
 ) -> tuple[list[dict], dict[str, int]]:
-    """(the changes code accepts, {reason: how many proposals were refused}). Joins first, then splits, then rewrites; a row takes
+    """(the changes code accepts, {reason: how many proposals were refused}). Joins first, then moves, splits, rewrites; a row takes
     part in one change at most (a later proposal that names it again is refused)."""
     by_id = {r["id"]: r for r in rows}
     used: set[str] = set()
@@ -589,6 +700,18 @@ def checked(
     refused: dict[str, int] = {}
     for key, check, ids in (
         ("joins", _join, lambda p: [str(i) for i in p.get("rows") or []]),
+        (
+            "moves",
+            _move,
+            lambda p: [
+                str(p.get("row")),
+                *(
+                    str(t.get("row"))
+                    for t in p.get("into") or []
+                    if isinstance(t, dict)
+                ),
+            ],
+        ),
         ("splits", _split, lambda p: [str(p.get("row"))]),
         ("rewrites", _rewrite, lambda p: [str(p.get("row"))]),
     ):

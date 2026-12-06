@@ -324,7 +324,9 @@ ANSWER_KEYS: dict[str, frozenset[str]] = {
     "aim_edit": frozenset({"moves", "groups"}),
     "aim_reference": frozenset({"checks", "compare"}),
     "aim_round2": frozenset({"checks"}),  # CRS Round 2 (`round2.STEP`)
-    "aim_crs_editor": frozenset({"joins", "splits", "rewrites"}),  # `crs_editor.STEP`
+    "aim_crs_editor": frozenset(
+        {"joins", "moves", "splits", "rewrites"}
+    ),  # `crs_editor.STEP`
 }
 
 

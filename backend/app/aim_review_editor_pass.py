@@ -161,9 +161,10 @@ def regroup(
     points: list[dict],
     build,
 ):
-    """The record's joins and splits applied after every other grouping. A change applies only when every row it names is still a row
-    of exactly those points and none of them is in a group an engineer decided; each new row is `build(members)` (the signed
-    groups' own rebuild). Returns (comments, confirmations)."""
+    """The record's joins, moves and splits applied after every other grouping. A change applies only when every row it names is still
+    a row of exactly those points (in its part) and none of them is in a group an engineer decided; each new row is `build(members)`
+    (the signed groups' own rebuild), in the part the change gives it (a please-confirm row joined into a comment is in the comment).
+    Returns (comments, confirmations)."""
     rec = record_of(conn, run, rules)
     if rec is None:
         return comments, confirmations
@@ -171,37 +172,55 @@ def regroup(
     by_n = {p["n"]: p for p in points}
     out = {"comment": list(comments), "confirmation": list(confirmations)}
     for ch in rec.get("changes") or []:
-        rows, kind = out.get(ch.get("part")), ch.get("kind")
-        if rows is None or kind not in ("join", "split"):
+        if ch.get("kind") not in ("join", "split", "move"):
             continue
-        keys = [tuple(k) for k in ch["from"]] if kind == "join" else [tuple(ch["from"])]
-        groups = [ch["lines"]] if kind == "join" else [p["lines"] for p in ch["parts"]]
-        index = {_key(r): i for i, r in enumerate(rows)}
-        if not all(k in index for k in keys) or not all(
-            n in by_n for g in groups for n in g
+        froms, made = shape(ch)
+        index = {
+            part: {_key(r): i for i, r in enumerate(rows)} for part, rows in out.items()
+        }
+        if not all(k in index.get(part, {}) for part, k in froms) or not all(
+            n in by_n for _part, g, _t in made for n in g
         ):
             continue
-        if any(set(k) & d for k in keys for d in frozen.get(ch["part"], [])):
+        if any(set(k) & d for part, k in froms for d in frozen.get(part, [])):
             continue
-        drop = {index[k] for k in keys}
-        made = [build([by_n[n] for n in g]) for g in groups]
-        for r in made:
-            r["editor"] = {"kind": kind, "from": [list(k) for k in keys]}
-        rows[:] = sorted(
-            [r for i, r in enumerate(rows) if i not in drop] + made,
-            key=lambda g: g["n"],
-        )
+        drop = {(part, index[part][k]) for part, k in froms}
+        new = {
+            part: [r for i, r in enumerate(rows) if (part, i) not in drop]
+            for part, rows in out.items()
+        }
+        for part, g, _text in made:
+            r = build([by_n[n] for n in g])
+            r["editor"] = {"kind": ch["kind"], "from": [list(k) for _p, k in froms]}
+            new[part].append(r)
+        out = {part: sorted(rows, key=lambda g: g["n"]) for part, rows in new.items()}
     return out["comment"], out["confirmation"]
+
+
+def shape(
+    ch: dict,
+) -> tuple[list[tuple[str, tuple[int, ...]]], list[tuple[str, list[int], str]]]:
+    """(the rows a change takes: (part, points), the rows it makes: (part, points, request)), for every kind of change."""
+    kind, part = ch.get("kind"), ch.get("part")
+    if kind == "split":
+        return [(part, tuple(ch["from"]))], [
+            (part, p["lines"], p["request"]) for p in ch["parts"]
+        ]
+    if kind == "rewrite":
+        return [(part, tuple(ch["lines"]))], [(part, ch["lines"], ch["request"])]
+    parts = ch.get("from_parts") or [part] * len(ch["from"])
+    froms = [(fp, tuple(k)) for fp, k in zip(parts, ch["from"], strict=True)]
+    if kind == "move":
+        return froms, [(p["part"], p["lines"], p["request"]) for p in ch["parts"]]
+    return froms, [(part, ch["lines"], ch["request"])]
 
 
 def _requests(rec: dict) -> dict[tuple[str, tuple[int, ...]], str]:
     out = {}
     for ch in rec.get("changes") or []:
-        if ch.get("kind") == "split":
-            for p in ch.get("parts") or []:
-                out[(ch["part"], tuple(p["lines"]))] = p["request"]
-        elif ch.get("kind") in ("join", "rewrite"):
-            out[(ch["part"], tuple(ch["lines"]))] = ch["request"]
+        if ch.get("kind") in ("join", "split", "move", "rewrite"):
+            for part, g, text in shape(ch)[1]:
+                out[(part, tuple(g))] = text
     return out
 
 
@@ -293,6 +312,7 @@ def team_words(p: dict) -> str | None:
     did = {
         "join": "rows covering points {f} were joined into this one decision",
         "split": "split out of the row covering points {f}",
+        "move": "points of one row were moved into the row asking the same thing (rows covering points {f})",
         "rewrite": "the request was rewritten",
     }.get(str(facts.get("kind")), "the request was rewritten")
     froms = facts.get("from") or []
@@ -396,9 +416,7 @@ def rows_for(
 
 
 def rows_after(rows_before: int, changes: list[dict]) -> int:
-    joined = sum(len(ch["from"]) - 1 for ch in changes if ch["kind"] == "join")
-    split = sum(len(ch["parts"]) - 1 for ch in changes if ch["kind"] == "split")
-    return rows_before - joined + split
+    return rows_before + sum(len(shape(ch)[1]) - len(shape(ch)[0]) for ch in changes)
 
 
 # ------------------------------------------------------------------ the pass
@@ -626,12 +644,8 @@ def _settle(conn, run_id: str, rec: dict) -> list[dict]:
     decided = _decided(conn, run_id)
     kept = []
     for ch in rec["changes"]:
-        lines = (
-            {n for k in ch["from"] for n in k}
-            if ch["kind"] == "join"
-            else set(ch["lines"] if ch["kind"] == "rewrite" else ch["from"])
-        )
-        if any(lines & d for d in decided.get(ch["part"], [])):
+        froms = shape(ch)[0]
+        if any(set(k) & d for part, k in froms for d in decided.get(part, [])):
             rec["refused"][DECIDED] = rec["refused"].get(DECIDED, 0) + 1
         else:
             kept.append(ch)

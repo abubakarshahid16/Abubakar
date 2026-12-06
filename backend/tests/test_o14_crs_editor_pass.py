@@ -167,6 +167,7 @@ def test_a_valid_join_is_accepted_as_one_decision():
             "kind": "join",
             "part": "comment",
             "from": [[1], [2]],
+            "from_parts": ["comment", "comment"],
             "lines": [1, 2],
             "request": ok,
         }
@@ -178,7 +179,6 @@ def test_a_valid_join_is_accepted_as_one_decision():
     [
         ({"class": "Recommendation"}, E.CLASS),  # a missing value never joins advice
         ({"compared": True}, E.CODE),  # never a value compared by code
-        ({"part": "confirmation"}, E.PART),
         ({"pages": [9]}, E.UNLINKED),  # no shared page, field or clause
     ],
 )
@@ -188,6 +188,33 @@ def test_a_join_across_classes_code_parts_or_unlinked_rows_is_refused(second, wh
     assert _checked({"joins": [{"rows": ["R1", "R2"], "request": ok}]}, rows) == (
         [],
         {why: 1},
+    )
+
+
+def test_a_please_confirm_row_joins_the_comment_asking_the_same_thing_and_the_joined_row_is_a_comment():
+    ok = "Please state the invented field alpha and the invented field beta of 25 kW."
+    rows = [
+        _row(1, part="confirmation", **{"class": "Clarification question"}),
+        _row(2, **{"class": "Firm finding"}),
+    ]
+    changes, refused = _checked(
+        {"joins": [{"rows": ["R1", "R2"], "request": ok}]}, rows
+    )
+    assert (
+        refused == {}
+        and changes[0]["part"] == "comment"
+        and changes[0]["from_parts"] == ["confirmation", "comment"]
+    )
+    # the comments among the rows stay of one class family; a value compared by code never joins
+    mixed = [*rows, _row(3, **{"class": "Missing information"})]
+    three = "Please state the invented field alpha, the invented field beta and the invented field gamma of 25 kW."
+    assert _checked(
+        {"joins": [{"rows": ["R1", "R2", "R3"], "request": three}]}, mixed
+    ) == ([], {E.CLASS: 1})
+    rows[0]["compared"] = True
+    assert _checked({"joins": [{"rows": ["R1", "R2"], "request": ok}]}, rows) == (
+        [],
+        {E.CODE: 1},
     )
 
 

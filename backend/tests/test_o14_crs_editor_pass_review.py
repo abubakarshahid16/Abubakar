@@ -459,3 +459,137 @@ def test_a_copy_never_writes_into_the_live_queue(tmp_path: Path):
         != host_model.queue_dir()
     )
     assert script.queue_root(copy, live=True) == host_model.queue_dir()
+
+
+# ------------------------------------------------------------------ duplicates across checklist items: moves and please-confirm joins
+
+
+def _point(n: int, field: str, ask: str = "") -> dict:
+    return {"n": n, "field": field, "page": 4, "ask": ask}
+
+
+def test_a_move_takes_points_into_the_rows_asking_the_same_thing_and_keeps_everything_said():
+    many = _row(1, key=[1, 2, 3], fields=["Invented field alpha", "Invented field beta", "Invented field gamma"], pages=[4],
+                lines=[_point(1, "Invented field alpha"), _point(2, "Invented field beta"), _point(3, "Invented field gamma")],
+                request="Please complete the invented field alpha, the invented field beta of 12 kW and the invented field gamma.")  # fmt: skip
+    target = _row(2, key=[4], fields=["Invented field beta"], pages=[4], lines=[_point(4, "Invented field beta")],
+                  request="Please state the invented field beta of 12 kW.")  # fmt: skip
+    rows = [many, target]
+    move = {"row": "R1", "into": [{"row": "R2", "lines": [2], "request": "Please state the invented field beta of 12 kW."}],
+            "rest": "Please complete the invented field alpha and the invented field gamma."}  # fmt: skip
+    changes, refused = E.checked({"moves": [move]}, rows, U)
+    assert refused == {} and changes[0]["kind"] == "move"
+    assert [(p["part"], p["lines"]) for p in changes[0]["parts"]] == [
+        ("comment", [2, 4]),
+        ("comment", [1, 3]),
+    ]
+    assert EP.rows_after(2, changes) == 2
+    # a rest that also drops a subject it keeps, a target request that drops the field it takes, a point not the row's,
+    # a target not linked to the moved point: refused, the rows stay
+    for bad, why in (
+        ({**move, "rest": "Please complete the invented field alpha."}, E.FIELD_LOST),
+        ({**move, "into": [{**move["into"][0], "lines": [9]}]}, E.LINES),
+        (
+            {
+                **move,
+                "into": [
+                    {
+                        "row": "R2",
+                        "lines": [2],
+                        "request": "Please state the value of 12 kW.",
+                    }
+                ],
+            },
+            E.FIELD_LOST,
+        ),
+    ):
+        assert E.checked({"moves": [bad]}, rows, U) == ([], {why: 1})
+    far = {
+        **target,
+        "pages": [9],
+        "fields": ["Invented field gamma"],
+        "request": "Please state the invented field gamma of 12 kW.",
+    }
+    assert E.checked({"moves": [move]}, [many, far], U)[1] == {E.UNLINKED: 1}
+    # every point moved: the row goes (no rest)
+    whole = {"row": "R1", "into": [{"row": "R2", "lines": [1, 2, 3], "request": "Please complete the invented field alpha, the "
+             "invented field beta of 12 kW and the invented field gamma."}]}  # fmt: skip
+    changes, refused = E.checked({"moves": [whole]}, rows, U)
+    assert refused == {} and EP.rows_after(2, changes) == 1
+
+
+DUPLICATES = [
+    _line(1, "Question", "Question", item_id="C01", field="Invented head", page=3, ask="concern",
+          comment="Please state the invented head of 40 m."),
+    _line(2, "Question", "Question", item_id="C02", field="Invented differential pressure", page=3, ask="confirm",
+          quote_unverified="", comment="Please confirm the invented differential pressure of 4 bar."),
+    _line(3, "Question", "Question", item_id="C09", field="Invented alpha", page=4, ask="concern", comment="Please state the invented alpha."),
+    _line(4, "Question", "Question", item_id="C09", field="Invented beta", page=4, ask="concern", comment="Please state the invented beta."),
+    _line(5, "Question", "Question", item_id="C09", field="Invented gamma", page=4, ask="concern", comment="Please state the invented gamma."),
+    _line(6, "Question", "Question", item_id="C10", field="Invented beta", page=4, ask="concern",
+          comment="Please state the invented beta of 12 kW."),
+]  # fmt: skip
+
+
+def _ids(prompt: str) -> dict[tuple, str]:
+    rows = [
+        json.loads(x)
+        for x in prompt.split("THE ROWS:\n", 1)[1].splitlines()
+        if x.strip()
+    ]
+    return {(r["part"], tuple(r["fields"])): r["id"] for r in rows}
+
+
+def _dedupe(step, cached, prompt):
+    i = _ids(prompt)
+    head = i[("comment", ("Invented head",))]
+    confirm = i[("confirmation", ("Invented differential pressure",))]
+    many = i[("comment", ("Invented alpha", "Invented beta", "Invented gamma"))]
+    beta = i[("comment", ("Invented beta",))]
+    return {
+        "joins": [{"rows": [head, confirm], "request": "Please state the invented head of 40 m and confirm the invented differential pressure of 4 bar."}],
+        "moves": [{"row": many, "into": [{"row": beta, "lines": [4], "request": "Please state the invented beta of 12 kW."}],
+                   "rest": "Please state the invented alpha and the invented gamma."}],
+    }  # fmt: skip
+
+
+@pytest.fixture
+def dupes(temp_db, monkeypatch):
+    monkeypatch.setattr(settings, "claude_approved_list_enforced", False)
+    monkeypatch.setattr(settings, "claude_spend_log", settings.data_dir / "spend.jsonl")
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run(lines=DUPLICATES)
+
+
+def test_a_please_confirm_row_joins_its_comment_and_a_moved_point_joins_its_row_with_every_count_kept(
+    dupes,
+):
+    from app import aim_review_client_crs as X
+    from app import aim_review_contractor as C
+    from tests.test_o14_crs_editor_pass import _client_rows, _file
+
+    before = _view()
+    assert [tuple(c["lines"]) for c in before["confirmations"]] == [(2,)]
+    _rows_before, head_before = _client_rows(_file("crs"))
+    rec, _model = _pass(_dedupe)
+    assert rec["status"] == EP.APPLIED and rec["refused"] == {}, rec
+    after = _view()
+    shapes = {tuple(c["lines"]): c for c in after["comments"]}
+    assert (
+        (1, 2) in shapes
+        and (4, 6) in shapes
+        and (3, 5) in shapes
+        and after["confirmations"] == []
+    )
+    assert shapes[(4, 6)]["we_ask"] == "Please state the invented beta of 12 kW."
+    assert after["counts"]["points"] == before["counts"]["points"] == len(DUPLICATES)
+    assert after["completeness"]["ok"] is True
+    rows, head = _client_rows(_file("crs"))
+    said, was = C.parse_issued(head[X.POINTS]), C.parse_issued(head_before[X.POINTS])
+    assert (said["points"], said["in_file"], said["not_issued"]) == (
+        was["points"],
+        was["in_file"],
+        was["not_issued"],
+    )
+    assert said["rows"] == len(rows) == rec["rows_after"] == rec["rows_before"] - 1
