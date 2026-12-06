@@ -700,6 +700,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `word_flow` | #1473: a Word file read as `docx_reader` pages for the datasheet fact reader (PAGE_READ_BY_READING_ENABLED) |
 | `word_pages` | What a reviewer is told about a Word file's pages, tables and pictures: real page, partial, or the section heading (WORD_PAGE_MARKERS_ENABLED) |
 | `word_pictures` | A Word file's pictures read by the local OCR engine, stored per file; no Claude lane, no reader model (WORD_PAGE_MARKERS_ENABLED) |
+| `word_render` | A Word file's pages drawn like a PDF's (6 Dec 2026): the .docx converted to PDF once per checksum (`vector_convert.docx_to_pdf`, local LibreOffice), cached in `word_pdf/`; the quote decides the page, else the stored page with a plain note. Way-back switch `word_page_pictures_enabled` |
 | `vector_convert` | An EMF/WMF picture of a Word file turned into a PNG by the local LibreOffice program (one child process, private folder, time limit); none found or a failure says "not readable", never silent |
 | `table_parts` | A document's tables read row by row with their header cells and page, and its formulas with the meaning of their variables, stored in `document_parts` at ingestion and searched by `part_search` as "table row, page N" / "formula, page N"; a scanned page's tables are listed as not read; never folded into the text index |
 

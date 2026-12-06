@@ -381,14 +381,22 @@ def side(current: dict, side: str, scope: access.AccessScope) -> dict:
     # reader below (box, text layer, scan) and for the caller that renders the page (V2: it was opened against the
     # process folder and answered 500).
     doc["stored_path"] = stored_paths.local(doc.get("stored_path"))
+    word_note = None
     if doc.get("pagination") == "flow":
-        return {
-            "document": None,
-            "page": None,
-            "rects": [],
-            "box": None,
-            "reason": word_pages.no_image_words("a Word document has no printed pages"),
-        }
+        # a Word file: its pages come from the PDF conversion; the finding's own text decides the page (`word_render`)
+        from . import word_render
+
+        quote = next(iter(submittal_texts(current) if side == "submittal" else [text]), "")
+        drawn = word_render.draw(doc, int(page_no), quote)
+        if drawn.doc is None:
+            return {
+                "document": None,
+                "page": None,
+                "rects": [],
+                "box": None,
+                "reason": word_pages.no_image_words(drawn.refusal or "") if drawn.disabled else drawn.refusal,
+            }
+        doc, page_no, word_note = drawn.doc, drawn.page, drawn.note
     if side == "submittal":
         rects, box = submittal_box(current, doc["stored_path"], int(page_no))
     else:
@@ -400,4 +408,4 @@ def side(current: dict, side: str, scope: access.AccessScope) -> dict:
                  else [t for t in (text,) if (t or "").strip()])
         rects, box, reason = scanned_box(
             texts, doc["stored_path"], int(page_no), doc["sha256"])
-    return {"document": doc, "page": int(page_no), "rects": rects, "box": box, "reason": reason}
+    return {"document": doc, "page": int(page_no), "rects": rects, "box": box, "reason": reason or word_note}

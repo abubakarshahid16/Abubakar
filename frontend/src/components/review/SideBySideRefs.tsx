@@ -48,17 +48,20 @@ function RefPageImage({ at, alt }: { at: PageSide; alt: string }) {
   const got = useEvidencePage({ documentId: at.documentId, page: at.page, quote: at.quote ?? null, clause: at.clause ?? null });
   if (!got) return <p className="text-xs text-slateish-400">{at.page != null ? `Loading page ${at.page}…` : "Finding the clause's page…"}</p>;
   if (!got.url) {
-    return <p role="alert" className="rounded-[var(--radius-sm)] border border-dashed border-ink-600 p-3 text-xs text-slateish-500">{REFUSED[got.refused ?? "failed"]}</p>;
+    return <p role="alert" className="rounded-[var(--radius-sm)] border border-dashed border-ink-600 p-3 text-xs text-slateish-500">{got.why || REFUSED[got.refused ?? "failed"]}</p>;
   }
   const page = got.page ?? at.page ?? 0;
   return (
-    <EvidenceFigure
-      image={{ loading: false, failed: false, src: got.url, answerLocated: got.located }}
-      page={page}
-      box={got.box}
-      reason={!at.quote && !at.clause ? NOTHING_TO_BOX : got.scanned ? SCANNED : null}
-      alt={`${alt} page ${page}`}
-    />
+    <>
+      <EvidenceFigure
+        image={{ loading: false, failed: false, src: got.url, answerLocated: got.located }}
+        page={page}
+        box={got.box}
+        reason={!at.quote && !at.clause ? NOTHING_TO_BOX : got.scanned ? SCANNED : null}
+        alt={`${alt} page ${page}`}
+      />
+      {got.note ? <p data-testid="word-page-note" className="text-xs text-slateish-300">{got.note.charAt(0).toUpperCase() + got.note.slice(1)}.</p> : null}
+    </>
   );
 }
 

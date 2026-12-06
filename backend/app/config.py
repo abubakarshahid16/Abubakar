@@ -1172,6 +1172,11 @@ class Settings(SettingsExt, BaseSettings):
     # Way-back switch, ON by default; off, every path is as before. Env: EQUIPMENT_GUESS_BY_KIND_ENABLED.
     equipment_guess_by_kind_enabled: bool = True
 
+    # 6 Dec 2026: a Word file's pages are drawn like a PDF's (the .docx converted to PDF once per checksum by local LibreOffice,
+    # `word_render`); the quote is searched on the converted pages. Way-back switch, ON by default; off, "a Word document has no
+    # printed pages" as before. Local only. Env: WORD_PAGE_PICTURES_ENABLED.
+    word_page_pictures_enabled: bool = True
+
     # Content-quality gate. A chunk failing these does not read like natural
     # language and is stored but not retrievable. Tuned against known-good
     # book1 prose and known-bad book2 symbol-font tables.

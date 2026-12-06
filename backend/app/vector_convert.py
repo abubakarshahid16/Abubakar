@@ -89,7 +89,7 @@ def _sandbox_profile(folder: Path) -> str:
     )
 
 
-def _argv(exe: str, root: Path, out: Path, source: Path) -> list[str]:
+def _argv(exe: str, root: Path, out: Path, source: Path, fmt: str = "png") -> list[str]:
     argv = [
         exe,
         f"-env:UserInstallation={(root / 'profile').as_uri()}",
@@ -99,7 +99,7 @@ def _argv(exe: str, root: Path, out: Path, source: Path) -> list[str]:
         "--nolockcheck",
         "--nodefault",
         "--convert-to",
-        "png",
+        fmt,
         "--outdir",
         str(out),
         str(source),
@@ -159,3 +159,39 @@ def to_png(data: bytes, kind: str = "emf") -> tuple[bytes | None, str]:
         except OSError:
             png = b""
         return (png, "") if png.startswith(b"\x89PNG") else (None, WHY_FAILED)
+
+
+WHY_NO_CONVERTER_DOC = "LibreOffice is not installed on this computer, so a Word file's pages cannot be drawn"
+WHY_FAILED_DOC = "LibreOffice could not convert this Word file to pages"
+WHY_TIMEOUT_DOC = f"converting this Word file to pages took longer than {TIMEOUT_S} seconds"
+
+
+def docx_to_pdf(source: Path) -> tuple[bytes | None, str]:
+    """(PDF bytes, "") or (None, why): a Word file turned into pages by the same local, boxed, one-at-a-time, time-limited
+    LibreOffice call as a picture (nothing leaves this computer; the file is copied into a private folder under a fixed name)."""
+    exe = converter_path()
+    if exe is None:
+        return None, WHY_NO_CONVERTER_DOC
+    with _ONE_AT_A_TIME, tempfile.TemporaryDirectory(prefix="word-convert-") as folder:
+        root = Path(folder)
+        copy, out = root / "paper.docx", root / "out"
+        out.mkdir()
+        (root / "profile" / "user").mkdir(parents=True)
+        (root / "profile" / "user" / "registrymodifications.xcu").write_text(_NO_UPDATE_CHECK, encoding="utf-8")
+        try:
+            shutil.copyfile(source, copy)
+            ended = _run(_argv(exe, root, out, copy, "pdf"), {**os.environ, "TMPDIR": str(root), "HOME": str(root)})
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.info("word convert: failed (%s)", type(exc).__name__)
+            return None, WHY_FAILED_DOC
+        if ended == "timeout":
+            log.info("word convert: timed out")
+            return None, WHY_TIMEOUT_DOC
+        if ended:
+            return None, WHY_FAILED_DOC
+        made = out / "paper.pdf"
+        try:
+            data = made.read_bytes() if made.is_file() else b""
+        except OSError:
+            data = b""
+        return (data, "") if data.startswith(b"%PDF") else (None, WHY_FAILED_DOC)

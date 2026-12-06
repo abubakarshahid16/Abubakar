@@ -166,6 +166,17 @@ describe("the view itself", () => {
     expect(await pane(/The paper/).findByRole("img")).toHaveAttribute("src", "blob:p3");
   });
 
+  it("a Word paper's page shows the server's plain note, and a Word page that cannot be drawn says why (never blank)", async () => {
+    const note = "the page as printed may differ from the Word file's page 4: the text was not found on it, so the page with the same number is shown";
+    evidencePage.mockImplementation(async (ask: { documentId: string }) =>
+      (ask.documentId === BOOK
+        ? { url: null, located: null, box: null, page: null, scanned: false, refused: "no_page", why: "this Word file's page cannot be drawn: LibreOffice is not installed on this computer" }
+        : { ...shown(4, false), note }));
+    render(<SideBySideEvidence refs={refs} />);
+    expect(await pane(/The paper/).findByTestId("word-page-note")).toHaveTextContent("The page as printed may differ from the Word file's page 4");
+    expect(await pane(/The rule book/).findByRole("alert")).toHaveTextContent("LibreOffice is not installed on this computer");
+  });
+
   it("a clause not in the rule book says so", async () => {
     evidencePage.mockImplementation(async (ask: { documentId: string }) =>
       (ask.documentId === BOOK ? { url: null, located: null, box: null, page: null, scanned: false, refused: "no_clause" } : shown(3)));
