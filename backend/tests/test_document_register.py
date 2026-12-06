@@ -443,7 +443,7 @@ def test_apply_goes_through_the_app_and_changes_no_document_content(tmp_path):
 
 
 def test_a_das_coded_datasheet_with_a_discipline_letter_and_a_pid_reference_line_is_a_datasheet_not_a_pid():
-    page = "Page 1 of 5\nINVENTED OIL CO\nDATA SHEET FOR RELIEF VALVES\nDOCUMENT NO. DS-0000-DAS-E-01\nSheet 1 of 6\nP&ID Reference\n10-05-497\n"
+    page = "Page 1 of 5\nINVENTED OIL CO\nDATA SHEET FOR RELIEF VALVES\nDOCUMENT NO. DS-0000-DAS-E-01\nSheet 1 of 6\nP&ID Reference\nZ-1\n"
     got = R.read("DS-0000-DAS-E-01.pdf", page)
     assert got.value("type") == "datasheet"
     assert R.read("DS-0000-DAS-E-01.pdf", "").value("type") == "datasheet"  # the file name's own code
@@ -453,7 +453,7 @@ def test_a_das_coded_datasheet_with_a_discipline_letter_and_a_pid_reference_line
 def test_pid_still_wins_when_it_is_the_type_or_the_title():
     assert R.read("ZZ0000-PID-E-01.pdf", "").value("type") == "pid"
     assert R.read("scan.pdf", "INVENTED OIL CO\nPIPING AND INSTRUMENT DIAGRAM\nUnit 10\n").value("type") == "pid"
-    assert R.read("scan.pdf", "Notes\nP&ID Reference: 10-05-497\nsome paper\n").value("type") is None
+    assert R.read("scan.pdf", "Notes\nP&ID Reference: Z-1\nsome paper\n").value("type") is None
 
 
 def test_a_group_with_a_kind_is_typed_by_its_kind_and_an_unknown_group_never_shows_as_a_type():
@@ -467,8 +467,8 @@ def test_a_group_with_a_kind_is_typed_by_its_kind_and_an_unknown_group_never_sho
 
 
 def test_a_datasheet_heading_decides_when_the_number_code_says_specification():
-    page = "INVENTED OIL CO\nCONTRACT NO: ZZ000\nMECHANICAL DATASHEET\nINVENTED FACILITY\nTEST DRUMS\nCONTRACTOR DOC NO: 123456C-2003-SP-0810-0003\n"
-    assert R.read("123456C-2003-SP-0810-0003_00.pdf", page).value("type") == "datasheet"
+    page = "INVENTED OIL CO\nCONTRACT NO: ZZ000\nMECHANICAL DATASHEET\nINVENTED FACILITY\nTEST DRUMS\nCONTRACTOR DOC NO: ZZ0-SP-0001\n"
+    assert R.read("ZZ0-SP-0001_00.pdf", page).value("type") == "datasheet"
     # a specification that merely mentions data sheets in a sentence stays what its number says
-    spec = "INVENTED OIL CO\nSPECIFICATION FOR PUMPS\nDOC NO: 123456C-2003-SP-0810-0004\nSee the data sheet for details\n"
-    assert R.read("123456C-2003-SP-0810-0004_00.pdf", spec).value("type") == "specification"
+    spec = "INVENTED OIL CO\nSPECIFICATION FOR PUMPS\nDOC NO: ZZ0-SP-0002\nSee the data sheet for details\n"
+    assert R.read("ZZ0-SP-0002_00.pdf", spec).value("type") == "specification"
