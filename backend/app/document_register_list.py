@@ -75,6 +75,67 @@ def _flag(evidence: dict, column: str, value) -> dict | None:
     return {"state": "not_yet", "words": NOT_YET, "why": "the register reader has not read this document yet"}
 
 
+#: Live walk finding W32 (6 Dec 2026): what a correspondence paper (a TQ, a CFC, an IQ, a letter) does not carry - an issue status
+#: (IFR, IFA ...) and a discipline belong to a deliverable's title block. Empty, these show nothing (rule 4: null renders as
+#: nothing), never "could not be read"; the query record may still give them (below). A date and a sender ARE on such a paper:
+#: "could not be read" stays when the reader tried and failed and no query record gives them.
+NOT_ON_CORRESPONDENCE = frozenset({"status", "discipline"})
+QUERY_RECORD = "technical query record"
+
+
+def _query_record_fields(conn, ids: set[str], scope: access.AccessScope) -> dict[str, dict[str, tuple[str, str]]]:
+    """{document id: {field: (value, where)}} for the correspondence papers linked to a technical query THIS PERSON MAY SEE (an
+    administrator: every query; anyone else: their own or assigned to them - `technical_queries._visible_where`; rule 5, intersection
+    only): the date received, the status in words, the sender of its first e-mail, its department. Linked by the recogniser's
+    `correspondence_items.query_id`, else as one of the query's attachments. No technical-query tables: nothing. Reads only."""
+    if not ids:
+        return {}
+    try:
+        links: dict[str, str] = {}
+        for r in conn.execute("SELECT m.query_id, a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id"
+                              " WHERE a.document_id IS NOT NULL"):
+            if r[1] in ids:
+                links.setdefault(r[1], r[0])
+        try:
+            for r in conn.execute("SELECT document_id, query_id FROM correspondence_items WHERE query_id IS NOT NULL"):
+                if r[0] in ids:
+                    links[r[0]] = r[1]  # the recogniser's own link wins
+        except sqlite3.OperationalError:
+            pass
+        if not links:
+            return {}
+        if scope.is_admin:
+            visible_sql, args = "", []
+        elif scope.user_id:
+            visible_sql, args = " WHERE (owner_user_id = ? OR assignee_user_id = ?)", [scope.user_id, scope.user_id]
+        else:
+            return {}
+        queries = {r["id"]: dict(r) for r in conn.execute(
+            f"SELECT id, status, received_at, department FROM technical_queries{visible_sql}", args)}
+        senders: dict[str, str] = {}
+        for r in conn.execute("SELECT query_id, from_address FROM query_messages WHERE is_inbound = 1 ORDER BY received_at, id"):
+            if r[0] in queries and r[1]:
+                senders.setdefault(r[0], r[1])
+    except sqlite3.OperationalError:  # the technical-query feature never switched on: no tables
+        return {}
+    out: dict[str, dict[str, tuple[str, str]]] = {}
+    for doc_id, qid in links.items():
+        q = queries.get(qid)
+        if q is None:
+            continue  # a query this person may not see gives nothing
+        got: dict[str, tuple[str, str]] = {}
+        if q.get("received_at"):
+            got["date"] = (str(q["received_at"])[:10], f"{QUERY_RECORD} (date received)")
+        if q.get("status"):
+            got["status"] = (str(q["status"]).replace("_", " ").capitalize(), f"{QUERY_RECORD} (its status)")
+        if senders.get(qid):
+            got["originator"] = (senders[qid], f"{QUERY_RECORD} (sender of its first e-mail)")
+        if (q.get("department") or "").strip():
+            got["discipline"] = (q["department"].strip(), f"{QUERY_RECORD} (department)")
+        out[doc_id] = got
+    return out
+
+
 def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> list[dict]:
     """One row per document the person may open, every register field with where it was read or why not. Over `library_ids`, the
     one boundary of every count by kind (a merged file kept as the original only with `with_kept_apart`: one record opened by id)."""
@@ -95,6 +156,7 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
     teams = _teams(conn, set(docs))
     dups = _duplicates(conn, set(docs))
     kind = _kinds(conn, set(docs))  # THE one answer to "what kind is this document" (below)
+    from_query = _query_record_fields(conn, {d for d in docs if kind[d] == "correspondence"}, scope)
     out = []
     for doc_id, d in docs.items():
         c = cls.get(doc_id, {})
@@ -120,10 +182,15 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
             "flags": {},
             "where": {},
         }
+        correspondence = kind[doc_id] == "correspondence"
+        known = from_query.get(doc_id, {})
         for name, column in R.FIELDS.items():
             value = c.get(column)
             row[name] = value if value not in ("",) else None
-            flag = _flag(ev, column, row[name])
+            if row[name] is None and name in known:  # W32: what the query record knows, never over the paper's or an engineer's value
+                row[name], row["where"][name] = known[name]
+                continue
+            flag = None if (correspondence and name in NOT_ON_CORRESPONDENCE) else _flag(ev, column, row[name])
             if flag:
                 row["flags"][name] = flag
             e = ev.get(column)
