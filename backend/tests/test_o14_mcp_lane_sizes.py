@@ -3,7 +3,7 @@
 On the connected Claude app (USD 0) a review reads more of each rule book (in more batches of the same size), gives the judge the
 whole clause, reads every picture page, lists every place of an item in one comment and writes more knowledge items; chat may
 make more tool calls and look at more pages. The Claude API and the local model keep every earlier size: their prompts are byte
-for byte main's (`ON_MAIN`: computed on main 4c312f1a with this file's own runs). Every cut that remains is
+for byte main's (`ON_MAIN`: computed on main 4c312f1a and eb24a0b7 with this file's own runs). Every cut that remains is
 stated in the run.
 
 Invented books only (no client text): rule sentences are made from a fixed word list. No socket, no paid call.
@@ -119,7 +119,7 @@ def prompts_digest(model) -> str:
     return hashlib.sha256(json.dumps(calls, ensure_ascii=False).encode()).hexdigest()
 
 
-#: `prompts_digest` of `_run(big_db)` on main 4c312f1a, before this change: the Claude API lane and the local model.
+#: `prompts_digest` of `_run(big_db)` on main (4c312f1a and eb24a0b7: the same), before this change: the Claude API lane and the local model.
 ON_MAIN = {
     "claude": "632ec36816ee6315ff135f883e979fc10fe6828f1058b052558cbb8a6c71c044",
     "local": "ba77f07907b8fd1a1d5cf6fd19189e35332e84eed46a2f92d1746c0f314b2bc1",
