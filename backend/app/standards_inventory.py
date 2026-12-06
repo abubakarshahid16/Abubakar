@@ -581,7 +581,7 @@ def _review_citations(*, allowed_document_ids: frozenset[str]) -> list[dict]:
     (owner directive "goals first", 6 Dec 2026: the review lists such a book on its first sheet, and it is missing here too)."""
     import json
 
-    from .aim_review.book_names import WHY_CITED_NOT_HELD
+    from .aim_review.book_names import STANDARD, WHY_CITED_NOT_HELD, reference_kind
     from .aim_review_store import RUNS
 
     if not allowed_document_ids:
@@ -605,7 +605,7 @@ def _review_citations(*, allowed_document_ids: frozenset[str]) -> list[dict]:
             continue
         for n in named if isinstance(named, list) else []:
             name = " ".join(str(n.get("name") or "").split()) if isinstance(n, dict) else ""
-            if name and n.get("why") == WHY_CITED_NOT_HELD:
+            if name and n.get("why") == WHY_CITED_NOT_HELD and reference_kind(name) == STANDARD:  # W37: a project number is no standard
                 out.append({"identifier": name, "source_type": "general review",
                             "document_id": row["paper_document_id"], "filename": row["filename"]})
     return out

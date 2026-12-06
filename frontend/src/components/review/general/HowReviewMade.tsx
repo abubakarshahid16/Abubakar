@@ -344,7 +344,7 @@ function PanelBooks({ review }: { review: GeneralReview }) {
         {review.unlisted_books.sentence && <p data-testid="general-unlisted">{review.unlisted_books.sentence}</p>}
       </Part>
       {(review.project_documents_cited ?? []).length > 0 && (
-        <Part title={`Project documents cited (not rule books): ${review.project_documents_cited!.length}`}>
+        <Part title={`Project documents cited, not held in the library: ask for them (${review.project_documents_cited!.length})`}>
           <ul className="space-y-1" data-testid="how-project-documents">
             {review.project_documents_cited!.map((d) => (
               <li key={d.name}><span className="text-slateish-100">{d.name}</span>
@@ -464,7 +464,7 @@ function PanelCounted({ review }: { review: GeneralReview }) {
       </Part>
       <Part title="The proof">
         <div data-testid="how-sheet">
-          <Fold title={`The comment sheet: the ${plural(review.comments.length, "row")} that ${review.comments.length === 1 ? "is" : "are"} sent`}>
+          <Fold title={`The comment sheet: the ${plural(review.comments.length, "row")} that ${review.comments.length === 1 ? "is" : "are"} for the contractor`}>
             {review.comments.length === 0 ? <p className="text-slateish-300">This review has no comments.</p> : (
               <Table caption="The rows of the comment sheet" columns={["#", "Result", "Field", "Page", "Rule book, clause", "Comment"]}
                 rows={review.comments.map((l) => ({ key: `${l.n}-${l.item_id}`, cells: [l.n, l.shown_label, l.field || l.item_id, <PageCell line={l} />, bookOf(l), <span className="whitespace-pre-line">{l.comment}</span>] }))} />

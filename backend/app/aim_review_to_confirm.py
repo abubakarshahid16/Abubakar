@@ -44,7 +44,9 @@ CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
 BARE_WORDS = "Named without a number: {names}"
 #: The ONE first-sheet line each for the references the paper cites that are not rule books (W37): the project's own document
 #: numbers, and fragments cut off at a separator.
-PROJECT_WORDS = "Project documents cited (not rule books): {n}: {names}"
+PROJECT_WORDS = (
+    "Project documents cited, not held in the library: ask for them: {n}: {names}"
+)
 CUT_OFF_WORDS = (
     "Cut-off references (no standard can be named, not rule books): {n}: {names}"
 )

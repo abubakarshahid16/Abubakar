@@ -301,32 +301,21 @@ _PROJECT_SHAPE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}")
 _DANGLING = re.compile(r"[-/,;:(&]\s*$")
 
 
-def _body_prefix(token: str) -> bool:
-    """The token opens a standard that `standard_ids` already reads (a number after it is read as that body's)."""
-    from app import standard_ids
-
-    return bool(token.isalpha() and (standard_ids.find_citations(f"{token}-100") or standard_ids.find_citations(f"{token} 100")))  # fmt: skip
-
-
 def reference_kind(name) -> str:
-    """STANDARD, PROJECT_DOCUMENT or CUT_OFF for a cited reference, by its SHAPE only (no list of numbers): a name ending on a dangling
-    dash or slash is CUT_OFF; a name with no space, three or more dash-joined parts and no standards body in front ("99-AB-4567",
-    "ABC-DAS-E-9912") is a PROJECT_DOCUMENT, the project's own paper and not a rule book; anything else is a STANDARD."""
+    """STANDARD, PROJECT_DOCUMENT or CUT_OFF for a cited reference, by its SHAPE only (no list of numbers). When in doubt: STANDARD (a
+    real book dropped from "not held" would hide a missing rule book). CUT_OFF: it ends on a dash or slash AND `standard_ids` reads
+    no standard in it (a standard's name followed by a stray mark stays a standard). PROJECT_DOCUMENT: no space, three or more
+    dash-joined parts, the FIRST part holds a digit, and `standard_ids` reads no standard in it (a company series written with its
+    number first stays a standard)."""
     from app import standard_ids
 
     text = " ".join(str(name or "").split())
-    if not text:
+    if not text or standard_ids.find_citations(text):
         return STANDARD
     if _DANGLING.search(text):
         return CUT_OFF
-    first, second = [*text.split("-"), ""][:2]
-    # a body's letters, a number, a part is the shape of a standard with its part, not of a project number
-    body_number = first.isalpha() and second.isdigit()
-    if (
-        _PROJECT_SHAPE.fullmatch(text)
-        and not body_number
-        and not standard_ids.find_citations(text)
-        and not _body_prefix(first)
+    if _PROJECT_SHAPE.fullmatch(text) and any(
+        ch.isdigit() for ch in text.split("-")[0]
     ):
         return PROJECT_DOCUMENT
     return STANDARD

@@ -119,14 +119,14 @@ describe("H: How this review was made", () => {
   });
 
   it("3 lists project documents the paper cites apart from the rule books not held (W37)", () => {
-    render(<HowReviewMade review={review({ project_documents_cited: [{ name: "99-AB-4567", why: "", kind: "project_document" }, { name: "ABC-DAS-E-", why: "", kind: "cut_off" }] })} />);
+    render(<HowReviewMade review={review({ project_documents_cited: [{ name: "99-AB-4567", why: "", kind: "project_document" }, { name: "99-AB-", why: "", kind: "cut_off" }] })} />);
     open(/Picked the rule books/);
     const books = within(screen.getByTestId("how-books"));
     expect(books.getByTestId("how-not-held")).not.toHaveTextContent("99-AB-4567");
     const apart = within(screen.getByTestId("how-project-documents"));
     expect(apart.getByText("99-AB-4567")).toBeInTheDocument();
-    expect(apart.getByText("ABC-DAS-E-")).toBeInTheDocument();
-    expect(screen.getByText("Project documents cited (not rule books): 2")).toBeInTheDocument();
+    expect(apart.getByText("99-AB-")).toBeInTheDocument();
+    expect(screen.getByText("Project documents cited, not held in the library: ask for them (2)")).toBeInTheDocument();
   });
 
   it("3 says how many of the listed documents were used, and a reason the server withheld as it words it", () => {

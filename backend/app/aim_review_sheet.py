@@ -491,7 +491,10 @@ def _books_part(ws: Worksheet, model: dict, row: int) -> int:
     if apart:
         row += 1
         _put(
-            ws, row, 1, f"Project documents cited (not rule books): {len(apart)}"
+            ws,
+            row,
+            1,
+            f"Project documents cited, not held in the library: ask for them: {len(apart)}",
         ).font = Font(bold=True)
         row += 1
         for d in apart:
