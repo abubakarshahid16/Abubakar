@@ -483,6 +483,7 @@ def _general_fill(
     _reference_papers(conn, document_id, allowed, gate, seen, out)
     proposed = _package_papers(conn, document_id, allowed, gate, seen, out)
     _offered_schedules(conn, document_id, allowed, gate, seen, out, project_ids, proposed)
+    _contract_parts(conn, document_id, allowed, gate, seen, out, found.equipment_type)
     aim_round2.leaving_entry(conn, document_id, allowed, gate, seen, out)  # Round 2
     for n in found.not_held:
         out["not_sent"].append(
@@ -553,6 +554,44 @@ def _package_papers(conn, document_id, allowed, gate, seen, out) -> set[str]:
         else:
             out["leaving"].append({**entry, "contract": _is_contract(row["id"])})
     return {p.doc_id for p in pack.found}
+
+
+def _contract_parts(conn, document_id, allowed, gate, seen, out, equipment_type) -> None:
+    """A CONTRACTOR paper's contract parts and specifications that apply to it (`aim_review.contract_reqs.applicable`: cited by it,
+    naming its equipment tag, or of that contract package about its equipment type), LISTED with their reason as a requirement source,
+    through the same send gate as any contract (Automatic never sends a contract; the explicit choice of Claude does). A part the
+    caller may not read is counted, never named; blocked ones and those past the cap are counted. Nothing for any other paper."""
+    from .aim_review import contract_reqs as CR
+
+    try:
+        found = CR.applicable(conn, document_id, allowed, equipment_type)
+    except Exception as exc:  # noqa: BLE001 - said, never a reason to offer no start at all
+        log.warning("contract parts not worked out (%s)", type(exc).__name__)
+        out["not_sent"].append({"name": "This paper's contract parts", "kind": CR.KIND_WORDS, "why": CR.BOUNDARY,
+                                "reason": "not listed: they could not be worked out"})  # fmt: skip
+        return
+    out["not_readable"] += found.hidden
+    said = [(f"{found.cut} more contract part(s)", CR.CUT_REASON, found.cut),
+            (f"{found.blocked} contract part(s)", BLOCKED_WORDS, found.blocked)]  # fmt: skip
+    said = [x for x in said if x[2]]  # a count of 0 is never said
+    if found.block_unreadable:
+        said.append(("This paper's contract parts", "not listed: the block list could not be read", None))
+    for name, reason, n in said:
+        out["not_sent"].append({"name": name, "kind": CR.KIND_WORDS, "why": CR.BOUNDARY, "reason": reason})
+        if n:
+            out.setdefault("not_listed", []).append({"count": n, "why": f"{CR.BOUNDARY}: {reason}"})
+    rows = _doc_rows(conn, [d for d, _w in found.parts])
+    for doc_id, why in found.parts:
+        row = rows.get(doc_id)
+        if row is None or doc_id in seen:
+            continue
+        seen.add(doc_id)
+        entry = {"id": doc_id, "title": _title(row), "kind": CR.KIND_WORDS, "why": why}
+        reason = gate.why_not(row, CR.KIND_WORDS)
+        if reason:
+            out["not_sent"].append({**entry, "reason": reason})
+        else:
+            out["leaving"].append({**entry, "contract": _is_contract(doc_id)})
 
 
 def _package_counts(pack, out) -> None:

@@ -62,6 +62,23 @@ def stop_asked() -> bool:
         return False
 
 
+def where(exc: BaseException) -> str:
+    """Where a fault was raised, as "file.py:line" of the innermost frame in the app's own code (no message: a key or value
+    could hold document words), or "unknown". (Moved from `engine`, to keep that file under its size limit.)"""
+    import traceback
+    from pathlib import Path
+
+    frames = [
+        f
+        for f in traceback.extract_tb(exc.__traceback__)
+        if "/app/" in f.filename.replace("\\", "/")
+    ]
+    if not frames:
+        return "unknown"
+    f = frames[-1]
+    return f"{Path(f.filename).parent.name}/{Path(f.filename).name}:{f.lineno}"
+
+
 def why_of(exc: BaseException | str) -> str:
     """The fault's class name (never its message: a message can quote a paper); a plain reason is kept as it is."""
     return type(exc).__name__ if isinstance(exc, BaseException) else str(exc)
@@ -142,6 +159,8 @@ NOT_APPLIED_WORDS = {
     "aim_formula_checks": "The formula checks did not run in full on this sheet ({why}): a limit a held standard states may not "
     'have been checked by code, so do not read "no formula line" as "nothing found".',
     "aim_checklist_save": "The checklist was not saved for reuse ({why}); this sheet was judged on it all the same.",
+    "aim_contract_requirements": "The contract requirements were not checked on this sheet ({why}): the paper was reviewed "
+    'against the standards only, so do not read "no contract comment" as "meets the contract".',
     # the local model's set-asides (review of update 9, M5): a cut answer is never used, and each one is counted here
     "aim_checklist_cut": "{n} checklist batch{es} gave no items ({why}): the rules in {it} were not made checklist items.",
     "aim_attack_cut": "{n} attack batch{es} {was} not used ({why}): the checklist was not attacked on those rules.",

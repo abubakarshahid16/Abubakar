@@ -82,6 +82,9 @@ def _page(d: dict) -> str:
 
 #: Code-note marks some readers find anywhere in the note (`aim_review_card`, `aim_review_view`): a quote never carries one.
 _SUBSTRING_MARKS = (
+    "no paper quote",  # `editor`
+    "not_on_any_page",  # `steps.NOT_ON_ANY_PAGE`, read by `editor`
+    "two readers agree",  # `aim_review.TWO_READERS_AGREE`, read by `roles`
     "readers differ",
     "reference_checked",
     "the AI chose which paper value is the limit",

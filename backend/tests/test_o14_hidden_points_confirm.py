@@ -227,10 +227,11 @@ def test_each_ai_reading_is_one_confirmation_with_the_ais_reason_and_nothing_els
     }
     for n, c in asked.items():
         assert c["lines"] == [n] and c["severity"] == K.CONFIRM
+        asks = TC.ASKS_KNOWLEDGE if n == 8 else TC.ASKS  # 8: engineering knowledge
         assert (
-            c["we_ask"]
-            == f"{TC.ASKS[c['to_confirm']]} {TC.REASON} invented comment {n}"
+            c["we_ask"] == f"{asks[c['to_confirm']]} {TC.REASON} invented comment {n}"
         )
+    assert "meets this requirement" not in asked[8]["we_ask"]
     assert (
         asked[2]["basis"] == K.BASIS_AI
         and asked[8]["basis"] == K.BASIS_ADVICE
@@ -468,7 +469,8 @@ def test_signed_off_the_accepted_ones_go_to_the_contractor_and_no_ai_word_or_cit
     )
     confirm = [list(v) for v in wb["Please confirm"].iter_rows(values_only=True)]
     asks = [str(v[5]) for v in confirm if v[0] is not None and isinstance(v[0], int)]
-    assert sum(a.startswith(TC.ASKS[TC.MET]) for a in asks) == 3
+    assert sum(a.startswith(TC.ASKS[TC.MET]) for a in asks) == 2  # 2 and 7
+    assert sum(a.startswith(TC.ASKS_KNOWLEDGE[TC.MET]) for a in asks) == 1  # 8
     assert not any(
         a.startswith(TC.ASKS[TC.NOT_APPLY]) for a in asks
     )  # rejected: never issued
@@ -537,6 +539,158 @@ def test_a_review_signed_before_this_rule_keeps_every_point_comment_and_count(
     assert [
         c for c in _first_sheet(team.content, "Summary") if not c.startswith(drop)
     ] == [c for c in team_before if not c.startswith(drop)]
+
+
+#: A small signed run: a Fail by code, an AI Met, and the placeholder of a cited book not held.
+SIGNED_LINES = [
+    _line(1, "Not met", "Fail, compared by code"),
+    _line(2, "Met", "AI opinion: met"),
+    _placeholder(3, CITED_A, 3),
+]
+
+
+def _files(c) -> tuple[bytes, bytes]:
+    team = c.get(f"{BASE}/sheet?run_id={RUN}")
+    copy = c.get(f"{BASE}/sheet?run_id={RUN}&copy=contractor")
+    assert team.status_code == 200 and copy.status_code == 200, (team.text, copy.text)
+    return team.content, copy.content
+
+
+def test_a_run_signed_before_this_rule_with_a_cited_book_and_an_ai_met_gives_the_same_bytes(
+    temp_db, monkeypatch
+):
+    """Both files of a review signed before this rule, byte for byte, as the older code gave them: the placeholder stays a point
+    and the AI Met is no confirmation."""
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    _run(lines=SIGNED_LINES)
+    c = client(PAPER, BOOK)
+    old = tuple(r for r in K.CARD_RULES if r != K.RULE_HIDDEN_CONFIRM)
+    with (
+        monkeypatch.context() as before_rule
+    ):  # signed, and downloaded, while this rule did not exist
+        before_rule.setattr(K, "CARD_RULES", old)
+        before_rule.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
+        assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
+        r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})
+        assert r.status_code == 200, r.text
+        before = _files(c)
+        seen = _view()
+    assert seen["counts"]["points"] == 3 and seen["cited_not_held"] is None
+    assert not any(x.get("to_confirm") for x in seen["confirmations"])
+    assert (
+        _files(c) == before
+    )  # today's code: the team file and the contractor copy, byte for byte
+
+
+def test_a_run_signed_under_this_rule_gives_the_same_bytes_at_every_download(temp_db):
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    _run(lines=SIGNED_LINES)
+    c = client(PAPER, BOOK)
+    assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
+    r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})
+    assert r.status_code == 200, r.text
+    first = _files(c)
+    v = _view()
+    assert [x["n"] for x in v["cited_not_held"]] == [3]
+    assert [x["n"] for x in v["confirmations"] if x.get("to_confirm")] == [2]
+    assert _files(c) == first
+
+
+# ------------------------------------------------------------------------------------------------ never twice, no reason, knowledge
+
+
+def _ai_met(n: int, **over) -> dict:
+    return {"n": n, "page": 4, "label": "Met", "shown_label": "AI opinion: met", "code_note": "", "comment": f"why {n}", **over}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "already",
+    [
+        {"n": 5, "lines": [2, 5]},  # in a group of several lines
+        {"n": 2},  # a group with no lines list: its own number
+        {"n": 2, "lines": [2], "to_confirm": TC.MET},  # added before
+    ],
+)
+def test_add_never_lists_a_point_already_in_a_confirmation(already):
+    points = [_ai_met(2), _ai_met(3)]
+    out = TC.add(points, [already], (TC.RULE,))
+    listed = [n for c in out for n in (c.get("lines") or [c["n"]])]
+    assert listed.count(2) == 1 and listed.count(3) == 1
+    again = TC.add(points, out, (TC.RULE,))  # adding twice adds nothing more
+    assert [n for c in again for n in (c.get("lines") or [c["n"]])] == [
+        n for c in out for n in (c.get("lines") or [c["n"]])
+    ]
+
+
+def test_a_point_with_no_reason_says_so_and_comes_last(world):
+    with db.connect() as conn:
+        conn.execute(
+            f"UPDATE {aim_review_store.LINES} SET comment = '' WHERE run_id = ? AND line_no = 2",
+            (RUN,),
+        )
+    v = _view()
+    order = [x["n"] for x in v["confirmations"]]
+    assert order[-1] == 2 and order[:-1] == sorted(order[:-1])
+    two = v["confirmations"][-1]
+    assert two["we_ask"] == f"{TC.ASKS[TC.MET]} {TC.REASON} {TC.NO_REASON}"
+    assert TC.ask(TC.MET, "  ") == f"{TC.ASKS[TC.MET]} {TC.REASON} {TC.NO_REASON}"
+    rep = AC.report_for(db.connect(), aim_review_store.run(db.connect(), RUN), v)
+    assert rep["ok"], rep["sentence"]
+
+
+@pytest.mark.parametrize("kind", TC.KINDS)
+def test_an_engineering_knowledge_item_is_never_asked_to_meet_a_requirement(kind):
+    for source in K.ADVICE_SOURCES:
+        said = TC.ask(kind, "invented reason", advice=TC.knowledge({"source": source}))
+        assert said.startswith(TC.ASKS_KNOWLEDGE[kind]) and "requirement" not in said
+    said = TC.ask(
+        kind, "", advice=TC.knowledge({"code_note": TC.KNOWLEDGE_READ_AS_MET})
+    )
+    assert "requirement" not in said and said.endswith(TC.NO_REASON)
+    assert TC.ASKS_KNOWLEDGE[TC.MET] == (
+        "Please confirm that engineering advice finds no problem here (no held rule book; nothing compared by calculation)."
+    )
+    assert not TC.knowledge({"source": K.HELD})
+
+
+# ------------------------------------------------------------------------------------------------ names cited with no number
+
+
+def test_a_name_with_no_number_is_said_once_on_one_line_and_full_stops_are_dropped(
+    temp_db,
+):
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    _run(lines=[*LINES, _placeholder(7, "INVA", 2), _placeholder(8, f"{CITED_A}.", 3),
+                _placeholder(9, "INVB.", None), _placeholder(10, "INVA", 5)])  # fmt: skip
+    c = client(PAPER, BOOK)
+    v = _view()
+    assert [x["n"] for x in v["cited_not_held"]] == [
+        7,
+        8,
+        9,
+        10,
+    ]  # every stored line stays counted apart
+    assert [x["name"] for x in v["cited_not_held"]] == ["INVA", CITED_A, "INVB", "INVA"]
+    said = [w for lab, w in TC.first_sheet(v, team=True) if lab == "Not checked"]
+    assert said == [
+        f"Cited by the paper, not held, not checked: {CITED_A}",
+        "Named without a number: INVA, INVB",
+    ]
+    team = c.get(f"{BASE}/sheet?run_id={RUN}")
+    assert team.status_code == 200, team.text
+    cells = _first_sheet(team.content, "Summary")
+    assert all(w in cells for w in said)
+    assert not any(
+        x.startswith("Cited by the paper") and not any(d.isdigit() for d in x)
+        for x in cells
+    )
+    rep = AC.report_for(db.connect(), aim_review_store.run(db.connect(), RUN), v)
+    assert rep["ok"] and rep["cited_not_held"] == 4, rep["sentence"]
+    head = dict(_client_sheet(c)["head"])
+    assert "Named without a number: INVA, INVB" in head.values()
 
 
 # ------------------------------------------------------------------------------------------------ the missing-documents list
