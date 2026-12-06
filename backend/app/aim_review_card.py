@@ -502,7 +502,9 @@ def _new_sentences(own: str, said: set[str]) -> str:
     a longer sentence: REVIEW.md); "" when none is new. A line break between sentences is kept."""
     kept = []
     for line in own.splitlines():
-        keep = [x for x in _SENTENCE_END.split(line.strip()) if x and _folded(x) not in said]
+        keep = [
+            x for x in _SENTENCE_END.split(line.strip()) if x and _folded(x) not in said
+        ]
         if keep:
             kept.append(" ".join(keep))
     return "\n".join(kept)

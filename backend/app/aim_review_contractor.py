@@ -103,8 +103,16 @@ def internal(view: dict) -> tuple:
 _LIB = r"(?:(?:the|this|our|its) )?(?:review(?:'s|\u2019s)? )?librar(?:y|ies)"
 _LIBRARY_RULES = (
     (re.compile(rf"(?i)\bnot (?:held )?in {_LIB}\b"), "not available to the reviewer"),
-    (re.compile(rf"(?i)\b(?:held|found|present|available|listed|stored) in {_LIB}\b"), "available to the reviewer"),
-    (re.compile(rf"(?i)\b{_LIB} (?:does|do) not (?:hold|contain|have|include)\b"), "the reviewer does not have"),
+    (
+        re.compile(
+            rf"(?i)\b(?:held|found|present|available|listed|stored) in {_LIB}\b"
+        ),
+        "available to the reviewer",
+    ),
+    (
+        re.compile(rf"(?i)\b{_LIB} (?:does|do) not (?:hold|contain|have|include)\b"),
+        "the reviewer does not have",
+    ),
     (re.compile(rf"(?i)\b{_LIB}\b"), "the reviewer's documents"),
 )
 AVAILABLE = "not available to the reviewer"
@@ -112,7 +120,12 @@ AVAILABLE = "not available to the reviewer"
 
 def _library_words(text: str) -> str:
     for pattern, theirs in _LIBRARY_RULES:
-        text = pattern.sub(lambda m, t=theirs: t[:1].upper() + t[1:] if m.group(0)[:1].isupper() else t, text)
+        text = pattern.sub(
+            lambda m, t=theirs: (
+                t[:1].upper() + t[1:] if m.group(0)[:1].isupper() else t
+            ),
+            text,
+        )
     return text
 
 

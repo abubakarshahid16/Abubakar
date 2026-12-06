@@ -456,12 +456,19 @@ def test_a_body_run_into_its_series_letter_counts_only_where_the_reading_is_in_d
     assert HQ.garbled("as per XYZ 1O2")  # a slip on a text layer too
     assert not HQ.unreadable_name("ASMEB16.5", quote, page_low=False, recognised=False)
     assert HQ.unreadable_name("ASMEB16.5", quote, page_low=False, recognised=True)
-    row = {"label": "Not met", "quote": quote, "comment": "Correct the citation ASMEB16.5 to the right number."}
+    row = {
+        "label": "Not met",
+        "quote": quote,
+        "comment": "Correct the citation ASMEB16.5 to the right number.",
+    }
     assert HQ.about_words(row)
     assert not HQ._in_doubt(row, set(), set())
     assert HQ._in_doubt({**row, "page": 3}, {3}, set())
     # a spelling finding on a plain word (no number or code of its quote repeated) is never held
-    plain = {"quote": "the vessle is painted", "comment": "Correct the spelling of vessle."}
+    plain = {
+        "quote": "the vessle is painted",
+        "comment": "Correct the spelling of vessle.",
+    }
     assert not HQ.about_words(plain)
 
 

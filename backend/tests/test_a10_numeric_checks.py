@@ -792,7 +792,16 @@ def _drive_steps(monkeypatch, judge):
         (PARTS, "read", lambda *a: a[2]),
         (UN, "with_unread", lambda conn, pid, p, *a: p),
         (UN, "read_calls", lambda p: []),
-        (DG, "route", lambda conn, st, ident, rec: {"kind": "datasheet", "equipment_type": "pump", "subject_key": "k", "cited": []}),
+        (
+            DG,
+            "route",
+            lambda conn, st, ident, rec: {
+                "kind": "datasheet",
+                "equipment_type": "pump",
+                "subject_key": "k",
+                "cited": [],
+            },
+        ),
         (S, "s1_identify", MagicMock()),
         (E, "_known_keys", lambda store: []),
         (E, "_checklist", lambda *a, **k: checklist),
@@ -820,12 +829,22 @@ def _drive_steps(monkeypatch, judge):
     monkeypatch.setattr("app.aim_review.paper.windows", lambda p, kind: [])
     state = E._RunState(run_id="run_inv", paper_id="doc_inv_paper")
     mdl = MagicMock()
-    E._steps(MagicMock(), state, mdl, frozenset(), MagicMock(), lambda *a, **k: None, lambda: False)
+    E._steps(
+        MagicMock(),
+        state,
+        mdl,
+        frozenset(),
+        MagicMock(),
+        lambda *a, **k: None,
+        lambda: False,
+    )
     return state
 
 
 def test_a_stopped_review_gets_no_numeric_notes_and_no_added_question(monkeypatch):
     done = _drive_steps(monkeypatch, lambda state: None)
-    assert not done.stop_reason and len(done.decided) == 1  # the control: the same run, not stopped, gets its calculation's point
+    assert (
+        not done.stop_reason and len(done.decided) == 1
+    )  # the control: the same run, not stopped, gets its calculation's point
     stopped = _drive_steps(monkeypatch, lambda state: state.stop("invented stop"))
     assert stopped.stop_reason and stopped.decided == []
