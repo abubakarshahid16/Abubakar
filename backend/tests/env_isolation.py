@@ -264,6 +264,7 @@ EGRESS_SAFE: dict[str, object] = {
     "aim_u7b_enabled": False,
     "aim_u8_enabled": False,
     "aim_u13_enabled": False,  # update 13's method part (G2/G3 read the app's form and pair data), off until a quick score
+    "aim_numeric_checks_enabled": True,  # 7 Dec (A10/A4/A5): code-only notes, calculations and quote labels; no model call, no egress; ON as live, the way back
     "aim_contract_precedence_enabled": True,  # 2 Dec: the contract's order of precedence decides a conflict; ON as live, the way back
     # 6 Dec: the contract parts on the run's list are a requirement source of a contractor paper's general review; ON, the way
     # back; it sends nothing of its own: a part goes only through the review's gate and lane (closed in tests)
