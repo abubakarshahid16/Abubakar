@@ -531,12 +531,9 @@ def _title_lines(first: str) -> str:
 
 
 def _group_type(group: str | None) -> str | None:
-    """A client group becomes its KIND (procedure, datasheet ...); a group with no kind keeps its own id only while the groups
-    list knows it (its words are looked up when shown); an unknown group id is never a type: None is Unknown."""
-    row = _groups().get(group or "")
-    if not row:
-        return None
-    return str(row["kind"]) if row.get("kind") else str(group)
+    """A client group is itself a type (its words are looked up when shown). A group id the groups list does not hold is never
+    a type: None is Unknown."""
+    return str(group) if group and group in _groups() else None
 
 
 #: A first-page line that names a P&ID as the TITLE: short, no label colon, and not a reference to one ("P&ID Reference").
@@ -606,7 +603,8 @@ def read_type(filename: str, first: str, role: str | None) -> Reading:
         found = None
     if found is not None and found.kind and found.kind != UNKNOWN and not found.guess:
         where = "first page, the number's type code" if found.method == "number_type_code" else "first page title"
-        return Reading(found.kind, where)
+        groups = [g for g, row in _groups().items() if row.get("kind") == found.kind]
+        return Reading(groups[0] if len(groups) == 1 else found.kind, where)
     # The number's code says one thing (e.g. "SP") and a heading on the first page names a data sheet: the title words of page 1
     # decide "datasheet".
     if found is not None and found.guess and found.conflict == "datasheet" and found.method == "number_type_code":
