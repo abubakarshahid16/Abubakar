@@ -366,9 +366,13 @@ def local_books(conn, paper_id: str, scope: frozenset[str]) -> frozenset[str]:
         aim_review_store.DbChecklistStore(conn),
         aim_review_store.unlisted_of_last(conn, paper_id),
     )
+    from .aim_review import contract_reqs
+
+    # the contract parts the plan would list as a requirement source (`contract_reqs`): read here, nothing leaves
+    parts = contract_reqs.local_ids(conn, paper_id, scope, found.equipment_type)
     return frozenset(
         str(b["id"]) for b in found.books if b["id"] != paper_id and b["id"] in scope
-    )
+    ) | frozenset(d for d in parts if d != paper_id and d in scope)
 
 
 def local_ready(model) -> str | None:

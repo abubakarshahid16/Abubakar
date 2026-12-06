@@ -48,6 +48,8 @@ WHYS = (
 )
 #: At most this many rule books on a plan's list.
 MAX_BOOKS = 20
+#: The source of a line whose rule is a clause of the project CONTRACT or a specification (`contract_reqs`, owner's goal 1).
+CONTRACT_REQUIREMENT = "contract requirement"
 
 
 @dataclass(frozen=True)
@@ -272,6 +274,7 @@ __all__ = [
     "ANSWERED",
     "CITED_NOT_HELD",
     "CONTRACTOR_FILLED",
+    "CONTRACT_REQUIREMENT",
     "DIFFERENT_ITEMS",
     "DIFFERENT_ITEMS_HELD",
     "EDITED",

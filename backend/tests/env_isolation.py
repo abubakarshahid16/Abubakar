@@ -265,6 +265,9 @@ EGRESS_SAFE: dict[str, object] = {
     "aim_u8_enabled": False,
     "aim_u13_enabled": False,  # update 13's method part (G2/G3 read the app's form and pair data), off until a quick score
     "aim_contract_precedence_enabled": True,  # 2 Dec: the contract's order of precedence decides a conflict; ON as live, the way back
+    # 6 Dec: the contract parts on the run's list are a requirement source of a contractor paper's general review; ON, the way
+    # back; it sends nothing of its own: a part goes only through the review's gate and lane (closed in tests)
+    "contract_requirements_enabled": True,
     "aim_challenge_enabled": False,  # 1 Dec: the second reader's stronger challenge of the checklist, off until scored
     "merged_pdf_split_enabled": True,  # WP008, 2 Dec: a merged PDF is split into its documents; ON as live, the way back
     "contract_package_context_enabled": True,  # 2 Dec: a contract paper's books by subject + its package as context; ON, the way back

@@ -288,7 +288,7 @@ def run(
     except StepFailed as exc:
         state.stop(str(exc))
     except Exception as exc:  # noqa: BLE001 - a fault is a stopped run with its code, never a crash of the worker
-        where = _fault_at(exc)
+        where = faults.where(exc)
         log.warning(
             "general review %s stopped by a fault (%s at %s)",
             run_id,
@@ -397,7 +397,10 @@ class _RunState:
 
 
 def to_line(n: int, d: dict) -> dict:
-    """One decided item as section D's `aim_lines` columns (`shown_label` is D's: one home)."""
+    """One decided item as section D's `aim_lines` columns (`shown_label` is D's: one home). A contract item's line says
+    "contract requirement" (`contract_reqs.source_of`)."""
+    from .contract_reqs import source_of
+
     return {
         "line_no": n,
         "item_id": d.get("item_id") or "",
@@ -412,7 +415,7 @@ def to_line(n: int, d: dict) -> dict:
         "standard": d.get("standard") or "",
         "book_document_id": d.get("book_document_id") or "",
         "clause": d.get("clause") or "",
-        "source": d.get("source") or "",
+        "source": source_of(d),
         "topic": d.get("topic") or "",
         "code_note": d.get("code") or "",
         "numbers_json": json.dumps(d["numbers"], ensure_ascii=False)
@@ -471,10 +474,13 @@ def _steps(
         conn, state, mdl, ident, allowed_books, store, text, lead, strong
     )
     from . import book_names as BN
+    from . import contract_reqs as CR
     from .mcp_sizes import say_read_in_part
 
     # every cut of the rule books (a built or a saved checklist), stated in the run: "N of M read"
     say_read_in_part(checklist)
+    # the contract parts and specifications on the list shown: this run's requirement source (never saved with the type's checklist)
+    checklist = CR.with_items(conn, state, mdl, ident, checklist, allowed_books, text, lead)  # fmt: skip
     state.book_why = _book_reasons(checklist)
     state.book_fallback = BN.fallback_reasons(conn, state.paper_id, ident, allowed_books, state.cited)  # fmt: skip
     # the standards the paper itself cites (S1, each verified in its quote) that no held document answers: said as not held
@@ -509,9 +515,8 @@ def _after_judge(
     from .second_read import s4c_second_read
 
     # a contract's open questions that name a held Schedule of its own package are checked against it (reference papers)
-    state.references, state.reference_ids = R.check(
-        conn, mdl, paper, state.decided, allowed_books, lead
-    )
+    refs, ids = R.check(conn, mdl, paper, state.decided, allowed_books, lead)
+    state.references, state.reference_ids = [*state.references, *refs], state.reference_ids | ids  # fmt: skip
     say(95, "whole-paper check and second reader")
     from app import aim_review_gate
 
@@ -531,23 +536,6 @@ def _after_judge(
     contract_code.add_lines(
         conn, state, paper, allowed_books
     )  # a contract's code checks (builder C): after every AI step, so none rewrites a code line
-
-
-def _fault_at(exc: BaseException) -> str:
-    """Where a fault was raised, as "file.py:line" of the innermost frame in the app's own code (no message: a key or value
-    could hold document words), or "unknown"."""
-    import traceback
-    from pathlib import Path
-
-    frames = [
-        f
-        for f in traceback.extract_tb(exc.__traceback__)
-        if "/app/" in f.filename.replace("\\", "/")
-    ]
-    if not frames:
-        return "unknown"
-    f = frames[-1]
-    return f"{Path(f.filename).parent.name}/{Path(f.filename).name}:{f.lineno}"
 
 
 def _book_reasons(checklist: dict) -> dict[str, str]:
