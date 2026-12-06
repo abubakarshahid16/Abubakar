@@ -780,3 +780,15 @@ def test_field_10_does_not_name_field_1():
 
 def test_field_10_in_the_text_alone_does_not_name_a_listed_field_1():
     assert _edit_card(["Field 1"], "Field 10 please") == OF.EDIT_GAP.format(n=1, m=1)
+
+
+def test_names_of_one_length_that_overlap_in_the_text_all_count_whatever_the_order():
+    # review of #2164: a length-only sort followed set order, so this count changed with the hash seed (a restart)
+    fields = ["Inlet size", "Size class", "Class type"]
+    for order in (fields, fields[::-1], [fields[1], fields[2], fields[0]]):
+        assert _edit_card(order, "Give the inlet size class type.") is None
+
+
+def test_a_short_name_also_written_on_its_own_counts_beside_the_longer_one():
+    fields = ["Design pressure", "Minimum design pressure"]
+    assert _edit_card(fields, "Minimum design pressure, and design pressure itself.") is None

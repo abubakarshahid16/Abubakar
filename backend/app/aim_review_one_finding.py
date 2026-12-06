@@ -112,16 +112,18 @@ def _exact(text) -> str:
 
 
 def _named(text: str, names: list[str]) -> set[str]:
-    """Which of `names` (`_exact`) the text (`_exact`) names, each as a WHOLE name ("field 10" does not name "field 1"), the longest
-    first, each match blanked out before a shorter name is looked for ("Minimum design pressure" does not also name "Design
-    pressure")."""
-    found: set[str] = set()
-    for n in sorted(set(names), key=len, reverse=True):
-        got = re.compile(rf"(?<!\w){re.escape(n)}(?!\w)")
-        if got.search(text):
-            found.add(n)
-            text = got.sub(" ", text)
-    return found
+    """Which of `names` (`_exact`) the text (`_exact`) names, each as a WHOLE name ("field 10" does not name "field 1"). A name counts
+    when at least one of its matches does not lie wholly inside a match of a LONGER listed name ("Minimum design pressure" does not
+    also name "Design pressure"); names that only overlap all count. Independent of order (the same card, the same count)."""
+    spans = {
+        n: [m.span() for m in re.finditer(rf"(?<!\w){re.escape(n)}(?!\w)", text)]
+        for n in dict.fromkeys(names)
+    }
+
+    def free(n: str, s: int, e: int) -> bool:
+        return not any(a <= s and e <= b for o, got in spans.items() if len(o) > len(n) for a, b in got)
+
+    return {n for n, got in spans.items() if any(free(n, s, e) for s, e in got)}
 
 
 def field_of(p: dict) -> str:
