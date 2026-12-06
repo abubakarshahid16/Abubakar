@@ -738,3 +738,45 @@ def test_completeness_holds_with_one_finding_and_one_card_together(temp_db, mark
         rep["page"] == rep["database"] == rep["file_rows"] == 7
         and rep["comment_rows"] == 2
     )
+
+
+def _edit_card(fields, text):
+    from app.aim_review_decisions import EDIT
+
+    c = {
+        OF.MARK: OF.BLANKS,
+        "applies_to": [{"field": f} for f in fields],
+        "decision": {"state": EDIT, "text": text},
+    }
+    OF.edit_marks([c])
+    return c["decision"].get("warning")
+
+
+def test_a_short_name_inside_a_longer_listed_name_is_not_named_by_it():
+    fields = ["Design pressure", "Minimum design pressure"]
+    assert _edit_card(fields, "State the minimum design pressure.") == OF.EDIT_GAP.format(n=1, m=2)
+
+
+def test_both_names_named_carries_no_label_even_when_one_is_inside_the_other():
+    fields = ["Design pressure", "Minimum design pressure"]
+    text = "State the minimum design pressure and the design pressure."
+    assert _edit_card(fields, text) is None
+
+
+def test_a_field_listed_twice_in_other_case_or_with_a_colon_counts_once():
+    fields = ["Seal type", "SEAL TYPE:", "Field 1"]
+    assert _edit_card(fields, "Field 1 only") == OF.EDIT_GAP.format(n=1, m=2)
+
+
+def test_an_empty_field_name_is_dropped_from_the_count():
+    fields = ["Field 1", "", "  :", None]
+    assert _edit_card(fields, "Field 1") is None
+    assert _edit_card(["Field 1", "", "Field 2"], "Field 1") == OF.EDIT_GAP.format(n=1, m=2)
+
+
+def test_field_10_does_not_name_field_1():
+    assert _edit_card(["Field 1", "Field 10"], "Field 10 please") == OF.EDIT_GAP.format(n=1, m=2)
+
+
+def test_field_10_in_the_text_alone_does_not_name_a_listed_field_1():
+    assert _edit_card(["Field 1"], "Field 10 please") == OF.EDIT_GAP.format(n=1, m=1)

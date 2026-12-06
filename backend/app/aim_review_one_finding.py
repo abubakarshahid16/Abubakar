@@ -111,9 +111,17 @@ def _exact(text) -> str:
     return _spaced(str(text or "").casefold())
 
 
-def _names(text: str, name: str) -> bool:
-    """Does `text` (`_exact`) name `name` as a WHOLE name: "field 10" does not name "field 1"."""
-    return re.search(rf"(?<!\w){re.escape(_exact(name))}(?!\w)", text) is not None
+def _named(text: str, names: list[str]) -> set[str]:
+    """Which of `names` (`_exact`) the text (`_exact`) names, each as a WHOLE name ("field 10" does not name "field 1"), the longest
+    first, each match blanked out before a shorter name is looked for ("Minimum design pressure" does not also name "Design
+    pressure")."""
+    found: set[str] = set()
+    for n in sorted(set(names), key=len, reverse=True):
+        got = re.compile(rf"(?<!\w){re.escape(n)}(?!\w)")
+        if got.search(text):
+            found.add(n)
+            text = got.sub(" ", text)
+    return found
 
 
 def field_of(p: dict) -> str:
@@ -309,9 +317,10 @@ def edit_marks(comments: list[dict]) -> None:
         d = c.get("decision") or {}
         if d.get("state") != EDIT:
             continue
-        listed = list(dict.fromkeys(a["field"] for a in c.get("applies_to") or [] if a.get("field")))  # fmt: skip
-        said = _exact(d.get("text"))
-        gone = [f for f in listed if not _names(said, f)]
+        listed = list(dict.fromkeys(_exact(a.get("field")) for a in c.get("applies_to") or []))
+        listed = [f for f in listed if f]
+        found = _named(_exact(d.get("text")), listed)
+        gone = [f for f in listed if f not in found]
         if gone:
             d["warning"] = EDIT_GAP.format(n=len(gone), m=len(listed))
             d["sentence"] = f"{d.get('sentence') or ''} [{d['warning']}]".strip()
