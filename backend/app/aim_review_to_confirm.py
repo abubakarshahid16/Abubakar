@@ -50,6 +50,11 @@ PROJECT_WORDS = (
 CUT_OFF_WORDS = (
     "Cut-off references (no standard can be named, not rule books): {n}: {names}"
 )
+#: A paper that names a document only by what it is ("approved QA/QC Plan", "vendor standard"): no standard's number, so not a rule
+#: book not held; the document is to be asked for.
+DESCRIBED_WORDS = (
+    "Documents cited by description, not held: ask for them: {n}: {names}"
+)
 #: How a point from engineering knowledge is labelled where the first sheet counts them (team file only: it names the AI).
 KNOWLEDGE_LABEL = "Engineering knowledge, no held rule book, AI opinion"
 #: The judge's code note when an engineering-knowledge item was read as Met (`aim_review.steps._decide`: shown "Does not apply").
@@ -169,6 +174,7 @@ def cited_lines(cited: list[dict]) -> list[str]:
     for kind, template in (
         (book_names.PROJECT_DOCUMENT, PROJECT_WORDS),
         (book_names.CUT_OFF, CUT_OFF_WORDS),
+        (book_names.DESCRIBED, DESCRIBED_WORDS),
     ):
         names = list(dict.fromkeys(c["name"] for c in cited if c.get("kind") == kind))
         if names:

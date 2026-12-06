@@ -166,7 +166,7 @@ export interface GeneralReview {
   documents_listed?: { listed: number; used: number; gave?: number; sentence: string } | null;
   not_held: { name: string; why: string }[];
   /** Project document numbers and cut-off fragments the paper cites: not rule books, listed apart (absent on an older answer). */
-  project_documents_cited?: { name: string; why: string; kind: "project_document" | "cut_off" }[];
+  project_documents_cited?: { name: string; why: string; kind: "project_document" | "cut_off" | "described" }[];
   /** The parts of the contract package a contract review read (a Schedule), and what was done with each; absent for other papers. */
   references?: GeneralReference[];
   unlisted_books: { count: number; sentence: string | null };

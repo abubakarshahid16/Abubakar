@@ -290,27 +290,73 @@ def with_cited_knowledge(
 
 
 #: What a cited reference is (`reference_kind`).
-STANDARD, PROJECT_DOCUMENT, CUT_OFF = "standard", "project_document", "cut_off"
+STANDARD, PROJECT_DOCUMENT, CUT_OFF, DESCRIBED = (
+    "standard",
+    "project_document",
+    "cut_off",
+    "described",
+)
 #: Words for each kind that is not a rule book (plain, for the page and the files).
-KIND_WORDS = {PROJECT_DOCUMENT: "project document number", CUT_OFF: "cut-off reference"}
+KIND_WORDS = {
+    PROJECT_DOCUMENT: "project document number",
+    CUT_OFF: "cut-off reference",
+    DESCRIBED: "document named by description",
+}
 #: A reference with no space whose parts are joined by dashes, at least three parts ("99-AB-4567", "ABC-DAS-E-9912"): the shape of
 #: the project's own document numbers, never of a standard's name (a standard is written with a space, or with two parts; a
 #: body's own dashed form is read by `standard_ids`).
 _PROJECT_SHAPE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}")
 #: A reference that stops on a dash or slash: it was cut off, so no standard (or document) can be named from it.
 _DANGLING = re.compile(r"[-/,;:(&]\s*$")
+#: Words that make a reference a DESCRIPTION of a document ("approved QA/QC Plan", "vendor standard", "manufacturer's procedure"):
+#: the paper names a document by who made it or what it is, with no standard's number. It must BEGIN with one of these words, and
+#: hold no issuing body or family word (`_names_a_body`) and no "code": "Saudi Aramco Engineering Procedure" and "Relevant ASME
+#: code" stay standards. Words such as "applicable", "relevant" and "latest" are never here: they qualify real standards.
+_DESCRIPTION_WORDS = frozenset({
+    "approved", "vendor", "vendors", "manufacturer", "manufacturers", "supplier", "suppliers", "contractor", "contractors",
+    "plan", "plans", "procedure", "procedures", "manual", "manuals",
+})  # fmt: skip
+#: Issuing families written in code (their own shapes in `standard_ids`) besides the vocabulary's `citation_bodies`.
+_FAMILY_WORDS = frozenset({"API", "ASME", "ANSI", "ISO", "NACE", "SAES", "SAMSS", "SAIP", "SABP", "SAIC", "SATR", "IOGP", "DEP", "GB", "HI", "ARAMCO", "INSTITUTE", "CODE"})  # fmt: skip
+
+
+def _names_a_body(text: str) -> bool:
+    """The text holds an issuing body or family word (the vocabulary's bodies, `_FAMILY_WORDS`): then it names a standard."""
+    from app import standard_ids as S
+
+    words = set(re.findall(r"[A-Z]+", text.upper()))
+    bodies = {b.upper() for b in S.vocabulary().get("citation_bodies") or []}
+    return bool(words & (bodies | _FAMILY_WORDS))
+
+
+def _reads_a_standard(text: str) -> bool:
+    """`standard_ids` reads an identifier in a reference NAME: found as a citation, or read by a family's own shape, or by the general
+    shape from the start with nothing but digits left after it ("HI 1.6"; but "AB1234-XYZ-A" is a project number: letters follow)."""
+    from app import standard_ids as S
+
+    if S.find_citations(text):
+        return True
+    found = S.parse_all(text)
+    if not found:
+        return False
+    if found[0].family in S.SPECIFIC_FAMILIES:
+        return True
+    clean = S._clean(text)
+    m = S._GENERIC.match(clean)
+    return m is not None and not re.search(r"[A-Z]", clean[m.end() :])
 
 
 def reference_kind(name) -> str:
-    """STANDARD, PROJECT_DOCUMENT or CUT_OFF for a cited reference, by its SHAPE only (no list of numbers). When in doubt: STANDARD (a
-    real book dropped from "not held" would hide a missing rule book). CUT_OFF: it ends on a dash or slash AND `standard_ids` reads
-    no standard in it (a standard's name followed by a stray mark stays a standard). PROJECT_DOCUMENT: no space, three or more
-    dash-joined parts, the FIRST part holds a digit, and `standard_ids` reads no standard in it (a company series written with its
-    number first stays a standard)."""
-    from app import standard_ids
-
+    """STANDARD, PROJECT_DOCUMENT, CUT_OFF or DESCRIBED for a cited reference, by its SHAPE only (no list of numbers). When in doubt:
+    STANDARD (a real book dropped from "not held" would hide a missing rule book), and always STANDARD when `standard_ids` reads an
+    identifier in it. CUT_OFF: it ends on a dash or slash AND no standard is read in it.
+    PROJECT_DOCUMENT: no space, three or more dash-joined parts, the FIRST part holds a digit, and no standard is read in it.
+    DESCRIBED: no standard is read, no issuing body or family word stands in it, and it begins with a word of `_DESCRIPTION_WORDS`
+    ("approved QA/QC Plan")."""
     text = " ".join(str(name or "").split())
-    if not text or standard_ids.find_citations(text):
+    if not text:
+        return STANDARD
+    if _reads_a_standard(text):
         return STANDARD
     if _DANGLING.search(text):
         return CUT_OFF
@@ -318,11 +364,14 @@ def reference_kind(name) -> str:
         ch.isdigit() for ch in text.split("-")[0]
     ):
         return PROJECT_DOCUMENT
+    first = re.findall(r"[a-z]+", text.lower())[:1]
+    if first and first[0] in _DESCRIPTION_WORDS and not _names_a_body(text):
+        return DESCRIBED
     return STANDARD
 
 
 def split_not_held(not_held: list[dict]) -> tuple[list[dict], list[dict]]:
-    """(the rule books not held, the project documents and cut-off references the paper cites: not rule books). Read-time: a run
+    """(the rule books not held, the project documents, cut-off references and references named only by description the paper cites: not rule books; a described reference gets no engineering-knowledge item either, `with_cited_knowledge`). Read-time: a run
     stored before this rule is split the same way. Each second row carries its `kind`."""
     books, apart = [], []
     for n in not_held or []:

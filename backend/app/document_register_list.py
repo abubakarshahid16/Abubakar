@@ -92,6 +92,23 @@ NOT_APPLICABLE_FLAG = {
 QUERY_RECORD = "technical query record"
 
 
+def sender_name(sender: str | None) -> str | None:
+    """The NAME of an e-mail sender for the Originator column (a company or a person), never its address and never the placeholder
+    of a query made from a library paper (`correspondence_queue.LIBRARY_SENDER`): "Jo Example <jo@example.invalid>" -> "Jo Example";
+    a plain name stays; a bare address or the placeholder -> None (the page then says its plain reason, as for a paper with no query)."""
+    from email.utils import parseaddr
+
+    from .correspondence_queue import LIBRARY_SENDER
+
+    raw = (sender or "").strip()
+    if not raw or raw.casefold() == LIBRARY_SENDER.casefold():
+        return None
+    if "@" not in raw:
+        return raw  # written as a plain name, with no address at all
+    name = parseaddr(raw)[0].strip().strip("\"'").strip()
+    return name if name and "@" not in name else None
+
+
 def _query_record_fields(
     conn, ids: set[str], scope: access.AccessScope
 ) -> dict[str, dict[str, tuple[str, str]]]:
@@ -143,11 +160,14 @@ def _query_record_fields(
             )
         }
         senders: dict[str, str] = {}
+        seen_first: set[str] = set()
         for r in conn.execute(
             "SELECT query_id, from_address FROM query_messages WHERE is_inbound = 1 ORDER BY received_at, id"
         ):
-            if r[0] in queries and r[1]:
-                senders.setdefault(r[0], r[1])
+            if r[0] in queries and r[0] not in seen_first:
+                seen_first.add(r[0])  # the FIRST e-mail's sender only: when that is a placeholder there is none
+                if name := sender_name(r[1]):
+                    senders[r[0]] = name
     except sqlite3.OperationalError:
         return {}  # the technical-query feature never switched on: no tables
     out: dict[str, dict[str, tuple[str, str]]] = {}
