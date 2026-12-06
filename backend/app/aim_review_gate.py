@@ -118,6 +118,12 @@ def mcp_host_on() -> bool:
     return bool(getattr(settings, "aim_mcp_host_enabled", False))
 
 
+def quote_support_on() -> bool:
+    """True: on the connected Claude app lane, a reader asks whether each sent line's quote shows its claim, and a line whose quote
+    does not (after one retry) is held for the engineer (`aim_review.support`; AIM_QUOTE_SUPPORT_ENABLED, default ON, the way back)."""
+    return bool(getattr(settings, "aim_quote_support_enabled", True))
+
+
 def old_engine_on() -> bool:
     """True: the old engine runs as before and the general review is not offered."""
     return bool(settings.review_old_engine_enabled)

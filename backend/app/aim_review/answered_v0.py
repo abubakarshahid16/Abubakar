@@ -8,15 +8,20 @@ beside a right one was never answered, so nothing was taken off). Code checks ev
 page and is not the line's own evidence. Such a line stays in "All points" with the claim, the page and the quote (`ANSWERED`, a
 not-sent note: an engineer checks it) and is never a comment. Code comparisons, provisional figures, values left open and lines
 a reference paper checked are never offered. One call per `ANSWER_CHUNK` lines, each applied whole
-or not at all; a failed or cut call applies nothing and the run's calls say so."""
+or not at all; a failed or cut call applies nothing and the run's calls say so.
+
+One change since main (2 Dec 2026, the quote-supports-claim fix, behind AIM_QUOTE_SUPPORT_ENABLED; off: main's results exactly):
+a comment that only asks the contractor to state something, with no conflict signal, is absence-shaped too (`answered.asks_to_state`),
+and an answer on its own place HOLDS it for the engineer (`aim_review.OWN_PLACE_ANSWER`) instead of taking it off."""
 
 from __future__ import annotations
 
 import logging
 import re
 
-from . import ANSWERED, PROVISIONAL
+from . import ANSWERED, OWN_PLACE_ANSWER, PROVISIONAL
 from . import prompts as P
+from .answered import asks_to_state, own_place_note, request_only
 from .engine import StepFailed
 from .references import NOTE_CHECKED as REFERENCE_CHECKED
 from .steps import _dumps, paper_block
@@ -154,24 +159,24 @@ def answer_reason(a: dict, shown: dict, paper) -> str | None:
         return None
     own, said = norm(str(shown[n].get("quote") or "")), norm(quote)
     claim = " ".join(str(a.get("claim") or "").split())[:120]
-    if (
-        page == shown[n].get("page")
-        and own
-        and (own in said or said in own)
-        and not _says_absent(shown[n])
-    ):
+    own_place = page == shown[n].get("page") and own and (own in said or said in own)
+    if own_place and not _says_absent(shown[n]):
         return None  # the line's own evidence (its quote, on its own page) is no answer: a value conflict is never dropped
+    if own_place and request_only(shown[n]):
+        return own_place_note(
+            page, quote[:300]
+        )  # held for the engineer, never taken off (`answered.request_only`)
     what = f'what it says ("{claim}")' if claim else "it"
     return f'{ANSWERED}: the paper covers {what} on page {page}: "{quote[:300]}"; an engineer to check'
 
 
 def _says_absent(line: dict) -> bool:
-    """The line's own comment says its value is absent, and the line is neither a Not met nor compared by code: only then may
-    its own quote disprove it."""
+    """The line's own comment says its value is absent, or only asks the contractor to state it (`answered.asks_to_state`, switch
+    on), and the line is neither a Not met nor compared by code: only then may its own quote disprove it."""
     return (
         line.get("label") != "Not met"
         and not line.get("code_compare")
-        and bool(ABSENCE.search(str(line.get("comment") or "")))
+        and bool(ABSENCE.search(str(line.get("comment") or "")) or asks_to_state(line))
     )
 
 
@@ -187,12 +192,15 @@ def _apply(out: dict, shown: dict, paper, record: list | None = None) -> int:
             if isinstance(a, dict) and a.get("answered") is True
             else None
         )
+        held = bool(why) and why.startswith(OWN_PLACE_ANSWER + ":")
         if record is not None and isinstance(a, dict):
-            record.append(_recorded(a, bool(why)))
-        if why:
+            record.append(_recorded(a, bool(why) and not held))
+        if (
+            why
+        ):  # held: an item to confirm (`aim_review.held_for_engineer`), never taken off
             d = shown.pop(a["n"])
             d["code"] = "; ".join(x for x in (d.get("code"), why) if x)
-            taken += 1
+            taken += not held
     return taken
 
 

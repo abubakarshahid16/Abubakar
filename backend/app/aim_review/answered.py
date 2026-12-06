@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import re
 
-from . import ANSWERED, PROVISIONAL, TWO_READERS_AGREE
+from . import ANSWERED, OWN_PLACE_ANSWER, PROVISIONAL, TWO_READERS_AGREE
 from . import prompts as P
 from .budget import cap
 from .engine import StepFailed
@@ -44,6 +44,35 @@ ABSENCE = re.compile(
     r"absent)\b",
     re.IGNORECASE,
 )
+#: A comment that asks the contractor to STATE something is absence-shaped too (2 Dec 2026: "State the limit" quoted the very clause
+#: that states the limit, and the whole-paper check could never answer it on its own place). Only the "state it" verbs of the
+#: `asks` request words, only behind AIM_QUOTE_SUPPORT_ENABLED, and only on a comment with no conflict signal (`CONFLICT`,
+#: `_two_values`): "Specify whether it is 4 in or 6 in" names a conflict, which stays sent. An own-place answer on such a line is
+#: HELD for the engineer (`aim_review.OWN_PLACE_ANSWER`), never a not-sent note.
+ASK_TO_STATE_WORDS = (
+    "state",
+    "specify",
+    "define",
+    "provide",
+    "give",
+    "identify",
+    "indicate",
+    "include",
+    "supply",
+    "describe",
+    "add",
+)
+ASK_TO_STATE = re.compile(
+    r"\b(?:" + "|".join(ASK_TO_STATE_WORDS) + r")\b", re.IGNORECASE
+)
+#: A conflict signal in a comment (review of #2113): two choices, a difference, another page's value.
+CONFLICT = re.compile(
+    r"\b(?:whether|differs?|different|difference|but|conflicts?|conflicting|inconsistent|contradicts?|versus|vs)\b"
+    r"|\sor\s|\bpage\s+\d+\s+(?:shows|says|states|gives|has)\b",
+    re.IGNORECASE,
+)
+#: A figure and the unit written after it ("4 in", "25 bar"): two different figures of one unit are two values of one quantity.
+_VALUE = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)?)\s*([a-z%\u00b0\"]+)", re.IGNORECASE)
 #: A quote of the paper as code accepts it: words, at most this many.
 QUOTE_WORDS = (3, 40)
 #: The team-note part of a protected line whose side claim the paper covers (never a not-sent note: the line is sent).
@@ -193,25 +222,57 @@ def answer_reason(a: dict, shown: dict, paper) -> str | None:
         return None
     own, said = norm(str(shown[n].get("quote") or "")), norm(quote)
     claim = " ".join(str(a.get("claim") or "").split())
-    if (
-        page == shown[n].get("page")
-        and own
-        and (own in said or said in own)
-        and not _says_absent(shown[n])
-    ):
+    own_place = page == shown[n].get("page") and own and (own in said or said in own)
+    if own_place and not _says_absent(shown[n]):
         return None  # the line's own evidence (its quote, on its own page) is no answer: a value conflict is never dropped
+    if own_place and request_only(shown[n]):
+        return own_place_note(
+            page, quote
+        )  # only the request words opened the door: held for the engineer, never taken off
     what = f'what it says ("{claim}")' if claim else "it"
     return f'{ANSWERED}: the paper covers {what} on page {page}: "{quote}"; an engineer to check'
 
 
 def _says_absent(line: dict) -> bool:
-    """The line's own comment says its value is absent, and the line is neither a Not met nor compared by code: only then may
-    its own quote disprove it."""
+    """The line's own comment says its value is absent, or only asks the contractor to state it (`asks_to_state`), and the line is
+    neither a Not met nor compared by code: only then may its own quote disprove it."""
+    said = str(line.get("comment") or "")
     return (
         line.get("label") != "Not met"
         and not line.get("code_compare")
-        and bool(ABSENCE.search(str(line.get("comment") or "")))
+        and bool(ABSENCE.search(said) or asks_to_state(line))
     )
+
+
+def _two_values(text: str) -> bool:
+    """Two different figures written with one unit ("4 in" and "6 in"): two values of one quantity, a conflict."""
+    seen: dict[str, set[str]] = {}
+    for m in _VALUE.finditer(text):
+        seen.setdefault(m.group(2).lower(), set()).add(m.group(1).replace(",", "."))
+    return any(len(v) > 1 for v in seen.values())
+
+
+def asks_to_state(line: dict) -> bool:
+    """The comment asks the contractor to state something (`ASK_TO_STATE`) and carries no conflict signal; switch on only."""
+    from app import aim_review_gate
+
+    said = str(line.get("comment") or "")
+    return (
+        aim_review_gate.quote_support_on()
+        and bool(ASK_TO_STATE.search(said))
+        and not CONFLICT.search(said)
+        and not _two_values(said)
+    )
+
+
+def request_only(line: dict) -> bool:
+    """Absence-shaped by its request words alone (no absence word): an own-place answer is held, never taken off."""
+    return asks_to_state(line) and not ABSENCE.search(str(line.get("comment") or ""))
+
+
+def own_place_note(page: int, quote: str) -> str:
+    """The held note of an own-place answer on a request-shaped line (`aim_review.OWN_PLACE_ANSWER`): an item to confirm."""
+    return f'{OWN_PLACE_ANSWER}: the paper may state what it asks, on its own page {page}: "{quote}"; an engineer to check'
 
 
 def _apply(out: dict, shown: dict, paper, record: list | None = None) -> int:
@@ -226,13 +287,17 @@ def _apply(out: dict, shown: dict, paper, record: list | None = None) -> int:
             if isinstance(a, dict) and a.get("answered") is True
             else None
         )
-        outcome = _outcome(a, shown[a["n"]], paper) if why else ""
+        held = bool(why) and why.startswith(OWN_PLACE_ANSWER + ":")
+        outcome = ("held" if held else _outcome(a, shown[a["n"]], paper)) if why else ""
         if record is not None and isinstance(a, dict):
             record.append(_recorded(a, outcome))
-        if outcome == "taken off":
+        if outcome in (
+            "taken off",
+            "held",
+        ):  # held: an item to confirm (`aim_review.held_for_engineer`), never taken off
             d = shown.pop(a["n"])
             d["code"] = "; ".join(x for x in (d.get("code"), why) if x)
-            taken += 1
+            taken += outcome == "taken off"
         elif outcome:
             shown.pop(a["n"])  # one verdict per line: a second one never cuts again
     return taken

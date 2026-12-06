@@ -319,6 +319,8 @@ ANSWER_KEYS: dict[str, frozenset[str]] = {
     ),  # role 5 of the nine roles: the judge's question asked again
     "aim_answered": frozenset({"verdicts"}),
     "aim_second_read": frozenset({"reads"}),
+    "aim_quote_support": frozenset({"supports"}),  # `support.STEP`
+    "aim_quote_support_retry": frozenset({"quotes"}),  # `support.RETRY_STEP`
     "aim_edit": frozenset({"moves", "groups"}),
     "aim_reference": frozenset({"checks", "compare"}),
     "aim_round2": frozenset({"checks"}),  # CRS Round 2 (`round2.STEP`)
