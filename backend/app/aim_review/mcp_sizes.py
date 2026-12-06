@@ -98,7 +98,13 @@ def say_read_in_part(checklist) -> None:
 
     said = read_in_part((checklist or {}).get("material"))
     if said:
-        faults.record(CUT_STEP, "reading the rule books whole", "; ".join(said))
+        # the rule books' names stay in the run record; the app log gets the count only
+        faults.record(
+            CUT_STEP,
+            "reading the rule books whole",
+            "; ".join(said),
+            logged=f"{len(said)} cut(s)",
+        )
 
 
 def picture_minutes(pages: int) -> str:

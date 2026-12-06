@@ -283,7 +283,7 @@ def run(
                 log.debug("general review %s: progress callback failed", run_id)
 
     try:  # budget.of: smaller pieces per call on the local model; faults.during_run: ledger, papers it may send, failed steps
-        with budget.of(inner), faults.during_run(str(run_id), meter.calls), book_names.readable_books(allowed_books):  # fmt: skip
+        with budget.of(inner), faults.during_run(str(run_id), meter.calls, cancelled), book_names.readable_books(allowed_books):  # fmt: skip
             _steps(conn, state, mdl, allowed_books, store, say, cancelled)
     except StepFailed as exc:
         state.stop(str(exc))
@@ -591,7 +591,10 @@ def _saved_current(store, state: _RunState) -> dict | None:
 
 def _lost_knowledge(checklist: dict, sel: dict, run_id: str) -> bool:
     """True when books are needed but not held and the knowledge step wrote NO item (a failed call, every item set aside): such a
-    checklist is used for this run only and never saved (18 Nov 2026: a HAZOP one saved without its risk items would be reused)."""
+    checklist is used for this run only and never saved (18 Nov 2026: a HAZOP one saved without its risk items would be reused).
+    The same for a checklist an attack part failed on (MCP lane, `attack_parts`): its run says so; a later run builds it again."""
+    if (checklist.get("attack") or {}).get("parts_failed"):
+        return True
     if not sel.get("not_held") or checklist.get("knowledge_items"):
         return False
     log.warning(

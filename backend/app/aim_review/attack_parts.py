@@ -5,8 +5,8 @@ what one answer can weigh. So when the attack's prompt would pass `mcp_sizes.ATT
 batch (the same batches the checklist was written from, `material._batches`, each about 50,000 characters): each part is shown
 the items whose own rule rows are in it (`attack_local._own_rows`; an item with none, a knowledge item, goes with the first
 part) and its batch of rules. The answers are joined and applied by the same code as one answer (`checklist.s3_attack`). A part
-that fails is counted under "Steps that did not run" and its items stay as the first engineer wrote them; a stop of the lane
-stops the run, as before. Also the home of `attack_adds` (moved from `checklist`, which may not grow past its size limit).
+that fails is counted under "Steps that did not run", its items stay as the first engineer wrote them, and the checklist is not
+saved for reuse (the attack log's "parts_failed"); a stop of the lane, or the run's Stop between parts, stops the run. Also the home of `attack_adds` (moved from `checklist`, which may not grow past its size limit).
 """
 
 from __future__ import annotations
@@ -46,8 +46,12 @@ def ask(ask_one, rows: list[dict], shown: list[dict]) -> dict:
     for s in shown:
         own = _own_rows(s, rows) if s.get("source") == HELD else []
         mine[min((where[id(r)] for r in own if id(r) in where), default=0)].append(s)
-    got: dict[str, list] = {"remove": [], "fix": [], "add": []}
+    got: dict = {"remove": [], "fix": [], "add": []}
+    failed = 0
     for k, part in enumerate(parts):
+        # a big checklist is many steps: the run's Stop ends it between them
+        if faults.stop_asked():
+            raise StepFailed("aim_attack: stop cancelled")
         try:
             out = ask_one(part, mine[k], PART_NOTE % {"k": k + 1, "n": len(parts)})
         except StepFailed as exc:
@@ -58,10 +62,12 @@ def ask(ask_one, rows: list[dict], shown: list[dict]) -> dict:
                 "an attack part",
                 f"the step failed: {str(exc).split(':', 1)[-1].strip()[:60]}",
             )
+            failed += 1
             continue
-        for key, have in got.items():
-            have += list((out.get(key) if isinstance(out, dict) else None) or [])
-    return got
+        for key in ("remove", "fix", "add"):
+            got[key] += list((out.get(key) if isinstance(out, dict) else None) or [])
+    # a checklist an attack part failed on is never saved for reuse (`engine._lost_knowledge`): a later run builds it again
+    return {**got, "parts_failed": failed} if failed else got
 
 
 def attack_adds(

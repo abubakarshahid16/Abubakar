@@ -441,9 +441,9 @@ def test_a_clause_longer_than_the_lane_allows_is_cut_at_a_line_and_says_so():
             book, _held("7.1", 5, "Invented requirement line 3 of clause 7.1")
         )
     assert (
-        len(got) < MS.CLAUSE_CHARS + 120
+        len(got) < MS.CLAUSE_CHARS + 200
         and "[CUT: clause 7.1 shown" in got
-        and "characters]" in got
+        and got.endswith("characters, the part that holds the rule]")
     )
 
 
@@ -485,7 +485,7 @@ def test_on_the_lane_every_place_past_six_is_listed_in_the_one_comment(monkeypat
     with host_model.host_run():
         mcp = PL.one_per_place(_places(9))
     assert len(mcp) == 6 and mcp[0]["code"] == (
-        '3 more place(s) of this item, listed in this comment: page 7 ("invented quote 7"); page 8 ("invented quote 8"); '
+        '3 more place(s) of this item, listed in this comment: page 7 ("invented quote 7") | page 8 ("invented quote 8") | '
         'page 9 ("invented quote 9")'
     )
 
@@ -634,3 +634,127 @@ def test_the_page_limit_is_read_from_the_turns_own_list(monkeypatch):
     assert (
         run.note == "page limit reached (4 per answer)"
     )  # the Claude API: the setting, word for word as before
+
+
+# ------------------------------------------------------------------ the review of #2137: failed parts, Stop, cuts, places
+
+
+def test_a_checklist_an_attack_part_failed_on_is_not_saved_for_reuse():
+    from app.aim_review import faults
+
+    pool = _pool(3000)
+    sel, made = _sel(("b1", pool, "Invented Code")), _items(pool, 25)
+    with faults.recording([]), host_model.host_run():
+        lost = CL.s3_attack(_Attack(fail_part=2), IDENT, sel, made, None, "strong")
+        whole = CL.s3_attack(_Attack(), IDENT, sel, made, None, "strong")
+    assert lost["attack"]["parts_failed"] == 1 and "parts_failed" not in whole["attack"]
+    assert E._lost_knowledge(
+        lost, {"not_held": []}, "r1"
+    )  # used for this run, never saved
+    assert not E._lost_knowledge(whole, {"not_held": []}, "r1")
+
+
+def test_off_the_lane_an_attack_over_the_one_call_size_is_still_one_call():
+    from app.aim_review import attack_parts as AP
+    from app.aim_review import material as M
+
+    with (
+        host_model.host_run()
+    ):  # the lane's material rows: far past ATTACK_ONE_CALL characters
+        rows, _ = M.material(_sel(("b1", _pool(3000), "Invented Code")), None)
+    assert sum(len(M._material_line(r)) for r in rows) > MS.ATTACK_ONE_CALL
+    asked: list = []
+
+    def ask_one(part, shown, note):
+        asked.append((len(part), note))
+        return {"remove": [], "fix": [], "add": []}
+
+    AP.ask(ask_one, rows, [])
+    assert asked == [
+        (len(rows), "")
+    ]  # the Claude API and the local model: one call, as before
+    asked.clear()
+    with host_model.host_run():
+        AP.ask(ask_one, rows, [])
+    assert len(asked) > 1 and all(note for _n, note in asked)
+
+
+def test_the_runs_stop_is_asked_between_checklist_batches_and_attack_parts():
+    from app.aim_review import faults
+
+    assert not faults.stop_asked()  # outside a run: no Stop
+    pool = _pool(3000)
+    sel, made = _sel(("b1", pool, "Invented Code")), _items(pool, 25)
+    token = faults._CANCELLED.set(lambda: True)
+    try:
+        mcp = _Attack()
+        with host_model.host_run(), pytest.raises(E.StepFailed) as attack:
+            CL.s3_attack(mcp, IDENT, sel, made, None, "strong")
+        with pytest.raises(E.StepFailed) as batch:
+            CL._answers(None, IDENT, sel, pool[:10], True, set(), "lead")
+    finally:
+        faults._CANCELLED.reset(token)
+    assert mcp.calls == [] and attack.value.stops_run and batch.value.stops_run
+
+    def unreadable():
+        raise RuntimeError("invented")
+
+    token = faults._CANCELLED.set(unreadable)
+    try:
+        assert not faults.stop_asked()  # a Stop that cannot be read is not a Stop
+    finally:
+        faults._CANCELLED.reset(token)
+
+
+def test_a_rule_quote_past_the_lanes_room_is_shown_with_both_cuts_marked():
+    from app.aim_review import clause_text as CT
+
+    long = "\n".join(
+        f"Invented requirement line {k} of clause 7.1 for the invented item."
+        for k in range(400)
+    )
+    book = _Pages({5: "7.1 Invented long clause\n" + long + "\n7.2 Next\nx"})
+    with host_model.host_run():
+        got = CT.clause_context(
+            book, _held("7.1", 5, "Invented requirement line 300 of clause 7.1")
+        )
+    assert got.startswith("[CUT: the start of clause 7.1 is not shown]")
+    assert "Invented requirement line 300 of" in got and "line 0 of" not in got
+    assert "[CUT: clause 7.1 shown" in got and len(got) < MS.CLAUSE_CHARS + 200
+
+
+def test_a_clause_that_runs_past_the_pages_read_says_it_may_go_on():
+    from app.aim_review import clause_text as CT
+
+    lines = "\n".join(f"Invented line {k} of clause 8.1." for k in range(20))
+    pages = {5: "8.1 Invented clause\n" + lines, 6: lines, 7: "Invented later words."}
+    it = _held("8.1", 5, "Invented line 3 of clause 8.1")
+    with host_model.host_run():
+        more = CT.clause_context(_Pages(pages), it)
+        last = CT.clause_context(_Pages({5: pages[5], 6: pages[6]}), it)
+    assert more.endswith(
+        "[CUT: clause 8.1 may go on after page 6: the pages after it are not shown]"
+    )
+    assert "[CUT" not in last  # the book ends there: nothing is cut
+
+
+def test_a_listed_place_cannot_add_a_code_mark_and_the_listing_is_capped(monkeypatch):
+    from app.aim_review import places as PL
+
+    monkeypatch.setattr("app.aim_review.sendable", lambda _l: True)
+    monkeypatch.setattr("app.aim_review.two_items_held", lambda _d: False)
+    many = [
+        dict(d, quote=f"invented {d['page']}; no_ask; edited") for d in _places(300)
+    ]
+    with host_model.host_run():
+        got = PL.one_per_place(many)
+    code = got[0]["code"]
+    assert len(code.split(";")) == 1  # a code note is read as marks split on ";"
+    assert (
+        code.count('("invented ') == PL.MAX_LISTED
+    )  # at most MAX_LISTED places listed
+    assert code.startswith("294 more place(s) of this item, listed in this comment:")
+    assert code.endswith(
+        f"| {294 - PL.MAX_LISTED} more place(s) not listed: the note would pass a spreadsheet cell's size"
+    )
+    assert len(code) < 32_767  # one Excel cell

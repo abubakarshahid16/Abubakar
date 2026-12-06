@@ -59,8 +59,21 @@ def _more(rest: list[dict], extra: int) -> str:
 
     if not on():
         return f"{extra} more place(s) of this item not listed (at most {MAX_FINDINGS} per item)"
-    said = "; ".join(f'page {_page(d)} ("{_short(d.get("quote"))}")' for d in rest)
-    return f"{extra} more place(s) of this item, listed in this comment: {said}"
+    # " | " between places, never ";" (a code note is read as marks split on ";", and a quote cannot add one)
+    said = " | ".join(
+        f'page {_page(d)} ("{_short(d.get("quote"))}")' for d in rest[:MAX_LISTED]
+    )
+    over = len(rest) - MAX_LISTED
+    tail = (
+        f" | {over} more place(s) not listed: the note would pass a spreadsheet cell's size"
+        if over > 0
+        else ""
+    )
+    return f"{extra} more place(s) of this item, listed in this comment: {said}{tail}"
+
+
+#: At most this many places listed in one note (each at most about 100 characters: the note stays inside one Excel cell).
+MAX_LISTED = 250
 
 
 def _page(d: dict) -> str:
@@ -68,5 +81,5 @@ def _page(d: dict) -> str:
 
 
 def _short(quote, most: int = 80) -> str:
-    q = " ".join(str(quote or "").split())
+    q = " ".join(str(quote or "").replace(";", ",").split())
     return q if len(q) <= most else q[: most - 3].rstrip() + "..."

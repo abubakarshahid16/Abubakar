@@ -460,7 +460,10 @@ def _answers(
     model, ident, sel, batch, first: bool, carries, lead, depth: int = 0
 ) -> list[tuple[dict, list[dict]]]:
     """[(S3's answer, the rows it answers)] for one batch of clause rows. An answer cut at its token limit applies nothing: the
-    batch is asked again as two halves, each answered whole; any other failure, or a cut with nothing left to split, is raised."""
+    batch is asked again as two halves, each answered whole; any other failure, or a cut with nothing left to split, is raised.
+    The run's Stop is asked before each batch (a big book on the MCP lane is many batches)."""
+    if faults.stop_asked():
+        raise StepFailed("aim_checklist: stop cancelled")
     prompt = _for_type(P.S3_TASK) % {
         "identity": _identity(ident),
         "books": _books_line(sel),
@@ -707,6 +710,10 @@ def s3_attack(
     }
     by_id = {it["id"]: it for it in made["items"]}
     log = {"removed": [], "fixed": [], "added": [], "rejected": []}
+    if (
+        isinstance(got, dict) and got.get("parts_failed")
+    ):  # an attack part failed (MCP lane): not saved for reuse (`engine._lost_knowledge`)
+        log["parts_failed"] = got["parts_failed"]
     for r in out.get("remove") or []:
         if isinstance(r, dict) and r.get("id") in by_id:
             by_id.pop(r["id"])
