@@ -179,3 +179,28 @@ def test_the_request_words_are_the_asks_modules_own():
 
     words = set(asks._REQUEST_WORDS.split("|"))
     assert set(A.ASK_TO_STATE_WORDS) <= words and "revise" not in A.ASK_TO_STATE_WORDS
+
+
+@pytest.mark.parametrize("mod", [A, A0], ids=["guard_v3", "main_v0_live"])
+def test_a_state_it_line_that_also_says_not_stated_is_answered_as_main_never_held(
+    monkeypatch, mod
+):
+    """An absence word keeps main's rule: its own page answers it ("answered", taken off), whatever request words it also holds.
+    Only a line that is absence-shaped by its request words ALONE is held (review of #2113)."""
+    monkeypatch.setattr(settings, "aim_quote_support_enabled", True)
+    line = _l("The design pressure is not stated. State it.", DP)
+    assert _reason(mod, line, (1, DP_L)) == _ans(DP_L, 1)
+    out = {
+        "verdicts": [
+            {
+                "n": 1,
+                "answered": True,
+                "claim": "c",
+                "page": 1,
+                "quote": DP_L,
+                "claims": [],
+            }
+        ]
+    }
+    taken = mod._apply(out, {1: line}, DOC)
+    assert taken == 1 and not aim_review.held_for_engineer(to_line(1, line))
