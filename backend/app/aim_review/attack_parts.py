@@ -70,6 +70,12 @@ def ask(ask_one, rows: list[dict], shown: list[dict]) -> dict:
     return {**got, "parts_failed": failed} if failed else got
 
 
+def not_saved() -> bool:
+    """True, and said on the run page ("The checklist was not saved for reuse ..."): an attack part failed (`engine._lost_knowledge`)."""
+    faults.record("aim_checklist_save", "saving the checklist", "an attack part failed")
+    return True
+
+
 def attack_adds(
     out: dict, n: int, by_id: dict, text, alias_to_book: dict, log: dict, most: int
 ) -> None:

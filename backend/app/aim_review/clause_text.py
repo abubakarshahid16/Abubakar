@@ -65,7 +65,12 @@ def _cut(body: str, most: int, what: str, q: str = "") -> str:
     while end < len(lines) and size + len(lines[end]) + 1 <= most:
         size += len(lines[end]) + 1
         end += 1
-    kept = "\n".join(lines[first:end]) if end > first else lines[first][:most]
+    kept = "\n".join(lines[first:end])
+    if (
+        end == first
+    ):  # the rule's own line is longer than the room: a window of it around the quote
+        at = max(0, norm(lines[first]).find(q) - most // 4) if q else 0
+        kept, first = lines[first][at : at + most], first or at
     front = f"[CUT: the start of {what} is not shown]\n" if first > 0 else ""
     return f"{front}{kept}\n[CUT: {what} shown {len(kept):,} of {len(body):,} characters, the part that holds the rule]"
 
@@ -108,9 +113,10 @@ def whole_clause(text: L.BookText, it: dict) -> str:
     )
     if found and (not q or q in norm(found[0])):
         out = _cut(found[0], CLAUSE_CHARS, f"clause {number}", q)
-        # it runs to the end of the pages read, and the book goes on: it may go on too
-        if found[1] and pages.get(page + 2):
-            out += f"\n[CUT: clause {number} may go on after page {page + 1}: the pages after it are not shown]"
+        # it runs to the end of the last page read, and the book goes on: it may go on too
+        last = max(n for n in (page - 1, page, page + 1) if pages.get(n))
+        if found[1] and any(n > last and t for n, t in pages.items()):
+            out += f"\n[CUT: clause {number} may go on after page {last}: the pages after it are not shown]"
         return out
     flat = re.sub(r"\s+", " ", joined)
     i = norm(flat).find(q) if q else -1

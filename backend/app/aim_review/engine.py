@@ -594,7 +594,9 @@ def _lost_knowledge(checklist: dict, sel: dict, run_id: str) -> bool:
     checklist is used for this run only and never saved (18 Nov 2026: a HAZOP one saved without its risk items would be reused).
     The same for a checklist an attack part failed on (MCP lane, `attack_parts`): its run says so; a later run builds it again."""
     if (checklist.get("attack") or {}).get("parts_failed"):
-        return True
+        from .attack_parts import not_saved  # said on the run page
+
+        return not_saved()
     if not sel.get("not_held") or checklist.get("knowledge_items"):
         return False
     log.warning(

@@ -80,6 +80,16 @@ def _page(d: dict) -> str:
     return "not known" if d.get("page") is None else str(d.get("page"))
 
 
+#: Code-note marks some readers find anywhere in the note (`aim_review_card`, `aim_review_view`): a quote never carries one.
+_SUBSTRING_MARKS = (
+    "readers differ",
+    "reference_checked",
+    "the AI chose which paper value is the limit",
+)
+
+
 def _short(quote, most: int = 80) -> str:
     q = " ".join(str(quote or "").replace(";", ",").split())
+    for mark in _SUBSTRING_MARKS:  # the readers match these words exactly: in capitals they are the paper's words only
+        q = q.replace(mark, mark.upper())
     return q if len(q) <= most else q[: most - 3].rstrip() + "..."

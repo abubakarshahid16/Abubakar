@@ -271,6 +271,33 @@ def _book_pieces(
                 ):
                     out.append((p, text))
                     break
+            else:
+                if kind == "window":
+                    out += _window_runs(text, books.pages(doc))
+    return out
+
+
+def _window_runs(text: str, pages: dict[int, tuple[str, str]]) -> list[tuple[int, str]]:
+    """A clause the MCP lane sends whole (`clause_text.whole_clause`: lines of up to three pages, with "[CUT: ...]" marks) is in
+    no one page: (page, run of its lines) for each run of consecutive lines found on one page. A line found on no page (a cut
+    mark) ends a run and is not counted, so each run stands in the window as it was sent."""
+    out: list[tuple[int, str]] = []
+    run: list[str] = []
+    at = None
+    for line in text.split("\n"):
+        flat = _WS.sub(" ", line).strip()
+        page = None
+        if flat and not flat.startswith("[CUT"):
+            mine = [p for p, (_raw, f) in sorted(pages.items()) if flat in f]
+            page = at if at in mine else (mine[0] if mine else None)
+        if run and page != at:
+            out.append((at, "\n".join(run)))
+            run = []
+        at = page
+        if page is not None:
+            run.append(line)
+    if run:
+        out.append((at, "\n".join(run)))
     return out
 
 
@@ -303,7 +330,7 @@ def reads_of(
             mine = (
                 _book_pieces(doc, pieces, books) if books is not None and pieces else []
             )
-            matched |= {(k, x) for k, x in pieces if any(x == y for _p, y in mine)}
+            matched |= {(k, x) for k, x in pieces if any(x == y or (k == "window" and y in x) for _p, y in mine)}  # fmt: skip
             text = "".join(x for _p, x in mine)
             rows.append({"document_id": doc, "document_kind": "rule_book", "pages": sorted({p for p, _x in mine}), "chars": len(text),
                          "text_sha256": _sha(text) if mine else None})  # fmt: skip

@@ -644,14 +644,19 @@ def test_a_checklist_an_attack_part_failed_on_is_not_saved_for_reuse():
 
     pool = _pool(3000)
     sel, made = _sel(("b1", pool, "Invented Code")), _items(pool, 25)
-    with faults.recording([]), host_model.host_run():
+    calls: list = []
+    with faults.recording(calls), host_model.host_run():
         lost = CL.s3_attack(_Attack(fail_part=2), IDENT, sel, made, None, "strong")
         whole = CL.s3_attack(_Attack(), IDENT, sel, made, None, "strong")
+        assert not E._lost_knowledge(whole, {"not_held": []}, "r1")
+        assert E._lost_knowledge(
+            lost, {"not_held": []}, "r1"
+        )  # used for this run, never saved
     assert lost["attack"]["parts_failed"] == 1 and "parts_failed" not in whole["attack"]
-    assert E._lost_knowledge(
-        lost, {"not_held": []}, "r1"
-    )  # used for this run, never saved
-    assert not E._lost_knowledge(whole, {"not_held": []}, "r1")
+    said = [c.code for c in calls if c.step == "aim_checklist_save"]
+    assert said == [
+        "saving the checklist not applied: an attack part failed"
+    ]  # the run page says it was not saved
 
 
 def test_off_the_lane_an_attack_over_the_one_call_size_is_still_one_call():
@@ -758,3 +763,74 @@ def test_a_listed_place_cannot_add_a_code_mark_and_the_listing_is_capped(monkeyp
         f"| {294 - PL.MAX_LISTED} more place(s) not listed: the note would pass a spreadsheet cell's size"
     )
     assert len(code) < 32_767  # one Excel cell
+
+
+def test_a_quote_cannot_carry_a_mark_the_readers_find_anywhere_in_the_note():
+    from app.aim_review import fail_words, references
+    from app.aim_review import places as PL
+
+    assert {references.NOTE_CHECKED, fail_words.PAIRED_MARK} <= set(PL._SUBSTRING_MARKS)
+    for mark in PL._SUBSTRING_MARKS:
+        assert mark not in PL._short(f"invented {mark} words", most=200)
+
+
+def test_a_rule_line_longer_than_the_room_is_cut_around_the_quote():
+    from app.aim_review import clause_text as CT
+
+    line = " ".join(
+        f"invented{k}" for k in range(2000)
+    )  # one line of about 20,000 characters
+    book = _Pages({5: "7.1 Invented one-line clause\n" + line + "\n7.2 Next\nx"})
+    with host_model.host_run():
+        got = CT.clause_context(book, _held("7.1", 5, "invented1500 invented1501"))
+    assert "invented1500 invented1501" in got and got.startswith(
+        "[CUT: the start of clause 7.1"
+    )
+
+
+def test_may_go_on_names_the_last_page_read():
+    from app.aim_review import clause_text as CT
+
+    lines = "\n".join(f"Invented line {k} of clause 8.1." for k in range(20))
+    pages = {
+        5: "8.1 Invented clause\n" + lines,
+        7: "Invented later words.",
+    }  # page 6 has no text
+    with host_model.host_run():
+        got = CT.clause_context(
+            _Pages(pages), _held("8.1", 5, "Invented line 3 of clause 8.1")
+        )
+    assert got.endswith(
+        "[CUT: clause 8.1 may go on after page 5: the pages after it are not shown]"
+    )
+
+
+def test_the_role_record_finds_a_whole_clause_over_two_pages_in_its_books_pages():
+    from app.aim_review import roles
+
+    a = "\n".join(f"Invented record line {k} of clause 4.2." for k in range(10))
+    b = "\n".join(f"Invented record line {k} of clause 4.2." for k in range(10, 20))
+    pages = {3: (a, " ".join(a.split())), 4: (b, " ".join(b.split()))}
+
+    class Held(roles.Books):
+        def rules(self, doc):
+            return {}
+
+        def pages(self, doc):
+            return pages
+
+    sent = (
+        a
+        + "\n"
+        + b
+        + "\n[CUT: clause 4.2 may go on after page 4: the pages after it are not shown]"
+    )
+    request = json.dumps({"source": "held standard", "clause_text": sent})
+    mine = roles._book_pieces("book", roles.probes(request), Held())
+    assert sorted({p for p, _x in mine}) == [3, 4] and all(x in sent for _p, x in mine)
+    rows, unmatched = roles.reads_of(request, ["book"], None, "aim_judge", Held())
+    assert (
+        unmatched == 0
+        and rows[0]["pages"] == [3, 4]
+        and rows[0]["chars"] == len(a) + len(b)
+    )
