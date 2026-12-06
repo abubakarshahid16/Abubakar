@@ -413,3 +413,115 @@ def test_several_limits_counts_a_requirement_with_a_maximum_and_a_minimum():
     figure = CN.with_requirement_op(rule, V.quoted_value("50", rule))
     assert figure["op"] == "<=" and CN.several_limits(rule, figure)
     assert CN.numbers(rule, "Design pressure : 5 bar") is None
+
+
+# ---------------------------------------------------------------------------------------------------- follow-up of #2103
+
+
+def test_the_judges_numbers_never_pair_with_one_of_a_maximum_and_a_minimum():
+    """The judge-numbers path reads the rule's 10 bar (its own "minimum"); the 50 bar heads a requirement: two limits."""
+    rule = "The maximum pressure shall be 50 bar and the minimum 10 bar."
+    ten = V.quoted_value("10", rule)
+    assert ten["op"] == ">=" and CN.several_limits(rule, ten)
+    paper = Paper(paper_id="doc_inv_mm", pages={1: "Pressure : 60 bar\n"})
+    nums = {
+        "paper_value": "60",
+        "paper_unit": "bar",
+        "operator": ">=",
+        "rule_value": "10",
+        "rule_unit": "bar",
+    }
+    j = {
+        "id": "C001",
+        "label": "Question",
+        "field": "f",
+        "page": 1,
+        "quote": "Pressure : 60 bar",
+        "comment": "c",
+        "numbers": nums,
+    }
+    got = S._decide(_item(rule), j, paper, {}, "")
+    assert _shown(got) not in BY_CODE and CN.SEVERAL_LIMITS in got["code"]
+
+
+def test_a_cell_is_never_read_when_its_line_leaves_the_value_open(monkeypatch):
+    """Defence in depth: `_cell` asks `blank_markers.value_left_open` of the line itself (the separators-only rule already refuses
+    every open marker known today); a line the marker list calls open is never read."""
+    from app import blank_markers
+
+    pages = {1: "Gap : 30 mm\n"}
+    assert CN.beside_label("Gap :", pages) == "Gap : 30 mm"
+    monkeypatch.setattr(blank_markers, "value_left_open", lambda text: True)
+    assert CN.beside_label("Gap :", pages) == ""
+
+
+def test_a_value_left_open_is_never_read_beside_its_label():
+    """Defence in depth: `cell_quote` keeps the quote unchanged for a value the judge or code found left open."""
+    item = _item("The gap shall not exceed 40 mm.")
+    notes: list[str] = []
+    assert CN.cell_quote(
+        item, None, "Gap :", "Gap : 30 mm\n", False, notes
+    ) == "Gap : 30 mm" and notes == [CN.BESIDE]
+    notes = []
+    assert (
+        CN.cell_quote(item, None, "Gap :", "Gap : 30 mm\n", True, notes) == "Gap :"
+        and notes == []
+    )
+
+
+def test_a_subject_of_more_than_six_words_before_shall_be_gives_no_operator():
+    """The requirement head reads at most six subject words (the safe side): a longer subject is left to the judge."""
+    six = "The minimum one two three four five shall be 3 mm."
+    seven = "The minimum one two three four five six seven shall be 3 mm."
+    assert CN.with_requirement_op(six, V.quoted_value("3", six))["op"] == ">="
+    assert not CN.with_requirement_op(seven, V.quoted_value("3", seven)).get("op")
+
+
+CROWDED = [
+    # a subject of more than six words: not a requirement head, yet two limits (reviewer B, #2121)
+    "The maximum allowable working pressure of valves in Class 300 shall be 50 bar and the minimum 10 bar.",
+    # two limits written with their own words (reviewer A, #2121)
+    "The set pressure shall not exceed 50 bar and shall not be below 10 bar.",
+]
+
+
+@pytest.mark.parametrize("rule", CROWDED)
+def test_two_figures_of_one_quantity_in_a_sentence_of_limits_are_several_limits_on_both_paths(
+    rule,
+):
+    # the code-read path: never one limit
+    assert (
+        len(CN.limits(rule)) >= 2
+        and CN.numbers(rule, "Working pressure : 60 bar") is None
+    )
+    # the judge-numbers path: whichever figure the judge names, the rule holds several limits
+    for value in ("50", "10"):
+        figure = CN.with_requirement_op(rule, V.quoted_value(value, rule))
+        assert CN.several_limits(rule, figure), value
+    paper = Paper(paper_id="doc_inv_cr", pages={1: "Working pressure : 60 bar\n"})
+    nums = {
+        "paper_value": "60",
+        "paper_unit": "bar",
+        "operator": ">=",
+        "rule_value": "10",
+        "rule_unit": "bar",
+    }
+    j = {"id": "C001", "label": "Question", "field": "f", "page": 1, "quote": "Working pressure : 60 bar", "comment": "c",
+         "numbers": nums}  # fmt: skip
+    got = S._decide(_item(rule), j, paper, {}, "")
+    assert _shown(got) not in BY_CODE
+
+
+def test_a_single_limit_in_a_long_subject_is_still_one_limit():
+    """What the code does today, unchanged: a long subject reads one limit when its own words give the operator ("not exceed")."""
+    rule = "The maximum allowable working pressure of valves in Class 300 shall not exceed 50 bar."
+    found = CN.limits(rule)
+    assert len(found) == 1 and found[0].comparator == "<="
+    assert (
+        CN.numbers(
+            rule, "Maximum allowable working pressure of valves in Class 300 : 40 bar"
+        )["rule_value"]
+        == "50"
+    )
+    # the same limit written in two units is still one limit
+    assert len(CN.limits("The set pressure shall not exceed 10 barg (145 psig).")) == 1

@@ -98,7 +98,54 @@ def limits(rule_quote: str) -> list:
             if claims.same_quantity(b.raw_unit, m.raw_unit)
         ]
         bare = [b for b in bare if not claims.same_quantity(b.raw_unit, m.raw_unit)]
+    # a sentence with a limit word and two figures of one quantity holds several limits, whatever its shape ("The maximum X of
+    # parts in a long subject shall be 50 bar and the minimum 10 bar", "shall not exceed 50 bar and shall not be below 10 bar")
+    for m in list(
+        out
+    ):  # a figure with no operator of its own shares the limit's (so the same limit counts once)
+        out += [b if _OPS.get(b.comparator or "") else replace(b, comparator=m.comparator)
+                for b in crowd(rule_quote, m.raw_value, m.raw_unit)]  # fmt: skip
     return _distinct(out)
+
+
+def crowd(rule_quote: str, value, unit) -> list:
+    """The OTHER figures of the quantity of `value unit` in its own sentence of the rule quote, when that sentence also holds a
+    limit word of the app's comparator vocabulary (`claims`): each is read as a limit too, so the figure is never compared as
+    the rule's one limit. The same limit written in two units ("3.2 mm (1/8 in)") is not another figure, nor is a figure the rule
+    marks as approximate ("nominal 18 bar"). [] otherwise."""
+    from app import claims, numparse
+
+    from .verify import CONVERTED_WITHIN, _span, quoted_value
+
+    text = str(rule_quote or "")
+    span = _span(text, value, unit or "")
+    if not span or not unit:
+        return []
+    starts = [0, *(b.end() for b in _SENTENCE_END.finditer(text) if b.end() <= span[0])]
+    nxt = [b.start() for b in _SENTENCE_END.finditer(text) if b.start() >= span[1]]
+    sentence = text[starts[-1] : nxt[0] if nxt else len(text)]
+    if not re.search(claims._COMPARATOR_RE, sentence, re.IGNORECASE):
+        return []
+
+    def size(v, u):
+        got = claims.normalise(str(v), str(u)).normalized_value
+        return got if got is not None else numparse.parse_value(str(v))
+
+    own, others = size(value, unit), []
+    for m in claims.extract_measurements(sentence):
+        if not m.raw_unit or not claims.same_quantity(m.raw_unit, unit):
+            continue
+        v = size(m.raw_value, m.raw_unit)
+        if (
+            own is not None
+            and v is not None
+            and abs(v - own) <= CONVERTED_WITHIN * max(abs(own), 1e-12)
+        ):
+            continue  # the same figure, or the same limit in another unit
+        if (quoted_value(m.raw_value, sentence) or {}).get("approx"):
+            continue  # a figure the rule marks as approximate ("nominal 18 bar") is no limit
+        others.append(m)
+    return others
 
 
 def _distinct(found: list) -> list:
@@ -125,16 +172,23 @@ def several_limits(rule_quote: str, rule: dict) -> bool:
     proves nothing (code never chooses which). Every number of the quote is read as `verify.quoted_value` reads it (its operator
     before or after it). A limit of the same quantity counts, and so does a BARE number with its own operator ("minimum 10 and
     maximum 20 bar": the 10 shares the unit written once); a number in a unit of another quantity does not ("at a temperature of
-    minimum 10 degC"). The same limit written twice in two units of one quantity counts once. The rule's own figure counts, and
-    when its operator is a requirement's (`with_requirement_op`), every other figure of its quantity shares it."""
+    minimum 10 degC"). The same limit written twice in two units of one quantity counts once. The rule's own figure counts, a
+    figure with no operator of its own takes the operator of the requirement it completes (`with_requirement_op`), and when the
+    rule's operator is a requirement's, every other figure of its quantity shares it."""
     from app import claims, numparse
 
     from .verify import CONVERTED_WITHIN, quoted_value
 
     unit, seen = str(rule.get("unit") or ""), []
+    if rule.get("unit") and crowd(rule_quote, rule.get("value"), unit):
+        return True  # another figure of its quantity in the limit's own sentence of limits (`crowd`)
     shared = rule.get("op") if rule.get("op_from") == REQUIREMENT_WORDS else None
     for n in [None, *numparse.find_numbers(rule_quote or "")]:
         got = rule if n is None else quoted_value(n.value, rule_quote)
+        if (
+            got and not got.get("op")
+        ):  # "The maximum X shall be 50 bar and the minimum 10 bar": the 50 is a limit too
+            got = with_requirement_op(rule_quote, got)
         if got and not got.get("op") and shared and got.get("unit"):
             got = {
                 **got,
