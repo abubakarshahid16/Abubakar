@@ -204,3 +204,12 @@ def test_w37b_one_digit_company_numbers_and_new_bodies_are_read():
         "3-SAMSS-011", "00-SAIP-74", "SABP-A-001", "IOGP S-562", "GB-T-12459", "DEP 31.38.01.11"]  # fmt: skip
     assert S.parse("HI 1.6") is not None  # the general shape reads a reference name; a loose "HI 20 ALARM" is never a body in text
     assert S.find_citations("HI 20 ALARM LEVEL") == []
+
+
+def test_w37b_gb_is_read_as_a_standard_but_never_a_size_or_a_tag():
+    from app import standard_ids as S
+
+    assert [c[0] for c in S.find_citations("per GB/T 150 and GB 50017")] == ["GB/T 150", "GB 50017"]
+    assert S.same_standard("GB/T 150", "GB-T-150")
+    for text in ("2 GB RJ-45 port", "64 GB 2400 memory", "tag GB-101", "8GB 2400"):
+        assert S.find_citations(text) == [], text

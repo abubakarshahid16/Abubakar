@@ -9,6 +9,7 @@ import pytest
 
 from app import correspondence_queue as CQ
 from app import document_register_list as L
+from app.db import connect
 from tests.test_w32_register_correspondence import (  # noqa: F401 - temp_db is an autouse fixture
     _admin,
     _doc,
@@ -86,8 +87,15 @@ def test_only_the_first_email_gives_the_sender():
     _query(
         "q1", sender=CQ.LIBRARY_SENDER
     )  # its second message is from "later@contractor.invalid"
+    with connect() as c:
+        c.execute(
+            "UPDATE query_messages SET from_address = ? WHERE id = ?",
+            ("Later Person <l@contractor.invalid>", "q1-m1"),
+        )
     _link("tq1", "q1")
-    assert _rows(_admin({"tq1"}))["tq1"]["originator"] is None
+    assert (
+        _rows(_admin({"tq1"}))["tq1"]["originator"] is None
+    )  # taking the later sender would give "Later Person"
 
 
 def test_an_originator_cleared_by_hand_is_never_refilled():

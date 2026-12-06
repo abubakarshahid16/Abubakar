@@ -36,10 +36,24 @@ def test_real_standard_names_stay(name):
 
 @pytest.mark.parametrize(
     "name",
-    ["approved QA/QC Plan", "vendor standard", "manufacturer's procedure", "Approved Vendor Manual", "applicable procedures"],
+    ["approved QA/QC Plan", "vendor standard", "manufacturer's procedure", "Approved Vendor Manual"],
 )
 def test_a_document_named_by_description_is_no_rule_book(name):
     assert bn.reference_kind(name) == bn.DESCRIBED, name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ASME Boiler and Pressure Vessel Code, latest edition", "Hydraulic Institute Standards (latest)",
+        "National Electrical Code latest edition", "API Manual of Petroleum Measurement Standards", "Latest API",
+        "Relevant ASME code", "Applicable API standards", "Saudi Aramco Engineering Procedure",
+        "Saudi Aramco Inspection Procedure", "Saudi Aramco Construction Safety Manual", "approved API standards",
+        "GB/T 150", "GB 50017",
+    ],
+)  # fmt: skip
+def test_a_name_holding_a_body_or_a_qualifier_of_a_standard_stays_a_standard(name):
+    assert bn.reference_kind(name) == bn.STANDARD, name
 
 
 @pytest.mark.parametrize("name", ["API", "Saudi Aramco SAES", "National Electrical Code", "ASME Section VIII", "approved ISO 9001 plan"])

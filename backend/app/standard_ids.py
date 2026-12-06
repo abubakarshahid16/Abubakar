@@ -190,6 +190,11 @@ def _saip(m: re.Match) -> StandardId:
     return StandardId("SAIP", f"{int(m.group('cat')):02d}-{int(m.group('num')):02d}")
 
 
+def _gb(m: re.Match) -> StandardId:
+    # GB/T 150 and GB-T-150 are one; a bare GB number stays "GB".
+    return StandardId("GB T" if m.group("t") else "GB", str(int(m.group("num"))))
+
+
 @lru_cache(maxsize=1)
 def _specific() -> list[tuple[re.Pattern, object]]:
     """Families whose SHAPE differs from the general one, found ANYWHERE in the
@@ -200,6 +205,8 @@ def _specific() -> list[tuple[re.Pattern, object]]:
     api_words = "|".join(re.escape(w) for w in vocabulary()["api_document_words"]) or "(?!)"
     return [
         (re.compile(r"\b(?P<cat>\d{1,2})[-\s]*SAMSS[-\s]*(?P<num>\d{1,4})(?!\d)"), _samss),
+        # GB/T takes any number; a bare GB needs 4-5 digits, and a number right before it is a size ("64 GB 2400") or a tag, never GB.
+        (re.compile(r"(?<![\d.])(?<!\d\s)\bGB(?:[-\s]*/?[-\s]*(?P<t>T)[-\s]*|[-\s]*(?=\d{4,5}(?!\d)))(?P<num>\d{1,5})(?!\d)"), _gb),
         (re.compile(r"\b(?P<cat>\d{1,2})[-\s]*SAIP[-\s]*(?P<num>\d{1,4})(?!\d)"), _saip),
         (re.compile(r"\bSAES[-\s]*(?P<letter>[A-Z])[-\s]*(?P<num>\d{1,4})(?!\d)"), _saes),
         (re.compile(r"\b(?:NACE[-\s]*(?:STANDARD|STD\.?)?[-\s]*(?P<series>MR|TM|SP|RP)|(?P<series_bare>MR))"
@@ -304,7 +311,7 @@ def same_standard(cited: str, other: str) -> bool:
 
 
 #: Families `_SPECIFIC` can find anywhere in running text.
-SPECIFIC_FAMILIES = frozenset({"API", "ASME B", "ASME BPVC", "ISO", "NACE", "SAES", "SAMSS", "SAIP"})
+SPECIFIC_FAMILIES = frozenset({"API", "ASME B", "ASME BPVC", "ISO", "NACE", "SAES", "SAMSS", "SAIP", "GB", "GB T"})
 
 
 def _token_pattern(identifier: str) -> re.Pattern | None:

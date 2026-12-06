@@ -129,6 +129,14 @@ describe("H: How this review was made", () => {
     expect(screen.getByText("Project documents cited, not held in the library: ask for them (2)")).toBeInTheDocument();
   });
 
+  it("3 says a document named only by description is to be asked for (W37b)", () => {
+    render(<HowReviewMade review={review({ project_documents_cited: [{ name: "approved QA/QC Plan", why: "", kind: "described" }] })} />);
+    open(/Picked the rule books/);
+    const apart = within(screen.getByTestId("how-project-documents"));
+    expect(apart.getByText("approved QA/QC Plan")).toBeInTheDocument();
+    expect(apart.getByText("Named by description, with no standard number: ask for the document")).toBeInTheDocument();
+  });
+
   it("3 says how many of the listed documents were used, and a reason the server withheld as it words it", () => {
     render(<HowReviewMade review={review({
       documents_listed: { listed: 21, used: 7, sentence: "Of the 21 other documents listed before the start, 7 were used." },
