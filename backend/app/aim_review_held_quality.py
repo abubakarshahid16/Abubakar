@@ -3,14 +3,16 @@ faults of a live review, each fixed by a general rule of code, at read time, und
 an unsigned review takes it while AIM_HELD_QUALITY_ENABLED is on; a sign-off records it, so a review signed before it keeps its
 files byte for byte). Goals first: nothing is hidden or dropped, a result is LABELLED. No model, no network, no write.
 
-  U7  A GARBLED READING IS NOT THE PAPER'S ERROR. A finding about the paper's WORDS (a citation, a standard's number, a tag's or a
-      number's format, a spelling; `about_words`) whose quote stands on a reading that may be garbled (`garbled`: the quote holds a
-      letter read between two digits, or several damaged dictionary words; or the page was read by the local recognition with low
-      confidence, `low_pages`, or another of the run's own quotes on that page is garbled, `garbled_pages`) gets a team note on the point and, on its comment while no engineer has decided it, the shown words
-      `READING_WORDS`; the comment is held (`to_confirm` = `READING`): it is never in a file for the contractor or the client until an
-      engineer decides it (`aim_review_contractor._issued`), and it is counted with the points waiting (M + K = N stays true). A
-      standard name read off such a reading that no family's own numbering reads is never listed by name: "a standard name on page N
-      is not readable" (`unreadable_name`).
+  U7  A GARBLED READING IS NOT THE PAPER'S ERROR. A finding that questions the paper's WORDS at a token of its own quote (a
+      citation, a standard's number, a tag's or a number's format, a spelling; `about_words`) whose OWN reading is in doubt (its quote
+      is garbled, `garbled`: a letter read between two digits, or several damaged dictionary words; or its page was read by the
+      local recognition with low confidence, `low_pages`) gets a team note on the point and, on its comment while no engineer has
+      decided it, the shown words `READING_WORDS`; the comment is held (`to_confirm` = `READING`): it is never in a file for the
+      contractor or the client until an engineer decides it (`aim_review_contractor._issued`), and it is counted with the points
+      waiting (M + K = N stays true). A finding about what the paper STATES whose reading is in doubt gets the team note only, never
+      held; another quote on the same page never puts a line in doubt. A cited standard's name that no family's own numbering
+      reads (`readable_name`), read off a page of the local recognition or a garbled quote, is never listed by name: "a standard
+      name on page N is not readable" (`unreadable_name`), and its line is held.
   U8  A HELD CLAUSE IS NEVER THE BASIS OF A FINDING THAT IS NOT ABOUT IT. A finding (Not met, Question, AI opinion; nothing code
       compared) on a held clause whose own subject words (field and comment) share no word with its checklist item's words (the
       clause's quote, what to check, topic) is read as ENGINEERING JUDGMENT (`aim_review_card.JUDGMENT_SOURCE`): the card's rule says
@@ -133,22 +135,35 @@ def garbled(quote: str, recognised: bool = False) -> bool:
     return len(hurt) >= DAMAGED_MIN and len(hurt) >= DAMAGED_SHARE * len(words)
 
 
-#: The words of a finding about the paper's WORDS rather than what they state: a citation, a spelling, a number's or tag's format.
+#: The words of a finding that questions the paper's WORDS rather than what they state: a citation, a spelling, a designation, a
+#: number's or tag's format. A bare "cites" is not one: "the note cites the standard but ..." says what the paper states.
 _ABOUT_WORDS = re.compile(
-    r"(?i)\b(?:cit(?:e|es|ed|ing|ation|ations)|spell\w*|misspel\w*|typo\w*|typographical|wording|designation|legible|illegible|"
+    r"(?i)\b(?:citations?|spell\w*|misspel\w*|typo\w*|typographical|wording|designation|legible|illegible|corrupt\w*|"
     r"recogni[sz](?:e|ed|able)|(?:standard|reference|document|tag|drawing)\s+(?:number|no\.?)|(?:number|tag)\s+format)\b"
 )
 
 
+def _code_tokens(text: str) -> set[str]:
+    """The tokens of a text that hold a digit, three characters or more (a number, a code, a standard's number), lower case."""
+    return {
+        t.lower()
+        for t in _TOKEN.findall(str(text or ""))
+        if len(t) >= 3 and any(ch.isdigit() for ch in t)
+    }
+
+
 def about_words(row: dict) -> bool:
-    """Is the finding about the paper's WORDS? Its comment or field repeats a damaged word or broken number of its own quote, or
-    its comment speaks of a citation, a spelling, a designation or a number's or tag's format."""
+    """Does the finding question the paper's WORDS, at the exact token it names? Its COMMENT repeats a damaged word or a broken
+    number of its own quote, or it repeats a number or code of its own quote AND speaks of a citation, a spelling, a designation
+    or a number's or tag's format. A finding that names no token of its quote is about what the paper states (substantive)."""
     quote = str(row.get("quote") or "")
-    said = f"{row.get('comment') or ''} {row.get('field') or ''}"
+    said = {t.lower() for t in _TOKEN.findall(str(row.get("comment") or ""))}
     suspects = {w.lower() for w in damaged_words(quote) + broken_numbers(quote)}
-    if suspects & {t.lower() for t in _TOKEN.findall(said)}:
+    if suspects & said:
         return True
-    return bool(_ABOUT_WORDS.search(str(row.get("comment") or "")))
+    return bool(_code_tokens(quote) & said) and bool(
+        _ABOUT_WORDS.search(str(row.get("comment") or ""))
+    )
 
 
 def low_pages(conn, paper_id: str, pages) -> tuple[set[int], set[int]]:
@@ -184,44 +199,120 @@ def low_pages(conn, paper_id: str, pages) -> tuple[set[int], set[int]]:
     return recognised, low
 
 
-def reading_doubt(row: dict, recognised: set[int], low: set[int]) -> bool:
-    """U7 for one STORED line: a finding about the paper's words whose quote stands on a reading that may be garbled (its page is
-    in `low`, or its own quote is garbled)."""
-    if row.get("label") not in aim_review.SENDABLE or row.get("shown_label") in BY_CODE:
-        return False
+#: The source of the placeholder line of a standard the paper cites that we do not hold (`aim_review.book_names.cited_points`).
+CITED_SOURCE = "cited by the paper (book not held)"
+
+
+def _cited_line(row: dict) -> bool:
+    note = {
+        x.split(":", 1)[0].strip() for x in str(row.get("code_note") or "").split(";")
+    }
+    return row.get("source") == CITED_SOURCE or aim_review.CITED_NOT_HELD in note
+
+
+def _finding(row: dict) -> bool:
+    return (
+        row.get("label") in aim_review.SENDABLE
+        and row.get("shown_label") not in BY_CODE
+        and bool(str(row.get("quote") or "").strip())
+    )
+
+
+def _in_doubt(row: dict, recognised: set[int], low: set[int]) -> bool:
+    """The line's OWN reading is in doubt: its quote is garbled, or its page was read by the local recognition with low confidence
+    (`low`). Another quote on the same page never puts it in doubt."""
     page = row.get("page")
-    if not str(row.get("quote") or "").strip():
+    return page in low or garbled(row.get("quote"), page in recognised)
+
+
+def reading_doubt(row: dict, recognised: set[int], low: set[int]) -> bool:
+    """U7, HELD: for one STORED line. A cited standard's line (`CITED_SOURCE`) when its name is not readable (`unreadable_name`);
+    any other finding when it questions the paper's words (`about_words`) and its own reading is in doubt (`_in_doubt`)."""
+    if not _finding(row):
         return False
-    bad = page in low or garbled(row.get("quote"), page in recognised)
-    return bad and about_words(row)
+    if _cited_line(row):
+        page = row.get("page")
+        return unreadable_name(
+            row.get("standard") or row.get("field"),
+            row.get("quote"),
+            page in low,
+            page in recognised,
+        )
+    return about_words(row) and _in_doubt(row, recognised, low)
 
 
-def _specific(name: str) -> bool:
-    """A family's OWN numbering reads the name (`standard_ids`: a citation of a family with a numbering of its own)."""
+def reading_noted(row: dict, recognised: set[int], low: set[int]) -> bool:
+    """U7, NOTED ONLY: a finding about what the paper states (not its words) whose own reading is in doubt. It carries the team
+    note and is never held: the reading's doubt does not touch what the finding asks."""
+    if not _finding(row) or _cited_line(row):
+        return False
+    return not about_words(row) and _in_doubt(row, recognised, low)
+
+
+@lru_cache(maxsize=1)
+def _bodies() -> frozenset[str]:
+    """The issuing bodies a name may open with: the families with a numbering of their own (`standard_ids.SPECIFIC_FAMILIES`, their
+    first word, with NACE's bare series MR) and the vocabulary's citation bodies and aliases (`standard_identifiers.json`)."""
     from . import standard_ids as S
 
+    v = S.vocabulary()
+    words = {f.split()[0] for f in S.SPECIFIC_FAMILIES} | {"ANSI", "MR"}
+    words |= {str(b).upper() for b in v.get("citation_bodies") or []}
+    words |= {str(b).split()[0].upper() for b in (v.get("body_aliases") or {})}
+    return frozenset(words)
+
+
+#: A bare ASME B-series number ("B31.4", "B16.5"): read as ASME's own numbering (`standard_ids`), the body left unsaid.
+_BARE_ASME_B = re.compile(r"B\s*\d{1,2}(?:\.\d{1,3}){1,2}")
+#: A body's plain number (the general shape of `standard_ids`, digits only): body, an optional series of letters, a whole number
+#: (dotted allowed), an optional part and year. A number that runs into a letter ("31A") is not a plain number.
+_PLAIN = re.compile(
+    r"(?P<body>[A-Z]{2,7})(?:/[A-Z]{2,7})?(?:[-\s]+[A-Z]{1,4})?[-\s]*\d{1,5}(?:\.\d{1,3})*(?:[-\s]\d{1,3})?"
+    r"(?:\s*,?\s*(?:PART|PT)\.?\s*-?\s*\d{1,2})?(?:[:\s-](?:19|20)\d{2})?"
+)
+
+
+def readable_name(name: str) -> bool:
+    """Does a standard family's own numbering read the name, the body as written included? A family with a numbering of its own
+    (`standard_ids.SPECIFIC_FAMILIES`: API 5L, ISO nnnn, SAES-X-nnn, NACE MR0175) opened by a known body ("SAESH4002" is not: the
+    body runs into its series letter); a bare ASME B-series number (B31.4); or a known body with a plain number (IEC 60079, EN
+    10204, ASTM A106). Never decided by the name's English words."""
+    from . import standard_ids as S
+
+    text = " ".join(S._DASHES.sub("-", str(name or "")).upper().split())
+    if not text:
+        return False
     try:
-        found = S.parse_all(name)
-        return (
-            bool(S.find_citations(name))
-            and bool(found)
+        if _BARE_ASME_B.fullmatch(text):
+            return any(x.family == "ASME B" for x in S.parse_all(f"ASME {text}"))
+        found = S.parse_all(text)
+        lead = re.match(r"[A-Z]+", text)
+        known = lead is None or lead.group(0) in _bodies()
+        if (
+            found
             and found[0].family in S.SPECIFIC_FAMILIES
-        )
+            and S.find_citations(text)
+            and known
+        ):
+            return True
     except Exception as exc:  # noqa: BLE001 - a name code cannot read is not a readable one
         log.info("standard name not read (%s)", type(exc).__name__)
         return False
+    m = _PLAIN.fullmatch(text)
+    return bool(m) and m.group("body") in _bodies()
 
 
 def unreadable_name(name: str, quote: str, page_low: bool, recognised: bool) -> bool:
-    """A cited standard's name that is not readable: it holds a letter read between two digits, or it was read off a reading that
-    may be garbled (the page's or the quote's) and no family's own numbering reads it. The name's own words alone never decide it:
-    an issuing body's long abbreviation is one letter away from an English word as often as a damaged word is (measured on the
-    finished reviews of a practice copy: the one name such a rule caught was a real body's handbook)."""
+    """A cited standard's name that is not readable: it holds a letter read between two digits, or its own reading is in doubt
+    (its page was read by the local recognition, `recognised`, the more so with low confidence, `page_low`, or its quote is
+    garbled) AND no family's own numbering reads it (`readable_name`: a broken family shape, a body run into its series). On a page whose reading is not in doubt a malformed name is the paper's own words, and
+    is listed as written. The name's English words alone never decide it (measured on a practice copy: the one name such a rule
+    caught was a real body's handbook)."""
     name = str(name or "")
     if broken_numbers(name):
         return True
-    doubt = page_low or garbled(quote, recognised)
-    return doubt and not _specific(name)
+    doubt = recognised or page_low or garbled(quote, recognised)
+    return doubt and not readable_name(name)
 
 
 def unreadable_words(page) -> str:
@@ -419,35 +510,25 @@ def _cited_of(run: dict) -> list[dict]:
     return [d for d in cited if isinstance(d, dict)] if isinstance(cited, list) else []
 
 
-def garbled_pages(run: dict, rows: list[dict], recognised: set[int]) -> set[int]:
-    """The pages on which the run's OWN quotes show a garbled reading (`garbled`): a stored line's quote, or the quote of a standard
-    the paper cites (the run's not-held list). The same page's reading is then in doubt for every other line and name on it."""
-    quoted = [*rows, *_cited_of(run)]
-    return {
-        q["page"]
-        for q in quoted
-        if isinstance(q.get("page"), int)
-        and garbled(q.get("quote"), q["page"] in recognised)
-    }
-
-
 def decide(conn, run: dict, rows: list[dict]) -> dict:
-    """{"reading": {line numbers}, "judgment": {line numbers}, "recognised": pages, "low": pages}: the two decisions for the run's
-    STORED lines (line n is rows[n - 1]), the same for every viewer. "low": the pages the recognition read with low confidence and
-    the pages the run's own quotes show garbled (`garbled_pages`)."""
+    """{"reading": {line numbers held}, "noted": {line numbers noted only}, "judgment": {line numbers}, "recognised": pages, "low":
+    pages}: the decisions for the run's STORED lines (line n is rows[n - 1]), the same for every viewer. "low": the pages the local
+    recognition read with low confidence (`low_pages`)."""
     cited = _cited_of(run)
     pages = {r.get("page") for r in [*rows, *cited]}
     recognised, low = low_pages(conn, str(run.get("paper_document_id") or ""), pages)
-    low = low | garbled_pages(run, rows, recognised)
     items = items_of(conn, run)
-    reading, judgment = set(), set()
+    reading, noted, judgment = set(), set(), set()
     for n, r in enumerate(rows, 1):
         if reading_doubt(r, recognised, low):
             reading.add(n)
+        elif reading_noted(r, recognised, low):
+            noted.add(n)
         if not_about_clause(r, items.get(str(r.get("item_id") or ""))):
             judgment.add(n)
     return {
         "reading": reading,
+        "noted": noted,
         "judgment": judgment,
         "recognised": recognised,
         "low": low,
@@ -455,12 +536,15 @@ def decide(conn, run: dict, rows: list[dict]) -> dict:
 
 
 def apply_points(points: list[dict], decided: dict) -> None:
-    """The points as this rule shows them (in place; nothing without `RULE`): a point whose reading may be garbled carries the team
-    note and `reading_doubt`; a point read as engineering judgment carries `JUDGMENT_SOURCE`, no book, clause or book id, and the
-    book and clause it was hung on in its team note. Called only under `RULE` (`aim_review_to_confirm.split_lines`)."""
+    """The points as this rule shows them (in place; nothing without `RULE`): a point held for its reading carries the team note
+    and `reading_doubt`; a finding about what the paper states whose reading is in doubt carries the team note only; a point read
+    as engineering judgment carries `JUDGMENT_SOURCE`, no book, clause or book id, and the book and clause it was hung on in its
+    team note. Called only under `RULE` (`aim_review_to_confirm.split_lines`)."""
     for p in points:
         if p["n"] in decided["reading"]:
             p["reading_doubt"] = True
+            _note(p, READING_NOTE)
+        elif p["n"] in decided.get("noted", ()):
             _note(p, READING_NOTE)
         if p["n"] in decided["judgment"]:
             where = " ".join(

@@ -75,25 +75,24 @@ ASKS_KNOWLEDGE = {
 REASON = "The review's reason:"
 #: Said in place of the reason when the review gave none; such a point is listed after every other confirmation (`add`).
 NO_REASON = "no reason given"
-#: A to-confirm point no engineer accepted yet: never in a file for the contractor or the client (counted, with this reason). Read
-#: as `REASON_WAITING` (`__getattr__`): while the reading-quality rule's switch is on (AIM_HELD_QUALITY_ENABLED), the same points
-#: also count the comments held for a page reading that may be garbled (`aim_review_held_quality.hold`), and the reason says so.
-_REASON_WAITING_MAIN = "waiting for the engineer to confirm (read as not applying, or as met with no value compared)"
-_REASON_WAITING_READING = (
+#: A to-confirm point no engineer accepted yet: never in a file for the contractor or the client (counted, with this reason).
+REASON_WAITING = "waiting for the engineer to confirm (read as not applying, or as met with no value compared)"
+#: The same reason on a review whose points waiting include a comment held for a page reading that may be garbled
+#: (`aim_review_held_quality.hold`); `reason_waiting` picks it only for such a review.
+REASON_WAITING_READING = (
     "waiting for the engineer to confirm (read as not applying, read as met with no value compared, or quoted from a page "
     "reading that may be garbled)"
 )
 
 
-def __getattr__(name: str):
-    """`REASON_WAITING`: the reason of the points waiting for the engineer, in the words of the rules in force. A signed review
-    never has one waiting (every comment and confirmation is decided before a sign-off), so its files never carry it."""
-    if name == "REASON_WAITING":
-        from .config import settings
+def reason_waiting(view: dict) -> str:
+    """The reason of the points waiting for the engineer, true for THIS review: it speaks of a garbled page reading only when one
+    of its waiting comments is held for one. A signed review never has one waiting (every comment and confirmation is decided
+    before a sign-off), so its files never carry it."""
+    from .aim_review_held_quality import READING
 
-        on = bool(getattr(settings, "aim_held_quality_enabled", True))
-        return _REASON_WAITING_READING if on else _REASON_WAITING_MAIN
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    held = any(c.get("to_confirm") == READING for c in waiting(view))
+    return REASON_WAITING_READING if held else REASON_WAITING
 
 
 def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:

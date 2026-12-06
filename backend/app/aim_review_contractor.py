@@ -232,7 +232,7 @@ def counts_of(view: dict) -> dict:
         {
             REASON_REJECTED: covered - m,
             REASON_REJECTED_BEFORE: before,
-            TC.REASON_WAITING: wait,
+            TC.reason_waiting(view): wait,
         }
     )
     reasons.update(_no_comment_reasons(view, n - covered - before - wait))
