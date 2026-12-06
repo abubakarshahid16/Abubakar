@@ -562,8 +562,10 @@ def card(
     ask = f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask
     if confirmation and comment.get("to_confirm"):
         from .aim_review_to_confirm import ask as to_confirm_ask
+        from .aim_review_to_confirm import knowledge
 
-        ask = to_confirm_ask(comment["to_confirm"], ask)
+        # an item from engineering knowledge is advice: it is never asked to "meet this requirement"
+        ask = to_confirm_ask(comment["to_confirm"], ask, advice=knowledge(first))
     if company:
         from . import paper_issuer
 
