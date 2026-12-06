@@ -31,10 +31,10 @@ whose subject is the Contractor, and sections that apply by service (sour servic
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import re
-import sqlite3
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -47,6 +47,11 @@ MIN_REQUIREMENTS = 2
 HEAD_WORDS, SUBJECT_MAX = 8, 300
 #: Two sentences whose first KEY_WORDS words agree (numbers aside) are one requirement.
 KEY_WORDS = 8
+#: A spelling ending in s is taken as a plural only when its singular's last word has at least this many letters.
+SINGULAR_MIN = 4
+#: A spelling of at most this many letters (an abbreviation such as "ABC") names the type only standing bare ("the ABC"),
+#: never narrowed ("start-ups").
+SHORT_MAX = 3
 #: A head noun shared by types of this many families or more is too general to name a type.
 GENERAL_HEAD_FAMILIES = 3
 NO_TYPE = "no contract part was looked for by subject: the review read no equipment type for this paper"
@@ -101,6 +106,12 @@ _AFTER_HEAD = frozenset(
 #: The only words a parent word may stand behind and still name the type ("all valves").
 _BARE = frozenset(
     [
+        "of",
+        "none",
+        "some",
+        "either",
+        "neither",
+        "most",
         "the",
         "all",
         "each",
@@ -138,14 +149,14 @@ def _plural(phrase: str) -> str:
 
 
 def _forms(phrase: str) -> set[str]:
+    """A spelling and its plural; a spelling already in the plural and its singular, only when that singular's last word has at least
+    SINGULAR_MIN letters ("valves" -> "valve"; never "abcs" -> "abc" or "ups" -> "up": a short word or an abbreviation ending in s is
+    no plural; a singular that is itself a spelling is added by its own entry)."""
     p = _fold(phrase)
     if not p:
         return set()
     if p.endswith("s") and not p.endswith("ss"):
-        return {
-            p,
-            p[:-1],
-        }  # already a plural ("valves", a spelling the vocabulary lists in the plural): its singular too
+        return {p, p[:-1]} if len(p[:-1].split(" ")[-1]) >= SINGULAR_MIN else {p}
     return {p, _plural(p)}
 
 
@@ -183,6 +194,8 @@ def _table(
             add(key, {tid})
     vocab = subject_scope.vocabulary()
     for phrase, canon in vocab.phrases.items():
+        if any(phrase.startswith(c + " ") for c in canon):
+            continue  # the type's own name narrowed by a word after it names another thing (its driver, its parts)
         types = {
             L.type_id_of(c)
             for c in canon
@@ -235,41 +248,71 @@ def spellings(types: set[str]) -> list[str]:
 
 
 def head(subject: str | None) -> str:
-    """The head noun phrase of a requirement's subject, folded: the words next to the verb up to the first clause word, at most
-    HEAD_WORDS of them. "" for a subject longer than SUBJECT_MAX (a run-on or unreadable text)."""
+    """The head noun phrase of a requirement's subject, folded: the FIRST bracket, colon or dash segment that does not start with a
+    clause word ("Booster widgets (code 12)" -> "booster widgets"), up to the first clause word or an "of" after a noun ("seal
+    pots of the widgets" -> "seal pots"; "each of the widgets" stays) or an -ing word after a plural noun ("motors driving ..." ->
+    "motors"), at most HEAD_WORDS words. "" for a subject longer than
+    SUBJECT_MAX (a run-on or unreadable text)."""
     s = str(subject or "").strip()
     if not s or len(s) > SUBJECT_MAX:
         return ""
     segments = [_fold(x) for x in re.split(r"[;:()\[\]]|\s-\s", s)]
     segments = [x for x in segments if x and x.split(" ")[0] not in _AFTER_HEAD] or [""]
-    words = []
-    for w in segments[-1].split(" "):
-        if w in _AFTER_HEAD and words:
+    words: list[str] = []
+    for w in segments[0].split(" "):
+        if words and (
+            w in _AFTER_HEAD
+            or (w == "of" and not all(x in _BARE for x in words))
+            or _participle(words[-1], w)
+        ):
             break
         words.append(w)
     return " ".join(words[:HEAD_WORDS])
 
 
+def _participle(before: str, w: str) -> bool:
+    """A plural noun followed by an -ing word starts a clause about it ("motors DRIVING the widgets", "tanks HOLDING sour gas")."""
+    return (
+        len(w) >= 6
+        and w.endswith("ing")
+        and before.endswith("s")
+        and not before.endswith("ss")
+    )
+
+
 def names_type(subject: str | None, types: set[str]) -> bool:
-    """Does the HEAD of a requirement's subject name one of `types`: the longest spelling at a place names it DIRECTLY (all it can
-    mean is the type or a type it also applies as: "booster pumps"), or it is a PARENT word of it standing BARE as the head noun,
-    narrowed by no other word ("valves", "all valves"; never "block valves", a kind the taxonomy does not hold, nor "valve
-    numbering", whose head is another noun)."""
+    """Does the HEAD NOUN of a requirement's subject name one of `types`. The longest spelling at a place decides, and it must END the
+    head phrase (nothing after it: "widget nameplates" is about nameplates). It counts when:
+      - it names the paper's OWN type directly (`_exact`: the type, not only a type it also applies as), narrowed or not ("booster
+        widgets" on a widget paper), unless it is a short spelling (an abbreviation, SHORT_MAX letters at most: never "start-ups");
+      - or it is a PARENT word (a family's name, a shared head noun, a generic type the paper's type also applies as: "widgets" on a
+        booster widget paper) standing BARE, narrowed by no other word ("valves", "all valves", "each of the widgets"; never "block
+        valves")."""
     meant, pattern, direct = table()
     h, types = head(subject), set(types)
     if not h or pattern is None:
         return False
+    exact = _exact(frozenset(types))
     for m in pattern.finditer(h):
-        own = direct.get(m.group(0), frozenset())
-        if own and own <= types:
+        if h[m.end() :].strip():
+            continue  # not the head noun
+        sp = m.group(0)
+        bare = all(w in _BARE for w in h[: m.start()].split())
+        own = direct.get(sp, frozenset())
+        if own and own & exact and own <= types and (bare or len(sp) > SHORT_MAX):
             return True
-        # a parent word names the type only as the head noun itself: nothing narrows it before, nothing follows it
-        bare = (
-            all(w in _BARE for w in h[: m.start()].split()) and not h[m.end() :].strip()
-        )
-        if bare and meant.get(m.group(0), frozenset()) & types:
+        if bare and meant.get(sp, frozenset()) & types:
             return True
     return False
+
+
+@lru_cache(maxsize=256)
+def _exact(types: frozenset[str]) -> frozenset[str]:
+    """The paper's own type of a type set: not one that another of the set also applies as."""
+    from . import library as L
+
+    parents = set().union(*[L.type_set(t)[0] - {t} for t in types]) if types else set()
+    return frozenset(types - parents) or types
 
 
 def _key(sentence: str) -> str:
@@ -308,9 +351,14 @@ def _sieve(types: frozenset[str]) -> re.Pattern | None:
 
 
 def _stems(types: set[str]) -> list[str]:
-    """The page sieve: a page that holds none of these letters can hold no spelling of the type (a stem of each last word)."""
+    """The page sieve: a page that holds none of these letters can hold no spelling of the type (a stem of each spelling's longest
+    word)."""
     stems = sorted(
-        {w[: max(3, len(w) - 3)] for s in spellings(types) for w in [s.split(" ")[-1]]},
+        {
+            w[: max(3, len(w) - 3)]
+            for s in spellings(types)
+            for w in [max(s.split(" "), key=len)]
+        },
         key=len,
     )
     out: list[str] = []
@@ -320,39 +368,25 @@ def _stems(types: set[str]) -> list[str]:
     return out
 
 
-_CACHE: dict[tuple, frozenset[str]] = {}
+_CACHE: dict[tuple, int] = {}
 _CACHE_MOST = 4096
 
 
-def _state(conn, doc_id: str) -> tuple:
-    """What the part's text is now (its pages and their recognised text): a change reads it again."""
-    out = tuple(
-        conn.execute(
-            "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) FROM pages WHERE document_id = ?",
-            (doc_id,),
-        ).fetchone()
-    )
-    try:
-        return out + tuple(
-            conn.execute(
-                "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) FROM page_ocr WHERE document_id = ? AND error IS NULL",
-                (doc_id,),
-            ).fetchone()
-        )
-    except sqlite3.Error:  # an older database without recognised text
-        return out
-
-
-def _scan(conn, doc_id: str, types: frozenset[str], stems: list[str]) -> frozenset[str]:
-    """The requirement keys about the type on every page of the part, as the run reads it (`agent_review_standards.read_book`: the
-    page text, else its recognised text, so a scanned page is looked through too). Cached per part, type and the part's text."""
+def _scan(conn, doc_id: str, types: frozenset[str], stems: list[str]) -> int:
+    """How many different requirement sentences about the type the part holds, on every page as the run reads it
+    (`agent_review_standards.read_book`: the page text, else its recognised text, so a scanned page is looked through too). Cached
+    per part, type and a hash of the part's text: the cache holds the COUNT only, never a sentence."""
     from app import agent_review_standards
 
-    key = (doc_id, types, _state(conn, doc_id))
+    pages = agent_review_standards.read_book(conn, doc_id).pages
+    digest = hashlib.blake2b(digest_size=16)
+    for n in sorted(pages):
+        digest.update(f"{n}\x00{pages[n] or ''}\x00".encode("utf-8", "replace"))
+    key = (doc_id, types, digest.hexdigest())
     if key in _CACHE:
         return _CACHE[key]
     keys: set[str] = set()
-    for text in agent_review_standards.read_book(conn, doc_id).pages.values():
+    for text in pages.values():
         low = str(text or "").lower()
         if any(
             st in low for st in stems
@@ -360,7 +394,7 @@ def _scan(conn, doc_id: str, types: frozenset[str], stems: list[str]) -> frozens
             keys.update(about(text, set(types)))
     if len(_CACHE) >= _CACHE_MOST:
         _CACHE.clear()
-    _CACHE[key] = frozenset(keys)
+    _CACHE[key] = len(keys)
     return _CACHE[key]
 
 
@@ -401,6 +435,6 @@ def found(conn, ids, type_id: str | None) -> Subject:
     stems = _stems(types)
     if not stems:
         return Subject(note=NO_SPELLING)
-    count = {d: len(_scan(conn, d, frozenset(types), stems)) for d in ids}
+    count = {d: _scan(conn, d, frozenset(types), stems) for d in ids}
     hit = [d for d, n in count.items() if n >= MIN_REQUIREMENTS and technical(conn, d)]
     return Subject(parts=sorted(hit, key=lambda d: _rank(conn, d, count[d])))

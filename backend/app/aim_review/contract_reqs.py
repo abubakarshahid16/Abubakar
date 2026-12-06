@@ -99,6 +99,11 @@ STEP_FAILED = "the step that checks them failed: this paper was reviewed against
 #: Statuses of the run's record (the words of `references`).
 READ, READ_IN_PART, NOT_SENT, FAILED = "read", "read in part", "not sent", "failed"
 NOT_LOOKED = "not looked for"
+#: Said in the run's record when the type the run reads is not the one the plan read: the plan's list was made for the other type.
+TYPE_CHANGED = (
+    "the equipment type read now differs from the plan's; contract parts for it were not on the list you saw. "
+    "Review again to include them."
+)
 
 
 def on() -> bool:
@@ -154,11 +159,14 @@ def cut_reason(lane: bool, kept_n: int, of: int) -> str:
 
 
 def _chars(conn, doc_id: str) -> int:
-    row = conn.execute(
-        "SELECT COALESCE(SUM(LENGTH(text)), 0) FROM pages WHERE document_id = ?",
-        (str(doc_id),),
-    ).fetchone()
-    return int(row[0] or 0)
+    """A part's text as the run reads it (`_pick`, through `agent_review_standards.read_book`: the page text, else the recognised
+    text of a scanned page), so a scanned part is sized by what will be read, never kept and then cut to nothing."""
+    from app import agent_review_standards
+
+    return sum(
+        len(t or "")
+        for t in agent_review_standards.read_book(conn, str(doc_id)).pages.values()
+    )
 
 
 def kept(conn, order: list, lane: bool) -> tuple[list, int]:
@@ -546,6 +554,8 @@ def _with_items(
     if said:
         record.append({"part": "Contract parts by subject", "why": WHY_SUBJECT, "reason": said[0],
                        "status": FAILED if said[0] == BS.SCAN_FAILED else NOT_LOOKED})  # fmt: skip
+    if _type_changed(conn, state.paper_id, allowed_books, ident.get("equipment_type")):
+        record.append({"part": "Contract parts by subject", "why": WHY_SUBJECT, "reason": TYPE_CHANGED, "status": NOT_SENT})  # fmt: skip
     gate_ok, parts = gate_checker(), []
     for d, w in listed:
         code = gate_ok(d)
@@ -561,6 +571,20 @@ def _with_items(
     tried.update(d for d, _w in parts)
     made = _items(conn, state, mdl, ident, parts, text, lead)
     return _joined(conn, state, checklist, parts, made, record, text)
+
+
+def _type_changed(conn, paper_id: str, allowed_books, run_type: str | None) -> bool:
+    """Does the run read another equipment type than the plan did (the stored reading `library.candidates` lists by)? An unreadable
+    stored reading is no change (nothing is said that is not known)."""
+    from . import library as L
+
+    if not run_type:
+        return False
+    try:
+        plan_type = L.stored_reading(conn, paper_id, frozenset(allowed_books))[1]
+    except Exception:  # noqa: BLE001 - not known: nothing said
+        return False
+    return bool(plan_type) and plan_type != run_type
 
 
 def _items(conn, state, mdl, ident: dict, parts, text, lead: str):

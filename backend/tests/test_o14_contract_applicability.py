@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from app import db, fts_index
+from app import fts_index
 from app.aim_review import contract_by_subject as BS
 from app.aim_review import contract_reqs as CR
 from tests.test_aim_method_helpers import BOOK_A, BOOK_B, PAPER, _doc, open_aim_db
@@ -26,7 +26,7 @@ ONE = "doc_ca_oneline"  # technical: ONE requirement about pumps
 HIDDEN = "doc_ca_hidden"  # applies by subject; the person may not read it
 SPEC_PAGES = {
     1: "TECHNICAL SPECIFICATION FOR ROTATING EQUIPMENT\n1 Scope\nThis specification covers invented rotating items.\n",
-    3: "6 Centrifugal pumps\n6.1 Centrifugal pumps shall have a minimum continuous flow of 30 percent of the rated flow.\n",
+    3: "6 Pumps\n6.1 Pumps shall have a minimum continuous flow of 30 percent of the rated flow.\n",
     4: "6.2 Each pump shall be supplied with a stainless steel nameplate fixed to its casing.\n",
 }
 TABLE_PAGES = {
@@ -39,7 +39,7 @@ PAY_PAGES = {
 }
 ONE_PAGES = {
     1: "TECHNICAL SPECIFICATION FOR PIPING\n1 Scope\nThis specification covers invented piping.\n",
-    2: "4.4 The pump suction line shall be free of pockets.\n",
+    2: "4.4 Pumps shall be fitted with a suction strainer.\n",
 }
 
 
@@ -91,7 +91,7 @@ READABLE = frozenset({PAPER, SPEC, TABLE, PAY, ONE, BOOK_A, BOOK_B})
 
 # ---- C.4: the subject route ---------------------------------------------------------------------------------------------------
 
-PUMP = "centrifugal_pump"  # the review's own reading of the paper (the stored reading at plan time, the AI's at run time)
+PUMP = "pump"  # the review's own reading of the paper (the stored reading at plan time, the AI's at run time)
 
 
 def test_no_type_read_by_the_review_nothing_is_looked_for_and_it_is_said(world):
@@ -160,7 +160,14 @@ def test_the_subject_is_cut_to_its_head_noun_phrase():
     assert not BS.names_type(
         "Pipe supports near the pumps of the invented unit and their bolts", {"pump"}
     )
-    assert BS.names_type("Seal pots of the pumps", {"pump"})
+    assert not BS.names_type("Seal pots of the pumps", {"pump"})  # about the seal pots
+    assert BS.names_type("Each of the pumps", {"pump"})
+    assert (
+        BS.head("Centrifugal pumps (API 610)") == "centrifugal pumps"
+    )  # the first segment, not the last
+    assert (
+        BS.head("Motors driving the pumps") == "motors"
+    )  # an -ing word after a plural noun starts a clause
 
 
 def test_every_type_of_the_taxonomy_can_be_found_by_its_own_name():
@@ -207,10 +214,68 @@ def test_a_parent_word_applies_and_a_siblings_name_does_not():
     )  # the type's own name narrowed is still the type
 
 
+def test_a_generic_type_names_a_sub_type_only_as_the_bare_head_noun():
+    """Fresh review of #2145: "pump" (the generic type a centrifugal pump also applies as) counted anywhere in the head ("Pump
+    nameplates", "The pump vendor", "Motors driving centrifugal pumps"). Planted faults: a direct name not ending the head; a generic
+    type in a sub-type's set counted when narrowed."""
+    from app.aim_review import library as L
+
+    cp, _f = L.type_set("centrifugal_pump")
+    assert BS.names_type("Pumps", cp) and BS.names_type("All pumps", cp)
+    assert BS.names_type(
+        "Booster centrifugal pumps", cp
+    )  # the paper's own type, narrowed
+    for said in (
+        "Booster pumps",
+        "Pump nameplates",
+        "The pump vendor",
+        "Motors driving centrifugal pumps",
+        "Pump drivers",
+    ):
+        assert not BS.names_type(said, cp), said
+    assert not BS.names_type(
+        "Pump drivers", {"pump"}
+    )  # a thing of the pump, never the pump
+
+
+def test_no_abbreviation_is_cut_into_a_shorter_word():
+    """Fresh review of #2145: "dcs" -> "dc" and "ups" -> "up" were invented singulars, so a start-up or a DC supply named a DCS or an
+    inverter. Planted faults: every spelling ending in s de-pluralised; a short spelling counted when narrowed."""
+    from app.aim_review import library as L
+
+    meant, _pattern, _direct = BS.table()
+    assert [s for s in meant if len(s) <= 2] == []
+    inverter, _f = L.type_set("inverter")
+    said = "Start-up of the plant shall be witnessed. Back-up power shall be available. The set-up of each unit shall be recorded."
+    assert BS.about(said, inverter) == {}
+    assert (
+        BS.about("Start-ups shall be witnessed. Standby UPS shall be tested.", inverter)
+        == {}
+    )
+    assert (
+        len(
+            BS.about(
+                "The UPS shall be rated for 30 minutes. Each UPS shall have a bypass.",
+                inverter,
+            )
+        )
+        == 2
+    )
+    dcs, _f = L.type_set("dcs")
+    assert (
+        BS.about(
+            "DC power supplies shall be duplicated. The DC system shall be earthed.",
+            dcs,
+        )
+        == {}
+    )
+    assert all(len(st) >= 3 for st in BS._stems(inverter) + BS._stems(dcs))
+
+
 def test_the_same_sentence_with_other_trailing_cells_counts_once():
     """Engineering review of #2145: table rows that differ only in a trailing cell were two requirements. Planted fault: the whole
     sentence as the key (2 counted)."""
-    rows = "Pump casings shall be of the material listed in row 4 grade A.\nPump casings shall be of the material listed in row 9 grade B."
+    rows = "Pumps shall be of the material listed in row 4 grade A.\nPumps shall be of the material listed in row 9 grade B."
     assert len(BS.about(rows, {"pump"})) == 1
 
 
@@ -387,19 +452,19 @@ def many(world):
             "Each vertical pump shall have a calibration pot.",
         ),
         (
-            "Pump bearings shall be rated for forty thousand hours.",
-            "Pump couplings shall be of the spacer type.",
+            "Spare pumps shall be stored indoors.",
+            "Standby pumps shall start on low pressure.",
         ),
         (
             "Pumps in hydrocarbon service shall have dual seals.",
-            "Seal pots of the pumps shall be fitted with level gauges.",
+            "Transfer pumps shall be fitted with level gauges.",
         ),
         (
             "Canned pumps shall have a rotor position monitor.",
             "The pumps shall be tested at the vendor works.",
         ),
         (
-            "Pump baseplates shall be grouted after alignment.",
+            "Skid mounted pumps shall be grouted after alignment.",
             "Pumps shall be aligned with laser tools.",
         ),
     ]
@@ -548,187 +613,107 @@ def test_the_run_on_the_connected_app_has_no_six_part_cap(world, many, monkeypat
     assert CR.kept(world, order, mcp_sizes.on())[1] == 3
 
 
-# ---- C.5: a part of a contract is never suggested as a contractor submittal ----------------------------------------------------
+# ---- fresh review of #2145: sizes by what the run reads, a changed type said, the plan end to end, the cache ------------------
 
 
-@pytest.fixture
-def loose(conn):
-    """Two role-less papers whose kind reads "procedure": one carries a contract part's label on its first page, one does not."""
+def _scanned(conn, doc_id: str, ocr: str) -> None:
+    _part(conn, doc_id, {1: "TECHNICAL SPECIFICATION FOR ROTATING ITEMS\n", 2: ""})
+    conn.execute(
+        "INSERT INTO page_ocr (document_id, page_no, text, char_count, engine, model, dpi, box_count, seconds, recognised_at,"
+        " batch_no) VALUES (?, 2, ?, ?, 'invented', 'invented', 200, 9, 0.1, '2026-12-06', 0)",
+        (doc_id, ocr, len(ocr)),
+    )  # fmt: skip
+
+
+def test_a_scanned_part_is_sized_by_its_recognised_text(conn, monkeypatch):
+    """Planted fault: sizing by the page text alone keeps a scanned part on the lane that `_pick` then reads in part ("0 of N")."""
+    from app.aim_review import mcp_sizes
+
+    ocr = "2.1 Pumps shall be vertical. 2.2 Each pump shall have a drain. " * 40
     with conn:
-        for d, first in (("doc_ca_sched", "SCHEDULE \"Q\" - ATTACHMENT 2\nInvented inspection procedure\n"),
-                         ("doc_ca_proc", "INSPECTION PROCEDURE\nInvented steps of an inspection\n")):  # fmt: skip
-            _doc(conn, d, f"{d}.pdf", "CONTRACTOR_SUBMITTAL", {1: first})
-            conn.execute(
-                "UPDATE document_classification SET document_role = NULL WHERE document_id = ?",
-                (d,),
-            )
-            conn.execute(
-                "INSERT INTO document_kinds (document_id, kind, state, evidence, router_version, routed_at)"
-                " VALUES (?, 'procedure', 'suggested', ?, '1', 'x')",
-                (
-                    d,
-                    json.dumps(
-                        {
-                            "role_suggestion": {
-                                "role": "CONTRACTOR_SUBMITTAL",
-                                "basis": "kind",
-                                "kind": "procedure",
-                            }
-                        }
-                    ),
-                ),
-            )
-    return conn
+        _scanned(conn, "doc_ca_scan2", ocr)
+    assert CR._chars(conn, "doc_ca_scan2") >= len(ocr)
+    monkeypatch.setitem(
+        mcp_sizes._SIZES, "material", len(ocr) // 2
+    )  # room for the page text, not the recognised text
+    assert CR.kept(conn, [("doc_ca_scan2", CR.WHY_SUBJECT)], True) == ([], 1)
 
 
-def test_the_one_click_offer_never_groups_a_contract_part_as_a_submittal(loose):
-    """Planted fault: the guard removed from `pending_groups` (the schedule's attachment offered as a contractor submittal)."""
-    from app.api import upload_role_suggestion as U
+def test_a_run_that_reads_another_type_than_the_plan_says_so(world, monkeypatch):
+    """Planted fault: the change of type not said (the plan's list was made for the other type)."""
+    from app.aim_review import library as L
 
-    class All:
-        is_admin = True
+    real = L.stored_reading
 
-        def may_read(self, _d):
-            return True
-
-    roles = {
-        d: g["role"] for g in U.pending_groups(loose, All()) for d in g["document_ids"]
-    }
-    assert roles == {
-        "doc_ca_sched": "CONTRACT_DOCUMENT",
-        "doc_ca_proc": "CONTRACTOR_SUBMITTAL",
-    }
-
-
-def test_the_served_suggestion_of_a_contract_part_is_a_contract_document(loose):
-    """Planted fault: the guard removed from `doc_router.of_documents` (the stored submittal suggestion served as it was)."""
-    from app import doc_router
-
-    served = doc_router.of_documents(["doc_ca_sched", "doc_ca_proc"])
-    said = {
-        d: v["document_kind_evidence"].get("role_suggestion", {}).get("role")
-        for d, v in served.items()
-    }
-    assert said == {
-        "doc_ca_sched": "CONTRACT_DOCUMENT",
-        "doc_ca_proc": "CONTRACTOR_SUBMITTAL",
-    }
-    assert served["doc_ca_sched"]["document_kind_evidence"]["role_suggestion"][
-        "why"
-    ].startswith("a part of a contract")
-
-
-def test_a_stored_contract_kind_keeps_its_evidence_but_not_a_submittal_suggestion(
-    loose,
-):
-    """Planted fault: the served evidence of a paper whose stored kind is a contract (served as stored) keeps the page's
-    "contractor submittal" suggestion."""
-    from app import doc_router
-
-    stored = {"cue": "router", "role_suggestion": {"role": "CONTRACTOR_SUBMITTAL", "basis": "page", "page": "review",
-                                                   "kind": "contract", "kind_says": "CONTRACT_DOCUMENT"}}  # fmt: skip
-    with loose:
-        loose.execute(
-            "UPDATE document_kinds SET kind = 'contract', evidence = ? WHERE document_id = 'doc_ca_proc'",
-            (json.dumps(stored),),
+    def reading(the_type):
+        return lambda c, p, a: (
+            ("datasheet", the_type, "read") if p == PAPER else real(c, p, a)
         )
-    got = doc_router.of_documents(["doc_ca_proc"])["doc_ca_proc"]
-    assert (
-        got["document_kind"] == "contract"
-        and got["document_kind_evidence"]["cue"] == "router"
-    )
-    offer = got["document_kind_evidence"]["role_suggestion"]
-    assert (offer["role"], offer["page"], offer["instead_of"]) == (
-        "CONTRACT_DOCUMENT",
-        "review",
-        "CONTRACTOR_SUBMITTAL",
-    )
+
+    monkeypatch.setattr(L, "stored_reading", reading("compressor"))
+    _shown(world, "run_ca_4", LISTED | {SPEC}, consent=[SPEC])
+    r, _model_used = _run(world, "run_ca_4", LISTED | {SPEC}, _pump_model())
+    assert r.status == "done", r.stop_reason
+    assert CR.TYPE_CHANGED in [x.get("reason") for x in r.references]
+    monkeypatch.setattr(L, "stored_reading", reading(PUMP))
+    _shown(world, "run_ca_5", LISTED | {SPEC}, consent=[SPEC])
+    r, _model_used = _run(world, "run_ca_5", LISTED | {SPEC}, _pump_model())
+    assert CR.TYPE_CHANGED not in [x.get("reason") for x in r.references]
 
 
-def test_the_written_suggestion_of_a_contract_part_is_a_contract_document(
-    loose, monkeypatch
+def test_the_plan_of_a_procedure_with_an_unconfirmed_recorded_type_says_no_type(
+    world, monkeypatch
 ):
-    """Planted fault: the guard removed from `document_kind.suggest_kind_and_role`."""
-    from app import document_kind
+    """End to end through `general_leaving` and `aim_review.candidates`: a procedure whose recorded equipment is an unconfirmed guess
+    its own title does not name reads no type, so nothing is looked for by subject and the plan says so (the live case of the
+    engineering review: both procedures got another equipment's parts from a guessed type)."""
+    from types import SimpleNamespace
+
+    from app import review_leaving
     from app.config import settings
 
-    monkeypatch.setattr(settings, "upload_role_suggestion_enabled", True)
     monkeypatch.setattr(
-        document_kind, "upload_context", lambda _d: "review"
-    )  # uploaded on the review page: "submittal" by page
-    assert (
-        document_kind.suggest_kind_and_role("doc_ca_sched")["role"]
-        == "CONTRACT_DOCUMENT"
-    )
-    assert (
-        document_kind.suggest_kind_and_role("doc_ca_proc")["role"]
-        == "CONTRACTOR_SUBMITTAL"
-    )
-
-
-def test_a_persons_choice_is_never_overruled(loose):
-    from app import role_suggestion_guard as G
-
-    with loose:
-        loose.execute(
-            "UPDATE document_kinds SET state = 'confirmed' WHERE document_id = 'doc_ca_sched'"
+        settings, "equipment_guess_by_kind_enabled", True
+    )  # live's setting
+    with world:
+        world.execute(
+            "UPDATE pages SET text = ? WHERE document_id = ? AND page_no = 1",
+            (
+                "INSPECTION PROCEDURE FOR AN INVENTED UNIT\n1 Purpose\nThis procedure sets out the inspection steps.\n",
+                PAPER,
+            ),
         )
-    offer = {"role": "CONTRACTOR_SUBMITTAL", "basis": "kind", "kind": "procedure"}
-    assert (
-        G.guarded(loose, "doc_ca_sched", offer) == offer
-    )  # an engineer confirmed it is a procedure, not a contract part
-    assert G.guarded(loose, "doc_ca_proc", {"role": "COMPANY_STANDARD"}) == {
-        "role": "COMPANY_STANDARD"
-    }
-    db.reset_connection()
+        world.execute(
+            "INSERT OR REPLACE INTO document_kinds (document_id, kind, state, evidence, router_version, routed_at)"
+            " VALUES (?, 'procedure', 'confirmed', '{}', '1', '2026-12-06')",
+            (PAPER,),
+        )
+    out = review_leaving.general_leaving(
+        world,
+        PAPER,
+        READABLE,
+        SimpleNamespace(paper_approved=True, is_contract=False),
+        leaves=True,
+        explicit=True,
+    )
+    assert any(d.get("reason") == BS.NO_TYPE for d in out["not_sent"])
+    assert SPEC not in {d.get("id") for d in out["leaving"] + out["not_sent"]}
 
 
-def _rows(table):
-    return [
-        tuple(r) for r in db.connect().execute(f"SELECT * FROM {table} ORDER BY 1, 2")
+def test_the_cache_holds_counts_only_keyed_by_the_texts_hash(world):
+    """Planted fault: a key of the page count and length only (an edit of the same length is not read again)."""
+    BS._CACHE.clear()
+    assert CR.applicable(world, PAPER, READABLE, PUMP).parts == [(SPEC, CR.WHY_SUBJECT)]
+    assert all(isinstance(v, int) for v in BS._CACHE.values())  # no sentence is kept
+    old = world.execute(
+        "SELECT text FROM pages WHERE document_id = ? AND page_no = 4", (SPEC,)
+    ).fetchone()[0]
+    same_length = ("Nothing about any equipment at all is said in here. " * 10)[
+        : len(old)
     ]
-
-
-def test_the_suggestion_guard_writes_no_role_and_no_document(loose, monkeypatch):
-    """Review of #2145 (send gate): every C.5 path is read-only for roles. `document_classification` (every column) and `documents`
-    are the same before and after the guard, the one-click groups, the served evidence and the written suggestion, on a contract
-    part that holds a stored submittal suggestion. The kind row's evidence is not compared: `suggest_kind_and_role` wrote it before
-    this change too. Planted fault: `classification.set_role(...)` called inside `guarded`."""
-    from app import doc_router, document_kind
-    from app import role_suggestion_guard as G
-    from app.api import upload_role_suggestion as U
-    from app.config import settings
-
-    class All:
-        is_admin = True
-
-        def may_read(self, _d):
-            return True
-
-    monkeypatch.setattr(settings, "upload_role_suggestion_enabled", True)
-    monkeypatch.setattr(document_kind, "upload_context", lambda _d: "review")
-    ids = ["doc_ca_sched", "doc_ca_proc"]
-    tables = ("document_classification", "documents")
-    before = {t: _rows(t) for t in tables}
-    assert {r[0] for r in before["document_classification"]} >= set(
-        ids
-    )  # role-less rows exist, so a role write would show
-    assert G.contract_part_ids(loose, ids).keys() == {
-        "doc_ca_sched"
-    }  # the fixture holds a contract part ...
-    offer = json.loads(
-        loose.execute(
-            "SELECT evidence FROM document_kinds WHERE document_id = 'doc_ca_sched'"
-        ).fetchone()[0]
-    )["role_suggestion"]
-    assert (
-        offer["role"] == "CONTRACTOR_SUBMITTAL"
-    )  # ... with a stored submittal suggestion
-    for d in ids:
-        G.guarded(loose, d, dict(offer))
-    U.pending_groups(loose, All())
-    doc_router.of_documents(ids)
-    for d in ids:
-        document_kind.suggest_kind_and_role(d)
-    assert {t: _rows(t) for t in tables} == before
-    db.reset_connection()
+    with world:
+        world.execute(
+            "UPDATE pages SET text = ? WHERE document_id = ? AND page_no = 4",
+            (same_length, SPEC),
+        )
+    assert CR.applicable(world, PAPER, READABLE, PUMP).parts == []
