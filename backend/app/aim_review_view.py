@@ -31,7 +31,6 @@ from .aim_review import references as aim_review_references
 from .aim_review import unread
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
 from .aim_review.updates import always_by_field as by_field
-from .aim_review.updates import group_mark
 from .aim_review_learner import split as learner_split
 from .aim_review_signed_groups import groups as signed_groups
 
@@ -262,7 +261,7 @@ def _field_key(field) -> str:
 def editor_group(p: dict) -> int | None:
     """The editor's (S5) group mark of a line (`same_point_as`, the group's first line), or None: part of every merge key, so
     two lines the editor judged different points never share a comment (none of a run without marks changes)."""
-    return group_mark(p)  # 7b switched off: no group in any key, as main
+    return aim_review_merge.editor_mark(p)  # 7b off, unmarked run: as main
 
 
 def _keys(sent: list[dict]) -> dict[int, tuple]:
@@ -291,22 +290,23 @@ def group_comments(points: list[dict]) -> list[dict]:
     return comments_and_confirmations(points)[0]
 
 
-def comments_and_confirmations(points: list[dict], *, by_clause: bool = False):
-    """(the comments sent, the confirmations not sent) of a run; every SENT line is in exactly one of them, every line stays a
-    point on "All points" (18 Nov 2026, after live: shorter sheets, every find kept):
-      1. the sent lines of one check make one comment (`_item_comments`);
-      2. a comment whose lines ALL record the judge's "confirm" (nothing suspected, the value stated: `steps._ask`) is a
-         CONFIRMATION, not sent: counted apart, on its own sheet and in a closed part of the page. A run that recorded no mark
-         (an older run) moves nothing;
-      3. the comments left that make the SAME FINDING under different checklist items become one (`_same_finding`)."""
+def comments_and_confirmations(
+    points: list[dict], *, by_clause: bool = False, by_editor: bool = False
+):
+    """(the comments sent, the confirmations not sent); every SENT line in exactly one (`_item_comments` per check; a comment of only
+    "confirm" lines is a CONFIRMATION; then `_same_finding`). `by_editor` (a run with the marker `aim_review_merge.PER_ISSUE`): the
+    editor's same-point groups are honoured in every key and joined among the confirmations too (`aim_review_merge.by_editor`)."""
     by_n = {p["n"]: p for p in points}
     # per LINE, before the lines of one check are grouped: a line that only asks to confirm a stated value never rides inside a comment
     # that is sent for another line of its check (it is the same rule as a whole comment of such lines, applied to each line)
-    confirm = _item_comments([p for p in points if _confirm_only(p)])
-    sent = _item_comments([p for p in points if not _confirm_only(p)])
-    return aim_review_merge.after_finding(
-        _same_finding(sent, by_n), by_n, by_clause
-    ), confirm
+    with aim_review_merge.by_editor(by_editor):
+        confirm = aim_review_merge.editor_groups(
+            _item_comments([p for p in points if _confirm_only(p)]), by_n
+        )
+        sent = _item_comments([p for p in points if not _confirm_only(p)])
+        return aim_review_merge.after_finding(
+            _same_finding(sent, by_n), by_n, by_clause
+        ), confirm
 
 
 def _confirm_only(p: dict) -> bool:
