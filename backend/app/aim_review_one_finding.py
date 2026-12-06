@@ -111,9 +111,19 @@ def _exact(text) -> str:
     return _spaced(str(text or "").casefold())
 
 
-def _names(text: str, name: str) -> bool:
-    """Does `text` (`_exact`) name `name` as a WHOLE name: "field 10" does not name "field 1"."""
-    return re.search(rf"(?<!\w){re.escape(_exact(name))}(?!\w)", text) is not None
+def _named(text: str, names: list[str]) -> set[str]:
+    """Which of `names` (`_exact`) the text (`_exact`) names, each as a WHOLE name ("field 10" does not name "field 1"). A name counts
+    when at least one of its matches does not lie wholly inside a match of a LONGER listed name ("Minimum design pressure" does not
+    also name "Design pressure"); names that only overlap all count. Independent of order (the same card, the same count)."""
+    spans = {
+        n: [m.span() for m in re.finditer(rf"(?<!\w){re.escape(n)}(?!\w)", text)]
+        for n in dict.fromkeys(names)
+    }
+
+    def free(n: str, s: int, e: int) -> bool:
+        return not any(a <= s and e <= b for o, got in spans.items() if len(o) > len(n) for a, b in got)
+
+    return {n for n, got in spans.items() if any(free(n, s, e) for s, e in got)}
 
 
 def field_of(p: dict) -> str:
@@ -309,9 +319,10 @@ def edit_marks(comments: list[dict]) -> None:
         d = c.get("decision") or {}
         if d.get("state") != EDIT:
             continue
-        listed = list(dict.fromkeys(a["field"] for a in c.get("applies_to") or [] if a.get("field")))  # fmt: skip
-        said = _exact(d.get("text"))
-        gone = [f for f in listed if not _names(said, f)]
+        listed = list(dict.fromkeys(_exact(a.get("field")) for a in c.get("applies_to") or []))
+        listed = [f for f in listed if f]
+        found = _named(_exact(d.get("text")), listed)
+        gone = [f for f in listed if f not in found]
         if gone:
             d["warning"] = EDIT_GAP.format(n=len(gone), m=len(listed))
             d["sentence"] = f"{d.get('sentence') or ''} [{d['warning']}]".strip()
