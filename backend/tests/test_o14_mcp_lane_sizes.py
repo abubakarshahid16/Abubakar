@@ -768,10 +768,32 @@ def test_a_listed_place_cannot_add_a_code_mark_and_the_listing_is_capped(monkeyp
 def test_a_quote_cannot_carry_a_mark_the_readers_find_anywhere_in_the_note():
     from app.aim_review import fail_words, references
     from app.aim_review import places as PL
+    from app.aim_review import steps as S
 
-    assert {references.NOTE_CHECKED, fail_words.PAIRED_MARK} <= set(PL._SUBSTRING_MARKS)
+    held = {
+        references.NOTE_CHECKED,
+        fail_words.PAIRED_MARK,
+        S.NOT_ON_ANY_PAGE,
+        aim_review.TWO_READERS_AGREE,
+    }
+    assert held | {"no paper quote", "readers differ"} <= set(PL._SUBSTRING_MARKS)
     for mark in PL._SUBSTRING_MARKS:
         assert mark not in PL._short(f"invented {mark} words", most=200)
+
+
+def test_the_stop_pressed_during_the_checklist_ends_the_run_before_its_next_batch(
+    big_db,
+):
+    """`engine.run` hands its Stop to `faults.during_run`: pressed while the big book's checklist is being written (the MCP
+    lane: many batches), the next batch is never asked and nothing after it runs."""
+    model = E.FakeModel(kind="datasheet", subject_key="test_item")
+    pressed = lambda: any(a["step"] == "aim_checklist" for a in model.asked)  # noqa: E731 - pressed after the first batch
+    with host_model.host_run():
+        r = aim_review.run(big_db, run_id="run_mcp_stop", paper_id=PAPER, allowed_books=LISTED, store=MemoryStore(),
+                           max_usd=5.0, model=model, cancelled=pressed)  # fmt: skip
+    steps = [a["step"] for a in model.asked]
+    assert steps.count("aim_checklist") == 1 and "aim_attack" not in steps
+    assert r.status == "stopped" and "stop cancelled" in r.stop_reason
 
 
 def test_a_rule_line_longer_than_the_room_is_cut_around_the_quote():
