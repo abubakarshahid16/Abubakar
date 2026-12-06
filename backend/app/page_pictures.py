@@ -52,7 +52,14 @@ class Picture:
 
     def block(self) -> dict:
         """The picture as a Messages-API image block (what a tool result carries)."""
-        return {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": self.data()}}
+        return {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": self.data(),
+            },
+        }
 
     def page_image(self):
         from .reasoning_provider import PageImage
@@ -98,7 +105,9 @@ def is_word_file(filename: str | None) -> bool:
     return str(filename or "").lower().endswith((".docx", ".dotx", ".doc"))
 
 
-def draw(path, page_no: int, *, grid: int = 1, parts: list[int] | None = None) -> list[Picture]:
+def draw(
+    path, page_no: int, *, grid: int = 1, parts: list[int] | None = None
+) -> list[Picture]:
     """The pictures asked for of one page of a PDF file. `parts` as `asked` returned them ([0]: the whole page)."""
     import pymupdf
 
@@ -136,5 +145,13 @@ def draw(path, page_no: int, *, grid: int = 1, parts: list[int] | None = None) -
         png, why = part_reading.to_png(raw)  # no larger than a request may carry
         if png is None:
             raise NotDrawn(f"the picture could not be prepared: {why}")
-        out.append(Picture(png=png, page=page_no, part=k, parts=1 if k == 0 else grid * grid, place=place))
+        out.append(
+            Picture(
+                png=png,
+                page=page_no,
+                part=k,
+                parts=1 if k == 0 else grid * grid,
+                place=place,
+            )
+        )
     return out

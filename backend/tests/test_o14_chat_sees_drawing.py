@@ -83,7 +83,10 @@ def library(tmp_path, monkeypatch):
             conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) "
                          "VALUES (?,?,?,1,?,'ready','2026-12-07T00:00:00Z',1)",
                          (doc, name, doc.encode().hex().ljust(64, "0")[:64], str(pdf)))  # fmt: skip
-            conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,1,?,?,0)", (doc, text, len(text)))
+            conn.execute(
+                "INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,1,?,?,0)",
+                (doc, text, len(text)),
+            )
             conn.execute("INSERT INTO document_classification(document_id,document_role,document_number,suggested_by) "
                          "VALUES (?,?,?,'rules')", (doc, role, name.rsplit(".", 1)[0]))  # fmt: skip
     monkeypatch.setattr("app.search.search", lambda *a, **k: {"hits": []})
@@ -113,7 +116,13 @@ def _calls(*calls):
 
 
 def _finish(text):
-    return ("finish", {"answer": text, "points": [{"point": "tags", "sources": [1], "answered": True}]})
+    return (
+        "finish",
+        {
+            "answer": text,
+            "points": [{"point": "tags", "sources": [1], "answered": True}],
+        },
+    )
 
 
 class Host(claude_host.HostProvider):
@@ -131,12 +140,23 @@ class Host(claude_host.HostProvider):
         if refused is not None:
             raise claude_spend.DocumentNotApproved(*refused)
         calls = self.rounds.pop(0) if self.rounds else [_finish("Nothing more.")]
-        blocks = tuple({"type": "tool_use", "id": f"h{len(self.seen)}-{n}", "name": c, "input": i} for n, (c, i) in enumerate(calls))
-        return self._response("", packet, "tool_use", "claude (through MCP)", 0.1, blocks)
+        blocks = tuple(
+            {"type": "tool_use", "id": f"h{len(self.seen)}-{n}", "name": c, "input": i}
+            for n, (c, i) in enumerate(calls)
+        )
+        return self._response(
+            "", packet, "tool_use", "claude (through MCP)", 0.1, blocks
+        )
 
 
 def _investigation(provider, readable=ALL, selected=frozenset({"pid"})):
-    return chat_agentic.ChatInvestigation("k", "what does page 1 show?", readable=readable, selected=selected, provider=provider)
+    return chat_agentic.ChatInvestigation(
+        "k",
+        "what does page 1 show?",
+        readable=readable,
+        selected=selected,
+        provider=provider,
+    )
 
 
 # ------------------------------------------------------------------ D1: the real queue, end to end
@@ -150,20 +170,35 @@ def _app(root: Path, answers: list[dict], seen: list[dict], stop: threading.Even
                 time.sleep(0.02)
                 continue
             pics = host_queue.images_of(root, req)
-            seen.append({"material": req["material"], "instructions": req["instructions"], "images": pics})
+            seen.append(
+                {
+                    "material": req["material"],
+                    "instructions": req["instructions"],
+                    "images": pics,
+                }
+            )
             answer = answers.pop(0) if answers else _calls(_finish("Nothing more."))
-            host_queue.submit_answer(root, req["id"], json.dumps(answer), "invented-host-model")
+            host_queue.submit_answer(
+                root, req["id"], json.dumps(answer), "invented-host-model"
+            )
 
     threading.Thread(target=loop, daemon=True).start()
 
 
-def test_d1_a_page_picture_goes_to_the_app_through_the_queue_declared_counted_and_removed(library, drawn):
+def test_d1_a_page_picture_goes_to_the_app_through_the_queue_declared_counted_and_removed(
+    library, drawn
+):
     root = library / "mcp_host"
     host_queue.touch_alive(root)
     answer = (f"| Tag | Seen |\n|---|---|\n| {TAGS[0]} | [S1 \"{TAGS[0]}\"] |\n"
               f"The sheet's title is [S2 \"{TITLE}\"].")  # fmt: skip
     answers = [
-        _calls(("look_at_page", {"document_id": "pid", "page": 1, "grid": 2, "parts": [1, 2]})),
+        _calls(
+            (
+                "look_at_page",
+                {"document_id": "pid", "page": 1, "grid": 2, "parts": [1, 2]},
+            )
+        ),
         _calls(("read_page", {"document_id": "pid", "page": 1})),
         _calls(_finish(answer)),
         _calls(_finish(answer)),
@@ -179,17 +214,30 @@ def test_d1_a_page_picture_goes_to_the_app_through_the_queue_declared_counted_an
         chat_stream.unbind(token)
         stop.set()
     # the tool is offered on the app lane, with the picture rules
-    assert "look_at_page" in seen[0]["instructions"] and "PAGE PICTURES" in seen[0]["instructions"]
+    assert (
+        "look_at_page" in seen[0]["instructions"]
+        and "PAGE PICTURES" in seen[0]["instructions"]
+    )
     # the two parts went with the round right after they were asked for, as real PNG pictures, and never again
     assert [len(s["images"]) for s in seen] == [0, 2, 0, 0]
     assert all(p.startswith(b"\x89PNG") for p in seen[1]["images"])
-    assert "Picture 1: part 1 of 4 of page 1" in seen[1]["material"] and agentic_rag.EARLIER_PICTURE in seen[2]["material"]
-    assert drawn == [(str(library / "INV-PID-700.pdf"), 1, {"grid": 2, "parts": [1, 2]})]
+    assert (
+        "Picture 1: part 1 of 4 of page 1" in seen[1]["material"]
+        and agentic_rag.EARLIER_PICTURE in seen[2]["material"]
+    )
+    assert drawn == [
+        (str(library / "INV-PID-700.pdf"), 1, {"grid": 2, "parts": [1, 2]})
+    ]
     # nothing of the request or its pictures is left on disk
-    assert not list((root / "requests").glob("*")) and not list((root / "answers").glob("*"))
+    assert not list((root / "requests").glob("*")) and not list(
+        (root / "answers").glob("*")
+    )
     assert not (root / "images").exists() or not list((root / "images").iterdir())
     # the usage log counts the pictures and declares the drawing from the request that carries its picture on; never a name
-    usage = [json.loads(line) for line in (library / "logs" / "mcp-usage.jsonl").read_text().splitlines()]
+    usage = [
+        json.loads(line)
+        for line in (library / "logs" / "mcp-usage.jsonl").read_text().splitlines()
+    ]
     sent = [u for u in usage if u.get("code") == "sent"]
     assert [u["images"] for u in sent] == [0, 2, 0, 0]
     assert all("pid" in (u.get("documents") or {}) for u in sent[1:])
@@ -198,9 +246,20 @@ def test_d1_a_page_picture_goes_to_the_app_through_the_queue_declared_counted_an
     assert result["answer_type"] == "generated"
     row = next(line for line in result["answer"].splitlines() if TAGS[0] in line)
     assert f"[S1] ({page_pictures.VISUAL_WORDS})" in row and f"“{TAGS[0]}”" not in row
-    assert result["passages"][0]["section"].endswith(page_pictures.VISUAL_WORDS) and result["passages"][0]["ai_reading"]
-    assert result["verification"]["image_only"] == 1 and result["verification"]["verified"] == 1
-    assert any(n.startswith("1 point(s) of this answer come from the Claude app's own look at a page picture") for n in result["notices"])
+    assert (
+        result["passages"][0]["section"].endswith(page_pictures.VISUAL_WORDS)
+        and result["passages"][0]["ai_reading"]
+    )
+    assert (
+        result["verification"]["image_only"] == 1
+        and result["verification"]["verified"] == 1
+    )
+    assert any(
+        n.startswith(
+            "1 point(s) of this answer come from the Claude app's own look at a page picture"
+        )
+        for n in result["notices"]
+    )
     assert "looked at 2 page picture(s)" in result["notices"][0]
     # D6 progress words while it ran (numbers only, never a name)
     steps = []
@@ -209,24 +268,38 @@ def test_d1_a_page_picture_goes_to_the_app_through_the_queue_declared_counted_an
         if event == "step":
             steps.append(data["label"])
     assert steps[:2] == ["Asking the Claude app", "Looking at page 1 (picture)"]
-    assert "Reading page 1" in steps and steps[-1] == "Checking every quote against its page"
+    assert (
+        "Reading page 1" in steps
+        and steps[-1] == "Checking every quote against its page"
+    )
     assert not any("INV-PID" in s for s in steps)
 
 
-def test_d1_a_looked_at_document_is_declared_even_when_its_picture_keeps_no_source(library, drawn, monkeypatch):
+def test_d1_a_looked_at_document_is_declared_even_when_its_picture_keeps_no_source(
+    library, drawn, monkeypatch
+):
     """The picture rides in the next request whatever happens to its source: its document is declared on its own (`looked`)."""
-    monkeypatch.setattr(chat_agentic.ChatInvestigation, "store", lambda self, conn, passage: None)
-    host = Host([[("look_at_page", {"document_id": "pid", "page": 1})]], library / "mcp_host")
+    monkeypatch.setattr(
+        chat_agentic.ChatInvestigation, "store", lambda self, conn, passage: None
+    )
+    host = Host(
+        [[("look_at_page", {"document_id": "pid", "page": 1})]], library / "mcp_host"
+    )
     run = _investigation(host)
     run.run([])
     assert len(drawn) == 1 and run.sources == []
-    assert "pid" in (host.seen[1]["carried"] or frozenset()) and host.seen[1]["refused"] is None
+    assert (
+        "pid" in (host.seen[1]["carried"] or frozenset())
+        and host.seen[1]["refused"] is None
+    )
 
 
 # ------------------------------------------------------------------ D2, D3, D4
 
 
-def test_d2_a_document_outside_the_grants_or_the_pick_is_not_drawn_and_only_counted(library, drawn):
+def test_d2_a_document_outside_the_grants_or_the_pick_is_not_drawn_and_only_counted(
+    library, drawn
+):
     host = Host([[("look_at_page", {"document_id": "secret", "page": 1}), ("look_at_page", {"document_id": "blk", "page": 1})]],
                 library / "mcp_host")  # fmt: skip
     run = _investigation(host, readable=frozenset({"pid"}))
@@ -237,8 +310,12 @@ def test_d2_a_document_outside_the_grants_or_the_pick_is_not_drawn_and_only_coun
     assert all(not {"secret", "blk"} & (s["carried"] or frozenset()) for s in host.seen)
 
 
-def test_d3_a_document_the_send_gate_refuses_is_not_drawn_and_is_counted_never_named(library, drawn):
-    claude_approved.block_file_path().write_text(json.dumps({"blocked_names": ["INV-BLOCKED-300"]}), encoding="utf-8")
+def test_d3_a_document_the_send_gate_refuses_is_not_drawn_and_is_counted_never_named(
+    library, drawn
+):
+    claude_approved.block_file_path().write_text(
+        json.dumps({"blocked_names": ["INV-BLOCKED-300"]}), encoding="utf-8"
+    )
     host = Host([[("look_at_page", {"document_id": "blk", "page": 1})], [_finish("The page could not be seen.")],
                  [_finish("The page could not be seen.")]], library / "mcp_host")  # fmt: skip
     # the loop is built with the blocked file inside `readable` on purpose (`scope` leaves it out first): the gate itself must stop
@@ -252,9 +329,16 @@ def test_d3_a_document_the_send_gate_refuses_is_not_drawn_and_is_counted_never_n
     # through the chat answer: the scope leaves the blocked file out before anything (counted), and the picture of the other paper
     host2 = Host([[("look_at_page", {"document_id": "blk", "page": 1})], [_finish("Not seen.")], [_finish("Not seen.")]],
                  library / "mcp_host")  # fmt: skip
-    shown = chat_agentic.answer("what does page 1 show?", allowed_document_ids=ALL, selected=frozenset({"blk", "pid"}), provider=host2)
+    shown = chat_agentic.answer(
+        "what does page 1 show?",
+        allowed_document_ids=ALL,
+        selected=frozenset({"blk", "pid"}),
+        provider=host2,
+    )
     assert drawn == [] and "INV-BLOCKED-300" not in json.dumps(shown)
-    assert "2 document(s) were not read" in " ".join(shown["notices"])  # left out by the scope, then asked for by id
+    assert "2 document(s) were not read" in " ".join(
+        shown["notices"]
+    )  # left out by the scope, then asked for by id
 
 
 class ApiLane:
@@ -264,23 +348,37 @@ class ApiLane:
         self.rounds, self.seen = list(rounds), []
 
     def reason(self, packet, cancel=None):
-        self.seen.append({"tools": [t["name"] for t in packet.tools or ()], "system": packet.system})
+        self.seen.append(
+            {"tools": [t["name"] for t in packet.tools or ()], "system": packet.system}
+        )
         calls = self.rounds.pop(0) if self.rounds else [_finish("Nothing more.")]
-        blocks = tuple({"type": "tool_use", "id": f"a{len(self.seen)}-{n}", "name": c, "input": i} for n, (c, i) in enumerate(calls))
-        return type("R", (), {"text": "", "content_blocks": blocks, "finish_reason": "tool_use"})()
+        blocks = tuple(
+            {"type": "tool_use", "id": f"a{len(self.seen)}-{n}", "name": c, "input": i}
+            for n, (c, i) in enumerate(calls)
+        )
+        return type(
+            "R", (), {"text": "", "content_blocks": blocks, "finish_reason": "tool_use"}
+        )()
 
 
 def test_d4_off_the_app_lane_the_tool_is_not_offered_and_never_draws(library, drawn):
     api = ApiLane([[("look_at_page", {"document_id": "pid", "page": 1})]])
     run = _investigation(api)
     run.run([])
-    assert all("look_at_page" not in s["tools"] for s in api.seen) and all("PAGE PICTURES" not in s["system"] for s in api.seen)
+    assert all("look_at_page" not in s["tools"] for s in api.seen) and all(
+        "PAGE PICTURES" not in s["system"] for s in api.seen
+    )
     assert drawn == [] and run.result.pictures == 0
-    assert run.tool_look(None, {"document_id": "pid", "page": 1}) == "page pictures are not available on this lane"
+    assert (
+        run.tool_look(None, {"document_id": "pid", "page": 1})
+        == "page pictures are not available on this lane"
+    )
     # the technical query's loop never offers it (its evidence is kept verbatim on pages)
     from app import technical_query_agent
 
-    assert agentic_rag.LOOK_AT_PAGE not in {t["name"] for t in technical_query_agent.TOOLS}
+    assert agentic_rag.LOOK_AT_PAGE not in {
+        t["name"] for t in technical_query_agent.TOOLS
+    }
     assert technical_query_agent.Investigation.PICTURES is False
 
 
@@ -292,7 +390,11 @@ def test_d4_a_word_file_and_too_many_pictures_are_said_not_drawn(library, drawn)
     run.run([])
     said = json.dumps(host.seen[1]["messages"])
     assert "a Word file" in said and "Parts 5, 6 were not drawn now" in said
-    assert "at most 4 pictures a round" in said and len(drawn) == 1 and run.result.pictures == 4
+    assert (
+        "at most 4 pictures a round" in said
+        and len(drawn) == 1
+        and run.result.pictures == 4
+    )
 
 
 # ------------------------------------------------------------------ D5 (the label alone)
@@ -303,12 +405,25 @@ def test_d5_a_quote_of_a_picture_is_never_shown_as_the_documents_words():
                  "has_text_layer": False, "ai_reading": True},
                 {"document_id": "pid", "page_start": 1, "page_end": 1, "text": TITLE}]  # fmt: skip
     clean, verification, claims, removed, _dropped = chat_agentic._check(
-        f'The pump is tagged {TAGS[0]} [S1 "{TAGS[0]} pump"].\nThe title is [S2 "{TITLE}"].', passages, "q")
+        f'The pump is tagged {TAGS[0]} [S1 "{TAGS[0]} pump"].\nThe title is [S2 "{TITLE}"].',
+        passages,
+        "q",
+    )
     labelled, visual = chat_agentic._visual(clean, passages)
-    assert visual == 1 and f"[S1] ({page_pictures.VISUAL_WORDS})" in labelled and f"{TAGS[0]} pump" not in labelled
-    assert verification["image_only"] == 1 and [c["n"] for c in claims] == [2] and removed == 0
+    assert (
+        visual == 1
+        and f"[S1] ({page_pictures.VISUAL_WORDS})" in labelled
+        and f"{TAGS[0]} pump" not in labelled
+    )
+    assert (
+        verification["image_only"] == 1
+        and [c["n"] for c in claims] == [2]
+        and removed == 0
+    )
     # an invented quote of the page's TEXT is still removed, as before
-    _c, _v, _cl, removed, _d = chat_agentic._check('The title is [S2 "AN INVENTED OTHER TITLE"].', passages, "q")
+    _c, _v, _cl, removed, _d = chat_agentic._check(
+        'The title is [S2 "AN INVENTED OTHER TITLE"].', passages, "q"
+    )
     assert removed == 1
 
 
@@ -334,24 +449,42 @@ def chat_lane(monkeypatch):
     return seen
 
 
-def test_d7_the_pick_is_kept_with_the_answer_and_given_back_when_the_chat_is_reopened(library, chat_lane):
+def test_d7_the_pick_is_kept_with_the_answer_and_given_back_when_the_chat_is_reopened(
+    library, chat_lane
+):
     conversation = chat.create_conversation()["id"]
     asked = chat.ask(conversation, "what does page 1 of the drawing show?", allowed_document_ids=ALL, model="claude",
                      document_ids=frozenset({"pid", "secret"}))  # fmt: skip
-    assert asked["picked"] == [{"document_id": "pid", "name": "INV-PID-700.pdf"}]  # only a paper they may read
+    assert asked["picked"] == [
+        {"document_id": "pid", "name": "INV-PID-700.pdf"}
+    ]  # only a paper they may read
     reopened = chat.get_messages(conversation, allowed_document_ids=ALL)
-    assert reopened[-1]["role"] == "assistant" and reopened[-1]["picked"] == [{"document_id": "pid", "name": "INV-PID-700.pdf"}]
+    assert reopened[-1]["role"] == "assistant" and reopened[-1]["picked"] == [
+        {"document_id": "pid", "name": "INV-PID-700.pdf"}
+    ]
     # a grant revoked since: the turn is withheld whole, its pick too
     revoked = chat.get_messages(conversation, allowed_document_ids=frozenset({"blk"}))
     assert "picked" not in revoked[-1]
     # a turn asked with nothing picked stores none: the reader removed the pick, the follow-up is not narrowed again
-    chat.ask(conversation, "and what about the whole library?", allowed_document_ids=ALL, model="claude")
+    chat.ask(
+        conversation,
+        "and what about the whole library?",
+        allowed_document_ids=ALL,
+        model="claude",
+    )
     assert "picked" not in chat.get_messages(conversation, allowed_document_ids=ALL)[-1]
 
 
-def test_d7_a_conversation_about_one_paper_investigates_that_paper_only(library, chat_lane):
+def test_d7_a_conversation_about_one_paper_investigates_that_paper_only(
+    library, chat_lane
+):
     conversation = chat.create_conversation(document_id="pid")["id"]
-    chat.ask(conversation, "what do the contract documents say about the pump skid?", allowed_document_ids=ALL, model="claude")
+    chat.ask(
+        conversation,
+        "what do the contract documents say about the pump skid?",
+        allowed_document_ids=ALL,
+        model="claude",
+    )
     assert chat_lane["selected"] == [frozenset({"pid"})]
     # picked papers win over the conversation's paper, as before
     chat.ask(conversation, "what do the contract documents say about the pump skid?", allowed_document_ids=ALL, model="claude",
@@ -362,14 +495,22 @@ def test_d7_a_conversation_about_one_paper_investigates_that_paper_only(library,
 # ------------------------------------------------------------------ D8: the one-paper path
 
 
-def test_d8_the_one_paper_path_looks_at_one_part_of_a_grid_labelled_the_same_way(library):
+def test_d8_the_one_paper_path_looks_at_one_part_of_a_grid_labelled_the_same_way(
+    library,
+):
     run, image = chat_tools.run_look_at_page({"document_id": "pid", "page": 1, "grid": 3, "part": 5}, allowed_document_ids=ALL,
                                              pages_used=[])  # fmt: skip
     assert run.ok and image is not None and image.media_type == "image/png"
     source = run.sources_added[0]
-    assert source["read_from_image"] and not source["has_text_layer"] and page_pictures.VISUAL_WORDS in source["text"]
+    assert (
+        source["read_from_image"]
+        and not source["has_text_layer"]
+        and page_pictures.VISUAL_WORDS in source["text"]
+    )
     assert "part 5 of 9 of page 1" in source["section"]
-    labelled, n = chat_claude_first._relabel_image_only_citations("The pump [S1].", [source])
+    labelled, n = chat_claude_first._relabel_image_only_citations(
+        "The pump [S1].", [source]
+    )
     assert n == 1 and page_pictures.VISUAL_WORDS in labelled
     bad, none = chat_tools.run_look_at_page({"document_id": "pid", "page": 1, "grid": 3, "part": 10}, allowed_document_ids=ALL,
                                             pages_used=[])  # fmt: skip
@@ -377,26 +518,53 @@ def test_d8_the_one_paper_path_looks_at_one_part_of_a_grid_labelled_the_same_way
     outside, nothing = chat_tools.run_look_at_page({"document_id": "secret", "page": 1, "grid": 2, "part": 1},
                                                    allowed_document_ids=ALL, pages_used=[])  # fmt: skip
     assert not outside.ok and nothing is None
-    assert chat_claude_first._doing("look_at_page", {"page": 28, "grid": 3, "part": 5}) == "Looking at page 28 (picture, part 5)"
+    assert (
+        chat_claude_first._doing("look_at_page", {"page": 28, "grid": 3, "part": 5})
+        == "Looking at page 28 (picture, part 5)"
+    )
 
 
 def test_d8_the_grid_overlaps_and_draws_each_part_readable(library):
     import pymupdf
 
     parts = page_pictures.boxes(pymupdf.Rect(0, 0, 1200, 900), 3)
-    assert len(parts) == 9 and parts[0][2] > 400 and parts[1][0] < 400  # neighbours overlap
+    assert (
+        len(parts) == 9 and parts[0][2] > 400 and parts[1][0] < 400
+    )  # neighbours overlap
     assert page_pictures.asked(3, None) == (3, [1, 2, 3, 4], [5, 6, 7, 8, 9])
     assert page_pictures.asked(1, [5]) == (1, [0], [])
     with pytest.raises(page_pictures.NotDrawn):
         page_pictures.asked(4, None)
     pictures = page_pictures.draw(library / "INV-PID-700.pdf", 1, grid=3, parts=[1, 9])
-    assert [p.part for p in pictures] == [1, 9] and all(p.png.startswith(b"\x89PNG") for p in pictures)
+    assert [p.part for p in pictures] == [1, 9] and all(
+        p.png.startswith(b"\x89PNG") for p in pictures
+    )
     with pytest.raises(page_pictures.NotDrawn, match="no page 2"):
         page_pictures.draw(library / "INV-PID-700.pdf", 2)
 
 
 def test_d1_a_picture_is_never_counted_as_characters_of_the_reading_limit():
-    big = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "A" * 3_000_000}}
-    messages = [{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "x", "content": [{"type": "text", "text": "t"}, big]}]}]
+    big = {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": "image/png",
+            "data": "A" * 3_000_000,
+        },
+    }
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": "x",
+                    "content": [{"type": "text", "text": "t"}, big],
+                }
+            ],
+        }
+    ]
     assert agentic_rag.text_size(messages) < 300
-    assert claude_app_lane.chat_consented() == frozenset()  # nothing consented outside a request to the app
+    assert (
+        claude_app_lane.chat_consented() == frozenset()
+    )  # nothing consented outside a request to the app
