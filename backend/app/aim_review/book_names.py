@@ -290,27 +290,58 @@ def with_cited_knowledge(
 
 
 #: What a cited reference is (`reference_kind`).
-STANDARD, PROJECT_DOCUMENT, CUT_OFF = "standard", "project_document", "cut_off"
+STANDARD, PROJECT_DOCUMENT, CUT_OFF, DESCRIBED = "standard", "project_document", "cut_off", "described"
 #: Words for each kind that is not a rule book (plain, for the page and the files).
-KIND_WORDS = {PROJECT_DOCUMENT: "project document number", CUT_OFF: "cut-off reference"}
+KIND_WORDS = {
+    PROJECT_DOCUMENT: "project document number",
+    CUT_OFF: "cut-off reference",
+    DESCRIBED: "document named by description",
+}
 #: A reference with no space whose parts are joined by dashes, at least three parts ("99-AB-4567", "ABC-DAS-E-9912"): the shape of
 #: the project's own document numbers, never of a standard's name (a standard is written with a space, or with two parts; a
 #: body's own dashed form is read by `standard_ids`).
 _PROJECT_SHAPE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}")
 #: A reference that stops on a dash or slash: it was cut off, so no standard (or document) can be named from it.
 _DANGLING = re.compile(r"[-/,;:(&]\s*$")
+#: A stray mark at the end of a reference ("HI 1.6,", "SABP-A-001/", "IOGP S-562-", "(", "&"): dropped before the reference is read.
+_TRAILING_MARKS = re.compile(r"[\s\-/\\,;:&.()\[\]{}]+$")
+#: Words that make a reference a DESCRIPTION of a document ("approved QA/QC Plan", "vendor standard", "manufacturer's procedure"):
+#: the paper names a document by what it is, with no standard's number. A short list of plain words of that kind, read only when
+#: `standard_ids` reads no standard in the reference; a reference with none of them stays a standard.
+_DESCRIPTION_WORDS = frozenset({
+    "approved", "vendor", "vendors", "manufacturer", "manufacturers", "supplier", "suppliers", "contractor", "contractors",
+    "plan", "plans", "procedure", "procedures", "manual", "manuals", "applicable", "relevant", "latest",
+})  # fmt: skip
+
+
+def _reads_a_standard(text: str) -> bool:
+    """`standard_ids` reads an identifier in a reference NAME: found as a citation, or read by a family's own shape, or by the general
+    shape from the start with nothing but digits left after it ("HI 1.6"; but "AB1234-XYZ-A" is a project number: letters follow)."""
+    from app import standard_ids as S
+
+    if S.find_citations(text):
+        return True
+    found = S.parse_all(text)
+    if not found:
+        return False
+    if found[0].family in S.SPECIFIC_FAMILIES:
+        return True
+    clean = S._clean(text)
+    m = S._GENERIC.match(clean)
+    return m is not None and not re.search(r"[A-Z]", clean[m.end() :])
 
 
 def reference_kind(name) -> str:
-    """STANDARD, PROJECT_DOCUMENT or CUT_OFF for a cited reference, by its SHAPE only (no list of numbers). When in doubt: STANDARD (a
-    real book dropped from "not held" would hide a missing rule book). CUT_OFF: it ends on a dash or slash AND `standard_ids` reads
-    no standard in it (a standard's name followed by a stray mark stays a standard). PROJECT_DOCUMENT: no space, three or more
-    dash-joined parts, the FIRST part holds a digit, and `standard_ids` reads no standard in it (a company series written with its
-    number first stays a standard)."""
-    from app import standard_ids
-
+    """STANDARD, PROJECT_DOCUMENT, CUT_OFF or DESCRIBED for a cited reference, by its SHAPE only (no list of numbers). When in doubt:
+    STANDARD (a real book dropped from "not held" would hide a missing rule book), and always STANDARD when `standard_ids` reads an
+    identifier in it, after a stray mark at its end is dropped. CUT_OFF: it ends on a dash or slash AND no standard is read in it.
+    PROJECT_DOCUMENT: no space, three or more dash-joined parts, the FIRST part holds a digit, and no standard is read in it.
+    DESCRIBED: no standard is read and a word of `_DESCRIPTION_WORDS` stands in it ("approved QA/QC Plan")."""
     text = " ".join(str(name or "").split())
-    if not text or standard_ids.find_citations(text):
+    if not text:
+        return STANDARD
+    plain = _TRAILING_MARKS.sub("", text) or text
+    if _reads_a_standard(plain) or _reads_a_standard(text):
         return STANDARD
     if _DANGLING.search(text):
         return CUT_OFF
@@ -318,6 +349,8 @@ def reference_kind(name) -> str:
         ch.isdigit() for ch in text.split("-")[0]
     ):
         return PROJECT_DOCUMENT
+    if _DESCRIPTION_WORDS & set(re.findall(r"[a-z]+", text.lower())):
+        return DESCRIBED
     return STANDARD
 
 

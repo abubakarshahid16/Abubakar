@@ -193,3 +193,14 @@ def test_a_recommendation_keeps_the_supported_advice_and_reports_the_rest():
 
 def test_the_recommendation_response_model_carries_removed():
     assert "removed" in AnalysisRecommendation.model_fields
+
+
+def test_w37b_one_digit_company_numbers_and_new_bodies_are_read():
+    from app import standard_ids as S
+
+    assert S.same_standard("1-SAMSS-001", "01-SAMSS-001") and S.same_standard("00-SAIP-74", "0-SAIP-74")
+    assert not S.same_standard("1-SAMSS-001", "1-SAMSS-002")
+    assert [c[0] for c in S.find_citations("see 3-SAMSS-011 and 00-SAIP-74, SABP-A-001, IOGP S-562, GB-T-12459, DEP 31.38.01.11")] == [
+        "3-SAMSS-011", "00-SAIP-74", "SABP-A-001", "IOGP S-562", "GB-T-12459", "DEP 31.38.01.11"]  # fmt: skip
+    assert S.parse("HI 1.6") is not None  # the general shape reads a reference name; a loose "HI 20 ALARM" is never a body in text
+    assert S.find_citations("HI 20 ALARM LEVEL") == []

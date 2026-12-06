@@ -73,7 +73,7 @@ def _query(
     owner: str = "eng1",
     status: str = "awaiting_review",
     department: str | None = None,
-    sender: str = "sender@contractor.invalid",
+    sender: str = "Invented Sender <sender@contractor.invalid>",
     contractor: str | None = None,
 ) -> None:
     _user(owner)
@@ -161,7 +161,7 @@ def test_a_linked_query_paper_takes_date_status_and_originator_from_the_query_re
     assert (row["date"], row["status"], row["originator"]) == (
         "2026-11-20",
         "Query: Awaiting review",
-        "sender@contractor.invalid",
+        "Invented Sender",
     )
     assert row["where"]["date"] == "technical query record (date received)"
     assert row["where"]["status"] == "technical query record (its status)"
@@ -268,7 +268,7 @@ def test_the_query_contractor_name_is_the_originator_and_the_sender_is_in_the_ho
     assert row["originator"] == "Invented Contractor Ltd"
     assert (
         row["where"]["originator"]
-        == "technical query record (contractor; sender: sender@contractor.invalid)"
+        == "technical query record (contractor; sender: Invented Sender)"
     )
 
 
