@@ -318,20 +318,28 @@ def test_apply_on_the_live_database_goes_on_to_the_backup_when_the_server_is_sto
     assert called and "owner C.3" in called[0]
 
 
-@pytest.mark.parametrize("listener, process, error, said", [
-    ("4711\n", "", None, "something is listening on port 8000"),
-    ("", "4712\n", None, "a run.py process is running"),
-    ("", "", None, None),
-    (None, None, OSError("no such tool"), "it could not be checked whether the server is running (lsof did not run)"),
+@pytest.mark.parametrize("listener, process, error, codes, said", [
+    ("4711\n", "", None, None, "something is listening on port 8000"),
+    ("", "4712\n", None, None, "a run.py process is running"),
+    ("", "", None, None, None),
+    (None, None, OSError("no such tool"), None, "it could not be checked whether the server is running (lsof did not run)"),
+    # an exit code other than 0 (found) or 1 (nothing found) is a check that failed: counted as up (the #2156 review)
+    ("", "", None, {"lsof": 2}, "it could not be checked whether the server is running (lsof did not run)"),
+    ("", "", None, {"pgrep": 3}, "it could not be checked whether the server is running (pgrep did not run)"),
 ])
 def test_the_server_check_reads_the_listener_and_the_process_and_counts_a_failed_check_as_up(monkeypatch, listener, process,
-                                                                                             error, said):
+                                                                                             error, codes, said):
     script = _script()
+    asked = []
 
     def fake_run(command, **_kw):
+        asked.append(command)
         if error:
             raise error
-        return SimpleNamespace(stdout=listener if command[0] == "lsof" else process)
+        out = listener if command[0] == "lsof" else process
+        return SimpleNamespace(stdout=out, returncode=(codes or {}).get(command[0], 0 if out else 1))
 
     monkeypatch.setattr(script.subprocess, "run", fake_run)
     assert script.server_running() == said
+    # the listener on ANY address: a server bound to 0.0.0.0 is found too (no host in the pattern; the #2156 review)
+    assert "-iTCP:8000" in asked[0] and not any("@" in part for part in asked[0])

@@ -13,6 +13,10 @@ const NAV_COMMANDS: Array<{ id: ViewId; label: string }> = [
 ];
 
 type SearchLink = { key: string; label: string; view: ViewId; recordId?: string };
+/** Documents found in their main text, then documents found only on a contents page, an index or a short piece: both always
+ *  have room (the list's length is their sum; other records fill only what they leave). */
+const BODY_SHOWN = 6;
+const LABELLED_SHOWN = 3;
 
 export function CommandPalette({ onNavigate, auth, connection }: {
   onNavigate: (view: ViewId, recordId?: string) => void;
@@ -41,17 +45,37 @@ export function CommandPalette({ onNavigate, auth, connection }: {
         if (cancelled) return;
         const links = new Map<string, SearchLink>();
         if (plain.ok) {
+          const body = new Map<string, { name: string; also: string[] }>();
           for (const hit of plain.data.hits) {
-            if (hit.document_id) links.set(`document:${hit.document_id}`, {
-              key: `document:${hit.document_id}`, label: hit.filename, view: "documents", recordId: hit.document_id,
+            if (hit.document_id && !body.has(hit.document_id) && body.size < BODY_SHOWN) {
+              body.set(hit.document_id, { name: hit.filename, also: [] });
+            }
+          }
+          // owner C.3, live finding W31: the passages that are not the main text (a contents page, an index, a short piece) are
+          // always shown, never pushed out by the body results. A document already listed from its main text gets the label on
+          // its own line ("also: contents page"), which says where else the words stand; any other document gets its own line.
+          const labelled = new Map<string, { name: string; labels: string[] }>();
+          for (const extra of plain.data.labelled_passages ?? []) {
+            if (!extra.label) continue;
+            const listed = body.get(extra.document_id);
+            const own = labelled.get(extra.document_id);
+            if (listed) {
+              if (!listed.also.includes(extra.label)) listed.also.push(extra.label);
+            } else if (own) {
+              if (!own.labels.includes(extra.label)) own.labels.push(extra.label);
+            } else if (labelled.size < LABELLED_SHOWN) {
+              labelled.set(extra.document_id, { name: extra.filename ?? "document", labels: [extra.label] });
+            }
+          }
+          for (const [id, { name, also }] of body) {
+            links.set(`document:${id}`, {
+              key: `document:${id}`, label: also.length ? `${name} (also: ${also.join(", ")})` : name,
+              view: "documents", recordId: id,
             });
           }
-          // after the passages: a document whose words stand only on a contents page, a header or a short piece, saying which
-          for (const extra of plain.data.labelled_passages ?? []) {
-            const key = `document:${extra.document_id}`;
-            if (!links.has(key)) links.set(key, {
-              key, label: `${extra.filename ?? "document"}${extra.label ? ` (${extra.label})` : ""}`, view: "documents",
-              recordId: extra.document_id,
+          for (const [id, { name, labels }] of labelled) {
+            links.set(`document:${id}`, {
+              key: `document:${id}`, label: `${name} (${labels.join(", ")})`, view: "documents", recordId: id,
             });
           }
         }
@@ -66,7 +90,7 @@ export function CommandPalette({ onNavigate, auth, connection }: {
             });
           }
         }
-        const found = [...links.values()].slice(0, 8);
+        const found = [...links.values()].slice(0, BODY_SHOWN + LABELLED_SHOWN);
         setResults(found);
         setMessage(found.length ? null : plain.ok || structured.ok
           ? `No results for “${query.trim()}”.` : "Search could not be completed. Try again.");
