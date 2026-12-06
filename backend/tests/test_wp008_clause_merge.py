@@ -184,18 +184,32 @@ def _rows(c, run, copy=None):
     return r.content, {ws.title: [list(row) for row in ws.iter_rows(values_only=True)] for ws in load_workbook(io.BytesIO(r.content))}  # fmt: skip
 
 
-def test_a_marked_run_merges_and_page_database_and_file_agree(stored):
+def _without_one_finding(mp) -> None:
+    """The card rules without `aim_review_one_finding`'s (6 Dec 2026), which join one field and value on any unsigned run."""
+    old = tuple(
+        r for r in K.CARD_RULES if r not in (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD)
+    )
+    mp.setattr(K, "CARD_RULES", old)
+
+
+def test_a_marked_run_merges_and_page_database_and_file_agree(stored, monkeypatch):
     page = _page(stored, MARKED)
     assert [cm["lines"] for cm in page["comments"]] == [[1, 2], [3]]
     assert (
         page["completeness"]["ok"] is True
     )  # page = database = rows: every line in exactly one comment
+    # a run without the marker: the same-issue pass does not run; the card rule of one finding (one field, one value) joins the pair
     old = _page(stored, OLD)
+    assert [cm["lines"] for cm in old["comments"]] == [[1, 2], [3]]
+    assert old["completeness"]["ok"] is True
+    with monkeypatch.context() as before:
+        _without_one_finding(before)
+        old = _page(stored, OLD)
     assert [cm["lines"] for cm in old["comments"]] == [
         [1],
         [2],
         [3],
-    ]  # a run without the marker: exactly as before
+    ]  # without that card rule: exactly as before
 
 
 def _sign(c, run):
@@ -243,8 +257,12 @@ def test_without_a_sign_off_a_marked_run_is_grouped_exactly_as_the_view(stored):
         run = aim_review_store.run(conn, MARKED)
         rows = aim_review_store.lines(conn, MARKED)
         points = [V.line_view(r, i, False) for i, r in enumerate(rows, 1)]
+        # the card rules of `aim_review_one_finding` aside (they word one field and value their own way, on any unsigned run)
+        rules = tuple(
+            r for r in K.CARD_RULES if r not in (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD)
+        )
         assert aim_review_signed_groups.groups(
-            conn, run, points
+            conn, run, points, rules
         ) == V.comments_and_confirmations(points, by_clause=True)
 
 

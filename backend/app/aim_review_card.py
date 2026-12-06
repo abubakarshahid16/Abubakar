@@ -98,12 +98,20 @@ RULE_PAGES_WITHOUT_POINTS = "pages_without_points"
 #: "N were used" also says how many of them gave at least one point (`aim_review_book_why.listed_and_used`; builder's live walk of
 #: 6 Dec 2026: "20 of 20 used" while 4 gave a point). A review signed before it keeps its file byte for byte.
 RULE_BOOKS_GAVE_POINTS = "books_gave_points"
+#: One comment per finding with every basis kept, and one card for the values the vendor left blank (`aim_review_one_finding`; the
+#: builder's comment-by-comment read of a live datasheet review, 6 Dec 2026). A review signed before them keeps its file byte for byte.
+RULE_ONE_FINDING = "one_finding_all_bases"
+RULE_BLANK_CARD = "vendor_blank_one_card"
+#: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
+OWN_WORDS = "card_words"
 CARD_RULES = (
     RULE_VALUE_NOT_SHOWN,
     RULE_CLASSES_V2,
     RULE_HIDDEN_CONFIRM,
     RULE_PAGES_WITHOUT_POINTS,
     RULE_BOOKS_GAVE_POINTS,
+    RULE_ONE_FINDING,
+    RULE_BLANK_CARD,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
@@ -571,7 +579,10 @@ def card(
             basis = BASIS_ADVICE if first.get("source") in ADVICE_SOURCES else BASIS_AI
     elif unshown:
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
-    ask = _ask_of(first) if lead is None else joined_ask(first, members)
+    own = comment.get(OWN_WORDS) or {}
+    ask = own.get("we_ask") or (
+        _ask_of(first) if lead is None else joined_ask(first, members)
+    )
     if severity == RECOMMEND:
         ask = as_advice(ask)
     ask = f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask
@@ -590,7 +601,7 @@ def card(
         "severity": severity,
         # how the finding is known, beside its class (None: a review signed before the six classes)
         "basis": basis,
-        "title": title(first),
+        "title": own.get("title") or title(first),
         "paper_says": paper_says(members) if members else comment.get("quote") or "",
         "rule_says": _rules_said(first, members, lead),
         "we_ask": ask,
