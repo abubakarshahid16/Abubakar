@@ -6,7 +6,8 @@
  * between) lands in the same place.
  */
 import { INBOX_RECORD, pathForView } from "../../../routing";
-import { WORKSPACE_TABS, type WorkspaceLocation, type WorkspacePanel, type WorkspaceQuery, type WorkspaceTab } from "./contract";
+import type { WorkspaceLocation, WorkspacePanel, WorkspaceQuery } from "./contract";
+import { WORKSPACE_TABS, type WorkspaceTab } from "./tabNames";
 
 /** The third path segment that always opens the workspace. */
 export const WORKSPACE_PANEL = "workspace";

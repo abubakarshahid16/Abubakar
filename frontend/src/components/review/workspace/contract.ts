@@ -26,28 +26,14 @@ export type { CrsRow, CrsDecisions, DecisionState, StandardsState };
 
 /* ------------------------------------------------------------------ A: URL */
 
-/** The tabs inside the workspace. "sheet" is the comment sheet (default). */
 /** Same words CrsSheetView uses when leaving with unsaved decisions. */
 export const LEAVE_WARNING = "Some decisions on this sheet are not saved yet. Leave without saving them?";
 
-export const WORKSPACE_TABS = ["sheet", "how", "findings", "standards", "steps", "numbers", "crs", "agent", "rules"] as const;
-export type WorkspaceTab = (typeof WORKSPACE_TABS)[number];
-
-/** Plain-English tab names, in display order. */
-export const WORKSPACE_TAB_LABELS: Record<WorkspaceTab, string> = {
-  sheet: "Comment sheet",
-  how: "How this was reviewed",
-  findings: "Findings",
-  standards: "Standards",
-  steps: "Steps",
-  numbers: "Numbers",
-  // The comment sheet as issued: the contractor's replies, transmittal
-  // numbers, which comments are open or closed (the old "crs" page).
-  crs: "CRS preview and replies",
-  // The two tabs of the AI reviewer (#1690); drawn only while its switch is on.
-  agent: "AI review",
-  rules: "Rules used",
-};
+// The tabs and their plain names live in a leaf of their own (`tabNames`), so the first screen's address code reads them
+// without this file's re-exports (which hold the whole review page).
+import type { WorkspaceTab } from "./tabNames";
+export { WORKSPACE_TABS, WORKSPACE_TAB_LABELS } from "./tabNames";
+export type { WorkspaceTab } from "./tabNames";
 
 /** The right-hand panel. Only the evidence drawer for now. */
 export type WorkspacePanel = "evidence";
