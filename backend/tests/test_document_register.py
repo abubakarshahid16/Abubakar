@@ -167,8 +167,12 @@ def test_types_come_from_the_local_groups_file_plus_the_fixed_ones_and_unknown_i
     assert R.button_of("g03", None) == "study" and R.button_of("g05", None) == "other"
     assert R.button_of("g01", None) == "drawing" and R.button_of("g02", None) == "datasheet"
     assert R.button_of(None, "CONTRACTOR_SUBMITTAL") == "submittal" and R.button_of(None, None) == "other"
-    # the role an administrator set decides Contract and Standard
-    assert R.button_of("g01", "CONTRACT_DOCUMENT") == "contract" and R.button_of(None, "COMPANY_STANDARD") == "standard"
+    # the role an administrator set decides Standard, and Contract unless the type says drawing, P&ID or letter (owner C.10 / C.6,
+    # 6 Dec 2026: a drawing in a contract package is still a drawing; one answer for every count by kind)
+    assert R.button_of("g02", "CONTRACT_DOCUMENT") == "contract" and R.button_of(None, "COMPANY_STANDARD") == "standard"
+    assert R.button_of(None, "CONTRACT_DOCUMENT") == "contract" and R.button_of("g01", "COMPANY_STANDARD") == "standard"
+    assert R.button_of("g01", "CONTRACT_DOCUMENT") == "drawing" and R.button_of("pid", "CONTRACT_DOCUMENT") == "pid"
+    assert R.button_of("letter", "CONTRACT_DOCUMENT") == "correspondence"
     assert R.read("x.pdf", "", "COMPANY_STANDARD").value("type") == "standard"
 
 

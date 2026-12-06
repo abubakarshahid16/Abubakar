@@ -1936,17 +1936,19 @@ def coverage(scope: access.AccessScope) -> dict:
         "by_discipline": by_discipline,
         "by_subject": by_subject,
         "needs_classification": needs_classification(scope),
-        # THE ONE "awaiting a type" count: the Documents page's own (`register_type_split`), so the two screens never say 10 and 307
-        "awaiting_type": _awaiting_type(scope),
+        # owner C.6: the counts by kind are THE one count (`document_register_list.kind_counts`): the register's buttons say the same
+        **_by_kind(scope),
         "corpus_wide": bool(scope.unrestricted or scope.is_admin),
     }
 
 
-def _awaiting_type(scope: access.AccessScope) -> int:
-    """Documents in the caller's scope with no register type and no role: the count the Documents page calls "awaiting a type"."""
-    from . import register_type_split
+def _by_kind(scope: access.AccessScope) -> dict:
+    """{"by_kind", "kind_boundary", "awaiting_type"} from the one count by kind, so the Dashboard, the Documents page's buttons and
+    Chat never say two numbers for one kind (owner C.6)."""
+    from . import document_register_list
 
-    return register_type_split.untyped_split(scope)[0]
+    counted = document_register_list.kind_counts(scope.allowed_document_ids)
+    return {"by_kind": counted["by_kind"], "kind_boundary": counted["boundary"], "awaiting_type": counted["awaiting_type"]}
 
 
 def new_id(prefix: str) -> str:

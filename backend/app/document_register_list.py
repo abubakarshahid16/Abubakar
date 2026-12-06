@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from . import access, document_names
+from . import access, document_names, merged_state
 from . import document_register as R
 from .db import connect
 
@@ -75,9 +75,10 @@ def _flag(evidence: dict, column: str, value) -> dict | None:
     return {"state": "not_yet", "words": NOT_YET, "why": "the register reader has not read this document yet"}
 
 
-def all_rows(scope: access.AccessScope) -> list[dict]:
-    """One row per document the person may open, every register field with where it was read or why not."""
-    allowed = set(scope.allowed_document_ids)
+def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> list[dict]:
+    """One row per document the person may open, every register field with where it was read or why not. Over `library_ids`, the
+    one boundary of every count by kind (a merged file kept as the original only with `with_kept_apart`: one record opened by id)."""
+    allowed = set(scope.allowed_document_ids) if with_kept_apart else library_ids(scope.allowed_document_ids)
     if not allowed:
         return []
     conn = connect()
@@ -93,6 +94,7 @@ def all_rows(scope: access.AccessScope) -> list[dict]:
             pointed.setdefault(c["superseded_by"], c["document_id"])
     teams = _teams(conn, set(docs))
     dups = _duplicates(conn, set(docs))
+    kind = _kinds(conn, set(docs))  # THE one answer to "what kind is this document" (below)
     out = []
     for doc_id, d in docs.items():
         c = cls.get(doc_id, {})
@@ -128,7 +130,7 @@ def all_rows(scope: access.AccessScope) -> list[dict]:
             if row[name] is not None and isinstance(e, dict) and e.get("where"):
                 row["where"][name] = e["where"]
         row["type_words"] = R.label_of(row["type"]) or "Unknown"
-        row["button"] = R.button_of(row["type"], row["role"])
+        row["button"] = kind[doc_id]
         out.append(row)
     return out
 
@@ -207,10 +209,126 @@ def listing(
         "types": R.types(),
         # exactly what the counts cover (review A of #2094): the readable set leaves out documents held out of search and query
         # attachments not filed in the library, for an administrator too
-        "boundary": "Counts cover every library document you can open; documents held out of search and query attachments not "
-        "filed in the library are not counted."
-        if scope.is_admin
-        else "Counts cover the library documents you can open.",
+        "boundary": ("Counts cover every library document you can open; documents held out of search and query attachments not "
+                     "filed in the library are not counted." if scope.is_admin else "Counts cover the library documents you can open.")
+        + _kept_words(len(set(scope.allowed_document_ids)) - len(library_ids(scope.allowed_document_ids))),
         "not_read": {name: sum(1 for r in base if r["flags"].get(name, {}).get("state") == "not_read") for name in R.FIELDS},
         "not_read_yet": sum(1 for r in base if any(f["state"] == "not_yet" for f in r["flags"].values())),
     }
+
+
+# ------------------------------------------------------------------ THE ONE ANSWER TO "WHAT KIND IS THIS DOCUMENT" (owner C.6, 6 Dec 2026)
+#
+# "Establish one consistent source of truth for document classifications, register counts, dashboard counts and drawing/P&ID
+# counts." Before this, seven fields answered the question in different places (the register type with the role, the client
+# register's doc_type, the role alone, the kind reader's `document_kinds`, the file-name chip `doc_class`, a file-name rule and a
+# page test), each over its own boundary, and the Documents page, the Dashboard and Chat gave different numbers for the same kind.
+# Now: `kinds` is the one answer, `kind_counts` the one count, both over `library_ids`, the one boundary. The register buttons,
+# the Dashboard's type figures, Chat's counts and the drawing / P&ID document counts all read them.
+
+
+def library_ids(allowed_document_ids) -> set[str]:
+    """THE ONE BOUNDARY of every count by kind: the documents the person may open (their read grants, rule 5; the scope already leaves
+    out documents held out of search and query attachments not filed in the library: `access.scope_for_user`), less the merged
+    files kept as the original (`merged_state.kept_apart_sql`): their parts are the documents, as on the Dashboard."""
+    allowed = set(allowed_document_ids or ())
+    if not allowed:
+        return set()
+    kept = {r[0] for r in connect().execute(f"SELECT id FROM documents WHERE id IN {merged_state.kept_apart_sql()}")}
+    return allowed - kept
+
+
+#: The register reader's type for these roles is the role itself ("the document's role", `document_register.read_type`), not a
+#: reading of the paper: the kind reader's reading of the paper says more about what it is.
+_TYPE_ECHOES_ROLE = {"CONTRACT_DOCUMENT": "contract", "COMPANY_STANDARD": "standard"}
+
+
+def type_of(register_kind: str | None, recorded: dict | None, role: str | None = None) -> str | None:
+    """The type a document's kind is decided from: a kind an engineer CONFIRMED (`document_kinds`), else the type the register reader
+    recorded (unless that type only repeats the role and the kind reader read the paper), else the kind the kind reader suggested.
+    One rule, so a confirmed kind can never show one way here and another there."""
+    recorded = recorded or {}
+    if recorded.get("kind") and recorded.get("confirmed_by"):
+        return recorded["kind"]
+    if register_kind and recorded.get("kind") and _TYPE_ECHOES_ROLE.get(role or "") == register_kind:
+        return recorded["kind"]
+    return register_kind or recorded.get("kind") or None
+
+
+def _kinds(conn, ids: set[str]) -> dict[str, str]:
+    if not ids:
+        return {}
+    cls = {r["document_id"]: r for r in conn.execute("SELECT document_id, register_kind, document_role FROM document_classification")
+           if r["document_id"] in ids}
+    rec = {r["document_id"]: dict(r) for r in conn.execute("SELECT document_id, kind, confirmed_by FROM document_kinds")
+           if r["document_id"] in ids}
+    out = {}
+    for doc_id in ids:
+        c = cls.get(doc_id)
+        role = c["document_role"] if c else None
+        out[doc_id] = R.button_of(type_of(c["register_kind"] if c else None, rec.get(doc_id), role), role)
+    return out
+
+
+def kinds(allowed_document_ids) -> dict[str, str]:
+    """{document id: kind} for every document of `library_ids`, the kind being one of `document_register.BUTTON_IDS` ("contract",
+    "standard", "datasheet", "procedure", "drawing", "pid", ...; "other" when nothing decides it). THE function to call for "what kind
+    is this document": the register's buttons, the Dashboard, Chat's counts and the drawing / P&ID counts all do, and so may a page
+    that groups documents by kind (the review page's selector). An id the person may not open is never in the answer (rule 5)."""
+    return _kinds(connect(), library_ids(allowed_document_ids))
+
+
+def kind_of(document_id: str, allowed_document_ids) -> str | None:
+    """One document's kind, or None when the person may not open it (or it is a merged file kept as the original)."""
+    return kinds(frozenset({document_id}) & frozenset(allowed_document_ids or ())).get(document_id)
+
+
+#: The review page's paper picker shows six groups (`paper_picker.GROUPS`); this places a document of the one answer above in them,
+#: so the picker can read `kinds` instead of its own fields (owner C.6 for C.10). A contractor submittal is a role, not a kind: by role.
+_GROUP_OF_KIND = {
+    "contract": "Contracts and Specifications", "specification": "Contracts and Specifications",
+    "drawing": "Drawings", "pid": "Drawings", "correspondence": "Correspondence", "standard": "Standards",
+}
+
+
+def picker_group_of(kind: str | None, role: str | None) -> str:
+    """The review page picker's group of a document whose kind `kinds` gave: Submittals by role, else by that kind, else Other."""
+    if role == "CONTRACTOR_SUBMITTAL" and kind != "standard":
+        return "Submittals"
+    return _GROUP_OF_KIND.get(kind or "", "Other")
+
+
+def boundary_words(kept: int) -> str:
+    """What every count by kind covers, in one sentence (rule 4: a count states its boundary)."""
+    words = "Counted over the library documents you can open"
+    if kept:
+        words += f"; {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} counted apart ({'its' if kept == 1 else 'their'} parts are counted)"
+    return words + "."
+
+
+def kind_counts(allowed_document_ids) -> dict:
+    """THE ONE COUNT BY KIND: {"documents", "by_kind": [{"kind", "label", "count"}] in the buttons' order, zeros included,
+    "awaiting_type" (no type recorded and no role: nothing has decided the kind yet), "merged_files_kept", "boundary"}."""
+    conn = connect()
+    allowed = set(allowed_document_ids or ())
+    ids = library_ids(allowed)
+    found = _kinds(conn, ids)
+    tally = {bid: 0 for bid in R.BUTTON_IDS}
+    for kind in found.values():
+        tally[kind] += 1
+    typed = {r["document_id"] for r in conn.execute(
+        "SELECT document_id FROM document_classification WHERE register_kind IS NOT NULL OR document_role IS NOT NULL")}
+    typed |= {r["document_id"] for r in conn.execute("SELECT document_id FROM document_kinds WHERE kind IS NOT NULL AND kind != ''")}
+    kept = len(allowed) - len(ids)
+    return {
+        "documents": len(found),
+        "by_kind": [{"kind": bid, "label": words, "count": tally[bid]} for bid, words in R.BUTTONS],
+        "awaiting_type": sum(1 for d in ids if d not in typed),
+        "merged_files_kept": kept,
+        "boundary": boundary_words(kept),
+    }
+
+
+def _kept_words(kept: int) -> str:
+    return (f" {kept} merged file{'' if kept == 1 else 's'} kept as the original {'is' if kept == 1 else 'are'} counted apart (its "
+            "parts are counted).") if kept else ""

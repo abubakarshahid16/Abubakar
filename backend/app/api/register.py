@@ -161,7 +161,7 @@ def register_record(document_id: str, scope: access.AccessScope = Depends(access
     """One document's register row (where each value was read, or why not) and every change of its fields, oldest first."""
     _on()
     require_document(document_id, scope)
-    row = next((r for r in L.all_rows(scope) if r["document_id"] == document_id), None)
+    row = next((r for r in L.all_rows(scope, with_kept_apart=True) if r["document_id"] == document_id), None)
     if row is None:
         raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no document with that id"))
     return {"row": row, "history": S.history(document_id, scope.allowed_document_ids), "types": R.types(),

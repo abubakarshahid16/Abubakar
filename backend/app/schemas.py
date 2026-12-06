@@ -1465,6 +1465,10 @@ class ClassificationCoverage(BaseModel):
     needs_classification: int
     #: The documents awaiting a type: the one count the Documents page and the Dashboard both say (scoped like the rest).
     awaiting_type: int = 0
+    #: owner C.6: documents by kind, THE one count (`document_register_list.kind_counts`): {kind, label, count}, the buttons' order.
+    by_kind: list[dict] = []
+    #: what `by_kind` covers, in one sentence (rule 4)
+    kind_boundary: str | None = None
     corpus_wide: bool = Field(
         description="whether these counts are the WHOLE corpus or only what "
                     "this caller may read. The screen must say which")

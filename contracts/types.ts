@@ -2886,6 +2886,10 @@ export interface ClassificationCoverage {
   needs_classification: number;
   /** The one "awaiting a type" count (no register type, no role): the Documents page and the Dashboard say this same number. */
   awaiting_type?: number;
+  /** owner C.6: documents by kind, THE one count (the Documents page's buttons say the same numbers), in the buttons' order. */
+  by_kind?: Array<{ kind: string; label: string; count: number }>;
+  /** what `by_kind` covers, in one sentence */
+  kind_boundary?: string | null;
   /** True only for a caller holding the admin capability. When true the
    *  counts cover every document; when false they cover this caller's
    *  grants. A count with no stated boundary reads as total, so the screen

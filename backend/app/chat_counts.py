@@ -50,7 +50,7 @@ SUBJECTS: dict[str, str] = {
     "submittals": "submittals", "submittal": "submittals", "contractor submittals": "submittals",
     "procedures": "kind:procedure", "procedure": "kind:procedure",
     "datasheets": "kind:datasheet", "datasheet": "kind:datasheet", "data sheets": "kind:datasheet",
-    "drawings": "kind:drawing", "drawing": "kind:drawing",
+    "drawings": "kind:drawing", "drawing": "kind:drawing", "pids": "kind:pid", "pid": "kind:pid", "p ids": "kind:pid",
     "calculations": "kind:calculation", "calculation": "kind:calculation",
     "studies": "kind:study", "study": "kind:study",
     "technical queries": "queries", "technical query": "queries", "queries": "queries", "query": "queries",
@@ -84,7 +84,7 @@ _NEUTRAL = frozenset(
 )
 #: The paper kinds and how they are said.
 KIND_WORDS = {"procedure": "procedures", "datasheet": "datasheets", "drawing": "drawings", "calculation": "calculations",
-              "study": "studies"}  # fmt: skip
+              "study": "studies", "pid": "P&IDs"}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -161,22 +161,6 @@ def _role(conn, allowed: frozenset[str], role: str) -> frozenset[str]:
     return frozenset(r[0] for r in rows)
 
 
-def _kind(conn, allowed: frozenset[str], kind: str | None) -> frozenset[str]:
-    """The readable documents whose recorded kind is `kind`; with None, those with no recorded kind."""
-    marks, ids = _in(allowed)
-    if not ids:
-        return frozenset()
-    if kind is None:
-        sql = (f"SELECT d.id FROM documents d LEFT JOIN document_kinds k ON k.document_id = d.id "
-               f"WHERE d.id IN ({marks}) AND (k.kind IS NULL OR k.kind = '')")  # fmt: skip
-        return frozenset(r[0] for r in conn.execute(sql, ids))
-    rows = conn.execute(
-        f"SELECT document_id FROM document_kinds WHERE kind = ? AND document_id IN ({marks})",
-        [kind, *ids],
-    )
-    return frozenset(r[0] for r in rows)
-
-
 def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
@@ -209,8 +193,10 @@ def _standards(conn, allowed, only: str | None = None) -> str:
 
 
 def _contracts(conn, allowed) -> str:
-    found = _role(conn, allowed, "CONTRACT_DOCUMENT") | _kind(conn, allowed, "contract")
-    return f"{_plural(len(found), 'contract document', 'contract documents')} {YOU} (role contract document, or recorded as a contract)."
+    from . import document_register_list
+
+    n = sum(1 for k in document_register_list.kinds(allowed).values() if k == "contract")
+    return f"{_plural(n, 'contract document', 'contract documents')} {YOU} (the Documents page's Contract button counts the same)."
 
 
 def _by_role(conn, allowed, role: str, one: str, many: str) -> str:
@@ -218,9 +204,13 @@ def _by_role(conn, allowed, role: str, one: str, many: str) -> str:
 
 
 def _by_kind(conn, allowed, kind: str) -> str:
-    n = len(_kind(conn, allowed, kind))
+    """THE one count by kind (owner C.6, `document_register_list.kind_counts`): the Documents page's button says the same number."""
+    from . import document_register_list
+
+    counted = document_register_list.kind_counts(allowed)
+    n = next(row["count"] for row in counted["by_kind"] if row["kind"] == kind)
     line = f"{n} document{'' if n == 1 else 's'} {YOU} {'is' if n == 1 else 'are'} recorded as {KIND_WORDS.get(kind, kind + 's')}."
-    unrecorded = len(_kind(conn, allowed, None))
+    unrecorded = counted["awaiting_type"]
     if unrecorded:
         line += (f" The kind is counted as the app recorded it: {unrecorded} document{'' if unrecorded == 1 else 's'} {YOU} "
                  f"{'has' if unrecorded == 1 else 'have'} no recorded kind yet and {'is' if unrecorded == 1 else 'are'} not in this count.")  # fmt: skip

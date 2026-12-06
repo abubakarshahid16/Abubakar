@@ -215,13 +215,21 @@ def known_type(kind: str) -> bool:
     return any(t["id"] == kind for t in types())
 
 
+#: What a paper IS outranks the broad "contract document" role: a drawing, a P&ID or a letter in a contract package is still a
+#: drawing, a P&ID or a letter (owner C.10 and C.6, 6 Dec 2026: one answer for the register, the Dashboard, Chat, the drawing / P&ID
+#: counts and the review page's paper picker).
+_KIND_OUTRANKS_CONTRACT_ROLE = frozenset({"drawing", "pid", "correspondence"})
+
+
 def button_of(kind: str | None, role: str | None) -> str:
-    """The button a document falls under. The role an administrator set decides Contract and Standard; else the type's base kind;
-    else a contractor submittal is Submittal and a specification role is Specification; everything else is Other."""
-    if role == "CONTRACT_DOCUMENT":
-        return "contract"
+    """The button a document falls under. The role an administrator set decides Standard, and Contract unless the type says the paper
+    is a drawing, a P&ID or a letter; else the type's base kind; else a contractor submittal is Submittal and a specification role is
+    Specification; everything else is Other."""
     if role == "COMPANY_STANDARD":
         return "standard"
+    if role == "CONTRACT_DOCUMENT":
+        own = button_of(kind, None) if kind else "other"
+        return own if own in _KIND_OUTRANKS_CONTRACT_ROLE else "contract"
     base = kind
     group = _groups().get(kind or "")
     if group:
