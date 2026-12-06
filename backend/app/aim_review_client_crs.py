@@ -365,10 +365,11 @@ def paper_meta(conn, paper_id: str) -> dict:
 
 def file_or_refuse(conn, run: dict, view: dict) -> bytes:
     """The client sheet of one finished general run, or a refusal: `Incomplete` when the team file's own counts (page = database =
-    rows) or this sheet's counts differ, `InternalOnly` for a paper the COMPANY issued."""
-    from . import aim_review_completeness, aim_review_signoff
+    rows) or this sheet's counts differ, `InternalOnly` for a paper the COMPANY issued (the one gate of every contractor-facing copy,
+    `paper_issuer.contractor_copy_refusal`: it reads the paper's current role and kind)."""
+    from . import aim_review_completeness, paper_issuer
 
-    if aim_review_signoff.no_contractor_copy(conn, run):
+    if paper_issuer.contractor_copy_refusal(conn, run["paper_document_id"]):
         raise InternalOnly(internal_only_words())
     _team, rep = aim_review_completeness.checked(conn, run, view)
     if not rep["ok"]:
