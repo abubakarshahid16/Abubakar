@@ -25,6 +25,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font
 
 from . import aim_review_decisions as D
+from . import aim_review_to_confirm as TC
 from . import aim_review_view
 from .aim_review_gate import AI_MARK
 from .aim_review_sheet import (
@@ -93,13 +94,17 @@ class NotIssuable(ValueError):
 
 
 def _issued(view: dict) -> tuple[list[tuple[str, dict]], list[tuple[str, dict]]]:
-    """([(part, comment) issued], [(part, comment) rejected]) in page order; undecided cannot occur (the caller checked)."""
+    """([(part, comment) issued], [(part, comment) rejected]) in page order; undecided cannot occur in a signed copy (the caller
+    checked). A point the AI alone read as not applying or as met that no engineer accepted yet is in neither: it waits
+    (`aim_review_to_confirm.waiting`) and is counted apart, never in a file for the contractor or the client."""
     mine, rejected = [], []
     for part, group in (
         ("comment", view["comments"]),
         ("confirmation", view.get("confirmations") or []),
     ):
         for c in group:
+            if c.get("to_confirm") and not c.get("decision"):
+                continue
             (
                 rejected if (c.get("decision") or {}).get("state") == D.REJECT else mine
             ).append((part, c))
@@ -171,8 +176,16 @@ def counts_of(view: dict) -> dict:
     before = sum(
         len(c.get("lines") or [c["n"]]) for c in view.get("rejected_before") or []
     )
-    reasons = Counter({REASON_REJECTED: covered - m, REASON_REJECTED_BEFORE: before})
-    reasons.update(_no_comment_reasons(view, n - covered - before))
+    # the points the AI alone read as not applying or as met, no engineer's decision yet: not issued, for their own reason
+    wait = sum(len(c.get("lines") or [c["n"]]) for c in TC.waiting(view))
+    reasons = Counter(
+        {
+            REASON_REJECTED: covered - m,
+            REASON_REJECTED_BEFORE: before,
+            TC.REASON_WAITING: wait,
+        }
+    )
+    reasons.update(_no_comment_reasons(view, n - covered - before - wait))
     return {"points": n, "in_file": m, "not_issued": n - m, "reasons": {k: v for k, v in reasons.items() if v},
             "comments": sum(1 for p, _ in mine if p == "comment"), "confirmations": sum(1 for p, _ in mine if p == "confirmation")}  # fmt: skip
 
@@ -234,6 +247,8 @@ def build(
              # a row can hold several points: the rows and the points are two counts, said together (owner, 30 Nov 2026)
              ("Rows", f"{counts['comments'] + counts['confirmations']} rows in this file cover the {counts['in_file']} points:"
                       " the column Places says how many points a row covers")]  # fmt: skip
+    # cited books not held; the counts to confirm (a signed older review: none)
+    lines += TC.first_sheet(view, team=False)
     for r, (label, value) in enumerate(lines, 3):
         _put(ws, r, 1, label).font = Font(bold=True)
         _put(ws, r, 2, value)

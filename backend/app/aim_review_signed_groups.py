@@ -95,14 +95,23 @@ def _marked_again(members: list[dict]) -> dict | None:
     return out[0] if len(out) == 1 and sorted(out[0]["lines"]) == sorted(by_n) else None
 
 
-def groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]:
+def groups(
+    conn, run: dict, points: list[dict], rules: tuple[str, ...] | None = None
+) -> tuple[list[dict], list[dict]]:
     """The comments and confirmations of the page (`_groups`), with what each point and each group rests on (owner, 2 Dec 2026,
     corrective action 2: `evidence_authority.label_points` first, so a point resting only on the contractor's own words is never
-    worded as a requirement in any group; then each group's class from its own lines)."""
-    from . import evidence_authority
+    worded as a requirement in any group; then each group's class from its own lines). Under the card `rules` that apply (the
+    review's own, `aim_review_signoff.card_rules`, when none is given), each point the AI alone read as not applying or as met is
+    one more confirmation for the engineer (`aim_review_to_confirm.add`; a review signed before that rule: unchanged)."""
+    from . import aim_review_to_confirm, evidence_authority
 
+    if rules is None:
+        from .aim_review_signoff import card_rules
+
+        rules = card_rules(conn, run["run_id"])
     evidence_authority.label_points(conn, points, run.get("paper_document_id"))
     comments, confirmations = _groups(conn, run, points)
+    confirmations = aim_review_to_confirm.add(points, confirmations, rules)
     if M.per_issue_for(run):
         # one accept/reject line per issue (a run that recorded the marker when it started): a comment bundling several asks is cut,
         # its parts kept side by side with their reading group; a group decided or signed as one ask is one part, unchanged

@@ -66,14 +66,42 @@ def _table(wb, sheet: str) -> list[list]:
 
 
 def _database_lines(conn, run_id: str) -> list[dict]:
-    """The stored lines by a query of their own (not the view's): the database side of the comparison."""
+    """The stored lines by a query of their own (not the view's): the database side of the comparison. `cited` marks the stored
+    placeholder of a cited book not held (`aim_review_to_confirm.placeholder`, read from the stored note)."""
+    from .aim_review_to_confirm import placeholder
+
     rows = conn.execute(
-        f"SELECT line_no, item_id, page FROM {aim_review_store.LINES} WHERE run_id = ? ORDER BY line_no",
+        f"SELECT line_no, item_id, page, code_note FROM {aim_review_store.LINES} WHERE run_id = ? ORDER BY line_no",
         (run_id,),
     ).fetchall()
     return [
-        {"n": i, "item": r["item_id"], "page": r["page"]} for i, r in enumerate(rows, 1)
+        {
+            "n": i,
+            "item": r["item_id"],
+            "page": r["page"],
+            "cited": placeholder({"code_note": r["code_note"]}),
+        }
+        for i, r in enumerate(rows, 1)
     ]
+
+
+def _cited_apart(db_lines: list[dict], view: dict) -> tuple[list[dict], list[str]]:
+    """(the database lines that are points, problems). A review under `aim_review_to_confirm.RULE` lists each stored placeholder of
+    a cited book not held on its first sheet instead of counting it as a point: the database's placeholders and the page's list
+    must be the same lines; any other review counts every line (its `cited_not_held` is None)."""
+    listed = view.get("cited_not_held")
+    if listed is None:
+        return db_lines, []
+    want = sorted(c["n"] for c in listed)
+    held = sorted(ln["n"] for ln in db_lines if ln["cited"])
+    problems = (
+        []
+        if want == held
+        else [
+            f"the page lists {len(want)} cited books not held, the database holds {len(held)} such lines"
+        ]
+    )
+    return [ln for ln in db_lines if ln["n"] not in set(held)], problems
 
 
 def _named(line: dict) -> str:
@@ -123,14 +151,27 @@ def _cut_check(
 def _lines_check(comments_rows: list[list], view: dict) -> list[str]:
     """Every SENT line belongs to exactly one comment or confirmation: the "Lines" cells of the file (rows of both sheets), read
     back, cover the page's sent lines once each and nothing else."""
-    from . import aim_review
+    from . import aim_review, aim_review_to_confirm
 
-    sent = sorted(p["n"] for p in view["points"] if aim_review.sendable(p))
+    by_n = {p["n"]: p for p in view["points"]}
+    asked = [
+        n
+        for c in view.get("confirmations") or []
+        if c.get("to_confirm")
+        for n in c["lines"]
+    ]
+    sent = sorted(
+        {p["n"] for p in view["points"] if aim_review.sendable(p)} | set(asked)
+    )
     covered: list[int] = []
     for r in comments_rows:
         cell = _text(r[aim_review_sheet.comment_headers(view).index("Lines")])
         covered += [int(x) for x in cell.replace(" ", "").split(",") if x.isdigit()]
-    problems = []
+    problems = [
+        f"line {n} is to confirm but is no point the AI alone read as not applying or as met"
+        for n in asked
+        if n not in by_n or not aim_review_to_confirm.kind(by_n[n])
+    ][:LIST_AT_MOST]
     twice = sorted({n for n in covered if covered.count(n) > 1})
     if twice:
         problems.append(f"lines {twice[:LIST_AT_MOST]} are in more than one comment")
@@ -179,14 +220,12 @@ def _row_problems(
     )
     if not any(statement in c for c in cells) or not any(sent in c for c in cells):
         problems.append("the first sheet does not state the counts")
+    problems += _first_sheet_lines(view, cells)
+    by_n = {p["n"]: p for p in view["points"]}
     for r in (
         points_rows
     ):  # All points holds every text whole: its cell is the page's own text
-        p = (
-            view["points"][r[0] - 1]
-            if isinstance(r[0], int) and 0 < r[0] <= len(view["points"])
-            else None
-        )
+        p = by_n.get(r[0]) if isinstance(r[0], int) else None
         if p is not None and (
             _text(r[aim_review_sheet.POINT_HEADERS.index("Comment")])
             != safe_cell_text(p["comment"])
@@ -199,6 +238,21 @@ def _row_problems(
     return problems
 
 
+def _first_sheet_lines(view: dict, cells: list[str]) -> list[str]:
+    """Each line the first sheet must add (`aim_review_to_confirm.first_sheet`: every cited book not held, the counts to confirm)
+    stands there as often as the page has it."""
+    from collections import Counter
+
+    from .aim_review_to_confirm import first_sheet
+
+    want = Counter(words for _label, words in first_sheet(view, team=True))
+    return [
+        f"the first sheet does not say: {words.split(':', 1)[0]} ({n - cells.count(words)} missing)"
+        for words, n in want.items()
+        if cells.count(words) < n
+    ]
+
+
 def _sentence(rep: dict) -> str:
     parts = [
         f"This general review's file is not complete and was not given out: the page has {rep['page']} points, "
@@ -206,6 +260,11 @@ def _sentence(rep: dict) -> str:
         f"and {rep['comment_rows']} on the sheet {aim_review_sheet.COMMENTS} (the page has {rep['comments']} comments) and "
         f"{rep['confirmation_rows']} on the sheet {aim_review_sheet.CONFIRMATIONS} (the page has {rep['confirmations']})."
     ]
+    # counted apart, never hidden: the stored lines of cited books not held
+    if rep.get("cited_not_held"):
+        parts.append(
+            f"The database also holds {rep['cited_not_held']} lines for cited books not held, listed on the first sheet, not points."
+        )
     if rep.get("rejected_before") or rep.get("rejected_before_rows"):
         parts.append(
             f"The sheet {aim_review_sheet.REJECTED_BEFORE} has {rep['rejected_before_rows']} rows (the page has {rep['rejected_before']})."
@@ -232,12 +291,13 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
     confirmation_rows = _table(wb, aim_review_sheet.CONFIRMATIONS)
     # the learner's team-only sheet (absent with its switch off): its comments still cover their lines, once each
     before_rows = _table(wb, aim_review_sheet.REJECTED_BEFORE)
-    db_lines = _database_lines(conn, run["run_id"])
+    db_lines, cited_problems = _cited_apart(_database_lines(conn, run["run_id"]), view)
     in_file = {r[0] for r in points_rows if isinstance(r[0], int)}
     marked, cut_problems = _cut_check(comments_rows, view)
     marked_c, cut_problems_c = _cut_check(confirmation_rows, view, "confirmations")
     marked_b, cut_problems_b = _cut_check(before_rows, view, "rejected_before")
     problems = [
+        *cited_problems,
         *cut_problems,
         *cut_problems_c,
         *cut_problems_b,
@@ -250,6 +310,10 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
         "run_id": run["run_id"],
         "page": view["counts"]["points"],
         "database": len(db_lines),
+        # the stored placeholders of cited books not held, listed on the first sheet (None: a review under the older rules)
+        "cited_not_held": None
+        if view.get("cited_not_held") is None
+        else len(view["cited_not_held"]),
         "file_rows": len(points_rows),
         "comments": view["counts"]["comments"],
         "comment_rows": len(comments_rows),

@@ -243,6 +243,51 @@ def cited_points(not_held: list[dict]) -> list[dict]:
     return out
 
 
+def with_cited_knowledge(
+    model,
+    conn,
+    paper_id: str,
+    ident: dict,
+    checklist: dict,
+    not_held: list[dict],
+    lead: str,
+) -> dict:
+    """A CITED BOOK WE DO NOT HOLD IS CHECKED WITH ENGINEERING KNOWLEDGE (owner directive "goals first", 6 Dec 2026): the checklist
+    the judge uses, plus the existing knowledge step's items (`checklist.s3_knowledge`: no paper, source `KNOWLEDGE_NOT_HELD`, no
+    clause quote or number, never Met or Not met: an AI opinion, labelled) for each standard the paper cites that is not held
+    (`WHY_CITED_NOT_HELD`) and that no knowledge item of the checklist already stands in for. The saved checklist of the type is
+    not changed (these items are this paper's own); a failed call or an empty answer adds nothing and the run's calls say so."""
+    from . import checklist as CL
+
+    items = list((checklist or {}).get("items") or [])
+    covered = {
+        L.identifier_key(str(it.get("stands_in_for") or ""))
+        for it in items
+        if it.get("source") == CL.KNOWLEDGE_NOT_HELD
+    }
+    want = [
+        str(n["name"])
+        for n in not_held or []
+        if isinstance(n, dict) and n.get("why") == WHY_CITED_NOT_HELD and n.get("name")
+        and L.identifier_key(str(n["name"])) not in covered
+    ]  # fmt: skip
+    if not want:
+        return checklist
+    sel = {"not_held": [{"name": n} for n in want], "books": []}
+    made = CL.s3_knowledge(CL.NoPaper(model, conn, paper_id), CL.type_identity(ident), sel, {"items": items}, lead)  # fmt: skip
+    added = list(made.get("items") or [])[len(items) :]
+    if not added:
+        return checklist
+    top = max(
+        (int(m.group(1)) for it in items if (m := re.fullmatch(r"C(\d+)", str(it.get("id") or "")))),
+        default=0,
+    )  # fmt: skip
+    # never the id of an item already on the checklist
+    for n, it in enumerate(added, top + 1):
+        it["id"] = f"C{n:03d}"
+    return {**checklist, "items": items + added}
+
+
 def unique_not_held(not_held: list[dict]) -> list[dict]:
     """The not-held list with each standard said ONCE, by `library.identifier_key` (the same key as citation matching): one number spelled with or without a dash, a "Pt-2" and a "Part II", a table name and the AI's longer name of the same standard are one;
     the first stays (the tables come first)."""

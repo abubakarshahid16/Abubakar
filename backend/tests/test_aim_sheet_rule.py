@@ -138,11 +138,13 @@ def test_the_page_json_has_the_contract_shape(world):
         and body["run_id"] == RUN
     )
     assert body["counts"] == {
-        "points": 6, "comments": 3, "confirmations": 0, "comment_lines": 3, "confirmation_lines": 0,
+        # the AI's own Met (line 2) and Does not apply (line 4) are points to confirm (owner, 6 Dec 2026: `aim_review_to_confirm`)
+        "points": 6, "comments": 3, "confirmations": 2, "comment_lines": 3, "confirmation_lines": 2,
         # by code's own verdict: line 1 is shown "Fail, compared by code" (Must fix); the others hold no number at stake (a Question
         # and an AI opinion whose quote code did not find): clarification questions (the six classes, corrective action 5, 2 Dec 2026)
         "by_severity": {"Must fix": 1, "Check a value": 0, "Missing information": 0, "Clarification question": 2,
-                        "Recommendation": 0, "Please confirm": 0},
+                        "Recommendation": 0, "Please confirm": 2},
+        "to_confirm": {"not_apply": 1, "met": 1, "accepted": 0, "rejected": 0, "waiting": 2},
         "not_sent": {"edited": 0, "answered": 0},
         "by_label": {"Met": 2, "Not met": 1, "Question": 1, "Does not apply": 1, "AI opinion": 1},
         "by_shown_label": body["counts"]["by_shown_label"], "boundary": "this paper, this review",

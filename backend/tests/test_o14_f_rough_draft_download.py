@@ -74,12 +74,15 @@ def test_a_signed_rough_draft_is_the_engineers_and_downloads_without_a_question(
     local_world,
 ):
     page = local_world.get(f"{BASE}?run_id={RUN}").json()
-    for cm in page["comments"] + (
-        page.get("confirmations") or []
-    ):  # a rough draft is decided one by one (no "Accept the rest")
+    # a rough draft is decided one by one (no "Accept the rest"); a confirmation names its part (the draft had none until its AI
+    # Met and Does not apply became points to confirm, owner 6 Dec 2026, so the part was never sent before)
+    parts = [("comment", cm) for cm in page["comments"]] + [
+        ("confirmation", cm) for cm in page.get("confirmations") or []
+    ]
+    for part, cm in parts:
         r = local_world.post(
             f"{BASE}/decision",
-            json={"run_id": RUN, "comment": cm["n"], "state": "accept"},
+            json={"run_id": RUN, "comment": cm["n"], "part": part, "state": "accept"},
         )
         assert r.status_code == 200, r.text
     assert (

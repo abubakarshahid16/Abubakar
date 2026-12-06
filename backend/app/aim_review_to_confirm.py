@@ -1,0 +1,227 @@
+"""THE POINTS A GENERAL REVIEW USED TO HIDE, NOW SHOWN AND LABELLED (owner directive "goals first", 6 Dec 2026; restrictions
+inventory rows 2 and 3). A rule may label a result, never hide it: these points were counted as "no comment raised" and nobody was
+asked about them.
+
+  1. CITED, NOT HELD. A placeholder point per standard the paper cites that we do not hold (`book_names.cited_points`, code note
+     `aim_review.CITED_NOT_HELD`) is no point of the review: it is taken out of the point count and listed on the FIRST sheet of
+     every file, "Cited by the paper, not held, not checked: <standard>" (`cited_list`). The stored line stays in the database; the
+     completeness check counts it apart and checks that the first sheet lists it. The review checks such a standard with engineering
+     knowledge instead (`aim_review.book_names.with_cited_knowledge`: the existing knowledge-item path), labelled as such.
+  2. THE AI'S OWN "DOES NOT APPLY" AND "MET". A point the AI alone read as not applying, or as met with no value compared by code
+     (its own "Met"; an engineering-knowledge item it read as met, shown as "Does not apply"; a Question it read as met whose numbers
+     code could not prove, `aim_review.AI_MET_UNPROVEN`), goes to the engineer's "Please confirm" list (`add`): one confirmation per
+     point, with the AI's reason, never sent to the contractor until an engineer accepts it (`waiting`). Pass and Fail stay code's
+     own comparison (`aim_review_store.PASS_BY_CODE`); a code-compared pass is not one of these.
+
+A SIGNED REVIEW IS UNCHANGED: both parts apply only under the card rule `RULE` (`aim_review_card.CARD_RULES`), which an unsigned
+review takes and a sign-off records (`aim_review_signoff.card_rules`); a review signed before this rule keeps every point, comment and
+count it was signed with. No model, no network, no write.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from . import aim_review
+from .aim_review_card import (
+    RULE_HIDDEN_CONFIRM as RULE,  # in force for an unsigned review; a sign-off records it
+)
+
+NOT_APPLY, MET = "not_apply", "met"
+KINDS = (NOT_APPLY, MET)
+#: The first-sheet line of each standard the paper cites that is not held (team, contractor and client files).
+CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
+#: How a point from engineering knowledge is labelled where the first sheet counts them (team file only: it names the AI).
+KNOWLEDGE_LABEL = "Engineering knowledge, no held rule book, AI opinion"
+#: The judge's code note when an engineering-knowledge item was read as Met (`aim_review.steps._decide`: shown "Does not apply").
+KNOWLEDGE_READ_AS_MET = "not from a held standard: never Met or Not met"
+_SHOWN = {
+    "Met": "AI opinion: met",
+    "Does not apply": "AI opinion: does not apply",
+}
+#: What the confirmation asks (no "AI" word: an accepted one goes to the contractor), then the review's own reason.
+ASKS = {
+    NOT_APPLY: "Please confirm that this requirement does not apply to this paper.",
+    MET: "Please confirm that the paper meets this requirement (no value was compared by calculation).",
+}
+REASON = "The review's reason:"
+#: A to-confirm point no engineer accepted yet: never in a file for the contractor or the client (counted, with this reason).
+REASON_WAITING = "waiting for the engineer to confirm (read as not applying, or as met with no value compared)"
+
+
+def not_held_of(run: dict) -> list[dict]:
+    """The rule books not held, each standard said ONCE (the page and the team file read this one list; a run stored before the
+    engine de-duplicated them is read the same way: `book_names.unique_not_held`, the first of each key stays). Moved here from
+    `aim_review_view` unchanged."""
+    from .aim_review import book_names
+    from .aim_review_view import _json
+
+    named = [d for d in _json(run.get("not_held_json"), []) if isinstance(d, dict)]
+    return [
+        {"name": str(d.get("name") or ""), "why": str(d.get("why") or "")}
+        for d in book_names.unique_not_held(named)
+    ]
+
+
+def on(rules) -> bool:
+    return RULE in tuple(rules or ())
+
+
+def _parts(code_note) -> set[str]:
+    raw = {x.strip() for x in str(code_note or "").split(";")}
+    return raw | {x.split(":", 1)[0].strip() for x in raw}
+
+
+def placeholder(p: dict) -> bool:
+    """The point is the placeholder of a cited standard not held (`book_names.cited_points`), not a point of the review."""
+    return aim_review.CITED_NOT_HELD in _parts(p.get("code_note"))
+
+
+def split(points: list[dict], rules) -> tuple[list[dict], list[dict] | None]:
+    """(the review's points, the cited-not-held list) under `RULE`; (every point, None) otherwise. Each point keeps its number `n`
+    (its place in the stored line order), so an engineer's decisions keep their keys."""
+    if not on(rules):
+        return points, None
+    keep = [p for p in points if not placeholder(p)]
+    return keep, cited_list([p for p in points if placeholder(p)])
+
+
+def cited_list(placeholders: list[dict]) -> list[dict]:
+    """[{n, name, page, words}] for each placeholder, in line order: the standard's name as the paper cites it (whole)."""
+    out = []
+    for p in sorted(placeholders, key=lambda x: x["n"]):
+        name = " ".join(str(p.get("standard") or p.get("field") or "").split())
+        out.append(
+            {
+                "n": p["n"],
+                "name": name,
+                "page": p.get("page"),
+                "words": CITED_WORDS.format(name=name),
+            }
+        )
+    return out
+
+
+def kind(p: dict) -> str | None:
+    """NOT_APPLY or MET for a point the AI alone read as not applying or as met (see the module); None otherwise: code's own
+    decision (a pass compared by code, a rule book this paper does not cite), a value left open, or a point another rule keeps
+    off the sheets with its own reason (not judged, edited, answered, no ask, ...)."""
+    parts = _parts(p.get("code_note"))
+    if p.get("deferred") or parts & (
+        set(aim_review.NOT_SENT_NOTES) - {aim_review.AI_MET_UNPROVEN}
+    ):
+        return None
+    label, shown = p.get("label"), p.get("shown_label")
+    if label == "Met" and shown == _SHOWN["Met"]:
+        return MET
+    if label == "Does not apply" and shown == _SHOWN["Does not apply"]:
+        return MET if KNOWLEDGE_READ_AS_MET in parts else NOT_APPLY
+    if label == "Question" and aim_review.AI_MET_UNPROVEN in parts:
+        return MET
+    return None
+
+
+def add(points: list[dict], confirmations: list[dict], rules) -> list[dict]:
+    """The confirmations with one more per to-confirm point (`kind`), each `{**point, lines, pages, to_confirm}`, in line order;
+    unchanged without `RULE`. A point already in a confirmation is never added twice."""
+    if not on(rules):
+        return confirmations
+    taken = {n for c in confirmations for n in (c.get("lines") or [c["n"]])}
+    more = [
+        {
+            **p,
+            "lines": [p["n"]],
+            "pages": [p["page"]] if p.get("page") is not None else [],
+            "to_confirm": k,
+        }
+        for p in points
+        if p["n"] not in taken and (k := kind(p))
+    ]
+    return (
+        sorted([*confirmations, *more], key=lambda g: g["n"]) if more else confirmations
+    )
+
+
+def ask(k: str, reason: str) -> str:
+    """The "We ask" of a to-confirm point: what to confirm, then the review's own reason (whole)."""
+    reason = " ".join(str(reason or "").split())
+    return f"{ASKS[k]} {REASON} {reason}" if reason else ASKS[k]
+
+
+def waiting(view: dict) -> list[dict]:
+    """The to-confirm confirmations no engineer has decided yet (never in a contractor's or client's file)."""
+    return [
+        c
+        for c in view.get("confirmations") or []
+        if c.get("to_confirm") and not c.get("decision")
+    ]
+
+
+def counts(view: dict) -> dict:
+    """{kind: points} and {accepted, rejected, waiting} of the to-confirm confirmations; {} when the review has none."""
+    from . import aim_review_decisions as D
+
+    found = [c for c in view.get("confirmations") or [] if c.get("to_confirm")]
+    if not found:
+        return {}
+    by = Counter(c["to_confirm"] for c in found)
+    state = Counter(
+        "waiting"
+        if not c.get("decision")
+        else "rejected"
+        if c["decision"].get("state") == D.REJECT
+        else "accepted"
+        for c in found
+    )
+    return {
+        **{k: by.get(k, 0) for k in KINDS},
+        **{s: state.get(s, 0) for s in ("accepted", "rejected", "waiting")},
+    }
+
+
+def team_words(view: dict) -> str | None:
+    """The team file's first-sheet sentence (it may name the AI), or None when there is nothing to confirm."""
+    c = counts(view)
+    if not c:
+        return None
+    return (
+        f"{c[NOT_APPLY]} points the AI read as not applying and {c[MET]} it read as met with no value compared by code are on the "
+        f"sheet of confirmations, each with the AI's reason: {c['accepted']} accepted, {c['rejected']} rejected, {c['waiting']} "
+        "waiting for the engineer. None goes to the contractor until an engineer accepts it."
+    )
+
+
+def issued_words(view: dict) -> str | None:
+    """The same counts for a file the contractor or the client reads (no AI words), or None."""
+    c = counts(view)
+    if not c:
+        return None
+    return (
+        f"{c[NOT_APPLY]} points read as not applying and {c[MET]} read as met with no value compared by calculation: "
+        f"{c['accepted']} accepted by the engineer and in this file, {c['rejected']} rejected, {c['waiting']} waiting for the engineer."
+    )
+
+
+def knowledge_points(view: dict) -> int:
+    """The points of the review from the knowledge step where a book is not held (`checklist.KNOWLEDGE_NOT_HELD`: the items that
+    stand in for a cited or governing book we do not hold)."""
+    from .aim_review.checklist import KNOWLEDGE_NOT_HELD
+
+    return sum(
+        1 for p in view.get("points") or [] if p.get("source") == KNOWLEDGE_NOT_HELD
+    )
+
+
+def first_sheet(view: dict, *, team: bool) -> list[tuple[str, str]]:
+    """(label, value) lines every file's first sheet adds: each cited standard not held, the to-confirm counts, and (team file) the
+    points checked with engineering knowledge. [] for a review with none (a signed older review: nothing is added)."""
+    out = [("Not checked", c["words"]) for c in view.get("cited_not_held") or []]
+    words = team_words(view) if team else issued_words(view)
+    if words:
+        out.append(("To confirm", words))
+    k = knowledge_points(view)
+    if (
+        team and k and view.get("cited_not_held") is not None
+    ):  # None: a review under the older rules says nothing new
+        out.append(("Engineering knowledge", f"{k} points: {KNOWLEDGE_LABEL}"))
+    return out

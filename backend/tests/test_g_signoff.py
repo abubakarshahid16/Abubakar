@@ -89,7 +89,9 @@ def test_a_review_that_is_not_signed_says_so_and_lists_what_is_undecided(world):
     s = _page(client(PAPER, BOOK))["signoff"]
     assert (
         s["state"] == "not_signed"
-        and s["undecided_count"] == 3
+        # 3 comments and 2 points to confirm (owner, 6 Dec 2026: the AI's own Met on line 2 and Does not apply on line 4 are no
+        # longer hidden; the engineer decides each, `aim_review_to_confirm`)
+        and s["undecided_count"] == 5
         and s["can_sign"] is False
         and s["signed"] is None
     )
@@ -98,7 +100,11 @@ def test_a_review_that_is_not_signed_says_so_and_lists_what_is_undecided(world):
         >= {"Approved", "Approved with Comments", "Manual Review Required"}
         and len(s["codes"]) == 4
     )
-    assert all(u["part"] == "comment" and u["title"] for u in s["undecided"])
+    assert (
+        all(u["title"] for u in s["undecided"])
+        and [u["part"] for u in s["undecided"]]
+        == ["comment"] * 3 + ["confirmation"] * 2
+    )
 
 
 def test_signing_with_undecided_comments_is_refused_naming_them_and_writes_nothing(
@@ -109,9 +115,12 @@ def test_signing_with_undecided_comments_is_refused_naming_them_and_writes_nothi
     r = _sign(c)
     assert r.status_code == 409
     d = r.json()["detail"]
+    # the comments 3 and 5, then the points to confirm 2 and 4 (owner, 6 Dec 2026: `aim_review_to_confirm`)
     assert "not decided yet" in d["message"] and [b["n"] for b in d["blockers"]] == [
         3,
         5,
+        2,
+        4,
     ]
     assert _rows("aim_signoffs") == [] and _rows("aim_issued_copies") == []
 
@@ -119,9 +128,10 @@ def test_signing_with_undecided_comments_is_refused_naming_them_and_writes_nothi
 def test_accept_rest_makes_one_decision_row_per_undecided_comment(world):
     c = client(PAPER, BOOK)
     _decide(c, 1, "reject", reason="The paper states it on page 3.")
-    assert _accept_all(c)["accepted"] == 2
+    # two comments and the two points to confirm (owner, 6 Dec 2026: `aim_review_to_confirm`)
+    assert _accept_all(c)["accepted"] == 4
     rows = _rows("aim_comment_decisions")
-    assert [r["state"] for r in rows] == ["reject", "accept", "accept"]
+    assert [r["state"] for r in rows] == ["reject"] + ["accept"] * 4
     assert _accept_all(c)["accepted"] == 0  # nothing left
 
 
@@ -217,6 +227,12 @@ def test_a_rejected_comment_is_left_out_of_the_contractor_copy_and_the_points_ad
         if r[0] is not None
     ]
     assert len(rows) == 2  # three comments, one rejected
+    # the two accepted points to confirm are on the sheet "Please confirm" (owner, 6 Dec 2026: `aim_review_to_confirm`)
+    rows += [
+        r
+        for r in wb[C.CONFIRM].iter_rows(min_row=C.HEADER_ROW + 1, values_only=True)
+        if r[0] is not None
+    ]
     assert sum(r[C.HEADERS.index("Places")] for r in rows) == int(m[2])
 
 

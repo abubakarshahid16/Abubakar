@@ -87,7 +87,9 @@ RULE_CLASSES_V2 = "classes_v2"
 #: to ..."). Not a rule of every review (not in `CARD_RULES`): `aim_review_signoff.card_rules` adds it for such a run, and a
 #: sign-off records it (`RECORDED_RULES`).
 RULE_COMPANY_WORDS = "company_words"
-CARD_RULES = (RULE_VALUE_NOT_SHOWN, RULE_CLASSES_V2)
+#: The points a review used to hide, shown and labelled (`aim_review_to_confirm`, owner, 6 Dec 2026): a signed review keeps its points.
+RULE_HIDDEN_CONFIRM = "hidden_points_confirm"
+CARD_RULES = (RULE_VALUE_NOT_SHOWN, RULE_CLASSES_V2, RULE_HIDDEN_CONFIRM)
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
 
@@ -549,12 +551,19 @@ def card(
     severity, basis = _class_of(first, members, v2)
     if confirmation:
         severity, basis = CONFIRM, (basis_of(first) if v2 else None)
+        # the AI's own reading, never a question to the contractor (`aim_review_to_confirm`)
+        if comment.get("to_confirm") and v2:
+            basis = BASIS_ADVICE if first.get("source") in ADVICE_SOURCES else BASIS_AI
     elif unshown:
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     ask = _ask_of(first) if lead is None else joined_ask(first, members)
     if severity == RECOMMEND:
         ask = as_advice(ask)
     ask = f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask
+    if confirmation and comment.get("to_confirm"):
+        from .aim_review_to_confirm import ask as to_confirm_ask
+
+        ask = to_confirm_ask(comment["to_confirm"], ask)
     if company:
         from . import paper_issuer
 

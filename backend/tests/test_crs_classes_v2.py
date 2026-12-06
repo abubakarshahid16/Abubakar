@@ -30,7 +30,8 @@ def _nm(shown=None, **over) -> dict:
 
 
 V2 = C.CARD_RULES
-V1 = (C.RULE_VALUE_NOT_SHOWN,)
+#: every rule but the six classes (the points to confirm, owner 6 Dec 2026, are under both: only the class words differ)
+V1 = tuple(r for r in C.CARD_RULES if r != C.RULE_CLASSES_V2)
 
 
 # ---------------------------------------------------------------------------------------------------- each class from its state
