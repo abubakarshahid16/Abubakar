@@ -85,7 +85,10 @@ RESTS_ON_MIXED = (
 #: Every authority mark starts with one of these (read back by `technical_query_auto.stored_reply_marks`).
 MARK_START = "Not a COMPANY requirement yet"
 CONFLICT_START = "Contract conflict"
-MARK_STARTS = (MARK_START, CONFLICT_START)
+#: A reply that cites an AI's reading of a picture says so, even for a plain fact (6 Dec 2026: label, never block).
+READING_START = "This reply cites an AI's reading of a picture"
+READING_MARK = READING_START + " (AI reading of the picture, to be checked): its quotes were checked against that reading, not against the document's own text."
+MARK_STARTS = (MARK_START, CONFLICT_START, READING_START)
 
 #: Told to the model once, above the numbered sources, when any source's class is known.
 PROMPT_RULE = (

@@ -346,6 +346,10 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     if conclusions:  # a judging sentence with no source in its point: not a finding (owner, 2 Dec 2026)
         out.append(conclusions)
     out += evidence_authority.check_answer(result.get("answer") or "", result.get("passages") or [], allowed)
+    passages = result.get("passages") or []
+    if any(isinstance(passages[n - 1], dict) and passages[n - 1].get("ai_reading")
+           for n in (result.get("cited") or []) if isinstance(n, int) and 1 <= n <= len(passages)):
+        out.append(evidence_authority.READING_MARK)  # said on the item and in the file, whatever the sentence states
     return out
 
 

@@ -99,6 +99,8 @@ def render(query: dict, output: Path | None = None) -> Path:
     paragraphs += [
         _p("Proposed answer", True),
         _p(draft["answer"]),
+        *([_p("This reply cites an AI's reading of a picture (AI reading of the picture, to be checked); see the cited passages.", True)]
+          if any(c.get("evidence_kind") for c in citations) else []),
     ]
     assumptions = __import__("json").loads(draft.get("assumptions_json") or "[]")
     if assumptions:

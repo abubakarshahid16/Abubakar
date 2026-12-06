@@ -204,6 +204,12 @@ class Loop:
         """The source's label in a request: what the document is and its shown name."""
         raise NotImplementedError
 
+    def reading_label(self, conn, document_id: str) -> str:
+        """The label of a source that is an AI's reading of a picture: by default the document's own label; a user of the loop whose
+        label carries the document's role class (a contract requirement ...) overrides it, since the class belongs to the document's
+        words, never to an AI's reading of its picture."""
+        return self.label(conn, document_id)
+
     def store(self, conn, passage: dict) -> dict | None:
         """Keep an AUTHORITY's passage as a citable source: {"evidence_id", "quote"} (the quote verbatim on its pages), else None."""
         raise NotImplementedError
@@ -255,7 +261,8 @@ class Loop:
                 ):
                     return f"C{n}"
             self.context.append({"document_id": doc, "page_start": passage["page_start"], "page_end": passage["page_end"], "raw": text,
-                                 "text": cut(text, limit), "label": f"{self.label(conn, doc)} ({label_words})",
+                                 "text": cut(text, limit),
+                                 "label": f"{self.reading_label(conn, doc) if reading else self.label(conn, doc)} ({label_words})",
                                  "ai_reading": reading,
                                  "locator": passage.get("locator"), "seq": self._next()})  # fmt: skip
             self.result.context_read += 1
@@ -268,7 +275,7 @@ class Loop:
                 return f"S{n}"
         self.sources.append({"evidence_id": stored["evidence_id"], "document_id": doc, "page_start": passage["page_start"],
                              "page_end": passage["page_end"], "text": cut(stored["quote"], limit),
-                             "label": f"{self.label(conn, doc)} ({picture_sources.AI_READING_WORDS})" if reading else self.label(conn, doc),
+                             "label": f"{self.reading_label(conn, doc)} ({picture_sources.AI_READING_WORDS})" if reading else self.label(conn, doc),
                              "ai_reading": reading,
                              "locator": passage.get("locator"), "seq": self._next()})  # fmt: skip
         return f"S{len(self.sources)}"

@@ -138,11 +138,11 @@ def test_the_comparison_gives_the_whole_reading_under_its_label():
 # ---------------------------------------------------------------- a technical query cites a reading as a numbered source
 
 
-def _query_loop(monkeypatch, docs):
+def _query_loop(monkeypatch, docs, item=None):
     from app.technical_query_agent import Investigation
     from tests.test_tq_g_feature_off import draft_ready
 
-    item, _scope = draft_ready(monkeypatch, docs=docs)
+    item = item or draft_ready(monkeypatch, docs=docs)[0]
     loop = Investigation.__new__(Investigation)
     agentic_rag.Loop.__init__(loop, "k", "What is the drawing number?", readable=frozenset(docs), authority=frozenset(docs),
                               provider=None, minutes=1)
@@ -265,6 +265,116 @@ def test_a_blocked_attachments_reading_is_not_in_the_technical_query_material(mo
     with db.connect() as conn:
         text, ids = technical_query_material.material(conn, item["id"], frozenset({"d1"}))
     assert "DWG-INV-0042" not in text and "att-blocked" not in ids
+
+
+def test_a_readings_authority_is_the_ai_class_never_its_documents_role_and_its_label_says_so(monkeypatch):
+    """The reading of a CONTRACT document is an AI's reading: a look-through point resting only on it is marked, and its label never
+    says 'contract requirement'."""
+    from app import evidence_authority as EA
+
+    doc = _doc("d1")
+    _item, loop = _query_loop(monkeypatch, ("d1",))
+    with db.connect() as conn:
+        loop.tool_page(conn, {"document_id": doc, "page": 1})
+        plain_label = loop.label(conn, doc)
+    assert "contract requirement" in plain_label  # the document's own words carry the class...
+    assert loop.sources and all("contract requirement" not in s["label"] for s in loop.sources)  # ...a reading of its picture never
+    assert all("AI reading of the picture, to be checked" in s["label"] for s in loop.sources)
+    loop.on_finish({"answer": "x", "points": []})
+    assert [s["authority"] for s in loop.result.authority_sources] == [EA.AI] * len(loop.sources)
+
+
+def test_number_row_keeps_the_reading_mark_of_a_stored_row(monkeypatch):
+    from app import technical_queries as tq
+
+    doc = _doc("d1")
+    item, loop = _query_loop(monkeypatch, ("d1",))
+    with db.connect() as conn:
+        loop.tool_page(conn, {"document_id": doc, "page": 1})
+        row = dict(conn.execute("SELECT * FROM query_evidence WHERE evidence_kind IS NOT NULL").fetchone())
+    fresh = _query_loop(monkeypatch, ("d1",), item=item)[1]
+    with db.connect() as conn:
+        assert row["evidence_kind"] == tq.EVIDENCE_AI_READING
+        ref = fresh.number_row(conn, row)
+    assert ref == "S1" and fresh.sources[0]["ai_reading"] is True and "contract requirement" not in fresh.sources[0]["label"]
+    assert "AI reading of the picture, to be checked" in fresh.sources[0]["label"]
+
+
+def test_a_reply_citing_a_reading_carries_the_reply_level_mark_even_for_a_plain_fact(monkeypatch):
+    from app import evidence_authority as EA
+    from app import technical_query_auto
+
+    piece = {"document_id": "d1", "text": TITLE_BLOCK, "ai_reading": True, "page_start": 1, "page_end": 1}
+    plain = {"document_id": "d1", "text": "A plain page.", "page_start": 1, "page_end": 1}
+    marks = technical_query_auto.reply_marks({"answer": "The drawing number is DWG-INV-0042 [S1].", "passages": [piece], "cited": [1]}, None)
+    assert EA.READING_MARK in marks and EA.READING_MARK.startswith(EA.READING_START) and EA.READING_START in EA.MARK_STARTS
+    assert EA.READING_MARK not in technical_query_auto.reply_marks(
+        {"answer": "It is on page one [S1].", "passages": [plain], "cited": [1]}, None)
+
+
+def test_the_exported_file_labels_a_reading_in_the_cited_passages_the_evidence_list_and_under_the_answer(monkeypatch, tmp_path):
+    import json
+    import zipfile
+
+    from app import technical_query_docx
+
+    doc = _doc("d1")
+    cite = {"label": "S1", "evidence_id": "e1", "document_id": doc, "page": 1, "exact_quote": "Drawing number: DWG-INV-0042",
+            "evidence_kind": "AI reading of the picture", "ai_reading": True}
+    evidence = {"id": "e1", "document_id": doc, "page_start": 1, "page_end": 1, "exact_quote": "Drawing number: DWG-INV-0042",
+                "evidence_state": "verified", "supersession_state": "current", "evidence_kind": "AI reading of the picture"}
+    query = {"id": "q1", "status": "awaiting_review", "subject": "s", "evidence": [evidence], "attachment_context": [],
+             "drafts": [{"version": 1, "answer": "The number is DWG-INV-0042 [S1].", "assumptions_json": "[]", "unresolved_json": "[]",
+                         "citations_json": json.dumps([cite])}]}
+    target = technical_query_docx.render(query, tmp_path / "out.docx")
+    xml = zipfile.ZipFile(target).read("word/document.xml").decode()
+    assert xml.count("AI reading of the picture, to be checked") >= 3  # under the answer, in the cited passages, in the evidence list
+    plain = {**query, "evidence": [{**evidence, "evidence_kind": None}],
+             "drafts": [{**query["drafts"][0], "citations_json": json.dumps([{**cite, "evidence_kind": None}])}]}
+    xml2 = zipfile.ZipFile(technical_query_docx.render(plain, tmp_path / "plain.docx")).read("word/document.xml").decode()
+    assert "AI reading of the picture" not in xml2
+
+
+def test_a_reading_citation_may_be_sent_while_its_words_are_still_stored_and_not_after_they_change(monkeypatch):
+    from app import technical_queries as tq
+
+    doc = _doc("d1")
+    item, loop = _query_loop(monkeypatch, ("d1",))
+    with db.connect() as conn:
+        loop.tool_page(conn, {"document_id": doc, "page": 1})
+    with db.connect() as conn:  # the engineer keeps the reading as evidence (verified); the fixture's own page-quote row is dropped
+        conn.execute("DELETE FROM query_evidence WHERE evidence_kind IS NULL")
+        conn.execute("UPDATE query_evidence SET evidence_state='verified', supersession_state='current' WHERE evidence_kind IS NOT NULL")
+    tq.validate_send_evidence(tq.get(item["id"], "u1", True, True), frozenset({doc}), True)  # a reading may go
+    with db.connect() as conn:
+        DP.put(conn, doc, "page_picture", 1, method=DP.CLAUDE_MCP, state=DP.READ, page_no=1, file_sha256="ab" * 32,
+               text="A different reading altogether, with other words.")
+    with pytest.raises(ValueError, match="AI reading of a picture has changed"):
+        tq.validate_send_evidence(tq.get(item["id"], "u1", True, True), frozenset({doc}), True)
+
+
+def test_a_too_short_reading_is_never_kept_as_a_quote_and_the_page_must_match(monkeypatch):
+    from app import technical_queries as tq
+
+    doc = _doc("d1")
+    item, _loop = _query_loop(monkeypatch, ("d1",))
+    with db.connect() as conn:
+        assert tq.store_reading(conn, item["id"], {"document_id": doc, "page_start": 1, "page_end": 1, "text": "[l]\nDrawing number"},
+                                terms=["drawing"], found_for="w") is None  # two words prove nothing
+        wrong_page = {"document_id": doc, "page_start": 2, "page_end": 2, "text": f"[l]\n{TITLE_BLOCK}"}
+        assert tq.store_reading(conn, item["id"], wrong_page, terms=["drawing"], found_for="w") is None  # not page 2's reading
+        right = {"document_id": doc, "page_start": 1, "page_end": 1, "text": f"[l]\n{TITLE_BLOCK}"}
+        assert tq.store_reading(conn, item["id"], right, terms=["drawing"], found_for="w") is not None
+
+
+def test_a_reading_only_source_is_in_what_a_request_carries(monkeypatch):
+    """`_carried()` is the gate declaration and the consent record: a document met only through its reading is in it."""
+    doc = _doc("dwg1")
+    loop = _chat_loop({doc})
+    with db.connect() as conn:
+        loop.tool_page(conn, {"document_id": doc, "page": 1})
+    assert loop.sources and all(s["ai_reading"] for s in loop.sources)
+    assert doc in loop._carried()
 
 
 def test_the_shared_pieces_are_the_one_implementation():

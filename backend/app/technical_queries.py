@@ -431,6 +431,17 @@ def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str) ->
     return wanted in pages
 
 
+def _reading_still_there(conn, document_id: str, page, quote: str) -> bool:
+    """Are the words of an AI-reading quote (after its label line) still in the document's CURRENT stored reading of that page?"""
+    from . import part_search
+
+    body = quote.split("\n", 1)[1].strip() if "\n" in quote else quote.strip()
+    return bool(body) and any(
+        h.get("page_no") == page and body in str(h.get("text") or "")
+        for h in part_search.readings_of(conn, document_id, {document_id}, full=True)
+    )
+
+
 def validate_send_evidence(
     item: dict[str, Any], allowed_document_ids: frozenset[str], unrestricted: bool
 ) -> None:
@@ -450,6 +461,12 @@ def validate_send_evidence(
             ):
                 raise ValueError("a cited source has been superseded since approval")
             quote = evidence["exact_quote"]
+            if evidence.get("evidence_kind") == EVIDENCE_AI_READING:
+                # an AI's reading of a picture is not on a page's text: it may go once the engineer has approved the draft, provided
+                # its words are still in the document's CURRENT stored reading of that page (the label stays with it)
+                if not _reading_still_there(conn, document_id, evidence["page_start"], quote):
+                    raise ValueError("a cited AI reading of a picture has changed or is no longer stored, so its quote cannot be checked")
+                continue
             if not _quote_on_pages(
                 conn, document_id, evidence["page_start"], evidence["page_end"], quote
             ):
@@ -1648,6 +1665,8 @@ def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str
 #: The evidence kind of a quote that is an AI's reading of a picture, not words on a page (6 Dec 2026): never stored or shown as
 #: verbatim page text; a reply that cites one says it is an AI reading, to be checked, and it never decides a COMPANY position alone.
 EVIDENCE_AI_READING = "AI reading of the picture"
+#: The fewest words of a reading that may be kept as a quote (a word or two proves nothing).
+MIN_READING_WORDS = 4
 
 
 def store_reading(conn, query_id: str, passage: dict[str, Any], *, terms: list[str], found_for: str | None) -> dict[str, Any] | None:
@@ -1663,10 +1682,7 @@ def store_reading(conn, query_id: str, passage: dict[str, Any], *, terms: list[s
     if not doc or page is None or not text:
         return None
     body = text.split("\n", 1)[1].strip() if "\n" in text else text  # the piece after its label line
-    if not body or not any(
-        h.get("page_no") == page and body in str(h.get("text") or "")
-        for h in part_search.readings_of(conn, doc, {doc}, full=True)
-    ):
+    if len(body.split()) < MIN_READING_WORDS or not _reading_still_there(conn, doc, page, text):
         return None
     sc = technical_query_match.score(terms, text)
     quote_hash = hashlib.sha256(text.encode()).hexdigest()

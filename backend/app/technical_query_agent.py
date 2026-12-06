@@ -273,12 +273,21 @@ class Investigation(agentic_rag.Loop):
         cls = EA.classes_of(conn, [document_id]).get(str(document_id), EA.UNKNOWN)
         return (f"{kind}: {name}" if name else kind) + EA.prompt_label(cls)
 
+    def reading_label(self, conn, document_id: str) -> str:
+        """An AI's reading of a picture: its kind and name only. The document's authority class (a contract requirement ...) is the
+        class of its WORDS, never of an AI's reading of a picture of them."""
+        from . import technical_query_contracts as C
+
+        kind, name = C.source_of(conn, document_id)
+        return f"{kind}: {name}" if name else kind
+
     def on_finish(self, inp: dict) -> None:
         """The points, and what the result needs to mark them by authority: its numbered sources (in order) and the readable set."""
         from . import evidence_authority as EA
 
         super().on_finish(inp)
-        self.result.authority_sources = EA.label([{"document_id": s["document_id"]} for s in self.sources])
+        self.result.authority_sources = EA.label(
+            [{"document_id": s["document_id"], "ai_reading": bool(s.get("ai_reading"))} for s in self.sources])  # a reading is an AI's
         self.result.allowed = self.readable
 
     #: an AI's reading of an authority's picture may be a citable S source: kept as evidence of kind "AI reading of the picture"
@@ -306,7 +315,8 @@ class Investigation(agentic_rag.Loop):
                 return f"S{n}"
         self.sources.append({"evidence_id": row["id"], "document_id": doc, "page_start": row.get("page_start"),
                              "page_end": row.get("page_end"), "text": _cut(row["exact_quote"], SOURCE_CHARS),
-                             "label": self.label(conn, doc) + (f" ({picture_sources.AI_READING_WORDS})" if reading else ""),
+                             "label": (f"{self.reading_label(conn, doc)} ({picture_sources.AI_READING_WORDS})" if reading
+                                       else self.label(conn, doc)),
                              "ai_reading": reading, "locator": row.get("locator"), "seq": self._next()})  # fmt: skip
         return f"S{len(self.sources)}"
 
