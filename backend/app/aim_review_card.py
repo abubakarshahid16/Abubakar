@@ -551,7 +551,8 @@ def card(
     severity, basis = _class_of(first, members, v2)
     if confirmation:
         severity, basis = CONFIRM, (basis_of(first) if v2 else None)
-        if comment.get("to_confirm") and v2:  # the AI's own reading, never a question to the contractor (`aim_review_to_confirm`)
+        # the AI's own reading, never a question to the contractor (`aim_review_to_confirm`)
+        if comment.get("to_confirm") and v2:
             basis = BASIS_ADVICE if first.get("source") in ADVICE_SOURCES else BASIS_AI
     elif unshown:
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)

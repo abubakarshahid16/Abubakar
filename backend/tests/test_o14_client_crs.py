@@ -94,10 +94,13 @@ def test_the_header_block_names_the_paper_the_date_the_reviewer_and_the_counts(w
     _classified()
     s = _sheet(world)
     assert s["values"][1][0] == SUBTITLE
-    assert [str(v[0]) for v in s["values"][2 : s["top"] - 1]] == [
-        *LABELS,
-        "To confirm:",
-    ]  # the template's six, the master plan's six, then the points to confirm (owner, 6 Dec 2026: `aim_review_to_confirm`)
+    assert (
+        [str(v[0]) for v in s["values"][2 : s["top"] - 1]]
+        == [
+            *LABELS,
+            "To confirm:",
+        ]
+    )  # the template's six, the master plan's six, then the points to confirm (owner, 6 Dec 2026: `aim_review_to_confirm`)
     head = s["head"]
     assert head["Document Title:"] == "Invented pump datasheet"
     assert head[X.NUMBER] == "INV-PMP-0001" and head[X.REVISION] == "B"
@@ -368,7 +371,13 @@ def test_a_signed_review_is_built_from_its_signed_decisions_and_never_changed(wo
     )
     # the points the AI alone read as met or not applying are decided too (owner, 6 Dec 2026: `aim_review_to_confirm`): rejected here
     for cm in page["confirmations"]:
-        body = {"run_id": RUN, "comment": cm["n"], "part": "confirmation", "state": "reject", "reason": "Agreed by the engineer."}
+        body = {
+            "run_id": RUN,
+            "comment": cm["n"],
+            "part": "confirmation",
+            "state": "reject",
+            "reason": "Agreed by the engineer.",
+        }
         assert c.post(f"{BASE}/decision", json=body).status_code == 200
     assert (
         c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE}).status_code

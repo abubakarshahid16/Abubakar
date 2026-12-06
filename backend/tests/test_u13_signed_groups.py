@@ -118,10 +118,14 @@ def test_without_a_sign_off_the_grouping_is_exactly_todays(temp_db, monkeypatch)
         run = aim_review_store.run(conn, UNSIGNED)
         rows = aim_review_store.lines(conn, UNSIGNED)
         points = [aim_review_view.line_view(r, i, False) for i, r in enumerate(rows, 1)]
-        got = aim_review_signed_groups.groups(conn, run, points)  # first: it labels the points in place
+        got = aim_review_signed_groups.groups(
+            conn, run, points
+        )  # first: it labels the points in place
         comments, confirmations = aim_review_view.comments_and_confirmations(points)
         # today's grouping, plus one confirmation per point the AI alone read as met or not applying (owner, 6 Dec 2026)
         assert got == (
             comments,
-            aim_review_to_confirm.add(points, confirmations, (aim_review_to_confirm.RULE,)),
+            aim_review_to_confirm.add(
+                points, confirmations, (aim_review_to_confirm.RULE,)
+            ),
         )

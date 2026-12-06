@@ -244,7 +244,13 @@ def cited_points(not_held: list[dict]) -> list[dict]:
 
 
 def with_cited_knowledge(
-    model, conn, paper_id: str, ident: dict, checklist: dict, not_held: list[dict], lead: str
+    model,
+    conn,
+    paper_id: str,
+    ident: dict,
+    checklist: dict,
+    not_held: list[dict],
+    lead: str,
 ) -> dict:
     """A CITED BOOK WE DO NOT HOLD IS CHECKED WITH ENGINEERING KNOWLEDGE (owner directive "goals first", 6 Dec 2026): the checklist
     the judge uses, plus the existing knowledge step's items (`checklist.s3_knowledge`: no paper, source `KNOWLEDGE_NOT_HELD`, no
@@ -276,7 +282,8 @@ def with_cited_knowledge(
         (int(m.group(1)) for it in items if (m := re.fullmatch(r"C(\d+)", str(it.get("id") or "")))),
         default=0,
     )  # fmt: skip
-    for n, it in enumerate(added, top + 1):  # never the id of an item already on the checklist
+    # never the id of an item already on the checklist
+    for n, it in enumerate(added, top + 1):
         it["id"] = f"C{n:03d}"
     return {**checklist, "items": items + added}
 

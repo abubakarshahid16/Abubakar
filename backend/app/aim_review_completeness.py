@@ -260,7 +260,8 @@ def _sentence(rep: dict) -> str:
         f"and {rep['comment_rows']} on the sheet {aim_review_sheet.COMMENTS} (the page has {rep['comments']} comments) and "
         f"{rep['confirmation_rows']} on the sheet {aim_review_sheet.CONFIRMATIONS} (the page has {rep['confirmations']})."
     ]
-    if rep.get("cited_not_held"):  # counted apart, never hidden: the stored lines of cited books not held
+    # counted apart, never hidden: the stored lines of cited books not held
+    if rep.get("cited_not_held"):
         parts.append(
             f"The database also holds {rep['cited_not_held']} lines for cited books not held, listed on the first sheet, not points."
         )
@@ -290,9 +291,7 @@ def checked(conn, run: dict, view: dict) -> tuple[bytes, dict]:
     confirmation_rows = _table(wb, aim_review_sheet.CONFIRMATIONS)
     # the learner's team-only sheet (absent with its switch off): its comments still cover their lines, once each
     before_rows = _table(wb, aim_review_sheet.REJECTED_BEFORE)
-    db_lines, cited_problems = _cited_apart(
-        _database_lines(conn, run["run_id"]), view
-    )
+    db_lines, cited_problems = _cited_apart(_database_lines(conn, run["run_id"]), view)
     in_file = {r[0] for r in points_rows if isinstance(r[0], int)}
     marked, cut_problems = _cut_check(comments_rows, view)
     marked_c, cut_problems_c = _cut_check(confirmation_rows, view, "confirmations")

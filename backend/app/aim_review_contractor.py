@@ -178,7 +178,13 @@ def counts_of(view: dict) -> dict:
     )
     # the points the AI alone read as not applying or as met, no engineer's decision yet: not issued, for their own reason
     wait = sum(len(c.get("lines") or [c["n"]]) for c in TC.waiting(view))
-    reasons = Counter({REASON_REJECTED: covered - m, REASON_REJECTED_BEFORE: before, TC.REASON_WAITING: wait})
+    reasons = Counter(
+        {
+            REASON_REJECTED: covered - m,
+            REASON_REJECTED_BEFORE: before,
+            TC.REASON_WAITING: wait,
+        }
+    )
     reasons.update(_no_comment_reasons(view, n - covered - before - wait))
     return {"points": n, "in_file": m, "not_issued": n - m, "reasons": {k: v for k, v in reasons.items() if v},
             "comments": sum(1 for p, _ in mine if p == "comment"), "confirmations": sum(1 for p, _ in mine if p == "confirmation")}  # fmt: skip
@@ -241,7 +247,8 @@ def build(
              # a row can hold several points: the rows and the points are two counts, said together (owner, 30 Nov 2026)
              ("Rows", f"{counts['comments'] + counts['confirmations']} rows in this file cover the {counts['in_file']} points:"
                       " the column Places says how many points a row covers")]  # fmt: skip
-    lines += TC.first_sheet(view, team=False)  # cited books not held; the counts to confirm (a signed older review: none)
+    # cited books not held; the counts to confirm (a signed older review: none)
+    lines += TC.first_sheet(view, team=False)
     for r, (label, value) in enumerate(lines, 3):
         _put(ws, r, 1, label).font = Font(bold=True)
         _put(ws, r, 2, value)

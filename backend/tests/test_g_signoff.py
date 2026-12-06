@@ -100,9 +100,11 @@ def test_a_review_that_is_not_signed_says_so_and_lists_what_is_undecided(world):
         >= {"Approved", "Approved with Comments", "Manual Review Required"}
         and len(s["codes"]) == 4
     )
-    assert all(u["title"] for u in s["undecided"]) and [
-        u["part"] for u in s["undecided"]
-    ] == ["comment"] * 3 + ["confirmation"] * 2
+    assert (
+        all(u["title"] for u in s["undecided"])
+        and [u["part"] for u in s["undecided"]]
+        == ["comment"] * 3 + ["confirmation"] * 2
+    )
 
 
 def test_signing_with_undecided_comments_is_refused_naming_them_and_writes_nothing(
