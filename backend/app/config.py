@@ -485,6 +485,13 @@ class Settings(SettingsExt, BaseSettings):
     #: stake), Missing information, Clarification question, Recommendation, Please confirm. A signed review keeps the classes it was
     #: signed with. ON; this is the way back (off: the four classes as before). Env: CRS_CLASSES_V2_ENABLED.
     crs_classes_v2_enabled: bool = True
+    #: THE CRS ON HELD-RULE POINTS (owner order of 7 Dec 2026; `aim_review_held_quality`, card rule
+    #: `aim_review_card.RULE_HELD_QUALITY`): a finding about wording, a citation, a standard's number, a tag's or number's format
+    #: or a spelling whose quote stands on a page reading that may be garbled is labelled and held for the engineer (never issued
+    #: as the paper's error until an engineer decides it); a garbled standard name is never listed by name; a held-clause finding
+    #: that is not about its clause is read as engineering judgment (the clause only in the team note). Code only, read time; a
+    #: signed review keeps its file. ON; this is the way back (off: as before). Env: AIM_HELD_QUALITY_ENABLED.
+    aim_held_quality_enabled: bool = True
     #: THE SECOND READER CHALLENGES THE CHECKLIST (work package 004, 1 Dec 2026): besides wrong and foreign items it must name
     #: every requirement of the clauses that no item covers, the relations between the paper's own values that an engineer
     #: always checks, and the exceptions a clause states; it may not agree by silence. Off: the attack prompt is main's.

@@ -281,6 +281,7 @@ EGRESS_SAFE: dict[str, object] = {
     "crs_round2_enabled": True,  # 2 Dec: CRS Round 2 (earlier comments' statuses on a new revision), ON, the way back
     "document_register_enabled": True,  # 2 Dec: the document register (read from file name and first page; buttons = lists), ON, the way back
     "crs_classes_v2_enabled": True,  # 2 Dec: the six comment classes with their basis, ON as live, the way back
+    "aim_held_quality_enabled": True,  # 7 Dec: garbled-reading holds and clause-subject check on held-rule points, ON as live, the way back
     "aim_discipline_reviewers_enabled": False,  # discipline reviewers on Claude, off; the local route gives their examples
     "ai_review_calculator_enabled": False,  # 12 Nov: the calculator step of the AI review, off
     "agent_review_two_reader_absence_enabled": False,  # its absence word, off
