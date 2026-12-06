@@ -4,13 +4,16 @@ asked about them.
 
   1. CITED, NOT HELD. A placeholder point per standard the paper cites that we do not hold (`book_names.cited_points`, code note
      `aim_review.CITED_NOT_HELD`) is no point of the review: it is taken out of the point count and listed on the FIRST sheet of
-     every file, "Cited by the paper, not held, not checked: <standard>" (`cited_list`). The stored line stays in the database; the
+     every file, "Cited by the paper, not held, not checked: <standard>" (`cited_list`; trailing full stops dropped, and a name with
+     no number, a bare family name, said once on one line, `BARE_WORDS`). The stored line stays in the database; the
      completeness check counts it apart and checks that the first sheet lists it. The review checks such a standard with engineering
      knowledge instead (`aim_review.book_names.with_cited_knowledge`: the existing knowledge-item path), labelled as such.
   2. THE AI'S OWN "DOES NOT APPLY" AND "MET". A point the AI alone read as not applying, or as met with no value compared by code
      (its own "Met"; an engineering-knowledge item it read as met, shown as "Does not apply"; a Question it read as met whose numbers
      code could not prove, `aim_review.AI_MET_UNPROVEN`), goes to the engineer's "Please confirm" list (`add`): one confirmation per
-     point, with the AI's reason, never sent to the contractor until an engineer accepts it (`waiting`). Pass and Fail stay code's
+     point, with the AI's reason ("no reason given" when there is none, such a point listed last), an engineering-knowledge item
+     asked as advice, never as a requirement (`ASKS_KNOWLEDGE`), never sent to the contractor until an engineer accepts it
+     (`waiting`). Pass and Fail stay code's
      own comparison (`aim_review_store.PASS_BY_CODE`); a code-compared pass is not one of these.
 
 A SIGNED REVIEW IS UNCHANGED: both parts apply only under the card rule `RULE` (`aim_review_card.CARD_RULES`), which an unsigned
@@ -24,6 +27,10 @@ from collections import Counter
 
 from . import aim_review
 from .aim_review_card import (
+    ADVICE_SOURCES,
+    _ask_of,
+)
+from .aim_review_card import (
     RULE_HIDDEN_CONFIRM as RULE,  # in force for an unsigned review; a sign-off records it
 )
 
@@ -31,6 +38,9 @@ NOT_APPLY, MET = "not_apply", "met"
 KINDS = (NOT_APPLY, MET)
 #: The first-sheet line of each standard the paper cites that is not held (team, contractor and client files).
 CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
+#: The ONE first-sheet line of the names the paper cites with no number (a bare family name such as a publisher's initials): no
+#: standard can be named from them, so none is a line of its own.
+BARE_WORDS = "Named without a number: {names}"
 #: How a point from engineering knowledge is labelled where the first sheet counts them (team file only: it names the AI).
 KNOWLEDGE_LABEL = "Engineering knowledge, no held rule book, AI opinion"
 #: The judge's code note when an engineering-knowledge item was read as Met (`aim_review.steps._decide`: shown "Does not apply").
@@ -44,7 +54,15 @@ ASKS = {
     NOT_APPLY: "Please confirm that this requirement does not apply to this paper.",
     MET: "Please confirm that the paper meets this requirement (no value was compared by calculation).",
 }
+#: The same for an item from engineering knowledge (no held rule book is its rule, `knowledge`): it is advice, not a requirement,
+#: so it never asks whether the paper "meets this requirement".
+ASKS_KNOWLEDGE = {
+    NOT_APPLY: "Please confirm that this engineering advice does not apply to this paper (no held rule book).",
+    MET: "Please confirm that engineering advice finds no problem here (no held rule book; nothing compared by calculation).",
+}
 REASON = "The review's reason:"
+#: Said in place of the reason when the review gave none; such a point is listed after every other confirmation (`add`).
+NO_REASON = "no reason given"
 #: A to-confirm point no engineer accepted yet: never in a file for the contractor or the client (counted, with this reason).
 REASON_WAITING = "waiting for the engineer to confirm (read as not applying, or as met with no value compared)"
 
@@ -86,20 +104,44 @@ def split(points: list[dict], rules) -> tuple[list[dict], list[dict] | None]:
     return keep, cited_list([p for p in points if placeholder(p)])
 
 
+def cited_name(raw) -> str:
+    """The standard's name as the paper cites it (whole), its spacing made single and its trailing full stops dropped."""
+    return " ".join(str(raw or "").split()).rstrip(". ")
+
+
+def numbered(name: str) -> bool:
+    """The name carries a number (a standard can be named from it); a bare family name does not."""
+    return any(ch.isdigit() for ch in name)
+
+
 def cited_list(placeholders: list[dict]) -> list[dict]:
-    """[{n, name, page, words}] for each placeholder, in line order: the standard's name as the paper cites it (whole)."""
+    """[{n, name, page, words}] for each placeholder, in line order (every stored placeholder stays on this list, so the
+    completeness check still finds each one). `words` is its own first-sheet line; None for a name with no number, which is said
+    once with the others on `BARE_WORDS` (`first_sheet`)."""
     out = []
     for p in sorted(placeholders, key=lambda x: x["n"]):
-        name = " ".join(str(p.get("standard") or p.get("field") or "").split())
+        name = cited_name(p.get("standard") or p.get("field"))
         out.append(
             {
                 "n": p["n"],
                 "name": name,
                 "page": p.get("page"),
-                "words": CITED_WORDS.format(name=name),
+                # a name with no number: said once on `BARE_WORDS` (an empty name keeps its own line, as before)
+                "words": CITED_WORDS.format(name=name)
+                if numbered(name) or not name
+                else None,
             }
         )
     return out
+
+
+def cited_lines(cited: list[dict]) -> list[str]:
+    """The first-sheet lines of the cited books not held: one per numbered name, then one line of every name with no number (each
+    said once, in line order)."""
+    bare = list(dict.fromkeys(c["name"] for c in cited if not c.get("words")))
+    return [c["words"] for c in cited if c.get("words")] + (
+        [BARE_WORDS.format(names=", ".join(bare))] if bare else []
+    )
 
 
 def kind(p: dict) -> str | None:
@@ -137,15 +179,37 @@ def add(points: list[dict], confirmations: list[dict], rules) -> list[dict]:
         for p in points
         if p["n"] not in taken and (k := kind(p))
     ]
+    # in line order, a to-confirm point with no reason from the review after every other confirmation
     return (
-        sorted([*confirmations, *more], key=lambda g: g["n"]) if more else confirmations
+        sorted([*confirmations, *more], key=lambda g: (unreasoned(g), g["n"]))
+        if more
+        else confirmations
     )
 
 
-def ask(k: str, reason: str) -> str:
-    """The "We ask" of a to-confirm point: what to confirm, then the review's own reason (whole)."""
-    reason = " ".join(str(reason or "").split())
-    return f"{ASKS[k]} {REASON} {reason}" if reason else ASKS[k]
+def reason_of(p: dict) -> str:
+    """The review's own reason for a point (its comment, as the card reads it: `aim_review_card._ask_of`), spacing made single."""
+    return " ".join(_ask_of(p).split())
+
+
+def unreasoned(g: dict) -> bool:
+    """A to-confirm confirmation for which the review gave no reason."""
+    return bool(g.get("to_confirm")) and not reason_of(g)
+
+
+def knowledge(p: dict) -> bool:
+    """The point is an item from engineering knowledge: no held rule book is its rule (`aim_review_card.ADVICE_SOURCES`, or the
+    judge's note of a knowledge item read as met)."""
+    return p.get("source") in ADVICE_SOURCES or KNOWLEDGE_READ_AS_MET in _parts(
+        p.get("code_note")
+    )
+
+
+def ask(k: str, reason: str, *, advice: bool = False) -> str:
+    """The "We ask" of a to-confirm point: what to confirm (`ASKS_KNOWLEDGE` for an item from engineering knowledge, `advice`),
+    then the review's own reason (whole), or `NO_REASON` when it gave none."""
+    reason = " ".join(str(reason or "").split()) or NO_REASON
+    return f"{(ASKS_KNOWLEDGE if advice else ASKS)[k]} {REASON} {reason}"
 
 
 def waiting(view: dict) -> list[dict]:
@@ -215,7 +279,7 @@ def knowledge_points(view: dict) -> int:
 def first_sheet(view: dict, *, team: bool) -> list[tuple[str, str]]:
     """(label, value) lines every file's first sheet adds: each cited standard not held, the to-confirm counts, and (team file) the
     points checked with engineering knowledge. [] for a review with none (a signed older review: nothing is added)."""
-    out = [("Not checked", c["words"]) for c in view.get("cited_not_held") or []]
+    out = [("Not checked", w) for w in cited_lines(view.get("cited_not_held") or [])]
     words = team_words(view) if team else issued_words(view)
     if words:
         out.append(("To confirm", words))
