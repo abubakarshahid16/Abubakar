@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import aim_review_store, aim_review_view
+from . import aim_review_store, aim_review_view, document_names
 
 GENERAL = "general"
 #: The status words the runs list uses, for a general run's own states. A stopped run ended early but holds its lines: it opens.
@@ -128,7 +128,7 @@ def entries(
             continue
         run_id, status = str(r["run_id"]), str(r["status"])
         doc = conn.execute(
-            "SELECT filename FROM documents WHERE id = ?", (r["paper_document_id"],)
+            f"SELECT {document_names.shown_sql('')} AS filename FROM documents WHERE id = ?", (r["paper_document_id"],)
         ).fetchone()
         try:
             job = (

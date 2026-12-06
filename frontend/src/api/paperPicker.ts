@@ -1,6 +1,6 @@
 /**
  * The review page's paper picker (owner correction C.10, 6 Dec 2026): `GET /api/reviews/paper-picker` answers every paper the caller
- * may read, in five groups, with each group's count. No cap; the server applies the caller's access.
+ * may read, in six groups, with each group's count. No cap; the server applies the caller's access.
  */
 import { request, type Result } from "./core";
 
@@ -9,6 +9,8 @@ const isObject = (b: unknown): b is Record<string, unknown> => typeof b === "obj
 export interface PickerItem {
   id: string;
   name: string;
+  /** The automatic file name, which a person's rename never changes. */
+  file_name?: string | null;
   number: string | null;
   title: string | null;
   role: string | null;

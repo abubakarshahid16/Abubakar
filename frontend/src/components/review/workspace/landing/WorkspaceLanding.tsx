@@ -4,7 +4,7 @@
  * mounts this.)
  *
  *   +- New review ------------------------------------------------------+
- *   | Choose a paper [find...] [grouped list] [Start review]      (L1)  |
+ *   | Choose a document [find...] [grouped list] [Start review]      (L1)  |
  *   | or drop a contractor's file here                       (drop zone) |
  *   +--------------------------------------------------------------------+
  *   [Review all not reviewed (N of the contractor documents listed here)]
@@ -92,13 +92,13 @@ interface BatchResult {
 }
 
 export function WorkspaceLanding({
-  documents, runs, submittalsTotal, documentsFailed = false, isAdmin, onOpenRun, onOpenRunTab, onReload,
+  documents, runs, submittalsTotal, isAdmin, onOpenRun, onOpenRunTab, onReload,
   loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false,
 }: {
   documents: DocumentRecord[];
   runs: ReviewRunSummary[];
   submittalsTotal: number | null;
-  /** The contractor documents list could not be read (the runs could). */
+  /** Kept for the page that passes it: the picker now says for itself when its own list fails, so this card no longer does. */
   documentsFailed?: boolean;
   /** False: a non-administrator (no start, no upload, no cancel). Left out:
    *  not known yet; the server decides and refuses in plain words. */
@@ -220,11 +220,7 @@ export function WorkspaceLanding({
           <p className="text-sm text-slateish-300" data-testid="not-admin-message">{NOT_ADMIN_LANDING_MESSAGE}</p>
         ) : (
           <>
-            {documentsFailed && (
-              <p role="alert" className="text-sm text-danger-500">
-                The list of papers could not be loaded, so there is nothing to choose from. You can still drop a file.
-              </p>
-            )}
+            {/* the picker loads its own list and says so itself when that fails; this card says nothing about the older list below */}
             <StartReviewBar runs={runs} onStarted={onOpenRun} />
             <p className="text-xs font-semibold uppercase tracking-wide text-slateish-400">or</p>
             <NewReviewDropZone onStarted={onOpenRun} isAdmin={isAdmin} heading={null} />

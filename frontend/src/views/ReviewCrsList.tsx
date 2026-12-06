@@ -5,8 +5,12 @@
  * server's own plain sentence on its row (the completeness refusal, "no client sheet: the COMPANY issued this paper"); a file that
  * cannot exist yet is not drawn as a button. The runs and their counts come from the one runs list (`GET /api/reviews/runs`), which
  * already holds only the runs of documents the reader may read; every count says whose documents it counts.
+ *
+ * Follow-up (reviewers' should-fixes): a find box (document name, file name or number, asked of the server), a refresh every 30 seconds
+ * while a review is still going, "Show more" that copes with reviews started while the page is open, a rough draft's files ask for the
+ * reader's word first, and the contractor copy is not drawn for a reader who may not download it.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { reviews as reviewsApi } from "../api/client";
 import { downloadGeneralSheet, type SheetCopy } from "../api/generalReview";
@@ -14,19 +18,34 @@ import { oldCrsDownloadOffered } from "../api/reviewPoints";
 import { formatWhen } from "../format/when";
 import { runStatusLabel } from "../components/review/reviewFormat";
 import type { ReviewRunSummary } from "../types/api";
-import { Button, Notice, Row, SectionTitle, ShowMore, Small, Stack, StatusChip, Table } from "../components/kit/Kit";
+import { Button, Notice, Row, SectionTitle, ShowMore, Small, Stack, StatusChip, Table, TextField } from "../components/kit/Kit";
 
 /** Runs fetched per page (#1131). */
 export const RUNS_PAGE = 50;
+/** The most one request may ask for (the server's own limit). */
+const RUNS_MAX = 200;
+/** Seconds between refreshes while a review on the page is still going. */
+export const REFRESH_SECONDS = 30;
 
 /** Owner order, 16 Nov 2026: what this list says while the older per-review files (no count line) are switched off. */
 export const RUN_CRS_OFF_LINE =
   "Each document's comment sheet (CRS) is one file on its review page (\"CRS for your team\"). It says how many points it holds. The older file of each review can no longer be downloaded.";
 
+/** The server's own sentence for a rough draft (`ROUGH_DRAFT_CONFIRM`), shown before the file of an unsigned rough draft is given. */
+export const ROUGH_DRAFT_WORDS =
+  "This review is a rough draft by the AI on this computer, not scored as reliable. Confirm that you will check every comment, then download it.";
+
+/** A sentence without its closing full stop, so it can sit inside another sentence without a double stop. */
+export const noStop = (text: string) => text.trim().replace(/[.\s]+$/, "");
+
 type Counts = { comments?: number; points?: number; stopped?: boolean } | null;
 const countsOf = (run: ReviewRunSummary): Counts => ((run as { general_counts?: unknown }).general_counts ?? null) as Counts;
 const isGeneral = (run: ReviewRunSummary) => (run as { method?: string }).method === "general";
 const signoffOf = (run: ReviewRunSummary) => (run as { general_signoff?: string }).general_signoff;
+
+/** A general review made on the local model and not yet signed: its files are a rough draft, so they ask first (the server asks too). */
+export const isRoughDraft = (run: ReviewRunSummary) =>
+  isGeneral(run) && (run as { engine?: string | null }).engine === "local" && signoffOf(run) !== "signed";
 
 /** The status word of a row, in the four everyday states (plus the ones a run can also be in, said as they are). */
 export function registerStatus(run: ReviewRunSummary): string {
@@ -61,7 +80,11 @@ function noFileWords(run: ReviewRunSummary, olderOffered: boolean): string {
   return olderOffered || isGeneral(run) ? "No file." : "No file offered for this older review.";
 }
 
-export function ReviewCrsList() {
+export function ReviewCrsList({ isAdmin }: {
+  /** False: the reader may not download a contractor copy (the server's rule is the administrator capability), so no such button is
+   *  drawn. Left out: not known, so the button is drawn and the server decides. */
+  isAdmin?: boolean;
+}) {
   const [runs, setRuns] = useState<ReviewRunSummary[] | null>(null);
   // The server's count of every run the caller may read: the list says how many it shows of how many, never a page passed off as the whole.
   const [total, setTotal] = useState<number | null>(null);
@@ -71,27 +94,55 @@ export function ReviewCrsList() {
   const [busy, setBusy] = useState<string | null>(null);
   // a refused or failed download is said on its own row
   const [refused, setRefused] = useState<Record<string, string>>({});
+  // a rough draft asks for the reader's word before its file is given: the row that is asking, and for which file
+  const [asking, setAsking] = useState<{ id: string; copy: SheetCopy } | null>(null);
+  const [query, setQuery] = useState("");
+  const asked = useRef(query);
+  asked.current = query;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (words: string, keep = 0) => {
     setError(null);
-    const [offered, res] = await Promise.all([oldCrsDownloadOffered(), reviewsApi.reviewRunsPage(0, RUNS_PAGE)]);
+    // as many rows as were on screen (at least a page), so a refresh never drops rows the reader had opened
+    const [offered, res] = await Promise.all([
+      oldCrsDownloadOffered(),
+      reviewsApi.reviewRunsPage(0, Math.min(Math.max(keep, RUNS_PAGE), RUNS_MAX), words),
+    ]);
+    if (asked.current !== words) return; // the reader typed something else meanwhile
     setOlderOffered(offered);
     if (res.ok) {
       setRuns(res.data.runs);
       setTotal(res.data.total);
     } else setError(res.error.message);
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  // on arrival, and once the reader has stopped typing
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(query), query === "" ? 0 : 300);
+    return () => window.clearTimeout(timer);
+  }, [load, query]);
+
+  // reviews still going refresh themselves, and a review started while the page is open appears at the top
+  const going = (runs ?? []).some((r) => r.status === "queued" || r.status === "running");
+  const shownCount = runs?.length ?? 0;
+  const countRef = useRef(shownCount);
+  countRef.current = shownCount;
+  useEffect(() => {
+    if (!going) return undefined;
+    const timer = window.setInterval(() => void load(asked.current, countRef.current), REFRESH_SECONDS * 1000);
+    return () => window.clearInterval(timer);
+  }, [going, load]);
 
   async function showMore() {
     if (runs === null) return;
     setMore(true);
-    let res = await reviewsApi.reviewRunsPage(runs.length, RUNS_PAGE);
-    // Runs deleted since the last page move the rest up, so reading on from runs.length would silently skip as many rows. Read again
-    // starting that many rows earlier; the overlap is dropped below.
-    if (res.ok && total !== null && res.data.total < total) {
-      const removed = total - res.data.total;
-      res = await reviewsApi.reviewRunsPage(Math.max(0, runs.length - removed), RUNS_PAGE + removed);
+    let res = await reviewsApi.reviewRunsPage(runs.length, RUNS_PAGE, query);
+    // The list moved while it was open. Runs deleted move the rest up, so reading on from runs.length would skip as many rows: start
+    // that many rows earlier. Runs started since move the rest down, so the page would repeat rows already shown: read that many more.
+    // The overlap is dropped below.
+    if (res.ok && total !== null && res.data.total !== total) {
+      const changed = res.data.total - total;
+      res = changed < 0
+        ? await reviewsApi.reviewRunsPage(Math.max(0, runs.length + changed), RUNS_PAGE - changed, query)
+        : await reviewsApi.reviewRunsPage(runs.length, RUNS_PAGE + changed, query);
     }
     setMore(false);
     if (!res.ok) {
@@ -103,9 +154,9 @@ export function ReviewCrsList() {
     setTotal(res.data.total);
   }
 
-  async function download(run: ReviewRunSummary, copy: SheetCopy | "older") {
-    const key = `${run.review_run_id}:${copy}`;
-    setBusy(key);
+  async function download(run: ReviewRunSummary, copy: SheetCopy | "older", roughDraftOk = false) {
+    setBusy(`${run.review_run_id}:${copy}`);
+    setAsking(null);
     setRefused((r) => ({ ...r, [run.review_run_id]: "" }));
     let message: string | null;
     if (copy === "older") {
@@ -120,15 +171,24 @@ export function ReviewCrsList() {
         message = null;
       } else message = result.error.message;
     } else {
-      message = await downloadGeneralSheet(run.submittal_document_id, run.review_run_id, copy);
+      message = await downloadGeneralSheet(run.submittal_document_id, run.review_run_id, copy, roughDraftOk);
     }
     setBusy(null);
-    if (message) setRefused((r) => ({ ...r, [run.review_run_id]: `${message} Nothing has been saved.` }));
+    if (message) setRefused((r) => ({ ...r, [run.review_run_id]: `${noStop(message)}. Nothing has been saved.` }));
+  }
+
+  /** A button press: the file of an unsigned rough draft asks for the reader's word first; every other file is asked for at once. */
+  function press(run: ReviewRunSummary, copy: SheetCopy | "older") {
+    if (copy !== "older" && copy !== "contractor" && isRoughDraft(run)) {
+      setAsking({ id: run.review_run_id, copy });
+      return;
+    }
+    void download(run, copy);
   }
 
   const rows = (runs ?? []).map((run) => {
     const counts = countsOf(run);
-    const files = filesOf(run, olderOffered);
+    const files = filesOf(run, olderOffered).filter((f) => f.copy !== "contractor" || isAdmin !== false);
     const name = run.submittal_filename ?? run.submittal_document_id;
     const points = isGeneral(run) ? counts?.points : run.findings_total;
     return {
@@ -143,26 +203,38 @@ export function ReviewCrsList() {
           {files.length > 0 ? (
             <Row gap={2}>
               {files.map((f) => (
-                <Button key={f.copy} size="sm" disabled={busy !== null} aria-label={`${f.label} of ${name}`} onClick={() => void download(run, f.copy)}>
+                <Button key={f.copy} size="sm" disabled={busy !== null} aria-label={`${f.label} of ${name}`} onClick={() => press(run, f.copy)}>
                   {f.label}
                 </Button>
               ))}
             </Row>
           ) : <Small>{noFileWords(run, olderOffered)}</Small>}
+          {asking?.id === run.review_run_id && (
+            <Stack gap={2}>
+              <Small>{ROUGH_DRAFT_WORDS}</Small>
+              <Row gap={2}>
+                <Button size="sm" variant="primary" onClick={() => void download(run, asking.copy, true)}>Confirm and download</Button>
+                <Button size="sm" onClick={() => setAsking(null)}>Cancel</Button>
+              </Row>
+            </Stack>
+          )}
           {refused[run.review_run_id] ? <p role="alert" className="kit-small">{refused[run.review_run_id]}</p> : null}
         </Stack>,
       ],
     };
   });
 
+  const searching = query.trim() !== "";
   return (
     <section aria-label="Register of reviews">
       <Stack gap={3}>
         <SectionTitle>Reviews and their CRS files</SectionTitle>
         {!olderOffered && <Small>{RUN_CRS_OFF_LINE}</Small>}
-        {error !== null && <p role="alert" className="kit-small">{error}. <Button size="sm" onClick={() => void load()}>Try again</Button></p>}
+        <TextField id="register-find" label="Find a review" hint="Type part of a document's name, file name or number" type="search"
+          value={query} onChange={(e) => setQuery(e.target.value)} />
+        {error !== null && <p role="alert" className="kit-small">{noStop(error)}. <Button size="sm" onClick={() => void load(query, shownCount)}>Try again</Button></p>}
         {runs === null && error === null && <Small>Loading your reviews…</Small>}
-        {runs !== null && runs.length === 0 && <Notice tone="quiet">No reviews on documents you can read yet.</Notice>}
+        {runs !== null && runs.length === 0 && <Notice tone="quiet">{searching ? "No review matches those words." : "No reviews on documents you can read yet."}</Notice>}
         {runs !== null && runs.length > 0 && <Small>A row offers its contractor copy once an engineer has signed that review.</Small>}
         {runs !== null && runs.length > 0 && (
           <Table caption="Reviews, newest first, with their CRS files"
@@ -171,7 +243,7 @@ export function ReviewCrsList() {
         {runs !== null && runs.length > 0 && total !== null && (
           <Stack gap={2}>
             <span data-testid="crs-runs-count" className="kit-small">
-              {total.toLocaleString("en-US")} review{total === 1 ? "" : "s"} on documents you may open
+              {total.toLocaleString("en-US")} review{total === 1 ? "" : "s"} {searching ? "match, among those " : ""}on documents you may open
             </span>
             {more ? <Small>Loading…</Small> : <ShowMore shown={runs.length} total={total} step={RUNS_PAGE} onMore={() => void showMore()} />}
           </Stack>
