@@ -15,8 +15,7 @@ def _m(i, desc, anchor, repl, kw=None):
 
 MUTATIONS: tuple[Mutation, ...] = (
     _m(6601, "the cited-standards tool returns text only again",
-       "                   _cited_standard_sources(doc, document_id, cited, held,\n"
-       "                                           allowed_document_ids=allowed_document_ids),\n", "",
+       "\"Checked cited standards\", True, sources,\n", "\"Checked cited standards\", True,\n",
        "returns_sources or not_general_knowledge"),
     _m(6602, "a citation with no page gets a guessed page",
        "        if page is None or not quote:\n            continue\n",
