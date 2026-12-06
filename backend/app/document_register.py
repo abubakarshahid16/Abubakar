@@ -536,14 +536,22 @@ def _group_type(group: str | None) -> str | None:
     return str(group) if group and group in _groups() else None
 
 
-#: A first-page line that names a P&ID as the TITLE: short, no label colon, and not a reference to one ("P&ID Reference").
-_PID_NOT_TITLE = re.compile(r"\b(?:ref(?:erence)?s?|no|number|nr|drawing|dwg|tag)\b", re.IGNORECASE)
+#: A reference word: a line like "P&ID Reference: 12" or "P&ID Number: 1234" points at a P&ID, it does not name the paper.
+_PID_REFERENCE = re.compile(r"\b(?:ref(?:erence)?s?|no|number|nr|tag)\b", re.IGNORECASE)
 
 
 def _pid_title(head: str) -> bool:
+    """A first-page line that names a P&ID as the paper's title: "P&ID DRAWING", "P&ID: Unit 12", a long title with "(P&ID)".
+    A short line that holds a reference word is a pointer to a P&ID, not a title."""
     for line in head.splitlines():
-        if _PID.search(line) and ":" not in line and len(line.split()) <= 8 and not _PID_NOT_TITLE.search(line):
-            return True
+        if not _PID.search(line):
+            continue
+        before, colon, _after = line.partition(":")
+        if colon and not (_PID.search(before) and len(before.split()) <= 4 and not _PID_REFERENCE.search(before)):
+            continue  # "Notes: see P&ID", "P&ID Reference: 12": a label with a value
+        if _PID_REFERENCE.search(line) and len(line.split()) <= 8 and not colon:
+            continue
+        return True
     return False
 
 
@@ -574,13 +582,15 @@ def read_type(filename: str, first: str, role: str | None) -> Reading:
     # A datasheet's own number code (DAS / DS, with or without a discipline letter before the serial) comes before any "P&ID" word:
     # the discipline letter "I" and a "P&ID Reference" line of a datasheet do not make it a P&ID.
     cover = [(1, ln.strip()) for ln in first.splitlines()[:40] if ln.strip()]
-    coded = DK._type_code_hit([(1, stem)] + cover)
-    if coded is not None and coded[0] == "datasheet":
-        return Reading("datasheet", "the number's type code")
+    if (DK._type_code_hit([(1, stem)]) or ("", "", ""))[0] == "datasheet":
+        return Reading("datasheet", "the number's type code in the file name")
     if _PID.search(stem.replace("_", " ")):
         return Reading(PID, "file name")
     if _pid_title(head):
         return Reading(PID, "first page title")
+    coded = DK._type_code_hit(cover)
+    if coded is not None and coded[0] == "datasheet":
+        return Reading("datasheet", "the number's type code")
     from . import document_groups
 
     for text, where in ((stem.replace("_", " ").replace("-", " "), "file name, the client's document groups"),

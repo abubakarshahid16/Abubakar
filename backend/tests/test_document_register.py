@@ -474,3 +474,24 @@ def test_a_datasheet_heading_decides_when_the_number_code_says_specification():
 def test_the_register_page_shows_a_placed_documents_group_label_never_its_raw_id(world):
     rows = _get(world, "ed", type="alpha")["rows"]
     assert rows and all(r["type"] == "g01" and r["type_words"] == "Alpha layout set" for r in rows)
+
+
+@pytest.mark.parametrize("line", [
+    "P&ID DRAWING",
+    "P&ID Drawing - Unit 12 Compressor",
+    "P&ID: Unit 12 Compressor",
+    "Piping and Instrumentation Diagram (P&ID) for Unit 12 Compressor Train A and B Sheet 1",
+])
+def test_real_pid_title_lines_stay_pid(line):
+    assert R.read("scan.pdf", f"INVENTED OIL CO\n{line}\nSheet 1\n").value("type") == "pid"
+
+
+@pytest.mark.parametrize("line", ["P&ID Reference : 12", "P&ID Number: 1234"])
+def test_a_pid_reference_line_does_not_make_a_pid(line):
+    assert R.read("scan.pdf", f"INVENTED OIL CO\nSome paper\n{line}\n").value("type") is None
+
+
+def test_a_pid_title_beats_a_datasheet_code_found_only_in_the_body_but_a_file_name_code_wins():
+    page = "INVENTED OIL CO\nP&ID DRAWING\nUnit 12\nDOCUMENT NO. DS-0000-DAS-E-01\n"
+    assert R.read("scan.pdf", page).value("type") == "pid"
+    assert R.read("DS-0000-DAS-E-01.pdf", page).value("type") == "datasheet"
