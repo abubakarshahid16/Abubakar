@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.aim_review import code_numbers as CN
 from app.aim_review import steps as S
 from app.aim_review import verify as V
 from app.aim_review.paper import Paper
@@ -209,10 +210,23 @@ def test_d3_a_strict_paper_bound_at_a_strict_rule_limit():
 
 
 def test_d4_gauge_against_an_unmarked_pressure_says_it_was_read_as_gauge():
+    # 2 Dec 2026 (review of #2103): an unmarked pressure is read as gauge only when reading it as absolute gives the same answer;
+    # 10 barg (145 psig) against 150 psi passes as gauge but not as absolute (about 135 psig): code does not guess, a Question
     d = _decide(
         "Working pressure of the invented item: 10 barg",
         "The invented pressure shall not exceed 150 psi.",
         "10",
+        "barg",
+        "150",
+        "psi",
+    )
+    assert d["label"] == "Question" and _result(d) == "cannot"
+    assert d["code_compare"]["why"] == CN.REFERENCES
+    # 5 barg (73 psig) is within 150 psi read either way: compared, and said
+    d = _decide(
+        "Working pressure of the invented item: 5 barg",
+        "The invented pressure shall not exceed 150 psi.",
+        "5",
         "barg",
         "150",
         "psi",

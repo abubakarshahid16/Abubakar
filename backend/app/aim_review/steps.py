@@ -642,6 +642,10 @@ def _stated_unverified(j, label, quote, page, deferred, code_cmp) -> list[str]:
     return [STATED_NOT_VERIFIED] if held and code_cmp is None else []
 
 
+#: The note of a value the vendor left open, whatever the judge's label.
+LEFT_OPEN = "the value is left open by the vendor: a question, never a verdict"
+
+
 def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
     """Code's part of the judgment: the quote, the numbers, the deferred value, the knowledge-item limit."""
     b = books.get(it.get("book") or "")
@@ -683,10 +687,9 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
         deferred and label != "Question"
     ):  # ANY label (owner, 18 Nov): a value left to the vendor is a Question
         label = "Question"
-        notes.append(
-            "the value is left open by the vendor: a question, never a verdict"
-        )
+        notes.append(LEFT_OPEN)
     nums = j.get("numbers") if isinstance(j.get("numbers"), dict) else None
+    quote = CN.cell_quote(it, nums, quote, paper.pages.get(page), deferred, notes)
     # code compares ONLY a quote it found on the paper (review of update 5, B1): an unfound quote is never compared, never firm
     label, code_cmp = _compare(
         it, label, nums, quote if page is not None else "", notes, paper, deferred
@@ -785,6 +788,7 @@ def _numbers(
         notes.append("the paper value is not in the verified quote")
         return "Question", None
     rule = value_in(nums.get("rule_value"), nums.get("rule_unit"), rule_quote)
+    rule = CN.with_requirement_op(rule_quote, rule) if CN.reads_more() else rule
     if rule is None and paper_doc is not None:
         return _paper_numbers(nums, paper, quote, rule_quote, notes, paper_doc, check)
     if rule is None:

@@ -113,7 +113,13 @@ def aim_db(tmp_path, monkeypatch):
     yield from open_aim_db(tmp_path, monkeypatch)
 
 
-def test_a_run_keeps_a_cross_item_line_off_the_comments(aim_db):
+def test_a_run_keeps_a_cross_item_line_off_the_comments(aim_db, monkeypatch):
+    from app.config import settings
+
+    # this test is about the cross-item mark, not numbers: with code reading the numbers (2 Dec 2026), the quoted 12 bar is proven
+    # within the rule's 20 bar and the line is no finding (`test_ds_compare`); the way back keeps the judge's Question
+    monkeypatch.setattr(settings, "aim_code_reads_numbers_enabled", False)
+
     def judge(step, cached, prompt):
         ids = re.findall(r'"id": "([CG]\d+)"', prompt)
         first = {"id": ids[0], "label": "Question", "page": 1, "quote": "Design pressure of the test item: 12 bar gauge at the inlet",
