@@ -35,8 +35,36 @@ def _general(run_id: str, scope, completeness) -> int:
     if not r["ok"]:
         print(f"DIFFERENT: {r['sentence']}")
         return 1
+    bad = _client_sheet(run_id, scope, completeness)
+    if bad:
+        print(f"DIFFERENT (client sheet): {bad}")
+        return 1
     print("all counts agree")
     return 0
+
+
+def _client_sheet(run_id: str, scope, completeness) -> str | None:
+    """The client comment sheet's rows and its counts line, read back from the bytes (`aim_review_client_crs.file_or_refuse` refuses a
+    difference) against the one count of what goes to the contractor (`aim_review_contractor.counts_of`). None when they agree or the
+    paper has no client sheet (the COMPANY issued it); else the refusal's sentence (counts only)."""
+    from app import aim_review_client_crs as X
+    from app import aim_review_contractor as C
+    from app.crs_completeness import Incomplete
+
+    conn, run, view = completeness._run_and_view(run_id, scope)
+    try:
+        X.file_or_refuse(conn, run, view)
+    except X.InternalOnly:
+        print(
+            "client sheet           none (the COMPANY issued this paper: its comments are internal)"
+        )
+        return None
+    except Incomplete as exc:
+        return str(exc)
+    counts = C.counts_of(view)
+    print(f"client sheet rows       {counts['comments'] + counts['confirmations']}  ({counts['comments']} comments, "
+          f"{counts['confirmations']} please-confirm); points {counts['in_file']} in the file, {counts['not_issued']} not issued")  # fmt: skip
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
