@@ -432,6 +432,33 @@ def test_the_served_suggestion_of_a_contract_part_is_a_contract_document(loose):
     ].startswith("a part of a contract")
 
 
+def test_a_stored_contract_kind_keeps_its_evidence_but_not_a_submittal_suggestion(
+    loose,
+):
+    """Planted fault: the served evidence of a paper whose stored kind is a contract (served as stored) keeps the page's
+    "contractor submittal" suggestion."""
+    from app import doc_router
+
+    stored = {"cue": "router", "role_suggestion": {"role": "CONTRACTOR_SUBMITTAL", "basis": "page", "page": "review",
+                                                   "kind": "contract", "kind_says": "CONTRACT_DOCUMENT"}}  # fmt: skip
+    with loose:
+        loose.execute(
+            "UPDATE document_kinds SET kind = 'contract', evidence = ? WHERE document_id = 'doc_ca_proc'",
+            (json.dumps(stored),),
+        )
+    got = doc_router.of_documents(["doc_ca_proc"])["doc_ca_proc"]
+    assert (
+        got["document_kind"] == "contract"
+        and got["document_kind_evidence"]["cue"] == "router"
+    )
+    offer = got["document_kind_evidence"]["role_suggestion"]
+    assert (offer["role"], offer["page"], offer["instead_of"]) == (
+        "CONTRACT_DOCUMENT",
+        "review",
+        "CONTRACTOR_SUBMITTAL",
+    )
+
+
 def test_the_written_suggestion_of_a_contract_part_is_a_contract_document(
     loose, monkeypatch
 ):
