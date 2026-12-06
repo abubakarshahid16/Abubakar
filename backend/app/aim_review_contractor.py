@@ -292,6 +292,15 @@ def issued_on(view: dict) -> bool:
     return RULE_ISSUED_ONE_COUNT in tuple(view.get("card_rules") or ())
 
 
+def attach_issued(view: dict, rules) -> dict:
+    """Put the review's card `rules` on the view (`card_rules`: the files keep a signed review's bytes by them) and, under the
+    one definition of issued (`aim_review_card.RULE_ISSUED_ONE_COUNT`), `counts["issued"]`; None for a review signed before it
+    (its page says what it was signed with). Returns the view."""
+    view["card_rules"] = list(rules or ())
+    view["counts"]["issued"] = issued(view) if issued_on(view) else None
+    return view
+
+
 def issued(view: dict) -> dict:
     """`counts_of` with its sentence as the page and the team file say it (`CONTRACTOR_FILE`) and its rows words."""
     counts = counts_of(view)

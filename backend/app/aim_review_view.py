@@ -748,16 +748,9 @@ def build(conn, run: dict, scope=None) -> dict:
         "created_at": run.get("created_at"),
         "finished_at": run.get("finished_at"),
     }
-    # the card rules this review takes (a signed review: what its sign-off recorded); the files read them to keep a signed review's bytes
-    view["card_rules"] = list(rules)
-    if aim_review_card.RULE_ISSUED_ONE_COUNT in rules:
-        from . import aim_review_contractor
+    from . import aim_review_contractor  # card rules; one count (A9)
 
-        # the one count of what goes to the contractor, the same numbers and words as every file (CRS output audit A9)
-        view["counts"]["issued"] = aim_review_contractor.issued(view)
-    view["signoff"] = aim_review_signoff.status(
-        conn, run, view, bool(getattr(scope, "is_admin", False))
-    )
+    view["signoff"] = aim_review_signoff.status(conn, run, aim_review_contractor.attach_issued(view, rules), bool(getattr(scope, "is_admin", False)))  # fmt: skip
     return aim_round2_sheet.attach(conn, run, view, scope)  # CRS Round 2 only
 
 

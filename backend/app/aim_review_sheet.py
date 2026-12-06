@@ -60,6 +60,21 @@ def confirm_sheet(model: dict) -> str:
     return TO_CONFIRM if issued_on(model) else CONFIRMATIONS
 
 
+def _confirm_words(model: dict) -> tuple[str, str]:
+    """The confirmations' sheet title and first line. Under the one definition of issued (CRS output audit A9) a please-confirm
+    question goes to the contractor; a review signed before it keeps the older words."""
+    n = model["counts"].get("confirmations") or 0
+    if issued_on(model):
+        return f"{TO_CONFIRM}: {n}", (
+            "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row "
+            f"of the contractor's file unless an engineer rejects it; every point is on the sheet {ALL_POINTS}."
+        )
+    return f"Confirmations (not sent): {n}", (
+        "Points the AI only asks the vendor to confirm (the value is stated and nothing is suspected): kept here, not sent; "
+        f"every point is on the sheet {ALL_POINTS}."
+    )
+
+
 def sheets(model: dict) -> tuple[str, ...]:
     """The sheets every team file has, by name (`SHEETS`, the confirmations' sheet named by `confirm_sheet`)."""
     return tuple(confirm_sheet(model) if s == CONFIRMATIONS else s for s in SHEETS)
@@ -646,22 +661,8 @@ def build(model: dict) -> bytes:
         comment_rows(model),
     )
     ws = wb.create_sheet(confirm_sheet(model))
-    if issued_on(
-        model
-    ):  # the one definition of issued (CRS output audit A9): a please-confirm question goes to the contractor
-        _head(ws, f"{TO_CONFIRM}: {model['counts'].get('confirmations') or 0}")
-        intro = (
-            "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row "
-            f"of the contractor's file unless an engineer rejects it; every point is on the sheet {ALL_POINTS}."
-        )
-    else:
-        _head(
-            ws, f"Confirmations (not sent): {model['counts'].get('confirmations') or 0}"
-        )
-        intro = (
-            "Points the AI only asks the vendor to confirm (the value is stated and nothing is suspected): kept here, not sent; "
-            f"every point is on the sheet {ALL_POINTS}."
-        )
+    title, intro = _confirm_words(model)
+    _head(ws, title)
     _put(
         ws,
         3,

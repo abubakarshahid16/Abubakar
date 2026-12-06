@@ -414,7 +414,7 @@ def test_a_review_signed_before_these_rules_keeps_its_layout_statements_and_byte
     page = _page(c)
     assert (
         K.RULE_ISSUED_ONE_COUNT not in page["card_rules"]
-        and "issued" not in page["counts"]
+        and page["counts"]["issued"] is None
     )
     assert [
         cm["lines"] for cm in page["comments"] if cm.get("one_finding") == OF.BLANKS
