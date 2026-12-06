@@ -495,3 +495,54 @@ def test_a_persons_choice_is_never_overruled(loose):
         "role": "COMPANY_STANDARD"
     }
     db.reset_connection()
+
+
+def _rows(table):
+    return [
+        tuple(r) for r in db.connect().execute(f"SELECT * FROM {table} ORDER BY 1, 2")
+    ]
+
+
+def test_the_suggestion_guard_writes_no_role_and_no_document(loose, monkeypatch):
+    """Review of #2145 (send gate): every C.5 path is read-only for roles. `document_classification` (every column) and `documents`
+    are the same before and after the guard, the one-click groups, the served evidence and the written suggestion, on a contract
+    part that holds a stored submittal suggestion. The kind row's evidence is not compared: `suggest_kind_and_role` wrote it before
+    this change too. Planted fault: `classification.set_role(...)` called inside `guarded`."""
+    from app import doc_router, document_kind
+    from app import role_suggestion_guard as G
+    from app.api import upload_role_suggestion as U
+    from app.config import settings
+
+    class All:
+        is_admin = True
+
+        def may_read(self, _d):
+            return True
+
+    monkeypatch.setattr(settings, "upload_role_suggestion_enabled", True)
+    monkeypatch.setattr(document_kind, "upload_context", lambda _d: "review")
+    ids = ["doc_ca_sched", "doc_ca_proc"]
+    tables = ("document_classification", "documents")
+    before = {t: _rows(t) for t in tables}
+    assert {r[0] for r in before["document_classification"]} >= set(
+        ids
+    )  # role-less rows exist, so a role write would show
+    assert G.contract_part_ids(loose, ids).keys() == {
+        "doc_ca_sched"
+    }  # the fixture holds a contract part ...
+    offer = json.loads(
+        loose.execute(
+            "SELECT evidence FROM document_kinds WHERE document_id = 'doc_ca_sched'"
+        ).fetchone()[0]
+    )["role_suggestion"]
+    assert (
+        offer["role"] == "CONTRACTOR_SUBMITTAL"
+    )  # ... with a stored submittal suggestion
+    for d in ids:
+        G.guarded(loose, d, dict(offer))
+    U.pending_groups(loose, All())
+    doc_router.of_documents(ids)
+    for d in ids:
+        document_kind.suggest_kind_and_role(d)
+    assert {t: _rows(t) for t in tables} == before
+    db.reset_connection()
