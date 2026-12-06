@@ -273,6 +273,7 @@ def decided(
     deferred: bool,
     compare,
     nums=None,
+    page: int | None = None,
 ) -> tuple | None:
     """(label, code's comparison) when code read the numbers itself and the method's comparison (`compare`, `steps._compare`)
     reached Pass or Fail on them; None otherwise (the AI's label stands, as before). The local model, or every engine with
@@ -294,7 +295,17 @@ def decided(
     new, cmp_ = compare(it, label, found, quote, tried, paper, deferred)
     if not (isinstance(cmp_, dict) and cmp_.get("result") in ("pass", "fail")):
         return None
-    if not names_subject(str(it.get("rule_quote") or ""), quote, found["paper_value"]):
+    from .figure_words import on
+
+    rule_quote = str(it.get("rule_quote") or "")
+    if on():  # A10: the label is the page row's own, read whole, its start proven (`page_rows`)
+        blocked = row_blocked(rule_quote, quote, paper, page)
+        if blocked:
+            notes.append(
+                blocked
+            )  # the AI's label stands (the team note says why code did not decide)
+            return None
+    elif not names_subject(rule_quote, quote, found["paper_value"]):
         notes.append(
             OTHER_FIELD
         )  # the AI's label stands (the team note says why code did not decide)
@@ -307,6 +318,11 @@ def decided(
 OTHER_FIELD = (
     "code read a value of the rule's quantity, but the paper's field label does not name what the rule limits; "
     "not compared by code"
+)
+#: Why code read a value but gave no verdict: its row's label is not read whole, or the name is printed on more than one row.
+ROW_UNREAD = (
+    "code read a value of the rule's quantity, but its row on the page does not show the whole field label (it may go on from "
+    "the line above) or the label is printed on more than one row; not compared by code"
 )
 #: Grammar words, never a subject: articles, quantifiers and the limit words that head a requirement.
 _NOT_SUBJECT = frozenset({"a", "an", "the", "any", "each", "every", "all", "its", "their", "this", "that", "these", "those",
@@ -326,6 +342,82 @@ def subject_words(rule_quote: str) -> set[str]:
         return set()
     subject = _CUT_AT.split(m.group(1), maxsplit=1)[0]
     return {w for w in re.findall(r"[a-z]+", subject.lower()) if w not in _NOT_SUBJECT}
+
+
+#: Words that may open a rule's subject and are not part of the name ("The set pressure ...", "Each item ...").
+_ARTICLES = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "any",
+        "each",
+        "every",
+        "all",
+        "its",
+        "their",
+        "this",
+        "that",
+        "these",
+        "those",
+    }
+)
+_LIMIT_HEAD = frozenset({"minimum", "maximum", "min", "max"})
+
+
+def subject_names(rule_quote: str) -> set[str]:
+    """The folded names (`page_rows.fold`) of what the rule limits: the subject of its first "shall" or "must", before any
+    preposition, its opening articles dropped ("The set pressure of the device shall not exceed ..." -> {"set pressure"}). When a
+    limit word heads a requirement that takes its operator from it ("The minimum orifice diameter shall be 3 mm",
+    `requirement_op`), the name without it is a spelling too ({"minimum orifice diameter", "orifice diameter"}); never when the
+    rule's own comparison words give the operator ("The maximum operating pressure shall not exceed ..." names only the maximum
+    operating pressure). Empty when none."""
+    from .page_rows import fold
+
+    text = _CLAUSE_NO.sub("", str(rule_quote or ""))
+    m = re.search(r"([^.;:,]*?)\b(?:shall|must)\b", text, re.IGNORECASE)
+    if not m:
+        return set()
+    words = _CUT_AT.split(m.group(1), maxsplit=1)[0].split()
+    while words and words[0].lower() in _ARTICLES:
+        words = words[1:]
+    if not words:
+        return set()
+    out = {fold(" ".join(words))}
+    head = words[0].lower().rstrip(".")
+    fig = re.search(r"[-+]?\d", text[m.end() :])
+    if (
+        head in _LIMIT_HEAD
+        and len(words) > 1
+        and fig
+        and requirement_op(text, m.end() + fig.start())
+    ):
+        out.add(fold(" ".join(words[1:])))
+    return {n for n in out if n}
+
+
+def row_blocked(rule_quote: str, quote: str, paper, page: int | None) -> str | None:
+    """None when code may decide on the paper value of a verified quote against what the rule limits: the page's ONE row that
+    holds the whole quote (`page_rows.quote_rows`) has a whole label folding EXACTLY to the rule's subject (`subject_names`), a
+    proven start, and no other row of the page carries that label (`page_rows.decidable`). Else the code note why not:
+    `ROW_UNREAD` when the row names the subject but is not proven or not alone, `OTHER_FIELD` otherwise. The label is always the
+    page row's own, never the quote's words."""
+    from . import page_rows as PR
+    from .verify import find_page
+
+    pages = getattr(paper, "pages", None) or {}
+    if page not in pages:
+        page = find_page(quote, pages) if quote and pages else None
+    names = subject_names(rule_quote)
+    if page is None or not names:
+        return OTHER_FIELD
+    text = pages.get(page) or ""
+    found = PR.quote_rows(text, quote)
+    if len(found) == 1 and PR.decidable(text, found[0], names):
+        return None
+    if any(PR.names(r.label, names) for r in found):
+        return ROW_UNREAD
+    return OTHER_FIELD
 
 
 def names_subject(rule_quote: str, quote: str, value) -> bool:
@@ -554,6 +646,7 @@ _LIMITED_TO = re.compile(
     r"(?:shall|must)\s+be\s+limited\s+to\s+(?:[^\s\d;:]+\s+){0,4}$", re.IGNORECASE
 )
 _SENTENCE_END = re.compile(r"(?<=[.;!?])\s+(?=[A-Z0-9])")
+_CLAUSE_NO = re.compile(r"^\s*\d+(?:\.\d+)+\s+")
 
 
 def requirement_op(quote: str, start: int) -> str | None:

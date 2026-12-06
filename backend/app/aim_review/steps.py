@@ -186,7 +186,7 @@ def _compare(it: dict, label: str, nums, quote: str, notes: list[str], paper, de
     held = it["source"] == HELD
     rule_quote = str(it.get("rule_quote") or "")
     again = partial(_compare, page=page)  # code's own read, on this line's page
-    if got := CN.decided(it, label, quote, notes, paper, deferred, again, nums):
+    if got := CN.decided(it, label, quote, notes, paper, deferred, again, nums, page):
         return got  # the local model gives few numbers: code reads them
     if got := RLIM.code_read(it, nums, quote, notes, paper, deferred, page):
         return got  # a limit relative to another value of the paper, read by code (`relative_limits`)

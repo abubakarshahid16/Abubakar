@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from app import aim_review_store as ST
+from app.aim_review import code_numbers as CN
 from app.aim_review import figure_words as FW
 from app.aim_review import not_compared as NC
 from app.aim_review import relative_limits as RLIM
@@ -413,8 +414,9 @@ def test_two_candidate_reference_values_on_the_page_give_no_verdict_even_when_th
     )
     same = (
         SHEET + "6   MAWP                           20 barg\n"
-    )  # the same value printed twice is one value
-    assert _verdict(_decide(MAWP_RULE, j, {1: same}))
+    )  # the same name on two rows, even with one figure: code never chooses a row (`page_rows`, review of #2176 third round)
+    d = _decide(MAWP_RULE, j, {1: same})
+    assert not _verdict(d) and _reason(d, MAWP_RULE) == "relative_several"
 
 
 def test_a_reference_on_another_page_is_at_most_a_calculation():
@@ -825,15 +827,13 @@ def test_a_label_under_a_line_of_words_only_is_never_decided_by_code(
 @pytest.mark.parametrize(
     "rows, shown",
     [
-        (("Maximum", "4   Operating pressure   10 barg", "5   Set pressure   11.5 barg"), ST.PASS_BY_CODE),  # its own row number
-        (("Relief valve data", "Set pressure   10.5 barg   Operating pressure   10 barg"), None),  # (the case above: not read)
+        (("1   Maximum", "4   Operating pressure   10 barg", "5   Set pressure   11.5 barg"), ST.PASS_BY_CODE),  # numbered rows
+        (("Relief data", "Set pressure   10.5 barg   Operating pressure   10 barg"), None),  # (the case above: not read)
         (("Set pressure   11.5 barg", "Operating pressure   10 barg"), ST.PASS_BY_CODE),  # under a row holding a value
-        (("Design   Operating", "Operating pressure   10 barg", "Set pressure   10.5 barg"), ST.FAIL_BY_CODE),  # two cells
+        (("Design   Operating", "Operating pressure   10 barg", "Set pressure   10.5 barg"), None),  # under words: not read
     ],
 )  # fmt: skip
-def test_a_label_under_a_value_row_or_with_its_own_row_number_is_still_read(
-    rows, shown
-):
+def test_a_label_under_a_value_row_or_in_a_numbered_table_is_still_read(rows, shown):
     quote = next(r for r in rows if "Set pressure" in r)
     if "   Operating" in quote:
         quote = quote.split("   Operating")[0]
@@ -876,3 +876,130 @@ def test_a_limit_quote_is_read_only_from_a_row_whose_own_line_holds_the_whole_qu
         rule, _judge("Hydrotest pressure   7 barg", "7", "barg", ">=", **nums), page
     )
     assert d["code_compare"] is None and _reason(d, rule) == "relative_no_reference"
+
+
+# ------------------------------------------------------------------ #2176 third round: one reading of a page's rows (`page_rows`)
+
+ABSOLUTE_RULE = "The set pressure shall not exceed 22 barg."
+
+
+def _no_numbers(rule: str, quote: str, page: dict[int, str]) -> dict:
+    """The judge gave no numbers: code reads them itself (`code_numbers.decided`, `relative_limits.code_read`)."""
+    return S._decide(
+        _item(rule),
+        {"label": "Question", "quote": quote, "page": 1},
+        Paper(paper_id="doc_r", pages=page),
+        {},
+        "",
+    )
+
+
+@pytest.mark.parametrize(
+    "rule, rows, quote, value",
+    [
+        # (1) the start of the label ends the multi-cell line above
+        (TIMES_RULE, ("Set pressure   10 barg   Maximum", "Design pressure   5 barg", "Hydrotest pressure   6 barg"),
+         "Hydrotest pressure   6 barg", "6"),
+        (TIMES_RULE, ("1   Set pressure   10 barg   41   Maximum", "Design pressure   5 barg", "2   Hydrotest pressure   6 barg"),
+         "2   Hydrotest pressure   6 barg", "6"),
+        (TIMES_RULE, ("1   Set pressure   10 barg   41   Maximum", "                    Design pressure   5 barg",
+                      "2   Hydrotest pressure   6 barg"), "2   Hydrotest pressure   6 barg", "6"),
+        # (2) the row number on the continuation line only
+        (OVER_OP_RULE, ("     Maximum", "5    Operating pressure   10 barg", "6    Set pressure   10.5 barg"),
+         "6    Set pressure   10.5 barg", "10.5"),
+        (OVER_OP_RULE, ("Maximum", "4   Operating pressure   10 barg", "5   Set pressure   10.5 barg"),
+         "5   Set pressure   10.5 barg", "10.5"),
+        # a lowercase continuation under a multi-cell line
+        (OVER_OP_RULE, ("Set pressure   10.5 barg   Maximum", "operating pressure   10 barg"), "Set pressure   10.5 barg", "10.5"),
+        # a blank line between the two halves
+        (OVER_OP_RULE, ("Maximum", "", "Operating pressure   10 barg", "Set pressure   10.5 barg"), "Set pressure   10.5 barg", "10.5"),
+    ],
+)  # fmt: skip
+def test_a_reference_label_whose_start_is_not_proven_is_never_decided(
+    rule, rows, quote, value
+):
+    page = _page(*rows)
+    reference = RLIM.parse(rule).reference
+    assert RLIM.on_page(page, 1, reference)[0] == []
+    for limit_quote in (
+        None,
+        next(r for r in rows if reference in r.casefold()).strip(),
+    ):
+        more = {"limit_quote": limit_quote, "limit_page": 1} if limit_quote else {}
+        d = _decide(rule, _judge(quote, value, "barg", ">=", **more), page)
+        assert not _verdict(d)
+        assert d["code_compare"] is None or d["code_compare"]["result"] not in (
+            "pass",
+            "fail",
+        )
+
+
+@pytest.mark.parametrize(
+    "rule, rows, quote",
+    [
+        # (3) the relative path: the paper value's label is the page row's whole label, compared exactly
+        (MAWP_RULE, ("MAWP   20 barg", "Set pressure tolerance   3 barg"), "Set pressure tolerance   3 barg"),
+        (MAWP_RULE, ("MAWP   20 barg", "Cold differential test set pressure   23 barg"),
+         "Cold differential test set pressure   23 barg"),
+        (MAWP_RULE, ("MAWP   20 barg", "Cold differential", "Set pressure   23 barg"), "Set pressure   23 barg"),
+        (MAWP_RULE, ("MAWP   20 barg", "Cold differential   Set pressure   23 barg"), "Set pressure   23 barg"),
+        # (4) the absolute path (live on main before this change): the same faults
+        (ABSOLUTE_RULE, ("Set pressure tolerance   3 barg",), "Set pressure tolerance   3 barg"),
+        (ABSOLUTE_RULE, ("Cold differential test set pressure   23 barg",), "Cold differential test set pressure   23 barg"),
+        (ABSOLUTE_RULE, ("MAWP   20 barg", "Cold differential", "Set pressure   23 barg"), "Set pressure   23 barg"),
+        (ABSOLUTE_RULE, ("MAWP   20 barg", "Cold differential   Set pressure   23 barg"), "Set pressure   23 barg"),
+        (ABSOLUTE_RULE, ("Set pressure   10 barg   Maximum", "Set pressure   23 barg"), "Set pressure   23 barg"),
+        # the same label on two rows of the page
+        (ABSOLUTE_RULE, ("Set pressure   23 barg", "Set pressure   12 barg"), "Set pressure   23 barg"),
+    ],
+)  # fmt: skip
+def test_code_reads_a_paper_value_only_from_its_page_row_named_exactly(
+    rule, rows, quote
+):
+    d = _no_numbers(rule, quote, _page(*rows))
+    assert not _verdict(d)
+    assert d["code_compare"] is None or d["code_compare"]["result"] not in (
+        "pass",
+        "fail",
+    )
+
+
+@pytest.mark.parametrize(
+    "rule, rows, quote, shown",
+    [
+        # a well-formed value-row table: each row under a row holding a value, the first one first on its page
+        (ABSOLUTE_RULE, ("MAWP   20 barg", "Set pressure   23 barg"), "Set pressure   23 barg", ST.FAIL_BY_CODE),
+        (ABSOLUTE_RULE, ("Set pressure   21 barg", "MAWP   20 barg"), "Set pressure   21 barg", ST.PASS_BY_CODE),
+        (MAWP_RULE, ("MAWP   20 barg", "Set pressure   23 barg"), "Set pressure   23 barg", ST.FAIL_BY_CODE),
+        (ABSOLUTE_RULE, ("MAWP   20 barg", "Set pressure (barg) :   21"), "Set pressure (barg) :   21", ST.PASS_BY_CODE),
+        # a well-formed numbered table: every row carries its own number, a words-only row too
+        (ABSOLUTE_RULE, ("1   Service", "2   Set pressure   23 barg", "3   MAWP   20 barg"), "2   Set pressure   23 barg",
+         ST.FAIL_BY_CODE),
+        (MAWP_RULE, ("1   Service", "2   MAWP   20 barg", "3   Set pressure   21 barg"), "3   Set pressure   21 barg",
+         ST.PASS_BY_CODE),
+    ],
+)  # fmt: skip
+def test_a_well_formed_table_is_still_decided_by_code(rule, rows, quote, shown):
+    assert _shown(_no_numbers(rule, quote, _page(*rows))) == shown
+
+
+def test_the_page_row_reading_itself():
+    from app.aim_review import page_rows as PR
+
+    got = {
+        (r.label, r.value, r.proven)
+        for r in PR.rows("Minimum   Design pressure   5 barg\nMAWP   barg   20\n")
+    }
+    assert got == {
+        ("Minimum Design pressure", "5 barg", True),
+        ("MAWP", "20 barg", True),
+    }
+    assert PR.fold("Max. op. press. (barg) :") == "maximum operating pressure"
+    assert PR.fold("Set pressure tolerance") != PR.fold("Set pressure")
+    assert CN.subject_names("The minimum orifice diameter shall be 3 mm.") == {
+        "minimum orifice diameter",
+        "orifice diameter",
+    }
+    assert CN.subject_names(
+        "The maximum operating pressure shall not exceed 10 barg."
+    ) == {"maximum operating pressure"}

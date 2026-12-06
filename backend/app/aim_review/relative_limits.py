@@ -11,8 +11,9 @@ limit and code refused it (the limit is not in the rule's words; a percentage of
    both with "whichever is greater / less"), and the words naming the REFERENCE quantity. A sentence with any other figure, or a
    condition word (if, unless, except, when, where, provided), is not read as a limit: the limit may not apply (`CONDITION`).
 2. CODE READS THE REFERENCE VALUE ITSELF from the paper page the paper value stands on: every row whose label names the reference
-   quantity (`names`: the folded label EQUALS the rule's reference words, whole words, after a small table of standard engineering
-   abbreviations; never containment), one figure with a unit in the cell beside it. The judge's `limit_quote` / `limit_page` only
+   quantity (`names`: the row's WHOLE folded label EQUALS the rule's reference words, after a small table of standard engineering
+   abbreviations; never containment) and whose start is proven (`page_rows`: a label that may go on from the line above is not
+   read), one figure with a unit in the cell beside it; the name on more than one row gives no verdict. The judge's `limit_quote` / `limit_page` only
    says which quote it took: code verifies it is on that page and reads its printed figure and label.
 3. CODE COMPUTES THE LIMIT AND COMPARES (`decide`), converting units with the app's unit code (`claims.normalise`). Gauge and absolute
    are never joined; a percent or a factor of an absolute pressure, or of a temperature, is not computed; a temperature margin only in
@@ -23,8 +24,8 @@ reference quantity, and only one such value is stated there. Otherwise, when the
 CALCULATION BY CODE ("calculated", as `relations`): the computed limit, the paper value and the formula, the AI's pairing "to be
 checked", never a Pass or a Fail. Two different named values on the page, a reference code cannot read, a condition: no comparison,
 and the reason is said (`not_compared`). The paper value is the judge's, verified in its quote, exactly as for an absolute limit
-(`steps._numbers`); when the judge gave no numbers, code reads it only when the quote's field label holds every word of the rule's
-subject (`code_numbers.names_subject`).
+(`steps._numbers`); when the judge gave no numbers, code reads it only when the page's one row holding the quote names the rule's subject
+exactly, with a proven start (`code_numbers.row_blocked`, `page_rows`).
 
 Pure: no model, no database, no network. General: nothing here names a kind of paper, an equipment type, a standard or a field; the
 abbreviation table holds standard engineering spellings only. Behind A10's way-back switch (`updates.numeric_checks`).
@@ -35,12 +36,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from . import (
+    page_rows as PR,
+)  # the one reading of a page's rows a code verdict may rest on
+
 #: `code_compare.read_from` of a calculation whose reference value the AI chose (never a Pass or a Fail).
 AI_REFERENCE = "verified paper quotes, the reference value chosen by the AI"
 CALCULATED = "calculated"
 #: The code-note words (`not_compared._FROM_NOTES` reads their starts back). Code's own fixed words: never the paper's or the rule's.
 NO_REFERENCE = "the rule's limit is relative to another value of the paper, and code read no value of it on the paper value's page"
-SEVERAL = "the rule's limit is relative to another value of the paper, and the page states that value more than once with different figures"
+SEVERAL = "the rule's limit is relative to another value of the paper, and the page states that value on more than one row"
 CONDITION = "the rule's relative limit holds a condition or another figure; code does not decide whether it applies"
 UNNAMED = "the rule's relative limit does not name the value it is relative to"
 AMBIGUOUS = "the rule's relative limit gives a percentage and an amount without saying which one counts"
@@ -109,32 +114,12 @@ def _owner_tail(tail: str) -> bool:
 _CONDITION_WORDS = re.compile(
     r"\b(?:if|unless|except|when|where|whereas|provided)\b", re.IGNORECASE
 )
-#: Standard engineering abbreviations, word by word (after folding: dots and hyphens are spaces) and as whole acronyms. A label and
-#: the rule's reference name the same quantity only when their expanded words are EQUAL.
-_WORD = {
-    "max": "maximum", "maxm": "maximum", "min": "minimum", "allow": "allowable", "allw": "allowable", "op": "operating",
-    "oper": "operating", "operat": "operating", "press": "pressure", "pr": "pressure", "temp": "temperature", "wkg": "working",
-    "des": "design", "dsgn": "design",
-}  # fmt: skip
-_ACRONYM = {
-    "mawp": "maximum allowable working pressure",
-    "maop": "maximum allowable operating pressure",
-    "mop": "maximum operating pressure",
-    "mdmt": "minimum design metal temperature",
-}
 #: A clause number that opens a rule quote ("7.1.2.3 The ...") is not a figure of its sentence.
 _CLAUSE_NUMBER = re.compile(r"^\s*\d+(?:\.\d+)+\s+")
 _SENTENCE_END = re.compile(r"(?<=[.;!?])\s+(?=[A-Z0-9])")
-#: A note reference inside a cell ("(Note 3)", "Note - 2, 4") is not a figure of the value.
-_NOTE_REF = re.compile(
-    r"\(?\s*\bnotes?\b\s*[-.:"
-    + chr(0x2013)
-    + r"]?\s*\d+(?:\s*(?:,|&|and)\s*\d+)*\s*\)?",
-    re.IGNORECASE,
-)
-_CELLS = re.compile(r"\s{2,}|\t|\s\|\s")
-_LABEL_TAIL = re.compile(r"[\s:=]+$")
-_ROW_NUMBER = re.compile(r"^\s*\d{1,3}[.)]?\s+(?=[A-Za-z])")
+_NOTE_REF = PR.NOTE_REF
+fold = PR.fold
+unit_only = PR.unit_only
 
 
 @dataclass(frozen=True)
@@ -257,30 +242,9 @@ def _reference_words(text: str) -> tuple[str, int]:
     return (fold(" ".join(out)) if 0 < len(out) <= 6 else ""), used
 
 
-def fold(text: str) -> str:
-    """Lower case, a possessive and a trailing bracketed unit dropped, dots / hyphens / slashes as spaces, abbreviations expanded
-    word by word (`_WORD`) and as whole acronyms (`_ACRONYM`): two names of one quantity fold to the same words."""
-    from app import claims
-
-    t = str(text or "").strip()
-    t = _ROW_NUMBER.sub("", t)
-    bracket = re.search(r"\(\s*([^()]{1,12})\s*\)\s*$", t)
-    if bracket and (
-        bracket.group(1).strip() == "%" or claims.is_unit(bracket.group(1).strip())
-    ):
-        t = t[: bracket.start()]
-    t = _LABEL_TAIL.sub("", t).lower()
-    t = re.sub("['" + chr(0x2019) + r"]s\b", "", t)
-    words = [w for w in re.split(r"[\s.\-/]+", t) if w]
-    out: list[str] = []
-    for w in words:
-        out.extend((_ACRONYM.get(w) or _WORD.get(w) or w).split())
-    return " ".join(out)
-
-
 def names(label: str, reference: str) -> bool:
-    """Does a paper field label name the rule's reference quantity? Whole folded words, EQUAL (never containment: "minimum design
-    temperature" is not "design temperature")."""
+    """Does a paper field label name the rule's reference quantity? Whole folded words (`page_rows.fold`), EQUAL (never
+    containment: "minimum design temperature" is not "design temperature")."""
     a, b = fold(label), fold(reference)
     return bool(a) and a == b
 
@@ -313,128 +277,26 @@ def _figure(cell: str) -> tuple[str, str] | None:
     return str(got["value"]), str(got["unit"])
 
 
-def unit_only(cell: str) -> str:
-    """The unit a cell holding only a unit prints ("barg", "(psig)", "%"), else ""."""
-    from app import claims
-
-    inner = re.fullmatch(r"\(?\s*([^()\d]{1,12}?)\s*\)?", str(cell or "").strip())
-    u = inner.group(1).strip() if inner else ""
-    return u if u and (u == "%" or claims.is_unit(u)) else ""
-
-
-def _rows(text: str) -> list[tuple[str, str, str]]:
-    """(label, value text, line) of every cell of a page that starts with a figure: its label is the words before the figure in its
-    own cell ("Set pressure 615 psig") or the cell before it, past a cell holding only a unit ("Set pressure | barg | 12"); a value
-    with no unit of its own takes the unit its label or unit cell prints ("Set pressure (barg) 12"). A value cell followed by another
-    figure (a second value of the row, "20 barg   25 barg") gives the value text "" (unreadable): a row number of the sheet's other
-    half (a bare number followed by a label) is not a second value. A label with no row number of its own under a line holding only
-    words (`_words_only`) may be the end of a name wrapped from that line ("Maximum" / "Operating pressure 10 barg"): unreadable."""
-    from app import claims
-
-    out, above = [], ""
-    for line in str(text or "").splitlines():
-        cells = [c.strip() for c in _CELLS.split(line.strip()) if c.strip()]
-        if not cells:
-            continue
-        wrapped, above = _words_only(above), line
-        for i, cell in enumerate(cells):
-            m = re.search(r"[-+]?\d", cell)
-            if m is None:
-                continue
-            head, value, unit, k = cell[: m.start()], cell[m.start() :], "", i
-            if not re.search(r"[A-Za-z]", head):
-                if m.start() or i == 0:
-                    continue
-                k = i - 1
-                unit = unit_only(cells[k])
-                if unit and k > 0:
-                    k -= 1
-                if not re.search(r"[A-Za-z]", cells[k]) or unit_only(cells[k]):
-                    continue
-                head = cells[k]
-            bracket = re.search(r"\(\s*([^()\d]{1,12}?)\s*\)\s*[:=]?\s*$", head)
-            unit = unit or (unit_only(bracket.group(1)) if bracket else "")
-            if unit and not any(x.raw_unit for x in claims.extract_measurements(value)):
-                value = re.sub(
-                    r"^([-+]?\d+(?:[.,]\d+)?)",
-                    lambda x, u=unit: f"{x.group(1)} {u}",
-                    value,
-                )
-            nxt = cells[i + 1] if i + 1 < len(cells) else ""
-            after = cells[i + 2] if i + 2 < len(cells) else ""
-            row_number = re.fullmatch(r"\d{1,3}", nxt) and re.match(r"[A-Za-z]", after)
-            if (
-                re.match(r"[-+]?\d", nxt)
-                and not row_number
-                and not _NOTE_REF.fullmatch(nxt)
-            ):
-                value = ""  # two values in one row: never chosen
-            if _part_of_label(cells[k - 1] if k else "", head):
-                value = ""  # the label may go on in the cell or line before it: never read as the whole name
-            numbered = bool(_ROW_NUMBER.match(head)) or bool(
-                k and re.fullmatch(r"\d{1,3}[.)]?", cells[k - 1])
-            )
-            if wrapped and not numbered:
-                value = ""  # the line above may hold the start of this label: never read as the whole name
-            out.append((head, value, line))
-    return out
-
-
-def _words_only(line: str) -> bool:
-    """Does a page line hold only words: one cell (past a row number) with a letter and no figure with a unit ("Maximum",
-    "Vessel A", "Upset case:", "3   Maximum")? Such a line may be the start of a label wrapped onto the next line, whatever the
-    case of that line's first letter."""
-    from app import claims
-
-    cells = [c.strip() for c in _CELLS.split(str(line or "").strip()) if c.strip()]
-    if cells and re.fullmatch(r"\d{1,3}[.)]?", cells[0]):
-        cells = cells[1:]
-    if len(cells) != 1:
-        return False
-    cell = _ROW_NUMBER.sub("", cells[0])
-    return bool(re.search(r"[A-Za-z]", cell)) and not any(
-        m.raw_unit and claims.is_unit(m.raw_unit)
-        for m in claims.extract_measurements(cell)
-    )
-
-
-def _part_of_label(before: str, head: str) -> bool:
-    """Can the label `head` be the end of a longer name: the cell before it holds words that are not a value, a row number, a unit
-    or a note ("Minimum | Design pressure | 5 barg"), or it starts with a small letter (a name wrapped from the line above:
-    "Maximum" / "operating pressure 10 barg")?"""
-    first = re.search(r"[A-Za-z]", _ROW_NUMBER.sub("", head))
-    if first and first.group().islower():
-        return True
-    b = str(before or "").strip()
-    return bool(
-        re.search(r"[A-Za-z]", b)
-        and not re.match(r"[-+]?\d", b)
-        and not unit_only(b)
-        and not _NOTE_REF.fullmatch(b)
-    )
-
-
 def on_page(
     pages: dict[int, str], page: int, reference: str
 ) -> tuple[list[Figure], int]:
-    """(every figure of a row on `page` whose label names `reference` (`names`), read by code from the page's own text; how many
-    such rows code could not read as one stated figure)."""
+    """(every figure of a row on `page` whose WHOLE label folds exactly to `reference` and whose start is proven
+    (`page_rows.rows`), read by code from the page's own text; how many rows naming it code could not read: a start not
+    proven, no single stated figure, or the name printed with no figure beside it ("MAWP   By Vendor"))."""
+    text = pages.get(page) or ""
+    want = fold(reference)
     got, unread = [], 0
-    for label, cell, _line in _rows(pages.get(page) or ""):
-        if names(label, reference):
-            fig = _figure(cell)
-            if fig:
-                got.append(Figure(fig[0], fig[1], page, label.strip(), True))
-            else:
-                unread += 1
-    # a cell naming the reference with no figure beside it ("MAWP   By Vendor"): a value of it code cannot read
-    for line in str(pages.get(page) or "").splitlines():
-        cells = [c.strip() for c in _CELLS.split(line.strip()) if c.strip()]
-        for i, cell in enumerate(cells):
-            if names(cell, reference):
-                rest = [c for c in cells[i + 1 : i + 3] if not unit_only(c)]
-                if not rest or not re.match(r"[-+]?\d", rest[0]):
-                    unread += 1
+    for row in PR.rows(text):
+        if not PR.names(row.label, {want}):
+            continue
+        fig = _figure(row.value) if row.proven else None
+        if fig:
+            got.append(Figure(fig[0], fig[1], page, row.label.strip(), True))
+        else:
+            unread += 1
+    unread += (
+        PR.count(text, want) - len(got) - unread
+    )  # the name printed with no figure beside it
     return got, unread
 
 
@@ -442,34 +304,27 @@ def from_limit_quote(
     nums: dict, pages: dict[int, str], reference: str
 ) -> Figure | None:
     """The judge's `limit_quote`, verified on its page (`verify.find_page`, `limit_page` a hint only), read by code from the page's
-    OWN row that holds it (`_rows`): that row's label and value, never the quote's leading words (a quote may cut a longer label
-    short: "design pressure 5 barg" out of "Minimum design pressure 5 barg"). None when it is not on the paper, not one row holds
-    it, or the row holds no single stated figure."""
+    ONE row that holds the whole quote (`page_rows.quote_rows`): that row's label and value, never the quote's leading words (a
+    quote may cut a longer label short: "design pressure 5 barg" out of "Minimum design pressure 5 barg"). It names the reference
+    only when code may decide on that row (`page_rows.decidable`). None when it is not on the paper, not one row holds it, or the
+    row holds no single stated figure."""
     from .verify import find_page
 
     quote = str((nums or {}).get("limit_quote") or "")
     hint = nums.get("limit_page") if isinstance(nums.get("limit_page"), int) else None
     page = find_page(quote, pages, hint) if quote else None
-    m = re.search(r"[-+]?\d", quote)
-    if page is None or m is None:
+    if page is None:
         return None
-    want, whole = _flat(quote[m.start() :]), _flat(quote)
-    rows = {
-        (label.strip(), cell)
-        for label, cell, line in _rows(pages.get(page) or "")
-        if cell and _flat(cell).startswith(want) and whole in _flat(line)
-    }
-    if len(rows) != 1:
+    text = pages.get(page) or ""
+    found = PR.quote_rows(text, quote)
+    if len(found) != 1:
         return None
-    label, cell = rows.pop()
-    fig = _figure(cell)
+    row = found[0]
+    fig = _figure(row.value)
     if not fig:
         return None
-    return Figure(fig[0], fig[1], page, label, names(label, reference))
-
-
-def _flat(text: str) -> str:
-    return " ".join(str(text or "").split()).casefold()
+    named = PR.decidable(text, row, {fold(reference)})
+    return Figure(fig[0], fig[1], page, row.label.strip(), named)
 
 
 # ------------------------------------------------------------------ 3. compute and compare
@@ -686,7 +541,9 @@ def attempt(
     for f in named:
         if not any(_same(f, d) for d in distinct):
             distinct.append(f)
-    if len(distinct) > 1:
+    if (
+        len(named) > 1
+    ):  # the name on more than one row of the page, even with one figure: code never chooses (`page_rows`)
         notes.append(SEVERAL)
         return "Question", None
     if distinct and not unread:
@@ -744,12 +601,13 @@ def code_read(
     page: int | None,
 ):
     """When the judge gave no numbers on a held rule's point: the paper value read by code from the verified quote (its ONE figure
-    with a unit) only when the quote's field label holds every word of the rule's subject (`code_numbers.names_subject`), then
+    with a unit) only when the page's ONE row holding the quote names the rule's subject exactly and its start is proven
+    (`code_numbers.row_blocked`: the label is the page row's, never the quote's words), then
     `attempt` (no judge's limit quote: the reference is read from the page only). Only a code comparison is recorded: anything
     else is None (not tried, the AI's label stands). Off (`updates.numeric_checks`): None."""
     from app import claims
 
-    from .code_numbers import names_subject
+    from .code_numbers import row_blocked
     from .figure_words import on
     from .verify import quoted_value
 
@@ -770,7 +628,7 @@ def code_read(
     if (
         not paper
         or not paper.get("unit")
-        or not names_subject(rule_quote, quote, figures[0].raw_value)
+        or row_blocked(rule_quote, quote, paper_doc, page) is not None
     ):
         return None
     tried: list[str] = []

@@ -87,6 +87,10 @@ REASONS = {
         "the quote holds more than one value of the rule's quantity, so code does not choose one",
     ),
     "other_field": (PAIRING, "the paper's field does not name what the rule limits"),
+    "row_unread": (
+        PAIRING,
+        "the paper's field label is not read whole from its own row on the page, or is printed on more than one row",
+    ),
     "paper_pair": (
         PAIRING,
         "the limit is another value of the paper, chosen by the AI: an AI opinion, never a code verdict",
@@ -98,7 +102,7 @@ REASONS = {
     ),
     "relative_several": (
         PAIRING,
-        "the rule's limit is relative to another value the page states more than once with different figures",
+        "the rule's limit is relative to another value the page states on more than one row",
     ),
     "relative_same_value": (
         PAIRING,
@@ -156,6 +160,7 @@ _FROM_NOTES = (
     ("the rule's verified words give no comparison", "no_comparison_words"),
     ("the direction of this comparison is not settled", "direction"),
     ("the AI chose which paper value is the limit", "paper_pair"),
+    ("code read a value of the rule's quantity, but its row on the page", "row_unread"),
     (
         "code read a value of the rule's quantity, but the paper's field label",
         "other_field",

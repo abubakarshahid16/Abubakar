@@ -8,6 +8,7 @@ import pytest
 
 from app import aim_review
 from app import aim_review_store as ST
+from app.aim_review import code_numbers as CN
 from app.aim_review import not_compared as NC
 from app.aim_review import quote_checks as QC
 from app.aim_review import relations as RL
@@ -379,6 +380,7 @@ CASES = {
         ),
         _item(),
     ),  # fmt: skip
+    "row_unread": (_line(code=CN.ROW_UNREAD), _item()),
     "paper_pair": (
         _line(
             code="the AI chose which paper value is the limit: an AI opinion, never a code verdict"

@@ -170,26 +170,36 @@ ITEM = {"id": "C001", "book": "B1", "book_id": "b1", "clause": "6.4", "source": 
 ANSWER = {"id": "C001", "label": "Question", "field": "Corrosion allowance", "page": 2,
           "quote": "Corrosion allowance (pressure parts): 1.5 mm", "comment": "Please confirm the allowance."}  # fmt: skip
 
+#: The row as a page states it whole: its label names the rule's subject exactly and nothing above it may hold the label's start
+#: (`page_rows`). On PAPER the row sits under the sheet's title line (code cannot tell it from the first half of a wrapped label)
+#: and its label carries a qualifier, "(pressure parts)": never decided by code (review of #2176, third round).
+WHOLE = Paper(paper_id="doc_inv_sheet3", pages={2: "Corrosion allowance: 1.5 mm\n"})
+WHOLE_ANSWER = {**ANSWER, "quote": "Corrosion allowance: 1.5 mm"}
+
 
 def test_on_the_local_model_a_question_on_a_stated_value_that_breaks_the_rule_is_a_fail_by_code():
     with budget.using(budget.LOCAL):
-        line = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
+        line = S._decide(ITEM, dict(WHOLE_ANSWER), WHOLE, {}, "")
     assert line["label"] == "Not met" and CN.NOTE in line["code"]
     # every engine since 2 Dec 2026 (owner: datasheet numbers must be compared by code where the rule has a limit)
-    on_claude = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
+    on_claude = S._decide(ITEM, dict(WHOLE_ANSWER), WHOLE, {}, "")
     assert on_claude["label"] == "Not met" and CN.NOTE in on_claude["code"]
+    # under a title line, with a qualified label: the AI's label stands
+    with budget.using(budget.LOCAL):
+        under = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
+    assert under["label"] == "Question" and CN.NOTE not in under["code"]
 
 
 def test_with_the_way_back_switch_off_claude_reads_no_numbers_itself(monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "aim_code_reads_numbers_enabled", False)
-    on_claude = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
+    on_claude = S._decide(ITEM, dict(WHOLE_ANSWER), WHOLE, {}, "")
     assert on_claude["label"] == "Question" and CN.NOTE not in (
         on_claude.get("code") or ""
     )  # as before the switch
     with budget.using(budget.LOCAL):
-        assert S._decide(ITEM, dict(ANSWER), PAPER, {}, "")["label"] == "Not met"
+        assert S._decide(ITEM, dict(WHOLE_ANSWER), WHOLE, {}, "")["label"] == "Not met"
 
 
 def test_a_value_left_open_or_an_unverified_quote_is_never_compared_by_code():
@@ -258,8 +268,8 @@ def test_on_the_local_model_a_label_and_its_value_on_two_lines_are_one_quote_and
     )  # Claude: word for word, unchanged
     assert local["label"] == "Not met" and V.LOOSE_NOTE in local["code"]
     assert (
-        asked["label"] == "Not met" and CN.NOTE in asked["code"]
-    )  # code read the numbers from the joined quote
+        asked["label"] == "Question" and CN.NOTE not in asked["code"]
+    )  # no verdict by code: no row of the page holds the label and its value (`page_rows`, review of #2176)
 
 
 class _Retry:

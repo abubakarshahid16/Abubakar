@@ -24,6 +24,13 @@ PAGE = (
     "Noise level : TBA\n"
 )
 PAPER = Paper(paper_id="doc_inv_ds", pages={1: PAGE})
+#: The same rows with the set pressure row under a value row: its start is proven (`page_rows`). On PAGE it sits right under the
+#: sheet's title line, which code cannot tell from the first half of a label wrapped over two lines ("Maximum" / "Set pressure"):
+#: there it is never decided by code (review of #2176, third round; a missed join is WEAK, a false join WRONG).
+UNDER_A_VALUE = Paper(
+    paper_id="doc_inv_ds2",
+    pages={1: "Inlet nozzle size :     40      mm\nSet pressure (barg) : 12\n"},
+)
 
 
 def _item(rule: str, **over) -> dict:
@@ -32,10 +39,12 @@ def _item(rule: str, **over) -> dict:
             "paper_pages": [1], "kind": "limit", **over}  # fmt: skip
 
 
-def _decide(rule: str, quote: str, numbers=None, label="Question", **over) -> dict:
+def _decide(
+    rule: str, quote: str, numbers=None, label="Question", paper=PAPER, **over
+) -> dict:
     j = {"id": "C001", "label": label, "field": "invented", "page": 1, "quote": quote, "comment": "Please confirm.",
          **({"numbers": numbers} if numbers else {}), **over}  # fmt: skip
-    line = S._decide(_item(rule), j, PAPER, {}, "")
+    line = S._decide(_item(rule), j, paper, {}, "")
     line["shown"] = ST.shown_label(
         line["label"],
         line.get("code_compare"),
@@ -53,26 +62,44 @@ BY_CODE = (ST.PASS_BY_CODE, ST.FAIL_BY_CODE)
 
 def test_code_reads_and_compares_when_the_judge_gave_no_numbers():
     got = _decide(
-        "The set pressure shall not exceed 10 barg.", "Set pressure (barg) : 12"
+        "The set pressure shall not exceed 10 barg.",
+        "Set pressure (barg) : 12",
+        paper=UNDER_A_VALUE,
     )
     assert got["shown"] == ST.FAIL_BY_CODE and CN.NOTE in got["code"]
     got = _decide(
-        "The set pressure shall not exceed 15 barg.", "Set pressure (barg) : 12"
+        "The set pressure shall not exceed 15 barg.",
+        "Set pressure (barg) : 12",
+        paper=UNDER_A_VALUE,
     )
     assert got["shown"] == ST.PASS_BY_CODE
+    # the same row right under the sheet's title line: its start is not proven, never decided by code (UNDER_A_VALUE)
+    got = _decide(
+        "The set pressure shall not exceed 10 barg.", "Set pressure (barg) : 12"
+    )
+    assert got["shown"] not in BY_CODE and CN.ROW_UNREAD in got["code"]
+    # rows under a value row on the sheet itself are decided
+    got = _decide(
+        "The minimum orifice diameter shall be 3 mm.", "Orifice diameter : 2.5 mm"
+    )
+    assert got["shown"] == ST.FAIL_BY_CODE and CN.NOTE in got["code"]
 
 
 def test_two_units_of_one_quantity_are_converted_by_the_apps_unit_code():
     # 12 barg is 174 psig: over a 150 psig limit, within a 200 psig one
     assert (
         _decide(
-            "The set pressure shall not exceed 150 psig.", "Set pressure (barg) : 12"
+            "The set pressure shall not exceed 150 psig.",
+            "Set pressure (barg) : 12",
+            paper=UNDER_A_VALUE,
         )["shown"]
         == ST.FAIL_BY_CODE
     )
     assert (
         _decide(
-            "The set pressure shall not exceed 200 psig.", "Set pressure (barg) : 12"
+            "The set pressure shall not exceed 200 psig.",
+            "Set pressure (barg) : 12",
+            paper=UNDER_A_VALUE,
         )["shown"]
         == ST.PASS_BY_CODE
     )
@@ -133,6 +160,7 @@ def test_not_less_than_and_a_range_and_a_bound():
         _decide(
             "The set pressure shall be not less than 10 barg.",
             "Set pressure (barg) : 12",
+            paper=UNDER_A_VALUE,
         )["shown"]
         == ST.PASS_BY_CODE
     )
