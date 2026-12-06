@@ -139,7 +139,9 @@ class NotIssuable(ValueError):
 def _issued(view: dict) -> tuple[list[tuple[str, dict]], list[tuple[str, dict]]]:
     """([(part, comment) issued], [(part, comment) rejected]) in page order; undecided cannot occur in a signed copy (the caller
     checked). A point the AI alone read as not applying or as met that no engineer accepted yet is in neither: it waits
-    (`aim_review_to_confirm.waiting`) and is counted apart, never in a file for the contractor or the client."""
+    (`aim_review_to_confirm.waiting`) and is counted apart, never in a file for the contractor or the client. So does a COMMENT
+    held for a page reading that may be garbled (`aim_review_held_quality.hold`, `to_confirm` = "reading"): `waiting` returns the
+    undecided comments as well as the undecided confirmations."""
     mine, rejected = [], []
     for part, group in (
         ("comment", view["comments"]),

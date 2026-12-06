@@ -128,13 +128,26 @@ def test_a_garbled_quote_is_told_from_a_clean_one_with_one_slip():
     )  # read by the local recognition: one damaged word is enough
     # an abbreviation or a name is no damaged word; a number as written has no letter between its digits
     assert not HQ.garbled("ABCD WXYZ pressure as per INV-PUB 1234 rev 02 and tag P-101")
+    # on the paper's own text layer, words the app does not know never make a quote garbled, however many
+    assert not HQ.garbled("DESIGN PRESURE AND TEMPRATURE OF THE VESSLE")
+    # engineering words, units and British spellings are known words, even on a page of the recognition
+    for word in ("barg", "blowdown", "licensor", "fibre", "aluminium", "programme", "calibre", "economiser", "superheater",
+                 "radiographed"):  # fmt: skip
+        assert HQ.known(word) and not HQ.damaged(word), word
+    assert not HQ.garbled(
+        "BLOWDOWN VALVE 49.6 BARG PER LICENSOR FIBRE PROGRAMME", recognised=True
+    )
+    # a damage sign makes a quote garbled on any page: a letter between digits, a body run into its series letter
+    assert HQ.garbled("as per XYZ 1O2") and HQ.damaged_tokens(
+        "COATING TO SPEC1234 AND ISOQ12944"
+    ) == ["ISOQ12944"]
 
 
 def test_a_finding_about_the_papers_words_is_told_from_one_about_its_content():
     assert HQ.about_words(
         {
             "quote": GARBLED,
-            "comment": "Replace XYZH4O02 by the right number.",
+            "comment": "Correct the citation XYZH4O02 to the right number.",
             "field": "",
         }
     )
@@ -170,6 +183,15 @@ def test_a_finding_about_the_papers_words_is_told_from_one_about_its_content():
         {"quote": "Coating per XYZ-100 for all buried lines", "field": "Coating note",
          "comment": "The note cites XYZ-100 but does not limit coating to listed products."}
     )  # fmt: skip
+    # a value finding that repeats words the vocabulary lacks is about the value, never the words (the reviewer's probe)
+    assert not HQ.about_words(
+        {"quote": "Design pressure 49.6 barg", "field": "Design pressure",
+         "comment": "Design pressure 49.6 barg is below 51 barg; confirm."}
+    )  # fmt: skip
+    # a typo finding on a clean text-layer quote with genuine typos: no number or code of the quote is questioned, never held
+    typo = {"quote": "DESIGN PRESURE AND TEMPRATURE 15 BARG", "field": "Design pressure", "label": "Question",
+            "shown_label": "Question", "page": 2, "comment": "Correct the spelling of PRESURE and TEMPRATURE."}  # fmt: skip
+    assert not HQ.about_words(typo) and not HQ.reading_doubt(typo, set(), set())
     # a damaged word repeated only in the FIELD (the reader's label of the place) is no question of the paper's words
     assert not HQ.about_words(
         {
@@ -270,9 +292,13 @@ def test_a_low_confidence_recognised_page_labels_a_wording_finding(temp_db):  # 
             _held(3, page=5, quote="Design pressure 15 barg per tag CD-5678", field="Tag format",
                   comment="The tag number format of CD-5678 does not follow the project format."),
             _held(4, page=5, quote=GARBLED, field="Coating note", comment="State who owns the protection works."),
+            # a wording finding on a CLEAN quote of a page the recognition read with GOOD confidence: never in doubt
+            _held(5, page=6, quote="Shell line tag EF-9012 carbon steel", field="Tag format",
+                  comment="The tag number format of EF-9012 is wrong."),
         ]
     )  # fmt: skip
     _recognised(3, 0.71)
+    _recognised(6, 0.96)
     v = _view()
     c = _comment(v, 1)
     assert c["to_confirm"] == HQ.READING and HQ.READING_WORDS in c["basis"]
@@ -284,10 +310,11 @@ def test_a_low_confidence_recognised_page_labels_a_wording_finding(temp_db):  # 
         assert not _comment(v, n).get("to_confirm") and HQ.READING_WORDS not in (
             _comment(v, n).get("basis") or ""
         )
-    # a wording finding whose own quote is clean on a page not read by the recognition: nothing
-    assert HQ.READING_NOTE not in (_point(v, 3)["code_note"] or "") and not _comment(
-        v, 3
-    ).get("to_confirm")
+    # a wording finding whose own quote is clean, on a page not read by the recognition or read with good confidence: nothing
+    for n in (3, 5):
+        assert HQ.READING_NOTE not in (
+            _point(v, n)["code_note"] or ""
+        ) and not _comment(v, n).get("to_confirm")
     assert TC.reason_waiting(v) == TC.REASON_WAITING_READING
 
 
@@ -362,19 +389,28 @@ def test_a_garbled_standard_name_is_never_listed_by_name(temp_db):  # noqa: F811
             _placeholder(8, "INV-PUB 1234", 4, "as per INV-PUB 1234"),
         ]
     )
+    _recognised(9, 0.95)  # page 9 was read by the local recognition
     v = _view()
     names = [d["name"] for d in v["not_held"]]
     assert "XYZ B31A" not in names and "XYZH4O02" not in names
-    assert {HQ.UNREADABLE.format(page=n) for n in (9, 10)} <= set(names)
-    assert HQ.UNREADABLE.format(page=3) not in names
+    assert {
+        HQ.unreadable_words(9, "XYZ B31A"),
+        HQ.unreadable_words(10, "XYZH4O02"),
+    } <= set(names)
+    assert not any("page 3" in n for n in names)
+    assert 'is not readable (read as "XYZ B31A")' in HQ.unreadable_words(
+        9, "XYZ B31A"
+    )  # the name as read is never lost
     assert (
         "INV-PUB 1234" in names
         and "Invented Public Standard" in names
         and "XYZ 77B" in names
     )  # a clean reading keeps its name
     cited = {c["n"]: c for c in v["cited_not_held"]}
-    assert cited[7]["name"] == HQ.UNREADABLE.format(page=9)
-    assert cited[7]["words"] == TC.CITED_WORDS.format(name=HQ.UNREADABLE.format(page=9))
+    assert cited[7]["name"] == HQ.unreadable_words(9, "XYZ B31A")
+    assert cited[7]["words"] == TC.CITED_WORDS.format(
+        name=HQ.unreadable_words(9, "XYZ B31A")
+    )
     assert cited[8]["name"] == "INV-PUB 1234"
     # the team file's first sheet lists the placeholders as the page does: the completeness check agrees
     team = client(PAPER, BOOK).get(f"{BASE}/sheet?run_id={RUN}")
@@ -385,27 +421,22 @@ def test_a_garbled_standard_name_is_never_listed_by_name(temp_db):  # noqa: F811
     ]  # every placeholder stays listed: every line still counted
 
 
-def test_a_standard_name_is_readable_by_its_familys_own_numbering():
-    # a family's own numbering reads the name, the body left unsaid for a bare ASME B-series number
-    for name in ("B31.8", "B16.5", "ASME B31.4", "API 5L", "ISO 15156", "IEC 60079", "EN 10204", "BS EN 10204", "ASTM A106",
-                 "NACE MR0175", "IEC 61511-1"):  # fmt: skip
-        assert HQ.readable_name(name), name
-    # a broken family shape (a number run into a letter), a body run into its series letter, an unknown body
-    for name in ("IEC B77A", "ASMEB16.5", "XYZ 77B", "INV-PUB 1234"):
-        assert not HQ.readable_name(name), name
-    # on a page read by the local recognition, low confidence or not, only a name no numbering reads is not readable
-    assert not HQ.unreadable_name(
-        "B31.8", "PIPNG TO B318", page_low=True, recognised=True
-    )
-    assert not HQ.unreadable_name(
-        "IEC 60079", "AREA TO IEC 60079", page_low=True, recognised=True
-    )
-    assert HQ.unreadable_name(
-        "IEC B77A", "PIPE IEC B77A", page_low=False, recognised=True
-    )
-    assert HQ.unreadable_name(
-        "ASMEB16.5", "FLANGES ASMEB16.5", page_low=True, recognised=True
-    )
+def test_a_standard_name_is_unreadable_only_on_a_damage_sign():
+    # real shapes the families' numbering reads, on a page of the recognition at good and at low confidence: kept as written
+    for name in ("IEC 60079-10-1", "EN 10204 3.1", "EN 10204-3.1", "ASTM A106 Gr. B", "ASTM A105N", "ASTM A193 B7",
+                 "ASME B36.10M", "SSPC-SP 10", "ABC-G-007", "B31.8", "B16.5", "API 5L", "ISO 15156", "NACE MR0175",
+                 "XYZ 77B", "INV-PUB 1234"):  # fmt: skip
+        assert not HQ.unreadable_name(
+            name, f"AS PER {name}", page_low=False, recognised=True
+        ), name
+        assert not HQ.unreadable_name(
+            name, f"AS PER {name}", page_low=True, recognised=True
+        ), name
+    # a damage sign on a page of the recognition: a number run into a letter, a body run into its series letter
+    for name in ("IEC B77A", "ASMEB16.5", "ISOQ12944"):
+        assert HQ.unreadable_name(
+            name, f"PIPE {name}", page_low=False, recognised=True
+        ), name
     # on a page the paper's own text gave, with a clean quote, a malformed name is the paper's own words: listed as written
     assert not HQ.unreadable_name(
         "IEC B77A", "pipe to IEC B77A", page_low=False, recognised=False
@@ -450,10 +481,10 @@ def test_a_readable_name_on_a_recognised_page_is_kept_and_its_line_never_held(te
     assert (
         "B31.8" in listed
         and "IEC B77A" not in listed
-        and HQ.UNREADABLE.format(page=7) in listed
+        and HQ.unreadable_words(7, "IEC B77A") in listed
     )
     cited = {c["n"]: c["name"] for c in v["cited_not_held"]}
-    assert cited == {7: "B31.8", 8: HQ.UNREADABLE.format(page=7)}
+    assert cited == {7: "B31.8", 8: HQ.unreadable_words(7, "IEC B77A")}
     with db.connect() as conn:
         d = HQ.decide(
             conn, aim_review_store.run(conn, RUN), aim_review_store.lines(conn, RUN)
