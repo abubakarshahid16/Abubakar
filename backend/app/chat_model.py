@@ -198,20 +198,24 @@ def available_models() -> dict:
     via_app = _host_ready()
     if via_app:  # the Claude app connected to this computer answers chat (no API credit used)
         code, ok = None, True
-    refused = ok and not via_app and _credit_refused()
+    app_away = not via_app and _app_lane_on()  # the app is chat's Claude route but is away: Claude cannot answer now
+    refused = ok and not via_app and not app_away and _credit_refused()
     if refused:  # the last Claude call was refused for no credit and nothing has succeeded since: not offered until it does
+        ok = False
+    if app_away:  # every Claude request would be answered locally (`provider`): never offer it as if it could answer
         ok = False
     models = [
         {"id": CLAUDE, "label": "Claude", "model": _app_model_safe() if via_app else settings.claude_reasoning_model,
          "available": ok, "via": "app" if via_app else "api",
          "reason": None if ok else _no_credit_words() if refused
+         else _APP_AWAY_PICKER if app_away
          else _PICKER_WORDS.get(code, "Claude cannot be used on this computer right now.")},
         {"id": LOCAL, "label": "The AI on this computer", "model": answer_model_choice.name(),
          "available": True, "reason": _local_review_note()},
     ]
     # The connected app (USD 0) is pre-selected (owner C.1, 6 Dec); the paid API lane is pre-selected only when the server's own
     # engine is Claude. What a request may carry is unchanged: chat's own per-request selection and gates (rule 1).
-    return {"default": CLAUDE if (via_app or api_default) and not refused else LOCAL,
+    return {"default": CLAUDE if (via_app or api_default) and ok else LOCAL,
             "models": models}
 
 
@@ -327,6 +331,9 @@ def unavailable_words() -> str | None:
         return None
     return _UNAVAILABLE_WORDS.get(code) if code else None
 
+
+#: The picker's reason when chat's Claude route is the connected app and the app is not connected now.
+_APP_AWAY_PICKER = "The Claude app on this computer is not connected; open it to use Claude."
 
 #: The cause when chat's Claude route is the connected app and the app is not connected now.
 APP_AWAY_WORDS = "the Claude app on this computer is not connected"

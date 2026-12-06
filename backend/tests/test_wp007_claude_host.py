@@ -515,6 +515,10 @@ def test_a_claude_request_while_the_app_is_away_is_answered_locally_never_by_the
     assert not isinstance(got, chat_model.rp.ClaudeProvider)
     assert chat_model.claude_will_answer(chat_model.CLAUDE) is False
     assert chat_model.unavailable_words() == chat_model.APP_AWAY_WORDS  # the real cause, not the API lane's state
+    menu = chat_model.available_models()  # the menu never offers a Claude that would answer locally (review of #2143)
+    claude = next(m for m in menu["models"] if m["id"] == chat_model.CLAUDE)
+    assert claude["available"] is False and claude["reason"] == chat_model._APP_AWAY_PICKER
+    assert menu["default"] == chat_model.LOCAL
 
 
 def test_without_the_connected_app_the_chat_default_stays_local_on_the_api_lane(
