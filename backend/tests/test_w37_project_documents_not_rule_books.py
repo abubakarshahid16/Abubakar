@@ -8,9 +8,9 @@ from app.aim_review import book_names as bn
 
 
 def test_project_numbers_and_fragments_are_not_standards():
-    assert bn.reference_kind("123-AB-4567") == bn.PROJECT_DOCUMENT
-    assert bn.reference_kind("ZZ9-DAS-E-0012") == bn.PROJECT_DOCUMENT
-    assert bn.reference_kind("ZZ9-DAS-E-") == bn.CUT_OFF
+    assert bn.reference_kind("99-AB-4567") == bn.PROJECT_DOCUMENT
+    assert bn.reference_kind("ABC-DAS-E-9912") == bn.PROJECT_DOCUMENT
+    assert bn.reference_kind("ABC-DAS-E-") == bn.CUT_OFF
     assert bn.reference_kind("ISO 15156-") == bn.CUT_OFF
 
 
@@ -32,20 +32,20 @@ def _run(names):
 
 
 def test_read_time_split_of_a_stored_run():
-    run = _run(["API 610", "123-AB-4567", "ZZ9-DAS-E-", "ISO 15156-3"])
+    run = _run(["API 610", "99-AB-4567", "ABC-DAS-E-", "ISO 15156-3"])
     assert [d["name"] for d in tc.not_held_of(run)] == ["API 610", "ISO 15156-3"]
     apart = tc.project_documents_of(run)
     assert [(d["name"], d["kind"]) for d in apart] == [
-        ("123-AB-4567", "project_document"),
-        ("ZZ9-DAS-E-", "cut_off"),
+        ("99-AB-4567", "project_document"),
+        ("ABC-DAS-E-", "cut_off"),
     ]
 
 
 def test_cited_placeholders_stay_counted_and_are_said_apart():
     pts = [
         {"n": 1, "standard": "API 610"},
-        {"n": 2, "standard": "123-AB-4567"},
-        {"n": 3, "standard": "ZZ9-DAS-E-"},
+        {"n": 2, "standard": "99-AB-4567"},
+        {"n": 3, "standard": "ABC-DAS-E-"},
     ]
     cited = tc.cited_list(pts)
     assert [c["n"] for c in cited] == [
@@ -56,11 +56,11 @@ def test_cited_placeholders_stay_counted_and_are_said_apart():
     lines = tc.cited_lines(cited)
     assert lines[0].endswith("API 610")
     assert any(
-        l.startswith("Project documents cited (not rule books): 1: 123-AB-4567")
+        l.startswith("Project documents cited (not rule books): 1: 99-AB-4567")
         for l in lines
     )
-    assert any(l.startswith("Cut-off references") and "ZZ9-DAS-E-" in l for l in lines)
-    assert not any("not held, not checked: 123-AB-4567" in l for l in lines)
+    assert any(l.startswith("Cut-off references") and "ABC-DAS-E-" in l for l in lines)
+    assert not any("not held, not checked: 99-AB-4567" in l for l in lines)
 
 
 def test_sheet_statement_does_not_claim_anything_was_sent():

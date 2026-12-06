@@ -293,7 +293,7 @@ def with_cited_knowledge(
 STANDARD, PROJECT_DOCUMENT, CUT_OFF = "standard", "project_document", "cut_off"
 #: Words for each kind that is not a rule book (plain, for the page and the files).
 KIND_WORDS = {PROJECT_DOCUMENT: "project document number", CUT_OFF: "cut-off reference"}
-#: A reference with no space whose parts are joined by dashes, at least three parts ("123-AB-4567", "ABC-DAS-E-0012"): the shape of
+#: A reference with no space whose parts are joined by dashes, at least three parts ("99-AB-4567", "ABC-DAS-E-9912"): the shape of
 #: the project's own document numbers, never of a standard's name (a standard is written with a space, or with two parts; a
 #: body's own dashed form is read by `standard_ids`).
 _PROJECT_SHAPE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}")
@@ -310,8 +310,8 @@ def _body_prefix(token: str) -> bool:
 
 def reference_kind(name) -> str:
     """STANDARD, PROJECT_DOCUMENT or CUT_OFF for a cited reference, by its SHAPE only (no list of numbers): a name ending on a dangling
-    dash or slash is CUT_OFF; a name with no space, three or more dash-joined parts and no standards body in front ("123-AB-4567",
-    "ABC-DAS-E-0012") is a PROJECT_DOCUMENT, the project's own paper and not a rule book; anything else is a STANDARD."""
+    dash or slash is CUT_OFF; a name with no space, three or more dash-joined parts and no standards body in front ("99-AB-4567",
+    "ABC-DAS-E-9912") is a PROJECT_DOCUMENT, the project's own paper and not a rule book; anything else is a STANDARD."""
     from app import standard_ids
 
     text = " ".join(str(name or "").split())
