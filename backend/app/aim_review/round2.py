@@ -89,8 +89,12 @@ def _code_compare(r: dict, a: dict, quote: str, page_text: str = "") -> dict | N
         or nums.get("rule_value") in (None, "")
     ):
         return None
-    if value_in(value, unit, quote) is None or not _same_quantity(r, quote, page_text):
+    found = value_in(value, unit, quote)
+    if found is None or not _same_quantity(r, quote, page_text):
         return None
+    # the AI converted the figure: code compares the figure the quote PRINTS, never the AI's own
+    if found.get("converted"):
+        value, unit = str(found["value"]), str(found.get("unit") or "")
     got = compare(
         value,
         unit,

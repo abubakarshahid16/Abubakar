@@ -389,6 +389,7 @@ class Result:
     computed: float | None = None  # in the stated unit (or the ratio)
     unit: str = ""
     why_not: str = ""  # the reason it was not computed
+    page: int = 0  # the one page every input and the stated value are read from
 
     @property
     def roles(self) -> set[str]:
@@ -398,9 +399,7 @@ class Result:
 
     @property
     def pages(self) -> set[int]:
-        return {r.page for r in self.inputs.values()} | (
-            {self.stated.page} if self.stated else set()
-        )
+        return {self.page}
 
 
 def _n(v: float) -> str:
@@ -449,88 +448,108 @@ def words(res: Result) -> str:
     )
 
 
-def _key(rel: Relation, x: dict[str, Reading], stated: Reading | None) -> str:
+def _key(
+    rel: Relation, x: dict[str, Reading], stated: Reading | None, page: int
+) -> str:
     parts = [f"{r.role}@{r.page}" for _, r in sorted(x.items())] + (
         [f"{stated.role}@{stated.page}"] if stated else []
     )
-    return f"{rel.id}:" + "+".join(parts)
+    return f"{rel.id}:" + ("+".join(parts) or f"page@{page}")
 
 
 def compute(pages: dict[int, str]) -> list[Result]:
-    """Every relation the paper states at least two values of: computed (`Result.computed`) or with the reason it was not
-    (`Result.why_not`). Only values code read once from the paper's own rows (`read`, `once`)."""
+    """Every relation one PAGE states at least two values of: computed (`Result.computed`) or with the reason it was not
+    (`Result.why_not`). Only values code read once from that page's own rows (`read`, `once`): every input and the stated value
+    come from the same page, so two items on two pages (or a driver's section on another page) are never mixed."""
     fields, rels = table()
     if not rels:
         return []
-    got, skipped = read(pages, fields)
+    got_all, skipped_all = read(pages, fields)
     out: list[Result] = []
-    for rel in rels:
-        chosen: dict[str, Reading] = {}
-        missing: list[str] = []
-        present = 0
-        for name, roles in rel.inputs:
-            pick = None
-            why = ""
-            for role in roles:
-                one = once(got.get(role, []))
-                if isinstance(one, Reading):
-                    pick = one
-                    break
-                if got.get(role) or skipped.get(role):
-                    why = one if got.get(role) else skipped[role][0].why
-            if pick is None:
-                missing.append(
-                    f"{' or '.join(r.replace('_', ' ') for r in roles)}: {why or 'not stated'}"
-                )
-                present += 1 if why else 0
-            else:
-                chosen[name] = pick
-                present += 1
-        stated = None
-        if rel.stated:
-            one = once(got.get(rel.stated, []))
-            if isinstance(one, Reading):
-                stated, present = one, present + 1
-            elif got.get(rel.stated) or skipped.get(rel.stated):
-                why = one if got.get(rel.stated) else skipped[rel.stated][0].why
-                missing.append(f"{rel.stated.replace('_', ' ')}: {why}")
-                present += 1
-        if present < 2:
-            continue  # the paper states at most one value of this relation: nothing to say
-        res = Result(rel, _key(rel, chosen, stated), chosen, stated)
-        if missing:
-            res.why_not = "; ".join(missing)
-            out.append(res)
-            continue
-        if rel.stated and stated is None:
-            continue
-        problem = _basis_problem(rel, chosen, stated)
-        if problem:
-            res.why_not = problem
-            out.append(res)
-            continue
-        try:
-            si = FORMULAS[rel.formula](chosen)
-        except ZeroDivisionError:
-            res.why_not = "an input is zero"
-            out.append(res)
-            continue
-        if stated is None:
-            res.computed, res.unit = si, ""
-        else:
-            fields_ = fields[stated.role]
-            value = (
-                from_si(si, stated.unit, fields_.quantity)
-                if fields_.quantity != "none"
-                else si
-            )
-            if value is None:
-                res.why_not = f"the stated unit {stated.unit} cannot be converted"
-                out.append(res)
-                continue
-            res.computed, res.unit = value, stated.unit
-        out.append(res)
+    for page in sorted(pages):
+        got = {k: [r for r in v if r.page == page] for k, v in got_all.items()}
+        skipped = {k: [r for r in v if r.page == page] for k, v in skipped_all.items()}
+        got = {k: v for k, v in got.items() if v}
+        skipped = {k: v for k, v in skipped.items() if v}
+        out += [
+            r
+            for rel in rels
+            if (r := _compute_one(rel, page, got, skipped, fields)) is not None
+        ]
     return out
+
+
+def _compute_one(
+    rel: Relation,
+    page: int,
+    got: dict[str, list[Reading]],
+    skipped: dict[str, list[Skip]],
+    fields: dict,
+) -> Result | None:
+    """One relation on one page: the result, or None when the page states at most one of its values."""
+    chosen: dict[str, Reading] = {}
+    missing: list[str] = []
+    present = 0
+    for name, roles in rel.inputs:
+        pick = None
+        why = ""
+        for role in roles:
+            one = once(got.get(role, []))
+            if isinstance(one, Reading):
+                pick = one
+                break
+            if got.get(role) or skipped.get(role):
+                why = one if got.get(role) else skipped[role][0].why
+        if pick is None:
+            missing.append(
+                f"{' or '.join(r.replace('_', ' ') for r in roles)}: {why or f'not stated on page {page}'}"
+            )
+            present += 1 if why else 0
+        else:
+            chosen[name] = pick
+            present += 1
+    stated = None
+    if rel.stated:
+        one = once(got.get(rel.stated, []))
+        if isinstance(one, Reading):
+            stated, present = one, present + 1
+        elif got.get(rel.stated) or skipped.get(rel.stated):
+            why = one if got.get(rel.stated) else skipped[rel.stated][0].why
+            missing.append(f"{rel.stated.replace('_', ' ')}: {why}")
+            present += 1
+        else:
+            return None  # the page does not state the value this relation is computed against: nothing to say
+    if present < 2:
+        return (
+            None  # the page states at most one value of this relation: nothing to say
+        )
+    res = Result(rel, _key(rel, chosen, stated, page), chosen, stated, page=page)
+    if missing:
+        res.why_not = "; ".join(missing)
+        return res
+    problem = _basis_problem(rel, chosen, stated)
+    if problem:
+        res.why_not = problem
+        return res
+    try:
+        si = FORMULAS[rel.formula](chosen)
+    except ZeroDivisionError:
+        res.why_not = "an input is zero"
+        return res
+    if stated is None:
+        res.computed, res.unit = si, ""
+    else:
+        fields_ = fields[stated.role]
+        value = (
+            from_si(si, stated.unit, fields_.quantity)
+            if fields_.quantity != "none"
+            else si
+        )
+        if value is None:
+            res.why_not = f"the stated unit {stated.unit} cannot be converted"
+            return res
+        res.computed, res.unit = value, stated.unit
+    return res
 
 
 # ------------------------------------------------------------------ onto the points

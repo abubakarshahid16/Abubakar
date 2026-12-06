@@ -16,6 +16,7 @@ from app.aim_review import updates as U
 from app.aim_review import verify as V
 from app.aim_review.paper import Paper
 from app.config import settings
+from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture (a fresh database per test)
 
 #: An invented sheet laid out as a form is read in visual order: label, unit cell, value cell, note cell, two or more spaces apart.
 SHEET = (
@@ -98,13 +99,24 @@ def test_two_points_resting_on_one_calculation_carry_one_key_and_no_point_is_add
         "quote": "78 (255.9)",
         "code": "",
     }
-    decided = [a, b, other]
+    far = {
+        **a,
+        "page": 5,
+        "code": "",
+    }  # the same field names on another page: not this calculation's point
+    by_code = {
+        **a,
+        "code": "",
+        "code_compare": {"result": "fail", "read_from": "verified quotes"},
+    }  # its own comparison stands
+    decided = [a, b, other, far, by_code]
     counts = RL.apply(decided, {2: SHEET})
     assert (
         counts["points_noted"] == 2
         and counts["points_added"] == 0
-        and len(decided) == 3
+        and len(decided) == 5
     )
+    assert far["code"] == "" and by_code["code"] == ""
     assert (
         RL.calc_key(a["code"])
         == RL.calc_key(b["code"])
@@ -170,7 +182,7 @@ def test_test_ratio_only_on_two_gauge_pressures_and_never_a_verdict():
 def test_power_flow_and_velocity_relations_in_other_units():
     page = (
         "RATED FLOW:   m3/h   36\nDIFFERENTIAL HEAD:   m   50\nDENSITY:   kg/m3   850\nHYDRAULIC POWER:   kW   4.2\n"
-        "EFFICIENCY:   %   70\nRATED POWER:   kW   6.0\nINSIDE DIAMETER:   mm   100\nVELOCITY:   m/s   1.27\n"
+        "PUMP EFFICIENCY:   %   70\nABSORBED POWER:   kW   6.0\nINSIDE DIAMETER:   mm   100\nVELOCITY:   m/s   1.27\n"
     )
     res = {r.relation.id: r for r in RL.compute({3: page})}
     hydraulic = 850 * 9.80665 * (36 / 3600) * 50 / 1000
@@ -179,6 +191,46 @@ def test_power_flow_and_velocity_relations_in_other_units():
     assert res["velocity_from_flow"].computed == pytest.approx(
         (36 / 3600) / (3.141592653589793 * 0.1**2 / 4)
     )
+
+
+def test_every_input_and_the_stated_value_come_from_one_page():
+    """Two items on two pages: the head of one and the pressure of the other are never set against each other."""
+    first = "DIFFERENTIAL HEAD:   m   78\nSPECIFIC GRAVITY:   0.974\n"
+    second = "DIFFERENTIAL PRESSURE:   bar   9.9\n"
+    assert [
+        r
+        for r in RL.compute({1: first, 2: second})
+        if r.relation.id == "pressure_from_head"
+    ] == []
+    both = {1: first + "DIFFERENTIAL PRESSURE:   bar   7.6\n", 2: first + second}
+    got = {r.page: r for r in RL.compute(both) if r.relation.id == "pressure_from_head"}
+    assert set(got) == {1, 2}
+    assert (
+        got[1].computed == pytest.approx(7.45, abs=0.01)
+        and got[1].stated.printed == "7.6"
+    )
+    assert got[2].stated.printed == "9.9" and got[1].key != got[2].key
+
+
+def test_a_driver_s_rated_power_or_a_bare_efficiency_is_never_read_as_the_shaft_power_or_its_efficiency():
+    page = (
+        "RATED FLOW:   m3/h   36\nDIFFERENTIAL HEAD:   m   50\nDENSITY:   kg/m3   850\n"
+        "EFFICIENCY:   %   95\nRATED POWER:   kW   7.5\n"
+    )
+    ids = {r.relation.id for r in RL.compute({3: page})}
+    assert (
+        "shaft_power" not in ids
+    )  # neither the driver's efficiency nor its rated power is a field of this relation
+    bare = page.replace(
+        "RATED POWER:", "BRAKE POWER:"
+    )  # the shaft power is stated, the efficiency is not named as the hydraulic one
+    res = {r.relation.id: r for r in RL.compute({3: bare})}["shaft_power"]
+    assert res.computed is None and "efficiency: not stated on page 3" in res.why_not
+    named = page.replace("EFFICIENCY:", "HYDRAULIC EFFICIENCY:").replace(
+        "RATED POWER:", "BRAKE POWER:"
+    )
+    res = {r.relation.id: r for r in RL.compute({3: named})}["shaft_power"]
+    assert res.computed == pytest.approx(850 * 9.80665 * 0.01 * 50 / 0.95 / 1000)
 
 
 def test_a_value_left_open_or_in_a_unit_code_does_not_convert_is_not_computed():
@@ -398,7 +450,7 @@ def test_a_point_saying_its_field_is_blank_whose_own_quote_gives_a_value_is_labe
         quote="Specific gravity:   0.98",
         comment="The specific gravity is blank; please state it.",
     )
-    counts = QC.mark([d], QPAGES)
+    counts = QC.mark([d])
     assert counts["contradicts"] == 1 and QC.CONTRADICTS in d["code"]
     assert (
         d["label"] == "Question"
@@ -418,7 +470,7 @@ def test_no_contradiction_when_the_blank_claim_is_about_something_else(comment):
     d = _qline(
         field="Specific gravity", quote="Specific gravity:   0.98", comment=comment
     )
-    assert QC.mark([d], QPAGES)["contradicts"] == 0 and QC.CONTRADICTS not in d["code"]
+    assert QC.mark([d])["contradicts"] == 0 and QC.CONTRADICTS not in d["code"]
 
 
 def test_a_label_inside_a_longer_word_is_not_the_field():
@@ -426,47 +478,48 @@ def test_a_label_inside_a_longer_word_is_not_the_field():
     assert QC.states_value("NPSH test: witnessed", "NPSH test")
 
 
-def test_a_quote_from_a_neighbouring_line_that_does_not_show_the_field_is_labelled():
+def test_the_quote_does_not_show_the_field_label_is_not_given():
+    """Reviewer A, 7 Dec 2026: right in only 4 of 10 sampled points on the stored reviews; not given in this update."""
     d = _qline(
         field="Shaft sleeve",
         quote="Seal type:   cartridge, single",
         comment="The sleeve should be hardened to 40 HRC.",
     )
-    assert QC.mark([d], QPAGES)["not_shown"] == 1 and QC.NOT_SHOWN in d["code"]
-    ok = _qline(
-        field="Shaft sleeve",
-        quote="Shaft sleeve material:   12% Cr steel",
-        comment="Confirm the hardness.",
-    )
-    topic = _qline(
-        field="Materials against the service",
-        quote="Seal type:   cartridge, single",
-        comment="Confirm the grade.",
-    )
-    missing = _qline(
-        field="Shaft sleeve",
-        quote="Seal type:   cartridge, single",
-        comment="The shaft sleeve is not stated.",
-    )
-    assert (
-        QC.mark([ok, topic, missing], QPAGES)["not_shown"] == 0
-    )  # shown / a topic the paper does not print / a missing claim
+    assert QC.mark([d]) == {"contradicts": 0} and d["code"] == ""
+    assert not hasattr(QC, "NOT_SHOWN")
 
 
-def test_quote_checks_skip_points_code_decided_or_left_open():
-    d = _qline(
-        field="Shaft sleeve",
-        quote="Seal type:   cartridge, single",
-        comment="x",
-        deferred=True,
-    )
-    e = _qline(
-        field="Shaft sleeve",
-        quote="Seal type:   cartridge, single",
-        comment="x",
-        code_compare={"result": "fail"},
-    )
-    assert QC.mark([d, e], QPAGES) == {"contradicts": 0, "not_shown": 0}
+_BLANK = {
+    "field": "Specific gravity",
+    "quote": "Specific gravity:   0.98",
+    "comment": "The specific gravity is blank; please state it.",
+}
+
+
+@pytest.mark.parametrize(
+    "skip",
+    [
+        {"deferred": True},  # a value left open
+        {
+            "code_compare": {"result": "fail", "read_from": "verified quotes"}
+        },  # code decided it
+        {"code_compare": {"result": "pass", "read_from": "verified quotes"}},
+        {"code_compare": {"result": RL.CALCULATED}},  # a calculation by code
+        {
+            "quote_unverified": "Specific gravity:   0.98"
+        },  # the quote is not verified on a page
+        {"page": None},  # no page
+        {"label": "Met"},  # not an offered label
+    ],
+)
+def test_the_contradiction_label_skips_decided_open_calculated_and_unverified_points(
+    skip,
+):
+    d = _qline(**{**_BLANK, **skip})
+    assert QC.mark([d]) == {"contradicts": 0} and QC.CONTRADICTS not in d["code"]
+    assert QC.mark([_qline(**_BLANK)]) == {
+        "contradicts": 1
+    }  # the same point, offered: labelled
 
 
 # ------------------------------------------------------------------ the hook and its way back
@@ -570,3 +623,142 @@ def test_with_the_switch_on_every_main_line_keeps_its_label_comment_and_quote(
         assert str(ln.get("code_note") or "").startswith(
             str(old.get("code_note") or "")
         )  # notes only gain parts
+
+
+# ------------------------------------------------------------------ round 2 compares the printed figure (reviewer A, 7 Dec 2026)
+
+
+def test_round_two_compares_the_figure_the_quote_prints_never_the_ai_s_converted_one():
+    """Rule >= 10 bar, the quote prints 145 psi (9.997 bar), the AI says "10 bar": code compares 145 psi, so never "closed, compared by
+    code" on a value the paper does not print."""
+    from app import aim_round2_store
+    from app.aim_review import round2
+
+    r = {
+        "n": 1,
+        "field": "Design pressure",
+        "numbers": {"operator": ">=", "rule_value": "10", "rule_unit": "bar"},
+    }
+    paper = Paper(
+        paper_id="doc_r2", pages={1: "Design pressure: 145 psi at the inlet\n"}
+    )
+    a = {
+        "status": "closed",
+        "page": 1,
+        "quote": "Design pressure: 145 psi",
+        "new_value": "10",
+        "new_unit": "bar",
+    }
+    got = round2.decide(r, a, paper)
+    assert got["status"] != aim_round2_store.CLOSED_CODE
+    # 145 psi is the 10 bar limit only to the precision printed: code does not decide (before: "10 bar >= 10 bar", a Pass)
+    assert (
+        round2._code_compare(r, a, "Design pressure: 145 psi", paper.pages[1]) is None
+    )
+    low = {
+        **a,
+        "quote": "Design pressure: 140 psi",
+        "new_value": "10",
+    }  # the AI says 10 bar; the paper prints 9.65 bar
+    assert (
+        round2._code_compare(
+            r, low, "Design pressure: 140 psi", "Design pressure: 140 psi\n"
+        )
+        is None
+    )  # 10 is not 140 psi
+    printed = {**a, "quote": "Design pressure: 150 psi", "new_value": "10.34"}
+    assert (
+        round2._code_compare(
+            r, printed, "Design pressure: 150 psi", "Design pressure: 150 psi\n"
+        )["result"]
+        == "pass"
+    )
+
+
+def test_value_in_reads_a_converted_figure_only_with_a_switch_on():
+    settings.aim_numeric_checks_enabled = False
+    try:
+        assert (
+            V.value_in("10.34", "barg", "Set pressure: 150 psig") is None
+        )  # 7b and this switch off: as main
+    finally:
+        settings.aim_numeric_checks_enabled = True
+    assert V.value_in("10.34", "barg", "Set pressure: 150 psig") is not None
+
+
+# ------------------------------------------------------------------ the added engineer question, end to end (reviewer A, 7 Dec 2026)
+
+
+def test_an_added_calculation_question_is_on_all_points_never_on_comments_or_the_outside_files_and_counts_agree(
+    temp_db,  # noqa: F811
+):
+    """store -> view -> team file (All points, not Comments) -> client and contractor files (never) -> completeness (counts equal)."""
+    import io
+    import json
+
+    from openpyxl import load_workbook
+
+    from app import access, aim_review_contractor, aim_review_view, db
+    from app import aim_review_store as STORE
+    from app.aim_review.engine import to_line
+    from tests.test_aim_sheet_rule import BOOK, LINES, PAPER, _doc, client, make_run
+
+    res = {r.relation.id: r for r in RL.compute({2: SHEET})}["pressure_from_head"]
+    added = to_line(len(LINES) + 1, RL.line_of(res))
+    added = {
+        k: v for k, v in added.items() if k in LINES[0]
+    }  # the columns the test store holds
+    added["shown_label"] = STORE.shown_label(
+        added["label"],
+        json.loads(added["code_compare_json"]),
+        False,
+        added["code_note"],
+    )
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run(lines=[*LINES, added])
+    c = client(PAPER, BOOK)
+    page = c.get(f"/api/reviews/papers/{PAPER}/general").json()
+    done = page["completeness"]
+    assert done["ok"] is True and (
+        done["page"],
+        done["database"],
+        done["file_rows"],
+    ) == (7, 7, 7)
+    team = c.get(f"/api/reviews/papers/{PAPER}/general/sheet")
+    assert team.status_code == 200, team.text
+    wb = load_workbook(io.BytesIO(team.content))
+    from app import aim_review_completeness as AC
+
+    all_points = AC._table(wb, "All points")
+    comments = AC._table(wb, "Comments")
+    assert (
+        len(all_points) == 7 and len(comments) == 3
+    )  # the 6 main lines' 3 comments; the question is not one
+    assert any(
+        "7.45" in " ".join(str(v) for v in row if v is not None) for row in all_points
+    )
+    assert not any(
+        "7.45" in " ".join(str(v) for v in row if v is not None) for row in comments
+    )
+    crs = c.get(f"/api/reviews/papers/{PAPER}/general/sheet", params={"copy": "crs"})
+    assert crs.status_code == 200, crs.text
+    text = " ".join(
+        str(v)
+        for ws in load_workbook(io.BytesIO(crs.content)).worksheets
+        for r in ws.iter_rows(values_only=True)
+        for v in r
+        if v
+    )
+    assert "7.45" not in text and RL.NOTE not in text.lower()
+    scope = access.AccessScope(
+        user_id="eng", allowed_document_ids=frozenset({PAPER, BOOK})
+    )
+    with db.connect() as conn:
+        view = aim_review_view.build(
+            conn, aim_review_view.resolve(conn, PAPER, None), scope
+        )
+    counts = aim_review_contractor.counts_of(view)
+    assert counts["points"] == 7 and counts["in_file"] + counts["not_issued"] == 7
+    mine, _ = aim_review_contractor._issued(view)
+    assert not any("7.45" in json.dumps(cmt, default=str) for _p, cmt in mine)

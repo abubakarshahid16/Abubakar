@@ -7,8 +7,7 @@ For each finished review, every stored line whose checklist item is stored is ju
 (`aim_review.steps._decide`, no model) from the stored judgment (label, quote, page, the judge's numbers, the value-left-open flag),
 once with AIM_NUMERIC_CHECKS_ENABLED off (before) and once on (after); a line whose item is not stored is taken as stored. After,
 the new code-only steps run on the lines (`updates.numeric_lines`: calculations by code, quote labels, why not compared). Printed
-per review: points, compared by code (Pass / Fail) before and after, calculations stated, points added, contradictions and quotes
-not showing their field labelled, and why the points code did not decide were not compared (by group); then every line whose
+per review: points, compared by code (Pass / Fail) before and after, calculations stated, points added, contradictions labelled, and why the points code did not decide were not compared (by group); then every line whose
 "by code" label changed. The stored label is the judge's label after code's earlier pass, so this approximates a fresh run's code
 part; it never re-asks the model.
 
@@ -104,10 +103,10 @@ def replay(conn, run: dict, files: Path, settings) -> dict:
             out["before why " + NC.REASONS[k][0]] += 1
             out["before reason " + k] += 1
     rel = RL.apply(after, paper.pages)
-    q = QC.mark(after, paper.pages)
+    q = QC.mark(after)
     NC.mark(after, all_items)
     out.update({"calculations": rel["calculations"], "points noted": rel["points_noted"], "points added": rel["points_added"],
-                "not made": rel["not_made"], "contradicts": q["contradicts"], "not shown": q["not_shown"]})  # fmt: skip
+                "not made": rel["not_made"], "contradicts": q["contradicts"]})  # fmt: skip
     for d in after:
         if w := by_code(d):
             out[f"after {w}"] += 1
@@ -155,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     ).fetchall()
     groups = list(NC.GROUPS)
     total: Counter = Counter()
-    head = "review kind           points  by code before P/F  after P/F  calcs added  noted  not-made  contra  not-shown"
+    head = "review kind           points  by code before P/F  after P/F  calcs added  noted  not-made  contra"
     print(head)
     why_rows = []
     all_changes = []
@@ -166,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         all_changes += [(i, *x) for x in c.pop("changes")]
         total.update(c)
         print(f"{i:>6} {kind:<14} {c['points']:>6}  {c['before Pass']:>9} / {c['before Fail']:<4} {c['after Pass']:>4} / {c['after Fail']:<4}"
-              f" {c['calculations']:>5} {c['points added']:>5} {c['points noted']:>6} {c['not made']:>8} {c['contradicts']:>7} {c['not shown']:>10}")  # fmt: skip
+              f" {c['calculations']:>5} {c['points added']:>5} {c['points noted']:>6} {c['not made']:>8} {c['contradicts']:>7}")  # fmt: skip
         if args.run and i == args.run:
             detail = {
                 k: (c["before reason " + k], c["after reason " + k]) for k in NC.REASONS
@@ -185,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\ntotal: {total['points']} points; by code before {total['before Pass']} Pass / {total['before Fail']} Fail, after "
           f"{total['after Pass']} Pass / {total['after Fail']} Fail; {total['calculations']} calculations stated "
           f"({total['points added']} points added, {total['points noted']} points noted), {total['not made']} not made; "
-          f"{total['contradicts']} contradictions and {total['not shown']} quotes not showing their field labelled")  # fmt: skip
+          f"{total['contradicts']} contradictions labelled")  # fmt: skip
     print(
         "\nwhy code did not decide a point, by group (before -> after): "
         + ", ".join(f"{k}={NC.GROUPS[k]}" for k in groups)

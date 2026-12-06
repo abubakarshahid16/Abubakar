@@ -121,7 +121,7 @@ def numeric_lines(paper, state, checklist: dict) -> None:
         (
             "aim_quote_checks",
             "the quote checks by code",
-            lambda: quote_checks.mark(state.decided, paper.pages),
+            lambda: quote_checks.mark(state.decided),
         ),
         (
             "aim_not_compared",

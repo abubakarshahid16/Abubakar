@@ -1,5 +1,5 @@
 {
-  "_about": "A4 (6 Dec 2026): physical relations between values that ONE paper states, checked by code (`aim_review/relations.py`). Each field is read from the paper's own rows by its label (the label cell must start with these words: a qualified label such as 'maximum differential pressure' is another field and is never read as this one). Each relation names its formula (a fixed function in code), its inputs (a list of fields is a choice: the first the paper states once is used) and the stated field it is computed against. No acceptance tolerance is held here: a result is a calculation by code, never a Pass or a Fail. General: no equipment type, standard or paper is named.",
+  "_about": "A4 (6 Dec 2026): physical relations between values that ONE paper states, checked by code (`aim_review/relations.py`). Each field is read from the paper's own rows by its label (the label cell must start with these words: a qualified label such as 'maximum differential pressure' is another field and is never read as this one). Every input and the stated value of one calculation are read from ONE page. A field names its quantity plainly: a 'rated power' or a bare 'efficiency' may be the driver's, so neither is read. Each relation names its formula (a fixed function in code), its inputs (a list of fields is a choice: the first the paper states once is used) and the stated field it is computed against. No acceptance tolerance is held here: a result is a calculation by code, never a Pass or a Fail. General: no standard or paper is named; 'pump efficiency' only says WHICH efficiency a row states (the hydraulic one, not a driver's).",
   "fields": {
     "differential_head": {"quantity": "length", "label": "(?:total\\s+)?differential\\s+head|total\\s+dynamic\\s+head"},
     "specific_gravity": {"quantity": "none", "label": "specific\\s+gravity|relative\\s+density"},
@@ -9,8 +9,8 @@
     "discharge_pressure": {"quantity": "pressure", "label": "discharge\\s+pressure"},
     "rated_flow": {"quantity": "flow", "label": "rated\\s+(?:flow|capacity)|capacity\\s*/\\s*flow|flow\\s*/\\s*capacity"},
     "hydraulic_power": {"quantity": "power", "label": "hydraulic\\s+power"},
-    "rated_power": {"quantity": "power", "label": "rated\\s+power|absorbed\\s+power|brake\\s+power"},
-    "efficiency": {"quantity": "percent", "label": "(?:rated\\s+)?efficiency"},
+    "shaft_power": {"quantity": "power", "label": "(?:absorbed|brake|shaft)\\s+power"},
+    "efficiency": {"quantity": "percent", "label": "(?:pump|hydraulic)\\s+efficiency"},
     "inside_diameter": {"quantity": "length", "label": "(?:inside|internal)\\s+diameter"},
     "velocity": {"quantity": "velocity", "label": "(?:flow\\s+|fluid\\s+|liquid\\s+)?velocity"},
     "design_pressure": {"quantity": "pressure", "label": "(?:internal\\s+)?design\\s+pressure"},
@@ -28,7 +28,7 @@
      "stated": "hydraulic_power"},
     {"id": "shaft_power", "title": "power from flow, head, specific gravity or density and efficiency",
      "formula": "rho_g_q_h_eta", "inputs": {"flow": ["rated_flow"], "head": ["differential_head"], "rho": ["specific_gravity", "density"], "eta": ["efficiency"]},
-     "stated": "rated_power"},
+     "stated": "shaft_power"},
     {"id": "velocity_from_flow", "title": "velocity from flow and inside diameter",
      "formula": "q_over_area", "inputs": {"flow": ["rated_flow"], "diameter": ["inside_diameter"]},
      "stated": "velocity"},
