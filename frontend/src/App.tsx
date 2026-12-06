@@ -138,6 +138,16 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
     setSearch(nextSearch);
     setRoute({ kind: "view", view: "review", recordId: runId });
   }, []);
+  // Walk finding W18: "Review" on a document of the Documents page opens the review page for it (`/review?document=<id>`); that page
+  // shows the plan step (the engine and the list of what will be sent) before anything starts.
+  const reviewDocumentPage = useCallback((documentId: string) => {
+    const nextSearch = `?document=${encodeURIComponent(documentId)}`;
+    const nextPath = pathForView("review") + nextSearch;
+    if (import.meta.env.MODE !== "test") window.history.pushState({ __epcRoute: true }, "", nextPath);
+    shownAddress.current = nextPath;
+    setSearch(nextSearch);
+    setRoute({ kind: "view", view: "review" });
+  }, []);
   // Decisions on the workspace screen that are not saved yet (it reports
   // them; 0 on every other screen).
   const workspaceUnsaved = useRef(0);
@@ -160,6 +170,9 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
   const guardedNavigate = useCallback((next: ViewId, recordId?: string, panel?: string) => {
     guard("navigate", () => onNavigate(next, recordId, panel));
   }, [guard, onNavigate]);
+  const guardedReviewDocument = useCallback((documentId: string) => {
+    guard("navigate", () => reviewDocumentPage(documentId));
+  }, [guard, reviewDocumentPage]);
   // "Open it" on the finished notice leaves whatever screen the reader is
   // on, the workspace included, so it goes through the guard. False tells
   // the notice the reader has not left (yet), so it stays on screen.
@@ -506,7 +519,8 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           <CommandPalette onNavigate={guardedNavigate} auth={authStatus} connection={connection} />
           {view === "documents" && (
             <DocumentsView connection={connection} onRetryConnection={recheck} isAdmin={canAdmin}
-              initialDocumentId={route.kind === "view" ? route.recordId : undefined} />
+              initialDocumentId={route.kind === "view" ? route.recordId : undefined}
+              onReviewDocument={(id) => guardedReviewDocument(id)} />
           )}
           {view === "ingestion" && (
             <IngestionView connection={connection} onRetryConnection={recheck} />

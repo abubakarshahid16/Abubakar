@@ -258,12 +258,24 @@ export const generalReview = {
 
 /** Fetch the file and hand it to the browser. Returns the server's own sentence on a refusal, or null when handed over. */
 export async function downloadGeneralSheet(documentId: string, runId?: string, copy: SheetCopy = "team", roughDraftOk = false): Promise<string | null> {
+  return (await downloadGeneralSheetWithCode(documentId, runId, copy, roughDraftOk)).message;
+}
+
+/** The same, with the server's error code beside its sentence (`confirm_required` asks the reader's word first). */
+export async function downloadGeneralSheetWithCode(
+  documentId: string, runId?: string, copy: SheetCopy = "team", roughDraftOk = false,
+): Promise<{ message: string | null; code: string | null }> {
   const result = await generalReview.sheet(documentId, runId, copy, roughDraftOk);
-  if (!result.ok) return result.error.message;
-  const url = URL.createObjectURL(result.data.blob);
+  if (!result.ok) return { message: result.error.message, code: result.error.code ?? null };
+  const message = handOver(result.data);
+  return { message, code: null };
+}
+
+function handOver(data: { blob: Blob; filename: string }): string | null {
+  const url = URL.createObjectURL(data.blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = result.data.filename;
+  link.download = data.filename;
   link.click();
   URL.revokeObjectURL(url);
   // A browser may hold a download while its tab is in the background, and then nothing seems to happen (first-time user, 19 Nov): say it.

@@ -117,7 +117,10 @@ export function DocumentsView({
   isAdmin = false,
   polling = true,
   initialDocumentId,
+  onReviewDocument,
 }: {
+  /** Walk finding W18: "Review" on a row or card opens the review page for that document (`/review?document=<id>`). Absent: no button. */
+  onReviewDocument?: (documentId: string) => void;
   connection: Connection;
   onRetryConnection: () => void;
   /** Whether the confirm control may render at all. Defaults to "not admin",
@@ -485,6 +488,7 @@ export function DocumentsView({
     onPages: (doc) => keepScroll(document.activeElement, () => setDrawer({ kind: "pages", doc })),
     onPreview: (doc) => keepScroll(document.activeElement, () => setDrawer({ kind: "preview", doc })),
     onDetails: (doc) => keepScroll(document.activeElement, () => setDrawer({ kind: "details", doc })),
+    onReview: onReviewDocument ? (doc) => onReviewDocument(doc.id) : undefined,
     onExtract: (doc) => void run(doc, "Extract", () => api.extract(doc.id)),
     onChunk: (doc) => void run(doc, "Split into parts", () => api.chunk(doc.id)),
     onEmbed: (doc) => void run(doc, "Embed", () => api.embed(doc.id)),
@@ -646,6 +650,7 @@ export function DocumentsView({
               onAvailable={onRegisterAvailable}
               onOpen={openFromRegister}
               onDetails={setRegisterDetails}
+              onReview={onReviewDocument}
               refreshKey={registerRefresh}
             />
           )}

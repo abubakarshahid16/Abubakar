@@ -137,3 +137,17 @@ def test_an_unfiled_query_attachment_is_absent_for_a_restricted_caller_even_when
     access.set_user_resolver(lambda req: "u1")
     body = TestClient(app).get("/api/reviews/paper-picker").json()
     assert [i["id"] for i in _items(body)] == ["lib"] and body["total"] == 1
+
+
+def test_a_review_started_from_a_document_the_reader_may_not_open_gets_no_plan(monkeypatch):
+    """W18: the Review button on the Documents page leads to the plan step. A document outside the caller's access answers 404
+    there, and never appears in the picker, so the button cannot be used to reach it."""
+    _doc("mine", display="Pump sheet")
+    _doc("hidden", display="Secret sheet")
+    _grant("u1", ["mine"])
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
+    access.set_user_resolver(lambda req: "u1")
+    client = TestClient(app)
+    assert client.get("/api/reviews/plan", params={"submittal_document_id": "mine"}).status_code == 200  # positive first
+    assert client.get("/api/reviews/plan", params={"submittal_document_id": "hidden"}).status_code == 404
+    assert [i["id"] for i in _items(client.get("/api/reviews/paper-picker").json())] == ["mine"]

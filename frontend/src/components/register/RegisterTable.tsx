@@ -53,8 +53,11 @@ export function RegisterTable({
   onAvailable,
   onOpen,
   onDetails,
+  onReview,
   refreshKey = 0,
 }: {
+  /** Walk finding W18: go to the review page with this document chosen. Absent: no button. */
+  onReview?: (documentId: string) => void;
   onAvailable?: (available: boolean) => void;
   /** Open the document itself (its preview). */
   onOpen: (documentId: string) => void;
@@ -171,6 +174,7 @@ export function RegisterTable({
               </span>,
               <Row key="a" gap={2}>
                 <Button size="sm" onClick={() => onOpen(r.document_id)}>Open</Button>
+                {onReview && <Button size="sm" variant="secondary" aria-label={`Review ${r.title || r.name}`} onClick={() => onReview(r.document_id)}>Review</Button>}
                 <Button size="sm" variant="secondary" onClick={() => onDetails(r.document_id)}>Details</Button>
               </Row>,
             ],

@@ -105,6 +105,36 @@ describe("StartPanel", () => {
     expect(onStart).toHaveBeenCalledWith("automatic", ["doc_1", "doc_2"]);
   });
 
+  it("puts Start and Cancel by the engine choice, above the lists, with the counts said first (walk finding W20)", async () => {
+    panel();
+    await screen.findByText("Text leaves this Mac: yes");
+    const start = screen.getByRole("button", { name: "Start review" });
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    const engine = screen.getByRole("radio", { name: "Automatic" });
+    const list = screen.getByText("These documents will be sent to Claude");
+    // document order: engine choice, what leaves and how many, buttons, then the lists
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(engine, screen.getByText("Text leaves this Mac: yes"))).toBe(true);
+    expect(follows(screen.getByText("Text leaves this Mac: yes"), start)).toBe(true);
+    expect(follows(screen.getByTestId("start-counts"), start)).toBe(true);
+    expect(follows(screen.getByTestId("start-counts"), cancel)).toBe(true);
+    expect(engine.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(start.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cancel.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("start-counts")).toHaveTextContent("2 documents will be sent, 1 will not.");
+    // the lists are still shown in full, and Start carries exactly them
+    expect(screen.getByText("Pump datasheet rev B.pdf")).toBeInTheDocument();
+    expect(screen.getByText("Supply contract.pdf")).toBeInTheDocument();
+  });
+
+  it("says no counts when nothing leaves (Local only)", async () => {
+    panel();
+    await screen.findByText("Text leaves this Mac: yes");
+    await userEvent.click(screen.getByLabelText("Local only"));
+    await screen.findByText("Text leaves this Mac: no");
+    expect(screen.queryByTestId("start-counts")).toBeNull();
+  });
+
   it("shows, before Start, the plan's own lines: the pictures of the paper that will go as images are listed", async () => {
     const line = "Pictures inside this paper that the connected Claude will read as images: 2 (pictures 1, 2). They go with the paper.";
     plan.mockResolvedValue({ ok: true, data: { ...claudePlan, notes: [line] } });
@@ -170,6 +200,8 @@ describe("StartPanel", () => {
     expect(await screen.findByTestId("contract-line")).toHaveTextContent(
       "This sends the contract's text to Claude (Anthropic). You chose Claude for this review.",
     );
+    // and it is said before the Start button, not below it
+    expect(screen.getByTestId("contract-line").compareDocumentPosition(screen.getByRole("button", { name: "Start review" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("adds the draft sentence for an unscored kind on the explicit choice, internal copy only", async () => {

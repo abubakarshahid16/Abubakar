@@ -93,6 +93,21 @@ it("a value that could not be read is shown as such, never filled in", async () 
   expect(screen.getByText("Unknown, could not be read")).toBeInTheDocument();
 });
 
+it("W18: each row has a Review button that hands over that row's document, and none when the page gave no way to review", async () => {
+  const onReview = vi.fn();
+  const view = render(<RegisterTable onOpen={() => {}} onDetails={() => {}} onReview={onReview} />);
+  await screen.findByTestId("register-button-all");
+  const buttons = await screen.findAllByRole("button", { name: /^Review / });
+  expect(buttons).toHaveLength(ROWS.length);
+  fireEvent.click(screen.getByRole("button", { name: "Review Title d2" }));
+  expect(onReview).toHaveBeenCalledWith("d2");
+  view.unmount();
+  render(<RegisterTable onOpen={() => {}} onDetails={() => {}} />);
+  await screen.findByTestId("register-button-all");
+  await screen.findAllByRole("button", { name: "Details" });
+  expect(screen.queryByRole("button", { name: /^Review / })).toBeNull();
+});
+
 it("a server with no register leaves the page its earlier list", async () => {
   status = 404;
   const onAvailable = vi.fn();
