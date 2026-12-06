@@ -285,7 +285,7 @@ describe("the register, follow-up", () => {
     expect(screen.getByText("row-249.pdf")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
     for (const call of reviewRunsPage.mock.calls) expect(call[1]).toBeLessThanOrEqual(200);
-  });
+  }, 15_000); // renders 250 rows over four clicks: on a busy CI runner it passed the 5 s default by 0.17 s (main, 7 Dec)
 
   it("shows the confirm step, not a dead-end refusal, when the server asks for confirmation the page did not ask for", async () => {
     // the run's engine is not in the list, so the page did not ask first; the server answers with its confirm sentence
