@@ -565,7 +565,7 @@ def _contract_parts(conn, document_id, allowed, gate, seen, out, equipment_type)
 
     try:
         found = CR.applicable(conn, document_id, allowed, equipment_type)
-    except (sqlite3.Error, ValueError, OSError, LookupError) as exc:  # said, never a reason to offer no start at all
+    except Exception as exc:  # noqa: BLE001 - said, never a reason to offer no start at all
         log.warning("contract parts not worked out (%s)", type(exc).__name__)
         out["not_sent"].append({"name": "This paper's contract parts", "kind": CR.KIND_WORDS, "why": CR.BOUNDARY,
                                 "reason": "not listed: they could not be worked out"})  # fmt: skip
@@ -573,11 +573,12 @@ def _contract_parts(conn, document_id, allowed, gate, seen, out, equipment_type)
     out["not_readable"] += found.hidden
     said = [(f"{found.cut} more contract part(s)", CR.CUT_REASON, found.cut),
             (f"{found.blocked} contract part(s)", BLOCKED_WORDS, found.blocked)]  # fmt: skip
+    said = [x for x in said if x[2]]  # a count of 0 is never said
     if found.block_unreadable:
-        said.append(("This paper's contract parts", "not listed: the block list could not be read", 0))
+        said.append(("This paper's contract parts", "not listed: the block list could not be read", None))
     for name, reason, n in said:
-        if n or found.block_unreadable:
-            out["not_sent"].append({"name": name, "kind": CR.KIND_WORDS, "why": CR.BOUNDARY, "reason": reason})
+        out["not_sent"].append({"name": name, "kind": CR.KIND_WORDS, "why": CR.BOUNDARY, "reason": reason})
+        if n:
             out.setdefault("not_listed", []).append({"count": n, "why": f"{CR.BOUNDARY}: {reason}"})
     rows = _doc_rows(conn, [d for d, _w in found.parts])
     for doc_id, why in found.parts:

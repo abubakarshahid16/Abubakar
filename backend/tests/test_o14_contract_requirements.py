@@ -221,7 +221,9 @@ def test_a_part_not_on_the_shown_list_is_never_sent_and_is_counted(world):
     assert not any(ln["item_id"].startswith("CR") for ln in r.lines)
     said = [x for x in r.references if x.get("status") == CR.NOT_SENT]
     assert (
-        said and "not on the list you saw" in said[0]["reason"] and "id" not in said[0]
+        said
+        and "not on the list shown before the start" in said[0]["reason"]
+        and "id" not in said[0]
     )
     assert JS not in json.dumps(said)
 
@@ -255,8 +257,59 @@ def test_a_failed_contract_step_is_said_and_never_stops_the_review(world):
     model.answers["aim_checklist"] = fails
     r, _ = _run(world, "run_cr_5", LISTED | {JS}, model)
     assert r.status == "done"
-    assert [x["status"] for x in r.references if x.get("id") == JS] == [CR.FAILED]
+    said = [x for x in r.references if x.get("status") == CR.FAILED]
+    assert said and said[0]["reason"] == CR.STEP_FAILED and "id" not in said[0]
     assert any(c.get("step") == CR.FAULT and not c.get("ok") for c in r.calls)
+
+
+@pytest.mark.parametrize("where", ["_pick", "_cited", "_joined"])
+def test_any_fault_of_the_contract_step_is_said_and_never_stops_the_review_or_the_plan(
+    world, monkeypatch, where
+):
+    _shown(world, "run_cr_5b", LISTED | {JS}, consent=[JS])
+
+    def boom(*_a, **_k):
+        raise KeyError("invented fault")
+
+    monkeypatch.setattr(CR, where, boom)
+    r, _ = _run(world, "run_cr_5b", LISTED | {JS})
+    assert r.status == "done", r.stop_reason
+    assert any(
+        ln["item_id"].startswith("C0") for ln in r.lines
+    )  # the standards' review is whole
+    assert [x["reason"] for x in r.references if x.get("status") == CR.FAILED] == [
+        CR.STEP_FAILED
+    ]
+    from app import review_leaving
+
+    class Gate:
+        def why_not(self, _row, _kind):
+            return None
+
+    out = {"leaving": [], "not_sent": [], "not_readable": 0}
+    review_leaving._contract_parts(
+        world, PAPER, frozenset({PAPER, JS}), Gate(), {PAPER}, out, None
+    )
+    if where == "_cited":  # the plan says it and goes on
+        assert (
+            out["not_sent"][-1]["reason"] == "not listed: they could not be worked out"
+        )
+
+
+def test_a_viewer_who_may_not_open_the_part_never_sees_its_name_in_the_comment(world):
+    from app import aim_review_view
+
+    _shown(world, "run_cr_8", LISTED | {JS}, consent=[JS])
+    r, _ = _run(world, "run_cr_8", LISTED | {JS})
+    ln = next(ln for ln in r.lines if ln["item_id"].startswith("CR"))
+    row = dict(
+        ln,
+        comment=f"The design pressure is above the limit of {JS_NUMBER} clause 5.2.",
+        shown_label="AI opinion",
+    )
+    shown = json.dumps(aim_review_view.line_view(row, 1, hidden=True))
+    assert JS_NUMBER not in shown and JS not in shown
+    assert JS_NUMBER in json.dumps(aim_review_view.line_view(row, 1, hidden=False))
 
 
 def test_a_contractor_paper_with_no_applicable_part_is_unchanged(world):
@@ -345,6 +398,55 @@ def test_the_plan_lists_the_part_with_why_and_automatic_never_sends_a_contract(w
         out["leaving"] == []
         and out["not_sent"][0]["reason"] == review_leaving.CONTRACT_WORDS
     )
+
+
+def test_a_part_of_another_recorded_project_naming_the_tag_does_not_apply(world):
+    with world:
+        _doc(
+            world,
+            TAGGED,
+            "tagged.pdf",
+            "CONTRACT_DOCUMENT",
+            {1: "EQUIPMENT LIST\nItem QX-77123 invented test item.\n"},
+        )
+        world.execute("UPDATE document_classification SET equipment_tags = ?, project = 'Invented One' WHERE document_id = ?",
+                      (json.dumps(["QX-77123"]), PAPER))  # fmt: skip
+        world.execute(
+            "UPDATE document_classification SET project = 'Invented Two' WHERE document_id = ?",
+            (TAGGED,),
+        )
+    assert TAGGED not in dict(CR.applicable(world, PAPER, {JS, TAGGED}).parts)
+    with world:
+        world.execute(
+            "UPDATE document_classification SET project = 'Invented One' WHERE document_id = ?",
+            (TAGGED,),
+        )
+    assert (
+        dict(CR.applicable(world, PAPER, {JS, TAGGED}).parts).get(TAGGED) == CR.WHY_TAG
+    )
+
+
+def test_the_plan_never_says_a_count_of_zero(world, monkeypatch):
+    from app import review_leaving
+    from app.aim_review import contract_package as CP
+
+    monkeypatch.setattr(
+        CP, "_blocked", lambda _c, _ids: None
+    )  # the block list cannot be read
+
+    class Gate:
+        def why_not(self, _row, _kind):
+            return None
+
+    out = {"leaving": [], "not_sent": [], "not_readable": 0}
+    review_leaving._contract_parts(
+        world, PAPER, frozenset({PAPER, JS}), Gate(), {PAPER}, out, None
+    )
+    assert [n["reason"] for n in out["not_sent"]] == [
+        "not listed: the block list could not be read"
+    ]
+    assert not any(str(n.get("name", "")).startswith("0 ") for n in out["not_sent"])
+    assert out.get("not_listed", []) == [] and out["leaving"] == []
 
 
 def test_a_part_naming_the_papers_recorded_tag_applies(world):

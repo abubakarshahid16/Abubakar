@@ -13,13 +13,15 @@ specification (`ROLES`), never the paper, never a merged file that was split (it
      of the paper resolves to it (`library.resolve`), or it is a Schedule the paper names that one held part of the paper's recorded
      project is (`references.resolve`);
   2. TAG (`WHY_TAG`): its text names one of the paper's RECORDED equipment tags (an identifier with a letter and a digit, at least
-     TAG_MIN letters and digits) as a whole token;
+     TAG_MIN letters and digits) as a whole token, and it is not recorded under another project than the paper's (a tag repeats
+     across projects);
   3. TYPE (`WHY_TYPE`): it is in the CONTRACT PACKAGE of a part found by 1 or 2, or of the paper's recorded project
      (`contract_package._package_ids`: the same merged file, the same recorded project); it is TECHNICAL by its own title and headings
      (`contract_subject`), and its first page names the paper's equipment type by the app's own vocabulary
      (`book_names.first_page_types`).
-ACCESS FIRST (CLAUDE.md rule 5): routes 2 and 3 read text, so they look only at the parts the person may read; a cited part or a package
-part the person may not read is counted, never named, and nothing of it is read. A blocked part is counted. At most MAX_PARTS are used,
+ACCESS FIRST (CLAUDE.md rule 5), at plan time and at run time: routes 2 and 3 read text, so they look only at the parts the person may
+read (the run: only the parts on its stored list, inside the starter's access); a cited part or a package part outside that is counted,
+never named, and nothing of it is read. A blocked part is counted. At most MAX_PARTS are used,
 the rest counted.
 
 THE RUN (`with_items`). The applicable parts that are on the run's stored list (`allowed_books`: the list shown before the start) become a
@@ -27,9 +29,11 @@ requirement source of THIS run: each part's pages (those naming the paper's tag 
 by its pages, `material`) are read by the checklist step's own task ("aim_checklist", type facts only, never the paper:
 `checklist.NoPaper`); every item's rule quote is verified on the part's page by code (`checklist.check_rule_quote`, the check a standard's
 item passes) and an item whose quote is not found is left out and counted; the items are then judged with the checklist's (the judge,
-the second reader, code's number comparison: Pass or Fail only when code compared a value). They are never saved in the type's
-checklist: a contract belongs to one project. An applicable part that is not on the list is never sent and is counted ("N more contract
-part(s) apply ..."); a part the send gate refuses is not sent and is said; a failed step is said and never stops the review. Each
+the second reader, code's number comparison: Pass or Fail only when code compared a value; the checklist's attack step is not run on
+them, the quote check and the second reader are their challenge). They are never saved in the type's
+checklist: a contract belongs to one project. A cited or package part that is not on the list is never sent or read and is
+counted (`NOT_ON_LIST`); a part the send gate refuses is not sent and is said; any failure of this step is recorded and never stops the
+review (only a stop of the whole run, the run cap or a closed gate, stops it). Each
 call declares the parts it carries (`claude_approved.carrying`), so the gate that stops a contract without consent stops it here too.
 
 THE LABEL. A line from such an item carries the source "contract requirement" (`SOURCE`, `source_of`), the standard "Contract
@@ -43,11 +47,9 @@ from __future__ import annotations
 import json
 import logging
 import re
-import sqlite3
 from dataclasses import dataclass, field
 
 from app.config import settings
-from app.review_shown import FOUND_DURING_REVIEW_WORDS
 
 from . import CONTRACT_REQUIREMENT as SOURCE
 from . import faults
@@ -76,8 +78,12 @@ FAULT = "aim_contract_requirements"
 BOUNDARY = "of the contract parts that apply to this paper"
 HIDDEN_WORDS = "contract part(s) cited by this paper or of its contract package that you may not read"
 CUT_REASON = f"not listed: at most {MAX_PARTS} contract parts are read for one paper"
-#: The rule books' own sentence (one home: `review_shown`), said of contract parts.
-NOT_ON_LIST = FOUND_DURING_REVIEW_WORDS.replace("rule book(s)", "contract part(s)")
+#: Cited or package parts that were not on the run's list (not listed, or not readable by the person who started it): counted only.
+NOT_ON_LIST = (
+    "{n} more contract part(s) cited by this paper or of its contract package were not on the list shown before the start "
+    "(or you may not read them): nothing of them was sent or checked."
+)
+STEP_FAILED = "the step that checks them failed: this paper was reviewed against the standards only"
 #: Statuses of the run's record (the words of `references`).
 READ, READ_IN_PART, NOT_SENT, FAILED = "read", "read in part", "not sent", "failed"
 
@@ -189,6 +195,17 @@ def _cited(conn, paper_id: str, pages: dict[int, str], lib: list[dict]) -> list[
     return list(dict.fromkeys(out))
 
 
+def _same_project(conn, paper_id: str, ids: list[str]) -> list[str]:
+    """Of `ids`, those not recorded under ANOTHER project than the paper's (a tag repeats across projects: a part of another
+    recorded project is never this paper's contract). With no project recorded on either side, the tag alone links."""
+    from . import references as R
+
+    mine = R.project_of(conn, str(paper_id))
+    if mine is None:
+        return list(ids)
+    return [d for d in ids if R.project_of(conn, d) in (None, mine)]
+
+
 def _naming_tag(conn, ids: list[str], tags: list[str]) -> list[str]:
     return [
         d
@@ -248,7 +265,9 @@ def ordered(conn, paper_id: str, readable, type_id: str | None, pages=None):
     cited = _cited(conn, paper_id, pages, lib)
     tags = tags_of(conn, paper_id)
     mine = [e["id"] for e in lib if e["id"] in readable]
-    tagged = _naming_tag(conn, mine, tags) if tags else []
+    tagged = (
+        _naming_tag(conn, _same_project(conn, paper_id, mine), tags) if tags else []
+    )
     package = _package(conn, paper_id, [*cited, *tagged], ids)
     typed = _about_type(
         conn,
@@ -291,7 +310,7 @@ def local_ids(conn, paper_id: str, scope, type_id: str | None) -> frozenset[str]
         return frozenset(
             d for d, _w in applicable(conn, paper_id, scope, type_id).parts
         )
-    except (sqlite3.Error, ValueError, OSError) as exc:
+    except Exception as exc:  # noqa: BLE001 - a local run then reads no contract part, and starts
         log.info(
             "contract requirements not resolved for a local run (%s)",
             type(exc).__name__,
@@ -355,7 +374,7 @@ def _pick(text, doc_id: str, tags: list[str], types: set[str]) -> dict[int, str]
 def _row(
     conn, doc_id: str, status: str, reason: str, items: int = 0, read=None, held=None
 ) -> dict:
-    return {"id": doc_id, "part": "Contract requirement: " + _name(conn, doc_id), "status": status, "reason": reason,
+    return {"id": doc_id, "part": _name(conn, doc_id), "status": status, "reason": reason,
             "questions": items, "settled": None, "pages_read": read, "pages_held": held, "kind": KIND_WORDS}  # fmt: skip
 
 
@@ -369,40 +388,51 @@ def with_items(
     conn, state, mdl, ident: dict, checklist: dict, allowed_books, text, lead: str
 ) -> dict:
     """The run's checklist with the contract items of the applicable parts on the run's list (never saved; the type's checklist is
-    unchanged). Raises only a StepFailed that stops the run (the run cap, a closed gate): any other failure is said in the run."""
-    from .engine import StepFailed, gate_checker
+    unchanged). Raises only a StepFailed that stops the run (the run cap, a closed gate): any other failure is recorded in the run
+    (`faults`, and one row of its record) and the review goes on against the standards with its checklist unchanged."""
+    from .engine import StepFailed
+
+    try:
+        return _with_items(
+            conn, state, mdl, ident, checklist, frozenset(allowed_books), text, lead
+        )
+    except StepFailed as exc:
+        if exc.stops_run:
+            raise
+        faults.record(FAULT, "the contract requirements", str(exc).split(":", 1)[-1].strip())  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - a fault of this step never stops the review: said, standards only
+        faults.record(FAULT, "the contract requirements", exc)
+    _keep(
+        state,
+        [
+            {
+                "part": "This paper's contract parts",
+                "status": FAILED,
+                "reason": STEP_FAILED,
+            }
+        ],
+        (),
+    )
+    return checklist
+
+
+def _with_items(
+    conn, state, mdl, ident: dict, checklist: dict, allowed_books, text, lead: str
+) -> dict:
+    from .engine import gate_checker
 
     if not on() or not contractor_paper(conn, state.paper_id):
         return checklist
-    type_id = ident.get("equipment_type")
-    try:  # every applicable part, by the records (no text of it reaches anyone): the ones not on the list are only counted
-        order, _hidden = ordered(
-            conn,
-            state.paper_id,
-            {e["id"] for e in _sources(conn, state.paper_id)},
-            type_id,
-        )
-    except (sqlite3.Error, ValueError, OSError) as exc:
-        faults.record(FAULT, "the contract requirements", exc)
-        return checklist
-    on_list = [(d, w) for d, w in order if d in allowed_books]
-    listed, record = on_list[:MAX_PARTS], []
-    if n := len(order) - len(on_list):
-        record.append(
-            {
-                "part": f"{n} more contract part(s)",
-                "status": NOT_SENT,
-                "reason": NOT_ON_LIST.format(n=n),
-            }
-        )
-    if cut := len(on_list) - len(listed):
-        record.append(
-            {
-                "part": f"{cut} more contract part(s)",
-                "status": NOT_SENT,
-                "reason": CUT_REASON,
-            }
-        )
+    # ACCESS FIRST at run time too: only the parts on the run's list (shown before the start, inside the starter's access) are read;
+    # a cited or package part that is not on it is only counted
+    order, hidden = ordered(
+        conn, state.paper_id, allowed_books, ident.get("equipment_type")
+    )
+    listed, record = order[:MAX_PARTS], []
+    if hidden:
+        record.append({"part": f"{hidden} more contract part(s)", "status": NOT_SENT, "reason": NOT_ON_LIST.format(n=hidden)})  # fmt: skip
+    if cut := len(order) - len(listed):
+        record.append({"part": f"{cut} more contract part(s)", "status": NOT_SENT, "reason": CUT_REASON})  # fmt: skip
     gate_ok, parts = gate_checker(), []
     for d, w in listed:
         code = gate_ok(d)
@@ -413,24 +443,7 @@ def with_items(
     if not parts:
         _keep(state, record, ())
         return checklist
-    try:
-        made = _items(conn, state, mdl, ident, parts, text, lead)
-    except StepFailed as exc:
-        if exc.stops_run:
-            raise
-        faults.record(
-            FAULT, "the contract requirements", str(exc).split(":", 1)[-1].strip()
-        )
-        _keep(
-            state,
-            record
-            + [
-                _row(conn, d, FAILED, "its requirements were not written")
-                for d, _w in parts
-            ],
-            [d for d, _w in parts],
-        )
-        return checklist
+    made = _items(conn, state, mdl, ident, parts, text, lead)
     return _joined(conn, state, checklist, parts, made, record, text)
 
 
@@ -489,7 +502,12 @@ def _joined(
         alias = f"{it['book']}p{page}"
         books.setdefault(alias, {"alias": alias, "identifier": f"Contract requirement: {names[d]}, page {page}", "why": why[d],
                                  "contract": True})  # fmt: skip
-        mine.append({**it, "id": f"CR{n:03d}", "book": alias})
+        # the part's own name too: a viewer who may not open the part sees neither it in the standard nor in the AI's words
+        named = [
+            {"id": d, "name": names[d]},
+            {"id": d, "name": books[alias]["identifier"]},
+        ]
+        mine.append({**it, "id": f"CR{n:03d}", "book": alias, "named_books": named})
     for d in why:
         held = len(text.pages(d))
         made = sum(1 for it in mine if it["book_id"] == d)
