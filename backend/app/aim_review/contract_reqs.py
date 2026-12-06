@@ -139,7 +139,8 @@ class Found:
     cut: int = 0  # readable applicable parts past the lane's size (`kept`)
     block_unreadable: bool = False  # the block list could not be read: nothing used
     lane: bool = False  # sized for the connected Claude app (MCP)
-    subject_failed: bool = False  # the search by subject could not be run (the other routes stand)
+    #: the search by subject could not be run (the other routes stand)
+    subject_failed: bool = False
 
     def cut_reason(self) -> str:
         return cut_reason(self.lane, len(self.parts), len(self.parts) + self.cut)
@@ -546,7 +547,9 @@ def _items(conn, state, mdl, ident: dict, parts, text, lead: str):
     books = [{"alias": f"P{n:02d}", "book": d, "identifier": f"contract requirement: {_name(conn, d)}", "committee": "", "why": w,
               "chosen_subjects": "all", "required": True} for n, (d, w) in enumerate(parts, 1)]  # fmt: skip
     sel = {"books": books, "_pool": [], "not_held": []}
-    types, _family = L.type_set(BS.paper_type(conn, state.paper_id, ident.get("equipment_type")))
+    types, _family = L.type_set(
+        BS.paper_type(conn, state.paper_id, ident.get("equipment_type"))
+    )
     tags = tags_of(conn, state.paper_id)
     rows, stats = material(
         sel, _Picked(text, {d: _pick(text, d, tags, types) for d, _w in parts})

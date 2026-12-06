@@ -93,7 +93,8 @@ GENERAL_ON_CLAUDE_MCP = (
 def on_mcp(plan) -> bool:
     """True when this plan puts its AI review on Claude through the connected Claude app (its part carries the MCP sentence)."""
     return any(
-        getattr(p, "name", None) == AI_REVIEW and getattr(p, "why", None) == GENERAL_ON_CLAUDE_MCP
+        getattr(p, "name", None) == AI_REVIEW
+        and getattr(p, "why", None) == GENERAL_ON_CLAUDE_MCP
         for p in getattr(plan, "parts", None) or ()
     )
 
