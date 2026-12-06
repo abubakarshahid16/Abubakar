@@ -540,12 +540,19 @@ _NUMBERS_ANCHOR = '"rule_value": "...", "rule_unit": "...",\n'
 def s4_task() -> str:
     """The judge's task: update 7b's text when AIM_U7B_ENABLED is on, main's otherwise; on the local model with PRINTED_LINE."""
     from .budget import is_local
+    from .mcp_sizes import on
     from .updates import u7b
 
     text = S4_TASK if u7b() else S4_TASK_MAIN
     if is_local() and PRINTED_LINE.strip() not in text:
         text = text.replace(_NUMBERS_ANCHOR, _NUMBERS_ANCHOR + PRINTED_LINE, 1)
+    if on():  # the MCP lane lists every place in one comment (`places._more`): the judge is asked for every one
+        text = text.replace(_AT_MOST_PLACES, _EVERY_PLACE, 1)
     return text
+
+
+#: The judge's place limit on the Claude API and the local model, and its words on the MCP lane (`mcp_sizes`).
+_AT_MOST_PLACES, _EVERY_PLACE = "(at most 6)", "(every such place, however many)"
 
 
 def answered_task() -> str:

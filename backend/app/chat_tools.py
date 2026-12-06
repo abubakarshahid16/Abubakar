@@ -501,10 +501,11 @@ def run_look_at_page(input: dict, *, allowed_document_ids: frozenset[str],
     doc = _readable(document_id, allowed_document_ids=allowed_document_ids)
     if doc is None or not isinstance(page_no, int) or page_no < 1:
         return ToolRun("look_at_page", input, "Looked at a page", False, note="not found"), None
-    if len(pages_used) >= settings.chat_vision_max_pages_per_answer:
+    # the setting, or the turn's own limit through the connected Claude app (`chat_coverage.pages_used`, USD 0)
+    most = getattr(pages_used, "limit", settings.chat_vision_max_pages_per_answer)
+    if len(pages_used) >= most:
         return ToolRun("look_at_page", input, "Looked at a page", False,
-                       note=f"page limit reached ({settings.chat_vision_max_pages_per_answer} "
-                            "per answer)"), None
+                       note=f"page limit reached ({most} per answer)"), None
     try:
         with open_pdf(stored_paths.local(doc["stored_path"])) as pdf:
             if not (1 <= page_no <= pdf.page_count):

@@ -25,6 +25,8 @@ from . import places as PL
 from . import prompts as P
 from . import unread as U
 from .budget import cap
+from .clause_text import CLAUSE_WINDOW  # noqa: F401 - one home: clause_text
+from .clause_text import clause_context as _clause_context
 from .engine import StepFailed
 from .fail_words import (  # noqa: F401 - one home: fail_words
     PAIRED_NOTE,
@@ -37,7 +39,6 @@ from .verify import (
     find_page,
     loose_note,
     met_unproven,
-    norm,
     paper_relation,
     rule_operator,
     value_in,
@@ -62,7 +63,6 @@ MAX_FINDINGS = PL.MAX_FINDINGS
 JUDGE_MAX_TOKENS = 24000
 #: At most this many judge calls in flight at once (the one setting; `aim_review.parallel`).
 JUDGE_PARALLEL = 3
-CLAUSE_WINDOW = 900
 
 
 def _dumps(o) -> str:
@@ -149,18 +149,6 @@ def _verified(row: dict, pages: dict[int, str]) -> dict:
 
 
 # ------------------------------------------------------------------ S4 judge
-
-
-def _clause_context(text: L.BookText, it: dict) -> str:
-    if it["source"] != HELD or not it.get("book_id"):
-        return ""
-    page_text = text.page(it["book_id"], int(it.get("page") or 0)) or ""
-    flat = re.sub(r"\s+", " ", page_text)
-    q = norm(it["rule_quote"])[:40]
-    i = norm(flat).find(q) if q else -1
-    if i < 0:
-        return flat[: 2 * CLAUSE_WINDOW]
-    return flat[max(0, i - CLAUSE_WINDOW // 2) : i + CLAUSE_WINDOW]
 
 
 #: What a sent Question asks, as recorded on its line (`_ask`; recorded only, nothing leaves the comments because of it).

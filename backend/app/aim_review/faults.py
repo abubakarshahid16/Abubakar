@@ -30,18 +30,36 @@ def recording(calls: list):
         _CALLS.reset(token)
 
 
+#: The run's Stop (`during_run`): asked between the checklist's batches and the attack's parts (`stop_asked`).
+_CANCELLED: ContextVar = ContextVar("aim_review_cancelled", default=None)
+
+
 @contextmanager
-def during_run(run_id: str, calls: list):
+def during_run(run_id: str, calls: list, cancelled=None):
     """The general review's own context for one run: its lines in the spend ledger (`claude_spend.for_run`), the papers it may
-    send (`claude_approved.reviewing`), and this record of failed steps (`recording`)."""
+    send (`claude_approved.reviewing`), this record of failed steps (`recording`), and its Stop (`stop_asked`)."""
     from app import claude_approved, claude_spend
 
-    with (
-        claude_spend.for_run(run_id),
-        claude_approved.reviewing(run_id),
-        recording(calls),
-    ):
-        yield calls
+    token = _CANCELLED.set(cancelled)
+    try:
+        with (
+            claude_spend.for_run(run_id),
+            claude_approved.reviewing(run_id),
+            recording(calls),
+        ):
+            yield calls
+    finally:
+        _CANCELLED.reset(token)
+
+
+def stop_asked() -> bool:
+    """True when the run's Stop was pressed (a big checklist on the MCP lane is many steps: it stops between them)."""
+    ask = _CANCELLED.get()
+    try:
+        return bool(ask is not None and ask())
+    except Exception as exc:  # noqa: BLE001 - a Stop that cannot be read is not a Stop; the judge asks it again
+        log.debug("general review: the Stop could not be read (%s)", type(exc).__name__)
+        return False
 
 
 def why_of(exc: BaseException | str) -> str:
@@ -59,12 +77,17 @@ def record_once(step: str, what: str, exc: BaseException | str) -> None:
     record(step, what, exc)
 
 
-def record(step: str, what: str, exc: BaseException | str) -> None:
-    """One row of the run's calls for a step that did not run: step `step`, code "<what> not applied: <why>"."""
+def record(
+    step: str, what: str, exc: BaseException | str, logged: str | None = None
+) -> None:
+    """One row of the run's calls for a step that did not run: step `step`, code "<what> not applied: <why>". `logged`: what
+    the app log says in place of the why (a why that names rule books is kept in the run record only)."""
     from .engine import CallRecord
 
     why = why_of(exc)
-    log.warning("general review: %s not applied (%s)", what, why)
+    log.warning(
+        "general review: %s not applied (%s)", what, why if logged is None else logged
+    )
     calls = _CALLS.get()
     if calls is not None:
         calls.append(
@@ -134,6 +157,8 @@ NOT_APPLIED_WORDS = {
     "{it}.",
     "aim_attack_no_verdict": "{n} checklist item{s} got no attack verdict ({why}) and {was} kept as the first engineer "
     "wrote {it}.",
+    # the checklist's rule books read in part (`mcp_sizes.say_read_in_part`: every cut that remains is stated)
+    "aim_material_cut": "The checklist read some rule books in part ({why}): their other rules were not made checklist items.",
     "aim_repeat_cut": "{n} checklist answer{s} repeated {itself} and {was} cut at the first repeat ({why}).",
 }
 

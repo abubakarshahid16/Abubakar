@@ -10,7 +10,8 @@ holds no text at all. Code finds those pages LOCALLY, from the file (`candidates
     equations   the upload marked the page as mostly equations.
 In a run the connected Claude app answers, each such page is rendered and handed over as an image with the step
 `part_reading.STEP`, after the paper's own send gate, and the reading is kept in `document_parts` (kind "page_picture", number =
-the page) and added to the page under its label. At most `MAX_PAGES` pages a review; a page past the limit, and every such
+the page) and added to the page under its label. At most `review_pages()` pages a review (every one on the MCP lane, up to a
+guard; `MAX_PAGES` elsewhere); a page past the limit, and every such
 page in a run that reads no pictures (Local only, the Claude API), is named in the not-read list ("figure_part_not_read").
 
 All PDF work goes through `pdf_guard`. Nothing here logs document text.
@@ -44,6 +45,14 @@ PAGE_NOTE = (
 )
 HAS_TEXT = "Its plain text was already read by code, so do not repeat running text."
 NO_TEXT_NOTE = "It has no text layer (a scan or a picture): first transcribe ALL its text exactly, line by line."
+
+
+def review_pages() -> int:
+    """The pages ONE review reads as pictures: every candidate on the MCP lane (`mcp_sizes`, USD 0; at most its guard of
+    `PICTURE_PAGES`), else `MAX_PAGES` (also the idle-time library pass's own limit, `drawing_pictures`, unchanged)."""
+    from .mcp_sizes import PICTURE_PAGES, on
+
+    return PICTURE_PAGES if on() else MAX_PAGES
 
 
 def _why(
@@ -155,10 +164,10 @@ def read(
             continue
         if not stopped and cancelled is not None and cancelled():
             stopped = "not read: the review was stopped"
-        if stopped or asked >= MAX_PAGES:
+        if stopped or asked >= review_pages():
             reason = (
                 stopped
-                or f"past the limit of {MAX_PAGES} pages read as pictures in one review"
+                or f"past the limit of {review_pages()} pages read as pictures in one review"
             )
             _keep(conn, paper_id, n, DP.REFUSED, sha, reason=reason)
             continue

@@ -224,7 +224,7 @@ def plan_block(conn, paper_id: str) -> dict | None:
         else:
             pages = load_paper(conn, paper_id).pages
             nos = [n for n, _why in figure_pages.candidates(conn, paper_id, ref["path"], pages)
-                   if done.get((figure_pages.KIND, n), {}).get("state") not in final][: figure_pages.MAX_PAGES]  # fmt: skip
+                   if done.get((figure_pages.KIND, n), {}).get("state") not in final]  # fmt: skip
             word, what = (
                 "pages",
                 "Pages of this paper (a drawing, a diagram, a graph, a picture, equations or a scan)",
@@ -234,8 +234,16 @@ def plan_block(conn, paper_id: str) -> dict | None:
         return None
     if not nos:
         return None
+    from .mcp_sizes import PICTURE_PAGES, picture_minutes
+
+    # a plan for a run the connected app answers: every page up to the guard, with an honest time note (`mcp_sizes`)
+    over, nos = (
+        (len(nos) - PICTURE_PAGES, nos[:PICTURE_PAGES]) if word == "pages" else (0, nos)
+    )
+    more = f" {over} more such page(s) pass the limit of {PICTURE_PAGES} a review and will be named as not read." if over > 0 else ""  # fmt: skip
+    time = picture_minutes(len(nos)) if word == "pages" else ""
     return {word: nos, "sentence": f"{what} that the connected Claude will read as images: {len(nos)} "
-            f"({word[:-1]}{'s' if len(nos) > 1 else ''} {', '.join(str(n) for n in nos)}). They go with the paper."}  # fmt: skip
+            f"({word[:-1]}{'s' if len(nos) > 1 else ''} {', '.join(str(n) for n in nos)}). They go with the paper.{time}{more}"}  # fmt: skip
 
 
 def reading_of(

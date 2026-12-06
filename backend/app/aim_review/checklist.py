@@ -20,6 +20,7 @@ from app.aim_review_store import (  # BUILT_FROMS is read by the engine through 
 )
 
 from . import attack_local as AL
+from . import attack_parts as AP
 from . import book_names as BN
 from . import citing as CI
 from . import faults
@@ -47,6 +48,7 @@ from .material import (  # noqa: F401 - the clause material S3 and the attack re
     halves,
     material,
 )
+from .mcp_sizes import knowledge
 from .updates import challenge, checklist_method, u13
 
 log = logging.getLogger(__name__)
@@ -458,7 +460,10 @@ def _answers(
     model, ident, sel, batch, first: bool, carries, lead, depth: int = 0
 ) -> list[tuple[dict, list[dict]]]:
     """[(S3's answer, the rows it answers)] for one batch of clause rows. An answer cut at its token limit applies nothing: the
-    batch is asked again as two halves, each answered whole; any other failure, or a cut with nothing left to split, is raised."""
+    batch is asked again as two halves, each answered whole; any other failure, or a cut with nothing left to split, is raised.
+    The run's Stop is asked before each batch (a big book on the MCP lane is many batches)."""
+    if faults.stop_asked():
+        raise StepFailed("aim_checklist: stop cancelled")
     prompt = _for_type(P.S3_TASK) % {
         "identity": _identity(ident),
         "books": _books_line(sel),
@@ -589,9 +594,9 @@ def s3_knowledge(model, ident: dict, sel: dict, made: dict, lead: str) -> dict:
     have = len(made["items"])
     if not names and have >= floor:
         return made
+    top, per_book = knowledge(MAX_KNOWLEDGE, 6)  # more on the MCP lane (`mcp_sizes`)
     most = min(
-        MAX_KNOWLEDGE,
-        max(floor - have, 0) + 6 * len(names.split("; ") if names else []),
+        top, max(floor - have, 0) + per_book * len(names.split("; ") if names else [])
     )
     if most <= 0:
         return made
@@ -677,29 +682,38 @@ def s3_attack(
     ]
     if is_local():  # every item, one short verdict each, no answer cut (`attack_local`)
         return AL.attack(model, ident, sel, made, rows, shown, strong)
-    got = model.ask(  # Claude: one call with all the material, as before
-        step="aim_attack",
-        model=strong,
-        system="",
-        cached=None,
-        prompt=_for_type(P.ATTACK_TASK_CHALLENGE if challenge() else P.ATTACK_TASK)
-        % {
-            "identity": _identity(ident),
-            "kinds": _dumps(list(ITEM_KINDS)),
-            "items": "\n".join(_dumps(s) for s in shown),
-            "not_held": _not_held_line(sel) or "none",
-            "books": _books_line(sel),
-            "material": "\n".join(_material_line(r) for r in rows),
-        },
-        carries=set(alias_to_book.values()),
-        max_tokens=S3_MAX_TOKENS,  # the attack answers for the whole checklist (the longest seen: about 13,400 tokens)
-    )
+
+    def ask_one(part: list[dict], items: list[dict], note: str):
+        return model.ask(  # Claude: one call with all the material, as before; a big MCP checklist in parts (`attack_parts`)
+            step="aim_attack",
+            model=strong,
+            system="",
+            cached=None,
+            prompt=_for_type(P.ATTACK_TASK_CHALLENGE if challenge() else P.ATTACK_TASK)
+            % {
+                "identity": _identity(ident),
+                "kinds": _dumps(list(ITEM_KINDS)),
+                "items": "\n".join(_dumps(s) for s in items),
+                "not_held": _not_held_line(sel) or "none",
+                "books": _books_line(sel),
+                "material": "\n".join(_material_line(r) for r in part),
+            }
+            + note,
+            carries=set(alias_to_book.values()),
+            max_tokens=S3_MAX_TOKENS,  # the attack answers for the whole checklist (the longest seen: about 13,400 tokens)
+        )
+
+    got = AP.ask(ask_one, rows, shown)
     out = {
         k: (got.get(k) or []) if isinstance(got, dict) else []
         for k in ("remove", "fix", "add")
     }
     by_id = {it["id"]: it for it in made["items"]}
     log = {"removed": [], "fixed": [], "added": [], "rejected": []}
+    if (
+        isinstance(got, dict) and got.get("parts_failed")
+    ):  # an attack part failed (MCP lane): not saved for reuse (`engine._lost_knowledge`)
+        log["parts_failed"] = got["parts_failed"]
     for r in out.get("remove") or []:
         if isinstance(r, dict) and r.get("id") in by_id:
             by_id.pop(r["id"])
@@ -718,40 +732,10 @@ def s3_attack(
         it["id"] = r["id"]
         by_id[r["id"]] = it
         log["fixed"].append({"id": r["id"], "why": str(r.get("why") or "")[:120]})
-    _attack_adds(out, len(made["items"]), by_id, text, alias_to_book, log)
+    AP.attack_adds(
+        out, len(made["items"]), by_id, text, alias_to_book, log, MAX_ATTACK_KNOWLEDGE
+    )
     return {**made, "items": list(by_id.values()), "attack": log}
-
-
-def _attack_adds(
-    out: dict, n: int, by_id: dict, text, alias_to_book: dict, log: dict
-) -> None:
-    """The attack's new items: a held item only with its rule quote found on the book page; at most MAX_ATTACK_KNOWLEDGE
-    knowledge items (the rest rejected and logged). Numbered after the `n` items already there."""
-    knowledge_added = 0
-    for r in out.get("add") or []:
-        if not isinstance(r, dict):
-            continue
-        it = _clean_item(r)
-        if it["source"] == HELD and not check_rule_quote(text, it, alias_to_book):
-            log["rejected"].append(
-                {"topic": it["topic"], "why": "add: rule quote not found"}
-            )
-            continue
-        if it["source"] != HELD:
-            if knowledge_added >= MAX_ATTACK_KNOWLEDGE:
-                log["rejected"].append(
-                    {
-                        "topic": it["topic"],
-                        "why": f"add: over the cap of {MAX_ATTACK_KNOWLEDGE} knowledge items",
-                    }
-                )
-                continue
-            knowledge_added += 1
-        n += 1
-        it["id"] = f"C{n:03d}"
-        it["added_by_attack"] = True
-        by_id[it["id"]] = it
-        log["added"].append({"id": it["id"], "why": str(r.get("why") or "")[:120]})
 
 
 def build(

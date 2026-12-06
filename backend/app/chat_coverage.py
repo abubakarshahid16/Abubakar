@@ -65,6 +65,44 @@ def tool_cap(base: int, selected) -> int:
     return min(MAX_TOOL_CALLS, max(int(base), len(selected) + 2))
 
 
+#: THE MCP LANE (restrictions inventory of 6 Dec 2026, row 9): chat's tool calls and page pictures per answer were set as a
+#: cost ceiling of the paid Claude API (`chat_tool_max_calls` 6, `chat_vision_max_pages_per_answer` 4). Through the connected
+#: Claude app (`claude_host.HostProvider`, USD 0) a turn may make MCP_TOOL_CALLS calls (two per selected paper and two spare when
+#: that is more, up to MCP_MAX_TOOL_CALLS) and look at MCP_PAGES pages; each request still hands over only the newest four
+#: pictures (`claude_host.conversation` says so). Each round is one request under the app's own timeout. The Claude API keeps
+#: its settings.
+MCP_TOOL_CALLS, MCP_MAX_TOOL_CALLS, MCP_PAGES = 16, 40, 12
+
+
+def _on_host(engine) -> bool:
+    from .claude_host import HostProvider
+
+    return isinstance(engine, HostProvider)
+
+
+def lane_tool_cap(engine, selected) -> int:
+    """The tool calls one turn may make on `engine`'s lane: `tool_cap` of the setting, larger through the connected app."""
+    from .config import settings
+
+    if not _on_host(engine):
+        return tool_cap(settings.chat_tool_max_calls, selected)
+    papers = len(selected) if applies(selected) else 0
+    return min(MCP_MAX_TOOL_CALLS, max(MCP_TOOL_CALLS, 2 * papers + 2))
+
+
+class PagesUsed(list):
+    """The pages a turn looked at, with the most it may look at (`chat_tools.run_look_at_page` reads `limit`)."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__()
+        self.limit = int(limit)
+
+
+def pages_used(engine) -> list:
+    """The turn's page list: the setting's limit (read when a page is asked, as before), MCP_PAGES through the connected app."""
+    return PagesUsed(MCP_PAGES) if _on_host(engine) else []
+
+
 def selected_block(selected) -> str:
     """The part of the first message that names the selected papers. Empty for fewer than `MIN_PAPERS`."""
     if not applies(selected):
