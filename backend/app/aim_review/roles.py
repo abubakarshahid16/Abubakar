@@ -88,6 +88,21 @@ NOT_SENT = (
     "build_saw_paper",
     "undeclared_paper",
 )
+#: The "stop" codes raised AFTER the material may have left (privacy review of #2117): the connected app's request file was written
+#: and may have been handed over (`host_model`: "stop host_timeout"), or the Claude API received the request and the account refused
+#: it (`agent_claude.ACCOUNT_STOPS`). Such a call is "failed" and its books count as carried, never "refused".
+SENT_STOPS = ("host_timeout", "account_no_credit", "account_usage_limit")
+
+
+def not_sent(message) -> bool:
+    """Was a failed call refused BEFORE anything was sent? Its first code word is one of `NOT_SENT`, and it is no `SENT_STOPS`
+    stop. Read on the whole code ("stop host_timeout"), never on the first word alone; shared by the role record and the engine."""
+    words = str(message).split(":", 1)[-1].split()
+    if not words or words[0] not in NOT_SENT:
+        return False
+    return not (words[0] == "stop" and len(words) > 1 and words[1] in SENT_STOPS)
+
+
 _REF_PAGE = re.compile(r"\[page (\d+)\]\n")
 #: The page-picture stage's prompt names its page (`picture_stage._transcribe`: "Page n. Transcribe it.").
 _PICTURE_PAGE = re.compile(r"Page (\d+)\.")
@@ -383,7 +398,7 @@ class Recorded:
             out = self.model.ask(**kw)
         except StepFailed as exc:
             code = str(exc).split(":", 1)[-1].strip().split(" ", 1)[0]
-            self._end(call_id, "refused" if code in NOT_SENT else "failed", code[:60])
+            self._end(call_id, "refused" if not_sent(exc) else "failed", code[:60])
             raise
         self._end(call_id, "answered", None)
         return out
