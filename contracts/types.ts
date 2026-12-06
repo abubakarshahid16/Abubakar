@@ -1496,6 +1496,9 @@ export interface AnswerPassage {
   ocr_alphabet_violations: number;
   /** The distinct offending characters, for showing the reader what they are. */
   ocr_alphabet_sample: string | null;
+  /** An AI's reading of a picture (its section says "AI reading of the picture, to be checked"): a quote from it was checked
+   *  against that reading, never against the document's own text. */
+  ai_reading?: boolean;
 }
 
 /** Where a document stood in relation to the answer.

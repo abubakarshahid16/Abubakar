@@ -235,23 +235,67 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
     readings = picture_readings(scope, query=query)
     tags = drawing_tag_sources(query, scope)
     unread = drawing_tags_unread(query, scope) or ""
-    notes = [f"{len(readings)} reading(s) of pictures, an AI's words to be checked, as context only" if readings else "",
+    notes = [f"{len(readings)} passage(s) read from pictures, each an AI's reading to be checked" if readings else "",
              f"{len(tags)} place(s) where a tag of the query stands, read from the text layer by code" if tags else "", unread]
-    return ToolRun("search_documents", input, "Searched your documents", True, sources + tags,
-                   note="; ".join(n for n in notes if n), context=[r["text"] for r in readings],
-                   context_documents=[r["document_id"] for r in readings], caveat=unread)
+    return ToolRun("search_documents", input, "Searched your documents", True, sources + tags + readings,
+                   note="; ".join(n for n in notes if n),
+                   context_documents=sorted({r["document_id"] for r in readings}), caveat=unread)
 
 
 #: The most picture readings one search hands back (package 009: chat reads what was read from a paper's pictures).
 MAX_READINGS = 3
 
 
-def _reading_context(hit: dict) -> dict:
-    """One stored reading (`part_search.as_hit`) as CONTEXT for the model: its label says what it is, how it was read and that an
-    AI's reading is to be checked; it is never a source the answer may cite or quote (owner's decision, 2 Dec 2026)."""
-    where = f"{_filename(hit['document_id'])}, page {hit.get('page_no')}"
-    return {"document_id": hit["document_id"], "page_no": hit.get("page_no"),
-            "text": f"{hit['label']} ({hit['status']}; {where}; context only, never cite or quote it)\n{hit['text']}"}  # fmt: skip
+#: The most characters of one reading a numbered source holds (a long reading is cut at a line and is several sources).
+READING_PIECE = 1400
+#: The most pieces of readings one search or read hands back.
+MAX_PIECES_SEARCH, MAX_PIECES_READ = 6, 14
+#: What a person reads beside a reading used as a source (the part store's own words for a code reading otherwise).
+AI_READING_WORDS = "AI reading of the picture, to be checked"
+
+
+def _pieces(text: str, size: int = READING_PIECE) -> list[str]:
+    """A reading cut at line ends into pieces of at most `size` characters (a longer line is cut hard)."""
+    out: list[str] = []
+    current = ""
+    for line in str(text or "").splitlines() or [""]:
+        while len(line) > size:
+            if current:
+                out.append(current)
+                current = ""
+            out.append(line[:size])
+            line = line[size:]
+        if current and len(current) + len(line) + 1 > size:
+            out.append(current)
+            current = ""
+        current = f"{current}\n{line}" if current else line
+    if current.strip():
+        out.append(current)
+    return [p for p in out if p.strip()]
+
+
+def _reading_sources(hit: dict, words: list[str] | None = None) -> list[dict]:
+    """One stored reading (`part_search.as_hit`, whole) as numbered SOURCES for the model, a piece each, scored by the question's
+    words when given. An AI's reading carries `ai_reading` (the evidence class "AI reading": it never states a requirement) and says
+    what it is in its section; a quote from it is checked against the reading's OWN text (`answer.verify_claims`), never the page's
+    text layer. A reading code made from the file itself (an equation, a note) says so instead."""
+    from . import part_search
+
+    ai = hit.get("origin") == part_search.AI_INTERPRETATION
+    page = hit.get("page_no")
+    out = []
+    for i, piece in enumerate(_pieces(hit["text"])):
+        low = piece.lower()
+        score = sum(1.0 for w in (words or []) if w in low)
+        out.append({
+            "chunk_id": f"reading:{hit['document_id']}:{hit['kind']}-{hit['part_no']}:{i}", "document_id": hit["document_id"],
+            "filename": _filename(hit["document_id"]), "page_start": page, "page_end": page,
+            "section": AI_READING_WORDS if ai else "read from the file by code",
+            # each piece opens with the store's own label (a sheet read in part says how many parts were not read)
+            "text": f"{hit['label']}\\n{piece}", "score": score,
+            "ai_reading": ai, "reading_origin": hit.get("origin"), "reading_label": hit["label"],
+        })  # fmt: skip
+    return out
 
 
 MAX_TAG_PLACES = 6
@@ -309,19 +353,26 @@ def picture_readings(allowed_document_ids: frozenset[str], *, query: str | None 
     from . import document_parts as DP
     from . import part_search
 
+    words = part_search.terms(query or "")
     try:
         conn = connect()
         if document_id is not None:
-            hits = part_search.readings_of(conn, document_id, allowed_document_ids)
+            hits = part_search.readings_of(conn, document_id, allowed_document_ids, full=True)
             if pages is not None:
                 hits = [h for h in hits if h.get("page_no") in pages]
         else:
-            hits = part_search.search(conn, query or "", allowed_document_ids, limit=MAX_READINGS, exclude_kinds=DP.TABLE_KINDS)
+            hits = part_search.search(conn, query or "", allowed_document_ids, limit=MAX_READINGS,
+                                      exclude_kinds=DP.TABLE_KINDS, full=True)
     except Exception as exc:  # noqa: BLE001 - the readings are an extra; the tool's own answer stands
         log.info("chat tools: picture readings not read (%s)", type(exc).__name__)
         return []
     # a reading whose page was not found is left out: every chat source names its page
-    return [_reading_context(h) for h in hits if h.get("page_no") is not None]
+    pieces = [s for h in hits if h.get("page_no") is not None for s in _reading_sources(h, words)]
+    if document_id is not None:
+        return pieces[:MAX_PIECES_READ]
+    # a search: the pieces that hold the question's words, best first (a long reading's title block, not only its start)
+    best = sorted((p for p in pieces if p["score"] > 0), key=lambda p: -p["score"])[:MAX_PIECES_SEARCH]
+    return sorted(best, key=lambda p: (p["document_id"], p["page_start"] or 0, p["chunk_id"]))
 
 
 def run_read_document(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:
@@ -368,9 +419,9 @@ def run_read_document(input: dict, *, allowed_document_ids: frozenset[str]) -> T
         shown = None  # the whole document was read: all of its readings
     readings = picture_readings(allowed_document_ids, document_id=document_id, pages=shown)
     if readings:
-        note += f" picture_readings={len(readings)} (an AI's words, to be checked, as context only)"
-    return ToolRun("read_document", input, label, True, sources, note=note, context=[r["text"] for r in readings],
-                   context_documents=[r["document_id"] for r in readings])
+        note += f" picture_readings={len(readings)} (sources: an AI's reading of the pictures, to be checked)"
+    return ToolRun("read_document", input, label, True, sources + readings, note=note,
+                   context_documents=sorted({r["document_id"] for r in readings}))
 
 
 def run_get_datasheet_fields(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:

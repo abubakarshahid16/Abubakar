@@ -1603,6 +1603,11 @@ class AnswerPassage(BaseModel):
         "CJK ideograph. Escalates the OCR label; never hides the passage.",
     )
     ocr_alphabet_sample: str | None = None
+    ai_reading: bool = Field(
+        False,
+        description="True when this passage is an AI's reading of a picture (its section says 'AI reading of the picture, to be "
+        "checked'): a quote from it was checked against that reading, never against the document's own text.",
+    )
 
 
 DocumentCoverageStatus = Literal[
