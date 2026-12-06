@@ -21,7 +21,7 @@ THE GATES, in code (CLAUDE.md rules 1 and 5):
   * every request declares exactly what it carries (`claude_approved.carrying`) and, for the app alone, consents to exactly those
     documents (`claude_app_lane.chat_documents`); the send gate (`claude_approved.refusal`) still asks the block list first.
   * nothing here logs document text: one log line names an exception's type; the answer stores ids, pages and the passages shown.
-  * a PAGE PICTURE (owner's live test of 7 Dec 2026: "look at page 28 itself in detail, not the stored visual summary"): the app may
+  * a PAGE PICTURE (owner's live test: "look at page 28 itself in detail, not the stored visual summary"): the app may
     look at a page of a document in scope, whole or in a 2 x 2 or 3 x 3 grid of parts (`look_at_page`, the shared loop's
     `tool_look`), only through the connected app and only for a document the send gate lets through, declared and consented
     exactly as its text is. What the answer takes from a picture cites the picture's source, which says "AI reading of the picture,

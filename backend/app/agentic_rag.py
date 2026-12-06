@@ -21,7 +21,7 @@ THE GATES (CLAUDE.md rule 1 and rule 5), the same for every user of the loop:
   * every request declares exactly the documents its material carries (`_carried`) through the user's own `declared` context, so the
     app's send gate (`claude_approved.refusal` inside `claude_app_lane.app_request`) decides as for every request to the app;
   * nothing here logs document text: a log line holds a step name and an exception's type; the counts are the user's to record;
-  * a PAGE PICTURE (`look_at_page`, owner's live test of 7 Dec 2026: a P&ID's tags and line numbers are in its picture, not its
+  * a PAGE PICTURE (`look_at_page`, owner's live test: a P&ID's tags and line numbers are in its picture, not its
     text) is offered only to a user of the loop that says so (`PICTURES`) and only when the request goes to the connected Claude app
     (`app_lane`; never the Claude API, never Local). It is drawn only for a document inside `readable` that the send gate lets
     through on the app lane with everything the run already carries (`claude_approved.refusal`, asked in the user's own `declared`

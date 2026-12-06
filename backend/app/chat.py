@@ -708,7 +708,7 @@ _PAYLOAD_KEYS = (
     # Chat redesign PR 6: the web lane's consent and what it sent.
     "web_phrase", "web_available", "web_searched",
     # the papers this turn was asked with ("@ a document"): a reopened chat picks them again, shown, so a follow-up keeps its
-    # scope unless the person removes them (owner's live test, 7 Dec 2026); a revoked grant withholds the turn (its document_id)
+    # scope unless the person removes them (owner's live test); a revoked grant withholds the turn (its document_id)
     "picked",
 )
 
@@ -1055,7 +1055,7 @@ def ask(
             original,
             allowed_document_ids=allowed_document_ids,
             # the picked papers; else the one paper this conversation is about (`document_id`: the turn's own, else the
-            # conversation's): a follow-up there stays on that paper (owner's live test, 7 Dec 2026). An intersection with the
+            # conversation's): a follow-up there stays on that paper (owner's live test). An intersection with the
             # caller's grants inside (`chat_agentic.scope`), never a union.
             selected=claude_document_selection or (frozenset({document_id}) if document_id else frozenset()),
             retrieval_allowed=retrieval_allowed,

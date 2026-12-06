@@ -121,8 +121,25 @@ LOOK_AT_PAGE = {
         "See the rendered IMAGE of one page - use this for a drawing, a "
         "stamp, a table whose layout matters, or anything read_document's "
         "text did not capture cleanly. Expensive: use it only when the text "
-        "is not enough, and only for pages you specifically need. A dense "
-        "drawing (a P&ID) is not legible whole: give grid 2 or 3 and a part "
+        "is not enough, and only for pages you specifically need."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "document_id": {"type": "string"},
+            "page": {"type": "integer"},
+        },
+        "required": ["document_id", "page"],
+    },
+}
+
+#: The same tool with PARTS of a page (a 2 x 2 or 3 x 3 grid, one part drawn larger), offered ONLY when the turn goes to the Claude app
+#: connected to this computer (`chat_claude_first`, `agentic_rag.app_lane`), never on the Claude API lane; there the whole-page look
+#: above stays exactly as it was.
+LOOK_AT_PAGE_PARTS = {
+    "name": "look_at_page",
+    "description": LOOK_AT_PAGE["description"] + (
+        " A dense drawing (a P&ID) is not legible whole: give grid 2 or 3 and a part "
         "(numbered row by row from the top left) to see that part of the "
         "page larger, one part a call. What you read from a picture is an "
         "AI visual reading, never the document's own words."
@@ -138,6 +155,8 @@ LOOK_AT_PAGE = {
         "required": ["document_id", "page"],
     },
 }
+#: Said when a part of a page is asked for off the connected Claude app (nothing is drawn).
+NO_PARTS = "parts of a page are not available on this lane: look at the whole page (no grid)"
 
 #: Every source the toolset can offer, before any per-turn filtering.
 ALL_TOOLS = (SEARCH_DOCUMENTS, READ_DOCUMENT, GET_DATASHEET_FIELDS, LIST_CITED_STANDARDS)
@@ -559,13 +578,16 @@ def _cited_standard_sources(doc: dict, document_id: str, cited: list[str], held:
 
 
 def run_look_at_page(input: dict, *, allowed_document_ids: frozenset[str],
-                     pages_used: list) -> tuple[ToolRun, object | None]:
+                     pages_used: list, parts_allowed: bool = False) -> tuple[ToolRun, object | None]:
     """Returns (ToolRun, PageImage|None). The image rides back to the caller
     so it can be embedded in the tool_result Claude actually sees; the
     ToolRun's `sources_added` carries the SAME entry text-only, for
     "How I got this" and for `verify_claims` (an image-only citation is kept
     unverified there, then labelled by
-    `chat_claude_first._relabel_image_only_citations`)."""
+    `chat_claude_first._relabel_image_only_citations`).
+
+    `parts_allowed`: the turn goes to the connected Claude app; only then may a PART of a grid be drawn (`LOOK_AT_PAGE_PARTS`). Off
+    it a grid is refused with nothing drawn, and the whole-page look is exactly as before."""
     from . import vision_reader
     from .config import settings
 
@@ -580,7 +602,9 @@ def run_look_at_page(input: dict, *, allowed_document_ids: frozenset[str],
         return ToolRun("look_at_page", input, "Looked at a page", False,
                        note=f"page limit reached ({most} per answer)"), None
     grid, part = input.get("grid"), input.get("part")
-    if grid not in (None, 1):  # one PART of the page, larger (`page_pictures`, shared with the investigation's look)
+    if grid not in (None, 1) and not parts_allowed:  # the Claude API lane: no part is drawn
+        return ToolRun("look_at_page", input, "Looked at a page", False, note=NO_PARTS), None
+    if grid not in (None, 1):  # the connected Claude app only: one PART of the page, larger (`page_pictures`)
         from . import page_pictures
 
         try:
@@ -677,7 +701,8 @@ def through_gate(run: ToolRun, may_send) -> ToolRun:
 
 
 def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
-             pages_used: list, papers_listed: bool = False, may_send=None) -> tuple[ToolRun, object | None]:
+             pages_used: list, papers_listed: bool = False, may_send=None,
+             parts_allowed: bool = False) -> tuple[ToolRun, object | None]:
     """One tool call, permission-checked, to (ToolRun, image|None).
 
     A malformed input (not an object, a wrong type inside it) comes back as a
@@ -687,12 +712,14 @@ def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
     gets "not found" with the hint to give an id from that list (`NOT_FOUND_LISTED`), never naming any other document.
     `may_send(ids)`: the ids the send gate lets through on this turn's lane (`chat_claude_first._gate_lets_through`). A paper it
     refuses is not read; a passage of a document it refuses is left out and counted (`through_gate`); a note names none of them
-    (`run_list_cited_standards`). None (a caller that sends nothing): nothing is asked."""
+    (`run_list_cited_standards`). None (a caller that sends nothing): nothing is asked.
+    `parts_allowed`: the turn goes to the connected Claude app (`run_look_at_page` may draw a part of a grid only then)."""
     paper = str(input.get("document_id") or "") if isinstance(input, dict) else ""
     if may_send is not None and name in DOCUMENT_TOOLS and paper in allowed_document_ids and not may_send({paper}):
         # the paper the tool was given would be refused on this lane: it is not read (no page drawn, nothing handed over)
         return ToolRun(str(name), input, LEFT_OUT_LABEL, False, note=LEFT_OUT_PAPER, left_out_documents=[paper]), None
-    run, image = _dispatch(name, input, allowed_document_ids=allowed_document_ids, pages_used=pages_used, may_send=may_send)
+    run, image = _dispatch(name, input, allowed_document_ids=allowed_document_ids, pages_used=pages_used, may_send=may_send,
+                           parts_allowed=parts_allowed)
     if may_send is not None:
         run = through_gate(run, may_send)
     if (papers_listed and not run.ok and run.note == NOT_FOUND
@@ -702,7 +729,7 @@ def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
 
 
 def _dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
-              pages_used: list, may_send=None) -> tuple[ToolRun, object | None]:
+              pages_used: list, may_send=None, parts_allowed: bool = False) -> tuple[ToolRun, object | None]:
     if not isinstance(input, dict):
         return ToolRun(str(name), {}, "Used a tool", False,
                        note="invalid input: the tool input must be an object"), None
@@ -720,5 +747,5 @@ def _dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
         raise ConsentRequired(str(input.get("query") or ""))
     if name == "look_at_page":
         return run_look_at_page(input, allowed_document_ids=allowed_document_ids,
-                               pages_used=pages_used)
+                               pages_used=pages_used, parts_allowed=parts_allowed)
     return ToolRun(name, input, "Used a tool", False, note="unknown tool"), None

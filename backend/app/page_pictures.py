@@ -1,4 +1,4 @@
-"""THE PICTURE OF A PAGE, OR OF A PART OF IT, FOR A CHAT ANSWER (owner's live test of 7 Dec 2026: a P&ID page asked about "in
+"""THE PICTURE OF A PAGE, OR OF A PART OF IT, FOR A CHAT ANSWER (owner's live test: a P&ID page asked about "in
 detail, not the stored visual summary" could not be looked at, and a whole sheet drawn as one small picture is not legible).
 
 One home for both chat paths: the one-paper answer (`chat_tools.run_look_at_page`) and the investigation over the documents

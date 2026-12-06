@@ -1,4 +1,4 @@
-"""Chat may LOOK at a page picture, and a follow-up keeps its one-paper scope (owner's live test of 7 Dec 2026: a follow-up asked for
+"""Chat may LOOK at a page picture, and a follow-up keeps its one-paper scope (owner's live test: a follow-up asked for
 "page 28 itself in detail, not the stored visual summary" of a picked drawing; it went to the investigation over five documents,
 which could not see a picture at all, and the screen said "Starting" for four minutes). Invented documents, an invented drawing drawn
 here, invented tags only; the connected Claude app is played by a thread on the real queue or by a scripted provider.
@@ -499,7 +499,7 @@ def test_d8_the_one_paper_path_looks_at_one_part_of_a_grid_labelled_the_same_way
     library,
 ):
     run, image = chat_tools.run_look_at_page({"document_id": "pid", "page": 1, "grid": 3, "part": 5}, allowed_document_ids=ALL,
-                                             pages_used=[])  # fmt: skip
+                                             pages_used=[], parts_allowed=True)  # fmt: skip
     assert run.ok and image is not None and image.media_type == "image/png"
     source = run.sources_added[0]
     assert (
@@ -513,7 +513,7 @@ def test_d8_the_one_paper_path_looks_at_one_part_of_a_grid_labelled_the_same_way
     )
     assert n == 1 and page_pictures.VISUAL_WORDS in labelled
     bad, none = chat_tools.run_look_at_page({"document_id": "pid", "page": 1, "grid": 3, "part": 10}, allowed_document_ids=ALL,
-                                            pages_used=[])  # fmt: skip
+                                            pages_used=[], parts_allowed=True)  # fmt: skip
     assert not bad.ok and none is None and "parts are numbers from 1 to 9" in bad.note
     outside, nothing = chat_tools.run_look_at_page({"document_id": "secret", "page": 1, "grid": 2, "part": 1},
                                                    allowed_document_ids=ALL, pages_used=[])  # fmt: skip
@@ -521,6 +521,68 @@ def test_d8_the_one_paper_path_looks_at_one_part_of_a_grid_labelled_the_same_way
     assert (
         chat_claude_first._doing("look_at_page", {"page": 28, "grid": 3, "part": 5})
         == "Looking at page 28 (picture, part 5)"
+    )
+
+
+def test_d8_a_part_of_a_page_is_only_for_the_connected_app_never_the_claude_api(
+    library, drawn
+):
+    """Review A of #2169: off the app lane the tool has no grid, and a grid sent anyway draws nothing; the whole page is as before."""
+    api_tools = chat_claude_first._available_tools(web_enabled=False)
+    app_tools = chat_claude_first._available_tools(web_enabled=False, parts=True)
+    assert (
+        chat_tools.LOOK_AT_PAGE in api_tools
+        and chat_tools.LOOK_AT_PAGE_PARTS not in api_tools
+    )
+    assert (
+        chat_tools.LOOK_AT_PAGE_PARTS in app_tools
+        and "grid" not in chat_tools.LOOK_AT_PAGE["input_schema"]["properties"]
+    )
+    run, image = chat_tools.dispatch("look_at_page", {"document_id": "pid", "page": 1, "grid": 3, "part": 5},
+                                     allowed_document_ids=ALL, pages_used=[])  # fmt: skip
+    assert (
+        not run.ok and image is None and run.note == chat_tools.NO_PARTS and drawn == []
+    )
+    whole, picture = chat_tools.dispatch(
+        "look_at_page",
+        {"document_id": "pid", "page": 1},
+        allowed_document_ids=ALL,
+        pages_used=[],
+    )
+    assert (
+        whole.ok and picture is not None and drawn == []
+    )  # the whole page: the old renderer, unchanged
+
+
+def test_d1_the_per_answer_picture_cap_holds(library, drawn):
+    """At most PICTURES_PER_RUN (16) pictures in one answer, whatever the app asks for."""
+    look = ("look_at_page", {"document_id": "pid", "page": 1, "grid": 2})
+    host = Host([[look]] * 5, library / "mcp_host")
+    run = _investigation(host)
+    run.run([])
+    assert agentic_rag.PICTURES_PER_RUN == 16
+    assert run.result.pictures == 16 and len(drawn) == 4
+    assert "not drawn: at most 16 pictures in one answer" in json.dumps(
+        host.seen[5]["messages"]
+    )
+
+
+def test_d5_the_source_line_handed_to_the_app_says_it_is_a_visual_reading(
+    library, drawn
+):
+    """The picture's source line in the request carries the visual-reading words (`Loop._reading_words`), as cited S and as C."""
+    host = Host(
+        [[("look_at_page", {"document_id": "pid", "page": 1})]], library / "mcp_host"
+    )
+    run = _investigation(host)
+    run.run([])
+    words = f"({chat_agentic.picture_sources.AI_READING_WORDS}; {page_pictures.VISUAL_WORDS})"
+    assert words in host.seen[1]["messages"][0]["content"]
+    assert agentic_rag.Loop._reading_words({"picture": True}).endswith(
+        page_pictures.VISUAL_WORDS
+    )
+    assert page_pictures.VISUAL_WORDS not in agentic_rag.Loop._reading_words(
+        {"ai_reading": True}
     )
 
 

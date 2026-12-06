@@ -970,7 +970,7 @@ describe("conversations", () => {
   });
 
   it("reopened, it picks again the papers its last answer was asked with, so a follow-up keeps that scope", async () => {
-    // owner's live test, 7 Dec 2026: a reopened chat lost its one-paper pick and the follow-up searched other documents
+    // owner's live test: a reopened chat lost its one-paper pick and the follow-up searched other documents
     mockApi({
       conversations: {
         total: 1,

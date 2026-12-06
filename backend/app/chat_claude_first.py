@@ -179,7 +179,7 @@ def _source_blocks(first_n: int, added: list[dict], told: list[bool]) -> str:
     return "\n\n".join(blocks)
 
 
-def _available_tools(*, web_enabled: bool, database: bool = False) -> tuple[dict, ...]:
+def _available_tools(*, web_enabled: bool, database: bool = False, parts: bool = False) -> tuple[dict, ...]:
     tools = list(chat_tools.ALL_TOOLS)
     if database:  # the owner's database lane (#1584, 25 Nov 2026), behind its switch (`chat_db_tools`)
         from . import chat_db_tools
@@ -190,7 +190,8 @@ def _available_tools(*, web_enabled: bool, database: bool = False) -> tuple[dict
         ok, _why = chat_web.available()
         if ok:
             tools.append(chat_tools.WEB_SEARCH)
-    tools.append(chat_tools.LOOK_AT_PAGE)
+    # parts of a page (a grid) only through the connected Claude app; the Claude API lane keeps the whole-page look as it was
+    tools.append(chat_tools.LOOK_AT_PAGE_PARTS if parts else chat_tools.LOOK_AT_PAGE)
     return tuple(tools)
 
 
@@ -246,7 +247,10 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
 
     # `database_scope`: the caller's own read set for the database tools (#1584, 25 Nov 2026); None: not offered
     database = database_scope is not None and chat_db_tools.enabled()
-    tools = _available_tools(web_enabled=web_enabled, database=database)
+    from . import agentic_rag
+
+    on_app = agentic_rag.app_lane(engine)  # the connected Claude app (never the Claude API): only it may see parts of a page
+    tools = _available_tools(web_enabled=web_enabled, database=database, parts=on_app)
     # several selected papers: the first message names each, the tool budget covers one read each (`chat_coverage`)
     papers = chat_coverage.selected_block(allowed_document_ids) or chat_coverage.one_paper_block(allowed_document_ids)
     first = _first_message(question, history)
@@ -394,7 +398,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                         run, image = chat_tools.dispatch(
                             block.get("name"), block.get("input") or {},
                             allowed_document_ids=allowed_document_ids, pages_used=pages_used,
-                            papers_listed=bool(papers), may_send=may_send)
+                            papers_listed=bool(papers), may_send=may_send, parts_allowed=on_app)
                 except chat_tools.ConsentRequired as consent:
                     from . import chat_web
                     # The phrase is built from Claude's query and STORED with
