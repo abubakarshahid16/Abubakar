@@ -20,7 +20,14 @@ THE GATES (CLAUDE.md rule 1 and rule 5), the same for every user of the loop:
     documents you may read" and counted (`outside`), never named, never read;
   * every request declares exactly the documents its material carries (`_carried`) through the user's own `declared` context, so the
     app's send gate (`claude_approved.refusal` inside `claude_app_lane.app_request`) decides as for every request to the app;
-  * nothing here logs document text: a log line holds a step name and an exception's type; the counts are the user's to record.
+  * nothing here logs document text: a log line holds a step name and an exception's type; the counts are the user's to record;
+  * a PAGE PICTURE (`look_at_page`, owner's live test of 7 Dec 2026: a P&ID's tags and line numbers are in its picture, not its
+    text) is offered only to a user of the loop that says so (`PICTURES`) and only when the request goes to the connected Claude app
+    (`app_lane`; never the Claude API, never Local). It is drawn only for a document inside `readable` that the send gate lets
+    through on the app lane with everything the run already carries (`claude_approved.refusal`, asked in the user's own `declared`
+    context), before anything is drawn; a refused one is counted, never named, never drawn. The picture rides in the tool result
+    (`claude_host.conversation` hands it over as a file removed with its request), its document is declared with every later
+    request (`looked`), and the source it adds is labelled an AI visual reading, never the document's words.
 """
 
 from __future__ import annotations
@@ -33,7 +40,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from . import picture_sources
+from . import page_pictures, picture_sources
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -66,7 +73,15 @@ SEARCH_LIBRARY = "search_library"
 READ_CLAUSE = "read_clause"
 OPEN_DOCUMENT = "open_document"
 READ_PAGE = "read_page"
+LOOK_AT_PAGE = "look_at_page"
 FINISH = "finish"
+#: Page pictures one run may hand over, and one round (a request carries at most `page_pictures.PER_CALL`).
+PICTURES_PER_RUN = 16
+PICTURES_PER_ROUND = page_pictures.PER_CALL
+#: Said in place of a picture an earlier round carried: each picture is given once, with the round right after it was asked for.
+EARLIER_PICTURE = "(a picture given in an earlier round is not given again: look at the page again to see it)"
+#: Said when the send gate would not let a page's picture go to the Claude app (the document is never named).
+PICTURE_REFUSED = "this page's picture may not be handed to the Claude app (blocked or not allowed; not named here): it was not drawn"
 
 
 @dataclass
@@ -80,6 +95,8 @@ class Result:
     tools: dict[str, int] = field(default_factory=dict)
     context_read: int = 0
     first_failed: bool = False  # the very first request failed (the app did not answer or could not be reached)
+    pictures: int = 0  # page pictures handed to the app
+    pictures_refused: int = 0  # page pictures the send gate did not let go (never drawn; counted, never named)
 
     def unanswered(self) -> list[str]:
         return [
@@ -128,6 +145,56 @@ def points_of(inp: dict, count: int) -> list[dict]:
     return out
 
 
+def app_lane(provider) -> bool:
+    """The provider is the connected Claude app (`claude_host.HostProvider`): the only lane a page picture is offered on."""
+    from . import claude_host
+
+    cls = getattr(claude_host, "HostProvider", None)
+    return isinstance(cls, type) and isinstance(provider, cls)
+
+
+def _page_of(inp: dict) -> int | None:
+    try:
+        page = int(inp.get("page"))
+    except (TypeError, ValueError):
+        return None
+    return page if page >= 1 else None
+
+
+def doing(name: str, inp: dict) -> str:
+    """What a tool call is doing, in plain words for the person waiting (numbers only, never a document's text or name)."""
+    page = _page_of(inp) if isinstance(inp, dict) else None
+    if name == SEARCH_LIBRARY:
+        return "Searching the documents"
+    if name == READ_CLAUSE:
+        number = str((inp or {}).get("clause") or "").strip().rstrip(".")
+        return f"Reading clause {number}" if len(number) <= 24 and CLAUSE_NUMBER.fullmatch(number) else "Reading a clause"
+    if name == OPEN_DOCUMENT:
+        return "Opening a document by its number"
+    if name == READ_PAGE:
+        return f"Reading page {page}" if page else "Reading a page"
+    if name == LOOK_AT_PAGE:
+        return f"Looking at page {page} (picture)" if page else "Looking at a page (picture)"
+    return "Using a tool"
+
+
+def _without_pictures(value, note: str | None = None):
+    """`value` (messages, or a part of one) with every picture's data left out: replaced by `note` when given, else kept as an empty
+    picture (for measuring the text of a request: a picture is counted on its own, never as characters)."""
+    if isinstance(value, list):
+        return [_without_pictures(v, note) for v in value]
+    if isinstance(value, dict):
+        if value.get("type") == "image":
+            return {"type": "text", "text": note} if note is not None else {"type": "image"}
+        return {k: _without_pictures(v, note) for k, v in value.items()}
+    return value
+
+
+def text_size(value) -> int:
+    """The characters of a request's text, its pictures left out."""
+    return len(json.dumps(_without_pictures(value)))
+
+
 def why(exc: BaseException) -> str:
     """Why a request ended the loop, in plain words (never the exception's own text: it may carry a path or a figure)."""
     from . import claude_host
@@ -167,6 +234,9 @@ class Loop:
     #: reading's own text); a technical query's evidence is kept verbatim on a document's pages, so its readings are context (C),
     #: labelled, never stored as evidence.
     readings_citable: ClassVar[bool] = False
+    #: May this loop look at page pictures (`look_at_page`)? Only a user that offers the tool and labels what is read from one; and
+    #: only through the connected app (`pictures_offered`).
+    PICTURES: ClassVar[bool] = False
 
     def __init__(self, key: str, question: str, *, readable, authority, provider, minutes: float, clock=time.monotonic) -> None:  # fmt: skip
         self.key, self.question = str(key), question
@@ -190,6 +260,8 @@ class Loop:
         self.outside: set[str] = (
             set()
         )  # held documents asked for by id that are outside `readable`: counted, never named
+        self.looked: set[str] = set()  # documents whose page picture was handed over: declared with every later request
+        self._round_pictures = 0
         self.result = self.new_result()
         self.sent_chars = 0
         self.messages: list[dict] = []
@@ -232,6 +304,19 @@ class Loop:
     def on_finish(self, inp: dict) -> None:
         self.result.points = points_of(inp, len(self.sources))
 
+    def on_step(self, words: str) -> None:
+        """What the run is doing now, in plain words (`doing`), for the person waiting; nothing by default."""
+
+    def system_prompt(self) -> str:
+        return self.SYSTEM
+
+    def pictures_offered(self) -> bool:
+        """`look_at_page` is offered: this loop says so AND the request goes to the connected Claude app (never the API, never Local)."""
+        return bool(self.PICTURES) and app_lane(self.provider)
+
+    def offered_tools(self) -> tuple[dict, ...]:
+        return tuple(t for t in self.TOOLS if str(t.get("name")) != LOOK_AT_PAGE or self.pictures_offered())
+
     # ------------------------------------------------------------ sources
 
     def add(self, conn, passage: dict, *, limit: int = SOURCE_CHARS) -> str | None:
@@ -250,7 +335,7 @@ class Loop:
             limit = max(limit, picture_sources.READING_PIECE * 2)
         if doc not in self.authority or (reading and not self.readings_citable):
             if reading:  # context (never stored, never cited here), and it says what it is
-                label_words = f"{picture_sources.AI_READING_WORDS}; {CONTEXT}"
+                label_words = f"{self._reading_words(passage)}; {CONTEXT}"
             else:
                 label_words = CONTEXT
             for n, c in enumerate(self.context, 1):
@@ -275,10 +360,16 @@ class Loop:
                 return f"S{n}"
         self.sources.append({"evidence_id": stored["evidence_id"], "document_id": doc, "page_start": passage["page_start"],
                              "page_end": passage["page_end"], "text": cut(stored["quote"], limit),
-                             "label": f"{self.reading_label(conn, doc)} ({picture_sources.AI_READING_WORDS})" if reading else self.label(conn, doc),
+                             "label": f"{self.reading_label(conn, doc)} ({self._reading_words(passage)})" if reading else self.label(conn, doc),
                              "ai_reading": reading,
                              "locator": passage.get("locator"), "seq": self._next()})  # fmt: skip
         return f"S{len(self.sources)}"
+
+    @staticmethod
+    def _reading_words(passage: dict) -> str:
+        """An AI's reading of a picture says so; a picture the app looked at in this run says too that it is not checked on text."""
+        words = picture_sources.AI_READING_WORDS
+        return f"{words}; {page_pictures.VISUAL_WORDS}" if passage.get("picture") else words
 
     def _next(self) -> int:
         self._seq = getattr(self, "_seq", 0) + 1
@@ -571,17 +662,84 @@ class Loop:
         )
         return f"Documents carrying {number}:\n{listed}{more}\n\nTheir best passages for this:\n{self.shown(refs)}{tag_line}{self._unread_line()}"
 
+    def may_hand_picture(self, doc: str) -> bool:
+        """The send gate, asked BEFORE a page is drawn, exactly as the next request will be asked: on the app lane
+        (`claude_host.send_lane`), declaring everything the run carries and this document, with the user's own consent
+        (`declared`). Asking writes nothing. A gate that cannot be asked lets nothing through."""
+        from . import claude_approved, claude_host
+
+        try:
+            with claude_host.send_lane(self.provider), self.declared(frozenset({*self._carried(), doc})):
+                return claude_approved.refusal() is None
+        except Exception as exc:  # noqa: BLE001 - a gate that cannot be asked draws nothing
+            log.info("agentic rag: send gate not asked for a picture (%s)", type(exc).__name__)
+            return False
+
+    def tool_look(self, conn, inp: dict):
+        """The picture of one page (whole, or parts of a 2 x 2 or 3 x 3 grid) of a readable document the send gate lets go to the
+        app: (the tool's words, the pictures as image blocks). Nothing is drawn for any other document."""
+        if not self.pictures_offered():  # a guard: the tool is never offered off the app lane
+            return "page pictures are not available on this lane"
+        doc = str(inp.get("document_id") or "")
+        if doc not in self.readable:
+            return self._outside(conn, doc)
+        page = _page_of(inp)
+        if page is None:
+            return "a page is asked by its number, such as 3"
+        try:
+            grid, parts, later = page_pictures.asked(inp.get("grid"), inp.get("parts"))
+        except page_pictures.NotDrawn as exc:
+            return str(exc)
+        room = min(PICTURES_PER_RUN - self.result.pictures, PICTURES_PER_ROUND - self._round_pictures)
+        if room <= 0:
+            return (f"not drawn: at most {PICTURES_PER_RUN} pictures in one answer"
+                    if self.result.pictures >= PICTURES_PER_RUN else
+                    f"not drawn in this round (at most {PICTURES_PER_ROUND} pictures a round): ask again")  # fmt: skip
+        later = parts[room:] + later
+        parts = parts[:room]
+        if not self.may_hand_picture(doc):
+            self.result.pictures_refused += 1
+            return PICTURE_REFUSED
+        row = conn.execute("SELECT filename, stored_path FROM documents WHERE id = ?", (doc,)).fetchone()
+        if row is None or page_pictures.is_word_file(row["filename"]):
+            return "this document has no page pictures (a Word file): read its pages instead"
+        from . import stored_paths
+
+        try:
+            pictures = page_pictures.draw(stored_paths.local(row["stored_path"]), page, grid=grid, parts=parts)
+        except page_pictures.NotDrawn as exc:
+            return f"not drawn: {exc}"
+        self.looked.add(doc)
+        self.result.pictures += len(pictures)
+        self._round_pictures += len(pictures)
+        what = "; ".join(p.words() for p in pictures)
+        ref = self.add(conn, {"document_id": doc, "page_start": page, "page_end": page, "ai_reading": True, "picture": True,
+                              "read_from_image": True, "has_text_layer": False, "locator": f"picture, {what}",
+                              "text": f"[The picture of {what} of this document, looked at by the Claude app in this answer. What is "
+                                      f"read from it is an {page_pictures.VISUAL_WORDS}: cite it as [Sn] with no quotation marks.]"},
+                       limit=CLAUSE_CHARS)  # fmt: skip
+        lines = [f"Picture {n}: {p.words()}." for n, p in enumerate(pictures, 1)]
+        if later:
+            lines.append(f"Parts {', '.join(str(k) for k in later)} were not drawn now: ask for them in another call.")
+        lines.append(f"Everything you read from these pictures is an {page_pictures.VISUAL_WORDS}. Cite it with the picture's source "
+                     "number alone, never in quotation marks as the document's own words; say plainly what you cannot read.")  # fmt: skip
+        if ref is not None:
+            lines.insert(0, self.shown([ref]))
+        return "\n".join(lines), [p.block() for p in pictures]
+
     def handlers(self) -> dict:
         return {
             SEARCH_LIBRARY: self.tool_search,
             READ_CLAUSE: self.tool_clause,
             OPEN_DOCUMENT: self.tool_open,
             READ_PAGE: self.tool_page,
+            LOOK_AT_PAGE: self.tool_look,
         }
 
-    def run_tool(self, name: str, inp: dict) -> str:
+    def run_tool(self, name: str, inp: dict):
+        """A tool's answer: its words, or (its words, the pictures it hands over as image blocks)."""
         self.result.tools[name] = self.result.tools.get(name, 0) + 1
-        offered = {str(t.get("name")) for t in self.TOOLS}
+        offered = {str(t.get("name")) for t in self.offered_tools()}
         handler = self.handlers().get(name) if name in offered else None
         if handler is None:
             return "unknown tool"
@@ -595,22 +753,25 @@ class Loop:
             frozenset(s["document_id"] for s in self.sources + self.context)
             | self.named
             | self.own
+            | frozenset(self.looked)
         )
 
     def _compact(self, messages: list[dict]) -> list[dict]:
         """The rounds so far, kept short: results name sources by number (their text is in SOURCES); past ROUND_CHARS / 4 the
-        oldest results give way first."""
-        out = [dict(m) for m in messages]
-        size = len(json.dumps(out))
+        oldest results give way first. A picture rides only with the round right after it was asked for (`EARLIER_PICTURE`);
+        the size is the text's, a picture is never counted as characters."""
+        out = [dict(m) for m in messages[:-1]]
+        out = [*(_without_pictures(m, EARLIER_PICTURE) for m in out), *(dict(m) for m in messages[-1:])]
+        size = text_size(out)
         for m in out[:-1]:
             if size <= ROUND_CHARS // 4:
                 break
             if m["role"] == "user" and isinstance(m["content"], list):
-                before = len(json.dumps(m))
+                before = text_size(m)
                 m["content"] = [{**b, "content": [{"type": "text", "text": "(an earlier result, left out to keep this request short; "
                                                                              "its sources keep their numbers)"}]}
                                 for b in m["content"]]  # fmt: skip
-                size -= before - len(json.dumps(m))
+                size -= before - text_size(m)
         return out
 
     def _ask(self, messages: list[dict], cancel, *, final: bool = False) -> Any:
@@ -622,7 +783,7 @@ class Loop:
         self.before_request(carried)
         history = self._compact(messages[1:])
         room = max(
-            20_000, ROUND_CHARS - len(messages[0]["content"]) - len(json.dumps(history))
+            20_000, ROUND_CHARS - len(messages[0]["content"]) - text_size(history)
         )
         first = {
             "role": "user",
@@ -630,10 +791,12 @@ class Loop:
             + "\n\nSOURCES (each once):\n"
             + self.sources_block(room),
         }
-        packet = rp.Packet(prompt="", system=self.SYSTEM, num_ctx=200_000, num_predict=4000, temperature=0.0, step=self.STEP,
-                           prompt_version=self.PROMPT_VERSION, messages=(first, *history), tools=self.TOOLS,
-                           tool_choice={"type": "none"} if final else {"type": "auto"})  # fmt: skip
-        self.sent_chars += len(json.dumps(packet.messages))
+        packet = rp.Packet(prompt="", system=self.system_prompt(), num_ctx=200_000, num_predict=4000, temperature=0.0,
+                           step=self.STEP, prompt_version=self.PROMPT_VERSION, messages=(first, *history),
+                           tools=self.offered_tools(), tool_choice={"type": "none"} if final else {"type": "auto"})  # fmt: skip
+        self.sent_chars += text_size(packet.messages)
+        self.on_step("Asking the Claude app" if not self.result.requests else
+                     f"The Claude app is reading what was found (request {self.result.requests + 1})")  # fmt: skip
         self.result.requests += 1
         self._progress()
         with self.declared(carried):
@@ -731,6 +894,7 @@ class Loop:
                 return
             before = len(self.sources) + len(self.context)
             results, finish_now, ran, late = [], False, 0, None
+            self._round_pictures = 0
             for call in calls:
                 name, inp = str(call.get("name")), call.get("input") or {}
                 if name == FINISH:
@@ -745,12 +909,14 @@ class Loop:
                     text = f"not run in this round (at most {CALLS_PER_ROUND} a round): ask again"
                 else:
                     ran += 1
+                    self.on_step(doing(name, inp))
                     text = self.run_tool(name, inp)
+                text, pictures = text if isinstance(text, tuple) else (text, [])
                 results.append(
                     {
                         "type": "tool_result",
                         "tool_use_id": call.get("id"),
-                        "content": [{"type": "text", "text": text}],
+                        "content": [{"type": "text", "text": text}, *pictures],
                     }
                 )
             self._progress()
@@ -763,7 +929,7 @@ class Loop:
                 return
             idle = (
                 idle + 1
-                if len(self.sources) + len(self.context) == before and not finish_now
+                if len(self.sources) + len(self.context) == before and not finish_now and not self._round_pictures
                 else 0
             )
             if idle >= IDLE_ROUNDS:

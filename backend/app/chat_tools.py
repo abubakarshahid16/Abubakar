@@ -121,13 +121,19 @@ LOOK_AT_PAGE = {
         "See the rendered IMAGE of one page - use this for a drawing, a "
         "stamp, a table whose layout matters, or anything read_document's "
         "text did not capture cleanly. Expensive: use it only when the text "
-        "is not enough, and only for pages you specifically need."
+        "is not enough, and only for pages you specifically need. A dense "
+        "drawing (a P&ID) is not legible whole: give grid 2 or 3 and a part "
+        "(numbered row by row from the top left) to see that part of the "
+        "page larger, one part a call. What you read from a picture is an "
+        "AI visual reading, never the document's own words."
     ),
     "input_schema": {
         "type": "object",
         "properties": {
             "document_id": {"type": "string"},
             "page": {"type": "integer"},
+            "grid": {"type": "integer", "enum": [1, 2, 3]},
+            "part": {"type": "integer"},
         },
         "required": ["document_id", "page"],
     },
@@ -573,6 +579,24 @@ def run_look_at_page(input: dict, *, allowed_document_ids: frozenset[str],
     if len(pages_used) >= most:
         return ToolRun("look_at_page", input, "Looked at a page", False,
                        note=f"page limit reached ({most} per answer)"), None
+    grid, part = input.get("grid"), input.get("part")
+    if grid not in (None, 1):  # one PART of the page, larger (`page_pictures`, shared with the investigation's look)
+        from . import page_pictures
+
+        try:
+            wanted_grid, parts, _later = page_pictures.asked(grid, [part] if part is not None else [1])
+            pictures = page_pictures.draw(stored_paths.local(doc["stored_path"]), page_no, grid=wanted_grid, parts=parts[:1])
+        except page_pictures.NotDrawn as exc:
+            return ToolRun("look_at_page", input, "Looked at a page", False, note=f"not drawn: {exc}"), None
+        pages_used.append((document_id, page_no))
+        drawn = pictures[0]
+        source = {"chunk_id": f"image_{document_id}_{page_no}_{wanted_grid}_{drawn.part}", "document_id": document_id,
+                  "filename": doc["filename"], "page_start": page_no, "page_end": page_no,
+                  "section": f"(image, {drawn.words()})",
+                  "text": f"[{drawn.words()} of {_display_name(doc)}, read from image - {page_pictures.VISUAL_WORDS}]",
+                  "read_from_image": True, "has_text_layer": False, "score": 1.0}  # fmt: skip
+        return ToolRun("look_at_page", input, f"Looked at page {page_no}, part {drawn.part} of {drawn.parts}", True,
+                       [source]), drawn.page_image()
     try:
         with open_pdf(stored_paths.local(doc["stored_path"])) as pdf:
             if not (1 <= page_no <= pdf.page_count):

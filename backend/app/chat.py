@@ -707,13 +707,26 @@ _PAYLOAD_KEYS = (
     "context_document_ids",
     # Chat redesign PR 6: the web lane's consent and what it sent.
     "web_phrase", "web_available", "web_searched",
+    # the papers this turn was asked with ("@ a document"): a reopened chat picks them again, shown, so a follow-up keeps its
+    # scope unless the person removes them (owner's live test, 7 Dec 2026); a revoked grant withholds the turn (its document_id)
+    "picked",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
 #: shape for a fresh answer and a reopened one.
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
-           "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison")
+           "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked")
+
+
+def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
+    """The papers a turn was asked with, as the person picked them ({document_id, name}): only ones they may read (an
+    intersection, never a union), in the order picked."""
+    from . import chat_agentic
+
+    allowed = frozenset(allowed_document_ids)
+    return [{"document_id": d, "name": chat_agentic._shown_name(conn, d) or d}
+            for d in dict.fromkeys(str(x) for x in document_ids or ()) if d in allowed]
 
 
 def _payload(result: dict) -> dict:
@@ -1041,7 +1054,10 @@ def ask(
         agentic = chat_agentic.for_turn(
             original,
             allowed_document_ids=allowed_document_ids,
-            selected=claude_document_selection,
+            # the picked papers; else the one paper this conversation is about (`document_id`: the turn's own, else the
+            # conversation's): a follow-up there stays on that paper (owner's live test, 7 Dec 2026). An intersection with the
+            # caller's grants inside (`chat_agentic.scope`), never a union.
+            selected=claude_document_selection or (frozenset({document_id}) if document_id else frozenset()),
             retrieval_allowed=retrieval_allowed,
             history=lambda: memory(always=True),
             key=user_message["id"],
@@ -1316,6 +1332,8 @@ def ask(
         marks = evidence_authority.check_answer(result["answer"], chat_presentation.used_passages(result), allowed_document_ids)
         if marks:
             result["notices"] = [*(result.get("notices") or []), *marks]
+    if document_ids:
+        result["picked"] = picked_papers(conn, document_ids, allowed_document_ids)
     result.update(chat_presentation.present(result))
     thought_seconds = result.pop("thought_seconds", None)
     if thought_seconds is not None:

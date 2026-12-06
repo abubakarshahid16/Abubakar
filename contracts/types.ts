@@ -1406,6 +1406,8 @@ export interface ChatPresentation {
   paper_coverage?: { selected: number; read: number | null; processing: number | null; not_read: string[]; sentence: string } | null;
   /** "Review these": the real Review offered for each selected paper (never a chat summary in its place). */
   review_offer?: { document_id: string; title: string; status: string }[];
+  /** The papers this turn was asked with ("@ a document"): a reopened chat picks them again, so a follow-up keeps that scope. */
+  picked?: { document_id: string; name: string }[];
   /** Two to twenty picked papers compared (`chat_documents_compare`): what was read of each, values compared by code, revisions. */
   document_comparison?: DocumentComparison | null;
   provider?: string | null;
