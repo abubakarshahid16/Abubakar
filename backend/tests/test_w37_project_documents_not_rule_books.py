@@ -65,8 +65,8 @@ def test_cited_placeholders_stay_counted_and_are_said_apart():
         )
         for ln in lines
     )
-    assert any(l.startswith("Cut-off references") and "99-DAS-E-" in l for ln in lines)
-    assert not any("not held, not checked: 99-AB-4567" in l for ln in lines)
+    assert any(l.startswith("Cut-off references") and "99-DAS-E-" in ln for ln in lines)
+    assert not any("not held, not checked: 99-AB-4567" in ln for ln in lines)
 
 
 def test_sheet_statement_does_not_claim_anything_was_sent():
