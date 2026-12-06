@@ -490,14 +490,39 @@ def _ask_of(m: dict) -> str:
     return (m.get("comment") or "").replace(_steps.PAIRED_NOTE, "")
 
 
-def joined_ask(lead: dict, members: list[dict]) -> str:
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def _folded(sentence: str) -> str:
+    return " ".join(sentence.split()).casefold()
+
+
+def _new_sentences(own: str, said: set[str]) -> str:
+    """`own` without the sentences already in `said` (exact, case- and space-folded equality of a whole sentence, never containment of
+    a longer sentence: REVIEW.md); "" when none is new. A line break between sentences is kept."""
+    kept = []
+    for line in own.splitlines():
+        keep = [x for x in _SENTENCE_END.split(line.strip()) if x and _folded(x) not in said]
+        if keep:
+            kept.append(" ".join(keep))
+    return "\n".join(kept)
+
+
+def joined_ask(lead: dict, members: list[dict], once: bool = False) -> str:
     """The "We ask" of one issue raised as a Question and an AI opinion: the lead finding's words, then each other line's own ask that
-    says something else (line order), so the contractor copy loses neither."""
+    says something else (line order), so the contractor copy loses neither. A sentence an earlier part already holds is not said
+    again after "Also:" under the one count (`once`; a review signed before it keeps its bytes): the part keeps its other sentences, a
+    part with none new is dropped."""
     asks = [_ask_of(lead)]
+    said = {_folded(x) for x in _SENTENCE_END.split(asks[0].strip()) if x}
     for m in members:
         own = _ask_of(m).strip()
         if m is not lead and own and all(own != a.strip() for a in asks):
-            asks.append(own)
+            fresh = _new_sentences(own, said) if once else own
+            if not fresh:
+                continue
+            asks.append(fresh)
+            said.update(_folded(x) for x in _SENTENCE_END.split(own) if x)
     return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
 
 
@@ -621,7 +646,7 @@ def card(
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     own = comment.get(OWN_WORDS) or {}
     ask = own.get("we_ask") or (
-        _ask_of(first) if lead is None else joined_ask(first, members)
+        _ask_of(first) if lead is None else joined_ask(first, members, RULE_ISSUED_ONE_COUNT in rules)
     )
     if severity == RECOMMEND:
         ask = as_advice(ask)

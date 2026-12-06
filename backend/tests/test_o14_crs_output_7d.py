@@ -319,6 +319,40 @@ def test_a_blank_row_and_a_request_for_the_same_missing_value_are_one_row_with_b
     assert [1, 2] not in [c["lines"] for c in old]
 
 
+def _missing_pair() -> tuple[list[dict], dict]:
+    """Two plain lines of one missing value (one field, one page): joined into ONE missing-value row unless an engineer decided them."""
+    pts = [
+        _bl(1, "Invented min flow"),
+        _bl(2, "invented MIN flow", deferred=False, quote="", comment="The invented flows are not given; provide them."),
+    ]  # fmt: skip
+    return pts, {p["n"]: p for p in pts}
+
+
+_RULES = (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD, K.RULE_ONE_FIELD_PER_ROW)
+
+
+def test_a_decided_pair_cut_in_two_is_never_made_into_one_missing_value_unless_it_was_shown_so():
+    """`_decided` path: the decided group's two comments stay two when it was not decided as one missing value; they are made one row
+    only when it was SHOWN so (`shown`). Fails alone when `_decided` passes `decided=False` to `recompose`."""
+    pts, by_n = _missing_pair()
+    cut = [{**p, "lines": [p["n"]], "pages": [p["page"]]} for p in pts]
+    out = OF.apply(cut, by_n, _RULES, decided=[[1, 2]])
+    assert sorted(c["lines"] for c in out) == [[1], [2]]
+    shown = OF.apply(cut, by_n, _RULES, decided=[[1, 2]], shown=frozenset({frozenset({1, 2})}))
+    assert [c["lines"] for c in shown] == [[1, 2]] and shown[0][OF.MARK] == OF.MISSING_MARK
+
+
+def test_a_decided_row_of_two_lines_keeps_its_words_unless_it_was_shown_as_one_missing_value():
+    """Fixed-group `_composed` path: a decided comment that already holds both lines keeps its own words when it was not decided as one
+    missing value. Fails alone when `apply` passes `decided=False` for a fixed comment."""
+    pts, by_n = _missing_pair()
+    row = {**pts[1], "lines": [1, 2], "pages": [2], "comment": "Words it was decided with."}
+    out = OF.apply([row], by_n, _RULES, decided=[[1, 2]])
+    assert out == [row] and OF.MARK not in out[0]
+    shown = OF.apply([row], by_n, _RULES, decided=[[1, 2]], shown=frozenset({frozenset({1, 2})}))
+    assert shown[0][OF.MARK] == OF.MISSING_MARK
+
+
 # ------------------------------------------------------------------------------------------------ A6: the professional layout
 
 
@@ -620,6 +654,50 @@ def test_the_review_s_own_process_words_are_caught_before_issue_and_our_own_temp
     edited = {**lib, "decision": {"state": "edit", "text": "STD-Q is not in the review library."}}
     assert C._row(edited, 1, True)["We ask"] == "STD-Q is not in the review library."
     assert C._problems("comment", edited, C._row(edited, 1, True), patterns)  # stopped at issue
+
+
+LIBRARY_ASKS = (
+    "STD-Q, the governing invented standard, is cited and is not held in this review's library. State the applicable edition.",
+    "The review's library does not hold STD-Q. State the applicable edition.",
+    "The library does not contain STD-Q; state the edition.",
+    "STD-Q is not in the library: state the edition.",
+    "STD-Q is held in the library, but its edition is not stated.",
+    "Check STD-Q in the libraries and state the edition.",
+)
+
+
+def test_every_phrasing_with_the_word_library_is_reworded_for_the_client_and_the_contractor_and_the_guard_stops_an_edit():
+    view = {"card_rules": [K.RULE_ISSUED_ONE_COUNT]}
+    patterns = C.internal(view)
+    for ask in LIBRARY_ASKS:
+        c = {"n": 3, "we_ask": ask}
+        for text in (X.company_cell(c, K.CLARIFY, [_pt()]), C._row(c, 1, True)["We ask"], C.contractor_ask(c)):
+            assert not re.search(r"(?i)librar", text), (ask, text)
+            assert "STD-Q" in text and not C._problems("comment", c, {"We ask": text}, patterns)
+        edited = {**c, "decision": {"state": "edit", "text": ask}}
+        assert C.contractor_ask(edited) == ask  # an engineer's own edit is never rewritten ...
+        assert C._problems("comment", edited, C._row(edited, 1, True), patterns), ask  # ... the guard stops it at issue
+        assert not C._problems("comment", edited, {"We ask": ask}, C.internal({"card_rules": []}))  # a review signed before: as it was
+    assert C.for_contractor(LIBRARY_ASKS[0]).startswith("STD-Q, the governing invented standard, is cited and is not available to the reviewer.")
+    assert C.for_contractor(LIBRARY_ASKS[1]).startswith("The reviewer does not have STD-Q.")
+
+
+def test_a_part_of_a_joined_ask_that_repeats_a_sentence_says_only_what_is_new():
+    """"X is left to the vendor. State it. Also: X is left to the vendor. State it, and Y." -> the repeated sentence is not said again; a
+    distinct ask stays; a longer sentence that merely contains an earlier one is not a repeat (REVIEW.md). Only under the one count."""
+    lead = {"n": 1, "comment": "Invented rating is left to the vendor. State it."}
+    other = {"n": 2, "comment": "Invented rating is  left to the VENDOR.   State it, and its unit."}
+    got = K.joined_ask(lead, [lead, other], True)
+    assert got == "Invented rating is left to the vendor. State it.\nAlso: State it, and its unit."
+    assert K.joined_ask(lead, [lead, other]) == (  # a review signed before: the words it was signed with
+        "Invented rating is left to the vendor. State it.\nAlso: Invented rating is  left to the VENDOR.   State it, and its unit."
+    )
+    same = {"n": 3, "comment": "State it.  Invented rating is left to the vendor."}
+    assert K.joined_ask(lead, [lead, same], True) == lead["comment"]  # nothing new: the part is dropped
+    longer = {"n": 4, "comment": "Invented rating is left to the vendor. State it. Say why."}
+    assert K.joined_ask(lead, [lead, longer], True).endswith("Also: Say why.")
+    contains = {"n": 5, "comment": "Please note that invented rating is left to the vendor. State it."}
+    assert K.joined_ask(lead, [lead, contains], True).endswith("Also: Please note that invented rating is left to the vendor.")  # only "State it." repeats
 
 
 def test_a_company_issued_paper_s_team_file_and_page_never_say_rows_for_the_contractor(temp_db):

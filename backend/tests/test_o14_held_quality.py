@@ -447,6 +447,24 @@ def test_a_standard_name_is_unreadable_only_on_a_damage_sign():
     )
 
 
+def test_a_body_run_into_its_series_letter_counts_only_where_the_reading_is_in_doubt():
+    """#2175 follow-up: "ASMEB16.5" on the paper's own text layer is the paper's words (quote and name); on a page of the recognition it
+    is a damage sign. A letter read between two digits shows a slip on any page."""
+    quote = "pipe flanges to ASMEB16.5 class 150"
+    assert not HQ.garbled(quote)  # text layer
+    assert HQ.garbled(quote, recognised=True)  # recognition
+    assert HQ.garbled("as per XYZ 1O2")  # a slip on a text layer too
+    assert not HQ.unreadable_name("ASMEB16.5", quote, page_low=False, recognised=False)
+    assert HQ.unreadable_name("ASMEB16.5", quote, page_low=False, recognised=True)
+    row = {"label": "Not met", "quote": quote, "comment": "Correct the citation ASMEB16.5 to the right number."}
+    assert HQ.about_words(row)
+    assert not HQ._in_doubt(row, set(), set())
+    assert HQ._in_doubt({**row, "page": 3}, {3}, set())
+    # a spelling finding on a plain word (no number or code of its quote repeated) is never held
+    plain = {"quote": "the vessle is painted", "comment": "Correct the spelling of vessle."}
+    assert not HQ.about_words(plain)
+
+
 def _recognised(page: int, mean: float) -> None:
     with db.connect() as conn:
         conn.execute("INSERT INTO pages (document_id, page_no, text, char_count, needs_ocr, batch_no) VALUES (?, ?, '', 0, 1, 1)", (PAPER, page))  # fmt: skip

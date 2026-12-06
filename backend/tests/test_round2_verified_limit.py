@@ -250,3 +250,53 @@ def test_an_older_round2_table_gets_the_code_limit_field_empty():
     S.ensure(conn)  # twice: no error
     (row,) = S.rows(conn, "run_inv_old")
     assert row["code_limit"] is None and row["numbers"]["rule_value"] == "15"
+
+
+def test_starting_round_2_on_an_older_rows_table_adds_the_column_and_older_rows_get_the_ai_status(on):
+    """`record` (the start's write) on a rows table made before the code-read limit had its column: the column is added, the older row
+    reads no limit, and the status Round 2 gives that row is the AI's (never "by code"); the new run's row stores its limit."""
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute(S._SCHEMA[0])
+    conn.execute(S._SCHEMA[1].replace("        code_limit_json TEXT,\n", ""))
+    conn.execute(
+        f"INSERT INTO {S.ROWS} (run_id, n, field, status, numbers_json) VALUES ('run_inv_old', 1, 'Design pressure', 'closed', ?)",
+        (__import__("json").dumps(JUDGE),),
+    )
+    block = {"earlier_document_id": "doc_inv_1", "earlier_run_id": "run_inv_old", "how": "invented"}
+    S.record(conn, "run_inv_new", block, [{"earlier_n": 1, "field": "Design pressure", "numbers": JUDGE, "code_limit": CODE_15}], 0)
+    assert "code_limit_json" in {r[1] for r in conn.execute(f"PRAGMA table_info({S.ROWS})")}
+    (old,) = S.rows(conn, "run_inv_old")
+    (new,) = S.rows(conn, "run_inv_new")
+    assert old["code_limit"] is None and new["code_limit"] == CODE_15
+    text = "Design pressure: 16 bar"
+    got = step.decide(old, _closed("16", "bar", text), _paper(text))
+    assert got["status"] == S.CLOSED_AI and got["compared"] == ""
+    assert step.decide(new, _closed("16", "bar", text), _paper(text))["status"] == S.CLOSED_CODE
+
+
+def test_with_numeric_checks_off_no_comment_carries_a_code_limit_and_the_stored_column_stays_null(monkeypatch):
+    import sqlite3
+
+    from app import aim_review_store, aim_review_view, aim_round2
+
+    view = {"points": [{"n": 1, "compared": "16 bar >= 15 bar: true", "book_document_id": None}],
+            "comments": [{"n": 1, "lines": [1], "field": "Design pressure", "title": "t", "comment": "c", "we_ask": "a",
+                          "page": 1, "standard": "STD-X", "clause": "1", "severity": "x"}]}  # fmt: skip
+    monkeypatch.setattr(aim_review_view, "build", lambda *_a, **_k: view)
+    monkeypatch.setattr(aim_review_store, "lines", lambda *_a, **_k: [_line(_cmp())])
+    run = {"run_id": "run_inv_old"}
+    monkeypatch.setattr(settings, "aim_numeric_checks_enabled", True)
+    (on_c,), _ = aim_round2.earlier_comments(None, run, None)
+    assert on_c["code_limit"] == CODE_15  # the control: the same comment with the switch on
+    monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False)
+    called = []
+    monkeypatch.setattr(aim_review_store, "lines", lambda *_a, **_k: called.append(1) or [_line(_cmp())])
+    comments, _removed = aim_round2.earlier_comments(None, run, None)
+    assert [c["code_limit"] for c in comments] == [None] and not called
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    S.record(conn, "run_inv_new", {"earlier_document_id": "d", "earlier_run_id": "r"}, comments, 0)
+    assert conn.execute(f"SELECT code_limit_json FROM {S.ROWS}").fetchone()[0] is None

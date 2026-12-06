@@ -12,7 +12,9 @@ files byte for byte). Goals first: nothing is hidden or dropped, a result is LAB
       for the contractor or the client until an engineer decides it (`aim_review_contractor._issued`), and it is counted with the
       points waiting (M + K = N stays true). A finding about what the paper STATES whose reading is in doubt gets the team note only,
       never held; another quote on the same page never puts a line in doubt; on the paper's own text layer a word the app does not
-      know (`known`: its English and engineering vocabularies) never does. A cited standard's name that carries a damage sign, read
+      know (`known`: its English and engineering vocabularies) never does, and neither does a known body run into its series letter
+      ("ASMEB16.5"): that sign counts only when the reading is in doubt (a page of the recognition), never on the paper's own text
+      layer. A spelling finding on a plain word (no number or code of its quote repeated) is never held (`about_words`). A cited standard's name that carries a damage sign, read
       off a page of the local recognition or a garbled quote, is said as "a standard name on page N is not readable (read as ...)"
       (`unreadable_name`; the name as read is kept beside), and its line is held.
   U8  A HELD CLAUSE IS NEVER THE BASIS OF A FINDING THAT IS NOT ABOUT IT. A finding (Not met, Question, AI opinion; nothing code
@@ -211,9 +213,11 @@ def garbled(quote: str, recognised: bool = False) -> bool:
     quote = str(quote or "")
     if not quote.strip():
         return False
-    if damaged_tokens(quote):
-        return True
-    return recognised and bool(damaged_words(quote))
+    if recognised:
+        return bool(damaged_tokens(quote)) or bool(damaged_words(quote))
+    # the paper's own text layer: a body run into its series letter ("ASMEB16.5") is the paper's words there, never damage; only a
+    # letter read between two digits shows a reading slip
+    return any(damage_sign(t) != SIGN_RUN for t in damaged_tokens(quote))
 
 
 #: The words of a finding that questions the paper's WORDS rather than what they state: a citation, a spelling, a designation, a
@@ -348,6 +352,10 @@ _BROKEN_B = re.compile(r"B\d{1,2}[A-Z]")
 _RUN_INTO_NUMBER = re.compile(r"([A-Z]{4,})(?=\d)")
 
 
+#: The damage sign of a known body run into its series letter: it counts only when the reading is in doubt (`garbled`).
+SIGN_RUN = "body run into its series"
+
+
 def damage_sign(token: str, name: bool = False) -> str | None:
     """The damage sign a token carries, or None: a letter read between two digits ("4O0"), a known body run into its series letter
     with no separator ("SAESH4002"), and, in a standard's NAME only (in running text such a token may be a room or a tag), an ASME
@@ -362,7 +370,7 @@ def damage_sign(token: str, name: bool = False) -> str | None:
     if (
         m and m.group(1) not in _bodies() and m.group(1)[:-1] in _bodies()
     ):  # the run is four letters or more
-        return "body run into its series"
+        return SIGN_RUN
     return None
 
 

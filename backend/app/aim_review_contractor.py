@@ -81,7 +81,7 @@ INTERNAL = (
 INTERNAL_V2 = (
     *INTERNAL,
     (
-        r"(?i)\breview library\b|\bnot held in the library\b",
+        r"(?i)\blibrar(?:y|ies)\b",
         "the review's library words",
     ),
     (r"(?i)could not find this value on the page", "the review's own search words"),
@@ -97,18 +97,31 @@ def internal(view: dict) -> tuple:
     return INTERNAL_V2 if issued_on(view) else INTERNAL
 
 
-#: The review's own library words inside an AI ask, as a contractor reads them ("... is not held in the review library" -> "... is not
-#: available to the reviewer"); only these words change.
-_LIBRARY = re.compile(r"(?i)\bnot (?:held )?in the (?:review )?library\b")
+#: The review's own library words inside an AI ask, as a contractor reads them. Every phrasing with the word library/libraries is
+#: reworded, never one wording only ("is not held in the review library", "the library does not hold it", "the review's library does not
+#: contain ...", "... in the library"); only these words change. Longest phrase first, so a later rule never sees a half-changed one.
+_LIB = r"(?:(?:the|this|our|its) )?(?:review(?:'s|\u2019s)? )?librar(?:y|ies)"
+_LIBRARY_RULES = (
+    (re.compile(rf"(?i)\bnot (?:held )?in {_LIB}\b"), "not available to the reviewer"),
+    (re.compile(rf"(?i)\b(?:held|found|present|available|listed|stored) in {_LIB}\b"), "available to the reviewer"),
+    (re.compile(rf"(?i)\b{_LIB} (?:does|do) not (?:hold|contain|have|include)\b"), "the reviewer does not have"),
+    (re.compile(rf"(?i)\b{_LIB}\b"), "the reviewer's documents"),
+)
 AVAILABLE = "not available to the reviewer"
 
 
+def _library_words(text: str) -> str:
+    for pattern, theirs in _LIBRARY_RULES:
+        text = pattern.sub(lambda m, t=theirs: t[:1].upper() + t[1:] if m.group(0)[:1].isupper() else t, text)
+    return text
+
+
 def for_contractor(text: str) -> str:
-    """`text` with the app's own template sentences (`FOR_CONTRACTOR`) and the review's library words (`_LIBRARY`) in the words a
-    contractor reads; nothing else changed."""
+    """`text` with the app's own template sentences (`FOR_CONTRACTOR`) and every phrasing of the review's library words
+    (`_library_words`) in the words a contractor reads; nothing else changed."""
     for ours, theirs in FOR_CONTRACTOR.items():
         text = text.replace(ours, theirs)
-    return _LIBRARY.sub(AVAILABLE, text)
+    return _library_words(text)
 
 
 def contractor_ask(c: dict) -> str:
