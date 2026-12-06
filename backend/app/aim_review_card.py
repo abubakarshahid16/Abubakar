@@ -490,45 +490,27 @@ def _ask_of(m: dict) -> str:
     return (m.get("comment") or "").replace(_steps.PAIRED_NOTE, "")
 
 
-#: A word that ends in a full stop without ending a sentence (the lower-case form, its stop kept): a sentence is never cut after it.
-_ABBREVIATIONS = frozenset(
-    ["cl.", "no.", "nos.", "min.", "max.", "approx.", "e.g.", "i.e.", "fig.", "sec.", "rev.", "ref.", "para.", "dwg.", "vs.", "etc.", "ca.", "std.", "spec.", "vol."]
-)  # fmt: skip
-_STOP = re.compile(r"(?<=[.!?])\s+")
-
-
-def _sentences(text: str) -> list[str]:
-    """The sentences of a text (every line apart): cut at a full stop, "!" or "?" followed by a space, never after an abbreviation
-    (`_ABBREVIATIONS`: cl. No. min. max. e.g. ...). Spacing made single; the case and every other character kept."""
-    out: list[str] = []
-    for line in text.splitlines():
-        start = 0
-        for m in _STOP.finditer(line):
-            last = line[start : m.start()].split()[-1:] or [""]
-            if last[0].lower() in _ABBREVIATIONS:
-                continue
-            out.append(" ".join(line[start : m.start()].split()))
-            start = m.end()
-        if line[start:].strip():
-            out.append(" ".join(line[start:].split()))
-    return [x for x in out if x]
+def _whole(text: str) -> str:
+    """A part's whole text for the comparison: spacing made single, one trailing full stop ignored, the case kept ("10 MW" is not
+    "10 mW"). Never cut into sentences: a short form's stop ("dia.", "thk.", "U.S.") is not a sentence end (REVIEW.md)."""
+    t = " ".join(text.split())
+    return t[:-1] if t.endswith(".") else t
 
 
 def joined_ask(lead: dict, members: list[dict], once: bool = False) -> str:
     """The "We ask" of one issue raised as a Question and an AI opinion: the lead finding's words, then each other line's own ask that
     says something else (line order), so the contractor copy loses neither. Under the one count (`once`; a review signed before it
-    keeps its bytes) a part is not said again after "Also:" only when EVERY sentence of it is already said (sentences compared whole,
-    spacing folded, case kept: "10 MW" is not "10 mW"; REVIEW.md); a part with any other sentence is kept whole."""
+    keeps its bytes) a part is not said again after "Also:" only when its WHOLE text equals an earlier part's (or the lead's) exactly
+    (`_whole`); a missed repeat is weak, a dropped distinct ask is wrong."""
     asks = [_ask_of(lead)]
-    said = set(_sentences(asks[0]))
+    said = {_whole(asks[0])}
     for m in members:
         own = _ask_of(m).strip()
         if m is not lead and own and all(own != a.strip() for a in asks):
-            mine = _sentences(own)
-            if once and mine and all(x in said for x in mine):
+            if once and _whole(own) in said:
                 continue
             asks.append(own)
-            said.update(mine)
+            said.add(_whole(own))
     return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
 
 

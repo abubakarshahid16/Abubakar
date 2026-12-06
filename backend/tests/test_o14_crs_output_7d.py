@@ -714,51 +714,45 @@ def _join(lead: str, *others: str, once: bool = True) -> str:
     return K.joined_ask(ms[0], ms, once)
 
 
-def test_a_joined_part_is_dropped_only_when_every_sentence_of_it_is_already_said():
-    """Under the one count a part is not said again after "Also:" only when ALL its sentences are already said (whole sentences, spacing
-    folded, case kept); otherwise it stays whole, so no distinct ask is lost and no fragment is left."""
+def test_a_joined_part_is_dropped_only_when_its_whole_text_equals_an_earlier_part():
+    """Under the one count a part is not said again after "Also:" only when its WHOLE text (spacing folded, case kept, one trailing full
+    stop ignored) equals the lead's or an earlier part's; nothing is cut into sentences, so no short form can lose a distinct ask."""
     one = "Invented rating is left to the vendor. State it."
     assert (
         _join(one, "Invented rating is  left to the vendor.   State it.") == one
-    )  # all said: dropped
-    assert _join(one, "State it.") == one
-    # a part with one new sentence stays whole (no fragment, nothing lost)
+    )  # an exact repeat: dropped
+    assert (
+        _join(one, "Invented rating is left to the vendor. State it") == one
+    )  # one trailing stop ignored
+    assert (
+        _join(one, "Say why.", "Say why.") == one + "\nAlso: Say why."
+    )  # a repeat of an earlier part
+    # a part that holds an earlier one (containment), or is part of it, is another ask: kept
+    assert _join(one, "State it.") == one + "\nAlso: State it."
     assert (
         _join(one, "State it, and its unit.") == one + "\nAlso: State it, and its unit."
     )
-    assert (
-        _join(one, "Invented rating is left to the vendor. Say why.")
-        == one + "\nAlso: Invented rating is left to the vendor. Say why."
-    )
+    assert _join(one, one + " Say why.") == one + "\nAlso: " + one + " Say why."
     # a review signed before keeps the words it was signed with
     assert _join(one, "State it.", once=False) == one + "\nAlso: State it."
-    # an abbreviation never ends a sentence: the second ask is not lost
-    assert _join("Thickness min. 10 mm. Gasket min. 3 mm.", "Thickness min. 3 mm.") == (
-        "Thickness min. 10 mm. Gasket min. 3 mm.\nAlso: Thickness min. 3 mm."
-    )
-    assert _join(
-        "Confirm the item per cl. 4. Confirm the size per cl. 5.",
-        "Confirm the item per cl. 5.",
-    ) == (
-        "Confirm the item per cl. 4. Confirm the size per cl. 5.\nAlso: Confirm the item per cl. 5."
-    )
-    assert _join(
-        "Use flange No. 2. State the bolt No. 4.", "Use flange No. 4."
-    ).endswith("Also: Use flange No. 4.")
-    assert _join("Confirm the item, e.g. the valve.", "e.g. the valve.").endswith(
-        "Also: e.g. the valve."
-    )
-    assert _join(
-        "See cl. 4.2. Confirm the class.", "See cl. 4.3. Confirm the class."
-    ).endswith("Also: See cl. 4.3. Confirm the class.")
-    # case is kept: a unit's case is its meaning
-    assert _join("Confirm 10 MW.", "Confirm 10 mW.").endswith("Also: Confirm 10 mW.")
-    assert _join("State 5 MPa.", "State 5 mPa.").endswith("Also: State 5 mPa.")
-    # the same sentence, another way of writing the number: a different ask
-    assert _join(
-        "Confirm the design pressure is 10 barg.",
-        "Confirm the design pressure is 12 barg.",
-    ).endswith("12 barg.")
+    # a short form's stop never ends a sentence: the second ask is never lost
+    for lead, other in (
+        ("Bolt dia. 20 mm. Nut dia. 30 mm.", "Bolt dia. 30 mm."),
+        ("Plate thk. 10 mm. Gasket thk. 3 mm.", "Plate thk. 3 mm."),
+        ("Design temp. 40 C. Test temp. 20 C.", "Design temp. 20 C."),
+        ("Made in the U.S. Confirm the origin.", "Confirm the origin."),
+        ("Thickness min. 10 mm. Gasket min. 3 mm.", "Thickness min. 3 mm."),
+        ("Confirm the item per cl. 4. Confirm the size per cl. 5.", "Confirm the item per cl. 5."),
+        ("Use flange No. 2. State the bolt No. 4.", "Use flange No. 4."),
+        ("Confirm the item, e.g. the valve.", "e.g. the valve."),
+        ("See cl. 4.2. Confirm the class.", "See cl. 4.3. Confirm the class."),
+    ):  # fmt: skip
+        assert _join(lead, other) == f"{lead}\nAlso: {other}", (lead, other)
+    # case and a number are meanings: a repeat that differs in either is kept
+    for lead, other in (("Confirm 10 MW.", "Confirm 10 mW."), ("State 5 MPa.", "State 5 mPa."),
+                        ("Confirm the design pressure is 10 barg.", "Confirm the design pressure is 12 barg."),
+                        ("State the edition.", "state the edition.")):  # fmt: skip
+        assert _join(lead, other) == f"{lead}\nAlso: {other}", (lead, other)
 
 
 def test_the_review_s_library_words_are_reworded_and_the_papers_own_library_is_left_alone():
@@ -773,6 +767,19 @@ def test_the_review_s_library_words_are_reworded_and_the_papers_own_library_is_l
             C.internal({"card_rules": [K.RULE_ISSUED_ONE_COUNT]}),
         ), kept
     assert C.for_contractor("Check the library.") == "Check the reviewer's documents."
+    assert (
+        C.for_contractor("The library's edition is not stated.")
+        == "The reviewer's edition is not stated."
+    )
+    # a possessive "Its library" is the paper's own subject (a product's), never the review's
+    assert (
+        C.for_contractor("Its library holds 3 types.") == "Its library holds 3 types."
+    )
+    assert not C._problems(
+        "comment", {"n": 1}, {"We ask": "Its library holds 3 types."}, C.INTERNAL_V2
+    )
+    # no determiner at the start of a sentence is neither reworded nor guarded (the trade-off for leaving the paper's words alone)
+    assert C.for_contractor("Library does not hold X.") == "Library does not hold X."
     # the guard reads the We ask cell only: a paper's quote or a rule's words never block the issue
     c = {"n": 1, "title": "Cable schedule", "paper_says": "Cable library rev 2 lists 12 cables", "rule_says": "The library does not hold it",
          "we_ask": "State the rating."}  # fmt: skip

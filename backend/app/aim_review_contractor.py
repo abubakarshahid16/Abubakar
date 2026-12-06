@@ -76,10 +76,10 @@ INTERNAL = (
         "the AI's own process words",
     ),
 )
-#: The review's OWN words about its library inside an AI ask, as a contractor reads them: "the/this/our/its (review's) library" or
+#: The review's OWN words about its library inside an AI ask, as a contractor reads them: "the/this/our (review's) library" or
 #: "review's library" with nothing between the two words and not followed by "of" ("the library of the vendor" and "software library
 #: version 3.2" are the paper's own subject and stay as written; owner order of 6 Dec 2026: label, never block).
-_LIB = r"(?:(?:the|this|our|its) (?:review(?:'s|\u2019s)? )?|review(?:'s|\u2019s)? )librar(?:y|ies)\b(?! of\b)"
+_LIB = r"(?:(?:the|this|our) (?:review(?:'s|\u2019s)? )?|review(?:'s|\u2019s)? )librar(?:y|ies)\b(?! of\b)"
 #: Longest phrase first, so a later rule never sees a half-changed one.
 _LIBRARY_RULES = (
     (
@@ -94,6 +94,7 @@ _LIBRARY_RULES = (
         re.compile(rf"(?i)\b{_LIB} (?:does|do) not (?:hold|contain|have|include)\b"),
         "the reviewer does not have",
     ),
+    (re.compile(rf"(?i)\b{_LIB}(?:'s|\u2019s)"), "the reviewer's"),
     (re.compile(rf"(?i)\b{_LIB}"), "the reviewer's documents"),
 )
 #: The same phrasings, as the guard of the "We ask" cell reads them (never another cell: the paper's own words sit there).
