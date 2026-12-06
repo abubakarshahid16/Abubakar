@@ -648,7 +648,9 @@ def card(
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     own = comment.get(OWN_WORDS) or {}
     ask = own.get("we_ask") or (
-        _ask_of(first) if lead is None else joined_ask(first, members, RULE_ISSUED_ONE_COUNT in rules)
+        _ask_of(first)
+        if lead is None
+        else joined_ask(first, members, RULE_ISSUED_ONE_COUNT in rules)
     )
     if severity == RECOMMEND:
         ask = as_advice(ask)
