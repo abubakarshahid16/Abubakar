@@ -243,7 +243,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     database = database_scope is not None and chat_db_tools.enabled()
     tools = _available_tools(web_enabled=web_enabled, database=database)
     # several selected papers: the first message names each, the tool budget covers one read each (`chat_coverage`)
-    block = chat_coverage.selected_block(allowed_document_ids)
+    block = chat_coverage.selected_block(allowed_document_ids) or chat_coverage.one_paper_block(allowed_document_ids)
     first = _first_message(question, history)
     messages: list[dict] = [{"role": "user", "content": f"{block}\n\n{first}" if block else first}]
     tool_cap = chat_coverage.lane_tool_cap(engine, allowed_document_ids)
@@ -258,6 +258,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     #: the document it was given). The conversation's own documents are
     #: declared by `chat.ask`.
     carried_ids: set[str] = set()
+    if block:  # the first message names these papers (id and file name): declared before the first request (review of #2161)
+        carried_ids.update(str(d) for d in allowed_document_ids)
     #: the documents whose readings were handed over as context: kept with the answer, so a revoked grant withholds it (chat)
     context_ids: set[str] = set()
     tool_calls_made = 0
@@ -362,9 +364,13 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 tool_calls_made += 1
                 tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
                 if block.get("name") not in chat_db_tools.NAMES:  # a database answer carries no document text
-                    carried_ids.update(str(d) for d in [tool_input.get("document_id"),
-                                                        *(tool_input.get("document_ids") or [])]
-                                       if isinstance(d, str) and d)
+                    # only a document the person may read in this turn: any other name (a file name the model guessed, an id
+                    # outside the grants) gets the tools' "not found" and carries nothing; declaring it made the send gate
+                    # refuse the whole turn as an unknown document (live walk of 6 Dec 2026)
+                    listed = tool_input.get("document_ids")
+                    listed = listed if isinstance(listed, list) else []  # a malformed input is the tool's "invalid input", never a crash
+                    carried_ids.update(str(d) for d in [tool_input.get("document_id"), *listed]
+                                       if isinstance(d, str) and d and d in allowed_document_ids)
                 try:
                     if database and block.get("name") in chat_db_tools.NAMES:
                         # titles, ids, counts and review comments of the caller's own documents: the owner's database lane,

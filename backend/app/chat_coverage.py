@@ -126,6 +126,17 @@ def selected_block(selected) -> str:
     )
 
 
+def one_paper_block(selected) -> str:
+    """The first message's line naming the ONE paper in scope by its id (live walk of 6 Dec 2026: with one paper picked the model was
+    never told its id, asked the tools for it by its file name, and the turn failed). Empty unless exactly one paper is in scope."""
+    rows = _rows(selected) if len(selected or ()) == 1 else []
+    if not rows:
+        return ""
+    r = rows[0]
+    pages = f"{r['page_count']} pages" if r.get("page_count") else "pages not known"
+    return f"THE PAPER IN SCOPE (give the tools its id, never its file name):\n- {r['id']}: {r['filename']} ({pages})"
+
+
 #: Above `MAX_PAPERS` the per-paper pass does not apply; the answer says so instead of counting (review of update 12, N8).
 OVER_LIMIT = (
     "You selected {n} papers. Up to {most} are each searched on their own; with more, this answer is one search over all of them, "
