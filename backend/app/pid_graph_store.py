@@ -108,9 +108,10 @@ def read_file(
     max_pages=None,
     max_seconds=None,
     relaxed: bool = False,
+    only=None,
 ) -> tuple[str, dict, int, int]:
     """(state, {page: its graph}, next page, page count) of a PDF file from page `start`, one page under the PDF lock at a time;
-    nothing is stored. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
+    nothing is stored. `only`: read just these pages (`drawing_tags.pages_to_read`), the others are passed over unread. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
     INTERRUPTED with the pages read so far and the next page. A file that cannot be opened or breaks part-way: ("failed: <class>",
     {}, start, 0), never "no connection"."""
     from . import pdf_guard
@@ -122,6 +123,8 @@ def read_file(
             with pdf_guard.held():
                 total = pdf.page_count
             for n in range(start, total + 1):
+                if only is not None and n not in only:
+                    continue
                 if pages and (
                     (should_stop is not None and should_stop())
                     or (max_pages is not None and len(pages) >= max_pages)
@@ -195,12 +198,13 @@ def _state(conn, document_id: str):
 
 
 def read_document(
-    conn, document_id: str, *, should_stop=None, max_seconds=None
+    conn, document_id: str, *, should_stop=None, max_seconds=None, drawing: bool | None = None
 ) -> dict:
     """Read one document's lines and keep them, going on from where an unfinished reading of the SAME file stopped. Stopped by
     `should_stop()` or `max_seconds`: what was read is kept and the record says "reading" with its next page. A file that cannot be
     read is recorded as failed (no page kept); a record that cannot be written is tried as a failed record, else set aside for an
-    hour."""
+    hour. `drawing`: an engineer confirmed the document as a drawing (or its class is P&ID): it is read on ALL its pages, never only
+    the pages that pass the tag test (None: looked up here, as the review's own step does)."""
     from . import stored_paths
 
     ensure(conn)
@@ -225,8 +229,15 @@ def read_document(
         str(doc["filename"] or "").lower().endswith(".pdf")
         and dict(doc).get("pagination") != "flow"
     ):
+        from . import drawing_tags
+
+        if drawing is None:
+            from .aim_review.pid_pages import _drawing_paper
+
+            drawing = _drawing_paper(conn, document_id)
         state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
-                                                    max_seconds=max_seconds, relaxed=relaxed)  # fmt: skip
+                                                    max_seconds=max_seconds, relaxed=relaxed,
+                                                    only=None if drawing else drawing_tags.pages_to_read(conn, document_id))  # fmt: skip
     kept = READING if state == INTERRUPTED else state
     try:
         _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"), relaxed=relaxed)  # fmt: skip
