@@ -41,13 +41,16 @@ OLD_PAGES = {
 }
 NEW_PAGES = {1: "Invented pump sheet revision B\nDesign pressure: 16 bar\nMaterial: invented grade X1\n"
                 "Casing drain: provided with invented plug\n"}  # fmt: skip
-#: The earlier review's sent lines (one comment each): field, label, quote, comment, numbers.
+#: The earlier review's sent lines (one comment each): field, label, quote, comment, numbers, code's own comparison.
+#: The design pressure's limit was read by code from the rule's verified words (`code_numbers.decide_quoted`).
+CODE_READ = {"result": "fail", "why": "10 bar >= 15 bar: false", "paper": [10.0, "bar"], "rule": [15.0, "bar"],
+             "read_from": "verified quotes", "op": ">="}  # fmt: skip
 EARLIER = [
     ("Design pressure", "Not met", "Design pressure: 10 bar", "The design pressure is below the invented minimum.",
-     {"paper_value": "10", "paper_unit": "bar", "operator": ">=", "rule_value": "15", "rule_unit": "bar"}),
-    ("Casing drain", "Question", "", "State the casing drain arrangement.", None),
-    ("Material", "Not met", "Material: invented grade X1", "The invented grade X1 is not allowed by the invented rule.", None),
-    ("Nozzle loads", "AI opinion", "Nozzle loads: not stated", "Nozzle loads are not given.", None),
+     {"paper_value": "10", "paper_unit": "bar", "operator": ">=", "rule_value": "15", "rule_unit": "bar"}, CODE_READ),
+    ("Casing drain", "Question", "", "State the casing drain arrangement.", None, None),
+    ("Material", "Not met", "Material: invented grade X1", "The invented grade X1 is not allowed by the invented rule.", None, None),
+    ("Nozzle loads", "AI opinion", "Nozzle loads: not stated", "Nozzle loads are not given.", None, None),
 ]  # fmt: skip
 
 
@@ -64,13 +67,16 @@ def _classify(
     )
 
 
-def _earlier_run(conn, paper: str = OLD, run_id: str = "run_r2_earlier") -> str:
+def _earlier_run(
+    conn, paper: str = OLD, run_id: str = "run_r2_earlier", earlier=None
+) -> str:
     aim_review_store.ensure_schema(conn)
     aim_review_store.start_run(conn, run_id, paper, "2026-11-30T00:00:00Z")
     lines = [
         {"item_id": f"C{i}", "label": label, "field": field, "page": 1, "quote": quote, "comment": comment,
-         "standard": "INV-STD-7", "clause": f"4.{i}", "source": "held standard", "topic": field.lower(), "numbers": nums}
-        for i, (field, label, quote, comment, nums) in enumerate(EARLIER, 1)
+         "standard": "INV-STD-7", "clause": f"4.{i}", "source": "held standard", "topic": field.lower(), "numbers": nums,
+         "code_compare": cmp}
+        for i, (field, label, quote, comment, nums, cmp) in enumerate(EARLIER if earlier is None else earlier, 1)
     ]  # fmt: skip
     aim_review_store.finish_run(
         conn, run_id, {"status": "done", "lines": lines}, "2026-11-30T00:10:00Z"
@@ -448,7 +454,12 @@ def test_status_by_code_never_closes_on_an_unfound_quote():
     r = {
         "n": 1,
         "field": "Design pressure",
-        "numbers": {"operator": ">=", "rule_value": "15", "rule_unit": "bar"},
+        "numbers": {
+            "operator": ">=",
+            "rule_value": "15",
+            "rule_unit": "bar",
+            "code_limit": {"op": ">=", "value": "15", "unit": "bar"},
+        },  # read by code from the rule's verified words
     }
     assert step.decide(r, {"status": "closed", "page": 1, "quote": "Design pressure: 12 bar", "new_value": "12", "new_unit": "bar"}, paper)["status"] == aim_round2_store.NOT_CHECKED  # fmt: skip
     low = Paper(paper_id=NEW, pages={1: "Design pressure: 12 bar now stated\n"})
@@ -466,7 +477,12 @@ def test_code_compares_only_a_quote_about_the_same_quantity():
     r = {
         "n": 1,
         "field": "Design pressure",
-        "numbers": {"operator": ">=", "rule_value": "15", "rule_unit": "bar"},
+        "numbers": {
+            "operator": ">=",
+            "rule_value": "15",
+            "rule_unit": "bar",
+            "code_limit": {"op": ">=", "value": "15", "unit": "bar"},
+        },  # read by code from the rule's verified words
     }
     other = Paper(paper_id=NEW, pages={1: "Test pressure: 16 bar invented\n"})
     got = step.decide(r, {"status": "closed", "page": 1, "quote": "Test pressure: 16 bar", "new_value": "16", "new_unit": "bar"}, other)  # fmt: skip
@@ -579,3 +595,37 @@ def test_switched_off_no_link_no_step_no_sheet(r2, monkeypatch):
         aim_round2_store.run_record(db.connect(), got["run_id"]) is None
         and "round2" not in got["page"].json()
     )
+
+
+def test_a_limit_only_the_judge_gave_is_never_compared_by_code(r2):
+    """The earlier design-pressure comment carries the judge's numbers only (no comparison by code from the rule's verified words):
+    Round 2 gives the AI's status with the new value shown as its reading, never "compared by code"."""
+    conn = db.connect()
+    with conn:
+        conn.execute("DELETE FROM aim_runs WHERE run_id = 'run_r2_earlier'")
+        conn.execute("DELETE FROM aim_lines WHERE run_id = 'run_r2_earlier'")
+    _earlier_run(conn, earlier=[(*EARLIER[0][:5], None), *EARLIER[1:]])
+    got = _start_and_run(r2)
+    rows = {r["field"]: r for r in got["page"].json()["round2"]["rows"]}
+    design = rows["Design pressure"]
+    assert (
+        design["status_words"] == "Closed (AI, to be checked)"
+        and design["compared"] == ""
+    )
+    assert (
+        step.NEW_VALUE.format(value="16 bar") in design["reason"]
+        and step.NOT_CODE_LIMIT in design["reason"]
+    )
+    stored = aim_round2_store.rows(db.connect(), got["run_id"])
+    assert "code_limit" not in (stored[0]["numbers"] or {})
+
+
+def test_the_code_read_limit_is_stored_with_the_earlier_comment(r2):
+    got = _start_and_run(r2)
+    stored = aim_round2_store.rows(db.connect(), got["run_id"])
+    assert stored[0]["numbers"]["code_limit"] == {
+        "op": ">=",
+        "value": "15",
+        "unit": "bar",
+    }
+    assert all("code_limit" not in (r["numbers"] or {}) for r in stored[1:])

@@ -637,7 +637,13 @@ def test_round_two_compares_the_figure_the_quote_prints_never_the_ai_s_converted
     r = {
         "n": 1,
         "field": "Design pressure",
-        "numbers": {"operator": ">=", "rule_value": "10", "rule_unit": "bar"},
+        "numbers": {
+            "operator": ">=",
+            "rule_value": "10",
+            "rule_unit": "bar",
+            # the limit code read from the rule's verified words: round 2 compares by code only against it
+            "code_limit": {"op": ">=", "value": "10", "unit": "bar"},
+        },
     }
     paper = Paper(
         paper_id="doc_r2", pages={1: "Design pressure: 145 psi at the inlet\n"}

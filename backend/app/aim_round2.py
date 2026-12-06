@@ -221,6 +221,7 @@ def earlier_comments(conn, run: dict, scope) -> tuple[list[dict], int]:
 
     view = aim_review_view.build(conn, run, scope)
     by_n = {p["n"]: p for p in view["points"]}
+    stored = _stored_lines(conn, run)
     out, removed = [], 0
     for c in view["comments"]:
         decision = c.get("decision") or {}
@@ -245,9 +246,7 @@ def earlier_comments(conn, run: dict, scope) -> tuple[list[dict], int]:
                 "standard": c.get("standard") or "",
                 "clause": c.get("clause") or "",
                 "books": books,
-                "numbers": c.get("numbers")
-                if isinstance(c.get("numbers"), dict)
-                else None,
+                "numbers": _numbers(c, by_n, stored),
                 "status": "; ".join(
                     x
                     for x in (
@@ -259,6 +258,33 @@ def earlier_comments(conn, run: dict, scope) -> tuple[list[dict], int]:
             }
         )
     return out, removed
+
+
+def _stored_lines(conn, run: dict) -> list[dict] | None:
+    """The earlier run's stored lines in line order (point n is line n), read for the limit code read itself; None with numeric
+    checks off (`aim_review.updates.numeric_checks`): the comment's numbers as before."""
+    from . import aim_review_store
+    from .aim_review.updates import numeric_checks
+
+    return aim_review_store.lines(conn, run["run_id"]) if numeric_checks() else None
+
+
+def _numbers(c: dict, by_n: dict, stored: list[dict] | None) -> dict | None:
+    """The comment's numbers as stored with its Round 2 row: the judge's (shown as before, never compared by code), and, when every
+    line of the comment carries code's own comparison with a limit read from a rule's verified words, that limit (`code_limit`, the
+    only one Round 2 compares by code). A line whose rule book the starter may not open gives no limit (its comparison is not shown
+    to them: `compared` empty)."""
+    from .aim_review.round2 import code_limit
+
+    nums = c.get("numbers") if isinstance(c.get("numbers"), dict) else None
+    if stored is None:
+        return nums
+    members = c.get("lines") or [c["n"]]
+    shown = all(
+        n in by_n and by_n[n].get("compared") and 1 <= n <= len(stored) for n in members
+    )
+    limit = code_limit([stored[n - 1] for n in members]) if shown else None
+    return {**(nums or {}), "code_limit": limit} if limit else nums
 
 
 def _scope(allowed: frozenset[str], user_id: str | None = None):
