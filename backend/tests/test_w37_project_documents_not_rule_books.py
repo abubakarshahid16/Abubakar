@@ -60,12 +60,14 @@ def test_cited_placeholders_stay_counted_and_are_said_apart():
     lines = tc.cited_lines(cited)
     assert lines[0].endswith("API 610")
     assert any(
-        l.startswith(
+        ln.startswith(
             "Project documents cited, not held in the library: ask for them: 1: 99-AB-4567"
         )
         for ln in lines
     )
-    assert any(l.startswith("Cut-off references") and "99-DAS-E-" in ln for ln in lines)
+    assert any(
+        ln.startswith("Cut-off references") and "99-DAS-E-" in ln for ln in lines
+    )
     assert not any("not held, not checked: 99-AB-4567" in ln for ln in lines)
 
 
