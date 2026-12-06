@@ -1293,6 +1293,10 @@ def ask(
     result["history_turns"] = memory.turns
     # AUDIT 101: Model=Claude was asked for and the local model answered.
     result.update(chat_model.downgrade_fields(model, result, fallback_why[0] if fallback_why else None))
+    if fallback_why and not result.get("provider_note") and result.get("provider") in (None, "", chat_model.rp.OLLAMA):
+        # the Claude call was refused (the send gate) or failed before it could be used and nothing above said so (Automatic, or
+        # an answer the local model did not write): the person is told, in code's words, where the answer was made (review of #2161)
+        result["notices"] = [*(result.get("notices") or []), chat_model.made_here_words(fallback_why[0])]
     if route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER) and routed.get("compliance"):
         # THE CHAT NEVER RECORDS A VERDICT: a compliance question is answered
         # from the evidence and ends with the engineer notice.

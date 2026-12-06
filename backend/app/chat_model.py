@@ -359,6 +359,13 @@ def fallback_words(exc: BaseException | None) -> str | None:
     return "the Claude call failed"
 
 
+def made_here_words(cause: str | None) -> str:
+    """The notice of a turn whose Claude call was refused or failed before it could be used, when no `provider_note` says so:
+    the answer was made on this computer (rule 4: never silent about which engine answered). `cause`: `fallback_words`."""
+    why = f" ({cause})" if cause else ""
+    return f"Claude was not used for this answer{why}; it was made on this computer."
+
+
 def downgrade_fields(preference: str | None, result: dict, cause: str | None = None) -> dict:
     """What an answer must say when the reader chose Claude and the LOCAL
     model produced it (audit 101).

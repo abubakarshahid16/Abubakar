@@ -243,9 +243,9 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     database = database_scope is not None and chat_db_tools.enabled()
     tools = _available_tools(web_enabled=web_enabled, database=database)
     # several selected papers: the first message names each, the tool budget covers one read each (`chat_coverage`)
-    block = chat_coverage.selected_block(allowed_document_ids) or chat_coverage.one_paper_block(allowed_document_ids)
+    papers = chat_coverage.selected_block(allowed_document_ids) or chat_coverage.one_paper_block(allowed_document_ids)
     first = _first_message(question, history)
-    messages: list[dict] = [{"role": "user", "content": f"{block}\n\n{first}" if block else first}]
+    messages: list[dict] = [{"role": "user", "content": f"{papers}\n\n{first}" if papers else first}]
     tool_cap = chat_coverage.lane_tool_cap(engine, allowed_document_ids)
     sources: list[dict] = []
     told = [False]  # the authority rule said once per turn (`_source_blocks`)
@@ -258,7 +258,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     #: the document it was given). The conversation's own documents are
     #: declared by `chat.ask`.
     carried_ids: set[str] = set()
-    if block:  # the first message names these papers (id and file name): declared before the first request (review of #2161)
+    if papers:  # the first message names these papers (id and file name): declared before the first request (review of #2161)
         carried_ids.update(str(d) for d in allowed_document_ids)
     #: the documents whose readings were handed over as context: kept with the answer, so a revoked grant withholds it (chat)
     context_ids: set[str] = set()
@@ -380,7 +380,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                     else:
                         run, image = chat_tools.dispatch(
                             block.get("name"), block.get("input") or {},
-                            allowed_document_ids=allowed_document_ids, pages_used=pages_used)
+                            allowed_document_ids=allowed_document_ids, pages_used=pages_used,
+                            papers_listed=bool(papers))
                 except chat_tools.ConsentRequired as consent:
                     from . import chat_web
                     # The phrase is built from Claude's query and STORED with
@@ -402,6 +403,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 first_n = len(sources) + 1
                 sources.extend(run.sources_added)
                 carried_ids.update(str(s["document_id"]) for s in run.sources_added if s.get("document_id"))
+                # a document the tool's note NAMES (a file name, a title) is declared like a source's (privacy rule 1; review of #2161)
+                carried_ids.update(str(d) for d in run.named_documents if d and str(d) in allowed_document_ids)
                 carried_ids.update(str(p[0]) for p in pages_used if p and p[0])
                 steps.append({"label": run.label, "count": len(run.sources_added) or None,
                              "done": run.ok})

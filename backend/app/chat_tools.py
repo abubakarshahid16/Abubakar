@@ -163,6 +163,36 @@ class ToolRun:
     #: A sentence the model must ALWAYS read with this result, whatever it found (rule 4: "N drawing(s) not read for tags yet"
     #: beside tag places, so a tag absent from them is never taken as absent). Second review of #2058.
     caveat: str = ""
+    #: The documents this run's `note` NAMES (a file name, a title): declared to the send gate with what the request carries, the
+    #: same as a source's document (privacy rule 1). A document that may not be named is counted in the note, never named
+    #: (`nameable`).
+    named_documents: list[str] = field(default_factory=list)
+
+
+#: What a document tool says when the id it was given is not a paper of this turn; with the turn's papers listed in its first
+#: message, the hint (never naming any other document).
+NOT_FOUND = "not found"
+NOT_FOUND_LISTED = "not found: give the id from the list of papers"
+
+
+def nameable(document_ids, *, allowed_document_ids: frozenset[str]) -> frozenset[str]:
+    """Of `document_ids`, the ones a tool's note may NAME to the model: only a document the person may read in this turn, and never
+    one the send gate stops as blocked (the owner's block file, the register by its name). A block file that cannot be read names
+    none (fail closed). Each one named is declared (`ToolRun.named_documents`); the rest are counted, never named."""
+    from . import chat_db_tools
+
+    ids = frozenset(str(d) for d in (document_ids or ()) if d) & frozenset(allowed_document_ids)
+    if not ids:
+        return frozenset()
+    try:
+        marks = ",".join("?" * len(ids))
+        rows = [dict(r) for r in connect().execute(
+            f"SELECT id, filename, sha256 FROM documents WHERE id IN ({marks})", sorted(ids))]  # fmt: skip
+        # the one withholding rule every chat lane uses (`chat_db_tools.withheld_ids`; a block file it cannot read withholds all)
+        return frozenset(r["id"] for r in rows) - chat_db_tools.withheld_ids(rows)
+    except Exception as exc:  # noqa: BLE001 - a library fault: name none, count them
+        log.info("chat tools: documents not checked for the block list, nothing named (%s)", type(exc).__name__)
+        return frozenset()
 
 
 def _readable(document_id: str, *, allowed_document_ids: frozenset[str]) -> dict | None:
@@ -355,7 +385,7 @@ def run_read_document(input: dict, *, allowed_document_ids: frozenset[str]) -> T
     document_id = str(input.get("document_id") or "")
     doc = _readable(document_id, allowed_document_ids=allowed_document_ids)
     if doc is None:
-        return ToolRun("read_document", input, "Read the document", False, note="not found")
+        return ToolRun("read_document", input, "Read the document", False, note=NOT_FOUND)
     raw_pages = input.get("pages")
     if raw_pages not in (None, []) and _page_list(raw_pages) is None:
         return ToolRun("read_document", input, "Read the document", False,
@@ -397,7 +427,7 @@ def run_read_document(input: dict, *, allowed_document_ids: frozenset[str]) -> T
     if readings:
         note += f" picture_readings={len(readings)} (sources: an AI's reading of the pictures, to be checked)"
     return ToolRun("read_document", input, label, True, sources + readings, note=note,
-                   context_documents=sorted({r["document_id"] for r in readings}))
+                   context_documents=sorted({r["document_id"] for r in readings}), named_documents=[document_id])
 
 
 def run_get_datasheet_fields(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:
@@ -405,7 +435,7 @@ def run_get_datasheet_fields(input: dict, *, allowed_document_ids: frozenset[str
     doc = _readable(document_id, allowed_document_ids=allowed_document_ids)
     if doc is None:
         return ToolRun("get_datasheet_fields", input, "Read the extracted fields", False,
-                       note="not found")
+                       note=NOT_FOUND)
     facts = datasheets.list_facts(document_id, allowed_document_ids=allowed_document_ids)
     sources = [{
         "chunk_id": f.get("chunk_id") or f"fact_{f['id']}",
@@ -425,7 +455,7 @@ def run_list_cited_standards(input: dict, *, allowed_document_ids: frozenset[str
     doc = _readable(document_id, allowed_document_ids=allowed_document_ids)
     if doc is None:
         return ToolRun("list_cited_standards", input, "Checked cited standards", False,
-                       note="not found")
+                       note=NOT_FOUND)
     rows = connect().execute(
         "SELECT text FROM chunks WHERE document_id = ? AND retrievable = 1", (document_id,)
     ).fetchall()
@@ -457,15 +487,26 @@ def run_list_cited_standards(input: dict, *, allowed_document_ids: frozenset[str
                          "standard_document_id": std_id, "filename": entry.get("filename")})
         else:
             possible.append({"identifier": hit["identifier"] or entry.get("title"),
-                             "filename": entry.get("filename")})
+                             "standard_document_id": std_id, "filename": entry.get("filename")})
+    # privacy rule 1 (review of #2161): the note NAMES a held or possible standard by its file name (a possible one by its title),
+    # so only one the person may read and the send gate does not block is named, and it is declared with the request; any other is
+    # counted, never named, and gives no passage either
+    may = nameable([h["standard_document_id"] for h in held] + [p["standard_document_id"] for p in possible],
+                   allowed_document_ids=allowed_document_ids)
+    unnamed = sum(1 for e in (*held, *possible) if e["standard_document_id"] not in may)
+    held = [h for h in held if h["standard_document_id"] in may]
+    possible = [p for p in possible if p["standard_document_id"] in may]
     lines = [f"{h['identifier']}: held ({h['filename']})" for h in held]
     lines += [f"{p['identifier']}: possible match, engineer to confirm ({p['filename']})"
               for p in possible]
     lines += [f"{m['identifier']}: cited but not held in this library" for m in missing]
+    if unnamed:
+        lines.append(f"{unnamed} more held or possible standard(s) not named here")
     return ToolRun("list_cited_standards", input, "Checked cited standards", True,
                    _cited_standard_sources(doc, document_id, cited, held,
                                            allowed_document_ids=allowed_document_ids),
-                   note="\n".join(lines) or "no standards cited")
+                   note="\n".join(lines) or "no standards cited",
+                   named_documents=sorted({document_id, *(e["standard_document_id"] for e in (*held, *possible))}))
 
 
 def _cited_standard_sources(doc: dict, document_id: str, cited: list[str], held: list[dict], *,
@@ -517,7 +558,7 @@ def run_look_at_page(input: dict, *, allowed_document_ids: frozenset[str],
     page_no = input.get("page")
     doc = _readable(document_id, allowed_document_ids=allowed_document_ids)
     if doc is None or not isinstance(page_no, int) or page_no < 1:
-        return ToolRun("look_at_page", input, "Looked at a page", False, note="not found"), None
+        return ToolRun("look_at_page", input, "Looked at a page", False, note=NOT_FOUND), None
     # the setting, or the turn's own limit through the connected Claude app (`chat_coverage.pages_used`, USD 0)
     most = getattr(pages_used, "limit", settings.chat_vision_max_pages_per_answer)
     if len(pages_used) >= most:
@@ -562,12 +603,23 @@ NO_DOCUMENTS_NOTE = (
 
 
 def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
-             pages_used: list) -> tuple[ToolRun, object | None]:
+             pages_used: list, papers_listed: bool = False) -> tuple[ToolRun, object | None]:
     """One tool call, permission-checked, to (ToolRun, image|None).
 
     A malformed input (not an object, a wrong type inside it) comes back as a
     failed ToolRun the model is told about - never an exception. A document
-    tool with no documents in scope reads nothing and says so (`NO_DOCUMENTS_NOTE`)."""
+    tool with no documents in scope reads nothing and says so (`NO_DOCUMENTS_NOTE`).
+    `papers_listed`: the turn's first message named its papers by id (`chat_coverage`); a document id that is not one of them
+    gets "not found" with the hint to give an id from that list (`NOT_FOUND_LISTED`), never naming any other document."""
+    run, image = _dispatch(name, input, allowed_document_ids=allowed_document_ids, pages_used=pages_used)
+    if (papers_listed and not run.ok and run.note == NOT_FOUND
+            and isinstance(input, dict) and str(input.get("document_id") or "") not in allowed_document_ids):
+        run.note = NOT_FOUND_LISTED
+    return run, image
+
+
+def _dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
+              pages_used: list) -> tuple[ToolRun, object | None]:
     if not isinstance(input, dict):
         return ToolRun(str(name), {}, "Used a tool", False,
                        note="invalid input: the tool input must be an object"), None
