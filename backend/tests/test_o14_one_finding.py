@@ -388,6 +388,93 @@ def test_the_editor_s_different_points_never_join():
     assert [c["lines"] for c in out] == [[1], [2]]
 
 
+def _joined(a: dict, b: dict) -> bool:
+    points = [
+        _p(1, **a),
+        _p(2, label="AI opinion", shown_label="AI opinion", source=KNOWS, **b),
+    ]
+    out = OF.apply(
+        [_c(p) for p in points], {p["n"]: p for p in points}, (K.RULE_ONE_FINDING,)
+    )
+    return [c["lines"] for c in out] == [[1, 2]]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "value", "pages"),
+    [
+        ("Invented design temperature", "Invented minimum design temperature", "see note 4", (3, 6)),
+        ("Invented design temperature", "Invented minimum design temperature", "see note 4", (3, 3)),
+        ("Invented rated flow", "Invented minimum rated flow", "TBA", (4, 4)),
+        ("Invented rated flow", "Invented minimum continuous rated flow", "TBA", (4, 4)),
+        ("Invented rated power", "Invented driver rated power", "250 kW", (4, 4)),
+        ("Invented rated power", "Invented pump rated power", "250 kW", (4, 4)),
+        ("Invented flange rating", "Invented suction flange rating", "Class 300", (4, 4)),
+        ("Invented flange rating", "Invented discharge flange rating", "Class 300", (4, 4)),
+        ("Invented max allowable working pressure", "Invented max allowable working pressure at 38 C", "Later", (4, 4)),
+        ("Invented suction pressure", "Invented discharge pressure", "2.5 barg", (4, 4)),
+        ("Invented design temperature", "Invented design temperature", "see note 4", (3, 6)),  # a generic cell on two pages
+        ("Invented design temperature", "Invented design temperature", "TBA", (3, None)),
+        ("Invented design pressure (P-101A)", "Invented design pressure (P-101B)", "41 barg max", (4, 4)),  # two items
+        ("Invented design pressure", "Invented design pressure (sheet 2)", "41 barg max", (4, 4)),
+    ],
+)  # fmt: skip
+def test_a_qualifier_another_field_or_a_generic_cell_on_two_pages_never_joins(
+    first, second, value, pages
+):
+    assert not _joined(
+        {"field": first, "quote": value, "page": pages[0]},
+        {"field": second, "quote": value, "page": pages[1]},
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "value", "pages"),
+    [
+        ("Invented design pressure", "Invented design pressure (barg)", "41 barg max", (4, 4)),
+        ("Invented design pressure", "Invented design pressure barg", "41 barg max", (4, 4)),
+        ("Invented design pressure", "INVENTED DESIGN PRESSURE:", "41 barg", (4, 9)),  # a value with a number, two pages
+        ("Invented design temperature", "Invented design temperature", "see note 4", (3, 3)),  # a generic cell, one page
+        ("Invented rated flow", "Invented rated flow [m3/h]", "120 m3/h max", (4, 4)),
+    ],
+)  # fmt: skip
+def test_one_field_after_its_bracket_or_unit_with_one_value_joins(
+    first, second, value, pages
+):
+    assert _joined(
+        {"field": first, "quote": value, "page": pages[0]},
+        {"field": second, "quote": value, "page": pages[1]},
+    )
+
+
+@pytest.mark.parametrize(("a", "b"), [(None, 7), (7, None), (7, 8)])
+def test_lines_join_only_with_the_editor_s_same_mark_no_mark_included(a, b):
+    assert not _joined({"same_point_as": a}, {"same_point_as": b})
+    assert _joined({"same_point_as": 7}, {"same_point_as": 7})
+
+
+def test_more_than_fifteen_blank_fields_are_one_card_per_page_and_completeness_holds(
+    temp_db,
+):
+    _make([_blank(i) for i in range(1, 19)])  # 18 fields on pages 2, 3, 4
+    conn = db.connect()
+    run = aim_review_store.run(conn, RUN)
+    v = aim_review_view.build(conn, run)
+    cards = v["comments"]
+    assert sorted(
+        sorted({p for a in c["applies_to"] for p in a["pages"]}) for c in cards
+    ) == [[2], [3], [4]]
+    assert sorted(n for c in cards for n in c["lines"]) == list(range(1, 19))
+    assert all(
+        c["title"] == OF.BLANK_TITLE and OF.EDITED_NOTE in c["comment"] for c in cards
+    )
+    rep = AC.checked(conn, run, v)[1]
+    assert rep["ok"], rep["sentence"]
+    assert (
+        rep["page"] == rep["database"] == rep["file_rows"] == 18
+        and rep["comment_rows"] == 3
+    )
+
+
 # ------------------------------------------------------------------------------------------------ the second reviewer's cut stands
 
 

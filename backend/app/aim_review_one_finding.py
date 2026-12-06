@@ -1,27 +1,35 @@
 """ONE COMMENT PER FINDING, EVERY BASIS KEPT, and ONE CARD FOR THE VALUES THE VENDOR LEFT BLANK (builder's comment-by-comment read of a
 live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen "value left blank, please state it" Questions).
 
-  * `RULE_ONE_FINDING`: comments whose lines all speak about ONE field (the same folded field, or one field's words inside the
-    other's) and quote the SAME stated value become one comment. The line with the strongest class leads
-    (`aim_review_card.SEVERITIES`; on a tie a held rule book before engineering knowledge, then the AI opinion as in
-    `aim_review_merge.joined`); every other line follows with its own words, page, quote and basis (the held book and clause, or
-    engineering knowledge), so the card's "Rule says" names every basis and its "We ask" every ask.
+  * `RULE_ONE_FINDING`: comments whose lines all speak about ONE field and quote the SAME stated value become one comment. One field
+    is the SAME folded field name once a unit at its end, bracketed or not, is set aside (`field_of`; "(barg)" goes, "(P-101A)" stays);
+    never one name inside another ("minimum design temperature" is not "design temperature"). The lines must also stand on the same page, unless the value carries
+    a number (a generic cell such as "see note 4", "TBA" or "Later" on two pages is two findings). The line with the strongest class
+    leads (`aim_review_card.SEVERITIES`; on a tie a held rule book before engineering knowledge, then the AI opinion as in
+    `aim_review_merge.joined`); every other line follows with its own words, page, quote and basis, so the card's "Rule says" names
+    every basis and its "We ask" every ask.
   * `RULE_BLANK_CARD`: the comments whose lines are all Questions on a value the vendor left open (the run's own deferred flag, ask
-    "open") become one card that lists each field with its page; every line keeps its own words in the comment.
+    "open") become one card that lists each field with its page; every line keeps its own words in the comment, and the card says
+    that an edited text may cover fewer fields than its count. Above `CARD_FIELDS_AT_MOST` fields, one card per page.
 
 Only a Question or an AI opinion that code compared nothing on may join: a Not met, a Fail or a Pass by code, a provisional figure and
 a line code tried to compare stay their own comment, so nothing is weakened and no label changes (each point keeps its own on "All
-points"). Two lines the editor (S5) judged different points never join one finding. NO CHAIN: every member's field must sit inside
-the group's widest field. A comment whose lines make one finding or one card is worded from its lines alone (`recompose`), whichever
-pass grouped them, so the same lines always read the same. A comment an engineer has decided keeps its lines (it is never joined with
-another) and is made again from them, so a decision never changes its words. The parts the second reviewer's cut
+points"). Lines join as one finding only with the editor's (S5) same mark, no mark included. The parts the second reviewer's cut
 (`aim_review_merge.per_issue`: one decision per distinct ask) set apart never join as one finding; a part whose lines are all values
-left blank may join the card of blanks, which asks one thing only (the parts left are counted again). Lossless: every sent line stays in exactly one
-comment (page = database = rows). Applied only under the card rules a review takes (`aim_review_signoff.card_rules`): a review signed
-before them keeps its comments and its file byte for byte. Pure code on the points of a run: no model, no call.
+left blank may join the card of blanks, which asks one thing only (the parts left are counted again). Lossless: every sent line stays
+in exactly one comment (page = database = rows).
+
+WORDING. A comment whose lines make one finding or one card is worded from its lines alone (`recompose`), whichever pass grouped them.
+Applied only under the card rules a review takes (`aim_review_signoff.card_rules`): a review SIGNED before them keeps its comments
+and its file byte for byte. A review NOT signed yet takes them as it takes every other card rule: a group an engineer decided before
+this update keeps its lines and its decision (it is never joined to another), but its words may change (an accepted pair said "the
+same point at 1 more place", or three blank Questions accepted together, read as these rules word them). A group decided under
+these rules keeps its words: it is made again from its lines (`_decided`). Pure code on the points of a run: no model, no call.
 """
 
 from __future__ import annotations
+
+import re
 
 from .aim_review_card import (
     CLAUSE_SOURCES,
@@ -32,9 +40,10 @@ from .aim_review_card import (
     SEVERITIES,
     place_text,
     point_severity,
+    stake_of,
 )
 
-#: The comment kinds this module makes (`MARK`): `aim_review_merge.per_issue` never cuts one into its asks.
+#: The comment kinds this module makes, under `MARK`: one finding with every basis, or the card of blanks.
 MARK = "one_finding"
 BASES, BLANKS = "bases", "blanks"
 _LABELS = ("Question", "AI opinion")
@@ -44,6 +53,10 @@ BLANK_TITLE = "Values left blank or to be confirmed"
 #: The first words of the blank card's comment and of its ask ("We ask"), then each field with its page.
 BLANK_HEAD = "{n} values are left blank or marked to be confirmed on the paper; each line's own words follow."
 BLANK_ASK = "Please state each value the paper leaves blank or marks to be confirmed:"
+#: Said on the card (the page and the Comments sheet, team copy): one decision covers every field listed.
+EDITED_NOTE = "Edited text may cover fewer fields than the count: check that an edit still lists every field."
+#: A card of blanks lists at most this many fields; above it, one card per page (a field's lowest page).
+CARD_FIELDS_AT_MOST = 15
 
 
 def _lines(c: dict) -> list[int]:
@@ -80,35 +93,51 @@ def _value(p: dict) -> str:
     return _field_key(place_text(p))
 
 
-def _words(p: dict) -> frozenset[str]:
+#: A bracket at the end of a field name ("Design pressure (barg)", "Rated flow [m3/h]"); its words are in the group "unit".
+_END_BRACKET = re.compile(r"\s*[\(\[](?P<unit>[^\(\)\[\]]*)[\)\]]\s*$")
+
+
+def field_of(p: dict) -> str:
+    """The field a line speaks about, folded: its name without a bracket at its end that holds only a unit ("(barg)", "[m3/h]"; a
+    bracket holding a tag or a sheet stays: "(P-101A)" is another item) and without a unit word at its end ("Design pressure barg";
+    a unit after a number stays: "at 38 C" names another quantity). No containment: "minimum design temperature" is never "design
+    temperature", nor "suction flange rating" "flange rating"."""
+    from . import claims
     from .aim_review_view import _field_key
 
-    return frozenset(_field_key(p.get("field")).split())
-
-
-def _one_field(members: list[dict]) -> bool:
-    """Every member's field lies inside the widest one (equal, or one field's words inside the other's, the smaller of two words or
-    more): one field, never a chain of different ones."""
-    sets = {_words(m) for m in members}
-    if not all(sets):
-        return False
-    widest = max(sets, key=len)
-    return all(s <= widest for s in sets) and (
-        len(sets) == 1 or min(map(len, sets)) >= 2
-    )
+    name = str(p.get("field") or "")
+    while (end := _END_BRACKET.search(name)) and claims.is_unit(
+        end.group("unit").strip()
+    ):
+        name = name[: end.start()]
+    words = _field_key(name).split()
+    if len(words) > 1 and claims.is_unit(words[-1]) and not words[-2][:1].isdigit():
+        words = words[:-1]
+    return " ".join(words)
 
 
 def one_finding(members: list[dict]) -> bool:
-    """Do these lines make ONE finding: plain lines, one stated value, one field, at most one editor's group?"""
-    marks = {m.get("same_point_as") for m in members} - {None}
+    """Do these lines make ONE finding: plain lines, ONE field (`field_of`), one stated value, the editor's same mark (no mark is a
+    mark too), and the same page unless the value carries a number (a generic cell, "see note 4", "TBA", "Later", on two pages is
+    not one finding)?"""
     values = {_value(m) for m in members}
+    fields = {field_of(m) for m in members}
+    pages = {m.get("page") for m in members}
+    one_place = len(pages) == 1 and None not in pages
     return (
         all(map(_plain, members))
         and len(values) == 1
         and "" not in values
-        and len(marks) <= 1
-        and _one_field(members)
+        and len(fields) == 1
+        and "" not in fields
+        and len({m.get("same_point_as") for m in members}) == 1
+        and (one_place or _measured(members[0]))
     )
+
+
+def _measured(p: dict) -> bool:
+    """Does the stated value carry a number with its unit (the app's unit reader, `aim_review_card.stake_of`; "see note 4" does not)?"""
+    return stake_of(None, "", place_text(p), None)
 
 
 def _basis(m: dict) -> str:
@@ -121,14 +150,13 @@ def _bases(members: list[dict], rules: tuple[str, ...]) -> dict:
     """ONE comment for the lines of one finding: the strongest first, then every other line's own words and basis."""
     from .aim_review_view import _same_point
 
+    # the strongest class first; on a tie a held rule book before engineering knowledge, then the AI opinion (the same-issue order)
     ordered = sorted(
         members,
         key=lambda m: (
             SEVERITIES.index(point_severity(m, rules)),
-            m.get("source")
-            not in CLAUSE_SOURCES,  # a held rule book before engineering knowledge
-            m.get("shown_label")
-            != "AI opinion",  # then the same-issue order: the AI opinion carries the finding
+            m.get("source") not in CLAUSE_SOURCES,
+            m.get("shown_label") != "AI opinion",
             m["n"],
         ),
     )
@@ -147,16 +175,22 @@ def _pages(pages: list) -> str:
     return ("page " if len(got) == 1 else "pages ") + ", ".join(map(str, got))
 
 
+def _fields(members: list[dict]) -> dict[str, list]:
+    """{field as named: the pages of its lines}, in the members' order."""
+    fields: dict[str, list] = {}
+    for m in members:
+        fields.setdefault(m.get("field") or "no field", []).append(m.get("page"))
+    return fields
+
+
 def _blank_card(members: list[dict]) -> dict:
     """ONE card for the values the vendor left open: each field with its pages in the ask, each line's own words in the comment."""
     from .aim_review_view import _same_point
 
     ordered = sorted(members, key=lambda m: (m["page"] is None, m["page"] or 0, m["n"]))
-    fields: dict[str, list] = {}
-    for m in ordered:
-        fields.setdefault(m.get("field") or "no field", []).append(m.get("page"))
+    fields = _fields(ordered)
     out = _same_point(ordered, keep_order=True)
-    head = BLANK_HEAD.format(n=len(fields))
+    head = f"{BLANK_HEAD.format(n=len(fields))} {EDITED_NOTE}"
     out["comment"] = (
         head + "\n" + "\n".join(f"{i}. {_basis(m)}" for i, m in enumerate(ordered, 1))
     )
@@ -245,13 +279,34 @@ def apply(
     for rule, fits, parts in _PASSES:
         if rule in rules:
             groups = _regroup(groups, by_n, rules, fits, parts)
+    groups = [part for g in groups for part in _per_page(g, by_n)]
     out = [c for g in groups for c in _composed(g, by_n, rules)]
     return _parts_again(out + [x for c in fixed for x in _composed([c], by_n, rules)])
 
 
+def _per_page(group: list[dict], by_n: dict) -> list[list[dict]]:
+    """A card of blanks that would list more than `CARD_FIELDS_AT_MOST` fields, as one card per page (a comment goes with its lowest
+    page; no page last); any other group as it is."""
+    members = [by_n[n] for c in group for n in _lines(c)]
+    if (
+        len(group) < 2
+        or not all(map(blank, members))
+        or len(_fields(members)) <= CARD_FIELDS_AT_MOST
+    ):
+        return [group]
+    pages: dict = {}
+    for c in group:
+        got = [
+            by_n[n].get("page") for n in _lines(c) if by_n[n].get("page") is not None
+        ]
+        pages.setdefault(min(got) if got else None, []).append(c)
+    return [pages[k] for k in sorted(pages, key=lambda p: (p is None, p or 0))]
+
+
 def _decided(comments: list[dict], by_n: dict, rules, held: list[set]) -> list[dict]:
     """Each decided group whose lines make one finding or one card, made again from its lines (`recompose`), whatever earlier pass
-    rebuilt or cut it: the comments inside it become the one comment it was decided as, so its words never change with the decision."""
+    rebuilt or cut it: the comments inside it become one comment again, worded by these rules (a group decided under them keeps the
+    words it was decided with; one decided before this update keeps its lines and decision, its words as these rules give them)."""
     out = list(comments)
     for d in held:
         inside = [c for c in out if set(_lines(c)) <= d]
