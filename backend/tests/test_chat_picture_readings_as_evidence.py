@@ -377,7 +377,11 @@ def test_a_blocked_document_whose_reading_is_the_only_hit_is_never_sent(
     )
     # the blocked reading is left out and counted, never refusing the whole turn (follow-up of #2162): the request after the
     # tool goes out without it, and the answer rests on no passage of the documents (the scripted reply's words are the test's own)
-    assert len(calls) == 2 and "1 passage(s) from 1 document(s) were left out: not approved to send" in json.dumps(calls[1])
+    assert (
+        len(calls) == 2
+        and "1 passage(s) from 1 document(s) were left out: not approved to send"
+        in json.dumps(calls[1])
+    )
     assert body.get("passages") == [] and body.get("answer_type") == "general", body
 
 
