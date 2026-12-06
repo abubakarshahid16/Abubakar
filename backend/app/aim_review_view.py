@@ -27,6 +27,7 @@ from . import (
     review_shown,
     tag_cross,
 )
+from . import aim_review_held_quality as held_quality
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
 from .aim_review import references as aim_review_references
@@ -683,9 +684,15 @@ def build(conn, run: dict, scope=None) -> dict:
     # a cited book not held is listed, not a point (a signed review: as signed); a "not judged" Question stays a point, never a
     # comment; one point's lines make ONE comment; each comment gets its card
     points, cited = to_confirm.split([line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)], rules)  # fmt: skip
+    # a reading that may be garbled, a held clause the finding is not about: decided on the STORED lines (`aim_review_held_quality`)
+    decided = held_quality.decide(conn, run, rows) if held_quality.on(rules) else None
+    if decided is not None:
+        held_quality.apply_points(points, decided, rules)
+        cited = held_quality.rename_cited(cited, rows, decided, rules)
     comments, confirmations = signed_groups(conn, run, points, rules)
     by_severity = aim_review_card.add(comments, confirmations, points, rules)
     aim_review_decisions.attach(conn, run["run_id"], comments, confirmations)
+    held_quality.hold(comments, points, rules)
     edit_marks(comments)
     comments, rejected_before = learner_split(conn, run, comments, scope, by_severity)
     by_label = {lab: sum(1 for p in points if p["label"] == lab) for lab in aim_review.LABELS}  # fmt: skip
@@ -730,7 +737,12 @@ def build(conn, run: dict, scope=None) -> dict:
         "points_from_books_not_readable": sum(
             1 for p in points if p["standard"] == HIDDEN_BOOK_WORDS
         ),
-        "not_held": to_confirm.not_held_of(run),
+        "not_held": to_confirm.not_held_of(
+            run,
+            None
+            if decided is None
+            else lambda books: held_quality.rename_not_held(books, decided, rules),
+        ),
         "project_documents_cited": to_confirm.project_documents_of(run),
         "cited_not_held": cited,  # None: a review signed under the older rules (its cited books stay points, as signed)
         "unlisted_books": {

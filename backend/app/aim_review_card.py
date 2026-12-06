@@ -65,11 +65,17 @@ CLAUSE_SOURCES = frozenset({HELD, aim_review.CONTRACT_REQUIREMENT})
 #: The stored sources of an item from engineering knowledge, where no held rule book is its rule (`aim_review.checklist.KNOWLEDGE`,
 #: `KNOWLEDGE_NOT_HELD`, and `book_names`' cited-not-held line). Another source (a held contract paper of the same package, an
 #: older line with none) is not advice: its AI finding is a clarification question.
+#: The source a HELD-clause finding is read with when it is not about its cited clause (`aim_review_held_quality`, card rule
+#: `RULE_HELD_QUALITY`): engineering judgment, never the clause's verdict. Read time only; never a stored source.
+JUDGMENT_SOURCE = "engineering judgment, not from a held standard (the cited clause is about something else)"
+#: Its RULE SAYS: the card never shows the held clause as the basis of a finding that is not about it.
+JUDGMENT_RULE_SAYS = "Engineering judgment, not from the cited clause"
 ADVICE_SOURCES = frozenset(
     {
         "not from a held standard",
         "engineering knowledge (book not held)",
         "cited by the paper (book not held)",
+        JUDGMENT_SOURCE,
     }
 )
 #: G2 (lead-4, 26 Nov 2026): a Question that asks to confirm, or raises a concern about, a value the paper is said to state, with
@@ -116,6 +122,10 @@ RULE_ONE_FIELD_PER_ROW = "one_field_per_row"
 #: `aim_review_contractor.issued_statement`); the client sheet has a compact header, print setup and a concise COMPANY comment with
 #: one basis line. A review signed before it keeps its files and statements byte for byte.
 RULE_ISSUED_ONE_COUNT = "issued_one_count_client_v2"
+#: A finding about wording, a citation, a number's or a tag's format or a spelling whose quote stands on a page reading that may be
+#: garbled is held for the engineer, and a held-clause finding that is not about its clause is read as engineering judgment
+#: (`aim_review_held_quality`, owner order of 7 Dec 2026). A review signed before it keeps its file byte for byte.
+RULE_HELD_QUALITY = "reading_quality_and_clause_subject"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -129,17 +139,23 @@ CARD_RULES = (
     RULE_BLANK_CARD,
     RULE_ONE_FIELD_PER_ROW,
     RULE_ISSUED_ONE_COUNT,
+    RULE_HELD_QUALITY,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
 
 def rules_in_force() -> tuple[str, ...]:
     """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
-    (CRS_CLASSES_V2_ENABLED). A signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
+    (CRS_CLASSES_V2_ENABLED), and the reading-quality and clause-subject rule only while its own is (AIM_HELD_QUALITY_ENABLED). A
+    signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
     from .config import settings
 
-    on = bool(getattr(settings, "crs_classes_v2_enabled", True))
-    return tuple(r for r in CARD_RULES if on or r != RULE_CLASSES_V2)
+    off = set()
+    if not bool(getattr(settings, "crs_classes_v2_enabled", True)):
+        off.add(RULE_CLASSES_V2)
+    if not bool(getattr(settings, "aim_held_quality_enabled", True)):
+        off.add(RULE_HELD_QUALITY)
+    return tuple(r for r in CARD_RULES if r not in off)
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
@@ -323,6 +339,10 @@ def title(p: dict) -> str:
         topic.strip().lower() == ALWAYS_TOPIC
     ):  # an always-checked item has no subject of its own: the field is the subject
         topic = ""
+    if (
+        p.get("source") == JUDGMENT_SOURCE
+    ):  # the item's topic is the unrelated clause's: the field is the subject
+        topic = ""
     words = str(topic or p.get("field") or "Comment").replace("\n", " ").split()
     short = " ".join(words[: TITLE_WORDS - 1]).strip(" .;:,")
     return short + (" ..." if len(words) >= TITLE_WORDS else "")
@@ -330,7 +350,10 @@ def title(p: dict) -> str:
 
 def rule_says(p: dict) -> str:
     """The rule a point rests on as the viewer may see it (a hidden book is already masked): the checklist item's own few words (its
-    topic), then the book and clause, with code's comparison when made."""
+    topic), then the book and clause, with code's comparison when made. A finding read as engineering judgment because it is not
+    about its cited clause (`JUDGMENT_SOURCE`) says so, never the clause."""
+    if p.get("source") == JUDGMENT_SOURCE:
+        return JUDGMENT_RULE_SAYS
     if p.get("source") not in CLAUSE_SOURCES:
         return KNOWLEDGE
     rule = " ".join(
