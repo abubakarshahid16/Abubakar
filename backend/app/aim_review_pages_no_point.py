@@ -25,6 +25,13 @@ def _calls(run: dict) -> list:
 WORDS = "{pages} {verb} read, but no point of this review is on {it}: nothing on {it} was checked against a rule or by the AI."
 
 
+def _flowing(pagination, filename) -> bool:
+    """A Word file (flowing text): its page count and page numbers are an estimate, the same test `aim_review.unread` uses."""
+    return (pagination or "") == "flow" or str(filename or "").lower().endswith(
+        (".docx", ".dotx")
+    )
+
+
 def pages(conn, run: dict, points: list[dict], rules=(RULE,)) -> dict | None:
     """{"pages": [...], "sentence": ...} for the paper's pages that were read (not listed as unread) and on which no point of this
     review sits; None when every read page has a point, or when the paper's page count or the points' pages are not known (never a
@@ -34,9 +41,14 @@ def pages(conn, run: dict, points: list[dict], rules=(RULE,)) -> dict | None:
         return None
     try:
         row = conn.execute(
-            "SELECT page_count FROM documents WHERE id=?", (run["paper_document_id"],)
+            "SELECT page_count, pagination, filename FROM documents WHERE id=?",
+            (run["paper_document_id"],),
         ).fetchone()
     except sqlite3.Error:  # an older database: nothing is said, nothing is guessed
+        return None
+    if row and _flowing(
+        row[1], row[2]
+    ):  # a Word file's pages are an estimate: a page number named here could not exist
         return None
     count = row[0] if row else None
     if not isinstance(count, int) or count <= 0 or count > 2000:

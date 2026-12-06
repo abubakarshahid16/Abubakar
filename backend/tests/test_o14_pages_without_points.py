@@ -10,10 +10,15 @@ from pathlib import Path
 from app import aim_review_pages_no_point as N
 
 
-def _conn(pages):
+def _conn(pages, pagination=None, filename="invented.pdf"):
     conn = sqlite3.connect(":memory:")
-    conn.execute("CREATE TABLE documents (id TEXT, page_count INTEGER)")
-    conn.execute("INSERT INTO documents VALUES ('doc_invented', ?)", (pages,))
+    conn.execute(
+        "CREATE TABLE documents (id TEXT, page_count INTEGER, pagination TEXT, filename TEXT)"
+    )
+    conn.execute(
+        "INSERT INTO documents VALUES ('doc_invented', ?, ?, ?)",
+        (pages, pagination, filename),
+    )
     return conn
 
 
@@ -79,3 +84,14 @@ def test_a_review_signed_before_this_rule_keeps_its_file():
     assert "no_point.pages(conn, run, points, rules)" in Path(V.__file__).read_text(
         encoding="utf-8"
     )
+
+
+def test_a_word_file_says_nothing_its_pages_are_an_estimate():
+    assert N.pages(_conn(5, filename="invented.docx"), _run(), _points(1)) is None
+    assert N.pages(_conn(5, pagination="flow"), _run(), _points(1)) is None
+    assert N.pages(_conn(5, pagination="fixed"), _run(), _points(1))["pages"] == [
+        2,
+        3,
+        4,
+        5,
+    ]
