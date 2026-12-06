@@ -106,6 +106,18 @@ def busy_with_review(root: Path | None = None) -> bool:
     )
 
 
+def send_lane(engine):
+    """The context the send gate (`claude_approved.refusal`) is asked in for a request `engine` makes: a request to the connected
+    Claude app (`claude_app_lane.app_request`: the app lane's own rules, e.g. `register_allowed`) for this module's provider, nothing
+    added for the Claude API. The ONE answer for both: `HostProvider.reason` asks the gate in it at send time, and a caller asking
+    the gate ahead (chat, before a tool names a document or hands over a passage) asks in it too, so the two never disagree."""
+    import contextlib
+
+    from . import claude_app_lane
+
+    return claude_app_lane.app_request() if isinstance(engine, HostProvider) else contextlib.nullcontext()
+
+
 class HostRefused(rp.ProviderRefused):
     """The connected Claude app could not answer (not connected, switched off, timed out, no answer)."""
 
@@ -183,7 +195,7 @@ class HostProvider(rp.ClaudeProvider):
 
         # the app's own send gate, BEFORE anything is written (the register, the block list, Local only, consent, contracts); asked
         # as a request to the connected app (a query's own attachments may pass only here, never on the Claude API)
-        with claude_app_lane.app_request():
+        with send_lane(self):
             try:
                 claude_spend._refuse_unapproved(
                     [step], model=MODEL_PREFIX, prompt_sha256=packet.sha256, batch=False

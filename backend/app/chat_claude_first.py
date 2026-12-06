@@ -366,14 +366,16 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                     return _with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids)
                 tool_calls_made += 1
                 tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
+                may_send = _gate_lets_through(engine, carried_ids)
                 if block.get("name") not in chat_db_tools.NAMES:  # a database answer carries no document text
                     # only a document the person may read in this turn: any other name (a file name the model guessed, an id
                     # outside the grants) gets the tools' "not found" and carries nothing; declaring it made the send gate
-                    # refuse the whole turn as an unknown document (live walk of 6 Dec 2026)
+                    # refuse the whole turn as an unknown document (live walk of 6 Dec 2026). And only one the send gate lets
+                    # through on this lane: the tool leaves any other out (`chat_tools.dispatch`), so it is never declared
                     listed = tool_input.get("document_ids")
                     listed = listed if isinstance(listed, list) else []  # a malformed input is the tool's "invalid input", never a crash
-                    carried_ids.update(str(d) for d in [tool_input.get("document_id"), *listed]
-                                       if isinstance(d, str) and d and d in allowed_document_ids)
+                    carried_ids.update(may_send({d for d in [tool_input.get("document_id"), *listed]
+                                                 if isinstance(d, str) and d and d in allowed_document_ids}))
                 try:
                     if database and block.get("name") in chat_db_tools.NAMES:
                         # titles, ids, counts and review comments of the caller's own documents: the owner's database lane,
@@ -384,7 +386,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                         run, image = chat_tools.dispatch(
                             block.get("name"), block.get("input") or {},
                             allowed_document_ids=allowed_document_ids, pages_used=pages_used,
-                            papers_listed=bool(papers), may_send=_gate_lets_through(engine, carried_ids))
+                            papers_listed=bool(papers), may_send=may_send)
                 except chat_tools.ConsentRequired as consent:
                     from . import chat_web
                     # The phrase is built from Claude's query and STORED with
@@ -458,17 +460,17 @@ def _gate_lets_through(engine, carried: set[str]):
     """The send gate asked BEFORE a tool's note names a document: of the ids given, each one the gate lets through on this turn's
     lane (the connected Claude app or the Claude API) together with what the turn already carries - the approved list, the block
     list, consent and the grants, exactly as the next request will be asked (`claude_approved.refusal`). One the gate would refuse
-    is counted in the note, never named, so it never fails the whole turn (review of #2162). A gate that cannot be asked lets
-    none through."""
-    import contextlib
-
-    from . import claude_app_lane, claude_approved
-    from .claude_host import HostProvider
+    is counted in the note, never named, so it never fails the whole turn (review of #2162). The same answer decides which
+    documents a tool may read and which passages it hands over (`chat_tools.dispatch`). A gate that cannot be asked lets none
+    through. Asking writes nothing (no spend or consent line)."""
+    from . import claude_approved
+    from .claude_host import send_lane
 
     def may_send(ids) -> frozenset[str]:
         out: set[str] = set()
-        lane = claude_app_lane.app_request() if isinstance(engine, HostProvider) else contextlib.nullcontext()
-        with lane:
+        # the lane the request itself is gated in (`claude_host.send_lane`, the same call `HostProvider.reason` makes), and only
+        # `refusal()`: never `claude_spend._refuse_unapproved`, so asking ahead writes no line to the spend ledger
+        with send_lane(engine):
             for d in sorted({str(i) for i in ids or () if i}):
                 with claude_approved.carrying({*carried, d}):
                     try:

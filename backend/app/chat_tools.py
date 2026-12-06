@@ -452,8 +452,8 @@ def run_get_datasheet_fields(input: dict, *, allowed_document_ids: frozenset[str
 
 def run_list_cited_standards(input: dict, *, allowed_document_ids: frozenset[str], may_send=None) -> ToolRun:
     """The standards a paper cites, held, possible or missing. `may_send(ids)`: the ids the send gate lets through on this turn's
-    lane (`chat_claude_first._gate_lets_through`); asked only when the note is what the model reads (no passages), so one standard
-    the gate would refuse is counted, never named, and never fails the turn."""
+    lane (`chat_claude_first._gate_lets_through`), asked before anything is named or read, so one standard the gate would refuse
+    is counted, never named, gives no passage, and never fails the turn."""
     document_id = str(input.get("document_id") or "")
     doc = _readable(document_id, allowed_document_ids=allowed_document_ids)
     if doc is None:
@@ -496,10 +496,10 @@ def run_list_cited_standards(input: dict, *, allowed_document_ids: frozenset[str
     # counted, never named, and gives no passage either
     may = nameable([h["standard_document_id"] for h in held] + [p["standard_document_id"] for p in possible],
                    allowed_document_ids=allowed_document_ids)
+    if may_send is not None:  # gate first: a standard the send gate refuses on this lane is neither named nor gives a passage
+        may = may & frozenset(may_send(may))
     sources = _cited_standard_sources(doc, document_id, cited, [h for h in held if h["standard_document_id"] in may],
                                       allowed_document_ids=allowed_document_ids)
-    if not sources and may_send is not None:  # the note is what leaves: name only what the gate lets through on this lane
-        may = may & frozenset(may_send(may))
     unnamed = sum(1 for e in (*held, *possible) if e["standard_document_id"] not in may)
     held = [h for h in held if h["standard_document_id"] in may]
     possible = [p for p in possible if p["standard_document_id"] in may]
@@ -607,6 +607,36 @@ NO_DOCUMENTS_NOTE = (
 )
 
 
+#: What a document tool says when the paper it was given may not be sent on this turn's lane (it is not read), and its step.
+LEFT_OUT_LABEL = "Left out: not approved to send"
+LEFT_OUT_PAPER = "left out: this document is not approved to send on this lane, so it was not read"
+
+
+def left_out_words(passages: int, documents: int) -> str:
+    """The count said with a result whose passages were left out by the send gate: numbers only, never a name (rule 1)."""
+    return f"{passages} passage(s) from {documents} document(s) were left out: not approved to send"
+
+
+def through_gate(run: ToolRun, may_send) -> ToolRun:
+    """Every passage a tool found, through the send gate on this turn's lane (`may_send`, the one check `run_list_cited_standards`
+    names by): a passage whose document the gate would refuse is left out of what is sent, with its picture readings, and counted
+    with every result (`caveat`), never named; the rest goes. One refused passage never refuses the whole turn (review of #2162).
+    With nothing left, the tool's note (its counts may name or count what was left out) is not handed over either."""
+    found = {str(s["document_id"]) for s in run.sources_added if s.get("document_id")} | {str(d) for d in run.context_documents if d}
+    refused = found - frozenset(may_send(found)) if found else frozenset()
+    if not refused:
+        return run
+    kept = [s for s in run.sources_added if str(s.get("document_id") or "") not in refused]
+    gone = len(run.sources_added) - len(kept)
+    run.sources_added = kept
+    run.context_documents = [d for d in run.context_documents if str(d) not in refused]
+    run.named_documents = [d for d in run.named_documents if str(d) not in refused]
+    if not kept:
+        run.note = ""
+    run.caveat = "; ".join(w for w in (run.caveat, left_out_words(gone, len(refused))) if w)
+    return run
+
+
 def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
              pages_used: list, papers_listed: bool = False, may_send=None) -> tuple[ToolRun, object | None]:
     """One tool call, permission-checked, to (ToolRun, image|None).
@@ -616,8 +646,16 @@ def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
     tool with no documents in scope reads nothing and says so (`NO_DOCUMENTS_NOTE`).
     `papers_listed`: the turn's first message named its papers by id (`chat_coverage`); a document id that is not one of them
     gets "not found" with the hint to give an id from that list (`NOT_FOUND_LISTED`), never naming any other document.
-    `may_send`: the send gate's answer for the documents a note would name (`run_list_cited_standards`)."""
+    `may_send(ids)`: the ids the send gate lets through on this turn's lane (`chat_claude_first._gate_lets_through`). A paper it
+    refuses is not read; a passage of a document it refuses is left out and counted (`through_gate`); a note names none of them
+    (`run_list_cited_standards`). None (a caller that sends nothing): nothing is asked."""
+    paper = str(input.get("document_id") or "") if isinstance(input, dict) else ""
+    if may_send is not None and name in DOCUMENT_TOOLS and paper in allowed_document_ids and not may_send({paper}):
+        # the paper the tool was given would be refused on this lane: it is not read (no page drawn, nothing handed over)
+        return ToolRun(str(name), input, LEFT_OUT_LABEL, False, note=LEFT_OUT_PAPER), None
     run, image = _dispatch(name, input, allowed_document_ids=allowed_document_ids, pages_used=pages_used, may_send=may_send)
+    if may_send is not None:
+        run = through_gate(run, may_send)
     if (papers_listed and not run.ok and run.note == NOT_FOUND
             and isinstance(input, dict) and str(input.get("document_id") or "") not in allowed_document_ids):
         run.note = NOT_FOUND_LISTED
