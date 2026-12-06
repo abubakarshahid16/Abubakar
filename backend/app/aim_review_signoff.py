@@ -138,16 +138,85 @@ def card_rules(conn, run_id: str) -> tuple[str, ...]:
     """The card rules that apply to this review: every rule in force (`aim_review_card.rules_in_force`) while it is unsigned; once
     signed, only the rules its latest sign-off recorded, so a later update never changes a signed review's wording or classes. A
     sign-off made before rules were recorded recorded none."""
-    from .aim_review_card import CARD_RULES, rules_in_force
+    from .aim_review_card import RECORDED_RULES, rules_in_force
 
     signed = latest(conn, run_id)
     if signed is None:
-        return rules_in_force()
+        return rules_in_force() + _company_rule(conn, run_id)
     try:
         recorded = json.loads(signed["counts_json"] or "{}").get("card_rules") or []
     except (TypeError, ValueError):
         recorded = []
-    return tuple(r for r in CARD_RULES if r in recorded)
+    return tuple(r for r in RECORDED_RULES if r in recorded)
+
+
+def _company_rule(conn, run_id: str) -> tuple[str, ...]:
+    """(`RULE_COMPANY_WORDS`,) for a run that recorded the marker when it started (`aim_review_merge.per_issue_for`) on a paper the
+    COMPANY issued (`paper_issuer.company_issued`); () otherwise: an older run keeps its stored words."""
+    from . import aim_review_merge, aim_review_store, paper_issuer
+    from .aim_review_card import RULE_COMPANY_WORDS
+
+    run = aim_review_store.run(conn, run_id)
+    marked = run is not None and aim_review_merge.per_issue_for(run)
+    return (
+        (RULE_COMPANY_WORDS,)
+        if marked and paper_issuer.company_issued(conn, run["paper_document_id"])
+        else ()
+    )
+
+
+def no_contractor_copy(conn, run: dict) -> str | None:
+    """The sentence that refuses a contractor copy of a paper the COMPANY issued (`paper_issuer`, any run, signed or not), else None."""
+    from . import paper_issuer
+
+    return (
+        paper_issuer.no_contractor_copy()
+        if paper_issuer.company_issued(conn, run["paper_document_id"])
+        else None
+    )
+
+
+def _copy(
+    conn, run: dict, view: dict, name: str, at: str, code: str
+) -> tuple[bytes | None, dict]:
+    """(the contractor copy, its counts) for the sign-off; (None, the counts) for a paper the COMPANY issued: no copy is made. Raises
+    `Refused` naming each comment when the copy cannot be issued."""
+    from . import aim_review_contractor
+
+    if no_contractor_copy(conn, run):
+        return None, {
+            **aim_review_contractor.counts_of(view),
+            "no_contractor_copy": True,
+        }
+    try:
+        return aim_review_contractor.build(
+            view, signed_by=name, signed_at=at, code=code
+        )
+    except aim_review_contractor.NotIssuable as exc:
+        raise Refused(
+            "the contractor copy cannot be issued yet: " + str(exc), exc.blockers
+        ) from exc
+
+
+def _keep_copy(
+    conn, run: dict, signoff_id: str, sheet: bytes | None, actor: str, at: str
+) -> None:
+    """Keep the contractor copy with its sign-off (`ISSUED`); nothing for a paper the COMPANY issued (no copy)."""
+    if sheet is None:
+        return
+    conn.execute(
+        f"INSERT INTO {ISSUED} (id, run_id, signoff_id, filename, sha256, content, issued_by, issued_at) VALUES (?,?,?,?,?,?,?,?)",
+        (
+            str(uuid.uuid4()),
+            run["run_id"],
+            signoff_id,
+            "contractor-copy.xlsx",
+            hashlib.sha256(sheet).hexdigest(),
+            sheet,
+            actor,
+            at,
+        ),
+    )
 
 
 def rough_draft(view: dict) -> bool:
@@ -173,6 +242,7 @@ def status(conn, run: dict, view: dict, may_sign: bool = False) -> dict:
         "can_sign": run.get("status") == "done" and not todo, "signed": None, "may_sign": may_sign,
         "may_sign_words": None if may_sign else SUPER_USER_WORDS,
         "bulk_accept": not rough_draft(view), "rough_draft_words": ROUGH_DRAFT_NO_BULK if rough_draft(view) else None,
+        "no_contractor_copy": no_contractor_copy(conn, run),  # a paper the COMPANY issued: no copy is offered, in this sentence
     }  # fmt: skip
     if row is not None:
         from . import aim_review_contractor
@@ -221,7 +291,7 @@ def sign(
     conn, run: dict, view: dict, actor: str, code: str, statement: str | None = None
 ) -> dict:
     """Record the sign-off and keep the contractor copy. Raises `Refused` (the reason in words, the comments named) and writes nothing."""
-    from . import aim_review_completeness, aim_review_contractor, comparison
+    from . import aim_review_completeness, comparison
 
     if run.get("status") != "done":
         raise Refused("a review that stopped early cannot be signed off")
@@ -243,14 +313,7 @@ def sign(
     statement = " ".join((statement or "").split())[:300] or None
     at = _now()
     name = _name(conn, actor)
-    try:
-        sheet, counts = aim_review_contractor.build(
-            view, signed_by=name, signed_at=at, code=code
-        )
-    except aim_review_contractor.NotIssuable as exc:
-        raise Refused(
-            "the contractor copy cannot be issued yet: " + str(exc), exc.blockers
-        ) from exc
+    sheet, counts = _copy(conn, run, view, name, at, code)
     # the record says what the sign-off was made from (the contractor copy itself is unchanged)
     # with the card wording rules the SIGNED VIEW was built with (`card_rules`: every rule for a first sign-off, the earlier
     # sign-off's for a re-sign, so a re-sign never rewrites the wording the engineer read), and whether it is a local rough draft
@@ -273,19 +336,7 @@ def sign(
             (signoff_id, run["run_id"], run["paper_document_id"], actor, at, code, statement, json.dumps(counts, sort_keys=True),
              digest(conn, run["run_id"]), hashlib.sha256(_data).hexdigest()),
         )  # fmt: skip
-        conn.execute(
-            f"INSERT INTO {ISSUED} (id, run_id, signoff_id, filename, sha256, content, issued_by, issued_at) VALUES (?,?,?,?,?,?,?,?)",
-            (
-                str(uuid.uuid4()),
-                run["run_id"],
-                signoff_id,
-                "contractor-copy.xlsx",
-                hashlib.sha256(sheet).hexdigest(),
-                sheet,
-                actor,
-                at,
-            ),
-        )
+        _keep_copy(conn, run, signoff_id, sheet, actor, at)
         aim_review_decisions.audit(
             conn,
             actor,
@@ -300,7 +351,10 @@ def sign(
 
 
 def issued_copy(conn, run: dict, view: dict) -> bytes:
-    """The contractor copy kept at the latest sign-off, byte for byte. Raises `Refused` when the run is not signed or changed since."""
+    """The contractor copy kept at the latest sign-off, byte for byte. Raises `Refused` when the run is not signed or changed since, and
+    for a paper the COMPANY issued (no contractor to send it to; a copy kept before this rule is not given out either)."""
+    if no_contractor_copy(conn, run):
+        raise Refused(no_contractor_copy(conn, run))
     st = status(conn, run, view)
     if st["state"] == NOT_SIGNED:
         raise Refused(NOT_SIGNED_WORDS)

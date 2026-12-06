@@ -46,6 +46,10 @@ export interface GeneralLine {
   cut?: { page: number; pages?: number[]; before: string }[];
   /** The engineer's latest decision on this comment (append-only on the server); null when undecided. */
   decision?: CommentDecision | null;
+  /** "company" when the COMPANY issued the paper: the ask is an internal contract gap (its own words say so), not "We ask" the contractor. */
+  audience?: "company";
+  /** One issue of a comment the review grouped: its group (the group's first line), its place in it and how many issues it holds. */
+  issue_group?: { n: number; index: number; of: number };
 }
 
 export type DecisionState = "accept" | "edit" | "reject";
@@ -66,6 +70,8 @@ export interface SignoffStatus {
   bulk_accept?: boolean;
   /** The server's sentence for a rough draft (why there is no "Accept the rest"); null otherwise. */
   rough_draft_words?: string | null;
+  /** The server's sentence when the COMPANY issued the paper: no contractor copy is offered; null or absent otherwise. */
+  no_contractor_copy?: string | null;
 }
 
 export interface SignoffRefusal { message: string; blockers: { part: string; n: number; title?: string; why?: string }[] }

@@ -205,13 +205,14 @@ def is_general(conn, run_id: str) -> bool:
 
 def start_run(conn, run_id: str, paper_id: str, now: str) -> None:
     """The run's row, WITHOUT committing (it joins the transaction that makes the `review_runs` row and the job), with the grouping it
-    is made for (`aim_review_merge.SAME_ISSUE`): its comments are grouped by that marker, never by a date."""
-    from .aim_review_merge import SAME_ISSUE
+    is made for (`aim_review_merge.PER_ISSUE`: the same-issue grouping, one accept/reject line per issue and the company's wording on a
+    company-issued paper): its comments are grouped and worded by that marker, never by a date."""
+    from .aim_review_merge import PER_ISSUE
 
     _create(conn)
     conn.execute(
         f"INSERT INTO {RUNS} (run_id, paper_document_id, status, created_at, grouping_version) VALUES (?,?,?,?,?)",
-        (run_id, paper_id, "queued", now, SAME_ISSUE),
+        (run_id, paper_id, "queued", now, PER_ISSUE),
     )
 
 

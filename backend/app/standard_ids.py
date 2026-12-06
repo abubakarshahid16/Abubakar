@@ -42,6 +42,8 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -429,17 +431,66 @@ def _citation_patterns() -> tuple[re.Pattern, list[re.Pattern]]:
     class-letter shapes for its `class_designations`. Bodies, never standards,
     and both from the editable file."""
     v = vocabulary()
-    bodies = sorted({b.upper() for b in v.get("citation_bodies") or []}, key=len, reverse=True)
-    alt = "|".join(re.escape(b) for b in bodies) or "(?!)"
-    general = re.compile(
-        r"(?P<body>(?:" + alt + r")(?:/(?:" + alt + r"))?)"
-        r"(?P<series>(?:[-\s]+[A-Z]{1,4}(?=[-\s]*\d))?)[-\s]*"
-        r"(?P<num>\d{2,5}(?:\.\d{1,3})*[A-Z]?)" + _END + _PART_ANY_CASE
-        + r"(?P<year>:\d{4}(?!\d))?")
+    general = _general_shape(tuple(sorted({b.upper() for b in v.get("citation_bodies") or []})))
     classes = [re.compile(re.escape(body.upper()) + r"[-\s]+(?:(?i:CLASS)[-\s]*)?(?:"
                           + "|".join(re.escape(letter) for letter in letters) + r")\b")
                for body, letters in (v.get("class_designations") or {}).items()]
     return general, classes
+
+
+@lru_cache(maxsize=64)
+def _general_shape(bodies: tuple[str, ...]) -> re.Pattern:
+    """THE general shape (issuing body, optional series letters, a whole number, an optional part, a year) for these bodies."""
+    alt = "|".join(re.escape(b) for b in sorted(bodies, key=len, reverse=True)) or "(?!)"
+    return re.compile(
+        r"(?P<body>(?:" + alt + r")(?:/(?:" + alt + r"))?)"
+        r"(?P<series>(?:[-\s]+[A-Z]{1,4}(?=[-\s]*\d))?)[-\s]*"
+        r"(?P<num>\d{2,5}(?:\.\d{1,3})*[A-Z]?)" + _END + _PART_ANY_CASE
+        + r"(?P<year>:\d{4}(?!\d))?")
+
+
+#: The letters an identifier opens with: the candidate issuing family of a HELD book (`held_family`). Four or more: a two- or
+#: three-letter prefix with a number is the shape of an equipment or instrument tag ("QXV-12", "FCV-12").
+_LEADING_LETTERS = re.compile(r"[A-Z]{4,10}")
+
+
+def held_family(identifier: str | None) -> str | None:
+    """The issuing FAMILY of a held rule book's identifier when the whole identifier reads in the general shape with its own leading
+    letters as the body ("ZQEP-1142" -> "ZQEP"), else None: a family the vocabulary or the special shapes already read, three letters
+    or fewer, or any other shape. Only the families of books the library HOLDS are read in a paper this way (`find_citations`'s
+    `bodies`), the same rule as `company_citations`: a citation of another number of a held family ("ZQEP-316") is then read, and
+    listed as not held when no book answers it."""
+    ident = " ".join(_DASHES.sub("-", str(identifier or "")).upper().split())
+    head = _LEADING_LETTERS.match(ident)
+    if head is None or find_citations(ident):  # a family the reader already reads in running text needs nothing more
+        return None
+    return head.group(0) if _general_shape((head.group(0),)).fullmatch(ident) else None
+
+
+#: The ids of the held books the CALLER may read (rule 5), set by the plan (`readable_books`); empty by default, so a path that sets
+#: nothing reads no held family at all (`aim_review.book_names.held_identifiers`).
+_READABLE: ContextVar[frozenset[str]] = ContextVar("held_books_readable", default=frozenset())
+
+
+@contextmanager
+def readable_books(ids):
+    """Within this block, the held families are read only from these books (the caller's readable ids)."""
+    token = _READABLE.set(frozenset(ids or ()))
+    try:
+        yield
+    finally:
+        _READABLE.reset(token)
+
+
+def readable() -> frozenset[str]:
+    """The ids `readable_books` set for this call (empty outside one)."""
+    return _READABLE.get()
+
+
+def cited_with_held(text: str, held_identifiers) -> list[str]:
+    """`cited_standards`, with the families of the HELD books (`held_family` of each identifier given) read too."""
+    families = frozenset(f for i in held_identifiers if (f := held_family(i)))
+    return cited_standards(text, families) if families else cited_standards(text)
 
 
 def _same_length_upper(text: str) -> str:
@@ -478,7 +529,8 @@ def _strict_enough(build, m: re.Match, typed_question: bool = False) -> bool:
     return True
 
 
-def find_citations(text: str, *, typed_question: bool = False) -> list[tuple[str, int, int]]:
+def find_citations(text: str, *, typed_question: bool = False,
+                   bodies: frozenset[str] = frozenset()) -> list[tuple[str, int, int]]:
     """Every standard identifier cited in running `text`: (spelling as printed,
     start, end), in reading order, never overlapping. The special shapes are
     read in any case; the general shape and class letters only for a body
@@ -486,7 +538,9 @@ def find_citations(text: str, *, typed_question: bool = False) -> list[tuple[str
     numbers, tags, line numbers and document numbers are not read: a citation
     needs an issuing body, and must stand on its own (`_standalone`).
     `typed_question=True` (#664) is for a question a person typed: a short API
-    number ("API 65") is read there; never for document text."""
+    number ("API 65") is read there; never for document text. `bodies`: more
+    issuing families read in the general shape, the families of the books the
+    library holds (`held_family`); none by default."""
     text = text or ""
     upper = _same_length_upper(text)
     folded = _DASHES.sub("-", text)
@@ -497,7 +551,8 @@ def find_citations(text: str, *, typed_question: bool = False) -> list[tuple[str
                     typed_question and build is _api and _short_api_is_a_quantity(text, m)):
                 found.append((m.start(), m.end()))
     general, classes = _citation_patterns()
-    for pattern in [general, *classes]:
+    held = [_general_shape(tuple(sorted(bodies)))] if bodies else []
+    for pattern in [general, *held, *classes]:
         for m in pattern.finditer(folded):
             found.append((m.start(), m.end()))
     out: list[tuple[str, int, int]] = []
@@ -578,13 +633,14 @@ def _further_parts(text: str, raw: str, end: int) -> list[str]:
     return out
 
 
-def cited_standards(text: str) -> list[str]:
+def cited_standards(text: str, bodies: frozenset[str] = frozenset()) -> list[str]:
     """The standards cited in `text`, one per identifier, as first printed.
     Two spellings of one identifier are one entry; two EQUIVALENT standards
     (NACE MR0175, ISO 15156) are two, because both were cited. A citation of
-    several parts ("Pt-1&2") is one entry per part."""
+    several parts ("Pt-1&2") is one entry per part. `bodies`: the held families
+    read too (`find_citations`)."""
     seen: dict[str, str] = {}
-    for raw, _, end in find_citations(text):
+    for raw, _, end in find_citations(text, bodies=bodies):
         for spelling in [raw, *_further_parts(text, raw, end)]:
             ident = parse(spelling)
             seen.setdefault(

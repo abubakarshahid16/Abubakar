@@ -33,6 +33,7 @@ DECIDED_BY = {
     "document_role": "the stored document role (a guess)",
     "cues_conflict": "two different headings on the cover (a data-sheet heading and a calculation or contract heading): not sure, choose (a guess)",
     "earlier_review": "the kind the earlier review of this paper used (a heading cue never changes it; an engineer may correct it)",
+    "contract_part": "a part of a contract (its role, the contract file it was split from, or its schedule, annexure or exhibit label)",
     "no_cue": "no cue found on the cover or title page",
     "no_pages": "the paper has no stored pages",
 }
@@ -115,6 +116,16 @@ def read_kind(conn, document_id: str) -> dict:
         ).fetchone()
         if row is not None and row["state"] == "confirmed":
             confirmed = row["kind"]
+    if not confirmed:
+        # a PART OF A CONTRACT is a contract, by the one decision the page header reads too (`paper_issuer.contract_part`): its role,
+        # the contract file it was split from, a stored contract kind or its schedule / annexure label. Before an earlier review's
+        # kind: that kind may predate the decision, and the header and the review must say the same kind.
+        from . import paper_issuer
+
+        why = paper_issuer.contract_part(conn, document_id)
+        if why:
+            return {"kind": "contract", "known": True, "method": "contract_part",
+                    "guess": why == paper_issuer.WHY_LABEL, "page": None}  # fmt: skip
     pages = [
         dict(r)
         for r in conn.execute(

@@ -82,7 +82,13 @@ VALUE_NOT_SHOWN = (
 RULE_VALUE_NOT_SHOWN = "value_not_shown"
 #: The six classes with their basis (owner's corrective action 5, 2 Dec 2026). A review signed before it keeps the four classes.
 RULE_CLASSES_V2 = "classes_v2"
+#: The COMPANY issued the paper (`paper_issuer.company_issued`) and the run recorded the marker when it started
+#: (`aim_review_merge.per_issue_for`): every point and card is worded for the company ("Contract gap for COMPANY", never "Contractor
+#: to ..."). Not a rule of every review (not in `CARD_RULES`): `aim_review_signoff.card_rules` adds it for such a run, and a
+#: sign-off records it (`RECORDED_RULES`).
+RULE_COMPANY_WORDS = "company_words"
 CARD_RULES = (RULE_VALUE_NOT_SHOWN, RULE_CLASSES_V2)
+RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
 
 def rules_in_force() -> tuple[str, ...]:
@@ -528,8 +534,10 @@ def card(
     rules: tuple[str, ...] | None = None,
 ) -> dict:
     """The card fields of one comment, from its member points (in line order). `rules`: the card rules that apply
-    (`rules_in_force` unless the review's sign-off recorded fewer)."""
+    (`rules_in_force` unless the review's sign-off recorded fewer). With `RULE_COMPANY_WORDS` the ask is an internal "Contract gap
+    for COMPANY" and a Question is one for COMPANY, never the contractor (`paper_issuer`)."""
     rules = rules_in_force() if rules is None else rules
+    company = RULE_COMPANY_WORDS in rules
     v2 = RULE_CLASSES_V2 in rules
     lead = comment.get(
         "joined_lead"
@@ -546,6 +554,12 @@ def card(
     ask = _ask_of(first) if lead is None else joined_ask(first, members)
     if severity == RECOMMEND:
         ask = as_advice(ask)
+    ask = f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask
+    if company:
+        from . import paper_issuer
+
+        ask = paper_issuer.headed(ask)
+        basis = paper_issuer.basis_question() if basis == BASIS_QUESTION else basis
     return {
         "severity": severity,
         # how the finding is known, beside its class (None: a review signed before the six classes)
@@ -553,7 +567,9 @@ def card(
         "title": title(first),
         "paper_says": paper_says(members) if members else comment.get("quote") or "",
         "rule_says": _rules_said(first, members, lead),
-        "we_ask": f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask,
+        "we_ask": ask,
+        # who answers the comment: the COMPANY itself for a paper it issued (an internal contract gap), else the contractor
+        **({"audience": "company"} if company else {}),
         # G2: an unproven stated value is asked as open, on every comment (one place or many); the points keep their own ask
         **({"ask": "open"} if unshown else {}),
         "applies_to": _places(members),
@@ -578,9 +594,15 @@ def add(
     rules: tuple[str, ...] | None = None,
 ) -> dict[str, int]:
     """Every comment and confirmation gets its card fields (in place), under the card `rules` that apply to this review
-    (`rules_in_force` when none is given). Returns the count per class (the summary tiles): the six classes, or a signed
-    review's four."""
+    (`rules_in_force` when none is given). With `RULE_COMPANY_WORDS` every point's and comment's own words are worded for the COMPANY
+    first (`paper_issuer.address`: the page, All points and the Comments sheet say the same). Returns the count per class (the
+    summary tiles): the six classes, or a signed review's four."""
     rules = rules_in_force() if rules is None else rules
+    if RULE_COMPANY_WORDS in rules:
+        from . import paper_issuer
+
+        for p in [*points, *comments, *confirmations]:
+            p["comment"] = paper_issuer.address(p.get("comment") or "")
     by_n = {p["n"]: p for p in points}
     counts = dict.fromkeys(SEVERITIES if RULE_CLASSES_V2 in rules else SEVERITIES_V1, 0)
     for group, confirm in ((comments, False), (confirmations, True)):

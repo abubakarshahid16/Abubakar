@@ -140,9 +140,82 @@ _ACTIONS = (
 )  # fmt: skip
 
 
+#: The comment rules a review records WHEN IT STARTS from the second reviewer's faults of 2 Dec 2026: the same-issue grouping, then ONE
+#: accept/reject line per issue (`per_issue`), and on a paper the COMPANY issued its own wording (`paper_issuer`). A run with the earlier
+#: marker (or none) keeps its comments and their words exactly as before, signed or not.
+PER_ISSUE = "same-issue-2"
+
+
 def clause_merge_for(run: dict | None) -> bool:
     """Does this run get the same-issue merge? Only by the marker it recorded when it started, never by a date."""
-    return str((run or {}).get("grouping_version") or "") == SAME_ISSUE
+    return str((run or {}).get("grouping_version") or "") in (SAME_ISSUE, PER_ISSUE)
+
+
+def per_issue_for(run: dict | None) -> bool:
+    """Does this run get one accept/reject line per issue, and the company's wording on a company-issued paper? Only by its marker."""
+    return str((run or {}).get("grouping_version") or "") == PER_ISSUE
+
+
+# ---- ONE ACCEPT/REJECT LINE PER ISSUE (second reviewer, 2 Dec 2026: a comment that says "... Also: ..." bundled several issues under
+# one decision). A grouped comment whose lines ask DIFFERENT things is cut into one comment per distinct ask (the lead's first; a line
+# with the lead's ask, or none, stays with the lead). Each part is its own row with its own decision; the parts of one group stay side
+# by side and carry `issue_group` ({"n", "index", "of"}: the group's first line, the part's place, how many parts) so the page and the
+# file show them grouped for reading. Lossless: every line is in exactly one part (page = database = rows holds).
+
+
+def _part_of(members: list[dict]) -> dict:
+    from . import aim_review_view as V
+
+    if len(members) == 1:
+        m = members[0]
+        return {
+            **m,
+            "lines": [m["n"]],
+            "pages": [m["page"]] if m.get("page") is not None else [],
+        }
+    return {**V._same_point(members, keep_order=True), "joined_lead": members[0]["n"]}
+
+
+def _issues(c: dict, by_n: dict) -> list[dict]:
+    """The comment `c` as one comment per distinct ask; [c] when it asks one thing."""
+    from .aim_review_card import _ask_of
+
+    lines = c.get("lines") or [c["n"]]
+    if c.get("joined_lead") is None or len(lines) < 2:
+        return [c]
+    members = [by_n[n] for n in lines if n in by_n]
+    lead = next((m for m in members if m["n"] == c["joined_lead"]), members[0])
+    first = _ask_of(lead).strip()
+    parts: dict[str, list[dict]] = {first: [lead]}
+    for m in members:
+        if m is not lead:
+            parts.setdefault(_ask_of(m).strip() or first, []).append(m)
+    return [c] if len(parts) < 2 else [_part_of(ms) for ms in parts.values()]
+
+
+def per_issue(comments: list[dict], by_n: dict, grouped: list[dict]) -> list[dict]:
+    """Every comment of `comments` that bundles several asks, cut into one comment per ask (`_issues`), and every comment marked with
+    the reading group it belongs to: a comment of `grouped` (the same run grouped WITHOUT the cut) whose lines it shares. Parts of one
+    group are put side by side, in the group's place."""
+    cut = [part for c in comments for part in _issues(c, by_n)]
+    group_of = {
+        n: g for g in grouped if len(g.get("lines") or []) > 1 for n in g["lines"]
+    }
+    members: dict[int, list[dict]] = {}
+    for c in cut:
+        g = group_of.get((c.get("lines") or [c["n"]])[0])
+        if g is not None and set(c.get("lines") or [c["n"]]) < set(g["lines"]):
+            members.setdefault(g["n"], []).append(c)
+    for n, parts in members.items():
+        for i, c in enumerate(sorted(parts, key=lambda p: p["n"]), 1):
+            c["issue_group"] = {"n": n, "index": i, "of": len(parts)}
+    return sorted(
+        cut,
+        key=lambda c: (
+            (c.get("issue_group") or {}).get("n", c["n"]),
+            (c.get("issue_group") or {}).get("index", 0),
+        ),
+    )
 
 
 def substance(p: dict) -> tuple[frozenset, frozenset, frozenset, frozenset]:

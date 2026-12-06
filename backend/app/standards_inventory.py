@@ -466,34 +466,61 @@ def inventory_rows(*, allowed_document_ids: frozenset[str],
 
 # --------------------------------------------------- cited but not held
 
-def _submittal_citations(*, allowed_document_ids: frozenset[str]) -> list[dict]:
-    """One row per standard identifier cited by a CONTRACTOR_SUBMITTAL the
-    caller may read, attributed to the document it was read from."""
+#: The papers whose citations make the missing list, by recorded role: a contractor's submittal, and (second reviewer, 2 Dec 2026) a
+#: paper the COMPANY issued for review, a contract document or a specification: a rule book it names that is not held is missing too.
+_CITING_ROLES = {"CONTRACTOR_SUBMITTAL": "submittal", "CONTRACT_DOCUMENT": "company paper", "SPECIFICATION": "company paper"}
+
+
+def _submittal_citations(*, allowed_document_ids: frozenset[str],
+                         families: frozenset[str] = frozenset()) -> list[dict]:
+    """One row per standard identifier cited by a CONTRACTOR_SUBMITTAL, a
+    CONTRACT_DOCUMENT or a SPECIFICATION the caller may read, attributed to the
+    document it was read from. `families`: the held rule books' families, read
+    in the paper too (`standard_ids.held_family`)."""
     if not allowed_document_ids:
         return []
     marks = ",".join("?" for _ in allowed_document_ids)
+    roles = ",".join("?" for _ in _CITING_ROLES)
     rows = connect().execute(
-        f"""SELECT ch.document_id, d.filename, ch.text FROM chunks ch
+        f"""SELECT ch.document_id, d.filename, c.document_role, ch.text FROM chunks ch
             JOIN document_classification c ON c.document_id = ch.document_id
             JOIN documents d ON d.id = ch.document_id
             WHERE ch.document_id IN ({marks})
-              AND c.document_role = 'CONTRACTOR_SUBMITTAL'""",
-        sorted(allowed_document_ids)).fetchall()
+              AND c.document_role IN ({roles})""",
+        [*sorted(allowed_document_ids), *_CITING_ROLES]).fetchall()
     by_doc: dict[str, dict] = {}
     for row in rows:
         entry = by_doc.setdefault(
-            row["document_id"], {"filename": row["filename"], "chunks": []})
+            row["document_id"], {"filename": row["filename"], "role": row["document_role"], "chunks": []})
         entry["chunks"].append(row["text"] or "")
 
     out: list[dict] = []
     for document_id, entry in by_doc.items():
         text = " ".join(entry["chunks"])
-        for identifier in datasheets.referenced_standards(text):
+        for identifier in standard_ids_cited(text, families):
             out.append({
-                "identifier": identifier, "source_type": "submittal",
+                "identifier": identifier, "source_type": _CITING_ROLES[entry["role"]],
                 "document_id": document_id, "filename": entry["filename"],
             })
     return out
+
+
+def standard_ids_cited(text: str, families: frozenset[str]) -> list[str]:
+    """`datasheets.referenced_standards`, with the held families read too."""
+    from . import standard_ids
+
+    return standard_ids.cited_standards(text or "", families) if families else datasheets.referenced_standards(text)
+
+
+def held_families(library: list[dict]) -> frozenset[str]:
+    """The issuing families of the held company standards the caller may read (`library` is already that list): the same filter as a
+    review's plan (`aim_review.book_names.held_identifiers`: no equipment word, four letters or more)."""
+    from . import standard_ids
+    from .aim_review import book_names
+
+    books = [{**e, "document_role": "COMPANY_STANDARD"} for e in library]  # `list_standards` holds that role only
+    with standard_ids.readable_books(e["id"] for e in books):
+        return frozenset(f for i in book_names.held_identifiers(books) if (f := standard_ids.held_family(i)))
 
 
 def _requirement_citations(*, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -549,7 +576,7 @@ def _requirement_citations(*, allowed_document_ids: frozenset[str]) -> list[dict
 
 
 def cited_but_not_held(*, allowed_document_ids: frozenset[str]) -> list[dict]:
-    """Every standard cited by a submittal or a SAES requirement that is NOT
+    """Every standard cited by a submittal, a company paper or a SAES requirement that is NOT
     in the local library, with where it was cited - the missing list for
     the CRS and for the owner to take to the standards body.
 
@@ -575,7 +602,7 @@ def cited_but_not_held(*, allowed_document_ids: frozenset[str]) -> list[dict]:
     library = standards.list_standards(
         allowed_document_ids=allowed_document_ids, include_superseded=True)
     citations = (
-        _submittal_citations(allowed_document_ids=allowed_document_ids)
+        _submittal_citations(allowed_document_ids=allowed_document_ids, families=held_families(library))
         + _requirement_citations(allowed_document_ids=allowed_document_ids))
 
     by_key: dict[str, dict] = {}

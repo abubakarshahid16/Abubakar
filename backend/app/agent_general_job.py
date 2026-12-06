@@ -28,6 +28,7 @@ from . import (
     claude_approved,
     claude_spend,
     job_queue,
+    paper_issuer,
 )
 from . import agent_general_crs as crs
 from . import agent_general_parts as parts
@@ -217,6 +218,8 @@ def _finish(
         "second_models": sorted(g.second_models) if g else [],
         "header": crs_header.document_header(conn, submittal, None),
         "kind": kind.kind,
+        # the COMPANY issued the paper (`paper_issuer`, the one decision): its comments are an internal contract gap, no contractor copy
+        "company": bool(paper_issuer.company_issued(conn, submittal)),
     }
     dropped = g.dropped.as_json() if g else {}
     crs.write_all(lines, folder, meta, accepted, dropped)

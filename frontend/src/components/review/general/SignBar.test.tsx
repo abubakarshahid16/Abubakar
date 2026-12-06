@@ -140,4 +140,15 @@ describe("SignBar", () => {
     mount(status({ state: "signed", signed: { ...signed, rough_draft: "made from a rough draft (local model)" } }));
     expect(screen.getByTestId("sign-made-from")).toHaveTextContent("Sign-off made from a rough draft (local model).");
   });
+
+  it("a paper the company issued offers no contractor copy: the server's sentence instead of the download", () => {
+    const words = "No contractor copy: COMPANY issued this paper, so its comments are internal.";
+    const { unmount } = render(<SignBar review={review} signoff={status({ no_contractor_copy: words })} onStatus={vi.fn()} onChanged={vi.fn()} />);
+    expect(screen.getByText(`Not signed off. ${words}`)).toBeTruthy();
+    unmount();
+    mount(status({ state: "signed", signed, no_contractor_copy: words }));
+    expect(screen.getByTestId("sign-no-contractor-copy")).toHaveTextContent(words);
+    expect(screen.queryByTestId("contractor-download")).toBeNull();
+    expect(screen.queryByTestId("sign-copy-statement")).toBeNull();
+  });
 });

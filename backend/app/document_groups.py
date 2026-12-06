@@ -336,7 +336,12 @@ def enabled() -> bool:
 
 def route(conn, state, ident: dict, record) -> dict:
     """THE engine's hook after the paper is named: sets `state.identity` (the run's record, `record(ident)`, with the placement) and
-    returns the identity the review's later steps use (the family's `route_kind` for a paper the method calls `other`)."""
+    returns the identity the review's later steps use (the family's `route_kind` for a paper the method calls `other`). A PART OF A
+    CONTRACT is named "contract" first, whatever kind the AI named (`paper_issuer.named_kind`: the one decision the page header and
+    the plan read, so all three say the same kind)."""
+    from . import paper_issuer
+
+    ident = paper_issuer.named_kind(conn, state.paper_id, ident)
     state.identity = record(ident)
     try:
         p = place(

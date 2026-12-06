@@ -177,10 +177,17 @@ def _contractor_to(ln: Mapping, status: str) -> str:
     return "Contractor to check the point against the paper and confirm or correct it."
 
 
-def comment_of(ln: Mapping, status: str) -> str:
-    return "\n".join(
+def comment_of(ln: Mapping, status: str, company: bool = False) -> str:
+    """The comment's three parts. `company`: the paper was issued by the COMPANY (`paper_issuer`, put in the run's meta by the job): the
+    comment is an internal "Contract gap for COMPANY" and asks COMPANY, never the contractor (`paper_issuer.headed`)."""
+    text = "\n".join(
         (_requires(ln, status), _paper_shows(ln, status), _contractor_to(ln, status))
     )
+    if company:
+        from . import paper_issuer
+
+        return paper_issuer.headed(text)
+    return text
 
 
 def _sentence(text) -> str:
@@ -229,12 +236,20 @@ def _grouped(
     return rows, merged
 
 
-def _row(n: int, ln: Mapping, paper: str, status: str, order: int, by: str) -> list:
+def _row(
+    n: int,
+    ln: Mapping,
+    paper: str,
+    status: str,
+    order: int,
+    by: str,
+    company: bool = False,
+) -> list:
     return [
         n,
         paper,
         _page_text(ln),
-        comment_of(ln, status),
+        comment_of(ln, status, company),
         by,
         None,
         None,
@@ -275,7 +290,7 @@ def _head_view(items: list, meta: Mapping, copy: str, discipline: str) -> dict:
         "title": workbook._title(meta),
         "header": workbook._header_pairs({**meta, "discipline": discipline}, books, label),
         "sentence": words.generated_by(crs_export.default_company()),
-        "rows": _table([_row(n, ln, paper, st, o, by) for n, (ln, st, o) in enumerate(items, start=1)]),
+        "rows": _table([_row(n, ln, paper, st, o, by, bool(meta.get("company"))) for n, (ln, st, o) in enumerate(items, start=1)]),
         "statuses": [st for _l, st, _o in items],
     }  # fmt: skip
 
@@ -395,7 +410,8 @@ def write_all(
     project_papers: list[Mapping],
     dropped: Mapping,
 ) -> dict:
-    """Write the internal workbook and the two nine-column copies (no rows); returns counts only."""
+    """Write the internal workbook and the two nine-column copies (no rows); returns counts only. A paper the COMPANY issued
+    (`meta["company"]`, `paper_issuer`) gets no contractor copy: there is no contractor to send it to."""
     folder.mkdir(parents=True, exist_ok=True)
     final = [
         core.finalize_line(ln) for ln in lines
@@ -406,6 +422,8 @@ def write_all(
         )
     )
     for name in COPY_NAMES:
+        if meta.get("company") and name == COPY_NAMES[0]:
+            continue
         (folder / name).write_bytes(
             crs_layout.build_layout_crs(
                 layout_view(final, meta, project_papers, dropped, "contractor")

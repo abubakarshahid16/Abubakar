@@ -15,6 +15,8 @@ from __future__ import annotations
 import logging
 import sqlite3
 
+from . import aim_review_merge as M
+
 log = logging.getLogger(__name__)
 
 
@@ -101,6 +103,15 @@ def groups(conn, run: dict, points: list[dict]) -> tuple[list[dict], list[dict]]
 
     evidence_authority.label_points(conn, points, run.get("paper_document_id"))
     comments, confirmations = _groups(conn, run, points)
+    if M.per_issue_for(run):
+        # one accept/reject line per issue (a run that recorded the marker when it started): a comment bundling several asks is cut,
+        # its parts kept side by side with their reading group; a group decided or signed as one ask is one part, unchanged
+        from . import aim_review_view as V
+
+        by_n = {p["n"]: p for p in points}
+        comments = M.per_issue(
+            comments, by_n, V.comments_and_confirmations(points, by_clause=True)[0]
+        )
     evidence_authority.label_groups(points, [*comments, *confirmations])
     return comments, confirmations
 
