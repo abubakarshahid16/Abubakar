@@ -49,7 +49,7 @@ from dataclasses import dataclass, field
 
 log = logging.getLogger(__name__)
 
-READ_VERSION = "pid-graph-3"  # 3: a dense sheet read tile by tile (every older reading is read again)
+READ_VERSION = "pid-graph-4"  # 4: radial nozzle lines keep stacked instruments, a tag level with one of two symbols, re-read on a class change (every older reading is read again)
 LABEL = "read by code from the drawing's lines, AI, to be checked"
 NOT_READ = "not read for connections"
 READ, NO_VECTORS, NOT_PID, TOO_DENSE = (
@@ -564,6 +564,12 @@ def _split(paths: list) -> tuple[list[Shape], dict[str, list], list]:
     return [s for s in shapes if s.shape != DOT], segs, dots
 
 
+def _level_with(tag_box, box) -> bool:
+    """The tag's middle stands within the symbol's row (its height) or its column (its width)."""
+    c = _centre(tag_box)
+    return box[1] <= c[1] <= box[3] or box[0] <= c[0] <= box[2]
+
+
 def _name_shapes(shapes: list[Shape], tags: list) -> tuple[dict[int, object], int]:
     """({shape index: the tag that names it}, tags not placed). A tag inside a symbol names the smallest that holds it; any other
     tag names its nearest free symbol within NEAR_TAG, unless a second symbol is about as near (within AMBIGUOUS of it): then it
@@ -590,8 +596,11 @@ def _name_shapes(shapes: list[Shape], tags: list) -> tuple[dict[int, object], in
             if i not in owner and (g := _box_gap(t.rect, shapes[i].rect)) <= NEAR_TAG
         )
         if len(near) >= 2 and near[1][0] <= AMBIGUOUS[0] * near[0][0] + AMBIGUOUS[1]:
-            unplaced += 1  # about equally near two symbols: left unplaced
-            continue
+            level = [(g, i) for g, i in near[:2] if _level_with(t.rect, shapes[i].rect)]
+            if len(level) != 1:
+                unplaced += 1  # about equally near two symbols, level with both or neither: left unplaced
+                continue
+            near = level  # a tight rack: the tag stands level with its own symbol only
         pairs += [(g, ti, i) for g, i in near[:1]]
     for _g, ti, i in sorted(pairs):
         if i not in owner:
@@ -628,7 +637,7 @@ def _graph_of(raw: dict, relaxed: bool, deadline: float) -> PageGraph:
         return PageGraph(NO_VECTORS if scan else NOT_PID)
     shapes, segs, dots = _split(paths)
     words = list(raw.get("words") or [])
-    L._lists(shapes)
+    L._lists(shapes, segs[PROCESS] + segs[SIGNAL])
     L._form_fields(shapes, words, _index([tuple(w[:4]) for w in words]))
     shapes = [s for s in shapes if s.shape != IGNORED]
     tags = drawing_tags.read_words(words)

@@ -1001,8 +1001,15 @@ def test_a1_a_split_merged_file_whose_part_is_blocked_sends_nothing(
     )
 
 
+@pytest.fixture
+def short_host_timeout(monkeypatch):
+    """The app's answer is waited for one second at most: a request that should never have been made fails the test at once
+    instead of waiting the lane's full timeout (#2102 review: test gap)."""
+    monkeypatch.setattr(settings, "claude_host_task_timeout_seconds", 1)
+
+
 def test_a3_every_request_declares_its_document_to_the_gate_and_none_is_handed_over_without_one(
-    aim_db, tmp_path, lane, monkeypatch
+    aim_db, tmp_path, lane, monkeypatch, short_host_timeout
 ):
     from app import claude_approved
 
@@ -1040,6 +1047,39 @@ def test_a3_every_request_declares_its_document_to_the_gate_and_none_is_handed_o
             images=(),
         )
     assert reader.refused is True
+    assert host_queue.pending(lane) == []  # nothing was put on the app's line
+
+
+def test_a1_read_now_on_a_split_merged_file_queues_nothing(
+    aim_db, tmp_path, monkeypatch
+):
+    """#2102 review, test gap: the administrator's read-now route on a split parent reads nothing; its parts are read one by one."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    parent = _paper(aim_db, tmp_path, [_sketch, _scan], doc="doc_route_parent")
+    child = _paper(aim_db, tmp_path, [_sketch], doc="doc_route_part")
+    with aim_db:
+        aim_db.execute(
+            "UPDATE documents SET status = 'split_into_parts' WHERE id = ?", (parent,)
+        )
+        aim_db.execute("DELETE FROM pages WHERE document_id = ?", (parent,))
+        aim_db.execute("INSERT INTO merged_pdf_parts(parent_id, part_no, first_page, last_page, method, title, state, child_id) "
+                       "VALUES (?, 1, 1, 1, 'invented', 'invented part', 'written', ?)", (parent, child))  # fmt: skip
+    kicked = []
+    monkeypatch.setattr(DPIC, "kick", lambda: kicked.append("kick"))
+    monkeypatch.setattr(DPIC, "_queue", {})
+    client = TestClient(app)
+    got = client.post(
+        f"/api/library/drawing-pictures/{parent}/read", json={"pages": [1]}
+    ).json()
+    assert got["queued"] is False and got["words"] == (
+        "not queued: a merged file read through its parts"
+    )
+    assert DPIC._queue == {} and kicked == []
+    part = client.post(f"/api/library/drawing-pictures/{child}/read").json()
+    assert part["queued"] is True and list(DPIC._queue) == [child]  # its part is read
 
 
 def test_a4_read_now_with_sign_in_on_queues_the_requesting_administrator(

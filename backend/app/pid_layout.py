@@ -44,6 +44,8 @@ ON_RULE = 3.0
 #: A LIST of circles (an index): at least this many of one size in a column or a row, at an even pitch no wider than this many
 #: diameters.
 MIN_LIST, LIST_PITCH = 3, 2.0
+#: A line leaves a circle along its radius when its direction is within about 30 degrees of the radius (cosine).
+RADIAL_COS = 0.87
 #: Form fields: at least this many rounded boxes of one size (within this share), aligned on one edge.
 MIN_FIELDS, SAME_SIZE = 3, 0.1
 
@@ -177,10 +179,29 @@ def _rows(
     return rows >= ROWS_WITH_TEXT * len(gaps)
 
 
-def _lists(shapes: list[Shape]) -> None:
+def _radial(circle: Shape, lines: list, ends: _Grid) -> bool:
+    """A line ENDS on the circle's round outline and leaves it outwards, along the radius (a nozzle or impulse line); a table's rule
+    passing the circle's top point runs along the outline (a tangent) and is no such line."""
+    c, r = _centre(circle.rect), (circle.rect[2] - circle.rect[0]) / 2
+    for k in ends.near(circle.rect, ATTACH):
+        for e, o in (lines[k], lines[k][::-1]):
+            out, way = (e[0] - c[0], e[1] - c[1]), (o[0] - e[0], o[1] - e[1])
+            size = _dist(e, c) * _dist(o, e)
+            if (
+                abs(_dist(e, c) - r) <= ATTACH
+                and size
+                and (out[0] * way[0] + out[1] * way[1]) / size >= RADIAL_COS
+            ):
+                return True
+    return False
+
+
+def _lists(shapes: list[Shape], segs: list = ()) -> None:
     """Circles laid out as a LIST (an instrument index): MIN_LIST or more of one size in a column or a row at an even pitch no wider
-    than LIST_PITCH diameters. They are no symbols (they become IGNORED)."""
+    than LIST_PITCH diameters. They are no symbols (they become IGNORED). Stacked instruments each on its own line (at least half of
+    the run with a line leaving it along its radius, `_radial`) are drawing symbols, never a list."""
     circles = [s for s in shapes if s.shape == CIRCLE]
+    ends = _index([_seg_box(s) for s in segs], TOL)
     for axis in (
         0,
         1,
@@ -207,10 +228,10 @@ def _lists(shapes: list[Shape]) -> None:
                         for a, b in itertools.pairwise(chain)
                     ]
                     usual = sorted(steps)[len(steps) // 2]
-                    if (
-                        sum(1 for g in steps if abs(g - usual) <= EVEN_GAPS * usual)
-                        >= 2 * len(steps) / 3
-                    ):
+                    joined = sum(1 for t in chain if _radial(t, segs, ends))
+                    if sum(
+                        1 for g in steps if abs(g - usual) <= EVEN_GAPS * usual
+                    ) >= 2 * len(steps) / 3 and 2 * joined < len(chain):
                         for t in chain:
                             t.shape = IGNORED
                 chain = [s] if s is not None else []

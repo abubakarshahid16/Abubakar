@@ -1103,3 +1103,48 @@ def test_a3_a_part_of_a_sheet_past_its_budget_is_left_out_and_said_and_the_rest_
         G, "TILE_ITEMS", 1
     )  # every part past its budget: the page is too dense
     assert G.read_page(page).state == G.TOO_DENSE
+
+
+def stacked_transmitters(page):
+    """Three level transmitters stacked in a column at an even pitch, EACH on its own nozzle line from the vessel: real symbols
+    joined to the vessel, never a list."""
+    page.draw_rect(pymupdf.Rect(100, 180, 160, 290), radius=0.5)
+    _text(page, 115, 238, "V-101")
+    for i, y in enumerate((200, 234, 268)):
+        page.draw_line((160, y), (286, y))  # leaves the bubble along its radius
+        _bubble(page, 300, y, "LT", str(101 + i))
+
+
+def test_a1_stacked_instruments_each_on_its_own_line_are_symbols_not_a_list():
+    graph = _graph(stacked_transmitters)
+    assert graph.state == G.READ
+    assert {frozenset(m) for _k, m, _n in _links(graph)} == {
+        frozenset({"V-101", f"LT-{101 + i}"}) for i in range(3)
+    }
+
+
+def test_a1_in_a_tight_rack_each_tag_goes_to_the_valve_it_stands_level_with():
+    graph = _graph(rack, gap=10)
+    assert graph.state == G.READ and graph.loose_tags == 0
+    assert {frozenset(m) for _k, m, _n in _links(graph)} == {
+        frozenset({"V-101", f"XV-{201 + i}"}) for i in range(4)
+    }
+
+
+def test_a5_a_change_of_class_reads_the_drawing_again(aim_db, tmp_path):
+    assert (
+        G.READ_VERSION == "pid-graph-4"
+    )  # readings of the earlier rules are read again
+    doc = _paper(aim_db, tmp_path, [bubbles_only], doc="doc_class_change")
+    S.read_document(aim_db, doc)
+    assert S.current_pages(aim_db, doc)[1].state == G.NOT_PID  # bubbles alone: no P&ID
+    aim_db.execute(
+        "UPDATE document_classification SET doc_class = 'SLD' WHERE document_id = ?",
+        (doc,),
+    )
+    aim_db.commit()
+    assert (
+        S.current_pages(aim_db, doc) is None
+    )  # read under the old class: never served
+    assert S.backfill_one(aim_db) is True  # the idle back-fill reads it again
+    assert S.current_pages(aim_db, doc)[1].state == G.READ
