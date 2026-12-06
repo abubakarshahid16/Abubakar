@@ -270,20 +270,25 @@ def _one(members: list[dict]) -> dict:
     return V._same_point(members)
 
 
-def test_a_row_of_missing_values_over_several_fields_is_one_row_per_field_and_any_other_row_keeps_its_grouping():
-    """The editor's same-point group (or one checklist item, or one clause) of values left blank over three fields is a list of
-    separate requests: one row per field. A group an engineer decided keeps its lines. One finding over several fields (a Question on
-    a stated value) and a mixed row (a blank line and a Question) are kept whole: never several rows asking the same thing."""
-    rules = (K.RULE_CLASSES_V2, K.RULE_ONE_FIELD_PER_ROW)
-    by_n = {p["n"]: p for p in (_bl(1, "Invented rated power"), _bl(2, "Invented nameplate power", 7), _bl(3, "invented  RATED power:"))}
-    joined = _one(list(by_n.values()))
-    assert [c["lines"] for c in OF.per_field([joined], by_n, rules)] == [[1, 3], [2]]
-    assert [c["lines"] for c in OF.per_field([joined], by_n, rules, decided=[[1, 2, 3]])] == [[1, 2, 3]]
+def test_a_list_of_blank_values_over_several_fields_is_one_row_per_field_and_any_other_row_keeps_its_grouping():
+    """A comment of values left blank over three fields that the EDITOR did not read as one point (one checklist item, one clause) is a
+    list of separate requests: one row per field (a hyphen and an en dash are one field). An editor same-point group of blanks stays
+    ONE row; so do a group an engineer decided, one finding over several fields (a Question on a stated value), a "concern" line of
+    class Missing information beside blanks, and a mixed row: never several rows asking the same thing."""
+    names = ("Invented rated power", "Invented nameplate power", "invented  RATED power:", "Invented rated power \u2013 normal",
+             "Invented rated power - normal")  # fmt: skip
+    listed = {n: _bl(n, f, 7 if n == 2 else 2, same_point_as=None) for n, f in enumerate(names, 1)}
+    assert [c["lines"] for c in OF.per_field([_one(list(listed.values()))], listed)] == [[1, 3], [2], [4, 5]]
+    assert [c["lines"] for c in OF.per_field([_one(list(listed.values()))], listed, decided=[[1, 2, 3, 4, 5]])] == [[1, 2, 3, 4, 5]]
+    editor = {n: {**p, "same_point_as": 1} for n, p in listed.items()}
+    assert [c["lines"] for c in OF.per_field([_one(list(editor.values()))], editor)] == [[1, 2, 3, 4, 5]]
     stated = {"quote": "Invented rating 25 barg at 40 C", "ask": "concern", "deferred": False}
-    finding = {n: {**p, **stated} for n, p in by_n.items()}
-    assert [c["lines"] for c in OF.per_field([_one(list(finding.values()))], finding, rules)] == [[1, 2, 3]]
-    mixed = {**by_n, 2: {**by_n[2], **stated}}
-    assert [c["lines"] for c in OF.per_field([_one(list(mixed.values()))], mixed, rules)] == [[1, 2, 3]]  # fmt: skip
+    finding = {n: {**p, **stated} for n, p in listed.items()}
+    assert [c["lines"] for c in OF.per_field([_one(list(finding.values()))], finding)] == [[1, 2, 3, 4, 5]]
+    concern = {**listed, 2: {**listed[2], "ask": "concern"}}  # deferred and "concern": class Missing information, not a blank
+    assert [c["lines"] for c in OF.per_field([_one(list(concern.values()))], concern)] == [[1, 2, 3, 4, 5]]
+    mixed = {**listed, 2: {**listed[2], **stated}}
+    assert [c["lines"] for c in OF.per_field([_one(list(mixed.values()))], mixed)] == [[1, 2, 3, 4, 5]]  # fmt: skip
 
 
 def test_a_blank_row_and_a_request_for_the_same_missing_value_are_one_row_with_both_bases():
@@ -486,3 +491,91 @@ def test_a_review_signed_before_these_rules_keeps_its_layout_statements_and_byte
     assert S.CONFIRMATIONS in load_workbook(io.BytesIO(raw[""])).sheetnames
     # every part byte for byte as when it was signed (the download time aside); the contractor copy is the kept one
     assert {k: _parts(v) for k, v in raw.items()} == then
+
+
+# ------------------------------------------------------------------------------------------------ review of #2171
+
+
+@pytest.mark.parametrize("source", sorted(K.ADVICE_SOURCES))
+def test_an_advice_line_is_never_cited_as_a_standard_in_the_basis(source):
+    """A line resting on engineering knowledge or on a book the paper cites but we do not hold names no standard in the client's Basis,
+    even when its record carries a standard's name: engineering practice."""
+    assert X.basis_line([_pt(source=source, standard="Invented cited book", clause="9.9")]) == X.PRACTICE_BASIS
+    assert "held" not in X.PRACTICE_BASIS  # a contractor reads it: no word of our library
+
+
+BLANK = {"ask": "open", "deferred": 1, "quote": "TBA", "quote_unverified": ""}
+
+
+def test_deciding_one_part_of_a_split_row_never_reshapes_the_others(temp_db):
+    """Reviewer's probe: one item's three blank fields are three rows; rejecting one leaves the others and keeps the decision on it."""
+    _make([_line(n, "Question", "Question", item_id="G2", field=f, page=1, comment="Left blank.", **BLANK)
+           for n, f in ((1, "Invented pressure"), (2, "Invented tag"), (3, "Invented speed"))])  # fmt: skip
+    c = client(PAPER, BOOK)
+    assert sorted(cm["lines"] for cm in _page(c)["comments"]) == [[1], [2], [3]]
+    part = next(cm for cm in _page(c)["comments"] if cm["lines"] == [2])
+    r = c.post(f"{BASE}/decision", json={"run_id": RUN, "comment": part["n"], "state": "reject", "reason": "Invented reason."})
+    assert r.status_code == 200, r.text
+    got = {tuple(cm["lines"]): (cm.get("decision") or {}).get("state") for cm in _page(c)["comments"]}
+    assert got == {(1,): None, (2,): "reject", (3,): None}  # fmt: skip
+
+
+def test_deciding_a_joined_missing_value_row_keeps_its_lines_words_and_decision(temp_db):
+    """Reviewer's probe, and a decided row is never re-worded or re-joined: one item's two blank fields and another item's blank of
+    the first field on the same page give [1, 3] and [2]; the edited [1, 3] keeps its lines, words and decision, and a new blank of
+    that field never joins it."""
+    lines = [_line(1, "Question", "Question", item_id="G3", field="Invented pressure", page=1, comment="Left blank a.", **BLANK),
+             _line(2, "Question", "Question", item_id="G3", field="Invented tag", page=1, comment="Left blank b.", **BLANK),
+             _line(3, "Question", "Question", item_id="G9", field="Invented pressure", page=1, comment="Left blank z.", **BLANK)]  # fmt: skip
+    _make(lines)
+    c = client(PAPER, BOOK)
+    before = {tuple(cm["lines"]): cm for cm in _page(c)["comments"]}
+    assert sorted(before) == [(1, 3), (2,)]
+    r = c.post(f"{BASE}/decision", json={"run_id": RUN, "comment": before[(1, 3)]["n"], "state": "edit", "text": "Invented edit."})
+    assert r.status_code == 200, r.text
+    after = {tuple(cm["lines"]): cm for cm in _page(c)["comments"]}
+    assert sorted(after) == [(1, 3), (2,)] and after[(1, 3)]["decision"]["state"] == "edit"
+    assert after[(1, 3)]["comment"] == before[(1, 3)]["comment"]  # fmt: skip
+
+
+def test_a_decided_group_is_never_made_into_one_missing_value():
+    """A decided group of a blank line and a request for the same value keeps its words (no "Also raised about the same missing
+    value"), and a third line of that field and page is never joined to it."""
+    rules = (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD, K.RULE_ONE_FIELD_PER_ROW)
+    pts = [_bl(1, "Invented flow", same_point_as=None),
+           _bl(2, "Invented flow", same_point_as=None, deferred=False, quote="", comment="Provide the invented flow."),
+           _bl(3, "Invented flow", same_point_as=None)]  # fmt: skip
+    by_n = {p["n"]: p for p in pts}
+    decided = _one(pts[:2])
+    out = OF.apply([decided, {**pts[2], "lines": [3], "pages": [2]}], by_n, rules, decided=[[1, 2]])
+    assert sorted(c["lines"] for c in out) == [[1, 2], [3]]
+    kept = next(c for c in out if c["lines"] == [1, 2])
+    assert OF.ALSO_MISSING not in kept["comment"] and kept.get(OF.MARK) != OF.MISSING_MARK
+    # undecided, the same lines are one row of one missing value
+    free = OF.apply([{**p, "lines": [p["n"]], "pages": [2]} for p in pts], by_n, rules)
+    assert [c["lines"] for c in free] == [[1, 2, 3]] and free[0][OF.MARK] == OF.MISSING_MARK
+
+
+def test_the_review_s_own_process_words_are_caught_before_issue_and_our_own_template_is_reworded():
+    view = {"card_rules": [K.RULE_ISSUED_ONE_COUNT]}
+    patterns = C.internal(view)
+    for text in ("This standard is not held in the review library.", "We could not find this value on the page."):
+        assert C._problems("comment", {"n": 1}, {"We ask": text}, patterns), text
+        assert not C._problems("comment", {"n": 1}, {"We ask": text}, C.internal({"card_rules": []}))  # a signed-before review
+    ours = f"{K.VALUE_NOT_SHOWN} Invented field."
+    assert not C._problems("comment", {"n": 1}, C._row({"n": 1, "we_ask": ours}, 1, True), patterns)
+    cell = X.company_cell({"n": 1, "we_ask": ours}, K.MISSING, [_pt()])
+    assert "could not find" not in cell and C.FOR_CONTRACTOR[K.VALUE_NOT_SHOWN] in cell
+
+
+def test_a_company_issued_paper_s_team_file_and_page_never_say_rows_for_the_contractor(temp_db):
+    from tests.test_o14_company_paper_review import _role
+
+    _make(MIXED)
+    _role(PAPER, "CONTRACT_DOCUMENT")
+    c = client(PAPER, BOOK)
+    issued = _page(c)["counts"]["issued"]
+    assert C.INTERNAL_FILE in issued["sentence"] and "for the company" in issued["rows_words"]
+    assert "contractor" not in issued["sentence"]
+    team = next(x for x in (C.parse_issued(t) for t in _team_cells(c)) if x)
+    assert team["where"] == C.INTERNAL_FILE and team["rows"] == issued["rows"]

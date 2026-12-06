@@ -16,15 +16,16 @@ live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen 
     own words in the comment, and the card says that an edited text may cover fewer fields than its count. One page may list many
     fields. Per page whatever the count, so a decision on one page's card never reshapes another page's card (its lines and its
     comment number stay).
-  * `RULE_ONE_FIELD_PER_ROW` (CRS output audit A2, 7 Dec 2026): ONE MISSING VALUE, ONE ROW. First (`per_field`) a comment or
-    confirmation whose lines are ALL missing-value lines (class "Missing information") and speak about several fields (`field_of`,
-    exact equality, never containment) is cut into one per field, whatever joined them (one checklist item, one cited clause, the
-    editor's same-point group): it is a list of separate requests. Every other comment keeps its grouping (one finding over related
-    fields stays one row: no duplicates); a mixed one is kept whole. Then, in place of the card of blanks, `_same_missing` joins on ONE field and ONE page (the comment's lowest page)
-    the plain lines of class "Missing information" (a value left blank or to be confirmed, or a request to supply a value the paper
-    does not give): one decision, one row, every basis kept (a held rule book's line leads). A Question on a stated value's
-    correctness is another class and never joins. The key (field, page) is fixed, so deciding one row never reshapes another. A
-    group an engineer decided keeps its lines and decision. A review signed before this rule keeps its per-page cards.
+  * `RULE_ONE_FIELD_PER_ROW` (CRS output audit A2, 7 Dec 2026): ONE BLANK VALUE, ONE ROW. First (`per_field`) a comment or
+    confirmation that is a LIST of blank values (every line `blank`, and not one editor same-point group) over several fields
+    (`field_of`, exact equality, never containment; a hyphen and an en dash are one) is cut into one per field, whatever joined them
+    (one checklist item, one cited clause). Every other comment keeps its grouping: one finding over related fields, a Question on a
+    stated value, an editor's same-point group and a mixed comment stay one row (no duplicates). Then, in place of the card of
+    blanks, `_same_missing` joins on ONE field and ONE page (the comment's lowest page) the plain lines of class "Missing
+    information" (a value left blank or to be confirmed, or a request to supply a value the paper does not give): one decision, one
+    row, every basis kept (a held rule book's line leads). A Question on a stated value's correctness is another class and never
+    joins. The key (field, page) is fixed, so deciding one row never reshapes another. A group an engineer decided keeps its lines,
+    its decision and its words (never made into one missing value). A review signed before this rule keeps its per-page cards.
 
 Only a Question or an AI opinion that code compared nothing on may join: a Not met, a Fail or a Pass by code, a provisional figure and
 a line code tried to compare stay their own comment, so nothing is weakened and no label changes (each point keeps its own on "All
@@ -257,16 +258,23 @@ def _blank_card(members: list[dict], rules: tuple[str, ...] = ()) -> dict:
     }
 
 
-def recompose(members: list[dict], rules: tuple[str, ...]) -> dict | None:
+def recompose(
+    members: list[dict], rules: tuple[str, ...], decided: bool = False
+) -> dict | None:
     """THE comment these lines make under the rules, from the lines alone (so a decided group keeps its words), or None when they make
-    neither a blank card nor one finding (then the comment stays as it is)."""
+    neither a blank card nor one finding (then the comment stays as it is). A `decided` group is never made into one missing value
+    (`_same_missing`): the engineer decided its words, and they stay."""
     if len(members) < 2:
         return None
     if RULE_BLANK_CARD in rules and all(map(blank, members)):
         return _blank_card(members, rules)
     if RULE_ONE_FINDING in rules and one_finding(members):
         return _bases(members, rules)
-    if RULE_ONE_FIELD_PER_ROW in rules and _same_missing([], members, rules):
+    if (
+        RULE_ONE_FIELD_PER_ROW in rules
+        and not decided
+        and _same_missing([], members, rules)
+    ):
         return _bases(members, rules, ALSO_MISSING, MISSING_MARK)
     return None
 
@@ -312,10 +320,12 @@ def _same_missing(old: list[dict], new: list[dict], rules: tuple[str, ...]) -> b
     )
 
 
-def _composed(group: list[dict], by_n: dict, rules: tuple[str, ...]) -> list[dict]:
+def _composed(
+    group: list[dict], by_n: dict, rules: tuple[str, ...], decided: bool = False
+) -> list[dict]:
     """The one comment a group's lines make (`recompose`), else the group's comments unchanged (never a line lost). One part of a cut
     group, worded again, stays in its reading group."""
-    got = recompose([by_n[n] for c in group for n in _lines(c)], rules)
+    got = recompose([by_n[n] for c in group for n in _lines(c)], rules, decided)
     return [_as_part(got, group)] if got is not None else group
 
 
@@ -343,23 +353,35 @@ def _passes(rules: tuple[str, ...]) -> tuple:
     )
 
 
-def _all_missing(c: dict, by_n: dict, rules: tuple[str, ...]) -> bool:
-    """Is every line of the comment a missing-value line (class "Missing information": a value left blank, to be confirmed or to the
-    vendor, or a request to supply a value the paper does not give)? Such a comment is a list of separate requests."""
-    from .aim_review_card import MISSING
+#: Dash and quote characters folded to one (`_dashes`): the same field written with a hyphen or an en dash is one field in a split.
+_DASHES = str.maketrans(
+    dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-")
+    | dict.fromkeys("\u2018\u2019\u201a\u201b\u2032", "'")
+    | dict.fromkeys("\u201c\u201d\u201e\u201f\u2033", '"')
+)
 
-    return all(point_severity(by_n[n], rules) == MISSING for n in _lines(c))
+
+def _dashes(name: str) -> str:
+    """A folded field name (`field_of`) with its dash and quote characters made one kind; NOTHING else changed."""
+    return name.translate(_DASHES)
 
 
-def per_field(
-    groups: list[dict], by_n: dict, rules: tuple[str, ...], decided=()
-) -> list[dict]:
-    """ONE FIELD, ONE ROW FOR MISSING VALUES (`RULE_ONE_FIELD_PER_ROW`): each comment (or confirmation) whose lines are ALL missing-value
-    lines (`_all_missing`) and speak about several fields (`field_of`) is one per field, in its place, each made from its own lines
-    by the review's lossless rules (`aim_review_signed_groups._group`), keeping its reading group (`issue_group`) and to-confirm
-    mark. Every other comment keeps its grouping, even over several fields: one finding over related fields (the same quote under
-    two names, one requirement across fields) is ONE row, never several rows asking the same thing. A mixed comment (missing-value
-    lines and others) is kept whole. Never cut: a group that shares a line with one an engineer `decided`. Lossless."""
+def _list_of_blanks(c: dict, by_n: dict) -> bool:
+    """Is the comment a LIST of separate blank values: every line a value the vendor left blank (`blank`: ask "open" and the run's
+    deferred flag) and the lines NOT one editor same-point group (one `same_point_as` mark shared by every line: the editor read
+    them as one point, so they stay one row)?"""
+    marks = {by_n[n].get("same_point_as") for n in _lines(c)}
+    one_group = len(marks) == 1 and isinstance(next(iter(marks)), int)
+    return all(blank(by_n[n]) for n in _lines(c)) and not one_group
+
+
+def per_field(groups: list[dict], by_n: dict, decided=()) -> list[dict]:
+    """ONE BLANK VALUE, ONE ROW (`RULE_ONE_FIELD_PER_ROW`): each comment (or confirmation) that is a list of blank values
+    (`_list_of_blanks`) over several fields (`field_of`; a hyphen and an en dash are one, `_dashes`) is one per field, in its place,
+    each made from its own lines by the review's lossless rules (`aim_review_signed_groups._group`), keeping its reading group
+    (`issue_group`) and to-confirm mark. Every other comment keeps its grouping, even over several fields: one finding over related
+    fields, a Question on a stated value, an editor's same-point group and a mixed comment are ONE row, never several rows asking the
+    same thing. Never cut: a group that shares a line with one an engineer `decided`. Lossless."""
     from .aim_review_signed_groups import _group
 
     held = [set(d) for d in decided]
@@ -367,10 +389,10 @@ def per_field(
     for c in groups:
         names: dict[str, list[dict]] = {}
         for n in _lines(c):
-            names.setdefault(field_of(by_n[n]), []).append(by_n[n])
+            names.setdefault(_dashes(field_of(by_n[n])), []).append(by_n[n])
         if (
             len(names) < 2
-            or not _all_missing(c, by_n, rules)
+            or not _list_of_blanks(c, by_n)
             or any(set(_lines(c)) & d for d in held)
         ):
             out.append(c)
@@ -404,9 +426,11 @@ def apply(
     for rule, fits, parts in _passes(rules):
         if rule in rules:
             groups = _regroup(groups, by_n, rules, fits, parts)
-    groups = [part for g in groups for part in _per_page(g, by_n, rules)]
+    groups = [part for g in groups for part in _per_page(g, by_n)]
     out = [c for g in groups for c in _composed(g, by_n, rules)]
-    return _parts_again(out + [x for c in fixed for x in _composed([c], by_n, rules)])
+    return _parts_again(
+        out + [x for c in fixed for x in _composed([c], by_n, rules, decided=True)]
+    )
 
 
 def edit_marks(comments: list[dict]) -> None:
@@ -433,30 +457,19 @@ def edit_marks(comments: list[dict]) -> None:
             d["sentence"] = f"{d.get('sentence') or ''} [{d['warning']}]".strip()
 
 
-def _per_page(
-    group: list[dict], by_n: dict, rules: tuple[str, ...] = ()
-) -> list[list[dict]]:
+def _per_page(group: list[dict], by_n: dict) -> list[list[dict]]:
     """A card of blanks as one card per page, whatever its count (a comment goes with its lowest page; no page last): a decision on
-    one page's card never reshapes another's. Under `RULE_ONE_FIELD_PER_ROW` one card per page AND per field: the key is the page and
-    the exact folded names of the comment's own fields (`field_of`, equality only), a FIXED key, so a decision on one field's card never
-    reshapes another's. Any other group as it is."""
+    one page's card never reshapes another's. Any other group as it is."""
     members = [by_n[n] for c in group for n in _lines(c)]
     if len(group) < 2 or not all(map(blank, members)):
         return [group]
-    per_field = RULE_ONE_FIELD_PER_ROW in rules
     pages: dict = {}
     for c in group:
         got = [
             by_n[n].get("page") for n in _lines(c) if by_n[n].get("page") is not None
         ]
-        page = min(got) if got else None
-        names = (
-            tuple(sorted({field_of(by_n[n]) for n in _lines(c)})) if per_field else ()
-        )
-        pages.setdefault((page, names), []).append(c)
-    return [
-        pages[k] for k in sorted(pages, key=lambda k: (k[0] is None, k[0] or 0, k[1]))
-    ]
+        pages.setdefault(min(got) if got else None, []).append(c)
+    return [pages[k] for k in sorted(pages, key=lambda p: (p is None, p or 0))]
 
 
 def _decided(comments: list[dict], by_n: dict, rules, held: list[set]) -> list[dict]:
@@ -466,7 +479,7 @@ def _decided(comments: list[dict], by_n: dict, rules, held: list[set]) -> list[d
     out = list(comments)
     for d in held:
         inside = [c for c in out if set(_lines(c)) <= d]
-        got = recompose([by_n[n] for n in sorted(d) if n in by_n], rules)
+        got = recompose([by_n[n] for n in sorted(d) if n in by_n], rules, decided=True)
         if got is not None and {n for c in inside for n in _lines(c)} == d:
             out = [c for c in out if not any(c is x for x in inside)] + [
                 _as_part(got, inside)

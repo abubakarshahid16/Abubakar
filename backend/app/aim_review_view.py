@@ -750,7 +750,7 @@ def build(conn, run: dict, scope=None) -> dict:
     }
     from . import aim_review_contractor  # card rules; one count (A9)
 
-    view["signoff"] = aim_review_signoff.status(conn, run, aim_review_contractor.attach_issued(view, rules), bool(getattr(scope, "is_admin", False)))  # fmt: skip
+    view["signoff"] = aim_review_signoff.status(conn, run, aim_review_contractor.attach_issued(view, rules, conn), bool(getattr(scope, "is_admin", False)))  # fmt: skip
     return aim_round2_sheet.attach(conn, run, view, scope)  # CRS Round 2 only
 
 

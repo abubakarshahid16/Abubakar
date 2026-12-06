@@ -232,7 +232,7 @@ NOT_ESTABLISHED = "contract applicability to be confirmed"
 #: Said beside a clause of a held contract part or specification: the contract itself is the basis.
 CONTRACT_BASIS = "project contract or specification"
 #: The basis when no held standard or contract clause governs the comment.
-PRACTICE_BASIS = "Basis: engineering practice (no governing standard held; not stated as a contract requirement)"
+PRACTICE_BASIS = "Basis: engineering practice; not stated as a contract requirement"
 
 
 def _one_line(text) -> str:
@@ -245,7 +245,10 @@ def contract_established(m: dict) -> bool:
     `evidence_authority.CONTRACT`)? A held standard alone does not: the review does not record that the contract invokes it."""
     from . import aim_review, evidence_authority
 
-    return m.get("source") == aim_review.CONTRACT_REQUIREMENT or m.get("authority") == evidence_authority.CONTRACT
+    return (
+        m.get("source") == aim_review.CONTRACT_REQUIREMENT
+        or m.get("authority") == evidence_authority.CONTRACT
+    )
 
 
 def basis_line(members: list[dict]) -> str:
@@ -269,7 +272,13 @@ def company_cell(c: dict, cls: str, members: list[dict]) -> str:
     no ask says its title), then one basis line (`basis_line`). No quote, no reasoning, no process words: those are the team file's.
     A cell beyond Excel's limit is cut only with the mark and the note."""
     # the request as written, its lines kept (each line's spacing made single, empty lines dropped)
-    ask = "\n".join(x for x in (_one_line(ln) for ln in str(C._ask(c) or "").splitlines()) if x) or _one_line(c.get("title"))
+    ask = "\n".join(
+        x
+        for x in (
+            _one_line(ln) for ln in C.for_contractor(str(C._ask(c) or "")).splitlines()
+        )
+        if x
+    ) or _one_line(c.get("title"))
     word = CLASS_WORDS.get(cls, cls)
     request = ask if ask.casefold().startswith(word.casefold()) else f"{word}: {ask}"
     text = safe_cell_text(f"{request}\n{basis_line(members or [c])}")
@@ -433,11 +442,15 @@ def _height(texts: list[tuple[object, float]]) -> float:
     for value, width in texts:
         text = "" if value is None else str(value)
         per = max(4, int(width * CHARS_PER_WIDTH))
-        lines = max(lines, sum(max(1, -(-len(part) // per)) for part in text.split("\n")))
+        lines = max(
+            lines, sum(max(1, -(-len(part) // per)) for part in text.split("\n"))
+        )
     return min(MAX_ROW_HEIGHT, max(15.0, lines * POINT_HEIGHT + 3))
 
 
-def header_v2(view: dict, meta: dict, counts: dict) -> tuple[list[tuple[str, str]], list[tuple[str, str]], str]:
+def header_v2(
+    view: dict, meta: dict, counts: dict
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]], str]:
     """(the template's six fields, the paper's four: number, revision, review date, reviewer, the counts line)."""
     signed = signer(view)
     values = {
@@ -449,8 +462,12 @@ def header_v2(view: dict, meta: dict, counts: dict) -> tuple[list[tuple[str, str
         "date_responded": "",
     }
     left = [(lab, values.get(key, "")) for lab, key in HEADER_FIELDS]
-    reviewer = f"{signed['by']}, signed off {str(signed['at'])[:10]}" if signed else AI_MARK
-    unknown = NOT_STATED if meta.get("classified") else NOT_RECORDED  # never an empty cell (live walk, 7 Dec 2026)
+    reviewer = (
+        f"{signed['by']}, signed off {str(signed['at'])[:10]}" if signed else AI_MARK
+    )
+    unknown = (
+        NOT_STATED if meta.get("classified") else NOT_RECORDED
+    )  # never an empty cell (live walk, 7 Dec 2026)
     right = [(NUMBER, meta.get("document_number") or unknown), (REVISION, meta.get("revision") or unknown),
              (REVIEW_DATE, str(view.get("finished_at") or "")[:10]), (REVIEWED_BY, reviewer)]  # fmt: skip
     return left, right, C.issued_statement(counts, C.THIS_FILE)
@@ -462,12 +479,16 @@ def _field(ws, row: int, col: int, label: str, value, span: tuple[int, int]) -> 
     lab.fill = HEADING_FILL
     lab.alignment = Alignment(vertical="top", wrap_text=True)
     if col + 1 < span[0]:
-        ws.merge_cells(start_row=row, start_column=col, end_row=row, end_column=span[0] - 1)
+        ws.merge_cells(
+            start_row=row, start_column=col, end_row=row, end_column=span[0] - 1
+        )
     cell = _write(ws, row, span[0], value or None)
     cell.font = Font(name=ARIAL, size=10)
     cell.alignment = Alignment(vertical="top", wrap_text=True)
     if span[1] > span[0]:
-        ws.merge_cells(start_row=row, start_column=span[0], end_row=row, end_column=span[1])
+        ws.merge_cells(
+            start_row=row, start_column=span[0], end_row=row, end_column=span[1]
+        )
     for c in range(col, span[1] + 1):
         ws.cell(row=row, column=c).border = BOX
 
@@ -512,8 +533,14 @@ def build_v2(view: dict, meta: dict) -> tuple[bytes, dict]:
             cell = _write(ws, r, c, value if value != "" else None)
             cell.font = Font(name=ARIAL, size=10)
             cell.border = BOX
-            cell.alignment = Alignment(horizontal="center" if c == 1 else "left", vertical="top", wrap_text=True)
-        ws.row_dimensions[r].height = _height(list(zip(values, WIDTHS_V2, strict=False)))
+            cell.alignment = Alignment(
+                horizontal="center" if c == 1 else "left",
+                vertical="top",
+                wrap_text=True,
+            )
+        ws.row_dimensions[r].height = _height(
+            list(zip(values, WIDTHS_V2, strict=False))
+        )
     last = top + len(rows)
     # print: no frozen pane, the column headers on every page, one page wide, landscape A4, page numbers in the footer
     ws.freeze_panes = None
@@ -524,7 +551,9 @@ def build_v2(view: dict, meta: dict) -> tuple[bytes, dict]:
     ws.page_setup.fitToWidth = 1
     ws.page_setup.fitToHeight = 0
     ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
-    ws.page_margins = PageMargins(left=0.4, right=0.4, top=0.5, bottom=0.6, header=0.3, footer=0.3)
+    ws.page_margins = PageMargins(
+        left=0.4, right=0.4, top=0.5, bottom=0.6, header=0.3, footer=0.3
+    )
     ws.oddFooter.center.text = FOOTER
     ws.oddFooter.center.size = 8
     ws.print_options.horizontalCentered = True
@@ -542,7 +571,9 @@ def _header_said(values: list[list], top: int) -> dict[str, str]:
         for lab_at, val_at in ((0, 2), (4, 5)):
             lab = r[lab_at] if len(r) > lab_at else None
             if isinstance(lab, str) and lab.strip():
-                said[lab] = "" if len(r) <= val_at or r[val_at] is None else str(r[val_at])
+                said[lab] = (
+                    "" if len(r) <= val_at or r[val_at] is None else str(r[val_at])
+                )
     return said
 
 
@@ -554,18 +585,31 @@ def read_back_v2(data: bytes, view: dict, rows: list[list], counts: dict) -> Non
     ws = load_workbook(BytesIO(data))[SHEET]
     values = [list(r) for r in ws.iter_rows(values_only=True)]
     top = next((i for i, r in enumerate(values) if r and r[0] == HEADERS[0]), None)
-    if top is None or values[top][: len(HEADERS)] != list(HEADERS) or ws.max_column != len(HEADERS):
+    if (
+        top is None
+        or values[top][: len(HEADERS)] != list(HEADERS)
+        or ws.max_column != len(HEADERS)
+    ):
         raise _refuse(view, "the sheet does not have the seven columns")
     got = [r for r in values[top + 1 :] if any(v is not None for v in r)]
     if [r[0] for r in got] != list(range(1, len(got) + 1)):
         raise _refuse(view, "the rows are not numbered 1 to N in sequence")
     if len(got) != counts["rows"] or len(got) != len(rows):
-        raise _refuse(view, f"the sheet has {len(got)} rows, the review has {counts['rows']} to give out")
+        raise _refuse(
+            view,
+            f"the sheet has {len(got)} rows, the review has {counts['rows']} to give out",
+        )
     for r, want in zip(got, rows, strict=True):
         if [v if v is not None else "" for v in r] != [safe_cell_text(v) for v in want]:
             raise _refuse(view, f"row {r[0]} is not the review's comment {r[0]}")
     said = _header_said(values, top)
-    wanted = [lab for lab, _k in HEADER_FIELDS] + [NUMBER, REVISION, REVIEW_DATE, REVIEWED_BY, POINTS]
+    wanted = [lab for lab, _k in HEADER_FIELDS] + [
+        NUMBER,
+        REVISION,
+        REVIEW_DATE,
+        REVIEWED_BY,
+        POINTS,
+    ]
     if any(lab not in said for lab in wanted):
         raise _refuse(view, "the header does not have every field")
     one = C.parse_issued(said.get(POINTS))

@@ -65,9 +65,11 @@ def _confirm_words(model: dict) -> tuple[str, str]:
     question goes to the contractor; a review signed before it keeps the older words."""
     n = model["counts"].get("confirmations") or 0
     if issued_on(model):
+        from .aim_review_contractor import team_where
+
         return f"{TO_CONFIRM}: {n}", (
             "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row "
-            f"of the contractor's file unless an engineer rejects it; every point is on the sheet {ALL_POINTS}."
+            f"of {team_where(model)} unless an engineer rejects it; every point is on the sheet {ALL_POINTS}."
         )
     return f"Confirmations (not sent): {n}", (
         "Points the AI only asks the vendor to confirm (the value is stated and nothing is suspected): kept here, not sent; "
@@ -86,7 +88,7 @@ def issued_line(model: dict) -> str:
     if issued_on(model):
         from . import aim_review_contractor as C
 
-        return C.issued_statement(C.counts_of(model), C.CONTRACTOR_FILE)
+        return C.issued_statement(C.counts_of(model), C.team_where(model))
     counts = model["counts"]
     return (
         sent_statement(

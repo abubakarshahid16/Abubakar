@@ -811,3 +811,40 @@ def test_names_of_one_length_that_overlap_in_the_text_all_count_whatever_the_ord
 def test_a_short_name_also_written_on_its_own_counts_beside_the_longer_one():
     fields = ["Design pressure", "Minimum design pressure"]
     assert _edit_card(fields, "Minimum design pressure, and design pressure itself.") is None
+
+
+# ------------------------------------------------------------------------------------------------ the same properties, today's rules
+
+
+def _shared_fields(n: int) -> list[dict]:
+    """n blanks on pages 2, 3 and 4 in turn; blank i and i + 6 name the same field on the same page (one row of two lines)."""
+    return [_blank(i, page=2 + i % 3, field=f"Invented blank field {i % 6}") for i in range(1, n + 1)]
+
+
+@pytest.mark.parametrize("marker", MARKERS)
+def test_under_today_s_rules_deciding_one_blank_row_never_reshapes_another(temp_db, marker):
+    """One blank value, one row (`RULE_ONE_FIELD_PER_ROW`): 18 blanks on 6 fields give 6 rows of 3 lines; deciding one row leaves
+    every other row's lines and comment number as they were, and a decision on each still finds its row."""
+    _make(_shared_fields(18), marker)
+    c = client(PAPER, BOOK)
+
+    def rows() -> list[tuple[int, list[int]]]:
+        return sorted((x["n"], x["lines"]) for x in _view()["comments"])
+
+    before = rows()
+    assert sorted(len(lines) for _n, lines in before) == [3] * 6
+    for n, _lines in before:
+        r = c.post(f"{BASE}/decision", json={"run_id": RUN, "comment": n, "state": "accept"})
+        assert r.status_code == 200, r.text
+        assert rows() == before
+    assert {x["decision"]["state"] for x in _view()["comments"]} == {"accept"}
+
+
+def test_a_review_signed_under_today_s_rules_gives_the_same_bytes_at_every_download(temp_db):
+    _make([*_shared_fields(8), *SIGNED[:2], *SIGNED[5:]], M.PER_ISSUE)
+    c = client(PAPER, BOOK)
+    assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
+    r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})
+    assert r.status_code == 200, r.text
+    lines, first = [x["lines"] for x in _view()["comments"]], _files(c)
+    assert _files(c) == first and [x["lines"] for x in _view()["comments"]] == lines

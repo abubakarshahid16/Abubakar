@@ -27,6 +27,7 @@ from openpyxl.styles import Alignment, Font
 from . import aim_review_decisions as D
 from . import aim_review_to_confirm as TC
 from . import aim_review_view
+from .aim_review_card import VALUE_NOT_SHOWN
 from .aim_review_gate import AI_MARK
 from .aim_review_sheet import (
     COLUMN_WIDTHS,
@@ -75,6 +76,34 @@ INTERNAL = (
         "the AI's own process words",
     ),
 )
+#: Under the one count (`issued_on`; CRS output audit, review of #2171): the review's own process words are caught before issue too
+#: (a review signed before it keeps its guard, so its copy keeps its bytes).
+INTERNAL_V2 = (
+    *INTERNAL,
+    (
+        r"(?i)\breview library\b|\bnot held in the library\b",
+        "the review's library words",
+    ),
+    (r"(?i)could not find this value on the page", "the review's own search words"),
+)
+#: The app's OWN template sentences as a contractor reads them (under the one count): the review's search words never go out.
+FOR_CONTRACTOR = {
+    VALUE_NOT_SHOWN: "This value is not shown on the paper; please state it or point to where it is given."
+}
+
+
+def internal(view: dict) -> tuple:
+    """The internal-word guard of this review's files: `INTERNAL_V2` under the one count (`issued_on`), else `INTERNAL`."""
+    return INTERNAL_V2 if issued_on(view) else INTERNAL
+
+
+def for_contractor(text: str) -> str:
+    """`text` with the app's own template sentences in the words a contractor reads (`FOR_CONTRACTOR`); nothing else changed."""
+    for ours, theirs in FOR_CONTRACTOR.items():
+        text = text.replace(ours, theirs)
+    return text
+
+
 #: The fixed words a page shows instead of a book or a package part the viewer may not read (the second is the reference-paper step's; it
 #: is repeated here so this module does not depend on that branch).
 HIDDEN = (
@@ -116,11 +145,13 @@ def _ask(c: dict) -> str:
     return (d.get("text") if d.get("state") == D.EDIT else c.get("we_ask")) or ""
 
 
-def _problems(part: str, c: dict, cells: dict) -> list[dict]:
+def _problems(
+    part: str, c: dict, cells: dict, patterns: tuple = INTERNAL
+) -> list[dict]:
     out = []
     for text in cells.values():
         text = str(text or "")
-        for pattern, what in INTERNAL:
+        for pattern, what in patterns:
             if re.search(pattern, text):
                 out.append(
                     {
@@ -156,11 +187,12 @@ def _fit(text: str | None) -> str | None:
     return cut(text, CONTRACTOR_CELL_LIMIT)[0] if text else None
 
 
-def _row(c: dict, number: int) -> dict:
+def _row(c: dict, number: int, reword: bool = False) -> dict:
+    """One row of the copy; `reword` (the one count): the ask in the words a contractor reads (`for_contractor`)."""
     pages = c.get("pages") or ([c["page"]] if c.get("page") is not None else [])
     return {
         "No.": number, "Severity": c.get("severity"), "Title": c.get("title"), "Paper says": c.get("paper_says") or None,
-        "Rule says": _fit(c.get("rule_says")), "We ask": _fit(_ask(c)), "Applies to": applies_text(c.get("applies_to")),
+        "Rule says": _fit(c.get("rule_says")), "We ask": _fit(for_contractor(_ask(c)) if reword else _ask(c)), "Applies to": applies_text(c.get("applies_to")),
         "Page": pages[0] if len(pages) == 1 else (", ".join(map(str, pages)) or None), "Places": len(c.get("lines") or [c["n"]]),
         "Contractor response": None,
     }  # fmt: skip
@@ -232,17 +264,21 @@ def statement(counts: dict) -> str:
 #: the page say "the contractor's file". The numbers and every other word are the same.
 THIS_FILE = "this file"
 CONTRACTOR_FILE = "the contractor's file"
-_WHERE = (THIS_FILE, CONTRACTOR_FILE)
+#: A paper the COMPANY issued has no contractor (`paper_issuer.company_issued`): its team file and page say "the internal file" and
+#: "rows for the company" (review of #2171).
+INTERNAL_FILE = "the internal file"
+_WHERE = (THIS_FILE, CONTRACTOR_FILE, INTERNAL_FILE)
 
 
 def _many(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
-def rows_words(counts: dict) -> str:
-    """ "48 rows for the contractor: 27 comments and 21 please-confirm questions" (`counts_of`)."""
+def rows_words(counts: dict, where: str = CONTRACTOR_FILE) -> str:
+    """ "48 rows for the contractor: 27 comments and 21 please-confirm questions" (`counts_of`); "for the company" in `INTERNAL_FILE`."""
+    whom = "the company" if where == INTERNAL_FILE else "the contractor"
     return (
-        f"{_many(counts['rows'], 'row')} for the contractor: {_many(counts['comments'], 'comment')} and "
+        f"{_many(counts['rows'], 'row')} for {whom}: {_many(counts['comments'], 'comment')} and "
         f"{_many(counts['confirmations'], 'please-confirm question')}"
     )
 
@@ -258,12 +294,12 @@ def issued_statement(counts: dict, where: str = THIS_FILE) -> str:
     if counts["not_issued"]:
         why = "; ".join(f"{v} {k}" for k, v in sorted(counts["reasons"].items()))
         head += f", {counts['not_issued']} not issued: {why}"
-    return f"{head}. {rows_words(counts)}."
+    return f"{head}. {rows_words(counts, where)}."
 
 
 _ISSUED = re.compile(
-    r"^(\d+) points reviewed, (\d+) in (this file|the contractor's file)(?:, (\d+) not issued: (.*?))?\. "
-    r"(\d+) rows? for the contractor: (\d+) comments? and (\d+) please-confirm questions?\.$"
+    r"^(\d+) points reviewed, (\d+) in (this file|the contractor's file|the internal file)(?:, (\d+) not issued: (.*?))?\. "
+    r"(\d+) rows? for the (?:contractor|company): (\d+) comments? and (\d+) please-confirm questions?\.$"
 )
 
 
@@ -292,22 +328,34 @@ def issued_on(view: dict) -> bool:
     return RULE_ISSUED_ONE_COUNT in tuple(view.get("card_rules") or ())
 
 
-def attach_issued(view: dict, rules) -> dict:
+def attach_issued(view: dict, rules, conn=None) -> dict:
     """Put the review's card `rules` on the view (`card_rules`: the files keep a signed review's bytes by them) and, under the
     one definition of issued (`aim_review_card.RULE_ISSUED_ONE_COUNT`), `counts["issued"]`; None for a review signed before it
-    (its page says what it was signed with). Returns the view."""
+    (its page says what it was signed with). `company_issued`: the COMPANY issued the paper (no contractor). Returns the view."""
+    from . import paper_issuer
+
     view["card_rules"] = list(rules or ())
+    view["company_issued"] = bool(
+        conn is not None
+        and issued_on(view)
+        and paper_issuer.company_issued(conn, view["paper_document_id"])
+    )
     view["counts"]["issued"] = issued(view) if issued_on(view) else None
     return view
 
 
+def team_where(view: dict) -> str:
+    """Where the team file and the page say the rows go: `CONTRACTOR_FILE`, or `INTERNAL_FILE` for a paper the COMPANY issued."""
+    return INTERNAL_FILE if view.get("company_issued") else CONTRACTOR_FILE
+
+
 def issued(view: dict) -> dict:
-    """`counts_of` with its sentence as the page and the team file say it (`CONTRACTOR_FILE`) and its rows words."""
-    counts = counts_of(view)
+    """`counts_of` with its sentence as the page and the team file say it (`team_where`) and its rows words."""
+    counts, where = counts_of(view), team_where(view)
     return {
         **counts,
-        "sentence": issued_statement(counts, CONTRACTOR_FILE),
-        "rows_words": rows_words(counts),
+        "sentence": issued_statement(counts, where),
+        "rows_words": rows_words(counts, where),
     }
 
 
@@ -320,8 +368,8 @@ def build(
     rows: dict[str, list[dict]] = {"comment": [], "confirmation": []}
     blockers: list[dict] = []
     for part, c in mine:
-        row = _row(c, len(rows[part]) + 1)
-        blockers += _problems(part, c, row)
+        row = _row(c, len(rows[part]) + 1, issued_on(view))
+        blockers += _problems(part, c, row, internal(view))
         rows[part].append(row)
     if blockers:
         raise NotIssuable(blockers)
@@ -374,7 +422,7 @@ def build(
     out = BytesIO()
     wb.save(out)
     data = out.getvalue()
-    read_back(data, counts, len(view["points"]))
+    read_back(data, counts, len(view["points"]), internal(view))
     return data, counts
 
 
@@ -387,7 +435,9 @@ def _wrong(why: str) -> NotIssuable:
     return NotIssuable([{"part": "file", "n": 0, "why": why}])
 
 
-def read_back(data: bytes, counts: dict, total: int) -> None:
+def read_back(
+    data: bytes, counts: dict, total: int, patterns: tuple = INTERNAL
+) -> None:
     """The file READ BACK against the stored total: the points the rows really cover (M), the rows really there, and the first sheet's own
     statement (N, M, K and its reasons) must agree with each other and with `total`, the points the page holds. Raises `NotIssuable`
     otherwise (a bug or a hand-edited file: never issued), and no cell may carry internal text."""
@@ -442,7 +492,7 @@ def read_back(data: bytes, counts: dict, total: int) -> None:
         for row in ws.iter_rows(values_only=True):
             for v in row:
                 if isinstance(v, str) and any(
-                    re.search(p, safe_cell_text(v)) for p, _w in INTERNAL
+                    re.search(p, safe_cell_text(v)) for p, _w in patterns
                 ):
                     bad.append(
                         {
