@@ -443,18 +443,19 @@ describe("warnings", () => {
 // ---------------------------------------- per-type counts on Documents
 
 describe("the Documents tile's per-type counts", () => {
-  /** "Specification" is not one of this project's real document types -
-   *  it exists only in this fixture. If the tile rendered it anyway, the
-   *  component is reading `by_type` rather than a hardcoded list; if a
+  /** Owner C.6 (6 Dec 2026): the tile shows the ONE count by kind (`by_kind`, the
+   *  same numbers as the Documents page buttons). "Report" is not one of the
+   *  buttons - it exists only in this fixture. If the tile rendered it, the
+   *  component is reading the server's list rather than a hardcoded one; if a
    *  hardcoded list crept back in, this is the assertion that would fail. */
-  const byType = [
-    { type: "Drawing", in_register: 12, uploaded: 10, unconfirmed: 1 },
-    { type: "Specification", in_register: null, uploaded: 3, unconfirmed: 0 },
-    { type: "Report", in_register: 5, uploaded: 4, unconfirmed: 2 },
+  const byKind = [
+    { kind: "drawing", label: "Drawing", count: 10 },
+    { kind: "specification", label: "Specification", count: 3 },
+    { kind: "report", label: "Report", count: 4 },
   ];
 
   it("shows each type's own name and uploaded count, in the register's own order", async () => {
-    mockApi(makeMetrics(), makeCoverage({ register_loaded: true, by_type: byType }));
+    mockApi(makeMetrics(), makeCoverage({ register_loaded: true, by_kind: byKind }));
     await openDashboard();
     const tile = await documentsTile();
     expect(within(tile).getByText("Drawing")).toBeInTheDocument();
@@ -507,14 +508,14 @@ describe("the Documents tile's per-type counts", () => {
   });
 
   it("says nothing needs a type when the awaiting-a-type count is zero", async () => {
-    mockApi(makeMetrics(), makeCoverage({ register_loaded: true, by_type: byType, needs_classification: 0, awaiting_type: 0 }));
+    mockApi(makeMetrics(), makeCoverage({ register_loaded: true, by_kind: byKind, needs_classification: 0, awaiting_type: 0 }));
     await openDashboard();
     const tile = await documentsTile();
     expect(within(tile).queryByText(/awaiting a type/)).toBeNull();
   });
 
   it("shows an amber count awaiting a type from the ONE awaiting-a-type count (the Documents page's), not the unconfirmed count (planner 19 Nov, item 9)", async () => {
-    mockApi(makeMetrics(), makeCoverage({ register_loaded: true, by_type: byType, needs_classification: 307, awaiting_type: 7 }));
+    mockApi(makeMetrics(), makeCoverage({ register_loaded: true, by_kind: byKind, needs_classification: 307, awaiting_type: 7 }));
     await openDashboard();
     const tile = await documentsTile();
     const line = within(tile).getByText(/awaiting a type/);
@@ -528,7 +529,7 @@ describe("the Documents tile's per-type counts", () => {
     // different set of documents than the sentence above them claims.
     mockApi(
       makeMetrics({ corpus_wide: false }),
-      makeCoverage({ register_loaded: true, by_type: byType, corpus_wide: true }),
+      makeCoverage({ register_loaded: true, by_kind: byKind, corpus_wide: true }),
     );
     await openDashboard();
     await screen.findByText(/Your documents only/);

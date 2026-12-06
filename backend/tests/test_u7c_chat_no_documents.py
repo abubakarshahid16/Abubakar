@@ -114,7 +114,9 @@ def test_contracts_and_a_paper_kind_are_counted_from_the_register_with_their_bou
     )
     kind = corpus.inventory_statement(["KIND:procedure"], allowed_document_ids=both)
     assert kind["loaded"] == 1 and "1 document recorded as a procedure" in kind["text"]
-    assert "1 document you can read has no recorded kind" in kind["text"]
+    # owner C.6: the kind is the one answer (`document_register_list.kinds`); paper a's role decides it (Contract), so no readable
+    # paper is left with no kind here and the boundary clause is not needed
+    assert "no recorded kind" not in kind["text"]
     assert (
         corpus.inventory_statement(
             ["KIND:procedure"], allowed_document_ids=frozenset()

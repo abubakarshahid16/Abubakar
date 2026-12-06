@@ -139,9 +139,9 @@ def test_k1_k3_each_kind_and_the_total_and_nothing_outside_the_grants(library):
     )
     procedures = count("how many procedures", allowed)
     assert procedures.startswith("1 document you may open is recorded as procedures.")
-    assert (
-        "4 documents you may open have no recorded kind yet" in procedures
-    )  # the count's boundary (rule 4)
+    # the count's boundary (rule 4). Owner C.6: the kind is the one answer (`document_register_list.kinds`): the register type and
+    # the role decide it too, so only the 1 paper nothing has typed is "no recorded kind" (it was 4 when only the kind reader counted)
+    assert "1 document you may open has no recorded kind yet" in procedures
     assert count("how many datasheets", allowed).startswith(
         "1 document you may open is recorded as datasheets."
     )

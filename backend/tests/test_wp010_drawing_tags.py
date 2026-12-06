@@ -282,7 +282,10 @@ def test_b3_the_progress_route_is_for_an_administrator_and_counts_only(library):
     assert nope.value.status_code == 403
     admin = AccessScope("u1", frozenset({"dwg-a"}), capabilities=frozenset({"admin"}))
     assert api.backfill_progress(admin) == {"looked_at": 0, "drawings_read": 0, "not_a_drawing_by_first_20_pages": 0, "failed": 0,
-                                            "tags": 0, "pending": 1}  # fmt: skip
+                                            "tags": 0, "pending": 1,
+                                            # owner C.6: the drawing / P&ID document counts from the one answer, with its boundary
+                                            "drawing_documents": 0, "pid_documents": 0,
+                                            "kind_boundary": "Counted over the library documents you can open."}  # fmt: skip
 
 
 def test_c1_a_pressure_gauge_tag_is_read(tmp_path):

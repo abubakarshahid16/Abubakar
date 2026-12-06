@@ -43,11 +43,16 @@ class DocumentTagsOut(BaseModel):
 
 class BackfillOut(BaseModel):
     looked_at: int
+    #: documents whose pages were read for drawing tags (a page property: a contract or a standard may hold a drawing page) -
+    #: NOT how many documents ARE drawings; that is `drawing_documents` / `pid_documents`, the one count by kind (owner C.6)
     drawings_read: int
     not_a_drawing_by_first_20_pages: int
     failed: int
     tags: int
     pending: int
+    drawing_documents: int | None = None
+    pid_documents: int | None = None
+    kind_boundary: str | None = None
 
 
 @router.get("/api/library/drawing-tags/backfill", response_model=BackfillOut, responses={**schemas.ERRORS_404})
@@ -57,8 +62,13 @@ def backfill_progress(scope: access.AccessScope = Depends(access.current_scope))
         raise HTTPException(status_code=403, detail="administrators only")
     if not drawing_tags.enabled():
         raise HTTPException(status_code=404, detail="tags on drawings are switched off on this server")
+    from .. import document_register_list
+
+    counted = document_register_list.kind_counts(scope.allowed_document_ids)
+    by = {row["kind"]: row["count"] for row in counted["by_kind"]}
     with connect() as conn:
-        return drawing_tags.backfill_progress(conn)
+        return {**drawing_tags.backfill_progress(conn), "drawing_documents": by["drawing"], "pid_documents": by["pid"],
+                "kind_boundary": counted["boundary"]}
 
 
 def _named(conn, hits: list[dict]) -> list[dict]:

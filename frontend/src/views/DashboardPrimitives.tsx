@@ -319,28 +319,25 @@ export function ReadinessPanel({ metrics }: { metrics: Metrics }) {
   );
 }
 
-/**
- * The per-type upload counts inside the Documents headline tile.
- *
- * Renders WHATEVER `by_type` returns, in the order the register gave it -
- * never a hardcoded list of type names. A register with two types, or five,
- * or none loaded at all, must not make this component invent or drop a row.
- */
 /** A figure's tone as the kit's colour classes (kit colours win over page utilities, so a tone is a kit class, never a text-* one). */
 export function kitTone(tone: string | undefined): string {
   return tone === "good" ? "kit-ok" : tone === "danger" ? "kit-late" : tone === "warn" || tone === "late" ? "kit-check" : "";
 }
 
-export function TypeCounts({ byType }: { byType: ClassificationCoverage["by_type"] }) {
-  if (byType.length === 0) return null;
+/** owner C.6: the documents by kind inside the Documents headline tile, THE one count the Documents page's buttons also show,
+ *  with what it covers. Renders WHATEVER `by_kind` returns, in its order, never a hardcoded list; a kind with no document is left out. */
+export function TypeCounts({ byKind, boundary }: { byKind: NonNullable<ClassificationCoverage["by_kind"]>; boundary?: string | null }) {
+  const shown = byKind.filter((k) => k.count > 0);
+  if (shown.length === 0) return null;
   return (
-    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-      {byType.map((t) => (
-        <span key={t.type} className={NEW_LOOK ? "text-xs leading-tight" : "font-mono text-xs leading-tight"}>
-          <span className="text-slateish-500">{t.type}</span>{" "}
-          <span className="text-slateish-200">{nf.format(t.uploaded)}</span>
+    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1" title={boundary ?? undefined}>
+      {shown.map((t) => (
+        <span key={t.kind} className={NEW_LOOK ? "text-xs leading-tight" : "font-mono text-xs leading-tight"}>
+          <span className="text-slateish-500">{t.label}</span>{" "}
+          <span className="text-slateish-200">{nf.format(t.count)}</span>
         </span>
       ))}
+      {boundary && <span className="w-full text-xs text-slateish-500">{boundary}</span>}
     </div>
   );
 }

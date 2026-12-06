@@ -320,18 +320,16 @@ def kind_counts(kind: str, *, allowed_document_ids: frozenset[str]) -> dict:
     boundary: a kind is recorded only for papers the app has read for kind). Scoped in the query; an empty scope counts nothing."""
     if not allowed_document_ids:
         return {"loaded": 0, "not_loaded": 0, "unrecorded": 0}
-    marks = ",".join("?" for _ in allowed_document_ids)
-    ids = sorted(allowed_document_ids)
-    conn = connect()
-    rows = conn.execute(
-        f"""SELECT d.status AS status, COUNT(*) AS n FROM documents d JOIN document_kinds k ON k.document_id = d.id
-            WHERE d.id IN ({marks}) AND k.kind = ? AND d.id NOT IN {merged_state.kept_apart_sql()} GROUP BY d.status""", [*ids, kind]).fetchall()
-    unrecorded = conn.execute(
-        f"""SELECT COUNT(*) FROM documents d LEFT JOIN document_kinds k ON k.document_id = d.id
-            WHERE d.id IN ({marks}) AND (k.kind IS NULL OR k.kind = '') AND d.id NOT IN {merged_state.kept_apart_sql()}""", ids).fetchone()[0]
-    out = {"loaded": 0, "not_loaded": 0, "unrecorded": int(unrecorded or 0)}
-    for r in rows:
-        out["loaded" if r["status"] in _LOADED else "not_loaded"] += r["n"]
+    from . import document_register_list
+
+    # owner C.6: THE one answer to "what kind is this document" (the Documents page's buttons), over its one boundary
+    found = [d for d, k in document_register_list.kinds(allowed_document_ids).items() if k == kind]
+    out = {"loaded": 0, "not_loaded": 0,
+           "unrecorded": document_register_list.kind_counts(allowed_document_ids)["awaiting_type"]}
+    if found:
+        marks = ",".join("?" for _ in found)
+        for r in connect().execute(f"SELECT status, COUNT(*) AS n FROM documents WHERE id IN ({marks}) GROUP BY status", found):
+            out["loaded" if r["status"] in _LOADED else "not_loaded"] += r["n"]
     return out
 
 

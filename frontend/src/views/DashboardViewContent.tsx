@@ -120,7 +120,7 @@ export function DashboardView({
   // the sentence above it claims. Showing nothing is safer than showing
   // per-type counts under the wrong boundary.
   const coverageInScope = coverage != null && coverage.corpus_wide === metrics.corpus_wide;
-  const byType = coverageInScope ? coverage!.by_type : [];
+  const byKind = coverageInScope ? coverage!.by_kind ?? [] : [];
 
   // THE BOUNDARY, one element: under the title in the classic look; in the new look at the bottom behind an info fold (owner).
   const boundaryLine = (
@@ -332,7 +332,7 @@ export function DashboardView({
             )
           }
         >
-          {corpus.documents > 0 && <TypeCounts byType={byType} />}
+          {corpus.documents > 0 && <TypeCounts byKind={byKind} boundary={coverageInScope ? coverage!.kind_boundary : null} />}
         </Headline>
         {/* NOT THE REVIEW BLOCK'S "Needs attention". That tile counts review
             runs; this one counts the system's own warnings. Two tiles with
