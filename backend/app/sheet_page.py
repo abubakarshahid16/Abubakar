@@ -80,6 +80,8 @@ def review_run_page_image(
     document = None
     drawn: list[tuple[list, str]] = []
     located = 0
+    word_notes: list[str] = []
+    word_reason = None
     for finding_id, state in asked:
         current = review_mod.get(finding_id)
         if (current is None or not scope.may_read(current["document_id"])
@@ -92,16 +94,26 @@ def review_run_page_image(
         found = evidence_boxes.side(current, "submittal", scope)
         if document is None:
             document = found["document"] or dict(require_document(current["document_id"], scope))
-        if found["document"] is not None and found["rects"]:
+        if found.get("word") and found["document"] is not None:
+            # a Word file: the quote may sit on another page of the converted layout. A mark is drawn only on the page it was
+            # found on; a mark found elsewhere is NOT drawn here, and the page says so (never a box on a page it was not found on)
+            if found["page"] != page and found["rects"]:
+                word_notes.append(f"Word page {page} is page {found['page']} in the printed layout, so its mark is not drawn here")
+            elif found.get("word_note"):
+                word_notes.append(found["word_note"])
+        if found["document"] is not None and found["rects"] and found["page"] == page:
             drawn.append((found["rects"], state))
             located += 1
+        elif found["document"] is None and found.get("reason") and document is None:
+            word_reason = found["reason"]
     assert document is not None
     if document.get("pagination") == "flow" or not document.get("stored_path"):
         raise HTTPException(
             status_code=404,
             detail=errors.safe_error(
                 errors.NOT_FOUND,
-                word_pages.no_image_words(
+                word_reason
+                or word_pages.no_image_words(
                     "this document has no printed pages to draw on"
                 ),
                 document_id=document["id"],
@@ -112,9 +124,12 @@ def review_run_page_image(
     except pageimage.PageOutOfRange as e:
         raise HTTPException(status_code=404, detail=errors.safe_error(
             errors.NOT_FOUND, str(e), document_id=document["id"])) from None
-    return FileResponse(path, media_type="image/png", headers={
+    headers = {
         "Cache-Control": "private, max-age=3600",
         "X-Marks-Located": str(located),
         "X-Marks-Total": str(len(asked)),
         "X-Evidence-Page": str(page),
-    })
+    }
+    if word_notes:
+        headers["X-Word-Page-Note"] = "; ".join(dict.fromkeys(word_notes))
+    return FileResponse(path, media_type="image/png", headers=headers)

@@ -187,3 +187,77 @@ def test_the_real_converter_draws_an_invented_25_page_file(world, tmp_path):
     assert _post(world, {"page": 5, "quote": "Invented page 5 of the paper"}).status_code == 200
     print(f"a second page from the cached PDF: {time.monotonic() - again:.2f} s")
     assert shutil.which("soffice") or vector_convert.converter_path()
+
+
+# ---- the review sheet's page (sheet_page.review_run_page_image), the access checks, and the cleanup note
+
+from tests.test_967_sheet_page_marks import _get as _sheet_get  # noqa: E402
+from tests.test_967_sheet_page_marks import _reviewed  # noqa: E402
+from tests.test_p3_review_jobs import _user as _make_user  # noqa: E402
+
+
+def _word_sheet(world, tmp_path, monkeypatch, printed):
+    run_id, rows = _reviewed(world, tmp_path)
+    _word_paper(world, tmp_path, ["a"])
+    calls = _stand_in(monkeypatch, printed)
+    with connect() as conn:
+        conn.execute("UPDATE review_findings SET contractor_evidence_text = ? WHERE review_run_id = ?",
+                     ("Noise level 95 dB(A) at one metre", run_id))
+    return run_id, rows, calls
+
+
+def test_a_mark_found_on_another_printed_page_is_not_drawn_on_the_stored_page(world, tmp_path, monkeypatch):
+    """The wrong-page fault: the quote sits on printed page 3 but the finding cites page 1. No box on page 1, and it says so."""
+    run_id, rows, _ = _word_sheet(world, tmp_path, monkeypatch, PRINTED)
+    r = _sheet_get(run_id, world["admin"], page=1, marks=",".join(f"{x['id']}:open" for x in rows))
+    assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+    assert r.headers["x-evidence-page"] == "1"
+    assert r.headers["x-marks-located"] == "0" and r.headers["x-marks-total"] == str(len(rows))
+    assert "Word page 1 is page 3" in r.headers["x-word-page-note"] and "not drawn here" in r.headers["x-word-page-note"]
+
+
+def test_a_mark_found_on_the_stored_page_is_drawn(world, tmp_path, monkeypatch):
+    run_id, rows, _ = _word_sheet(world, tmp_path, monkeypatch, ["Noise level 95 dB(A) at one metre.", "Appendix."])
+    r = _sheet_get(run_id, world["admin"], page=1, marks=",".join(f"{x['id']}:open" for x in rows))
+    assert r.status_code == 200
+    assert r.headers["x-marks-located"] == str(len(rows)) and "x-word-page-note" not in r.headers
+
+
+def test_a_quote_not_found_on_the_sheet_page_says_the_page_may_differ(world, tmp_path, monkeypatch):
+    run_id, rows, _ = _word_sheet(world, tmp_path, monkeypatch, ["Cover.", "Appendix."])
+    r = _sheet_get(run_id, world["admin"], page=1, marks=f"{rows[0]['id']}:open")
+    assert r.status_code == 200 and r.headers["x-marks-located"] == "0"
+    assert "may differ from the Word file's page 1" in r.headers["x-word-page-note"]
+
+
+def test_a_signed_in_user_with_no_grant_gets_the_unknown_id_answer_and_nothing_is_converted(world, tmp_path, monkeypatch):
+    _word_paper(world, tmp_path, ["a"])
+    calls = _stand_in(monkeypatch, PRINTED)
+    outsider = _make_user("outsider", [])
+    client = TestClient(app)
+    for known, unknown in (
+        (client.post(f"/api/documents/{world['sub']}/evidence-page", headers=outsider, json={"page": 1, "quote": "x"}),
+         client.post("/api/documents/no-such-document/evidence-page", headers=outsider, json={"page": 1, "quote": "x"})),
+        (client.get(f"/api/documents/{world['sub']}/pages/1/image", headers=outsider),
+         client.get("/api/documents/no-such-document/pages/1/image", headers=outsider)),
+    ):
+        assert known.status_code == unknown.status_code == 404
+        a, b = known.json()["detail"], unknown.json()["detail"]
+        assert (a["code"], a["message"]) == (b["code"], b["message"])
+    assert calls == [] and not list(word_render.folder().glob("*.pdf"))
+
+
+def test_side_checks_the_grant_before_converting(world, tmp_path, monkeypatch):
+    from app import evidence_boxes
+
+    run_id, rows, calls = _word_sheet(world, tmp_path, monkeypatch, PRINTED)
+
+    class NoGrant:
+        allowed_document_ids = frozenset()
+
+        def may_read(self, _document_id):
+            return False
+
+    current = dict(connect().execute("SELECT * FROM review_findings WHERE id = ?", (rows[0]["id"],)).fetchone())
+    found = evidence_boxes.side(current, "submittal", NoGrant())
+    assert found["document"] is None and calls == [] and not list(word_render.folder().glob("*.pdf"))
