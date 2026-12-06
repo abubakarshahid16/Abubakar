@@ -104,8 +104,8 @@ def review_run_page_image(
         if found["document"] is not None and found["rects"] and found["page"] == page:
             drawn.append((found["rects"], state))
             located += 1
-        elif found["document"] is None and found.get("reason") and document is None:
-            word_reason = found["reason"]
+        elif found["document"] is None and found.get("reason"):
+            word_reason = word_reason or found["reason"]
     assert document is not None
     if document.get("pagination") == "flow" or not document.get("stored_path"):
         raise HTTPException(

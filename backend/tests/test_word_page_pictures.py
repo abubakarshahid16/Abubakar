@@ -247,6 +247,30 @@ def test_a_signed_in_user_with_no_grant_gets_the_unknown_id_answer_and_nothing_i
     assert calls == [] and not list(word_render.folder().glob("*.pdf"))
 
 
+def test_the_sheet_page_says_the_real_reason_when_there_is_no_converter(world, tmp_path, monkeypatch):
+    run_id, rows = _reviewed(world, tmp_path)
+    _word_paper(world, tmp_path, ["a"])
+    monkeypatch.setattr(vector_convert, "converter_path", lambda: None)
+    r = _sheet_get(run_id, world["admin"], page=1, marks=f"{rows[0]['id']}:open")
+    assert r.status_code == 404 and "LibreOffice is not installed" in r.text
+    assert "no printed pages to draw on" not in r.text
+
+
+def test_deleting_a_word_document_removes_its_cached_conversion(world, tmp_path, monkeypatch):
+    sha = "ab" * 32
+    _word_paper(world, tmp_path, ["a"])
+    with connect() as conn:
+        conn.execute("UPDATE documents SET sha256 = ? WHERE id = ?", (sha, world["sub"]))
+    cached = word_render.folder() / f"{sha}.pdf"
+    cached.write_bytes(_pdf_bytes(["x"]))
+    other = word_render.folder() / f"{'cd' * 32}.pdf"
+    other.write_bytes(_pdf_bytes(["y"]))
+    r = TestClient(app).delete(f"/api/documents/{world['sub']}?confirm=true&acknowledge_orphaned_findings=true",
+                               headers=world["admin"])
+    assert r.status_code == 200, r.text
+    assert not cached.exists() and other.exists()  # only this file's own conversion goes
+
+
 def test_side_checks_the_grant_before_converting(world, tmp_path, monkeypatch):
     from app import evidence_boxes
 
