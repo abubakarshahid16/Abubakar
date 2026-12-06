@@ -29,11 +29,15 @@ MATERIAL = 2_000_000
 BOOK = 1_000_000
 TEXT_BOOK = 150_000
 RULE_CHARS = 3_000
+#: The contract parts of ONE contractor paper the app reads (`contract_reqs.kept`): every part that applies, in order, while their
+#: text (each at most TEXT_BOOK) stays within MATERIAL; this count is only a guard (the Claude API and the local model keep six).
+CONTRACT_PARTS = 40
 _SIZES = {
     "material": MATERIAL,
     "book": BOOK,
     "text_book": TEXT_BOOK,
     "rule": RULE_CHARS,
+    "contract_parts": CONTRACT_PARTS,
 }
 #: An attack whose prompt would pass this many characters is asked in parts, one per material batch (`attack_parts`). Below it
 #: the attack is one call, as on the Claude API.
@@ -58,9 +62,10 @@ def on() -> bool:
     return in_host_run()
 
 
-def size(value: int, name: str) -> int:
-    """`value` (the method's constant) off the lane; the lane's own size on it."""
-    return _SIZES[name] if on() else value
+def size(value: int, name: str, lane: bool | None = None) -> int:
+    """`value` (the method's constant) off the lane; the lane's own size on it. `lane` given: that lane (the plan, which runs
+    before the run and knows its lane from the plan's own AI review part), else the run's own (`on`)."""
+    return _SIZES[name] if (on() if lane is None else lane) else value
 
 
 def knowledge(most: int, per_book: int) -> tuple[int, int]:

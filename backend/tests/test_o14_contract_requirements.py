@@ -402,7 +402,14 @@ def test_a_contractor_paper_with_no_applicable_part_is_unchanged(world):
     assert [(c["step"], c["carries"]) for c in model_on.asked] == [
         (c["step"], c["carries"]) for c in model_off.asked
     ]
-    assert on.references == off.references == []
+    assert off.references == []
+    assert on.references == [  # only the one sentence of what is looked for
+        {
+            "part": "Contract parts by subject",
+            "status": CR.NOT_LOOKED,
+            "reason": CR.NOT_BY_SUBJECT,
+        }
+    ]
 
 
 def test_a_company_issued_paper_takes_no_contract_requirement(world):
@@ -513,7 +520,8 @@ def test_the_plan_never_says_a_count_of_zero(world, monkeypatch):
         world, PAPER, frozenset({PAPER, JS}), Gate(), {PAPER}, out, None
     )
     assert [n["reason"] for n in out["not_sent"]] == [
-        "not listed: the block list could not be read"
+        "not listed: the block list could not be read",
+        CR.NOT_BY_SUBJECT,
     ]
     assert not any(str(n.get("name", "")).startswith("0 ") for n in out["not_sent"])
     assert out.get("not_listed", []) == [] and out["leaving"] == []

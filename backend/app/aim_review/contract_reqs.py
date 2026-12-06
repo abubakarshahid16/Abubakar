@@ -19,10 +19,15 @@ specification (`ROLES`), never the paper, never a merged file that was split (it
      (`contract_package._package_ids`: the same merged file, the same recorded project); it is TECHNICAL by its own title and headings
      (`contract_subject`), and its first page names the paper's equipment type by the app's own vocabulary
      (`book_names.first_page_types`).
+Parts that apply by SUBJECT alone (no citation, tag or package) are not looked for yet; the plan and the run say so once
+(`NOT_BY_SUBJECT`). Word matching could not decide that (five review rounds of #2145); a meaning-based check is the next step.
 ACCESS FIRST (CLAUDE.md rule 5), at plan time and at run time: routes 2 and 3 read text, so they look only at the parts the person may
 read (the run: only the parts on its stored list, inside the starter's access); a cited part or a package part outside that is counted,
-never named, and nothing of it is read. A blocked part is counted. At most MAX_PARTS are used,
-the rest counted.
+never named, and nothing of it is read. A blocked part is counted.
+HOW MANY (`kept`, every cut said: "N of the M contract parts that apply are read"): on the Claude API and the local model at most
+MAX_PARTS, a stated cap; on the connected Claude app (MCP, USD 0) every part that applies, in order, while their text stays within
+the lane's own sizes (`mcp_sizes`: "material", each part at most "text_book"; "contract_parts" is only a guard). The plan knows its
+lane from its own AI review part (`review_engine_general.on_mcp`), the run from `mcp_sizes.on`.
 
 THE RUN (`with_items`). The applicable parts that are on the run's stored list (`allowed_books`: the list shown before the start) become a
 requirement source of THIS run: each part's pages (those naming the paper's tag or equipment type first, within the budget of a book read
@@ -67,6 +72,7 @@ WHY_TYPE = (
     "contract requirement: same contract package, about this paper's equipment type"
 )
 WHYS = (WHY_CITED, WHY_TAG, WHY_TYPE)
+#: The stated cap of the Claude API and the local model (the connected Claude app: `kept`).
 MAX_PARTS = 6
 #: A recorded tag is matched only when it has a letter, a digit and at least this many letters and digits.
 TAG_MIN = 5
@@ -77,7 +83,8 @@ FAULT = "aim_contract_requirements"
 #: The counts' boundary (every count states whose documents it counts).
 BOUNDARY = "of the contract parts that apply to this paper"
 HIDDEN_WORDS = "contract part(s) cited by this paper that you may not read"
-CUT_REASON = f"not listed: at most {MAX_PARTS} contract parts are read for one paper"
+CUT_REASON = f"not listed: at most {MAX_PARTS} contract parts are read for one paper on the Claude API or the local model"
+LANE_CUT_REASON = "not listed: past what the connected Claude app reads in one review"
 #: Parts the paper cites that were not on the run's list (not listed, or not readable by the person who started it): counted only.
 NOT_ON_LIST = (
     "{n} more contract part(s) cited by this paper were not on the list shown before the start "
@@ -86,6 +93,12 @@ NOT_ON_LIST = (
 STEP_FAILED = "the step that checks them failed: this paper was reviewed against the standards only"
 #: Statuses of the run's record (the words of `references`).
 READ, READ_IN_PART, NOT_SENT, FAILED = "read", "read in part", "not sent", "failed"
+NOT_LOOKED = "not looked for"
+#: Said once in the plan and in the run's record of a contractor paper: what is looked for, and what is not yet.
+NOT_BY_SUBJECT = (
+    "Contract parts are found by the paper's own references, its equipment tag and its contract package only; "
+    "parts that apply by subject are not looked for yet."
+)
 
 
 def on() -> bool:
@@ -124,8 +137,51 @@ class Found:
     parts: list[tuple[str, str]] = field(default_factory=list)  # (doc id, why)
     hidden: int = 0  # parts the paper cites that the person may not read
     blocked: int = 0  # readable applicable parts that are blocked
-    cut: int = 0  # readable applicable parts past MAX_PARTS
+    cut: int = 0  # readable applicable parts past the lane's size (`kept`)
     block_unreadable: bool = False  # the block list could not be read: nothing used
+    lane: bool = False  # sized for the connected Claude app (MCP)
+    #: said once in the plan: what is looked for and what is not yet (`NOT_BY_SUBJECT`); "" when nothing was looked for
+    note: str = ""
+
+    def cut_reason(self) -> str:
+        return cut_reason(self.lane, len(self.parts), len(self.parts) + self.cut)
+
+
+def cut_reason(lane: bool, kept_n: int, of: int) -> str:
+    """Every cut said with its numbers: "N of the M contract parts that apply are read", and why."""
+    return f"{LANE_CUT_REASON if lane else CUT_REASON} ({kept_n} of the {of} contract parts that apply are read)"
+
+
+def _chars(conn, doc_id: str) -> int:
+    """A part's text as the run reads it (`_pick`, through `agent_review_standards.read_book`: the page text, else the recognised
+    text of a scanned page), so a scanned part is sized by what will be read, never kept and then cut to nothing."""
+    from app import agent_review_standards
+
+    return sum(
+        len(t or "")
+        for t in agent_review_standards.read_book(conn, str(doc_id)).pages.values()
+    )
+
+
+def kept(conn, order: list, lane: bool) -> tuple[list, int]:
+    """(the parts read, how many are cut): MAX_PARTS off the MCP lane; on it every part in order while their text (each at most the
+    lane's "text_book" size, what `_pick` reads of it) stays within the lane's "material" size, the "contract_parts" guard at most."""
+    from . import mcp_sizes
+    from .material import TEXT_BOOK_BUDGET
+
+    most = mcp_sizes.size(MAX_PARTS, "contract_parts", lane)
+    if not lane:
+        return list(order[:most]), max(0, len(order) - most)
+    budget = mcp_sizes.size(0, "material", lane)
+    per = mcp_sizes.size(TEXT_BOOK_BUDGET, "text_book", lane)
+    out, used = [], 0
+    for d, w in order:
+        need = min(_chars(conn, d), per)
+        if len(out) >= most or used + need > budget:
+            break
+        out.append((d, w))
+        used += need
+    return out, len(order) - len(out)
 
 
 def _sources(conn, paper_id: str) -> list[dict]:
@@ -288,21 +344,28 @@ def ordered(conn, paper_id: str, readable, type_id: str | None, pages=None):
 
 
 def applicable(
-    conn, paper_id: str, allowed, type_id: str | None = None, pages=None
+    conn,
+    paper_id: str,
+    allowed,
+    type_id: str | None = None,
+    pages=None,
+    lane: bool = False,
 ) -> Found:
-    """PLAN TIME: the contract parts that apply to this paper and that the person may read (`allowed`), at most MAX_PARTS, with the
-    counts of the rest. Nothing with the switch off or for a paper that is not a contractor's."""
+    """PLAN TIME: the contract parts that apply to this paper and that the person may read (`allowed`), as many as the run's lane
+    reads (`kept`; `lane`: the connected Claude app answers), with the counts of the rest. Nothing with the switch off or for a
+    paper that is not a contractor's."""
     from . import contract_package as CP
 
     if not on() or not contractor_paper(conn, paper_id):
-        return Found()
+        return Found(lane=lane)
     order, hidden = ordered(conn, paper_id, allowed, type_id, pages)
+    note = NOT_BY_SUBJECT
     blocked = CP._blocked(conn, [d for d, _w in order])
     if blocked is None:
-        return Found(hidden=hidden, block_unreadable=bool(order))
+        return Found(hidden=hidden, block_unreadable=bool(order), lane=lane, note=note)  # fmt: skip
     usable = [(d, w) for d, w in order if d not in blocked]
-    cut = max(0, len(usable) - MAX_PARTS)
-    return Found(usable[:MAX_PARTS], hidden, len(order) - len(usable), cut)
+    parts, cut = kept(conn, usable, lane)
+    return Found(parts, hidden, len(order) - len(usable), cut, lane=lane, note=note)  # fmt: skip
 
 
 def local_ids(conn, paper_id: str, scope, type_id: str | None) -> frozenset[str]:
@@ -376,9 +439,17 @@ def _pick(text, doc_id: str, tags: list[str], types: set[str]) -> dict[int, str]
 
 
 def _row(
-    conn, doc_id: str, status: str, reason: str, items: int = 0, read=None, held=None
+    conn,
+    doc_id: str,
+    status: str,
+    reason: str,
+    items: int = 0,
+    read=None,
+    held=None,
+    why: str = "",
 ) -> dict:
-    return {"id": doc_id, "part": _name(conn, doc_id), "status": status, "reason": reason,
+    """One part's row of the run's record, with the route it was found by (`why`), whatever became of it."""
+    return {"id": doc_id, "part": _name(conn, doc_id), "why": why, "status": status, "reason": reason,
             "questions": items, "settled": None, "pages_read": read, "pages_held": held, "kind": KIND_WORDS}  # fmt: skip
 
 
@@ -447,19 +518,32 @@ def _with_items(
         return checklist
     # ACCESS FIRST at run time too: only the parts on the run's list (shown before the start, inside the starter's access) are read;
     # a part the paper cites that is not on it is only counted
+    from . import mcp_sizes
+
     order, hidden = ordered(
         conn, state.paper_id, allowed_books, ident.get("equipment_type")
     )
-    listed, record = order[:MAX_PARTS], []
+    lane = mcp_sizes.on()
+    (listed, cut), record = kept(conn, order, lane), []
     if hidden:
         record.append({"part": f"{hidden} more contract part(s)", "status": NOT_SENT, "reason": NOT_ON_LIST.format(n=hidden)})  # fmt: skip
-    if cut := len(order) - len(listed):
-        record.append({"part": f"{cut} more contract part(s)", "status": NOT_SENT, "reason": CUT_REASON})  # fmt: skip
+    if cut:
+        record.append({"part": f"{cut} more contract part(s)", "status": NOT_SENT,
+                       "reason": cut_reason(lane, len(listed), len(order))})  # fmt: skip
+    record.append(
+        {
+            "part": "Contract parts by subject",
+            "status": NOT_LOOKED,
+            "reason": NOT_BY_SUBJECT,
+        }
+    )
     gate_ok, parts = gate_checker(), []
     for d, w in listed:
         code = gate_ok(d)
         if code:
-            record.append(_row(conn, d, NOT_SENT, f"the send gate refused it ({code})"))
+            record.append(
+                _row(conn, d, NOT_SENT, f"the send gate refused it ({code})", why=w)
+            )
         else:
             parts.append((d, w))
     if not parts:
@@ -543,7 +627,9 @@ def _joined(
         status = READ if offered.get(d, 0) >= held else READ_IN_PART
         if status == READ_IN_PART:
             said += f"; {offered.get(d, 0)} of its {held} pages were read (those naming this paper's equipment first)"
-        record.append(_row(conn, d, status, said, made, offered.get(d, 0), held))
+        record.append(
+            _row(conn, d, status, said, made, offered.get(d, 0), held, why[d])
+        )
     _keep(state, record, why)
     if not mine:
         return checklist

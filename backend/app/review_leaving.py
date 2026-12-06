@@ -398,17 +398,28 @@ GENERAL_BOOKS_NOTE = "chosen from the library's own records before the start; th
 
 
 def general_leaving(
-    conn, document_id, allowed, facts, *, leaves: bool, explicit: bool, project_ids=()
+    conn,
+    document_id,
+    allowed,
+    facts,
+    *,
+    leaves: bool,
+    explicit: bool,
+    project_ids=(),
+    on_app: bool = False,
 ) -> dict:
     """The general review's list (order 14, CONTRACT section 2): the paper and the rule books `aim_review.candidates` chooses from
     the library's own records (no model, no write), each through the same send gate as the older list; books not held are named
-    as not sent; a book the caller may not read is counted, never named. Never raises (an EMPTY list with the reason)."""
+    as not sent; a book the caller may not read is counted, never named. Never raises (an EMPTY list with the reason). `on_app`:
+    the plan puts the AI review on the connected Claude app (MCP), so the contract parts are listed in that lane's size."""
     out: dict = {"leaving": [], "not_sent": [], "not_readable": 0}
     if not leaves:
         out["summary"] = LOCAL_WORDS
         return _finish(out)
     try:
-        _general_fill(conn, document_id, allowed, facts, out, explicit, project_ids)
+        _general_fill(
+            conn, document_id, allowed, facts, out, explicit, project_ids, on_app
+        )
     except (sqlite3.Error, ValueError, OSError, LookupError) as exc:
         log.warning("general review leaving list unreadable (%s)", type(exc).__name__)
         out.update(leaving=[], not_sent=[], not_readable=0, unreadable=True)
@@ -425,7 +436,7 @@ def general_leaving(
 
 
 def _general_fill(
-    conn, document_id, allowed, facts, out, explicit, project_ids=()
+    conn, document_id, allowed, facts, out, explicit, project_ids=(), on_app=False
 ) -> None:
     from . import aim_review, aim_review_store
 
@@ -482,8 +493,12 @@ def _general_fill(
     ) + list(found.left_out or [])  # fmt: skip
     _reference_papers(conn, document_id, allowed, gate, seen, out)
     proposed = _package_papers(conn, document_id, allowed, gate, seen, out)
-    _offered_schedules(conn, document_id, allowed, gate, seen, out, project_ids, proposed)
-    _contract_parts(conn, document_id, allowed, gate, seen, out, found.equipment_type)
+    _offered_schedules(
+        conn, document_id, allowed, gate, seen, out, project_ids, proposed
+    )
+    _contract_parts(
+        conn, document_id, allowed, gate, seen, out, found.equipment_type, on_app
+    )
     aim_round2.leaving_entry(conn, document_id, allowed, gate, seen, out)  # Round 2
     for n in found.not_held:
         out["not_sent"].append(
@@ -547,7 +562,13 @@ def _package_papers(conn, document_id, allowed, gate, seen, out) -> set[str]:
         if row is None or row["id"] in seen:
             continue
         seen.add(row["id"])
-        entry = {"id": row["id"], "title": _title(row), "kind": references.KIND_WORDS, "why": p.why, "part": p.name}
+        entry = {
+            "id": row["id"],
+            "title": _title(row),
+            "kind": references.KIND_WORDS,
+            "why": p.why,
+            "part": p.name,
+        }
         reason = gate.why_not(row, references.KIND_WORDS)
         if reason:
             out["not_sent"].append({**entry, "reason": reason})
@@ -556,30 +577,44 @@ def _package_papers(conn, document_id, allowed, gate, seen, out) -> set[str]:
     return {p.doc_id for p in pack.found}
 
 
-def _contract_parts(conn, document_id, allowed, gate, seen, out, equipment_type) -> None:
+def _contract_parts(
+    conn, document_id, allowed, gate, seen, out, equipment_type, on_app=False
+) -> None:
     """A CONTRACTOR paper's contract parts and specifications that apply to it (`aim_review.contract_reqs.applicable`: cited by it,
-    naming its equipment tag, or of that contract package about its equipment type), LISTED with their reason as a requirement source,
-    through the same send gate as any contract (Automatic never sends a contract; the explicit choice of Claude does). A part the
-    caller may not read is counted, never named; blocked ones and those past the cap are counted. Nothing for any other paper."""
+    naming its equipment tag, or of that contract package about its equipment type; parts by subject alone are not looked for
+    yet, said once), LISTED with their reason as a
+    requirement source, through the same send gate as any contract (Automatic never sends a contract; the explicit choice of Claude
+    does). A part the caller may not read is counted, never named; blocked ones and those past the lane's size (`on_app`: the
+    connected Claude app's, else the stated cap) are counted with "N of M". Nothing for any other paper."""
     from .aim_review import contract_reqs as CR
 
     try:
-        found = CR.applicable(conn, document_id, allowed, equipment_type)
+        found = CR.applicable(conn, document_id, allowed, equipment_type, lane=on_app)
     except Exception as exc:  # noqa: BLE001 - said, never a reason to offer no start at all
         log.warning("contract parts not worked out (%s)", type(exc).__name__)
         out["not_sent"].append({"name": "This paper's contract parts", "kind": CR.KIND_WORDS, "why": CR.BOUNDARY,
                                 "reason": "not listed: they could not be worked out"})  # fmt: skip
         return
     out["not_readable"] += found.hidden
-    said = [(f"{found.cut} more contract part(s)", CR.CUT_REASON, found.cut),
+    said = [(f"{found.cut} more contract part(s)", found.cut_reason(), found.cut),
             (f"{found.blocked} contract part(s)", BLOCKED_WORDS, found.blocked)]  # fmt: skip
     said = [x for x in said if x[2]]  # a count of 0 is never said
     if found.block_unreadable:
-        said.append(("This paper's contract parts", "not listed: the block list could not be read", None))
+        said.append(
+            (
+                "This paper's contract parts",
+                "not listed: the block list could not be read",
+                None,
+            )
+        )
     for name, reason, n in said:
-        out["not_sent"].append({"name": name, "kind": CR.KIND_WORDS, "why": CR.BOUNDARY, "reason": reason})
+        out["not_sent"].append(
+            {"name": name, "kind": CR.KIND_WORDS, "why": CR.BOUNDARY, "reason": reason}
+        )
         if n:
-            out.setdefault("not_listed", []).append({"count": n, "why": f"{CR.BOUNDARY}: {reason}"})
+            out.setdefault("not_listed", []).append(
+                {"count": n, "why": f"{CR.BOUNDARY}: {reason}"}
+            )
     rows = _doc_rows(conn, [d for d, _w in found.parts])
     for doc_id, why in found.parts:
         row = rows.get(doc_id)
@@ -592,6 +627,9 @@ def _contract_parts(conn, document_id, allowed, gate, seen, out, equipment_type)
             out["not_sent"].append({**entry, "reason": reason})
         else:
             out["leaving"].append({**entry, "contract": _is_contract(doc_id)})
+    if found.note:  # said once, last: what is looked for, and what is not yet
+        out["not_sent"].append({"name": "Contract parts by subject", "kind": CR.KIND_WORDS, "why": CR.BOUNDARY,
+                                "reason": found.note})  # fmt: skip
 
 
 def _package_counts(pack, out) -> None:
@@ -606,8 +644,17 @@ def _package_counts(pack, out) -> None:
         said.append(("This contract's package papers", CP.BLOCK_UNREADABLE, 0))
     for name, reason, n in said:
         if n or reason == CP.BLOCK_UNREADABLE:
-            out["not_sent"].append({"name": name, "kind": references.KIND_WORDS, "why": CP.BOUNDARY, "reason": reason})
-            out.setdefault("not_listed", []).append({"count": n, "why": f"{CP.BOUNDARY}: {reason}"})
+            out["not_sent"].append(
+                {
+                    "name": name,
+                    "kind": references.KIND_WORDS,
+                    "why": CP.BOUNDARY,
+                    "reason": reason,
+                }
+            )
+            out.setdefault("not_listed", []).append(
+                {"count": n, "why": f"{CP.BOUNDARY}: {reason}"}
+            )
 
 
 def _offered_schedules(
@@ -627,7 +674,9 @@ def _offered_schedules(
         row = rows.get(ref.doc_id)
         if row is None:
             continue
-        ticked = ref.doc_id in set(project_ids) or ref.doc_id in proposed  # a package paper proposed above is on the list
+        ticked = (
+            ref.doc_id in set(project_ids) or ref.doc_id in proposed
+        )  # a package paper proposed above is on the list
         out["offered"].append(
             {"id": row["id"], "title": _title(row), "part": ref.name, "why": references.WHY_OFFER, "ticked": ticked}
         )  # fmt: skip
@@ -660,6 +709,7 @@ def documents_block(ctx, plan, project_ids) -> dict:  # noqa: PLR0915
     `ctx` is `(conn, document_id, allowed, facts, reading)`."""
     from . import aim_review_gate
     from .review_engine import _earlier_books
+    from .review_engine_general import on_mcp
 
     conn, document_id, allowed, facts, reading = ctx
     if aim_review_gate.general_on():
@@ -674,6 +724,7 @@ def documents_block(ctx, plan, project_ids) -> dict:  # noqa: PLR0915
                 leaves=leaves,
                 explicit=_consented_choice(plan, facts),
                 project_ids=tuple(project_ids),
+                on_app=leaves and on_mcp(plan),
             )
         )
         books = [d for d in docs["leaving"] if d["kind"] != PAPER]

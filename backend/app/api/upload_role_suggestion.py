@@ -42,14 +42,18 @@ def review_roles() -> list[str]:
     )
 
 
-@router.get("/api/document-kinds/role-suggestion", response_model=UploadRoleSuggestionOut)
+@router.get(
+    "/api/document-kinds/role-suggestion", response_model=UploadRoleSuggestionOut
+)
 def upload_role_suggestion(
     _scope: access.AccessScope = Depends(access.current_scope),
 ) -> dict:
     return {
         "enabled": bool(settings.upload_role_suggestion_enabled),
         "review_roles": review_roles(),
-        "exclude_roles": list(NOT_A_PAPER_ROLES) if aim_review_gate.general_on() else [],
+        "exclude_roles": list(NOT_A_PAPER_ROLES)
+        if aim_review_gate.general_on()
+        else [],
     }
 
 
@@ -96,11 +100,20 @@ def pending_groups(conn, scope: access.AccessScope) -> list[dict]:
         " WHERE k.state IN ('suggested','confirmed') AND (c.document_role IS NULL OR c.document_role = '')"
         " ORDER BY k.document_id"
     ).fetchall()
+    from .. import role_suggestion_guard as G
+
+    rows = [
+        r for r in rows if scope.may_read(r["document_id"])
+    ]  # ACCESS FIRST: nothing of a paper the caller may not read is read
+    # C.5: a paper the code's own kind decision reads as a part of a contract is offered as a contract document, never a submittal
+    parts = G.contract_part_ids(conn, [r["document_id"] for r in rows
+                                       if document_kind.ROLE_FOR_KIND.get(r["kind"] or "") == G.SUBMITTAL])  # fmt: skip
     groups: dict[tuple, dict] = {}
     for r in rows:
         doc = r["document_id"]
         role = document_kind.ROLE_FOR_KIND.get(r["kind"] or "")
-        if role is None or not scope.may_read(doc):
+        role = G.CONTRACT_DOC if role == G.SUBMITTAL and doc in parts else role
+        if role is None:
             continue
         try:
             held = json.loads(r["evidence"] or "{}")
@@ -132,7 +145,9 @@ def pending_groups(conn, scope: access.AccessScope) -> list[dict]:
     return sorted(groups.values(), key=lambda g: (g["scope"] != "package", -g["count"]))
 
 
-@router.get("/api/document-kinds/role-suggestions/pending", response_model=PendingSuggestionsOut)
+@router.get(
+    "/api/document-kinds/role-suggestions/pending", response_model=PendingSuggestionsOut
+)
 def pending_role_suggestions(
     scope: access.AccessScope = Depends(access.current_scope),
 ) -> dict:

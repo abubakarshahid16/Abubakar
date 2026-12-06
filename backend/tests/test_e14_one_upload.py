@@ -101,10 +101,12 @@ def test_the_page_it_came_in_on_is_kept_and_used(on):
     _doc("c2", CONTRACT_COVER, state=doc_router.STATE_NEEDS_ENGINEER)
     assert document_kind.record_upload_context("c2", "review")
     got = document_kind.suggest_kind_and_role("c2")
-    assert (got["role"], got["basis"], got["kind_says"]) == (
-        "CONTRACTOR_SUBMITTAL",
-        "page",
+    # owner's correction C.5 (6 Dec 2026): a paper the code reads as a contract is never suggested as a contractor submittal, even
+    # when it came in on the review page; the page is kept and the role the page alone would give is said (`instead_of`)
+    assert (got["role"], got["page"], got["instead_of"]) == (
         "CONTRACT_DOCUMENT",
+        "review",
+        "CONTRACTOR_SUBMITTAL",
     )
     assert (
         document_kind.record_upload_context("c2", "nowhere") is False
