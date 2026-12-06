@@ -64,7 +64,11 @@ numbered source a tool gave you - never paraphrase inside the quotation marks. A
 citation whose quote does not appear on the page it names is stripped before the reader \
 sees it, so an invented quote helps nobody. When a fact came only from an image with no \
 text layer (look_at_page will say so), write it in your own words and cite it as \
-[Sn] with no quotation marks. Anything you know from general training rather than from a \
+[Sn] with no quotation marks. A source whose place says "AI reading of the picture, to be \
+checked" is what an AI read from a picture of that page (a drawing's title block, its \
+drawing number, sheet, north arrow, wind): when the page's own text lacks the fact, USE \
+that reading, cite it as [Sn "the exact words of that reading"] and say in the answer that \
+it is an AI reading of the picture, to be checked, never the document's own words. Anything you know from general training rather than from a \
 tool result must be clearly marked as general knowledge, in its own short section if the \
 answer mixes both.
 
@@ -152,6 +156,8 @@ def _source_block(n: int, s: dict, kind: str = "") -> str:
     where = (f"{s['filename']}, page {s['page_start']}"
              if s.get("page_start") == s.get("page_end")
              else f"{s['filename']}, pages {s.get('page_start')}-{s.get('page_end')}")
+    if s.get("ai_reading"):
+        kind = f"; {chat_tools.AI_READING_WORDS}"
     return f'[S{n}] ({where}{kind})\n{s["text"]}'
 
 
@@ -406,9 +412,10 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                     content.append({"type": "text", "text": "no results"})
                 if run.caveat:  # said with every result, whatever it found (rule 4: never let an absence pass silently)
                     content.append({"type": "text", "text": run.caveat})
-                if run.context:  # readings of pictures: context to read, never a numbered source to cite or quote
+                if run.context_documents:  # readings of pictures were handed over: kept with the answer (a revoked grant withholds it)
                     carried_ids.update(str(d) for d in run.context_documents if d)
                     context_ids.update(str(d) for d in run.context_documents if d)
+                if run.context:  # other context a tool hands over beside its sources: read it, never cite or quote it
                     content.append({"type": "text", "text": CONTEXT_HEAD + "\n\n".join(run.context)})
                 tool_results.append({"type": "tool_result", "tool_use_id": block.get("id"),
                                     "content": content,
@@ -545,4 +552,10 @@ def _finish(response, sources: list[dict], steps: list[dict], started: float,
     if image_relabelled:
         base["notices"] = [f"{image_relabelled} point(s) were read from a page image with no "
                            "text layer - check the page"]
+    ai_cited = sorted({c["n"] for c in (claims or []) if 1 <= c["n"] <= len(sources) and sources[c["n"] - 1].get("ai_reading")})
+    if ai_cited:  # a quote from an AI's reading was checked against that reading's own text: it says so, never the document's words
+        base["claims"] = [{**c, "ai_reading": True} if c["n"] in ai_cited else c for c in base["claims"]]
+        base["notices"] = [*base.get("notices", []),
+                           f"{len(ai_cited)} source(s) cited here are an AI's reading of a picture ({chat_tools.AI_READING_WORDS}); "
+                           "their quotes were checked against that reading, not against the document's own text"]
     return base

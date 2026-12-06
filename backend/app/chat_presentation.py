@@ -311,12 +311,33 @@ def draft(result: dict) -> dict | None:
     Nothing is written anywhere until they do."""
     if result.get("route") != ACTION or not result.get("answer"):
         return None
-    return {"type": "comment", "text": result["answer"], "status": "draft",
+    ai = rests_on_ai_reading(result)
+    text = result["answer"]
+    if ai and not text.startswith(AI_READING_PREFIX):
+        text = f"{AI_READING_PREFIX} {text}"  # a comment written from an AI's reading says so, in the draft itself
+    return {"type": "comment", "text": text, "status": "draft", "ai_reading": ai,
             "source_ids": [s["document_id"] for s in sources(result) if s.get("document_id")]}
+
+
+#: Said in a drafted or filed comment, a rewrite and a report when a source is an AI's reading of a picture (6 Dec 2026).
+AI_READING_PREFIX = "From an AI reading of the picture, to be checked:"
+AI_READING_NOTICE = ("This answer uses an AI's reading of a picture (AI reading of the picture, to be checked), not the "
+                     "document's own text")
+
+
+def rests_on_ai_reading(result: dict) -> bool:
+    """Does any passage the answer cites (every passage when none is named) carry an AI's reading of a picture?"""
+    passages = [p for p in _answer_passages(result) if isinstance(p, dict)]
+    cited = set(result.get("cited") or [])
+    chosen = [p for n, p in enumerate(passages, start=1) if n in cited] if cited else passages
+    return any(p.get("ai_reading") for p in chosen)
 
 
 def present(result: dict) -> dict:
     """The additive fields, ready to merge into the answer and its payload."""
+    notices = list(result.get("notices") or [])
+    if rests_on_ai_reading(result) and not any("AI reading of the picture" in n for n in notices):
+        notices.append(AI_READING_NOTICE)  # a rewrite or an action keeps the mark the first answer carried
     return {
         "answer_kind": answer_kind(result),
         "used_line": used_line(result),
@@ -325,6 +346,6 @@ def present(result: dict) -> dict:
         "steps": steps(result),
         "suggestions": suggestions(result),
         "draft": draft(result),
-        "notices": list(result.get("notices") or []),
+        "notices": notices,
         "cost_usd": result.get("cost_usd"),
     }

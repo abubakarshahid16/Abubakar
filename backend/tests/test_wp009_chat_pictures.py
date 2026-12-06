@@ -43,27 +43,30 @@ def private_database(tmp_path, monkeypatch):
 ALL = frozenset({"da", "db"})
 
 
-def test_p1_search_finds_the_reading_labelled_as_context_never_a_source():
-    # owner's decision of 2 Dec 2026: a picture reading is CONTEXT for the model, never a source to cite or quote
+def test_p1_search_finds_the_reading_as_a_labelled_source():
+    # 6 Dec 2026 (it was context only from 2 Dec): a picture reading is a numbered source under the AI-reading label; a quote
+    # from it is checked against the reading's own text
     run = chat_tools.run_search_documents({"query": "agitator blade tilt"}, allowed_document_ids=ALL)
-    assert not any("45 degrees" in s["text"] for s in run.sources_added)
-    assert len(run.context) == 1 and run.context_documents == ["da"]  # the reading of db's older file is never served
-    reading = run.context[0]
-    assert reading.startswith("[picture 1, read from its picture by Claude (through MCP)")
-    assert "AI, to be checked" in reading and "45 degrees" in reading and "context only, never cite or quote it" in reading
-    assert "reading(s) of pictures" in run.note
+    readings = [s for s in run.sources_added if "45 degrees" in s["text"]]
+    assert len(readings) == 1 and readings[0]["ai_reading"] is True and run.context == []
+    assert readings[0]["section"] == "AI reading of the picture, to be checked"
+    assert run.context_documents == ["da"]  # the reading of db's older file is never served
+    assert "passage(s) read from pictures" in run.note
 
 
 def test_p2_read_document_carries_the_readings_of_the_pages_read():
+    def readings(run):
+        return [s for s in run.sources_added if s.get("ai_reading")]
+
     page2 = chat_tools.run_read_document({"document_id": "da", "pages": [2]}, allowed_document_ids=ALL)
-    assert any("45 degrees" in c for c in page2.context) and not any("45 degrees" in s["text"] for s in page2.sources_added)
+    assert any("45 degrees" in s["text"] for s in readings(page2))
     page1 = chat_tools.run_read_document({"document_id": "da", "pages": [1]}, allowed_document_ids=ALL)
-    assert page1.context == []
+    assert readings(page1) == []
     whole = chat_tools.run_read_document({"document_id": "da"}, allowed_document_ids=ALL)
-    assert any("45 degrees" in c for c in whole.context)
+    assert any("45 degrees" in s["text"] for s in readings(whole))
 
 
 def test_p3_nothing_from_a_document_the_caller_may_not_read():
     run = chat_tools.run_search_documents({"query": "agitator blade tilt"}, allowed_document_ids=frozenset({"db"}))
-    assert run.context == []
+    assert not [s for s in run.sources_added if s.get("ai_reading")] and run.context_documents == []
     assert chat_tools.picture_readings(frozenset({"db"}), document_id="da") == []

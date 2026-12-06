@@ -60,7 +60,7 @@ def _partly(part: dict) -> str:
 
 
 def as_hit(
-    document_id: str, part: dict, *, score: float = 0.0, sha: str | None = None
+    document_id: str, part: dict, *, score: float = 0.0, sha: str | None = None, full: bool = False
 ) -> dict:
     """One stored part as a labelled passage any feature can show or hand on."""
     origin = origin_of(part["method"])
@@ -86,14 +86,15 @@ def as_hit(
         "label": f"[picture reading, page {part.get('page_no')}, {PICTURE_WORDS}{_partly(part)}]"
         if part["kind"] == "page_picture"
         else DP.label(part),
-        "text": text[:MAX_TEXT]
-        + (" [cut here: the reading is longer]" if len(text) > MAX_TEXT else ""),
+        "text": text
+        if full
+        else text[:MAX_TEXT] + (" [cut here: the reading is longer]" if len(text) > MAX_TEXT else ""),
         "score": round(float(score), 3),
     }
 
 
 def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins=(AI_INTERPRETATION, AUTHOR_FILE),
-           document_ids=None, exclude_kinds=(), only_kinds=()) -> list[dict]:  # fmt: skip
+           document_ids=None, exclude_kinds=(), only_kinds=(), full: bool = False) -> list[dict]:  # fmt: skip
     """The READ parts whose text holds the question's words, best first, from the documents the caller may read (and, when
     `document_ids` is given, only those). A part scores by the share of the question's words it holds (an identifier-like word,
     with a digit, counts double); a part holding none is never returned."""
@@ -160,20 +161,20 @@ def search(conn, question: str, allowed_document_ids, *, limit: int = 8, origins
             continue
         part = {"kind": kind, "part_no": no, "page_no": page, "method": method, "model": model, "text": text,
                 "file_sha256": sha_part, "reason": reason}  # fmt: skip
-        hits.append(as_hit(doc, part, score=got / total, sha=sha_doc))
+        hits.append(as_hit(doc, part, score=got / total, sha=sha_doc, full=full))
     hits.sort(
         key=lambda h: (-h["score"], h["document_id"], h["page_no"] or 0, h["part"])
     )
     return hits[: max(0, int(limit))]
 
 
-def readings_of(conn, document_id: str, allowed_document_ids) -> list[dict]:
+def readings_of(conn, document_id: str, allowed_document_ids, *, full: bool = False) -> list[dict]:
     """Every READ part of ONE document the caller may read, labelled (the evidence viewer, a comparison of documents)."""
     if str(document_id) not in frozenset(str(d) for d in (allowed_document_ids or ())):
         return []
     sha = DP.file_sha(conn, document_id)
     return [
-        as_hit(document_id, p, sha=sha)
+        as_hit(document_id, p, sha=sha, full=full)
         for p in DP.current(conn, document_id)
         if p["state"] == DP.READ
         and str(p["text"]).strip()

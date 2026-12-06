@@ -247,7 +247,7 @@ def test_an_action_returns_a_draft_and_writes_nothing(monkeypatch):
     before = _findings()
     body = _ask(client, convo, "Write that as a comment for the contractor.")
     assert body["answer_kind"] == "action"
-    assert body["draft"] == {"type": "comment", "text": body["answer"], "status": "draft",
+    assert body["draft"] == {"type": "comment", "text": body["answer"], "status": "draft", "ai_reading": False,
                              "source_ids": []}
     assert _findings() == before
 

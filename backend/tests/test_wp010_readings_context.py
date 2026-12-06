@@ -1,5 +1,10 @@
-"""Owner's decision, 2 Dec 2026: a picture reading reaches chat's Claude only as CONTEXT under the AI mark, never as a numbered source
-it may cite, and never as a quote the claim check passes. Faked Claude transport (no network); synthetic documents only."""
+"""A picture reading reaches chat's Claude as a labelled source, and a grant revoked later withholds the answer that read it.
+Faked Claude transport (no network); synthetic documents only.
+
+ORIGIN OF THIS RULE: the owner decided on 2 Dec 2026 (commit 29539505) that a picture reading is context only in chat. On 6 Dec 2026
+the owner approved in session chat ("Yes, approve"): chat may cite a drawing's picture reading as a source, always labelled "AI reading
+of the picture, to be checked", replacing the 2 Dec "context only" decision for CHAT ONLY (technical queries and comparisons keep their
+own rules). The first test below was changed from "never a source" to "a labelled source" on that decision."""
 
 from __future__ import annotations
 
@@ -16,7 +21,9 @@ from tests.test_chat_claude_first import _ask, _on, _scripted, _text, _tool_use
 pytestmark = pytest.mark.usefixtures("temp_storage")
 
 
-def test_a_reading_is_handed_over_as_context_and_never_becomes_a_source(monkeypatch, tmp_path):
+def test_a_reading_is_handed_over_as_a_labelled_source(monkeypatch, tmp_path):
+    """6 Dec 2026 (replaces the 2 Dec 'context only' rule): a picked document's picture reading is numbered evidence for chat, each
+    piece saying it is an AI reading of the picture, to be checked (`test_chat_picture_readings_as_evidence.py` holds the rest)."""
     _on(monkeypatch, tmp_path)
     client = TestClient(app)
     doc = upload(client)
@@ -32,9 +39,8 @@ def test_a_reading_is_handed_over_as_context_and_never_becomes_a_source(monkeypa
     convo = client.post("/api/conversations").json()["id"]
     body = _ask(client, convo, "tell me about this document", document_id=doc, tier="generated")
     second = json.dumps(calls[1])
-    assert chat_claude_first.CONTEXT_HEAD.split(":")[0] in second and "the vent nozzle points east" in second
-    assert not any("vent nozzle" in (s.get("quote") or s.get("text") or "") for s in body["sources"])
-    assert "vent nozzle" not in json.dumps(body.get("passages") or [])
+    assert "the vent nozzle points east" in second and "AI reading of the picture, to be checked" in second
+    assert any(p.get("ai_reading") and "vent nozzle" in p["text"] for p in body["passages"])
 
 
 def test_an_answer_that_read_a_reading_as_context_is_withheld_once_its_document_is_no_longer_readable(monkeypatch, tmp_path):
