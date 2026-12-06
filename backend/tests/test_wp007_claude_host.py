@@ -490,6 +490,32 @@ def test_the_connected_app_is_the_chat_default_and_names_the_model_it_reported(
     assert claude["model"] == "invented-model-b"  # the newest model the app named
 
 
+def test_the_menu_survives_odd_usage_lines_and_caps_the_model_name(lane, monkeypatch, tmp_path):
+    """Lines that are valid JSON but not objects, broken lines and a long name never break the Chat menu."""
+    monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: lane)
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
+    host_queue.touch_alive(lane)
+    log = tmp_path / "logs" / "mcp-usage.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text('{"model": "claude (through MCP) ' + "m" * 200 + '"}\nnull\n[]\n5\n{broken\n')
+    claude = next(m for m in chat_model.available_models()["models"] if m["id"] == chat_model.CLAUDE)
+    assert claude["model"] == "m" * 80
+
+
+def test_a_claude_request_while_the_app_is_away_is_answered_locally_never_by_the_paid_api(lane, monkeypatch):
+    """The app is chat's Claude route (switches on) but is not connected at send time, and the paid API lane is open: the
+    default Claude request is answered by the local model, never silently by the paid API (review of #2143)."""
+    monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: lane)  # nothing touches it alive: the app is away
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    monkeypatch.setattr(chat_model, "_gate", lambda: (None, "claude"))
+    monkeypatch.setattr(chat_model.rp, "_provider_setting", lambda: chat_model.rp.PER_TASK)
+    assert claude_host.lane_on(claude_host.CHAT)
+    got = chat_model.provider(chat_model.CLAUDE)
+    assert not isinstance(got, chat_model.rp.ClaudeProvider)
+    assert chat_model.claude_will_answer(chat_model.CLAUDE) is False
+
+
 def test_without_the_connected_app_the_chat_default_stays_local_on_the_api_lane(
     lane, monkeypatch
 ):
