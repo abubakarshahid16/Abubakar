@@ -190,6 +190,97 @@ def test_a_standard_the_note_names_is_declared_before_the_request_that_carries_i
     )
 
 
+def _approve(*ids):
+    claude_approved.list_path().write_text(
+        json.dumps(
+            {
+                "documents": [
+                    {"sha256": _sha(d), "status": "approved", "source": "owner"}
+                    for d in ids
+                ]
+            }
+        )
+    )
+
+
+def _automatic_whole_library(monkeypatch, tmp_path):
+    _on(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings, "claude_approved_list_enforced", True)
+    # a small test library would otherwise be listed as "selected papers" in the first message
+    monkeypatch.setattr(chat_coverage, "selected_block", lambda _ids: "")
+    monkeypatch.setattr(chat_coverage, "one_paper_block", lambda _ids: "")
+
+
+def _ask_cited(monkeypatch, sub, seen):
+    _watched(
+        monkeypatch,
+        [
+            _tool_use("list_cited_standards", {"document_id": sub}),
+            _text("It cites standards."),
+        ],
+        seen,
+    )
+    client = TestClient(app)
+    convo = client.post("/api/conversations").json()["id"]
+    return _ask(client, convo, "which standards does the sheet cite", tier="generated")
+
+
+def test_with_passages_the_dropped_note_declares_nothing_so_an_unapproved_possible_standard_never_stops_the_turn(
+    monkeypatch, tmp_path
+):
+    """Review of #2162 (A, must fix): the sheet's own citation line comes back as a passage, so the note is not handed over; a
+    possible standard named only in that note was declared anyway and the approved list refused the next request."""
+    _automatic_whole_library(monkeypatch, tmp_path)
+    maybe = _doc("std_maybe", MAYBE, "COMPANY_STANDARD")
+    sub = _doc(
+        "sub_1",
+        "invented-sheet.pdf",
+        "CONTRACTOR_SUBMITTAL",
+        text="Pumps per API 610 and QQX-ENG-PRC-0042 Rev 3.",
+    )
+    _approve(sub)  # the sheet only: the possible standard is not approved
+    run = chat_tools.run_list_cited_standards(
+        {"document_id": sub}, allowed_document_ids=frozenset({sub, maybe})
+    )
+    assert (
+        run.sources_added and maybe in run.named_documents
+    )  # the premise: passages, and a note naming the standard
+    seen: list = []
+    body = _ask_cited(monkeypatch, sub, seen)
+    assert len(seen) == 2, body  # the request after the tool went out
+    assert maybe not in (seen[1][1] or ()) and MAYBE not in seen[1][0]
+    assert body.get("answer_type") != "model_unavailable" and "It cites standards" in (
+        body.get("answer") or ""
+    ), body
+
+
+def test_without_passages_only_a_standard_the_gate_lets_through_is_named_and_the_other_is_counted(
+    monkeypatch, tmp_path
+):
+    """Review of #2162 (A, should fix): with no passages the note is what leaves; one approved and one unapproved possible
+    standard: the turn answers, the approved one is named (and declared), the other is counted."""
+    _automatic_whole_library(monkeypatch, tmp_path)
+    ok = _doc("std_ok", MAYBE, "COMPANY_STANDARD")
+    other = _doc("std_other", "QQX-ENG-PRC-0091 Rev 2.pdf", "COMPANY_STANDARD")
+    sub = _doc(
+        "sub_1",
+        "invented-sheet.pdf",
+        "CONTRACTOR_SUBMITTAL",
+        text="Per QQX-ENG-PRC-0042 Rev 3 and QQX-ENG-PRC-0091 Rev 2.",
+    )
+    _approve(sub, ok)
+    seen: list = []
+    body = _ask_cited(monkeypatch, sub, seen)
+    assert len(seen) == 2, body
+    sent, carried = seen[1]
+    assert MAYBE in sent and ok in (carried or ())
+    assert "QQX-ENG-PRC-0091 Rev 2.pdf" not in sent and other not in (carried or ())
+    assert "1 more held or possible standard(s) not named here" in sent
+    assert body.get("answer_type") != "model_unavailable" and "It cites standards" in (
+        body.get("answer") or ""
+    ), body
+
+
 # ------------------------------------------------------------------ 2. the one paper in scope carries its state
 
 
@@ -277,9 +368,11 @@ def _blocked_paper(client) -> str:
 @pytest.mark.parametrize(
     "chosen", [{"model": "claude", "document_ids": True}, {"document_id": True}]
 )
-def test_a_refused_first_request_tells_the_person_the_answer_was_made_on_this_computer(
+def test_a_refused_first_request_tells_the_person_claude_was_not_used(
     monkeypatch, tmp_path, chosen
 ):
+    """The local pipeline found nothing to answer with (provider None): the notice says Claude was not used and why, once, and
+    never "made on this computer" (nothing was made)."""
     _on(monkeypatch, tmp_path)
     monkeypatch.setattr(settings, "claude_approved_list_enforced", True)
     client = TestClient(app)
@@ -296,5 +389,101 @@ def test_a_refused_first_request_tells_the_person_the_answer_was_made_on_this_co
     said = " ".join(
         [str(body.get("provider_note") or ""), *map(str, body.get("notices") or [])]
     )
-    assert said.strip(), f"no notice at all: {body}"
-    assert "made on this computer" in said, said
+    assert body.get("provider") is None and not body.get("answer"), body  # the premise
+    assert said.count("Claude was not used") == 1, said
+    assert (
+        "not approved for the cloud model" in said
+        and "made on this computer" not in said
+    ), said
+    assert "answered locally" not in said, said
+
+
+def _said(body) -> str:
+    return " ".join(
+        [str(body.get("provider_note") or ""), *map(str, body.get("notices") or [])]
+    )
+
+
+def test_no_notice_when_claude_answered(monkeypatch, tmp_path):
+    _on(monkeypatch, tmp_path)
+    client = TestClient(app)
+    doc = upload(client)
+    _scripted(monkeypatch, [_text("Hi there! Ask me anything about your documents.")])
+    convo = client.post("/api/conversations").json()["id"]
+    body = _ask(client, convo, "hi", document_ids=[doc], model="claude")
+    assert body.get("provider") == "claude", body  # the premise: Claude wrote it
+    assert "Claude was not used" not in _said(
+        body
+    ) and "made on this computer" not in _said(body)
+
+
+def test_no_notice_on_a_local_only_turn(monkeypatch, tmp_path):
+    _on(monkeypatch, tmp_path)
+    client = TestClient(app)
+    doc = upload(client)
+    calls: list = []
+    _scripted(monkeypatch, [_text("never asked")], calls)
+    convo = client.post("/api/conversations").json()["id"]
+    body = _ask(
+        client,
+        convo,
+        "what is this document about",
+        document_ids=[doc],
+        model="local",
+        tier="generated",
+    )
+    assert calls == []  # the premise: Claude was never asked
+    assert "Claude was not used" not in _said(
+        body
+    ) and "made on this computer" not in _said(body)
+
+
+def test_the_notice_rule():
+    from app import chat_model
+
+    why = (
+        chat_model.fallback_words(None)
+        or "a document here is not approved for the cloud model"
+    )
+    local = {"provider": "ollama", "answer": "An answer."}
+    assert chat_model.fallback_notice(local, why) == (
+        f"Claude was not used for this answer ({why}); it was made on this computer."
+    )
+    assert (
+        chat_model.fallback_notice(local, None) is None
+    )  # Claude was not tried (Local only)
+    assert (
+        chat_model.fallback_notice({**local, "provider_note": "said already"}, why)
+        is None
+    )  # never twice
+    assert (
+        chat_model.fallback_notice({"provider": "claude", "answer": "An answer."}, why)
+        is None
+    )  # Claude wrote it
+    for nothing in (
+        {"provider": None, "answer": None},
+        {"answer": None},
+        {"provider": "ollama", "answer": None},
+    ):
+        said = chat_model.fallback_notice(nothing, why)
+        assert (
+            said == f"Claude was not used for this question ({why})."
+            and "made on this computer" not in said
+        )
+
+
+def test_the_reason_words_do_not_repeat_where_the_answer_was_made():
+    from app import chat_model, claude_host, claude_spend
+
+    for exc in (
+        claude_spend.DocumentNotApproved(claude_approved.NOT_APPROVED, "1 of 1"),
+        claude_host.HostRefused(
+            "claude_mcp: the connected Claude app did not answer in time"
+        ),
+    ):
+        assert "answered locally" not in chat_model.fallback_words(exc)
+    app_refused = claude_spend.DocumentNotApproved(
+        claude_approved.NOT_APPROVED, "1 of 1"
+    )
+    app_refused.app_words = "x"
+    assert "answered locally" not in chat_model.fallback_words(app_refused)

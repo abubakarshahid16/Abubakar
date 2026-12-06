@@ -347,23 +347,32 @@ def fallback_words(exc: BaseException | None) -> str | None:
         return None
     if isinstance(exc, claude_spend.DocumentNotApproved):
         if getattr(exc, "app_words", None):  # refused inside a request to the connected app: never a "cloud" approval
-            return "a document here may not be read by the Claude app on this computer (blocked or outside your access); answered locally"
+            return "a document here may not be read by the Claude app on this computer (blocked or outside your access)"
         # #806 S3, the planner's wording: the local model answers instead.
-        return "a document here is not approved for the cloud model; answered locally"
+        return "a document here is not approved for the cloud model"
     if isinstance(exc, claude_spend.BudgetExceeded):
         return "the Claude spending cap would be exceeded"
     from .claude_host import HostRefused
 
     if isinstance(exc, HostRefused):
-        return "the Claude app connected to this computer did not answer (closed or busy); answered locally"
+        return "the Claude app connected to this computer did not answer (closed or busy)"
     return "the Claude call failed"
 
 
-def made_here_words(cause: str | None) -> str:
-    """The notice of a turn whose Claude call was refused or failed before it could be used, when no `provider_note` says so:
-    the answer was made on this computer (rule 4: never silent about which engine answered). `cause`: `fallback_words`."""
-    why = f" ({cause})" if cause else ""
-    return f"Claude was not used for this answer{why}; it was made on this computer."
+def fallback_notice(result: dict, cause: str | None) -> str | None:
+    """The notice of a turn whose Claude call was refused or failed before it could be used (`cause`: `fallback_words`), when
+    nothing else says so (rule 4: never silent about which engine answered; review of #2161). None when Claude was not tried
+    (`cause` None: a Local only turn), when `provider_note` already says it, or when another engine than the local model wrote
+    the answer. "Made on this computer" only for an answer the local model wrote; a result with no answer (a refusal, a
+    canned reply) says only that Claude was not used."""
+    if not cause or result.get("provider_note"):
+        return None
+    provider = result.get("provider")
+    if provider == rp.OLLAMA and result.get("answer"):
+        return f"Claude was not used for this answer ({cause}); it was made on this computer."
+    if provider in (None, "", rp.OLLAMA):  # no answer was written (a refusal, a canned reply): nothing was "made"
+        return f"Claude was not used for this question ({cause})."
+    return None
 
 
 def downgrade_fields(preference: str | None, result: dict, cause: str | None = None) -> dict:

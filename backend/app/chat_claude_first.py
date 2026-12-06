@@ -33,6 +33,7 @@ existing pipeline uses).
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 
@@ -40,6 +41,8 @@ from . import chat_model, chat_tools, claude_spend
 from . import reasoning_provider as rp
 from .ai import output_limits
 from .config import settings
+
+log = logging.getLogger(__name__)
 
 CHAT_STEP = "chat"
 
@@ -381,7 +384,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                         run, image = chat_tools.dispatch(
                             block.get("name"), block.get("input") or {},
                             allowed_document_ids=allowed_document_ids, pages_used=pages_used,
-                            papers_listed=bool(papers))
+                            papers_listed=bool(papers), may_send=_gate_lets_through(engine, carried_ids))
                 except chat_tools.ConsentRequired as consent:
                     from . import chat_web
                     # The phrase is built from Claude's query and STORED with
@@ -403,8 +406,6 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 first_n = len(sources) + 1
                 sources.extend(run.sources_added)
                 carried_ids.update(str(s["document_id"]) for s in run.sources_added if s.get("document_id"))
-                # a document the tool's note NAMES (a file name, a title) is declared like a source's (privacy rule 1; review of #2161)
-                carried_ids.update(str(d) for d in run.named_documents if d and str(d) in allowed_document_ids)
                 carried_ids.update(str(p[0]) for p in pages_used if p and p[0])
                 steps.append({"label": run.label, "count": len(run.sources_added) or None,
                              "done": run.ok})
@@ -417,6 +418,9 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                             "type": "base64", "media_type": image.media_type, "data": image.data}})
                 elif run.note and not run.context:
                     content.append({"type": "text", "text": run.note})
+                    # the note leaves only here: a document it NAMES (a file name, a title) is declared like a source's, and only
+                    # then (privacy rule 1; review of #2162: a note dropped beside passages declared names that never left)
+                    carried_ids.update(str(d) for d in run.named_documents if d and str(d) in allowed_document_ids)
                 elif not run.context:
                     content.append({"type": "text", "text": "no results"})
                 if run.caveat:  # said with every result, whatever it found (rule 4: never let an absence pass silently)
@@ -448,6 +452,33 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
         if on_fallback_cost is not None and turn_cost > 0:
             on_fallback_cost(round(turn_cost, 6))
         return None
+
+
+def _gate_lets_through(engine, carried: set[str]):
+    """The send gate asked BEFORE a tool's note names a document: of the ids given, each one the gate lets through on this turn's
+    lane (the connected Claude app or the Claude API) together with what the turn already carries - the approved list, the block
+    list, consent and the grants, exactly as the next request will be asked (`claude_approved.refusal`). One the gate would refuse
+    is counted in the note, never named, so it never fails the whole turn (review of #2162). A gate that cannot be asked lets
+    none through."""
+    import contextlib
+
+    from . import claude_app_lane, claude_approved
+    from .claude_host import HostProvider
+
+    def may_send(ids) -> frozenset[str]:
+        out: set[str] = set()
+        lane = claude_app_lane.app_request() if isinstance(engine, HostProvider) else contextlib.nullcontext()
+        with lane:
+            for d in sorted({str(i) for i in ids or () if i}):
+                with claude_approved.carrying({*carried, d}):
+                    try:
+                        if claude_approved.refusal() is None:
+                            out.add(d)
+                    except Exception as exc:  # noqa: BLE001 - a gate that cannot be asked names nothing
+                        log.info("chat: send gate not asked for a named document (%s)", type(exc).__name__)
+        return frozenset(out)
+
+    return may_send
 
 
 def _images_for_accounting(sources: list[dict]):

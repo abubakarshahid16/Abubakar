@@ -450,7 +450,10 @@ def run_get_datasheet_fields(input: dict, *, allowed_document_ids: frozenset[str
                   note=f"{len(sources)} of {len(facts)} fields have a value")
 
 
-def run_list_cited_standards(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:
+def run_list_cited_standards(input: dict, *, allowed_document_ids: frozenset[str], may_send=None) -> ToolRun:
+    """The standards a paper cites, held, possible or missing. `may_send(ids)`: the ids the send gate lets through on this turn's
+    lane (`chat_claude_first._gate_lets_through`); asked only when the note is what the model reads (no passages), so one standard
+    the gate would refuse is counted, never named, and never fails the turn."""
     document_id = str(input.get("document_id") or "")
     doc = _readable(document_id, allowed_document_ids=allowed_document_ids)
     if doc is None:
@@ -493,6 +496,10 @@ def run_list_cited_standards(input: dict, *, allowed_document_ids: frozenset[str
     # counted, never named, and gives no passage either
     may = nameable([h["standard_document_id"] for h in held] + [p["standard_document_id"] for p in possible],
                    allowed_document_ids=allowed_document_ids)
+    sources = _cited_standard_sources(doc, document_id, cited, [h for h in held if h["standard_document_id"] in may],
+                                      allowed_document_ids=allowed_document_ids)
+    if not sources and may_send is not None:  # the note is what leaves: name only what the gate lets through on this lane
+        may = may & frozenset(may_send(may))
     unnamed = sum(1 for e in (*held, *possible) if e["standard_document_id"] not in may)
     held = [h for h in held if h["standard_document_id"] in may]
     possible = [p for p in possible if p["standard_document_id"] in may]
@@ -502,9 +509,7 @@ def run_list_cited_standards(input: dict, *, allowed_document_ids: frozenset[str
     lines += [f"{m['identifier']}: cited but not held in this library" for m in missing]
     if unnamed:
         lines.append(f"{unnamed} more held or possible standard(s) not named here")
-    return ToolRun("list_cited_standards", input, "Checked cited standards", True,
-                   _cited_standard_sources(doc, document_id, cited, held,
-                                           allowed_document_ids=allowed_document_ids),
+    return ToolRun("list_cited_standards", input, "Checked cited standards", True, sources,
                    note="\n".join(lines) or "no standards cited",
                    named_documents=sorted({document_id, *(e["standard_document_id"] for e in (*held, *possible))}))
 
@@ -603,15 +608,16 @@ NO_DOCUMENTS_NOTE = (
 
 
 def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
-             pages_used: list, papers_listed: bool = False) -> tuple[ToolRun, object | None]:
+             pages_used: list, papers_listed: bool = False, may_send=None) -> tuple[ToolRun, object | None]:
     """One tool call, permission-checked, to (ToolRun, image|None).
 
     A malformed input (not an object, a wrong type inside it) comes back as a
     failed ToolRun the model is told about - never an exception. A document
     tool with no documents in scope reads nothing and says so (`NO_DOCUMENTS_NOTE`).
     `papers_listed`: the turn's first message named its papers by id (`chat_coverage`); a document id that is not one of them
-    gets "not found" with the hint to give an id from that list (`NOT_FOUND_LISTED`), never naming any other document."""
-    run, image = _dispatch(name, input, allowed_document_ids=allowed_document_ids, pages_used=pages_used)
+    gets "not found" with the hint to give an id from that list (`NOT_FOUND_LISTED`), never naming any other document.
+    `may_send`: the send gate's answer for the documents a note would name (`run_list_cited_standards`)."""
+    run, image = _dispatch(name, input, allowed_document_ids=allowed_document_ids, pages_used=pages_used, may_send=may_send)
     if (papers_listed and not run.ok and run.note == NOT_FOUND
             and isinstance(input, dict) and str(input.get("document_id") or "") not in allowed_document_ids):
         run.note = NOT_FOUND_LISTED
@@ -619,7 +625,7 @@ def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
 
 
 def _dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
-              pages_used: list) -> tuple[ToolRun, object | None]:
+              pages_used: list, may_send=None) -> tuple[ToolRun, object | None]:
     if not isinstance(input, dict):
         return ToolRun(str(name), {}, "Used a tool", False,
                        note="invalid input: the tool input must be an object"), None
@@ -632,7 +638,7 @@ def _dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
     if name == "get_datasheet_fields":
         return run_get_datasheet_fields(input, allowed_document_ids=allowed_document_ids), None
     if name == "list_cited_standards":
-        return run_list_cited_standards(input, allowed_document_ids=allowed_document_ids), None
+        return run_list_cited_standards(input, allowed_document_ids=allowed_document_ids, may_send=may_send), None
     if name == "web_search":
         raise ConsentRequired(str(input.get("query") or ""))
     if name == "look_at_page":

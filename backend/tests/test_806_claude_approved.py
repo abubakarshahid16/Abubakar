@@ -178,6 +178,6 @@ def test_the_reader_is_told_it_is_the_approved_list_not_the_spending_cap():
     assert "doc_b" in claude_spend.refusal_words(refused, "the cap words")
     assert claude_spend.refusal_words(cap, "the cap words") == "the cap words (the per-step cap)"
     assert chat_model.fallback_words(refused) == (
-        "a document here is not approved for the cloud model; answered locally")
+        "a document here is not approved for the cloud model")
     assert chat_model.fallback_words(cap) == "the Claude spending cap would be exceeded"
 
