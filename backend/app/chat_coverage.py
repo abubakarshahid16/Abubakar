@@ -103,22 +103,26 @@ def pages_used(engine) -> list:
     return PagesUsed(MCP_PAGES) if _on_host(engine) else []
 
 
+def _state_words(status) -> str:
+    """What the model is told about a named paper's reading: never open one whose pages are not all read in (rule 4: an unread
+    page is never treated as absent)."""
+    status = str(status or "")
+    if status == "stopped":  # a person stopped its reading (#2052)
+        return "stopped: read it again first; do not open it"
+    return "still being read in: do not open it" if _processing(status) else "ready"
+
+
+def _paper_line(r: dict) -> str:
+    """One named paper: id, file name, pages and its state (`_state_words`)."""
+    pages = f"{r['page_count']} pages" if r.get("page_count") else "pages not known"
+    return f"- {r['id']}: {r['filename']} ({pages}; {_state_words(r['status'])})"
+
+
 def selected_block(selected) -> str:
     """The part of the first message that names the selected papers. Empty for fewer than `MIN_PAPERS`."""
     if not applies(selected):
         return ""
-    lines = []
-    for r in _rows(selected):
-        status = str(r["status"] or "")
-        state = (
-            "stopped: read it again first; do not open it"  # a person stopped its reading (#2052)
-            if status == "stopped"
-            else "still being read in: do not open it"
-            if _processing(status)
-            else "ready"
-        )
-        pages = f"{r['page_count']} pages" if r.get("page_count") else "pages not known"
-        lines.append(f"- {r['id']}: {r['filename']} ({pages}; {state})")
+    lines = [_paper_line(r) for r in _rows(selected)]
     return (
         f"THE READER SELECTED {len(lines)} PAPERS. Answer from EVERY ready paper, one pass per paper: open each with "
         "read_document (or search_documents with its id), note what it says with pages, then answer from all of them. "
@@ -132,9 +136,8 @@ def one_paper_block(selected) -> str:
     rows = _rows(selected) if len(selected or ()) == 1 else []
     if not rows:
         return ""
-    r = rows[0]
-    pages = f"{r['page_count']} pages" if r.get("page_count") else "pages not known"
-    return f"THE PAPER IN SCOPE (give the tools its id, never its file name):\n- {r['id']}: {r['filename']} ({pages})"
+    # its state too, as `selected_block` says it: a paper still being read in or stopped is not opened (rule 4)
+    return "THE PAPER IN SCOPE (give the tools its id, never its file name):\n" + _paper_line(rows[0])
 
 
 #: Above `MAX_PAPERS` the per-paper pass does not apply; the answer says so instead of counting (review of update 12, N8).
