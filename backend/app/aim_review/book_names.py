@@ -319,7 +319,7 @@ def reference_kind(name) -> str:
         return STANDARD
     if _DANGLING.search(text):
         return CUT_OFF
-    first, second = (text.split("-") + [""])[:2]
+    first, second = [*text.split("-"), ""][:2]
     # a body's letters, a number, a part is the shape of a standard with its part, not of a project number
     body_number = first.isalpha() and second.isdigit()
     if (
