@@ -123,13 +123,19 @@ def last_scope(conn, paper_id: str) -> str:
     """The scope quote the paper's newest ENDED general review recorded (S1, verified by code on its page), or "". A recorded
     reading of the app's own run; never read from the paper here."""
     import json
+    import sqlite3
 
     from app import aim_review_store
 
     try:
         run = aim_review_store.latest_run(conn, str(paper_id), ended=True)
         ident = json.loads((run or {}).get("identity_json") or "{}") or {}
-    except Exception:  # noqa: BLE001 - no stored run is no scope: the narrowing then lists none (never wider)
+    except (
+        sqlite3.Error,
+        ValueError,
+        TypeError,
+        AttributeError,
+    ):  # no stored run is no scope: the narrowing then lists none
         return ""
     return str(ident.get("scope_quote") or "")
 
@@ -137,23 +143,25 @@ def last_scope(conn, paper_id: str) -> str:
 def narrow_plan(
     conn,
     paper_id: str,
-    kind,
-    type_id,
+    a: tuple,
     order: list[tuple[str, str]],
     allowed=None,
+    left_out: list | None = None,
 ) -> tuple[list[tuple[str, str]], list[dict]]:
     """(the plan's list, [{"count", "why"}] of books left off) for a paper with NO equipment type whose kind needs its scope to
     name a book's subject (`scope_named`, a contract has its own rule: `contract_package.by_subject`). Only the books listed
     for "rules of this kind" are narrowed, by the run's own rule (`scope_names` against the paper's last recorded scope);
     governing, method, service, cited, earlier and saved books stay. No recorded scope: none of them is listed. Only narrows.
     A paper with an equipment type, or any other kind: unchanged."""
+    kind, type_id = a[0], a[1]  # `candidates`' (kind, type id, earlier)
+    left_out = list(left_out or [])
     if type_id or kind not in scope_named() or kind == "contract":
-        return order, []
+        return order, left_out
     from . import WHY_RULES, book_names
 
     rules = [d for d, w in order if w == WHY_RULES]
     if not rules or book_names.first_page_types(conn, str(paper_id)):
-        return order, []
+        return order, left_out
     scope = last_scope(conn, paper_id)
     by_id = {e["id"]: e for e in L.library(conn, exclude=frozenset({str(paper_id)}))}
     lines = {c["book"]: c for c in L.catalog(by_id, L.rule_pool(conn, kind, None))}
@@ -161,11 +169,15 @@ def narrow_plan(
         d
         for d in rules
         if not scope_names(
-            scope, (lines.get(d) or {}).get("subjects") or [], L.identifier_of(by_id[d]) if d in by_id else ""
+            scope,
+            (lines.get(d) or {}).get("subjects") or [],
+            L.identifier_of(by_id[d]) if d in by_id else "",
         )
     }
     kept = [(d, w) for d, w in order if not (w == WHY_RULES and d in gone)]
     # counted against what the old list WOULD have shown this person (readable, after the cap), never the whole library
-    would = [d for d, _w in order if allowed is None or d in allowed][: L.MAX_CANDIDATES]
+    would = [d for d, _w in order if allowed is None or d in allowed][
+        : L.MAX_CANDIDATES
+    ]
     n = sum(1 for d in would if d in gone)
-    return kept, ([{"count": n, "why": WHY_NOT_SCOPE}] if n else [])
+    return kept, left_out + ([{"count": n, "why": WHY_NOT_SCOPE}] if n else [])

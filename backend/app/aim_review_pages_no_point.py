@@ -26,7 +26,9 @@ WORDS = "{pages} {verb} read, but no point of this review is on {it}: nothing on
 
 
 #: Added for a Word file, whose "pages" are reading units of the stored text, not print pages.
-WORD_NOTE = " (A Word file has no fixed pages: page numbers are this app's reading units.)"
+WORD_NOTE = (
+    " (A Word file has no fixed pages: page numbers are this app's reading units.)"
+)
 
 
 def _flowing(pagination, filename) -> bool:

@@ -41,14 +41,22 @@ def _ids(c):
     return {b["id"] for b in c.books}
 
 
-SUBJECTS = {BOOK_A: "welding inspection", BOOK_B: "coating thickness", BOOK_C: "hazard study"}
+SUBJECTS = {
+    BOOK_A: "welding inspection",
+    BOOK_B: "coating thickness",
+    BOOK_C: "hazard study",
+}
 
 
 def test_procedure_without_type_lists_only_books_its_scope_names(aim_db, monkeypatch):
     _as_procedure(aim_db, SUBJECTS)
-    c = _plan(aim_db, monkeypatch, "procedure", scope="the hazard study of the invented unit")
+    c = _plan(
+        aim_db, monkeypatch, "procedure", scope="the hazard study of the invented unit"
+    )
     assert _ids(c) == {BOOK_C}
-    assert [x["count"] for x in c.left_out] == [2] and c.left_out[0]["why"] == SB.WHY_NOT_SCOPE
+    assert [x["count"] for x in c.left_out] == [2] and c.left_out[0][
+        "why"
+    ] == SB.WHY_NOT_SCOPE
 
 
 def test_procedure_without_a_recorded_scope_lists_none_and_says_so(aim_db, monkeypatch):
@@ -60,10 +68,18 @@ def test_procedure_without_a_recorded_scope_lists_none_and_says_so(aim_db, monke
 def test_never_widens_what_the_old_plan_listed(aim_db, monkeypatch):
     _as_procedure(aim_db, SUBJECTS)
     real = SB.narrow_plan
-    monkeypatch.setattr(SB, "narrow_plan", lambda c, p, k, t, order, a=None: (order, []))
-    old = _ids(_plan(aim_db, monkeypatch, "procedure", scope="welding inspection of the unit"))
+    monkeypatch.setattr(
+        SB,
+        "narrow_plan",
+        lambda c, p, a, order, al=None, left=None: (order, left or []),
+    )
+    old = _ids(
+        _plan(aim_db, monkeypatch, "procedure", scope="welding inspection of the unit")
+    )
     monkeypatch.setattr(SB, "narrow_plan", real)
-    new = _ids(_plan(aim_db, monkeypatch, "procedure", scope="welding inspection of the unit"))
+    new = _ids(
+        _plan(aim_db, monkeypatch, "procedure", scope="welding inspection of the unit")
+    )
     assert new <= old and new == {BOOK_A}
 
 
@@ -71,16 +87,18 @@ def test_a_paper_with_an_equipment_type_is_unchanged(aim_db, monkeypatch):
     _as_procedure(aim_db, SUBJECTS)
     order = [(BOOK_A, aim_review.WHY_RULES), (BOOK_B, aim_review.WHY_RULES)]
     for t in ("relief_valve", "centrifugal_pump"):
-        assert SB.narrow_plan(aim_db, PAPER, "procedure", t, order) == (order, [])
+        assert SB.narrow_plan(aim_db, PAPER, ("procedure", t), order) == (order, [])
 
 
 def test_datasheet_and_contract_plans_are_unchanged(aim_db, monkeypatch):
     order = [(BOOK_A, aim_review.WHY_RULES), (BOOK_B, aim_review.WHY_RULES)]
     for kind in ("datasheet", "contract", "drawing", "calculation", None):
-        assert SB.narrow_plan(aim_db, PAPER, kind, None, order) == (order, [])
+        assert SB.narrow_plan(aim_db, PAPER, (kind, None), order) == (order, [])
 
 
-def test_other_reasons_stay_and_the_count_is_only_what_the_person_may_read(aim_db, monkeypatch):
+def test_other_reasons_stay_and_the_count_is_only_what_the_person_may_read(
+    aim_db, monkeypatch
+):
     _as_procedure(aim_db, SUBJECTS)
     order = [
         (BOOK_A, aim_review.WHY_CITED),
@@ -88,7 +106,11 @@ def test_other_reasons_stay_and_the_count_is_only_what_the_person_may_read(aim_d
         (BOOK_C, aim_review.WHY_RULES),
     ]
     monkeypatch.setattr(SB, "last_scope", lambda *_a: "")
-    kept, left = SB.narrow_plan(aim_db, PAPER, "procedure", None, order, frozenset({BOOK_A}))
-    assert kept == order[:2] and left == []  # the one dropped book is not readable by this person: not counted
-    kept, left = SB.narrow_plan(aim_db, PAPER, "procedure", None, order, ALLOWED)
+    kept, left = SB.narrow_plan(
+        aim_db, PAPER, ("procedure", None), order, frozenset({BOOK_A})
+    )
+    assert (
+        kept == order[:2] and left == []
+    )  # the one dropped book is not readable by this person: not counted
+    kept, left = SB.narrow_plan(aim_db, PAPER, ("procedure", None), order, ALLOWED)
     assert kept == order[:2] and left[0]["count"] == 1
