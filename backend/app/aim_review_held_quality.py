@@ -206,7 +206,7 @@ def broken_numbers(text: str) -> list[str]:
     return [t for t in _TOKEN.findall(str(text or "")) if _BROKEN.search(t)]
 
 
-def garbled(quote: str, recognised: bool = False) -> bool:
+def garbled(quote: str, recognised: bool = False, own_text: bool = False) -> bool:
     """Is the quote's reading garbled? It holds a token with a damage sign (`damage_sign`); or, on a page read by the local
     recognition (`recognised`), a damaged dictionary word (`damaged`). On the paper's own text layer, words the app does not know
     never make a quote garbled: they are the paper's words (a typo, a name, a term)."""
@@ -215,9 +215,12 @@ def garbled(quote: str, recognised: bool = False) -> bool:
         return False
     if recognised:
         return bool(damaged_tokens(quote)) or bool(damaged_words(quote))
-    # the paper's own text layer: a body run into its series letter ("ASMEB16.5") is the paper's words there, never damage; only a
-    # letter read between two digits shows a reading slip
-    return any(damage_sign(t) != SIGN_RUN for t in damaged_tokens(quote))
+    if own_text:
+        # the paper's own text (`own_text_pages`): a body run into its series letter ("ASMEB16.5") is the paper's words there, never
+        # damage; only a letter read between two digits shows a reading slip
+        return any(damage_sign(t) != SIGN_RUN for t in damaged_tokens(quote))
+    # any other way a page was read (a picture reading, a page not known) is in doubt: every damage sign counts
+    return bool(damaged_tokens(quote))
 
 
 #: The words of a finding that questions the paper's WORDS rather than what they state: a citation, a spelling, a designation, a
@@ -281,6 +284,22 @@ def low_pages(conn, paper_id: str, pages) -> tuple[set[int], set[int]]:
     return recognised, low
 
 
+def own_text_pages(conn, paper_id: str, pages) -> set[int]:
+    """The given pages the paper's OWN text gave (its text layer, or a Word file's text): only there is a malformed name the paper's
+    words. A page read by the recognition or as a picture (AI picture reading), or not known, is never one."""
+    from . import aim_review_pages as AP
+
+    want = {int(p) for p in pages if isinstance(p, int)}
+    if not want:
+        return set()
+    try:
+        lib = AP._library(conn, paper_id)
+    except sqlite3.Error as exc:
+        log.info("reading quality not read (%s)", type(exc).__name__)
+        return set()
+    return {n for n in want if AP._how(n, lib) in (AP.TEXT_LAYER, AP.TEXT_ONLY)}
+
+
 #: The source of the placeholder line of a standard the paper cites that we do not hold (`aim_review.book_names.cited_points`).
 CITED_SOURCE = "cited by the paper (book not held)"
 
@@ -300,14 +319,18 @@ def _finding(row: dict) -> bool:
     )
 
 
-def _in_doubt(row: dict, recognised: set[int], low: set[int]) -> bool:
+def _in_doubt(
+    row: dict, recognised: set[int], low: set[int], own: frozenset | set = frozenset()
+) -> bool:
     """The line's OWN reading is in doubt: its quote is garbled, or its page was read by the local recognition with low confidence
     (`low`). Another quote on the same page never puts it in doubt."""
     page = row.get("page")
-    return page in low or garbled(row.get("quote"), page in recognised)
+    return page in low or garbled(row.get("quote"), page in recognised, page in own)
 
 
-def reading_doubt(row: dict, recognised: set[int], low: set[int]) -> bool:
+def reading_doubt(
+    row: dict, recognised: set[int], low: set[int], own: frozenset | set = frozenset()
+) -> bool:
     """U7, HELD: for one STORED line. A cited standard's line (`CITED_SOURCE`) when its name is not readable (`unreadable_name`);
     any other finding when it questions the paper's words (`about_words`) and its own reading is in doubt (`_in_doubt`)."""
     if not _finding(row):
@@ -319,16 +342,19 @@ def reading_doubt(row: dict, recognised: set[int], low: set[int]) -> bool:
             row.get("quote"),
             page in low,
             page in recognised,
+            page in own,
         )
-    return about_words(row) and _in_doubt(row, recognised, low)
+    return about_words(row) and _in_doubt(row, recognised, low, own)
 
 
-def reading_noted(row: dict, recognised: set[int], low: set[int]) -> bool:
+def reading_noted(
+    row: dict, recognised: set[int], low: set[int], own: frozenset | set = frozenset()
+) -> bool:
     """U7, NOTED ONLY: a finding about what the paper states (not its words) whose own reading is in doubt. It carries the team
     note and is never held: the reading's doubt does not touch what the finding asks."""
     if not _finding(row) or _cited_line(row):
         return False
-    return not about_words(row) and _in_doubt(row, recognised, low)
+    return not about_words(row) and _in_doubt(row, recognised, low, own)
 
 
 @lru_cache(maxsize=1)
@@ -383,7 +409,9 @@ def damaged_tokens(text: str, name: bool = False) -> list[str]:
     ]
 
 
-def unreadable_name(name: str, quote: str, page_low: bool, recognised: bool) -> bool:
+def unreadable_name(
+    name: str, quote: str, page_low: bool, recognised: bool, own_text: bool = False
+) -> bool:
     """A cited standard's name that is not readable: it holds a letter read between two digits, or it carries another damage sign
     (`damage_sign`) while its own reading is in doubt (its page was read by the local recognition, `recognised`, the more so with
     low confidence, `page_low`, or its quote is garbled). On the paper's own text layer a malformed name is the paper's words and
@@ -391,7 +419,7 @@ def unreadable_name(name: str, quote: str, page_low: bool, recognised: bool) -> 
     name = str(name or "")
     if broken_numbers(name):
         return True
-    doubt = recognised or page_low or garbled(quote, recognised)
+    doubt = recognised or page_low or garbled(quote, recognised, own_text)
     return doubt and bool(damaged_tokens(name, name=True))
 
 
@@ -603,12 +631,13 @@ def decide(conn, run: dict, rows: list[dict]) -> dict:
     cited = _cited_of(run)
     pages = {r.get("page") for r in [*rows, *cited]}
     recognised, low = low_pages(conn, str(run.get("paper_document_id") or ""), pages)
+    own = own_text_pages(conn, str(run.get("paper_document_id") or ""), pages)
     items = items_of(conn, run)
     reading, noted, judgment = set(), set(), set()
     for n, r in enumerate(rows, 1):
-        if reading_doubt(r, recognised, low):
+        if reading_doubt(r, recognised, low, own):
             reading.add(n)
-        elif reading_noted(r, recognised, low):
+        elif reading_noted(r, recognised, low, own):
             noted.add(n)
         if not_about_clause(r, items.get(str(r.get("item_id") or ""))):
             judgment.add(n)
@@ -618,6 +647,7 @@ def decide(conn, run: dict, rows: list[dict]) -> dict:
         "judgment": judgment,
         "recognised": recognised,
         "low": low,
+        "own": own,
     }
 
 
@@ -699,6 +729,7 @@ def rename_not_held(entries: list[dict], decided: dict) -> list[dict]:
             d.get("quote"),
             page in decided["low"],
             page in decided["recognised"],
+            page in decided.get("own", ()),
         ):
             d = {**d, "name": unreadable_words(page, d.get("name"))}
         out.append(d)
@@ -725,6 +756,7 @@ def rename_cited(
             row.get("quote"),
             page in decided["low"],
             page in decided["recognised"],
+            page in decided.get("own", ()),
         ):
             name = unreadable_words(page, c.get("name"))
             c = {

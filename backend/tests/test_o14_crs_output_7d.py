@@ -661,7 +661,7 @@ def test_the_review_s_own_process_words_are_caught_before_issue_and_our_own_temp
     lib = {"n": 2, "we_ask": "STD-Q is not held in the review library; state its edition."}
     for text in (X.company_cell(lib, K.CLARIFY, [_pt()]), C._row(lib, 1, True)["We ask"]):
         assert "library" not in text and f"STD-Q is {C.AVAILABLE}; state its edition." in text
-        assert not any(re.search(p, text) for p, _w in patterns)
+        assert not any(re.search(p, text) for p, _w, *_o in patterns)
     edited = {**lib, "decision": {"state": "edit", "text": "STD-Q is not in the review library."}}
     assert C._row(edited, 1, True)["We ask"] == "STD-Q is not in the review library."
     assert C._problems("comment", edited, C._row(edited, 1, True), patterns)  # stopped at issue
@@ -709,40 +709,76 @@ def test_every_phrasing_with_the_word_library_is_reworded_for_the_client_and_the
     )
 
 
-def test_a_part_of_a_joined_ask_that_repeats_a_sentence_says_only_what_is_new():
-    """ "X is left to the vendor. State it. Also: X is left to the vendor. State it, and Y." -> the repeated sentence is not said again; a
-    distinct ask stays; a longer sentence that merely contains an earlier one is not a repeat (REVIEW.md). Only under the one count."""
-    lead = {"n": 1, "comment": "Invented rating is left to the vendor. State it."}
-    other = {
-        "n": 2,
-        "comment": "Invented rating is  left to the VENDOR.   State it, and its unit.",
-    }
-    got = K.joined_ask(lead, [lead, other], True)
+def _join(lead: str, *others: str, once: bool = True) -> str:
+    ms = [{"n": i, "comment": t} for i, t in enumerate((lead, *others), 1)]
+    return K.joined_ask(ms[0], ms, once)
+
+
+def test_a_joined_part_is_dropped_only_when_every_sentence_of_it_is_already_said():
+    """Under the one count a part is not said again after "Also:" only when ALL its sentences are already said (whole sentences, spacing
+    folded, case kept); otherwise it stays whole, so no distinct ask is lost and no fragment is left."""
+    one = "Invented rating is left to the vendor. State it."
     assert (
-        got
-        == "Invented rating is left to the vendor. State it.\nAlso: State it, and its unit."
-    )
-    assert K.joined_ask(
-        lead, [lead, other]
-    ) == (  # a review signed before: the words it was signed with
-        "Invented rating is left to the vendor. State it.\nAlso: Invented rating is  left to the VENDOR.   State it, and its unit."
-    )
-    same = {"n": 3, "comment": "State it.  Invented rating is left to the vendor."}
+        _join(one, "Invented rating is  left to the vendor.   State it.") == one
+    )  # all said: dropped
+    assert _join(one, "State it.") == one
+    # a part with one new sentence stays whole (no fragment, nothing lost)
     assert (
-        K.joined_ask(lead, [lead, same], True) == lead["comment"]
-    )  # nothing new: the part is dropped
-    longer = {
-        "n": 4,
-        "comment": "Invented rating is left to the vendor. State it. Say why.",
-    }
-    assert K.joined_ask(lead, [lead, longer], True).endswith("Also: Say why.")
-    contains = {
-        "n": 5,
-        "comment": "Please note that invented rating is left to the vendor. State it.",
-    }
-    assert K.joined_ask(lead, [lead, contains], True).endswith(
-        "Also: Please note that invented rating is left to the vendor."
-    )  # only "State it." repeats
+        _join(one, "State it, and its unit.") == one + "\nAlso: State it, and its unit."
+    )
+    assert (
+        _join(one, "Invented rating is left to the vendor. Say why.")
+        == one + "\nAlso: Invented rating is left to the vendor. Say why."
+    )
+    # a review signed before keeps the words it was signed with
+    assert _join(one, "State it.", once=False) == one + "\nAlso: State it."
+    # an abbreviation never ends a sentence: the second ask is not lost
+    assert _join("Thickness min. 10 mm. Gasket min. 3 mm.", "Thickness min. 3 mm.") == (
+        "Thickness min. 10 mm. Gasket min. 3 mm.\nAlso: Thickness min. 3 mm."
+    )
+    assert _join(
+        "Confirm the item per cl. 4. Confirm the size per cl. 5.",
+        "Confirm the item per cl. 5.",
+    ) == (
+        "Confirm the item per cl. 4. Confirm the size per cl. 5.\nAlso: Confirm the item per cl. 5."
+    )
+    assert _join(
+        "Use flange No. 2. State the bolt No. 4.", "Use flange No. 4."
+    ).endswith("Also: Use flange No. 4.")
+    assert _join("Confirm the item, e.g. the valve.", "e.g. the valve.").endswith(
+        "Also: e.g. the valve."
+    )
+    assert _join(
+        "See cl. 4.2. Confirm the class.", "See cl. 4.3. Confirm the class."
+    ).endswith("Also: See cl. 4.3. Confirm the class.")
+    # case is kept: a unit's case is its meaning
+    assert _join("Confirm 10 MW.", "Confirm 10 mW.").endswith("Also: Confirm 10 mW.")
+    assert _join("State 5 MPa.", "State 5 mPa.").endswith("Also: State 5 mPa.")
+    # the same sentence, another way of writing the number: a different ask
+    assert _join(
+        "Confirm the design pressure is 10 barg.",
+        "Confirm the design pressure is 12 barg.",
+    ).endswith("12 barg.")
+
+
+def test_the_review_s_library_words_are_reworded_and_the_papers_own_library_is_left_alone():
+    for kept in ("Confirm the software library version 3.2 used by the PLC.", "The cable library on sheet 4 lists 12 cables.",
+                 "State the symbol library used for the P&ID legend.", "The libraries of the vendor are not listed.",
+                 "See the library of the vendor.", "Library: confirm."):  # fmt: skip
+        assert C.for_contractor(kept) == kept, kept
+        assert not C._problems(
+            "comment",
+            {"n": 1},
+            {"We ask": kept},
+            C.internal({"card_rules": [K.RULE_ISSUED_ONE_COUNT]}),
+        ), kept
+    assert C.for_contractor("Check the library.") == "Check the reviewer's documents."
+    # the guard reads the We ask cell only: a paper's quote or a rule's words never block the issue
+    c = {"n": 1, "title": "Cable schedule", "paper_says": "Cable library rev 2 lists 12 cables", "rule_says": "The library does not hold it",
+         "we_ask": "State the rating."}  # fmt: skip
+    row = C._row(c, 1, True)
+    assert not C._problems("comment", c, row, C.INTERNAL_V2)
+    assert C._problems("comment", c, {"We ask": "The library does not hold it."}, C.INTERNAL_V2)
 
 
 def test_a_company_issued_paper_s_team_file_and_page_never_say_rows_for_the_contractor(temp_db):
