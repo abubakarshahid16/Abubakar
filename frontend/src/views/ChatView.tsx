@@ -24,6 +24,7 @@ import { AssistantAnswer, StreamingAnswer } from "../components/chat/AssistantAn
 import { ChatEmptyHeading, ChatStarters } from "../components/chat/ChatEmptyState";
 import { Composer, type ModelChoice } from "../components/chat/Composer";
 import type { PickedDocument } from "../components/chat/DocumentPicker";
+import { lastPicked } from "../components/chat/pickedScope";
 import { EvidencePanel } from "../components/chat/EvidencePanel";
 import { LocalWork } from "../components/chat/LocalWork";
 import { UserMessage } from "../components/chat/UserMessage";
@@ -210,6 +211,7 @@ export function ChatView({
     if (owned.current !== id) return;
     if (r.ok) {
       setMessages(r.data.messages);
+      setPicked(lastPicked(r.data.messages));
       setTitle(r.data.conversation.title);
     } else setFailure(r.error);
   }, []);

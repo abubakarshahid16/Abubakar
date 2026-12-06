@@ -41,6 +41,7 @@ from . import chat_model, chat_tools, claude_spend
 from . import reasoning_provider as rp
 from .ai import output_limits
 from .config import settings
+from .page_pictures import VISUAL_WORDS
 
 log = logging.getLogger(__name__)
 
@@ -148,7 +149,8 @@ def _relabel_image_only_citations(text: str, sources: list[dict]) -> tuple[str, 
             s = sources[n - 1]
             if s.get("read_from_image") and not s.get("has_text_layer"):
                 relabelled += 1
-                return f"[{s['filename']}, page {s['page_start']}, read from image - check the page]"
+                # the same words the investigation gives a picture it looked at (`page_pictures.VISUAL_WORDS`, rule 4)
+                return f"[{s['filename']}, page {s['page_start']}, read from image: {VISUAL_WORDS} - check the page]"
         return match.group(0)
 
     return _ANY_CITATION.sub(repl, text), relabelled
@@ -177,7 +179,7 @@ def _source_blocks(first_n: int, added: list[dict], told: list[bool]) -> str:
     return "\n\n".join(blocks)
 
 
-def _available_tools(*, web_enabled: bool, database: bool = False) -> tuple[dict, ...]:
+def _available_tools(*, web_enabled: bool, database: bool = False, parts: bool = False) -> tuple[dict, ...]:
     tools = list(chat_tools.ALL_TOOLS)
     if database:  # the owner's database lane (#1584, 25 Nov 2026), behind its switch (`chat_db_tools`)
         from . import chat_db_tools
@@ -188,7 +190,8 @@ def _available_tools(*, web_enabled: bool, database: bool = False) -> tuple[dict
         ok, _why = chat_web.available()
         if ok:
             tools.append(chat_tools.WEB_SEARCH)
-    tools.append(chat_tools.LOOK_AT_PAGE)
+    # parts of a page (a grid) only through the connected Claude app; the Claude API lane keeps the whole-page look as it was
+    tools.append(chat_tools.LOOK_AT_PAGE_PARTS if parts else chat_tools.LOOK_AT_PAGE)
     return tuple(tools)
 
 
@@ -244,7 +247,10 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
 
     # `database_scope`: the caller's own read set for the database tools (#1584, 25 Nov 2026); None: not offered
     database = database_scope is not None and chat_db_tools.enabled()
-    tools = _available_tools(web_enabled=web_enabled, database=database)
+    from . import agentic_rag
+
+    on_app = agentic_rag.app_lane(engine)  # the connected Claude app (never the Claude API): only it may see parts of a page
+    tools = _available_tools(web_enabled=web_enabled, database=database, parts=on_app)
     # several selected papers: the first message names each, the tool budget covers one read each (`chat_coverage`)
     papers = chat_coverage.selected_block(allowed_document_ids) or chat_coverage.one_paper_block(allowed_document_ids)
     first = _first_message(question, history)
@@ -370,6 +376,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                     return _told(_with_context(_cancelled(turn, sources, steps, started, turn_cost), context_ids), left_out)
                 tool_calls_made += 1
                 tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
+                if turn is not None:  # what the answer is doing now, for the person waiting (never a document's text or name)
+                    turn.emit("step", {"label": _doing(str(block.get("name")), tool_input), "count": None, "done": False})
                 may_send = _gate_lets_through(engine, carried_ids)
                 if block.get("name") not in chat_db_tools.NAMES:  # a database answer carries no document text
                     # only a document the person may read in this turn: any other name (a file name the model guessed, an id
@@ -390,7 +398,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                         run, image = chat_tools.dispatch(
                             block.get("name"), block.get("input") or {},
                             allowed_document_ids=allowed_document_ids, pages_used=pages_used,
-                            papers_listed=bool(papers), may_send=may_send)
+                            papers_listed=bool(papers), may_send=may_send, parts_allowed=on_app)
                 except chat_tools.ConsentRequired as consent:
                     from . import chat_web
                     # The phrase is built from Claude's query and STORED with
@@ -470,6 +478,19 @@ def _told(result: dict | None, left_out: dict) -> dict | None:
     said = chat_tools.left_out_words(left_out["passages"], len(left_out["documents"]))
     result["notices"] = [*(result.get("notices") or []), said[0].upper() + said[1:] + "."]
     return result
+
+
+def _doing(name: str, tool_input: dict) -> str:
+    """A tool call in plain words while it runs ("Looking at page 28 (picture)"): numbers only, never a document's text or name."""
+    from . import agentic_rag
+
+    words = {"search_documents": "Searching the documents", "read_document": "Reading the document",
+             "get_datasheet_fields": "Reading the datasheet's fields", "list_cited_standards": "Listing the standards it cites"}
+    if name == "look_at_page":
+        words_now = agentic_rag.doing(agentic_rag.LOOK_AT_PAGE, tool_input)
+        part = tool_input.get("part")
+        return f"{words_now[:-1]}, part {part})" if isinstance(part, int) and tool_input.get("grid") in (2, 3) else words_now
+    return words.get(name, "Using a tool")
 
 
 def _gate_lets_through(engine, carried: set[str]):

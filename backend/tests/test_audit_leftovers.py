@@ -225,7 +225,7 @@ def test_an_image_only_point_streams_with_its_read_from_image_label():
     """M1610. It streamed as a bare [S1] and changed label on "done"."""
     shown = _streamed("The nameplate shows a stamp from the inspector [S1].", [IMAGE_PAGE])
     assert shown == ("The nameplate shows a stamp from the inspector "
-                     "[DS.pdf, page 4, read from image - check the page].")
+                     "[DS.pdf, page 4, read from image: AI visual reading, not verified against text - check the page].")
     # Positive control: a text-layer source keeps its [S1] while streaming.
     text_page = {**IMAGE_PAGE, "read_from_image": False, "has_text_layer": True,
                  "text": "the stamp from the inspector is on the plate"}

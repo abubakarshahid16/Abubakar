@@ -969,6 +969,27 @@ describe("conversations", () => {
     ).toBe(true);
   });
 
+  it("reopened, it picks again the papers its last answer was asked with, so a follow-up keeps that scope", async () => {
+    // owner's live test: a reopened chat lost its one-paper pick and the follow-up searched other documents
+    mockApi({
+      conversations: {
+        total: 1,
+        limit: 20,
+        offset: 0,
+        conversations: [{ ...conversation, first_question: "what is the NDFT" }],
+      },
+      conversation: {
+        conversation,
+        messages: [userMessage(), extractMessage({ picked: [{ document_id: "doc_norsok", name: "INV-DRAWING-700.pdf" }] })],
+      },
+    });
+    await openChat();
+
+    await userEvent.click(await screen.findByRole("button", { name: /^what is the NDFT/ }));
+    expect(await screen.findByText(/Answering from:/)).toBeInTheDocument();
+    expect(screen.getAllByText(/INV-DRAWING-700\.pdf/).length).toBeGreaterThan(0);
+  });
+
   it("keeps the question when the request fails, rather than losing it", async () => {
     vi.stubGlobal(
       "fetch",

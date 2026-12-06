@@ -279,6 +279,26 @@ def test_look_at_page_is_capped_per_answer(monkeypatch, tmp_path):
     assert not any(b.get("type") == "image" for b in second_tool_result["content"])
 
 
+def test_the_claude_api_lane_gets_no_part_of_a_page_only_the_whole_page_look(monkeypatch, tmp_path):
+    """Review A of #2169: parts of a page (a grid) only through the connected Claude app. On the Claude API lane the tool is offered
+    with no grid at all, and a grid the model sends anyway is refused with nothing drawn (no picture handed over)."""
+    _on(monkeypatch, tmp_path)
+    client = TestClient(app)
+    doc = upload(client)
+    calls: list = []
+    _scripted(monkeypatch, [
+        _tool_use("look_at_page", {"document_id": doc, "page": 1, "grid": 3, "part": 5}, "t1"),
+        _text("Done."),
+    ], calls)
+    convo = client.post("/api/conversations").json()["id"]
+    _ask(client, convo, "look at the first page of this datasheet", document_id=doc, tier="generated")
+    offered = next(t for t in calls[0]["tools"] if t["name"] == "look_at_page")
+    assert offered == chat_tools.LOOK_AT_PAGE and "grid" not in offered["input_schema"]["properties"]
+    result = calls[1]["messages"][-1]["content"][0]
+    assert chat_tools.NO_PARTS in json.dumps(result)
+    assert not any(b.get("type") == "image" for b in result["content"])
+
+
 # ------------------------------------------------------------------- limits
 
 def test_the_tool_call_cap_stops_the_loop_rather_than_running_forever(monkeypatch, tmp_path):
