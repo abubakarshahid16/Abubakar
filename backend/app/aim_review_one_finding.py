@@ -16,6 +16,16 @@ live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen 
     own words in the comment, and the card says that an edited text may cover fewer fields than its count. One page may list many
     fields. Per page whatever the count, so a decision on one page's card never reshapes another page's card (its lines and its
     comment number stay).
+  * `RULE_SAME_FIGURES` (W36, a live pump review, 6 Dec 2026: one sum said on three cards, one pair of document numbers on two): ONE
+    finding the AI wrote under different checklist items, which the rules above do not join because its quotes or its editor marks
+    differ. Comments become one card only when the EVIDENCE is the same (`same_figures`): every line on ONE page, the SAME figures in
+    its own words (`figures`: each number with a unit the app's unit reader knows, and each document or standard number, at least two,
+    compared as a SET by exact equality: "7.6 bar" is "7.60 bar", but "bar" is not "barg" nor "bar(g)", "-3 °C" is not "3 °C", "< 5
+    bar" is not "5 bar", and one more or one fewer figure is another set), AND one field (`field_of`) or one quoted value (`_value`)
+    across every line, and never two different editor marks. One shared figure, another page, or the same figures under another
+    field and another quote: not joined (a missed join is a weak comment, a false join a wrong one). A line whose rule book the viewer
+    may not open never joins by its words (its words are not served). Parts of a cut group may join: the same figures on the same
+    place are one ask, worded twice.
 
 Only a Question or an AI opinion that code compared nothing on may join: a Not met, a Fail or a Pass by code, a provisional figure and
 a line code tried to compare stay their own comment, so nothing is weakened and no label changes (each point keeps its own on "All
@@ -42,6 +52,7 @@ from .aim_review_card import (
     OWN_WORDS,
     RULE_BLANK_CARD,
     RULE_ONE_FINDING,
+    RULE_SAME_FIGURES,
     SEVERITIES,
     place_text,
     point_severity,
@@ -50,10 +61,14 @@ from .aim_review_card import (
 
 #: The comment kinds this module makes, under `MARK`: one finding with every basis, or the card of blanks.
 MARK = "one_finding"
-BASES, BLANKS = "bases", "blanks"
+BASES, BLANKS, FIGURES = "bases", "blanks", "figures"
 _LABELS = ("Question", "AI opinion")
 #: Before the other lines of one finding in the comment.
 ALSO_BASES = "Also raised about the same field and value"
+#: Before the other lines of one finding said with the same figures (`RULE_SAME_FIGURES`).
+ALSO_FIGURES = "Also raised with the same figures on the same page"
+#: At least this many figures make a set specific enough to name ONE finding (one shared figure names many).
+FIGURES_MIN = 2
 BLANK_TITLE = "Values left blank or to be confirmed"
 #: The first words of the blank card's comment and of its ask ("We ask"), then each field with its page.
 BLANK_HEAD = "{n} values are left blank or marked to be confirmed on the paper; each line's own words follow."
@@ -157,13 +172,92 @@ def _measured(p: dict) -> bool:
     return stake_of(None, "", place_text(p), None)
 
 
+#: The unit written right after a number: a word of up to 12 characters (digits inside it: "m3/h"), and a bracketed reference glued to
+#: it ("bar(g)", "bar (g)", "dB(A)"); the bracket is dropped only when the unit reader does not know the unit with it ("m (ft)").
+_UNIT_AFTER = re.compile(
+    r"[ \t]?(?P<unit>[^\s\d.,;:()\[\]'\"][^\s.,;:()\[\]'\"]{0,11})(?P<ref>[ \t]?\([A-Za-z]{1,3}\))?"
+)
+_COMPARATORS = "<>≤≥"
+_WORD_NEXT = re.compile(r"\s*([A-Za-z]\w*)")
+
+
+def figures(text) -> frozenset[str]:
+    """The FIGURES a text states, as a set compared by exact equality (`RULE_SAME_FIGURES`): each number with a unit the app's unit
+    reader knows (`claims.is_unit`), its signed value (`numparse`: "7.6" is "7.60", "-3" is not "3"), a comparison mark written just
+    before it, and the unit AS WRITTEN (only spaces dropped: "bar (g)" is "bar(g)", but "bar" is not "barg" nor "bar(g)", "MW" is not
+    "mW"); and each document or standard number (`fts_index.IDENTIFIER` with a letter: "API 610", "AB-001"). "in" followed by a word is
+    the preposition, not inches."""
+    from . import claims, fts_index, numparse
+
+    text = str(text or "")
+    out: set[str] = set()
+    for n in numparse.find_numbers(text):
+        if n.value is None or n.sign == "?":
+            continue  # a compound ("5.3.2") or a dash that may be a range: not one figure
+        got = _UNIT_AFTER.match(text, n.end)
+        if got is None:
+            continue
+        unit = got.group("unit") + "".join((got.group("ref") or "").split())
+        if not claims.is_unit(unit):
+            unit = got.group("unit")
+            if not claims.is_unit(unit):
+                continue
+        after = _WORD_NEXT.match(text, got.end("unit"))
+        if unit.casefold() == "in" and after and after.group(1) not in ("x", "X"):
+            continue
+        before = text[: n.start].rstrip()
+        mark = before[-1] if before and before[-1] in _COMPARATORS else ""
+        out.add(f"{mark}{n.key!r} {unit}")
+    out |= {
+        "#" + " ".join(t.split())
+        for t in fts_index.IDENTIFIER.findall(text)
+        if any(ch.isalpha() for ch in t)
+    }
+    return frozenset(out)
+
+
+def _figures_of(p: dict) -> frozenset[str] | None:
+    """The figures of one line's own words, or None when the line may not join by them: not a plain Question or AI opinion
+    (`_plain`), a value left blank (`blank`: the card of blanks), no page, or a rule book the viewer may not open (its words are
+    not served: they never decide what this viewer sees)."""
+    from .aim_review_view import HIDDEN_BOOK_WORDS
+
+    if (
+        not _plain(p)
+        or blank(p)
+        or not isinstance(p.get("page"), int)
+        or p.get("standard") == HIDDEN_BOOK_WORDS
+    ):
+        return None
+    return figures(p.get("comment"))
+
+
+def same_figures(members: list[dict]) -> bool:
+    """Do these lines make ONE finding by their evidence (`RULE_SAME_FIGURES`): each joinable (`_figures_of`), ONE page, the SAME set
+    of at least `FIGURES_MIN` figures, one field (`field_of`) or one quoted value (`_value`) across every line, and at most one
+    editor mark (no mark joins a mark; two different marks are two points)?"""
+    sets = [_figures_of(m) for m in members]
+    if any(s is None for s in sets) or len(set(sets)) != 1 or len(sets[0]) < FIGURES_MIN:
+        return False
+    fields = {field_of(m) for m in members}
+    values = {_value(m) for m in members}
+    marks = {m.get("same_point_as") for m in members} - {None}
+    return (
+        len({m.get("page") for m in members}) == 1
+        and len(marks) <= 1
+        and ((len(fields) == 1 and "" not in fields) or (len(values) == 1 and "" not in values))
+    )
+
+
 def _basis(m: dict) -> str:
     from .aim_review_view import _member
 
     return _member(m) + ("" if m.get("source") in CLAUSE_SOURCES else f" [{KNOWLEDGE}]")
 
 
-def _bases(members: list[dict], rules: tuple[str, ...]) -> dict:
+def _bases(
+    members: list[dict], rules: tuple[str, ...], also: str = ALSO_BASES, kind: str = BASES
+) -> dict:
     """ONE comment for the lines of one finding: the strongest first, then every other line's own words and basis."""
     from .aim_review_view import _same_point
 
@@ -179,10 +273,8 @@ def _bases(members: list[dict], rules: tuple[str, ...]) -> dict:
     )
     lead, others = ordered[0], ordered[1:]
     out = _same_point(ordered, keep_order=True)
-    out["comment"] = f"{lead['comment']}\n{ALSO_BASES}: " + "; ".join(
-        map(_basis, others)
-    )
-    return {**out, "joined_lead": lead["n"], MARK: BASES}
+    out["comment"] = f"{lead['comment']}\n{also}: " + "; ".join(map(_basis, others))
+    return {**out, "joined_lead": lead["n"], MARK: kind}
 
 
 def _pages(pages: list) -> str:
@@ -234,6 +326,8 @@ def recompose(members: list[dict], rules: tuple[str, ...]) -> dict | None:
         return _blank_card(members)
     if RULE_ONE_FINDING in rules and one_finding(members):
         return _bases(members, rules)
+    if RULE_SAME_FIGURES in rules and same_figures(members):
+        return _bases(members, rules, ALSO_FIGURES, FIGURES)
     return None
 
 
@@ -252,6 +346,10 @@ def _join(comments: list[dict], by_n: dict, fits) -> list[list[dict]]:
 
 def _same_finding(old: list[dict], new: list[dict]) -> bool:
     return one_finding(old + new)
+
+
+def _figures_alike(old: list[dict], new: list[dict]) -> bool:
+    return same_figures(old + new)
 
 
 def _all_blank(old: list[dict], new: list[dict]) -> bool:
@@ -275,6 +373,7 @@ def _as_part(got: dict, inside: list[dict]) -> dict:
 #: (`aim_review_merge.per_issue`, one decision per distinct ask) stands for one finding; a card of blanks asks one thing only.
 _PASSES = (
     (RULE_ONE_FINDING, _same_finding, False),
+    (RULE_SAME_FIGURES, _figures_alike, True),
     (RULE_BLANK_CARD, _all_blank, True),
 )
 
@@ -287,7 +386,7 @@ def apply(
     (from its lines alone). `decided`: the line groups an engineer decided (`aim_review_signed_groups`): such a group is made again
     from its lines whatever an earlier pass rebuilt or cut (`_decided`), and a comment that shares a line with one is never joined to
     another. The parts of one cut group (`issue_group`) keep their reading group, counted again (`_parts_again`)."""
-    if RULE_ONE_FINDING not in rules and RULE_BLANK_CARD not in rules:
+    if not set(rules) & {RULE_ONE_FINDING, RULE_BLANK_CARD, RULE_SAME_FIGURES}:
         return comments
     held: list[set] = []
     for d in map(

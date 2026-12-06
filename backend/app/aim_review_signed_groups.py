@@ -17,7 +17,7 @@ import sqlite3
 
 from . import aim_review_merge as M
 from . import aim_review_one_finding as one_finding
-from .aim_review_card import RULE_BLANK_CARD, RULE_ONE_FINDING
+from .aim_review_card import RULE_BLANK_CARD, RULE_ONE_FINDING, RULE_SAME_FIGURES
 
 log = logging.getLogger(__name__)
 
@@ -125,8 +125,9 @@ def groups(
             by_n,
             V.comments_and_confirmations(points, by_clause=True, by_editor=True)[0],
         )
-    if set(rules) & {RULE_ONE_FINDING, RULE_BLANK_CARD}:
-        # one comment per finding, one card for the blanks; a decided group keeps its lines and the words it was decided with
+    if set(rules) & {RULE_ONE_FINDING, RULE_BLANK_CARD, RULE_SAME_FIGURES}:
+        # one comment per finding, one card for the blanks, one card for the same figures; a decided group keeps its lines and
+        # the words it was decided with
         decided = _signed_groups(conn, run["run_id"]).get("comment", [])
         by_n = {p["n"]: p for p in points}
         comments = one_finding.apply(comments, by_n, rules, decided)

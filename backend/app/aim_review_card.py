@@ -102,6 +102,9 @@ RULE_BOOKS_GAVE_POINTS = "books_gave_points"
 #: builder's comment-by-comment read of a live datasheet review, 6 Dec 2026). A review signed before them keeps its file byte for byte.
 RULE_ONE_FINDING = "one_finding_all_bases"
 RULE_BLANK_CARD = "vendor_blank_one_card"
+#: One card for ONE finding the AI wrote twice with the SAME figures on the SAME page (`aim_review_one_finding.same_figures`; W36, a
+#: live pump review, 6 Dec 2026). A review signed before it keeps its file byte for byte.
+RULE_SAME_FIGURES = "same_figures_one_card"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -112,6 +115,7 @@ CARD_RULES = (
     RULE_BOOKS_GAVE_POINTS,
     RULE_ONE_FINDING,
     RULE_BLANK_CARD,
+    RULE_SAME_FIGURES,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
