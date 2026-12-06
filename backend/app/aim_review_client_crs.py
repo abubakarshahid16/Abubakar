@@ -23,6 +23,23 @@ workbook (`aim_review_sheet`) stays a separate file.
     each row's cells, and the counts line (N = the page's points, M = the points the rows cover, M + K = N, the reasons add up to K).
     A difference raises `crs_completeness.Incomplete` and the route answers 409 with the sentence (counts and numbers, no text).
 
+THE PROFESSIONAL LAYOUT (CRS output audit A6, A7, A3, 7 Dec 2026; card rule `aim_review_card.RULE_ISSUED_ONE_COUNT`, which an unsigned
+review takes and a sign-off records: a review signed before it keeps the layout above byte for byte):
+  * A COMPACT HEADER: the company and "COMMENT RESOLUTION SHEET", the template's six fields beside the document number, revision,
+    review date and reviewer (two columns of fields; the number and revision from the paper's recorded identity, `paper_meta`, else
+    "not stated on the paper" when that identity holds none, never an empty cell), and ONE counts line, the one sentence of every file and the page
+    (`aim_review_contractor.issued_statement`). The cited books not held, the counts to confirm and the rows' explanation are the
+    team file's (its first sheet lists them all); nothing internal is named here.
+  * PRINT: no frozen pane (the header block is not held on screen), the column-header row repeated on every printed page, "Page &P of
+    &N" in the footer, landscape A4 fitted to one page wide, narrow margins, and each row as high as its wrapped text.
+  * A CONCISE COMPANY COMMENT (`company_cell`): the class word and the request itself (the engineer's edit when there is one), then ONE
+    basis line (`basis_line`): the standard and clause, with "(contract applicability to be confirmed)" when nothing recorded in the
+    review establishes that the project's contract invokes it (only a point whose rule is a clause of a held contract or
+    specification, `aim_review.CONTRACT_REQUIREMENT`, or whose book is a contract document by its recorded role, does), or
+    engineering practice when no held standard governs it. The paper's quote, the rule's text and the reasoning stay in the team file.
+  * READ BACK as before, in the new layout (`read_back_v2`): the seven headers, Item No 1..N, each row, the header's fields and the
+    counts line (N, M, K, the reasons, and the rows = comments + please-confirm questions).
+
 No model, no network, no write.
 """
 
@@ -33,6 +50,8 @@ from io import BytesIO
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font
+from openpyxl.worksheet.page import PageMargins
+from openpyxl.worksheet.properties import PageSetupProperties
 
 from . import aim_review_card as K
 from . import aim_review_contractor as C
@@ -42,15 +61,17 @@ from .aim_review_sheet import applies_text
 from .crs_completeness import CUT_MARK, Incomplete, team_statement
 from .crs_export import (
     ARIAL,
+    BOX,
     HEADER_FIELDS,
     HEADERS,
+    MAX_ROW_HEIGHT,
     SUBTITLE,
     WIDTHS,
     _write,
     default_company,
     safe_cell_text,
 )
-from .crs_layout import style_table
+from .crs_layout import CHARS_PER_WIDTH, HEADING_FILL, style_header_row, style_table
 
 SHEET = "CRS"
 #: The labels the header block adds under the template's six fields (the master plan's header: number, revision, date, reviewer, counts).
@@ -193,18 +214,68 @@ def rows_of(view: dict, paper_name: str) -> list[list]:
                 view,
                 f"row {number} would be more severe than the review's own comment {c['n']}",
             )
-        out.append(
-            [
-                number,
-                paper_name,
-                _page(c),
-                comment_cell(c, cls, basis),
-                by,
-                "",
-                OPEN if signed else "",
-            ]
+        cell = (
+            company_cell(c, cls, _members(view, c))
+            if C.issued_on(view)
+            else comment_cell(c, cls, basis)
         )
+        out.append([number, paper_name, _page(c), cell, by, "", OPEN if signed else ""])
     return out
+
+
+# ------------------------------------------------------------------------------------------------ the concise COMPANY comment (A7, A3)
+
+#: The class word the COMPANY comment opens with: the class itself, a clarification question said as "Question".
+CLASS_WORDS = {K.CLARIFY: "Question"}
+#: Said beside a held standard when nothing recorded in the review establishes that the project's contract invokes it (A3).
+NOT_ESTABLISHED = "contract applicability to be confirmed"
+#: Said beside a clause of a held contract part or specification: the contract itself is the basis.
+CONTRACT_BASIS = "project contract or specification"
+#: The basis when no held standard or contract clause governs the comment.
+PRACTICE_BASIS = "Basis: engineering practice (no governing standard held; not stated as a contract requirement)"
+
+
+def _one_line(text) -> str:
+    return " ".join(str(text or "").split())
+
+
+def contract_established(m: dict) -> bool:
+    """Does the review itself record that this point's rule is the project's contract (a clause of a held contract part or
+    specification that applies to the paper, `aim_review.CONTRACT_REQUIREMENT`, or a book whose recorded role is a contract document,
+    `evidence_authority.CONTRACT`)? A held standard alone does not: the review does not record that the contract invokes it."""
+    from . import aim_review, evidence_authority
+
+    return m.get("source") == aim_review.CONTRACT_REQUIREMENT or m.get("authority") == evidence_authority.CONTRACT
+
+
+def basis_line(members: list[dict]) -> str:
+    """ONE basis line for a row, from its points' own records: "Basis: <standard> cl. <clause> (<applicability>)", each distinct
+    citation once in the points' order; engineering practice when none of them rests on a held book's clause (A7, A3)."""
+    cites: list[str] = []
+    for m in members:
+        std = _one_line(m.get("standard"))
+        if not std or m.get("source") in K.ADVICE_SOURCES:
+            continue
+        clause = _one_line(m.get("clause"))
+        said = f"{std} cl. {clause}" if clause else std
+        said += f" ({CONTRACT_BASIS if contract_established(m) else NOT_ESTABLISHED})"
+        if said not in cites:
+            cites.append(said)
+    return ("Basis: " + "; ".join(cites)) if cites else PRACTICE_BASIS
+
+
+def company_cell(c: dict, cls: str, members: list[dict]) -> str:
+    """COMPANY Comments, concise (A7): the class word and the request itself (an engineer's edit replaces the AI's ask; a comment with
+    no ask says its title), then one basis line (`basis_line`). No quote, no reasoning, no process words: those are the team file's.
+    A cell beyond Excel's limit is cut only with the mark and the note."""
+    # the request as written, its lines kept (each line's spacing made single, empty lines dropped)
+    ask = "\n".join(x for x in (_one_line(ln) for ln in str(C._ask(c) or "").splitlines()) if x) or _one_line(c.get("title"))
+    word = CLASS_WORDS.get(cls, cls)
+    request = ask if ask.casefold().startswith(word.casefold()) else f"{word}: {ask}"
+    text = safe_cell_text(f"{request}\n{basis_line(members or [c])}")
+    if len(text) <= CELL_LIMIT:
+        return text
+    return text[: CELL_LIMIT - 1] + CUT_MARK + CUT_NOTE.format(n=c["n"])
 
 
 def statement(counts: dict) -> str:
@@ -241,7 +312,10 @@ def header(view: dict, meta: dict, counts: dict, rows: int) -> list[tuple[str, s
 
 
 def build(view: dict, meta: dict) -> tuple[bytes, dict]:
-    """(the seven-column workbook, its counts), read back before it is returned (`read_back` raises `Incomplete`)."""
+    """(the seven-column workbook, its counts), read back before it is returned (`read_back` raises `Incomplete`). A review under the
+    one definition of issued gets the professional layout (`build_v2`); a review signed before it keeps this one."""
+    if C.issued_on(view):
+        return build_v2(view, meta)
     counts = C.counts_of(view)
     rows = rows_of(view, meta.get("document_name") or "")
     head = header(view, meta, counts, len(rows))
@@ -338,6 +412,178 @@ def read_back(data: bytes, view: dict, rows: list[list], counts: dict) -> None:
         )
 
 
+# ------------------------------------------------------------------------------------------------ the professional layout (A6)
+
+#: The seven columns' widths in the professional layout (one A4 landscape page wide); the column names are `crs_export.HEADERS`.
+WIDTHS_V2 = (7.0, 20.0, 18.0, 62.0, 16.0, 32.0, 13.0)
+#: The header block: the template's six fields in columns A:B (label) and C:D (value); the paper's four beside them in E (label)
+#: and F:G (value); the counts line across the sheet. Rows 1 and 2 are the company and the title.
+FIRST_FIELD_ROW = 3
+POINT_HEIGHT = 12.75  # one line of Arial 10, in points
+FOOTER = "Page &P of &N"
+#: The document number or revision when the paper's recorded identity holds none: the identity was read and states none, or no
+#: identity of the paper is recorded at all (never an empty cell, never a guess).
+NOT_STATED = "not stated on the paper"
+NOT_RECORDED = "not recorded for this paper"
+
+
+def _height(texts: list[tuple[object, float]]) -> float:
+    """A row's height in points: enough lines for the longest wrapped cell (its text over its width), one line at least."""
+    lines = 1
+    for value, width in texts:
+        text = "" if value is None else str(value)
+        per = max(4, int(width * CHARS_PER_WIDTH))
+        lines = max(lines, sum(max(1, -(-len(part) // per)) for part in text.split("\n")))
+    return min(MAX_ROW_HEIGHT, max(15.0, lines * POINT_HEIGHT + 3))
+
+
+def header_v2(view: dict, meta: dict, counts: dict) -> tuple[list[tuple[str, str]], list[tuple[str, str]], str]:
+    """(the template's six fields, the paper's four: number, revision, review date, reviewer, the counts line)."""
+    signed = signer(view)
+    values = {
+        "company_transmittal": "",
+        "contractor_transmittal": "",
+        "submittal_number": meta.get("submittal_number") or "",
+        "document_title": meta.get("document_title") or "",
+        "date_issued": str(signed["at"])[:10] if signed else "",
+        "date_responded": "",
+    }
+    left = [(lab, values.get(key, "")) for lab, key in HEADER_FIELDS]
+    reviewer = f"{signed['by']}, signed off {str(signed['at'])[:10]}" if signed else AI_MARK
+    unknown = NOT_STATED if meta.get("classified") else NOT_RECORDED  # never an empty cell (live walk, 7 Dec 2026)
+    right = [(NUMBER, meta.get("document_number") or unknown), (REVISION, meta.get("revision") or unknown),
+             (REVIEW_DATE, str(view.get("finished_at") or "")[:10]), (REVIEWED_BY, reviewer)]  # fmt: skip
+    return left, right, C.issued_statement(counts, C.THIS_FILE)
+
+
+def _field(ws, row: int, col: int, label: str, value, span: tuple[int, int]) -> None:
+    lab = _write(ws, row, col, label)
+    lab.font = Font(name=ARIAL, bold=True, size=10)
+    lab.fill = HEADING_FILL
+    lab.alignment = Alignment(vertical="top", wrap_text=True)
+    if col + 1 < span[0]:
+        ws.merge_cells(start_row=row, start_column=col, end_row=row, end_column=span[0] - 1)
+    cell = _write(ws, row, span[0], value or None)
+    cell.font = Font(name=ARIAL, size=10)
+    cell.alignment = Alignment(vertical="top", wrap_text=True)
+    if span[1] > span[0]:
+        ws.merge_cells(start_row=row, start_column=span[0], end_row=row, end_column=span[1])
+    for c in range(col, span[1] + 1):
+        ws.cell(row=row, column=c).border = BOX
+
+
+def build_v2(view: dict, meta: dict) -> tuple[bytes, dict]:
+    """The professional seven-column sheet (A6): compact header, one counts line, print setup, row heights; read back (`read_back_v2`)."""
+    counts = C.counts_of(view)
+    rows = rows_of(view, meta.get("document_name") or "")
+    left, right, said = header_v2(view, meta, counts)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = SHEET
+    last_col = len(HEADERS)
+    for i, w in enumerate(WIDTHS_V2, 1):
+        ws.column_dimensions[chr(64 + i)].width = w
+    for r, value, size in ((1, default_company() or None, 11), (2, SUBTITLE, 14)):
+        cell = _write(ws, r, 1, value)
+        cell.font = Font(name=ARIAL, bold=True, size=size)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=last_col)
+    ws.row_dimensions[2].height = 22
+    for i in range(max(len(left), len(right))):
+        r = FIRST_FIELD_ROW + i
+        texts = []
+        if i < len(left):
+            _field(ws, r, 1, left[i][0], left[i][1], (3, 4))
+            texts.append((left[i][1], WIDTHS_V2[2] + WIDTHS_V2[3]))
+        if i < len(right):
+            _field(ws, r, 5, right[i][0], right[i][1], (6, 7))
+            texts.append((right[i][1], WIDTHS_V2[5] + WIDTHS_V2[6]))
+        ws.row_dimensions[r].height = _height(texts)
+    count_row = FIRST_FIELD_ROW + max(len(left), len(right))
+    _field(ws, count_row, 1, POINTS, said, (3, last_col))
+    ws.row_dimensions[count_row].height = _height([(said, sum(WIDTHS_V2[2:]))])
+    top = count_row + 2
+    for c, name in enumerate(HEADERS, 1):
+        _write(ws, top, c, name)
+    style_header_row(ws, top, last_col)
+    ws.row_dimensions[top].height = 28
+    for r, values in enumerate(rows, top + 1):
+        for c, value in enumerate(values, 1):
+            cell = _write(ws, r, c, value if value != "" else None)
+            cell.font = Font(name=ARIAL, size=10)
+            cell.border = BOX
+            cell.alignment = Alignment(horizontal="center" if c == 1 else "left", vertical="top", wrap_text=True)
+        ws.row_dimensions[r].height = _height(list(zip(values, WIDTHS_V2, strict=False)))
+    last = top + len(rows)
+    # print: no frozen pane, the column headers on every page, one page wide, landscape A4, page numbers in the footer
+    ws.freeze_panes = None
+    ws.print_title_rows = f"{top}:{top}"
+    ws.print_area = f"A1:{chr(64 + last_col)}{max(last, top)}"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    ws.page_margins = PageMargins(left=0.4, right=0.4, top=0.5, bottom=0.6, header=0.3, footer=0.3)
+    ws.oddFooter.center.text = FOOTER
+    ws.oddFooter.center.size = 8
+    ws.print_options.horizontalCentered = True
+    out = BytesIO()
+    wb.save(out)
+    data = out.getvalue()
+    read_back_v2(data, view, rows, counts)
+    return data, counts
+
+
+def _header_said(values: list[list], top: int) -> dict[str, str]:
+    """{label: value} of the header block as built: a label in column A (value in C) or E (value in F)."""
+    said: dict[str, str] = {}
+    for r in values[:top]:
+        for lab_at, val_at in ((0, 2), (4, 5)):
+            lab = r[lab_at] if len(r) > lab_at else None
+            if isinstance(lab, str) and lab.strip():
+                said[lab] = "" if len(r) <= val_at or r[val_at] is None else str(r[val_at])
+    return said
+
+
+def read_back_v2(data: bytes, view: dict, rows: list[list], counts: dict) -> None:
+    """THE COUNTS, READ BACK FROM THE BYTES in the professional layout (completeness is a hard rule): the seven headers and no eighth
+    column, the Item Nos 1..N, each row as the view says it, every header field, and the counts line read by
+    `aim_review_contractor.parse_issued`: N = the page's points, M = the points the issued rows cover, M + K = N, the reasons add up to
+    K, and the rows = the comments + the please-confirm questions = the rows in the sheet. Raises `Incomplete` (counts only)."""
+    ws = load_workbook(BytesIO(data))[SHEET]
+    values = [list(r) for r in ws.iter_rows(values_only=True)]
+    top = next((i for i, r in enumerate(values) if r and r[0] == HEADERS[0]), None)
+    if top is None or values[top][: len(HEADERS)] != list(HEADERS) or ws.max_column != len(HEADERS):
+        raise _refuse(view, "the sheet does not have the seven columns")
+    got = [r for r in values[top + 1 :] if any(v is not None for v in r)]
+    if [r[0] for r in got] != list(range(1, len(got) + 1)):
+        raise _refuse(view, "the rows are not numbered 1 to N in sequence")
+    if len(got) != counts["rows"] or len(got) != len(rows):
+        raise _refuse(view, f"the sheet has {len(got)} rows, the review has {counts['rows']} to give out")
+    for r, want in zip(got, rows, strict=True):
+        if [v if v is not None else "" for v in r] != [safe_cell_text(v) for v in want]:
+            raise _refuse(view, f"row {r[0]} is not the review's comment {r[0]}")
+    said = _header_said(values, top)
+    wanted = [lab for lab, _k in HEADER_FIELDS] + [NUMBER, REVISION, REVIEW_DATE, REVIEWED_BY, POINTS]
+    if any(lab not in said for lab in wanted):
+        raise _refuse(view, "the header does not have every field")
+    one = C.parse_issued(said.get(POINTS))
+    if one is None:
+        raise _refuse(view, "the header does not state the points")
+    covered = sum(len(c.get("lines") or [c["n"]]) for _p, c in C._issued(view)[0])
+    total = (view.get("counts") or {}).get("points")
+    n, in_file, k = one["points"], one["in_file"], one["not_issued"]
+    if not (n == total and in_file == covered and in_file + k == n and one["reasons_sum"] == k
+            and one["where"] == C.THIS_FILE and one["rows"] == len(got) == one["comments"] + one["confirmations"]
+            and (one["comments"], one["confirmations"]) == (counts["comments"], counts["confirmations"])):  # fmt: skip
+        raise _refuse(
+            view,
+            f"the header says {n} points, {in_file} in this file, {k} not issued and {one['rows']} rows; the {len(got)} rows "
+            f"cover {covered} of {total}",
+        )
+
+
 # ------------------------------------------------------------------------------------------------ the paper and the download
 
 
@@ -347,7 +593,8 @@ def paper_meta(conn, paper_id: str) -> dict:
     from . import document_names
 
     row = conn.execute(
-        "SELECT d.filename, d.display_name, c.title, c.document_number, c.revision, c.transmittal_number FROM documents d"
+        "SELECT d.filename, d.display_name, c.document_id AS classified, c.title, c.document_number, c.revision, c.transmittal_number"
+        " FROM documents d"
         " LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?",
         (paper_id,),
     ).fetchone()
@@ -363,6 +610,8 @@ def paper_meta(conn, paper_id: str) -> dict:
         "document_number": number,
         "revision": revision,
         "submittal_number": (row["transmittal_number"] or "").strip() or with_rev,
+        # the paper's identity was read (a classification row exists): a number or revision it holds none of is "not stated"
+        "classified": row["classified"] is not None,
     }
 
 

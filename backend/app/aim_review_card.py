@@ -102,6 +102,15 @@ RULE_BOOKS_GAVE_POINTS = "books_gave_points"
 #: builder's comment-by-comment read of a live datasheet review, 6 Dec 2026). A review signed before them keeps its file byte for byte.
 RULE_ONE_FINDING = "one_finding_all_bases"
 RULE_BLANK_CARD = "vendor_blank_one_card"
+#: ONE BLANK FIELD, ONE ROW (CRS output audit A2, 7 Dec 2026): the card of blanks (`RULE_BLANK_CARD`) is one card per page AND per field
+#: (the exact folded field name, `aim_review_one_finding.field_of`), so the contractor answers and closes each value on its own and one
+#: decision maps to one row. A review signed before it keeps its per-page cards byte for byte.
+RULE_BLANK_PER_FIELD = "vendor_blank_per_field"
+#: ONE DEFINITION OF ISSUED, AND THE CLIENT SHEET'S PROFESSIONAL LAYOUT (CRS output audit A9, A6, A7, A3, 7 Dec 2026): every file and
+#: the page state the contractor's rows and points from ONE function (`aim_review_contractor.counts_of`, worded by
+#: `aim_review_contractor.issued_statement`); the client sheet has a compact header, print setup and a concise COMPANY comment with
+#: one basis line. A review signed before it keeps its files and statements byte for byte.
+RULE_ISSUED_ONE_COUNT = "issued_one_count_client_v2"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -112,6 +121,8 @@ CARD_RULES = (
     RULE_BOOKS_GAVE_POINTS,
     RULE_ONE_FINDING,
     RULE_BLANK_CARD,
+    RULE_BLANK_PER_FIELD,
+    RULE_ISSUED_ONE_COUNT,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 

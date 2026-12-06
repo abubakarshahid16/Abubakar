@@ -94,6 +94,8 @@ export interface GeneralRunCounts {
   comments: number;
   confirmations?: number | null;
   stopped?: boolean;
+  /** What goes to the contractor, in the words every file states (CRS output audit A9); absent on a review signed before it. */
+  issued?: { rows: number; comments: number; confirmations: number; waiting: number; rows_words: string } | null;
 }
 
 /** "General review: 129 points reviewed, 66 comments for the contractor (20 confirmations not included)": the new method's own numbers, labelled as
@@ -103,6 +105,8 @@ export function generalLine(g: GeneralRunCounts): string {
   const plural = (x: number, word: string) => `${n(x)} ${word}${x === 1 ? "" : "s"}`;
   const held = typeof g.confirmations === "number" ? ` (${plural(g.confirmations, "confirmation")} not included)` : "";
   const early = g.stopped ? "; stopped early" : "";
+  // the one count of what goes to the contractor: a please-confirm question IS issued, so nothing is called "not included"
+  if (g.issued) return `Review: ${plural(g.points, "point")} reviewed, ${g.issued.rows_words}${early}`;
   return `Review: ${plural(g.points, "point")} reviewed, ${plural(g.comments, "comment")} for the contractor${held}${early}`;
 }
 

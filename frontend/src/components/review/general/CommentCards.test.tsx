@@ -147,6 +147,21 @@ describe("comment cards", () => {
     expect(within(part).getAllByTestId("general-row")).toHaveLength(1);
   });
 
+  it("under the one count of what goes to the contractor, a please-confirm question is issued: never \"not sent\" (CRS output audit A9)", () => {
+    const r = review([card(1)], [card(5, { severity: "Please confirm" })]);
+    const sentence = "2 points reviewed, 2 in the contractor's file. 2 rows for the contractor: 1 comment and 1 please-confirm question.";
+    r.counts.issued = { points: 2, in_file: 2, not_issued: 0, rows: 2, comments: 1, confirmations: 1, waiting: 0, sentence,
+      rows_words: "2 rows for the contractor: 1 comment and 1 please-confirm question" };
+    mount(r, vi.fn(), { part: "confirmations" });
+    const part = screen.getByTestId("general-confirmations");
+    expect(part).toHaveTextContent("To confirm (1)");
+    expect(part).toHaveTextContent(sentence);
+    expect(part).not.toHaveTextContent("not sent");
+    cleanup();
+    render(<SeverityTiles counts={{ "Please confirm": 1 }} active={null} onPick={() => undefined} issued />);
+    expect(screen.getByRole("button")).not.toHaveTextContent("not sent");
+  });
+
   it("a signed review marks each decision button, and an unsigned one carries no mark (owner, 28 Nov 2026)", () => {
     mount(review([card(1)]), vi.fn(), { signed: true });
     expect(screen.getAllByTestId("card-signed-mark")).toHaveLength(3);

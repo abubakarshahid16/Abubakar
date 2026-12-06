@@ -92,6 +92,15 @@ def _without_new_rules(mp) -> None:
 MARKERS = [None, M.PER_ISSUE]
 
 
+@pytest.fixture
+def blank_per_page(monkeypatch):
+    """The card rules before one row per blank field (`RULE_BLANK_PER_FIELD`, CRS output audit A2): the per-page card of blanks these
+    tests pin is what a review signed before that rule keeps (its sign-off recorded these rules)."""
+    old = tuple(r for r in K.CARD_RULES if r != K.RULE_BLANK_PER_FIELD)
+    monkeypatch.setattr(K, "CARD_RULES", old)
+    monkeypatch.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
+
+
 # ------------------------------------------------------------------------------------------------ W27: one finding, every basis
 
 
@@ -195,6 +204,7 @@ def test_an_ai_not_met_never_joins_a_question(temp_db):
 # ------------------------------------------------------------------------------------------------ W28: one card for the blanks
 
 
+@pytest.mark.usefixtures("blank_per_page")
 @pytest.mark.parametrize("marker", MARKERS)
 def test_thirteen_vendor_blank_questions_are_one_card_listing_every_field_with_its_page(
     temp_db, marker
@@ -221,6 +231,7 @@ def test_thirteen_vendor_blank_questions_are_one_card_listing_every_field_with_i
     assert v["counts"]["comments"] == 1 and v["counts"]["by_severity"][K.MISSING] == 1
 
 
+@pytest.mark.usefixtures("blank_per_page")
 def test_the_blank_card_keeps_completeness_all_points_13_rows_and_the_check_passes(
     temp_db,
 ):
@@ -236,6 +247,7 @@ def test_the_blank_card_keeps_completeness_all_points_13_rows_and_the_check_pass
     assert wb.sheetnames  # the file as built
 
 
+@pytest.mark.usefixtures("blank_per_page")
 def test_a_blank_question_with_a_concern_or_a_compared_value_is_not_on_the_card(
     temp_db,
 ):
@@ -257,6 +269,7 @@ def test_one_blank_question_stays_its_own_comment(temp_db):
 # ------------------------------------------------------------------------------------------------ decisions and signed reviews
 
 
+@pytest.mark.usefixtures("blank_per_page")
 @pytest.mark.parametrize("marker", MARKERS)
 def test_a_decided_card_keeps_its_words_and_its_decision(temp_db, marker):
     """Rebuilt after the decision (and, in a marked run, cut by its asks), each group is made again with the words it was decided with."""
@@ -294,6 +307,7 @@ def _cells(data: bytes) -> list[str]:
     ]
 
 
+@pytest.mark.usefixtures("blank_per_page")
 @pytest.mark.parametrize("marker", MARKERS)
 def test_an_edit_that_leaves_out_listed_fields_is_labelled_on_the_page_and_in_the_team_file(
     temp_db, marker
@@ -348,6 +362,7 @@ def test_an_edit_that_names_every_listed_field_carries_no_label(temp_db):
     assert "warning" not in _view()["comments"][0]["decision"]
 
 
+@pytest.mark.usefixtures("blank_per_page")
 def test_the_edit_label_counts_whole_field_names_field_10_is_not_field_1(temp_db):
     """12 fields; the edit names field 10 and field 3: 10 of the 12 are not named ("field 10" never names "field 1")."""
     _make([_blank(i) for i in range(1, 13)])
@@ -437,6 +452,7 @@ def _said(c: dict) -> tuple:
     return c["lines"], c["comment"], c["we_ask"], c["title"], c["severity"]
 
 
+@pytest.mark.usefixtures("blank_per_page")
 def test_a_review_signed_under_these_rules_gives_the_same_bytes_at_every_download(
     temp_db,
 ):
@@ -633,6 +649,7 @@ def _on_pages(n: int) -> list[dict]:
     return [_blank(i, page=2 + i % 3) for i in range(1, n + 1)]
 
 
+@pytest.mark.usefixtures("blank_per_page")
 @pytest.mark.parametrize("count", [6, 18])  # two a page, and many
 def test_blank_cards_are_one_per_page_whatever_the_count_and_completeness_holds(
     temp_db, count
@@ -657,6 +674,7 @@ def test_blank_cards_are_one_per_page_whatever_the_count_and_completeness_holds(
     )
 
 
+@pytest.mark.usefixtures("blank_per_page")
 @pytest.mark.parametrize("marker", MARKERS)
 def test_deciding_one_page_s_card_never_reshapes_the_other_pages_cards(temp_db, marker):
     """20 blanks on pages 2 to 4: accept the page-4 card; the page-2 and page-3 cards keep their lines and comment numbers, and a
@@ -724,6 +742,7 @@ def test_blank_parts_join_the_card_and_the_part_left_is_counted_again():
     )  # a part left alone is a plain comment
 
 
+@pytest.mark.usefixtures("blank_per_page")
 @pytest.mark.parametrize("marker", MARKERS)
 def test_completeness_holds_with_one_finding_and_one_card_together(temp_db, marker):
     _make([_held(1, field=FIELD, quote=VALUE, page=4), _knows(2, field=FIELD, quote=VALUE, page=4)]

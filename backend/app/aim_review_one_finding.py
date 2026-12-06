@@ -16,6 +16,11 @@ live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen 
     own words in the comment, and the card says that an edited text may cover fewer fields than its count. One page may list many
     fields. Per page whatever the count, so a decision on one page's card never reshapes another page's card (its lines and its
     comment number stay).
+  * `RULE_BLANK_PER_FIELD` (CRS output audit A2, 7 Dec 2026): the card of blanks is one card per page AND per FIELD, keyed by the
+    exact folded field name (`field_of`, exact equality, never containment): a contractor answers and closes each blank value on its
+    own, and one engineer's decision maps to exactly one row. The key is fixed (page, field), so deciding one card never reshapes
+    another. A comment whose own lines already name several fields keeps them together (its key is that set of names): nothing is cut
+    out of a comment here. A review signed before this rule keeps its per-page cards.
 
 Only a Question or an AI opinion that code compared nothing on may join: a Not met, a Fail or a Pass by code, a provisional figure and
 a line code tried to compare stay their own comment, so nothing is weakened and no label changes (each point keeps its own on "All
@@ -41,6 +46,7 @@ from .aim_review_card import (
     KNOWLEDGE,
     OWN_WORDS,
     RULE_BLANK_CARD,
+    RULE_BLANK_PER_FIELD,
     RULE_ONE_FINDING,
     SEVERITIES,
     place_text,
@@ -58,6 +64,10 @@ BLANK_TITLE = "Values left blank or to be confirmed"
 #: The first words of the blank card's comment and of its ask ("We ask"), then each field with its page.
 BLANK_HEAD = "{n} values are left blank or marked to be confirmed on the paper; each line's own words follow."
 BLANK_ASK = "Please state each value the paper leaves blank or marks to be confirmed:"
+#: The same for a card of ONE field (`RULE_BLANK_PER_FIELD`): one value, one row, one decision.
+BLANK_ONE_TITLE = "Value left blank or to be confirmed"
+BLANK_ONE_HEAD = "This value is left blank or marked to be confirmed on the paper; each line's own words follow."
+BLANK_ONE_ASK = "Please state the value the paper leaves blank or marks to be confirmed:"
 #: Said on the card (the page and the Comments sheet, team copy): one decision covers every field listed.
 EDITED_NOTE = "Edited text may cover fewer fields than the count: check that an edit still lists every field."
 #: On a card of blanks whose edited text leaves out fields it lists: a label on its decision (page) and in its sentence (team file).
@@ -200,19 +210,21 @@ def _fields(members: list[dict]) -> dict[str, list]:
     return fields
 
 
-def _blank_card(members: list[dict]) -> dict:
-    """ONE card for the values the vendor left open: each field with its pages in the ask, each line's own words in the comment."""
+def _blank_card(members: list[dict], rules: tuple[str, ...] = ()) -> dict:
+    """ONE card for the values the vendor left open: each field with its pages in the ask, each line's own words in the comment. Under
+    `RULE_BLANK_PER_FIELD` a card of ONE field is worded for that one value (`BLANK_ONE_*`)."""
     from .aim_review_view import _same_point
 
     ordered = sorted(members, key=lambda m: (m["page"] is None, m["page"] or 0, m["n"]))
     fields = _fields(ordered)
     out = _same_point(ordered, keep_order=True)
-    head = f"{BLANK_HEAD.format(n=len(fields))} {EDITED_NOTE}"
+    one = RULE_BLANK_PER_FIELD in rules and len({field_of(m) for m in ordered}) == 1
+    head = BLANK_ONE_HEAD if one else f"{BLANK_HEAD.format(n=len(fields))} {EDITED_NOTE}"
     out["comment"] = (
         head + "\n" + "\n".join(f"{i}. {_basis(m)}" for i, m in enumerate(ordered, 1))
     )
     ask = (
-        BLANK_ASK
+        (BLANK_ONE_ASK if one else BLANK_ASK)
         + " "
         + "; ".join(f"{f} ({_pages(p)})" for f, p in fields.items())
         + "."
@@ -221,7 +233,7 @@ def _blank_card(members: list[dict]) -> dict:
         **out,
         "joined_lead": ordered[0]["n"],
         MARK: BLANKS,
-        OWN_WORDS: {"title": BLANK_TITLE, "we_ask": ask},
+        OWN_WORDS: {"title": BLANK_ONE_TITLE if one else BLANK_TITLE, "we_ask": ask},
     }
 
 
@@ -231,7 +243,7 @@ def recompose(members: list[dict], rules: tuple[str, ...]) -> dict | None:
     if len(members) < 2:
         return None
     if RULE_BLANK_CARD in rules and all(map(blank, members)):
-        return _blank_card(members)
+        return _blank_card(members, rules)
     if RULE_ONE_FINDING in rules and one_finding(members):
         return _bases(members, rules)
     return None
@@ -301,7 +313,7 @@ def apply(
     for rule, fits, parts in _PASSES:
         if rule in rules:
             groups = _regroup(groups, by_n, rules, fits, parts)
-    groups = [part for g in groups for part in _per_page(g, by_n)]
+    groups = [part for g in groups for part in _per_page(g, by_n, rules)]
     out = [c for g in groups for c in _composed(g, by_n, rules)]
     return _parts_again(out + [x for c in fixed for x in _composed([c], by_n, rules)])
 
@@ -328,19 +340,24 @@ def edit_marks(comments: list[dict]) -> None:
             d["sentence"] = f"{d.get('sentence') or ''} [{d['warning']}]".strip()
 
 
-def _per_page(group: list[dict], by_n: dict) -> list[list[dict]]:
+def _per_page(group: list[dict], by_n: dict, rules: tuple[str, ...] = ()) -> list[list[dict]]:
     """A card of blanks as one card per page, whatever its count (a comment goes with its lowest page; no page last): a decision on
-    one page's card never reshapes another's. Any other group as it is."""
+    one page's card never reshapes another's. Under `RULE_BLANK_PER_FIELD` one card per page AND per field: the key is the page and
+    the exact folded names of the comment's own fields (`field_of`, equality only), a FIXED key, so a decision on one field's card never
+    reshapes another's. Any other group as it is."""
     members = [by_n[n] for c in group for n in _lines(c)]
     if len(group) < 2 or not all(map(blank, members)):
         return [group]
+    per_field = RULE_BLANK_PER_FIELD in rules
     pages: dict = {}
     for c in group:
         got = [
             by_n[n].get("page") for n in _lines(c) if by_n[n].get("page") is not None
         ]
-        pages.setdefault(min(got) if got else None, []).append(c)
-    return [pages[k] for k in sorted(pages, key=lambda p: (p is None, p or 0))]
+        page = min(got) if got else None
+        names = tuple(sorted({field_of(by_n[n]) for n in _lines(c)})) if per_field else ()
+        pages.setdefault((page, names), []).append(c)
+    return [pages[k] for k in sorted(pages, key=lambda k: (k[0] is None, k[0] or 0, k[1]))]
 
 
 def _decided(comments: list[dict], by_n: dict, rules, held: list[set]) -> list[dict]:

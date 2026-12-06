@@ -1,0 +1,430 @@
+# ruff: noqa: F811 - the fixtures are imported by name and taken as arguments
+"""THE CRS OUTPUT AUDIT (7 Dec 2026): A9 one definition of what goes to the contractor, A2 one row per blank field, A6 the client sheet's
+professional layout, A7 a concise COMPANY comment with one basis line, A3 a held standard's contract applicability said, and a review
+signed before these rules keeps its files. Invented papers, numbers and words only (`test_aim_sheet_rule`'s run)."""
+
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+
+import pytest
+from openpyxl import load_workbook
+
+from app import aim_review, evidence_authority
+from app import aim_review_card as K
+from app import aim_review_client_crs as X
+from app import aim_review_contractor as C
+from app import aim_review_one_finding as OF
+from app import aim_review_sheet as S
+from app.aim_review_store import FAIL_BY_CODE
+from app.crs_export import HEADERS
+from tests.test_aim_sheet_rule import BOOK, PAPER, RUN, _doc, _line, make_run
+from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
+from tests.test_g_signoff import CODE, client
+
+BASE = f"/api/reviews/papers/{PAPER}/general"
+
+#: Two comments, one confirmation of a stated value (two lines, one item), and two points the AI alone read as met or not applying.
+MIXED = [
+    _line(1, "Not met", FAIL_BY_CODE),
+    _line(2, "Question", "Question", item_id="Q02", page=4, ask="concern"),
+    _line(3, "Question", "Question", item_id="C03", page=5, ask="confirm", quote_unverified=""),
+    _line(4, "Question", "Question", item_id="C03", page=6, ask="confirm", quote_unverified=""),
+    _line(5, "Met", "AI opinion: met"),
+    _line(6, "Does not apply", "AI opinion: does not apply"),
+]  # fmt: skip
+
+
+def _blank(i: int, **over) -> dict:
+    """A Question on a value the vendor left blank: the run's own deferred flag, ask "open"."""
+    base = {"field": f"Invented blank field {i}", "quote": "TBA", "page": 5, "ask": "open", "deferred": 1, "quote_unverified": "",
+            "comment": f"The invented value {i} is left blank; please state it.", "item_id": f"B{i:02d}"}  # fmt: skip
+    return _line(i, "Question", "Question", **{**base, **over})
+
+
+def _make(lines, created: str = "2026-11-19T00:00:00Z") -> None:
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run(lines=lines, created=created)
+
+
+def _page(c) -> dict:
+    r = c.get(f"{BASE}?run_id={RUN}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _team_cells(c) -> list[str]:
+    r = c.get(f"{BASE}/sheet", params={"run_id": RUN})
+    assert r.status_code == 200, r.text
+    wb = load_workbook(io.BytesIO(r.content))
+    return [
+        str(v)
+        for row in wb[S.SUMMARY].iter_rows(values_only=True)
+        for v in row
+        if v is not None
+    ]
+
+
+def _client(c) -> dict:
+    r = c.get(f"{BASE}/sheet", params={"run_id": RUN, "copy": "crs"})
+    assert r.status_code == 200, r.text
+    ws = load_workbook(io.BytesIO(r.content))[X.SHEET]
+    values = [list(v) for v in ws.iter_rows(values_only=True)]
+    top = next(i for i, v in enumerate(values) if v[0] == HEADERS[0])
+    return {"ws": ws, "top": top, "head": X._header_said(values, top), "bytes": r.content,
+            "rows": [v for v in values[top + 1 :] if any(x is not None for x in v)]}  # fmt: skip
+
+
+def _numbers(said: dict) -> tuple:
+    return tuple(
+        said[k]
+        for k in (
+            "points",
+            "in_file",
+            "not_issued",
+            "reasons_sum",
+            "rows",
+            "comments",
+            "confirmations",
+        )
+    )
+
+
+# ------------------------------------------------------------------------------------------------ A9: one definition of issued
+
+
+def test_the_team_file_the_client_sheet_and_the_page_state_the_same_numbers_in_the_same_words(
+    temp_db,
+):
+    _make(MIXED)
+    c = client(PAPER, BOOK)
+    page = _page(c)
+    issued = page["counts"]["issued"]
+    # 2 comments + 1 please-confirm question are the rows; the 2 points the AI alone read wait for the engineer
+    assert (
+        issued["comments"],
+        issued["confirmations"],
+        issued["rows"],
+        issued["waiting"],
+    ) == (2, 1, 3, 2)
+    team = next(x for x in (C.parse_issued(t) for t in _team_cells(c)) if x)
+    sheet = _client(c)
+    crs = C.parse_issued(sheet["head"][X.POINTS])
+    assert (
+        crs is not None
+        and team["where"] == C.CONTRACTOR_FILE
+        and crs["where"] == C.THIS_FILE
+    )
+    assert (
+        _numbers(team) == _numbers(crs) == _numbers(C.parse_issued(issued["sentence"]))
+    )
+    assert len(sheet["rows"]) == crs["rows"] == 3
+    # the same words: only "this file" / "the contractor's file" differ
+    assert sheet["head"][X.POINTS] == issued["sentence"].replace(
+        C.CONTRACTOR_FILE, C.THIS_FILE
+    )
+    assert any(t == issued["sentence"] for t in _team_cells(c))
+    # the team file never calls an issued please-confirm question "not sent" any more
+    cells = " ".join(_team_cells(c))
+    assert "not included" not in cells and "not sent" not in cells
+    assert f"2 {C.TC.REASON_WAITING}" in issued["sentence"]
+
+
+def test_after_sign_off_the_contractor_copy_states_the_same_numbers_too(temp_db):
+    _make(MIXED)
+    c = client(PAPER, BOOK)
+    assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
+    r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})
+    assert r.status_code == 200, r.text
+    page = _page(c)
+    copy = c.get(f"{BASE}/sheet", params={"run_id": RUN, "copy": "contractor"})
+    assert copy.status_code == 200, copy.text
+    first = [
+        str(v)
+        for row in load_workbook(io.BytesIO(copy.content))["Summary"].iter_rows(
+            values_only=True
+        )
+        for v in row
+        if v
+    ]
+    contractor = next(x for x in (C.parse_issued(t) for t in first) if x)
+    team = next(x for x in (C.parse_issued(t) for t in _team_cells(c)) if x)
+    crs = C.parse_issued(_client(c)["head"][X.POINTS])
+    # every point accepted: the two read by the AI alone are rows now (please-confirm questions), nothing waits
+    assert (
+        _numbers(contractor)
+        == _numbers(team)
+        == _numbers(crs)
+        == _numbers(C.parse_issued(page["counts"]["issued"]["sentence"]))
+    )
+    assert contractor["rows"] == 5 and contractor["not_issued"] == 0
+    assert page["signoff"]["signed"]["copy_statement"] == page["counts"]["issued"][
+        "sentence"
+    ].replace(C.CONTRACTOR_FILE, C.THIS_FILE)
+
+
+def test_a_team_file_whose_statement_differs_from_the_one_count_is_refused(
+    temp_db, monkeypatch
+):
+    """PLANTED FAULT: the team file says one row fewer than the one count; its read-back refuses it (409)."""
+    _make(MIXED)
+    real = C.issued_statement
+    monkeypatch.setattr(C, "issued_statement", lambda counts, where=C.THIS_FILE: real({**counts, "rows": counts["rows"] - 1,
+                                                                                          "comments": counts["comments"] - 1}, where))  # fmt: skip
+    r = client(PAPER, BOOK).get(f"{BASE}/sheet", params={"run_id": RUN})
+    assert r.status_code == 409
+    assert "for the contractor" in r.json()["detail"]["message"]
+
+
+@pytest.mark.parametrize("text", ["6 points reviewed, 3 in this file, 3 not issued: 3 x. 3 rows for the contractor: 2 comments and 1 please-confirm question.",
+                                  "6 points reviewed, 6 in the contractor's file. 1 row for the contractor: 1 comment and 0 please-confirm questions."])  # fmt: skip
+def test_the_one_sentence_reads_back_to_its_own_numbers(text):
+    got = C.parse_issued(text)
+    assert (
+        got is not None
+        and got["in_file"] + got["not_issued"] == got["points"]
+        and got["rows"] == got["comments"] + got["confirmations"]
+    )
+    counts = {"points": got["points"], "in_file": got["in_file"], "not_issued": got["not_issued"], "rows": got["rows"],
+              "comments": got["comments"], "confirmations": got["confirmations"], "reasons": {"x": 3} if got["not_issued"] else {}}  # fmt: skip
+    assert C.issued_statement(counts, got["where"]) == text
+    assert C.parse_issued(text.replace("for the contractor", "for the client")) is None
+
+
+# ------------------------------------------------------------------------------------------------ A2: one row per blank field
+
+
+def test_a_page_with_five_blank_fields_gives_five_rows_each_one_decision(temp_db):
+    _make([_blank(i) for i in range(1, 6)])
+    c = client(PAPER, BOOK)
+    page = _page(c)
+    assert [cm["lines"] for cm in page["comments"]] == [[1], [2], [3], [4], [5]]
+    rows = _client(c)["rows"]
+    assert len(rows) == 5
+    for i, row in enumerate(rows, 1):  # each row names its own field only
+        assert (
+            f"Invented blank field {i}" in row[2]
+            and sum(f"Invented blank field {j}" in row[2] for j in range(1, 6)) == 1
+        )
+    # deciding one field's row never reshapes another's
+    third = page["comments"][2]["n"]
+    body = {
+        "run_id": RUN,
+        "comment": third,
+        "state": "edit",
+        "text": "Please state the invented value.",
+    }
+    assert c.post(f"{BASE}/decision", json=body).status_code == 200
+    again = _page(c)
+    assert [cm["lines"] for cm in again["comments"]] == [[1], [2], [3], [4], [5]]
+    assert [cm.get("decision") is not None for cm in again["comments"]] == [
+        False,
+        False,
+        True,
+        False,
+        False,
+    ]
+
+
+def test_two_lines_of_one_field_on_one_page_are_one_card_and_a_unit_apart_is_two(
+    temp_db,
+):
+    _make([_blank(1, field="Invented pressure (barg)"), _blank(2, field="INVENTED PRESSURE (BARG):", item_id="B99"),
+           _blank(3, field="Invented pressure (bara)"), _blank(4, field="Invented sound level")])  # fmt: skip
+    page = _page(client(PAPER, BOOK))
+    assert sorted(cm["lines"] for cm in page["comments"]) == [[1, 2], [3], [4]]
+    card = next(cm for cm in page["comments"] if cm["lines"] == [1, 2])
+    assert card["title"] == OF.BLANK_ONE_TITLE and card["we_ask"].startswith(
+        OF.BLANK_ONE_ASK
+    )
+
+
+def test_the_same_field_on_two_pages_is_two_rows():
+    by_n = {n: {"n": n, "field": "Invented rated power", "page": p, "label": "Question", "shown_label": "Question", "ask": "open",
+                "deferred": True, "comment": f"c{n}", "quote": "TBA", "code_note": "", "compare_kind": "", "compared": "",
+                "compare_result": "", "source": "held standard", "standard": "STD-X", "clause": "1"} for n, p in ((1, 3), (2, 4))}  # fmt: skip
+    comments = [{**p, "lines": [p["n"]], "pages": [p["page"]]} for p in by_n.values()]
+    out = OF.apply(comments, by_n, (K.RULE_BLANK_CARD, K.RULE_BLANK_PER_FIELD))
+    assert [c["lines"] for c in out] == [[1], [2]]
+    # before the rule: one card per page too (the field key adds no join)
+    assert [c["lines"] for c in OF.apply(comments, by_n, (K.RULE_BLANK_CARD,))] == [
+        [1],
+        [2],
+    ]
+
+
+# ------------------------------------------------------------------------------------------------ A6: the professional layout
+
+
+def test_the_client_sheet_has_a_print_layout_and_no_frozen_header_block(temp_db):
+    long = (
+        "Please state the invented value with its invented unit and its invented basis. "
+        * 8
+    )
+    _make(
+        [
+            *MIXED[:2],
+            _line(
+                7,
+                "Question",
+                "Question",
+                item_id="Q07",
+                page=7,
+                ask="concern",
+                comment=long,
+            ),
+        ]
+    )
+    s = _client(client(PAPER, BOOK))
+    ws, top = s["ws"], s["top"]
+    assert ws.max_column == len(HEADERS) == 7 and [
+        c.value for c in ws[top + 1]
+    ] == list(HEADERS)
+    assert [r[0] for r in s["rows"]] == list(range(1, len(s["rows"]) + 1))
+    assert ws.freeze_panes is None  # nothing frozen below the column-header row
+    assert (
+        ws.print_title_rows == f"${top + 1}:${top + 1}"
+    )  # the column-header row on every printed page
+    assert ws.oddFooter.center.text == "Page &P of &N"
+    assert (
+        ws.page_setup.orientation == "landscape"
+        and str(ws.page_setup.paperSize) == ws.PAPERSIZE_A4
+    )
+    assert (
+        ws.page_setup.fitToWidth == 1
+        and ws.page_setup.fitToHeight == 0
+        and ws.sheet_properties.pageSetUpPr.fitToPage
+    )
+    heights = {
+        r: ws.row_dimensions[r].height for r in range(top + 2, top + 2 + len(s["rows"]))
+    }
+    longest = max(heights, key=lambda r: len(str(ws.cell(row=r, column=4).value)))
+    assert heights[longest] > 15 and heights[longest] > min(heights.values())
+    assert (
+        top + 1 <= 12
+    )  # a compact header: the column headers stand near the top (they stood on row 44)
+
+
+# ------------------------------------------------------------------------------------------------ A7 and A3: the COMPANY comment
+
+
+def test_the_company_comment_is_the_request_and_one_basis_line(temp_db):
+    _make(MIXED)
+    rows = _client(client(PAPER, BOOK))["rows"]
+    for row in rows:
+        cell = str(row[3])
+        assert (
+            "Paper says:" not in cell
+            and "Rule says:" not in cell
+            and "We ask:" not in cell
+        )
+        lines = cell.split("\n")
+        assert (
+            lines[-1].startswith("Basis: ")
+            and sum(x.startswith("Basis: ") for x in lines) == 1
+        )
+        assert not [what for pattern, what in C.INTERNAL if re.search(pattern, cell)], (
+            cell
+        )
+    assert rows[0][3].endswith(
+        "Basis: STD-X cl. 4.1 (contract applicability to be confirmed)"
+    )
+
+
+def _pt(**over) -> dict:
+    return {"n": 1, "standard": "STD-X", "clause": "4.2", "source": K.HELD, **over}
+
+
+@pytest.mark.parametrize(
+    ("members", "line"),
+    [
+        ([_pt()], "Basis: STD-X cl. 4.2 (contract applicability to be confirmed)"),
+        ([_pt(source=aim_review.CONTRACT_REQUIREMENT, standard="Invented job specification", clause="3.1")],
+         "Basis: Invented job specification cl. 3.1 (project contract or specification)"),
+        ([_pt(authority=evidence_authority.CONTRACT, standard="Invented contract", clause="")],
+         "Basis: Invented contract (project contract or specification)"),
+        ([_pt(source="engineering knowledge (book not held)", standard="")], X.PRACTICE_BASIS),
+        ([_pt(standard="")], X.PRACTICE_BASIS),
+        ([_pt(), _pt(n=2), _pt(n=3, standard="STD-Y", clause="7")],
+         "Basis: STD-X cl. 4.2 (contract applicability to be confirmed); STD-Y cl. 7 (contract applicability to be confirmed)"),
+    ],
+)  # fmt: skip
+def test_the_basis_line_says_whether_the_contract_invokes_the_standard(members, line):
+    assert X.basis_line(members) == line
+
+
+def test_an_engineers_edit_is_the_request_and_the_class_word_is_not_said_twice():
+    c = {
+        "n": 1,
+        "title": "Invented title",
+        "we_ask": "Invented ask.",
+        "decision": {"state": "edit", "text": "Edited invented ask."},
+    }
+    assert (
+        X.company_cell(c, K.CLARIFY, [_pt()]).split("\n")[0]
+        == "Question: Edited invented ask."
+    )
+    confirm = {"n": 2, "we_ask": "Please confirm the invented value."}
+    assert (
+        X.company_cell(confirm, K.CONFIRM, [_pt()]).split("\n")[0]
+        == "Please confirm the invented value."
+    )
+
+
+# ------------------------------------------------------------------------------------------------ a review signed before keeps its files
+
+
+def _parts(data: bytes) -> dict:
+    """A workbook, every part byte for byte except `docProps/core.xml` (it carries the download time to the second)."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return {n: z.read(n) for n in z.namelist() if n != "docProps/core.xml"}
+
+
+def _before_these_rules(mp) -> None:
+    old = tuple(
+        r
+        for r in K.CARD_RULES
+        if r not in (K.RULE_ISSUED_ONE_COUNT, K.RULE_BLANK_PER_FIELD)
+    )
+    mp.setattr(K, "CARD_RULES", old)
+    mp.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
+
+
+def test_a_review_signed_before_these_rules_keeps_its_layout_statements_and_bytes(
+    temp_db, monkeypatch
+):
+    _make([*MIXED, _blank(7), _blank(8)])
+    c = client(PAPER, BOOK)
+    with (
+        monkeypatch.context() as before
+    ):  # signed, and downloaded, while these rules did not exist
+        _before_these_rules(before)
+        assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
+        assert (
+            c.post(
+                f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE}
+            ).status_code
+            == 200
+        )
+        then = {copy: _parts(c.get(f"{BASE}/sheet", params={"run_id": RUN, **({"copy": copy} if copy else {})}).content)
+                for copy in ("", "crs", "contractor")}  # fmt: skip
+    page = _page(c)
+    assert (
+        K.RULE_ISSUED_ONE_COUNT not in page["card_rules"]
+        and "issued" not in page["counts"]
+    )
+    assert [
+        cm["lines"] for cm in page["comments"] if cm.get("one_finding") == OF.BLANKS
+    ] == [[7, 8]]  # its per-page card
+    raw = {copy: c.get(f"{BASE}/sheet", params={"run_id": RUN, **({"copy": copy} if copy else {})}).content
+           for copy in ("", "crs", "contractor")}  # fmt: skip
+    ws = load_workbook(io.BytesIO(raw["crs"]))[X.SHEET]
+    assert ws.freeze_panes is not None and any(
+        r[0] == X.ROWS for r in ws.iter_rows(values_only=True)
+    )  # the older layout
+    assert S.CONFIRMATIONS in load_workbook(io.BytesIO(raw[""])).sheetnames
+    # every part byte for byte as when it was signed (the download time aside); the contractor copy is the kept one
+    assert {k: _parts(v) for k, v in raw.items()} == then
