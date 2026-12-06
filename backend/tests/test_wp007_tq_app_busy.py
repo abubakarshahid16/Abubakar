@@ -95,7 +95,8 @@ def test_chat_names_the_app_when_it_fell_back_to_the_local_model():
     )
     assert (
         "connected to this computer did not answer" in words
-        and "answered locally" not in words  # the notice around it says where the answer was made, once
+        and "answered locally"
+        not in words  # the notice around it says where the answer was made, once
     )
     assert chat_model.fallback_words(RuntimeError("x")) == "the Claude call failed"
 
