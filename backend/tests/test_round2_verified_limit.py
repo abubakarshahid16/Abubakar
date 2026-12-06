@@ -38,8 +38,17 @@ def _line(cmp=None, item_id: str = "C1", code_note: str = "") -> dict:
     }
 
 
-def _row(numbers) -> dict:
-    return {"n": 1, "field": "Design pressure", "numbers": numbers}
+def _row(numbers, code_limit=None) -> dict:
+    """A Round 2 row: the judge's numbers and, in its own column, code's limit (`aim_round2_store.rows`)."""
+    return {
+        "n": 1,
+        "field": "Design pressure",
+        "numbers": numbers,
+        "code_limit": code_limit,
+    }
+
+
+CODE_15 = {"op": ">=", "value": "15", "unit": "bar"}
 
 
 def _closed(value: str, unit: str, text: str) -> dict:
@@ -130,25 +139,29 @@ def test_a_comment_whose_lines_differ_or_not_all_verified_has_no_limit():
 
 
 def test_a_code_verified_limit_gives_a_code_verdict_with_codes_own_limit(on):
-    numbers = {**JUDGE, "code_limit": {"op": ">=", "value": "15", "unit": "bar"}}
     text = "Design pressure: 16 bar"
-    got = step.decide(_row(numbers), _closed("16", "bar", text), _paper(text))
+    got = step.decide(_row(JUDGE, CODE_15), _closed("16", "bar", text), _paper(text))
     # code's 15 bar decides, never the judge's 22 bar (which would have failed it)
     assert (
         got["status"] == S.CLOSED_CODE and "16 bar >= 15 bar: true" in got["compared"]
     )
     text = "Design pressure: 12 bar"
-    got = step.decide(_row(numbers), _closed("12", "bar", text), _paper(text))
+    got = step.decide(_row(JUDGE, CODE_15), _closed("12", "bar", text), _paper(text))
     assert got["status"] == S.OPEN_CODE and "12 bar >= 15 bar: false" in got["compared"]
 
 
 @pytest.mark.parametrize(
-    "numbers",
-    [JUDGE, {**JUDGE, "code_limit": None}, {**JUDGE, "code_limit": {"op": ">="}}],
+    "numbers, limit",
+    [
+        (JUDGE, None),
+        (JUDGE, {"op": ">="}),
+        # the judge's own dict carrying the key (reviewer A's probe of #2177): never read as code's limit
+        ({**JUDGE, "code_limit": {"op": "<=", "value": "999", "unit": "bar"}}, None),
+    ],
 )
-def test_a_judge_only_limit_never_gives_a_code_verdict(on, numbers):
+def test_a_judge_only_limit_never_gives_a_code_verdict(on, numbers, limit):
     text = "Design pressure: 16 bar"
-    got = step.decide(_row(numbers), _closed("16", "bar", text), _paper(text))
+    got = step.decide(_row(numbers, limit), _closed("16", "bar", text), _paper(text))
     assert got["status"] == S.CLOSED_AI and got["compared"] == ""
     # the new value is shown, as the AI's reading, and why code did not compare
     assert (
@@ -173,19 +186,19 @@ def test_no_new_value_and_no_limit_says_nothing_new(on):
 
 
 def test_units_and_gauge_against_absolute_are_unchanged(on):
-    limit = {"code_limit": {"op": "<=", "value": "10", "unit": "barg"}}
+    limit = {"op": "<=", "value": "10", "unit": "barg"}
     text = "Design pressure: 140 psig"  # 140 psig is about 9.65 barg
-    got = step.decide(_row(limit), _closed("140", "psig", text), _paper(text))
+    got = step.decide(_row(None, limit), _closed("140", "psig", text), _paper(text))
     assert (
         got["status"] == S.CLOSED_CODE
         and "140 psig <= 10 barg: true" in got["compared"]
     )
     # gauge against absolute: decided by the unit code only when every atmospheric pressure gives the same answer (as before)
     text = "Design pressure: 9 bara"
-    got = step.decide(_row(limit), _closed("9", "bara", text), _paper(text))
+    got = step.decide(_row(None, limit), _closed("9", "bara", text), _paper(text))
     assert got["status"] == S.CLOSED_CODE and "gauge and absolute" in got["compared"]
     text = "Design pressure: 10.5 bara"  # the answer depends on the site's atmospheric pressure: never by code
-    got = step.decide(_row(limit), _closed("10.5", "bara", text), _paper(text))
+    got = step.decide(_row(None, limit), _closed("10.5", "bara", text), _paper(text))
     assert (
         got["status"] == S.CLOSED_AI
         and got["compared"] == ""
@@ -202,6 +215,38 @@ def test_switch_off_is_main_the_judges_numbers(monkeypatch):
         step.NOT_CODE_LIMIT not in got["reason"] and "AI's reading" not in got["reason"]
     )
     # and a code limit stored beside them is not read with the switch off
-    got = step.decide(_row({**JUDGE, "code_limit": {"op": ">=", "value": "15", "unit": "bar"}}), _closed("16", "bar", text),
-                      _paper(text))  # fmt: skip
+    got = step.decide(_row(JUDGE, CODE_15), _closed("16", "bar", text), _paper(text))
     assert got["status"] == S.OPEN_CODE
+
+
+def test_the_judges_numbers_lose_code_reserved_keys_at_intake():
+    """`steps._decide` drops a key only code writes from the judge's numbers before anything stores or reads them."""
+    from app.aim_review import steps
+
+    item = {"id": "I1", "clause": "4.1", "source": "not from a held standard", "topic": "invented", "kind": "value",
+            "book_document_id": None, "what_to_check": ""}  # fmt: skip
+    forged = {**JUDGE, "code_limit": {"op": "<=", "value": "999", "unit": "bar"}}
+    judged = {"label": "Question", "quote": "Design pressure: 16 bar", "page": 1, "field": "Design pressure",
+              "comment": "invented", "numbers": forged}  # fmt: skip
+    line = steps._decide(item, judged, _paper("Design pressure: 16 bar"), {}, "")
+    assert line["numbers"] == JUDGE and "code_limit" in steps.CODE_RESERVED
+
+
+def test_an_older_round2_table_gets_the_code_limit_field_empty():
+    """A rows table made before the code-read limit had its own field gets it on the next start; its older rows read no limit."""
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    old = S._SCHEMA[1].replace("        code_limit_json TEXT,\n", "")
+    assert "code_limit_json" not in old
+    conn.execute(S._SCHEMA[0])
+    conn.execute(old)
+    conn.execute(
+        f"INSERT INTO {S.ROWS} (run_id, n, status, numbers_json) VALUES ('run_inv_old', 1, 'closed', ?)",
+        ('{"operator": ">=", "rule_value": "15", "rule_unit": "bar"}',),
+    )
+    S.ensure(conn)
+    S.ensure(conn)  # twice: no error
+    (row,) = S.rows(conn, "run_inv_old")
+    assert row["code_limit"] is None and row["numbers"]["rule_value"] == "15"

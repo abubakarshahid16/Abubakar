@@ -57,6 +57,8 @@ NOT_ON_ANY_PAGE = "not_on_any_page"
 #: The words code writes on such a line (code's own filler: no field, page or quote of the paper is named by it).
 NOT_ON_ANY_PAGE_WORDS = "the paper does not show this on any page"
 JUDGE_BATCH = 8
+#: Keys of a numbers dict that only CODE writes (Round 2's code-read limit, `round2.code_limit`): never taken from the judge.
+CODE_RESERVED = frozenset({"code_limit"})
 #: At most this many places (findings) per item: an item that fails on several sheets of one paper gives one line per place.
 MAX_FINDINGS = PL.MAX_FINDINGS
 #: The judge's output room: 8 items x up to 6 findings each.
@@ -634,6 +636,14 @@ def _stated_unverified(j, label, quote, page, deferred, code_cmp) -> list[str]:
 LEFT_OPEN = "the value is left open by the vendor: a question, never a verdict"
 
 
+def judge_numbers(j: dict) -> dict | None:
+    """The judge's numbers of an answer without any key only code writes (`CODE_RESERVED`), or None."""
+    nums = j.get("numbers")
+    if not isinstance(nums, dict):
+        return None
+    return {k: v for k, v in nums.items() if k not in CODE_RESERVED}
+
+
 def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
     """Code's part of the judgment: the quote, the numbers, the deferred value, the knowledge-item limit."""
     b = books.get(it.get("book") or "")
@@ -676,7 +686,7 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
     ):  # ANY label (owner, 18 Nov): a value left to the vendor is a Question
         label = "Question"
         notes.append(LEFT_OPEN)
-    nums = j.get("numbers") if isinstance(j.get("numbers"), dict) else None
+    nums = judge_numbers(j)
     quote = CN.cell_quote(it, nums, quote, paper.pages.get(page), deferred, notes)
     # code compares ONLY a quote it found on the paper (review of update 5, B1): an unfound quote is never compared, never firm
     label, code_cmp = _compare(

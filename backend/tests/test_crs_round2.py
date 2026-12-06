@@ -454,11 +454,11 @@ def test_status_by_code_never_closes_on_an_unfound_quote():
     r = {
         "n": 1,
         "field": "Design pressure",
-        "numbers": {
-            "operator": ">=",
-            "rule_value": "15",
-            "rule_unit": "bar",
-            "code_limit": {"op": ">=", "value": "15", "unit": "bar"},
+        "numbers": {"operator": ">=", "rule_value": "15", "rule_unit": "bar"},
+        "code_limit": {
+            "op": ">=",
+            "value": "15",
+            "unit": "bar",
         },  # read by code from the rule's verified words
     }
     assert step.decide(r, {"status": "closed", "page": 1, "quote": "Design pressure: 12 bar", "new_value": "12", "new_unit": "bar"}, paper)["status"] == aim_round2_store.NOT_CHECKED  # fmt: skip
@@ -477,11 +477,11 @@ def test_code_compares_only_a_quote_about_the_same_quantity():
     r = {
         "n": 1,
         "field": "Design pressure",
-        "numbers": {
-            "operator": ">=",
-            "rule_value": "15",
-            "rule_unit": "bar",
-            "code_limit": {"op": ">=", "value": "15", "unit": "bar"},
+        "numbers": {"operator": ">=", "rule_value": "15", "rule_unit": "bar"},
+        "code_limit": {
+            "op": ">=",
+            "value": "15",
+            "unit": "bar",
         },  # read by code from the rule's verified words
     }
     other = Paper(paper_id=NEW, pages={1: "Test pressure: 16 bar invented\n"})
@@ -617,15 +617,71 @@ def test_a_limit_only_the_judge_gave_is_never_compared_by_code(r2):
         and step.NOT_CODE_LIMIT in design["reason"]
     )
     stored = aim_round2_store.rows(db.connect(), got["run_id"])
-    assert "code_limit" not in (stored[0]["numbers"] or {})
+    assert stored[0]["code_limit"] is None
 
 
 def test_the_code_read_limit_is_stored_with_the_earlier_comment(r2):
     got = _start_and_run(r2)
     stored = aim_round2_store.rows(db.connect(), got["run_id"])
-    assert stored[0]["numbers"]["code_limit"] == {
-        "op": ">=",
-        "value": "15",
-        "unit": "bar",
+    # in its own column, never inside the judge's numbers
+    assert stored[0]["code_limit"] == {"op": ">=", "value": "15", "unit": "bar"}
+    assert "code_limit" not in stored[0]["numbers"]
+    assert all(r["code_limit"] is None for r in stored[1:])
+
+
+def test_a_judges_numbers_carrying_a_code_limit_key_never_pass_for_codes(r2):
+    """Reviewer A's probe of #2177: the judge's own numbers hold a "code_limit" (<= 999 bar) on a line code never compared. It is
+    dropped at intake (`steps.CODE_RESERVED`) and when the comment is recorded; Round 2 gives the AI's status."""
+    from app.aim_review import steps
+
+    forged = {
+        **EARLIER[0][4],
+        "operator": "<=",
+        "rule_value": "999",
+        "code_limit": {"op": "<=", "value": "999", "unit": "bar"},
     }
-    assert all("code_limit" not in (r["numbers"] or {}) for r in stored[1:])
+    comment = {"n": 1, "lines": [1], "numbers": forged}
+    assert aim_round2._numbers(comment) == {
+        k: v for k, v in forged.items() if k != "code_limit"
+    }
+    assert (
+        aim_round2._code_limit(
+            comment, {1: {"n": 1, "compared": ""}}, [{"code_compare": None}]
+        )
+        is None
+    )
+    assert "code_limit" in steps.CODE_RESERVED
+    conn = db.connect()
+    with conn:
+        conn.execute("DELETE FROM aim_runs WHERE run_id = 'run_r2_earlier'")
+        conn.execute("DELETE FROM aim_lines WHERE run_id = 'run_r2_earlier'")
+    _earlier_run(conn, earlier=[(*EARLIER[0][:4], forged, None), *EARLIER[1:]])
+    got = _start_and_run(r2)
+    design = {r["field"]: r for r in got["page"].json()["round2"]["rows"]}[
+        "Design pressure"
+    ]
+    assert design["status_words"] == "Closed (AI, to be checked)"
+    assert "999" not in design["compared"]
+    stored = aim_round2_store.rows(db.connect(), got["run_id"])
+    assert stored[0]["code_limit"] is None and "code_limit" not in stored[0]["numbers"]
+
+
+def test_a_line_whose_rule_book_the_starter_may_not_open_gives_no_limit(r2):
+    """Rule 5: code's comparison of a line whose book the starter may not open is not shown to them, so it gives Round 2 no limit;
+    the app's own counting (no viewer) still sees it."""
+    conn = db.connect()
+    with conn:
+        conn.execute("DELETE FROM aim_runs WHERE run_id = 'run_r2_earlier'")
+        conn.execute("DELETE FROM aim_lines WHERE run_id = 'run_r2_earlier'")
+    run_id = _earlier_run(conn)
+    with conn:  # the design-pressure line rests on a rule book that is not in the library (hidden from every viewer)
+        conn.execute(
+            "UPDATE aim_lines SET book_document_id = 'doc_r2_book_gone' WHERE run_id = ? AND item_id = 'C1'",
+            (run_id,),
+        )
+    run = aim_review_store.run(conn, run_id)
+    viewer = access.AccessScope(user_id="adm", allowed_document_ids=r2["all"])
+    seen, _ = aim_round2.earlier_comments(conn, run, viewer)
+    assert seen[0]["field"] == "Design pressure" and seen[0]["code_limit"] is None
+    counted, _ = aim_round2.earlier_comments(conn, run, None)
+    assert counted[0]["code_limit"] == {"op": ">=", "value": "15", "unit": "bar"}

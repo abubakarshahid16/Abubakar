@@ -138,11 +138,12 @@ def code_limit(lines: list[dict]) -> dict | None:
     return {"op": op, "value": value, "unit": unit}
 
 
-def _stored_limit(nums: dict | None) -> tuple[str, str, str] | None:
-    """The code-read limit stored with the earlier comment at the start (`aim_round2.earlier_comments`), or None."""
+def _stored_limit(r: dict) -> tuple[str, str, str] | None:
+    """The code-read limit stored with the earlier comment's Round 2 row at the start (its own stored field, `code_limit`; never a key of
+    the judge's numbers), or None."""
     from .verify import OPS
 
-    lim = (nums or {}).get("code_limit")
+    lim = r.get("code_limit")
     if not isinstance(lim, dict):
         return None
     op, value, unit = lim.get("op"), lim.get("value"), lim.get("unit")
@@ -170,7 +171,7 @@ def _code_compare(r: dict, a: dict, quote: str, page_text: str = "") -> dict | N
         str(a.get("new_unit") or "").strip(),
     )
     if numeric_checks():
-        limit = _stored_limit(nums)
+        limit = _stored_limit(r)
     elif nums and nums.get("operator") and nums.get("rule_value") not in (None, ""):
         limit = (
             str(nums["operator"]),
@@ -202,7 +203,7 @@ def _ai_value(r: dict, a: dict) -> list[str]:
     nums = r.get("numbers") if isinstance(r.get("numbers"), dict) else {}
     judged = bool(nums.get("operator")) and nums.get("rule_value") not in (None, "")
     return [NEW_VALUE.format(value=value[:80])] + (
-        [NOT_CODE_LIMIT] if judged and _stored_limit(nums) is None else []
+        [NOT_CODE_LIMIT] if judged and _stored_limit(r) is None else []
     )
 
 
