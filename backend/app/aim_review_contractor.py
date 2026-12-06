@@ -97,11 +97,25 @@ def internal(view: dict) -> tuple:
     return INTERNAL_V2 if issued_on(view) else INTERNAL
 
 
+#: The review's own library words inside an AI ask, as a contractor reads them ("... is not held in the review library" -> "... is not
+#: available to the reviewer"); only these words change.
+_LIBRARY = re.compile(r"(?i)\bnot (?:held )?in the (?:review )?library\b")
+AVAILABLE = "not available to the reviewer"
+
+
 def for_contractor(text: str) -> str:
-    """`text` with the app's own template sentences in the words a contractor reads (`FOR_CONTRACTOR`); nothing else changed."""
+    """`text` with the app's own template sentences (`FOR_CONTRACTOR`) and the review's library words (`_LIBRARY`) in the words a
+    contractor reads; nothing else changed."""
     for ours, theirs in FOR_CONTRACTOR.items():
         text = text.replace(ours, theirs)
-    return text
+    return _LIBRARY.sub(AVAILABLE, text)
+
+
+def contractor_ask(c: dict) -> str:
+    """The ask a contractor reads (the one count): the AI's ask reworded (`for_contractor`); an engineer's edit exactly as written
+    (the guard, `INTERNAL_V2`, still stops it at issue when it carries the review's words)."""
+    d = c.get("decision") or {}
+    return _ask(c) if d.get("state") == D.EDIT else for_contractor(_ask(c))
 
 
 #: The fixed words a page shows instead of a book or a package part the viewer may not read (the second is the reference-paper step's; it
@@ -192,7 +206,7 @@ def _row(c: dict, number: int, reword: bool = False) -> dict:
     pages = c.get("pages") or ([c["page"]] if c.get("page") is not None else [])
     return {
         "No.": number, "Severity": c.get("severity"), "Title": c.get("title"), "Paper says": c.get("paper_says") or None,
-        "Rule says": _fit(c.get("rule_says")), "We ask": _fit(for_contractor(_ask(c)) if reword else _ask(c)), "Applies to": applies_text(c.get("applies_to")),
+        "Rule says": _fit(c.get("rule_says")), "We ask": _fit(contractor_ask(c) if reword else _ask(c)), "Applies to": applies_text(c.get("applies_to")),
         "Page": pages[0] if len(pages) == 1 else (", ".join(map(str, pages)) or None), "Places": len(c.get("lines") or [c["n"]]),
         "Contractor response": None,
     }  # fmt: skip

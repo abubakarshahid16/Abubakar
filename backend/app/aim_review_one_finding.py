@@ -405,13 +405,19 @@ def per_field(groups: list[dict], by_n: dict, decided=()) -> list[dict]:
 
 
 def apply(
-    comments: list[dict], by_n: dict, rules: tuple[str, ...], decided=()
+    comments: list[dict],
+    by_n: dict,
+    rules: tuple[str, ...],
+    decided=(),
+    shown=frozenset(),
 ) -> list[dict]:
     """The comments with one comment per finding (`RULE_ONE_FINDING`) and one card for the blanks (`RULE_BLANK_CARD`), under the card
     `rules` a review takes; unchanged without them. Every comment whose lines make one finding or one card is worded by `recompose`
     (from its lines alone). `decided`: the line groups an engineer decided (`aim_review_signed_groups`): such a group is made again
     from its lines whatever an earlier pass rebuilt or cut (`_decided`), and a comment that shares a line with one is never joined to
-    another. The parts of one cut group (`issue_group`) keep their reading group, counted again (`_parts_again`)."""
+    another. A decided group keeps the shape it was decided in: one missing value (`_same_missing`) only when it was SHOWN so (`shown`:
+    its lines, as `aim_review_decisions.SHOWN_MISSING` recorded), never made into one otherwise. The parts of one cut group
+    (`issue_group`) keep their reading group, counted again (`_parts_again`)."""
     if RULE_ONE_FINDING not in rules and RULE_BLANK_CARD not in rules:
         return comments
     held: list[set] = []
@@ -420,7 +426,7 @@ def apply(
     ):  # the latest decided first: a group sharing a line with a newer one is passed over, as in
         if not any(d & h for h in held):  # `aim_review_signed_groups._groups`
             held.append(d)
-    comments = _decided(comments, by_n, rules, held)
+    comments = _decided(comments, by_n, rules, held, shown)
     fixed = [c for c in comments if any(set(_lines(c)) & d for d in held)]
     groups = [[c] for c in comments if not any(c is f for f in fixed)]
     for rule, fits, parts in _passes(rules):
@@ -429,7 +435,12 @@ def apply(
     groups = [part for g in groups for part in _per_page(g, by_n)]
     out = [c for g in groups for c in _composed(g, by_n, rules)]
     return _parts_again(
-        out + [x for c in fixed for x in _composed([c], by_n, rules, decided=True)]
+        out
+        + [
+            x
+            for c in fixed
+            for x in _composed([c], by_n, rules, frozenset(_lines(c)) not in shown)
+        ]
     )
 
 
@@ -472,14 +483,19 @@ def _per_page(group: list[dict], by_n: dict) -> list[list[dict]]:
     return [pages[k] for k in sorted(pages, key=lambda p: (p is None, p or 0))]
 
 
-def _decided(comments: list[dict], by_n: dict, rules, held: list[set]) -> list[dict]:
+def _decided(
+    comments: list[dict], by_n: dict, rules, held: list[set], shown=frozenset()
+) -> list[dict]:
     """Each decided group whose lines make one finding or one card, made again from its lines (`recompose`), whatever earlier pass
     rebuilt or cut it: the comments inside it become one comment again, worded by these rules (a group decided under them keeps the
-    words it was decided with; one decided before this update keeps its lines and decision, its words as these rules give them)."""
+    words it was decided with; one decided before this update keeps its lines and decision, its words as these rules give them). One
+    missing value only for a group decided while shown so (`shown`)."""
     out = list(comments)
     for d in held:
         inside = [c for c in out if set(_lines(c)) <= d]
-        got = recompose([by_n[n] for n in sorted(d) if n in by_n], rules, decided=True)
+        got = recompose(
+            [by_n[n] for n in sorted(d) if n in by_n], rules, frozenset(d) not in shown
+        )
         if got is not None and {n for c in inside for n in _lines(c)} == d:
             out = [c for c in out if not any(c is x for x in inside)] + [
                 _as_part(got, inside)

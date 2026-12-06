@@ -538,22 +538,68 @@ def test_deciding_a_joined_missing_value_row_keeps_its_lines_words_and_decision(
     assert after[(1, 3)]["comment"] == before[(1, 3)]["comment"]  # fmt: skip
 
 
-def test_a_decided_group_is_never_made_into_one_missing_value():
-    """A decided group of a blank line and a request for the same value keeps its words (no "Also raised about the same missing
-    value"), and a third line of that field and page is never joined to it."""
-    rules = (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD, K.RULE_ONE_FIELD_PER_ROW)
-    pts = [_bl(1, "Invented flow", same_point_as=None),
-           _bl(2, "Invented flow", same_point_as=None, deferred=False, quote="", comment="Provide the invented flow."),
-           _bl(3, "Invented flow", same_point_as=None)]  # fmt: skip
-    by_n = {p["n"]: p for p in pts}
-    decided = _one(pts[:2])
-    out = OF.apply([decided, {**pts[2], "lines": [3], "pages": [2]}], by_n, rules, decided=[[1, 2]])
-    assert sorted(c["lines"] for c in out) == [[1, 2], [3]]
-    kept = next(c for c in out if c["lines"] == [1, 2])
-    assert OF.ALSO_MISSING not in kept["comment"] and kept.get(OF.MARK) != OF.MISSING_MARK
-    # undecided, the same lines are one row of one missing value
-    free = OF.apply([{**p, "lines": [p["n"]], "pages": [2]} for p in pts], by_n, rules)
-    assert [c["lines"] for c in free] == [[1, 2, 3]] and free[0][OF.MARK] == OF.MISSING_MARK
+def _flow_lines(at: int = 1) -> list[dict]:
+    """One item: a blank of an invented field and a request to supply it, same field and page (today: ONE missing value)."""
+    return [_line(at, "Question", "Question", item_id="G4", field="Invented flow", page=2, comment="Left blank.", **BLANK),
+            _line(at + 1, "Question", "Question", item_id="G4", field="Invented flow", page=2, ask="open", deferred=0, quote="",
+                  comment="Provide the invented flow.", standard="STD-Y", clause="7.7")]  # fmt: skip
+
+
+def _words(c) -> dict:
+    """What an engineer decides on, per row: its lines, its comment, its ask, its shape; and every COMPANY cell of the client sheet."""
+    page = _page(c)
+    return {tuple(cm["lines"]): (cm["comment"], cm.get("we_ask"), cm.get(OF.MARK)) for cm in page["comments"]} | {
+        "cells": sorted(str(r[3]) for r in _client(c)["rows"])}  # fmt: skip
+
+
+def _kept(before: dict, after: dict) -> bool:
+    """Every row as it was, and every COMPANY cell still there (accepting a point to confirm ADDS its row to the client sheet)."""
+    rest = list(after["cells"])
+    for cell in before["cells"]:
+        if cell not in rest:
+            return False
+        rest.remove(cell)
+    return {k: v for k, v in before.items() if k != "cells"} == {k: v for k, v in after.items() if k != "cells"}
+
+
+def test_a_row_decided_as_one_missing_value_keeps_those_words_after_the_rebuild(temp_db):
+    """Words at decision = words after the rebuild: a row shown as one missing value (both asks in it) and accepted stays that row."""
+    _make(_flow_lines())
+    c = client(PAPER, BOOK)
+    before = _words(c)
+    row = before[(1, 2)]
+    assert row[2] == OF.MISSING_MARK and OF.ALSO_MISSING in row[0] and "Provide the invented flow." in row[0]
+    r = c.post(f"{BASE}/decision", json={"run_id": RUN, "comment": _page(c)["comments"][0]["n"], "state": "accept"})
+    assert r.status_code == 200, r.text
+    assert _words(c) == before
+
+
+def test_a_row_decided_under_the_older_rules_keeps_its_older_words(temp_db, monkeypatch):
+    """A group decided while the older rules showed it (no one-missing-value shape) keeps those words under today's rules."""
+    _make(_flow_lines())
+    c = client(PAPER, BOOK)
+    with monkeypatch.context() as mp:
+        _before_these_rules(mp)
+        old = {tuple(cm["lines"]): (cm["comment"], cm.get("we_ask")) for cm in _page(c)["comments"]}
+        r = c.post(f"{BASE}/decision", json={"run_id": RUN, "comment": _page(c)["comments"][0]["n"], "state": "accept"})
+        assert r.status_code == 200, r.text
+    now = {tuple(cm["lines"]): (cm["comment"], cm.get("we_ask")) for cm in _page(c)["comments"]}
+    assert now == old and OF.ALSO_MISSING not in now[(1, 2)][0]
+
+
+def test_deciding_every_row_leaves_every_row_s_words_as_they_were(temp_db):
+    """Replay-style: a review with one missing value, a list of blanks, a mixed set and confirmations; every row accepted one by one,
+    then rebuilt: every row's lines, comment, ask and COMPANY cell are as they were before any decision."""
+    blanks = [_line(n, "Question", "Question", item_id="G5", field=f"Invented blank {n}", page=3, comment="Left blank.", **BLANK)
+              for n in (7, 8, 9)]  # fmt: skip
+    _make([*MIXED, *_flow_lines(21), *blanks])
+    c = client(PAPER, BOOK)
+    before = _words(c)
+    for part in ("comment", "confirmation"):
+        for cm in (_page(c)["comments"] if part == "comment" else _page(c)["confirmations"]):
+            r = c.post(f"{BASE}/decision", json={"run_id": RUN, "comment": cm["n"], "part": part, "state": "accept"})
+            assert r.status_code == 200, r.text
+            assert _kept(before, _words(c))
 
 
 def test_the_review_s_own_process_words_are_caught_before_issue_and_our_own_template_is_reworded():
@@ -566,6 +612,14 @@ def test_the_review_s_own_process_words_are_caught_before_issue_and_our_own_temp
     assert not C._problems("comment", {"n": 1}, C._row({"n": 1, "we_ask": ours}, 1, True), patterns)
     cell = X.company_cell({"n": 1, "we_ask": ours}, K.MISSING, [_pt()])
     assert "could not find" not in cell and C.FOR_CONTRACTOR[K.VALUE_NOT_SHOWN] in cell
+    # the review's library words in an AI ask: reworded in the client cell and the contractor copy; an engineer's edit as written
+    lib = {"n": 2, "we_ask": "STD-Q is not held in the review library; state its edition."}
+    for text in (X.company_cell(lib, K.CLARIFY, [_pt()]), C._row(lib, 1, True)["We ask"]):
+        assert "library" not in text and f"STD-Q is {C.AVAILABLE}; state its edition." in text
+        assert not any(re.search(p, text) for p, _w in patterns)
+    edited = {**lib, "decision": {"state": "edit", "text": "STD-Q is not in the review library."}}
+    assert C._row(edited, 1, True)["We ask"] == "STD-Q is not in the review library."
+    assert C._problems("comment", edited, C._row(edited, 1, True), patterns)  # stopped at issue
 
 
 def test_a_company_issued_paper_s_team_file_and_page_never_say_rows_for_the_contractor(temp_db):

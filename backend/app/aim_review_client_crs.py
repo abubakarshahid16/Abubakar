@@ -273,11 +273,7 @@ def company_cell(c: dict, cls: str, members: list[dict]) -> str:
     A cell beyond Excel's limit is cut only with the mark and the note."""
     # the request as written, its lines kept (each line's spacing made single, empty lines dropped)
     ask = "\n".join(
-        x
-        for x in (
-            _one_line(ln) for ln in C.for_contractor(str(C._ask(c) or "")).splitlines()
-        )
-        if x
+        x for x in (_one_line(ln) for ln in C.contractor_ask(c).splitlines()) if x
     ) or _one_line(c.get("title"))
     word = CLASS_WORDS.get(cls, cls)
     request = ask if ask.casefold().startswith(word.casefold()) else f"{word}: {ask}"
