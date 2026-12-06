@@ -116,6 +116,10 @@ RULE_ONE_FIELD_PER_ROW = "one_field_per_row"
 #: `aim_review_contractor.issued_statement`); the client sheet has a compact header, print setup and a concise COMPANY comment with
 #: one basis line. A review signed before it keeps its files and statements byte for byte.
 RULE_ISSUED_ONE_COUNT = "issued_one_count_client_v2"
+#: THE CRS EDITOR PASS (owner's acceptance targets, 7 Dec 2026; `aim_review_editor_pass`): the joins, splits and rewritten requests the
+#: review's own editor proposed at its end and code accepted are applied to the comments. A review signed before it keeps its files
+#: byte for byte; an unsigned review takes it only while its way-back switch is on (CRS_EDITOR_PASS_ENABLED).
+RULE_EDITOR_PASS = "crs_editor_pass"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -129,17 +133,24 @@ CARD_RULES = (
     RULE_BLANK_CARD,
     RULE_ONE_FIELD_PER_ROW,
     RULE_ISSUED_ONE_COUNT,
+    RULE_EDITOR_PASS,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
 
 def rules_in_force() -> tuple[str, ...]:
     """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
-    (CRS_CLASSES_V2_ENABLED). A signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
+    (CRS_CLASSES_V2_ENABLED) and the editor pass only while its own is (CRS_EDITOR_PASS_ENABLED). A signed review takes what its
+    sign-off recorded (`aim_review_signoff.card_rules`)."""
     from .config import settings
 
     on = bool(getattr(settings, "crs_classes_v2_enabled", True))
-    return tuple(r for r in CARD_RULES if on or r != RULE_CLASSES_V2)
+    edit = bool(getattr(settings, "crs_editor_pass_enabled", True))
+    return tuple(
+        r
+        for r in CARD_RULES
+        if (on or r != RULE_CLASSES_V2) and (edit or r != RULE_EDITOR_PASS)
+    )
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")

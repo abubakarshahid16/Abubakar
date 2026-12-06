@@ -304,9 +304,15 @@ def _roles_end(run_id: str, result: dict) -> None:
         log.warning("general review %s: the role record's end rows failed", run_id)
 
 
-def _done(conn, job_id: str, run_id: str, result: dict) -> str:
+def _done(conn, job_id: str, run_id: str, result: dict, editor=None) -> str:
+    """The run's end. `editor` (the run's model, whether it ran locally, the starter's scope): the CRS editor pass runs on the stored
+    rows before the completeness check (`aim_review_editor_pass`); a fault of it never changes the run's end."""
     aim_review_store.finish_run(conn, run_id, result, _now())
     _roles_end(run_id, result)
+    if editor is not None:
+        from . import aim_review_editor_pass
+
+        aim_review_editor_pass.at_end(conn, run_id, *editor)
     aim_round2_store.keep(conn, run_id, result)  # CRS Round 2: each earlier status
     aim_review_completeness.record_after_run(run_id)
     outcome = {
@@ -659,4 +665,4 @@ def run(job_id: str, worker_id: str, heartbeat=None, *, model=None) -> str:
             "general review failed: %s", type(exc).__name__
         )  # the class only, never a text
         return _fail(conn, job_id, run_id, paper_id, exc)
-    return _done(conn, job_id, run_id, holder["result"])
+    return _done(conn, job_id, run_id, holder["result"], (model, local, scope))

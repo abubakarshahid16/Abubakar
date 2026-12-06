@@ -149,6 +149,19 @@ def groups(
         decided = _signed_groups(conn, run["run_id"], shown).get("comment", [])
         by_n = {p["n"]: p for p in points}
         comments = one_finding.apply(comments, by_n, rules, decided, shown)
+    # the CRS editor pass's joins and splits, after every other grouping (card rule `RULE_EDITOR_PASS`; a signed review: as signed)
+    from . import aim_review_editor_pass
+    from .aim_review_merge import clause_merge_for
+
+    comments, confirmations = aim_review_editor_pass.regroup(
+        conn,
+        run,
+        rules,
+        comments,
+        confirmations,
+        points,
+        lambda ms: _rebuilt(ms, clause_merge_for(run)),
+    )
     evidence_authority.label_groups(points, [*comments, *confirmations])
     return comments, confirmations
 

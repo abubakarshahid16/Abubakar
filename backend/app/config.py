@@ -506,6 +506,11 @@ class Settings(SettingsExt, BaseSettings):
     #: Word file's equations, text boxes and notes by code; its pictures by the connected Claude app in an MCP run (no API
     #: call). ON; this is the way back. Env: AIM_PART_READING_ENABLED.
     aim_part_reading_enabled: bool = True
+    #: The CRS editor pass (owner's acceptance targets, 7 Dec 2026; `aim_review_editor_pass`): at the end of a general review on Claude,
+    #: one call on the review's own engine proposes joins, splits and concise requests for the draft client rows; code checks each and
+    #: the accepted ones are applied (a signed review keeps what it was signed with). ON; this is the way back. Env:
+    #: CRS_EDITOR_PASS_ENABLED.
+    crs_editor_pass_enabled: bool = True
     #: A document's tables are read row by row with their header cells and page, and its formulas with the meaning of their
     #: variables, at ingestion (`table_parts`, kinds in `document_parts`), searchable by `part_search` as "table row, page N" and
     #: "formula, page N"; a scanned page's tables are listed as not read. ON; this is the way back. Env: TABLE_FORMULA_READING_ENABLED.

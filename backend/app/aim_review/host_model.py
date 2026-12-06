@@ -132,7 +132,7 @@ class HostModel:
     engine = ENGINE
 
     def __init__(self, meter: Meter | None = None, *, root: Path | None = None, timeout: float | None = None,
-                 run_id: str = "") -> None:  # fmt: skip
+                 run_id: str = "", lane: str = "") -> None:  # fmt: skip
         self.meter = meter or Meter(cap=0.0)
         self.root = Path(root) if root is not None else queue_dir()
         if timeout is None:
@@ -143,6 +143,9 @@ class HostModel:
             )
         self.timeout = float(timeout)
         self.run_id = str(run_id or "")
+        #: "task" (`host_queue.TASK_LANE`): a step of a review that is no longer running (the CRS editor pass run on a stored review,
+        #: `scripts/run_crs_editor_pass.py`); the MCP server hands it over until its deadline instead of only while the run's job runs.
+        self.lane = str(lane or "")
         self._seq = 0
         self._lock = threading.Lock()
 
@@ -194,6 +197,7 @@ class HostModel:
                 "id": rid, "run_id": self.run_id, "step": step, "instructions": system, "material": cached or "",
                 "question": prompt, "max_tokens": int(max_tokens), "answer_keys": sorted(ANSWER_KEYS.get(step) or ()),
                 "images": [p.name for p in pictures],
+                **({"lane": self.lane, "deadline": t0 + self.timeout} if self.lane else {}),
             })  # fmt: skip
             body = self._wait(answer, t0)
         finally:  # the step's material and its pictures never stay on disk after the call
