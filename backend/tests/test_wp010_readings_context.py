@@ -1,5 +1,10 @@
-"""A picture reading reaches chat's Claude as a labelled source (6 Dec 2026; it was context only from 2 Dec), and a grant revoked later
-withholds the answer that read it. Faked Claude transport (no network); synthetic documents only."""
+"""A picture reading reaches chat's Claude as a labelled source, and a grant revoked later withholds the answer that read it.
+Faked Claude transport (no network); synthetic documents only.
+
+ORIGIN OF THIS RULE: the owner decided on 2 Dec 2026 (commit 29539505) that a picture reading is context only in chat. On 6 Dec 2026
+the owner approved in session chat ("Yes, approve"): chat may cite a drawing's picture reading as a source, always labelled "AI reading
+of the picture, to be checked", replacing the 2 Dec "context only" decision for CHAT ONLY (technical queries and comparisons keep their
+own rules). The first test below was changed from "never a source" to "a labelled source" on that decision."""
 
 from __future__ import annotations
 
