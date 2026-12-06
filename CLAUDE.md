@@ -22,6 +22,8 @@ Goals first: rules may label a result, never block it, except privacy, money, da
 blocks, hides or withholds a result for any other reason, it now LABELS it instead: AI reading, AI opinion, Question,
 to be checked. Pass/Fail only when code compared a value, the quote check and independent reviewers stay.)
 
+After every install and daily: walk all 11 live pages as a user and fix what you find. (Owner, permanent order of 6 Dec 2026.)
+
 RULE PRECEDENCE
 1. The five binding privacy and safety rules in this file. 2. The newest authorized owner decision. 3. These builder
 instructions and Project Rules Version 4. 4. `REVIEW.md`. 5. Everything else (standing orders, PLAN ONE, older
