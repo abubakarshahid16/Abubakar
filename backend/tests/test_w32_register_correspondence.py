@@ -36,6 +36,7 @@ def temp_db(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(settings, "upload_dir", tmp_path / "uploads")
     monkeypatch.setattr(settings, "db_path", tmp_path / "t.sqlite")
+    monkeypatch.setattr(settings, "technical_queries_enabled", True)
     db.reset_connection()
     db.init_db()
     technical_queries.ensure_schema()
@@ -73,16 +74,18 @@ def _query(
     status: str = "awaiting_review",
     department: str | None = None,
     sender: str = "sender@contractor.invalid",
+    contractor: str | None = None,
 ) -> None:
     _user(owner)
     with connect() as c:
         c.execute(
-            "INSERT INTO technical_queries (id, owner_user_id, department, subject, status, received_at, created_at, updated_at)"
-            " VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO technical_queries (id, owner_user_id, department, contractor_name, subject, status, received_at,"
+            " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
             (
                 qid,
                 owner,
                 department,
+                contractor,
                 "Invented subject",
                 status,
                 "2026-11-20T09:30:00Z",
@@ -157,7 +160,7 @@ def test_a_linked_query_paper_takes_date_status_and_originator_from_the_query_re
     row = _rows(_admin({"tq1"}))["tq1"]
     assert (row["date"], row["status"], row["originator"]) == (
         "2026-11-20",
-        "Awaiting review",
+        "Query: Awaiting review",
         "sender@contractor.invalid",
     )
     assert row["where"]["date"] == "technical query record (date received)"
@@ -190,7 +193,7 @@ def test_a_query_attachment_is_linked_through_its_message():
     _query("q2", status="received")
     _attach("cfc1", "q2")
     row = _rows(_admin({"cfc1"}))["cfc1"]
-    assert (row["date"], row["status"]) == ("2026-11-20", "Received")
+    assert (row["date"], row["status"]) == ("2026-11-20", "Query: Received")
 
 
 def test_an_unlinked_correspondence_paper_says_nothing_for_what_it_does_not_carry_and_could_not_be_read_for_the_rest():
@@ -255,3 +258,47 @@ def test_the_listing_counts_no_could_not_be_read_for_what_correspondence_does_no
     assert (
         body["not_read"]["status"] == 1 and body["not_read"]["discipline"] == 1
     )  # the datasheet only
+
+
+def test_the_query_contractor_name_is_the_originator_and_the_sender_is_in_the_hover_text():
+    _doc("tq1", "tq")
+    _query("q1", contractor="Invented Contractor Ltd")
+    _link("tq1", "q1")
+    row = _rows(_admin({"tq1"}))["tq1"]
+    assert row["originator"] == "Invented Contractor Ltd"
+    assert (
+        row["where"]["originator"]
+        == "technical query record (contractor; sender: sender@contractor.invalid)"
+    )
+
+
+def test_with_technical_queries_off_the_query_record_fills_nothing(monkeypatch):
+    monkeypatch.setattr(settings, "technical_queries_enabled", False)
+    _doc("tq1", "tq")
+    _query("q1")
+    _link("tq1", "q1")
+    row = _rows(_admin({"tq1"}))["tq1"]
+    assert (row["date"], row["status"], row["originator"]) == (None, None, None)
+    assert row["flags"]["date"]["words"] == "could not be read"
+
+
+def test_a_date_an_engineer_set_then_cleared_stays_empty_the_query_record_never_refills_it():
+    from app import document_register_store
+
+    _doc("tq1", "tq")
+    _query("q1")
+    _link("tq1", "q1")
+    document_register_store.set_field("tq1", "date", "2026-10-01", None)
+    assert _rows(_admin({"tq1"}))["tq1"]["date"] == "2026-10-01"
+    document_register_store.set_field("tq1", "date", None, None)
+    row = _rows(_admin({"tq1"}))["tq1"]
+    assert row["date"] is None
+    assert row["where"].get("date") != "technical query record (date received)"
+    # a field an engineer cleared is a choice, never "not on this kind of paper" refilled either: Status cleared stays empty too
+    document_register_store.set_field("tq1", "status", "IFR", None)
+    document_register_store.set_field("tq1", "status", None, None)
+    row = _rows(_admin({"tq1"}))["tq1"]
+    assert (
+        row["status"] is None
+        and row["flags"].get("status", {}).get("state") != "not_applicable"
+    )

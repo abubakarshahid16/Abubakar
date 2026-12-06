@@ -94,9 +94,16 @@ def _query_record_fields(
 ) -> dict[str, dict[str, tuple[str, str]]]:
     """{document id: {field: (value, where)}} for the correspondence papers linked to a technical query THIS PERSON MAY SEE (an
     administrator: every query; anyone else: their own or assigned to them - `technical_queries._visible_where`; rule 5, intersection
-    only): the date received, the status in words, the sender of its first e-mail, its department. Linked by the recogniser's
-    `correspondence_items.query_id`, else as one of the query's attachments. No technical-query tables: nothing. Reads only."""
-    if not ids:
+    only): the date received, the query's status marked "Query: ..." (never mixed with an issue status such as IFR when sorted or
+    filtered), the contractor's name (else the sender of its first e-mail; the sender is in `where`), its department. Linked by the
+    recogniser's `correspondence_items.query_id`, else as one of the query's attachments. Technical queries switched off
+    (`technical_queries.enabled`, the switch its routes use) or no technical-query tables: nothing. Reads only. The caller never lets
+    it refill a field an engineer set or cleared by hand."""
+    from . import technical_queries
+
+    if (
+        not ids or not technical_queries.enabled()
+    ):  # the feature off: nothing, exactly as before W32 (its routes' own switch)
         return {}
     try:
         links: dict[str, str] = {}
@@ -128,7 +135,7 @@ def _query_record_fields(
         queries = {
             r["id"]: dict(r)
             for r in conn.execute(
-                f"SELECT id, status, received_at, department FROM technical_queries{visible_sql}",
+                f"SELECT id, status, received_at, department, contractor_name FROM technical_queries{visible_sql}",
                 args,
             )
         }
@@ -152,15 +159,21 @@ def _query_record_fields(
                 f"{QUERY_RECORD} (date received)",
             )
         if q.get("status"):
+            # "Query: ..." - the query's own progress, never mixed with an issue status (IFR, IFA) in a sort or a filter
             got["status"] = (
-                str(q["status"]).replace("_", " ").capitalize(),
+                f"Query: {str(q['status']).replace('_', ' ').capitalize()}",
                 f"{QUERY_RECORD} (its status)",
             )
-        if senders.get(qid):
+        sender = senders.get(qid)
+        contractor = (q.get("contractor_name") or "").strip()
+        if contractor:
             got["originator"] = (
-                senders[qid],
-                f"{QUERY_RECORD} (sender of its first e-mail)",
+                contractor,
+                f"{QUERY_RECORD} (contractor"
+                + (f"; sender: {sender})" if sender else ")"),
             )
+        elif sender:
+            got["originator"] = (sender, f"{QUERY_RECORD} (sender of its first e-mail)")
         if (q.get("department") or "").strip():
             got["discipline"] = (
                 q["department"].strip(),
@@ -222,16 +235,24 @@ def all_rows(scope: access.AccessScope, *, with_kept_apart: bool = False) -> lis
         for name, column in R.FIELDS.items():
             value = c.get(column)
             row[name] = value if value not in ("",) else None
-            if row[name] is None and name in known:  # W32: what the query record knows, never over the paper's or an engineer's value
+            e = ev.get(column)
+            # an engineer's hand - a value set, or a field CLEARED on purpose - is a choice: nothing refills it (the store's rule)
+            by_hand = isinstance(e, dict) and e.get("where") == R.WHERE_BY_HAND
+            # W32: what the query record knows, never over a value
+            if row[name] is None and name in known and not by_hand:
                 row[name], row["where"][name] = known[name]
                 continue
-            if correspondence and name in NOT_ON_CORRESPONDENCE and row[name] is None:
+            if (
+                correspondence
+                and name in NOT_ON_CORRESPONDENCE
+                and row[name] is None
+                and not by_hand
+            ):
                 flag = NOT_APPLICABLE_FLAG
             else:
                 flag = _flag(ev, column, row[name])
             if flag:
                 row["flags"][name] = flag
-            e = ev.get(column)
             if row[name] is not None and isinstance(e, dict) and e.get("where"):
                 row["where"][name] = e["where"]
         row["type_words"] = R.label_of(row["type"]) or "Unknown"
