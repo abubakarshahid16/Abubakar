@@ -201,9 +201,9 @@ export const reviews = {
   },
   /** #1131: one page of the runs, newest first, with `total` - every run the
    *  caller may read - so a screen can say how many it is showing of how many. */
-  reviewRunsPage: (offset: number, limit: number) =>
+  reviewRunsPage: (offset: number, limit: number, q = "") =>
     request<ReviewRunList>(
-      `/reviews/runs?limit=${limit}&offset=${offset}`,
+      `/reviews/runs?limit=${limit}&offset=${offset}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ""}`,
       undefined,
       (b) => hasArrayField("runs")(b) && hasNumberField("total")(b),
     ),

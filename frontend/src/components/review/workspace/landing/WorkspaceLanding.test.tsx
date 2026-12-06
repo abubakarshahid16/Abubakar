@@ -123,6 +123,13 @@ describe("WorkspaceLanding: the New review card (L1)", () => {
     expect(within(card).getByRole("button", { name: "Start review" })).toBeDisabled();
   });
 
+  it("does not say nothing can be chosen while the picker shows documents, even when the older list failed to load", async () => {
+    renderLanding({ documentsFailed: true });
+    const card = screen.getByTestId("new-review-card");
+    expect(await within(card).findByTestId("picker-group-Submittals")).toBeInTheDocument();
+    expect(within(card).queryByText(/nothing to choose from/)).toBeNull();
+  });
+
   it("L1: Start review ALWAYS starts a fresh review (even of a reviewed document), watches it and opens it", async () => {
     const { onOpenRun } = renderLanding();
     const card = screen.getByTestId("new-review-card");

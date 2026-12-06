@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from . import agent_review_open_points as agent_open_points_mod
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
+from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
 from . import document_names
@@ -1433,7 +1434,7 @@ def _run_summary(run: dict, scope: access.AccessScope) -> dict:
     ai_check = ai_engineering_check_mod.ai_check_status(
         run["id"], allowed_document_ids=scope.allowed_document_ids, run=run)
     document = connect().execute(
-        "SELECT filename FROM documents WHERE id = ?",
+        f"SELECT {document_names_mod.shown_sql('')} AS filename FROM documents WHERE id = ?",
         (run["submittal_document_id"],)).fetchone()
     return {
         "review_run_id": run["id"],

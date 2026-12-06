@@ -23,7 +23,7 @@ export function StartReviewBar({ runs, onStarted }: {
 
   return (
     <div className="space-y-2" data-testid="start-review-bar">
-      <p className="block text-sm font-medium text-slateish-200">Choose a paper</p>
+      <p className="block text-sm font-medium text-slateish-200">Choose a document</p>
       <PaperPicker chosen={chosen?.id ?? ""} onChoose={setChosen} onLoaded={setPapers} />
       {papers !== null && papers > 0 && <div>
         <ReviewAgainButton

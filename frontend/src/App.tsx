@@ -525,7 +525,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           )}
           {view === "standards" && <StandardsView isAdmin={canAdmin} />}
           {view === "analysis" && <AnalysisModeScreen />}
-          {view === "reports" && <ReportsScreen />}
+          {view === "reports" && <ReportsScreen isAdmin={canAdmin} />}
           {view === "deliverables" && <DeliverablesView />}
           {/* The review workspace replaced the old review design
               permanently (owner, 19 Oct 2026): `/review` is its first page,

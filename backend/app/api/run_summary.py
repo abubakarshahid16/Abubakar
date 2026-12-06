@@ -440,6 +440,7 @@ def list_review_runs(
         description="page size (default 100); `total` says how many runs there are, so a caller that needs every run pages",
     ),
     offset: int = Query(0, ge=0),
+    q: str | None = Query(None, max_length=200, description="only runs of documents whose name, file name or number holds these words"),
     scope: access.AccessScope = Depends(access.current_scope),
 ):
     """Every review run over a submittal the caller may read, newest first, or
@@ -453,7 +454,7 @@ def list_review_runs(
     The run rows themselves are one cheap query; the cost is the per-run
     summary, so only the asked-for page is summarised.
     """
-    reject_unknown_params(request, {"document_id", "limit", "offset"})
+    reject_unknown_params(request, {"document_id", "limit", "offset", "q"})
     if document_id is not None:
         require_document(document_id, scope)
     runs = submittal_review_mod.list_review_runs(
@@ -468,6 +469,12 @@ def list_review_runs(
         key=lambda x: (x[0], x[1]),
         reverse=True,
     )
+    if q is not None and q.strip():
+        # a search only NARROWS what the caller may already read (intersection with the access scope)
+        from .. import paper_picker as paper_picker_mod
+
+        found = paper_picker_mod.matching_ids(q, scope.allowed_document_ids)
+        merged = [m for m in merged if m[2].get("submittal_document_id") in found]
     page = merged[offset : offset + limit]
     from .. import main as main_mod  # main imports this module
 

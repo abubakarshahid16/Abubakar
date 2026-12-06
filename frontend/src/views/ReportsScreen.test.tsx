@@ -79,4 +79,16 @@ describe("ReportsScreen", () => {
     await waitFor(() => expect(screen.queryByRole("status", { name: /loading/i })).toBeNull());
     expect(screen.queryByText(/vibration limits/)).toBeNull();
   });
+
+  it("names the chat and analysis reports in their own section, after the register of reviews", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(new Response(
+      JSON.stringify(String(url).includes("/reviews/runs") ? { runs: [], total: 0, limit: 50, offset: 0 } : { reports: [record], suppressed_count: 0 }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ))));
+    render(<ReportsScreen />);
+    const register = await screen.findByRole("heading", { name: "Reviews and their CRS files" });
+    const reports = await screen.findByRole("heading", { name: "Chat and analysis reports" });
+    expect(register.compareDocumentPosition(reports) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole("heading", { name: "Chat and analysis reports" })).toHaveLength(1);
+  });
 });

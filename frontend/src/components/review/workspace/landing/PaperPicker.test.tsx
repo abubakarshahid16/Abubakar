@@ -16,7 +16,7 @@ function list(over: Partial<Record<string, PickerItem[]>> = {}): PaperPickerList
   const g = {
     Submittals: [item("s1", "Pump datasheet.pdf", { number: "XX-100" }), item("s2", "Valve list.pdf")],
     "Contracts and Specifications": [item("c1", "Main agreement.pdf", { role: "CONTRACT_DOCUMENT" })],
-    Drawings: [item("d1", "Layout sheet.pdf", { title: "General layout" })],
+    Drawings: [item("d1", "Layout sheet.pdf", { title: "General layout" }), item("d2", "Cooling pump datasheet", { file_name: "scan-0042.pdf", title: "Impeller data" })],
     Correspondence: [] as PickerItem[],
     Other: [item("o1", "Site notes.pdf", { role: null })],
     Standards: [item("k1", "Piping rules.pdf", { role: "COMPANY_STANDARD" })],
@@ -32,14 +32,14 @@ beforeEach(() => load.mockReset().mockResolvedValue({ ok: true, data: list() }))
 describe("PaperPicker", () => {
   it("shows six groups, Standards last and folded, each with a count equal to what it lists", async () => {
     render(<PaperPicker chosen="" onChoose={vi.fn()} />);
-    await screen.findByText("6 documents you may open");
+    await screen.findByText("7 documents you may open");
     const names = ["Submittals", "Contracts and Specifications", "Drawings", "Correspondence", "Other", "Standards"];
     expect(screen.getAllByTestId(/^picker-group-/).map((g) => g.getAttribute("data-testid"))).toEqual(names.map((n) => `picker-group-${n}`));
     expect(screen.getByRole("button", { name: "Submittals (2)" })).toHaveAttribute("aria-expanded", "true");
     expect(within(screen.getByTestId("picker-group-Submittals")).getAllByRole("button").length).toBe(1 + 2); // heading + two papers
-    expect(screen.getByRole("button", { name: "Drawings (1)" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Drawings (2)" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByTestId("picker-group-Correspondence")).toHaveTextContent("Correspondence (0): none yet");
-    await userEvent.click(screen.getByRole("button", { name: "Drawings (1)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Drawings (2)" }));
     expect(screen.getByRole("button", { name: /Layout sheet/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Standards (1)" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: /Piping rules/ })).toBeNull();
@@ -49,18 +49,29 @@ describe("PaperPicker", () => {
 
   it("filters by title, file name or number across every group, and says how many match", async () => {
     render(<PaperPicker chosen="" onChoose={vi.fn()} />);
-    await screen.findByText("6 documents you may open");
+    await screen.findByText("7 documents you may open");
     await userEvent.type(screen.getByLabelText("Find a document"), "layout");
-    expect(screen.getByText("1 of 6 match")).toBeInTheDocument();
+    expect(screen.getByText("1 of 7 match")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Layout sheet/ })).toBeInTheDocument(); // title match; group opened by the search
-    expect(screen.getByRole("button", { name: "Drawings (1 of 1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Drawings (1 of 2)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Pump datasheet/ })).toBeNull();
     await userEvent.clear(screen.getByLabelText("Find a document"));
     await userEvent.type(screen.getByLabelText("Find a document"), "xx-100");
     expect(screen.getByRole("button", { name: /Pump datasheet/ })).toBeInTheDocument(); // number match
     await userEvent.clear(screen.getByLabelText("Find a document"));
     await userEvent.type(screen.getByLabelText("Find a document"), "nothing like this");
-    expect(screen.getByText("0 of 6 match")).toBeInTheDocument();
+    expect(screen.getByText("0 of 7 match")).toBeInTheDocument();
+  });
+
+  it("finds a renamed document by its file name, and a document by a title word that is not in its name", async () => {
+    render(<PaperPicker chosen="" onChoose={vi.fn()} />);
+    await screen.findByText("7 documents you may open");
+    await userEvent.type(screen.getByLabelText("Find a document"), "scan-0042");
+    expect(screen.getByRole("button", { name: /Cooling pump datasheet/ })).toBeInTheDocument(); // the shown name is different
+    await userEvent.clear(screen.getByLabelText("Find a document"));
+    await userEvent.type(screen.getByLabelText("Find a document"), "impeller");
+    expect(screen.getByText("1 of 7 match")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Cooling pump datasheet/ })).toBeInTheDocument(); // "impeller" is only in its title
   });
 
   it("chooses a paper, says which, and a second press clears it", async () => {
@@ -95,7 +106,7 @@ describe("PaperPicker", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The list of documents could not be loaded");
     expect(screen.queryByText(/No documents to choose from/)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("6 documents you may open")).toBeInTheDocument();
+    expect(await screen.findByText("7 documents you may open")).toBeInTheDocument();
   });
 
   it("says so when the reader may open no document", async () => {

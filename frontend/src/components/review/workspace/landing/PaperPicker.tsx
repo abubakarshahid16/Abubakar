@@ -1,5 +1,5 @@
 /**
- * The review page's paper picker (owner correction C.10, 6 Dec 2026): a searchable list of every document the reader may open, in five
+ * The review page's paper picker (owner correction C.10, 6 Dec 2026): a searchable list of every document the reader may open, in six
  * groups (Submittals, Contracts and Specifications, Drawings, Correspondence, Other), each with its count. Typing narrows the lists by
  * title, file name or number. There is no cap: a long group shows its first rows and "Show more" reaches the rest; the counts are the
  * lists' own lengths. The server decides who may read what (`GET /api/reviews/paper-picker`); nothing here widens it.
@@ -15,7 +15,7 @@ export const PICKER_PAGE = 50;
 export function matches(item: PickerItem, query: string): boolean {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const hay = `${item.name} ${item.title ?? ""} ${item.number ?? ""}`.toLowerCase();
+  const hay = `${item.name} ${item.file_name ?? ""} ${item.title ?? ""} ${item.number ?? ""}`.toLowerCase();
   return words.every((w) => hay.includes(w));
 }
 
@@ -78,7 +78,7 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
       <TextField
         id={`${fieldId}-find`}
         label="Find a document"
-        hint="Type part of a title, a file name or a number"
+        hint="Type part of a name, a file name, a title or a number"
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -87,7 +87,7 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
         {searching ? `${matching.toLocaleString("en-US")} of ${list.total.toLocaleString("en-US")} match` : list.boundary}
       </Small>
       {/* the lists scroll inside their own box, so the Start button stays near the find box however long a group is */}
-      <div role="group" aria-label="Choose a paper" className="max-h-[26rem] overflow-y-auto pr-1">
+      <div role="group" aria-label="Choose a document" className="max-h-[26rem] overflow-y-auto pr-1">
         <Stack gap={3}>
           {shown.map(({ group, items }) => {
             const open = isOpen(group.name, items.length);

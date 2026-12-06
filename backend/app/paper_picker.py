@@ -47,11 +47,11 @@ def group_of(role: str | None, kind: str | None, doc_type: str | None) -> str:
 
 
 def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
-    """{groups: [{name, count, items: [{id, name, number, title, role}]}], total, boundary}: the papers `scope` may read, newest first inside a
+    """{groups: [{name, count, items: [{id, name, file_name, number, title, role}]}], total, boundary}: the papers `scope` may read, newest first inside a
     group. `exclude_roles` only narrows (the CRS template is never a paper). `count` is len(items), always."""
     conn = connect()
     rows = conn.execute(
-        f"""SELECT d.id AS id, {document_names.shown_sql('d')} AS name, d.uploaded_at AS uploaded_at,
+        f"""SELECT d.id AS id, {document_names.shown_sql('d')} AS name, d.filename AS file_name, d.uploaded_at AS uploaded_at,
                    c.document_role AS role, c.document_number AS number, c.title AS title, c.doc_type AS doc_type,
                    k.kind AS kind
             FROM documents d
@@ -70,7 +70,7 @@ def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
             continue
         group = group_of(r["role"], r["kind"], r["doc_type"])
         buckets[group].append(
-            {"id": r["id"], "name": r["name"], "number": r["number"] or None, "title": r["title"] or None, "role": r["role"] or None}
+            {"id": r["id"], "name": r["name"], "file_name": r["file_name"], "number": r["number"] or None, "title": r["title"] or None, "role": r["role"] or None}
         )
     groups = [{"name": g, "count": len(buckets[g]), "items": buckets[g]} for g in GROUPS]
     total = sum(g["count"] for g in groups)
@@ -80,3 +80,19 @@ def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
         "boundary": f"{total:,} document{'s' if total != 1 else ''} you may open"
         + (", not counting the CRS template" if skip else ""),
     }
+
+
+def matching_ids(query: str, allowed: frozenset[str] | None) -> frozenset[str]:
+    """The ids of the documents whose shown name, file name, number or title holds every typed word (any case). `allowed` None: no
+    narrowing by the caller's access (the caller then intersects); a set: only those ids can come back (intersection, never union)."""
+    words = [w for w in query.lower().split() if w]
+    if not words:
+        return frozenset(allowed) if allowed is not None else frozenset()
+    rows = connect().execute(
+        f"""SELECT d.id AS id,
+                   LOWER({document_names.shown_sql('d')} || ' ' || d.filename || ' ' || COALESCE(c.document_number, '') || ' '
+                         || COALESCE(c.title, '')) AS hay
+            FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id"""
+    ).fetchall()
+    found = frozenset(r["id"] for r in rows if all(w in r["hay"] for w in words))
+    return found if allowed is None else found & allowed

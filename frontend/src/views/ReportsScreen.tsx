@@ -67,7 +67,7 @@ type DownloadState =
   | { state: "working" }
   | { state: "failed"; title: string; detail: string };
 
-export function ReportsScreen() {
+export function ReportsScreen({ isAdmin }: { isAdmin?: boolean } = {}) {
   const [reports, setReports] = useState<ReportRecord[] | null>(null);
   const [suppressed, setSuppressed] = useState(0);
   const [query, setQuery] = useState("");
@@ -152,7 +152,7 @@ export function ReportsScreen() {
     <div className="space-y-4">
       {NEW_LOOK && <h1 className="text-3xl font-semibold text-slateish-100">CRS &amp; Reports</h1>}
       {/* C.11: the register of reviews and their CRS files, on the page named after them; the chat and analysis reports follow, in their own section. */}
-      <ReviewCrsList />
+      <ReviewCrsList isAdmin={isAdmin} />
       {downloadState.state === "failed" && (
         // Same shape and palette as ReportsView's "Verification could not be
         // completed" panel: role=alert, a danger-coloured heading, and the

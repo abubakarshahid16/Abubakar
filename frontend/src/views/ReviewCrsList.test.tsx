@@ -5,9 +5,10 @@
  * MUTATION PROOF: draw the contractor button for an unsigned review and "offers the contractor copy only once signed" fails; show a
  * refusal as a plain no-op and "shows a refused download's sentence on its row" fails.
  */
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reviewRunsPage = vi.fn();
 const exportCrs = vi.fn();
@@ -24,7 +25,7 @@ vi.mock("../api/client", () => ({
 }));
 vi.mock("../api/generalReview", () => ({ downloadGeneralSheet: (...a: unknown[]) => downloadSheet(...a) }));
 
-import { RUNS_PAGE, ReviewCrsList, filesOf, registerStatus } from "./ReviewCrsList";
+import { REFRESH_SECONDS, ROUGH_DRAFT_WORDS, RUNS_PAGE, ReviewCrsList, filesOf, noStop, registerStatus } from "./ReviewCrsList";
 import { CrsTransmittalsForm } from "../components/review/CrsPreviewSheet";
 import type { ReviewRunSummary } from "../types/api";
 
@@ -82,9 +83,9 @@ describe("the register of reviews", () => {
     reviewRunsPage.mockResolvedValue(page([general("delta", { general_signoff: "signed" })]));
     render(<ReviewCrsList />);
     await userEvent.click(await screen.findByRole("button", { name: "Client sheet of delta.pdf" }));
-    expect(downloadSheet).toHaveBeenCalledWith("d-delta", "delta", "crs");
+    expect(downloadSheet).toHaveBeenCalledWith("d-delta", "delta", "crs", false);
     await userEvent.click(screen.getByRole("button", { name: "Contractor copy of delta.pdf" }));
-    expect(downloadSheet).toHaveBeenLastCalledWith("d-delta", "delta", "contractor");
+    expect(downloadSheet).toHaveBeenLastCalledWith("d-delta", "delta", "contractor", false);
   });
 
   it("shows a refused download's sentence on its row, and the other rows say nothing", async () => {
@@ -137,10 +138,10 @@ describe("the register's pages (#1131)", () => {
     render(<ReviewCrsList />);
     expect(await screen.findByTestId("crs-runs-count")).toHaveTextContent("3 reviews on documents you may open");
     expect(screen.getByText("Showing 2 of 3.")).toBeInTheDocument();
-    expect(reviewRunsPage).toHaveBeenCalledWith(0, RUNS_PAGE);
+    expect(reviewRunsPage).toHaveBeenCalledWith(0, RUNS_PAGE, "");
     await userEvent.click(screen.getByRole("button", { name: /Show 1 more/ }));
     expect(await screen.findByText("sheet-3.pdf")).toBeTruthy();
-    expect(reviewRunsPage).toHaveBeenLastCalledWith(2, RUNS_PAGE);
+    expect(reviewRunsPage).toHaveBeenLastCalledWith(2, RUNS_PAGE, "");
     expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
   });
 
@@ -163,8 +164,93 @@ describe("the register's pages (#1131)", () => {
     render(<ReviewCrsList />);
     await userEvent.click(await screen.findByRole("button", { name: /Show 2 more/ }));
     expect(await screen.findByText("sheet-3.pdf")).toBeTruthy();
-    expect(reviewRunsPage).toHaveBeenLastCalledWith(1, RUNS_PAGE + 1);
+    expect(reviewRunsPage).toHaveBeenLastCalledWith(1, RUNS_PAGE + 1, "");
     expect(screen.getAllByText("sheet-4.pdf")).toHaveLength(1);
+  });
+});
+
+describe("the register, follow-up", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("has a find box that asks the server for the typed words and says the count is of matches", async () => {
+    reviewRunsPage.mockImplementation(async (_o: number, _l: number, q: string) => page(q ? [general("alpha")] : [general("alpha"), general("beta")], q ? 1 : 2));
+    render(<ReviewCrsList />);
+    await screen.findByText("beta.pdf");
+    await userEvent.type(screen.getByLabelText("Find a review"), "xx-77");
+    await waitFor(() => expect(screen.getByTestId("crs-runs-count")).toHaveTextContent("1 review match, among those on documents you may open"));
+    expect(reviewRunsPage).toHaveBeenLastCalledWith(0, RUNS_PAGE, "xx-77");
+    expect(screen.queryByText("beta.pdf")).toBeNull();
+  });
+
+  it("says when nothing matches the words", async () => {
+    reviewRunsPage.mockImplementation(async (_o: number, _l: number, q: string) => page(q ? [] : [general("alpha")]));
+    render(<ReviewCrsList />);
+    await screen.findByText("alpha.pdf");
+    await userEvent.type(screen.getByLabelText("Find a review"), "zzz");
+    expect(await screen.findByText("No review matches those words.")).toBeInTheDocument();
+  });
+
+  it("refreshes every 30 seconds while a review is running, and stops when none is", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    reviewRunsPage
+      .mockResolvedValueOnce(page([general("alpha", { status: "running", general_counts: null })]))
+      .mockResolvedValue(page([general("alpha"), general("fresh")]));
+    render(<ReviewCrsList />);
+    expect(await screen.findByText("Running")).toBeInTheDocument();
+    expect(reviewRunsPage).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_SECONDS * 1000 + 100); });
+    expect(await screen.findByText("fresh.pdf")).toBeInTheDocument(); // a review started meanwhile appears, and the run finished
+    expect(within(rowOf("alpha.pdf")).getAllByRole("cell")[2]).toHaveTextContent("Finished");
+    const calls = reviewRunsPage.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_SECONDS * 3000); });
+    expect(reviewRunsPage.mock.calls.length).toBe(calls); // nothing is running now: no more refreshes
+  });
+
+  it("does not repeat or skip a run when reviews were started between pages", async () => {
+    const run = (i: number) => earlier(`sheet-${i}`);
+    // 2 of 3 shown; a new review arrives first, so the rest move down by one
+    reviewRunsPage
+      .mockResolvedValueOnce({ ok: true, data: { total: 3, limit: 2, offset: 0, runs: [run(1), run(2)] } })
+      .mockResolvedValueOnce({ ok: true, data: { total: 4, limit: 50, offset: 2, runs: [run(2), run(3)] } })
+      .mockResolvedValueOnce({ ok: true, data: { total: 4, limit: 51, offset: 2, runs: [run(2), run(3)] } });
+    render(<ReviewCrsList />);
+    await userEvent.click(await screen.findByRole("button", { name: /Show 1 more/ }));
+    expect(await screen.findByText("sheet-3.pdf")).toBeTruthy();
+    expect(reviewRunsPage).toHaveBeenLastCalledWith(2, RUNS_PAGE + 1, "");
+    expect(screen.getAllByText("sheet-2.pdf")).toHaveLength(1);
+  });
+
+  it("asks a rough draft's reader to confirm before the file, then downloads with the confirmation; the signed review does not ask", async () => {
+    reviewRunsPage.mockResolvedValue(page([general("draft", { engine: "local" }), general("signed", { engine: "local", general_signoff: "signed" })]));
+    render(<ReviewCrsList />);
+    await userEvent.click(await screen.findByRole("button", { name: "Team copy of draft.pdf" }));
+    expect(downloadSheet).not.toHaveBeenCalled();
+    expect(within(rowOf("draft.pdf")).getByText(ROUGH_DRAFT_WORDS)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm and download" }));
+    expect(downloadSheet).toHaveBeenCalledWith("d-draft", "draft", "team", true);
+    await userEvent.click(screen.getByRole("button", { name: "Team copy of signed.pdf" }));
+    expect(downloadSheet).toHaveBeenLastCalledWith("d-signed", "signed", "team", false);
+  });
+
+  it("does not draw the contractor copy for a reader who may not download it", async () => {
+    reviewRunsPage.mockResolvedValue(page([general("delta", { general_signoff: "signed" })]));
+    const view = render(<ReviewCrsList isAdmin={false} />);
+    await screen.findByText("delta.pdf");
+    expect(screen.queryByRole("button", { name: /Contractor copy/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Client sheet/ })).toBeInTheDocument();
+    view.unmount();
+    render(<ReviewCrsList isAdmin />);
+    expect(await screen.findByRole("button", { name: /Contractor copy/ })).toBeInTheDocument();
+  });
+
+  it("never ends a refusal with two full stops", async () => {
+    expect(noStop("It is refused.")).toBe("It is refused");
+    reviewRunsPage.mockResolvedValue(page([general("alpha")]));
+    downloadSheet.mockResolvedValue("There is no client sheet.");
+    render(<ReviewCrsList />);
+    await userEvent.click(await screen.findByRole("button", { name: "Client sheet of alpha.pdf" }));
+    const alert = await within(rowOf("alpha.pdf")).findByRole("alert");
+    expect(alert.textContent).toBe("There is no client sheet. Nothing has been saved.");
   });
 });
 

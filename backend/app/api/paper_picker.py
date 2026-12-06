@@ -18,6 +18,8 @@ router = APIRouter()
 class PickerItemOut(BaseModel):
     id: str
     name: str
+    #: the automatic file name, which a person's rename never changes
+    file_name: str | None = None
     number: str | None = None
     title: str | None = None
     role: str | None = None
