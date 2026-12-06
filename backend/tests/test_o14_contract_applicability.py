@@ -194,6 +194,10 @@ def test_a_parent_word_applies_and_a_siblings_name_does_not():
     assert BS.names_type("All relief valves", relief)
     assert not BS.names_type("The inlet block valve", relief)
     assert not BS.names_type("Valve numbering", ball)  # the head noun is the numbering
+    gauge, _f = L.type_set("pressure_gauge")
+    assert BS.names_type(
+        "All gauges", gauge
+    )  # a head noun several types of one family share (no family name or vocabulary word)
     pump, _f = L.type_set(PUMP)
     assert BS.names_type("Rotating equipment", pump) and not BS.names_type(
         "Dosing pumps", pump
