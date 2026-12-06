@@ -3,7 +3,7 @@
     GET /api/reviews/papers/{document_id}/general[?run_id=]                the stored general review, as the page draws it
     GET /api/reviews/papers/{document_id}/general/sheet[?run_id=][&copy=team|contractor|crs]   the Excel file; the contractor copy only after the
         engineer's sign-off (409 with the reason otherwise), and then the copy KEPT at the sign-off, byte for byte; `copy=crs` the client's
-        seven-column comment sheet (`aim_review_client_crs`: a draft "AI, to be checked" until the sign-off, then built from the signed
+        seven-column comment sheet (`aim_review_client_crs`: a draft under the AI mark until the sign-off, then built from the signed
         decisions; 409 when its counts differ, and for a paper the COMPANY issued, which has the team file only)
     POST .../general/decision   accept / edit / reject one comment (append-only)
     POST .../general/accept-rest   accept every comment that has no decision yet

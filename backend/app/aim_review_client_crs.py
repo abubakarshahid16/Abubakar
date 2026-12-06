@@ -8,9 +8,9 @@ POINTS), the column names, the header labels, the title word and the cell writer
 workbook (`aim_review_sheet`) stays a separate file.
 
   * HEADER BLOCK: the company (from settings) and "COMMENT RESOLUTION SHEET"; the template's six fields; then the document number,
-    the revision, the review date, who reviewed it ("AI, to be checked" until an engineer signs: then the signer and the date) and the
+    the revision, the review date, who reviewed it (the AI mark, `AI_MARK`, until an engineer signs: then the signer and the date) and the
     counts line "N points reviewed, N in this file" (or "N points reviewed, M in this file, K not issued: <reasons>").
-  * ROWS: Item No 1..N in sequence; Comment By is "AI, to be checked" until the sign-off, then the signer. Contractor's Response is
+  * ROWS: Item No 1..N in sequence; Comment By is the AI mark until the sign-off, then the signer. Contractor's Response is
     always empty; Final Resolution is "Open" on a signed sheet, empty on a draft.
   * HONEST SEVERITY (#2092's six classes, no new one): "Must fix" and "Check a value" are printed ONLY on a point whose value code
     compared (a shown "Pass" or "Fail, compared by code", not a provisional figure). Any other such point is printed in the class an AI
