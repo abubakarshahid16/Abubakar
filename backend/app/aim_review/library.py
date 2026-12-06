@@ -235,24 +235,23 @@ def usable_ids(conn, ids, identifiers: dict | None = None) -> frozenset[str]:
     return frozenset(i for i in ids if usable(by_id.get(i)))
 
 
-CITED_MARK = "__cited-"
+CITED_MARK, MCP_MARK = "__cited-", "__mcp-material"
 
 
 def cited_key(key: str | None, cited: frozenset[str]) -> str | None:
     """The checklist key with a short stable hash of the cited company book ids: a checklist built with those books is reused
-    only for a paper citing the same set. No cited company book: the key as it was."""
-    if not key or not cited:
-        return key
-    return (
-        key
-        + CITED_MARK
-        + hashlib.sha256(",".join(sorted(cited)).encode()).hexdigest()[:10]
-    )
+    only for a paper citing the same set. No cited company book: the key as it was. In a run on the MCP lane it ends with
+    MCP_MARK: that checklist is written from more of each book (`mcp_sizes`), so neither lane reuses the other's."""
+    from .mcp_sizes import on
+
+    if key and cited:
+        key += CITED_MARK + hashlib.sha256(",".join(sorted(cited)).encode()).hexdigest()[:10]
+    return key + MCP_MARK if key and on() else key
 
 
 def base_key(key: str) -> str:
-    """The key without its cited part (what S1 is shown as a type already made)."""
-    return str(key).split(CITED_MARK, 1)[0]
+    """The key without its cited part and lane mark (what S1 is shown as a type already made)."""
+    return str(key).split(MCP_MARK, 1)[0].split(CITED_MARK, 1)[0]
 
 
 def not_offered_company(conn, paper_id: str, ids: set[str]) -> frozenset[str]:

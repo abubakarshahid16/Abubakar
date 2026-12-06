@@ -228,14 +228,14 @@ class Books:
 
     def rules(self, doc: str) -> dict[str, int]:
         """{a rule's text as the material sends it (cut at its size): its page}."""
-        from .material import RULE_CHARS
+        from .material import rule_chars_now
 
         with self._lock:
             if doc not in self._rules:
                 rows = _db().execute("SELECT page, source_text, requirement_text FROM standard_requirements WHERE standard_document_id = ?",
                                      (doc,)).fetchall()  # fmt: skip
                 self._rules[doc] = {
-                    str(r[1] or r[2] or "")[:RULE_CHARS]: int(r[0] or 0)
+                    str(r[1] or r[2] or "")[:rule_chars_now()]: int(r[0] or 0)
                     for r in rows
                     if (r[1] or r[2])
                 }

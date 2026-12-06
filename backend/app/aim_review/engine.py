@@ -471,7 +471,9 @@ def _steps(
         conn, state, mdl, ident, allowed_books, store, text, lead, strong
     )
     from . import book_names as BN
+    from .mcp_sizes import say_read_in_part
 
+    say_read_in_part(checklist)  # every cut of the rule books (built or saved checklist), stated in the run: "N of M read"
     state.book_why = _book_reasons(checklist)
     state.book_fallback = BN.fallback_reasons(conn, state.paper_id, ident, allowed_books, state.cited)  # fmt: skip
     # the standards the paper itself cites (S1, each verified in its quote) that no held document answers: said as not held
@@ -479,18 +481,7 @@ def _steps(
     # each such book is checked with engineering knowledge instead, labelled an AI opinion (owner, 6 Dec 2026; not saved)
     checklist = BN.with_cited_knowledge(mdl, conn, state.paper_id, ident, checklist, state.not_held, lead)  # fmt: skip
     say(25, "judge")
-    _judge(
-        state,
-        mdl,
-        paper,
-        checklist,
-        text,
-        allowed_books,
-        windows(paper, ident["kind"]),
-        lead,
-        say,
-        cancelled,
-    )
+    _judge(state, mdl, paper, checklist, text, allowed_books, windows(paper, ident["kind"]), lead, say, cancelled)  # fmt: skip
     if not state.stop_reason:
         _after_judge(conn, state, mdl, paper, checklist, allowed_books, lead, say)
         from .updates import formula_lines

@@ -5,16 +5,22 @@ from __future__ import annotations
 
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from . import library as L
 from .budget import cap
+from .mcp_sizes import on, size
 
 MATERIAL_BUDGET = 150_000
 BOOK_BUDGET = 45_000
 TEXT_BOOK_BUDGET = 25_000
 BATCH_CHARS = 50_000
 RULE_CHARS = 700
+
+
+def rule_chars_now() -> int:
+    """The most characters of one rule's text the material shows on this run's lane."""
+    return size(RULE_CHARS, "rule")
 
 
 def _dumps(o) -> str:
@@ -30,14 +36,16 @@ def material(sel: dict, text: L.BookText) -> tuple[list[dict], list[dict]]:
     rows, stats, used, n = [], [], 0, 0
     # the SAME material on every model (26 Nov 2026: the local run's smaller book and total sizes cut its checklist to a tenth of
     # the rules, 31 items against 93 on the valve copy): a local run reads it in more, smaller calls (`_batches`), never less of it
-    rule_chars, book_budget = RULE_CHARS, BOOK_BUDGET
-    text_book_budget, material_budget = TEXT_BOOK_BUDGET, MATERIAL_BUDGET
+    # the connected Claude app (MCP, USD 0) reads more of each book, in more batches of the same size (`mcp_sizes`)
+    rule_chars, book_budget = rule_chars_now(), size(BOOK_BUDGET, "book")
+    text_book_budget = size(TEXT_BOOK_BUDGET, "text_book")
+    material_budget = size(MATERIAL_BUDGET, "material")
     for b in sel["books"]:
         mine = pool_by_book.get(b["book"], [])
         if b["chosen_subjects"] != "all":
             mine = [r for r in mine if r["subject"] in b["chosen_subjects"]]
-        mine.sort(key=lambda r: (not r["tagged"], r["page"] or 0, r["clause"] or ""))
-        offered, chars = 0, 0
+        mine.sort(key=_order(mine))
+        offered, chars, text_cut = 0, 0, 0
         if mine:
             for r in mine:
                 t = str(r["source_text"] or r["requirement_text"] or "")
@@ -47,7 +55,7 @@ def material(sel: dict, text: L.BookText) -> tuple[list[dict], list[dict]]:
                 )
                 if chars + len(t) > book_budget or used + len(t) > material_budget:
                     break
-                n += 1
+                n, text_cut = n + 1, text_cut + cut
                 rows.append(
                     {
                         "rule": f"R{n:04d}",
@@ -68,6 +76,7 @@ def material(sel: dict, text: L.BookText) -> tuple[list[dict], list[dict]]:
                     "rules_total": len(mine),
                     "cut": offered < len(mine),
                 }
+                | ({"rules_text_cut": text_cut, "rule_chars": rule_chars} if text_cut and on() else {})
             )
         else:
             pages = text.pages(b["book"])
@@ -94,6 +103,17 @@ def material(sel: dict, text: L.BookText) -> tuple[list[dict], list[dict]]:
                 }
             )
     return rows, stats
+
+
+def _order(rows: list[dict]):
+    """The order a book's rules are read in: the rules tagged for the equipment first, then by page. On the MCP lane, between
+    the two, by the subjects the tagged rules share (most shared first), so a big book read in part is read where it bears on
+    the equipment first; a rule of no such subject comes after them."""
+    if not on():
+        return lambda r: (not r["tagged"], r["page"] or 0, r["clause"] or "")
+    shared = Counter(r.get("subject") for r in rows if r["tagged"] and r.get("subject"))
+    rank = {s: k for k, (s, _n) in enumerate(shared.most_common())}
+    return lambda r: (not r["tagged"], rank.get(r.get("subject"), len(rank)), r["page"] or 0, r["clause"] or "")
 
 
 def _material_line(r: dict) -> str:

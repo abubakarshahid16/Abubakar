@@ -246,11 +246,11 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     block = chat_coverage.selected_block(allowed_document_ids)
     first = _first_message(question, history)
     messages: list[dict] = [{"role": "user", "content": f"{block}\n\n{first}" if block else first}]
-    tool_cap = chat_coverage.tool_cap(settings.chat_tool_max_calls, allowed_document_ids)
+    tool_cap = chat_coverage.lane_tool_cap(engine, allowed_document_ids)  # more through the connected app (USD 0)
     sources: list[dict] = []
     told = [False]  # the authority rule said once per turn (`_source_blocks`)
     steps: list[dict] = []
-    pages_used: list = []
+    pages_used: list = chat_coverage.pages_used(engine)  # its own page limit through the connected app
     #: #806 S3: every document whose content the NEXT request to Claude
     #: carries - the tools' results stay in `messages` for the rest of the
     #: turn, so this only grows: each source a tool added, each page looked
