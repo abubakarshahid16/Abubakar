@@ -23,7 +23,12 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-from . import aim_review_gate, aim_round2_sheet, evidence_authority
+from . import (
+    aim_review_gate,
+    aim_review_to_confirm,
+    aim_round2_sheet,
+    evidence_authority,
+)
 from .crs_completeness import CUT_MARK, team_statement
 from .crs_export import safe_cell_text
 
@@ -559,6 +564,12 @@ def build(model: dict) -> bytes:
     summary = wb.active
     summary.title = SUMMARY
     _summary(summary, model)
+    # each cited book not held, the points to confirm, the points from engineering knowledge (a signed older review: none)
+    for r, (label, value) in enumerate(
+        aim_review_to_confirm.first_sheet(model, team=True), summary.max_row + 2
+    ):
+        _put(summary, r, 1, label).font = Font(bold=True)
+        _put(summary, r, 2, value)
     ws = wb.create_sheet(COMMENTS)
     _head(
         ws,
@@ -582,7 +593,13 @@ def build(model: dict) -> bytes:
         3,
         1,
         "Points the AI only asks the vendor to confirm (the value is stated and nothing is suspected): kept here, not sent; "
-        f"every point is on the sheet {ALL_POINTS}.",
+        f"every point is on the sheet {ALL_POINTS}."
+        + (
+            " Also here, for the engineer: each point the AI alone read as not applying, or as met with no value compared by"
+            " code, with the AI's reason; it goes to the contractor only once an engineer accepts it."
+            if model["counts"].get("to_confirm")
+            else ""
+        ),
     )
     _table(ws, comment_headers(model), comment_rows(model, "confirmations"))
     if model.get("rejected_before"):

@@ -475,10 +475,9 @@ def _steps(
     state.book_why = _book_reasons(checklist)
     state.book_fallback = BN.fallback_reasons(conn, state.paper_id, ident, allowed_books, state.cited)  # fmt: skip
     # the standards the paper itself cites (S1, each verified in its quote) that no held document answers: said as not held
-    state.not_held = BN.with_cited_not_held(
-        conn, state.paper_id, ident.get("cited"), state.not_held
-    )
-    state.not_held = BN.unique_not_held(state.not_held)  # each standard said once
+    state.not_held = BN.unique_not_held(BN.with_cited_not_held(conn, state.paper_id, ident.get("cited"), state.not_held))  # fmt: skip
+    # each such book is checked with engineering knowledge instead, labelled an AI opinion (owner, 6 Dec 2026; not saved)
+    checklist = BN.with_cited_knowledge(mdl, conn, state.paper_id, ident, checklist, state.not_held, lead)  # fmt: skip
     say(25, "judge")
     _judge(
         state,
@@ -499,7 +498,7 @@ def _steps(
         formula_lines(conn, paper, state)  # own switch, on; off: none
     state.decided += BN.cited_points(
         state.not_held
-    )  # a cited book not held: one point each, on All points, never sent
+    )  # a cited book not held: one stored line each, listed on every file's first sheet (`aim_review_to_confirm`)
 
 
 def _after_judge(

@@ -138,7 +138,9 @@ def test_a_sign_off_of_a_local_draft_decided_one_by_one_says_it_was_made_from_a_
     for item in page.get("confirmations") or []:
         r = c.post(
             f"{BASE}/decision",
-            json={"run_id": LOCAL_RUN, "confirmation": item["n"], "state": "accept"},
+            # the route's own shape (the loop never ran before: the draft had no confirmations until its AI Met and Does not
+            # apply became points to confirm, owner, 6 Dec 2026)
+            json={"run_id": LOCAL_RUN, "comment": item["n"], "part": "confirmation", "state": "accept"},
         )
         assert r.status_code == 200, r.text
     r = c.post(f"{BASE}/signoff", json={"run_id": LOCAL_RUN, "review_code": CODE})

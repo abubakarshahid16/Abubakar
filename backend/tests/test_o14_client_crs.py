@@ -94,9 +94,10 @@ def test_the_header_block_names_the_paper_the_date_the_reviewer_and_the_counts(w
     _classified()
     s = _sheet(world)
     assert s["values"][1][0] == SUBTITLE
-    assert [
-        str(v[0]) for v in s["values"][2 : s["top"] - 1]
-    ] == LABELS  # the template's six, then the master plan's six
+    assert [str(v[0]) for v in s["values"][2 : s["top"] - 1]] == [
+        *LABELS,
+        "To confirm:",
+    ]  # the template's six, the master plan's six, then the points to confirm (owner, 6 Dec 2026: `aim_review_to_confirm`)
     head = s["head"]
     assert head["Document Title:"] == "Invented pump datasheet"
     assert head[X.NUMBER] == "INV-PMP-0001" and head[X.REVISION] == "B"
@@ -129,7 +130,10 @@ def test_seven_columns_and_rows_numbered_one_to_n_one_decision_each(world):
     s = _sheet(world)
     page = _page(world)
     assert s["values"][s["top"]] == list(HEADERS) and s["ws"].max_column == 7
-    n = len(page["comments"]) + len(page["confirmations"])
+    # a point the AI alone read as met or not applying is no row until an engineer accepts it (owner, 6 Dec 2026)
+    n = len(page["comments"]) + sum(
+        1 for cm in page["confirmations"] if not cm.get("to_confirm")
+    )
     assert n > 1 and [r[0] for r in s["rows"]] == list(range(1, n + 1))
     assert all(
         r[4] == AI_MARK and r[5] is None and r[6] is None for r in s["rows"]
@@ -147,8 +151,11 @@ def test_the_counts_line_adds_up_m_plus_k_is_n(world):
     s = _sheet(world)
     page = _page(world)
     n, m, k, why = COUNTS.match(s["head"][X.POINTS]).groups()
+    # the points to confirm wait for the engineer, outside the file (owner, 6 Dec 2026: `aim_review_to_confirm`)
     covered = sum(
-        len(cm["lines"]) for cm in [*page["comments"], *page["confirmations"]]
+        len(cm["lines"])
+        for cm in [*page["comments"], *page["confirmations"]]
+        if not cm.get("to_confirm")
     )
     assert int(n) == page["counts"]["points"] == 6
     assert int(m) == covered and int(m) + int(k) == int(n)
@@ -359,6 +366,10 @@ def test_a_signed_review_is_built_from_its_signed_decisions_and_never_changed(wo
         ).status_code
         == 200
     )
+    # the points the AI alone read as met or not applying are decided too (owner, 6 Dec 2026: `aim_review_to_confirm`): rejected here
+    for cm in page["confirmations"]:
+        body = {"run_id": RUN, "comment": cm["n"], "part": "confirmation", "state": "reject", "reason": "Agreed by the engineer."}
+        assert c.post(f"{BASE}/decision", json=body).status_code == 200
     assert (
         c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE}).status_code
         == 200
@@ -386,7 +397,8 @@ def test_a_signed_review_is_built_from_its_signed_decisions_and_never_changed(wo
     assert all(r[4] == signed["by"] and r[6] == "Open" for r in rows)
     assert s["head"][X.REVIEWED_BY] == f"{signed['by']}, signed off {signed['at'][:10]}"
     assert s["head"]["Date Issued:"] == signed["at"][:10]
-    assert "1 rejected by the engineer" in s["head"][X.POINTS]
+    # one comment and the two points to confirm were rejected (owner, 6 Dec 2026: `aim_review_to_confirm`)
+    assert "3 rejected by the engineer" in s["head"][X.POINTS]
     again = _sheet(c)
     assert (
         again["rows"] == rows and again["head"] == s["head"]

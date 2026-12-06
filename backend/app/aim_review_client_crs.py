@@ -36,6 +36,7 @@ from openpyxl.styles import Alignment, Font
 
 from . import aim_review_card as K
 from . import aim_review_contractor as C
+from . import aim_review_to_confirm as TC
 from .aim_review_gate import AI_MARK
 from .aim_review_sheet import applies_text
 from .crs_completeness import CUT_MARK, Incomplete, team_statement
@@ -234,7 +235,9 @@ def header(view: dict, meta: dict, counts: dict, rows: int) -> list[tuple[str, s
     return [*lines, (NUMBER, meta.get("document_number") or ""), (REVISION, meta.get("revision") or ""),
             (REVIEW_DATE, str(view.get("finished_at") or "")[:10]), (REVIEWED_BY, reviewer), (POINTS, statement(counts)),
             (ROWS, f"{rows} rows cover the {counts['in_file']} points in this file; one row is one decision, and a row may cover "
-                   "several points")]  # fmt: skip
+                   "several points"),
+            # each cited book not held, and the points to confirm (`aim_review_to_confirm`; a signed older review: none)
+            *((f"{lab}:", words) for lab, words in TC.first_sheet(view, team=False))]  # fmt: skip
 
 
 def build(view: dict, meta: dict) -> tuple[bytes, dict]:

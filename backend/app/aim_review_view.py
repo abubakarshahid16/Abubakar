@@ -27,6 +27,7 @@ from . import (
     review_shown,
     tag_cross,
 )
+from . import aim_review_to_confirm as to_confirm
 from .aim_review import references as aim_review_references
 from .aim_review import unread
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
@@ -201,6 +202,8 @@ def _apart(points: list[dict], comments: list[dict], confirmations: list[dict]) 
         "confirmations": len(confirmations),
         "comment_lines": sum(len(c["lines"]) for c in comments),
         "confirmation_lines": sum(len(c["lines"]) for c in confirmations),
+        # the points the AI alone read as not applying or as met, by kind and decision (`aim_review_to_confirm`; {}: none)
+        "to_confirm": to_confirm.counts({"confirmations": confirmations}),
         "not_sent": {
             note: sum(1 for p in points if note in _note_words(p["code_note"]))
             for note in (aim_review.EDITED, aim_review.ANSWERED)
@@ -660,18 +663,6 @@ def _cost(run: dict) -> dict:
     )
 
 
-def _not_held(run: dict) -> list[dict]:
-    """The rule books not held, each standard said ONCE (the page and the team file read this one list; a run stored before the
-    engine de-duplicated them is read the same way: `book_names.unique_not_held`, the first of each key stays)."""
-    from .aim_review import book_names
-
-    named = [d for d in _json(run.get("not_held_json"), []) if isinstance(d, dict)]
-    return [
-        {"name": str(d.get("name") or ""), "why": str(d.get("why") or "")}
-        for d in book_names.unique_not_held(named)
-    ]
-
-
 def build(conn, run: dict, scope=None) -> dict:
     """The page's JSON for ONE stored general run, without the completeness answer (that needs the built file). Raises
     `NotFinished` for a run that has not ended."""
@@ -679,18 +670,15 @@ def build(conn, run: dict, scope=None) -> dict:
     if status is None:
         raise NotFinished(NOT_FINISHED_WORDS)
     rows = aim_review_store.lines(conn, run["run_id"])
-    points = [
-        line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)
-    ]
-    # a "not judged" Question stays a point, never a comment; one point's lines make ONE comment; each comment gets its card
-    comments, confirmations = signed_groups(conn, run, points)
-    by_severity = aim_review_card.add(comments, confirmations, points, aim_review_signoff.card_rules(conn, run["run_id"]))  # fmt: skip
+    rules = aim_review_signoff.card_rules(conn, run["run_id"])
+    # a cited book not held is listed, not a point (a signed review: as signed); a "not judged" Question stays a point, never a
+    # comment; one point's lines make ONE comment; each comment gets its card
+    points, cited = to_confirm.split([line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)], rules)  # fmt: skip
+    comments, confirmations = signed_groups(conn, run, points, rules)
+    by_severity = aim_review_card.add(comments, confirmations, points, rules)
     aim_review_decisions.attach(conn, run["run_id"], comments, confirmations)
     comments, rejected_before = learner_split(conn, run, comments, scope, by_severity)
-    by_label = {
-        label: sum(1 for p in points if p["label"] == label)
-        for label in aim_review.LABELS
-    }
+    by_label = {lab: sum(1 for p in points if p["label"] == lab) for lab in aim_review.LABELS}  # fmt: skip
     by_shown = dict(Counter(p["shown_label"] for p in points))
     identity = _json(run.get("identity_json"), {})
     local = aim_review_local_view.engine_of(conn, run)
@@ -733,7 +721,8 @@ def build(conn, run: dict, scope=None) -> dict:
         "points_from_books_not_readable": sum(
             1 for p in points if p["standard"] == HIDDEN_BOOK_WORDS
         ),
-        "not_held": _not_held(run),
+        "not_held": to_confirm.not_held_of(run),
+        "cited_not_held": cited,  # None: a review signed under the older rules (its cited books stay points, as signed)
         "unlisted_books": {
             "count": len(unlisted),
             "sentence": UNLISTED_SENTENCE.format(n=len(unlisted)) if unlisted else None,

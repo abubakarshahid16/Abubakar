@@ -575,6 +575,42 @@ def _requirement_citations(*, allowed_document_ids: frozenset[str]) -> list[dict
     return out
 
 
+def _review_citations(*, allowed_document_ids: frozenset[str]) -> list[dict]:
+    """One row per standard a GENERAL REVIEW found its paper citing and not held (`aim_review.book_names.WHY_CITED_NOT_HELD`: the
+    name read on the paper, its quote verified by code there), from the latest finished review of each paper the caller may read
+    (owner directive "goals first", 6 Dec 2026: the review lists such a book on its first sheet, and it is missing here too)."""
+    import json
+
+    from .aim_review.book_names import WHY_CITED_NOT_HELD
+    from .aim_review_store import RUNS
+
+    if not allowed_document_ids:
+        return []
+    conn = connect()
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (RUNS,)).fetchone() is None:
+        return []
+    marks = ",".join("?" for _ in allowed_document_ids)
+    rows = conn.execute(
+        f"""SELECT r.paper_document_id, r.not_held_json, d.filename FROM {RUNS} r
+            JOIN documents d ON d.id = r.paper_document_id
+            WHERE r.status = 'done' AND r.paper_document_id IN ({marks})
+              AND r.created_at = (SELECT MAX(x.created_at) FROM {RUNS} x
+                                  WHERE x.paper_document_id = r.paper_document_id AND x.status = 'done')""",
+        sorted(allowed_document_ids)).fetchall()
+    out: list[dict] = []
+    for row in rows:
+        try:
+            named = json.loads(row["not_held_json"] or "[]")
+        except (TypeError, ValueError):
+            continue
+        for n in named if isinstance(named, list) else []:
+            name = " ".join(str(n.get("name") or "").split()) if isinstance(n, dict) else ""
+            if name and n.get("why") == WHY_CITED_NOT_HELD:
+                out.append({"identifier": name, "source_type": "general review",
+                            "document_id": row["paper_document_id"], "filename": row["filename"]})
+    return out
+
+
 def cited_but_not_held(*, allowed_document_ids: frozenset[str]) -> list[dict]:
     """Every standard cited by a submittal, a company paper or a SAES requirement that is NOT
     in the local library, with where it was cited - the missing list for
@@ -603,7 +639,8 @@ def cited_but_not_held(*, allowed_document_ids: frozenset[str]) -> list[dict]:
         allowed_document_ids=allowed_document_ids, include_superseded=True)
     citations = (
         _submittal_citations(allowed_document_ids=allowed_document_ids, families=held_families(library))
-        + _requirement_citations(allowed_document_ids=allowed_document_ids))
+        + _requirement_citations(allowed_document_ids=allowed_document_ids)
+        + _review_citations(allowed_document_ids=allowed_document_ids))
 
     by_key: dict[str, dict] = {}
     for citation in citations:
