@@ -50,7 +50,8 @@ export function CommandPalette({ onNavigate, auth, connection }: {
           for (const extra of plain.data.labelled_passages ?? []) {
             const key = `document:${extra.document_id}`;
             if (!links.has(key)) links.set(key, {
-              key, label: `${extra.filename} (${extra.label})`, view: "documents", recordId: extra.document_id,
+              key, label: `${extra.filename ?? "document"}${extra.label ? ` (${extra.label})` : ""}`, view: "documents",
+              recordId: extra.document_id,
             });
           }
         }

@@ -1519,6 +1519,22 @@ class PictureReadingHit(BaseModel):
     text: str
 
 
+class LabelledPassage(BaseModel):
+    """A searchable passage that is not body text (owner C.3), with the label saying what it is."""
+
+    chunk_id: str
+    document_id: str
+    filename: str | None = None
+    section: str | None = None
+    page_start: int | None = None
+    page_end: int | None = None
+    locator: str | None = None
+    text: str
+    text_source: str | None = None
+    label: str | None = None
+    bm25: float | None = None
+
+
 class SearchResult(BaseModel):
     query: str
     mode: Literal["hybrid", "keyword_only"] = Field(
@@ -1533,6 +1549,9 @@ class SearchResult(BaseModel):
     hits: list[Passage]
     picture_readings: list[PictureReadingHit] = Field(
         [], description="readings of pictures holding the search's words: an AI's words, apart from the passages, labelled")
+    labelled_passages: list[LabelledPassage] = Field(
+        [], description="owner C.3: searchable passages that are not body text (a contents page, a header, a short fragment), "
+                        "kept apart from the hits and never ranked among them, each with its label; the caller's scope only")
     #: THE FILTER THAT WAS APPLIED, echoed so a reader can judge an absence. "no
     #: evidence" and "no evidence in the slice you filtered to" are different findings,
     #: and a screen that cannot tell them apart will show the first when it means the

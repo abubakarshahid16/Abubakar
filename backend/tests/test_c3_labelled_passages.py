@@ -180,3 +180,75 @@ def test_the_dashboard_counts_labelled_apart_and_excluded_is_the_duplicates():
     corpus = metrics.corpus(None)
     assert (corpus["chunks_total"], corpus["chunks_retrievable"], corpus["chunks_searchable_labelled"],
             corpus["chunks_excluded"]) == (5, 1, 3, 1)   # the one left out is the genuine duplicate
+
+
+# ---------------------------------------------------------------- the route the Ctrl-K palette reads, and the scope's exclusions
+
+
+def _held_and_attachment(monkeypatch):
+    """docC is held out of search (the strict benchmark hold), docD an unfiled technical-query attachment; both carry a labelled
+    contents line naming the invented tag. The scope's own two sources report them, as on a live library."""
+    from app import correspondence_store, technical_queries
+
+    with db.connect() as conn:
+        for d in ("docC", "docD"):
+            _doc(conn, d)
+            _chunk(conn, d, 0, "toc", f"9.9 Gasket ZQ-41 {d} ........ 2", chunker.LABELLED, section=None)
+    for d in ("docC", "docD"):
+        fts_index.index_document(d)
+    monkeypatch.setattr(correspondence_store, "held_out_ids", lambda conn: frozenset({"docC"}))
+    monkeypatch.setattr(technical_queries, "unfiled_attachment_ids", lambda conn: frozenset({"docD"}))
+
+
+def test_the_search_route_returns_labelled_passages_in_scope_only(monkeypatch):
+    """The reviewer's must-fix: /api/search's response model kept `labelled_passages`, so the palette receives them."""
+    from fastapi.testclient import TestClient
+
+    from app import access
+    from app.main import app
+
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_DISABLED)
+    _library()
+    _held_and_attachment(monkeypatch)
+    body = TestClient(app).get("/api/search", params={"q": "gasket ZQ-41", "mode": "keyword", "rerank": "false"})
+    assert body.status_code == 200
+    got = body.json()["labelled_passages"]
+    assert {(p["chunk_id"], p["label"]) for p in got} == {
+        ("docA-c1", "contents page"), ("docA-c2", "short fragment"), ("docB-c0", "contents page")}
+    assert {p["document_id"] for p in got}.isdisjoint({"docC", "docD"})   # held out, unfiled attachment: never
+    one = TestClient(app).get("/api/search", params={"q": "gasket ZQ-41", "mode": "keyword", "rerank": "false",
+                                                     "document_id": "docA"}).json()["labelled_passages"]
+    assert {p["document_id"] for p in one} == {"docA"}
+
+
+def test_a_held_out_document_and_an_unfiled_attachment_never_show_a_labelled_passage(monkeypatch):
+    from app import access
+
+    _library()
+    _held_and_attachment(monkeypatch)
+    scope = access.unrestricted_scope()
+    assert {"docC", "docD"}.isdisjoint(scope.allowed_document_ids)
+    found = search.search("gasket ZQ-41", rerank=False, dense=False, allowed_document_ids=scope.allowed_document_ids,
+                          labelled=True)
+    assert {p["document_id"] for p in found["labelled_passages"]} == {"docA", "docB"}
+
+
+def test_apply_finishes_the_labelled_index_even_when_an_earlier_run_stopped_before_it():
+    """A run that relabelled the chunks but stopped before writing the labelled keyword rows is finished by the next run, which finds
+    nothing left to relabel."""
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "label_searchable_passages", Path(__file__).resolve().parents[2] / "scripts" / "label_searchable_passages.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    _library(retrievable_for_old=0)
+    conn = db.connect()
+    with conn:
+        for d in ("docA", "docB"):
+            chunker.relabel_stored(conn, d)            # the first run's first transaction ...
+    assert conn.execute(f"SELECT COUNT(*) FROM {fts_index.LABELLED_TABLE}").fetchone()[0] == 0   # ... and it stopped here
+    result = script.apply(conn)
+    assert result["chunks_changed"] == 0 and result["labelled_keyword_rows_written"] == 3
+    assert {r[0] for r in conn.execute(f"SELECT chunk_id FROM {fts_index.LABELLED_TABLE}")} == {"docA-c1", "docA-c2", "docB-c0"}

@@ -70,7 +70,9 @@ def apply(conn: sqlite3.Connection) -> dict:
             if result["changed"]:
                 changed += result["changed"]
                 touched.append(document_id)
-    written = fts_index.index_labelled(conn, touched) if touched else 0
+    # every document with a labelled passage (or a stale labelled row), not only those changed now: a run that stopped between the
+    # two transactions above and here is finished by the next run, which finds nothing left to relabel. Idempotent.
+    written = fts_index.index_labelled(conn)
     return {"documents": len(docs), "documents_changed": len(touched), "chunks_changed": changed,
             "body_rows_left_as_they_are_older_chunking": differs, "labelled_keyword_rows_written": written}
 
