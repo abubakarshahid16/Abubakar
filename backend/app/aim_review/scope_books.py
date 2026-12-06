@@ -114,8 +114,8 @@ def saved_fits_scope(
 
 #: The plan's reason for books left off the list of "rules of this kind" (a count; the books are not named).
 WHY_NOT_SCOPE = (
-    "hold rules labelled for this kind of paper, but the paper's recorded scope does not name their subject "
-    "(or no earlier review recorded one): not listed"
+    "hold rules labelled for this kind of paper, but the paper's recorded scope does not name their subject: "
+    "not listed"
 )
 
 
@@ -151,7 +151,7 @@ def narrow_plan(
     """(the plan's list, [{"count", "why"}] of books left off) for a paper with NO equipment type whose kind needs its scope to
     name a book's subject (`scope_named`, a contract has its own rule: `contract_package.by_subject`). Only the books listed
     for "rules of this kind" are narrowed, by the run's own rule (`scope_names` against the paper's last recorded scope);
-    governing, method, service, cited, earlier and saved books stay. No recorded scope: none of them is listed. Only narrows.
+    governing, method, service, cited, earlier and saved books stay. No recorded scope (a first review): the list is unchanged. Only narrows.
     A paper with an equipment type, or any other kind: unchanged."""
     kind, type_id = a[0], a[1]  # `candidates`' (kind, type id, earlier)
     left_out = list(left_out or [])
@@ -163,6 +163,8 @@ def narrow_plan(
     if not rules or book_names.first_page_types(conn, str(paper_id)):
         return order, left_out
     scope = last_scope(conn, paper_id)
+    if not scope:  # a first review: nothing recorded to narrow by; the list stays as it was (the run's own keep() limits what goes out)
+        return order, left_out
     by_id = {e["id"]: e for e in L.library(conn, exclude=frozenset({str(paper_id)}))}
     lines = {c["book"]: c for c in L.catalog(by_id, L.rule_pool(conn, kind, None))}
     gone = {

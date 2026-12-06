@@ -7,7 +7,8 @@ import json
 
 import pytest
 
-from app import aim_review
+from app import aim_review, aim_review_store
+from app.aim_review import book_names as BN
 from app.aim_review import library as L
 from app.aim_review import scope_books as SB
 from tests.test_aim_method_helpers import BOOK_A, BOOK_B, BOOK_C, PAPER, open_aim_db
@@ -59,28 +60,54 @@ def test_procedure_without_type_lists_only_books_its_scope_names(aim_db, monkeyp
     ] == SB.WHY_NOT_SCOPE
 
 
-def test_procedure_without_a_recorded_scope_lists_none_and_says_so(aim_db, monkeypatch):
+def test_a_first_review_with_no_recorded_scope_lists_rules_of_its_kind_unchanged(
+    aim_db, monkeypatch
+):
     _as_procedure(aim_db, SUBJECTS)
     c = _plan(aim_db, monkeypatch, "procedure", scope="")
-    assert _ids(c) == set() and c.left_out[0]["count"] == 3
+    assert _ids(c) == ALLOWED and c.left_out == []
 
 
 def test_never_widens_what_the_old_plan_listed(aim_db, monkeypatch):
     _as_procedure(aim_db, SUBJECTS)
+    with aim_db:  # book C holds no rule labelled for procedures: not on the old list, yet its subject is named
+        aim_db.execute(
+            "UPDATE rule_label SET paper_kind = 'datasheet' WHERE rule_ref IN "
+            "(SELECT id FROM standard_requirements WHERE standard_document_id = ?)",
+            (BOOK_C,),
+        )
+    scope = "welding inspection and the hazard study of the unit"
     real = SB.narrow_plan
     monkeypatch.setattr(
-        SB,
-        "narrow_plan",
-        lambda c, p, a, order, al=None, left=None: (order, left or []),
+        SB, "narrow_plan", lambda c, p, a, o, al=None, left=None: (o, left or [])
     )
-    old = _ids(
-        _plan(aim_db, monkeypatch, "procedure", scope="welding inspection of the unit")
-    )
+    old = _ids(_plan(aim_db, monkeypatch, "procedure", scope=scope))
     monkeypatch.setattr(SB, "narrow_plan", real)
-    new = _ids(
-        _plan(aim_db, monkeypatch, "procedure", scope="welding inspection of the unit")
-    )
-    assert new <= old and new == {BOOK_A}
+    new = _ids(_plan(aim_db, monkeypatch, "procedure", scope=scope))
+    assert BOOK_C not in old and new <= old and new == {BOOK_A}
+
+
+def test_a_paper_whose_first_page_names_equipment_is_left_to_plan_order(
+    aim_db, monkeypatch
+):
+    _as_procedure(aim_db, SUBJECTS)
+    monkeypatch.setattr(BN, "first_page_types", lambda *_a: ["relief_valve"])
+    order = [(BOOK_A, aim_review.WHY_RULES), (BOOK_B, aim_review.WHY_RULES)]
+    monkeypatch.setattr(SB, "last_scope", lambda *_a: "the hazard study")
+    assert SB.narrow_plan(aim_db, PAPER, ("procedure", None), order) == (order, [])
+
+
+def test_only_an_ended_runs_scope_is_used(aim_db, monkeypatch):
+    seen = {}
+
+    def latest(conn, paper, done_only=True, *, ended=False):
+        seen["ended"] = ended
+        return {"identity_json": json.dumps({"scope_quote": "the hazard study"})}
+
+    monkeypatch.setattr(aim_review_store, "latest_run", latest)
+    assert SB.last_scope(aim_db, PAPER) == "the hazard study" and seen["ended"] is True
+    monkeypatch.setattr(aim_review_store, "latest_run", lambda *a, **k: None)
+    assert SB.last_scope(aim_db, PAPER) == ""
 
 
 def test_a_paper_with_an_equipment_type_is_unchanged(aim_db, monkeypatch):
@@ -105,7 +132,7 @@ def test_other_reasons_stay_and_the_count_is_only_what_the_person_may_read(
         (BOOK_B, aim_review.WHY_METHOD),
         (BOOK_C, aim_review.WHY_RULES),
     ]
-    monkeypatch.setattr(SB, "last_scope", lambda *_a: "")
+    monkeypatch.setattr(SB, "last_scope", lambda *_a: "the invented gadget")
     kept, left = SB.narrow_plan(
         aim_db, PAPER, ("procedure", None), order, frozenset({BOOK_A})
     )

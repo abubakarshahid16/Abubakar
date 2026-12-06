@@ -10,6 +10,7 @@ import sqlite3
 
 from .aim_review import unread
 from .aim_review_card import RULE_PAGES_WITHOUT_POINTS as RULE
+from .aim_review_card import RULE_WORD_PAGES_WITHOUT_POINTS as WORD_RULE
 
 
 def _calls(run: dict) -> list:
@@ -56,6 +57,10 @@ def pages(conn, run: dict, points: list[dict], rules=(RULE,)) -> dict | None:
     # no point, and the line was missing). Its page numbers are the app's own reading units, the numbers every point, quote and
     # "not read" line of the review already uses, so the same numbers are named here; the sentence says so.
     word = bool(row) and _flowing(row[1], row[2])
+    if (
+        word and WORD_RULE not in rules
+    ):  # a Word review signed before this rule keeps its file byte for byte
+        return None
     count = row[0] if row else None
     if not isinstance(count, int) or count <= 0 or count > 2000:
         return None
