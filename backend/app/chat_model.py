@@ -84,9 +84,23 @@ def claude_will_answer(preference: str | None) -> bool:
         return False
     if preference == CLAUDE and _host_ready():
         return True
+    if preference == CLAUDE and _app_lane_on():
+        return False  # chat's route to Claude is the connected app: when it is away the local model answers, never the paid API
     if not claude_ready()[0]:
         return False
     return preference == CLAUDE or rp._provider_setting() != rp.PER_TASK
+
+
+def _app_lane_on() -> bool:
+    """Chat's route to Claude is the connected Claude app (its switches are on), whether or not the app is connected now. Then a
+    Claude request never falls through to the paid API (owner C.1, 6 Dec: Claude is the default only through the app, USD 0)."""
+    from . import claude_host
+
+    try:
+        return bool(claude_host.lane_on(claude_host.CHAT))
+    except Exception as exc:  # noqa: BLE001 - unknown lane state: the API rule as before
+        log.debug("chat_model: app lane state unreadable (%s)", type(exc).__name__)
+        return False
 
 
 def _host_ready() -> bool:
@@ -167,9 +181,12 @@ def available_models() -> dict:
     (System Health), and a model that is down is reported on the answer.
 
     Claude is listed with the reason in plain words when it cannot be used.
-    Under `per_task` the default stays the local model even when Claude is
-    offered: the reader chooses Claude per request. So does Claude offered only
-    through the connected Claude app (MCP): offered, never pre-selected.
+    Under `per_task` the default stays the local model when Claude is offered only
+    through the paid Claude API: the reader chooses Claude per request. Claude through
+    the connected Claude app (MCP, the subscription, USD 0) is the DEFAULT when the app is
+    ready (owner correction C.1, 6 Dec 2026: "Default Chat ... to the smartest authorized
+    Claude engine. Clearly identify the actual engine."); the reader can still narrow to
+    the local model, and the picker names the model the app last reported.
     """
     try:
         code, _why = _gate()
@@ -185,17 +202,60 @@ def available_models() -> dict:
     if refused:  # the last Claude call was refused for no credit and nothing has succeeded since: not offered until it does
         ok = False
     models = [
-        {"id": CLAUDE, "label": "Claude", "model": settings.claude_reasoning_model,
+        {"id": CLAUDE, "label": "Claude", "model": _app_model_safe() if via_app else settings.claude_reasoning_model,
          "available": ok, "via": "app" if via_app else "api",
          "reason": None if ok else _no_credit_words() if refused
          else _PICKER_WORDS.get(code, "Claude cannot be used on this computer right now.")},
         {"id": LOCAL, "label": "The AI on this computer", "model": answer_model_choice.name(),
          "available": True, "reason": _local_review_note()},
     ]
-    # The connected app OFFERS Claude; it never pre-selects it: sending a chosen paper to Claude is the reader's own choice
-    # (CLAUDE.md rule 1, "the user may choose Claude"), so the default stays the local model unless the server's engine is Claude.
-    return {"default": CLAUDE if api_default and not refused else LOCAL,
+    # The connected app (USD 0) is pre-selected (owner C.1, 6 Dec); the paid API lane is pre-selected only when the server's own
+    # engine is Claude. What a request may carry is unchanged: chat's own per-request selection and gates (rule 1).
+    return {"default": CLAUDE if (via_app or api_default) and not refused else LOCAL,
             "models": models}
+
+
+#: Shown when the connected Claude app has not yet said which model answers (it names it on every answer).
+APP_MODEL_UNNAMED = "the model the Claude app names on each answer"
+
+
+def _app_model_safe() -> str:
+    """`_app_model`, never raising into the menu."""
+    try:
+        return _app_model()
+    except Exception as exc:  # noqa: BLE001 - the menu must still render
+        log.debug("chat_model: app model unreadable (%s)", type(exc).__name__)
+        return APP_MODEL_UNNAMED
+
+
+def _app_model() -> str:
+    """The model the connected Claude app reported on its newest answer (`logs/mcp-usage.jsonl`: counts and model only),
+    never a configured guess; `APP_MODEL_UNNAMED` until it has named one."""
+    import json
+    from pathlib import Path
+
+    from . import claude_host
+
+    try:
+        path = Path(settings.data_dir) / "logs" / "mcp-usage.jsonl"
+        with path.open("rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 65536))
+            tail = f.read().decode("utf-8", "ignore").splitlines()
+    except OSError:
+        return APP_MODEL_UNNAMED
+    for line in reversed(tail):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):  # a line that is valid JSON but not an object is skipped, never raised into the menu
+            continue
+        tag = str(row.get("model") or "")
+        name = tag.removeprefix(claude_host.MODEL_PREFIX).strip()
+        if name:
+            return name[:80]
+    return APP_MODEL_UNNAMED
 
 
 def provider(preference: str | None = None) -> rp.ReasoningProvider:
@@ -221,6 +281,8 @@ def provider(preference: str | None = None) -> rp.ReasoningProvider:
 
         if claude_host.ready(claude_host.CHAT)[0]:
             return claude_host.HostProvider(claude_host.CHAT, step=CHAT_STEP)
+        if _app_lane_on():  # the app is chat's Claude route but is away now: the local model, never a silent paid-API answer
+            return rp.OllamaProvider()
     if rp._provider_setting() == rp.PER_TASK:
         if preference == CLAUDE and _gate()[0] is None:
             return rp.ClaudeProvider(settings.claude_reasoning_model, step=CHAT_STEP)
@@ -256,12 +318,18 @@ _UNAVAILABLE_WORDS = {
 def unavailable_words() -> str | None:
     """Why Claude cannot be used right now, in plain words; None when it can
     be used or the cause cannot be read. Never raises, never the key."""
+    if _app_lane_on() and not _host_ready():  # chat's Claude route is the app, and it is away: say so, not the API's state
+        return APP_AWAY_WORDS
     try:
         code, _why = _gate()
     except Exception as exc:  # noqa: BLE001 - reporting must not crash
         log.debug("chat_model: Claude reason unreadable (%s)", type(exc).__name__)
         return None
     return _UNAVAILABLE_WORDS.get(code) if code else None
+
+
+#: The cause when chat's Claude route is the connected app and the app is not connected now.
+APP_AWAY_WORDS = "the Claude app on this computer is not connected"
 
 
 def fallback_words(exc: BaseException | None) -> str | None:
