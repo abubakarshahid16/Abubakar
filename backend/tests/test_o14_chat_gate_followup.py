@@ -23,7 +23,6 @@ from app import (
     claude_app_lane,
     claude_approved,
     claude_host,
-    db,
 )
 from app import reasoning_provider as rp
 from app.config import settings
