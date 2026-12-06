@@ -52,9 +52,7 @@ CUT_OFF_WORDS = (
 )
 #: A paper that names a document only by what it is ("approved QA/QC Plan", "vendor standard"): no standard's number, so not a rule
 #: book not held; the document is to be asked for.
-DESCRIBED_WORDS = (
-    "Documents cited by description, not held: ask for them: {n}: {names}"
-)
+DESCRIBED_WORDS = "Documents cited by description, not held: ask for them: {n}: {names}"
 #: How a point from engineering knowledge is labelled where the first sheet counts them (team file only: it names the AI).
 KNOWLEDGE_LABEL = "Engineering knowledge, no held rule book, AI opinion"
 #: The judge's code note when an engineering-knowledge item was read as Met (`aim_review.steps._decide`: shown "Does not apply").
@@ -98,13 +96,49 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def not_held_of(run: dict, rename=None) -> list[dict]:
+def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
     """The rule books not held, each standard said ONCE (the page and the team file read this one list; a run stored before the
     engine de-duplicated them is read the same way: `book_names.unique_not_held`, the first of each key stays). Moved here from
-    `aim_review_view` unchanged. `rename` (the stored entries -> the entries shown): a name read off a page reading that may be
-    garbled is said as not readable (`aim_review_held_quality.rename_not_held`); None: as stored."""
+    `aim_review_view` unchanged. With the reading-quality rule's decisions (`split_lines`), a name read off a page reading that may
+    be garbled is said as not readable (`aim_review_held_quality.rename_not_held`); None: as stored."""
+    from .aim_review_held_quality import rename_not_held
+
     books = _split_run(run)[0]
-    return [_plain(d) for d in (rename(books) if rename else books)]
+    return [
+        _plain(d)
+        for d in (books if decided is None else rename_not_held(books, decided))
+    ]
+
+
+def split_lines(conn, run: dict, rows: list[dict], points: list[dict], rules):
+    """(the review's points, the cited-not-held list, the reading-quality rule's decisions or None): `split`, then, under
+    `aim_review_held_quality.RULE`, each point's reading and clause subject decided on the STORED lines `rows` and labelled, and
+    each cited name read off a garbled reading said as not readable."""
+    from . import aim_review_held_quality as HQ
+
+    points, cited = split(points, rules)
+    if not HQ.on(rules):
+        return points, cited, None
+    decided = HQ.decide(conn, run, rows)
+    HQ.apply_points(points, decided)
+    return points, HQ.rename_cited(cited, rows, decided), decided
+
+
+def attach_decisions(
+    conn,
+    run: dict,
+    comments: list[dict],
+    confirmations: list[dict],
+    points: list[dict],
+    rules,
+) -> None:
+    """The engineer's decisions attached to the comments and confirmations (`aim_review_decisions.attach`), then, under
+    `aim_review_held_quality.RULE`, each comment resting on a page reading that may be garbled held until an engineer decides it."""
+    from . import aim_review_decisions
+    from .aim_review_held_quality import hold
+
+    aim_review_decisions.attach(conn, run["run_id"], comments, confirmations)
+    hold(comments, points, rules)
 
 
 def _plain(d: dict) -> dict:

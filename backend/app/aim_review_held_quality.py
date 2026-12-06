@@ -454,12 +454,10 @@ def decide(conn, run: dict, rows: list[dict]) -> dict:
     }
 
 
-def apply_points(points: list[dict], decided: dict, rules) -> None:
+def apply_points(points: list[dict], decided: dict) -> None:
     """The points as this rule shows them (in place; nothing without `RULE`): a point whose reading may be garbled carries the team
     note and `reading_doubt`; a point read as engineering judgment carries `JUDGMENT_SOURCE`, no book, clause or book id, and the
-    book and clause it was hung on in its team note."""
-    if not on(rules):
-        return
+    book and clause it was hung on in its team note. Called only under `RULE` (`aim_review_to_confirm.split_lines`)."""
     for p in points:
         if p["n"] in decided["reading"]:
             p["reading_doubt"] = True
@@ -520,11 +518,9 @@ def team_words(view: dict) -> str | None:
     )
 
 
-def rename_not_held(entries: list[dict], decided: dict, rules) -> list[dict]:
+def rename_not_held(entries: list[dict], decided: dict) -> list[dict]:
     """The stored not-held entries ({name, why, page, quote}) with each name read off a reading that may be garbled said as
-    `UNREADABLE` (unchanged without `RULE`)."""
-    if not on(rules):
-        return entries
+    `UNREADABLE` (called only under `RULE`: `aim_review_to_confirm.not_held_of`)."""
     out = []
     for d in entries:
         page = d.get("page") if isinstance(d.get("page"), int) else None
@@ -540,11 +536,12 @@ def rename_not_held(entries: list[dict], decided: dict, rules) -> list[dict]:
 
 
 def rename_cited(
-    cited: list[dict] | None, rows: list[dict], decided: dict, rules
+    cited: list[dict] | None, rows: list[dict], decided: dict
 ) -> list[dict] | None:
     """The first sheet's cited books not held (`aim_review_to_confirm.cited_list`) with each name read off a reading that may be
-    garbled said as `UNREADABLE` (its own line: every placeholder stays listed). Unchanged without `RULE`."""
-    if cited is None or not on(rules):
+    garbled said as `UNREADABLE` (its own line: every placeholder stays listed). Called only under `RULE`; None (a review signed
+    before the cited list) stays None."""
+    if cited is None:
         return cited
     from .aim_review.book_names import STANDARD
     from .aim_review_to_confirm import CITED_WORDS
