@@ -142,8 +142,11 @@ def page_texts(document_id: str, approximate: set[int] | None = None) -> dict[in
 def readings(document_id: str) -> dict[int | None, str]:
     """{page or None (its place was not found): the stored picture readings, each under its label}. Kept apart from the page text."""
     try:
-        conn = connect()
-        return DP.as_page_text([p for p in DP.current(conn, document_id) if p["state"] == DP.READ and p["kind"] not in DP.TABLE_KINDS])
+        # each reading whole and under its label ("AI reading of the picture, to be checked" for a page read as a picture)
+        out: dict[int | None, list[str]] = {}
+        for hit in part_search.readings_of(connect(), document_id, {document_id}, full=True):
+            out.setdefault(hit["page_no"], []).append(f"{hit['label']}\n{hit['text']}")
+        return {page: "\n".join(lines) for page, lines in out.items()}
     except Exception as exc:  # noqa: BLE001 - a comparison is never stopped by the parts store
         log.info("documents compare: picture readings not read (%s)", type(exc).__name__)
         return {}

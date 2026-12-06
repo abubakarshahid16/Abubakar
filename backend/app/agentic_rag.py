@@ -33,6 +33,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
+from . import picture_sources
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,10 @@ CLAUSE_NUMBER = re.compile(r"\d{1,4}(?:\.\d{1,4}){0,7}")
 #: The longest point kept from `finish`; a longer one is cut with a mark.
 POINT_CHARS = 400
 CONTEXT = "context, not an authority"
+#: A page with fewer characters than this is thin: its picture reading (a drawing) is given beside it.
+THIN_PAGE_CHARS = 300
+#: The most reading pieces one tool call hands over.
+READING_REFS = 8
 NOT_READABLE = "not found among the documents you may read"
 
 #: The tool names the loop answers (each user offers its own descriptions of them; only offered ones are run).
@@ -158,6 +163,10 @@ class Loop:
     STOPS: ClassVar[dict[str, threading.Event]] = {}
     PROGRESS: ClassVar[dict[str, dict]] = {}
     LOCK = threading.Lock()
+    #: May an AI's reading of a picture be a citable S source of this loop? Chat's investigation says yes (its quote check reads the
+    #: reading's own text); a technical query's evidence is kept verbatim on a document's pages, so its readings are context (C),
+    #: labelled, never stored as evidence.
+    readings_citable: ClassVar[bool] = False
 
     def __init__(self, key: str, question: str, *, readable, authority, provider, minutes: float, clock=time.monotonic) -> None:  # fmt: skip
         self.key, self.question = str(key), question
@@ -195,6 +204,12 @@ class Loop:
         """The source's label in a request: what the document is and its shown name."""
         raise NotImplementedError
 
+    def reading_label(self, conn, document_id: str) -> str:
+        """The label of a source that is an AI's reading of a picture: by default the document's own label; a user of the loop whose
+        label carries the document's role class (a contract requirement ...) overrides it, since the class belongs to the document's
+        words, never to an AI's reading of its picture."""
+        return self.label(conn, document_id)
+
     def store(self, conn, passage: dict) -> dict | None:
         """Keep an AUTHORITY's passage as a citable source: {"evidence_id", "quote"} (the quote verbatim on its pages), else None."""
         raise NotImplementedError
@@ -230,7 +245,14 @@ class Loop:
         ):
             return None
         text = (passage.get("text") or "").strip()
-        if doc not in self.authority:
+        reading = bool(passage.get("ai_reading"))
+        if reading:  # an AI's reading of a picture is kept whole (a piece is short), never cut so a title block is lost
+            limit = max(limit, picture_sources.READING_PIECE * 2)
+        if doc not in self.authority or (reading and not self.readings_citable):
+            if reading:  # context (never stored, never cited here), and it says what it is
+                label_words = f"{picture_sources.AI_READING_WORDS}; {CONTEXT}"
+            else:
+                label_words = CONTEXT
             for n, c in enumerate(self.context, 1):
                 if (
                     c["document_id"] == doc
@@ -239,7 +261,9 @@ class Loop:
                 ):
                     return f"C{n}"
             self.context.append({"document_id": doc, "page_start": passage["page_start"], "page_end": passage["page_end"], "raw": text,
-                                 "text": cut(text, limit), "label": f"{self.label(conn, doc)} ({CONTEXT})",
+                                 "text": cut(text, limit),
+                                 "label": f"{self.reading_label(conn, doc) if reading else self.label(conn, doc)} ({label_words})",
+                                 "ai_reading": reading,
                                  "locator": passage.get("locator"), "seq": self._next()})  # fmt: skip
             self.result.context_read += 1
             return f"C{len(self.context)}"
@@ -250,7 +274,9 @@ class Loop:
             if s["evidence_id"] == stored["evidence_id"]:
                 return f"S{n}"
         self.sources.append({"evidence_id": stored["evidence_id"], "document_id": doc, "page_start": passage["page_start"],
-                             "page_end": passage["page_end"], "text": cut(stored["quote"], limit), "label": self.label(conn, doc),
+                             "page_end": passage["page_end"], "text": cut(stored["quote"], limit),
+                             "label": f"{self.reading_label(conn, doc)} ({picture_sources.AI_READING_WORDS})" if reading else self.label(conn, doc),
+                             "ai_reading": reading,
                              "locator": passage.get("locator"), "seq": self._next()})  # fmt: skip
         return f"S{len(self.sources)}"
 
@@ -379,6 +405,7 @@ class Loop:
             for h in self._search(query, within)
             if (r := self.add(conn, h)) is not None
         ]
+        refs += self.reading_search_refs(conn, query, within)  # the pictures' readings that hold the query's words
         return (
             self.shown(refs + self.tag_places(conn, query, within))
             + self._unread_line()
@@ -439,7 +466,12 @@ class Loop:
         row = conn.execute(
             "SELECT text FROM pages WHERE document_id = ? AND page_no = ?", (doc, page)
         ).fetchone()
-        if row is None or not str(row[0] or "").strip():
+        text = str(row[0] or "") if row is not None else ""
+        # a page with no or little text (a drawing): the AI's reading of its picture, when one is stored, is given as well
+        readings = self.reading_refs(conn, doc, page) if len(text.strip()) < THIN_PAGE_CHARS else []
+        if not text.strip():
+            if readings:
+                return self.shown(readings)
             return f"page {page} of this document has no text read yet (it may be a picture, or not read yet): it is not absent"
         ref = self.add(
             conn,
@@ -447,11 +479,46 @@ class Loop:
                 "document_id": doc,
                 "page_start": page,
                 "page_end": page,
-                "text": str(row[0]),
+                "text": text,
             },
             limit=CLAUSE_CHARS,
         )
-        return self.shown([ref] if ref else [])
+        return self.shown(([ref] if ref else []) + readings)
+
+    def reading_refs(self, conn, doc: str, page: int) -> list[str]:
+        """The stored picture readings of one page of one readable document, handed over as sources: citable S in a loop that says
+        so (`readings_citable`), else labelled context C. Only readable documents; only readings of the document's current file
+        (`part_search`); never stops a tool."""
+        from . import part_search
+
+        if doc not in self.readable:
+            return []
+        try:
+            hits = part_search.readings_of(conn, doc, self.readable, full=True)
+        except Exception as exc:  # noqa: BLE001 - the readings are an extra; the tool's own answer stands
+            log.info("agentic rag: picture readings not read (%s)", type(exc).__name__)
+            return []
+        return self._reading_pieces(conn, [h for h in hits if h.get("page_no") == page], [])
+
+    def reading_search_refs(self, conn, query: str, within: frozenset[str]) -> list[str]:
+        """The readings (of the readable documents in `within`) that hold the query's words: their pieces that do, best first."""
+        from . import document_parts as DP
+        from . import part_search
+
+        words = part_search.terms(query)
+        try:
+            hits = part_search.search(conn, query, self.readable, limit=3, document_ids=within, exclude_kinds=DP.TABLE_KINDS, full=True)
+        except Exception as exc:  # noqa: BLE001 - the readings are an extra; the tool's own answer stands
+            log.info("agentic rag: picture readings not searched (%s)", type(exc).__name__)
+            return []
+        return self._reading_pieces(conn, hits, words)
+
+    def _reading_pieces(self, conn, hits: list[dict], words: list[str]) -> list[str]:
+        pieces = [p for h in hits if h.get("page_no") is not None for p in picture_sources.sources(h, words)]
+        if words:  # a search: only the pieces holding the words, best first
+            pieces = sorted((p for p in pieces if p["score"] > 0), key=lambda p: -p["score"])
+        refs = [r for p in pieces[:READING_REFS] if (r := self.add(conn, p, limit=CLAUSE_CHARS)) is not None]
+        return refs
 
     def documents_numbered(self, conn, number: str) -> list[dict]:
         """The readable documents that carry `number` (their recorded number, a standard's identifier, or the file name)."""

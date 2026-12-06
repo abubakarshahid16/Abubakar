@@ -85,6 +85,9 @@ def hits_from_evidence(conn, evidence: list[dict]) -> list[dict]:
             "page_start": e.get("page_start"), "page_end": e.get("page_end"), "locator": e.get("locator"),
             "text": e["exact_quote"], "score": float(len(evidence) - n + 1), "rrf": ENGINEER_VERIFIED, "rerank_score": None,
             "identifier_hits": [], "text_source": "extracted",
+            # an AI's reading of a picture says so on every passage made from it (never page text; the reply cites it as a reading)
+            **({"ai_reading": True, "section": "AI reading of the picture, to be checked"}
+               if e.get("evidence_kind") == "AI reading of the picture" else {}),
         })  # fmt: skip
     return out
 

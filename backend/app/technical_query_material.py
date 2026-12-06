@@ -125,7 +125,7 @@ def _attachment(conn, doc: str, n: int, media_type: str) -> str:
         for p in pages
         if str(p[1] or "").strip()
     )
-    readings = part_search.as_context(part_search.readings_of(conn, doc, {doc}))
+    readings = part_search.as_context(part_search.readings_of(conn, doc, {doc}, full=True))
     kind = _KIND.get(str(media_type or ""), "file")
     status = conn.execute("SELECT status FROM documents WHERE id = ?", (doc,)).fetchone()
     # A person stopped its reading (states.STOPPED): what was read is given, and said to be part of it only.

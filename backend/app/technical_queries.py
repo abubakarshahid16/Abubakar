@@ -259,6 +259,8 @@ def _ensure_schema() -> None:
             conn.execute("ALTER TABLE query_evidence ADD COLUMN item_no INTEGER")
         if "found_for" not in evidence_columns:  # the fingerprint of the wording that last found the passage (technical_query_auto.key)
             conn.execute("ALTER TABLE query_evidence ADD COLUMN found_for TEXT")
+        if "evidence_kind" not in evidence_columns:  # NULL: a quote verbatim on a page; else what it is (EVIDENCE_AI_READING)
+            conn.execute("ALTER TABLE query_evidence ADD COLUMN evidence_kind TEXT")
         if "rank_score" not in evidence_columns:
             conn.execute("ALTER TABLE query_evidence ADD COLUMN rank_score REAL")  # the reranker's own score of the passage for this question
         for column in ("match_count", "match_terms", "match_ok"):  # how many of the question's key terms the passage holds (technical_query_match)
@@ -429,6 +431,17 @@ def _quote_on_pages(conn, document_id: str, start: int, end: int, quote: str) ->
     return wanted in pages
 
 
+def _reading_still_there(conn, document_id: str, page, quote: str) -> bool:
+    """Are the words of an AI-reading quote (after its label line) still in the document's CURRENT stored reading of that page?"""
+    from . import part_search
+
+    body = quote.split("\n", 1)[1].strip() if "\n" in quote else quote.strip()
+    return bool(body) and any(
+        h.get("page_no") == page and body in str(h.get("text") or "")
+        for h in part_search.readings_of(conn, document_id, {document_id}, full=True)
+    )
+
+
 def validate_send_evidence(
     item: dict[str, Any], allowed_document_ids: frozenset[str], unrestricted: bool
 ) -> None:
@@ -448,6 +461,12 @@ def validate_send_evidence(
             ):
                 raise ValueError("a cited source has been superseded since approval")
             quote = evidence["exact_quote"]
+            if evidence.get("evidence_kind") == EVIDENCE_AI_READING:
+                # an AI's reading of a picture is not on a page's text: it may go once the engineer has approved the draft, provided
+                # its words are still in the document's CURRENT stored reading of that page (the label stays with it)
+                if not _reading_still_there(conn, document_id, evidence["page_start"], quote):
+                    raise ValueError("a cited AI reading of a picture has changed or is no longer stored, so its quote cannot be checked")
+                continue
             if not _quote_on_pages(
                 conn, document_id, evidence["page_start"], evidence["page_end"], quote
             ):
@@ -1643,11 +1662,41 @@ def store_found(conn, query_id: str, passage: dict[str, Any], *, terms: list[str
         return _store_row(conn, query_id, passage, quote, quote_hash, sc, locator, found_for, refresh)
 
 
+#: The evidence kind of a quote that is an AI's reading of a picture, not words on a page (6 Dec 2026): never stored or shown as
+#: verbatim page text; a reply that cites one says it is an AI reading, to be checked, and it never decides a COMPANY position alone.
+EVIDENCE_AI_READING = "AI reading of the picture"
+#: The fewest words of a reading that may be kept as a quote (a word or two proves nothing).
+MIN_READING_WORDS = 4
+
+
+def store_reading(conn, query_id: str, passage: dict[str, Any], *, terms: list[str], found_for: str | None) -> dict[str, Any] | None:
+    """Keep one piece of an AI's reading of a picture as a proposed source of the query, as a quote of THE READING (evidence_kind
+    `EVIDENCE_AI_READING`), never as page text. The piece must be words of the document's CURRENT stored reading of that page (a
+    passage a model made up is refused); the caller checks read access. Returns {"evidence_id", "score", "quote"}, or None."""
+    import hashlib
+
+    from . import part_search, technical_query_match
+
+    doc, page = passage.get("document_id"), passage.get("page_start")
+    text = (passage.get("text") or "").strip()
+    if not doc or page is None or not text:
+        return None
+    body = text.split("\n", 1)[1].strip() if "\n" in text else text  # the piece after its label line
+    if len(body.split()) < MIN_READING_WORDS or not _reading_still_there(conn, doc, page, text):
+        return None
+    sc = technical_query_match.score(terms, text)
+    quote_hash = hashlib.sha256(text.encode()).hexdigest()
+    with _STORE_LOCK:
+        return _store_row(conn, query_id, {**passage, "page_end": passage.get("page_end", page)}, text, quote_hash, sc, None,
+                          found_for, False, kind=EVIDENCE_AI_READING)
+
+
 #: One writer at a time decides "known or new" for a found passage, so the same passage is never inserted twice.
 _STORE_LOCK = __import__("threading").Lock()
 
 
-def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_hash: str, sc: dict, locator, found_for, refresh: bool):
+def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_hash: str, sc: dict, locator, found_for, refresh: bool,
+               kind: str | None = None):
     known = conn.execute(
         "SELECT id,supersession_state FROM query_evidence WHERE query_id=? AND document_id=? AND quote_hash=? AND page_start IS ? "
         "AND page_end IS ?",
@@ -1668,12 +1717,12 @@ def _store_row(conn, query_id: str, passage: dict[str, Any], quote: str, quote_h
         return {"evidence_id": known["id"], "score": sc, "quote": quote}
     evidence_id = str(uuid.uuid4())
     inserted = conn.execute(  # one statement that inserts only when no row of this passage exists yet (never a second copy)
-        "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at,match_count,match_terms,match_ok,rank_score,found_for,item_no) "
-        "SELECT ?,?,?,?,?,?,?,?,'proposed',?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM query_evidence WHERE query_id=? AND document_id=? "
+        "INSERT INTO query_evidence(id,query_id,document_id,page_start,page_end,locator,exact_quote,quote_hash,evidence_state,supersession_state,created_at,match_count,match_terms,match_ok,rank_score,found_for,item_no,evidence_kind) "
+        "SELECT ?,?,?,?,?,?,?,?,'proposed',?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM query_evidence WHERE query_id=? AND document_id=? "
         "AND quote_hash=? AND page_start IS ? AND page_end IS ?)",
         (evidence_id, query_id, passage["document_id"], passage.get("page_start"), passage.get("page_end"), locator, quote, quote_hash,
          _source_supersession(conn, passage["document_id"]), now(), sc["count"], sc["terms"], int(sc["matches"]),
-         passage.get("rerank_score"), found_for, passage.get("item"),
+         passage.get("rerank_score"), found_for, passage.get("item"), kind,
          query_id, passage["document_id"], quote_hash, passage.get("page_start"), passage.get("page_end")),
     ).rowcount  # fmt: skip
     if not inserted:

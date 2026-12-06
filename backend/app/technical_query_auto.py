@@ -200,7 +200,9 @@ def citations_of(
         if match is None:
             return None
         out.append({"label": f"S{index}", "evidence_id": match["id"], "document_id": match["document_id"], "page": match["page_start"],
-                    "exact_quote": match["exact_quote"]})  # fmt: skip
+                    "exact_quote": match["exact_quote"],
+                    **({"evidence_kind": match["evidence_kind"], "ai_reading": True} if match.get("evidence_kind") else {}),
+                    })  # fmt: skip
     if not cited and not result.get("not_found"):
         return None
     return out
@@ -344,6 +346,10 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     if conclusions:  # a judging sentence with no source in its point: not a finding (owner, 2 Dec 2026)
         out.append(conclusions)
     out += evidence_authority.check_answer(result.get("answer") or "", result.get("passages") or [], allowed)
+    passages = result.get("passages") or []
+    if any(isinstance(passages[n - 1], dict) and passages[n - 1].get("ai_reading")
+           for n in (result.get("cited") or []) if isinstance(n, int) and 1 <= n <= len(passages)):
+        out.append(evidence_authority.READING_MARK)  # said on the item and in the file, whatever the sentence states
     return out
 
 
