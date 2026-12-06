@@ -339,9 +339,11 @@ def _snapshot():
 
 def test_a_signed_review_is_built_from_its_signed_decisions_and_never_changed(world):
     c = world
-    _decide = lambda n, state, **kw: c.post(
-        f"{BASE}/decision", json={"run_id": RUN, "comment": n, "state": state, **kw}
-    )  # noqa: E731
+
+    def _decide(n, state, **kw):
+        body = {"run_id": RUN, "comment": n, "state": state, **kw}
+        return c.post(f"{BASE}/decision", json=body)
+
     page = _page(c)
     first, second, third = (cm["n"] for cm in page["comments"][:3])
     assert _decide(first, "accept").status_code == 200
@@ -419,3 +421,87 @@ def test_merged_and_split_groups_follow_the_reviews_own_grouping(grouped):
         assert f"{len(lines)} rows cover the 3 points" in s["head"][X.ROWS]
         for row, cm in zip(s["rows"], page["comments"], strict=True):
             assert f"We ask: {C._ask(cm)}" in row[3]
+
+
+# ------------------------------------------------------------------------------------------------ the honesty reviewer's probes (#2125)
+
+
+@pytest.mark.parametrize("order", ["fail first", "ai first"])
+def test_a_grouped_row_takes_its_most_severe_honest_point(order):
+    """One compared Fail and one AI point in one row: the row is the compared Fail's "Must fix", whatever the order (min, not max)."""
+    fail = _p(n=1, shown_label=FAIL_BY_CODE)
+    ai = _p(n=2, numbers={"paper_value": "21", "rule_value": "19"})
+    members = [fail, ai] if order == "fail first" else [ai, fail]
+    assert X.honest_class({"n": 1, "severity": K.MUST_FIX}, members) == (
+        K.MUST_FIX,
+        K.BASIS_CODE,
+    )
+
+
+def _view(state: str, by: str = "Invented Engineer") -> dict:
+    point = _p(n=1, shown_label=FAIL_BY_CODE)
+    comment = {
+        "n": 1,
+        "lines": [1],
+        "severity": K.MUST_FIX,
+        "title": "Invented title",
+        "we_ask": "Invented ask.",
+    }
+    signed = {"by": by, "at": "2026-12-01T10:00:00Z"}
+    return {"points": [point], "comments": [comment], "confirmations": [], "counts": {"points": 1},
+            "signoff": {"state": state, "signed": signed}, "finished_at": "2026-11-30T10:00:00Z"}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("state", "by"),
+    [
+        ("changed", "Invented Engineer"),
+        ("not_signed", "Invented Engineer"),
+        ("signed", ""),
+        ("signed", "  "),
+    ],
+)
+def test_a_changed_or_nameless_sign_off_keeps_the_ai_mark(state, by):
+    view = _view(state, by)
+    assert X.signer(view) is None
+    row = X.rows_of(view, "invented-paper.pdf")[0]
+    assert row[4] == AI_MARK and row[6] == ""  # Comment By, Final Resolution
+    head = dict(X.header(view, {}, C.counts_of(view), 1))
+    assert head[X.REVIEWED_BY] == AI_MARK and head["Date Issued:"] == ""
+    assert "signed off" not in str(head)
+
+
+def test_a_signed_view_names_the_signer():
+    view = _view("signed")
+    assert X.rows_of(view, "p")[0][4] == "Invented Engineer"
+    assert (
+        dict(X.header(view, {}, C.counts_of(view), 1))[X.REVIEWED_BY]
+        == "Invented Engineer, signed off 2026-12-01"
+    )
+
+
+def test_a_decision_after_the_sign_off_puts_the_sheet_back_to_the_ai_mark(world):
+    c = world
+    page = _page(c)
+    assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
+    assert (
+        c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE}).status_code
+        == 200
+    )
+    edit = {"run_id": RUN, "comment": page["comments"][0]["n"], "state": "edit", "text": "Invented later wording."}  # fmt: skip
+    assert c.post(f"{BASE}/decision", json=edit).status_code == 200
+    assert _page(c)["signoff"]["state"] == "changed"
+    s = _sheet(c)
+    assert s["head"][X.REVIEWED_BY] == AI_MARK and s["head"]["Date Issued:"] is None
+    assert all(r[4] == AI_MARK and r[6] is None for r in s["rows"])
+
+
+def test_a_sheet_class_above_the_pages_is_refused(world, monkeypatch):
+    """PLANTED FAULT: an honest class may only lower the page's; a higher one is refused (409), never printed."""
+    monkeypatch.setattr(X, "honest_point", lambda p: (K.MUST_FIX, K.BASIS_CODE))
+    r = _get(world, status=409)
+    assert "more severe than the review's own comment" in r.json()["detail"]["message"]
+    assert X.more_severe(K.MUST_FIX, K.CLARIFY)
+    assert not X.more_severe(K.CLARIFY, K.MUST_FIX) and not X.more_severe(
+        K.MISSING, None
+    )

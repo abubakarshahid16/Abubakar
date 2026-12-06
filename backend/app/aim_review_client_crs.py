@@ -106,7 +106,7 @@ def honest_class(
 ) -> tuple[str, str]:
     """(class, basis) of one row: a confirmation is "Please confirm"; a value the paper was said to state but code found on no page is
     "Missing information" (the card's G2 rule); otherwise the most severe of its points' honest classes. Never more severe than the
-    page's own class."""
+    page's own class: `rows_of` checks it and refuses the sheet otherwise."""
     first = members[0] if members else comment
     if confirmation or comment.get("severity") == K.CONFIRM:
         return K.CONFIRM, comment.get("basis") or K.basis_of(first)
@@ -160,11 +160,19 @@ def _page(c: dict) -> str:
 
 
 def signer(view: dict) -> dict | None:
-    """{"by", "at"} when the review is SIGNED and no decision changed since; None for a draft (or a sheet changed since sign-off)."""
+    """{"by", "at"} when the review is SIGNED and no decision changed since; None for a draft, a sheet changed since sign-off, or a
+    sign-off with no signer's name (the AI mark stays: never ", signed off <date>" with nobody before it)."""
     from .aim_review_signoff import SIGNED
 
     s = view.get("signoff") or {}
-    return s.get("signed") if s.get("state") == SIGNED and s.get("signed") else None
+    signed = s.get("signed") if s.get("state") == SIGNED else None
+    return signed if signed and str(signed.get("by") or "").strip() else None
+
+
+def more_severe(cls: str, page: str | None) -> bool:
+    """Is the sheet's class more severe than the page's own class (`aim_review_card.SEVERITIES`, most severe first)?"""
+    known = K.SEVERITIES
+    return cls in known and page in known and known.index(cls) < known.index(page)
 
 
 def rows_of(view: dict, paper_name: str) -> list[list]:
@@ -177,6 +185,13 @@ def rows_of(view: dict, paper_name: str) -> list[list]:
     issued, _rejected = C._issued(view)
     for number, (part, c) in enumerate(issued, 1):
         cls, basis = honest_class(c, _members(view, c), part == "confirmation")
+        if more_severe(
+            cls, c.get("severity")
+        ):  # honest only ever lowers a class: a higher one is a fault, never given out
+            raise _refuse(
+                view,
+                f"row {number} would be more severe than the review's own comment {c['n']}",
+            )
         out.append(
             [
                 number,
