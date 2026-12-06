@@ -39,7 +39,9 @@ def test_sender_name_is_a_name_never_an_address_or_the_placeholder(sender, want)
 
 def test_the_placeholder_is_the_one_the_query_maker_writes():
     assert CQ.LIBRARY_SENDER == "library upload"
-    assert L.sender_name(CQ.LIBRARY_SENDER) is None  # the same constant, not a second copy of the word
+    assert (
+        L.sender_name(CQ.LIBRARY_SENDER) is None
+    )  # the same constant, not a second copy of the word
 
 
 def test_a_query_made_from_a_library_paper_gives_no_originator_and_says_why():
@@ -49,7 +51,9 @@ def test_a_query_made_from_a_library_paper_gives_no_originator_and_says_why():
     row = _rows(_admin({"tq1"}))["tq1"]
     assert row["originator"] is None and "originator" not in row["where"]
     assert row["date"] == "2026-11-20"  # the rest of the query record still fills
-    assert row["flags"]["originator"]["words"]  # a plain reason is shown, as for a paper with no query
+    assert row["flags"]["originator"][
+        "words"
+    ]  # a plain reason is shown, as for a paper with no query
 
 
 def test_a_bare_address_gives_no_originator_and_a_display_name_gives_the_name_only():
@@ -61,7 +65,10 @@ def test_a_bare_address_gives_no_originator_and_a_display_name_gives_the_name_on
     _link("tq2", "q2")
     rows = _rows(_admin({"tq1", "tq2"}))
     assert rows["tq1"]["originator"] is None
-    assert rows["tq2"]["originator"] == "Invented Sender" and "@" not in rows["tq2"]["originator"]
+    assert (
+        rows["tq2"]["originator"] == "Invented Sender"
+        and "@" not in rows["tq2"]["originator"]
+    )
 
 
 def test_the_contractor_name_wins_over_the_sender():
@@ -76,7 +83,9 @@ def test_the_contractor_name_wins_over_the_sender():
 def test_only_the_first_email_gives_the_sender():
     # the first e-mail is the placeholder; the later one is a real sender: the later one is not "the sender of its first e-mail"
     _doc("tq1", "tq")
-    _query("q1", sender=CQ.LIBRARY_SENDER)  # its second message is from "later@contractor.invalid"
+    _query(
+        "q1", sender=CQ.LIBRARY_SENDER
+    )  # its second message is from "later@contractor.invalid"
     _link("tq1", "q1")
     assert _rows(_admin({"tq1"}))["tq1"]["originator"] is None
 

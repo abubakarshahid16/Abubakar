@@ -290,7 +290,12 @@ def with_cited_knowledge(
 
 
 #: What a cited reference is (`reference_kind`).
-STANDARD, PROJECT_DOCUMENT, CUT_OFF, DESCRIBED = "standard", "project_document", "cut_off", "described"
+STANDARD, PROJECT_DOCUMENT, CUT_OFF, DESCRIBED = (
+    "standard",
+    "project_document",
+    "cut_off",
+    "described",
+)
 #: Words for each kind that is not a rule book (plain, for the page and the files).
 KIND_WORDS = {
     PROJECT_DOCUMENT: "project document number",
