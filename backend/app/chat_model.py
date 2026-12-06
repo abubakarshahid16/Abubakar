@@ -318,12 +318,18 @@ _UNAVAILABLE_WORDS = {
 def unavailable_words() -> str | None:
     """Why Claude cannot be used right now, in plain words; None when it can
     be used or the cause cannot be read. Never raises, never the key."""
+    if _app_lane_on() and not _host_ready():  # chat's Claude route is the app, and it is away: say so, not the API's state
+        return APP_AWAY_WORDS
     try:
         code, _why = _gate()
     except Exception as exc:  # noqa: BLE001 - reporting must not crash
         log.debug("chat_model: Claude reason unreadable (%s)", type(exc).__name__)
         return None
     return _UNAVAILABLE_WORDS.get(code) if code else None
+
+
+#: The cause when chat's Claude route is the connected app and the app is not connected now.
+APP_AWAY_WORDS = "the Claude app on this computer is not connected"
 
 
 def fallback_words(exc: BaseException | None) -> str | None:

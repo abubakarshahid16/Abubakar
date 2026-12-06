@@ -514,6 +514,7 @@ def test_a_claude_request_while_the_app_is_away_is_answered_locally_never_by_the
     got = chat_model.provider(chat_model.CLAUDE)
     assert not isinstance(got, chat_model.rp.ClaudeProvider)
     assert chat_model.claude_will_answer(chat_model.CLAUDE) is False
+    assert chat_model.unavailable_words() == chat_model.APP_AWAY_WORDS  # the real cause, not the API lane's state
 
 
 def test_without_the_connected_app_the_chat_default_stays_local_on_the_api_lane(
