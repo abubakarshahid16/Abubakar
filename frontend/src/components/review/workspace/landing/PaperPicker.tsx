@@ -58,7 +58,8 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
   const matching = shown.reduce((n, g) => n + g.items.length, 0);
   const chosenItem = useMemo(() => list?.groups.flatMap((g) => g.items).find((i) => i.id === chosen) ?? null, [list, chosen]);
   // the first group that holds papers is open on arrival; a search opens every group that has a match
-  const firstFull = list?.groups.find((g) => g.count > 0)?.name ?? null;
+  // (Standards, the rule books, stay folded until asked for or searched)
+  const firstFull = list?.groups.find((g) => g.count > 0 && g.name !== "Standards")?.name ?? null;
   const isOpen = (name: string, matchesHere: number) => (searching ? matchesHere > 0 && opened[name] !== false : opened[name] ?? name === firstFull);
 
   if (failed !== null) {

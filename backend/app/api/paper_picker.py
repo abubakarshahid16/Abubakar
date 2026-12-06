@@ -1,7 +1,6 @@
-"""GET /api/reviews/paper-picker: every paper the caller may read, in five groups, with no cap (owner correction C.10, 6 Dec 2026).
+"""GET /api/reviews/paper-picker: every paper the caller may read, in six groups, with no cap (owner correction C.10, 6 Dec 2026).
 
-Read only. The caller's access scope decides which papers exist here (intersection, never union); a rule book and the CRS template are
-never a paper under review, so they are left out (the same roles the review page has always left out). Ids, names, numbers and titles
+Read only. The caller's access scope decides which papers exist here (intersection, never union); rule books are listed in their own last group (Standards); only the CRS template is left out. Ids, names, numbers and titles
 only: no document text.
 """
 
@@ -12,7 +11,6 @@ from pydantic import BaseModel
 
 from .. import access, paper_picker
 from ..api_utils import reject_unknown_params
-from .upload_role_suggestion import NOT_A_PAPER_ROLES
 
 router = APIRouter()
 
@@ -45,4 +43,4 @@ def review_paper_picker(
     scope: access.AccessScope = Depends(access.current_scope),
 ) -> dict:
     reject_unknown_params(request, set())
-    return paper_picker.picker(scope, tuple(NOT_A_PAPER_ROLES))
+    return paper_picker.picker(scope, ("CRS_TEMPLATE",))

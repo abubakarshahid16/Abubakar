@@ -67,6 +67,7 @@ def test_every_paper_is_in_exactly_one_of_the_five_groups():
     _doc("none")
     body = TestClient(app).get("/api/reviews/paper-picker").json()
     assert [g["name"] for g in body["groups"]] == list(paper_picker.GROUPS)
+    assert len(paper_picker.GROUPS) == 6
     got = _names(body)
     assert got["Submittals"] == ["s"]
     assert sorted(got["Contracts and Specifications"]) == ["c", "sp"]
@@ -95,14 +96,18 @@ def test_there_is_no_cap():
     assert body["groups"][0]["count"] == len(body["groups"][0]["items"]) == 1200
 
 
-def test_a_rule_book_and_the_template_are_not_papers():
+def test_rule_books_are_the_sixth_and_last_group_and_the_template_is_left_out():
     _doc("book", role="COMPANY_STANDARD")
+    _doc("book2", kind="standard", role="COMPANY_STANDARD")
     _doc("tpl", role="CRS_TEMPLATE")
     _doc("paper", role="CONTRACTOR_SUBMITTAL")
     body = TestClient(app).get("/api/reviews/paper-picker").json()
-    assert _names(body)["Submittals"] == ["paper"]
-    assert body["total"] == 1
-    assert "not counting rule books" in body["boundary"]
+    assert [g["name"] for g in body["groups"]][-1] == "Standards"
+    got = _names(body)
+    assert sorted(got["Standards"]) == ["book", "book2"] and got["Submittals"] == ["paper"]
+    assert [g["count"] for g in body["groups"]][-1] == 2
+    assert body["total"] == 3 and all(g["count"] == len(g["items"]) for g in body["groups"])
+    assert "not counting the CRS template" in body["boundary"]
 
 
 def test_a_caller_sees_only_the_papers_they_may_read(monkeypatch):

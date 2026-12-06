@@ -1,4 +1,4 @@
-"""The review page's paper picker: every paper the caller may read, in five plain groups (owner correction C.10, 6 Dec 2026).
+"""The review page's paper picker: every paper the caller may read, in six plain groups (owner correction C.10, 6 Dec 2026).
 
 The old picker was one mixed list cut to the newest papers the page had loaded plus 50 found by a typed search. This lists every
 document the caller may read, with no cap, each in ONE group, and the counts are taken from the lists themselves so they cannot
@@ -16,9 +16,10 @@ SUBMITTALS = "Submittals"
 CONTRACTS = "Contracts and Specifications"
 DRAWINGS = "Drawings"
 CORRESPONDENCE = "Correspondence"
+STANDARDS = "Standards"
 OTHER = "Other"
 #: The groups, in the order the picker shows them.
-GROUPS: tuple[str, ...] = (SUBMITTALS, CONTRACTS, DRAWINGS, CORRESPONDENCE, OTHER)
+GROUPS: tuple[str, ...] = (SUBMITTALS, CONTRACTS, DRAWINGS, CORRESPONDENCE, OTHER, STANDARDS)
 
 _CONTRACT_ROLES = frozenset({"CONTRACT_DOCUMENT", "SPECIFICATION"})
 _CONTRACT_KINDS = frozenset({"contract", "specification"})
@@ -33,6 +34,8 @@ def group_of(role: str | None, kind: str | None, doc_type: str | None) -> str:
     never dropped."""
     if role == "CONTRACTOR_SUBMITTAL":
         return SUBMITTALS
+    if role == "COMPANY_STANDARD":
+        return STANDARDS
     type_words = (doc_type or "").lower()
     if (kind and kind_list.family_of(kind) == "drawing_diagram") or "drawing" in type_words:
         return DRAWINGS
@@ -45,7 +48,7 @@ def group_of(role: str | None, kind: str | None, doc_type: str | None) -> str:
 
 def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
     """{groups: [{name, count, items: [{id, name, number, title, role}]}], total, boundary}: the papers `scope` may read, newest first inside a
-    group. `exclude_roles` only narrows (the review page leaves out rule books). `count` is len(items), always."""
+    group. `exclude_roles` only narrows (the CRS template is never a paper). `count` is len(items), always."""
     conn = connect()
     rows = conn.execute(
         f"""SELECT d.id AS id, {document_names.shown_sql('d')} AS name, d.uploaded_at AS uploaded_at,
@@ -75,5 +78,5 @@ def picker(scope, exclude_roles: tuple[str, ...] = ()) -> dict:
         "groups": groups,
         "total": total,
         "boundary": f"{total:,} document{'s' if total != 1 else ''} you may open"
-        + (", not counting rule books" if skip else ""),
+        + (", not counting the CRS template" if skip else ""),
     }
