@@ -30,8 +30,8 @@ BASE = f"/api/reviews/papers/{PAPER}/general"
 MIXED = [
     _line(1, "Not met", FAIL_BY_CODE),
     _line(2, "Question", "Question", item_id="Q02", page=4, ask="concern"),
-    _line(3, "Question", "Question", item_id="C03", page=5, ask="confirm", quote_unverified=""),
-    _line(4, "Question", "Question", item_id="C03", page=6, ask="confirm", quote_unverified=""),
+    _line(3, "Question", "Question", item_id="C03", page=5, ask="confirm", quote_unverified="", field="Invented confirm field"),
+    _line(4, "Question", "Question", item_id="C03", page=6, ask="confirm", quote_unverified="", field="Invented confirm field"),
     _line(5, "Met", "AI opinion: met"),
     _line(6, "Does not apply", "AI opinion: does not apply"),
 ]  # fmt: skip
@@ -247,13 +247,83 @@ def test_the_same_field_on_two_pages_is_two_rows():
                 "deferred": True, "comment": f"c{n}", "quote": "TBA", "code_note": "", "compare_kind": "", "compared": "",
                 "compare_result": "", "source": "held standard", "standard": "STD-X", "clause": "1"} for n, p in ((1, 3), (2, 4))}  # fmt: skip
     comments = [{**p, "lines": [p["n"]], "pages": [p["page"]]} for p in by_n.values()]
-    out = OF.apply(comments, by_n, (K.RULE_BLANK_CARD, K.RULE_BLANK_PER_FIELD))
+    out = OF.apply(comments, by_n, (K.RULE_BLANK_CARD, K.RULE_ONE_FIELD_PER_ROW))
     assert [c["lines"] for c in out] == [[1], [2]]
     # before the rule: one card per page too (the field key adds no join)
     assert [c["lines"] for c in OF.apply(comments, by_n, (K.RULE_BLANK_CARD,))] == [
         [1],
         [2],
     ]
+
+
+def _bl(n: int, field: str, page: int = 2, **over) -> dict:
+    """An invented point; by default a value the vendor left blank (ask "open", the run's deferred flag)."""
+    base = {"n": n, "field": field, "page": page, "label": "Question", "shown_label": "Question", "ask": "open", "deferred": True,
+            "comment": f"Invented ask {n}.", "quote": "TBA", "code_note": "", "compare_kind": "", "compared": "", "compare_result": "",
+            "source": "held standard", "standard": "STD-X", "clause": f"{n}.1", "same_point_as": 1, "quote_unverified": ""}  # fmt: skip
+    return {**base, **over}
+
+
+def _one(members: list[dict]) -> dict:
+    from app import aim_review_view as V
+
+    return V._same_point(members)
+
+
+def test_a_comment_over_several_fields_is_one_row_per_field_and_a_decided_one_keeps_its_lines():
+    """The editor's same-point group (or one checklist item, or one clause) over three fields is three rows; a group an engineer
+    decided keeps its lines; the same verified quote under two field names is two rows too."""
+    by_n = {
+        p["n"]: p
+        for p in (
+            _bl(1, "Invented rated power"),
+            _bl(2, "Invented nameplate power", 7),
+            _bl(3, "invented  RATED power:"),
+        )
+    }
+    joined = _one(list(by_n.values()))
+    assert [c["lines"] for c in OF.per_field([joined], by_n)] == [[1, 3], [2]]
+    assert [c["lines"] for c in OF.per_field([joined], by_n, decided=[[1, 2, 3]])] == [
+        [1, 2, 3]
+    ]
+    quoted = {
+        n: {
+            **p,
+            "quote": "Invented rating 25 barg at 40 C",
+            "ask": "concern",
+            "deferred": False,
+        }
+        for n, p in by_n.items()
+    }
+    assert [c["lines"] for c in OF.per_field([_one(list(quoted.values()))], quoted)] == [[1, 3], [2]]  # fmt: skip
+
+
+def test_a_blank_row_and_a_request_for_the_same_missing_value_are_one_row_with_both_bases():
+    """On one page and the exact same folded field, a value left blank and a request to supply it (class "Missing information") are
+    ONE row; the held book's line leads; a Question on a stated value of that field, another field, or another page stays apart."""
+    rules = (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD, K.RULE_ONE_FIELD_PER_ROW)
+    pts = [
+        _bl(1, "Invented min flow", source="engineering knowledge (book not held)", standard="", clause=""),
+        _bl(2, "invented MIN flow", deferred=False, quote="", comment="The invented flows are not given; provide them."),
+        _bl(3, "Invented min flow", ask="concern", deferred=False, quote="Invented 12 m3/h"),  # a Question on a stated value
+        _bl(4, "Invented min flow (thermal)"),  # another field: never by containment
+        _bl(5, "Invented min flow", page=3),  # another page
+    ]  # fmt: skip
+    by_n = {p["n"]: p for p in pts}
+    out = OF.apply(
+        [{**p, "lines": [p["n"]], "pages": [p["page"]]} for p in pts], by_n, rules
+    )
+    assert sorted(c["lines"] for c in out) == [[1, 2], [3], [4], [5]]
+    row = next(c for c in out if c["lines"] == [1, 2])
+    assert (
+        row[OF.MARK] == OF.MISSING_MARK and row["joined_lead"] == 2
+    )  # the held book's line leads
+    assert OF.ALSO_MISSING in row["comment"] and "Invented ask 1." in row["comment"]
+    # before the rule: the blank card and the request stay two rows
+    old = OF.apply(
+        [{**p, "lines": [p["n"]], "pages": [p["page"]]} for p in pts], by_n, rules[:2]
+    )
+    assert [1, 2] not in [c["lines"] for c in old]
 
 
 # ------------------------------------------------------------------------------------------------ A6: the professional layout
@@ -387,7 +457,7 @@ def _before_these_rules(mp) -> None:
     old = tuple(
         r
         for r in K.CARD_RULES
-        if r not in (K.RULE_ISSUED_ONE_COUNT, K.RULE_BLANK_PER_FIELD)
+        if r not in (K.RULE_ISSUED_ONE_COUNT, K.RULE_ONE_FIELD_PER_ROW)
     )
     mp.setattr(K, "CARD_RULES", old)
     mp.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))

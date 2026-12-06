@@ -11,7 +11,15 @@ import pytest
 
 from app.aim_review_decisions import key_of
 from app.config import settings
-from tests.test_aim_sheet_rule import BOOK, PAPER, RUN, _doc, _line, make_run
+from tests.test_aim_sheet_rule import (
+    BOOK,
+    PAPER,
+    RUN,
+    _doc,
+    _line,
+    before_one_field_per_row,  # noqa: F401 - fixture: the grouping before one field per row (A2)
+    make_run,
+)
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 from tests.test_g_signoff import client
 
@@ -60,6 +68,7 @@ def test_the_switch_is_on_by_default():
     assert Settings.model_fields["aim_always_by_field_enabled"].default is True
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_each_always_on_finding_is_its_own_comment_and_off_is_one_comment(
     world, monkeypatch
 ):

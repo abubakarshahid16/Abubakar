@@ -105,6 +105,15 @@ def make_run(
 
 
 @pytest.fixture
+def before_one_field_per_row(monkeypatch):
+    """The card rules before ONE FIELD, ONE ROW (`aim_review_card.RULE_ONE_FIELD_PER_ROW`, CRS output audit A2): the grouping of one
+    check over several fields these tests pin is what a review signed before that rule keeps (its sign-off recorded these rules)."""
+    old = tuple(r for r in aim_review_card.CARD_RULES if r != aim_review_card.RULE_ONE_FIELD_PER_ROW)
+    monkeypatch.setattr(aim_review_card, "CARD_RULES", old)
+    monkeypatch.setattr(aim_review_card, "RECORDED_RULES", (*old, aim_review_card.RULE_COMPANY_WORDS))
+
+
+@pytest.fixture
 def world(temp_db):  # noqa: F811
     _doc(PAPER, "invented-paper.pdf")
     _doc(BOOK, "invented-book.pdf")
@@ -897,10 +906,28 @@ def test_the_summary_sheet_states_the_measured_score_of_the_papers_kind(world):
     assert rows and rows[0][1] == measured["sentence"]
 
 
+def _two_fields_one_item() -> None:
+    a = _line(1, "Question", "Question", item_id="G2", field="Design pressure", page=1, comment="Design pressure disagrees.")
+    b = _line(2, "Question", "Question", item_id="G2", field="Tag number", page=2, comment="The tag differs.", quote_unverified=1)
+    c = _line(3, "Question", "Question", item_id="G2", field="design  pressure", page=3, comment="Design pressure disagrees.")
+    make_run("gen_two", [a, b, c], created="2026-11-18T17:00:00Z")  # fmt: skip
+
+
+def test_one_item_over_two_fields_is_one_row_per_field(world):
+    """ONE FIELD, ONE ROW (`aim_review_card.RULE_ONE_FIELD_PER_ROW`, CRS output audit A2): the findings of one item on two fields are
+    one comment per field (the exact folded name: "design  pressure" is "Design pressure"), each closable on its own; nothing lost."""
+    _two_fields_one_item()
+    body = client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/general?run_id=gen_two").json()
+    assert [cm["lines"] for cm in body["comments"]] == [[1, 3], [2]]
+    assert body["comments"][1]["quote_unverified"] is True and body["completeness"]["ok"] is True
+
+
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_different_findings_of_one_item_are_one_lossless_comment(world):
     """The owner's order (one comment per check point, listing every place; valve sheet at most 40 comments): the findings of
     one item are ONE comment, and it keeps every member's own words and field (final light check B1 forbade LOSING them, which
-    this never does); a member's unverified quote is carried."""
+    this never does); a member's unverified quote is carried. Under the card rules before one field per row (A2): what a review
+    signed before that rule keeps."""
     a = _line(
         1,
         "Question",
@@ -949,6 +976,7 @@ def test_different_findings_of_one_item_are_one_lossless_comment(world):
 KNOW = "engineering knowledge (book not held)"
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_one_check_across_tags_and_pages_is_one_comment_with_each_places_own_words_and_value(
     world,
 ):
@@ -1000,6 +1028,7 @@ def test_different_items_are_never_merged_whatever_their_source_or_rule_book(wor
     assert body["completeness"]["ok"] is True
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_an_editor_group_mark_merges_only_the_same_kind_and_one_item_splits_by_label_and_compare_kind(
     world,
 ):
@@ -1105,6 +1134,7 @@ def test_the_editors_same_point_mark_is_not_shown_in_the_code_note(world):
 # ---- review of 334862d0..9ec3a6fe (18 Nov 2026): the provisional kind in the key; a merged comment's own state; rule 5 ------------
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_a_provisional_figure_never_joins_an_ordinary_question_of_its_item(world):
     cmp_ = json.dumps(
         {"result": "unclear", "why": "invented compare", "read_from": "verified quotes"}
@@ -1126,6 +1156,7 @@ def test_a_provisional_figure_never_joins_an_ordinary_question_of_its_item(world
     assert body["completeness"]["ok"] is True
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_a_merged_comment_carries_the_safe_state_never_its_first_members(world):
     nums = {"paper_value": "25", "operator": "<=", "rule_value": "20"}
     cmp_ = json.dumps(
@@ -1217,6 +1248,7 @@ def test_a_book_the_viewer_may_not_open_serves_no_numbers_comparison_or_note_wor
 # ---- shorter sheets, every find kept (18 Nov 2026, after live): confirmations apart; the same finding under different items ----
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_a_comment_whose_lines_all_say_confirm_is_a_confirmation_not_sent_and_counted_apart(
     world,
 ):
@@ -1295,6 +1327,7 @@ def test_a_file_that_loses_a_confirmation_row_is_refused(world, monkeypatch):
     assert "not in any comment: [1]" in str(e.value)
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_the_same_finding_under_different_items_is_one_comment_and_keeps_every_lines_words(
     world,
 ):
@@ -1315,6 +1348,7 @@ def test_the_same_finding_under_different_items_is_one_comment_and_keeps_every_l
     assert body["completeness"]["ok"] is True
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_the_same_finding_never_chains_through_a_comment_of_two_findings(world):
     """C02 holds two findings (two quotes): it links nothing, so C01 and C03 (different quotes) stay apart; a chain would make one
     long list of different points."""
@@ -1352,6 +1386,7 @@ def test_one_label_per_finding_a_question_never_joins_an_ai_opinion_of_the_same_
     ]
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_with_no_quote_the_same_two_numbers_are_the_same_finding(world):
     nums = json.dumps(
         {
@@ -1477,6 +1512,7 @@ def test_two_not_met_of_different_items_never_merge_even_on_one_quote(world):
     assert [cm["lines"] for cm in body["comments"]] == [[1], [2]]
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_a_provisional_figure_never_joins_an_ordinary_question_on_one_quote(world):
     rows = [
         _line(1, "Question", "Question", item_id="C01", quote=LONG_Q, quote_unverified="", code_note="provisional_unchecked"),
@@ -1492,6 +1528,7 @@ def test_a_provisional_figure_never_joins_an_ordinary_question_on_one_quote(worl
     assert [cm["lines"] for cm in body["comments"]] == [[1], [2, 3]]
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_a_merged_finding_keeps_each_items_own_rule_and_clause(world):
     rows = [
         _line(1, "Question", "Question", item_id="C01", quote=LONG_Q, quote_unverified="", standard="STD-X", clause="4.1"),
@@ -1557,6 +1594,7 @@ def test_a_confirmation_count_that_differs_from_its_rows_alone_refuses_the_file(
     ] == []
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_a_merged_comments_field_cell_names_every_members_field(world):
     rows = [
         _line(1, "Question", "Question", item_id="C01", field="Invented field one", page=1, comment="One."),
@@ -1630,6 +1668,7 @@ def test_the_severity_of_a_card_is_decided_by_code_never_by_its_words(world):
     assert proven[1] == "compared by code" and proven[4] == aim_review_gate.AI_MARK
 
 
+@pytest.mark.usefixtures("before_one_field_per_row")
 def test_a_card_takes_its_most_severe_point(world):
     rows = [
         _line(1, "Question", "Question", item_id="C01", deferred=1, comment="Left open."),  # Missing information

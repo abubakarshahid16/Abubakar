@@ -16,11 +16,14 @@ live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen 
     own words in the comment, and the card says that an edited text may cover fewer fields than its count. One page may list many
     fields. Per page whatever the count, so a decision on one page's card never reshapes another page's card (its lines and its
     comment number stay).
-  * `RULE_BLANK_PER_FIELD` (CRS output audit A2, 7 Dec 2026): the card of blanks is one card per page AND per FIELD, keyed by the
-    exact folded field name (`field_of`, exact equality, never containment): a contractor answers and closes each blank value on its
-    own, and one engineer's decision maps to exactly one row. The key is fixed (page, field), so deciding one card never reshapes
-    another. A comment whose own lines already name several fields keeps them together (its key is that set of names): nothing is cut
-    out of a comment here. A review signed before this rule keeps its per-page cards.
+  * `RULE_ONE_FIELD_PER_ROW` (CRS output audit A2, 7 Dec 2026): ONE FIELD, ONE ROW. First (`per_field`) a comment or confirmation
+    whose lines speak about several fields (`field_of`, exact equality, never containment) is cut into one per field, whatever joined
+    them (one checklist item, one cited clause, the editor's same-point group); each part is made from its own lines by the review's
+    lossless rules. Then, in place of the card of blanks, `_same_missing` joins on ONE field and ONE page (the comment's lowest page)
+    the plain lines of class "Missing information" (a value left blank or to be confirmed, or a request to supply a value the paper
+    does not give): one decision, one row, every basis kept (a held rule book's line leads). A Question on a stated value's
+    correctness is another class and never joins. The key (field, page) is fixed, so deciding one row never reshapes another. A
+    group an engineer decided keeps its lines and decision. A review signed before this rule keeps its per-page cards.
 
 Only a Question or an AI opinion that code compared nothing on may join: a Not met, a Fail or a Pass by code, a provisional figure and
 a line code tried to compare stay their own comment, so nothing is weakened and no label changes (each point keeps its own on "All
@@ -46,7 +49,7 @@ from .aim_review_card import (
     KNOWLEDGE,
     OWN_WORDS,
     RULE_BLANK_CARD,
-    RULE_BLANK_PER_FIELD,
+    RULE_ONE_FIELD_PER_ROW,
     RULE_ONE_FINDING,
     SEVERITIES,
     place_text,
@@ -60,14 +63,19 @@ BASES, BLANKS = "bases", "blanks"
 _LABELS = ("Question", "AI opinion")
 #: Before the other lines of one finding in the comment.
 ALSO_BASES = "Also raised about the same field and value"
+#: Before the other lines of one missing value (`RULE_ONE_FIELD_PER_ROW`): the same field, its value not given.
+ALSO_MISSING = "Also raised about the same missing value"
+MISSING_MARK = "missing"
 BLANK_TITLE = "Values left blank or to be confirmed"
 #: The first words of the blank card's comment and of its ask ("We ask"), then each field with its page.
 BLANK_HEAD = "{n} values are left blank or marked to be confirmed on the paper; each line's own words follow."
 BLANK_ASK = "Please state each value the paper leaves blank or marks to be confirmed:"
-#: The same for a card of ONE field (`RULE_BLANK_PER_FIELD`): one value, one row, one decision.
+#: The same for a card of ONE field (`RULE_ONE_FIELD_PER_ROW`): one value, one row, one decision.
 BLANK_ONE_TITLE = "Value left blank or to be confirmed"
 BLANK_ONE_HEAD = "This value is left blank or marked to be confirmed on the paper; each line's own words follow."
-BLANK_ONE_ASK = "Please state the value the paper leaves blank or marks to be confirmed:"
+BLANK_ONE_ASK = (
+    "Please state the value the paper leaves blank or marks to be confirmed:"
+)
 #: Said on the card (the page and the Comments sheet, team copy): one decision covers every field listed.
 EDITED_NOTE = "Edited text may cover fewer fields than the count: check that an edit still lists every field."
 #: On a card of blanks whose edited text leaves out fields it lists: a label on its decision (page) and in its sentence (team file).
@@ -131,7 +139,12 @@ def _named(text: str, names: list[str]) -> set[str]:
     }
 
     def free(n: str, s: int, e: int) -> bool:
-        return not any(a <= s and e <= b for o, got in spans.items() if len(o) > len(n) for a, b in got)
+        return not any(
+            a <= s and e <= b
+            for o, got in spans.items()
+            if len(o) > len(n)
+            for a, b in got
+        )
 
     return {n for n, got in spans.items() if any(free(n, s, e) for s, e in got)}
 
@@ -173,8 +186,14 @@ def _basis(m: dict) -> str:
     return _member(m) + ("" if m.get("source") in CLAUSE_SOURCES else f" [{KNOWLEDGE}]")
 
 
-def _bases(members: list[dict], rules: tuple[str, ...]) -> dict:
-    """ONE comment for the lines of one finding: the strongest first, then every other line's own words and basis."""
+def _bases(
+    members: list[dict],
+    rules: tuple[str, ...],
+    also: str = ALSO_BASES,
+    mark: str = BASES,
+) -> dict:
+    """ONE comment for the lines of one finding (or of one missing value): the strongest first, then every other line's own words
+    and basis."""
     from .aim_review_view import _same_point
 
     # the strongest class first; on a tie a held rule book before engineering knowledge, then the AI opinion (the same-issue order)
@@ -189,10 +208,8 @@ def _bases(members: list[dict], rules: tuple[str, ...]) -> dict:
     )
     lead, others = ordered[0], ordered[1:]
     out = _same_point(ordered, keep_order=True)
-    out["comment"] = f"{lead['comment']}\n{ALSO_BASES}: " + "; ".join(
-        map(_basis, others)
-    )
-    return {**out, "joined_lead": lead["n"], MARK: BASES}
+    out["comment"] = f"{lead['comment']}\n{also}: " + "; ".join(map(_basis, others))
+    return {**out, "joined_lead": lead["n"], MARK: mark}
 
 
 def _pages(pages: list) -> str:
@@ -212,14 +229,16 @@ def _fields(members: list[dict]) -> dict[str, list]:
 
 def _blank_card(members: list[dict], rules: tuple[str, ...] = ()) -> dict:
     """ONE card for the values the vendor left open: each field with its pages in the ask, each line's own words in the comment. Under
-    `RULE_BLANK_PER_FIELD` a card of ONE field is worded for that one value (`BLANK_ONE_*`)."""
+    `RULE_ONE_FIELD_PER_ROW` a card of ONE field is worded for that one value (`BLANK_ONE_*`)."""
     from .aim_review_view import _same_point
 
     ordered = sorted(members, key=lambda m: (m["page"] is None, m["page"] or 0, m["n"]))
     fields = _fields(ordered)
     out = _same_point(ordered, keep_order=True)
-    one = RULE_BLANK_PER_FIELD in rules and len({field_of(m) for m in ordered}) == 1
-    head = BLANK_ONE_HEAD if one else f"{BLANK_HEAD.format(n=len(fields))} {EDITED_NOTE}"
+    one = RULE_ONE_FIELD_PER_ROW in rules and len({field_of(m) for m in ordered}) == 1
+    head = (
+        BLANK_ONE_HEAD if one else f"{BLANK_HEAD.format(n=len(fields))} {EDITED_NOTE}"
+    )
     out["comment"] = (
         head + "\n" + "\n".join(f"{i}. {_basis(m)}" for i, m in enumerate(ordered, 1))
     )
@@ -246,6 +265,8 @@ def recompose(members: list[dict], rules: tuple[str, ...]) -> dict | None:
         return _blank_card(members, rules)
     if RULE_ONE_FINDING in rules and one_finding(members):
         return _bases(members, rules)
+    if RULE_ONE_FIELD_PER_ROW in rules and _same_missing([], members, rules):
+        return _bases(members, rules, ALSO_MISSING, MISSING_MARK)
     return None
 
 
@@ -270,6 +291,26 @@ def _all_blank(old: list[dict], new: list[dict]) -> bool:
     return all(map(blank, old + new))
 
 
+def _low(members: list[dict]):
+    got = [m.get("page") for m in members if m.get("page") is not None]
+    return min(got) if got else None
+
+
+def _same_missing(old: list[dict], new: list[dict], rules: tuple[str, ...]) -> bool:
+    """ONE missing value (`RULE_ONE_FIELD_PER_ROW`): plain lines (`_plain`) all of class "Missing information", ONE field (`field_of`,
+    exact equality, not empty) and, when joining, the same lowest page as the group (a fixed key: page and field)."""
+    from .aim_review_card import MISSING
+
+    lines = old + new
+    fields = {field_of(m) for m in lines}
+    return (
+        all(_plain(m) and point_severity(m, rules) == MISSING for m in lines)
+        and len(fields) == 1
+        and "" not in fields
+        and (not old or _low(old) == _low(new))
+    )
+
+
 def _composed(group: list[dict], by_n: dict, rules: tuple[str, ...]) -> list[dict]:
     """The one comment a group's lines make (`recompose`), else the group's comments unchanged (never a line lost). One part of a cut
     group, worded again, stays in its reading group."""
@@ -291,6 +332,39 @@ _PASSES = (
 )
 
 
+def _passes(rules: tuple[str, ...]) -> tuple:
+    """`_PASSES`; under `RULE_ONE_FIELD_PER_ROW` one missing value per field and page (`_same_missing`) in place of the card of blanks."""
+    if RULE_ONE_FIELD_PER_ROW not in rules:
+        return _PASSES
+    return (
+        *(p for p in _PASSES if p[0] != RULE_BLANK_CARD),
+        (RULE_ONE_FIELD_PER_ROW, lambda old, new: _same_missing(old, new, rules), True),
+    )
+
+
+def per_field(groups: list[dict], by_n: dict, decided=()) -> list[dict]:
+    """ONE FIELD, ONE ROW (`RULE_ONE_FIELD_PER_ROW`): each comment (or confirmation) whose lines speak about several fields (`field_of`)
+    as one per field, in its place, each made from its own lines by the review's lossless rules (`aim_review_signed_groups._group`)
+    and keeping its reading group (`issue_group`) and to-confirm mark. Never cut: a group that shares a line with one an engineer
+    `decided`. The same quote under two field names is two rows too (each field is closed on its own). Every line stays in exactly one."""
+    from .aim_review_signed_groups import _group
+
+    held = [set(d) for d in decided]
+    out: list[dict] = []
+    for c in groups:
+        names: dict[str, list[dict]] = {}
+        for n in _lines(c):
+            names.setdefault(field_of(by_n[n]), []).append(by_n[n])
+        if len(names) < 2 or any(set(_lines(c)) & d for d in held):
+            out.append(c)
+            continue
+        keep = {k: c[k] for k in ("issue_group", "to_confirm") if k in c}
+        out += sorted(
+            ({**_group(ms), **keep} for ms in names.values()), key=lambda g: g["n"]
+        )
+    return out
+
+
 def apply(
     comments: list[dict], by_n: dict, rules: tuple[str, ...], decided=()
 ) -> list[dict]:
@@ -310,7 +384,7 @@ def apply(
     comments = _decided(comments, by_n, rules, held)
     fixed = [c for c in comments if any(set(_lines(c)) & d for d in held)]
     groups = [[c] for c in comments if not any(c is f for f in fixed)]
-    for rule, fits, parts in _PASSES:
+    for rule, fits, parts in _passes(rules):
         if rule in rules:
             groups = _regroup(groups, by_n, rules, fits, parts)
     groups = [part for g in groups for part in _per_page(g, by_n, rules)]
@@ -331,7 +405,9 @@ def edit_marks(comments: list[dict]) -> None:
         d = c.get("decision") or {}
         if d.get("state") != EDIT:
             continue
-        listed = list(dict.fromkeys(_exact(a.get("field")) for a in c.get("applies_to") or []))
+        listed = list(
+            dict.fromkeys(_exact(a.get("field")) for a in c.get("applies_to") or [])
+        )
         listed = [f for f in listed if f]
         found = _named(_exact(d.get("text")), listed)
         gone = [f for f in listed if f not in found]
@@ -340,24 +416,30 @@ def edit_marks(comments: list[dict]) -> None:
             d["sentence"] = f"{d.get('sentence') or ''} [{d['warning']}]".strip()
 
 
-def _per_page(group: list[dict], by_n: dict, rules: tuple[str, ...] = ()) -> list[list[dict]]:
+def _per_page(
+    group: list[dict], by_n: dict, rules: tuple[str, ...] = ()
+) -> list[list[dict]]:
     """A card of blanks as one card per page, whatever its count (a comment goes with its lowest page; no page last): a decision on
-    one page's card never reshapes another's. Under `RULE_BLANK_PER_FIELD` one card per page AND per field: the key is the page and
+    one page's card never reshapes another's. Under `RULE_ONE_FIELD_PER_ROW` one card per page AND per field: the key is the page and
     the exact folded names of the comment's own fields (`field_of`, equality only), a FIXED key, so a decision on one field's card never
     reshapes another's. Any other group as it is."""
     members = [by_n[n] for c in group for n in _lines(c)]
     if len(group) < 2 or not all(map(blank, members)):
         return [group]
-    per_field = RULE_BLANK_PER_FIELD in rules
+    per_field = RULE_ONE_FIELD_PER_ROW in rules
     pages: dict = {}
     for c in group:
         got = [
             by_n[n].get("page") for n in _lines(c) if by_n[n].get("page") is not None
         ]
         page = min(got) if got else None
-        names = tuple(sorted({field_of(by_n[n]) for n in _lines(c)})) if per_field else ()
+        names = (
+            tuple(sorted({field_of(by_n[n]) for n in _lines(c)})) if per_field else ()
+        )
         pages.setdefault((page, names), []).append(c)
-    return [pages[k] for k in sorted(pages, key=lambda k: (k[0] is None, k[0] or 0, k[1]))]
+    return [
+        pages[k] for k in sorted(pages, key=lambda k: (k[0] is None, k[0] or 0, k[1]))
+    ]
 
 
 def _decided(comments: list[dict], by_n: dict, rules, held: list[set]) -> list[dict]:

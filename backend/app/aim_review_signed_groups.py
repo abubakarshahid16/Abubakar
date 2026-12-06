@@ -17,7 +17,7 @@ import sqlite3
 
 from . import aim_review_merge as M
 from . import aim_review_one_finding as one_finding
-from .aim_review_card import RULE_BLANK_CARD, RULE_ONE_FINDING
+from .aim_review_card import RULE_BLANK_CARD, RULE_ONE_FIELD_PER_ROW, RULE_ONE_FINDING
 
 log = logging.getLogger(__name__)
 
@@ -124,6 +124,13 @@ def groups(
             comments,
             by_n,
             V.comments_and_confirmations(points, by_clause=True, by_editor=True)[0],
+        )
+    if RULE_ONE_FIELD_PER_ROW in rules:
+        # one field, one row (A2): a comment or confirmation over several fields is one per field; a decided group keeps its lines
+        signed, by_n = _signed_groups(conn, run["run_id"]), {p["n"]: p for p in points}
+        comments = one_finding.per_field(comments, by_n, signed.get("comment", []))
+        confirmations = one_finding.per_field(
+            confirmations, by_n, signed.get("confirmation", [])
         )
     if set(rules) & {RULE_ONE_FINDING, RULE_BLANK_CARD}:
         # one comment per finding, one card for the blanks; a decided group keeps its lines and the words it was decided with

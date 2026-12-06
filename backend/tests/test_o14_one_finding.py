@@ -94,9 +94,9 @@ MARKERS = [None, M.PER_ISSUE]
 
 @pytest.fixture
 def blank_per_page(monkeypatch):
-    """The card rules before one row per blank field (`RULE_BLANK_PER_FIELD`, CRS output audit A2): the per-page card of blanks these
+    """The card rules before one row per blank field (`RULE_ONE_FIELD_PER_ROW`, CRS output audit A2): the per-page card of blanks these
     tests pin is what a review signed before that rule keeps (its sign-off recorded these rules)."""
-    old = tuple(r for r in K.CARD_RULES if r != K.RULE_BLANK_PER_FIELD)
+    old = tuple(r for r in K.CARD_RULES if r != K.RULE_ONE_FIELD_PER_ROW)
     monkeypatch.setattr(K, "CARD_RULES", old)
     monkeypatch.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
 
