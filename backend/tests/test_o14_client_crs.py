@@ -1,0 +1,421 @@
+# ruff: noqa: F811 - the fixtures are imported by name and taken as arguments
+"""The general review in the client's seven-column comment sheet (master plan, 6 Dec 2026, priority 1 item 3;
+`aim_review_client_crs`). Invented papers, numbers and words only (`test_aim_sheet_rule`'s run)."""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+
+import pytest
+from openpyxl import load_workbook
+
+from app import aim_review_card as K
+from app import aim_review_client_crs as X
+from app import aim_review_contractor as C
+from app import aim_review_merge as M
+from app import aim_review_store, db
+from app.aim_review_gate import AI_MARK
+from app.aim_review_store import FAIL_BY_CODE, PASS_BY_CODE
+from app.crs_export import HEADER_FIELDS, HEADERS, SUBTITLE
+from tests.test_aim_sheet_rule import BOOK, PAPER, RUN, _doc, _line, make_run
+from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
+from tests.test_g_signoff import CODE, client
+from tests.test_o14_company_paper_review import _marked, _role, _stored_pair
+
+BASE = f"/api/reviews/papers/{PAPER}/general"
+LABELS = [lab for lab, _k in HEADER_FIELDS] + [
+    X.NUMBER,
+    X.REVISION,
+    X.REVIEW_DATE,
+    X.REVIEWED_BY,
+    X.POINTS,
+    X.ROWS,
+]
+COUNTS = re.compile(
+    r"^(\d+) points reviewed, (\d+) in this file(?:, (\d+) not issued: (.*))?$"
+)
+
+
+def _classified(
+    number: str | None = "INV-PMP-0001",
+    revision: str | None = "Rev. B",
+    title: str | None = "Invented pump datasheet",
+):
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO document_classification (document_id, suggested_by, document_number, revision, title) VALUES (?,?,?,?,?)",
+            (PAPER, "test", number, revision, title),
+        )
+
+
+@pytest.fixture
+def world(temp_db):
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run()
+    return client(PAPER, BOOK)
+
+
+def _get(c, run=RUN, status=200):
+    r = c.get(f"{BASE}/sheet", params={"run_id": run, "copy": "crs"})
+    assert r.status_code == status, r.text
+    return r
+
+
+def _sheet(c, run=RUN):
+    r = _get(c, run)
+    ws = load_workbook(io.BytesIO(r.content))[X.SHEET]
+    values = [list(v) for v in ws.iter_rows(values_only=True)]
+    top = next(i for i, v in enumerate(values) if v[0] == HEADERS[0])
+    head = {str(v[0]): v[1] for v in values[:top] if v[0]}
+    rows = [v for v in values[top + 1 :] if any(x is not None for x in v)]
+    return {
+        "ws": ws,
+        "values": values,
+        "top": top,
+        "head": head,
+        "rows": rows,
+        "response": r,
+    }
+
+
+def _page(c, run=RUN):
+    r = c.get(f"{BASE}?run_id={run}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+# ------------------------------------------------------------------------------------------------ header block
+
+
+def test_the_header_block_names_the_paper_the_date_the_reviewer_and_the_counts(world):
+    _classified()
+    s = _sheet(world)
+    assert s["values"][1][0] == SUBTITLE
+    assert [
+        str(v[0]) for v in s["values"][2 : s["top"] - 1]
+    ] == LABELS  # the template's six, then the master plan's six
+    head = s["head"]
+    assert head["Document Title:"] == "Invented pump datasheet"
+    assert head[X.NUMBER] == "INV-PMP-0001" and head[X.REVISION] == "B"
+    assert head["Submittal No.:"] == "INV-PMP-0001 Rev B"
+    assert head[X.REVIEW_DATE] == "2026-11-18"
+    assert head[X.REVIEWED_BY] == AI_MARK  # until an engineer signs
+    assert (
+        head["Date Issued:"] is None
+    )  # a draft is not issued: nothing, never a guessed date
+    assert COUNTS.match(head[X.POINTS])
+    assert (
+        'filename="client-crs-invented-paper.xlsx"'
+        in s["response"].headers["content-disposition"]
+    )
+    assert all(r[1] == "INV-PMP-0001 Rev B" for r in s["rows"])  # Document Name
+
+
+def test_a_paper_with_no_recorded_number_leaves_it_blank_and_uses_its_name(world):
+    s = _sheet(world)
+    assert s["head"][X.NUMBER] is None and s["head"][X.REVISION] is None
+    assert s["head"]["Document Title:"] == "invented-paper.pdf" and all(
+        r[1] == "invented-paper.pdf" for r in s["rows"]
+    )
+
+
+# ------------------------------------------------------------------------------------------------ seven columns, 1..N
+
+
+def test_seven_columns_and_rows_numbered_one_to_n_one_decision_each(world):
+    s = _sheet(world)
+    page = _page(world)
+    assert s["values"][s["top"]] == list(HEADERS) and s["ws"].max_column == 7
+    n = len(page["comments"]) + len(page["confirmations"])
+    assert n > 1 and [r[0] for r in s["rows"]] == list(range(1, n + 1))
+    assert all(
+        r[4] == AI_MARK and r[5] is None and r[6] is None for r in s["rows"]
+    )  # Comment By; the two columns to come
+    for row, cm in zip(
+        s["rows"], page["comments"], strict=False
+    ):  # page order: each row is its comment
+        assert cm["title"] in row[3]
+
+
+# ------------------------------------------------------------------------------------------------ counts line, 409 on a difference
+
+
+def test_the_counts_line_adds_up_m_plus_k_is_n(world):
+    s = _sheet(world)
+    page = _page(world)
+    n, m, k, why = COUNTS.match(s["head"][X.POINTS]).groups()
+    covered = sum(
+        len(cm["lines"]) for cm in [*page["comments"], *page["confirmations"]]
+    )
+    assert int(n) == page["counts"]["points"] == 6
+    assert int(m) == covered and int(m) + int(k) == int(n)
+    assert sum(int(x.split(" ", 1)[0]) for x in why.split("; ")) == int(k)
+    assert f"{len(s['rows'])} rows cover the {m} points" in s["head"][X.ROWS]
+
+
+def test_every_point_in_the_file_says_n_in_this_file(temp_db):
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run(
+        lines=[_line(1, "Not met", FAIL_BY_CODE), _line(2, "Question", "Question")]
+    )
+    s = _sheet(client(PAPER, BOOK))
+    assert s["head"][X.POINTS] == "2 points reviewed, 2 in this file"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["counts", "dropped row", "numbering", "eighth column", "row text"],
+)
+def test_a_sheet_whose_counts_or_rows_differ_is_refused_with_409(
+    world, monkeypatch, fault
+):
+    """PLANTED FAULTS: each is caught by the read-back and answered 409 with a sentence of counts (no document text)."""
+    if fault == "counts":
+        real = C.counts_of
+        monkeypatch.setattr(
+            C,
+            "counts_of",
+            lambda v: {
+                **real(v),
+                "in_file": real(v)["in_file"] - 1,
+                "not_issued": real(v)["not_issued"] + 1,
+            },
+        )
+    elif fault == "dropped row":
+        real_rows = X.rows_of
+        monkeypatch.setattr(X, "rows_of", lambda v, name: real_rows(v, name)[:-1])
+    elif fault == "numbering":
+        real_rows = X.rows_of
+        monkeypatch.setattr(
+            X,
+            "rows_of",
+            lambda v, name: [[r[0] + 1, *r[1:]] for r in real_rows(v, name)],
+        )
+    elif fault == "eighth column":
+        real_rows = X.rows_of
+        monkeypatch.setattr(
+            X, "rows_of", lambda v, name: [[*r, "extra"] for r in real_rows(v, name)]
+        )
+    else:
+        real_write = X._write
+
+        def wrong(ws, r, c, v):
+            return real_write(
+                ws,
+                r,
+                c,
+                "edited by hand"
+                if c == 4 and isinstance(v, str) and "We ask" in v
+                else v,
+            )
+
+        monkeypatch.setattr(X, "_write", wrong)
+    r = _get(world, status=409)
+    assert "client comment sheet was not given out" in r.json()["detail"]["message"]
+
+
+def test_the_team_files_own_completeness_refusal_also_refuses_the_client_sheet(
+    world, monkeypatch
+):
+    from app import aim_review_completeness
+
+    monkeypatch.setattr(
+        aim_review_completeness, "_database_lines", lambda conn, run_id: []
+    )
+    r = _get(world, status=409)
+    assert "not complete" in r.json()["detail"]["message"]
+
+
+# ------------------------------------------------------------------------------------------------ honest severity
+
+
+def _p(**over) -> dict:
+    base = {"n": 1, "label": "Not met", "shown_label": "AI opinion", "source": "held standard", "quote": "", "field": "Invented field",
+            "clause": "4.2", "code_note": "", "numbers": None, "compare_kind": "", "deferred": False, "ask": ""}  # fmt: skip
+    return {**base, **over}
+
+
+SEVERITY_CASES = [
+    # (point, the page's class, the client sheet's class, its basis)
+    (_p(shown_label=FAIL_BY_CODE), K.MUST_FIX, K.MUST_FIX, K.BASIS_CODE),
+    (_p(label="Met", shown_label=PASS_BY_CODE, numbers={"paper_value": "16", "rule_value": "19"}), K.CHECK, K.CHECK, K.BASIS_CODE),
+    (_p(shown_label=FAIL_BY_CODE, code_note="provisional_fails"), K.CHECK, K.CLARIFY, K.BASIS_QUESTION),
+    (_p(numbers={"paper_value": "21", "rule_value": "19"}), K.CHECK, K.CLARIFY, K.BASIS_AI),
+    (_p(label="AI opinion", source="engineering knowledge (book not held)", numbers={"paper_value": "21"}), K.CHECK, K.RECOMMEND,
+     K.BASIS_ADVICE),
+    (_p(quote="Invented flange class ABC", code_note="two readers agree"), K.MUST_FIX, K.CLARIFY, K.BASIS_AI),
+    (_p(label="Question", shown_label="Question", deferred=True), K.MISSING, K.MISSING, K.BASIS_QUESTION),
+    (_p(label="AI opinion", source="engineering knowledge (book not held)"), K.RECOMMEND, K.RECOMMEND, K.BASIS_ADVICE),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("point", "page", "sheet", "basis"), SEVERITY_CASES)
+def test_must_fix_and_check_a_value_only_where_code_compared(point, page, sheet, basis):
+    assert K.point_class(point)[0] == page  # #2092's class, as the page shows it
+    assert X.honest_point(point) == (sheet, basis)
+    assert K.SEVERITIES.index(sheet) >= K.SEVERITIES.index(
+        page
+    )  # never more severe than the page
+    if sheet in X.CODE_CLASSES:
+        assert X.compared(point)
+
+
+def test_an_ai_opinion_is_labelled_as_such():
+    assert "AI" in X.label(K.CLARIFY, K.BASIS_AI)
+    assert X.label(K.RECOMMEND, K.BASIS_ADVICE).endswith(f"{X.AI_OPINION})")
+    assert X.label(K.MUST_FIX, K.BASIS_CODE) == "Must fix (Verified by code)"
+
+
+def test_the_file_prints_the_honest_class_on_every_row(temp_db):
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    nums = json.dumps(
+        {
+            "paper_value": "21",
+            "paper_unit": "bar",
+            "operator": "<=",
+            "rule_value": "19",
+            "rule_unit": "bar",
+        }
+    )
+    make_run(lines=[
+        _line(1, "Not met", FAIL_BY_CODE),
+        _line(2, "Not met", "AI opinion", numbers_json=nums),
+        _line(3, "AI opinion", "AI opinion", source="engineering knowledge (book not held)", numbers_json=nums),
+        _line(4, "Not met", FAIL_BY_CODE, code_note="provisional_fails"),
+        _line(5, "Question", "Question", deferred=1),
+    ])  # fmt: skip
+    c = client(PAPER, BOOK)
+    page = _page(c)
+    assert [cm["severity"] for cm in page["comments"]] == [
+        K.MUST_FIX,
+        K.CHECK,
+        K.CHECK,
+        K.CHECK,
+        K.MISSING,
+    ]
+    first = [r[3].split("\n", 1)[0] for r in _sheet(c)["rows"]]
+    assert first == [
+        "Must fix (Verified by code)",
+        "Clarification question (AI judgment, to be checked)",
+        f"Recommendation ({K.BASIS_ADVICE}, {X.AI_OPINION})",
+        "Clarification question (Question for the contractor)",
+        "Missing information (Question for the contractor)",
+    ]
+
+
+# ------------------------------------------------------------------------------------------------ company paper: internal file only
+
+
+def test_a_company_issued_paper_gets_the_internal_file_only(world):
+    _role(PAPER, "CONTRACT_DOCUMENT")
+    r = _get(world, status=409)
+    assert r.json()["detail"]["message"] == X.internal_only_words()
+    assert (
+        world.get(f"{BASE}/sheet", params={"run_id": RUN}).status_code == 200
+    )  # the team file is still there
+
+
+# ------------------------------------------------------------------------------------------------ signed review: built from the signed decisions, unchanged
+
+
+def _snapshot():
+    with db.connect() as conn:
+        return {
+            t: [tuple(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY rowid")]
+            for t in (
+                "aim_comment_decisions",
+                "aim_signoffs",
+                "aim_issued_copies",
+                aim_review_store.LINES,
+                aim_review_store.RUNS,
+            )
+        }
+
+
+def test_a_signed_review_is_built_from_its_signed_decisions_and_never_changed(world):
+    c = world
+    _decide = lambda n, state, **kw: c.post(
+        f"{BASE}/decision", json={"run_id": RUN, "comment": n, "state": state, **kw}
+    )  # noqa: E731
+    page = _page(c)
+    first, second, third = (cm["n"] for cm in page["comments"][:3])
+    assert _decide(first, "accept").status_code == 200
+    assert (
+        _decide(
+            second, "edit", text="Please state the invented value on the sheet."
+        ).status_code
+        == 200
+    )
+    assert (
+        _decide(
+            third, "reject", reason="The invented paper states it on page 3."
+        ).status_code
+        == 200
+    )
+    assert (
+        c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE}).status_code
+        == 200
+    )
+    before = _snapshot()
+    contractor = c.get(
+        f"{BASE}/sheet", params={"run_id": RUN, "copy": "contractor"}
+    ).content
+    s = _sheet(c)
+    assert _snapshot() == before  # nothing written
+    assert (
+        c.get(f"{BASE}/sheet", params={"run_id": RUN, "copy": "contractor"}).content
+        == contractor
+    )  # byte for byte
+    assert _page(c)["signoff"]["state"] == "signed"
+    rows = s["rows"]
+    assert [r[0] for r in rows] == [
+        1,
+        2,
+    ]  # the rejected comment is left out, the rest renumbered 1..N
+    assert (
+        "We ask: Please state the invented value on the sheet." in rows[1][3]
+    )  # the engineer's edit
+    signed = _page(c)["signoff"]["signed"]
+    assert all(r[4] == signed["by"] and r[6] == "Open" for r in rows)
+    assert s["head"][X.REVIEWED_BY] == f"{signed['by']}, signed off {signed['at'][:10]}"
+    assert s["head"]["Date Issued:"] == signed["at"][:10]
+    assert "1 rejected by the engineer" in s["head"][X.POINTS]
+    again = _sheet(c)
+    assert (
+        again["rows"] == rows and again["head"] == s["head"]
+    )  # the same sheet each time
+
+
+# ------------------------------------------------------------------------------------------------ merged and split groups
+
+
+@pytest.fixture
+def grouped(temp_db):
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run("run-split", _stored_pair())
+    _marked("run-split", M.PER_ISSUE)
+    make_run("run-merged", _stored_pair(), created="2026-11-30T10:00:00Z")
+    _marked("run-merged", M.SAME_ISSUE)
+    return client(PAPER, BOOK)
+
+
+def test_merged_and_split_groups_follow_the_reviews_own_grouping(grouped):
+    c = grouped
+    for run, lines in (("run-merged", [[1, 2], [3]]), ("run-split", [[1], [2], [3]])):
+        page = _page(c, run)
+        assert [cm["lines"] for cm in page["comments"]] == lines
+        s = _sheet(c, run)
+        assert [r[0] for r in s["rows"]] == list(
+            range(1, len(lines) + 1)
+        )  # one row per decision of the page
+        n, m, k, _why = COUNTS.match(s["head"][X.POINTS]).groups()
+        assert (int(n), int(m), int(k or 0)) == (3, 3, 0)
+        assert f"{len(lines)} rows cover the 3 points" in s["head"][X.ROWS]
+        for row, cm in zip(s["rows"], page["comments"], strict=True):
+            assert f"We ask: {C._ask(cm)}" in row[3]

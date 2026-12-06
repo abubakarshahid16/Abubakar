@@ -53,6 +53,8 @@ export interface GeneralLine {
 }
 
 export type DecisionState = "accept" | "edit" | "reject";
+/** Which file of a general review: the team file, the contractor copy, or the client's seven-column comment sheet. */
+export type SheetCopy = "team" | "contractor" | "crs";
 
 /** The engineer's sign-off of the review (server's answer): not signed / signed / changed since the sign-off. */
 export interface SignoffStatus {
@@ -233,8 +235,9 @@ export const generalReview = {
   /** The paper's reviews, newest first, each marked "general" or "earlier version" (piece D's route). */
   history: (documentId: string) =>
     request<PaperHistory>(`${paper(documentId)}/history`, undefined, (b) => isObject(b) && Array.isArray(b.runs)),
-  /** The team file of one general review. The server refuses it (409, with the sentence) unless page, database and rows agree. */
-  sheet: async (documentId: string, runId?: string, copy: "team" | "contractor" = "team", roughDraftOk = false): Promise<Result<{ blob: Blob; filename: string }>> => {
+  /** One file of a general review: the team file, the contractor copy, or "crs" the client's seven-column comment sheet. The server refuses
+   *  it (409, with the sentence) unless page, database and rows agree. */
+  sheet: async (documentId: string, runId?: string, copy: SheetCopy = "team", roughDraftOk = false): Promise<Result<{ blob: Blob; filename: string }>> => {
     let response: Response;
     try {
       const headers = new Headers();
@@ -254,7 +257,7 @@ export const generalReview = {
 };
 
 /** Fetch the file and hand it to the browser. Returns the server's own sentence on a refusal, or null when handed over. */
-export async function downloadGeneralSheet(documentId: string, runId?: string, copy: "team" | "contractor" = "team", roughDraftOk = false): Promise<string | null> {
+export async function downloadGeneralSheet(documentId: string, runId?: string, copy: SheetCopy = "team", roughDraftOk = false): Promise<string | null> {
   const result = await generalReview.sheet(documentId, runId, copy, roughDraftOk);
   if (!result.ok) return result.error.message;
   const url = URL.createObjectURL(result.data.blob);
