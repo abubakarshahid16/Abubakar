@@ -1292,3 +1292,136 @@ def test_g5_pending_puts_a_document_with_headed_drawing_pages_first_whatever_its
         )
     assert DPIC.pending(aim_db, 2) == [marked, plain]
     assert DPIC.headed_documents(aim_db, [plain, marked]) == {marked}
+
+
+# ------------------------------------------------------------------ review of #2128: guards of the two rules (6 Dec 2026)
+
+
+def _rasterised(draw, rect=None):
+    """A page that is ONE picture of what `draw` puts on a page (a scan): no text layer, no drawn strokes."""
+
+    def make(page):
+        if rect is not None:
+            page.set_mediabox(rect)
+        src = pymupdf.open()
+        drawn = src.new_page(width=page.rect.width, height=page.rect.height)
+        draw(drawn)
+        pix = drawn.get_pixmap(dpi=100)
+        page.insert_image(page.rect, pixmap=pix)
+
+    return make
+
+
+def _text_lines(page):
+    """Invented running text, line after line, as a scanned letter or specification page shows it."""
+    for row in range(int((page.rect.height - 100) // 16)):
+        page.insert_text(
+            (50, 60 + row * 16),
+            "Invented scanned sentence of running text number "
+            + str(row)
+            + " for the supply.",
+            fontsize=11,
+        )
+
+
+def _pid_lines(page):
+    """An invented P&ID drawn in lines (then scanned): vessels, long pipes joining them, a few tags."""
+    page.draw_rect(pymupdf.Rect(80, 120, 180, 360), width=2)
+    page.draw_rect(pymupdf.Rect(380, 160, 470, 330), width=2)
+    for y in (180, 240, 300):
+        page.draw_line((180, y), (380, y), width=2)
+    page.draw_line((430, 330), (430, 700), width=2)
+    page.draw_line((130, 360), (130, 700), width=2)
+    page.draw_line((130, 700), (430, 700), width=2)
+    page.insert_text((90, 110), "V-901", fontsize=9)
+    page.insert_text((390, 150), "E-902", fontsize=9)
+
+
+def _long_curves(page):
+    """Letters turned into outlines with LONG strokes (curves of 9 pt and more): many strokes, no long ruled line."""
+    for row in range(10):
+        for col in range(20):
+            x, y = 40 + col * 25, 80 + row * 40
+            page.draw_bezier((x, y), (x + 3, y - 8), (x + 6, y - 8), (x + 9, y))
+
+
+def test_g6_outlined_letters_with_long_curves_and_no_ruled_lines_are_not_a_sheet(
+    aim_db, tmp_path
+):
+    doc = _paper(aim_db, tmp_path, [_plain, _long_curves], doc="doc_long_curves")
+    path = tmp_path / f"{doc}.pdf"
+    with pymupdf.open(str(path)) as pdf:
+        _share, strokes, ruled = DPIC._shape(pdf.load_page(1))
+    assert (
+        strokes >= figure_pages.MIN_DRAWN_STROKES and ruled == 0
+    )  # drawn, but no ruled line
+    assert DPIC.picture_drawing_pages(aim_db, doc, path) == {}
+
+
+def test_g7_a_scanned_text_page_after_a_drawings_heading_is_not_a_drawing(
+    aim_db, tmp_path
+):
+    makers = [_heading(HEADED_PAGE), _rasterised(_text_lines), _rasterised(_pid_lines)]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_heading_then_letter")
+    path = tmp_path / f"{doc}.pdf"
+    assert DPIC.headed_pages(aim_db, doc) == {2, 3}  # both follow the heading
+    # the scanned letter shows lines of text: never a drawing; the scanned P&ID after it is one
+    assert DPIC.picture_drawing_pages(aim_db, doc, path) == {3: DPIC.WHY_HEADED}
+    with pymupdf.open(str(path)) as pdf:
+        assert DPIC.scanned_text(pdf.load_page(1))
+        assert not DPIC.scanned_text(pdf.load_page(2))
+
+
+def test_g7_a_scanned_a3_text_sheet_is_not_a_drawing_but_a_scanned_a3_drawing_is(
+    aim_db, tmp_path
+):
+    a3 = pymupdf.Rect(0, 0, 842, 1191)
+    makers = [_plain, _rasterised(_text_lines, a3), _rasterised(_pid_lines, a3)]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_a3_scans")
+    found = DPIC.picture_drawing_pages(aim_db, doc, tmp_path / f"{doc}.pdf")
+    assert found == {3: DPIC.WHY_SHEET}
+
+
+def _legend_sheet(page):
+    """An invented drawing with a vessel block in its upper part and a long legend of tag lines below it (as many lines as a letter)."""
+    page.draw_rect(pymupdf.Rect(150, 40, 450, 330), width=2)
+    for x in range(170, 440, 30):
+        page.draw_line((x, 40), (x, 330))
+    for row in range(30):
+        page.insert_text(
+            (60, 360 + row * 15), f"P-{101 + row}A  invented legend line", fontsize=10
+        )
+
+
+def _mixed_bands(page):
+    """An invented drawing of many separate rows of mixed heights: small tags, short boxes and tall boxes, none of one height."""
+    y = 50
+    for k in range(30):
+        h = (6, 14, 24)[k % 3]
+        page.draw_rect(
+            pymupdf.Rect(80 + (k % 5) * 60, y, 120 + (k % 5) * 60, y + h), width=1.5
+        )
+        y += h + 8
+
+
+def test_g7_a_scanned_drawing_with_a_long_legend_or_rows_of_mixed_heights_stays_a_drawing(
+    aim_db, tmp_path
+):
+    makers = [
+        _heading(HEADED_PAGE),
+        _rasterised(_legend_sheet),
+        _rasterised(_mixed_bands),
+    ]
+    doc = _paper(aim_db, tmp_path, makers, doc="doc_scanned_drawings")
+    path = tmp_path / f"{doc}.pdf"
+    with pymupdf.open(str(path)) as pdf:
+        assert not DPIC.scanned_text(
+            pdf.load_page(1)
+        )  # a tall drawn block: not a page of text
+        assert not DPIC.scanned_text(
+            pdf.load_page(2)
+        )  # rows of many heights: not lines of text
+    assert DPIC.picture_drawing_pages(aim_db, doc, path) == {
+        2: DPIC.WHY_HEADED,
+        3: DPIC.WHY_HEADED,
+    }
