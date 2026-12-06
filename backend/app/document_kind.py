@@ -789,11 +789,11 @@ def suggest_kind_and_role(document_id: str) -> dict | None:
         kind = row["kind"] if row else None
         state = row["state"] if row else doc_router.STATE_NEEDS_ENGINEER
         evidence = held
-    suggestion = suggest_role(kind, upload_context(document_id)) or {
-        "role": None,
-        "basis": "none",
-        "kind": kind,
-    }
+    # C.5: a part of a contract is never suggested as a contractor submittal
+    from .role_suggestion_guard import guarded
+
+    offer = guarded(conn, document_id, suggest_role(kind, upload_context(document_id)))
+    suggestion = offer or {"role": None, "basis": "none", "kind": kind}
     evidence = {**evidence, "role_suggestion": suggestion}
     if row is not None and row["state"] == doc_router.STATE_CONFIRMED:
         with conn:

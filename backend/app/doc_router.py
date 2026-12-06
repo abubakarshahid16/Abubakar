@@ -377,16 +377,30 @@ BY_CONTRACT_PART = "contract_part"
 def _with_contract_parts(conn, ids: list[str], out: dict[str, dict]) -> dict[str, dict]:
     """A paper that is a PART OF A CONTRACT (`paper_issuer.contract_parts`, the one decision the review's kind reads too) is shown as
     a contract document, suggested, with the reason: never "type unclear", and never a routed kind of another sort. A confirmed kind
-    and a stored "contract" kind are as stored. Nothing is written."""
+    and a stored "contract" kind are as stored. Its suggested role is a contract document, never a contractor submittal, whatever a
+    stored suggestion said (`role_suggestion_guard`, C.5). Nothing is written."""
     from . import paper_issuer
+    from . import role_suggestion_guard as G
+
+    def offered(i: str):
+        return ((out.get(i) or {}).get("document_kind_evidence") or {}).get("role_suggestion")
 
     open_ids = [i for i in ids if (out.get(i) or {}).get("document_kind_state") != STATE_CONFIRMED
                 and str((out.get(i) or {}).get("document_kind") or "") != "contract"]  # fmt: skip
-    for doc_id, why in paper_issuer.contract_parts(conn, open_ids).items():
+    asked = [i for i in ids if isinstance(offered(i), dict) and offered(i).get("role") == G.SUBMITTAL]
+    parts = paper_issuer.contract_parts(conn, [*open_ids, *asked])
+    for doc_id in asked:  # a stored suggestion of a paper served as it is (a confirmed or a stored contract kind)
+        if doc_id in parts and doc_id not in open_ids:
+            evidence = out[doc_id]["document_kind_evidence"]
+            out[doc_id]["document_kind_evidence"] = {**evidence, "role_suggestion": G.guarded(conn, doc_id, offered(doc_id), parts[doc_id])}  # fmt: skip
+    for doc_id in open_ids:
+        if (why := parts.get(doc_id)) is None:
+            continue
         out[doc_id] = {
             "document_kind": "contract", "document_kind_state": STATE_SUGGESTED,
             "document_kind_evidence": {"reason": f"a part of a contract: {why}; an engineer confirms the kind", "by": BY_CONTRACT_PART,
-                                       "guess": True, "scores": {}, "evidence": []},
+                                       "guess": True, "scores": {}, "evidence": [],
+                                       **({} if why == paper_issuer.WHY_ROLE else {"role_suggestion": G.as_contract_part(why, offered(doc_id))})},
         }  # fmt: skip
     return out
 

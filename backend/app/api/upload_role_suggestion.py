@@ -96,10 +96,16 @@ def pending_groups(conn, scope: access.AccessScope) -> list[dict]:
         " WHERE k.state IN ('suggested','confirmed') AND (c.document_role IS NULL OR c.document_role = '')"
         " ORDER BY k.document_id"
     ).fetchall()
+    from .. import role_suggestion_guard as G
+
+    # C.5: a paper the code's own kind decision reads as a part of a contract is offered as a contract document, never a submittal
+    parts = G.contract_part_ids(conn, [r["document_id"] for r in rows
+                                       if document_kind.ROLE_FOR_KIND.get(r["kind"] or "") == G.SUBMITTAL])  # fmt: skip
     groups: dict[tuple, dict] = {}
     for r in rows:
         doc = r["document_id"]
         role = document_kind.ROLE_FOR_KIND.get(r["kind"] or "")
+        role = G.CONTRACT_DOC if role == G.SUBMITTAL and doc in parts else role
         if role is None or not scope.may_read(doc):
             continue
         try:
