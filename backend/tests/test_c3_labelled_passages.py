@@ -7,6 +7,7 @@ its hits, each with its label. Body text (1) and every reader of it are unchange
 caller's scope is the same scope as the hits. All values here are invented.
 """
 
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -251,4 +252,86 @@ def test_apply_finishes_the_labelled_index_even_when_an_earlier_run_stopped_befo
     assert conn.execute(f"SELECT COUNT(*) FROM {fts_index.LABELLED_TABLE}").fetchone()[0] == 0   # ... and it stopped here
     result = script.apply(conn)
     assert result["chunks_changed"] == 0 and result["labelled_keyword_rows_written"] == 3
+    assert result["dense_index"] == "unchanged: no document changed"
     assert {r[0] for r in conn.execute(f"SELECT chunk_id FROM {fts_index.LABELLED_TABLE}")} == {"docA-c1", "docA-c2", "docB-c0"}
+
+
+def _script():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "label_searchable_passages", Path(__file__).resolve().parents[2] / "scripts" / "label_searchable_passages.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
+
+
+def test_apply_says_the_dense_index_rebuilds_once_and_the_documents_get_a_new_token():
+    script = _script()
+    _library(retrievable_for_old=0)
+    conn = db.connect()
+    token = lambda d: conn.execute("SELECT token FROM vector_generation WHERE document_id = ?", (d,)).fetchone()[0]  # noqa: E731
+    before = {d: token(d) for d in ("docA", "docB")}
+    result = script.apply(conn)
+    assert result["documents_changed"] == 2 and result["dense_index"] == script.DENSE_NOTE
+    assert "nothing is re-embedded" in script.DENSE_NOTE
+    assert all(token(d) != before[d] for d in before)        # the trigger gave each changed document a new token
+
+
+def _live_shaped(tmp_path):
+    path = tmp_path / "backend" / "data" / "rag_intelligence.sqlite"   # the live path's shape (`live_guard.is_live_shaped`)
+    path.parent.mkdir(parents=True)
+    sqlite3.connect(path).close()
+    return path
+
+
+def test_apply_on_the_live_database_is_refused_while_the_server_runs(tmp_path, monkeypatch, capsys):
+    from app import live_guard
+
+    script = _script()
+    path = _live_shaped(tmp_path)
+    before = path.read_bytes()
+    monkeypatch.setattr(script, "server_running", lambda: "something is listening on port 8000")
+    monkeypatch.setattr(live_guard, "prepare_live_write", lambda *a, **k: pytest.fail("no backup, no write while the server runs"))
+    assert script.main(["--db", str(path), "--apply"]) == 2
+    said = capsys.readouterr().err
+    assert "Not applied: the app's server is running (something is listening on port 8000)" in said
+    assert "Nothing was changed." in said and path.read_bytes() == before
+
+
+def test_apply_on_the_live_database_goes_on_to_the_backup_when_the_server_is_stopped(tmp_path, monkeypatch):
+    from app import live_guard
+
+    script = _script()
+    path = _live_shaped(tmp_path)
+    called = []
+
+    def backup_first(p, *, reason):
+        called.append(reason)
+        raise RuntimeError("stop here: the backup is the next step")
+
+    monkeypatch.setattr(script, "server_running", lambda: None)
+    monkeypatch.setattr(live_guard, "prepare_live_write", backup_first)
+    with pytest.raises(RuntimeError, match="stop here"):
+        script.main(["--db", str(path), "--apply"])
+    assert called and "owner C.3" in called[0]
+
+
+@pytest.mark.parametrize("listener, process, error, said", [
+    ("4711\n", "", None, "something is listening on port 8000"),
+    ("", "4712\n", None, "a run.py process is running"),
+    ("", "", None, None),
+    (None, None, OSError("no such tool"), "it could not be checked whether the server is running (lsof did not run)"),
+])
+def test_the_server_check_reads_the_listener_and_the_process_and_counts_a_failed_check_as_up(monkeypatch, listener, process,
+                                                                                             error, said):
+    script = _script()
+
+    def fake_run(command, **_kw):
+        if error:
+            raise error
+        return SimpleNamespace(stdout=listener if command[0] == "lsof" else process)
+
+    monkeypatch.setattr(script.subprocess, "run", fake_run)
+    assert script.server_running() == said
