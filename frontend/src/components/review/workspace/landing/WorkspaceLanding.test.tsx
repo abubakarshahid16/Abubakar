@@ -260,7 +260,7 @@ describe("WorkspaceLanding: the rows (L2, L3, L4, L9)", () => {
     loadCounts.mockResolvedValue({ "run-1": { findings: null, needs_you: null, general: { points: 129, comments: 66, confirmations: 20 } } });
     renderLanding();
     await waitFor(() => expect(within(rowOf("Pump")).getByTestId("row-counts"))
-      .toHaveTextContent("Review: 129 points reviewed, 66 comments sent (20 confirmations not sent)"));
+      .toHaveTextContent("Review: 129 points reviewed, 66 comments for the contractor (20 confirmations not included)"));
     expect(within(rowOf("Pump")).getByTestId("row-counts")).not.toHaveTextContent(/0 findings|needing your judgement/);
     expect(within(rowOf("Pump")).getByTestId("status-chip")).toHaveTextContent(/^Review ready$/); // no tiers: nothing "waiting for you"
   });

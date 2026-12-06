@@ -6,7 +6,7 @@ Honesty:
   * EVERY sheet carries the mark `aim_review_gate.AI_MARK` in its first cell, and every row of Comments and All points carries it in
     its last column.
   * The first sheet states "N points reviewed, N in this file" (`crs_completeness.team_statement`, the one statement) and
-    "N points reviewed, M comments sent, K confirmations not sent" (`sent_statement`).
+    "N points reviewed, M comments for the contractor, K confirmations not included" (`sent_statement`).
   * A cell of the Comments sheet longer than `COMMENT_CELL_LIMIT` is cut ONLY with `crs_completeness.CUT_MARK`, says where the full
     text is, and the full text stands on All points. All points is cut only beyond Excel's own limit, with the mark, and the
     completeness check refuses a file in which that happens.
@@ -29,6 +29,7 @@ from . import (
     aim_round2_sheet,
     evidence_authority,
 )
+from .aim_review import book_names
 from .crs_completeness import CUT_MARK, team_statement
 from .crs_export import safe_cell_text
 
@@ -44,8 +45,9 @@ SHEETS = (SUMMARY, COMMENTS, CONFIRMATIONS, ALL_POINTS, HOW)
 
 
 def sent_statement(points: int, comments: int, confirmations: int) -> str:
-    """The first sheet's count of what is sent: "N points reviewed, M comments sent, K confirmations not sent"."""
-    return f"{points} points reviewed, {comments} comments sent, {confirmations} confirmations not sent"
+    """The first sheet's count of what is sent: "N points reviewed, M comments for the contractor, K confirmations not included". Nothing goes to the
+    contractor before an engineer signs, so the words never claim anything was sent."""
+    return f"{points} points reviewed, {comments} comments for the contractor, {confirmations} confirmations not included"
 
 
 #: A comment-sheet cell is cut beyond this many characters (the mark is the last one); the full text is on "All points".
@@ -485,6 +487,15 @@ def _books_part(ws: Worksheet, model: dict, row: int) -> int:
     if not model["not_held"]:
         _put(ws, row, 1, "none")
         row += 1
+    apart = model.get("project_documents_cited") or []
+    if apart:
+        row += 1
+        _put(ws, row, 1, f"Project documents cited (not rule books): {len(apart)}").font = Font(bold=True)
+        row += 1
+        for d in apart:
+            _put(ws, row, 1, d["name"])
+            _put(ws, row, 2, book_names.KIND_WORDS.get(d.get("kind"), ""))
+            row += 1
     if model["unlisted_books"]["sentence"]:
         row += 1
         _put(ws, row, 1, model["unlisted_books"]["sentence"])

@@ -731,7 +731,7 @@ def build(conn, run: dict, scope=None) -> dict:
         "points_from_books_not_readable": sum(
             1 for p in points if p["standard"] == HIDDEN_BOOK_WORDS
         ),
-        "not_held": to_confirm.not_held_of(run),
+        "not_held": to_confirm.not_held_of(run), "project_documents_cited": to_confirm.project_documents_of(run),  # W37  # fmt: skip
         "cited_not_held": cited,  # None: a review signed under the older rules (its cited books stay points, as signed)
         "unlisted_books": {
             "count": len(unlisted),

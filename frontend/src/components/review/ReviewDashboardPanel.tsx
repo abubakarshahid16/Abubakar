@@ -43,8 +43,8 @@ type RecentRun = ReviewDashboard["recent"][number];
 function generalFindings(run: RecentRun): string {
   const c = (run.general_counts ?? null) as { comments?: number; confirmations?: number; stopped?: boolean } | null;
   if (!c || typeof c.comments !== "number") return "";
-  const sent = `${c.comments.toLocaleString()} comment${c.comments === 1 ? "" : "s"} sent`;
-  const held = typeof c.confirmations === "number" ? `, ${c.confirmations.toLocaleString()} confirmation${c.confirmations === 1 ? "" : "s"} not sent` : "";
+  const sent = `${c.comments.toLocaleString()} comment${c.comments === 1 ? "" : "s"} for the contractor`;
+  const held = typeof c.confirmations === "number" ? `, ${c.confirmations.toLocaleString()} confirmation${c.confirmations === 1 ? "" : "s"} not included` : "";
   return sent + held;
 }
 

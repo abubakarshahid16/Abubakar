@@ -118,6 +118,17 @@ describe("H: How this review was made", () => {
     expect(screen.getByTestId("how-books")).toHaveTextContent("and 1 you may not open");
   });
 
+  it("3 lists project documents the paper cites apart from the rule books not held (W37)", () => {
+    render(<HowReviewMade review={review({ project_documents_cited: [{ name: "123-AB-4567", why: "", kind: "project_document" }, { name: "ZZ9-DAS-E-", why: "", kind: "cut_off" }] })} />);
+    open(/Picked the rule books/);
+    const books = within(screen.getByTestId("how-books"));
+    expect(books.getByTestId("how-not-held")).not.toHaveTextContent("123-AB-4567");
+    const apart = within(screen.getByTestId("how-project-documents"));
+    expect(apart.getByText("123-AB-4567")).toBeInTheDocument();
+    expect(apart.getByText("ZZ9-DAS-E-")).toBeInTheDocument();
+    expect(screen.getByText("Project documents cited (not rule books): 2")).toBeInTheDocument();
+  });
+
   it("3 says how many of the listed documents were used, and a reason the server withheld as it words it", () => {
     render(<HowReviewMade review={review({
       documents_listed: { listed: 21, used: 7, sentence: "Of the 21 other documents listed before the start, 7 were used." },
@@ -300,7 +311,7 @@ describe("H: How this review was made", () => {
     render(<HowReviewMade review={{ ...base, counts: { ...base.counts, comments: 51, confirmations: 20, comment_lines: 64, confirmation_lines: 33 } }} />);
     open(/Counted everything/);
     expect(screen.getByTestId("how-confirmations")).toHaveTextContent(
-      '51 comments sent (covering 64 points) and 20 confirmations not sent (covering 33 points); together 97 points qualified to be sent. Every point stays under "Checked each point".');
+      '51 comments for the contractor (covering 64 points) and 20 confirmations not included (covering 33 points); together 97 points qualified for the contractor. Every point stays under "Checked each point".');
   });
 
   it("6 says nothing about confirmations for an older run, and never 0 for a count it lacks", () => {
@@ -310,7 +321,7 @@ describe("H: How this review was made", () => {
     const base = review();
     rerender(<HowReviewMade review={{ ...base, counts: { ...base.counts, comments: 1, confirmations: 1 } }} />);
     const text = screen.getByTestId("how-confirmations").textContent ?? "";
-    expect(text).toBe('1 comment sent and 1 confirmation not sent. Every point stays under "Checked each point".');
+    expect(text).toBe('1 comment for the contractor and 1 confirmation not included. Every point stays under "Checked each point".');
   });
 
   it("3 lists each part of the contract with its pages read of held, the unread pages and why; nothing for a paper without parts", () => {

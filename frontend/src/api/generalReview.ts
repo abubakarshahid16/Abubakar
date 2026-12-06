@@ -145,7 +145,7 @@ export interface GeneralReview {
     points: number; comments: number; by_label: Record<string, number>; by_shown_label?: Record<string, number>; boundary: string;
     /** Comments whose points all only ask the vendor to confirm a stated value: counted apart, not sent (18 Nov 2026). */
     confirmations?: number;
-    /** The points inside the comments sent, and inside the confirmations: comment_lines + confirmation_lines = the points that qualified to be sent. */
+    /** The points inside the comments for the contractor, and inside the confirmations: comment_lines + confirmation_lines = the points that qualified for the contractor. */
     comment_lines?: number;
     confirmation_lines?: number;
     /** The summary tiles: how many comments (and confirmations) of each severity. */
@@ -154,7 +154,7 @@ export interface GeneralReview {
     decided_by_code?: { count: number; of: number; sentence: string } | null;
   };
   comments: GeneralLine[];
-  /** The confirmations not sent (absent on an older answer). */
+  /** The confirmations not included (absent on an older answer). */
   confirmations?: GeneralLine[];
   /** Team only (the learner, switch off by default): comments an engineer rejected before on the same rule and kind of paper,
    *  not raised again, each with its note. Never sent. */
@@ -165,6 +165,8 @@ export interface GeneralReview {
   /** The documents listed before the start (besides the paper) and how many the run used; null for a run with no stored list. */
   documents_listed?: { listed: number; used: number; gave?: number; sentence: string } | null;
   not_held: { name: string; why: string }[];
+  /** Project document numbers and cut-off fragments the paper cites: not rule books, listed apart (absent on an older answer). */
+  project_documents_cited?: { name: string; why: string; kind: "project_document" | "cut_off" }[];
   /** The parts of the contract package a contract review read (a Schedule), and what was done with each; absent for other papers. */
   references?: GeneralReference[];
   unlisted_books: { count: number; sentence: string | null };

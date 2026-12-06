@@ -74,9 +74,9 @@ export function confirmationsLine(review: GeneralReview): string | null {
   const { comments, confirmations, comment_lines: inComments, confirmation_lines: inConfirmations } = review.counts;
   if (confirmations == null) return null;
   const pts = (n: number) => `${n} point${n === 1 ? "" : "s"}`;
-  const sent = `${comments} comment${comments === 1 ? "" : "s"} sent${inComments != null ? ` (covering ${pts(inComments)})` : ""}`;
-  const held = `${confirmations} confirmation${confirmations === 1 ? "" : "s"} not sent${inConfirmations != null ? ` (covering ${pts(inConfirmations)})` : ""}`;
-  const total = inComments != null && inConfirmations != null ? `; together ${pts(inComments + inConfirmations)} qualified to be sent` : "";
+  const sent = `${comments} comment${comments === 1 ? "" : "s"} for the contractor${inComments != null ? ` (covering ${pts(inComments)})` : ""}`;
+  const held = `${confirmations} confirmation${confirmations === 1 ? "" : "s"} not included${inConfirmations != null ? ` (covering ${pts(inConfirmations)})` : ""}`;
+  const total = inComments != null && inConfirmations != null ? `; together ${pts(inComments + inConfirmations)} qualified for the contractor` : "";
   return `${sent} and ${held}${total}. Every point stays under "Checked each point".`;
 }
 
@@ -343,6 +343,16 @@ function PanelBooks({ review }: { review: GeneralReview }) {
         )}
         {review.unlisted_books.sentence && <p data-testid="general-unlisted">{review.unlisted_books.sentence}</p>}
       </Part>
+      {(review.project_documents_cited ?? []).length > 0 && (
+        <Part title={`Project documents cited (not rule books): ${review.project_documents_cited!.length}`}>
+          <ul className="space-y-1" data-testid="how-project-documents">
+            {review.project_documents_cited!.map((d) => (
+              <li key={d.name}><span className="text-slateish-100">{d.name}</span>
+                <span className="block text-xs text-slateish-300">{d.kind === "cut_off" ? "Cut off: no document or standard can be named from it" : "The project's own document number"}</span></li>
+            ))}
+          </ul>
+        </Part>
+      )}
       {review.references && review.references.length > 0 && (
         <Part title={`Parts of the contract read: ${review.references.length}`}>
           <ul className="space-y-1" data-testid="how-references">

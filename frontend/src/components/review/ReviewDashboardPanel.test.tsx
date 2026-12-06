@@ -322,7 +322,7 @@ describe("order 14: the general reviews are in the recent table and the in-progr
     panel();
     const row = (await screen.findByText("invented-valve.pdf")).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
-    expect(cells[2]).toHaveTextContent("73 comments sent, 6 confirmations not sent");
+    expect(cells[2]).toHaveTextContent("73 comments for the contractor, 6 confirmations not included");
     expect(cells[4]).toHaveTextContent("Signed off");
     expect(row).not.toHaveTextContent("earlier version");
   });
