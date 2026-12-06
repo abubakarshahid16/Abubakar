@@ -335,11 +335,13 @@ def test_a_quote_that_stands_in_a_reading_gets_its_true_reason_and_is_never_a_ve
             "code": f"paper quote not found by code; {aim_review_marks()}"}  # fmt: skip
     out = PARTS.qualify(line, _read_paper())
     assert out["label"] == "Question" and out["page"] == 4 and out["ask"] == "concern"
-    # its true reason replaces "not found"; the hold for the engineer stays: a claim from an AI's reading is never sent by itself
-    assert out["code"] == f"{aim_review_marks()}; {PARTS.AI_READ} (page 4)"
+    # its true reason replaces "not found". CHANGED by the owner's permanent directive of 6 Dec 2026 ("rules may label a result,
+    # never block it"): the hold for the engineer gives way to the label; the reading is kept as the line's quote, labelled
+    assert out["code"] == f"{PARTS.AI_READ} (page 4)"
+    assert out["quote"].startswith(PARTS.READING_LABEL[PARTS.AI_READ]) and out["quote_unverified"] == ""
     from app import aim_review
 
-    assert aim_review.held_for_engineer({**out, "code_note": out["code"]})
+    assert not aim_review.held_for_engineer({**out, "code_note": out["code"]})
 
 
 def aim_review_marks() -> str:

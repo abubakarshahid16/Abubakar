@@ -139,7 +139,13 @@ def agrees(read: dict | None, paper) -> bool:
         and quote_in(quote, paper.pages.get(page, ""))
     ):
         return True
-    return any(quote_in(quote, t) for t in paper.pages.values())
+    if any(quote_in(quote, t) for t in paper.pages.values()):
+        return True
+    from .parts import reading_of
+
+    return (
+        reading_of(quote, paper, page) is not None
+    )  # a picture's reading is evidence too (label, never a block)
 
 
 def _apply(out: dict, shown: dict, paper) -> int:

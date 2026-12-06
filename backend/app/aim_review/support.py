@@ -274,7 +274,7 @@ def _correct(model, paper, pool: dict, nots: dict, lead: str, counts: dict) -> N
 
 def _new_words(r, nots: dict, paper) -> tuple[str, int] | None:
     """A retry's words as code accepts them: its line was asked, a page of the paper, `QUOTE_WORDS` words, no "...", found by code
-    on THAT page, and not the line's own words again."""
+    on THAT page (its text, else its picture's reading, then labelled), and not the line's own words again."""
     if not isinstance(r, dict) or r.get("n") not in nots:
         return None
     page, quote = r.get("page"), " ".join(str(r.get("quote") or "").split())
@@ -286,11 +286,17 @@ def _new_words(r, nots: dict, paper) -> tuple[str, int] | None:
         or not QUOTE_WORDS[0] <= len(quote.split()) <= QUOTE_WORDS[1]
     ):
         return None
-    if not quote_in(quote, paper.pages[page], loose=False) or norm(quote) == norm(
-        nots[r["n"]]["quote"]
-    ):
-        return None
-    return quote, page
+    from .parts import labelled, reading_of
+
+    if quote_in(quote, paper.pages[page], loose=False):
+        shown = quote
+    else:  # the picture's reading of THAT page, labelled (owner's directive of 6 Dec 2026: a label, never a block)
+        reading = reading_of(quote, paper, page, only_page=True)
+        if reading is None:
+            return None
+        shown = labelled(quote, reading[1])
+    old = norm(nots[r["n"]]["quote"])
+    return None if old in (norm(shown), norm(quote)) else (shown, page)
 
 
 def _ask(

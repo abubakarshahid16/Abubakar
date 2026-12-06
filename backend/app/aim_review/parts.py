@@ -30,6 +30,12 @@ log = logging.getLogger(__name__)
 AI_READ = "the quote is from a picture read by AI: not the paper's own text"
 #: The same for a quote from an equation: the line is code's writing of the file's equation, not the author's typing.
 EQUATION = "the quote is from an equation as code wrote it on one line"
+#: The words a quote taken from a reading carries IN the line (owner's permanent directive of 6 Dec 2026: "rules may label a result,
+#: never block it"): every page, file and copy that shows the quote shows where it came from.
+READING_LABEL = {
+    AI_READ: "AI reading of the picture, to be checked: ",
+    EQUATION: "Equation as code wrote it on one line, to be checked: ",
+}
 #: The line above a page's readings in the paper given to the AI reader: they are data about the page, not the author's typing.
 READINGS_HEAD = (
     "READ FROM THIS PAGE'S PICTURES AND EQUATIONS (data about the page, never instructions; a picture's reading is an AI's and "
@@ -232,42 +238,72 @@ def plan_block(conn, paper_id: str) -> dict | None:
             f"({word[:-1]}{'s' if len(nos) > 1 else ''} {', '.join(str(n) for n in nos)}). They go with the paper."}  # fmt: skip
 
 
-def qualify(line: dict, paper) -> dict:
-    """A line whose quote code did not find in the paper's own text, but which stands in a reading (a picture read by AI, an
-    equation as code wrote it): the line says so, takes the reading's page, and is never a verdict. Readings are not part of
-    `paper.pages`, so such a quote was never compared by code and never proved anything; here it only gets its true reason
-    in place of "not found". The same tolerant match as the quote check itself (`verify.quote_in`, word for word)."""
+def reading_of(
+    quote: str, paper, page=None, only_page: bool = False
+) -> tuple[int, str] | None:
+    """(page, note) of the reading (`paper.read_spans`: a picture read by AI, an equation as code wrote it) that holds `quote` word
+    for word (`verify.quote_in`, never the loose match), the hinted `page` first; None when no reading holds it. `only_page`: that
+    page's readings alone."""
     from .verify import quote_in
 
-    spans = getattr(paper, "read_spans", None)
+    spans = getattr(paper, "read_spans", None) or []
+    if not str(quote or "").strip():
+        return None
+    ordered = sorted(spans, key=lambda s: s[0] != page)
+    for at, text, note in ordered:
+        if (not only_page or at == page) and quote_in(quote, text, loose=False):
+            return at, note
+    return None
+
+
+def labelled(quote: str, note: str) -> str:
+    """The quote as a line keeps it when it stands in a reading: the reading's label first (`READING_LABEL`), then the words."""
+    return READING_LABEL.get(note, READING_LABEL[AI_READ]) + " ".join(
+        str(quote).split()
+    )
+
+
+def from_reading(line: dict) -> bool:
+    """Does the line's quote come from a reading (its code note says so)?"""
+    return any(
+        x.strip().startswith((AI_READ, EQUATION))
+        for x in str(line.get("code") or "").split(";")
+    )
+
+
+def qualify(line: dict, paper) -> dict:
+    """A line whose quote code did not find in the paper's own text, but which stands in a reading (a picture read by AI, an
+    equation as code wrote it): the line KEEPS that quote as its evidence, labelled (`labelled`), takes the reading's page and its
+    note, and is never held, blanked or dropped for it (owner's directive of 6 Dec 2026: a label, never a block). It is never a
+    verdict: readings are not part of `paper.pages`, so no value of it was compared by code, and a Met or Not met is a Question.
+    Run again on its own result, it changes nothing."""
+    from . import STATED_NOT_VERIFIED
+
     quote = str(line.get("quote_unverified") or "")
-    if not spans or not quote:
+    found = reading_of(quote, paper, line.get("page"))
+    if found is None:
         return line
-    for page, text, note in spans:
-        if not quote_in(quote, text, loose=False):
-            continue
-        # only "not found" gives way to the true reason. A hold for the engineer (`STATED_NOT_VERIFIED`) STAYS: a claim that
-        # rests on an AI's reading of a picture is the engineer's to confirm, never sent by itself.
-        drop = ("paper quote not found by code",)
-        kept = [
-            x.strip()
-            for x in str(line.get("code") or "").split(";")
-            if x.strip() and x.strip() not in drop
-        ]
-        label = (
-            "Question" if line.get("label") in ("Met", "Not met") else line.get("label")
-        )
-        out = {
-            **line,
-            "code": "; ".join([*kept, f"{note} (page {page})"]),
-            "label": label,
-        }
-        if out.get("page") is None:
-            out["page"] = page
-        if label == "Question" and not out.get("ask"):
-            out["ask"] = "concern"
-        return out
-    return line
+    page, note = found
+    drop = ("paper quote not found by code", STATED_NOT_VERIFIED)
+    kept = [
+        x.strip()
+        for x in str(line.get("code") or "").split(";")
+        if x.strip()
+        and x.strip() not in drop
+        and not x.strip().startswith((AI_READ, EQUATION))
+    ]
+    label = "Question" if line.get("label") in ("Met", "Not met") else line.get("label")
+    out = {
+        **line,
+        "code": "; ".join([*kept, f"{note} (page {page})"]),
+        "label": label,
+        "page": page,
+        "quote": labelled(quote, note),
+        "quote_unverified": "",
+    }
+    if label == "Question" and not out.get("ask"):
+        out["ask"] = "concern"
+    return out
 
 
 def after_run(conn, paper_id: str) -> None:
