@@ -434,6 +434,27 @@ def test_r6_a_confirmed_drawing_is_read_on_all_its_pages_by_the_line_reader(libr
         assert set(S.current_pages(conn, "conf")) == set(range(1, 26))
 
 
+def _confirm_drawing(conn, doc_id):
+    conn.execute("INSERT OR REPLACE INTO document_kinds(document_id,kind,state,routed_at) VALUES (?,?,?,?)", (doc_id, "drawing", "confirmed", "x"))
+
+
+def _class_pid(conn, doc_id):
+    conn.execute("INSERT OR REPLACE INTO document_classification(document_id,doc_class,suggested_by) VALUES (?,?,?)", (doc_id, "P&ID", "test"))
+
+
+@pytest.mark.parametrize("mark", [_confirm_drawing, _class_pid])
+def test_r6_read_document_looks_up_the_drawing_flag_itself(library, tmp_path, mark):
+    """Called WITHOUT the `drawing` argument, a confirmed drawing (or one of class P&ID) is read on all its pages."""
+    from app import pid_graph_store as S
+
+    _spec(tmp_path, "conf-auto", [TEXT_PAGE] * 22 + [DRAWING_PAGE] + [TEXT_PAGE] * 2)
+    with db.connect() as conn:
+        assert D.pages_to_read(conn, "conf-auto") == frozenset({23})
+        mark(conn, "conf-auto")
+        S.read_document(conn, "conf-auto")
+        assert set(S.current_pages(conn, "conf-auto")) == set(range(1, 26))
+
+
 def test_r4_a_drawing_set_is_read_for_lines_on_every_page(library, tmp_path):
     from app import pid_graph_store as S
 
