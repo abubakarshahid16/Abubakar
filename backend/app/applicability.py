@@ -225,14 +225,24 @@ def _library(allowed_document_ids: frozenset[str]) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def _submittal_profile(document_id: str) -> dict:
-    """What the submittal is, from its classification. Nothing is guessed."""
+def _submittal_profile(document_id: str, *, raw: bool = False) -> dict:
+    """What the submittal is, from its classification. Nothing is guessed. An unconfirmed equipment type
+    that the paper's own title does not support (a procedure with a type from a header) is not used:
+    the same one rule a review reads (`classification.equipment_type_used`). `raw=True` keeps the stored
+    type: only for the disclosure of what the type WOULD have chosen (`kind_rules.profile`), never to choose."""
     row = connect().execute(
-        "SELECT discipline, equipment_type, service, project"
+        "SELECT discipline, equipment_type, service, project, confirmed_by, document_role"
         " FROM document_classification WHERE document_id = ?",
         (document_id,)).fetchone()
-    return dict(row) if row else {
-        "discipline": None, "equipment_type": None, "service": None, "project": None}
+    if not row:
+        return {"discipline": None, "equipment_type": None, "service": None, "project": None}
+    from . import classification
+
+    record = dict(row)
+    used = raw or classification.equipment_type_used(document_id, record)
+    return {"discipline": record["discipline"], "service": record["service"],
+            "project": record["project"],
+            "equipment_type": record["equipment_type"] if used else None}
 
 
 GOVERNING_PATH = Path(__file__).resolve().parent / "reference" / "governing_standards.json"

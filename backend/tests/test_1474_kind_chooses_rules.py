@@ -154,6 +154,25 @@ def test_a_standard_classified_for_the_equipment_type_is_dropped_for_a_procedure
     ] == [std]
 
 
+def test_with_the_equipment_guard_on_the_book_is_not_chosen_and_is_still_listed_as_excluded(on, monkeypatch):
+    """Production default (`equipment_guess_by_kind_enabled` on): the profile used to choose books has no
+    equipment type for a procedure whose own title does not name one, yet the disclosure of what the
+    stored type WOULD have chosen keeps listing the standard."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "equipment_guess_by_kind_enabled", True)
+    std = _doc(
+        "std_cls", "Some-Relief-Code.pdf", "COMPANY_STANDARD",
+        document_number="ZZ 999", equipment_type="relief valve",
+    )
+    sub = _psv()
+    _set_kind(sub, "procedure")
+    assert applicability._submittal_profile(sub)["equipment_type"] is None  # the guard is really on
+    result = applicability.select(sub, allowed_document_ids=_scope(std, sub), persist=False)
+    assert std not in _included(result)
+    assert [e["standard_document_id"] for e in result["standards_check"]["kind_excluded"]] == [std]
+
+
 def test_the_run_note_names_the_unused_standards_and_the_equipment_type(on):
     std = _doc(
         "std_520", "API-520-I.pdf", "COMPANY_STANDARD", document_number="API 520 Part I"
