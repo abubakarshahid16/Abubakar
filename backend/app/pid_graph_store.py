@@ -108,9 +108,10 @@ def read_file(
     max_pages=None,
     max_seconds=None,
     relaxed: bool = False,
+    only=None,
 ) -> tuple[str, dict, int, int]:
     """(state, {page: its graph}, next page, page count) of a PDF file from page `start`, one page under the PDF lock at a time;
-    nothing is stored. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
+    nothing is stored. `only`: read just these pages (`drawing_tags.pages_to_read`), the others are passed over unread. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
     INTERRUPTED with the pages read so far and the next page. A file that cannot be opened or breaks part-way: ("failed: <class>",
     {}, start, 0), never "no connection"."""
     from . import pdf_guard
@@ -122,6 +123,8 @@ def read_file(
             with pdf_guard.held():
                 total = pdf.page_count
             for n in range(start, total + 1):
+                if only is not None and n not in only:
+                    continue
                 if pages and (
                     (should_stop is not None and should_stop())
                     or (max_pages is not None and len(pages) >= max_pages)
@@ -225,8 +228,11 @@ def read_document(
         str(doc["filename"] or "").lower().endswith(".pdf")
         and dict(doc).get("pagination") != "flow"
     ):
+        from . import drawing_tags
+
         state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
-                                                    max_seconds=max_seconds, relaxed=relaxed)  # fmt: skip
+                                                    max_seconds=max_seconds, relaxed=relaxed,
+                                                    only=drawing_tags.pages_to_read(conn, document_id))  # fmt: skip
     kept = READING if state == INTERRUPTED else state
     try:
         _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"), relaxed=relaxed)  # fmt: skip

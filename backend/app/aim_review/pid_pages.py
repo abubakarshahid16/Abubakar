@@ -58,7 +58,7 @@ def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
     writes the database: a file with no whole stored reading is read in memory from `path`, within the review's budget."""
     from app import pid_graph as G
     from app import pid_graph_store as S
-    from app.drawing_tags import looks_like_drawing
+    from app.drawing_tags import looks_like_drawing, pages_to_read
 
     if not G.enabled():
         return
@@ -68,8 +68,11 @@ def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
         if graphs is None:
             if not (drawing or looks_like_drawing(conn, paper_id)):
                 return
+            # a confirmed drawing is read from its first page; any other paper on the pages that pass the drawing test
+            only = None if drawing else pages_to_read(conn, paper_id)
             state, graphs, next_page, total = (
-                S.read_file(path, should_stop=cancelled, max_pages=S.REVIEW_PAGES, max_seconds=S.REVIEW_SECONDS, relaxed=plain)
+                S.read_file(path, should_stop=cancelled, max_pages=S.REVIEW_PAGES, max_seconds=S.REVIEW_SECONDS, relaxed=plain,
+                            only=only)
                 if path is not None
                 else ("failed: no file", {}, 1, 0)
             )  # fmt: skip
@@ -79,7 +82,9 @@ def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
                 faults.record(STEP, WHAT, state.split(": ", 1)[-1])
                 return
             # past the budget, or the run was cancelled
-            later = list(range(next_page, total + 1))
+            later = [
+                n for n in range(next_page, total + 1) if only is None or n in only
+            ]
         read = sorted(n for n, g in graphs.items() if g.state == G.READ)
         if not read and not drawing:
             return

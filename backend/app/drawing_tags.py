@@ -226,33 +226,60 @@ def _named_row(row) -> bool:
     return bool(_DRAWING_NAME.search(f"{row['filename'] or ''} {row['title'] or ''}"))
 
 
-#: The pages a document's text is looked at to decide it is a drawing (said apart in the progress counts when a document is longer).
+#: A document whose drawing pages begin within its first LOOK_PAGES pages (or that is named a drawing) is a drawing SET: its lines are
+#: read on every page. A longer document whose drawing pages all stand past them (a contract or a procedure with drawings attached)
+#: is read for lines on those pages only (`pages_to_read`): reading a 1,000-page text document line by line costs minutes for nothing.
 LOOK_PAGES = 20
 
 
-def looks_like_drawing(conn, document_id: str) -> bool:
-    """A PDF named a drawing, or whose pages are sparse text holding at least three different tags on one page (a drawing is
-    words placed on a picture; a specification is paragraphs)."""
-    if named_drawing(conn, document_id):
-        return True
+def _sparse_with_tags(text: str) -> bool:
+    words = str(text or "").split()
+    # three DIFFERENT tags, never counting PG markers (a page number "PG-12" is no sign of a drawing)
+    return 0 < len(words) <= 400 and len({w.strip(_TRIM) for w in words if kind_of(w.strip(_TRIM)) and not _PG.match(w.strip(_TRIM))}) >= 3
+
+
+def drawing_text_pages(conn, document_id: str, *, first: bool = False) -> list[int]:
+    """The pages of a PDF whose text is sparse and holds at least three different tags (a drawing is words placed on a picture; a
+    specification is paragraphs), over ALL its pages (owner's second reviewer, 6 Dec 2026: drawing pages deep inside a long document
+    were never looked at when only the first 20 pages were). `first`: stop at the first such page."""
     row = conn.execute("SELECT filename FROM documents WHERE id = ?", (document_id,)).fetchone()
     if row is None or not str(row["filename"] or "").lower().endswith(".pdf"):
-        return False
-    for page in conn.execute("SELECT text FROM pages WHERE document_id = ? ORDER BY page_no LIMIT ?", (document_id, LOOK_PAGES)):
-        words = str(page["text"] or "").split()
-        # three DIFFERENT tags, never counting PG markers (a page number "PG-12" is no sign of a drawing)
-        if 0 < len(words) <= 400 and len({w.strip(_TRIM) for w in words if kind_of(w.strip(_TRIM)) and not _PG.match(w.strip(_TRIM))}) >= 3:
-            return True
-    return False
+        return []
+    out = []
+    for page in conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)):
+        if _sparse_with_tags(page["text"]):
+            out.append(int(page["page_no"]))
+            if first:
+                break
+    return out
 
 
-#: The state kept for a document the idle backfill looked at and found no drawing (asked again only for a new file).
+def looks_like_drawing(conn, document_id: str) -> bool:
+    """A PDF named a drawing, or with a page anywhere whose text is sparse and holds at least three different tags."""
+    return named_drawing(conn, document_id) or bool(drawing_text_pages(conn, document_id, first=True))
+
+
+def pages_to_read(conn, document_id: str) -> frozenset[int] | None:
+    """The pages whose LINES are read (`pid_graph_store`): only the pages that pass the drawing test when they all stand past the
+    first LOOK_PAGES pages of a document not named a drawing; else None, every page (a drawing set, a document named a drawing, or
+    one a caller chose to read with no page passing the test)."""
+    if named_drawing(conn, document_id):
+        return None
+    pages = drawing_text_pages(conn, document_id)
+    if not pages or pages[0] <= LOOK_PAGES:
+        return None
+    return frozenset(pages)
+
+
+#: The state kept for a document the idle backfill looked at and found no drawing (asked again only for a new file). The older state
+#: of a document judged by its first 20 pages only is never written now: such a document is looked at again, over all its pages.
 NOT_A_DRAWING = "not a drawing: not read"
 NOT_A_DRAWING_FIRST_PAGES = "not a drawing by its first 20 pages: not read"
 
 
 def _pending(conn, limit: int = 20) -> list[str]:
-    """Ready PDFs whose current file has no tag record yet (oldest first): what the idle backfill still has to look at."""
+    """Ready PDFs whose current file has no tag record yet, or was judged by its first 20 pages only (oldest first): what the idle
+    backfill still has to look at."""
     from . import states
 
     ensure(conn)
@@ -260,9 +287,9 @@ def _pending(conn, limit: int = 20) -> list[str]:
     rows = conn.execute(
         f"""SELECT d.id FROM documents d LEFT JOIN drawing_tag_reads r ON r.document_id = d.id
             WHERE d.status IN ({marks}) AND LOWER(d.filename) LIKE '%.pdf'
-              AND (r.document_id IS NULL OR r.file_sha256 != COALESCE(d.sha256, '') OR r.version != ?)
+              AND (r.document_id IS NULL OR r.file_sha256 != COALESCE(d.sha256, '') OR r.version != ? OR r.state = ?)
             ORDER BY d.uploaded_at, d.id LIMIT ?""",
-        (*sorted(states.ANSWERABLE_STATES), READ_VERSION, int(limit) + len(_BACK_OFF)),
+        (*sorted(states.ANSWERABLE_STATES), READ_VERSION, NOT_A_DRAWING_FIRST_PAGES, int(limit) + len(_BACK_OFF)),
     ).fetchall()
     now = time.monotonic()
     return [r[0] for r in rows if _BACK_OFF.get(r[0], 0.0) <= now][: int(limit)]
@@ -293,10 +320,8 @@ def backfill_one(conn=None) -> bool:
         read_document(conn, doc, should_stop=lambda: work_waiting(conn))  # gives way between slices when real work arrives
         return True
     row = _document(conn, doc)
-    pages = int((row["page_count"] if row and "page_count" in row.keys() else 0) or 0)
-    state = NOT_A_DRAWING_FIRST_PAGES if pages > LOOK_PAGES else NOT_A_DRAWING  # said apart: only its first pages were looked at
-    with conn:
-        _state_row(conn, doc, str(row["sha256"] or "") if row else "", 0, 0, 0, state, 0)
+    with conn:  # every page was looked at
+        _state_row(conn, doc, str(row["sha256"] or "") if row else "", 0, 0, 0, NOT_A_DRAWING, 0)
     return True
 
 
