@@ -45,6 +45,9 @@ export interface RoleSuggestion {
   page?: string | null;
   kind?: string | null;
   kind_says?: string;
+  /** C.5: why a part of a contract is suggested as a contract document, and what the page or the kind alone would have said. */
+  why?: string | null;
+  instead_of?: string | null;
 }
 
 export function roleSuggestionOf(evidence: unknown): RoleSuggestion | null {
@@ -71,12 +74,14 @@ export const PAGE_WORDS: Record<string, string> = {
 export function suggestionWords(s: RoleSuggestion): string {
   if (!s.role) return "No role suggested: choose a role.";
   const role = ROLE_WORDS[s.role] ?? s.role;
-  const why =
-    s.basis === "page"
+  const why = s.why
+    ? s.why
+    : s.basis === "page"
       ? `it was uploaded on ${PAGE_WORDS[s.page ?? ""] ?? "a page for that role"}`
       : `it reads as a ${s.kind ?? "document"}`;
   const other = s.kind_says ? `; its contents read as a ${ROLE_WORDS[s.kind_says] ?? s.kind_says}` : "";
-  return `Suggested role: ${role} (${why}${other}). Suggested, confirm or change.`;
+  const instead = s.instead_of ? `; not a ${ROLE_WORDS[s.instead_of] ?? s.instead_of}, as its upload page or its contents alone would suggest` : "";
+  return `Suggested role: ${role} (${why}${other}${instead}). Suggested, confirm or change.`;
 }
 
 /** One offer of the Documents page: papers with NO role whose kind the code decided, with the one role that kind points to. */

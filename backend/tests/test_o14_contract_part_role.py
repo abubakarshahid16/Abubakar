@@ -71,6 +71,31 @@ def test_the_one_click_offer_never_groups_a_contract_part_as_a_submittal(loose):
     }
 
 
+def test_the_one_click_offer_reads_nothing_of_a_paper_the_caller_may_not_read(
+    loose, monkeypatch
+):
+    """Reviewer A of #2145: access first. Planted fault: the contract-part check run on every role-less paper before the caller's
+    access is applied (it reads the first page of a paper the caller may not read)."""
+    from app import role_suggestion_guard as G
+    from app.api import upload_role_suggestion as U
+
+    asked: list[str] = []
+    real = G.contract_part_ids
+    monkeypatch.setattr(
+        G, "contract_part_ids", lambda c, ids: (asked.extend(ids), real(c, ids))[1]
+    )
+
+    class OnlyProc:
+        is_admin = False
+
+        def may_read(self, d):
+            return d == "doc_ca_proc"
+
+    groups = U.pending_groups(loose, OnlyProc())
+    assert "doc_ca_sched" not in asked and "doc_ca_proc" in asked
+    assert {d for g in groups for d in g["document_ids"]} == {"doc_ca_proc"}
+
+
 def test_the_served_suggestion_of_a_contract_part_is_a_contract_document(loose):
     """Planted fault: the guard removed from `doc_router.of_documents` (the stored submittal suggestion served as it was)."""
     from app import doc_router

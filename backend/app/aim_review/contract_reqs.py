@@ -18,12 +18,9 @@ specification (`ROLES`), never the paper, never a merged file that was split (it
   3. TYPE (`WHY_TYPE`): it is in the CONTRACT PACKAGE of a part found by 1 or 2, or of the paper's recorded project
      (`contract_package._package_ids`: the same merged file, the same recorded project); it is TECHNICAL by its own title and headings
      (`contract_subject`), and its first page names the paper's equipment type by the app's own vocabulary
-     (`book_names.first_page_types`);
-  4. SUBJECT (`WHY_SUBJECT`, owner's correction C.4 of 6 Dec 2026, `contract_by_subject`): of the parts the person may read and not
-     recorded under another project, those that STATE REQUIREMENTS about the paper's equipment type (every page looked through by
-     code; no citation, tag or recorded package needed; never shared words). Its type is the REVIEW'S OWN reading only: none, and
-     nothing is looked for by subject, said in the plan and the run (`Found.subject_note`).
-Route 3's type is the review's own, else the one its first page names (`first_type`, as before C.4).
+     (`book_names.first_page_types`).
+Parts that apply by SUBJECT alone (no citation, tag or package) are not looked for yet; the plan and the run say so once
+(`NOT_BY_SUBJECT`). Word matching could not decide that (five review rounds of #2145); a meaning-based check is the next step.
 ACCESS FIRST (CLAUDE.md rule 5), at plan time and at run time: routes 2 and 3 read text, so they look only at the parts the person may
 read (the run: only the parts on its stored list, inside the starter's access); a cited part or a package part outside that is counted,
 never named, and nothing of it is read. A blocked part is counted.
@@ -60,7 +57,6 @@ from dataclasses import dataclass, field
 from app.config import settings
 
 from . import CONTRACT_REQUIREMENT as SOURCE
-from . import contract_by_subject as BS
 from . import faults
 
 log = logging.getLogger(__name__)
@@ -75,8 +71,7 @@ WHY_TAG = "contract requirement: names this paper's equipment tag"
 WHY_TYPE = (
     "contract requirement: same contract package, about this paper's equipment type"
 )
-WHY_SUBJECT = BS.WHY_SUBJECT
-WHYS = (WHY_CITED, WHY_TAG, WHY_TYPE, WHY_SUBJECT)
+WHYS = (WHY_CITED, WHY_TAG, WHY_TYPE)
 #: The stated cap of the Claude API and the local model (the connected Claude app: `kept`).
 MAX_PARTS = 6
 #: A recorded tag is matched only when it has a letter, a digit and at least this many letters and digits.
@@ -99,10 +94,10 @@ STEP_FAILED = "the step that checks them failed: this paper was reviewed against
 #: Statuses of the run's record (the words of `references`).
 READ, READ_IN_PART, NOT_SENT, FAILED = "read", "read in part", "not sent", "failed"
 NOT_LOOKED = "not looked for"
-#: Said in the run's record when the type the run reads is not the one the plan read: the plan's list was made for the other type.
-TYPE_CHANGED = (
-    "the equipment type read now differs from the plan's; contract parts for it were not on the list you saw. "
-    "Review again to include them."
+#: Said once in the plan and in the run's record of a contractor paper: what is looked for, and what is not yet.
+NOT_BY_SUBJECT = (
+    "Contract parts are found by the paper's own references, its equipment tag and its contract package only; "
+    "parts that apply by subject are not looked for yet."
 )
 
 
@@ -145,9 +140,8 @@ class Found:
     cut: int = 0  # readable applicable parts past the lane's size (`kept`)
     block_unreadable: bool = False  # the block list could not be read: nothing used
     lane: bool = False  # sized for the connected Claude app (MCP)
-    #: why nothing was looked for by subject, or that the look-through failed (`contract_by_subject`: NO_TYPE, NO_SPELLING,
-    #: SCAN_FAILED); the other routes stand
-    subject_note: str = ""
+    #: said once in the plan: what is looked for and what is not yet (`NOT_BY_SUBJECT`); "" when nothing was looked for
+    note: str = ""
 
     def cut_reason(self) -> str:
         return cut_reason(self.lane, len(self.parts), len(self.parts) + self.cut)
@@ -299,23 +293,25 @@ def first_type(conn, paper_id: str) -> str | None:
 def _about_type(conn, ids: list[str], type_id: str | None) -> list[str]:
     """Of `ids`, the TECHNICAL parts whose first page names the equipment type (or a type it applies as)."""
     from . import book_names as BN
+    from . import contract_package as CP
+    from . import contract_subject as CS
     from . import library as L
 
     types, _family = L.type_set(type_id)
     if not types:
         return []
 
+    def technical(d: str) -> bool:
+        return CS.decide(conn, d, CP._titles(conn, d), True, False) == CS.TECHNICAL
+
     return [
-        d
-        for d in ids
-        if set(BN.first_page_types(conn, d)) & types and BS.technical(conn, d)
+        d for d in ids if set(BN.first_page_types(conn, d)) & types and technical(d)
     ]
 
 
-def ordered(conn, paper_id: str, readable, type_id: str | None, pages=None, said=None):
-    """([(doc id, why)] every applicable source the person may read, in order: cited, tag, type, subject; uncapped), and the count
-    of the sources the paper CITES that are outside `readable` (never read, never named). A search by subject that fails is said in
-    `said` (a list: no type, no spelling, or a failed look-through), and the other routes stand."""
+def ordered(conn, paper_id: str, readable, type_id: str | None, pages=None):
+    """([(doc id, why)] every applicable source the person may read, in order: cited, tag, type; uncapped), and the count of the
+    sources the paper CITES that are outside `readable` (never read, never named)."""
     lib = _sources(conn, paper_id)
     if not lib:
         return [], 0
@@ -334,25 +330,10 @@ def ordered(conn, paper_id: str, readable, type_id: str | None, pages=None, said
         [d for d in package if d in readable],
         type_id or first_type(conn, paper_id),
     )
-    # 4. SUBJECT: the readable parts not yet found and not recorded under another project, looked through for requirements about
-    # the REVIEW'S OWN type (never a guessed one)
-    before = {*cited, *tagged, *typed}
-    rest = [d for d in _same_project(conn, paper_id, mine) if d not in before]
-    try:
-        by = BS.found(conn, rest, type_id)
-    except Exception as exc:  # noqa: BLE001 - said; the parts of the other routes still apply
-        log.info(
-            "contract parts by subject not looked through (%s)", type(exc).__name__
-        )
-        by = BS.Subject(note=BS.SCAN_FAILED)
-    subject = by.parts
-    if by.note and said is not None:
-        said.append(by.note)
     order = (
         [(d, WHY_CITED) for d in cited]
         + [(d, WHY_TAG) for d in tagged]
         + [(d, WHY_TYPE) for d in typed]
-        + [(d, WHY_SUBJECT) for d in subject]
     )
     seen: set[str] = set()
     order = [
@@ -377,15 +358,14 @@ def applicable(
 
     if not on() or not contractor_paper(conn, paper_id):
         return Found(lane=lane)
-    said: list[str] = []
-    order, hidden = ordered(conn, paper_id, allowed, type_id, pages, said)
-    note = said[0] if said else ""
+    order, hidden = ordered(conn, paper_id, allowed, type_id, pages)
+    note = NOT_BY_SUBJECT
     blocked = CP._blocked(conn, [d for d, _w in order])
     if blocked is None:
-        return Found(hidden=hidden, block_unreadable=bool(order), lane=lane, subject_note=note)  # fmt: skip
+        return Found(hidden=hidden, block_unreadable=bool(order), lane=lane, note=note)  # fmt: skip
     usable = [(d, w) for d, w in order if d not in blocked]
     parts, cut = kept(conn, usable, lane)
-    return Found(parts, hidden, len(order) - len(usable), cut, lane=lane, subject_note=note)  # fmt: skip
+    return Found(parts, hidden, len(order) - len(usable), cut, lane=lane, note=note)  # fmt: skip
 
 
 def local_ids(conn, paper_id: str, scope, type_id: str | None) -> frozenset[str]:
@@ -540,9 +520,8 @@ def _with_items(
     # a part the paper cites that is not on it is only counted
     from . import mcp_sizes
 
-    said: list[str] = []
     order, hidden = ordered(
-        conn, state.paper_id, allowed_books, ident.get("equipment_type"), None, said
+        conn, state.paper_id, allowed_books, ident.get("equipment_type")
     )
     lane = mcp_sizes.on()
     (listed, cut), record = kept(conn, order, lane), []
@@ -551,11 +530,13 @@ def _with_items(
     if cut:
         record.append({"part": f"{cut} more contract part(s)", "status": NOT_SENT,
                        "reason": cut_reason(lane, len(listed), len(order))})  # fmt: skip
-    if said:
-        record.append({"part": "Contract parts by subject", "why": WHY_SUBJECT, "reason": said[0],
-                       "status": FAILED if said[0] == BS.SCAN_FAILED else NOT_LOOKED})  # fmt: skip
-    if _type_changed(conn, state.paper_id, allowed_books, ident.get("equipment_type")):
-        record.append({"part": "Contract parts by subject", "why": WHY_SUBJECT, "reason": TYPE_CHANGED, "status": NOT_SENT})  # fmt: skip
+    record.append(
+        {
+            "part": "Contract parts by subject",
+            "status": NOT_LOOKED,
+            "reason": NOT_BY_SUBJECT,
+        }
+    )
     gate_ok, parts = gate_checker(), []
     for d, w in listed:
         code = gate_ok(d)
@@ -571,24 +552,6 @@ def _with_items(
     tried.update(d for d, _w in parts)
     made = _items(conn, state, mdl, ident, parts, text, lead)
     return _joined(conn, state, checklist, parts, made, record, text)
-
-
-def _type_changed(conn, paper_id: str, allowed_books, run_type: str | None) -> bool:
-    """Does the run read another equipment type than the plan did (the stored reading `library.candidates` lists by)? An unreadable
-    stored reading is no change (nothing is said that is not known)."""
-    from . import library as L
-
-    if not run_type:
-        return False
-    try:
-        plan_type = L.stored_reading(conn, paper_id, frozenset(allowed_books))[1]
-    except Exception as exc:  # noqa: BLE001 - not known: nothing said
-        log.info(
-            "contract parts: the plan's stored type could not be read (%s)",
-            type(exc).__name__,
-        )
-        return False
-    return bool(plan_type) and plan_type != run_type
 
 
 def _items(conn, state, mdl, ident: dict, parts, text, lead: str):

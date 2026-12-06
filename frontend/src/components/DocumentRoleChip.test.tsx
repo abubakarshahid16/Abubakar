@@ -43,6 +43,15 @@ describe("DocumentRoleChip", () => {
     expect(screen.getByRole("button", { name: "Change role" })).toBeInTheDocument();
   });
 
+  it("says why a part of a contract is suggested as a contract document, and what it is not (owner's correction C.5)", async () => {
+    enabled = true;
+    const why = "a part of a contract: its name or its first page carries the label of a contract part";
+    render(<DocumentRoleChip classification={withSuggestion({ role: "CONTRACT_DOCUMENT", basis: "kind", kind: "contract", why, instead_of: "CONTRACTOR_SUBMITTAL" })} isAdmin />);
+    expect(await screen.findByTestId("role-suggestion")).toHaveTextContent(
+      `Suggested role: contract document (${why}; not a contractor submittal, as its upload page or its contents alone would suggest). Suggested, confirm or change.`,
+    );
+  });
+
   it("writes a role only when an administrator confirms, through the existing role write", async () => {
     enabled = true;
     render(<DocumentRoleChip classification={withSuggestion({ role: "CONTRACT_DOCUMENT", basis: "kind", kind: "contract" })} isAdmin />);
