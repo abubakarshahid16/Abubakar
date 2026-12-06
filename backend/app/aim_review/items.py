@@ -119,6 +119,8 @@ def check(d: dict, j: dict | None, paper) -> dict:
     d = parts.qualify(
         d, paper
     )  # a quote from a picture read by AI is marked first, and is never a verdict
+    if parts.from_reading(d):
+        return d  # its words are not in the page's text: the two-items check reads that text alone
     if (
         not isinstance(j, dict)
         or d.get("label") == "Met"
