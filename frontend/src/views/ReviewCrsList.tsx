@@ -103,10 +103,26 @@ export function ReviewCrsList({ isAdmin }: {
   const load = useCallback(async (words: string, keep = 0) => {
     setError(null);
     // as many rows as were on screen (at least a page), so a refresh never drops rows the reader had opened
-    const [offered, res] = await Promise.all([
+    const want = Math.max(keep, RUNS_PAGE);
+    const [offered, first] = await Promise.all([
       oldCrsDownloadOffered(),
-      reviewsApi.reviewRunsPage(0, Math.min(Math.max(keep, RUNS_PAGE), RUNS_MAX), words),
+      reviewsApi.reviewRunsPage(0, Math.min(want, RUNS_MAX), words),
     ]);
+    let res = first;
+    // The server answers at most RUNS_MAX rows a request, so a longer list is read in pages: the refresh never drops rows the reader opened.
+    if (res.ok) {
+      let rows = res.data.runs;
+      let total = res.data.total;
+      while (want > RUNS_MAX && rows.length < want && rows.length < total) {
+        const next = await reviewsApi.reviewRunsPage(rows.length, Math.min(want - rows.length, RUNS_MAX), words);
+        if (!next.ok) { res = next; break; }
+        if (next.data.runs.length === 0) break;
+        const seen = new Set(rows.map((r) => r.review_run_id));
+        rows = [...rows, ...next.data.runs.filter((r) => !seen.has(r.review_run_id))];
+        total = next.data.total;
+      }
+      if (res.ok) res = { ...res, data: { ...res.data, runs: rows, total } };
+    }
     if (asked.current !== words) return; // the reader typed something else meanwhile
     setOlderOffered(offered);
     if (res.ok) {
@@ -133,18 +149,23 @@ export function ReviewCrsList({ isAdmin }: {
 
   async function showMore() {
     if (runs === null) return;
+    const words = query;
+    // one request never asks for more than the server allows (a long change in the list is read from the overlap, never skipped)
+    const clamp = (n: number) => Math.min(Math.max(n, 1), RUNS_MAX);
     setMore(true);
-    let res = await reviewsApi.reviewRunsPage(runs.length, RUNS_PAGE, query);
+    let res = await reviewsApi.reviewRunsPage(runs.length, RUNS_PAGE, words);
     // The list moved while it was open. Runs deleted move the rest up, so reading on from runs.length would skip as many rows: start
     // that many rows earlier. Runs started since move the rest down, so the page would repeat rows already shown: read that many more.
     // The overlap is dropped below.
     if (res.ok && total !== null && res.data.total !== total) {
       const changed = res.data.total - total;
       res = changed < 0
-        ? await reviewsApi.reviewRunsPage(Math.max(0, runs.length + changed), RUNS_PAGE - changed, query)
-        : await reviewsApi.reviewRunsPage(runs.length, RUNS_PAGE + changed, query);
+        ? await reviewsApi.reviewRunsPage(Math.max(0, runs.length + changed), clamp(RUNS_PAGE - changed), words)
+        : await reviewsApi.reviewRunsPage(runs.length, clamp(RUNS_PAGE + changed), words);
     }
     setMore(false);
+    // The reader typed something else while this page loaded: its rows belong to the old search and must not replace the new one.
+    if (asked.current !== words) return;
     if (!res.ok) {
       setError(res.error.message);
       return;
@@ -174,6 +195,12 @@ export function ReviewCrsList({ isAdmin }: {
       message = await downloadGeneralSheet(run.submittal_document_id, run.review_run_id, copy, roughDraftOk);
     }
     setBusy(null);
+    // The server asks for the reader's word (409 confirm_required) although this page did not ask first (the run's engine was not known
+    // here): show the confirm step, never a dead-end refusal.
+    if (message && !roughDraftOk && copy !== "older" && message.trim() === ROUGH_DRAFT_WORDS) {
+      setAsking({ id: run.review_run_id, copy });
+      return;
+    }
     if (message) setRefused((r) => ({ ...r, [run.review_run_id]: `${noStop(message)}. Nothing has been saved.` }));
   }
 

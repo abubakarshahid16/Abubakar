@@ -55,6 +55,9 @@ export interface DocumentActions {
   onPreview: (doc: DocumentRecord) => void;
   /** Metadata and processing information, in a drawer rather than on the card. */
   onDetails: (doc: DocumentRecord) => void;
+  /** Walk finding W18: go to the review page with this document chosen (its plan step shows what will be sent before anything starts).
+   *  Absent: no button. */
+  onReview?: (doc: DocumentRecord) => void;
   onExtract: (doc: DocumentRecord) => void;
   onChunk: (doc: DocumentRecord) => void;
   onEmbed: (doc: DocumentRecord) => void;
@@ -347,6 +350,7 @@ export function DocumentCard({
           <div className="flex shrink-0 flex-wrap items-start gap-1.5">
             <ReadingButtons doc={doc} actions={actions} busy={busy} />
             <Action label="Preview" onClick={() => actions.onPreview(doc)} />
+            {actions.onReview && <Action label="Review" onClick={() => actions.onReview?.(doc)} />}
             <Action label="Details" onClick={() => actions.onDetails(doc)} />
             <MoreMenu label="More" testId="document-more">
               <Action label="What was read" onClick={() => actions.onInspect(doc)} />
@@ -380,6 +384,7 @@ export function DocumentCard({
           <Action label="Page parts" onClick={() => actions.onInspect(doc)} primary />
           <Action label="Excluded" onClick={() => actions.onExcluded(doc)} />
           <Action label="Preview" onClick={() => actions.onPreview(doc)} />
+          {actions.onReview && <Action label="Review" onClick={() => actions.onReview?.(doc)} />}
           {/* "Pages" renders the EXTRACTED pages this system indexed;
               "Preview" shows the ORIGINAL file. Two different questions - what
               did the system read, and what did the contractor send - and

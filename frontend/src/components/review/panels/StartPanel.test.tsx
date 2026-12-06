@@ -105,6 +105,31 @@ describe("StartPanel", () => {
     expect(onStart).toHaveBeenCalledWith("automatic", ["doc_1", "doc_2"]);
   });
 
+  it("puts Start and Cancel by the engine choice, above the lists, with the counts said first (walk finding W20)", async () => {
+    panel();
+    await screen.findByText("Text leaves this Mac: yes");
+    const start = screen.getByRole("button", { name: "Start review" });
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    const engine = screen.getByRole("radio", { name: "Automatic" });
+    const list = screen.getByText("These documents will be sent to Claude");
+    // document order: engine choice, buttons, then the lists
+    expect(engine.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(start.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cancel.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("start-counts")).toHaveTextContent("2 documents will be sent, 1 will not.");
+    // the lists are still shown in full, and Start carries exactly them
+    expect(screen.getByText("Pump datasheet rev B.pdf")).toBeInTheDocument();
+    expect(screen.getByText("Supply contract.pdf")).toBeInTheDocument();
+  });
+
+  it("says no counts when nothing leaves (Local only)", async () => {
+    panel();
+    await screen.findByText("Text leaves this Mac: yes");
+    await userEvent.click(screen.getByLabelText("Local only"));
+    await screen.findByText("Text leaves this Mac: no");
+    expect(screen.queryByTestId("start-counts")).toBeNull();
+  });
+
   it("shows, before Start, the plan's own lines: the pictures of the paper that will go as images are listed", async () => {
     const line = "Pictures inside this paper that the connected Claude will read as images: 2 (pictures 1, 2). They go with the paper.";
     plan.mockResolvedValue({ ok: true, data: { ...claudePlan, notes: [line] } });

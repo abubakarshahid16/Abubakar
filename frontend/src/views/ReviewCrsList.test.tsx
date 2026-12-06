@@ -243,6 +243,57 @@ describe("the register, follow-up", () => {
     expect(await screen.findByRole("button", { name: /Contractor copy/ })).toBeInTheDocument();
   });
 
+  it("does not let the rows of an old search replace a newer one when Show more finishes late", async () => {
+    let release: (v: unknown) => void = () => {};
+    const late = new Promise((resolve) => { release = resolve; });
+    reviewRunsPage.mockImplementation(async (offset: number, _l: number, q: string) => {
+      if (q === "" && offset === 0) return { ok: true, data: { total: 60, limit: RUNS_PAGE, offset: 0, runs: [general("first")] } };
+      if (q === "" && offset > 0) return late; // the next page of the old search, still on its way
+      return page([general("answer")], 1); // the new search
+    });
+    render(<ReviewCrsList />);
+    await userEvent.click(await screen.findByRole("button", { name: /Show \d+ more/ }));
+    await userEvent.type(screen.getByLabelText("Find a review"), "zz");
+    expect(await screen.findByText("answer.pdf")).toBeInTheDocument();
+    await act(async () => { release({ ok: true, data: { total: 60, limit: RUNS_PAGE, offset: 1, runs: [general("stale-one"), general("stale-two")] } }); });
+    expect(screen.queryByText("stale-one.pdf")).toBeNull();
+    expect(screen.getByText("answer.pdf")).toBeInTheDocument();
+    expect(screen.getByTestId("crs-runs-count")).toHaveTextContent("1 review match");
+  });
+
+  it("keeps every opened row on a refresh past 200 rows, and never asks for more than the server allows", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const all = Array.from({ length: 260 }, (_, i) => general(`row-${i}`, i === 0 ? { status: "running", general_counts: null } : {}));
+    reviewRunsPage.mockImplementation(async (offset: number, limit: number) => {
+      if (limit > 200) return { ok: false, error: { code: "validation", message: "limit must be at most 200" } };
+      return { ok: true, data: { total: 260, limit, offset, runs: all.slice(offset, offset + limit) } };
+    });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<ReviewCrsList />);
+    for (let shown = 50; shown < 250; shown += 50) {
+      await user.click(await screen.findByRole("button", { name: /Show \d+ more/ }));
+      await screen.findByText(`Showing ${shown + 50} of 260.`);
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(REFRESH_SECONDS * 1000 + 100); });
+    expect(screen.getByText("Showing 250 of 260.")).toBeInTheDocument(); // the refresh dropped nothing
+    expect(screen.getByText("row-249.pdf")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    for (const call of reviewRunsPage.mock.calls) expect(call[1]).toBeLessThanOrEqual(200);
+  });
+
+  it("shows the confirm step, not a dead-end refusal, when the server asks for confirmation the page did not ask for", async () => {
+    // the run's engine is not in the list, so the page did not ask first; the server answers with its confirm sentence
+    reviewRunsPage.mockResolvedValue(page([general("quiet")]));
+    downloadSheet.mockResolvedValueOnce(ROUGH_DRAFT_WORDS).mockResolvedValue(null);
+    render(<ReviewCrsList />);
+    await userEvent.click(await screen.findByRole("button", { name: "Team copy of quiet.pdf" }));
+    expect(downloadSheet).toHaveBeenLastCalledWith("d-quiet", "quiet", "team", false);
+    expect(await screen.findByRole("button", { name: "Confirm and download" })).toBeInTheDocument();
+    expect(within(rowOf("quiet.pdf")).queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm and download" }));
+    expect(downloadSheet).toHaveBeenLastCalledWith("d-quiet", "quiet", "team", true);
+  });
+
   it("never ends a refusal with two full stops", async () => {
     expect(noStop("It is refused.")).toBe("It is refused");
     reviewRunsPage.mockResolvedValue(page([general("alpha")]));
