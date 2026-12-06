@@ -144,6 +144,8 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
         <div className="min-w-0">
           <p className="text-xs text-slateish-300">Comment {line.n}{pagesWords(line) || line.field ? ` · ${pagesWords(line) || line.field}` : ""}</p>
           <h3 data-testid="card-title" className="text-base font-semibold text-slateish-100">{line.title}</h3>
+          {/* one issue of a grouped comment: shown with its group, decided on its own */}
+          {line.issue_group && <p data-testid="card-group" className="text-xs text-slateish-300">Part {line.issue_group.index} of {line.issue_group.of} of one grouped comment. Each part is accepted or rejected on its own.</p>}
         </div>
         <span className="flex flex-wrap items-center gap-1.5">
           {/* how the finding is known, beside its class (null on a review signed before it: nothing is drawn) */}
@@ -152,7 +154,8 @@ export function CommentCard({ line, mark, onViewPage, decision, onDecide, signed
         </span>
       </div>
       {/* the answer first: what we ask, then what the paper says and what the rule says (owner's picture, 28 Nov 2026) */}
-      {line.we_ask && <p data-testid="card-ask" className="text-sm font-semibold text-slateish-100"><span>We ask: </span><span className="whitespace-pre-line">{line.we_ask}</span></p>}
+      {/* a paper the COMPANY issued: its ask opens with "Contract gap for COMPANY", never "We ask" (no contractor answers it) */}
+      {line.we_ask && <p data-testid="card-ask" className="text-sm font-semibold text-slateish-100">{line.audience !== "company" && <span>We ask: </span>}<span className="whitespace-pre-line">{line.we_ask}</span></p>}
       <dl className="space-y-1">
         <Part label="Paper says">{line.paper_says ?? ""}</Part>
         <Part label="Rule says">{line.rule_says ?? ""}</Part>

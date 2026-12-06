@@ -387,3 +387,43 @@ def not_listed(
     left = by_kind - listed
     left_out = len(left if allowed is None else left & {str(a) for a in allowed})
     return [{"count": left_out, "why": WHY_NOT_LISTED}] if left_out else []
+
+
+def readable_books(ids):
+    """`standard_ids.readable_books` for a review RUN: the books it may use are the ones whose families it reads, so its "not held"
+    list holds the names its plan showed (owner, 6 Dec 2026: a missing standard is always disclosed)."""
+    from app import standard_ids
+
+    return standard_ids.readable_books(ids)
+
+
+def held_bodies(lib: list[dict]) -> frozenset[str]:
+    """The families of `held_identifiers` (read in a paper's running text by `standard_ids.find_citations`)."""
+    from app import standard_ids
+
+    return frozenset(
+        f for i in held_identifiers(lib) if (f := standard_ids.held_family(i))
+    )
+
+
+def held_identifiers(lib: list[dict]) -> list[str]:
+    """The identifiers whose FAMILY a paper's citations are read with (`standard_ids.cited_with_held`, second reviewer of #2115): only
+    the client's own standards (their recorded role) that the CALLER may read (`standard_ids.readable`, set by the plan; rule 5: a
+    family held only in a book the caller may not open is never read), and never a family that is an equipment word (an equipment name with a number is a
+    tag's shape: the words of the equipment taxonomy)."""
+    from app import standard_ids
+
+    readable = standard_ids.readable()
+    words = {
+        w
+        for t in L.taxonomy()
+        for w in re.findall(r"[a-z]+", f"{t['id']} {t['name']}".lower())
+    }
+    out = []
+    for e in lib:
+        if e.get("document_role") != L.STANDARD_ROLE or e.get("id") not in readable:
+            continue
+        family = standard_ids.held_family(L.identifier_of(e))
+        if family and family.lower() not in words:
+            out.append(L.identifier_of(e))
+    return out

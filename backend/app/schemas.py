@@ -669,7 +669,7 @@ class StandardCitation(BaseModel):
     """Where a missing standard was cited from - one submittal or one SAES
     requirement clause."""
 
-    source_type: str = Field(description="'submittal' or 'requirement'")
+    source_type: str = Field(description="'submittal', 'company paper' (a contract document or a specification) or 'requirement'")
     document_id: str
     filename: str
     clause: str | None = None

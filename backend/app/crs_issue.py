@@ -587,6 +587,15 @@ def _archive_dir() -> Path:
     return path
 
 
+def _refuse_company_paper(review_run_id: str) -> None:
+    """Raise `IssueError` with the plain sentence when the run's paper was issued by the COMPANY (`paper_issuer.run_refusal`)."""
+    from . import paper_issuer
+
+    said = paper_issuer.run_refusal(connect(), review_run_id)
+    if said:
+        raise IssueError(said)
+
+
 def archive(
     review_run_id: str,
     workbook: bytes,
@@ -610,6 +619,7 @@ def archive(
     row if the file write itself fails, rather than left to be discovered."""
     if not actor:
         raise IssueError("an issued copy must name the engineer who issued it")
+    _refuse_company_paper(review_run_id)  # a paper the COMPANY issued is never issued to a contractor
     ensure_schema()
     copy_id = uuid.uuid4().hex
     path = _archive_dir() / f"{copy_id}.xlsx"
@@ -668,9 +678,10 @@ def last_issued_at(review_run_id: str) -> str | None:
 def issued_bytes(review_run_id: str, copy_id: str) -> tuple[dict, bytes] | None:
     """One issued copy exactly as issued, or None. A copy whose stored bytes
     no longer match their sha256 is refused - an archive that cannot prove
-    what it holds is not an archive."""
+    what it holds is not an archive. A copy of a paper the COMPANY issued is refused (`paper_issuer`), even one kept before."""
     if not _has("crs_issued_copies"):
         return None
+    _refuse_company_paper(review_run_id)
     row = (
         connect()
         .execute(

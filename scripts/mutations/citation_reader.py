@@ -15,8 +15,8 @@ _IDS = APP / "standard_ids.py"
 MUTATIONS: tuple[Mutation, ...] = (
     Mutation(id="M2801", phase=2801, description="the general shape is not used in running text: IEC, EN and ISA go unread again",
              path=_IDS,
-             anchor="    for pattern in [general, *classes]:\n",
-             replacement="    for pattern in classes:\n",
+             anchor="    for pattern in [general, *held, *classes]:\n",
+             replacement="    for pattern in [*held, *classes]:\n",
              target=_T, keyword="iec_en_isa_and_iso or unseen_citations", tags=("w3",)),
     Mutation(id="M2802", phase=2802, description="a body name inside a tag or a document number is read as a citation",
              path=_IDS,
@@ -77,7 +77,7 @@ MUTATIONS: tuple[Mutation, ...] = (
              target=_T, keyword="deferral_to_a_plain_word", tags=("w3",)),
     Mutation(id="M2813", phase=2813, description="any upper-case word with a number is a body, so HVAC 3 and CMP 2 become standards",
              path=_IDS,
-             anchor='    alt = "|".join(re.escape(b) for b in bodies) or "(?!)"\n',
+             anchor='    alt = "|".join(re.escape(b) for b in sorted(bodies, key=len, reverse=True)) or "(?!)"\n',
              replacement='    alt = "[A-Z]{2,6}"\n',
              target=_T, keyword="plain_words_and_abbreviations", tags=("w3",)),
 )

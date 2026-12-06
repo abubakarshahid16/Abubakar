@@ -514,7 +514,12 @@ def checked_files(paper_id: str, scope) -> dict:
         ("team", crs_one.build_team),
         ("contractor", crs_one.build_contractor),
     ):
-        data = build(paper_id, scope, listing_raw=(listing, raw, facts))
+        try:
+            data = build(paper_id, scope, listing_raw=(listing, raw, facts))
+        except crs_one.NoContractorCopy as exc:  # a paper the COMPANY issued has no contractor file: the check says so, never "Complete"
+            out[copy] = (b"", {**out["team"][1], "ok": False, "copy": copy, "rows_in_file": 0, "accounted": 0, "missing": [],
+                               "cut_cells_marked": 0, "cut_problems": 0, "sentence": str(exc)})  # fmt: skip
+            continue
         report = verify(paper_id, scope, copy, data, listing, raw, facts)
         if not_reviewed(raw, facts):  # FTU-17: nothing was reviewed: said so, never "Complete" (the download refuses it, 409)
             report = {**report, **not_reviewed_report(paper_id)}

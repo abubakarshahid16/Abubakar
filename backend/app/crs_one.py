@@ -1034,6 +1034,19 @@ def status_of(p: dict) -> str:
 NONE_ISSUED = "No comment is issued in this copy."
 
 
+class NoContractorCopy(ValueError):
+    """A contractor copy of a paper the COMPANY issued: refused, the message is the plain sentence (`paper_issuer`)."""
+
+
+def refuse_company_paper(paper_id: str) -> None:
+    """Raise `NoContractorCopy` when the COMPANY issued the paper (`paper_issuer.contractor_copy_refusal`, the one gate)."""
+    from . import paper_issuer
+
+    said = paper_issuer.contractor_copy_refusal(connect(), paper_id)
+    if said:
+        raise NoContractorCopy(said)
+
+
 def build_contractor(
     paper_id: str,
     scope,
@@ -1042,9 +1055,11 @@ def build_contractor(
     signed: bool = False,
     listing_raw=None,
 ) -> bytes:
-    """The ONE contractor workbook (see the module words). Never a bare header row."""
+    """The ONE contractor workbook (see the module words). Never a bare header row. Refused (`NoContractorCopy`, the plain sentence) for
+    a paper the COMPANY issued (`paper_issuer.contractor_copy_refusal`): there is no contractor to send it to."""
     from . import review_points_service as svc
 
+    refuse_company_paper(paper_id)
     listing, raw, extra = listing_raw or svc.export_listing(paper_id, scope)
     exported = exported or datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     mine, reasons = completeness.contractor_split(raw)
@@ -1166,6 +1181,10 @@ def issue(
     )
     if row is None:
         raise crs_issue.IssueError("no review run with that id")
+    try:
+        refuse_company_paper(row["submittal_document_id"])  # nothing is built or kept for a paper the COMPANY issued
+    except NoContractorCopy as exc:
+        raise crs_issue.IssueError(str(exc)) from exc
     data = completeness.file_or_refuse(
         row["submittal_document_id"], scope, "contractor", signed=True
     )
@@ -1176,10 +1195,12 @@ def issue(
 
 
 def issued_file(paper_id: str) -> tuple[dict, bytes] | None:
-    """The newest ISSUED one-contractor file of the paper (record, exact bytes), or None while it is not signed."""
+    """The newest ISSUED one-contractor file of the paper (record, exact bytes), or None while it is not signed. Raises
+    `NoContractorCopy` for a paper the COMPANY issued, even when a copy was kept before (it reads the paper's current role)."""
     from . import crs_issue
     from . import review_points_service as svc
 
+    refuse_company_paper(paper_id)
     rc, _ai = svc.runs_of_paper(connect(), paper_id)
     for rec in crs_issue.issued(rc) if rc else []:
         if rec["filename"] == ISSUED_NAME:

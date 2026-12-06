@@ -114,8 +114,10 @@ def test_many_documents_cost_a_fixed_number_of_classification_queries():
     finally:
         conn.set_trace_callback(None)
     assert len(result) == 30                                  # positive first
+    # 2 Dec 2026 (second reviewer's fault 1): the kind shown reads the contract-part decision (`paper_issuer.contract_parts`) in ONE
+    # more batched query, so 3; still a fixed number, never one per document
     assert len([s for s in statements if "document_classification" in s
-                or "document_subjects" in s]) <= 2
+                or "document_subjects" in s]) <= 3
 
 
 def test_of_document_and_of_documents_agree():

@@ -295,6 +295,63 @@ def _title_block(items, running):
     return None
 
 
+# ---------------------------------------------------------------- is this paper a contract PART? (its name or first page)
+
+#: A contract-part label is read only as a HEADING at the START of a name or a line (second reviewer of #2115): a schedule ("SCHEDULE
+#: B", "Schedule 3 - Payment Terms"); any other label (an annexure, an attachment, an appendix, an annex, an exhibit) only when it is
+#: joined to a schedule ("Schedule B - Attachment 4", "ATTACHMENT 2 TO SCHEDULE B") or says whose part it is ("Annexure 3 to the
+#: Contract"): a contractor's submittal is often sent as "Annexure 2 - Pump data sheet". Never from inside a sentence ("Annexure 2
+#: applies to this data sheet in full", "Pump datasheet - see Schedule B").
+_LINK = re.compile(r"(?:to|of)\s+(?:the\s+)?(?:contract|agreement|subcontract)\b", re.I)
+_SEPARATORS = ("-", "\u2013", "\u2014", ":")
+#: In a FILE NAME only the whole label words count: "SCH" or "SCHED" there is as often a document number's type code. A leading
+#: sequence number ("03 - ", "12_") is not part of the name.
+_NAME_WORDS = frozenset(_WORDS)
+_SEQUENCE = re.compile(r"^\s*\d{1,4}[a-z]?\s*(?:[-.)]\s*|\s+)")
+
+
+def _heading(text: str) -> str | None:
+    """The contract-part label `text` OPENS with, in a heading's shape, or None. After the label (and a joined label) comes nothing,
+    a separator and a title, the words of a contract, or (a line printed in capitals) a short title; never a sentence."""
+    got = _split_label(text)
+    if not got:
+        return None
+    schedule, attachment, tail = got
+    if tail:
+        head = text[: text.rfind(tail)].rstrip()
+        shaped = head.endswith(_SEPARATORS) or _LINK.match(tail) or (text == text.upper() and _is_plain(tail))
+        if not shaped:
+            return None
+    if schedule:
+        return ", ".join(x for x in (schedule, attachment) if x)
+    return attachment if attachment and _LINK.match(tail or "") else None
+
+
+def _name_label(name: str) -> str | None:
+    """The contract-part label a file or document NAME opens with (`_heading`; underscores read as spaces), or None."""
+    stem = _SEQUENCE.sub("", re.sub(r"\.[A-Za-z0-9]{1,5}$", "", name or "").replace("_", " ")).strip()
+    first = stem.split(None, 1)[0].lower().strip(".,:") if stem else ""
+    return _heading(stem) if first in _NAME_WORDS else None
+
+
+def contract_label(names, pages) -> str | None:
+    """The CONTRACT-PART label ("Schedule B, Attachment 4", "Annexure 3") a paper carries in one of its `names` (file name, shown
+    name) or printed at the top of its first page (`pages`: the texts of its first pages, page 1 first), else None. The same reading
+    as the part names (`_split_label`, `_printed_label`); a contents page names nothing. Pure: no database, no model."""
+    for name in names or ():
+        found = _name_label(str(name or ""))
+        if found:
+            return found
+    items = [(n, t) for n, t in [(p if isinstance(p, tuple) else (i, p)) for i, p in enumerate(pages or (), start=1)]
+             if (t or "").strip()][:2]  # fmt: skip
+    if not items or _contents_page(_lines(items[0][1], frozenset())):
+        return None
+    printed = _printed_label(items, frozenset())
+    if printed is None or not (printed.schedule or printed.attachment) or not printed.evidence:
+        return None
+    return _heading(printed.evidence[0][1])  # the label's own line, as printed: a heading, never a sentence
+
+
 def why_none(pages, running: frozenset[str] = frozenset()) -> str:
     """The plain reason a part named nothing (for the dry-run)."""
     texts = [(n, t) for n, t in [(p if isinstance(p, tuple) else (i, p)) for i, p in enumerate(pages, start=1)] if (t or "").strip()]

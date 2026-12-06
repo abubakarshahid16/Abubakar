@@ -284,6 +284,11 @@ def one_crs(
     require_document(document_id, scope)
     from .. import crs_completeness, crs_one
 
+    if copy == "contractor":  # a paper the COMPANY issued has no contractor copy, built or issued: the plain sentence (409)
+        try:
+            crs_one.refuse_company_paper(document_id)
+        except crs_one.NoContractorCopy as exc:
+            raise HTTPException(status_code=409, detail=errors.safe_error(errors.CRS_NOT_FINISHED, str(exc))) from exc
     if copy == "contractor" and (issued := crs_one.issued_file(document_id)):
         data = issued[1]  # the signed bytes, as archived; served under the paper's own name
     else:

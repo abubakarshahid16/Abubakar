@@ -100,8 +100,10 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
           <p data-testid="sign-signed" className="text-sm text-pill-pass-fg"><strong>Signed off</strong> by {signed.by}, {dayTimeWords(signed.at)}. Review code: {signed.code}.</p>
           {signed.rough_draft && <p data-testid="sign-made-from" className="text-sm text-pill-review-fg">Sign-off {signed.rough_draft}.</p>}
           {signed.statement && <p className="text-sm text-slateish-200">{signed.statement}</p>}
-          <p data-testid="sign-copy-statement" className="text-xs text-slateish-300">Contractor copy: {signed.copy_statement}.</p>
-          {signoff.may_sign && <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="contractor-download">Download the contractor copy</Button>}
+          {signoff.no_contractor_copy
+            ? <p data-testid="sign-no-contractor-copy" className="text-xs text-slateish-300">{signoff.no_contractor_copy}</p>
+            : <p data-testid="sign-copy-statement" className="text-xs text-slateish-300">Contractor copy: {signed.copy_statement}.</p>}
+          {signoff.may_sign && !signoff.no_contractor_copy && <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="contractor-download">Download the contractor copy</Button>}
           {!signoff.may_sign && <p data-testid="sign-super-user" className="text-xs text-slateish-300">{signoff.may_sign_words}</p>}
         </div>
       )}
@@ -110,7 +112,7 @@ export function SignBar({ review, signoff, onStatus, onChanged }: {
           <strong>Changed since sign-off.</strong> A decision was made after {signed.by} signed on {dayTimeWords(signed.at)}. There is no contractor copy until the review is signed again.
         </p>
       )}
-      {signoff.state === "not_signed" && <p className="text-sm text-slateish-300">Not signed off. The contractor copy follows the engineer's sign-off, and holds only the comments you accept or edit.</p>}
+      {signoff.state === "not_signed" && <p className="text-sm text-slateish-300">{signoff.no_contractor_copy ? `Not signed off. ${signoff.no_contractor_copy}` : "Not signed off. The contractor copy follows the engineer's sign-off, and holds only the comments you accept or edit."}</p>}
       {signoff.state === "not_signed" && <p data-testid="sign-again-note" className="text-xs text-slateish-300">If you change a decision after signing, you sign again.</p>}
       {signoff.state !== "signed" && controls}
       {refusal && (

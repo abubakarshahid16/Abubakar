@@ -77,7 +77,7 @@ export function verdict(review: GeneralReview, signoff: GeneralReview["signoff"]
   // (the server refuses its sign-off too: `aim_review_signoff.sign`)
   if (review.status === "stopped") return "This review stopped before it finished: there is nothing to sign off.";
   if (review.counts.points === 0) return "No points were reviewed: there is nothing to sign off.";
-  if (signoff?.state === "changed") return "Changed since sign-off: sign it off again before the contractor copy.";
+  if (signoff?.state === "changed") return signoff.no_contractor_copy ? "Changed since sign-off: sign it off again." : "Changed since sign-off: sign it off again before the contractor copy.";
   if (signoff) {
     const todo = signoff.undecided_count;
     // EVERY COUNT SAYS WHAT IT COUNTS (rule 4; found on a practice copy, 30 Nov 2026: the line counted points to confirm as
@@ -150,6 +150,8 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
     if (r.ok && r.data.signoff) setSignoff(r.data.signoff);
   }
   const signed = signoff?.state === "signed";
+  // a paper the COMPANY issued: no contractor copy, so no sentence here speaks of one (the server's own sentence is in the sign-off box)
+  const internal = !!signoff?.no_contractor_copy;
   const stepsOff = (review.steps_not_applied ?? []).length;
   const partsOff = (review.pages_not_read ?? []).length;
   const tabs: { key: Tab; label: string }[] = [
@@ -184,8 +186,11 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
       {signed && (
         <div data-testid="general-signed-warning">
           <Notice tone="warn" title="This review is signed off. A click on Accept, Edit or Reject changes a signed sheet.">
-            The sign-off is undone at once, the contractor copy is held back, and you sign again. The buttons marked * do this.
-            <span className="mt-1 block">Accept: the comment goes to the contractor as written. Edit: it goes with your wording. Reject: it is left out, and you give a one-line reason.</span>
+            {internal ? "The sign-off is undone at once, and you sign again. The buttons marked * do this."
+              : "The sign-off is undone at once, the contractor copy is held back, and you sign again. The buttons marked * do this."}
+            <span data-testid="general-decision-words" className="mt-1 block">{internal
+              ? "Accept: the comment stands as written. Edit: it stands with your wording. Reject: it is left out, and you give a one-line reason."
+              : "Accept: the comment goes to the contractor as written. Edit: it goes with your wording. Reject: it is left out, and you give a one-line reason."}</span>
           </Notice>
         </div>
       )}
@@ -197,7 +202,9 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
             <StatusChip word={signed ? "Signed off" : mark} />
             <p data-testid="general-verdict" className="text-lg font-semibold text-slateish-100">{verdict(review, signoff)}</p>
             <p className="text-sm text-slateish-300">
-              {signed ? "The contractor copy is in the sign-off box. This page is still the team's full list."
+              {internal ? (signed ? "This page is the team's full list. This paper has no contractor copy."
+                : "This is the AI's opinion, for the team: nothing here is signed off yet.")
+                : signed ? "The contractor copy is in the sign-off box. This page is still the team's full list."
                 : "This is the AI's opinion, for the team: nothing here is signed off or ready for the contractor."}
             </p>
             {stepsOff > 0 && (
@@ -218,7 +225,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="general-download">
                   Download the file (team copy)
                 </Button>
-                {!signed && <span className="text-xs text-slateish-300">The contractor copy comes after sign-off.</span>}
+                {!signed && !internal && <span className="text-xs text-slateish-300">The contractor copy comes after sign-off.</span>}
               </div>
             )}
             {askRough && (

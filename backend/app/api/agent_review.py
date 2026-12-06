@@ -41,6 +41,7 @@ from .. import (
     crs_ai_workbook,
     errors,
     firm_clause,
+    paper_issuer,
     review_points_service,
     review_jobs,
     schemas,
@@ -681,6 +682,9 @@ def agent_crs(
     # V2: one set of copy words on every CRS route (a missing word: 422 with the list)
     copy = crs_copy_words.agent_copy(copy or "")
     _run_or_404(review_run_id, scope)
+    # a paper the COMPANY issued has no contractor file: the plain sentence (409)
+    if copy == "contractor" and (said := paper_issuer.run_refusal(connect(), review_run_id)):
+        raise HTTPException(status_code=409, detail=errors.safe_error(errors.CRS_NOT_FINISHED, said))
     path: Path = agent_review_jobs.run_dir(review_run_id) / f"crs-{copy}.xlsx"
     if not path.is_file():
         raise HTTPException(status_code=404, detail="the CRS is not written yet")

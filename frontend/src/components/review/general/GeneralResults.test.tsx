@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { GeneralReview } from "../../../api/generalReview";
-import { GeneralResults } from "./GeneralResults";
+import { GeneralResults, verdict } from "./GeneralResults";
 
 function review(over: Partial<GeneralReview> = {}): GeneralReview {
   return {
@@ -84,3 +84,21 @@ describe("GeneralResults: points decided by code", () => {
   });
 });
 
+describe("GeneralResults: a paper the company issued (no contractor copy)", () => {
+  const NO_COPY = "No contractor copy: COMPANY issued this paper, so its comments are internal (a contract gap); there is no contractor.";
+  const signed = { by: "Dana Engineer", at: "2026-11-18T12:00:00+00:00", code: "Approved", statement: null, copy_statement: "2 points reviewed" };
+  const signoff = (over = {}) => ({ state: "signed" as const, undecided: [], undecided_count: 0, codes: ["Approved"], can_sign: true, may_sign: true,
+    may_sign_words: null, signed, no_contractor_copy: NO_COPY, ...over });
+
+  it("never says a comment goes to the contractor, and offers no contractor copy", () => {
+    mount(review({ counts: { points: 2, comments: 1, by_label: {}, boundary: "this paper" }, signoff: signoff() } as Partial<GeneralReview>));
+    expect(screen.getByTestId("general-decision-words")).toHaveTextContent("Accept: the comment stands as written.");
+    expect(screen.getByTestId("general-results")).not.toHaveTextContent(/goes to the contractor|contractor copy is in|contractor copy comes/);
+    expect(screen.queryByTestId("contractor-download")).toBeNull();
+  });
+
+  it("the verdict of a changed sign-off speaks of no contractor copy", () => {
+    expect(verdict(review({ counts: { points: 2, comments: 1, by_label: {}, boundary: "this paper" } } as Partial<GeneralReview>), signoff({ state: "changed" }))).toBe("Changed since sign-off: sign it off again.");
+    expect(verdict(review({ counts: { points: 2, comments: 1, by_label: {}, boundary: "this paper" } } as Partial<GeneralReview>), signoff({ state: "changed", no_contractor_copy: null }))).toBe("Changed since sign-off: sign it off again before the contractor copy.");
+  });
+});

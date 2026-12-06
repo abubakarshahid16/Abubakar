@@ -559,18 +559,18 @@ def _paper_citations(conn, paper_id: str) -> list[str]:
     families (`standard_ids.cited_standards`), and the identifiers of the held rule books (`is_rule_book`: never a submittal, a
     contract, a drawing or the paper itself) that stand in the text as whole tokens: the RECORDED document number, else the
     identifier its file name records (`identifier_of`; on 18 Nov no rule book of the library had a recorded number). 18 Nov 2026:
-    a company book with a new numbering could never be "cited by the paper". Every caller narrows the books to those it may
-    read. Counted on the real library before it was added: the ten scored papers cite 0 more books."""
+    a company book with a new numbering could never be "cited by the paper" (the ten scored papers then cited 0 more books). Every
+    caller narrows the books it may read. 2 Dec 2026: another number of a HELD book's family is read too (`cited_with_held`)."""
     from app import agent_review_standards, standard_ids
 
+    from . import book_names
+
     pages = agent_review_standards.read_book(conn, str(paper_id)).pages
-    text = "\n".join(t for _n, t in sorted(pages.items()))
-    names = standard_ids.cited_standards(text)
+    text, lib = "\n".join(t for _n, t in sorted(pages.items())), library(conn, exclude=frozenset({str(paper_id)}))  # fmt: skip
+    names = standard_ids.cited_with_held(text, book_names.held_identifiers(lib))  # fmt: skip
     have = {_fold(n) for n in names}
-    for e in library(conn, exclude=frozenset({str(paper_id)})):
-        number = str(
-            identifier_of(e) or ""
-        ).strip()  # the recorded number, else the identifier its file name records
+    for e in lib:
+        number = str(identifier_of(e) or "").strip()  # the recorded number, else the identifier its file name records  # fmt: skip
         if is_rule_book(e) and _fold(number) not in have and _number_in(number, text):
             names.append(number)
             have.add(_fold(number))
@@ -581,18 +581,15 @@ def citation_evidence(conn, paper_id: str) -> list[dict]:
     """Read citation names and their exact source lines without a model call."""
     from app import agent_review_standards, standard_ids
 
-    pages = agent_review_standards.read_book(conn, str(paper_id)).pages
+    from . import book_names
+
+    pages, lib = agent_review_standards.read_book(conn, str(paper_id)).pages, library(conn, exclude=frozenset({str(paper_id)}))  # fmt: skip
     # a company standard number counts only for a family the library holds (review of update 6a, B1; never a name shape)
-    families = frozenset(
-        f
-        for e in library(conn, exclude=frozenset({str(paper_id)}))
-        if is_rule_book(e) and (f := standard_ids.company_family(identifier_of(e)))
-    )
+    families = frozenset(f for e in lib if is_rule_book(e) and (f := standard_ids.company_family(identifier_of(e))))  # fmt: skip
+    held = book_names.held_bodies(lib)  # another number of a readable company family  # fmt: skip
     found = []
     for page, text in sorted(pages.items()):
-        cited = standard_ids.find_citations(text) + standard_ids.company_citations(
-            text, families
-        )
+        cited = standard_ids.find_citations(text, bodies=held) + standard_ids.company_citations(text, families)  # fmt: skip
         for name, start, end in sorted(cited, key=lambda c: c[1]):
             line_start = text.rfind("\n", 0, start) + 1
             line_end = text.find("\n", end)
@@ -690,6 +687,8 @@ def candidates(
     stored type, method books of the kind, books an earlier review wanted, books the paper cites (by code), then books with the most rules of
     the kind (and type). A CONTRACT paper's list follows its subject (`contract_package.by_subject`). Inside `allowed` only (rule 5):
     others are counted in `unreadable`, never named. Offered when public, the client's own (role) or cited (`usable`); <= MAX_CANDIDATES."""
+    from app import standard_ids
+
     from . import Candidates, book_names, contract_package
 
     paper_id = str(paper_id)
@@ -698,10 +697,8 @@ def candidates(
     key = cited_key(checklist_key(kind, type_id), cited)
     saved = store.get(key) if key and store is not None else None
     a = (kind, type_id, earlier_unlisted)
-    if saved is not None:
-        order, not_held = _saved_order(conn, paper_id, saved, *a)
-    else:
-        order, not_held = book_names.plan_order(conn, paper_id, *a, store)
+    with standard_ids.readable_books(allowed):  # held families: readable books only  # fmt: skip
+        order, not_held = _saved_order(conn, paper_id, saved, *a) if saved is not None else book_names.plan_order(conn, paper_id, *a, store)  # fmt: skip
     # a book is used when it is public, one of the client's own standards (its recorded role), or cited by the paper
     by_id = {e["id"]: e for e in library(conn, exclude=frozenset({paper_id}))}
     order = [(d, w) for d, w in order if usable(by_id.get(d))]

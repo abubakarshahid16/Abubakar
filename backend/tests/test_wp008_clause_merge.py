@@ -119,7 +119,9 @@ def test_a_new_run_records_the_marker_when_it_starts(temp_db):
             conn, "run-invented-new", PAPER, "2026-12-02T08:00:00Z"
         )
         run = aim_review_store.run(conn, "run-invented-new")
-    assert run["grouping_version"] == M.SAME_ISSUE and M.clause_merge_for(run)
+    # 2 Dec 2026 (second reviewer's faults 2 and 4): a new run records the later marker, which keeps the same-issue merge and adds one
+    # accept/reject line per issue; a run that recorded SAME_ISSUE keeps its grouping (the tests below)
+    assert run["grouping_version"] == M.PER_ISSUE and M.clause_merge_for(run)
 
 
 # ---- a stored run: the page, the file, completeness and the signed rebuild -------------------------------------------------------

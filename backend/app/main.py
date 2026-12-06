@@ -30,6 +30,7 @@ from . import crs_ai_cell as crs_ai_cell_mod
 from . import review_point_decisions as review_point_decisions_mod
 from . import review_code_proposal as review_code_proposal_mod
 from . import crs_issue as crs_issue_mod
+from . import paper_issuer as paper_issuer_mod
 from . import crs_carry as crs_carry_mod
 from . import crs_mapping as crs_mapping_mod
 from . import crs_numbers as crs_numbers_mod
@@ -3564,6 +3565,10 @@ def issue_review_crs(
     review's points". The issued file is the same either way; the issued-copy
     row records the open count and the acknowledgement."""
     _require_identity_to_write(scope)
+    # a paper the COMPANY issued: nothing is built on either path (only for a run the caller may read; any other is the gate's 404)
+    readable = submittal_review_mod.get_review_run(review_run_id, allowed_document_ids=scope.allowed_document_ids) is not None
+    if readable and (said := paper_issuer_mod.run_refusal(connect(), review_run_id)):
+        raise HTTPException(status_code=409, detail=errors.safe_error(errors.CRS_NOT_FINISHED, said))
     gate = _crs_issue_gate(review_run_id, scope)
     if not gate["final_code_recorded"]:
         raise HTTPException(status_code=409, detail=errors.safe_error(
@@ -3682,7 +3687,9 @@ def preview_review_crs(
     """
     reject_unknown_params(request, {"copy"})
     copy = crs_copy_words.rule_check_copy(copy)
-    rows, meta, _submittal_name, _stamp = _crs_content(review_run_id, scope, copy)
+    rows, meta, _submittal_name, _stamp = _crs_content(review_run_id, scope, copy)  # 404 first for a run the caller may not read
+    if copy == "issue" and (said := paper_issuer_mod.run_refusal(connect(), review_run_id)):  # a paper the COMPANY issued
+        raise HTTPException(status_code=409, detail=errors.safe_error(errors.CRS_NOT_FINISHED, said))
     return crs_export_mod.build_crs_view(rows, meta)
 
 

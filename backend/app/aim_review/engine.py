@@ -262,7 +262,7 @@ def run(
     """The general review of one paper. `cited_books`: the ids of the held company books the paper cites (the job may pass
     them; ids only); None: read by code from the stored paper (`library.cited_company`). Never writes the database itself (the checklist is saved through `store`), never raises
     for a model failure: a stopped run keeps the lines it judged and the rest as Question "not judged (<code>)"."""
-    from . import Result, faults, updates
+    from . import Result, book_names, faults, updates
 
     t0 = time.time()
     meter = Meter(cap=float(max_usd))
@@ -283,7 +283,7 @@ def run(
                 log.debug("general review %s: progress callback failed", run_id)
 
     try:  # budget.of: smaller pieces per call on the local model; faults.during_run: ledger, papers it may send, failed steps
-        with budget.of(inner), faults.during_run(str(run_id), meter.calls):
+        with budget.of(inner), faults.during_run(str(run_id), meter.calls), book_names.readable_books(allowed_books):  # fmt: skip
             _steps(conn, state, mdl, allowed_books, store, say, cancelled)
     except StepFailed as exc:
         state.stop(str(exc))

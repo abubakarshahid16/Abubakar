@@ -273,6 +273,23 @@ describe("paired values tag (A's 1664fa01)", () => {
   });
 });
 
+describe("a paper the company issued, and one issue of a grouped comment (second reviewer, 2 Dec 2026)", () => {
+  it("a company paper's ask stands without 'We ask' (its own words say it is a contract gap for the company)", () => {
+    mount(review([card(1, { we_ask: "Contract gap for COMPANY: COMPANY to confirm the invented warranty.", audience: "company" }), card(2, { we_ask: "Please state the invented value." })]));
+    const asks = screen.getAllByTestId("card-ask");
+    expect(asks[0]).toHaveTextContent(/^Contract gap for COMPANY: COMPANY to confirm the invented warranty\.$/);
+    expect(asks[1]).toHaveTextContent(/^We ask: Please state the invented value\.$/);
+  });
+
+  it("each issue of a grouped comment says which part of the group it is", () => {
+    mount(review([card(1, { issue_group: { n: 1, index: 1, of: 2 } }), card(2, { issue_group: { n: 1, index: 2, of: 2 } }), card(3)]));
+    expect(screen.getAllByTestId("card-group").map((p) => p.textContent)).toEqual([
+      "Part 1 of 2 of one grouped comment. Each part is accepted or rejected on its own.",
+      "Part 2 of 2 of one grouped comment. Each part is accepted or rejected on its own.",
+    ]);
+  });
+});
+
 describe("one chip per field (planner 19 Nov, item 3)", () => {
   it("a field on several pages is ONE chip with a button for each page", () => {
     const c = card(1, { applies_to: [{ page: 1, pages: [1, 2, 3], field: "Bonnet vent arrangement", quote: "Bolted closed", tag: "", value: "" }] });

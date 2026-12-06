@@ -25,6 +25,7 @@ from app import (
     aim_review_store,
     db,
     job_queue,
+    paper_issuer,
     review_engine,
 )
 from app.aim_review import engine as method_engine
@@ -216,10 +217,14 @@ def _review(w, kind: str) -> dict:
         f"/api/reviews/papers/{paper}/general/sheet?copy=contractor",
         headers=w["headers"],
     )
-    assert (
-        contractor.status_code == 409
-        and aim_review_gate.NO_CONTRACTOR_COPY_WORDS in contractor.text
+    # the contract paper (role CONTRACT_DOCUMENT) was issued by the company: it never has a contractor copy, and says why
+    # (second reviewer's fault 2, 2 Dec 2026); every other paper: no copy until the sign-off
+    refusal = (
+        paper_issuer.no_contractor_copy()
+        if kind == "contract"
+        else aim_review_gate.NO_CONTRACTOR_COPY_WORDS
     )
+    assert contractor.status_code == 409 and refusal in contractor.text
     return {"run_id": run_id, "page": page.json(), "xlsx": sheet.content, "plan": plan}
 
 

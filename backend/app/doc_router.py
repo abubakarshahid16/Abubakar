@@ -367,6 +367,27 @@ def of_documents(document_ids: list[str]) -> dict[str, dict]:
             out[r["document_id"]] = {
                 "document_kind": r["kind"], "document_kind_state": r["state"],
                 "document_kind_evidence": evidence if isinstance(evidence, dict) else None}
+    return _with_contract_parts(conn, ids, out)
+
+
+#: Who suggested a kind that is a contract part (`paper_issuer`): the reason is in the evidence; it stays a guess until confirmed.
+BY_CONTRACT_PART = "contract_part"
+
+
+def _with_contract_parts(conn, ids: list[str], out: dict[str, dict]) -> dict[str, dict]:
+    """A paper that is a PART OF A CONTRACT (`paper_issuer.contract_parts`, the one decision the review's kind reads too) is shown as
+    a contract document, suggested, with the reason: never "type unclear", and never a routed kind of another sort. A confirmed kind
+    and a stored "contract" kind are as stored. Nothing is written."""
+    from . import paper_issuer
+
+    open_ids = [i for i in ids if (out.get(i) or {}).get("document_kind_state") != STATE_CONFIRMED
+                and str((out.get(i) or {}).get("document_kind") or "") != "contract"]  # fmt: skip
+    for doc_id, why in paper_issuer.contract_parts(conn, open_ids).items():
+        out[doc_id] = {
+            "document_kind": "contract", "document_kind_state": STATE_SUGGESTED,
+            "document_kind_evidence": {"reason": f"a part of a contract: {why}; an engineer confirms the kind", "by": BY_CONTRACT_PART,
+                                       "guess": True, "scores": {}, "evidence": []},
+        }  # fmt: skip
     return out
 
 
