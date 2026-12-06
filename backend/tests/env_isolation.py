@@ -171,6 +171,10 @@ EGRESS_SAFE: dict[str, object] = {
     # 2 Dec (#1584 1 Dec 21:43/21:45): Automatic on the connected app carries the consent; ON in code, inert while the host
     # switch above is off here; its own tests turn the host on
     "automatic_mcp_consent_enabled": True,
+    # 2 Dec (#2113): the general review's quote support reader runs on the connected app lane only, so it needs
+    # aim_mcp_host_enabled (off here); ON in code. The same switch lets a "state it" comment be answered on its own place
+    # (held for the engineer); its own tests play the app
+    "aim_quote_support_enabled": True,
     # 2 Dec (owner): a technical query's evidence searches every readable contract in ONE search; ON in code, local only
     "tq_contracts_one_search_enabled": True,
     # 1 Dec (package 007, owner's authorization): the shared MCP adapter for technical-query drafts and chat. ON by default in

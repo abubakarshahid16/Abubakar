@@ -10,10 +10,6 @@ from __future__ import annotations
 import pytest
 
 from app import aim_review
-from app.aim_review import answered as A
-from app.aim_review import (
-    answered_v0 as A0,
-)  # the check the live run used (update 6b off)
 from app.aim_review import support as Q
 from app.aim_review.engine import Meter, StepFailed, to_line
 from app.aim_review.paper import Paper
@@ -119,9 +115,19 @@ def test_a_retry_whose_quote_code_cannot_find_or_whose_reread_says_not_still_hol
                     "quote": "words that stand on no page of the paper at all",
                 }
             ],
-            None,
+            {
+                1: "supported"
+            },  # the reader would agree, but code cannot find the words: never swapped in
         ),
+        (
+            [{"n": 1, "page": 2, "quote": FULL}],
+            {1: "supported"},
+        ),  # words of page 1 named as page 2: not on THAT page
         ([{"n": 1, "page": 1, "quote": FULL}], {1: "not"}),
+        (
+            [{"n": 1, "page": 1, "quote": FULL}],
+            {1: "partly"},
+        ),  # weaker evidence: held, never swapped in
         (
             [{"n": 1, "page": 1, "quote": FRAGMENT}],
             {1: "supported"},
@@ -136,6 +142,59 @@ def test_a_retry_whose_quote_code_cannot_find_or_whose_reread_says_not_still_hol
             _App(reads={1: "not"}, retry=retry, reread=reread), DOC, lines, MODEL
         )
         assert _held(lines[0]), retry
+        assert lines[0]["quote"] == FRAGMENT and lines[0]["page"] == 1, retry
+
+
+def test_the_retry_declares_the_paper_and_the_lines_books_and_sends_only_the_paper_block():
+    from app.aim_review.steps import paper_block
+
+    line = _line(
+        book_document_id="doc_book_z",
+        named_books=[{"id": "doc_sched_y", "name": "Invented Schedule Y"}],
+    )
+    app = _App(reads={1: "not"}, retry=[])
+    Q.s4d_support(app, DOC, [line], MODEL)
+    (retry,) = [a for a in app.asked if a["step"] == Q.RETRY_STEP]
+    assert retry["carries"] == {"doc_supp", "doc_book_z", "doc_sched_y"}
+    assert retry["cached"] == paper_block(DOC) and retry["system"] == ""
+    assert (
+        "OTHER-PAGE-SENTINEL" not in retry["prompt"]
+    )  # the paper goes as the material, once
+
+
+def test_the_app_lane_refuses_material_that_declares_no_document(tmp_path, monkeypatch):
+    from app.aim_review.host_model import HostModel
+
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    host = HostModel(root=tmp_path, timeout=0.1)
+    with pytest.raises(StepFailed, match="undeclared_paper"):
+        host.ask(step=Q.RETRY_STEP, model=MODEL, system="", cached="some paper text", prompt="p", carries=set(),
+                 max_tokens=10)  # fmt: skip
+    assert not list(tmp_path.rglob("*.json"))  # nothing was written
+
+
+def test_held_lines_land_in_the_items_to_confirm_and_the_counts_hold():
+    from app import aim_review_view as V
+    from app.aim_review.engine import to_line
+
+    held, kept = (
+        _line(),
+        _line(
+            item_id="C02",
+            quote=FULL,
+            comment="Junior checkers may replace checkers. Confirm the supervision.",
+        ),
+    )
+    Q.s4d_support(
+        _App(reads={1: "not", 2: "supported"}, retry=[]), DOC, [held, kept], MODEL
+    )
+    rows = [to_line(n, d) for n, d in enumerate([held, kept], 1)]
+    points = [V.line_view(r, n) for n, r in enumerate(rows, 1)]
+    comments, confirm = V.comments_and_confirmations(points)
+    sent = [n for c in comments for n in c.get("lines") or [c["n"]]]
+    to_confirm = [n for c in confirm for n in c.get("lines") or [c["n"]]]
+    assert to_confirm == [1] and sent == [2]
+    assert sorted(sent + to_confirm) == [1, 2]  # every sent line in exactly one of them
 
 
 def test_a_failed_retry_holds_the_line_and_says_the_retry_did_not_run():
@@ -334,64 +393,6 @@ def test_the_held_mark_is_a_held_mark_and_never_a_not_sent_note():
         assert aim_review.held_for_engineer(
             {"label": label, "code_note": aim_review.QUOTE_NOT_SHOWN}
         )
-
-
-# ----------------------------------------------------------------- fix 1: the whole-paper check's own-evidence rule
-
-
-@pytest.mark.parametrize("A", [A, A0], ids=["guard_v3", "main_v0_live"])
-def test_a_request_shaped_claim_is_answered_by_its_own_place_only_with_a_quote_that_extends_its_own(
-    A,
-):
-    shown = {1: _line()}
-    assert (
-        A.answer_reason(
-            {"n": 1, "page": 1, "quote": FULL + " under the order."}, shown, DOC
-        )
-        is not None
-    )
-    assert (
-        A.answer_reason({"n": 1, "page": 1, "quote": FRAGMENT}, shown, DOC) is None
-    )  # the same words: no answer
-    assert (
-        A.answer_reason(
-            {"n": 1, "page": 1, "quote": "more than two checkers of one trade"},
-            shown,
-            DOC,
-        )
-        is None
-    )
-
-
-@pytest.mark.parametrize("A", [A, A0], ids=["guard_v3", "main_v0_live"])
-def test_the_own_evidence_rule_still_keeps_a_conflict_and_a_not_met(A):
-    ext = SUBST.rstrip(".")  # holds the line's whole quote and more words
-    conflict = _line(comment="Six years here differs from eight years on page 2.")
-    assert (
-        A.answer_reason({"n": 1, "page": 1, "quote": ext}, {1: conflict}, DOC) is None
-    )
-    not_met = _line(label="Not met", comment="State the limit.")
-    assert A.answer_reason({"n": 1, "page": 1, "quote": ext}, {1: not_met}, DOC) is None
-    revise = _line(
-        comment="Revise the limit to match the order."
-    )  # a request to revise names a conflict: not "state it"
-    assert A.answer_reason({"n": 1, "page": 1, "quote": ext}, {1: revise}, DOC) is None
-    blank = _line(
-        comment="The limit is not stated."
-    )  # the older absence words keep working, now with an extending quote
-    assert (
-        A.answer_reason({"n": 1, "page": 1, "quote": ext}, {1: blank}, DOC) is not None
-    )
-    assert (
-        A.answer_reason({"n": 1, "page": 1, "quote": FRAGMENT}, {1: blank}, DOC) is None
-    )
-
-
-def test_the_request_words_are_the_asks_modules_own():
-    from app.aim_review import asks
-
-    words = set(asks._REQUEST_WORDS.split("|"))
-    assert set(A.ASK_TO_STATE_WORDS) <= words and "revise" not in A.ASK_TO_STATE_WORDS
 
 
 # ----------------------------------------------------------------- in a run

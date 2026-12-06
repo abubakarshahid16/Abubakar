@@ -159,8 +159,17 @@ MAY_BE_UNREAD = "the answer may be in a part of the paper that was not read"
 #: `code_note` part of a sent line whose quote, by the quote support reader and its one retry (`support.py`, 2 Dec 2026), does not
 #: show what its comment claims: HELD FOR THE ENGINEER, never sent by itself, never lost; its label is unchanged.
 QUOTE_NOT_SHOWN = "quote_not_showing_claim"
+#: `code_note` part ("own_place_answer: ...") of a line that only asked the contractor to state something, which the whole-paper
+#: check answered on the line's own page (`answered.request_only`, 2 Dec 2026): HELD FOR THE ENGINEER, never taken off.
+OWN_PLACE_ANSWER = "own_place_answer"
 #: The marks of a line held for the engineer (`held_for_engineer`): shown the same to every viewer.
-HELD_MARKS = (STATED_NOT_VERIFIED, MAY_BE_UNREAD, DIFFERENT_ITEMS_HELD, QUOTE_NOT_SHOWN)
+HELD_MARKS = (
+    STATED_NOT_VERIFIED,
+    MAY_BE_UNREAD,
+    DIFFERENT_ITEMS_HELD,
+    QUOTE_NOT_SHOWN,
+    OWN_PLACE_ANSWER,
+)
 NOT_SENT_NOTES = (
     NOT_JUDGED,
     PROVISIONAL,
@@ -191,8 +200,11 @@ def held_for_engineer(line: dict) -> bool:
     parts = {p.strip() for p in str(line.get("code_note") or "").split(";")}
     if two_items_held(line) and line.get("label") in SENDABLE:
         return True  # two items named by the AI: the engineer decides (`items.py`); never dropped, never sent by itself
-    if QUOTE_NOT_SHOWN in parts and line.get("label") in SENDABLE:
-        return True  # the quote does not show the claim (`support.py`): the engineer decides
+    if (
+        QUOTE_NOT_SHOWN in parts
+        or OWN_PLACE_ANSWER in {p.split(":", 1)[0] for p in parts}
+    ) and line.get("label") in SENDABLE:
+        return True  # the quote does not show the claim (`support.py`), or the paper may state it on its own page (`answered`)
     if line.get("deferred"):
         return False
     if MAY_BE_UNREAD in parts and line.get("label") == "AI opinion":
@@ -272,6 +284,7 @@ __all__ = [
     "NOT_JUDGED",
     "NOT_SENT_NOTES",
     "NO_ASK",
+    "OWN_PLACE_ANSWER",
     "PAPER_COMPARE_PASSED",
     "PROVISIONAL",
     "PROVISIONAL_FAILS",

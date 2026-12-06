@@ -174,6 +174,10 @@ class HostModel:
         ):  # the lane was switched off while the run was going: nothing more is written
             self._fail(rec, step, "stop mcp_switched_off", t0)
         if (
+            cached and not carries
+        ):  # material that declares no document is never written (review of #2113)
+            self._fail(rec, step, "undeclared_paper", t0)
+        if (
             gate_refusal(carries) is not None
         ):  # nothing was written: nothing left this computer
             self._fail(rec, step, "gate_closed", t0)

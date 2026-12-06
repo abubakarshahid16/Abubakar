@@ -9,9 +9,9 @@ Code decides:
   supported  nothing changes (a reader's yes never raises confidence);
   partly     a team note only;
   not        a team note, then ONE retry: the paper is given (cached, as for the judge) and the reader is asked for words that show
-             the claim; code finds them on their page, the reader reads the new pair again, and a supported pair replaces the
-             quote ("corrected"); anything else (no words, words code cannot find, the same words, a failed call) HOLDS the line
-             for the engineer (`QUOTE_NOT_SHOWN`, `aim_review.held_for_engineer`): never sent by itself, never lost.
+             the claim; code finds them on their page, the reader reads the new pair again, and only a "supported" pair replaces
+             the quote ("corrected"); anything else ("partly", no words, words code cannot find, the same words, a failed call)
+             HOLDS the line for the engineer (`QUOTE_NOT_SHOWN`, `aim_review.held_for_engineer`): never sent by itself, never lost.
 It may only mark or hold: a label is never changed. Code's own first checks (`code_flags`: a figure of the claim not in the quote,
 by `answer.ground_numbers`; few of the field's words in the quote) only ORDER the lines and add to a "not" note: never a hold.
 A failed call applies nothing and the run's calls say so; off the app lane the step does not run and the run says so.
@@ -257,9 +257,11 @@ def _correct(model, paper, pool: dict, nots: dict, lead: str, counts: dict) -> N
     )
     for n, d in nots.items():
         verdict = (again.get(n) or {}).get("answer")
-        if verdict in ("supported", "partly"):
+        if (
+            verdict == "supported"
+        ):  # "partly" is weaker evidence than a correction needs: held (review of #2113)
             d["quote"], d["page"] = found[n]
-            _add(d, f"{NOTE}: corrected to the words on page {found[n][1]}" + (", which show part of the claim" if verdict == "partly" else ""))  # fmt: skip
+            _add(d, f"{NOTE}: corrected to the words on page {found[n][1]}")
             counts["corrected"] += 1
         else:
             _add(d, QUOTE_NOT_SHOWN)
