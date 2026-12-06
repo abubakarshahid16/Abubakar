@@ -494,3 +494,10 @@ def test_a_claude_file_that_cannot_be_run_is_no_crash(tmp_path):
     sup = M.Supervisor(tmp_path, [str(bad)], env={}, log=lambda _l: None)
     sup.start_host()
     assert sup.proc is None and sup.hold == "claude_not_found"
+
+
+def test_the_connected_app_answers_with_the_smartest_model_by_default():
+    """Owner's standing order of 6 Dec 2026, item 1: app reviews use the smartest allowed engine (the walk found Sonnet)."""
+    assert sup_mod.DEFAULT_MODEL == "opus"
+    assert sup_mod.parse([]).model == "opus"
+    assert sup_mod.parse(["--model", "sonnet"]).model == "sonnet"  # a test may still choose another
