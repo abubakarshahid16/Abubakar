@@ -370,8 +370,9 @@ def role_applies(entry: dict, kind: str | None) -> bool:
 def governing_books(
     lib: list[dict], type_id: str | None
 ) -> list[tuple[dict | None, str]]:
-    """Held books governing the equipment type (governing_standards.json), and the unheld ones by name."""
-    from app import applicability
+    """Held books governing the equipment type (governing_standards.json), and the unheld ones by name. W34: a sub-type keeps its own books
+    only: its taxonomy name is read by the table's `equipment_subtypes` words (`equipment_subtype.classify`); no stated sub-type keeps all."""
+    from app import applicability, equipment_subtype
 
     if not type_id:
         return []
@@ -381,12 +382,14 @@ def governing_books(
         for app_name, tid in _json("equipment_mapping.json")["map"].items()
         if tid in types
     }
-    gov = _json("governing_standards.json")["equipment_types"]
+    table = _json("governing_standards.json")
+    stated = next((t["name"] for t in taxonomy() if t["id"] == type_id), "")
     stds = [e for e in lib if (e.get("document_role") or "") == STANDARD_ROLE]
     out = []
     for app_name in sorted(names):
-        for ident in gov.get(app_name, []):
-            out.append((applicability.find_standard(stds, ident), ident))
+        for ident in table["equipment_types"].get(app_name, []):
+            if equipment_subtype.classify(app_name, ident, stated, table)[0] != "other":
+                out.append((applicability.find_standard(stds, ident), ident))
     return out
 
 
