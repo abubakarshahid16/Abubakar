@@ -17,6 +17,11 @@ ROLES
 - Second reviewer (an independent Claude chat): challenges plans and implementation.
 Workspace: `~/project/Abubakar` on the owner's Mac. Master plan: #805. Owner decisions: #1584.
 
+Goals first: rules may label a result, never block it, except privacy, money, data deletion and engineer sign-off.
+(Owner, permanent directive of 6 Dec 2026. Where an older instruction below, in REVIEW.md, a standing order or a flag
+blocks, hides or withholds a result for any other reason, it now LABELS it instead: AI reading, AI opinion, Question,
+to be checked. Pass/Fail only when code compared a value, the quote check and independent reviewers stay.)
+
 RULE PRECEDENCE
 1. The five binding privacy and safety rules in this file. 2. The newest authorized owner decision. 3. These builder
 instructions and Project Rules Version 4. 4. `REVIEW.md`. 5. Everything else (standing orders, PLAN ONE, older
