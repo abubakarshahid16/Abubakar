@@ -167,6 +167,10 @@ class ToolRun:
     #: same as a source's document (privacy rule 1). A document that may not be named is counted in the note, never named
     #: (`nameable`).
     named_documents: list[str] = field(default_factory=list)
+    #: What the send gate left out of this result (`through_gate`, a paper not read in `dispatch`): the number of passages and
+    #: the documents they come from ("" for a passage that names no document). Counted for the person's notice, never named.
+    left_out_passages: int = 0
+    left_out_documents: list[str] = field(default_factory=list)
 
 
 #: What a document tool says when the id it was given is not a paper of this turn; with the turn's papers listed in its first
@@ -608,32 +612,43 @@ NO_DOCUMENTS_NOTE = (
 
 
 #: What a document tool says when the paper it was given may not be sent on this turn's lane (it is not read), and its step.
-LEFT_OUT_LABEL = "Left out: not approved to send"
-LEFT_OUT_PAPER = "left out: this document is not approved to send on this lane, so it was not read"
+LEFT_OUT_LABEL = "Left out: not approved to be sent to Claude"
+LEFT_OUT_PAPER = "left out: this document is not approved to be sent to Claude, so it was not read"
 
 
 def left_out_words(passages: int, documents: int) -> str:
-    """The count said with a result whose passages were left out by the send gate: numbers only, never a name (rule 1)."""
-    return f"{passages} passage(s) from {documents} document(s) were left out: not approved to send"
+    """The ONE sentence for what the send gate left out, said to Claude with the result (`caveat`) and to the person (a notice):
+    numbers only, never a name (rule 1). A paper not read at all counts as a document with no passage."""
+    def many(n: int, word: str) -> str:
+        return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+    one = (passages or documents) == 1
+    what = f"{many(passages, 'passage')} from {many(documents, 'document')}" if passages else many(documents, "document")
+    return (f"{what} {'was' if one else 'were'} left out because {'it is' if one else 'they are'} not approved to be sent "
+            "to Claude")  # fmt: skip
 
 
 def through_gate(run: ToolRun, may_send) -> ToolRun:
     """Every passage a tool found, through the send gate on this turn's lane (`may_send`, the one check `run_list_cited_standards`
     names by): a passage whose document the gate would refuse is left out of what is sent, with its picture readings, and counted
-    with every result (`caveat`), never named; the rest goes. One refused passage never refuses the whole turn (review of #2162).
-    With nothing left, the tool's note (its counts may name or count what was left out) is not handed over either."""
+    with every result (`caveat`), never named; the rest goes. A passage that names no document cannot be asked about, so it is left
+    out too (fail closed). One refused passage never refuses the whole turn (review of #2162). With nothing left, the tool's note
+    (its counts may name or count what was left out) is not handed over either."""
     found = {str(s["document_id"]) for s in run.sources_added if s.get("document_id")} | {str(d) for d in run.context_documents if d}
     refused = found - frozenset(may_send(found)) if found else frozenset()
-    if not refused:
+    if not refused and all(s.get("document_id") for s in run.sources_added):
         return run
-    kept = [s for s in run.sources_added if str(s.get("document_id") or "") not in refused]
-    gone = len(run.sources_added) - len(kept)
+    kept = [s for s in run.sources_added if s.get("document_id") and str(s["document_id"]) not in refused]
+    gone = [s for s in run.sources_added if not (s.get("document_id") and str(s["document_id"]) not in refused)]
+    documents = {str(s.get("document_id") or "") for s in gone} | refused
     run.sources_added = kept
     run.context_documents = [d for d in run.context_documents if str(d) not in refused]
     run.named_documents = [d for d in run.named_documents if str(d) not in refused]
     if not kept:
         run.note = ""
-    run.caveat = "; ".join(w for w in (run.caveat, left_out_words(gone, len(refused))) if w)
+    run.left_out_passages += len(gone)
+    run.left_out_documents = sorted({*run.left_out_documents, *documents})
+    run.caveat = "; ".join(w for w in (run.caveat, left_out_words(len(gone), len(documents))) if w)
     return run
 
 
@@ -652,7 +667,7 @@ def dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
     paper = str(input.get("document_id") or "") if isinstance(input, dict) else ""
     if may_send is not None and name in DOCUMENT_TOOLS and paper in allowed_document_ids and not may_send({paper}):
         # the paper the tool was given would be refused on this lane: it is not read (no page drawn, nothing handed over)
-        return ToolRun(str(name), input, LEFT_OUT_LABEL, False, note=LEFT_OUT_PAPER), None
+        return ToolRun(str(name), input, LEFT_OUT_LABEL, False, note=LEFT_OUT_PAPER, left_out_documents=[paper]), None
     run, image = _dispatch(name, input, allowed_document_ids=allowed_document_ids, pages_used=pages_used, may_send=may_send)
     if may_send is not None:
         run = through_gate(run, may_send)

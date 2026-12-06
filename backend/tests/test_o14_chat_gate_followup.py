@@ -5,9 +5,9 @@ documents and names only.
    (a) writes no line to the spend / consent ledger, and (b) is asked in the same lane context as the request itself
    (`claude_host.send_lane`: the connected Claude app's own rules, e.g. `claude_app_lane.register_allowed`, apply exactly as at
    send time).
-2. A passage from a document the gate would refuse on this turn's lane is left out of what is sent and counted ("N passage(s) from
-   M document(s) were left out: not approved to send"), never named, and never refuses the WHOLE turn; the same check
-   `list_cited_standards` names by (one helper)."""
+2. A passage from a document the gate would refuse on this turn's lane is left out of what is sent and counted ("3 passages from
+   2 documents were left out because they are not approved to be sent to Claude"), to Claude AND to the person (a notice), never
+   named, and never refuses the WHOLE turn; the same check `list_cited_standards` names by (one helper)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,8 @@ from app import (
     claude_app_lane,
     claude_approved,
     claude_host,
+    db,
+    fts_index,
 )
 from app import reasoning_provider as rp
 from app.config import settings
@@ -160,6 +162,26 @@ def _whole_library(monkeypatch, tmp_path):
     monkeypatch.setattr(chat_coverage, "one_paper_block", lambda _ids: "")
 
 
+ONE_OF_ONE = "1 passage from 1 document was left out because it is not approved to be sent to Claude"
+THREE_OF_TWO = "3 passages from 2 documents were left out because they are not approved to be sent to Claude"
+
+
+def _names_any(notices, *ids) -> bool:
+    said = json.dumps(notices or [])
+    return any(n in said for n in (*ids, OK_NAME, NO_NAME, "QZ-77", "Rulebook"))
+
+
+def _more(doc_id: str, text: str) -> None:
+    """A second passage of an invented document."""
+    with db.connect() as conn:
+        conn.execute(
+            """INSERT INTO chunks (id,document_id,filename,ordinal,page_start,page_end,section,kind,text,token_count,
+               content_hash,retrievable) VALUES (?,?,?,1,2,2,NULL,'prose',?,1,?,1)""",
+            (f"{doc_id}-c2", doc_id, NO_NAME, text, f"h2-{doc_id}"),
+        )
+    fts_index.index_document(doc_id)
+
+
 def _two_rulebooks():
     ok = _doc(
         "std_ok",
@@ -216,9 +238,10 @@ def test_a_passage_the_gate_refuses_is_left_out_and_counted_and_the_turn_still_a
         no not in (carried or ()) and "55 MPa" not in sent
     )  # left out of what is sent
     assert NO_NAME not in sent and "QZ-77" not in sent  # never named
-    assert (
-        "1 passage(s) from 1 document(s) were left out: not approved to send" in sent
-    )  # counted
+    assert ONE_OF_ONE in sent  # counted, to Claude
+    # and to the person, the same sentence, once
+    assert (body.get("notices") or []).count(ONE_OF_ONE + ".") == 1, body
+    assert not _names_any(body.get("notices"), ok, no)
     assert body.get("answer_type") != "model_unavailable" and "40 MPa" in (
         body.get("answer") or ""
     ), body
@@ -238,6 +261,9 @@ def test_with_every_passage_refused_the_model_is_told_no_results_and_the_count(
     _whole_library(monkeypatch, tmp_path)
     _ok, no = _two_rulebooks()
     _approve()  # neither book approved
+    _more(
+        no, f"Table 9 lists {WORDS} values for class 600 flanged joints, see note 3."
+    )  # 3 passages from 2 documents
     seen: list = []
     body = _turn(
         monkeypatch,
@@ -254,11 +280,9 @@ def test_with_every_passage_refused_the_model_is_told_no_results_and_the_count(
         and "MPa" not in sent
         and NO_NAME not in sent
     )
-    assert (
-        "no results" in sent
-        and "2 passage(s) from 2 document(s) were left out: not approved to send"
-        in sent
-    )
+    assert "no results" in sent and THREE_OF_TWO in sent
+    assert (body.get("notices") or []).count(THREE_OF_TWO + ".") == 1, body
+    assert not _names_any(body.get("notices"), _ok, no)
 
 
 def test_a_paper_the_gate_refuses_is_not_read_and_not_declared(monkeypatch, tmp_path):
@@ -334,8 +358,9 @@ def test_through_gate_keeps_what_may_go_and_counts_the_rest_by_number_only():
     assert out.named_documents == ["a"] and out.context_documents == []
     assert (
         out.caveat
-        == "2 passage(s) from 1 document(s) were left out: not approved to send"
+        == "2 passages from 1 document were left out because they are not approved to be sent to Claude"
     )
+    assert out.left_out_passages == 2 and out.left_out_documents == ["b"]
     nothing = chat_tools.through_gate(
         chat_tools.ToolRun(
             "search_documents",
@@ -361,3 +386,66 @@ def test_through_gate_keeps_what_may_go_and_counts_the_rest_by_number_only():
     assert (
         chat_tools.through_gate(whole, lambda ids: frozenset(ids)).caveat == ""
     )  # nothing left out: nothing said
+
+
+def test_no_notice_when_nothing_is_left_out(monkeypatch, tmp_path):
+    _whole_library(monkeypatch, tmp_path)
+    ok, no = _two_rulebooks()
+    _approve(ok, no)  # both books may go
+    seen: list = []
+    body = _turn(
+        monkeypatch,
+        [
+            _tool_use("search_documents", {"query": WORDS}),
+            _text(f'The books say [S1 "{WORDS}"].'),
+        ],
+        seen,
+    )
+    assert len(seen) == 2 and "left out" not in seen[1][0], body
+    assert not any("left out" in n for n in body.get("notices") or []), body
+
+
+def test_a_paper_left_out_is_told_to_the_person_by_number():
+    assert (
+        chat_tools.left_out_words(0, 1)
+        == "1 document was left out because it is not approved to be sent to Claude"
+    )
+    assert (
+        chat_tools.left_out_words(0, 2)
+        == "2 documents were left out because they are not approved to be sent to Claude"
+    )
+    told = chat_claude_first._told(
+        {"notices": ["Earlier."]}, {"passages": 0, "documents": {"doc_x"}}
+    )
+    assert told["notices"] == [
+        "Earlier.",
+        "1 document was left out because it is not approved to be sent to Claude.",
+    ]
+    assert (
+        chat_claude_first._told({}, {"passages": 0, "documents": set()}) == {}
+    )  # nothing left out: nothing said
+
+
+def test_a_passage_that_names_no_document_is_left_out_and_counted():
+    """Fail closed: the gate cannot be asked about a passage with no document id, so it never goes."""
+    asked = []
+    run = chat_tools.ToolRun(
+        "search_documents",
+        {},
+        "x",
+        True,
+        [
+            {"document_id": "a", "text": "kept"},
+            {"text": "no id"},
+            {"document_id": "", "text": "empty id"},
+        ],
+    )
+    out = chat_tools.through_gate(
+        run, lambda ids: asked.append(set(ids)) or frozenset(ids)
+    )
+    assert [s["text"] for s in out.sources_added] == ["kept"] and asked == [{"a"}]
+    assert out.left_out_passages == 2
+    assert (
+        out.caveat
+        == "2 passages from 1 document were left out because they are not approved to be sent to Claude"
+    )
