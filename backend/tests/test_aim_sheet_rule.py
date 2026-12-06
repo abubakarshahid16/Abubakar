@@ -1242,7 +1242,10 @@ def test_a_comment_whose_lines_all_say_confirm_is_a_confirmation_not_sent_and_co
     first = " ".join(
         str(v) for r in wb["Summary"].iter_rows(values_only=True) for v in r if v
     )
-    assert "5 points reviewed, 2 comments for the contractor, 2 confirmations not included" in first
+    assert (
+        "5 points reviewed, 2 comments for the contractor, 2 confirmations not included"
+        in first
+    )
     lines = aim_review_sheet.COMMENT_HEADERS.index("Lines")
     assert [
         r[lines] for r in aim_review_completeness._table(wb, "Confirmations (not sent)")

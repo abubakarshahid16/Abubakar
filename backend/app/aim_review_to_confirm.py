@@ -45,7 +45,9 @@ BARE_WORDS = "Named without a number: {names}"
 #: The ONE first-sheet line each for the references the paper cites that are not rule books (W37): the project's own document
 #: numbers, and fragments cut off at a separator.
 PROJECT_WORDS = "Project documents cited (not rule books): {n}: {names}"
-CUT_OFF_WORDS = "Cut-off references (no standard can be named, not rule books): {n}: {names}"
+CUT_OFF_WORDS = (
+    "Cut-off references (no standard can be named, not rule books): {n}: {names}"
+)
 #: How a point from engineering knowledge is labelled where the first sheet counts them (team file only: it names the AI).
 KNOWLEDGE_LABEL = "Engineering knowledge, no held rule book, AI opinion"
 #: The judge's code note when an engineering-knowledge item was read as Met (`aim_review.steps._decide`: shown "Does not apply").
@@ -157,16 +159,23 @@ def cited_list(placeholders: list[dict]) -> list[dict]:
 def cited_lines(cited: list[dict]) -> list[str]:
     """The first-sheet lines of the cited books not held: one per numbered name, then one line of every name with no number (each
     said once, in line order)."""
-    std = [c for c in cited if c.get("kind", book_names.STANDARD) == book_names.STANDARD]
+    std = [
+        c for c in cited if c.get("kind", book_names.STANDARD) == book_names.STANDARD
+    ]
     bare = list(dict.fromkeys(c["name"] for c in std if not c.get("words")))
     apart = []
-    for kind, template in ((book_names.PROJECT_DOCUMENT, PROJECT_WORDS), (book_names.CUT_OFF, CUT_OFF_WORDS)):
+    for kind, template in (
+        (book_names.PROJECT_DOCUMENT, PROJECT_WORDS),
+        (book_names.CUT_OFF, CUT_OFF_WORDS),
+    ):
         names = list(dict.fromkeys(c["name"] for c in cited if c.get("kind") == kind))
         if names:
             apart.append(template.format(n=len(names), names=", ".join(names)))
-    return [c["words"] for c in cited if c.get("words")] + (
-        [BARE_WORDS.format(names=", ".join(bare))] if bare else []
-    ) + apart
+    return (
+        [c["words"] for c in cited if c.get("words")]
+        + ([BARE_WORDS.format(names=", ".join(bare))] if bare else [])
+        + apart
+    )
 
 
 def kind(p: dict) -> str | None:

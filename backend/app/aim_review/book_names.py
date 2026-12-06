@@ -338,7 +338,9 @@ def split_not_held(not_held: list[dict]) -> tuple[list[dict], list[dict]]:
     books, apart = [], []
     for n in not_held or []:
         kind = reference_kind(n.get("name")) if isinstance(n, dict) else STANDARD
-        (books if kind == STANDARD else apart).append(n if kind == STANDARD else {**n, "kind": kind})
+        (books if kind == STANDARD else apart).append(
+            n if kind == STANDARD else {**n, "kind": kind}
+        )
     return books, apart
 
 
