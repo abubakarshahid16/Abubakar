@@ -50,6 +50,8 @@ export interface GeneralLine {
   audience?: "company";
   /** One issue of a comment the review grouped: its group (the group's first line), its place in it and how many issues it holds. */
   issue_group?: { n: number; index: number; of: number };
+  /** On a card that lists several fields (values left blank): the server's note shown beside its Edit box. */
+  edit_note?: string;
 }
 
 export type DecisionState = "accept" | "edit" | "reject";
@@ -87,6 +89,8 @@ export interface CommentDecision {
   at: string;
   revisions: number;
   sentence?: string;
+  /** The server's label when an edited text leaves out fields the card lists (a label, never a block). */
+  warning?: string;
 }
 
 /** The classes of a comment, most severe first (decided by code on the server; a review signed before 2 Dec 2026 keeps the first

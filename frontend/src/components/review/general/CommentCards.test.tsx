@@ -236,6 +236,24 @@ describe("H10: Accept / Edit / Reject on each card", () => {
     expect(screen.getByTestId("card-decision-state")).toHaveTextContent("Not a real problem.");
     expect(screen.getByTestId("card-decision-state")).toHaveTextContent("3 decisions on record; the latest counts");
   });
+
+  it("a card that lists several fields shows the server's note beside its Edit box; a card without one shows none", () => {
+    const note = "Edited text may cover fewer fields than the count: check that an edit still lists every field.";
+    mount(review([card(1, { edit_note: note }), card(2)]));
+    expect(screen.queryByTestId("card-edit-note")).toBeNull();
+    fireEvent.click(within(first()).getByRole("button", { name: "Edit" }));
+    expect(within(first()).getByTestId("card-edit-note")).toHaveTextContent(note);
+    fireEvent.click(within(screen.getAllByTestId("general-row")[1]).getByRole("button", { name: "Edit" }));
+    expect(within(screen.getAllByTestId("general-row")[1]).queryByTestId("card-edit-note")).toBeNull();
+  });
+
+  it("an edit that leaves out listed fields carries the server's label, and the decision stands", () => {
+    const decided = card(1, { decision: { state: "edit", words: "Edited", text: "Please state field 1.", reason: null, by: "Dana", at: "2026-11-18T12:00:00+00:00", revisions: 1,
+      warning: "Edited text does not name 12 of the 13 listed fields" } });
+    mount(review([decided]));
+    expect(screen.getByTestId("card-decision-state")).toHaveTextContent("Edited by Dana");
+    expect(screen.getByTestId("card-edit-warning")).toHaveTextContent("Edited text does not name 12 of the 13 listed fields");
+  });
 });
 
 describe("card chips (planner 18 Nov 23:30-3)", () => {

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import zipfile
 
 import pytest
 from openpyxl import load_workbook
@@ -115,6 +116,9 @@ def test_a_book_line_and_a_knowledge_line_on_one_field_and_value_are_one_comment
     assert (
         "invented comment 1" in c["comment"] and "invented comment 2" in c["comment"]
     )  # both lines' own words
+    # the line from engineering knowledge says so in the comment's own text, after its words
+    also = c["comment"].split(OF.ALSO_BASES)[1]
+    assert "invented comment 2" in also and f"[{K.KNOWLEDGE}]" in also
     assert (
         "invented comment 1" in c["we_ask"] and "invented comment 2" in c["we_ask"]
     )  # both asks
@@ -150,6 +154,13 @@ def test_the_same_field_with_different_values_stays_two_comments(temp_db, marker
         ],
         marker,
     )
+    assert [c["lines"] for c in _view()["comments"]] == [[1], [2]]
+
+
+def test_a_sign_in_the_field_name_keeps_two_comments_on_the_page(temp_db):
+    """Through the view: "(+)" and "(-)" are two fields, never one finding."""
+    _make([_held(1, field="Invented head tolerance (+)", quote="tolerance 3 %", page=4),
+           _knows(2, field="Invented head tolerance (-)", quote="tolerance 3 %", page=4)])  # fmt: skip
     assert [c["lines"] for c in _view()["comments"]] == [[1], [2]]
 
 
@@ -273,11 +284,80 @@ def test_a_decided_card_keeps_its_words_and_its_decision(temp_db, marker):
         )
 
 
+def _cells(data: bytes) -> list[str]:
+    return [
+        str(x)
+        for ws in load_workbook(io.BytesIO(data))
+        for row in ws.iter_rows(values_only=True)
+        for x in row
+        if x
+    ]
+
+
+@pytest.mark.parametrize("marker", MARKERS)
+def test_an_edit_that_leaves_out_listed_fields_is_labelled_on_the_page_and_in_the_team_file(
+    temp_db, marker
+):
+    """A label, never a block: the edit is saved, the card says how many listed fields its text does not name."""
+    _make([_blank(i) for i in range(1, 14)], marker)
+    c = client(PAPER, BOOK)
+    card = _view()["comments"][0]
+    assert card["edit_note"] == OF.EDITED_NOTE and "warning" not in (
+        card["decision"] or {}
+    )
+    r = c.post(
+        f"{BASE}/decision",
+        json={
+            "run_id": RUN,
+            "comment": card["n"],
+            "state": "edit",
+            "text": "Please state field 1.",
+        },
+    )
+    assert r.status_code == 200, r.text
+    d = _view()["comments"][0]["decision"]
+    label = OF.EDIT_GAP.format(n=13, m=13)
+    assert d["state"] == "edit" and d["warning"] == label and label in d["sentence"]
+    team = c.get(f"{BASE}/sheet?run_id={RUN}")
+    assert team.status_code == 200, team.text
+    assert any(label in x for x in _cells(team.content))
+    r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})
+    assert r.status_code == 200, r.text  # a label never blocks the sign-off
+    copy = c.get(f"{BASE}/sheet?run_id={RUN}&copy=contractor")
+    assert copy.status_code == 200, copy.text
+    assert not any(
+        label in x for x in _cells(copy.content)
+    )  # the contractor copy carries the edited text as written
+
+
+def test_an_edit_that_names_every_listed_field_carries_no_label(temp_db):
+    _make([_blank(i) for i in range(1, 4)])
+    c = client(PAPER, BOOK)
+    card = _view()["comments"][0]
+    text = (
+        "Please state "
+        + "; ".join(f"INVENTED BLANK FIELD {i}" for i in range(1, 4))
+        + "."
+    )
+    r = c.post(
+        f"{BASE}/decision",
+        json={"run_id": RUN, "comment": card["n"], "state": "edit", "text": text},
+    )
+    assert r.status_code == 200, r.text
+    assert "warning" not in _view()["comments"][0]["decision"]
+
+
 def _files(c) -> tuple[bytes, bytes]:
     team = c.get(f"{BASE}/sheet?run_id={RUN}")
     copy = c.get(f"{BASE}/sheet?run_id={RUN}&copy=contractor")
     assert team.status_code == 200 and copy.status_code == 200, (team.text, copy.text)
-    return team.content, copy.content
+    return _without_download_time(team.content), copy.content
+
+
+def _without_download_time(data: bytes) -> dict:
+    """The team file, every part byte for byte except `docProps/core.xml` (it carries the download time to the second)."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return {n: z.read(n) for n in z.namelist() if n != "docProps/core.xml"}
 
 
 #: Two lines on one field and value from different books, the pair the older passes already joined (6, 7: worded anew by these
@@ -361,6 +441,25 @@ def test_nothing_changes_without_the_rules():
     assert OF.apply(comments, {p["n"]: p for p in points}, ()) == comments
 
 
+def test_a_newer_decided_group_wins_over_an_older_one_that_shares_its_lines():
+    """Decided [5, 6] (newer) and [5, 6, 7] (older), comments {5, 6} and {7}: the older group never takes 7 back (as
+    `aim_review_signed_groups._groups`: the latest first, a group sharing a line with one already kept is passed over)."""
+    points = [
+        _p(5),
+        _p(6, label="AI opinion", shown_label="AI opinion", source=KNOWS),
+        _p(7),
+    ]
+    by_n = {p["n"]: p for p in points}
+    comments = [{**_c(points[0]), "lines": [5, 6]}, _c(points[2])]
+    out = OF.apply(
+        comments,
+        by_n,
+        (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD),
+        decided=[[5, 6], [5, 6, 7]],
+    )
+    assert [c["lines"] for c in out] == [[5, 6], [7]]
+
+
 def test_a_decided_comment_never_joins_another():
     points = [_p(1), _p(2, label="AI opinion", shown_label="AI opinion", source=KNOWS)]
     by_n = {p["n"]: p for p in points}
@@ -430,6 +529,20 @@ def _joined(a: dict, b: dict) -> bool:
         ("Invented design pressure", "Invented design pressure (barg)", "41 barg max", (4, 4)),
         ("Invented design pressure", "Invented design pressure barg", "41 barg max", (4, 4)),
         ("Invented rated flow", "Invented rated flow [m3/h]", "120 m3/h max", (4, 4)),
+        # signs, comparison marks, non-English letters and punctuation inside a name are kept
+        ("Invented head tolerance (+)", "Invented head tolerance (-)", "3 %", (4, 4)),
+        ("Invented nozzle load +Fx", "Invented nozzle load -Fx", "1200 N", (4, 4)),
+        ("Invented flow > 100", "Invented flow < 100", "TBA", (4, 4)),
+        ("Invented load ≤ limit", "Invented load ≥ limit", "TBA", (4, 4)),
+        ("Invented ΔP", "Invented P", "1.5 bar", (4, 4)),
+        ("Invented roughness (μm)", "Invented roughness (m)", "TBA", (4, 4)),
+        ("Invented flow m³/h", "Invented flow m²/h", "TBA", (4, 4)),
+        ("Invented Ø impeller", "Invented impeller", "250 mm", (4, 4)),
+        ("Invented ratio 2.5", "Invented ratio 2-5", "TBA", (4, 4)),
+        ("Invented size 1/2", "Invented size 1-2", "TBA", (4, 4)),
+        ("Invented item 1.2", "Invented item 1-2", "TBA", (4, 4)),
+        ("Invented class 150", "Invented class-150", "TBA", (4, 4)),  # accepted: a missed join is weak
+        ("Invented max. temp", "Invented max temp", "TBA", (4, 4)),
     ],
 )  # fmt: skip
 def test_a_qualifier_another_field_or_a_generic_cell_on_two_pages_never_joins(
@@ -447,6 +560,8 @@ def test_a_qualifier_another_field_or_a_generic_cell_on_two_pages_never_joins(
         ("Invented design pressure", "INVENTED DESIGN PRESSURE:", "41 barg", (4, 9)),  # a value with a number, two pages
         ("Invented design temperature", "Invented design temperature", "see note 4", (3, 3)),  # a generic cell, one page
         ("Invented rated flow [m3/h]", "invented  rated flow [M3/H]", "120 m3/h max", (4, 4)),  # case and spaces only
+        ("Invented seal type", "INVENTED SEAL TYPE:", "TBA", (4, 4)),  # one trailing colon
+        ("Invented seal type.", "  invented   seal type ", "TBA", (4, 4)),  # one trailing full stop, spaces
     ],
 )  # fmt: skip
 def test_one_field_name_with_one_value_joins(first, second, value, pages):
@@ -454,6 +569,13 @@ def test_one_field_name_with_one_value_joins(first, second, value, pages):
         {"field": first, "quote": value, "page": pages[0]},
         {"field": second, "quote": value, "page": pages[1]},
     )
+
+
+@pytest.mark.parametrize(
+    ("a", "b"), [("+3 %", "-3 %"), ("> 100 m", "< 100 m"), ("2.5 bar", "2-5 bar")]
+)
+def test_one_field_with_another_sign_or_mark_in_its_value_never_joins(a, b):
+    assert not _joined({"quote": a}, {"quote": b})
 
 
 @pytest.mark.parametrize(("a", "b"), [(None, 7), (7, None), (7, 8)])

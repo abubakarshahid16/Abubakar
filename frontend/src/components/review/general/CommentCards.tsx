@@ -90,6 +90,7 @@ function DecisionBar({ line, decision, onDecide, signed = false }: { line: Gener
           <p data-testid="card-decision-state" className={`text-sm ${tone}`}>
             <strong>{decision.words}</strong> by {decision.by}, {dayTimeWords(decision.at)}
             {decision.state === "edit" && decision.text ? <span className="block text-slateish-200">Engineer's text: {decision.text}</span> : null}
+            {decision.warning ? <span data-testid="card-edit-warning" className="block text-warn-500">{decision.warning}</span> : null}
             {decision.state === "reject" && decision.reason ? <span className="block text-slateish-200">Reason: {decision.reason}</span> : null}
             {decision.revisions > 1 ? <span className="ml-2 text-xs text-slateish-400">({decision.revisions} decisions on record; the latest counts)</span> : null}
           </p>
@@ -103,6 +104,7 @@ function DecisionBar({ line, decision, onDecide, signed = false }: { line: Gener
       {open === "edit" && (
         <div className="space-y-1">
           <label className="block text-xs text-slateish-400" htmlFor={`edit-${line.n}`}>Your text for this comment</label>
+          {line.edit_note ? <p data-testid="card-edit-note" className="text-xs text-slateish-200">{line.edit_note}</p> : null}
           <textarea id={`edit-${line.n}`} value={text} onChange={(e) => setText(e.target.value)} rows={3}
             className="w-full rounded-[var(--radius-sm)] border border-ink-500 bg-ink-850 p-2 text-sm text-slateish-100" />
           <div className="flex gap-2">

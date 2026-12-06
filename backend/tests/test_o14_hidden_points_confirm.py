@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import zipfile
 
 import pytest
 from openpyxl import load_workbook
@@ -553,7 +554,13 @@ def _files(c) -> tuple[bytes, bytes]:
     team = c.get(f"{BASE}/sheet?run_id={RUN}")
     copy = c.get(f"{BASE}/sheet?run_id={RUN}&copy=contractor")
     assert team.status_code == 200 and copy.status_code == 200, (team.text, copy.text)
-    return team.content, copy.content
+    return _without_download_time(team.content), copy.content
+
+
+def _without_download_time(data: bytes) -> dict:
+    """The team file, every part byte for byte except `docProps/core.xml` (it carries the download time to the second)."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return {n: z.read(n) for n in z.namelist() if n != "docProps/core.xml"}
 
 
 def test_a_run_signed_before_this_rule_with_a_cited_book_and_an_ai_met_gives_the_same_bytes(

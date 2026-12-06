@@ -2,12 +2,12 @@
 live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen "value left blank, please state it" Questions).
 
   * `RULE_ONE_FINDING`: comments whose lines all speak about ONE field and quote the SAME stated value become one comment. One field
-    is the SAME field name with only case, spaces and punctuation folded (`field_of`): nothing is set aside, not a unit ("Pressure
-    (barg)" is not "Pressure (bara)", and "Speed (rpm)" is not "Speed": a missed join is a weak comment, a false join a wrong one),
-    and never one name inside another ("minimum design temperature" is not "design temperature"). The lines must also stand on the
-    same page, unless the value carries a number with a unit (a generic cell such as "see note 4", "TBA" or "Later" on two pages is
-    two findings). The line with the strongest class
-    leads (`aim_review_card.SEVERITIES`; on a tie a held rule book before engineering knowledge, then the AI opinion as in
+    is the SAME field name as written, only its case, its runs of spaces and one trailing ":" or "." folded (`field_of`); nothing
+    else is folded or set aside, not a sign, a mark, a letter or a unit ("head tolerance (+)" is not "(-)", "Pressure (barg)" is not
+    "Pressure (bara)", "Speed (rpm)" is not "Speed": a missed join is a weak comment, a false join a wrong one), and never one name
+    inside another ("minimum design temperature" is not "design temperature"). The value is compared the same way ("+3 %" is not
+    "-3 %"). The lines must also stand on the same page, unless the value carries a number with a unit (a generic cell such as "see
+    note 4", "TBA" or "Later" on two pages is two findings). The line with the strongest class leads (`aim_review_card.SEVERITIES`; on a tie a held rule book before engineering knowledge, then the AI opinion as in
     `aim_review_merge.joined`); every other line follows with its own words, page, quote and basis, so the card's "Rule says" names
     every basis and its "We ask" every ask.
   * `RULE_BLANK_CARD`: the comments whose lines are all Questions on a value the vendor left open (the run's own deferred flag, ask
@@ -57,6 +57,8 @@ BLANK_HEAD = "{n} values are left blank or marked to be confirmed on the paper; 
 BLANK_ASK = "Please state each value the paper leaves blank or marks to be confirmed:"
 #: Said on the card (the page and the Comments sheet, team copy): one decision covers every field listed.
 EDITED_NOTE = "Edited text may cover fewer fields than the count: check that an edit still lists every field."
+#: On a card of blanks whose edited text leaves out fields it lists: a label on its decision (page) and in its sentence (team file).
+EDIT_GAP = "Edited text does not name {n} of the {m} listed fields"
 
 
 def _lines(c: dict) -> list[int]:
@@ -88,18 +90,23 @@ def blank(p: dict) -> bool:
 
 
 def _value(p: dict) -> str:
-    from .aim_review_view import _field_key
+    """The stated value as quoted (`_exact`): "+3 %" is not "-3 %"."""
+    return _exact(place_text(p))
 
-    return _field_key(place_text(p))
+
+def _exact(text) -> str:
+    """Text as written, casefolded (`str.casefold`), each run of spaces one space, stripped, ONE trailing ":" or "." removed; NOTHING
+    else folded or removed: a sign, a comparison mark, a non-English letter, a unit and a punctuation mark inside stay ("(+)" is not
+    "(-)", "> 100" is not "< 100", "ΔP" is not "P", "2.5" is not "2-5", "Class 150" is not "Class-150")."""
+    got = " ".join(str(text or "").casefold().split())
+    return got[:-1].rstrip() if got.endswith((":", ".")) else got
 
 
 def field_of(p: dict) -> str:
-    """The field a line speaks about: its name with case, spaces and punctuation folded (`aim_review_view._field_key`; "%" is kept,
-    as a word) and NOTHING set aside: "Pressure (barg)" is not "Pressure (bara)" nor "Pressure", "Pump type A" is not "Pump type",
-    and no name inside another counts ("minimum design temperature" is not "design temperature")."""
-    from .aim_review_view import _field_key
-
-    return _field_key(str(p.get("field") or "").replace("%", " percent "))
+    """The field a line speaks about, as written (`_exact`): "Seal type" is "SEAL TYPE:", but "Pressure (barg)" is not "Pressure
+    (bara)" nor "Pressure", "Pump type A" is not "Pump type", and no name inside another counts ("minimum design temperature" is not
+    "design temperature"). A missed join is a weak comment; a false join a wrong one."""
+    return _exact(p.get("field"))
 
 
 def one_finding(members: list[dict]) -> bool:
@@ -258,7 +265,12 @@ def apply(
     another. The parts of one cut group (`issue_group`) keep their reading group, counted again (`_parts_again`)."""
     if RULE_ONE_FINDING not in rules and RULE_BLANK_CARD not in rules:
         return comments
-    held = [set(d) for d in decided]
+    held: list[set] = []
+    for d in map(
+        set, decided
+    ):  # the latest decided first: a group sharing a line with a newer one is passed over, as in
+        if not any(d & h for h in held):  # `aim_review_signed_groups._groups`
+            held.append(d)
     comments = _decided(comments, by_n, rules, held)
     fixed = [c for c in comments if any(set(_lines(c)) & d for d in held)]
     groups = [[c] for c in comments if not any(c is f for f in fixed)]
@@ -268,6 +280,27 @@ def apply(
     groups = [part for g in groups for part in _per_page(g, by_n)]
     out = [c for g in groups for c in _composed(g, by_n, rules)]
     return _parts_again(out + [x for c in fixed for x in _composed([c], by_n, rules)])
+
+
+def edit_marks(comments: list[dict]) -> None:
+    """On each card of blanks: the note shown beside its Edit box (`edit_note`) and, when the engineer's edited text leaves out a
+    field the card lists (`_exact`, as written), a label on its decision (`warning`, on the page) and in its sentence (the team
+    file's "Engineer decision"). A label, never a block; the contractor copy carries the edited text as written."""
+    from .aim_review_decisions import EDIT
+
+    for c in comments:
+        if c.get(MARK) != BLANKS:
+            continue
+        c["edit_note"] = EDITED_NOTE
+        d = c.get("decision") or {}
+        if d.get("state") != EDIT:
+            continue
+        listed = list(dict.fromkeys(a["field"] for a in c.get("applies_to") or [] if a.get("field")))  # fmt: skip
+        said = _exact(d.get("text"))
+        gone = [f for f in listed if _exact(f) not in said]
+        if gone:
+            d["warning"] = EDIT_GAP.format(n=len(gone), m=len(listed))
+            d["sentence"] = f"{d.get('sentence') or ''} [{d['warning']}]".strip()
 
 
 def _per_page(group: list[dict], by_n: dict) -> list[list[dict]]:
