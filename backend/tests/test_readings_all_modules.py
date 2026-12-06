@@ -353,6 +353,24 @@ def test_a_reading_citation_may_be_sent_while_its_words_are_still_stored_and_not
         tq.validate_send_evidence(tq.get(item["id"], "u1", True, True), frozenset({doc}), True)
 
 
+def test_a_reading_citation_is_not_sent_once_its_document_is_no_longer_readable_by_the_sender(monkeypatch):
+    """Access beats the reading rule: with `unrestricted=False`, an AI-reading evidence row of a document that left the sender's
+    allowed set is a PermissionError, whatever its quote still says."""
+    from app import technical_queries as tq
+
+    doc = _doc("d1")
+    item, loop = _query_loop(monkeypatch, ("d1",))
+    with db.connect() as conn:
+        loop.tool_page(conn, {"document_id": doc, "page": 1})
+        conn.execute("DELETE FROM query_evidence WHERE evidence_kind IS NULL")
+        conn.execute("UPDATE query_evidence SET evidence_state='verified', supersession_state='current' WHERE evidence_kind IS NOT NULL")
+    current = tq.get(item["id"], "u1", True, True)
+    assert any(e.get("evidence_kind") == tq.EVIDENCE_AI_READING for e in current["evidence"])
+    tq.validate_send_evidence(current, frozenset({doc}), False)  # still readable: it goes
+    with pytest.raises(PermissionError, match="access changed"):
+        tq.validate_send_evidence(current, frozenset(), False)  # no longer in the sender's set
+
+
 def test_a_too_short_reading_is_never_kept_as_a_quote_and_the_page_must_match(monkeypatch):
     from app import technical_queries as tq
 
