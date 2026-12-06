@@ -179,7 +179,9 @@ def test_a_blocked_document_whose_reading_is_the_only_hit_is_never_sent(monkeypa
     with db.connect() as conn:
         sha = conn.execute("SELECT sha256 FROM documents WHERE id = ?", (doc,)).fetchone()[0]
     (settings.data_dir / claude_approved.BLOCK_FILE_NAME).write_text(json.dumps({"blocked_sha256": [sha]}))
-    monkeypatch.setattr(tools.search_mod, "search", lambda *a, **k: {"hits": []})
+    real_search = tools.search_mod.search
+    # no text hit: the search's own answer with its hits emptied (the local path after a refusal reads its other fields)
+    monkeypatch.setattr(tools.search_mod, "search", lambda *a, **k: {**real_search(*a, **k), "hits": []})
     calls: list = []
     _scripted(monkeypatch, [
         _tool_use("search_documents", {"query": "drawing number sheet prevailing wind north arrows"}),

@@ -258,6 +258,8 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     #: the document it was given). The conversation's own documents are
     #: declared by `chat.ask`.
     carried_ids: set[str] = set()
+    if block:  # the first message names these papers (id and file name): declared before the first request (review of #2161)
+        carried_ids.update(str(d) for d in allowed_document_ids)
     #: the documents whose readings were handed over as context: kept with the answer, so a revoked grant withholds it (chat)
     context_ids: set[str] = set()
     tool_calls_made = 0
@@ -365,8 +367,9 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                     # only a document the person may read in this turn: any other name (a file name the model guessed, an id
                     # outside the grants) gets the tools' "not found" and carries nothing; declaring it made the send gate
                     # refuse the whole turn as an unknown document (live walk of 6 Dec 2026)
-                    carried_ids.update(str(d) for d in [tool_input.get("document_id"),
-                                                        *(tool_input.get("document_ids") or [])]
+                    listed = tool_input.get("document_ids")
+                    listed = listed if isinstance(listed, list) else []  # a malformed input is the tool's "invalid input", never a crash
+                    carried_ids.update(str(d) for d in [tool_input.get("document_id"), *listed]
                                        if isinstance(d, str) and d and d in allowed_document_ids)
                 try:
                     if database and block.get("name") in chat_db_tools.NAMES:
