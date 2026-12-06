@@ -21,7 +21,7 @@ import uuid
 
 import httpx
 
-from . import technical_queries
+from . import gmail_auth, technical_queries
 from .db import connect
 from .technical_query_replies import ALREADY, NO_QUERY
 
@@ -334,6 +334,11 @@ def run_job(job_id: str, *, client=None) -> None:
         log.warning("gmail import job failed (PermissionError)")
         _set(job_id, state="failed", error=ADMIN_SENTENCE)
         stop_mailbox(box["id"], "error", ADMIN_SENTENCE)
+        return
+    except gmail_auth.GrantWithdrawn:  # the mailbox's Google grant is gone (`gmail_auth.GRANT_GONE`): as a refused token
+        log.warning("gmail import job failed: the Google grant is gone")
+        _set(job_id, state="failed", error=REVOKED_SENTENCE)
+        stop_mailbox(box["id"], "revoked", REVOKED_SENTENCE)
         return
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code != 401:  # not a refused token: Gmail could not be read, the ordinary way

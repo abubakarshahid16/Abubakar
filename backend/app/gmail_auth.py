@@ -33,6 +33,24 @@ class CompanyAdminMustAllow(ValueError):
     """Google refused the connection because the company's Google admin has not allowed this app (said in one plain line, never a raw error)."""
 
 
+#: Google's answer at the token step when the mailbox's grant is gone: consent withdrawn, the account's password changed, or a grant
+#: that ended by itself (a Google app still in "Testing" gives grants that end after 7 days). Waiting never helps: connect it again.
+GRANT_GONE = "invalid_grant"
+
+
+class GrantWithdrawn(RuntimeError):
+    """The mailbox's grant is gone (`GRANT_GONE`): the mailbox is marked "revoked" and the screen asks to connect it again (walk of
+    6 Dec 2026: every check since 3 Dec failed with HTTP 400 at the token step while the page still said "Mailbox connected")."""
+
+
+def _oauth_error(response: httpx.Response) -> str:
+    """Google's error code at the token step (a fixed word such as "invalid_grant"; never a token or a message text), or ""."""
+    try:
+        return str(response.json().get("error") or "")
+    except ValueError:
+        return ""
+
+
 def _config() -> tuple[str, str]:
     client_id = (os.environ.get("GMAIL_CLIENT_ID") or settings.gmail_client_id).strip()
     redirect_uri = (
@@ -128,10 +146,7 @@ def _exchange(data: dict[str, str]) -> dict[str, Any]:
         trust_env=False,
     )
     if response.status_code >= 400:
-        try:
-            reason = str(response.json().get("error") or "")
-        except ValueError:
-            reason = ""
+        reason = _oauth_error(response)
         if reason in ADMIN_BLOCKS:
             raise CompanyAdminMustAllow(ADMIN_WORDS)
     response.raise_for_status()
@@ -221,14 +236,19 @@ def access_token(
     client_secret = _client_secret()
     if not client_secret:
         raise RuntimeError("Gmail OAuth client secret is not configured")
-    refreshed = exchange(
-        {
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "refresh_token": gmail_credentials.get_refresh_token(mailbox_id),
-            "grant_type": "refresh_token",
-        }
-    )
+    try:
+        refreshed = exchange(
+            {
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "refresh_token": gmail_credentials.get_refresh_token(mailbox_id),
+                "grant_type": "refresh_token",
+            }
+        )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 400 and _oauth_error(exc.response) == GRANT_GONE:
+            raise GrantWithdrawn("the mailbox's Google grant is gone") from None
+        raise
     token = refreshed.get("access_token")
     if not token:
         raise RuntimeError("Gmail access could not be refreshed")

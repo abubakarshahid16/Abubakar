@@ -453,6 +453,9 @@ export function agoWords(iso: string | null | undefined, now = Date.now()): stri
   return `on ${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
 }
 
+/** A connected mailbox whose last check is older than this is shown as a problem: the poller checks every minute, every 15 at most. */
+export const MAILBOX_STALE_MS = 2 * 60 * 60 * 1000;
+
 /** The mailbox in one small chip: connected (with when it was last checked), importing, waiting for a label, not connected, or a problem. */
 export function mailboxChip(
   mailboxes: Array<{ connection_state: string; last_checked_at?: string | null; import_job?: { state: string; kind: string; done: number; total: number; error?: string | null } | null }>,
@@ -465,6 +468,10 @@ export function mailboxChip(
     if (job && (job.state === "failed" || (job.state === "queued" && job.error))) return { words: "Mailbox problem", tone: "problem" };
     if (job && job.state === "running" && job.kind === "import") return { words: `Mailbox: importing, ${job.done} of ${job.total} read`, tone: "wait" };
     const ago = agoWords(active.last_checked_at, now);
+    // The mailbox is checked every few minutes (every 15 at most while Google fails): a last check this old means the checks are
+    // failing, so the chip says so instead of "connected" (walk of 6 Dec 2026: "checked on 3 Dec" read as fine for three days).
+    const checkedAt = active.last_checked_at ? Date.parse(active.last_checked_at) : NaN;
+    if (ago && !Number.isNaN(checkedAt) && now - checkedAt > MAILBOX_STALE_MS) return { words: `Mailbox problem · last checked ${ago}`, tone: "problem" };
     return { words: ago ? `Mailbox connected · checked ${ago}` : "Mailbox connected · not checked yet", tone: "ok" };
   }
   if (mailboxes.length) return { words: "Mailbox needs a label", tone: "wait" };
