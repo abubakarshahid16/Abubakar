@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import access, errors, schemas, stored_paths, word_pages
+from .. import access, errors, schemas, stored_paths, word_pages, word_render
 from .. import applicability as applicability_mod
 from .. import evidence_boxes as evidence_boxes_mod
 from .. import highlight as highlight_mod
@@ -270,22 +270,28 @@ def page_image(
     """
     reject_unknown_params(request, {"dpi", "chunk_id", "q"})
     doc = require_document(document_id, scope)
+    word_note = None
     if dict(doc).get("pagination") == "flow":
-        # A Word document has no printed pages: rendering it would show a
-        # layout that matches none of its reading pages or citations.
-        return JSONResponse(
-            status_code=404,
-            content={
-                "detail": errors.safe_error(
+        # A Word document: drawn from its PDF conversion; the answering chunk's own words decide the page (the stored page
+        # may differ from the printed layout), else why not
+        quote = None
+        if chunk_id:
+            row = connect().execute(
+                "SELECT text FROM chunks WHERE id = ? AND document_id = ?", (chunk_id, document_id)).fetchone()
+            quote = (row["text"] or "")[:300] if row else None
+        drawn = word_render.draw(dict(doc), page_no, quote)
+        if drawn.doc is None:
+            return JSONResponse(
+                status_code=404,
+                content={"detail": errors.safe_error(
                     errors.NOT_FOUND,
                     word_pages.no_image_words(
-                        "a Word document has no printed pages; it is cited by "
-                        "heading path and paragraph"
-                    ),
-                    document_id=document_id,
-                )
-            },
-        )
+                        "a Word document has no printed pages; it is cited by heading path and paragraph")
+                    if drawn.disabled else drawn.refusal,
+                    document_id=document_id)},
+            )
+        doc, page_no, word_note = drawn.doc, drawn.page, drawn.note
+        chunk_id = None  # the boxes below are measured on the original file, never on the conversion
 
     rects: list[tuple[float, float, float, float]] = []
     if chunk_id and q:
@@ -308,6 +314,8 @@ def page_image(
             content={"detail": errors.safe_error(errors.NOT_FOUND, str(e), document_id=document_id)},
         )
     headers = {"Cache-Control": "max-age=86400"}
+    if word_note:
+        headers["X-Word-Page-Note"] = word_note
     if chunk_id and q:
         # Stated in a header so the caller can say "location could not be
         # confirmed" instead of the reader assuming an unboxed page means the
@@ -359,17 +367,18 @@ def evidence_page(
     """
     reject_unknown_params(request, {"dpi"})
     doc = dict(require_document(document_id, scope))
+    word_note = None
     if doc.get("pagination") == "flow":
-        return JSONResponse(
-            status_code=404,
-            content={
-                "detail": errors.safe_error(
-                    errors.NOT_FOUND,
-                    word_pages.no_image_words("a Word document has no printed pages"),
-                    document_id=document_id,
-                )
-            },
-        )
+        # A Word file: its pages are drawn from its PDF conversion (the quote decides which page); else why not, in words
+        drawn = word_render.draw(doc, ask.page, ask.quote)
+        if drawn.doc is None:
+            return JSONResponse(
+                status_code=404,
+                content={"detail": errors.safe_error(
+                    errors.NOT_FOUND, word_pages.no_image_words(drawn.refusal or "") if drawn.disabled else drawn.refusal,
+                    document_id=document_id)},
+            )
+        doc, ask, word_note = drawn.doc, ask.model_copy(update={"page": drawn.page}), drawn.note
     doc["stored_path"] = stored_paths.local(doc.get("stored_path"))
     page_no, text, how = ask.page, ask.quote or "", evidence_boxes_mod.QUOTE
     if page_no is None:
@@ -422,17 +431,16 @@ def evidence_page(
                 )
             },
         )
-    return FileResponse(
-        path,
-        media_type="image/png",
-        headers={
-            "Cache-Control": "private, max-age=3600",
-            "X-Answer-Located": "1" if rects else "0",
-            "X-Evidence-Box": box or "none",
-            "X-Evidence-Page": str(page_no),
-            "X-Evidence-Scanned": "1" if scanned else "0",
-        },
-    )
+    headers = {
+        "Cache-Control": "private, max-age=3600",
+        "X-Answer-Located": "1" if rects else "0",
+        "X-Evidence-Box": box or "none",
+        "X-Evidence-Page": str(page_no),
+        "X-Evidence-Scanned": "1" if scanned else "0",
+    }
+    if word_note:
+        headers["X-Word-Page-Note"] = word_note
+    return FileResponse(path, media_type="image/png", headers=headers)
 
 
 @router.get("/api/documents/{document_id}/chunks", response_model=schemas.ChunkPage,

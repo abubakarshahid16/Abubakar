@@ -135,6 +135,7 @@ LOCK3_PINNED: tuple[str, ...] = (
     "document_kind_enabled",
     # 2 Dec 2026: a way-back switch, on in production; the suite stays on the path its older tests were written for
     "equipment_guess_by_kind_enabled",
+    "word_page_pictures_enabled",
     "kind_chooses_rules_enabled",
     "nothing_read_fails_enabled",
     "page_read_by_reading_enabled",
@@ -346,6 +347,8 @@ EGRESS_SAFE: dict[str, object] = {
     "document_kind_enabled": False,
     # --- local only, no model or socket: a procedure or contract takes an equipment type only when its own title names it (2 Dec 2026, on by default)
     "equipment_guess_by_kind_enabled": False,
+    # --- local only (a LibreOffice child process on this computer, no socket, no model): a Word file drawn as pages (6 Dec 2026)
+    "word_page_pictures_enabled": False,
     # --- local only, no model or socket: a page is read when a reading came back (#1473, off by default)
     "page_read_by_reading_enabled": False,
     # --- local only, no model or socket: a procedure is checked against its own text (#1476, off by default)

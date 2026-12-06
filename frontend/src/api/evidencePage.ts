@@ -17,6 +17,10 @@ export interface EvidencePageAnswer {
   page: number | null;
   scanned: boolean;
   refused: "hidden" | "no_clause" | "no_page" | "failed" | null;
+  /** A Word file: the server's plain note that the printed page may differ from the stored page (`X-Word-Page-Note`). */
+  note?: string | null;
+  /** A Word file's 404: why it could not be drawn, in the server's words (no converter, a time-out, out of range). */
+  why?: string | null;
 }
 
 export async function fetchEvidencePage(ask: EvidencePageAsk): Promise<EvidencePageAnswer> {
@@ -34,7 +38,8 @@ export async function fetchEvidencePage(ask: EvidencePageAsk): Promise<EvidenceP
       if (response.status !== 404) return none("failed");
       let message = "";
       try { message = String(((await response.json()) as { detail?: { message?: string } })?.detail?.message ?? ""); } catch { /* no body */ }
-      return none(/clause was not found/.test(message) ? "no_clause" : /out of range|word/i.test(message) ? "no_page" : "hidden");
+      const refused = /clause was not found/.test(message) ? "no_clause" : /out of range|word/i.test(message) ? "no_page" : "hidden";
+      return { ...none(refused), why: refused === "no_page" && /word file/i.test(message) ? message : null };
     }
     const located = response.headers.get("X-Answer-Located");
     const page = Number(response.headers.get("X-Evidence-Page"));
@@ -46,6 +51,7 @@ export async function fetchEvidencePage(ask: EvidencePageAsk): Promise<EvidenceP
       page: Number.isInteger(page) && page > 0 ? page : ask.page,
       scanned: response.headers.get("X-Evidence-Scanned") === "1",
       refused: null,
+      note: response.headers.get("X-Word-Page-Note"),
     };
   } catch {
     return none("failed");

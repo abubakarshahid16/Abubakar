@@ -4,6 +4,7 @@ Moved out of main.py with no logic change (planner order 73, #692; system map ta
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from fastapi import (
@@ -432,6 +433,10 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
         for img in cache.glob(f"{doc['sha256'][:16]}_*.png"):
             img.unlink()
             files_removed += 1
+    converted = settings.data_dir / "word_pdf" / f"{doc['sha256']}.pdf"  # a Word file's cached page conversion (`word_render`)
+    if re.fullmatch(r"[0-9a-f]{64}", str(doc["sha256"])) and converted.exists():
+        converted.unlink()
+        files_removed += 1
     files_removed += review_mod.remove_report_files(document_id) + removed.pop("review_pdfs_of_citing_submittals")  # #437, #1053: audited, not in the response
 
     return {
