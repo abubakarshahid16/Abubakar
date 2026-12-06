@@ -98,6 +98,53 @@ def formula_lines(conn, paper, state) -> None:
         division_lines(paper, state)
 
 
+def numeric_checks() -> bool:
+    """A10/A4/A5's way-back switch (`numeric_lines`; `steps._compare`'s own read when the judge's numbers do not stand; `verify.value_in`'s
+    converted figure). Off: as before."""
+    return bool(getattr(settings, "aim_numeric_checks_enabled", True))
+
+
+def numeric_lines(paper, state, checklist: dict) -> None:
+    """After every other step (so no AI step rewrites what code wrote): the calculations by code (`relations.apply`), the quote labels
+    (`quote_checks.mark`), then on every point code did not decide, why (`not_compared.mark`). Each part that fails is a step that
+    did not run (recorded on the run, shown on the sheet); the review goes on. Off: nothing."""
+    if not numeric_checks():
+        return
+    from . import faults, not_compared, quote_checks, relations
+
+    for step, what, run in (
+        (
+            "aim_value_relations",
+            "the calculations by code",
+            lambda: relations.apply(state.decided, paper.pages),
+        ),
+        (
+            "aim_quote_checks",
+            "the quote checks by code",
+            lambda: quote_checks.mark(state.decided),
+        ),
+        (
+            "aim_not_compared",
+            "the reasons code did not compare",
+            lambda: not_compared.mark(state.decided, _items(checklist)),
+        ),
+    ):
+        try:
+            run()
+        except Exception as exc:  # noqa: BLE001 - never stops a finished review: recorded as a step that did not run
+            faults.record(step, what, exc)
+
+
+def _items(checklist: dict) -> dict[str, dict]:
+    """The checklist's items by id."""
+    found = (checklist or {}).get("items")
+    return (
+        {str(it["id"]): it for it in found if isinstance(it, dict) and it.get("id")}
+        if isinstance(found, list)
+        else {}
+    )
+
+
 def checklist_method() -> str:
     """The checklist method version a run builds and reuses with: 7b's, or main's (`checklist.CHECKLIST_METHOD_MAIN`)."""
     from . import checklist
