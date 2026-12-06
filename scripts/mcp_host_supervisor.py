@@ -1,6 +1,6 @@
 """THE PERMANENT CLAUDE CONNECTION (CLAUDE THROUGH MCP, owner, 30 Nov 2026): keeps ONE Claude host running on this computer.
 
-    <the app's python> scripts/mcp_host_supervisor.py [--repo R] [--data-dir D] [--claude PATH] [--model sonnet] [--once]
+    <the app's python> scripts/mcp_host_supervisor.py [--repo R] [--data-dir D] [--claude PATH] [--model opus] [--once]
 
 WHAT IT DOES. A general review whose plan puts it on Claude is answered by the Claude Code program run headless on the owner's
 own subscription (the "host"), connected to the app's MCP server (`scripts/mcp_review_server.py`). This supervisor starts that
@@ -184,6 +184,12 @@ def mcp_config(python: str, repo: Path, data_dir: Path) -> dict:
             }
         }
     }
+
+
+#: The model the connected Claude app answers with: the smartest allowed (owner's standing order of 6 Dec 2026, item 1: "App reviews
+#: always use the smartest allowed engine"). The builder's live walk of 6 Dec found every review step and chat answer on Sonnet,
+#: the earlier default. `--model` still chooses another for a test.
+DEFAULT_MODEL = "opus"
 
 
 def host_command(claude: str, prompt: str, config_path: Path, model: str) -> list[str]:
@@ -507,7 +513,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
         default=None,
         help="the claude program (default: found on PATH or ~/.local/bin/claude)",
     )
-    p.add_argument("--model", default="sonnet")
+    p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument(
         "--python",
         default=sys.executable,
