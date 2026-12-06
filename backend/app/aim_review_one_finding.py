@@ -2,15 +2,19 @@
 live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen "value left blank, please state it" Questions).
 
   * `RULE_ONE_FINDING`: comments whose lines all speak about ONE field and quote the SAME stated value become one comment. One field
-    is the SAME folded field name once a unit at its end, bracketed or not, is set aside (`field_of`; "(barg)" goes, "(P-101A)" stays);
-    never one name inside another ("minimum design temperature" is not "design temperature"). The lines must also stand on the same page, unless the value carries
-    a number (a generic cell such as "see note 4", "TBA" or "Later" on two pages is two findings). The line with the strongest class
+    is the SAME field name with only case, spaces and punctuation folded (`field_of`): nothing is set aside, not a unit ("Pressure
+    (barg)" is not "Pressure (bara)", and "Speed (rpm)" is not "Speed": a missed join is a weak comment, a false join a wrong one),
+    and never one name inside another ("minimum design temperature" is not "design temperature"). The lines must also stand on the
+    same page, unless the value carries a number with a unit (a generic cell such as "see note 4", "TBA" or "Later" on two pages is
+    two findings). The line with the strongest class
     leads (`aim_review_card.SEVERITIES`; on a tie a held rule book before engineering knowledge, then the AI opinion as in
     `aim_review_merge.joined`); every other line follows with its own words, page, quote and basis, so the card's "Rule says" names
     every basis and its "We ask" every ask.
   * `RULE_BLANK_CARD`: the comments whose lines are all Questions on a value the vendor left open (the run's own deferred flag, ask
-    "open") become one card that lists each field with its page; every line keeps its own words in the comment, and the card says
-    that an edited text may cover fewer fields than its count. Above `CARD_FIELDS_AT_MOST` fields, one card per page.
+    "open") become one card PER PAGE (a comment goes with its lowest page) that lists each field with its page; every line keeps its
+    own words in the comment, and the card says that an edited text may cover fewer fields than its count. One page may list many
+    fields. Per page whatever the count, so a decision on one page's card never reshapes another page's card (its lines and its
+    comment number stay).
 
 Only a Question or an AI opinion that code compared nothing on may join: a Not met, a Fail or a Pass by code, a provisional figure and
 a line code tried to compare stay their own comment, so nothing is weakened and no label changes (each point keeps its own on "All
@@ -28,8 +32,6 @@ these rules keeps its words: it is made again from its lines (`_decided`). Pure 
 """
 
 from __future__ import annotations
-
-import re
 
 from .aim_review_card import (
     CLAUSE_SOURCES,
@@ -55,8 +57,6 @@ BLANK_HEAD = "{n} values are left blank or marked to be confirmed on the paper; 
 BLANK_ASK = "Please state each value the paper leaves blank or marks to be confirmed:"
 #: Said on the card (the page and the Comments sheet, team copy): one decision covers every field listed.
 EDITED_NOTE = "Edited text may cover fewer fields than the count: check that an edit still lists every field."
-#: A card of blanks lists at most this many fields; above it, one card per page (a field's lowest page).
-CARD_FIELDS_AT_MOST = 15
 
 
 def _lines(c: dict) -> list[int]:
@@ -93,27 +93,13 @@ def _value(p: dict) -> str:
     return _field_key(place_text(p))
 
 
-#: A bracket at the end of a field name ("Design pressure (barg)", "Rated flow [m3/h]"); its words are in the group "unit".
-_END_BRACKET = re.compile(r"\s*[\(\[](?P<unit>[^\(\)\[\]]*)[\)\]]\s*$")
-
-
 def field_of(p: dict) -> str:
-    """The field a line speaks about, folded: its name without a bracket at its end that holds only a unit ("(barg)", "[m3/h]"; a
-    bracket holding a tag or a sheet stays: "(P-101A)" is another item) and without a unit word at its end ("Design pressure barg";
-    a unit after a number stays: "at 38 C" names another quantity). No containment: "minimum design temperature" is never "design
-    temperature", nor "suction flange rating" "flange rating"."""
-    from . import claims
+    """The field a line speaks about: its name with case, spaces and punctuation folded (`aim_review_view._field_key`; "%" is kept,
+    as a word) and NOTHING set aside: "Pressure (barg)" is not "Pressure (bara)" nor "Pressure", "Pump type A" is not "Pump type",
+    and no name inside another counts ("minimum design temperature" is not "design temperature")."""
     from .aim_review_view import _field_key
 
-    name = str(p.get("field") or "")
-    while (end := _END_BRACKET.search(name)) and claims.is_unit(
-        end.group("unit").strip()
-    ):
-        name = name[: end.start()]
-    words = _field_key(name).split()
-    if len(words) > 1 and claims.is_unit(words[-1]) and not words[-2][:1].isdigit():
-        words = words[:-1]
-    return " ".join(words)
+    return _field_key(str(p.get("field") or "").replace("%", " percent "))
 
 
 def one_finding(members: list[dict]) -> bool:
@@ -285,14 +271,10 @@ def apply(
 
 
 def _per_page(group: list[dict], by_n: dict) -> list[list[dict]]:
-    """A card of blanks that would list more than `CARD_FIELDS_AT_MOST` fields, as one card per page (a comment goes with its lowest
-    page; no page last); any other group as it is."""
+    """A card of blanks as one card per page, whatever its count (a comment goes with its lowest page; no page last): a decision on
+    one page's card never reshapes another's. Any other group as it is."""
     members = [by_n[n] for c in group for n in _lines(c)]
-    if (
-        len(group) < 2
-        or not all(map(blank, members))
-        or len(_fields(members)) <= CARD_FIELDS_AT_MOST
-    ):
+    if len(group) < 2 or not all(map(blank, members)):
         return [group]
     pages: dict = {}
     for c in group:

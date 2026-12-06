@@ -50,7 +50,7 @@ def _knows(i: int, label: str = "AI opinion", **over) -> dict:
 
 def _blank(i: int, **over) -> dict:
     """A Question on a value the vendor left blank ("TBA"): the run's own deferred flag, ask "open"."""
-    base = {"field": f"Invented blank field {i}", "quote": "TBA", "page": 2 + i % 3, "ask": "open", "deferred": 1,
+    base = {"field": f"Invented blank field {i}", "quote": "TBA", "page": 5, "ask": "open", "deferred": 1,
             "comment": f"The invented value {i} is left blank; please state it."}  # fmt: skip
     if i % 2:
         base |= {
@@ -127,7 +127,9 @@ def test_two_labels_on_one_field_say_it_once_and_the_question_leads(temp_db):
     _make(
         [
             _knows(1, field=FIELD, quote=VALUE, page=4),
-            _held(2, field=FIELD + " (barg)", quote=VALUE, page=4),
+            _held(
+                2, field=FIELD.upper() + ":", quote=VALUE, page=4
+            ),  # case and punctuation fold
         ]
     )
     v = _view()
@@ -198,11 +200,11 @@ def test_thirteen_vendor_blank_questions_are_one_card_listing_every_field_with_i
     assert c["title"] == OF.BLANK_TITLE
     assert {p["shown_label"] for p in v["points"]} == {"Question"}
     chips = {a["field"]: a["pages"] for a in c["applies_to"]}
-    assert chips == {f"Invented blank field {i}": [2 + i % 3] for i in range(1, 14)}
+    assert chips == {f"Invented blank field {i}": [5] for i in range(1, 14)}
     for i in range(
         1, 14
     ):  # the ask names each field with its page; the comment keeps each line's own words
-        assert f"Invented blank field {i} (page {2 + i % 3})" in c["we_ask"]
+        assert f"Invented blank field {i} (page 5)" in c["we_ask"]
         assert f"The invented value {i} is left blank" in c["comment"]
     assert "13 values" in c["comment"]
     assert v["counts"]["comments"] == 1 and v["counts"]["by_severity"][K.MISSING] == 1
@@ -416,6 +418,18 @@ def _joined(a: dict, b: dict) -> bool:
         ("Invented design temperature", "Invented design temperature", "TBA", (3, None)),
         ("Invented design pressure (P-101A)", "Invented design pressure (P-101B)", "41 barg max", (4, 4)),  # two items
         ("Invented design pressure", "Invented design pressure (sheet 2)", "41 barg max", (4, 4)),
+        # nothing is set aside, not even a unit: a missed join is weak, a false join wrong
+        ("Invented pressure (barg)", "Invented pressure (bara)", "41 max", (4, 4)),
+        ("Invented flow [m3/h]", "Invented flow [kg/h]", "120 max", (4, 4)),
+        ("Invented temperature (C)", "Invented temperature (F)", "90 max", (4, 4)),
+        ("Invented capacity (%)", "Invented capacity (m3/h)", "110 max", (4, 4)),
+        ("Invented capacity (%)", "Invented capacity", "110 max", (4, 4)),
+        ("Invented design pressure barg", "Invented design pressure psig", "41 max", (4, 4)),
+        ("Invented pump type A", "Invented pump type", "TBA", (4, 4)),
+        ("Invented speed (rpm)", "Invented speed", "2980 rpm", (4, 4)),
+        ("Invented design pressure", "Invented design pressure (barg)", "41 barg max", (4, 4)),
+        ("Invented design pressure", "Invented design pressure barg", "41 barg max", (4, 4)),
+        ("Invented rated flow", "Invented rated flow [m3/h]", "120 m3/h max", (4, 4)),
     ],
 )  # fmt: skip
 def test_a_qualifier_another_field_or_a_generic_cell_on_two_pages_never_joins(
@@ -430,16 +444,12 @@ def test_a_qualifier_another_field_or_a_generic_cell_on_two_pages_never_joins(
 @pytest.mark.parametrize(
     ("first", "second", "value", "pages"),
     [
-        ("Invented design pressure", "Invented design pressure (barg)", "41 barg max", (4, 4)),
-        ("Invented design pressure", "Invented design pressure barg", "41 barg max", (4, 4)),
         ("Invented design pressure", "INVENTED DESIGN PRESSURE:", "41 barg", (4, 9)),  # a value with a number, two pages
         ("Invented design temperature", "Invented design temperature", "see note 4", (3, 3)),  # a generic cell, one page
-        ("Invented rated flow", "Invented rated flow [m3/h]", "120 m3/h max", (4, 4)),
+        ("Invented rated flow [m3/h]", "invented  rated flow [M3/H]", "120 m3/h max", (4, 4)),  # case and spaces only
     ],
 )  # fmt: skip
-def test_one_field_after_its_bracket_or_unit_with_one_value_joins(
-    first, second, value, pages
-):
+def test_one_field_name_with_one_value_joins(first, second, value, pages):
     assert _joined(
         {"field": first, "quote": value, "page": pages[0]},
         {"field": second, "quote": value, "page": pages[1]},
@@ -452,10 +462,16 @@ def test_lines_join_only_with_the_editor_s_same_mark_no_mark_included(a, b):
     assert _joined({"same_point_as": 7}, {"same_point_as": 7})
 
 
-def test_more_than_fifteen_blank_fields_are_one_card_per_page_and_completeness_holds(
-    temp_db,
+def _on_pages(n: int) -> list[dict]:
+    """n blanks on pages 2, 3 and 4 in turn."""
+    return [_blank(i, page=2 + i % 3) for i in range(1, n + 1)]
+
+
+@pytest.mark.parametrize("count", [6, 18])  # two a page, and many
+def test_blank_cards_are_one_per_page_whatever_the_count_and_completeness_holds(
+    temp_db, count
 ):
-    _make([_blank(i) for i in range(1, 19)])  # 18 fields on pages 2, 3, 4
+    _make(_on_pages(count))
     conn = db.connect()
     run = aim_review_store.run(conn, RUN)
     v = aim_review_view.build(conn, run)
@@ -463,16 +479,43 @@ def test_more_than_fifteen_blank_fields_are_one_card_per_page_and_completeness_h
     assert sorted(
         sorted({p for a in c["applies_to"] for p in a["pages"]}) for c in cards
     ) == [[2], [3], [4]]
-    assert sorted(n for c in cards for n in c["lines"]) == list(range(1, 19))
+    assert sorted(n for c in cards for n in c["lines"]) == list(range(1, count + 1))
     assert all(
         c["title"] == OF.BLANK_TITLE and OF.EDITED_NOTE in c["comment"] for c in cards
     )
     rep = AC.checked(conn, run, v)[1]
     assert rep["ok"], rep["sentence"]
     assert (
-        rep["page"] == rep["database"] == rep["file_rows"] == 18
+        rep["page"] == rep["database"] == rep["file_rows"] == count
         and rep["comment_rows"] == 3
     )
+
+
+@pytest.mark.parametrize("marker", MARKERS)
+def test_deciding_one_page_s_card_never_reshapes_the_other_pages_cards(temp_db, marker):
+    """20 blanks on pages 2 to 4: accept the page-4 card; the page-2 and page-3 cards keep their lines and comment numbers, and a
+    decision on each still finds its card (no 404)."""
+    _make(_on_pages(20), marker)
+    c = client(PAPER, BOOK)
+
+    def by_page() -> dict:
+        got = {}
+        for x in _view()["comments"]:
+            pages = {p for a in x["applies_to"] for p in a["pages"]}
+            assert len(pages) == 1, pages
+            got[pages.pop()] = (x["n"], x["lines"])
+        return got
+
+    before = by_page()
+    assert sorted(before) == [2, 3, 4]
+    r = c.post(f"{BASE}/decision", json={"run_id": RUN, "comment": before[4][0], "state": "accept"})  # fmt: skip
+    assert r.status_code == 200, r.text
+    assert by_page() == before  # every card as it was: lines and comment numbers
+    for page in (2, 3):
+        r = c.post(f"{BASE}/decision", json={"run_id": RUN, "comment": before[page][0], "state": "accept"})  # fmt: skip
+        assert r.status_code == 200, r.text
+    assert by_page() == before
+    assert {x["decision"]["state"] for x in _view()["comments"]} == {"accept"}
 
 
 # ------------------------------------------------------------------------------------------------ the second reviewer's cut stands
