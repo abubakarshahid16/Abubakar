@@ -237,7 +237,9 @@ def plan_block(conn, paper_id: str) -> dict | None:
     from .mcp_sizes import PICTURE_PAGES, picture_minutes
 
     # a plan for a run the connected app answers: every page up to the guard, with an honest time note (`mcp_sizes`)
-    over, nos = (len(nos) - PICTURE_PAGES, nos[:PICTURE_PAGES]) if word == "pages" else (0, nos)
+    over, nos = (
+        (len(nos) - PICTURE_PAGES, nos[:PICTURE_PAGES]) if word == "pages" else (0, nos)
+    )
     more = f" {over} more such page(s) pass the limit of {PICTURE_PAGES} a review and will be named as not read." if over > 0 else ""  # fmt: skip
     time = picture_minutes(len(nos)) if word == "pages" else ""
     return {word: nos, "sentence": f"{what} that the connected Claude will read as images: {len(nos)} "

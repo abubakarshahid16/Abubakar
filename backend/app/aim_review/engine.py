@@ -473,7 +473,8 @@ def _steps(
     from . import book_names as BN
     from .mcp_sizes import say_read_in_part
 
-    say_read_in_part(checklist)  # every cut of the rule books (built or saved checklist), stated in the run: "N of M read"
+    # every cut of the rule books (a built or a saved checklist), stated in the run: "N of M read"
+    say_read_in_part(checklist)
     state.book_why = _book_reasons(checklist)
     state.book_fallback = BN.fallback_reasons(conn, state.paper_id, ident, allowed_books, state.cited)  # fmt: skip
     # the standards the paper itself cites (S1, each verified in its quote) that no held document answers: said as not held

@@ -592,7 +592,9 @@ def s3_knowledge(model, ident: dict, sel: dict, made: dict, lead: str) -> dict:
     if not names and have >= floor:
         return made
     top, per_book = knowledge(MAX_KNOWLEDGE, 6)  # more on the MCP lane (`mcp_sizes`)
-    most = min(top, max(floor - have, 0) + per_book * len(names.split("; ") if names else []))
+    most = min(
+        top, max(floor - have, 0) + per_book * len(names.split("; ") if names else [])
+    )
     if most <= 0:
         return made
     prompt = _for_type(P.KNOWLEDGE_TASK) % {
@@ -723,7 +725,9 @@ def s3_attack(
         it["id"] = r["id"]
         by_id[r["id"]] = it
         log["fixed"].append({"id": r["id"], "why": str(r.get("why") or "")[:120]})
-    AP.attack_adds(out, len(made["items"]), by_id, text, alias_to_book, log, MAX_ATTACK_KNOWLEDGE)
+    AP.attack_adds(
+        out, len(made["items"]), by_id, text, alias_to_book, log, MAX_ATTACK_KNOWLEDGE
+    )
     return {**made, "items": list(by_id.values()), "attack": log}
 
 

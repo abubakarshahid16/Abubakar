@@ -235,7 +235,7 @@ class Books:
                 rows = _db().execute("SELECT page, source_text, requirement_text FROM standard_requirements WHERE standard_document_id = ?",
                                      (doc,)).fetchall()  # fmt: skip
                 self._rules[doc] = {
-                    str(r[1] or r[2] or "")[:rule_chars_now()]: int(r[0] or 0)
+                    str(r[1] or r[2] or "")[: rule_chars_now()]: int(r[0] or 0)
                     for r in rows
                     if (r[1] or r[2])
                 }

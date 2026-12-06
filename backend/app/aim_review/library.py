@@ -239,13 +239,13 @@ CITED_MARK, MCP_MARK = "__cited-", "__mcp-material"
 
 
 def cited_key(key: str | None, cited: frozenset[str]) -> str | None:
-    """The checklist key with a short stable hash of the cited company book ids: a checklist built with those books is reused
-    only for a paper citing the same set. No cited company book: the key as it was. In a run on the MCP lane it ends with
-    MCP_MARK: that checklist is written from more of each book (`mcp_sizes`), so neither lane reuses the other's."""
+    """The checklist key with a short stable hash of the cited company book ids (reused only for a paper citing the same set). On
+    the MCP lane it ends with MCP_MARK: written from more of each book (`mcp_sizes`), neither lane reuses the other's."""
     from .mcp_sizes import on
 
     if key and cited:
-        key += CITED_MARK + hashlib.sha256(",".join(sorted(cited)).encode()).hexdigest()[:10]
+        tail = hashlib.sha256(",".join(sorted(cited)).encode()).hexdigest()
+        key += CITED_MARK + tail[:10]
     return key + MCP_MARK if key and on() else key
 
 

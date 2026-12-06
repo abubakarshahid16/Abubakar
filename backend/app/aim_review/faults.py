@@ -136,7 +136,7 @@ NOT_APPLIED_WORDS = {
     "wrote {it}.",
     # the checklist's rule books read in part (`mcp_sizes.say_read_in_part`: every cut that remains is stated)
     "aim_material_cut": "The checklist read some rule books in part ({why}): their other rules were not made checklist items.",
-    "aim_repeat_cut":"{n} checklist answer{s} repeated {itself} and {was} cut at the first repeat ({why}).",
+    "aim_repeat_cut": "{n} checklist answer{s} repeated {itself} and {was} cut at the first repeat ({why}).",
 }
 
 

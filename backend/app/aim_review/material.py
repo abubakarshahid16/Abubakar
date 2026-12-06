@@ -76,7 +76,11 @@ def material(sel: dict, text: L.BookText) -> tuple[list[dict], list[dict]]:
                     "rules_total": len(mine),
                     "cut": offered < len(mine),
                 }
-                | ({"rules_text_cut": text_cut, "rule_chars": rule_chars} if text_cut and on() else {})
+                | (
+                    {"rules_text_cut": text_cut, "rule_chars": rule_chars}
+                    if text_cut and on()
+                    else {}
+                )
             )
         else:
             pages = text.pages(b["book"])
@@ -113,7 +117,12 @@ def _order(rows: list[dict]):
         return lambda r: (not r["tagged"], r["page"] or 0, r["clause"] or "")
     shared = Counter(r.get("subject") for r in rows if r["tagged"] and r.get("subject"))
     rank = {s: k for k, (s, _n) in enumerate(shared.most_common())}
-    return lambda r: (not r["tagged"], rank.get(r.get("subject"), len(rank)), r["page"] or 0, r["clause"] or "")
+    return lambda r: (
+        not r["tagged"],
+        rank.get(r.get("subject"), len(rank)),
+        r["page"] or 0,
+        r["clause"] or "",
+    )
 
 
 def _material_line(r: dict) -> str:
