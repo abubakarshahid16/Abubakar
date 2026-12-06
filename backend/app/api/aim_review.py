@@ -1,8 +1,10 @@
 """Routes of the general review's results page and file (order 14, piece C).
 
     GET /api/reviews/papers/{document_id}/general[?run_id=]                the stored general review, as the page draws it
-    GET /api/reviews/papers/{document_id}/general/sheet[?run_id=][&copy=team|contractor]   the Excel file; the contractor copy only after the
-        engineer's sign-off (409 with the reason otherwise), and then the copy KEPT at the sign-off, byte for byte
+    GET /api/reviews/papers/{document_id}/general/sheet[?run_id=][&copy=team|contractor|crs]   the Excel file; the contractor copy only after the
+        engineer's sign-off (409 with the reason otherwise), and then the copy KEPT at the sign-off, byte for byte; `copy=crs` the client's
+        seven-column comment sheet (`aim_review_client_crs`: a draft under the AI mark until the sign-off, then built from the signed
+        decisions; 409 when its counts differ, and for a paper the COMPANY issued, which has the team file only)
     POST .../general/decision   accept / edit / reject one comment (append-only)
     POST .../general/accept-rest   accept every comment that has no decision yet
     POST .../general/signoff   the engineer signs the review off with their own choice of the review code; builds and keeps the contractor copy
@@ -23,11 +25,12 @@ from pydantic import BaseModel, Field
 
 from .. import (
     access,
+    aim_review_client_crs,
     aim_review_completeness,
     aim_review_decisions,
     aim_review_pages,
-    aim_review_store,
     aim_review_signoff,
+    aim_review_store,
     aim_review_view,
     crs_one,
     errors,
@@ -177,7 +180,7 @@ def general_sheet(
     document_id: str,
     request: Request,
     run_id: str | None = None,
-    copy: Literal["team", "contractor"] = "team",
+    copy: Literal["team", "contractor", "crs"] = "team",
     rough_draft_ok: bool = False,
     scope: access.AccessScope = Depends(access.current_scope),
 ):
@@ -210,6 +213,8 @@ def general_sheet(
         )
     if not rough_draft_ok:  # a local rough draft's file needs the engineer's explicit OK first (lead-5, 27 Nov 2026)
         _refuse_unconfirmed_rough_draft(run, scope)
+    if copy == "crs":
+        return _client_crs(document_id, run, scope)
     try:  # THE HARD RULE: page, database and file rows agree, or the file is refused with the sentence
         data = aim_review_completeness.file_or_refuse(run["run_id"], scope)
     except aim_review_view.NotFinished as exc:
@@ -220,6 +225,29 @@ def general_sheet(
         raise HTTPException(status_code=409, detail=detail) from exc
     stem = crs_one.paper_file_stem(_stem(document_id))
     name = f"general-review-{stem}.xlsx" if stem else "general-review.xlsx"
+    return Response(
+        content=data,
+        media_type=_XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+def _client_crs(document_id: str, run: dict, scope) -> Response:
+    """The client's seven-column comment sheet (`aim_review_client_crs`): 409 with the sentence when its counts or the team file's
+    differ, and for a paper the COMPANY issued (the team file only)."""
+    conn = connect()
+    try:
+        data = aim_review_client_crs.file_or_refuse(
+            conn, run, aim_review_view.build(conn, run, scope)
+        )
+    except aim_review_view.NotFinished as exc:
+        raise _not_finished(exc) from exc
+    except (aim_review_client_crs.InternalOnly, aim_review_completeness.Incomplete) as exc:
+        # the sentence is made of counts and numbers, or the company's name (no document text): given whole
+        detail = {**errors.safe_error(errors.CRS_NOT_FINISHED, ""), "message": str(exc)}
+        raise HTTPException(status_code=409, detail=detail) from exc
+    stem = crs_one.paper_file_stem(_stem(document_id))
+    name = f"client-crs-{stem}.xlsx" if stem else "client-crs.xlsx"
     return Response(
         content=data,
         media_type=_XLSX,

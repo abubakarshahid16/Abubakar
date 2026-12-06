@@ -1058,14 +1058,15 @@ describe("12 the general review's results page (order 14)", () => {
     await waitFor(() => expect(api.plan).toHaveBeenCalled());
   });
 
-  it("has NO contractor button, NO sign row and NO review code; one Download button gives the team file", async () => {
+  it("has NO contractor button, NO sign row and NO review code; the team file and the client comment sheet are the two Downloads", async () => {
     api.general.mockResolvedValue(ok(general()));
     mount(); await screen.findByTestId("general-results");
     expect(screen.queryByRole("button", { name: /contractor/i })).toBeNull();
     expect(screen.queryByTestId("v2-sign")).toBeNull();
     expect(screen.queryByTestId("v2-bottom")).toBeNull();
     expect(screen.queryByText(/Sign and issue/)).toBeNull();
-    expect(screen.getAllByRole("button", { name: /Download/ })).toHaveLength(1);
+    // master plan 6 Dec 2026 (priority 1 item 3): the client's seven-column comment sheet is its own file beside the team file
+    expect(screen.getAllByRole("button", { name: /Download/ }).map((b) => b.textContent)).toEqual(["Download the file (team copy)", "Download the client comment sheet"]);
     fireEvent.click(screen.getByTestId("general-download"));
     await waitFor(() => expect(api.downloadGeneral).toHaveBeenCalledWith("doc1", "g1", "team", false));
     expect(api.downloadPaperCrs).not.toHaveBeenCalled();

@@ -138,7 +138,8 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
   const tab: Tab = openTab === "confirm" && review.counts.confirmations == null ? "comments" : openTab;
   const [pointsShown, setPointsShown] = useState(POINTS_PAGE);
   const [problem, setProblem] = useState<string | null>(null);
-  const [askRough, setAskRough] = useState(false);
+  // which file waits for the rough draft's OK: the team file or the client's comment sheet; null when none waits
+  const [askRough, setAskRough] = useState<"team" | "crs" | null>(null);
   const [signoff, setSignoff] = useState(review.signoff ?? null);
   // a rough draft from the local model that no engineer has signed: its file is given only after an explicit OK (lead-5, 27 Nov 2026)
   const roughUnsigned = review.engine?.local === true && signoff?.state !== "signed";
@@ -162,14 +163,14 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
   ];
   const plainRow = (l: GeneralLine) => <Row key={`p-${l.n}-${l.item_id}`} line={l} mark={mark} onViewPage={onViewPage} />;
 
-  async function download(roughOk = false) {
+  async function download(copy: "team" | "crs" = "team", roughOk = false) {
     setProblem(null);
     if (roughUnsigned && !roughOk) {
-      setAskRough(true);
+      setAskRough(copy);
       return;
     }
-    setAskRough(false);
-    const bad = await downloadGeneralSheet(review.paper_document_id, review.run_id, "team", roughOk);
+    setAskRough(null);
+    const bad = await downloadGeneralSheet(review.paper_document_id, review.run_id, copy, roughOk);
     if (bad) setProblem(bad);
     else onDownloaded?.();
   }
@@ -225,6 +226,12 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 <Button variant="secondary" size="sm" onClick={() => void download()} data-testid="general-download">
                   Download the file (team copy)
                 </Button>
+                {/* the client's seven-column comment sheet; a paper the company issued has the team file only */}
+                {!internal && (
+                  <Button variant="secondary" size="sm" onClick={() => void download("crs")} data-testid="general-crs">
+                    Download the client comment sheet
+                  </Button>
+                )}
                 {!signed && !internal && <span className="text-xs text-slateish-300">The contractor copy comes after sign-off.</span>}
               </div>
             )}
@@ -233,8 +240,8 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
                 <Notice tone="warn">
                   This review is a rough draft by the AI on this computer, not scored as reliable. Check every comment before you use the file.
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => void download(true)} data-testid="general-rough-ok">I will check every comment: download</Button>
-                    <LinkButton tone="action" onClick={() => setAskRough(false)}>Cancel</LinkButton>
+                    <Button variant="secondary" size="sm" onClick={() => void download(askRough, true)} data-testid="general-rough-ok">I will check every comment: download</Button>
+                    <LinkButton tone="action" onClick={() => setAskRough(null)}>Cancel</LinkButton>
                   </div>
                 </Notice>
               </div>
