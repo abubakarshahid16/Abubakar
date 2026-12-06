@@ -437,3 +437,61 @@ def test_apply_goes_through_the_app_and_changes_no_document_content(tmp_path):
     hist = S.history("a")
     assert hist and all(h["by"] == R.BY_READER for h in hist)
     assert any(h["field"] == "number" and h["by_person"] for h in S.history("b"))
+
+
+# ------------------------------------------------------------------ contractor submittals: type faults of the dry run (6 Dec)
+
+
+def test_a_das_coded_datasheet_with_a_discipline_letter_and_a_pid_reference_line_is_a_datasheet_not_a_pid():
+    page = "Page 1 of 5\nINVENTED OIL CO\nDATA SHEET FOR RELIEF VALVES\nDOCUMENT NO. DS-0000-DAS-E-01\nSheet 1 of 6\nP&ID Reference\nZ-1\n"
+    got = R.read("DS-0000-DAS-E-01.pdf", page)
+    assert got.value("type") == "datasheet"
+    assert R.read("DS-0000-DAS-E-01.pdf", "").value("type") == "datasheet"  # the file name's own code
+    assert R.read("DS-0000-DAS-M-02.pdf", "").value("type") == "datasheet"
+
+
+def test_pid_still_wins_when_it_is_the_type_or_the_title():
+    assert R.read("ZZ0000-PID-E-01.pdf", "").value("type") == "pid"
+    assert R.read("scan.pdf", "INVENTED OIL CO\nPIPING AND INSTRUMENT DIAGRAM\nUnit 10\n").value("type") == "pid"
+    assert R.read("scan.pdf", "Notes\nP&ID Reference: Z-1\nsome paper\n").value("type") is None
+
+
+def test_an_unknown_group_id_is_unknown_and_a_known_group_shows_its_label():
+    assert R._group_type("g04") == "g04" and R._group_type("g03") == "g03"
+    assert R._group_type("g99") is None and R._group_type(None) is None
+    assert R.label_of("g04") == "Delta method note" and R.label_of("g04") != "g04"
+    assert R.read("Delta method note 1.pdf", "").value("type") == "g04"
+
+
+def test_a_datasheet_heading_decides_when_the_number_code_says_specification():
+    page = "INVENTED OIL CO\nCONTRACT NO: ZZ000\nMECHANICAL DATASHEET\nINVENTED FACILITY\nTEST DRUMS\nCONTRACTOR DOC NO: ZZ0-SP-0001\n"
+    assert R.read("ZZ0-SP-0001_00.pdf", page).value("type") == "datasheet"
+    # a specification that merely mentions data sheets in a sentence stays what its number says
+    spec = "INVENTED OIL CO\nSPECIFICATION FOR PUMPS\nDOC NO: ZZ0-SP-0002\nSee the data sheet for details\n"
+    assert R.read("ZZ0-SP-0002_00.pdf", spec).value("type") == "specification"
+
+
+def test_the_register_page_shows_a_placed_documents_group_label_never_its_raw_id(world):
+    rows = _get(world, "ed", type="alpha")["rows"]
+    assert rows and all(r["type"] == "g01" and r["type_words"] == "Alpha layout set" for r in rows)
+
+
+@pytest.mark.parametrize("line", [
+    "P&ID DRAWING",
+    "P&ID Drawing - Unit 12 Compressor",
+    "P&ID: Unit 12 Compressor",
+    "Piping and Instrumentation Diagram (P&ID) for Unit 12 Compressor Train A and B Sheet 1",
+])
+def test_real_pid_title_lines_stay_pid(line):
+    assert R.read("scan.pdf", f"INVENTED OIL CO\n{line}\nSheet 1\n").value("type") == "pid"
+
+
+@pytest.mark.parametrize("line", ["P&ID Reference : 12", "P&ID Number: 1234"])
+def test_a_pid_reference_line_does_not_make_a_pid(line):
+    assert R.read("scan.pdf", f"INVENTED OIL CO\nSome paper\n{line}\n").value("type") is None
+
+
+def test_a_pid_title_beats_a_datasheet_code_found_only_in_the_body_but_a_file_name_code_wins():
+    page = "INVENTED OIL CO\nP&ID DRAWING\nUnit 12\nDOCUMENT NO. DS-0000-DAS-E-01\n"
+    assert R.read("scan.pdf", page).value("type") == "pid"
+    assert R.read("DS-0000-DAS-E-01.pdf", page).value("type") == "datasheet"
