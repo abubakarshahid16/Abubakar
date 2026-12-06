@@ -34,7 +34,8 @@ DocStatus = Literal[
 ]
 
 ChunkKind = Literal["prose", "table", "toc", "frontmatter", "index", "references",
-                  "revision_history", "header_footer", "tracked_change", "comment"]
+                  "revision_history", "header_footer", "tracked_change", "comment",
+                  "unsupported_script"]
 
 #: What part a document plays in a submittal review.
 #:
@@ -967,6 +968,8 @@ class Chunk(BaseModel):
     token_count: int
     content_hash: str
     retrievable: bool
+    search_label: str | None = Field(
+        None, description="searchable but not body text: what it is ('contents page', 'short fragment')")
     quality_flags: str | None = Field(None, description="why the gate excluded it")
     locator: str | None = Field(
         None, description="Word documents: where the chunk sits, '4.2 > para 3'")
@@ -1520,6 +1523,22 @@ class PictureReadingHit(BaseModel):
     text: str
 
 
+class LabelledPassage(BaseModel):
+    """A searchable passage that is not body text (owner C.3), with the label saying what it is."""
+
+    chunk_id: str
+    document_id: str
+    filename: str | None = None
+    section: str | None = None
+    page_start: int | None = None
+    page_end: int | None = None
+    locator: str | None = None
+    text: str
+    text_source: str | None = None
+    label: str | None = None
+    bm25: float | None = None
+
+
 class SearchResult(BaseModel):
     query: str
     mode: Literal["hybrid", "keyword_only"] = Field(
@@ -1534,6 +1553,9 @@ class SearchResult(BaseModel):
     hits: list[Passage]
     picture_readings: list[PictureReadingHit] = Field(
         [], description="readings of pictures holding the search's words: an AI's words, apart from the passages, labelled")
+    labelled_passages: list[LabelledPassage] = Field(
+        [], description="owner C.3: searchable passages that are not body text (a contents page, a header, a short fragment), "
+                        "kept apart from the hits and never ranked among them, each with its label; the caller's scope only")
     #: THE FILTER THAT WAS APPLIED, echoed so a reader can judge an absence. "no
     #: evidence" and "no evidence in the slice you filtered to" are different findings,
     #: and a screen that cannot tell them apart will show the first when it means the
@@ -4033,7 +4055,9 @@ class CorpusMetrics(BaseModel):
     pages_extracted: int = Field(description="actually extracted; differs while processing")
     chunks_total: int
     chunks_retrievable: int = Field(description="what search can see")
-    chunks_excluded: int
+    chunks_searchable_labelled: int = Field(
+        0, description="not body text (contents pages, headers, short fragments): searchable, shown apart with a label")
+    chunks_excluded: int = Field(description="what no search can find: genuine duplicates and the like")
     chunks_indexed_keyword: int
     chunks_embedded: int
     #: Update 12: technical-query attachments nobody filed into the library, counted APART from every number above (corpus-wide views

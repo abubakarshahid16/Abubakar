@@ -225,21 +225,38 @@ def run_search_documents(input: dict, *, allowed_document_ids: frozenset[str]) -
         hits = [h for doc in sorted(scope)
                 for h in (search_mod.search(query, limit=PER_PAPER, allowed_document_ids=frozenset({doc}))
                           .get("hits") or [])[:PER_PAPER]][:MAX_PASSAGES]
+        labelled = []
     else:
-        hits = search_mod.search(query, limit=6, allowed_document_ids=scope).get("hits") or []
+        found = search_mod.search(query, limit=6, allowed_document_ids=scope, labelled=True)
+        hits = found.get("hits") or []
+        labelled = found.get("labelled_passages") or []
     sources = [{
         "chunk_id": h["chunk_id"], "document_id": h["document_id"], "filename": h["filename"],
         "page_start": h["page_start"], "page_end": h["page_end"], "section": h.get("section"),
         "text": h["text"], "score": h.get("score") or 0.0,
     } for h in hits]
+    # owner C.3: a contents page, a header or a short fragment holding the words, after the passages and labelled as what it is
+    extra = labelled_sources(labelled)
     readings = picture_readings(scope, query=query)
     tags = drawing_tag_sources(query, scope)
     unread = drawing_tags_unread(query, scope) or ""
-    notes = [f"{len(readings)} passage(s) read from pictures, each an AI's reading to be checked" if readings else "",
+    notes = [f"{len(extra)} more place(s) that are not body text (a contents page, a header, a fragment), each labelled" if extra else "",
+             f"{len(readings)} passage(s) read from pictures, each an AI's reading to be checked" if readings else "",
              f"{len(tags)} place(s) where a tag of the query stands, read from the text layer by code" if tags else "", unread]
-    return ToolRun("search_documents", input, "Searched your documents", True, sources + tags + readings,
+    return ToolRun("search_documents", input, "Searched your documents", True, sources + extra + tags + readings,
                    note="; ".join(n for n in notes if n),
                    context_documents=sorted({r["document_id"] for r in readings}), caveat=unread)
+
+
+def labelled_sources(passages: list[dict]) -> list[dict]:
+    """Searchable passages that are not body text (`search.labelled_passages`) as sources: the section names what the place is
+    (a contents page, a fragment), so it is read as where the words stand, never as a requirement."""
+    return [{
+        "chunk_id": p["chunk_id"], "document_id": p["document_id"], "filename": p["filename"],
+        "page_start": p["page_start"], "page_end": p["page_end"],
+        "section": f"{p['label']}, not body text" + (f" ({p['section']})" if p.get("section") else ""),
+        "text": p["text"], "score": 0.0, "search_label": p["label"],
+    } for p in passages]
 
 
 #: The most picture readings one search hands back (package 009: chat reads what was read from a paper's pictures).

@@ -321,7 +321,7 @@ def review(document_id: str, playbook: Playbook, *, allowed_document_ids: frozen
 
     submittal_review.ensure_schema()
     chunks = _chunks(document_id)
-    body = [c for c in chunks if c["kind"] in BODY_KINDS and c["retrievable"]]
+    body = [c for c in chunks if c["kind"] in BODY_KINDS and c["retrievable"] == 1]  # body text, never a labelled passage (2)
     body = section_index.refine(body, document_id)
     _mark_guessed_headings(document_id, body)
     read_in_full, why_not, filename = _readiness(document_id)

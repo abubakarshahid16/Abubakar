@@ -231,7 +231,7 @@ def refresh(document_id: str, *, as_submittal: bool | None = None) -> int:
         span = range(c["page_start"], (c["page_end"] or c["page_start"]) + 1)
         chunk_pages[c["id"]] = span
         for p in span:
-            covered.setdefault(p, []).append(bool(c["retrievable"]))
+            covered.setdefault(p, []).append(c["retrievable"] == 1)  # body text only: a labelled passage (2) is not a read page
     page_rules: dict[int, list[str]] = {}
     chunk_rules: dict[int, list[str]] = {}
     for e in conn.execute(

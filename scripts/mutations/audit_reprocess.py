@@ -32,8 +32,8 @@ MUTATIONS: tuple[Mutation, ...] = (
              description="a kept chunk id whose heading chain changed keeps a vector "
                          "computed from the old chain",
              path=APP / "chunker.py",
-             anchor="(not r[12] or old_inputs[r[0]] != (r[6], r[18]))",
-             replacement="(not r[12])",
+             anchor="(r[12] != BODY or old_inputs[r[0]] != (r[6], r[18]))",
+             replacement="(r[12] != BODY)",
              target=_T, keyword="heading_changed_loses_its_vector",
              tags=("retrieval",)),
     Mutation(id="M1462", phase=1462,

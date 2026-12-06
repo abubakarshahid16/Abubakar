@@ -629,6 +629,8 @@ def search(
         dense=(mode == "hybrid"),
         # THE INTERSECTION, and the only id set that reaches retrieval.
         allowed_document_ids=narrowed.allowed_document_ids,
+        # contents pages, headers, short fragments: searchable, shown apart with their label (owner C.3)
+        labelled=True,
     )
     readings = picture_readings_for(q, narrowed.allowed_document_ids, document_id)
     return {**result, "picture_readings": readings, "applied_scope": _applied(wanted, applied, narrowed)}

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import access, errors, schemas, stored_paths, word_pages, word_render
+from .. import access, chunker, errors, schemas, stored_paths, word_pages, word_render
 from .. import applicability as applicability_mod
 from .. import evidence_boxes as evidence_boxes_mod
 from .. import highlight as highlight_mod
@@ -478,7 +478,10 @@ def document_chunks(
         "total_matching": total,
         "limit": limit,
         "offset": offset,
-        "chunks": [dict(r) | {"retrievable": bool(r["retrievable"])} for r in rows],
+        "chunks": [dict(r) | {"retrievable": bool(r["retrievable"]),
+                              "search_label": (chunker.search_label(r["kind"], r["quality_flags"])
+                                               if r["retrievable"] == chunker.LABELLED else None)}
+                   for r in rows],
     }
 
 

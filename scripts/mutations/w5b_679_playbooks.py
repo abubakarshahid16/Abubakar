@@ -64,7 +64,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     _m(4722, "a heading counts as the passage's own text", APP / P, "    if heading and text.startswith(heading):\n",
        "    if False:\n", "heading_path_alone"),
     _m(4723, "footers, tracked changes and comments count as the body", APP / P,
-       '    body = [c for c in chunks if c["kind"] in BODY_KINDS and c["retrievable"]]\n', "    body = list(chunks)\n",
+       '    body = [c for c in chunks if c["kind"] in BODY_KINDS and c["retrievable"] == 1]', "    body = list(chunks)\n",
        "footer_or_a_deleted_run"),
     _m(4724, "a proposed quote is kept without being checked", APP / P,
        '                    if c is not None and quote_in(p.get("quote", ""), c["text"]):\n',

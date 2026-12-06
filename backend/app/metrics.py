@@ -131,6 +131,9 @@ def corpus(allowed: Allowed = None) -> dict:
         "SELECT COUNT(*) FROM pages" + chunk_where, chunk_args).fetchone()[0]
     chunks_rows = conn.execute(
         "SELECT COUNT(*) FROM chunks" + chunk_where, chunk_args).fetchone()[0]
+    # owner C.3: not body text, but the library search finds it, labelled (`chunker.LABELLED`)
+    labelled = conn.execute(
+        "SELECT COUNT(*) FROM chunks" + _and(chunk_where, "retrievable = 2"), chunk_args).fetchone()[0]
     vectors = conn.execute(
         "SELECT COUNT(*) FROM chunk_vectors" + chunk_where, chunk_args).fetchone()[0]
     indexed = conn.execute(
@@ -152,7 +155,9 @@ def corpus(allowed: Allowed = None) -> dict:
         "pages_extracted": pages_extracted,
         "chunks_total": chunks_rows,
         "chunks_retrievable": docs["chunks_retrievable"],
-        "chunks_excluded": max(0, chunks_rows - docs["chunks_retrievable"]),
+        "chunks_searchable_labelled": labelled,
+        # what no search can find: genuine duplicates, and a kind no label describes
+        "chunks_excluded": max(0, chunks_rows - docs["chunks_retrievable"] - labelled),
         "chunks_indexed_keyword": indexed,
         "chunks_embedded": vectors,
         # counted APART, corpus-wide only (a scoped view never holds them): the attachments of technical queries, not in the numbers above

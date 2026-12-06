@@ -62,8 +62,18 @@ CREATE TABLE IF NOT EXISTS keyword_index_meta (
 );
 """
 
-SCHEMA = f"""
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+#: The keyword table of SEARCHABLE, LABELLED passages (`chunks.retrievable = 2`,
+#: `chunker.LABELLED`: a contents page, a header, a short fragment...). Its OWN
+#: table, not rows in `chunks_fts`, so the body index - its rows, its term
+#: statistics and therefore every bm25 score a review or an answer reads - is
+#: exactly what it was; only a caller that asks (`search(..., labelled=True)`)
+#: reads this one, and it shows the hits apart, each with its label (owner C.3).
+LABELLED_TABLE = "chunks_fts_labelled"
+#: Every keyword table a document has rows in: a delete or a re-chunk clears all.
+TABLES = ("chunks_fts", LABELLED_TABLE)
+
+SCHEMA = "".join(f"""
+CREATE VIRTUAL TABLE IF NOT EXISTS {table} USING fts5(
     text,
     section,
     filename,
@@ -71,7 +81,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
     document_id UNINDEXED,
     tokenize = "{TOKENIZER}"
 );
-"""
+""" for table in TABLES)
 
 #: An engineering identifier, in the shapes that actually occur in petroleum
 #: standards. Written as explicit alternatives rather than one clever pattern,
@@ -329,24 +339,60 @@ def index_is_stale(conn: sqlite3.Connection | None = None) -> bool:
     return conn.execute("SELECT 1 FROM chunks_fts LIMIT 1").fetchone() is not None
 
 
-def _index_rows(conn: sqlite3.Connection, document_id: str) -> int:
-    """(Re)write one document's rows. The caller owns the transaction."""
+def delete_document_rows(conn: sqlite3.Connection, document_id: str) -> None:
+    """Remove one document's rows from EVERY keyword table (`TABLES`). The caller owns the transaction."""
+    ensure_schema(conn)
+    for table in TABLES:
+        conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
+
+
+def _write_table(conn: sqlite3.Connection, document_id: str, table: str, value: int) -> int:
+    """(Re)write one document's rows of one keyword table from its chunks whose
+    `retrievable` is `value`. The caller owns the transaction."""
     rows = conn.execute(
         """SELECT id, text, section, context, filename FROM chunks
-           WHERE document_id = ? AND retrievable = 1 ORDER BY ordinal""",
-        (document_id,),
+           WHERE document_id = ? AND retrievable = ? ORDER BY ordinal""",
+        (document_id, value),
     ).fetchall()
-    conn.execute("DELETE FROM chunks_fts WHERE document_id = ?", (document_id,))
+    conn.execute(f"DELETE FROM {table} WHERE document_id = ?", (document_id,))
     # The heading chain ends with the section itself, so it replaces the
     # section in this column rather than repeating it. Index-only: search
     # returns chunk ids and the quoted text is read from `chunks`.
     conn.executemany(
-        """INSERT INTO chunks_fts (text, section, filename, chunk_id, document_id)
+        f"""INSERT INTO {table} (text, section, filename, chunk_id, document_id)
            VALUES (?, ?, ?, ?, ?)""",
         [(index_text(r["text"]), index_text(r["context"] or r["section"] or ""),
           index_text(r["filename"]), r["id"], document_id) for r in rows],
     )
     return len(rows)
+
+
+def _index_rows(conn: sqlite3.Connection, document_id: str) -> int:
+    """(Re)write one document's rows. The caller owns the transaction.
+
+    Body text (`retrievable = 1`) goes to `chunks_fts`, exactly as before, and a
+    searchable, labelled passage (`retrievable = 2`) to `LABELLED_TABLE`. Returns
+    the BODY count, what it always returned."""
+    _write_table(conn, document_id, LABELLED_TABLE, 2)
+    return _write_table(conn, document_id, "chunks_fts", 1)
+
+
+def index_labelled(conn: sqlite3.Connection | None = None,
+                   document_ids: list[str] | None = None) -> int:
+    """(Re)write the labelled keyword rows of these documents (default: every
+    document with a labelled passage, or a stale labelled row) and nothing else:
+    `chunks_fts` is not touched. For a library chunked before labelled passages
+    existed, after `scripts/label_searchable_passages.py` set them. Idempotent;
+    one transaction."""
+    conn = conn or connect()
+    ensure_schema(conn)
+    if document_ids is None:
+        document_ids = [r[0] for r in conn.execute(
+            "SELECT DISTINCT document_id FROM chunks WHERE retrievable = 2 UNION "
+            f"SELECT DISTINCT document_id FROM {LABELLED_TABLE}")]
+    with conn:
+        written = sum(_write_table(conn, d, LABELLED_TABLE, 2) for d in document_ids)
+    return written
 
 
 def migrate_index() -> dict:
@@ -948,8 +994,14 @@ def search(
     allowed_document_ids: frozenset[str],
     corrections: dict[str, str] | None = None,
     synonyms: dict[str, list[str]] | None = None,
+    labelled: bool = False,
 ) -> list[dict]:
     """Keyword search over retrievable chunks. bm25: lower is better.
+
+    `labelled=True` searches the SEARCHABLE, LABELLED passages instead
+    (`LABELLED_TABLE`: contents pages, headers, short fragments...), with the
+    same question, the same variants and the same scope; the default searches
+    body text exactly as before.
 
     `allowed_document_ids` is REQUIRED and keyword-only, and has no default.
     A default would eventually come to mean "every document", which is the one
@@ -1006,15 +1058,16 @@ def search(
         # An empty scope is a real answer: this caller may see nothing.
         return []
 
-    where, scope_params = _scope_clause(document_id, allowed_document_ids)
+    table = LABELLED_TABLE if labelled else "chunks_fts"
+    where, scope_params = _scope_clause(document_id, allowed_document_ids, table)
 
     # Exact consecutive content words are a preference, not a requirement.
     # Run them separately so a tight glossary phrase is guaranteed entry to
     # the lexical candidate list, then retain ordinary broad recall.
     phrase = build_phrase_query(question)
-    hits = _run_match(conn, phrase, where, scope_params, limit) if phrase else []
+    hits = _run_match(conn, phrase, where, scope_params, limit, table) if phrase else []
     seen = {hit["chunk_id"] for hit in hits}
-    for hit in _run_match(conn, match, where, scope_params, limit):
+    for hit in _run_match(conn, match, where, scope_params, limit, table):
         if hit["chunk_id"] not in seen:
             seen.add(hit["chunk_id"])
             hits.append(hit)
@@ -1033,7 +1086,7 @@ def search(
             if tolerant and tolerant != match:
                 seen = {h["chunk_id"] for h in hits}
                 for hit in _run_match(
-                    conn, tolerant, where, scope_params, limit
+                    conn, tolerant, where, scope_params, limit, table
                 ):
                     if hit["chunk_id"] not in seen:
                         seen.add(hit["chunk_id"])
@@ -1044,12 +1097,15 @@ def search(
 
 
 def _scope_clause(
-    document_id: str | None, allowed_document_ids: frozenset[str]
+    document_id: str | None, allowed_document_ids: frozenset[str],
+    table: str = "chunks_fts",
 ) -> tuple[str, list[object]]:
     """The WHERE tail and its bound parameters. Extracted only so the exact
     query and the tolerant retry cannot drift apart on access control."""
+    if table not in TABLES:
+        raise ValueError(f"not a keyword table: {table}")
     params: list[object] = []
-    where = "chunks_fts MATCH ?"
+    where = f"{table} MATCH ?"
     if document_id:
         where += " AND document_id = ?"
         params.append(document_id)
@@ -1091,12 +1147,15 @@ def _run_match(
     where: str,
     scope_params: list[object],
     limit: int,
+    table: str = "chunks_fts",
 ) -> list[dict]:
+    if table not in TABLES:
+        raise ValueError(f"not a keyword table: {table}")
     try:
         rows = conn.execute(
             f"""SELECT chunk_id, document_id, filename, section,
-                       bm25(chunks_fts, 4.0, 2.0, 1.0) AS score
-                FROM chunks_fts
+                       bm25({table}, 4.0, 2.0, 1.0) AS score
+                FROM {table}
                 WHERE {where}
                 ORDER BY score LIMIT ?""",
             [match, *scope_params, limit],

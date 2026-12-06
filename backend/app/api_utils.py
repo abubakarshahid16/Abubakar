@@ -94,7 +94,8 @@ def validate_retrievable(value: str) -> str:
 
 def retrievable_clause(value: str) -> str:
     return {
-        "true": " AND retrievable = 1",
+        # what search can see: body text (1) and a searchable, labelled passage (2, `chunker.LABELLED`)
+        "true": " AND retrievable >= 1",
         "false": " AND retrievable = 0",
         "all": "",
     }[value]

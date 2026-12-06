@@ -711,6 +711,115 @@ def classify_document_pages(pages: list[tuple[int, str]], total_pages: int) -> d
 #: (published as prose under its own section label).
 SEARCHED_PAGE_KINDS = RETRIEVABLE_KINDS | {TITLE_KIND}
 
+# ------------------------------------------- searchable, labelled (owner C.3)
+
+#: `chunks.retrievable` values. 1 is BODY TEXT: what every review, rule reader and
+#: dense index reads (`retrievable = 1`), unchanged. 2 is SEARCHABLE, LABELLED: a
+#: contents page, front matter, a header, a short fragment, a loose table piece.
+#: Not body text, so no review reads it, but the library search finds it in its
+#: own keyword table (`fts_index.LABELLED_TABLE`) and shows it apart, with its
+#: label. Owner, 6 Dec 2026 (C.3): "rules may label a result, never block it";
+#: "remove unnecessary search restrictions while preserving privacy, access
+#: controls, benchmark exclusions and genuine duplicate handling". 0 stays: a
+#: genuine duplicate (`duplicate_of`), or a kind no label describes.
+BODY, LABELLED = 1, 2
+
+#: What a labelled passage is, in everyday words, by its chunk kind.
+_KIND_LABELS = {
+    "toc": "contents page",
+    "frontmatter": "front matter",
+    "index": "index page",
+    "references": "list of references",
+    "header_footer": "page header or footer",
+    "unsupported_script": "text in a script the reader cannot check",
+    HISTORY_KIND: "revision history table",
+}
+#: Chunk kinds that are searchable with a label instead of left out.
+LABELLED_KINDS = frozenset(_KIND_LABELS)
+
+
+def search_label(kind: str, quality_flags: str | None) -> str | None:
+    """The label a searchable-but-not-body passage carries, or None for body text
+    and for a genuine duplicate. ONE home: the chunker, the search and the counts
+    all read it from here."""
+    if kind in _KIND_LABELS:
+        return _KIND_LABELS[kind]
+    flags = quality_flags or ""
+    if not flags or flags.startswith("duplicate_of="):
+        return None
+    if "unsupported_script" in flags:
+        return _KIND_LABELS["unsupported_script"]
+    if flags.startswith("not_a_table"):
+        return "loose table piece"
+    if flags.startswith("no_clause"):
+        return "short fragment"
+    return "text that failed the reading check"
+
+
+def retrievable_values(chunks: list, quality: dict, duplicates: dict[int, int]) -> list[int]:
+    """`chunks.retrievable` for each chunk: BODY, LABELLED or 0.
+
+    BODY is exactly the old rule (a searchable kind, the quality gate passed, not
+    a duplicate), so every reader of `retrievable = 1` sees what it saw before. A
+    genuine duplicate stays 0. What the old rule left out for any OTHER reason is
+    LABELLED, unless the same kind, section and text is already labelled in this
+    document (a second copy of a contents line is a duplicate too) or it is empty.
+    """
+    out: list[int] = []
+    seen: set[tuple] = set()
+    for ordinal, c in enumerate(chunks):
+        ok = quality[id(c)]["ok"]
+        if ordinal in duplicates:
+            out.append(0)
+        elif c.kind in RETRIEVABLE_KINDS and ok:
+            out.append(BODY)
+        elif (c.kind in RETRIEVABLE_KINDS or c.kind in LABELLED_KINDS) and c.text.strip():
+            key = (c.kind, c.section, c.text)
+            out.append(0 if key in seen else LABELLED)
+            seen.add(key)
+        else:
+            out.append(0)
+    return out
+
+
+def stored_values(rows) -> list[int]:
+    """`retrievable_values` for one document's STORED chunks (rows with kind, section,
+    text, retrievable and quality_flags, in ordinal order), without re-chunking.
+
+    The duplicate map is rebuilt from the stored rows exactly as `duplicate_of`
+    builds it from new ones, and the quality gate's verdict is read back from the
+    row: a searchable kind that is not body text and not marked a duplicate failed
+    the gate."""
+    from types import SimpleNamespace
+
+    items = [SimpleNamespace(kind=r["kind"], section=r["section"], text=r["text"]) for r in rows]
+    quality = {
+        id(item): {"ok": not (r["kind"] in RETRIEVABLE_KINDS and r["retrievable"] != BODY
+                              and not (r["quality_flags"] or "").startswith("duplicate_of="))}
+        for item, r in zip(items, rows, strict=True)}
+    return retrievable_values(items, quality, duplicate_of(items))
+
+
+def relabel_stored(conn, document_id: str) -> dict:
+    """Set `retrievable` of one document's STORED chunks by `stored_values`: for a
+    library chunked before labelled passages existed. BODY TEXT NEVER MOVES: only
+    0 <-> 2 is written; a body row today's rule would set otherwise is counted in
+    `body_rows_today_differs` and left as it is. The caller owns the transaction."""
+    rows = conn.execute(
+        "SELECT id, kind, section, text, retrievable, quality_flags FROM chunks"
+        " WHERE document_id = ? ORDER BY ordinal", (document_id,)).fetchall()
+    values = stored_values(rows)
+    # only a passage that is not body text moves (0 <-> 2); a body row whose stored value today's rule would set
+    # otherwise (a document chunked before duplicates were left out) is counted, never written: re-chunking decides it
+    changed = [(v, r["id"]) for r, v in zip(rows, values, strict=True)
+               if r["retrievable"] != v and BODY not in (r["retrievable"], v)]
+    conn.executemany("UPDATE chunks SET retrievable = ? WHERE id = ?", changed)
+    body_differs = sum((r["retrievable"] == BODY) != (v == BODY) for r, v in zip(rows, values, strict=True))
+    return {"document_id": document_id, "body_rows_today_differs": body_differs,
+            "labelled": sum(1 for r, v in zip(rows, values, strict=True)
+                            if v == LABELLED and r["retrievable"] != BODY),
+            "changed": len(changed)}
+
 # ------------------------------------------------------- content quality gate
 
 _CONTROL_CHARS = re.compile("[" + "".join(chr(c) for c in list(range(0, 9)) + [11, 12] + list(range(14, 32)) + [127]) + "]")
@@ -3035,11 +3144,8 @@ def chunk_document(doc_id: str, force: bool = False,
         if c.kind in RETRIEVABLE_KINDS and not quality[id(c)]["ok"]
     ]
     duplicates = duplicate_of(chunks)
-    retrievable = [
-        c for ordinal, c in enumerate(chunks)
-        if c.kind in RETRIEVABLE_KINDS and quality[id(c)]["ok"]
-        and ordinal not in duplicates
-    ]
+    values = retrievable_values(chunks, quality, duplicates)
+    retrievable = [c for ordinal, c in enumerate(chunks) if values[ordinal] == BODY]
 
     # A parent id per contiguous run of chunks sharing a section and kind.
     # build_chunks accumulates ACROSS source blocks - one chunk can span
@@ -3073,7 +3179,7 @@ def chunk_document(doc_id: str, force: bool = False,
                 c.text,
                 c.tokens,
                 chash,
-                int(c.kind in RETRIEVABLE_KINDS and q["ok"] and ordinal not in duplicates),
+                values[ordinal],
                 (",".join(q["reasons"])
                  or (f"duplicate_of={duplicates[ordinal]}" if ordinal in duplicates
                      else None)),
@@ -3257,7 +3363,7 @@ def chunk_document(doc_id: str, force: bool = False,
         )
         # The keyword index is keyed on chunk ids, so a rebuild invalidates
         # it. Dropped here and rebuilt by the indexing stage.
-        conn.execute("DELETE FROM chunks_fts WHERE document_id = ?", (doc_id,))
+        fts_index.delete_document_rows(conn, doc_id)
         # What each OLD chunk's vector was computed from besides its text (the
         # text is in the id, through content_hash): read before the delete so
         # a kept id whose heading changed is not mistaken for an unchanged one.
@@ -3289,7 +3395,7 @@ def chunk_document(doc_id: str, force: bool = False,
         # chunk would be embedded from.
         stale = [
             r[0] for r in rows
-            if r[0] in old_inputs and (not r[12] or old_inputs[r[0]] != (r[6], r[18]))
+            if r[0] in old_inputs and (r[12] != BODY or old_inputs[r[0]] != (r[6], r[18]))
         ]
         conn.executemany(
             "DELETE FROM chunk_vectors WHERE chunk_id = ? AND document_id = ?",
@@ -3323,6 +3429,7 @@ def chunk_document(doc_id: str, force: bool = False,
         "chunks_by_kind": dict(kind_counts),
         "chunks_rejected_by_quality_gate": len(quality_rejected),
         "chunks_duplicate": len(duplicates),
+        "chunks_searchable_labelled": values.count(LABELLED),
         "pages_excluded": sum(1 for r in exclusion_rows if r[1] == "page"),
         "exclusions_recorded": len(exclusion_rows),
         "chunks_this_run": len(chunks),

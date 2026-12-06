@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import acronyms, document_names
+from . import acronyms, chunker, document_names
 from . import glossary
 from . import fts_index
 from . import progress
@@ -762,7 +762,8 @@ def _hydrate(chunk_ids: list[str]) -> dict[str, sqlite3.Row]:
     rows = conn.execute(
         f"""SELECT id, document_id, filename, section, page_start, page_end,
                    text, retrievable, text_source, ocr_min_conf,
-                   ocr_alphabet_violations, ocr_alphabet_sample, context, locator
+                   ocr_alphabet_violations, ocr_alphabet_sample, context, locator,
+                   kind, quality_flags
             FROM chunks WHERE id IN ({marks})""",
         chunk_ids,
     ).fetchall()
@@ -987,20 +988,26 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
            document_id: str | None = None, rerank: bool = True, dense: bool = True,
            *, allowed_document_ids: frozenset[str], progress_id: str | None = None,
            soft_identifiers: tuple[str, ...] | list[str] = (),
-           rerank_candidates: int | None = None) -> dict:
-    """`_search`, with a short-lived cache of its final result (see above)."""
+           rerank_candidates: int | None = None, labelled: bool = False) -> dict:
+    """`_search`, with a short-lived cache of its final result (see above).
+
+    `labelled=True` adds `labelled_passages`: searchable passages that are not
+    body text (`chunker.LABELLED`), kept APART from `hits` and never ranked among
+    them, each with its label. Off by default, so every review, answer and query
+    caller gets exactly the result it got before (owner C.3)."""
     ttl = SEARCH_CACHE_SECONDS
     if ttl <= 0:
         return _search(question, limit, candidates, document_id, rerank, dense,
                        allowed_document_ids=allowed_document_ids, progress_id=progress_id,
-                       soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates)
+                       soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates,
+                       labelled=labelled)
     try:
         key = (
             " ".join(str(question).split()), limit,
             candidates or settings.search_candidates,
             rerank_candidates or settings.rerank_candidates,
             document_id, bool(rerank), bool(dense), tuple(soft_identifiers),
-            _scope_hash(frozenset(allowed_document_ids)), _library_stamp(),
+            _scope_hash(frozenset(allowed_document_ids)), _library_stamp(), bool(labelled),
         )
     except (sqlite3.Error, OSError):  # a cache problem never breaks a search
         key = None
@@ -1017,7 +1024,8 @@ def search(question: str, limit: int = 10, candidates: int | None = None,
                 return out
     result = _search(question, limit, candidates, document_id, rerank, dense,
                      allowed_document_ids=allowed_document_ids, progress_id=progress_id,
-                     soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates)
+                     soft_identifiers=soft_identifiers, rerank_candidates=rerank_candidates,
+                     labelled=labelled)
     if key is not None:
         with _cache_lock:
             _cache[key] = (time.monotonic(), copy.deepcopy(result))
@@ -1039,6 +1047,7 @@ def _search(
     progress_id: str | None = None,
     soft_identifiers: tuple[str, ...] | list[str] = (),
     rerank_candidates: int | None = None,
+    labelled: bool = False,
 ) -> dict:
     """Hybrid retrieval end to end.
 
@@ -1288,6 +1297,9 @@ def _search(
 
     progress.stage(progress_id, "reading", f"{len(pool[:limit])} passages")
 
+    extra = ({"labelled_passages": labelled_passages(
+        question, min(limit, LABELLED_LIMIT), document_id, allowed_document_ids)}
+        if labelled else {})
     return {
         "query": asked,
         "mode": "hybrid" if dense_hits else "keyword_only",
@@ -1319,4 +1331,41 @@ def _search(
         # Report-only, like shortlist_excluded. Not on the HTTP surface.
         "document_census": census,
         "hits": [c.to_dict() for c in pool[:limit]],
+        **extra,
     }
+
+
+#: The most labelled passages one search shows beside its hits.
+LABELLED_LIMIT = 5
+
+
+def labelled_passages(question: str, limit: int, document_id: str | None,
+                      allowed_document_ids: frozenset[str]) -> list[dict]:
+    """Searchable passages that are not body text - a contents page, a header, a
+    short fragment, a loose table piece (`chunker.LABELLED`) - that hold the
+    question's words, in keyword order, each with its label.
+
+    The SAME scope as the hits (`fts_index.search` narrows it to what the caller
+    may read and to searchable documents, inside the SQL), the same question; a
+    genuine duplicate is never here (it stays 0). Shown APART from the hits and
+    never ranked among them: a contents line holds a clause's words without its
+    requirement, so it must not displace the clause."""
+    if limit <= 0:
+        return []
+    found = fts_index.search(question, limit=limit, document_id=document_id,
+                             allowed_document_ids=allowed_document_ids, labelled=True)
+    rows = _hydrate([h["chunk_id"] for h in found])
+    out = []
+    for h in found:
+        row = rows.get(h["chunk_id"])
+        # a row since re-chunked into body text (or out) is not a labelled passage any more
+        if row is None or row["retrievable"] != chunker.LABELLED:
+            continue
+        out.append({
+            "chunk_id": row["id"], "document_id": row["document_id"], "filename": row["filename"],
+            "section": row["section"], "page_start": row["page_start"], "page_end": row["page_end"],
+            "locator": row["locator"], "text": row["text"], "text_source": row["text_source"],
+            "label": chunker.search_label(row["kind"], row["quality_flags"]),
+            "bm25": None if h.get("bm25") is None else round(h["bm25"], 4),
+        })
+    return out
