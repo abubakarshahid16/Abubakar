@@ -94,15 +94,19 @@ DENSE_NOTE = ("each changed document has a new vector-generation token, so the d
 
 
 def server_running() -> str | None:
-    """Why the app's server looks up - something listening on 127.0.0.1:8000, or a `run.py` process - or None. A check that cannot
-    run counts as up (the safe side). Reads the process table only; opens no socket."""
-    checks = ((["lsof", "-nP", "-iTCP@127.0.0.1:8000", "-sTCP:LISTEN", "-t"], "something is listening on port 8000"),
+    """Why the app's server looks up - something listening on port 8000 on any address (127.0.0.1 or 0.0.0.0), or a `run.py`
+    process - or None. A check that cannot run, or ends with an exit code other than 0 (found) or 1 (nothing found), counts as up
+    (the safe side). Reads the process table only; opens no socket."""
+    checks = ((["lsof", "-nP", "-iTCP:8000", "-sTCP:LISTEN", "-t"], "something is listening on port 8000"),
               (["pgrep", "-f", "run.py"], "a run.py process is running"))
     for command, why in checks:
+        failed = f"it could not be checked whether the server is running ({command[0]} did not run)"
         try:
             done = subprocess.run(command, capture_output=True, text=True, timeout=15)
         except (OSError, subprocess.SubprocessError):
-            return f"it could not be checked whether the server is running ({command[0]} did not run)"
+            return failed
+        if done.returncode not in (0, 1):
+            return failed
         if done.stdout.strip():
             return why
     return None
