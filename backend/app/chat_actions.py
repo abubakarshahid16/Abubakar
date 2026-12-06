@@ -149,6 +149,13 @@ def file_comment(conversation_id: str, message_id: str, *, text: str,
         raise NothingToFile("the comment is empty")
     if len(body) > MAX_COMMENT:
         raise NothingToFile(f"the comment is longer than {MAX_COMMENT} characters")
+    from . import chat_presentation
+
+    if draft.get("ai_reading") and not body.startswith(chat_presentation.AI_READING_PREFIX):
+        # whatever the reader edited, a comment that rests on an AI's reading of a picture is filed saying so
+        body = f"{chat_presentation.AI_READING_PREFIX} {body}"
+        if len(body) > MAX_COMMENT:
+            raise NothingToFile(f"the comment is longer than {MAX_COMMENT} characters")
     document_id = _target_document(list(draft.get("source_ids") or []), allowed_document_ids)
     if document_id is None:
         raise NothingToFile("this comment names no document you can file it on")

@@ -92,6 +92,105 @@ def test_a_document_the_person_may_not_read_never_has_its_readings_used():
     assert any("DWG-INV-0042" in s["text"] for s in inside) and all(s["ai_reading"] for s in inside)
 
 
+def _ai_passage(**over):
+    return {"chunk_id": "reading:d:page_picture-1:0", "document_id": "d", "filename": "d.pdf", "page_start": 1, "page_end": 1,
+            "section": "AI reading of the picture, to be checked", "text": TITLE_BLOCK, "score": 1.0, "ai_reading": True, **over}
+
+
+def test_each_piece_opens_with_the_label_on_its_own_line_a_real_newline():
+    sources = chat_tools._reading_sources({"document_id": "d", "kind": "page_picture", "part_no": 1, "page_no": 1,
+                                           "origin": "ai_interpretation", "label": "[LABEL]", "text": "first line\nsecond line"})
+    assert sources[0]["text"] == "[LABEL]\nfirst line\nsecond line" and "\\n" not in sources[0]["text"]
+
+
+def test_the_source_block_a_model_reads_says_it_is_an_ai_reading():
+    from app import chat_claude_first
+
+    block = chat_claude_first._source_block(1, _ai_passage(), "; something else")
+    assert "AI reading of the picture, to be checked" in block and "something else" not in block
+
+
+def test_a_comment_written_from_an_ai_reading_says_so_in_the_draft_the_notice_and_what_is_filed():
+    from app import chat_presentation
+
+    result = {"route": chat_presentation.ACTION, "answer_type": "generated", "answer": "State the drawing number.",
+              "passages": [_ai_passage()], "cited": [1]}
+    draft = chat_presentation.draft(result)
+    assert draft["text"].startswith(chat_presentation.AI_READING_PREFIX) and draft["ai_reading"] is True
+    assert any("AI reading of the picture" in n for n in chat_presentation.present(result)["notices"])
+    plain = {**result, "passages": [_ai_passage(ai_reading=False)]}
+    assert not chat_presentation.draft(plain)["text"].startswith(chat_presentation.AI_READING_PREFIX)
+    assert not any("AI reading" in n for n in chat_presentation.present(plain)["notices"])
+
+
+def test_a_comment_filed_from_an_ai_reading_draft_carries_the_prefix_even_when_edited(monkeypatch):
+    from app import chat, chat_actions, chat_presentation, review, submittal_review
+
+    client = TestClient(app)
+    submittal = upload(client)
+    client.post("/api/documents/bulk/role", json={"document_ids": [submittal], "document_role": "CONTRACTOR_SUBMITTAL"})
+    convo = client.post("/api/conversations").json()["id"]
+    submittal_review.create_review_run(submittal_document_id=submittal, allowed_document_ids=frozenset({submittal}))
+    conn = db.connect()
+    chat._insert_message(conn, convo, role="user", text="write that as a comment", resolved_question="x", carried_terms=[])
+    text = f"{chat_presentation.AI_READING_PREFIX} State the drawing number."
+    message = chat._insert_message(conn, convo, role="assistant", text=text, answer_type="general", payload={
+        "draft": {"type": "comment", "text": text, "status": "draft", "ai_reading": True, "source_ids": [submittal]},
+        "answer_kind": "action"})
+    r = client.post(f"/api/conversations/{convo}/messages/{message['id']}/comment", json={"text": "State the drawing number."})
+    assert r.status_code == 200, r.text
+    assert review.get(r.json()["finding_id"])["finding"].startswith(chat_presentation.AI_READING_PREFIX)
+    assert chat_actions  # the filing code under test
+
+
+def test_a_saved_report_says_a_passage_is_an_ai_reading_of_a_picture():
+    from app import reports
+
+    html = reports._passage_html(_ai_passage(), 1)
+    assert "Read by the AI from a picture of the page - not the document" in html
+    assert "Read by the AI from a picture" not in reports._passage_html(_ai_passage(ai_reading=False), 1)
+
+
+def test_the_claims_of_an_answer_citing_a_reading_carry_the_mark(monkeypatch, tmp_path):
+    from app import chat_claude_first
+    from tests.test_chat_claude_first import _text as ctext
+
+    class Response:
+        provider, model_tag, truncated, cost_usd = "claude", "m", False, 0.0
+        text = 'The drawing number is DWG-INV-0042 [S1 "Drawing number: DWG-INV-0042 Sheet 3 of 7"].'
+
+    piece = next(s for s in chat_tools._reading_sources(
+        {"document_id": "d", "kind": "page_picture", "part_no": 1, "page_no": 1, "origin": "ai_interpretation",
+         "label": "[L]", "text": READING}) if "DWG-INV-0042" in s["text"])
+    done = chat_claude_first._finish(Response(), [piece], [], 0.0, None, 0.0)
+    assert done["claims"][0]["ai_reading"] is True and any("AI's reading of a picture" in n for n in done["notices"])
+    assert ctext  # imported for the shared helpers
+
+
+def test_a_blocked_document_whose_reading_is_the_only_hit_is_never_sent(monkeypatch, tmp_path):
+    """The owner's block file wins: a search whose ONLY hit is a blocked document's picture reading sends nothing to Claude."""
+    from app import chat_tools as tools
+    from app import claude_approved
+    from app.config import settings
+
+    _on(monkeypatch, tmp_path)
+    client = TestClient(app)
+    doc = _drawing(client)
+    with db.connect() as conn:
+        sha = conn.execute("SELECT sha256 FROM documents WHERE id = ?", (doc,)).fetchone()[0]
+    (settings.data_dir / claude_approved.BLOCK_FILE_NAME).write_text(json.dumps({"blocked_sha256": [sha]}))
+    monkeypatch.setattr(tools.search_mod, "search", lambda *a, **k: {"hits": []})
+    calls: list = []
+    _scripted(monkeypatch, [
+        _tool_use("search_documents", {"query": "drawing number sheet prevailing wind north arrows"}),
+        _text('The drawing number is DWG-INV-0042 [S1 "Drawing number: DWG-INV-0042 Sheet 3 of 7"].'),
+    ], calls)
+    convo = client.post("/api/conversations").json()["id"]
+    body = _ask(client, convo, "what is the drawing number?", document_id=doc, tier="generated")
+    assert "DWG-INV-0042" not in json.dumps(calls), "a blocked document's reading reached the Claude transport"
+    assert "DWG-INV-0042" not in (body.get("answer") or "")
+
+
 def test_a_reading_is_cut_at_line_ends_not_at_a_character_count():
     pieces = chat_tools._pieces(READING)
     assert len(pieces) > 1 and "".join(pieces).replace("\n", "") == READING.replace("\n", "")

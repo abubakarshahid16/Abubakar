@@ -292,7 +292,7 @@ def _reading_sources(hit: dict, words: list[str] | None = None) -> list[dict]:
             "filename": _filename(hit["document_id"]), "page_start": page, "page_end": page,
             "section": AI_READING_WORDS if ai else "read from the file by code",
             # each piece opens with the store's own label (a sheet read in part says how many parts were not read)
-            "text": f"{hit['label']}\\n{piece}", "score": score,
+            "text": f"{hit['label']}\n{piece}", "score": score,
             "ai_reading": ai, "reading_origin": hit.get("origin"), "reading_label": hit["label"],
         })  # fmt: skip
     return out

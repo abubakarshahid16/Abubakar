@@ -288,6 +288,9 @@ def _passage_html(p: dict, n: int) -> str:
             line += (f" {viol} character(s) this document cannot contain"
                      f" (sample: {_esc(p.get('ocr_alphabet_sample'))}).")
         out.append(f'<p class="provenance">{line}</p>')
+    if p.get("ai_reading"):
+        # ON EVERY AI-read passage (a picture of the page read by an AI): the report outlives the session
+        out.append('<p class="provenance">Read by the AI from a picture of the page - not the document\'s own text.</p>')
     out.append(f'<p class="quote">{_esc(p.get("text"))}</p>')
     return "".join(out)
 
