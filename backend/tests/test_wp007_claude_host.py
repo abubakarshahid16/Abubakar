@@ -464,13 +464,40 @@ def test_both_feature_switches_are_on_by_default_after_the_owner_authorization()
     assert fields["chat_mcp_enabled"].default is True
 
 
-def test_the_connected_app_offers_claude_in_chat_but_never_preselects_it(
-    lane, monkeypatch
+def test_the_connected_app_is_the_chat_default_and_names_the_model_it_reported(
+    lane, monkeypatch, tmp_path
 ):
-    """Rule 1: sending chosen papers to Claude is the reader's own choice; the picker opens on the local model."""
+    """Owner correction C.1 (6 Dec 2026): chat defaults to the smartest authorized engine, Claude through the connected app
+    (USD 0), and names the model the app itself reported, never a configured guess. (Replaces the earlier "offered, never
+    pre-selected" rule for the app lane only; the paid API lane is unchanged.)"""
     monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: lane)
     monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
     host_queue.touch_alive(lane)
     menu = chat_model.available_models()
     claude = next(m for m in menu["models"] if m["id"] == chat_model.CLAUDE)
-    assert claude["available"] is True and menu["default"] == chat_model.LOCAL
+    assert claude["available"] is True and menu["default"] == chat_model.CLAUDE
+    assert claude["via"] == "app" and claude["model"] == chat_model.APP_MODEL_UNNAMED  # nothing reported yet
+    log = tmp_path / "logs" / "mcp-usage.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(
+        '{"step": "x", "model": "claude (through MCP) invented-model-a"}\n'
+        '{"step": "y", "code": "timeout"}\n'
+        '{"step": "z", "model": "claude (through MCP) invented-model-b"}\n'
+        '{"step": "w", "seconds": 1}\n'
+    )
+    claude = next(m for m in chat_model.available_models()["models"] if m["id"] == chat_model.CLAUDE)
+    assert claude["model"] == "invented-model-b"  # the newest model the app named
+
+
+def test_without_the_connected_app_the_chat_default_stays_local_on_the_api_lane(
+    lane, monkeypatch
+):
+    """The paid API lane is never pre-selected unless the server's own engine is Claude (no added paid usage)."""
+    monkeypatch.setattr(claude_host, "queue_dir", lambda data_dir=None: lane)
+    monkeypatch.setattr(settings, "chat_mcp_enabled", False)
+    monkeypatch.setattr(chat_model, "_gate", lambda: (None, "claude"))
+    monkeypatch.setattr(chat_model.rp, "_provider_setting", lambda: chat_model.rp.PER_TASK)
+    menu = chat_model.available_models()
+    assert next(m for m in menu["models"] if m["id"] == chat_model.CLAUDE)["via"] == "api"
+    assert menu["default"] == chat_model.LOCAL

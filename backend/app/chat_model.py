@@ -167,9 +167,12 @@ def available_models() -> dict:
     (System Health), and a model that is down is reported on the answer.
 
     Claude is listed with the reason in plain words when it cannot be used.
-    Under `per_task` the default stays the local model even when Claude is
-    offered: the reader chooses Claude per request. So does Claude offered only
-    through the connected Claude app (MCP): offered, never pre-selected.
+    Under `per_task` the default stays the local model when Claude is offered only
+    through the paid Claude API: the reader chooses Claude per request. Claude through
+    the connected Claude app (MCP, the subscription, USD 0) is the DEFAULT when the app is
+    ready (owner correction C.1, 6 Dec 2026: "Default Chat ... to the smartest authorized
+    Claude engine. Clearly identify the actual engine."); the reader can still narrow to
+    the local model, and the picker names the model the app last reported.
     """
     try:
         code, _why = _gate()
@@ -185,17 +188,48 @@ def available_models() -> dict:
     if refused:  # the last Claude call was refused for no credit and nothing has succeeded since: not offered until it does
         ok = False
     models = [
-        {"id": CLAUDE, "label": "Claude", "model": settings.claude_reasoning_model,
+        {"id": CLAUDE, "label": "Claude", "model": _app_model() if via_app else settings.claude_reasoning_model,
          "available": ok, "via": "app" if via_app else "api",
          "reason": None if ok else _no_credit_words() if refused
          else _PICKER_WORDS.get(code, "Claude cannot be used on this computer right now.")},
         {"id": LOCAL, "label": "The AI on this computer", "model": answer_model_choice.name(),
          "available": True, "reason": _local_review_note()},
     ]
-    # The connected app OFFERS Claude; it never pre-selects it: sending a chosen paper to Claude is the reader's own choice
-    # (CLAUDE.md rule 1, "the user may choose Claude"), so the default stays the local model unless the server's engine is Claude.
-    return {"default": CLAUDE if api_default and not refused else LOCAL,
+    # The connected app (USD 0) is pre-selected (owner C.1, 6 Dec); the paid API lane is pre-selected only when the server's own
+    # engine is Claude. What a request may carry is unchanged: chat's own per-request selection and gates (rule 1).
+    return {"default": CLAUDE if (via_app or api_default) and not refused else LOCAL,
             "models": models}
+
+
+#: Shown when the connected Claude app has not yet said which model answers (it names it on every answer).
+APP_MODEL_UNNAMED = "the model the Claude app names on each answer"
+
+
+def _app_model() -> str:
+    """The model the connected Claude app reported on its newest answer (`logs/mcp-usage.jsonl`: counts and model only),
+    never a configured guess; `APP_MODEL_UNNAMED` until it has named one."""
+    import json
+    from pathlib import Path
+
+    from . import claude_host
+
+    try:
+        path = Path(settings.data_dir) / "logs" / "mcp-usage.jsonl"
+        with path.open("rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 65536))
+            tail = f.read().decode("utf-8", "ignore").splitlines()
+    except OSError:
+        return APP_MODEL_UNNAMED
+    for line in reversed(tail):
+        try:
+            tag = str(json.loads(line).get("model") or "")
+        except ValueError:
+            continue
+        name = tag.removeprefix(claude_host.MODEL_PREFIX).strip()
+        if name:
+            return name[:80]
+    return APP_MODEL_UNNAMED
 
 
 def provider(preference: str | None = None) -> rp.ReasoningProvider:
