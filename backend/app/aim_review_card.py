@@ -105,6 +105,9 @@ RULE_BLANK_CARD = "vendor_blank_one_card"
 #: One card for ONE finding the AI wrote twice with the SAME figures on the SAME page (`aim_review_one_finding.same_figures`; W36, a
 #: live pump review, 6 Dec 2026). A review signed before it keeps its file byte for byte.
 RULE_SAME_FIGURES = "same_figures_one_card"
+#: One card for the lines the review's editor step grouped as ONE point (`aim_review_one_finding.editor_linked`; W36). A review signed
+#: before it keeps its file byte for byte.
+RULE_EDITOR_SAME_POINT = "editor_same_point_one_card"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -116,6 +119,7 @@ CARD_RULES = (
     RULE_ONE_FINDING,
     RULE_BLANK_CARD,
     RULE_SAME_FIGURES,
+    RULE_EDITOR_SAME_POINT,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 

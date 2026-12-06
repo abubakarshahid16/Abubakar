@@ -262,6 +262,16 @@ def test_a_decided_comment_never_joins_and_deciding_one_card_never_reshapes_anot
     ]  # decided alone: never joined to another
 
 
+#: Two lines the editor step put in ONE accepted group ("same point as line 6", its stored mark), on two pages, with other fields,
+#: other quotes, other asks and no figures in common.
+EDITOR = [
+    _knows(6, field="Invented seal plan", quote="seal cell", page=5, code_note="same point as line 6",
+           comment="The invented seal plan suits a clean liquid only. Please confirm the plan."),
+    _knows(7, field="Invented seal note", quote="note cell", page=8, code_note="same point as line 6",
+           comment="Note 9 repeats the clean-liquid seal plan. State the plan for this service."),
+]  # fmt: skip
+
+
 def _two_pairs() -> list[dict]:
     return [
         _knows(1, field=FIELD, quote=HEAD, page=2, comment=SUM_A),
@@ -287,10 +297,10 @@ def _two_pairs() -> list[dict]:
 
 @pytest.mark.parametrize("marker", MARKERS)
 def test_deciding_one_card_on_the_page_keeps_every_other_card(temp_db, marker):
-    _make(_two_pairs(), marker)
+    _make(_two_pairs() + EDITOR, marker)
     c = client(PAPER, BOOK)
     before = [(x["n"], x["lines"]) for x in _view()["comments"]]
-    assert [lines for _, lines in before] == [[1, 2], [3, 4], [5]]
+    assert [lines for _, lines in before] == [[1, 2], [3, 4], [5], [6, 7]]
     for n, _ in reversed(before):
         r = c.post(
             f"{BASE}/decision", json={"run_id": RUN, "comment": n, "state": "accept"}
@@ -304,18 +314,29 @@ def test_deciding_one_card_on_the_page_keeps_every_other_card(temp_db, marker):
 
 
 @pytest.mark.parametrize("marker", MARKERS)
-def test_completeness_holds_with_the_same_figures_card(temp_db, marker):
-    _make(_two_pairs() + [_blank(i, page=6) for i in range(6, 9)], marker)
+def test_completeness_holds_with_the_same_figures_and_the_editor_s_cards(
+    temp_db, marker
+):
+    _make(_two_pairs() + EDITOR + [_blank(i, page=6) for i in range(8, 11)], marker)
     conn = db.connect()
     run = aim_review_store.run(conn, RUN)
     v = aim_review_view.build(conn, run)
-    assert [c["lines"] for c in v["comments"]] == [[1, 2], [3, 4], [5], [6, 7, 8]]
-    assert len(v["points"]) == 8  # every line stays a point
+    assert [c["lines"] for c in v["comments"]] == [
+        [1, 2],
+        [3, 4],
+        [5],
+        [6, 7],
+        [8, 9, 10],
+    ]
+    # the editor's pair, already one comment by the older passes, keeps its own words (the links word only a card they joined)
+    editor = v["comments"][3]
+    assert editor["pages"] == [5, 8] and OF.MARK not in editor
+    assert len(v["points"]) == 10  # every line stays a point
     rep = AC.checked(conn, run, v)[1]
     assert rep["ok"], rep["sentence"]
     assert (
-        rep["page"] == rep["database"] == rep["file_rows"] == 8
-        and rep["comment_rows"] == 4
+        rep["page"] == rep["database"] == rep["file_rows"] == 10
+        and rep["comment_rows"] == 5
     )
 
 
@@ -323,12 +344,17 @@ def test_completeness_holds_with_the_same_figures_card(temp_db, marker):
 def test_a_review_signed_before_the_rule_keeps_its_comments_and_both_files_byte_for_byte(
     temp_db, monkeypatch, marker
 ):
-    _make(_two_pairs(), marker)
+    cut = [  # lines 8 and 9 of this run, on their own checklist items
+        {**x, "code_note": "same point as line 8", "item_id": f"C{8 + k}"}
+        for k, x in enumerate(CUT)
+    ]
+    _make(_two_pairs() + EDITOR + cut, marker)
     c = client(PAPER, BOOK)
+    new = (K.RULE_SAME_FIGURES, K.RULE_EDITOR_SAME_POINT)
     with (
         monkeypatch.context() as before_rule
-    ):  # signed, and downloaded, while the rule did not exist
-        old = tuple(r for r in K.CARD_RULES if r != K.RULE_SAME_FIGURES)
+    ):  # signed, and downloaded, while the rules did not exist
+        old = tuple(r for r in K.CARD_RULES if r not in new)
         before_rule.setattr(K, "CARD_RULES", old)
         before_rule.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
         assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
@@ -342,9 +368,13 @@ def test_a_review_signed_before_the_rule_keeps_its_comments_and_both_files_byte_
         [3],
         [4],
         [5],
-    ]  # the grouping it was signed with
+        [6, 7],
+        *(
+            [[8], [9]] if marker else [[8, 9]]
+        ),  # a marked run cut the editor's point by its asks
+    ]  # as signed (the older passes)
     after = _view()
-    assert K.RULE_SAME_FIGURES not in after["signoff"]["signed"]["counts"]["card_rules"]
+    assert not set(new) & set(after["signoff"]["signed"]["counts"]["card_rules"])
     assert [_said(x) for x in after["comments"]] == seen
     assert (
         _files(c) == before
@@ -352,11 +382,141 @@ def test_a_review_signed_before_the_rule_keeps_its_comments_and_both_files_byte_
 
 
 def test_a_review_signed_under_the_rule_gives_the_same_bytes_at_every_download(temp_db):
-    _make(_two_pairs(), M.PER_ISSUE)
+    _make(_two_pairs() + EDITOR, M.PER_ISSUE)
     c = client(PAPER, BOOK)
     assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
     r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})
     assert r.status_code == 200, r.text
     first = _files(c)
-    assert [x["lines"] for x in _view()["comments"]] == [[1, 2], [3, 4], [5]]
+    assert [x["lines"] for x in _view()["comments"]] == [[1, 2], [3, 4], [5], [6, 7]]
     assert _files(c) == first
+
+
+# ------------------------------------------------------------------------------------------------ the editor's same-point groups
+
+
+def _ed(n: int, mark: int | None, **over) -> dict:
+    """An invented AI opinion on its own field, quote and page, with no figures; `mark`: the editor's accepted group."""
+    base = {"label": "AI opinion", "shown_label": "AI opinion", "source": KNOWS, "ask": "", "field": f"Invented field {n}",
+            "quote": f"cell {n}", "page": n, "comment": f"Invented point {n}; confirm.", "same_point_as": mark}  # fmt: skip
+    return _p(n, **{**base, **over})
+
+
+def test_two_lines_of_one_editor_group_on_two_pages_are_one_card_listing_both_pages():
+    points = [_ed(1, 1), _ed(4, 1)]
+    out = OF.apply([_c(p) for p in points], {p["n"]: p for p in points}, SAME_FIGURES)
+    assert [(c["lines"], c["pages"], c[OF.MARK]) for c in out] == [
+        ([1, 4], [1, 4], OF.EDITOR)
+    ]
+    assert f"\n{OF.ALSO_SAME_POINT}: " in out[0]["comment"]
+
+
+@pytest.mark.parametrize(
+    "b",
+    [
+        {"same_point_as": 2},  # another group
+        {"same_point_as": None},  # no group, no figures
+        {
+            "label": "Question",
+            "shown_label": "Question",
+        },  # another shown label (the editor's own check, read again)
+        {
+            "compare_kind": "max",
+            "compared": "4 bar <= 5 bar",
+            "compare_result": "pass",
+        },  # code compared it
+        {"label": "Not met", "shown_label": "Fail, compared by code"},
+        {
+            "label": "Question",
+            "shown_label": "Question",
+            "ask": "open",
+            "deferred": True,
+        },  # a blank: its page's card
+        {"standard": HIDDEN_BOOK_WORDS},  # a rule book the viewer may not open
+    ],
+)
+def test_an_editor_link_never_joins_a_near_miss(b):
+    assert _apply([_ed(1, 1), _ed(4, 1, **b)]) == [[1], [4]]
+
+
+def test_the_editor_link_needs_its_rule():
+    assert _apply([_ed(1, 1), _ed(4, 1)], rules=(K.RULE_SAME_FIGURES,)) == [[1], [4]]
+    assert _apply([_ed(1, 1), _ed(4, 1)], rules=(K.RULE_EDITOR_SAME_POINT,)) == [[1, 4]]
+
+
+def test_a_chain_never_glues_two_lines_that_are_not_linked_directly():
+    """Pinned: A and B the same figures, B and C the editor's group, A and C nothing. A joins B (the first link, by comment order);
+    C stays alone: it is linked to B but not to A, and every pair of a card must be linked directly."""
+    a = _opinion(1, field=FIELD, quote=HEAD, page=2, comment=SUM_A)
+    b = _p(
+        2,
+        field=FIELD,
+        quote=DP,
+        page=2,
+        comment=SUM_B,
+        same_point_as=2,
+        shown_label="AI opinion",
+        label="AI opinion",
+    )
+    c = _ed(3, 2)
+    assert _apply([a, b, c]) == [[1, 2], [3]]
+    assert _apply([b, c]) == [[2, 3]]  # without A, the editor's pair is one card
+
+
+def test_a_card_that_holds_another_point_is_never_glued_to_a_line_of_its_group():
+    """Pinned: one checklist item's card holds lines 1 and 2 (two points); the editor grouped 2 with 5. Card [1, 2] and line 5 stay
+    apart: line 1 is not linked to line 5."""
+    points = [_ed(1, None), _ed(2, 2), _ed(5, 2)]
+    by_n = {p["n"]: p for p in points}
+    item_card = {**_c(points[0]), "lines": [1, 2], "pages": [1, 2]}
+    out = OF.apply([item_card, _c(points[2])], by_n, SAME_FIGURES)
+    assert [c["lines"] for c in out] == [[1, 2], [5]]
+
+
+def test_deciding_an_editor_card_never_reshapes_another_and_a_decided_line_never_joins():
+    points = [_ed(1, 1), _ed(3, 1), _ed(5, 5), _ed(7, 5)]
+    assert _apply(points) == [[1, 3], [5, 7]]
+    assert _apply(points, decided=[[5, 7]]) == [[1, 3], [5, 7]]
+    assert _apply(points, decided=[[1]]) == [[1], [3], [5, 7]]
+
+
+#: The live case (W36), invented: one point the editor grouped, on one field and page, quoting two cells and asking in other words.
+#: The older passes join it at one place, then the one-ask cut sets it apart again; no figure set is shared.
+CUT = [
+    _knows(1, field="Invented head check", quote="head cell", page=2, code_note="same point as line 1",
+           comment="The invented head looks low for this duty. Please reconcile the head."),
+    _knows(2, field="Invented head check", quote="pressure cell", page=2, code_note="same point as line 1",
+           comment="The invented pressure and head disagree. Reconcile head and pressure."),
+]  # fmt: skip
+
+
+def test_the_editor_s_point_cut_apart_by_its_asks_is_one_card_again(
+    temp_db, monkeypatch
+):
+    _make(CUT, M.PER_ISSUE)
+    with monkeypatch.context() as before_rule:
+        old = tuple(r for r in K.CARD_RULES if r != K.RULE_EDITOR_SAME_POINT)
+        before_rule.setattr(K, "CARD_RULES", old)
+        assert [x["lines"] for x in _view()["comments"]] == [
+            [1],
+            [2],
+        ]  # two parts of one cut point
+    v = _view()
+    assert [(x["lines"], x[OF.MARK]) for x in v["comments"]] == [([1, 2], OF.EDITOR)]
+    assert "issue_group" not in v["comments"][0]
+
+
+def test_a_comment_an_older_pass_already_joined_keeps_its_own_words():
+    """Lines 1 and 4 of one editor group already ONE comment (an older pass): no new words, no new mark."""
+    points = [_ed(1, 1), _ed(4, 1)]
+    one = {**_c(points[0]), "lines": [1, 4], "pages": [1, 4], "comment": "older words"}
+    out = OF.apply([one], {p["n"]: p for p in points}, SAME_FIGURES)
+    assert out == [one]
+    assert OF.apply(
+        [one], {p["n"]: p for p in points}, SAME_FIGURES, decided=[[1, 4]]
+    ) == [one]
+
+
+def test_the_figures_link_needs_its_rule_even_when_the_editor_s_rule_runs():
+    assert not _pair({}, {}, rules=(K.RULE_EDITOR_SAME_POINT,))
+    assert _pair({}, {}, rules=(K.RULE_SAME_FIGURES,))

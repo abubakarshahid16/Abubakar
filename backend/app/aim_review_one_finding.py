@@ -26,6 +26,14 @@ live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen 
     field and another quote: not joined (a missed join is a weak comment, a false join a wrong one). A line whose rule book the viewer
     may not open never joins by its words (its words are not served). Parts of a cut group may join: the same figures on the same
     place are one ask, worded twice.
+  * `RULE_EDITOR_SAME_POINT` (W36: the editor step's accepted same-point groups, `aim_review.editor._accept_groups`, were only
+    recorded, "same point as line N"): two lines the editor put in ONE accepted group are linked, whatever their pages (the owner's
+    "one comment per point, listing every sheet and page"), when both show the same label and the same compare kind (the editor's
+    own check, read again from the stored lines). Read from the STORED mark only, never from a decision.
+  ONE LINK, NEVER A CHAIN (`same_point`): a card joins another only when EVERY line of the one is linked DIRECTLY (by the same
+  figures or by the editor's group) to every line of the other, and a joined card's lines are linked pairwise; lines that are only
+  linked through a third line stay apart (A and B the same figures, B and C the editor's group, A and C nothing: A with B, C alone).
+  So a card that already holds an unrelated point (one checklist item's lines) is never glued to another by one of its lines.
 
 Only a Question or an AI opinion that code compared nothing on may join: a Not met, a Fail or a Pass by code, a provisional figure and
 a line code tried to compare stay their own comment, so nothing is weakened and no label changes (each point keeps its own on "All
@@ -51,6 +59,7 @@ from .aim_review_card import (
     KNOWLEDGE,
     OWN_WORDS,
     RULE_BLANK_CARD,
+    RULE_EDITOR_SAME_POINT,
     RULE_ONE_FINDING,
     RULE_SAME_FIGURES,
     SEVERITIES,
@@ -61,12 +70,14 @@ from .aim_review_card import (
 
 #: The comment kinds this module makes, under `MARK`: one finding with every basis, or the card of blanks.
 MARK = "one_finding"
-BASES, BLANKS, FIGURES = "bases", "blanks", "figures"
+BASES, BLANKS, FIGURES, EDITOR = "bases", "blanks", "figures", "editor"
 _LABELS = ("Question", "AI opinion")
 #: Before the other lines of one finding in the comment.
 ALSO_BASES = "Also raised about the same field and value"
 #: Before the other lines of one finding said with the same figures (`RULE_SAME_FIGURES`).
 ALSO_FIGURES = "Also raised with the same figures on the same page"
+#: Before the other lines of one point the editor grouped (`RULE_EDITOR_SAME_POINT`), alone or with the same figures.
+ALSO_SAME_POINT = "Also raised as the same point"
 #: At least this many figures make a set specific enough to name ONE finding (one shared figure names many).
 FIGURES_MIN = 2
 BLANK_TITLE = "Values left blank or to be confirmed"
@@ -221,20 +232,49 @@ def figures(text) -> frozenset[str]:
     return frozenset(out)
 
 
-def _figures_of(p: dict) -> frozenset[str] | None:
-    """The figures of one line's own words, or None when the line may not join by them: not a plain Question or AI opinion
-    (`_plain`), a value left blank (`blank`: the card of blanks), no page, or a rule book the viewer may not open (its words are
-    not served: they never decide what this viewer sees)."""
+def _joinable(p: dict) -> bool:
+    """May this line join another by a link (`same_point`)? A plain Question or AI opinion (`_plain`), not a value left blank
+    (`blank`: the card of blanks), and not from a rule book the viewer may not open (its words are not served: they never decide
+    what this viewer sees)."""
     from .aim_review_view import HIDDEN_BOOK_WORDS
 
-    if (
-        not _plain(p)
-        or blank(p)
-        or not isinstance(p.get("page"), int)
-        or p.get("standard") == HIDDEN_BOOK_WORDS
-    ):
+    return _plain(p) and not blank(p) and p.get("standard") != HIDDEN_BOOK_WORDS
+
+
+def _figures_of(p: dict) -> frozenset[str] | None:
+    """The figures of one line's own words, or None when the line may not join by them: not `_joinable`, or no page."""
+    if not _joinable(p) or not isinstance(p.get("page"), int):
         return None
     return figures(p.get("comment"))
+
+
+def _mark(p: dict) -> int | None:
+    got = p.get("same_point_as")
+    return got if isinstance(got, int) and not isinstance(got, bool) else None
+
+
+def editor_linked(a: dict, b: dict) -> bool:
+    """Did the editor put both lines in ONE accepted group (the same stored mark), with the same shown label and compare kind?"""
+    return (
+        _mark(a) is not None
+        and _mark(a) == _mark(b)
+        and a.get("shown_label") == b.get("shown_label")
+        and (a.get("compare_kind") or "") == (b.get("compare_kind") or "")
+    )
+
+
+def linked(a: dict, b: dict, rules: tuple[str, ...]) -> bool:
+    """Are two lines DIRECTLY one point under the card `rules`: the same figures (`same_figures`) or the editor's group?"""
+    return (RULE_SAME_FIGURES in rules and same_figures([a, b])) or (
+        RULE_EDITOR_SAME_POINT in rules and editor_linked(a, b)
+    )
+
+
+def same_point(members: list[dict], rules: tuple[str, ...]) -> bool:
+    """Do these lines make ONE point by their links: each `_joinable`, and EVERY pair linked directly (`linked`), never a chain?"""
+    return all(map(_joinable, members)) and all(
+        linked(a, b, rules) for i, a in enumerate(members) for b in members[i + 1 :]
+    )
 
 
 def same_figures(members: list[dict]) -> bool:
@@ -332,7 +372,9 @@ def _blank_card(members: list[dict]) -> dict:
     }
 
 
-def recompose(members: list[dict], rules: tuple[str, ...]) -> dict | None:
+def recompose(
+    members: list[dict], rules: tuple[str, ...], links: bool = True
+) -> dict | None:
     """THE comment these lines make under the rules, from the lines alone (so a decided group keeps its words), or None when they make
     neither a blank card nor one finding (then the comment stays as it is)."""
     if len(members) < 2:
@@ -341,8 +383,12 @@ def recompose(members: list[dict], rules: tuple[str, ...]) -> dict | None:
         return _blank_card(members)
     if RULE_ONE_FINDING in rules and one_finding(members):
         return _bases(members, rules)
-    if RULE_SAME_FIGURES in rules and same_figures(members):
-        return _bases(members, rules, ALSO_FIGURES, FIGURES)
+    # the links word only a card they JOINED (`links`: made from two comments or more); a comment an older pass already joined
+    # (the editor's group at one place, say) keeps its own words
+    if links and same_point(members, rules):
+        if RULE_SAME_FIGURES in rules and same_figures(members):
+            return _bases(members, rules, ALSO_FIGURES, FIGURES)
+        return _bases(members, rules, ALSO_SAME_POINT, EDITOR)
     return None
 
 
@@ -363,8 +409,11 @@ def _same_finding(old: list[dict], new: list[dict]) -> bool:
     return one_finding(old + new)
 
 
-def _figures_alike(old: list[dict], new: list[dict]) -> bool:
-    return same_figures(old + new)
+def _linked_all(rules: tuple[str, ...]):
+    def fits(old: list[dict], new: list[dict]) -> bool:
+        return same_point(old + new, rules)
+
+    return fits
 
 
 def _all_blank(old: list[dict], new: list[dict]) -> bool:
@@ -374,7 +423,9 @@ def _all_blank(old: list[dict], new: list[dict]) -> bool:
 def _composed(group: list[dict], by_n: dict, rules: tuple[str, ...]) -> list[dict]:
     """The one comment a group's lines make (`recompose`), else the group's comments unchanged (never a line lost). One part of a cut
     group, worded again, stays in its reading group."""
-    got = recompose([by_n[n] for c in group for n in _lines(c)], rules)
+    got = recompose(
+        [by_n[n] for c in group for n in _lines(c)], rules, links=len(group) > 1
+    )
     return [_as_part(got, group)] if got is not None else group
 
 
@@ -386,10 +437,11 @@ def _as_part(got: dict, inside: list[dict]) -> dict:
 
 #: The passes, in order: (card rule, which lines join, whether a part of a cut group may join). The second reviewer's cut
 #: (`aim_review_merge.per_issue`, one decision per distinct ask) stands for one finding; a card of blanks asks one thing only.
+#: The links (`same_point`) run between them: a part of a cut group may join by the same figures or the editor's group.
 _PASSES = (
-    (RULE_ONE_FINDING, _same_finding, False),
-    (RULE_SAME_FIGURES, _figures_alike, True),
-    (RULE_BLANK_CARD, _all_blank, True),
+    ((RULE_ONE_FINDING,), lambda _: _same_finding, False),
+    ((RULE_SAME_FIGURES, RULE_EDITOR_SAME_POINT), _linked_all, True),
+    ((RULE_BLANK_CARD,), lambda _: _all_blank, True),
 )
 
 
@@ -401,7 +453,12 @@ def apply(
     (from its lines alone). `decided`: the line groups an engineer decided (`aim_review_signed_groups`): such a group is made again
     from its lines whatever an earlier pass rebuilt or cut (`_decided`), and a comment that shares a line with one is never joined to
     another. The parts of one cut group (`issue_group`) keep their reading group, counted again (`_parts_again`)."""
-    if not set(rules) & {RULE_ONE_FINDING, RULE_BLANK_CARD, RULE_SAME_FIGURES}:
+    if not set(rules) & {
+        RULE_ONE_FINDING,
+        RULE_BLANK_CARD,
+        RULE_SAME_FIGURES,
+        RULE_EDITOR_SAME_POINT,
+    }:
         return comments
     held: list[set] = []
     for d in map(
@@ -412,9 +469,9 @@ def apply(
     comments = _decided(comments, by_n, rules, held)
     fixed = [c for c in comments if any(set(_lines(c)) & d for d in held)]
     groups = [[c] for c in comments if not any(c is f for f in fixed)]
-    for rule, fits, parts in _PASSES:
-        if rule in rules:
-            groups = _regroup(groups, by_n, rules, fits, parts)
+    for takes, fits, parts in _PASSES:
+        if set(takes) & set(rules):
+            groups = _regroup(groups, by_n, rules, fits(rules), parts)
     groups = [part for g in groups for part in _per_page(g, by_n)]
     out = [c for g in groups for c in _composed(g, by_n, rules)]
     return _parts_again(out + [x for c in fixed for x in _composed([c], by_n, rules)])
@@ -466,7 +523,9 @@ def _decided(comments: list[dict], by_n: dict, rules, held: list[set]) -> list[d
     out = list(comments)
     for d in held:
         inside = [c for c in out if set(_lines(c)) <= d]
-        got = recompose([by_n[n] for n in sorted(d) if n in by_n], rules)
+        got = recompose(
+            [by_n[n] for n in sorted(d) if n in by_n], rules, links=len(inside) > 1
+        )
         if got is not None and {n for c in inside for n in _lines(c)} == d:
             out = [c for c in out if not any(c is x for x in inside)] + [
                 _as_part(got, inside)
