@@ -637,3 +637,127 @@ def test_reference_rows_in_other_form_layouts(row, verdict):
     page = row + "2   Set pressure   300 psig\n"
     d = _decide(MAWP_RULE, _judge("Set pressure   300 psig", "300", "psig"), {1: page})
     assert _verdict(d) is verdict
+
+
+# ------------------------------------------------------------------ reviewer A's planted pairings on #2176
+
+
+def _page(*rows: str) -> dict[int, str]:
+    return {1: "\n".join(rows) + "\n"}
+
+
+@pytest.mark.parametrize(
+    "rule, rows, quote, value, limit_quote",
+    [
+        (
+            TIMES_RULE,
+            ("Minimum design pressure   5 barg", "Hydrotest pressure   6 barg"),
+            "Hydrotest pressure   6 barg",
+            "6",
+            "design pressure   5 barg",
+        ),
+        (
+            "The set pressure shall be at least 10 % above the operating pressure.",
+            ("Maximum operating pressure   10 barg", "Set pressure   10.5 barg"),
+            "Set pressure   10.5 barg",
+            "10.5",
+            "operating pressure   10 barg",
+        ),
+    ],
+)
+def test_a_limit_quote_that_cuts_a_longer_label_short_is_read_by_the_page_s_own_row(
+    rule, rows, quote, value, limit_quote
+):
+    j = _judge(quote, value, "barg", ">=", limit_quote=limit_quote, limit_page=1)
+    d = _decide(rule, j, _page(*rows))
+    cmp_ = d["code_compare"]
+    assert not _verdict(d) and cmp_["result"] == RLIM.CALCULATED
+    assert cmp_["relative"]["reference_label_names_it"] is False
+    assert f"({rows[0].split('   ')[0]})" in cmp_["relative"]["formula"]
+
+
+@pytest.mark.parametrize(
+    "rule, paper_row, value",
+    [
+        # "at least 10 % below": the value must be <= 9 barg (the words bound the margin's size)
+        ("The operating pressure shall be at least 10 % below the set pressure.", "Operating pressure   9.5 barg", "9.5"),
+        ("The operating pressure shall be at least 10 % below the set pressure.", "Operating pressure   8 barg", "8"),
+        # "not more than 7 % below": the value must be >= 9.3 barg
+        ("The reseating pressure shall be not more than 7 % below the set pressure.", "Reseating pressure   9.5 barg", "9.5"),
+        # "not lower than 7 % below": the words bound the value, >= 9.3 barg
+        ("The reseating pressure shall not be lower than 7 % below the set pressure.", "Reseating pressure   9.5 barg", "9.5"),
+        ("The reseating pressure shall be not less than 0.5 bar below the set pressure.", "Reseating pressure   9.8 barg", "9.8"),
+    ],
+)  # fmt: skip
+def test_a_margin_below_another_value_is_never_decided(rule, paper_row, value):
+    assert RLIM.parse(rule) == RLIM.BELOW
+    for op in ("<=", ">="):
+        j = _judge(paper_row, value, "barg", op)
+        d = _decide(rule, j, _page("Set pressure   10 barg", paper_row))
+        assert not _verdict(d) and d["code_compare"] is None
+        assert NC.reason(d, _item(rule)) == "relative_below"
+
+
+@pytest.mark.parametrize(
+    "rule, value, shown",
+    [
+        # the words before the amount bound the value and the margin's size the same way above: >= 11 barg
+        ("The set pressure shall be at least 10 % above the operating pressure.", "11.5", ST.PASS_BY_CODE),
+        ("The set pressure shall be at least 10 % above the operating pressure.", "10.5", ST.FAIL_BY_CODE),
+        ("The set pressure shall not be lower than 10 % above the operating pressure.", "10.5", ST.FAIL_BY_CODE),
+        # <= 11 barg
+        ("The set pressure shall be not more than 10 % above the operating pressure.", "10.5", ST.PASS_BY_CODE),
+        ("The set pressure shall be not more than 10 % above the operating pressure.", "11.5", ST.FAIL_BY_CODE),
+        ("The set pressure shall not exceed 10 % above the operating pressure.", "11.5", ST.FAIL_BY_CODE),
+    ],
+)  # fmt: skip
+def test_a_margin_above_is_compared_the_way_its_words_bound_it(rule, value, shown):
+    row = f"Set pressure   {value} barg"
+    for op in (
+        "<=",
+        ">=",
+    ):  # the judge's operator is not used: the rule's words decide it
+        d = _decide(
+            rule,
+            _judge(row, value, "barg", op),
+            _page("Operating pressure   10 barg", row),
+        )
+        assert _shown(d) == shown
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        (
+            "Minimum   Design pressure   5 barg",
+            "Hydrotest pressure   6 barg",
+        ),  # a label split over two cells
+        (
+            "Minimum   Design pressure 5 barg",
+            "Hydrotest pressure   6 barg",
+        ),  # ... the second one holding the figure
+        (
+            "Minimum",
+            "design pressure   5 barg",
+            "Hydrotest pressure   6 barg",
+        ),  # a label wrapped onto the next line
+    ],
+)
+def test_a_label_that_may_be_the_end_of_a_longer_name_is_not_read(rows):
+    j = _judge("Hydrotest pressure   6 barg", "6", "barg", ">=")
+    d = _decide(TIMES_RULE, j, _page(*rows))
+    assert not _verdict(d)
+    assert RLIM.on_page(_page(*rows), 1, "design pressure")[0] == []
+
+
+def test_a_label_after_a_row_number_a_value_or_a_note_is_still_read():
+    page = _page(
+        "1   Set pressure   10 barg (Note 2)   2   Design pressure   12 barg",
+        "3   Hydrotest pressure   16 barg",
+    )
+    got, unread = RLIM.on_page(page, 1, "design pressure")
+    assert [(f.value, f.unit) for f in got] == [("12", "barg")] and unread == 0
+    d = _decide(
+        TIMES_RULE, _judge("3   Hydrotest pressure   16 barg", "16", "barg", ">="), page
+    )
+    assert _shown(d) == ST.PASS_BY_CODE  # 1.3 x 12 = 15.6 barg

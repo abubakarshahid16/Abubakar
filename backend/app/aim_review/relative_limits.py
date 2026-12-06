@@ -44,6 +44,7 @@ SEVERAL = "the rule's limit is relative to another value of the paper, and the p
 CONDITION = "the rule's relative limit holds a condition or another figure; code does not decide whether it applies"
 UNNAMED = "the rule's relative limit does not name the value it is relative to"
 AMBIGUOUS = "the rule's relative limit gives a percentage and an amount without saying which one counts"
+BELOW = "the rule's relative limit is a margin below another value; code does not decide which way its words bound it"
 SAME_VALUE = "the paper value is the rule's reference value itself"
 TO_BE_CHECKED = "The AI chose which paper value is the reference: to be checked; a calculation by code, not a Pass or a Fail"
 COMPUTED = "code computed the rule's relative limit"
@@ -79,61 +80,16 @@ _SHAPES = (
 )  # fmt: skip
 #: Words that end the reference's name ("the maximum allowable working pressure of the vessel" -> "maximum allowable working
 #: pressure"): a preposition or a conjunction that starts a qualifier, or a verb.
-_STOP = frozenset(
-    [
-        "of",
-        "for",
-        "at",
-        "in",
-        "on",
-        "during",
-        "when",
-        "where",
-        "which",
-        "that",
-        "and",
-        "or",
-        "with",
-        "under",
-        "to",
-        "from",
-        "by",
-        "as",
-        "if",
-        "unless",
-        "except",
-        "whichever",
-        "shall",
-        "must",
-        "should",
-        "will",
-        "may",
-        "is",
-        "are",
-        "be",
-        "than",
-        "per",
-    ]
-)
+_STOP = frozenset({
+    "of", "for", "at", "in", "on", "during", "when", "where", "which", "that", "and", "or", "with", "under", "to", "from",
+    "by", "as", "if", "unless", "except", "whichever", "shall", "must", "should", "will", "may", "is", "are", "be", "than",
+    "per"
+})  # fmt: skip
 #: Words that name no quantity: a rule whose reference is only these does not say what its limit is relative to.
-_GENERIC = frozenset(
-    [
-        "value",
-        "values",
-        "figure",
-        "amount",
-        "number",
-        "it",
-        "this",
-        "that",
-        "one",
-        "same",
-        "stated",
-        "specified",
-        "given",
-        "said",
-    ]
-)
+_GENERIC = frozenset({
+    "value", "values", "figure", "amount", "number", "it", "this", "that", "one", "same", "stated", "specified", "given",
+    "said"
+})  # fmt: skip
 
 
 def _owner_tail(tail: str) -> bool:
@@ -262,6 +218,12 @@ def parse(rule_quote: str) -> Shape | str | None:
     pick = str(g.get("pick") or "").lower()
     if kind == "margin" and pct and off and not pick:
         return AMBIGUOUS
+    if kind == "margin" and re.fullmatch(
+        _BELOW, str(g.get("dir") or ""), re.IGNORECASE
+    ):
+        # "at least 10 % below X" bounds the margin's size (the value <= X - 10 %), "not lower than 7 % below X" bounds the value
+        # (>= X - 7 %): the same words point opposite ways, so a margin below is never decided
+        return BELOW
     return Shape(
         kind=kind,
         op=str(op),
@@ -375,7 +337,7 @@ def _rows(text: str) -> list[tuple[str, str, str]]:
             m = re.search(r"[-+]?\d", cell)
             if m is None:
                 continue
-            head, value, unit = cell[: m.start()], cell[m.start() :], ""
+            head, value, unit, k = cell[: m.start()], cell[m.start() :], "", i
             if not re.search(r"[A-Za-z]", head):
                 if m.start() or i == 0:
                     continue
@@ -403,8 +365,26 @@ def _rows(text: str) -> list[tuple[str, str, str]]:
                 and not _NOTE_REF.fullmatch(nxt)
             ):
                 value = ""  # two values in one row: never chosen
+            if _part_of_label(cells[k - 1] if k else "", head):
+                value = ""  # the label may go on in the cell or line before it: never read as the whole name
             out.append((head, value, line))
     return out
+
+
+def _part_of_label(before: str, head: str) -> bool:
+    """Can the label `head` be the end of a longer name: the cell before it holds words that are not a value, a row number, a unit
+    or a note ("Minimum | Design pressure | 5 barg"), or it starts with a small letter (a name wrapped from the line above:
+    "Maximum" / "operating pressure 10 barg")?"""
+    first = re.search(r"[A-Za-z]", _ROW_NUMBER.sub("", head))
+    if first and first.group().islower():
+        return True
+    b = str(before or "").strip()
+    return bool(
+        re.search(r"[A-Za-z]", b)
+        and not re.match(r"[-+]?\d", b)
+        and not unit_only(b)
+        and not _NOTE_REF.fullmatch(b)
+    )
 
 
 def on_page(
@@ -434,34 +414,35 @@ def on_page(
 def from_limit_quote(
     nums: dict, pages: dict[int, str], reference: str
 ) -> Figure | None:
-    """The judge's `limit_quote`, verified on its page (`verify.find_page`, `limit_page` a hint only), read by code: its ONE figure
-    and its label (the quote's words before the figure, else the cell before the quote on its page line). None when it is not on
-    the paper or holds no single stated figure."""
+    """The judge's `limit_quote`, verified on its page (`verify.find_page`, `limit_page` a hint only), read by code from the page's
+    OWN row that holds it (`_rows`): that row's label and value, never the quote's leading words (a quote may cut a longer label
+    short: "design pressure 5 barg" out of "Minimum design pressure 5 barg"). None when it is not on the paper, not one row holds
+    it, or the row holds no single stated figure."""
     from .verify import find_page
 
     quote = str((nums or {}).get("limit_quote") or "")
     hint = nums.get("limit_page") if isinstance(nums.get("limit_page"), int) else None
     page = find_page(quote, pages, hint) if quote else None
-    if page is None:
-        return None
     m = re.search(r"[-+]?\d", quote)
-    if m is None:
+    if page is None or m is None:
         return None
-    label, cell = quote[: m.start()], quote[m.start() :]
-    if not re.search(r"[A-Za-z]", label):
-        want = " ".join(cell.split())
-        labels = {
-            lab.strip()
-            for lab, c, _ in _rows(pages.get(page) or "")
-            if want and " ".join(c.split()).startswith(want)
-        }
-        if len(labels) != 1:
-            return None
-        label = labels.pop()
+    want, whole = _flat(quote[m.start() :]), _flat(quote)
+    rows = {
+        (label.strip(), cell)
+        for label, cell, line in _rows(pages.get(page) or "")
+        if cell and _flat(cell).startswith(want) and whole in _flat(line)
+    }
+    if len(rows) != 1:
+        return None
+    label, cell = rows.pop()
     fig = _figure(cell)
     if not fig:
         return None
-    return Figure(fig[0], fig[1], page, label.strip(), names(label, reference))
+    return Figure(fig[0], fig[1], page, label, names(label, reference))
+
+
+def _flat(text: str) -> str:
+    return " ".join(str(text or "").split()).casefold()
 
 
 # ------------------------------------------------------------------ 3. compute and compare
@@ -494,7 +475,9 @@ def _limit(shape: Shape, ref: Figure, paper_unit: str) -> tuple[float, str, str]
     if shape.kind != "margin" and r.reference == "absolute":
         return "code could not compare: a percentage or a factor of an absolute pressure is not computed (gauge basis unknown)"
     refv = _num(ref.value) if temp else float(r.normalized_value)
-    shown = f"{ref.value} {ref.unit} on page {ref.page}"
+    # a row the label does not name it by (the AI's pairing): its own label is shown beside the figure
+    said = "" if ref.named else f" ({ref.label})"
+    shown = f"{ref.value} {ref.unit}{said} on page {ref.page}"
     if shape.kind == "share":
         return (
             refv * shape.percent / 100.0,

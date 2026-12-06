@@ -112,6 +112,10 @@ REASONS = {
         NO_LIMIT,
         "the rule's relative limit does not name the value it is relative to",
     ),
+    "relative_below": (
+        NO_LIMIT,
+        "the rule's relative limit is a margin below another value, whose words code does not read one way",
+    ),
     "relative_ambiguous": (
         NO_LIMIT,
         "the rule's relative limit gives a percentage and an amount without saying which one counts",
@@ -142,6 +146,7 @@ _FROM_NOTES = (
     ("the paper value is the rule's reference value itself", "relative_same_value"),
     ("the rule's relative limit holds a condition", "relative_condition"),
     ("the rule's relative limit does not name", "relative_unnamed"),
+    ("the rule's relative limit is a margin below", "relative_below"),
     (
         "the rule's relative limit gives a percentage and an amount",
         "relative_ambiguous",
@@ -282,6 +287,7 @@ _RELATIVE = {
     "CONDITION": "relative_condition",
     "UNNAMED": "relative_unnamed",
     "AMBIGUOUS": "relative_ambiguous",
+    "BELOW": "relative_below",
 }
 
 

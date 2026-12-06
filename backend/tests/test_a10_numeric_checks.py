@@ -421,6 +421,10 @@ CASES = {
         ),
         _item(),
     ),
+    "relative_below": (
+        _line(code="the rule's relative limit is a margin below another value"),
+        _item(),
+    ),
     "relative_ambiguous": (
         _line(
             code="the rule's relative limit gives a percentage and an amount without saying which one counts"
