@@ -247,6 +247,15 @@ describe("H10: Accept / Edit / Reject on each card", () => {
     expect(within(screen.getAllByTestId("general-row")[1]).queryByTestId("card-edit-note")).toBeNull();
   });
 
+  it("the label shows as soon as the edit is saved, from the decision's own answer", async () => {
+    decide.mockResolvedValue(ok("edit", { text: "Please state field 1.", warning: "Edited text does not name 2 of the 3 listed fields" }));
+    mount(review(THREE));
+    fireEvent.click(within(first()).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(first()).getByLabelText(/Your text for this comment/), { target: { value: "Please state field 1." } });
+    fireEvent.click(within(first()).getByRole("button", { name: "Save my text" }));
+    expect(await within(first()).findByTestId("card-edit-warning")).toHaveTextContent("Edited text does not name 2 of the 3 listed fields");
+  });
+
   it("an edit that leaves out listed fields carries the server's label, and the decision stands", () => {
     const decided = card(1, { decision: { state: "edit", words: "Edited", text: "Please state field 1.", reason: null, by: "Dana", at: "2026-11-18T12:00:00+00:00", revisions: 1,
       warning: "Edited text does not name 12 of the 13 listed fields" } });
