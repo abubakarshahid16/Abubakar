@@ -79,7 +79,7 @@ def limits(rule_quote: str) -> list:
 
     from .verify import _span
 
-    out = []
+    out, bare = [], []
     for m in claims.extract_measurements(rule_quote or ""):
         if _OPS.get(m.comparator or ""):
             out.append(m)
@@ -88,8 +88,34 @@ def limits(rule_quote: str) -> list:
             _span(rule_quote, m.raw_value, m.raw_unit or "") if reads_more() else None
         )
         op = requirement_op(rule_quote, span[0]) if span else None
-        if op:
-            out.append(replace(m, comparator=op))
+        (out if op else bare).append(replace(m, comparator=op) if op else m)
+    # a requirement's operator covers every other figure of its quantity in the quote ("The minimum thickness shall be 3 mm for
+    # one part and 5 mm for another"): each is a limit too, so a quote with two of them is never read as one limit
+    for m in [x for x in out if x.comparator in (">=", "<=")]:
+        out += [
+            replace(b, comparator=m.comparator)
+            for b in bare
+            if claims.same_quantity(b.raw_unit, m.raw_unit)
+        ]
+        bare = [b for b in bare if not claims.same_quantity(b.raw_unit, m.raw_unit)]
+    return _distinct(out)
+
+
+def _distinct(found: list) -> list:
+    """The limits once each: the same limit written in two units of one quantity ("3.2 mm (1/8 in)") counts once."""
+    from .verify import CONVERTED_WITHIN
+
+    out: list = []
+    for m in found:
+        v = m.normalized_value
+        if not any(
+            o.comparator == m.comparator
+            and v is not None
+            and o.normalized_value is not None
+            and abs(o.normalized_value - v) <= CONVERTED_WITHIN * max(abs(v), 1e-12)
+            for o in out
+        ):
+            out.append(m)
     return out
 
 
@@ -99,15 +125,22 @@ def several_limits(rule_quote: str, rule: dict) -> bool:
     proves nothing (code never chooses which). Every number of the quote is read as `verify.quoted_value` reads it (its operator
     before or after it). A limit of the same quantity counts, and so does a BARE number with its own operator ("minimum 10 and
     maximum 20 bar": the 10 shares the unit written once); a number in a unit of another quantity does not ("at a temperature of
-    minimum 10 degC"). The same limit written twice in two units of one quantity counts once."""
+    minimum 10 degC"). The same limit written twice in two units of one quantity counts once. The rule's own figure counts, and
+    when its operator is a requirement's (`with_requirement_op`), every other figure of its quantity shares it."""
     from app import claims, numparse
 
     from .verify import CONVERTED_WITHIN, quoted_value
 
     unit, seen = str(rule.get("unit") or ""), []
-    for n in numparse.find_numbers(rule_quote or ""):
-        got = quoted_value(n.value, rule_quote)
-        if not got or not got["op"]:
+    shared = rule.get("op") if rule.get("op_from") == REQUIREMENT_WORDS else None
+    for n in [None, *numparse.find_numbers(rule_quote or "")]:
+        got = rule if n is None else quoted_value(n.value, rule_quote)
+        if got and not got.get("op") and shared and got.get("unit"):
+            got = {
+                **got,
+                "op": shared,
+            }  # "... shall be 3 mm for one part and 5 mm for another": both are limits
+        if not got or not got.get("op"):
             continue
         if got["unit"] and not (unit and claims.same_quantity(got["unit"], unit)):
             continue
@@ -202,8 +235,50 @@ def decided(
     new, cmp_ = compare(it, label, found, quote, tried, paper, deferred)
     if not (isinstance(cmp_, dict) and cmp_.get("result") in ("pass", "fail")):
         return None
+    if not names_subject(str(it.get("rule_quote") or ""), quote, found["paper_value"]):
+        notes.append(
+            OTHER_FIELD
+        )  # the AI's label stands (the team note says why code did not decide)
+        return None
     notes.extend([*tried, NOTE])
     return new, cmp_
+
+
+#: Why code read a value but gave no verdict: the field it stands in does not name what the rule limits.
+OTHER_FIELD = (
+    "code read a value of the rule's quantity, but the paper's field label does not name what the rule limits; "
+    "not compared by code"
+)
+#: Grammar words, never a subject: articles, quantifiers and the limit words that head a requirement.
+_NOT_SUBJECT = frozenset({"a", "an", "the", "any", "each", "every", "all", "its", "their", "this", "that", "these", "those",
+                          "minimum", "maximum", "min", "max"})  # fmt: skip
+_CUT_AT = re.compile(
+    r"\b(?:of|for|in|on|at|to|from|with|by|under|per|when|where|if)\b", re.IGNORECASE
+)
+
+
+def subject_words(rule_quote: str) -> set[str]:
+    """The words of what the rule limits: the subject of its first "shall" or "must", before any preposition, without grammar
+    words and limit words ("The set pressure of the device shall not exceed ..." -> {set, pressure}). Empty when none."""
+    m = re.search(
+        r"([^.;:,]*?)\b(?:shall|must)\b", str(rule_quote or ""), re.IGNORECASE
+    )
+    if not m:
+        return set()
+    subject = _CUT_AT.split(m.group(1), maxsplit=1)[0]
+    return {w for w in re.findall(r"[a-z]+", subject.lower()) if w not in _NOT_SUBJECT}
+
+
+def names_subject(rule_quote: str, quote: str, value) -> bool:
+    """Does the paper's field label (the quote's words before the value) hold every word of the rule's subject? Then the value
+    code read is the value of the thing the rule limits; otherwise code never pairs them (a wall thickness is not a corrosion
+    allowance, a design pressure not a set pressure)."""
+    want = subject_words(rule_quote)
+    if not want:
+        return False
+    at = str(quote or "").find(str(value))
+    label = str(quote or "")[: at if at >= 0 else len(str(quote or ""))]
+    return want <= set(re.findall(r"[a-z]+", label.lower()))
 
 
 # ------------------------------------------------------------------ the one sound comparison of two quoted figures
@@ -217,6 +292,33 @@ BOUND_AND_RANGE = (
     "the paper states a range together with a bound; code does not compare it"
 )
 _UPPER, _LOWER = ("<=", "<"), (">=", ">")
+
+
+REFERENCES = "only one pressure states gauge or absolute, and the answer depends on how the other is read; code does not compare them"
+
+
+def _other_reading(paper: dict, rule: dict) -> tuple[dict, dict] | None:
+    """When exactly ONE of two pressures states gauge or absolute: the two figures with the unmarked one read the OTHER way
+    ("150 psi" against "10 barg" is also read as "150 psi(a)"). None otherwise (both marked, both unmarked, not pressures)."""
+    from app import claims
+
+    pu, ru = str(paper.get("unit") or ""), str(rule.get("unit") or "")
+    if (
+        not pu
+        or not ru
+        or claims.unit_dimension(pu) != "pressure"
+        or claims.unit_dimension(ru) != "pressure"
+    ):
+        return None
+    pr, rr = claims.split_reference(pu)[1], claims.split_reference(ru)[1]
+    if (pr is None) == (rr is None):
+        return None
+    flip = "(a)" if (pr or rr) == "gauge" else "(g)"
+    return (
+        ({**paper, "unit": pu + flip}, rule)
+        if pr is None
+        else (paper, {**rule, "unit": ru + flip})
+    )
 
 
 #: Why two bare numbers of the paper are not compared (`steps._paper_numbers`).
@@ -236,6 +338,20 @@ def plain_pair(paper: dict, limit: dict) -> dict | None:
 
 
 def compare_quoted(paper: dict, rule: dict, rule_quote: str = "") -> dict:
+    """`_compare_quoted`; when only one of two pressures states gauge or absolute, the verdict stands only when reading the
+    unmarked one either way gives the same answer (`_other_reading`), else "cannot" (`REFERENCES`): code never guesses the
+    reference a figure does not state."""
+    got = _compare_quoted(paper, rule, rule_quote)
+    other = _other_reading(paper, rule)
+    if got["result"] == "cannot" or other is None:
+        return got
+    from .verify import _cannot
+
+    alt = _compare_quoted(*other, rule_quote)
+    return got if alt["result"] == got["result"] else _cannot(REFERENCES)
+
+
+def _compare_quoted(paper: dict, rule: dict, rule_quote: str = "") -> dict:
     """Code's comparison of the figure read from a verified paper quote with a limit (the held rule's, or a paper value the AI
     chose as the limit), both read by `verify.quoted_value`: Pass or Fail ONLY when it is sound whatever the true value is, else
     "cannot" (a Question). "cannot": either figure written as approximate (approx., about, nominal, typical, ~, +/-); the limit
@@ -406,29 +522,51 @@ _BESIDE = re.compile(
 def beside_label(quote: str, pages: dict[int, str], value=None) -> str:
     """A field's VALUE printed right after its verified label on the same line of the page (a form or table read in visual
     order), when the judge quoted the label only: the label and the value as one quote, spacing collapsed ("External design
-    temperature : 149 °C"), else "". Only when the quote itself holds no figure with a unit, the quote stands word for word on a
-    page, the first thing after it on that line is one figure with a unit the app's unit code reads, and (when the judge named
-    one) that figure is the judge's value. The quote and the value are both the page's own text: nothing is taken from the model."""
-    from app import claims, numparse
+    temperature : 149 °C"), else "". Only when the quote itself holds no figure with a unit, the quote stands on the page as a
+    whole word (never inside "Reset pressure"), the rest of its line is ONE figure with a unit the app's unit code reads and
+    nothing after it but separators (a qualifier such as "approx.", "by vendor" or "TBC", a note or another field reads nothing),
+    the value is not left open, (when the judge named one) the figure is the judge's value, and every place the label stands
+    reads the same. The quote and the value are both the page's own text: nothing is taken from the model."""
+    from app import claims
 
     if not quote or any(m.raw_unit for m in claims.extract_measurements(quote)):
         return ""
+    found = set()
     for text in pages.values():
-        at = (text or "").find(quote)
-        if at < 0:
-            continue
-        line = text[at + len(quote) :].split("\n", 1)[0]
-        m = _BESIDE.match(line)
-        if not m:
-            return ""
-        figure = f"{m.group('fig')} {m.group('unit')}"
-        if not claims.extract_measurements(figure):
-            return ""
-        wanted = numparse.parse_value(str(value)) if value is not None else None
-        if value is not None and wanted != numparse.parse_value(m.group("fig")):
-            return ""
-        return " ".join(f"{quote} {figure}".split())
-    return ""
+        # the label as a whole word: "set pressure" is never read inside "Reset pressure"
+        for hit in re.finditer(r"(?<![A-Za-z])" + re.escape(quote), text or ""):
+            found.add(_cell(text[hit.end() :].split("\n", 1)[0], value))
+    if (
+        len(found) != 1 or "" in found
+    ):  # no place, a place that reads nothing, or two places that disagree
+        return ""
+    return " ".join(
+        (quote + found.pop()).split()
+    )  # the page's own words, spacing collapsed
+
+
+#: What may stand after a cell's value on its line: separators only. A word ("approx.", "by vendor", "TBC"), a sign, a note or
+#: a field printed beside it makes the value something code does not read as stated.
+_AFTER_CELL = re.compile(r"[\s.,;:|_\-]*")
+
+
+def _cell(line: str, value) -> str:
+    """The page text of one table cell up to its unit (" : 12 barg"), or "" (`beside_label`)."""
+    from app import blank_markers, claims, numparse
+
+    m = _BESIDE.match(line)
+    if not m or not _AFTER_CELL.fullmatch(line[m.end() :]):
+        return ""
+    if blank_markers.value_left_open(line):
+        return ""
+    figure = f"{m.group('fig')} {m.group('unit')}"
+    if not claims.extract_measurements(figure):
+        return ""
+    if value is not None and numparse.parse_value(str(value)) != numparse.parse_value(
+        m.group("fig")
+    ):
+        return ""
+    return line[: m.end()]
 
 
 def with_requirement_op(rule_quote: str, rule: dict | None) -> dict | None:
@@ -440,4 +578,8 @@ def with_requirement_op(rule_quote: str, rule: dict | None) -> dict | None:
 
     span = _span(rule_quote, rule["value"], rule["unit"])
     op = requirement_op(rule_quote, span[0]) if span else None
-    return {**rule, "op": op, "op_from": "the requirement's own words"} if op else rule
+    return {**rule, "op": op, "op_from": REQUIREMENT_WORDS} if op else rule
+
+
+#: `op_from` of a rule figure whose operator is the requirement's it completes (`with_requirement_op`).
+REQUIREMENT_WORDS = "the requirement's own words"

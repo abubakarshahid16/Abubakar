@@ -186,15 +186,21 @@ def test_the_value_printed_right_after_a_quoted_label_is_read_as_its_cell():
 
 def test_no_cell_is_read_when_something_else_stands_between_or_the_judge_named_another_value():
     pages = {
-        1: "Design pressure (see note 3) 12 barg\nFlow : 25 m3/h  Speed 1450 rpm\n"
+        1: "Design pressure (see note 3) 12 barg\nFlow : 25 m3/h  Speed 1450 rpm\nGap : 30 mm\n"
     }
     assert (
         CN.beside_label("Design pressure", pages) == ""
     )  # words between the label and the figure
+    assert CN.beside_label("Gap :", pages, "31") == ""  # the judge named another figure
+    assert CN.beside_label("Gap :", pages, "30") == "Gap : 30 mm"
     assert (
-        CN.beside_label("Flow :", pages, "30") == ""
-    )  # the judge named another figure
-    assert CN.beside_label("Flow :", pages, "25") == "Flow : 25 m3/h"
+        CN.beside_label("Gap :", pages) == "Gap : 30 mm"
+    )  # one figure on the line: no value named is needed
+    # another field printed beside the value on the same line: nothing is read, with or without the judge's value
+    assert (
+        CN.beside_label("Flow :", pages) == ""
+        and CN.beside_label("Flow :", pages, "25") == ""
+    )
     assert (
         CN.beside_label("Flow : 25 m3/h", pages) == ""
     )  # the quote already holds its value
@@ -240,3 +246,170 @@ def test_the_way_back_switch_compares_as_before(monkeypatch):
     assert (
         CN.with_requirement_op is not None
     )  # the reader stays; only its use is switched
+
+
+# ---------------------------------------------------------------------------------------------------- review of #2103: qualifiers, fields
+
+
+QUALIFIED = [
+    "Set pressure : 8 barg (approx.)",
+    "Set pressure : 8 barg approximately",
+    "Set pressure : 8 barg approx",
+    "Set pressure : 8 barg (by vendor)",
+    "Set pressure : 8 barg, to be confirmed",
+    "Set pressure : 8 barg (TBC by vendor)",
+    "Set pressure : 12 barg (approx.)",
+]
+
+
+def _shown(line: dict) -> str:
+    return ST.shown_label(
+        line["label"],
+        line.get("code_compare"),
+        line.get("deferred"),
+        line.get("code") or "",
+    )
+
+
+@pytest.mark.parametrize("line", QUALIFIED)
+def test_a_cell_with_a_qualifier_on_its_line_is_never_read(line):
+    """Review A, item 1: the label quoted alone must give what the whole line gives: a Question, never Pass or Fail by code."""
+    paper = Paper(paper_id="doc_inv_q", pages={1: "Invented sheet\n" + line + "\n"})
+    j = {
+        "id": "C001",
+        "label": "Question",
+        "field": "f",
+        "page": 1,
+        "quote": "Set pressure :",
+        "comment": "Please confirm.",
+    }
+    got = S._decide(
+        _item("The set pressure shall not exceed 10 barg."), j, paper, {}, ""
+    )
+    assert _shown(got) not in BY_CODE and got["quote"] == "Set pressure :"
+    whole = S._decide(
+        _item("The set pressure shall not exceed 10 barg."),
+        {**j, "quote": line},
+        paper,
+        {},
+        "",
+    )
+    # quoted whole, the line gives no verdict either; a figure written beside a who-supplies note ("by vendor") is the one
+    # exception, by the owner's decision of 18 Nov 2026 (a figure the contractor filled in is a stated value), quoted whole only
+    assert _shown(whole) not in BY_CODE or line.endswith("(by vendor)")
+
+
+def test_a_label_is_read_as_a_whole_word_and_two_places_must_agree():
+    """Review A, item 2: "set pressure" is never read inside "Reset pressure"; two places that disagree read nothing."""
+    pages = {1: "Reset pressure : 5 barg\nset pressure : 12 barg\n"}
+    assert CN.beside_label("set pressure", pages) == "set pressure : 12 barg"
+    pages = {1: "Set pressure : 5 barg\nNotes\nSet pressure : 12 barg\n"}
+    assert CN.beside_label("Set pressure", pages) == ""
+    pages = {1: "Set pressure : 12 barg\nNotes\nSet pressure : 12 barg\n"}
+    assert CN.beside_label("Set pressure", pages) == "Set pressure : 12 barg"
+
+
+@pytest.mark.parametrize(
+    ("rule", "quote"),
+    [
+        ("The maximum corrosion allowance shall be 3 mm.", "Wall : 3.2 mm"),
+        ("The set pressure shall not exceed 10 barg.", "Design pressure : 20 barg"),
+    ],
+)
+def test_code_never_pairs_a_value_of_another_field(rule, quote):
+    """Review A, item 3: the unit alone does not make the value the rule's: the paper's field label must name what it limits."""
+    paper = Paper(paper_id="doc_inv_f", pages={1: quote + "\n"})
+    j = {
+        "id": "C001",
+        "label": "Question",
+        "field": "f",
+        "page": 1,
+        "quote": quote,
+        "comment": "Please confirm.",
+    }
+    got = S._decide(_item(rule), j, paper, {}, "")
+    assert _shown(got) not in BY_CODE and CN.OTHER_FIELD in got["code"]
+
+
+def test_the_subject_words_of_a_rule():
+    assert CN.subject_words(
+        "The set pressure of the device shall not exceed 10 barg."
+    ) == {"set", "pressure"}
+    assert CN.subject_words("The minimum orifice diameter shall be 3.2 mm.") == {
+        "orifice",
+        "diameter",
+    }
+    assert CN.subject_words("No requirement here.") == set()
+
+
+def test_an_unmarked_pressure_against_a_marked_one_is_compared_only_when_the_reading_does_not_matter():
+    """Review A, item 4: "bar" against "barg" is read both ways; a verdict stands only when both readings agree."""
+    paper = Paper(
+        paper_id="doc_inv_g",
+        pages={1: "Set pressure : 10.5 bar\nInlet pressure : 2 bar\n"},
+    )
+    j = {
+        "id": "C001",
+        "label": "Question",
+        "field": "f",
+        "page": 1,
+        "comment": "Please confirm.",
+    }
+    close = S._decide(
+        _item("The set pressure shall not exceed 10 barg."),
+        {**j, "quote": "Set pressure : 10.5 bar"},
+        paper,
+        {},
+        "",
+    )
+    assert _shown(close) not in BY_CODE
+    far = S._decide(
+        _item("The inlet pressure shall not exceed 10 barg."),
+        {**j, "quote": "Inlet pressure : 2 bar"},
+        paper,
+        {},
+        "",
+    )
+    assert (
+        _shown(far) == ST.PASS_BY_CODE
+    )  # 2 bar is within 10 barg whether it is gauge or absolute
+
+
+def test_a_requirement_with_a_second_figure_for_another_case_is_several_limits():
+    """Review B: "3 mm for pipe and 5 mm for tanks" is two limits; code never compares against the first alone."""
+    rule = "The minimum thickness shall be 3 mm for pipe and 5 mm for tanks."
+    assert (
+        len(CN.limits(rule)) == 2
+        and CN.numbers(rule, "Wall thickness for tanks : 4 mm") is None
+    )
+    paper = Paper(paper_id="doc_inv_t", pages={1: "Wall thickness for tanks : 4 mm\n"})
+    j = {
+        "id": "C001",
+        "label": "Question",
+        "field": "f",
+        "page": 1,
+        "quote": "Wall thickness for tanks : 4 mm",
+        "comment": "c",
+    }
+    assert _shown(S._decide(_item(rule), j, paper, {}, "")) not in BY_CODE
+    # with the judge's numbers the comparison against 3 mm alone is refused too
+    nums = {
+        "paper_value": "4",
+        "paper_unit": "mm",
+        "operator": ">=",
+        "rule_value": "3",
+        "rule_unit": "mm",
+    }
+    got = S._decide(_item(rule), {**j, "numbers": nums}, paper, {}, "")
+    assert _shown(got) not in BY_CODE and CN.SEVERAL_LIMITS in got["code"]
+    # the same limit in two units counts once
+    assert (
+        len(CN.limits("The minimum orifice diameter shall be 3.2 mm (0.126 in).")) == 1
+    )
+
+
+def test_several_limits_counts_a_requirement_with_a_maximum_and_a_minimum():
+    rule = "The maximum design pressure shall be 50 bar and the minimum 10 bar."
+    figure = CN.with_requirement_op(rule, V.quoted_value("50", rule))
+    assert figure["op"] == "<=" and CN.several_limits(rule, figure)
+    assert CN.numbers(rule, "Design pressure : 5 bar") is None
