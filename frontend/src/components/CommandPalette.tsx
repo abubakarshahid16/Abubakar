@@ -46,6 +46,13 @@ export function CommandPalette({ onNavigate, auth, connection }: {
               key: `document:${hit.document_id}`, label: hit.filename, view: "documents", recordId: hit.document_id,
             });
           }
+          // after the passages: a document whose words stand only on a contents page, a header or a short piece, saying which
+          for (const extra of plain.data.labelled_passages ?? []) {
+            const key = `document:${extra.document_id}`;
+            if (!links.has(key)) links.set(key, {
+              key, label: `${extra.filename} (${extra.label})`, view: "documents", recordId: extra.document_id,
+            });
+          }
         }
         if (structured.ok) {
           for (const item of structured.data.results) {

@@ -73,9 +73,14 @@ export function DashboardTechnicalDetails({ metrics, corpus, throughput, retriev
             tone={corpus.chunks_retrievable > 0 ? "good" : "danger"}
           />
           <Stat
+            label="Searchable, labelled"
+            value={corpus.chunks_searchable_labelled ?? 0}
+            hint="contents pages, headers and short pieces: found by keyword search and shown apart, with what they are"
+          />
+          <Stat
             label="Excluded"
             value={corpus.chunks_excluded}
-            hint="stored, not searchable — see Documents › Excluded"
+            hint="stored, not searchable: repeated copies of a passage — see Documents › Excluded"
             tone={corpus.chunks_excluded > 0 ? "warn" : "normal"}
           />
           <Stat label="Keyword search ready" value={corpus.chunks_indexed_keyword} />

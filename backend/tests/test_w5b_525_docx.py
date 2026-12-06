@@ -155,7 +155,8 @@ def test_structure_survives_into_chunks_and_the_footer_is_not_body_text(tmp_path
     # the footer: marked, kept, never retrievable, never in the body
     assert "Company Confidential" not in text
     [footer] = [c for c in _chunks(doc) if c["kind"] == "header_footer" and c["locator"] == "footer"]
-    assert footer["retrievable"] == 0 and footer["text"].startswith("[footer] ")
+    # owner C.3 (6 Dec 2026): never body text (1); searchable with its label "page header or footer" (2), no longer left out (0)
+    assert footer["retrievable"] == 2 and footer["text"].startswith("[footer] ")
 
 
 def test_every_body_chunk_knows_its_heading_path_and_paragraph(tmp_path):
@@ -214,9 +215,10 @@ def test_comments_and_the_table_of_contents_stay_beside_the_body(tmp_path):
             + d.para("Scope text " + SENT, comment=0))
     doc = _ingest(tmp_path, body, comments={0: ("Ann", "Please confirm the test pressure")})
     rows = _chunks(doc)
-    body_text = "\n".join(c["text"] for c in rows if c["retrievable"])
+    # body text is retrievable = 1; owner C.3: a contents line is searchable with a label (2), still never body text
+    body_text = "\n".join(c["text"] for c in rows if c["retrievable"] == 1)
     assert "Please confirm" not in body_text and "Contents entry one" not in body_text
-    kinds = {c["kind"] for c in rows if not c["retrievable"]}
+    kinds = {c["kind"] for c in rows if c["retrievable"] != 1}
     assert {"comment", "toc"} <= kinds
 
 

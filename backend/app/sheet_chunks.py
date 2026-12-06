@@ -128,7 +128,7 @@ def withhold(document_id: str) -> bool:
     why = WHY_TEMPLATE if held[1] == CRS_TEMPLATE else WHY_WAITING
     with conn:
         for table in (
-            "chunks_fts",
+            *fts_index.TABLES,
             "chunk_vectors",
             "chunks",
             "intake_blocks",

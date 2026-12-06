@@ -284,7 +284,11 @@ export function DashboardView({
               ? "No documents loaded yet."
               : `${nf.format(corpus.chunks_retrievable)} of ${nf.format(
                   corpus.chunks_total,
-                )} parts of pages can be found by a question. The rest are contents pages, front matter and scans — each listed below with the reason it was left out.`
+                )} parts of pages can be found by a question.${
+                  (corpus.chunks_searchable_labelled ?? 0) > 0
+                    ? ` ${nf.format(corpus.chunks_searchable_labelled ?? 0)} more are contents pages, headers and short pieces: a search finds them too and shows them apart, saying what they are.`
+                    : ""
+                } The rest are repeated copies and scans — each listed below with the reason it was left out.`
           }
         />
         <Headline

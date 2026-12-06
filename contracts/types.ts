@@ -1150,7 +1150,7 @@ export interface JobRecord {
 // ---------- retrieval ----------
 
 export type ChunkKind = "prose" | "table" | "toc" | "frontmatter" | "index" | "references"
-  | "revision_history" | "header_footer" | "tracked_change" | "comment";
+  | "revision_history" | "header_footer" | "tracked_change" | "comment" | "unsupported_script";
 
 export interface ChunkRecord {
   id: string;
@@ -1163,9 +1163,12 @@ export interface ChunkRecord {
   kind: ChunkKind;
   token_count: number;
   content_hash: string;
-  /** false for front matter, contents, index, and text that fails the
-   *  content-quality gate. Stored for inspection, excluded from search. */
+  /** true when search can find it: body text, or a passage that is not body
+   *  text (contents, front matter, a header, a short fragment) and carries a
+   *  `search_label`. false for a genuine duplicate and the like. */
   retrievable: boolean;
+  /** searchable but not body text: what it is ("contents page", "short fragment") */
+  search_label?: string | null;
   /** why the quality gate rejected it, when it did */
   quality_flags: string | null;
   text: string;
@@ -2455,6 +2458,9 @@ export interface CorpusMetrics {
   chunks_total: number;
   /** what search can actually see */
   chunks_retrievable: number;
+  /** not body text (contents pages, headers, short fragments): searchable, shown apart with a label */
+  chunks_searchable_labelled?: number;
+  /** what no search can find: genuine duplicates and the like */
   chunks_excluded: number;
   chunks_indexed_keyword: number;
   chunks_embedded: number;

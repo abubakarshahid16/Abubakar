@@ -34,7 +34,8 @@ DocStatus = Literal[
 ]
 
 ChunkKind = Literal["prose", "table", "toc", "frontmatter", "index", "references",
-                  "revision_history", "header_footer", "tracked_change", "comment"]
+                  "revision_history", "header_footer", "tracked_change", "comment",
+                  "unsupported_script"]
 
 #: What part a document plays in a submittal review.
 #:
@@ -967,6 +968,8 @@ class Chunk(BaseModel):
     token_count: int
     content_hash: str
     retrievable: bool
+    search_label: str | None = Field(
+        None, description="searchable but not body text: what it is ('contents page', 'short fragment')")
     quality_flags: str | None = Field(None, description="why the gate excluded it")
     locator: str | None = Field(
         None, description="Word documents: where the chunk sits, '4.2 > para 3'")
@@ -4029,7 +4032,9 @@ class CorpusMetrics(BaseModel):
     pages_extracted: int = Field(description="actually extracted; differs while processing")
     chunks_total: int
     chunks_retrievable: int = Field(description="what search can see")
-    chunks_excluded: int
+    chunks_searchable_labelled: int = Field(
+        0, description="not body text (contents pages, headers, short fragments): searchable, shown apart with a label")
+    chunks_excluded: int = Field(description="what no search can find: genuine duplicates and the like")
     chunks_indexed_keyword: int
     chunks_embedded: int
     #: Update 12: technical-query attachments nobody filed into the library, counted APART from every number above (corpus-wide views

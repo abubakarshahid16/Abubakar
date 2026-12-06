@@ -41,7 +41,7 @@ def counted(private_database, monkeypatch):
     calls = []
 
     def fake(question, limit=10, candidates=None, document_id=None, rerank=True, dense=True, *, allowed_document_ids,
-             progress_id=None, soft_identifiers=(), rerank_candidates=None):
+             progress_id=None, soft_identifiers=(), rerank_candidates=None, labelled=False):
         calls.append((question, allowed_document_ids))
         return {"query": question, "hits": [{"chunk_id": f"c{len(calls)}", "score": 1.0}], "total": 1}
 

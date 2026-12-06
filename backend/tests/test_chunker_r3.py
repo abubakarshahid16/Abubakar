@@ -257,7 +257,9 @@ def test_the_change_table_is_excluded_with_a_recorded_reason(temp_db):
     assert hist[0]["clause_headings"] == 0
     rows = conn.execute("SELECT kind, retrievable, section, text FROM chunks"
                         " WHERE document_id=? AND page_start=2", (doc,)).fetchall()
-    assert rows and all(r["retrievable"] == 0 for r in rows)
+    # owner C.3 (6 Dec 2026): never body text (1), but searchable with its label (2), no longer left out (0)
+    assert rows and all(r["retrievable"] == ch.LABELLED for r in rows)
+    assert {ch.search_label(r["kind"], None) for r in rows} == {"revision history table"}
     assert not any((r["section"] or "").startswith("6.5") for r in rows)
     title = conn.execute("SELECT retrievable, section FROM chunks WHERE document_id=?"
                          " AND page_start=1", (doc,)).fetchall()
