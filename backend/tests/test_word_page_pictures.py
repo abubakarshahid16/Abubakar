@@ -271,6 +271,20 @@ def test_deleting_a_word_document_removes_its_cached_conversion(world, tmp_path,
     assert not cached.exists() and other.exists()  # only this file's own conversion goes
 
 
+def test_a_delete_never_removes_a_file_outside_the_conversion_folder(world, tmp_path):
+    """A stored checksum that is not 64 hex characters (here a path) must not steer the cleanup out of `word_pdf/`."""
+    _word_paper(world, tmp_path, ["a"])
+    with connect() as conn:
+        conn.execute("UPDATE documents SET sha256 = ? WHERE id = ?", ("../outside", world["sub"]))
+    word_render.folder()
+    outside = settings.data_dir / "outside.pdf"
+    outside.write_bytes(_pdf_bytes(["z"]))
+    r = TestClient(app).delete(f"/api/documents/{world['sub']}?confirm=true&acknowledge_orphaned_findings=true",
+                               headers=world["admin"])
+    assert r.status_code == 200, r.text
+    assert outside.exists()
+
+
 def test_side_checks_the_grant_before_converting(world, tmp_path, monkeypatch):
     from app import evidence_boxes
 
