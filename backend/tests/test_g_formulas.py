@@ -246,3 +246,15 @@ def test_a_bad_check_file_checks_nothing_and_never_stops_a_review(
         F.checks() == ()
         and run("Design pressure   10 barg", "Operating pressure   12 barg") == []
     )
+
+
+def test_with_a10_on_the_same_check_is_a_request_to_confirm_with_its_figures_and_no_process_words():
+    """#2176 follow-up (review A, B): the formula line keeps its figures, quotes and clause as a request the engineer confirms."""
+    from app import aim_review
+
+    (line,) = run("Design pressure   10 barg", "Maximum operating pressure   12 barg")
+    (calc,) = F.calculations_into([], [line])
+    said = calc["comment"]
+    assert "10 barg" in said and "12 barg" in said and "STD-X clause X-1" in said and "Please confirm" in said
+    assert not said.startswith(fail_words.PROVEN_FAIL) and "page text" not in said and "code" not in said.casefold()
+    assert aim_review.held_for_engineer({**calc, "code_note": calc["code"]})

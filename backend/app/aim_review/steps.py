@@ -21,6 +21,7 @@ from . import (
 from . import code_numbers as CN
 from . import disciplines as D
 from . import fail_words as FW
+from . import formulas as FM
 from . import items as I
 from . import library as L
 from . import places as PL
@@ -700,6 +701,13 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
     notes += met_unproven(j.get("label"), label, nums, deferred, code_cmp)
     notes += _stated_unverified(j, label, quote, page, deferred, code_cmp)
     notes += U.claim_notes(paper, j, label, page is not None, deferred)
+    said = _comment(
+        j, code_cmp, quote, base, page, proven_fail(label, code_cmp, deferred, notes)
+    )
+    said, replaced = FW.calc_comment(
+        j.get("label"), said, code_cmp, quote, base
+    )  # a computed fail: code's figures first
+    notes += [FM.replaced_note(replaced)] if replaced else []
     code_note = _code_note(notes, code_cmp, j.get("label"))
     return {
         **base,
@@ -708,14 +716,7 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
         "label": label,
         "quote": quote if page is not None else "",
         "quote_unverified": quote if (quote and page is None) else "",
-        "comment": _comment(
-            j,
-            code_cmp,
-            quote,
-            base,
-            page,
-            proven_fail(label, code_cmp, deferred, notes),
-        ),
+        "comment": said,
         "code": code_note,
         "numbers": nums,
         "code_compare": code_cmp,
@@ -740,22 +741,11 @@ def _comment(
 
 
 def _code_note(notes: list[str], code_cmp: dict | None, said: str | None = None) -> str:
-    """The line's code note: its notes joined. A PASSED compare of two paper values (an AI pairing) is held back from the comments
-    by APPENDING `PAPER_COMPARE_PASSED` (the notes say why): when the operator came from the rule's verified words or the checklist relationship, or from the AI
-    when the AI itself (`said`, its own label) did not say Not met. The AI's Not met on its own operator stays a sent AI opinion."""
-    held = (
-        isinstance(code_cmp, dict)
-        and code_cmp.get("read_from") == "verified paper quotes"
-        and FW.outcome(code_cmp) == "pass"
-        and (
-            # an operator NOT taken from the AI (the rule's words or the checklist relationship of the two quoted fields) outranks
-            # the AI's own "Not met" (3 Dec 2026: a design temperature above its operating temperature was sent as a gap)
-            code_cmp.get("op_from") != "the AI's answer" or said != "Not met"
-        )
-    )
+    """The line's code note: its notes joined, and `PAPER_COMPARE_PASSED` APPENDED when a passed comparison is held back from
+    the comments (`fail_words.held_back`; the notes say why). The AI's own "Not met" so held is kept on All points (review of #2112)."""
+    held = FW.held_back(code_cmp, said)
     if held and said == "Not met":
-        # the engineer still sees the disagreement on All points: the AI's own claim is kept, never silently dropped (review of #2112)
-        notes = [*notes, AI_SAID_NOT_MET + str(code_cmp.get("op_from") or "")]
+        notes = [*notes, AI_SAID_NOT_MET + str(code_cmp.get("op_from") or "the rule's verified words")]  # fmt: skip
     return "; ".join([*notes, PAPER_COMPARE_PASSED] if held else notes)
 
 

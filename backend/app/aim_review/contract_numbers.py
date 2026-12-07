@@ -102,6 +102,26 @@ _BRACKET = re.compile(
 )
 
 
+#: Words that make a run of number words a FRACTION or a decimal ("five point five", "two and a half", "three quarters"): code
+#: reads whole numbers in words only, so such a run is never read (it would read "five point five" as five).
+FRACTION_WORDS = frozenset({"point", "half", "halves", "quarter", "quarters", "third", "thirds", "fifth", "fifths", "tenth", "tenths",
+                            "hundredth", "hundredths", "decimal"})  # fmt: skip
+#: A figure whose separator reads two ways: "1.000" (a thousands dot, or a decimal point) and "1,000" alone (a thousands comma, or
+#: a decimal comma). Never read one way only (`figure_readings`): no comparison is made on a guessed reading.
+AMBIGUOUS_FIGURE = re.compile(r"\d{1,3}[.,]\d{3}")
+
+
+def figure_readings(fig: str) -> list[float]:
+    """Every number a bracketed figure can mean: one, or two for a separator that reads two ways (`AMBIGUOUS_FIGURE`: "1.000" is
+    1000 or 1.0, "1,000" is 1000 or 1.0). A check that compares it with words finds a difference only when NO reading agrees."""
+    if AMBIGUOUS_FIGURE.fullmatch(fig):
+        return [
+            float(fig.replace(",", "").replace(".", "")),
+            float(fig.replace(",", ".")),
+        ]
+    return [float(fig.replace(",", ""))]
+
+
 def _words_before(flat_page: str, at: int) -> tuple[list[str], int] | None:
     """The run of number words that ends right before `at` (spaces, hyphens, 'and' between; 'percent' / 'per cent' dropped at its
     end), with the position it starts at; None when no number word stands there."""
@@ -134,6 +154,19 @@ def _words_before(flat_page: str, at: int) -> tuple[list[str], int] | None:
         run.pop(0)
     if not run:
         return None
+    # a fraction word among the words joined before the run ("five point five", "three quarters of one"): no whole number
+    while (
+        i >= 0
+    ):  # the words joined to the run before it ("three quarters of one", "five point five"): never a fraction
+        w = toks[i].group().lower()
+        if w in FRACTION_WORDS:
+            return None
+        gap = head[toks[i].end() : toks[i + 1].start()]
+        if w not in NUMBER_WORDS | {"of", "a", "and"} or not re.fullmatch(
+            r"[\s\-]*", gap
+        ):
+            break
+        i -= 1
     return [t.group() for t in run] + (["%"] if pct else []), run[0].start()
 
 
@@ -152,7 +185,10 @@ def check_amount_words(pages: dict[int, str]) -> list[dict]:
             said = words_value(words)
             if said is None:
                 continue
-            fig = float(m.group("fig").replace(",", ""))
+            readings = figure_readings(m.group("fig"))
+            fig = (
+                readings[0] if len(readings) == 1 else m.group("fig")
+            )  # a figure that reads two ways is shown as printed
             if bool(m.group("pct")) != pct_words and (m.group("pct") or pct_words):
                 continue  # "ten (10%)": one side is a percentage, the other not: no verdict
             before = flat(fp[max(0, start - 40) : start]).lower()
@@ -170,7 +206,9 @@ def check_amount_words(pages: dict[int, str]) -> list[dict]:
                 continue
             code = m.group("code")
             what = "percentage" if pct_words else "amount"
-            if abs(said - fig) > 1e-9 * max(1.0, fig):
+            if all(
+                abs(said - r) > 1e-9 * max(1.0, r) for r in readings
+            ):  # no reading of the figure is the words' number
                 shown = f"{m.group('fig')}{'%' if m.group('pct') else ''}"
                 out.append(
                     _firm(
@@ -434,7 +472,11 @@ def percent_statements(pages: dict[int, str]) -> list[dict]:
             offsets.append(at)
             at += len(ln) + 1
         fp_raw = pages[page]
-        for m in re.finditer(r"(\d+(?:\.\d+)?)\s*%", fp_raw):
+        for m in re.finditer(
+            r"(?<![\d.,])(\d+(?:\.\d+)?)\s*%", fp_raw
+        ):  # "2,5%" is never read as 5%
+            if AMBIGUOUS_FIGURE.fullmatch(m.group(1)):
+                continue  # "1.000%": a separator that reads two ways
             li = max(i for i, o in enumerate(offsets) if o <= m.start())
             head = heads.get((page, li), "")
             pre = fp_raw[max(0, m.start() - 220) : m.start()]

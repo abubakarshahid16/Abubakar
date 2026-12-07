@@ -323,7 +323,10 @@ def _sentence(
     bv: Val,
     hit: Hit,
     factor: float | None,
+    firm: bool = True,
 ) -> str:
+    """The comment of a Not met: "Not met, proven by code" (A10 off), or the same figures as a request to confirm (`firm` False:
+    the calculation held for the engineer, `calculated`; no process words, an accepted one goes to the contractor)."""
     if label != "Not met":
         return ""  # a Met is a point that decided itself: no comment
     rel = _REL[check.not_met.op]
@@ -337,6 +340,8 @@ def _sentence(
     where = "; ".join(
         f'"{q}" (page {f.page})' for q, f in zip(quotes, (a, b), strict=False)
     )
+    if not firm:
+        return f"{base} [{where}]; {hit.standard} clause {check.probe.ref}. Please confirm these values or revise them to meet the clause."
     return f"{PROVEN_FAIL}: {base} [{where}]; {hit.standard} clause {check.probe.ref} says so. Revise it to meet the rule."
 
 
@@ -433,6 +438,9 @@ def _line(check, decided, a: Field, av: Val, b: Field, bv: Val, hit: Hit) -> dic
         "page": a.page,
         "quote": a.quote,
         "comment": _sentence(check, label, a, av, b, bv, hit, hit.factor),
+        "confirm_comment": _sentence(
+            check, label, a, av, b, bv, hit, hit.factor, firm=False
+        ),
         "standard": hit.standard,
         "book_document_id": hit.book,
         "clause": check.probe.ref,
@@ -536,6 +544,18 @@ REPLACED = "the AI comment this line replaced read"
 _REPLACED = re.compile(re.escape(REPLACED) + r": ([A-Za-z0-9_-]+={0,2})(?=;|$)")
 
 
+#: The same for an AI comment a computed fail's sentence took the place of (`fail_words.calc_comment`): a calculation, not a proof.
+CALC_REPLACED = "the AI comment code's calculation replaced read"
+_CALC_REPLACED = re.compile(
+    re.escape(CALC_REPLACED) + r": ([A-Za-z0-9_-]+={0,2})(?=;|$)"
+)
+
+
+def replaced_note(text: str) -> str:
+    """The code-note part that keeps an AI comment a computed fail's sentence replaced (`CALC_REPLACED`), whole and encoded."""
+    return f"{CALC_REPLACED}: {_encode(text)}"
+
+
 def _encode(text: str) -> str:
     return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii")
 
@@ -543,12 +563,15 @@ def _encode(text: str) -> str:
 def replaced_of(code_note) -> list[dict]:
     """Each AI comment an upgrade replaced, read back from the line's note: [{"kind": "replaced", "before": the full text}]. Team file only."""
     out = []
-    for m in _REPLACED.finditer(str(code_note or "")):
-        try:
-            text = base64.urlsafe_b64decode(m.group(1).encode("ascii")).decode("utf-8")
-        except ValueError:
-            continue
-        out.append({"kind": "replaced", "before": text})
+    for kind, rx in (("replaced", _REPLACED), ("replaced_calc", _CALC_REPLACED)):
+        for m in rx.finditer(str(code_note or "")):
+            try:
+                text = base64.urlsafe_b64decode(m.group(1).encode("ascii")).decode(
+                    "utf-8"
+                )
+            except ValueError:
+                continue
+            out.append({"kind": kind, "before": text})
     return out
 
 
@@ -585,14 +608,17 @@ CALC_WORDS = (
 def calculated(line: dict) -> dict:
     """A formula line as a CALCULATION BY CODE, never a Pass or a Fail (A10 on; lead rule of #2176's twelfth round, 7 Dec 2026): both
     values are read from the paper's page TEXT, which does not prove which printed value belongs to which field, and the limit is a
-    value of the paper itself times the clause's factor, not a held rule book's own figure. A Question for the engineer
-    (`ENGINEER_QUESTION`: on All points, never sent by itself) with the computation in its comment and code note
+    value of the paper itself times the clause's factor, not a held rule book's own figure. A computed FAIL is a Question HELD FOR
+    THE ENGINEER as an item to confirm (`CALCULATED_TO_CONFIRM`: never sent by itself, never lost; its comment asks to confirm the
+    figures); a computed pass is a Question for the engineer only (`ENGINEER_QUESTION`: on All points), each with the computation
+    in its code note
     ("calculation by code [<key>]: ...", as `relations`) and in `code_compare` (result "calculated", what code computed in
     `compared`). The clause and the book stay: they name where the relation comes from."""
-    from . import ENGINEER_QUESTION
+    from . import CALCULATED_TO_CONFIRM, ENGINEER_QUESTION
     from .relations import NOTE
 
     cmp_ = dict(line["code_compare"])
+    computed_fail = cmp_.get("result") == "fail"
     why = f"{CALC_WORDS}: {cmp_.get('why')}"
     key = f"{line['item_id']}-p{line['page']}"
     said = (
@@ -600,13 +626,20 @@ def calculated(line: dict) -> dict:
         "text on this page; code does not prove which value belongs to which field, so this is a calculation to be checked, not a "
         "Pass or a Fail."
     )
+    if computed_fail:  # held for the engineer as an item to confirm, with its figures (`aim_review.held_for_engineer`)
+        said = line.get("confirm_comment") or (
+            f"{line['field']}: {line['numbers']['paper_value']} {line['numbers']['paper_unit']} against "
+            f"{line['numbers']['rule_value']} {line['numbers']['rule_unit']} ({line['standard']} clause {line['clause']}). "
+            "Please confirm these values or revise them to meet the clause."
+        )
+    mark = CALCULATED_TO_CONFIRM if computed_fail else ENGINEER_QUESTION
     return {
         **line,
         "label": "Question",
         "comment": said,
-        "code": f"{ENGINEER_QUESTION}; {NOTE} [{key}]: {_plain(why)}",
+        "code": f"{mark}; {NOTE} [{key}]: {_plain(why)}",
         "code_compare": {**cmp_, "result": "calculated", "compared": cmp_.get("result"), "why": why},
-        "ask": "",
+        "ask": "concern" if computed_fail else "",
     }  # fmt: skip
 
 

@@ -24,6 +24,29 @@ def _quotes_verify(lines, pages):
 
 
 def _firm(ln):
+    """With A10 on (the live setting, the test default) a difference code finds in a contract's own words is a CALCULATION, never a
+    Fail (#2176 follow-up, lead decision): a sendable Question with code's sentence and both values in its comparison."""
+    from app import aim_review
+
+    assert ln["label"] == "Question" and ln["ask"] == "concern"
+    assert not ln["comment"].startswith(PROVEN_FAIL) and ln["comment"][:1].isupper()
+    cmp_ = ln["code_compare"]
+    assert (
+        cmp_["read_from"] == "verified quotes"
+        and cmp_["result"] == "calculated"
+        and cmp_["compared"] == "fail"
+    )
+    assert (
+        cmp_["why"].startswith(K.CALC_WORDS)
+        and "paper_value" in cmp_
+        and "rule_value" in cmp_
+    )
+    assert shown_label(ln["label"], cmp_, ln["deferred"], ln["code"]) == "Question"
+    assert aim_review.sendable({**ln, "code_note": ln["code"]})
+
+
+def _proven(ln):
+    """A10 off (the way back, as main): "Not met, proven by code"."""
     assert ln["label"] == "Not met"
     assert ln["comment"].startswith(PROVEN_FAIL)
     assert (
@@ -211,9 +234,16 @@ def test_a_running_page_header_is_not_a_list_of_schedules():
     """The owner's live screenshot (27 Nov 2026): one Schedule's page header on 12 pages was read as the contract's list of Schedules,
     and the comment named "Schedules H, H, H, ..." twelve times. A list names DIFFERENT Schedules; each label counts once."""
     header = 'SCHEDULE "H" INVENTED DIVISION OF RESPONSIBILITY'
-    pages = {n: f"{header}\nPage {n} of 12\nThe invented contractor shall supply item {n}." for n in range(1, 13)}
-    assert K._schedule_list(pages) == []  # one label twelve times: a header, never a list
-    assert _only(K.lines(pages, C, held={"A"}), "schedules") == []  # so no "Schedules H, H, H, ..." line
+    pages = {
+        n: f"{header}\nPage {n} of 12\nThe invented contractor shall supply item {n}."
+        for n in range(1, 13)
+    }
+    assert (
+        K._schedule_list(pages) == []
+    )  # one label twelve times: a header, never a list
+    assert (
+        _only(K.lines(pages, C, held={"A"}), "schedules") == []
+    )  # so no "Schedules H, H, H, ..." line
     # a real list that repeats a label (a wrapped title) names each Schedule once
     pages = _deal(["A", "B", "C"], ["A", "B", "B", "C"])
     labels = [lab for lab, _page, _ln in K._schedule_list(pages)]
@@ -283,4 +313,87 @@ def test_add_lines_appends_to_the_decided_lines():
     assert (
         state.decided[-1]["item_id"] == K.IDS["amount_words"]
         and len(state.decided) == 2
+    )
+
+
+# ------------------------------------------------------------------ #2176 follow-up: no Fail by code from document text (A10 on)
+
+
+def test_with_a10_off_a_difference_is_still_proven_as_main(comparison_only):
+    pages = {1: "The Seller shall give a bond of seven percent (9%) of the price."}
+    lines = _only(K.lines(pages, C), "amount_words")
+    assert len(lines) == 1
+    _proven(lines[0])
+
+
+def test_a_difference_in_words_and_figures_keeps_both_values_and_their_difference():
+    pages = {1: "The Seller shall give a bond of seven percent (9%) of the price."}
+    (ln,) = _only(K.lines(pages, C), "amount_words")
+    cmp_ = ln["code_compare"]
+    assert (
+        cmp_["paper_value"] == 9.0
+        and cmp_["rule_value"] == 7
+        and cmp_["difference"] == -2.0
+    )
+    assert "seven = 7" in ln["comment"] and "(9%)" in ln["comment"]
+
+
+THOUSANDS_DOT = {1: "a fee of one thousand (1.000) US Dollars for the works."}
+POINT_FIVE = {1: "a retention of five point five percent (5.5%) of each invoice."}
+
+
+def test_a_european_thousands_dot_is_never_read_as_a_decimal_point():
+    """Review A's invented case: "one thousand (1.000)" is not 1.0 against 1000; a figure that reads two ways differs only when
+    no reading agrees with the words."""
+    assert _only(K.lines(THOUSANDS_DOT, C), "amount_words") == []
+    for fig in ("1.000", "1,000"):
+        assert (
+            _only(
+                K.lines({1: f"a fee of one thousand ({fig}) US Dollars."}, C),
+                "amount_words",
+            )
+            == []
+        )
+    (ln,) = _only(
+        K.lines({1: "a fee of seven thousand (1.000) US Dollars."}, C), "amount_words"
+    )
+    _firm(ln)
+    assert (
+        ln["code_compare"]["paper_value"] == "1.000"
+        and ln["code_compare"]["difference"] is None
+    )
+
+
+def test_fraction_words_are_never_read_as_a_whole_number():
+    """Review A's invented case: "five point five percent (5.5%)" is not five against 5.5."""
+    assert _only(K.lines(POINT_FIVE, C), "amount_words") == []
+    for words in (
+        "two and a half",
+        "three quarters of one",
+        "nine point two five",
+        "seven decimal five",
+    ):
+        assert (
+            _only(
+                K.lines(
+                    {1: f"a retention of {words} percent (9.25%) of each invoice."}, C
+                ),
+                "amount_words",
+            )
+            == []
+        )
+
+
+def test_a_decimal_comma_percentage_is_never_read_as_its_last_digits():
+    from app.aim_review import contract_numbers as KN
+
+    got = KN.percent_statements(
+        {5: "7.1 Bond\nThe total bond shall not exceed 2,5% of the Contract Price."}
+    )
+    assert all(v["value"] != 5.0 for v in got)
+    assert any(
+        v["value"] == 2.5
+        for v in KN.percent_statements(
+            {5: "7.1 Bond\nThe total bond shall not exceed 2.5% of the Contract Price."}
+        )
     )

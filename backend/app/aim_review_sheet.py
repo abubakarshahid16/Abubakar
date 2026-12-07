@@ -278,6 +278,10 @@ def cut_words(cut: dict) -> str:
     # a firm formula line took this AI comment's place (`aim_review.formulas.join_into`)
     if cut.get("kind") == "replaced":
         return f'This comment was replaced by a reading proven by code. Full text before: "{cut.get("before")}"'
+    if (
+        cut.get("kind") == "replaced_calc"
+    ):  # a computed fail's sentence took the place of the AI's "Met" words (to be checked)
+        return f'This comment was replaced by a calculation by code, to be checked. The AI\'s words before: "{cut.get("before")}"'
     pages = ", ".join(str(x) for x in cut.get("pages") or [cut.get("page")])
     return f'A part the paper answers (page {pages}) was taken out of this comment. Full text before: "{cut.get("before")}"'
 

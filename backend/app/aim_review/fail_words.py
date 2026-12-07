@@ -59,6 +59,51 @@ def as_calculation(code_cmp: dict) -> dict:
     }
 
 
+def code_calculation(code_cmp, want: str) -> bool:
+    """A calculation by code on a HELD rule's limit (absolute or relative; not a pairing of two paper values, which `steps` words
+    itself) whose computed outcome is `want` ("pass" or "fail")."""
+    return (
+        isinstance(code_cmp, dict)
+        and code_cmp.get("result") == "calculated"
+        and code_cmp.get("read_from") != "verified paper quotes"
+        and outcome(code_cmp) == want
+    )
+
+
+def held_back(code_cmp, said) -> bool:
+    """Is a PASSED comparison held back from the comments (on All points only)? A computed pass on a held rule's limit
+    (`code_calculation`) when the AI said Met: never a new sent row (review B of #2176, S1); the AI's own Question, opinion or
+    Not met stays sent as before (on 21 reviews holding those would drop 3 sent Questions, one asking about a different matter:
+    never suppress a useful finding); a passed pairing of two paper values when its operator came
+    from the rule's verified words or the checklist relationship, or from the AI when the AI itself (`said`, its own label) did
+    not say Not met (the AI's Not met on its own operator stays a sent AI opinion)."""
+    if code_calculation(code_cmp, "pass"):
+        return said == "Met"
+    return (
+        isinstance(code_cmp, dict)
+        and code_cmp.get("read_from") == "verified paper quotes"
+        and outcome(code_cmp) == "pass"
+        # an operator NOT taken from the AI (the rule's words or the checklist relationship of the two quoted fields) outranks
+        # the AI's own "Not met" (3 Dec 2026: a design temperature above its operating temperature was sent as a gap)
+        and (code_cmp.get("op_from") != "the AI's answer" or said != "Not met")
+    )
+
+
+def calc_comment(
+    said_label, said: str, code_cmp, quote: str, base: dict
+) -> tuple[str, str | None]:
+    """(comment, the AI's words it replaced or None). A COMPUTED FAIL on a held rule's limit (`code_calculation`) is never left as
+    the AI's words alone (review B of #2176, M1: "Complies." on 21 barg against "shall not exceed 20 barg"): code's sentence with
+    both figures comes first, as for a pairing of two paper values (`_fails_comment`, asking the contractor to confirm); the AI's
+    words follow, unless the AI itself said Met (they contradict the figures: kept whole in the team note, `formulas.replaced_note`)."""
+    if not code_calculation(code_cmp, "fail"):
+        return said, None
+    head = _fails_comment(code_cmp, quote, base)
+    if said_label == "Met" and said:
+        return head, said
+    return head + (" " + said if said else ""), None
+
+
 def _num(v) -> str:
     return f"{float(v):f}".rstrip("0").rstrip(".")
 

@@ -782,7 +782,11 @@ def met_unproven(said, label: str, nums, deferred: bool, code_cmp) -> list[str]:
         or not isinstance(nums, dict)
     ):
         return []
-    if isinstance(code_cmp, dict) and code_cmp.get("result") in ("pass", "fail"):
+    from .fail_words import outcome
+
+    if outcome(code_cmp) in ("pass", "fail"):
+        # code compared or COMPUTED it (a calculation keeps its outcome, `fail_words.outcome`): a computed fail is never withheld
+        # as an unproven Met, and a computed pass is held back by `steps._code_note` (review B of #2176, M1 and S1)
         return []
     return [AI_MET_UNPROVEN]
 

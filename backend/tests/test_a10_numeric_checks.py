@@ -310,10 +310,12 @@ def test_a_held_limit_and_a_read_value_are_a_calculation_by_code_never_a_pass_or
             )
             assert CN.PAGE_TEXT in got["code"]
             got = S._decide(it, dict(bare), paper, {}, "")
+            # code's own read (no judge numbers): the same calculation with its figures, never lost (#2176 follow-up, review A)
+            assert got["label"] == "Question" and CN.PAGE_TEXT in got["code"]
             assert (
-                got["code_compare"] is None
-                and got["label"] == "Question"
-                and CN.PAGE_TEXT in got["code"]
+                got["code_compare"]["result"] == "calculated"
+                and got["code_compare"]["compared"] == compared
+                and got["code_compare"]["paper"] == [150.0, "psi"]
             )
     monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False, raising=False)
     passed = S._decide(_item(), dict(bare), PAPER, {}, "")

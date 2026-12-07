@@ -161,7 +161,7 @@ def test_with_a10_on_a_formula_line_is_a_calculation_for_the_engineer_never_a_pa
     """Lead rule of #2176's twelfth round: the two values come from the page's text and the limit is a value of the paper times the
     clause's factor, so code's result is a calculation by code (a Question for the engineer, never sent by itself), never Met or
     Not met; what code computed is kept in `compared`. Invented lines."""
-    from app.aim_review import ENGINEER_QUESTION
+    from app.aim_review import CALCULATED_TO_CONFIRM, ENGINEER_QUESTION
     from app.aim_review_store import shown_label
 
     for line, computed in ((firm(), "fail"), (_met(), "pass")):
@@ -174,13 +174,24 @@ def test_with_a10_on_a_formula_line_is_a_calculation_for_the_engineer_never_a_pa
         )
         assert calc["code_compare"]["compared"] == computed
         assert calc["code_compare"]["why"].startswith(F.CALC_WORDS)
+        # a computed fail is held for the engineer as an item to confirm, with its figures; a computed pass is the engineer's only
+        mark = CALCULATED_TO_CONFIRM if computed == "fail" else ENGINEER_QUESTION
         assert calc["code"].startswith(
-            ENGINEER_QUESTION + "; calculation by code [F-set_pressure-p1]: "
+            mark + "; calculation by code [F-set_pressure-p1]: "
         )
-        assert (
-            "proven by code" not in calc["comment"]
-            and "not a Pass or a Fail" in calc["comment"]
-        )
+        assert "proven by code" not in calc["comment"]
+        if computed == "fail":
+            assert (
+                "200 psig" in calc["comment"]
+                and "10 barg" in calc["comment"]
+                and calc["ask"] == "concern"
+            )
+            assert (
+                "page text" not in calc["comment"]
+                and "Please confirm" in calc["comment"]
+            )
+        else:
+            assert "not a Pass or a Fail" in calc["comment"]
         assert shown_label(calc["label"], calc["code_compare"]) == "Question"
         assert line["label"] in ("Met", "Not met")  # the input line is not changed
 
@@ -223,3 +234,23 @@ def test_add_lines_follows_the_a10_switch(monkeypatch):
         state = SimpleNamespace(decided=[], books=set(), reference_ids=set())
         F.add_lines(None, None, state)
         assert [d["label"] for d in state.decided] == [label]
+
+
+def test_a_computed_fail_uses_the_formula_line_s_own_request_and_is_held_for_the_engineer_to_confirm():
+    """Review A (#2176 follow-up): before A10 a formula fail was a sent "Not met"; now it is an item the engineer confirms, with
+    its figures and the clause, never sent by itself and never lost; accepted, its words may go to the contractor (no process words)."""
+    from app import aim_review
+
+    line = {
+        **firm(),
+        "confirm_comment": "The stated set pressure 200 psig is above 10 barg [...]; X-STD clause X-2. Please confirm.",
+    }
+    (calc,) = F.calculations_into([], [line])
+    assert calc["comment"] == line["confirm_comment"]
+    stored = {**calc, "code_note": calc["code"]}
+    assert aim_review.sendable(stored) and aim_review.held_for_engineer(stored)
+    met = {**_met(), "confirm_comment": ""}
+    (calc,) = F.calculations_into([], [met])
+    assert not aim_review.sendable(
+        {**calc, "code_note": calc["code"]}
+    )  # a computed pass asks nothing: All points only

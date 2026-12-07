@@ -101,7 +101,8 @@ def test_code_reads_and_compares_when_the_judge_gave_no_numbers():
 
 def test_with_the_switch_on_a_value_read_from_page_text_is_never_a_pass_or_fail_by_code():
     """Review of #2176, twelfth round (lead decision): with A10 on (live) no layout of the page gives a Pass or a Fail by code, not
-    even a clean row under a value row or over a complete one; the line says why (`CN.PAGE_TEXT`, a pairing reason)."""
+    even a clean row under a value row or over a complete one; the line says why (`CN.PAGE_TEXT`, a pairing reason). Thirteenth
+    round: the figures code computed stay on the line as a calculation, and a computed fail is worded with both figures."""
     cases = [
         (
             "The set pressure shall not exceed 10 barg.",
@@ -136,16 +137,44 @@ def test_with_the_switch_on_a_value_read_from_page_text_is_never_a_pass_or_fail_
             and CN.PAGE_TEXT in got["code"]
             and CN.NOTE not in got["code"]
         )
-        assert (
-            NC.reason(got, _item(rule)) == "page_text"
-            and NC.REASONS["page_text"][0] == NC.PAIRING
-        )
+        # thirteenth round (reviewers A and B): what code computed is kept as a calculation with its figures, never lost; a
+        # calculation is code's own work, so the not-compared count gives it no reason
+        cmp_ = got["code_compare"]
+        assert cmp_["result"] == "calculated" and cmp_["compared"] in ("pass", "fail")
+        assert NC.reason(got, _item(rule)) is None and NC.REASONS["page_text"][0] == NC.PAIRING
+        if cmp_["compared"] == "fail":
+            assert got["comment"].startswith("The stated ") and "contractor to confirm the value" in got["comment"]
     got = _decide(
         "The minimum orifice diameter shall be 3 mm.",
         "Orifice diameter : 2.5 mm",
         paper=CLOSED_BELOW,
     )
     assert got["shown"] not in BY_CODE and CN.HEAD_WORD in got["code"]
+
+
+@pytest.mark.parametrize("result", ["pass", "fail"])
+def test_with_the_switch_on_code_s_own_read_keeps_a_computed_pass_or_fail_as_a_calculation(monkeypatch, result):
+    """Review A of #2176 (should-fix A, thirteenth round): when code read the numbers itself (no judge numbers) and the method's
+    comparison reached Pass or Fail, the result is never lost and never a verdict: a Question carrying a calculation by code with
+    both figures and what it computed, the page-text reason in the notes."""
+    from app.aim_review import budget
+
+    monkeypatch.setattr(budget, "is_local", lambda: True)
+    cmp_ = {"result": result, "operator": "<=", "paper_value": 12.0, "paper_unit": "barg", "rule_value": 10.0,
+            "rule_unit": "barg", "why": "12 barg <= 10 barg: " + ("true" if result == "pass" else "false")}  # fmt: skip
+
+    def compare(it, label, found, quote, tried, paper, deferred):
+        tried.append("tried note")
+        return ("Met" if result == "pass" else "Not met"), dict(cmp_)
+
+    notes: list[str] = []
+    got = CN.decided(_item("The set pressure shall not exceed 10 barg."), "Question", "Set pressure (barg) : 12", notes,
+                     PAPER, False, compare)  # fmt: skip
+    assert got is not None
+    label, calc = got
+    assert label == "Question" and calc["result"] == "calculated" and calc["compared"] == result
+    assert calc["paper_value"] == 12.0 and calc["rule_value"] == 10.0 and "12 barg <= 10 barg" in calc["why"]
+    assert CN.PAGE_TEXT in notes and "tried note" in notes
 
 
 @pytest.mark.usefixtures("comparison_only")

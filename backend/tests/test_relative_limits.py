@@ -654,9 +654,8 @@ def test_no_page_text_case_of_rounds_2_to_11_gives_a_pass_or_fail(case):
     rule, quote, pages = case["rule"], case["quote"], _pages(case)
     page = next(p for p, t in pages.items() if quote in t)
     d = _no_numbers(rule, quote, pages, page)
-    assert (
-        not _verdict(d) and d["code_compare"] is None
-    )  # without the judge's pairing nothing is recorded
+    # without the judge's pairing code's own read is recorded as a calculation with its figures, never a verdict (#2176 follow-up)
+    assert not _verdict(d) and _calculation_or_none(d)
     figure = _limit_figure(rule)
     more = (
         {"rule_value": case["limit"] or figure[0], "rule_unit": figure[1]}
@@ -705,8 +704,9 @@ def test_the_twelfth_round_escapes_and_their_clean_control_give_no_verdict(extra
         cmp_["compared"] == "pass" and CN.PAGE_TEXT in d["code"]
     )  # code's arithmetic, the AI's pairing
     d = _no_numbers(rule, row, pages)
-    assert not _verdict(d) and d["code_compare"] is None and CN.PAGE_TEXT in d["code"]
-    assert _reason(d, rule) == "page_text" and NC.REASONS["page_text"][0] == NC.PAIRING
+    # code's own read (no judge numbers): the same calculation with its figures, never a verdict (#2176 follow-up, review A)
+    assert not _verdict(d) and _calc(d)["compared"] == "pass" and CN.PAGE_TEXT in d["code"]
+    assert d["label"] == "Question" and _reason(d, rule) is None and NC.REASONS["page_text"][0] == NC.PAIRING
 
 
 def test_a_picture_reading_or_an_unread_page_changes_nothing():
@@ -812,3 +812,109 @@ def test_the_report_counts_a_note_reference_as_no_value_and_a_document_number_as
     assert H.rule_figure(MAWP_RULE) and H.rule_figure(
         "The minimum rating shall be Class 150."
     )
+
+
+def _calculation_or_none(d: dict) -> bool:
+    """No comparison, or a calculation by code that keeps what code computed (`compared`) and says why it is no verdict."""
+    cmp_ = d.get("code_compare")
+    if cmp_ is None:
+        return True
+    return (
+        cmp_.get("result") == "calculated"
+        and cmp_.get("compared") in ("pass", "fail")
+        and d["label"] == "Question"
+        and CN.PAGE_TEXT in d["code"]
+    )
+
+
+# ------------------------------------------------------------------ round 13 (reviewers A and B): a computed result is never lost
+_ROW = "Set pressure   23 barg"
+_PAGES = {1: "Line size   2 in\n" + _ROW + "\nMAWP   20 barg\nOutlet size   3 in\n"}
+
+
+def _judged(label: str, comment: str, rule: str, **more) -> dict:
+    nums = {"paper_value": "23", "paper_unit": "barg", "operator": "<=", "rule_value": "22", "rule_unit": "barg", **more}
+    return S._decide(_item(rule), {"label": label, "quote": _ROW, "page": 1, "comment": comment, "numbers": nums},
+                     Paper(paper_id="doc_r", pages=_PAGES), {}, "")  # fmt: skip
+
+
+def _line(d: dict) -> dict:
+    return {**d, "code_note": d["code"]}
+
+
+@pytest.mark.parametrize("u7b", [True, False])
+@pytest.mark.parametrize("local", [True, False])
+@pytest.mark.parametrize("rule, more, limit", [
+    (ABSOLUTE_RULE, {}, "22 barg"),
+    (REL_RULE, {"limit_quote": "MAWP   20 barg", "limit_page": 1}, "22 barg (110 %"),
+])  # fmt: skip
+def test_a_computed_fail_keeps_code_s_figures_in_the_comment_and_is_sent(monkeypatch, u7b, local, rule, more, limit):
+    """B M1: 23 barg against "shall not exceed 22 barg" (or 110 % of 20 barg) with the AI's Met and "Complies.": code's sentence
+    with both figures is the comment, the line is sent (never withheld as an unproven Met, on any engine), the AI's contrary
+    words are kept whole in the team note (`formulas.CALC_REPLACED`), never a Pass or a Fail."""
+    from app import aim_review
+    from app.aim_review import budget
+    from app.aim_review import formulas as FM
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "aim_u7b_enabled", u7b, raising=False)
+    monkeypatch.setattr(budget, "is_local", lambda: local)
+    d = _judged("Met", "Complies.", rule, **more)
+    cmp_ = _calc(d)
+    assert cmp_["compared"] == "fail"
+    assert d["comment"].startswith("The stated 23 barg is above the ") and limit in d["comment"]
+    assert "Complies" not in d["comment"]
+    assert aim_review.sendable(_line(d)) and aim_review.AI_MET_UNPROVEN not in d["code"]
+    assert FM.replaced_of(d["code"]) == [{"kind": "replaced_calc", "before": "Complies."}]
+    other = _judged("Not met", "Above the limit.", rule, **more)
+    assert other["comment"].endswith(" Above the limit.") and aim_review.sendable(_line(other))
+
+
+@pytest.mark.parametrize("label", ["Met", "Question", "AI opinion", "Not met"])
+def test_a_computed_pass_on_a_held_limit_is_held_back_never_a_new_sent_row(label):
+    """B S1: a computed pass under the AI's Met is on All points only (as main's Pass by code was never a comment): the client
+    sheet gains no row. The AI's own Question, opinion or Not met stays sent as before: the client sheet loses no row either."""
+    from app import aim_review
+
+    pages = {1: _PAGES[1].replace("23 barg", "21 barg")}
+    nums = {"paper_value": "21", "paper_unit": "barg", "operator": "<=", "rule_value": "22", "rule_unit": "barg"}
+    d = S._decide(_item(ABSOLUTE_RULE), {"label": label, "quote": "Set pressure   21 barg", "page": 1, "comment": "Complies.",
+                  "numbers": nums}, Paper(paper_id="doc_r", pages=pages), {}, "")  # fmt: skip
+    assert _calc(d)["compared"] == "pass"
+    held = label == "Met"
+    assert aim_review.sendable(_line(d)) is not held and d["code"].endswith(aim_review.PAPER_COMPARE_PASSED) is held
+    assert S.AI_SAID_NOT_MET not in d["code"] and d["label"] != "Met"
+
+
+def test_the_editor_counts_a_computed_paper_pair_fail():
+    """B S2 (plant Q9): the editor's `_code_failed` sees a computed fail of two paper values (a calculation now)."""
+    from app.aim_review import editor as ED
+
+    calc = {"result": "calculated", "compared": "fail", "read_from": "verified paper quotes"}
+    assert ED._code_failed({"code_compare": calc, "code": ""})
+    assert not ED._code_failed({"code_compare": {**calc, "compared": "pass"}, "code": ""})
+
+
+def test_the_relative_path_changes_none_of_its_inputs_and_gives_one_answer():
+    """B S4: no call changes the judge's numbers or the paper's pages, and the same inputs always compute the same limit."""
+    import copy
+
+    paper = Paper(paper_id="doc_r", pages=dict(_PAGES))
+    seen = set()
+    for _ in range(20):
+        for label in ("Met", "Not met", "Question", "AI opinion"):
+            nums = {"paper_value": "23", "paper_unit": "barg", "operator": "<=", "rule_value": "9", "rule_unit": "barg",
+                    "limit_quote": "MAWP   20 barg", "limit_page": 1}  # fmt: skip
+            j = {"label": label, "quote": _ROW, "page": 1, "comment": "c", "numbers": nums}
+            before = (copy.deepcopy(j), copy.deepcopy(paper.pages))
+            d = S._decide(_item(REL_RULE), j, paper, {}, "")
+            assert (j, paper.pages) == before
+            seen.add(tuple(d["code_compare"]["computed"]))
+    assert seen == {(22.0, "barg")}
+
+
+def test_the_team_file_says_a_calculation_replaced_the_ai_s_words():
+    from app.aim_review_sheet import cut_words
+
+    words = cut_words({"kind": "replaced_calc", "before": "Complies."})
+    assert "calculation by code, to be checked" in words and '"Complies."' in words and "proven" not in words

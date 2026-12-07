@@ -305,9 +305,15 @@ def decided(
     result = cmp_.get("result") if isinstance(cmp_, dict) else None
     if on():
         # A10: a value read from the page's text is never a Pass or a Fail by code (`PAGE_TEXT`, review of #2176, twelfth round);
-        # without the judge's pairing a calculation is not recorded either: the AI's label stands
-        if result in ("calculated", "pass", "fail"):
-            notes.append(PAGE_TEXT)
+        # what code computed is recorded as a calculation with its figures (`rule_form.paired_by_ai`), never lost
+        if result == "calculated":
+            notes.extend(tried)
+            return new, cmp_
+        if result in ("pass", "fail"):
+            from .rule_form import paired_by_ai
+
+            notes.extend(tried)
+            return paired_by_ai(cmp_, PAGE_TEXT, notes)
         return None
     if result not in ("pass", "fail"):
         return None

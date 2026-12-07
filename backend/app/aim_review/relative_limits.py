@@ -396,7 +396,13 @@ def decide(shape: Shape, paper: dict, ref: Figure) -> dict:
     limit_shown = limit if temp else _in_unit(limit, pu)
     if limit_shown is None:
         return _cannot("the paper value's unit is not one the app's unit code converts")
+    from .verify import compare
+
     head = f"{COMPUTED}: {formula} = {_g(limit_shown)} {pu}"
+    # what code's arithmetic gives (`compared`, read by `fail_words.outcome`): never a Pass or a Fail by itself (review B, M1)
+    computed = compare(
+        str(paper["value"]), pu, shape.op, repr(round(limit_shown, 9)), pu
+    ).get("result")
     base = {
         "op": shape.op,
         "paper": [_num(paper["value"]), pu],
@@ -407,6 +413,7 @@ def decide(shape: Shape, paper: dict, ref: Figure) -> dict:
     return {
         **base,
         "result": CALCULATED,
+        "compared": computed if computed in ("pass", "fail") else None,
         "computed": [round(limit_shown, 6), pu],
         "stated": [_num(paper["value"]), pu],
         "difference": round(_num(paper["value"]) - limit_shown, 6),

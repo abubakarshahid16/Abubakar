@@ -164,8 +164,13 @@ QUOTE_NOT_SHOWN = "quote_not_showing_claim"
 #: `code_note` part ("own_place_answer: ...") of a line that only asked the contractor to state something, which the whole-paper
 #: check answered on the line's own page (`answered.request_only`, 2 Dec 2026): HELD FOR THE ENGINEER, never taken off.
 OWN_PLACE_ANSWER = "own_place_answer"
+#: `code_note` part of a line whose figures code COMPUTED to break a held clause's relation, on values read from page text (a formula
+#: check with A10 on, `formulas.calculated`): not a proven Fail, so HELD FOR THE ENGINEER as an item to confirm with its figures,
+#: never sent by itself, never lost (review of #2176's follow-up, 7 Dec 2026: before A10 it was a sent "Not met").
+CALCULATED_TO_CONFIRM = "calculated_fail_to_confirm"
 #: The marks of a line held for the engineer (`held_for_engineer`): shown the same to every viewer.
 HELD_MARKS = (
+    CALCULATED_TO_CONFIRM,
     STATED_NOT_VERIFIED,
     MAY_BE_UNREAD,
     DIFFERENT_ITEMS_HELD,
@@ -204,6 +209,7 @@ def held_for_engineer(line: dict) -> bool:
         return True  # two items named by the AI: the engineer decides (`items.py`); never dropped, never sent by itself
     if (
         QUOTE_NOT_SHOWN in parts
+        or CALCULATED_TO_CONFIRM in parts
         or OWN_PLACE_ANSWER in {p.split(":", 1)[0] for p in parts}
     ) and line.get("label") in SENDABLE:
         return True  # the quote does not show the claim (`support.py`), or the paper may state it on its own page (`answered`)
@@ -272,6 +278,7 @@ def run(
 __all__ = [
     "AI_MET_UNPROVEN",
     "ANSWERED",
+    "CALCULATED_TO_CONFIRM",
     "CITED_NOT_HELD",
     "CONTRACTOR_FILLED",
     "CONTRACT_REQUIREMENT",

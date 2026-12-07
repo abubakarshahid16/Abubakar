@@ -154,7 +154,27 @@ def _line(
     }
 
 
+#: The words of a contract check made a CALCULATION (A10 on, `_firm`).
+CALC_WORDS = "calculation by code from the contract's own words, to be checked"
+
+
 def _firm(check, n, page, quote, sentence, field, paper_value, rule_value, why) -> dict:
+    """A difference code found between two statements of ONE verified quote. With A10 on (`updates.numeric_checks`, the live
+    setting) a CALCULATION, never a Fail (lead decision on #2176's follow-up, 7 Dec 2026: no Pass or Fail by code comes from
+    document text): a Question with code's sentence and both values (and their difference, when both are numbers) in its
+    comparison, sent as a comment like any Question. A10 off: "Not met, proven by code", as main."""
+    from .updates import numeric_checks
+
+    if numeric_checks():
+        return _question(
+            check,
+            n,
+            page,
+            quote,
+            sentence[:1].upper() + sentence[1:],
+            field,
+            _calculated(paper_value, rule_value, why),
+        )
     return _line(
         check,
         n,
@@ -172,6 +192,20 @@ def _firm(check, n, page, quote, sentence, field, paper_value, rule_value, why) 
             "why": why,
         },
     )
+
+
+def _calculated(paper_value, rule_value, why) -> dict:
+    """The comparison of a contract check made a calculation: both values, their difference when both are numbers, never a verdict."""
+    numeric = all(
+        isinstance(v, int | float) and not isinstance(v, bool)
+        for v in (paper_value, rule_value)
+    )
+    return {
+        "read_from": READ_FROM, "result": "calculated", "compared": "fail", "operator": "==",
+        "paper_value": paper_value, "rule_value": rule_value,
+        "difference": round(rule_value - paper_value, 9) if numeric else None,
+        "why": f"{CALC_WORDS}: {why}",
+    }  # fmt: skip
 
 
 _WORD = re.compile(r"[A-Za-z]+")
