@@ -29,6 +29,7 @@ These jobs are done by more than one module today. Each row is a debt, not a des
 | `access` | Request-scoped authorisation. Computed once, server-side, per request |
 | `acronyms` | Acronym expansions harvested from the documents themselves |
 | `admin` | Administration: users, disciplines and document grants |
+| `admin_test_accounts` | Which accounts are test accounts (a reserved test e-mail domain or a name that is a test marker); moved out of `admin.py`. |
 | `admin_explorer` | Read-only database explorer for the Administration page. Phase 8 |
 | `ai_applicability` | Choose the standards that apply to a submittal |
 | `clause_scope` | Choose the standards that apply to a submittal |

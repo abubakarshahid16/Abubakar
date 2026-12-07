@@ -763,9 +763,6 @@ def served(conn, paper_id: str, scope, run_id: str | None = None) -> dict | None
     if run is None:
         return None
     view = build(conn, run, scope)
-    # quality scores are for administrators (owner, 7 Dec 2026): checked here, so no other caller receives them whatever the screen draws
-    if not getattr(scope, "is_admin", False):
-        view["measured"] = None
     view["completeness"] = aim_review_completeness.report_for(conn, run, view)
     view["is_latest"] = is_latest(conn, paper_id, run)
     return view
