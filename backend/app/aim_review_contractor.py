@@ -58,6 +58,10 @@ REASON_NOT_COMMENT = "points that need no comment (met, not applicable, not judg
 #: the review alone read as met, or set aside, is "no comment raised", never a statement to the contractor that the paper complies.
 REASON_MET_BY_CODE = "checked by calculation and within the limit"
 REASON_NO_COMMENT_RAISED = "with no comment raised by the review"
+#: The comment bar (`aim_review.comment_bar`): points kept on All points as observations (no defect found, an editorial point, a
+#: value the paper's owner sets, a pattern not raised, no verified quote), never a comment. Said only in the team file: outward
+#: they are "no comment raised" (`outward`).
+REASON_OBSERVATION = "observations, no defect to raise (kept for the engineer)"
 REASON_REJECTED_BEFORE = "rejected before by an engineer on the same rule"
 #: AI-first numbers: a calculation code made from values it read itself is a line of its own for the checking engineer, never issued
 #: (`aim_review.calc_flags`): counted under this reason, so M + K = N.
@@ -305,7 +309,7 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
     """The `total` points in no comment, under reasons that are true: the points code itself compared and passed, and the rest
     (no comment raised). The parts always add up to `total` (M + K = N stays true): when the page's points cannot be told apart
     point by point, the one older sentence is kept."""
-    from .aim_review import calc_flags
+    from .aim_review import calc_flags, comment_bar
     from .aim_review_store import PASS_BY_CODE
 
     inside = {
@@ -324,6 +328,8 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
             out[
                 REASON_CALC_FLAG
                 if calc_flags.is_flag(p)
+                else REASON_OBSERVATION
+                if comment_bar.is_observation(p.get("code_note"))
                 else REASON_MET_BY_CODE
                 if p.get("shown_label") == PASS_BY_CODE
                 else REASON_NO_COMMENT_RAISED
@@ -336,7 +342,13 @@ def outward(reasons: dict) -> dict:
     checks"; the counts are the same, so M + K = N still holds."""
     out = Counter()
     for k, v in reasons.items():
-        out[REASON_INTERNAL_CHECKS if k == REASON_CALC_FLAG else k] += v
+        out[
+            REASON_INTERNAL_CHECKS
+            if k == REASON_CALC_FLAG
+            else REASON_NO_COMMENT_RAISED
+            if k == REASON_OBSERVATION
+            else k
+        ] += v
     return dict(out)
 
 

@@ -533,6 +533,13 @@ class Settings(SettingsExt, BaseSettings):
     #: in the documents held, engineer to answer"; each carries the review's AI mark. ON; the way back (off: S1's prompt and every line
     #: exactly as before). Env: AIM_QUESTION_SET_ANSWERS_ENABLED.
     aim_question_set_answers_enabled: bool = True
+    #: THE COMMENT BAR (7 Dec 2026, independent benchmark: 95% of points acceptable but 45% firm; `aim_review/comment_bar.py`): the
+    #: focused review's writer and checking engineer class every comment ("defect", "needed question", or an observation: "checklist
+    #: item, no defect found", "owner's own setting", "editorial", "not raised" with a list of patterns a senior reviewer does not
+    #: raise); an observation is kept on All points with its reason ("observation: ..."), never a Comments row, never deleted; a sent
+    #: line with no quote code found on its page is labelled "no_verified_quote" (a label only, never held; a flag under AI-first output). ON;
+    #: this is the way back (off: prompts and lines exactly as before). Env: AIM_COMMENT_BAR_ENABLED.
+    aim_comment_bar_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).

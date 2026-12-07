@@ -3,10 +3,11 @@ of the document's own page, through the existing access-checked page-image route
 says which document and which page it is. The AI's own `diagram` block is never drawn for such a request: a sketch of a drawing is
 not the drawing.
 
-Nothing here is an engine and nothing leaves the machine: it only chooses pages among the documents the person may read
-(`allowed`, an intersection with their grants), by what the library already stores - a stored picture reading of the page
-(`document_parts`) that says the page is a drawing or diagram, or a picture-only page of a document classed as a drawing / P&ID; a page whose
-TEXT only mentions or is headed by drawings never counts. The pages the answer itself cites come first. It reads page text only to decide that. A document outside the grants is never opened or named.
+Nothing here is an engine and nothing leaves the machine, and there is no drawing classifier: it shows ONLY the pages the answer's own
+verified claims cite (a quoted answer: the passages it quotes), among the documents the person may read (`allowed`, an intersection with
+their grants) and that are ready, in citation order. A cited passage that spans several pages shows the page its quote is found on in the
+stored page text when that is exactly one page; otherwise it keeps the passage's first page and says "from page N onward" - a page is
+never guessed. A document outside the grants is never opened or named.
 The way back: CHAT_ORIGINAL_PAGES_ENABLED=false (the answer is then written as before, sketch and all).
 """
 
@@ -26,7 +27,6 @@ _SEE = r"(?:show|display|open|see|view|pull\s+up|bring\s+up|look\s+at|let\s+me\s
 _THING = r"(?:drawings?|p\s?&\s?ids?|pids?|figures?|sketch(?:es)?|diagrams?|plot\s+plans?|schematics?)"
 #: "show me the drawing in the contract", "let me see the P&ID of the cooling system", "where is the figure for the flush plan"
 _ASKS = re.compile(rf"\b{_SEE}\b[^?.!]{{0,50}}?\b{_THING}\b", re.IGNORECASE)
-_THING_ONLY = re.compile(rf"\b{_THING}\b", re.IGNORECASE)
 SKETCH_LEFT_OUT = "(A sketch was not drawn: the pages this answer cites are shown below.)"
 _DIAGRAM = re.compile(r"^ *``` *diagram *\n.*?^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
 
@@ -54,13 +54,27 @@ def without_sketch(answer: str) -> tuple[str, int]:
     return (out, n) if n else (answer, 0)
 
 
-#: What a stored picture reading must say for the page to count as a drawing (the reading is the app's own words about the picture).
-_SAYS_DRAWING = re.compile(r"\b(?:drawings?|diagrams?|p\s?&\s?ids?|pids?|schematics?|isometrics?|plot\s+plans?|flow\s+sheets?|single[- ]line)\b",
-                           re.IGNORECASE)
-#: A page of a drawing document with fewer characters than this is picture-only (a drawing sheet), not a page of prose.
-LOW_TEXT_CHARS = 200
-#: A short page of a drawing set that is the set's own front matter (cover, contents, index, list, revisions, transmittal) is not "the drawing".
-_FRONT_MATTER = re.compile(r"\b(?:cover|contents|index|list\s+of|revision\s+(?:history|table)|transmittal|title\s+page|notes?\s+page)\b", re.IGNORECASE)
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", " ", text or "").strip().lower()
+
+
+def _quoted_page(conn, doc: str, start: int, end, quotes: list[str]) -> tuple[int, bool]:
+    """(page, onward). A passage on one page is that page. A passage spanning pages shows the page where a claim's quote is found in the
+    stored page text, only if it is on exactly one page of the span; otherwise the first page, with onward=True (never a guess)."""
+    try:
+        last = int(end) if end else start
+    except (TypeError, ValueError):
+        last = start
+    if last <= start:
+        return start, False
+    texts = {int(r[0]): _squash(str(r[1] or "")) for r in conn.execute(
+        "SELECT page_no, text FROM pages WHERE document_id = ? AND page_no BETWEEN ? AND ?", (doc, start, last))}
+    for q in quotes:
+        needle = _squash(q)
+        found = [pg for pg, t in texts.items() if needle and needle in t]
+        if len(found) == 1:
+            return found[0], False
+    return start, True
 
 
 def cited_pages(result: dict, conn, *, allowed: frozenset[str]) -> list[dict]:
@@ -76,6 +90,10 @@ def cited_pages(result: dict, conn, *, allowed: frozenset[str]) -> list[dict]:
         for c in result.get("claims") or []:
             if isinstance(c, dict) and isinstance(c.get("n"), int) and c["n"] not in numbers:
                 numbers.append(c["n"])
+    quotes: dict[int, list[str]] = {}
+    for c in result.get("claims") or []:
+        if isinstance(c, dict) and isinstance(c.get("n"), int) and isinstance(c.get("quote"), str) and c["quote"].strip():
+            quotes.setdefault(c["n"], []).append(c["quote"])
     out: list[dict] = []
     seen: set[tuple[str, int]] = set()
     for n in numbers:
@@ -83,21 +101,27 @@ def cited_pages(result: dict, conn, *, allowed: frozenset[str]) -> list[dict]:
             continue
         p = used[n - 1]
         doc, page = str(p.get("document_id") or ""), p.get("page_start")
-        if not doc or doc not in allowed or not page or (doc, int(page)) in seen:
+        if not doc or doc not in allowed or not page:
             continue
         if conn.execute("SELECT 1 FROM documents WHERE id = ? AND status = 'ready'", (doc,)).fetchone() is None:
             continue  # a document still being read, or one that failed, is never shown
-        seen.add((doc, int(page)))
+        page, onward = _quoted_page(conn, doc, int(page), p.get("page_end"), quotes.get(n, []))
+        if (doc, page) in seen:
+            continue
+        seen.add((doc, page))
         name = conn.execute("SELECT filename FROM documents WHERE id = ?", (doc,)).fetchone()
-        out.append({"document_id": doc, "page": int(page), "name": str(name[0]) if name else doc, "why": "page cited by the answer"})
+        out.append({"document_id": doc, "page": page, "name": str(name[0]) if name else doc, "why": "page cited by the answer", "onward": onward})
     return out
 
 
 def notice(pages: list[dict]) -> str:
     """Which document and page, in code's words (it says the answer cited them, not what they show)."""
+    def at(p: dict) -> str:
+        return f"{p['name']}, page {p['page']}" + (" onward" if p.get("onward") else "")
+
     if len(pages) == 1:
-        return f"Showing the original page the answer cites: {pages[0]['name']}, page {pages[0]['page']}."
-    where = "; ".join(f"{p['name']}, page {p['page']}" for p in pages)
+        return f"Showing the original page the answer cites: {at(pages[0])}."
+    where = "; ".join(at(p) for p in pages)
     return f"Showing the original pages the answer cites: {where}."
 
 
