@@ -310,6 +310,10 @@ def _notes(run, conn, ids: list[str], allowed) -> dict:
     blocks = [NOTES_HEAD]
     if not hasattr(run, "seeded"):
         run.seeded = set()
+    # EVERY document whose notes go into a request is declared to the send gate with every request of this run (`named` is part of
+    # `agentic_rag.Loop._carried`), whether or not a point of it became a source: notes are derived from the document (review A of
+    # #2225: a document whose points were all unverified was sent undeclared, and a block-file entry made after its reading missed it)
+    run.named |= {d for d, _items in per_doc}
     for d, items in per_doc:
         got["documents"] += 1
         st = contract_reader.status(conn, d)

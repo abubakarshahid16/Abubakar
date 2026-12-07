@@ -392,3 +392,94 @@ def test_r7_a_batch_counts_its_correction_request():
     out = chat_contracts._batch(1, [A], chat_contracts._batch_question(QUESTION), "k", app, None, 5, None)
     # first answer, challenge answer (both "text"), then the correction request: three, all counted
     assert out["requests"] == len(app.batch_requests) == 3 and "Code checked every quote" in app.batch_requests[-1]["dump"]
+
+
+# ------------------------------------------------------------------ review A of #2225
+
+
+class Unverified(App):
+    """A reading whose every point's quote is on no page (all kept, labelled, none becomes a source)."""
+
+    def read(self, packet):
+        out = super().read(packet)
+        points = [{**p, "quote": "the employer shall pay nothing at all ever"} for p in json.loads(out.text)["points"]]
+        return resp(json.dumps({"points": points}))
+
+
+class Gated(App):
+    """Answers a batch request only when the app's own gate lets it through (as `claude_host.HostProvider` does: a refusal raises
+    before anything is written); records what was really handed over."""
+
+    def __init__(self):
+        super().__init__()
+        self.sent, self.asked = [], []
+
+    def reason(self, packet, cancel=None):
+        if packet.step != contract_reader.STEP:
+            g = self.gates()
+            self.asked.append(g)
+            if g["gate_app"] is not None:
+                raise claude_host.HostRefused("claude_mcp: refused by the send gate")
+            self.sent.append(json.dumps(packet.messages))
+        return super().reason(packet, cancel)
+
+
+def no_search(monkeypatch):
+    monkeypatch.setattr(settings, "chat_contract_sweep_tidy_enabled", False)
+    monkeypatch.setattr("app.search.search", lambda *a, **k: {"hits": [], "seconds": 0.0})
+
+
+def test_a1_a_document_whose_notes_go_out_is_declared_even_with_no_source(monkeypatch):
+    no_search(monkeypatch)
+    read(Unverified(), ids=(A,))
+    app = App()
+    chat_contracts._batch(1, [A], chat_contracts._batch_question(QUESTION), "k", app, None, 5, None)
+    first = app.batch_requests[0]
+    assert "READING NOTES" in first["dump"] and "NOT found on the page by code" in first["dump"]
+    assert A in set(first["carried"] or ()) and A in set(first["consent"])  # declared and consented, though no point is a source
+
+
+def test_a1_a_document_blocked_after_its_reading_has_no_note_sent(monkeypatch):
+    no_search(monkeypatch)
+    read(Unverified(), ids=(A,))  # no point of it becomes a source: only the declaration of its notes makes the gate see it
+    with db.connect() as conn:
+        sha = conn.execute("SELECT sha256 FROM documents WHERE id = ?", (A,)).fetchone()[0]
+    claude_approved.block_file_path().write_text(json.dumps({"blocked_sha256": [sha]}), encoding="utf-8")
+    app = Gated()
+    out = chat_contracts._batch(1, [A], chat_contracts._batch_question(QUESTION), "k", app, None, 5, None)
+    assert app.asked and all(A in set(r["carried"]) and r["gate_app"] is not None for r in app.asked)  # declared, refused by the gate
+    assert app.sent == [] and out["status"] == "no_answer"  # nothing of its notes was handed over
+
+
+def test_a2_a_document_with_a_cut_page_is_never_read_through():
+    read(App())  # every part of every document read; B holds one page longer than a part
+    result = sweep(App())
+    cov = result["contract_coverage"]
+    assert cov["parts_read"] == cov["parts"] and cov["pages_cut"] == 1
+    assert cov["read_through"] == 4 and cov["read_in_part"] == 1  # B: every part read, one page cut: read in part, never read through
+
+
+def test_a3_parts_hold_no_page_text_until_their_request():
+    with db.connect() as conn:
+        todo, _labels = contract_reader._missing(conn, [A, B], contract_reader.WINDOW_CHARS)
+    assert todo and all("texts" not in g for g in todo)
+
+
+def test_a4_a_packed_answer_naming_no_point_of_a_document_does_not_mark_it_read():
+    class SkipsSecond(App):
+        def read(self, packet):
+            out = super().read(packet)
+            points = [p for p in json.loads(out.text)["points"] if p["document"] != "D2"]
+            return resp(json.dumps({"points": points}))
+
+    app = SkipsSecond()
+    out = read(app, ids=SMALL)
+    assert len(app.reads) == 1 and out["read"] == 2 and out["unlabelled"] == 1
+    with db.connect() as conn:
+        assert contract_reader.status(conn, SMALL[1])["windows_done"] == 0
+        assert contract_reader.status(conn, SMALL[0])["windows_done"] == 1
+    nxt = App()
+    read(nxt, ids=SMALL)
+    assert [r["docs"] for r in nxt.reads] == [[SMALL[1]]]  # read again, alone
+    with db.connect() as conn:
+        assert contract_reader.status(conn, SMALL[1])["windows_done"] == 1

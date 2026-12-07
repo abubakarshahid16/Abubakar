@@ -64,6 +64,9 @@ ITEMS_PER_WINDOW = 120
 CUT_MARK = " [cut here: this page is longer than one reading part; the rest of it was not read]"
 
 UNVERIFIED = "quote not found on the page"
+#: A packed request whose answer named no point of one of its documents: that document is NOT counted read; it is read again,
+#: alone, by the next reading (alone, an empty note is a real answer).
+NO_POINTS = "the note named no point of this document (read again alone)"
 PAGE_CORRECTED = "page corrected by code"
 
 #: One reading at a time in the whole app.
@@ -350,15 +353,25 @@ def _missing(conn, document_ids: list[str], window_chars: int) -> tuple[list[dic
     todo: list[dict] = []
     labels: dict[str, str] = {}
     for d in document_ids:
-        st = _state(conn, d, window_chars)
-        texts = dict(st["pages"])
+        st = _state(conn, d, window_chars)  # the page text is held only while this document is planned, never for the whole reading
         labels[d] = chat_agentic._shown_name(conn, d) or d
         for w in st["windows"]:
             r = st["rows"].get(w["index"])
             if r is None or r["state"] != "done":
                 todo.append({"document_id": d, "window": w, "count": len(st["windows"]), "hash": st["hash"], "key": st["key"],
-                             "texts": texts, "label": labels[d]})  # fmt: skip
+                             "label": labels[d], "alone": r is not None and r["why"] == NO_POINTS})  # fmt: skip
+        del st
     return todo, labels
+
+
+def _load(conn, g: dict) -> None:
+    """The text of ONE part's pages, loaded just before its request (and dropped after it). A page changed since the part was planned
+    is read as it is now; its note is stored under the planned version's hash, which no longer matches, so it is never reused."""
+    pages = g["window"]["pages"]
+    marks = ",".join("?" * len(pages))
+    got = {int(r[0]): r[1] or "" for r in conn.execute(
+        f"SELECT page_no, text FROM pages WHERE document_id = ? AND page_no IN ({marks})", (g["document_id"], *pages))}  # fmt: skip
+    g["texts"] = {no: got.get(no, "") for no in pages}
 
 
 def _groups(todo: list[dict], window_chars: int) -> list[list[dict]]:
@@ -366,7 +379,8 @@ def _groups(todo: list[dict], window_chars: int) -> list[list[dict]]:
     out: list[list[dict]] = []
     for g in todo:
         last = out[-1] if out else None
-        if (last is not None and g["count"] == 1 and all(x["count"] == 1 for x in last) and len(last) < PACK_DOCS
+        if (last is not None and g["count"] == 1 and not g["alone"] and all(x["count"] == 1 and not x["alone"] for x in last)
+                and len(last) < PACK_DOCS
                 and sum(x["window"]["chars"] for x in last) + g["window"]["chars"] <= window_chars):  # fmt: skip
             last.append(g)
         else:
@@ -425,6 +439,9 @@ def read(document_ids, *, provider, lane: str = "app", allowed_now=None, cancel=
                 progress(f"Reading contract documents part by part: document {n_doc} of {len(doc_order)}, part "
                          f"{first['window']['index'] + 1} of {per_doc_total[first['document_id']]} (request {k} of {len(groups)})")  # fmt: skip
             carried = frozenset(g["document_id"] for g in group)
+            with connect() as conn:
+                for g in group:
+                    _load(conn, g)
             packet = rp.Packet(prompt=_request_text(group), system=SYSTEM, num_ctx=200_000 if lane == "app" else 32_768,
                                num_predict=8000, temperature=0.0, json_schema=SCHEMA, step=STEP, prompt_version=PROMPT_VERSION)  # fmt: skip
             t0 = clock()
@@ -448,15 +465,23 @@ def read(document_ids, *, provider, lane: str = "app", allowed_now=None, cancel=
                 why = "the note could not be read"
             with connect() as conn:
                 create_table(conn)
+                stored_done = 0
                 for n, g in enumerate(group, start=1):
                     if why:
                         _store(conn, g, state="failed", why=why, items=[], lane=lane, seconds=seconds)
                         continue
                     mine = [p for p in points or () if str(p.get("document") or "D1").strip().upper() in (f"D{n}", str(n))
                             or (len(group) == 1)]  # fmt: skip
+                    if len(group) > 1 and not mine:  # a packed answer that named nothing of this document: never counted read
+                        _store(conn, g, state="failed", why=NO_POINTS, items=[], lane=lane, seconds=seconds)
+                        out["unlabelled"] = out.get("unlabelled", 0) + 1
+                        continue
                     texts = {no: (g["texts"][no][: g["window"]["chars"]] if no in g["window"]["cut"] else g["texts"][no])
                              for no in g["window"]["pages"]}  # fmt: skip
                     _store(conn, g, state="done", why=None, items=check(mine, texts), lane=lane, seconds=seconds)
+                    stored_done += 1
+            for g in group:
+                g.pop("texts", None)  # the part's text is not kept after its request
             if why:
                 out["failed"] += len(group)
                 in_a_row += 1
@@ -464,7 +489,8 @@ def read(document_ids, *, provider, lane: str = "app", allowed_now=None, cancel=
                     out["stopped"] = f"a part could not be read ({why}); the next question reads on"
                     break
             else:
-                out["read"] += len(group)
+                out["read"] += stored_done
+                out["failed"] += len(group) - stored_done
                 in_a_row = 0
         out["withdrawn"] = len(withdrawn)
     except Exception as exc:  # noqa: BLE001 - the reading is a first step: the sweep goes on with what is stored
