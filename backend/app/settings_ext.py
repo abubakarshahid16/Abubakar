@@ -828,6 +828,12 @@ class SettingsExt(BaseModel):
     #: a table, simpler, the original drawing) so it reuses that answer and its sources instead of asking for @ (`chat_continuation`).
     #: The way-back switch: off, chat is exactly as before. Env: CHAT_CONTINUATION_ENABLED.
     chat_continuation_enabled: bool = True
+    #: W19 F2: chat uses the person-confirmed project facts (`chat_project_facts`): the current date facts of the collections the person
+    #: may read go to the model as a labelled block beside the conversation (the connected Claude app, declared to the send gate, and
+    #: the local model; never the Claude API), when the intent step reads the message as about dates or no step answered; code works
+    #: out "N calendar days from the <fact>" and a Gantt date from a fact is an owner assumption. The way-back switch: off, chat is
+    #: exactly as before. Env: CHAT_PROJECT_FACTS_ENABLED.
+    chat_project_facts_enabled: bool = True
     #: The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "The register
     #: block is lifted"); never to the Claude API; owner-marked files stay blocked. The way-back switch. Env: CLAUDE_APP_REGISTER_ALLOWED.
     claude_app_register_allowed: bool = True

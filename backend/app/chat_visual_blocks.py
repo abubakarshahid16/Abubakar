@@ -318,12 +318,12 @@ def block_hash(body: str) -> str:
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
-def checked_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict] | None:
+def checked_block(kind: str, body: str, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> tuple[str, dict] | None:
     """The block rebuilt from its validated fields (no "check" key: an AI-written one is ignored) and the server's number check
     with the block's hash; None when it is not a valid block (it is then ordinary text). The check is NEVER written into the
     block: it goes to the message's `visual_checks`, which the screen matches by hash."""
     if kind in ("gantt", "timeline"):
-        return _schedule_block(kind, body, passages)
+        return _schedule_block(kind, body, passages, owner_dates)
     from . import visual_spec
 
     if kind == "visual":
@@ -341,7 +341,7 @@ def checked_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict
     return f"```{kind}\n{canonical}\n```", stored
 
 
-def _schedule_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict] | None:
+def _schedule_block(kind: str, body: str, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> tuple[str, dict] | None:
     """A ```gantt or ```timeline block (`chat_gantt`): rebuilt from its validated fields, with the server's date check and the
     dates, floats and critical path CODE worked out, stored under `schedule`; None when it is not valid or the way-back switch
     CHAT_GANTT_ENABLED is off."""
@@ -352,7 +352,7 @@ def _schedule_block(kind: str, body: str, passages: list[dict]) -> tuple[str, di
     spec = chat_gantt.parse_gantt(body) if kind == "gantt" else chat_gantt.parse_timeline(body)
     if spec is None:
         return None
-    check = chat_gantt.check(kind, spec, passages)
+    check = chat_gantt.check(kind, spec, passages, owner_dates)
     canonical = json.dumps(spec, ensure_ascii=False)
     stored = {"hash": block_hash(canonical), **check,
               "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
@@ -618,7 +618,7 @@ def reconcile(text: str, charts: list[tuple[dict, dict]]) -> list[dict]:
 LEFT_OUT = "(A chart or diagram the AI wrote could not be drawn, so it was left out. AI-made, to be checked.)"
 
 
-def finalize(text: str, passages: list[dict]) -> tuple[str, dict, list[dict]]:
+def finalize(text: str, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> tuple[str, dict, list[dict]]:
     """THE ONE FINAL STEP OF EVERY CHAT ANSWER (`chat.ask` and the web turn, before the answer is stored or sent as done),
     whatever path wrote it - no tools, the local lane, the investigation, the document path. Every chart/diagram block is
     rebuilt by `checked_block` (any "check" the AI wrote is dropped and the server's is written; a block whose sources name no
@@ -635,7 +635,7 @@ def finalize(text: str, passages: list[dict]) -> tuple[str, dict, list[dict]]:
     text = normalise(text)
 
     def take(m: re.Match) -> str:
-        got = checked_block(m.group(1).lower(), m.group(2), passages)
+        got = checked_block(m.group(1).lower(), m.group(2), passages, owner_dates)
         if got is None and m.group(1).lower() == "visual":
             return _visual_left_out(m.group(2))
         if got is None:
@@ -673,13 +673,14 @@ def finalize(text: str, passages: list[dict]) -> tuple[str, dict, list[dict]]:
     return final, counts, checks
 
 
-def finalize_result(result: dict, passages: list[dict]) -> dict:
+def finalize_result(result: dict, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> dict:
     """`finalize` on a chat result's answer. The server's checks go to `visual_checks` (stored with the message, returned by the
-    API, matched by the screen by hash; always written, so nothing earlier survives) and the counts to its verification."""
+    API, matched by the screen by hash; always written, so nothing earlier survives) and the counts to its verification.
+    `owner_dates`: the turn's project-fact dates and the dates code calculated from them (`chat_gantt.date_status`)."""
     answer_text = result.get("answer")
     checks: list[dict] = []
     if isinstance(answer_text, str):
-        result["answer"], counts, checks = finalize(answer_text, passages)
+        result["answer"], counts, checks = finalize(answer_text, passages, owner_dates)
         if counts["blocks"] and isinstance(result.get("verification"), dict):
             result["verification"] = {**result["verification"], "visual_blocks": counts}
     result["visual_checks"] = checks
