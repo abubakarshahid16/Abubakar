@@ -109,9 +109,9 @@ def test_a_code_verified_limit_is_taken_from_codes_own_comparison():
         {k: v for k, v in _cmp().items() if k != "plain"},
         _cmp(plain=0),
         _cmp(plain="1"),
-        _cmp(
-            plain=1
-        ),  # the seventh round's mark: its row whitelist leaked (#2176 eighth round)
+        # the seventh and eighth rounds' marks: their row whitelists leaked (#2176 eighth and ninth rounds)
+        _cmp(plain=1),
+        _cmp(plain=2),
         # no subject names stored beside the mark: round 2 could not tie a new row to the rule
         {k: v for k, v in _cmp().items() if k != "names"},
         _cmp(names=[]),

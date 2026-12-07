@@ -237,8 +237,8 @@ PAIRED_BY_AI = "calculation by code, pairing by AI, to be checked"
 #: code only against a limit so marked (`round2._limit_of`); a verdict stored before them, or under another version, is not. RAISE IT
 #: whenever either whitelist changes (this module's rule sentence form, `page_rows`' row form): a test pins both modules' source
 #: beside this number (`test_relative_limits`, the whitelist hash). 2: the eighth round of #2176 (a row closes only by positive
-#: evidence; the rule's subject names stored beside the mark).
-PLAIN_FORM = 2
+#: evidence; the rule's subject names stored beside the mark). 3: the ninth round (a limit of the same noun below never closes a row).
+PLAIN_FORM = 3
 
 
 def whitelist_blocked(

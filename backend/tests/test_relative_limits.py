@@ -2120,14 +2120,68 @@ def test_the_next_pages_first_line_closes_by_the_same_rule(after, proven):
     assert [r.proven for r in got] == [True, proven]
 
 
+# ------------------------------------------------------------------ #2176 ninth round (reviewer A NO GO at 4a489f54)
+
+
+@pytest.mark.parametrize(
+    "rule, row, v, unit, op, limit, below",
+    [
+        ("The operating pressure shall not exceed 16 barg.", "Operating pressure   15 barg", "15", "barg", "<=", "16",
+         "Max. pressure   18 barg"),
+        ("The operating pressure shall not exceed 16 barg.", "Operating pressure   15 barg", "15", "barg", "<=", "16",
+         "Maximum pressure   18 barg"),
+        ("The operating pressure shall not exceed 16 barg.", "Operating pressure   15 barg", "15", "barg", "<=", "16",
+         "Min. pressure   5 barg"),
+        ("The design temperature shall not exceed 220 °C.", "Design temperature   200 °C", "200", "°C", "<=", "220",
+         "Max. temperature   250 °C"),
+        ("The wall thickness shall be at least 9 mm.", "Wall thickness   10 mm", "10", "mm", ">=", "9",
+         "Minimum thickness   8.75 mm"),
+        ("The wall thickness shall be at least 9 mm.", "Wall thickness   10 mm", "10", "mm", ">=", "9",
+         "Min. thickness   8.75 mm"),
+    ],
+)  # fmt: skip
+def test_a_limit_of_the_same_noun_below_never_closes_the_label(
+    rule, row, v, unit, op, limit, below
+):
+    """Reviewer A, ninth round: a label made only of limit words and the noun ("Max. pressure", "Minimum thickness"), of the same
+    dimension, is the field above's own maximum or minimum, never a field of its own: no verdict, with or without the judge's
+    numbers (a missed close is WEAK)."""
+    page = _page("Size   4 in", row, below)
+    assert not _verdict(_no_numbers(rule, row, page))
+    assert not _verdict(_decide(rule, _judge(row, v, unit, op, rule_value=limit), page))
+
+
+@pytest.mark.parametrize(
+    "below, closes",
+    [
+        ("Upset pressure   18 barg", True),
+        ("Peak pressure   18 barg", True),
+        ("Normal pressure   14 barg", True),
+        ("Short-term pressure   18 barg", True),
+        ("MAWP   25 barg", True),
+        ("Coincident temperature   120 °C", True),  # another dimension
+        ("At   120 °C", True),
+        (
+            "Max   10 %",
+            True,
+        ),  # another dimension: the limit-word rule is for the same dimension only
+        ("Pressure   25 barg", False),
+        ("Max. pressure   18 barg", False),
+        ("Minimum pressure   5 barg", False),
+    ],
+)
+def test_the_limit_word_rule_is_narrow(below, closes):
+    assert PR._closes(*PR.cells(below)[:1], PR.cells(below)[-1], "15 barg") is closes
+
+
 #: The two whitelist modules' source, as of the mark `rule_form.PLAIN_FORM` below. A change to either whitelist must raise the mark
 #: (a verdict stored under the older whitelists is then never reused by Round 2): change the source, raise PLAIN_FORM, then update
 #: both lines here (reviewer B, eighth round of #2176).
 WHITELIST_SOURCE = {
-    "rule_form.py": "4180e54370ad39281d2a96e52ce8615a1e5e59605c2796c1e0ae4d5590789fc9",
-    "page_rows.py": "afb91f8e0aa72aa1ef516efd15c03aaddd3de729350abc4da7f02be742e245c6",
+    "rule_form.py": "a02af82639e5b8d59c66fa77973d19044534ecf516f1a19e71b66fcd8effbe71",
+    "page_rows.py": "74d0774428b7c4df372b6e1d3ec623f515873c42f4fa71dd6c9e7a822e29b8c9",
 }
-WHITELIST_MARK = 2
+WHITELIST_MARK = 3
 
 
 def test_a_whitelist_change_raises_the_plain_mark():

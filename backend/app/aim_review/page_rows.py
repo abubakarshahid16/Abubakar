@@ -391,12 +391,16 @@ def _closes(label: str, value: str, above: str) -> bool:
     round: a negative list of qualifier words over an open set of words leaked "Upset", "Peak", "Startup"): (1) its value has a
     DIFFERENT dimension from the value above, both known (a case of a field shares the field's dimension); or (2) its label is two
     printed words or more, or one known acronym ("MAWP"), and folded (abbreviations and acronyms expanded, `fold`) ENDS in a noun that
-    names a quantity whole of its value's dimension (`_WHOLE_NOUN`; "Pressure" or "Temp." alone may be a case of the field above)."""
+    names a quantity whole of its value's dimension (`_WHOLE_NOUN`; "Pressure" or "Temp." alone may be a case of the field above),
+    and is not ONLY limit words (`_NOT_A_UNIT`: min, max, minimum, maximum and their short forms) and that noun: "Max. pressure   18
+    barg" under "Operating pressure   15 barg" is that field's maximum (review of #2176, ninth round)."""
     below, top = dimension(value), dimension(above)
     if below and top and below != top:
         return True
     printed, words = printed_words(label), fold(label).split()
     named = len(printed) >= 2 or (len(printed) == 1 and printed[0] in _ACRONYM)
+    if all(w in _NOT_A_UNIT for w in words[:-1]):
+        return False  # "Max. pressure", "Minimum thickness": the limit of the field above, never a field of its own (ninth round)
     return named and bool(below) and words[-1] in _WHOLE_NOUN.get(below, ())
 
 
