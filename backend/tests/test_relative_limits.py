@@ -1819,3 +1819,69 @@ def test_one_row_only_on_a_plain_line():
         ("Set pressure", False),
         ("Design pressure", False),
     ]
+
+
+def test_the_no_numbers_path_keeps_its_own_gate_when_the_comparison_passes():
+    """W10 (reviewer A): `code_numbers.decided` gates a Pass or a Fail by both whitelists itself, whatever its comparison returns
+    (the comparison the method hands it is gated too; this is the second lock)."""
+    quote = "Cold differential test pressure   25 barg"
+    paper = Paper(
+        paper_id="doc_r", pages=_page("Size   4 in", quote, "Outlet size   3 in")
+    )
+
+    def passes(*_a, **_k):
+        return "Met", {
+            "result": "pass",
+            "why": "invented",
+            "read_from": "verified quotes",
+        }
+
+    notes: list[str] = []
+    it = _item(ABSOLUTE_RULE)
+    assert (
+        CN.decided(it, "Question", quote, notes, paper, False, passes, None, 1) is None
+    )
+    assert CN.OTHER_FIELD in notes
+    notes = []
+    got = CN.decided(
+        _item(ABSOLUTE_RULE),
+        "Question",
+        "Set pressure   25 barg",
+        notes,
+        Paper(paper_id="doc_r", pages=_clean("25")),
+        False,
+        passes,
+        None,
+        1,
+    )
+    assert got is not None and got[0] == "Met"  # the plain twin is let through
+
+
+def test_the_subject_is_one_to_six_plain_words():
+    """W18 (reviewer A): a longer subject is not the plain form."""
+    assert isinstance(
+        RF.read(
+            "The cold differential test set pressure value shall not exceed 22 barg."
+        ),
+        RF.Form,
+    )
+    assert (
+        RF.read(
+            "The cold differential test set pressure value limit shall not exceed 22 barg."
+        )
+        == RF.NOT_PLAIN
+    )
+    assert RF.read("Shall not exceed 22 barg.") == RF.NOT_PLAIN
+
+
+def test_a_quote_held_by_two_rows_is_never_paired_with_one_of_them():
+    """W16 (reviewer A): a short quote that two rows of the page hold ("25 barg") names no one row; code never picks one."""
+    page = _page(
+        "Size   4 in",
+        "Set pressure   25 barg",
+        "Design pressure   25 barg",
+        "Outlet size   3 in",
+    )
+    paper = Paper(paper_id="doc_r", pages=page)
+    assert CN.row_blocked(ABSOLUTE_RULE, "25 barg", paper, 1) is not None
+    assert CN.row_blocked(ABSOLUTE_RULE, "Set pressure   25 barg", paper, 1) is None
