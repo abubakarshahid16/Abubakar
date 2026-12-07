@@ -14,14 +14,17 @@ import type { ReactNode } from "react";
 import { Notice } from "../../kit/Kit";
 import { ChartBlock } from "./ChartBlock";
 import { DiagramBlock } from "./DiagramBlock";
+import { GanttBlock } from "./GanttBlock";
+import { parseGantt, parseTimeline, serverSchedule } from "./ganttSpec";
+import { TimelineBlock } from "./TimelineBlock";
 import { SortableTable } from "./SortableTable";
 import {
   cellNumber, checkNumbers, citedIn, parseChart, parseDiagram, parseTable, serverAgreement, serverCheck,
   type NumberCheck,
 } from "./visualSpec";
-import type { VisualCheck } from "../../../types/api";
+import type { ScheduleCheck, VisualCheck } from "../../../types/api";
 
-export type VisualKind = "chart" | "diagram" | "table";
+export type VisualKind = "chart" | "diagram" | "table" | "gantt" | "timeline";
 
 type Agreement = NonNullable<VisualCheck["agreement"]>;
 
@@ -124,6 +127,27 @@ function NumberNote({ check }: { check: NumberCheck | "unchecked" }) {
   );
 }
 
+/** The server's date check of a Gantt chart or timeline, in counts: found in the source, not found, worked out by code, owner
+ *  assumption, no date. Only from the server's record; none: "AI-made, not checked" (the frame says it). */
+function ScheduleNote({ schedule }: { schedule: ScheduleCheck }) {
+  const items = Object.values({ ...(schedule.tasks ?? schedule.events ?? {}) });
+  const n = (s: string) => items.filter((i) => i.status === s).length;
+  const notFound = items.flatMap((i) => (i.status === "stated_not_found" ? i.not_found : []));
+  const parts = [
+    `${n("stated_found")} found in the source`,
+    n("calculated") ? `${n("calculated")} worked out by code` : "",
+    n("owner_assumption") ? `${n("owner_assumption")} owner assumption` : "",
+    schedule.undated.length ? `${schedule.undated.length} with no date stated` : "",
+  ].filter(Boolean);
+  return (
+    <div className="mt-1 text-xs text-slateish-400" data-testid="schedule-check">
+      <span>Dates checked by code: {parts.join(", ")}.</span>
+      {notFound.length > 0 && <Notice tone="warn">Not found in the source: {notFound.slice(0, 6).join(", ")}{notFound.length > 6 ? ", …" : ""}. AI-made, to be checked.</Notice>}
+      {(n("calculated_by_ai") + n("no_source")) > 0 && <Notice tone="warn">{n("calculated_by_ai") + n("no_source")} date(s) not checked by code (no source, or worked out by the AI). To be checked.</Notice>}
+    </div>
+  );
+}
+
 function Fallback({ raw, what }: { raw: string; what: string }) {
   return (
     <figure className="kit-card" data-testid="visual-fallback">
@@ -158,6 +182,17 @@ export function VisualBlock({ kind, raw, passages, checks, onCite }: {
       <Frame label="Diagram" title={spec.title} sources={spec.sources} onCite={onCite} check={serverCheck(raw, checks) ?? "unchecked"}>
         <DiagramBlock spec={spec} />
         <p className="mt-1 text-xs text-slateish-500">A sketch of the flow the AI read from the sources, not a drawing. To be checked.</p>
+      </Frame>
+    );
+  }
+  if (kind === "gantt" || kind === "timeline") {
+    const spec = kind === "gantt" ? parseGantt(raw) : parseTimeline(raw);
+    if (!spec) return <Fallback raw={raw} what={kind === "gantt" ? "Gantt chart" : "timeline"} />;
+    const schedule = serverSchedule(raw, checks);
+    return (
+      <Frame label={kind === "gantt" ? "Gantt chart" : "Timeline"} title={spec.title} sources={spec.sources} onCite={onCite} check={schedule ? null : "unchecked"}>
+        {"tasks" in spec ? <GanttBlock spec={spec} schedule={schedule} onCite={onCite} /> : <TimelineBlock spec={spec} schedule={schedule} />}
+        {schedule && <ScheduleNote schedule={schedule} />}
       </Frame>
     );
   }

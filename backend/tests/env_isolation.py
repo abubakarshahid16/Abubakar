@@ -214,6 +214,7 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_contract_sweep_enabled": True,  # W18 PR 3: through the connected app only; off, the old single investigation
     "chat_followup_references_enabled": True,  # W18 (f): local code only, no AI step
     "chat_original_pages_enabled": True,  # W18 (e): local only, no AI step; the original page of a drawing instead of a sketch
+    "chat_gantt_enabled": True,  # W19: local code only, no AI step; Gantt charts and timelines in a chat answer, dates worked out by code
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
     "drawing_tags_enabled": True,  # local only: tags on drawings read by code from the text layer; sends nothing out
     "pid_graph_enabled": True,  # local only: a drawing's symbols and connections read by code from its lines; sends nothing out

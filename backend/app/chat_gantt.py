@@ -1,0 +1,714 @@
+"""Gantt charts and timelines in a CHAT answer (a fenced ```gantt or ```timeline block of JSON): the schema, the dates CODE works
+out, and the server's check of every date the AI says it took from a source.
+
+THE AI WRITES DATA, CODE COMPUTES. A block holds tasks (or events) with the dates and durations the AI read, each with its basis:
+"stated" (taken from a cited passage), "calculated" (to be worked out) or "owner assumption". Code, never the AI:
+  * works out a missing date or duration (`CONVENTION`: calendar days; finish = start + N days; a task that follows others starts on
+    the latest finish date of what it follows, or on the date of an anchor it follows);
+  * works out the critical path and the total and free float, ONLY when every task has a duration and at least one dependency is
+    given; otherwise it says which durations are missing and draws no critical path;
+  * looks for every STATED date and duration in the passages the task (or the block) cites: found / not found. A date not found is
+    shown with a "not found in the source" mark, never hidden; a task with no date is listed as "date not stated", never invented.
+The results go to the message's `visual_checks` record of the block (keyed by its hash, `chat_visual_blocks.checked_block`), under
+`schedule`. THE SCREEN SHOWS "calculated by code" ONLY FROM THAT RECORD; the block's own text is never read for a check.
+
+The way back: CHAT_GANTT_ENABLED=false (a ```gantt or ```timeline block is then not drawn, and the prompt does not offer it).
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+
+from .chat_visual_blocks import (
+    _json,
+    _label,
+    _opt_label,
+    _sources,
+    check_numbers,
+    numbers_in,
+)
+
+CONVENTION = (
+    "calendar days; finish = start + N days; a task that follows others starts on the latest finish date of what it "
+    "follows (or on the date of an anchor it follows); for the critical path a stated start is a start-no-earlier-than date"
+)
+BASES = ("stated", "calculated", "owner assumption")
+MAX_TASKS = 80
+MAX_GROUPS = 30
+MAX_GROUP_DEPTH = 4
+MAX_ANCHORS = 10
+MAX_NOTES = 5
+MAX_DEPENDS = 12
+MAX_DURATION = 3650
+MAX_EVENTS = 60
+MAX_LANES = 12
+
+_GANTT_KEYS = {"title", "groups", "tasks", "anchors", "notes", "sources", "check"}
+_TIMELINE_KEYS = {"title", "lanes", "events", "anchors", "notes", "sources", "check"}
+_GROUP_KEYS = {"id", "label", "parent"}
+_ANCHOR_KEYS = {"id", "label", "date", "basis"}
+_TASK_DATES = (
+    "start",
+    "finish",
+    "baseline_start",
+    "baseline_finish",
+    "actual_start",
+    "actual_finish",
+)
+_TASK_KEYS = {
+    "id",
+    "label",
+    "group",
+    "duration_days",
+    "milestone",
+    "depends",
+    "date_basis",
+    "sources",
+    *_TASK_DATES,
+}
+_EVENT_KEYS = {"id", "label", "lane", "date", "date_basis", "sources"}
+_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def enabled() -> bool:
+    from .config import settings
+
+    return bool(getattr(settings, "chat_gantt_enabled", True))
+
+
+# ------------------------------------------------------------------------------------------------------------ the schema
+
+
+def _iso(v) -> tuple[bool, str | None]:
+    """(ok, ISO date): absent is fine (None); present must be a real calendar date written YYYY-MM-DD."""
+    if v is None:
+        return True, None
+    if not isinstance(v, str) or not _ISO.fullmatch(v):
+        return False, None
+    try:
+        d = date.fromisoformat(v)
+    except ValueError:
+        return False, None
+    return 1900 <= d.year <= 2200, v
+
+
+def _basis(v) -> str | None:
+    if v is None:
+        return "stated"
+    return v if v in BASES else None
+
+
+def _ids(raw, limit: int, keys: set[str], item) -> list[dict] | None:
+    """A list of at most `limit` objects with only `keys`, each rebuilt by `item` and with a unique id; None when not valid."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > limit:
+        return None
+    out: list[dict] = []
+    for x in raw:
+        if not isinstance(x, dict) or set(x) - keys:
+            return None
+        got = item(x)
+        if got is None or any(o["id"] == got["id"] for o in out):
+            return None
+        out.append(got)
+    return out
+
+
+def _group(g: dict) -> dict | None:
+    gid, label = _label(g.get("id")), _label(g.get("label"))
+    ok, parent = _opt_label(g, "parent")
+    if gid is None or label is None or not ok:
+        return None
+    return {"id": gid, "label": label, **({"parent": parent} if parent else {})}
+
+
+def _groups_ok(groups: list[dict]) -> bool:
+    """Every parent is a group of the block; no group is its own ancestor; at most MAX_GROUP_DEPTH levels."""
+    parent = {g["id"]: g.get("parent") for g in groups}
+    for gid in parent:
+        seen, cur = [gid], parent[gid]
+        while cur is not None:
+            if cur not in parent or cur in seen or len(seen) >= MAX_GROUP_DEPTH:
+                return False
+            seen.append(cur)
+            cur = parent[cur]
+    return True
+
+
+def _anchor(a: dict) -> dict | None:
+    aid, label = _label(a.get("id")), _label(a.get("label"))
+    ok, when = _iso(a.get("date"))
+    basis = _basis(a.get("basis"))
+    if aid is None or label is None or not ok or when is None or basis is None:
+        return None
+    return {"id": aid, "label": label, "date": when, "basis": basis}
+
+
+def _pair_ok(task: dict, a: str, b: str) -> bool:
+    return not (task.get(a) and task.get(b) and task[b] < task[a])
+
+
+def _task(t: dict) -> dict | None:
+    tid, label = _label(t.get("id")), _label(t.get("label"))
+    ok_group, group = _opt_label(t, "group")
+    basis = _basis(t.get("date_basis"))
+    srcs = _sources(t.get("sources"))
+    if tid is None or label is None or not ok_group or basis is None or srcs is None:
+        return None
+    out: dict = {"id": tid, "label": label}
+    if group:
+        out["group"] = group
+    for key in _TASK_DATES:
+        ok, when = _iso(t.get(key))
+        if not ok:
+            return None
+        if when:
+            out[key] = when
+    dur, milestone = t.get("duration_days"), t.get("milestone", False)
+    if dur is not None and (
+        isinstance(dur, bool)
+        or not isinstance(dur, int)
+        or not 0 <= dur <= MAX_DURATION
+    ):
+        return None
+    if not isinstance(milestone, bool) or (milestone and dur not in (None, 0)):
+        return None
+    if dur is not None:
+        out["duration_days"] = dur
+    if milestone:
+        out["milestone"] = True
+    deps = t.get("depends", [])
+    if (
+        not isinstance(deps, list)
+        or len(deps) > MAX_DEPENDS
+        or any(_label(d) is None for d in deps)
+        or len(set(deps)) != len(deps)
+    ):
+        return None
+    if deps:
+        out["depends"] = [str(d).strip() for d in deps]
+    if not all(
+        _pair_ok(out, a, b)
+        for a, b in (
+            ("start", "finish"),
+            ("baseline_start", "baseline_finish"),
+            ("actual_start", "actual_finish"),
+        )
+    ):
+        return None
+    if (
+        milestone
+        and out.get("start")
+        and out.get("finish")
+        and out["start"] != out["finish"]
+    ):
+        return None
+    out["date_basis"] = basis
+    out["sources"] = srcs
+    return out
+
+
+def _acyclic(tasks: list[dict]) -> bool:
+    return topo_order(tasks) is not None
+
+
+def topo_order(tasks: list[dict]) -> list[str] | None:
+    """Task ids in an order where every task comes after the tasks it depends on (anchors are not tasks); None on a cycle."""
+    ids = [t["id"] for t in tasks]
+    preds = {t["id"]: [d for d in t.get("depends", []) if d in ids] for t in tasks}
+    order: list[str] = []
+    left = list(ids)
+    while left:
+        ready = [i for i in left if all(p in order for p in preds[i])]
+        if not ready:
+            return None
+        order += ready
+        left = [i for i in left if i not in ready]
+    return order
+
+
+def _common(o: dict) -> tuple[bool, dict]:
+    """The title, anchors, notes and sources every schedule block may carry."""
+    ok, title = _opt_label(o, "title")
+    anchors = _ids(o.get("anchors"), MAX_ANCHORS, _ANCHOR_KEYS, _anchor)
+    srcs = _sources(o.get("sources"))
+    notes_raw = o.get("notes", [])
+    if not isinstance(notes_raw, list) or len(notes_raw) > MAX_NOTES:
+        return False, {}
+    notes = [_label(n) for n in notes_raw]
+    if not ok or anchors is None or srcs is None or any(n is None for n in notes):
+        return False, {}
+    return True, {"title": title, "anchors": anchors, "notes": notes, "sources": srcs}
+
+
+def _shape(common: dict, body: dict) -> dict:
+    spec: dict = {"title": common["title"]} if common["title"] else {}
+    spec.update(body)
+    for key in ("anchors", "notes"):
+        if common[key]:
+            spec[key] = common[key]
+    spec["sources"] = common["sources"]
+    return spec
+
+
+def parse_gantt(raw: str) -> dict | None:
+    """The Gantt chart, rebuilt from its validated fields; None when it is not one (unknown key, bad date, finish before start, a
+    dependency on an unknown id, a cycle, too many items, a label that is a sentence)."""
+    o = _json(raw)
+    if o is None or set(o) - _GANTT_KEYS:
+        return None
+    ok, common = _common(o)
+    groups = _ids(o.get("groups"), MAX_GROUPS, _GROUP_KEYS, _group)
+    tasks = _ids(o.get("tasks"), MAX_TASKS, _TASK_KEYS, _task)
+    if not ok or groups is None or not tasks or not _groups_ok(groups):
+        return None
+    group_ids = {g["id"] for g in groups}
+    known = {t["id"] for t in tasks} | {a["id"] for a in common["anchors"]}
+    if {a["id"] for a in common["anchors"]} & {t["id"] for t in tasks}:
+        return None
+    for t in tasks:
+        if t.get("group") and t["group"] not in group_ids:
+            return None
+        if any(d not in known or d == t["id"] for d in t.get("depends", [])):
+            return None
+    if not _acyclic(tasks):
+        return None
+    return _shape(common, {**({"groups": groups} if groups else {}), "tasks": tasks})
+
+
+def _event(e: dict) -> dict | None:
+    eid, label = _label(e.get("id")), _label(e.get("label"))
+    ok_lane, lane = _opt_label(e, "lane")
+    ok, when = _iso(e.get("date"))
+    basis, srcs = _basis(e.get("date_basis")), _sources(e.get("sources"))
+    if (
+        eid is None
+        or label is None
+        or not ok_lane
+        or not ok
+        or basis is None
+        or srcs is None
+    ):
+        return None
+    return {
+        "id": eid,
+        "label": label,
+        **({"lane": lane} if lane else {}),
+        **({"date": when} if when else {}),
+        "date_basis": basis,
+        "sources": srcs,
+    }
+
+
+def parse_timeline(raw: str) -> dict | None:
+    """The timeline (events on a date axis in lanes), rebuilt from its validated fields; None when it is not one."""
+    o = _json(raw)
+    if o is None or set(o) - _TIMELINE_KEYS:
+        return None
+    ok, common = _common(o)
+    lanes = _ids(
+        o.get("lanes"),
+        MAX_LANES,
+        {"id", "label"},
+        lambda x: (
+            {"id": _label(x.get("id")), "label": _label(x.get("label"))}
+            if _label(x.get("id")) and _label(x.get("label"))
+            else None
+        ),
+    )
+    events = _ids(o.get("events"), MAX_EVENTS, _EVENT_KEYS, _event)
+    if not ok or lanes is None or not events:
+        return None
+    lane_ids = {lane["id"] for lane in lanes}
+    if any(e.get("lane") and e["lane"] not in lane_ids for e in events):
+        return None
+    return _shape(common, {**({"lanes": lanes} if lanes else {}), "events": events})
+
+
+# ------------------------------------------------------------------------------------------------------------ code computes
+
+
+def _d(s: str | None) -> date | None:
+    return date.fromisoformat(s) if s else None
+
+
+def _s(d: date | None) -> str | None:
+    return d.isoformat() if d else None
+
+
+def _known_inputs(t: dict) -> tuple[date | None, date | None, int | None]:
+    """The start, finish and duration code may use: an AI date marked "calculated" is not an input (code works it out itself)."""
+    dur = 0 if t.get("milestone") else t.get("duration_days")
+    if t["date_basis"] == "calculated":
+        return None, None, dur
+    return _d(t.get("start")), _d(t.get("finish")), dur
+
+
+def _from_dependencies(t: dict, done: dict, anchors: dict) -> tuple[date | None, str]:
+    """The latest finish of what the task follows (or an anchor's date); None when one of them has no date."""
+    latest, why = None, ""
+    for dep in t.get("depends", []):
+        when = anchors.get(dep) or (done.get(dep) or {}).get("finish_d")
+        if when is None:
+            return None, ""
+        if latest is None or when > latest:
+            latest, why = (
+                when,
+                f"{'the date of anchor' if dep in anchors else 'the finish of'} {dep}",
+            )
+    return latest, why
+
+
+def _dates_of(t: dict, done: dict, anchors: dict) -> dict:
+    """One task's start, finish and duration, with which of them code worked out and how."""
+    s, f, dur = _known_inputs(t)
+    how: list[str] = []
+    calc: list[str] = []
+    conflicts: list[str] = []
+    if s and f:
+        if dur is None:
+            dur = (f - s).days
+            calc.append("duration_days")
+            how.append(f"duration = finish - start = {dur} days")
+        elif dur != (f - s).days:
+            conflicts.append(
+                f"the duration ({dur} days) differs from its dates ({(f - s).days} days)"
+            )
+    elif s and dur is not None:
+        f = s + timedelta(days=dur)
+        calc.append("finish")
+        how.append(f"finish = start + {dur} days")
+    elif f and dur is not None:
+        s = f - timedelta(days=dur)
+        calc.append("start")
+        how.append(f"start = finish - {dur} days")
+    elif t.get("depends") and dur is not None:
+        s, why = _from_dependencies(t, done, anchors)
+        if s:
+            f = s + timedelta(days=dur)
+            calc += ["start", "finish"]
+            how.append(f"start = {why} ({s.isoformat()}); finish = start + {dur} days")
+    return {
+        "start_d": s,
+        "finish_d": f,
+        "duration_days": dur,
+        "calculated": calc,
+        "how": how,
+        "conflicts": conflicts,
+    }
+
+
+def _late_starts(t: dict, got: dict, done: dict, anchors: dict) -> list[str]:
+    """A task said to start before something it follows has finished (a label, never a change)."""
+    out = []
+    for dep in t.get("depends", []):
+        before = anchors.get(dep) or (done.get(dep) or {}).get("finish_d")
+        if got["start_d"] and before and got["start_d"] < before:
+            out.append(f"it starts before {dep} ({before.isoformat()})")
+    return out
+
+
+def _ai_differs(t: dict, got: dict) -> list[str]:
+    """For a task the AI marked "calculated": where the AI's own date is not the date code worked out."""
+    if t["date_basis"] != "calculated":
+        return []
+    out = []
+    for key in ("start", "finish"):
+        mine = got[f"{key}_d"]
+        if t.get(key) and mine and t[key] != mine.isoformat():
+            out.append(
+                f"{key}: the AI wrote {t[key]}, code worked out {mine.isoformat()}"
+            )
+    return out
+
+
+def schedule_dates(spec: dict) -> dict:
+    """Every task's dates as code works them out (`CONVENTION`), in dependency order."""
+    anchors = {a["id"]: _d(a["date"]) for a in spec.get("anchors", [])}
+    by_id = {t["id"]: t for t in spec["tasks"]}
+    done: dict[str, dict] = {}
+    for tid in topo_order(spec["tasks"]) or []:
+        t = by_id[tid]
+        got = _dates_of(t, done, anchors)
+        got["conflicts"] += _late_starts(t, got, done, anchors)
+        got["ai_differs"] = _ai_differs(t, got)
+        if (
+            t["date_basis"] == "calculated"
+            and not got["start_d"]
+            and not got["finish_d"]
+            and (t.get("start") or t.get("finish"))
+        ):
+            got.update(
+                start_d=_d(t.get("start")), finish_d=_d(t.get("finish")), by_ai=True
+            )  # drawn as the AI's, labelled
+        done[tid] = got
+    return done
+
+
+def critical_path(spec: dict, dates: dict) -> dict:
+    """Critical path, total and free float, in calendar days. ONLY when every task has a duration and at least one dependency
+    between tasks is given; otherwise the reason (with the tasks whose duration is missing) and no path."""
+    tasks = spec["tasks"]
+    ids = [t["id"] for t in tasks]
+    preds = {t["id"]: [d for d in t.get("depends", []) if d in ids] for t in tasks}
+    missing = [i for i in ids if dates[i]["duration_days"] is None]
+    if missing:
+        return {
+            "state": "not_computed",
+            "reason": "a duration is missing",
+            "missing_duration": missing,
+        }
+    if not any(preds.values()):
+        return {
+            "state": "not_computed",
+            "reason": "no dependencies between tasks are given",
+            "missing_duration": [],
+        }
+    order = topo_order(tasks) or []
+    dur = {i: dates[i]["duration_days"] for i in ids}
+    # a start date is a "start no earlier than" date: any start of a task that follows no task, and a STATED start of one that does
+    fixed = {
+        i: dates[i]["start_d"]
+        for i in ids
+        if dates[i]["start_d"]
+        and (not preds[i] or "start" not in dates[i]["calculated"])
+    }
+    base = min(fixed.values()) if fixed else None
+    es: dict[str, int] = {}
+    for i in order:
+        own = (fixed[i] - base).days if base and i in fixed else 0
+        es[i] = max([own] + [es[p] + dur[p] for p in preds[i]])
+    end = max(es[i] + dur[i] for i in ids)
+    succ = {i: [j for j in ids if i in preds[j]] for i in ids}
+    lf: dict[str, int] = {}
+    for i in reversed(order):
+        lf[i] = min([end] + [lf[j] - dur[j] for j in succ[i]])
+    floats = {
+        i: {
+            "total_float": lf[i] - dur[i] - es[i],
+            "free_float": min([end] + [es[j] for j in succ[i]]) - es[i] - dur[i],
+        }
+        for i in ids
+    }
+    path = [i for i in order if floats[i]["total_float"] == 0]
+    return {
+        "state": "computed",
+        "path": path,
+        "project_days": end,
+        "floats": floats,
+        "missing_duration": [],
+    }
+
+
+# ------------------------------------------------------------------------------------------------------------ the date check
+
+_MONTHS = {
+    m: i + 1
+    for i, m in enumerate(
+        (
+            "jan",
+            "feb",
+            "mar",
+            "apr",
+            "may",
+            "jun",
+            "jul",
+            "aug",
+            "sep",
+            "oct",
+            "nov",
+            "dec",
+        )
+    )
+}
+_MONTH = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+_DATE_FORMS = (
+    (re.compile(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)"), ("y", "m", "d")),
+    (re.compile(r"(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)"), ("d", "m", "y")),
+    (
+        re.compile(
+            r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s-]+"
+            + _MONTH
+            + r"\.?[\s,-]+(\d{4})(?!\d)",
+            re.IGNORECASE,
+        ),
+        ("d", "M", "y"),
+    ),
+    (
+        re.compile(
+            _MONTH + r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)", re.IGNORECASE
+        ),
+        ("M", "d", "y"),
+    ),
+)
+_DAYS = re.compile(
+    r"(?<![\d.])(\d{1,4})(?:\s*|-)(?:calendar\s+|working\s+|work\s+)?days?\b",
+    re.IGNORECASE,
+)
+
+
+def dates_in(text: str) -> set[str]:
+    """Every calendar date printed in a passage, as ISO: 2031-03-01, 01.03.2031 / 01/03/2031 (day first), 1 March 2031,
+    March 1, 2031, 01-Mar-2031."""
+    out: set[str] = set()
+    for rx, order in _DATE_FORMS:
+        for m in rx.finditer(text or ""):
+            parts = dict(zip(order, m.groups(), strict=True))
+            try:
+                month = (
+                    _MONTHS[parts["M"][:3].lower()] if "M" in parts else int(parts["m"])
+                )
+                out.add(date(int(parts["y"]), month, int(parts["d"])).isoformat())
+            except (ValueError, KeyError):
+                continue  # not a calendar date (31.02.2031): nothing found, never guessed
+    return out
+
+
+def durations_in(text: str) -> set[int]:
+    """Every "N days" (calendar, working, or "N-day") printed in a passage."""
+    return {int(m.group(1)) for m in _DAYS.finditer(text or "")}
+
+
+def _named(sources: list[int], passages: list[dict]) -> list[int]:
+    return [n for n in sources if 1 <= n <= len(passages)]
+
+
+def _stated_values(item: dict, date_keys: tuple[str, ...]) -> list[tuple[str, str]]:
+    vals = [(k, item[k]) for k in date_keys if item.get(k)]
+    if item.get("duration_days") is not None and not item.get("milestone"):
+        vals.append(("duration_days", str(item["duration_days"])))
+    return vals
+
+
+def date_status(
+    item: dict,
+    date_keys: tuple[str, ...],
+    block_sources: list[int],
+    passages: list[dict],
+) -> dict:
+    """The check of one task, event or anchor: stated-found / stated-not-found / calculated / owner assumption / no source /
+    no values, the stated values not found, and the sources looked in."""
+    basis = item.get("date_basis") or item.get("basis") or "stated"
+    if basis == "owner assumption":
+        return {
+            "status": "owner_assumption",
+            "not_found": [],
+            "found": [],
+            "looked_in": [],
+        }
+    if basis == "calculated":
+        return {"status": "calculated", "not_found": [], "found": [], "looked_in": []}
+    looked = _named(item.get("sources") or block_sources, passages)
+    values = _stated_values(item, date_keys)
+    if not values:
+        return {
+            "status": "no_values",
+            "not_found": [],
+            "found": [],
+            "looked_in": looked,
+        }
+    if not looked:
+        return {
+            "status": "no_source",
+            "not_found": [f"{k} {v}" for k, v in values],
+            "found": [],
+            "looked_in": [],
+        }
+    text = "\n".join(str(passages[n - 1].get("text") or "") for n in looked)
+    seen_dates, seen_days = dates_in(text), durations_in(text)
+    found, not_found = [], []
+    for k, v in values:
+        hit = int(v) in seen_days if k == "duration_days" else v in seen_dates
+        (found if hit else not_found).append(
+            f"{'duration ' + v + ' days' if k == 'duration_days' else k + ' ' + v}"
+        )
+    return {
+        "status": "stated_not_found" if not_found else "stated_found",
+        "not_found": not_found,
+        "found": found,
+        "looked_in": looked,
+    }
+
+
+def _words(spec: dict) -> list[str]:
+    items = spec.get("tasks") or spec.get("events") or []
+    groups = spec.get("groups") or spec.get("lanes") or []
+    return [
+        spec.get("title") or "",
+        *spec.get("notes", []),
+        *(x["label"] for x in [*items, *groups, *spec.get("anchors", [])]),
+    ]
+
+
+def _overall(statuses: list[str], words: dict, any_source: bool) -> str:
+    if (
+        "stated_not_found" in statuses
+        or "no_source" in statuses
+        or words["state"] == "missing"
+    ):
+        return "missing" if any_source else "no_source"
+    if "stated_found" in statuses or words["state"] == "found":
+        return "found"
+    return "no_numbers"
+
+
+def _task_record(t: dict, got: dict, status: dict, floats: dict) -> dict:
+    rec = {
+        "start": _s(got["start_d"]),
+        "finish": _s(got["finish_d"]),
+        "duration_days": got["duration_days"],
+        "basis": t["date_basis"],
+        **status,
+        "calculated": got["calculated"],
+        "how": got["how"],
+        "conflicts": got["conflicts"],
+        "ai_differs": got["ai_differs"],
+    }
+    if got.get("by_ai"):
+        rec["status"] = "calculated_by_ai"
+    if t["id"] in floats:
+        rec.update(floats[t["id"]], critical=floats[t["id"]]["total_float"] == 0)
+    return rec
+
+
+def check(kind: str, spec: dict, passages: list[dict]) -> dict:
+    """The server's stored check of a gantt or timeline block (without its hash): the state the screen's number note reads, the
+    numbers written in its words, and `schedule`: each task's (event's, anchor's) dates and status, the critical path."""
+    srcs = spec["sources"]
+    words = check_numbers(
+        [n for w in _words(spec) for n in numbers_in(w)], srcs, passages
+    )
+    anchors = {
+        a["id"]: date_status(a, ("date",), srcs, passages)
+        for a in spec.get("anchors", [])
+    }
+    sched: dict = {"convention": CONVENTION, "anchors": anchors}
+    if kind == "gantt":
+        dates = schedule_dates(spec)
+        cp = critical_path(spec, dates)
+        floats = cp.get("floats", {})
+        sched["tasks"] = {
+            t["id"]: _task_record(
+                t, dates[t["id"]], date_status(t, _TASK_DATES, srcs, passages), floats
+            )
+            for t in spec["tasks"]
+        }
+        sched["critical_path"] = {k: v for k, v in cp.items() if k != "floats"}
+        sched["undated"] = [
+            i for i, r in sched["tasks"].items() if not r["start"] and not r["finish"]
+        ]
+        statuses = [r["status"] for r in sched["tasks"].values()]
+    else:
+        sched["events"] = {
+            e["id"]: date_status(e, ("date",), srcs, passages) for e in spec["events"]
+        }
+        sched["undated"] = [e["id"] for e in spec["events"] if not e.get("date")]
+        statuses = [r["status"] for r in sched["events"].values()]
+    statuses += [r["status"] for r in anchors.values()]
+    any_source = bool(_named(srcs, passages)) or any(
+        r["looked_in"]
+        for r in [*anchors.values(), *(sched.get("tasks") or sched["events"]).values()]
+    )
+    return {**words, "state": _overall(statuses, words, any_source), "schedule": sched}

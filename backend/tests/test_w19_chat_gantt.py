@@ -1,0 +1,444 @@
+"""W19: Gantt charts and timelines in a chat answer. Invented packages ZQ-1..ZQ-4, dates in 2031 (no client data)."""
+
+import json
+
+from app import chat_gantt, chat_visual_blocks
+from app.config import settings
+
+P = [
+    {
+        "text": "Package ZQ-1 fabrication starts 2031-03-03 and takes 20 days. ZQ-2 starts on 24 March 2031."
+    },
+    {
+        "text": "Delivery of ZQ-4 to site by 15.05.2031; the kick-off meeting was held on March 1, 2031."
+    },
+]
+
+
+def gantt(**over):
+    o = {
+        "title": "Package programme",
+        "groups": [
+            {"id": "g1", "label": "Fabrication"},
+            {"id": "g2", "label": "Shipping", "parent": "g1"},
+        ],
+        "tasks": [
+            {
+                "id": "ZQ-1",
+                "label": "ZQ-1 fabrication",
+                "group": "g1",
+                "start": "2031-03-03",
+                "duration_days": 20,
+                "sources": [1],
+            },
+            {
+                "id": "ZQ-2",
+                "label": "ZQ-2 fabrication",
+                "group": "g1",
+                "start": "2031-03-24",
+                "duration_days": 10,
+                "depends": ["ZQ-1"],
+                "sources": [1],
+            },
+            {
+                "id": "ZQ-3",
+                "label": "ZQ-3 testing",
+                "group": "g2",
+                "duration_days": 5,
+                "depends": ["ZQ-1"],
+                "date_basis": "calculated",
+            },
+            {
+                "id": "ZQ-4",
+                "label": "ZQ-4 delivery",
+                "group": "g2",
+                "milestone": True,
+                "depends": ["ZQ-2", "ZQ-3"],
+                "date_basis": "calculated",
+            },
+        ],
+        "anchors": [
+            {"id": "KO", "label": "Kick-off", "date": "2031-03-01", "basis": "stated"}
+        ],
+        "sources": [1, 2],
+    }
+    o.update(over)
+    return json.dumps(o)
+
+
+def run(raw, passages=P, kind="gantt"):
+    got = chat_visual_blocks.checked_block(kind, raw, passages)
+    assert got is not None
+    return got
+
+
+# ---- parse and validate
+
+
+def test_a_valid_gantt_is_rebuilt_and_an_ai_check_is_dropped():
+    block, check = run(gantt(check={"state": "found"}))
+    body = block.split("\n")[1]
+    assert '"check"' not in body and check["hash"] == chat_visual_blocks.block_hash(
+        body
+    )
+    assert block.startswith("```gantt\n")
+
+
+def test_rejections():
+    tasks = json.loads(gantt())["tasks"]
+    bad = [
+        gantt(colour="red"),  # unknown key
+        gantt(tasks=[{**tasks[0], "owner": "x"}]),  # unknown task key
+        gantt(tasks=[{**tasks[0], "start": "03/03/2031"}]),  # not ISO
+        gantt(tasks=[{**tasks[0], "start": "2031-02-30"}]),  # not a date
+        gantt(
+            tasks=[{**tasks[0], "start": "2031-03-10", "finish": "2031-03-01"}]
+        ),  # finish before start
+        gantt(tasks=[{**tasks[0], "depends": ["ZQ-9"]}]),  # unknown dependency
+        gantt(tasks=[{**tasks[0], "depends": ["ZQ-1"]}]),  # depends on itself
+        gantt(tasks=[{**tasks[0], "group": "g9"}]),  # unknown group
+        gantt(
+            tasks=[{**tasks[0], "label": "ZQ-1 fails the delivery date"}]
+        ),  # a verdict, not a label
+        gantt(tasks=[{**tasks[0], "duration_days": -2}]),
+        gantt(tasks=[{**tasks[0], "duration_days": 2.5}]),
+        gantt(tasks=[{**tasks[0], "milestone": True, "duration_days": 4}]),
+        gantt(tasks=[{**tasks[0], "date_basis": "guess"}]),
+        gantt(tasks=[tasks[0], tasks[0]]),  # duplicate id
+        gantt(
+            tasks=[
+                {"id": f"T{i}", "label": f"Task {i}"}
+                for i in range(chat_gantt.MAX_TASKS + 1)
+            ]
+        ),
+        gantt(
+            groups=[
+                {"id": "g1", "label": "A", "parent": "g2"},
+                {"id": "g2", "label": "B", "parent": "g1"},
+            ]
+        ),  # group cycle
+        gantt(tasks=[]),
+        gantt(notes=["x" * 60]),
+    ]
+    for raw in bad:
+        assert chat_gantt.parse_gantt(raw) is None, raw[:120]
+
+
+def test_a_dependency_cycle_is_rejected():
+    tasks = [
+        {"id": "A", "label": "ZQ-1 work", "depends": ["C"]},
+        {"id": "B", "label": "ZQ-2 work", "depends": ["A"]},
+        {"id": "C", "label": "ZQ-3 work", "depends": ["B"]},
+    ]
+    assert chat_gantt.parse_gantt(json.dumps({"tasks": tasks, "sources": [1]})) is None
+
+
+def test_a_task_with_no_dates_is_kept_and_listed_undated():
+    raw = json.dumps(
+        {"tasks": [{"id": "A", "label": "ZQ-1 survey", "sources": [1]}], "sources": [1]}
+    )
+    _block, check = run(raw)
+    assert check["schedule"]["undated"] == ["A"]
+    assert (
+        check["schedule"]["tasks"]["A"]["start"] is None
+        and check["schedule"]["tasks"]["A"]["status"] == "no_values"
+    )
+
+
+# ---- code computes
+
+
+def test_dates_are_worked_out_by_code_from_durations_and_dependencies():
+    _block, check = run(gantt())
+    t = check["schedule"]["tasks"]
+    assert t["ZQ-1"]["finish"] == "2031-03-23" and t["ZQ-1"]["calculated"] == ["finish"]
+    assert t["ZQ-1"]["how"] == ["finish = start + 20 days"]
+    assert (
+        t["ZQ-3"]["start"] == "2031-03-23"
+        and t["ZQ-3"]["finish"] == "2031-03-28"
+        and t["ZQ-3"]["status"] == "calculated"
+    )
+    assert t["ZQ-2"]["finish"] == "2031-04-03"
+    assert t["ZQ-4"]["start"] == t["ZQ-4"]["finish"] == "2031-04-03"
+    assert "calendar days" in check["schedule"]["convention"]
+
+
+def test_critical_path_and_floats_on_a_small_network():
+    o = json.loads(gantt())
+    del o["tasks"][1]["start"]  # ZQ-2 follows ZQ-1 with no date of its own
+    _block, check = run(json.dumps(o))
+    cp = check["schedule"]["critical_path"]
+    t = check["schedule"]["tasks"]
+    # ZQ-1 (days 0-20) -> ZQ-2 (20-30) and ZQ-3 (20-25) -> ZQ-4 (30): ZQ-3 has 5 days of float
+    assert (
+        cp["state"] == "computed"
+        and cp["path"] == ["ZQ-1", "ZQ-2", "ZQ-4"]
+        and cp["project_days"] == 30
+    )
+    assert (
+        t["ZQ-3"]["total_float"] == 5
+        and t["ZQ-3"]["free_float"] == 5
+        and t["ZQ-3"]["critical"] is False
+    )
+    assert t["ZQ-1"]["total_float"] == 0 and t["ZQ-1"]["critical"] is True
+    assert t["ZQ-2"]["start"] == "2031-03-23" and t["ZQ-4"]["start"] == "2031-04-02"
+
+
+def test_a_stated_start_is_a_start_no_earlier_than_date():
+    _block, check = run(
+        gantt()
+    )  # ZQ-2 is stated to start 2031-03-24, one day after ZQ-1 finishes
+    cp = check["schedule"]["critical_path"]
+    t = check["schedule"]["tasks"]
+    assert cp["path"] == ["ZQ-2", "ZQ-4"] and cp["project_days"] == 31
+    assert (
+        t["ZQ-1"]["total_float"] == 1
+        and t["ZQ-1"]["free_float"] == 0
+        and t["ZQ-3"]["total_float"] == 6
+    )
+
+
+def test_no_critical_path_when_a_duration_is_missing():
+    o = json.loads(gantt())
+    del o["tasks"][2]["duration_days"]
+    _block, check = run(json.dumps(o))
+    cp = check["schedule"]["critical_path"]
+    assert cp == {
+        "state": "not_computed",
+        "reason": "a duration is missing",
+        "missing_duration": ["ZQ-3"],
+    }
+    assert "total_float" not in check["schedule"]["tasks"]["ZQ-1"]
+
+
+def test_no_critical_path_without_dependencies():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {"id": "A", "label": "ZQ-1", "start": "2031-03-03", "duration_days": 20}
+            ],
+            "sources": [1],
+        }
+    )
+    assert (
+        run(raw)[1]["schedule"]["critical_path"]["reason"]
+        == "no dependencies between tasks are given"
+    )
+
+
+def test_an_anchor_starts_what_follows_it_and_a_late_start_is_labelled():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {
+                    "id": "A",
+                    "label": "ZQ-1 design",
+                    "duration_days": 30,
+                    "depends": ["KO"],
+                    "date_basis": "calculated",
+                },
+                {
+                    "id": "B",
+                    "label": "ZQ-2 design",
+                    "start": "2031-03-10",
+                    "duration_days": 20,
+                    "depends": ["A"],
+                },
+            ],
+            "anchors": [
+                {
+                    "id": "KO",
+                    "label": "Kick-off",
+                    "date": "2031-03-01",
+                    "basis": "stated",
+                }
+            ],
+            "sources": [2],
+        }
+    )
+    t = run(raw)[1]["schedule"]["tasks"]
+    assert t["A"]["start"] == "2031-03-01" and t["A"]["finish"] == "2031-03-31"
+    assert "the date of anchor KO" in t["A"]["how"][0]
+    assert t["B"]["conflicts"] == ["it starts before A (2031-03-31)"]
+
+
+def test_an_ai_calculated_date_that_differs_from_code_is_labelled_and_code_wins():
+    o = json.loads(gantt())
+    o["tasks"][2]["start"] = "2031-03-25"
+    t = run(json.dumps(o))[1]["schedule"]["tasks"]["ZQ-3"]
+    assert t["start"] == "2031-03-23"
+    assert t["ai_differs"] == [
+        "start: the AI wrote 2031-03-25, code worked out 2031-03-23"
+    ]
+
+
+# ---- the date check
+
+
+def test_stated_dates_found_and_not_found():
+    o = json.loads(gantt())
+    o["tasks"][1]["start"] = "2031-03-25"  # the passage says 24 March 2031
+    _block, check = run(json.dumps(o))
+    t = check["schedule"]["tasks"]
+    assert t["ZQ-1"]["status"] == "stated_found" and t["ZQ-1"]["found"] == [
+        "start 2031-03-03",
+        "duration 20 days",
+    ]
+    assert (
+        t["ZQ-2"]["status"] == "stated_not_found"
+        and "start 2031-03-25" in t["ZQ-2"]["not_found"]
+    )
+    assert t["ZQ-3"]["status"] == "calculated"
+    assert check["schedule"]["anchors"]["KO"]["status"] == "stated_found"
+    assert check["state"] == "missing"
+
+
+def test_owner_assumption_and_no_source():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {
+                    "id": "A",
+                    "label": "ZQ-1",
+                    "start": "2031-06-01",
+                    "date_basis": "owner assumption",
+                },
+                {"id": "B", "label": "ZQ-2", "start": "2031-06-02"},
+            ]
+        }
+    )
+    t = run(raw, passages=[])[1]["schedule"]["tasks"]
+    assert t["A"]["status"] == "owner_assumption" and t["B"]["status"] == "no_source"
+
+
+def test_date_forms_in_passages():
+    assert chat_gantt.dates_in(
+        "on 15.05.2031, 1 March 2031, March 2, 2031, 03-Mar-2031 and 2031-03-04"
+    ) == {"2031-05-15", "2031-03-01", "2031-03-02", "2031-03-03", "2031-03-04"}
+    assert chat_gantt.dates_in("31.02.2031") == set()
+    assert chat_gantt.durations_in("a 20-day test, 5 working days") == {20, 5}
+
+
+def test_timeline():
+    raw = json.dumps(
+        {
+            "title": "ZQ-4 letters",
+            "lanes": [{"id": "L1", "label": "Site"}],
+            "events": [
+                {
+                    "id": "E1",
+                    "label": "ZQ-4 delivery",
+                    "lane": "L1",
+                    "date": "2031-05-15",
+                    "sources": [2],
+                },
+                {"id": "E2", "label": "ZQ-4 handover", "lane": "L1"},
+            ],
+            "sources": [2],
+        }
+    )
+    block, check = run(raw, kind="timeline")
+    assert block.startswith("```timeline\n")
+    assert check["schedule"]["events"]["E1"]["status"] == "stated_found" and check[
+        "schedule"
+    ]["undated"] == ["E2"]
+    assert (
+        chat_gantt.parse_timeline(
+            raw.replace('"lane": "L1", "date"', '"lane": "L9", "date"')
+        )
+        is None
+    )
+
+
+def test_finalize_sets_the_block_aside_and_stores_the_schedule():
+    text = f"The programme [S1]:\n```gantt\n{gantt()}\n```\nDone."
+    final, counts, checks = chat_visual_blocks.finalize(text, P)
+    assert counts["blocks"] == 1 and "```gantt\n" in final
+    assert checks[0]["schedule"]["critical_path"]["state"] == "computed"
+
+
+def test_way_back_switch(monkeypatch):
+    monkeypatch.setattr(settings, "chat_gantt_enabled", False)
+    assert chat_visual_blocks.checked_block("gantt", gantt(), P) is None
+    final, _c, _k = chat_visual_blocks.finalize(f"```gantt\n{gantt()}\n```", P)
+    assert final == chat_visual_blocks.LEFT_OUT
+    from app import chat_claude_first
+
+    assert chat_visual_blocks.GANTT_LINES in chat_claude_first.SYSTEM_PROMPT
+    assert "```gantt" not in chat_visual_blocks.prompt_for_now(
+        chat_claude_first.SYSTEM_PROMPT
+    )
+
+
+# ---- bar options; the existing kinds unchanged
+
+CHART = {
+    "type": "bar",
+    "title": "Design pressure",
+    "labels": ["ZQ-1", "ZQ-2"],
+    "series": [{"name": "A", "values": [12, 15]}],
+    "sources": [1],
+}
+
+
+def test_existing_chart_is_rebuilt_byte_for_byte_as_before():
+    block, _ = chat_visual_blocks.checked_block("chart", json.dumps(CHART), P)
+    assert block.split("\n")[1] == json.dumps(
+        {
+            "type": "bar",
+            "title": "Design pressure",
+            "labels": ["ZQ-1", "ZQ-2"],
+            "series": [{"name": "A", "values": [12, 15]}],
+            "sources": [1],
+        }
+    )
+    assert chat_visual_blocks.parse_chart(
+        json.dumps({**CHART, "orientation": "vertical", "stacked": False})
+    ) == chat_visual_blocks.parse_chart(json.dumps(CHART))
+
+
+def test_bar_orientation_and_stacking():
+    spec = chat_visual_blocks.parse_chart(
+        json.dumps({**CHART, "orientation": "horizontal", "stacked": True})
+    )
+    assert spec["orientation"] == "horizontal" and spec["stacked"] is True
+    for bad in (
+        {"orientation": "diagonal"},
+        {"stacked": 1},
+        {"type": "line", "stacked": True},
+        {"stacked": True, "series": [{"name": "A", "values": [12, -15]}]},
+    ):
+        assert chat_visual_blocks.parse_chart(json.dumps({**CHART, **bad})) is None, bad
+
+
+# ---- the screen draws the server's own record: the fixture the vitest uses is exactly what the server writes today
+
+FIXTURE = (
+    __import__("pathlib").Path(__file__).resolve().parents[2]
+    / "frontend/src/components/chat/visual/ganttServerCase.json"
+)
+
+
+def _fixture():
+    o = json.loads(gantt())
+    o["tasks"][1]["start"] = "2031-03-25"  # not in the passage: the screen must mark it
+    computed = run(json.dumps(o))
+    o["tasks"].append(
+        {"id": "ZQ-5", "label": "ZQ-4 handover", "group": "g2", "sources": [2]}
+    )  # no date: listed, never placed
+    missing = run(json.dumps(o))
+    case = lambda got: {"raw": got[0].split("\n")[1], "check": got[1]}  # noqa: E731
+    return {
+        "passages": [p["text"] for p in P],
+        "computed": case(computed),
+        "missing_duration": case(missing),
+    }
+
+
+def test_screen_fixture_is_the_servers_output():
+    want = _fixture()
+    if (
+        not FIXTURE.exists()
+    ):  # pragma: no cover - written once by the builder, then compared
+        FIXTURE.write_text(json.dumps(want, indent=1, ensure_ascii=False) + "\n")
+    assert json.loads(FIXTURE.read_text()) == want
