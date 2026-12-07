@@ -310,7 +310,7 @@ def test_no_page_layout_shows_a_clause_the_record_does_not_confirm(store, page):
 
 def test_a_rule_record_match_shows_the_clause_and_its_branch(store):
     _put(store, "Clause 5.3.2")
-    for good in ("5.3.2", "Clause 5.3.2 (a)", "5.3", "5.3.2.1"):
+    for good in ("5.3.2", "Clause 5.3.2 (a)", "5.3", "5"):
         line, ok = _line(good, conn=store)
         assert ok and line["clause"] == good and line["code"] == ""
 
@@ -433,3 +433,43 @@ def test_the_coverage_record_is_never_counted_as_a_call_on_the_screen():
     )
     run = {"calls_json": f'[{{"step": "{FB.COVERAGE_STEP}", "model": "code"}}]'}
     assert LV.by_step(run)["steps"] == {}
+
+
+@pytest.mark.parametrize(
+    ("stored", "cited", "ok"),
+    [
+        (
+            "5.3",
+            "5.3.2",
+            False,
+        ),  # a cited sub-clause of the stored parent section: the words may stand in 5.3.1
+        ("5.3", "5.3", True),
+        ("5.3.2", "5.3", True),  # the cited parent of the stored clause
+        ("A.3", "Annex A", True),
+        ("A", "A.3", False),
+        ("Annex A", "A.3", False),
+        ("5.10", "5.1", False),
+    ],
+)
+def test_only_the_stored_clause_or_a_parent_of_it_shows(store, stored, cited, ok):
+    _put(store, stored)
+    line, shown = _line(cited, conn=store)
+    assert shown is ok and (line["clause"] == cited) is ok
+
+
+def test_the_rule_words_match_whole_words_only(store):
+    _put(store, "5.3.2", "a wall of 15 mm thick min for the invented shell")
+    assert not _line(
+        "5.3.2", quote="5 mm thick min for the invented shell", conn=store
+    )[1]
+    assert _line("5.3.2", quote="15 mm thick min for the invented shell", conn=store)[1]
+
+
+def test_the_rule_words_match_word_for_word_even_on_the_local_model(store, monkeypatch):
+    from app.aim_review import budget
+
+    monkeypatch.setattr(budget, "is_local", lambda: True)
+    _put(store, "5.3.2", "the invented hold time, shall be one hour")
+    assert not _line(
+        "5.3.2", quote="the invented hold time shall be one hour", conn=store
+    )[1]

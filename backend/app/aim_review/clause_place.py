@@ -7,9 +7,9 @@ without a title word, split headings, wrapped cross-references, bullets and odd 
 As REVIEW.md says for values, page text cannot prove which clause a rule belongs to. So page text never proves a clause here.
 
 A clause is shown only from a STRUCTURAL source: the library's stored rule rows (`standard_requirements`, the clause stored at
-ingest) of the line's book. The line's rule words must be found, word for word (`verify.quote_in`, never loose), in exactly the
-rows of ONE stored clause, and the cited clause must be that clause or its parent or sub-clause (`same_branch`, dot-aware: "5.1"
-never holds "5.10"). Anything else (no rule words, a book-only basis, no stored row, a row with no clause, rows of two clauses,
+ingest) of the line's book. The line's rule words must be found, word for word and as whole words (`verify.quote_in`, never
+loose), in exactly the rows of ONE stored clause, and the cited clause must be that clause or its parent (dot-aware: "5.1" never
+holds "5.10"); a cited sub-clause of the stored clause is not proven (the store often holds the parent section). Anything else (no rule words, a book-only basis, no stored row, a row with no clause, rows of two clauses,
 another branch) hides the clause and notes `NOT_CONFIRMED`; the finding stays. A correct clause hidden is WEAK; a wrong clause
 shown is WRONG. Read only, no model, no page text.
 """
@@ -56,13 +56,37 @@ def stored_clauses(conn, book: str, rule_quote: str) -> set[str]:
     return {
         base(r[0] or "")
         for r in rows
-        if any(quote_in(rule_quote, str(t or ""), loose=False) for t in (r[1], r[2]))
+        if any(
+            quote_in(rule_quote, str(t or ""), loose=False)
+            and _whole_words(rule_quote, str(t or ""))
+            for t in (r[1], r[2])
+        )
     }
 
 
 def confirmed(clause: str, stored: set[str]) -> bool:
-    """Proven only by ONE stored clause of the same branch as the cited one."""
-    return len(stored) == 1 and same_branch(clause, next(iter(stored)))
+    """Proven only by ONE stored clause that IS the cited clause or a sub-clause of it ("5.3" or "Annex A" over a stored "5.3.2"
+    or "A.3"). A cited sub-clause of the stored one is not proven: the store often holds the parent section, and the words may
+    stand in a sibling."""
+    if len(stored) != 1:
+        return False
+    got = next(iter(stored))
+    return bool(clause and got) and (got == clause or got.startswith(clause + "."))
+
+
+def _whole_words(quote: str, text: str) -> bool:
+    """The quote's words stand as whole words, in order ("..." between parts): "5 mm" never matches inside "15 mm"."""
+    parts = [
+        re.findall(r"\w+", p) for p in re.split(r"\.\.\.|\u2026", str(quote or ""))
+    ]
+    parts = [p for p in parts if p]
+    if not parts:
+        return False
+    body = r"[\s\S]*?".join(r"\W+".join(re.escape(w) for w in p) for p in parts)
+    return (
+        re.search(r"(?<!\w)" + body + r"(?!\w)", str(text or ""), re.IGNORECASE)
+        is not None
+    )
 
 
 def check(line: dict, rule_quote: str, conn) -> bool:
