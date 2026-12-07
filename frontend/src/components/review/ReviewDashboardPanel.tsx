@@ -134,6 +134,8 @@ export function ReviewDashboardPanel(
   // what failed, and keeps the button - starting a review does not need the
   // dashboard's counts.
   if (!data && loadError === null) return null;
+  // the "Suggested outcome" column is drawn only when some row has something to say in it (an empty column on every row says nothing)
+  const hasOutcome = (data?.recent ?? []).some((run) => Boolean((run.recommended_code ?? run.recommended_code_note) || run.engineer_final_code));
 
   return (
     <section
@@ -315,7 +317,7 @@ export function ReviewDashboardPanel(
                   <th scope="col" className={HEAD}>Document</th>
                   <th scope="col" className={HEAD}>Equipment</th>
                   <th scope="col" className={HEAD}>Findings or comments</th>
-                  <th scope="col" className={HEAD}>Suggested outcome</th>
+                  {hasOutcome && <th scope="col" className={HEAD}>Suggested outcome</th>}
                   <th scope="col" className={HEAD}>Status</th>
                   <th scope="col" className={HEAD}><span className="sr-only">Open</span></th>
                 </tr>
@@ -344,7 +346,7 @@ export function ReviewDashboardPanel(
                         </span>
                       ) : null}
                     </td>
-                    <td className={CELL} data-label="Suggested outcome">
+                    {hasOutcome && (<td className={CELL} data-label="Suggested outcome">
                       {/* order 14: one run never shows an approving code; the server's note stands in its place */}
                       {(run.recommended_code ?? run.recommended_code_note) || null}
                       {/* BOTH CODES, NEVER ONE. An engineer's decision does
@@ -354,7 +356,7 @@ export function ReviewDashboardPanel(
                           engineer: {run.engineer_final_code}
                         </span>
                       )}
-                    </td>
+                    </td>)}
                     {/* its own label when the row stacks (F's gate: the chip landed after "Suggested outcome:" and read as the code) */}
                     <td className={NEW_LOOK ? "whitespace-nowrap px-3 py-3.5" : "px-3 py-2 text-slateish-300"} data-label="Status">
                       {NEW_LOOK ? <StatusChip tone={reviewStatusTone(rowStatus(run))}>{rowStatus(run)}</StatusChip> : rowStatus(run)}

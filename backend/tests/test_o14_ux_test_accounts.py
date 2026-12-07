@@ -20,6 +20,10 @@ from app.admin import is_test_account
         ("dana@realco.com", "e2e runner"),
         ("dana@realco.com", "testuser1"),
         ("dana@realco.com", "test_account"),
+        ("dana@realco.com", "Test-admin"),
+        ("dana@realco.com", "test1"),
+        ("dana@realco.com", "Demo"),
+        ("dana@realco.com", "dummy user 2"),
     ],
 )
 def test_a_test_account_is_recognised(email, name):
@@ -32,6 +36,11 @@ def test_a_test_account_is_recognised(email, name):
         ("dana@realco.com", "Dana Engineer"),
         ("dana@realco.com", "Latest Contest"),
         ("dana@realco.com", None),
+        ("dana@realco.com", "Testa Marco"),
+        ("dana@realco.com", "Tester Ali"),
+        ("dana@realco.com", "Demo Lead"),
+        ("dana@realco.com", "Contest Admin"),
+        ("dana@realco.com", "Dummyan Khan"),
         ("dana@example.company.com", "Dana"),
     ],
 )

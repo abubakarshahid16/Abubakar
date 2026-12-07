@@ -94,6 +94,8 @@ export interface PendingRoleGroup {
   sent: number;
   guesses: number;
   parent_id: string | null;
+  /** The code read these papers as parts of a contract (the role is then contract document, whatever the kind alone says). */
+  contract_part?: boolean;
   document_ids: string[];
 }
 

@@ -16,6 +16,13 @@ import { usePoll } from "../hooks/usePoll";
 import { NEW_LOOK } from "../look";
 import { InfoFold } from "../components/look/LookParts";
 
+/** The one sentence as plain text for a screen reader, from the same two numbers as the visible sentence (never an empty slot). */
+export function readySentence(documents: number, warnings: number): string {
+  if (documents === 0) return "No documents yet. Upload a PDF to start asking questions.";
+  const docs = `${nf.format(documents)} document${documents === 1 ? "" : "s"}`;
+  return warnings > 0 ? `Ready to answer questions about ${docs}, with ${warnings} thing${warnings === 1 ? "" : "s"} to look at.` : `Ready to answer questions about ${docs}. No system warnings.`;
+}
+
 /** WHICH AI ANSWERS, by name (owner's design audit, 26 Nov 2026 23:05, J: "he cannot tell which AI model is connected"). Read from the
  *  signed-in /api/metrics (the public health check carries no name on purpose). Only what is measured: the local model's name and
  *  whether it is running. */
@@ -245,6 +252,8 @@ export function DashboardView({
           only from values that were measured, so it never claims readiness
           the tiles below would contradict. */}
       <p className="mt-6 text-[1.35rem] leading-snug text-slateish-100">
+        <span className="sr-only">{readySentence(corpus.documents, metrics.warnings.length)}</span>
+        <span aria-hidden="true">
         {corpus.documents === 0 ? (
           <>No documents yet. Upload a PDF to start asking questions.</>
         ) : metrics.warnings.length > 0 ? (
@@ -260,6 +269,7 @@ export function DashboardView({
             . No system warnings.
           </>
         )}
+        </span>
       </p>
 
       {/* ---------------------------------------------- the four answers */}

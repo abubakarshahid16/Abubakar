@@ -145,6 +145,8 @@ def general_review(
         raise _not_finished(exc) from exc
     if view is None:
         raise _not_found(document_id)
+    if not scope.is_admin:  # quality scores are for administrators (owner, 7 Dec 2026): decided here, whatever the screen draws
+        view["measured"] = None
     return view
 
 

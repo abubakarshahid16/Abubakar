@@ -10,6 +10,12 @@ describe("cleanSubject", () => {
   });
 });
 
+describe("a title of abbreviations and codes stays readable", () => {
+  it("keeps invented code titles", () => {
+    for (const t of ["Rv 3 Pg 5 Tbl 7 Sch 80 Wldng", "Rev 2 Sht 4 Dwg 12 Bom", "Pmp 101 Vlv 22 Ln 5"]) expect(looksUnreadable(t)).toBe(false);
+  });
+});
+
 describe("looksUnreadable / subjectView", () => {
   it("never calls a plain title unreadable", () => {
     for (const t of ["Relief valve datasheet", "Pump P-101 data sheet rev 2", "PSV 4 inch", "ISO 9001", "Hot oil circulation pump"]) {
@@ -18,6 +24,7 @@ describe("looksUnreadable / subjectView", () => {
   });
   it("calls scan noise unreadable", () => {
     expect(looksUnreadable("xqzt brpl wmnk vcsd gthr")).toBe(true);
+    expect(looksUnreadable("xqzt brpl 3 wmnk vcsd gthr")).toBe(true); // one number among noise is still noise
     expect(looksUnreadable("ɘɒƨ ɿʁ test")).toBe(true);
     expect(looksUnreadable("#$%^&*()_+=<>~~|| \\ ## @@ !!")).toBe(true);
     expect(looksUnreadable("日本語のテキストだけの行です")).toBe(true);
@@ -52,6 +59,14 @@ describe("isTestRecord: by what a record is, never by one fixed name", () => {
     expect(isTestRecord({ title: "[test] something" })).toBe(true);
     expect(isTestRecord({ title: "Contest results" })).toBe(false);
     expect(isTestRecord({ title: "Latest datasheet" })).toBe(false);
+  });
+  it("does not call a real document or a person a test record", () => {
+    for (const t of ["Test Procedure for valves", "Testing of pumps", "Demo plant layout", "Dummy load calc", "Tester Ali", "Testa Marco", "Demo Lead", "Contest Admin"]) {
+      expect(isTestRecord({ name: t, title: t })).toBe(false);
+    }
+  });
+  it("knows a name that is exactly a test marker", () => {
+    for (const t of ["test", "Test", "Testing", "demo", "Dummy 2", "e2e", "Test user", "[test]", "Test file"]) expect(isTestRecord({ name: t, title: t })).toBe(true);
   });
   it("knows a chat that is only a greeting, but not a real question", () => {
     expect(isTestRecord({ title: "hi", isChat: true })).toBe(true);

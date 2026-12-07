@@ -113,9 +113,11 @@ def world(temp_db):  # noqa: F811
     return
 
 
-def client(*allowed: str) -> TestClient:
+def client(*allowed: str, admin: bool = False) -> TestClient:
+    # the page's quality score goes to administrators only (owner, 7 Dec 2026): a test of the score asks as one
     app.dependency_overrides[access.current_scope] = lambda: access.AccessScope(
-        user_id="eng", allowed_document_ids=frozenset(allowed)
+        user_id="eng", allowed_document_ids=frozenset(allowed),
+        capabilities=frozenset({"admin"}) if admin else frozenset(),
     )
     return TestClient(app)
 
@@ -885,8 +887,9 @@ def test_the_summary_sheet_states_the_measured_score_of_the_papers_kind(world):
     make_run(
         "gen_run_measured", created="2026-11-18T16:00:00Z"
     )  # identity kind "datasheet" (make_run's default)
-    c = client(PAPER, BOOK)
+    c = client(PAPER, BOOK, admin=True)
     body = c.get(f"/api/reviews/papers/{PAPER}/general?run_id=gen_run_measured").json()
+    assert client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/general?run_id=gen_run_measured").json()["measured"] is None
     measured = body["measured"]
     assert measured is not None and measured["sentence"]
     wb = _sheet(
@@ -1842,7 +1845,7 @@ def test_a_paper_of_a_new_kind_says_not_yet_scored_for_this_kind_on_the_page_and
                 RUN,
             ),
         )
-    page = client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/general").json()
+    page = client(PAPER, BOOK, admin=True).get(f"/api/reviews/papers/{PAPER}/general").json()
     assert page["measured"]["sentence"].startswith("Not yet scored for this kind: ")
     ws = _sheet(client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/general/sheet"))[
         aim_review_sheet.SUMMARY

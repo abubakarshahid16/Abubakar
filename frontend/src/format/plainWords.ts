@@ -34,6 +34,10 @@ export function looksUnreadable(text: string | null | undefined): boolean {
     const symbols = visible.filter((c) => !/[\p{L}\p{N}]/u.test(c) && !".,;:()-%/'\"°±<>=≤≥[]".includes(c)).length;
     if (symbols / visible.length > 0.3) return true;
   }
+  // a title of abbreviations with numbers ("Rv 3 Pg 5 Tbl 7 Sch 80 Wldng") reads as a list of codes: short label, then its number, again
+  const tokens = text.trim().split(/\s+/);
+  const labelled = tokens.filter((t, i) => /^[A-Za-z]{1,6}$/.test(t) && /^[\dA-Za-z.\-/]*\d[\dA-Za-z.\-/]*$/.test(tokens[i + 1] ?? "")).length;
+  if (labelled >= 2) return false;
   const words = (text.match(WORD) ?? []).filter((w) => !ACRONYM.test(w));
   if (words.length < 4) return false;
   const wordlike = words.filter((w) => VOWEL.test(w) && !CONSONANT_RUN.test(w)).length;
@@ -59,7 +63,9 @@ export function shortTitle(title: string | null | undefined, max = 44): string {
 }
 
 const RESERVED_TEST_HOST = /(^|\.)(example\.(com|org|net)|test|invalid|localhost)$/i;
-const TEST_LABEL = /^\s*[[(]?\s*(test|e2e)|^\s*[[(]?\s*(dummy|demo)\b|\b(test|e2e)\s+(user|account|record)\b|[[(]\s*test\s*[\])]/i;
+// A record is a test only when its name IS a test marker: "test", "Test user", "e2e", "demo 2", "[test] ..."; never when it merely starts
+// with such a word ("Test Procedure for valves", "Testing of pumps", "Demo plant layout", "Dummy load calc", "Tester Ali").
+const TEST_LABEL = /^\s*[[(]?\s*(test(ing)?|e2e|demo|dummy)(\s+(user|account|record|file|document))?\s*\d*\s*[\])]?\s*$|^\s*[[(]\s*test\s*[\])]|[[(]\s*test\s*[\])]/i;
 const TRIVIAL_CHAT = /^\s*(hi+|hello|hey|test(ing)?|asdf+|ok(ay)?|\.+|\?+)\s*[.!?]*\s*$/i;
 
 /**

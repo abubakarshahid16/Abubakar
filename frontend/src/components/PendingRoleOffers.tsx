@@ -1,6 +1,6 @@
 /**
  * Documents page: papers with NO role whose kind the code decided. One offer for the parts of a split file, one for loose
- * papers: "These N parts look like contract documents: set the role?". Shows nothing when there is no offer. An offer is never
+ * papers: "N parts of one split file. Suggested role: contract document.". Shows nothing when there is no offer. An offer is never
  * a role: only the button writes one, through the existing role write (administrators only), for exactly the papers counted.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -20,14 +20,19 @@ const KIND_WORDS: Record<string, string> = {
   specification: "specifications",
 };
 
+/** One offer in plain words: what the group is, then the ONE role suggested for it ("4 parts of one split file. Suggested role: contract
+ *  document."). A group says what it looks like only as its own description, never as a second claim beside another group's role. */
 export function offerWords(g: PendingRoleGroup): string {
-  const named = KIND_WORDS[g.kind] ?? "documents of one sort";
+  const kind = KIND_WORDS[g.kind] ?? "documents of one sort";
+  // a group the code read as parts of a contract says so: its role differs from loose papers of the same kind for exactly that reason
+  const named = g.contract_part ? `${kind} that are parts of a contract` : kind;
   const what =
     g.scope === "package"
-      ? `These ${g.count} parts of one split file look like ${named}`
-      : `${g.count} ${g.count === 1 ? "paper has" : "papers have"} no role and ${g.count === 1 ? "looks" : "look"} like ${named}`;
-  const guess = g.guesses > 0 ? ` (of these, ${g.guesses} ${g.guesses === 1 ? "is a guess" : "are guesses"} from the opening words)` : "";
-  return `${what}${guess}. Set the role ${ROLE_WORDS[g.role] ?? g.role}?`;
+      ? `${g.count} ${g.count === 1 ? "part" : "parts"} of one split file (read as ${named})`
+      : `${g.count} ${g.count === 1 ? "paper" : "papers"} with no role (read as ${named})`;
+  const guess = g.guesses > 0 ? `; ${g.guesses} ${g.guesses === 1 ? "is a guess" : "are guesses"} from the opening words` : "";
+  const role = ROLE_WORDS[g.role] ?? g.role;
+  return `${what}${guess}. Suggested role: ${role}.`;
 }
 
 export function PendingRoleOffers({ onDone }: { onDone?: () => void }) {

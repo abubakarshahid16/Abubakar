@@ -20,16 +20,35 @@ const usable = (name: string | null | undefined): string => {
   return n && !looksUnreadable(n) && !isTestRecord({ name: n, title: n }) ? shortTitle(n, 48) : "";
 };
 
+const fold = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/** Two words one letter apart (a typo): both only letters, at least 5 long, not a plural ("pump" / "pumps"). */
+function typoOf(a: string, b: string): boolean {
+  if (!/^\p{L}{5,}$/u.test(a) || !/^\p{L}{5,}$/u.test(b) || Math.abs(a.length - b.length) > 1) return false;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (long === `${short}s`) return false;
+  let i = 0;
+  while (i < short.length && short[i] === long[i]) i++;
+  return short.length === long.length ? short.slice(i + 1) === long.slice(i + 1) : short.slice(i) === long.slice(i + 1);
+}
+/** The same title once case, spacing and punctuation are folded away; or the same but for one typo inside one plain word of 5 or more
+ *  letters. A code, a tag, a single letter or a number ("P-101A" / "P-101B", "Pump A" / "Pump B", "1A" / "1B") is a different paper. */
+export function sameTitle(a: string, b: string): boolean {
+  if (fold(a) === fold(b)) return true;
+  const words = (t: string) => t.toLowerCase().replace(/_/g, " ").trim().split(/\s+/);
+  const x = words(a), y = words(b);
+  if (x.length !== y.length) return false;
+  const diff = x.map((w, i) => [w, y[i]] as const).filter(([p, q]) => p !== q);
+  return diff.length === 1 && typoOf(diff[0][0], diff[0][1]);
+}
 export function buildSuggestions(input: {
   documents?: readonly { filename: string; status?: string }[];
   reviews?: readonly { submittal_filename?: string | null; status?: string }[];
 }): Suggestion[] {
   const out: Suggestion[] = [];
-  const seen = new Set<string>();
+  const seen: { name: string; kind: string }[] = [];
   const add = (name: string, ask: string, kind: string) => {
-    const key = name.toLowerCase();
-    if (!name || seen.has(key + kind)) return;
-    seen.add(key + kind);
+    if (!name || seen.some((s) => s.kind === kind && sameTitle(s.name, name))) return;
+    seen.push({ name, kind });
     out.push({ ask, kind });
   };
   for (const r of input.reviews ?? []) {
