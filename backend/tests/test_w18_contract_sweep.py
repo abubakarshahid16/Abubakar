@@ -146,7 +146,7 @@ def test_s1_the_register_counts_what_the_person_may_read_and_adds_up():
 
 def test_s1_the_question_shapes():
     assert chat_contracts.asks("Investigate all the contract documents and list every obligation on delivery.")
-    assert chat_contracts.asks("What does the entire contract say about liquidated damages?")
+    assert not chat_contracts.asks("What does the entire contract say about liquidated damages?")  # one topic: the ordinary path
     assert chat_contracts.asks("Give me a comprehensive review of the schedules")
     assert not chat_contracts.asks("What does the contract say about delivery?")  # no breadth: the ordinary investigation
     assert not chat_contracts.asks("How many contract documents are there?")
@@ -486,9 +486,9 @@ def test_s8_the_cap_is_stated_and_fake_batch_times_are_measured():
 @pytest.mark.parametrize("question", [
     "Identify every contract file in the project database, investigate the entire contract, explain how it is divided, summarize each "
     "schedule and attachment, and provide the major contractual obligations, milestones and interdependencies with detailed source references.",
-    "read the entire contract", "all contractual obligations", "review every schedule", "compare all contract requirements",
+    "read the entire contract", "all contractual obligations", "review every contract schedule", "compare all contract requirements",
     "summarise all contract documents", "Investigate all the contract documents and list every obligation on delivery.",
-    "What does the entire contract say about liquidated damages?", "Give me a comprehensive review of the schedules",
+    "Give me a comprehensive review of the schedules",
 ])
 def test_s9_the_owners_acceptance_question_and_its_paraphrases_take_the_sweep(question):
     assert chat_contracts.asks(question)
@@ -497,6 +497,8 @@ def test_s9_the_owners_acceptance_question_and_its_paraphrases_take_the_sweep(qu
 @pytest.mark.parametrize("question", [
     "What does the contract say about delivery?", "How many contract documents are there?", "What is the mean of all the test pressures?",
     "what does schedule C say about payment", "Is the contract signed?",
+    "find all contract clauses on liquidated damages", "read the complete contract and tell me the termination rights",
+    "What does the entire contract say about liquidated damages?", "go through every schedule", "Review every attachment",
 ])
 def test_s9_a_narrow_question_keeps_the_ordinary_path(question):
     assert not chat_contracts.asks(question)
@@ -610,3 +612,53 @@ def test_r7_the_development_owner_key_counts_only_while_sign_in_is_off(chat_lane
     job = out["contract_job"]["job_id"]
     chat_contract_jobs.run_job(job, provider=chat_lane)
     assert chat_lane.seen == [] and chat_contract_jobs.status(job, owner="x", unrestricted=True)["state"] != "done"
+
+
+# ------------------------------------------------------------------ #2205 reviewer B / A second round
+
+
+def test_b2_pages_with_text_counts_only_the_documents_investigated():
+    full = sweep(App())["contract_coverage"]["pages_with_text"]
+    with db.connect() as conn:
+        p = chat_contracts.plan(conn, ALLOWED)
+    assert full == p["pages_with_text"] > 0
+    app = App(on_batch=None)
+    stop = threading.Event()
+    app.on_batch = lambda n: stop.set() if n == 3 else None  # Stop pressed during batch 3
+    part = sweep(app, cancel=stop)["contract_coverage"]
+    assert part["investigated"] < N_OK and 0 < part["pages_with_text"] < full
+    assert part["pages_with_text"] == sum(p["doc_text_pages"][d] for d in p["investigable"][: part["investigated"]])
+
+
+def test_b2_a_withdrawn_grant_skips_the_correction_retry(monkeypatch):
+    calls: list[int] = []
+    real = chat_agentic.ChatInvestigation.correct
+    monkeypatch.setattr(chat_agentic.ChatInvestigation, "correct", lambda self, *a, **k: (calls.append(1), real(self, *a, **k))[1])
+
+    def run(withdraw_at_correction: bool):
+        calls.clear()
+        state = {"n": 0, "after_batches": None, "taken": False}
+
+        def allowed_now():
+            state["n"] += 1
+            if state["n"] == 20:  # 19 batches, then the late check; the next call is the one before the consolidation's correction
+                state["after_batches"] = len(calls)
+            if state["n"] >= 21 and withdraw_at_correction:
+                return ALLOWED - {IDS[0]}
+            return ALLOWED
+
+        sweep(App(synthesis="bad"), allowed_now=allowed_now)
+        return len(calls) - state["after_batches"]
+
+    assert run(False) >= 1  # a bad consolidation is corrected once while every grant stands
+    assert run(True) == 0  # a grant withdrawn meanwhile: no correction request is sent
+
+
+def test_b2_every_message_holding_the_job_is_replaced(chat_lane):
+    convo = chat.create_conversation()["id"]
+    _out, job = started(convo, chat_lane)
+    again = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude", asker_user_id="u1")  # a mirroring placeholder
+    assert again["contract_job"]["job_id"] == job
+    chat_contract_jobs.run_job(job, provider=chat_lane)
+    held = [m for m in chat.get_messages(convo, allowed_document_ids=ALLOWED) if m["role"] == "assistant"]
+    assert len(held) == 2 and all(m["answer_type"] == "generated" and m["text"].startswith("Coverage") for m in held)

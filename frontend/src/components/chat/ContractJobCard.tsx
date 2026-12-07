@@ -17,6 +17,7 @@ export function ContractJobCard({ jobId, mirror, onFinished }: { jobId: string; 
   const [job, setJob] = useState<ContractJobStatus | null>(null);
   const [stopping, setStopping] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const told = useRef(false);
 
   useEffect(() => {
@@ -26,12 +27,19 @@ export function ContractJobCard({ jobId, mirror, onFinished }: { jobId: string; 
       const r = await api.contractJob(jobId);
       if (!live) return;
       if (!r.ok) {
-        setMissing(true);
+        // "gone" only when the server itself says there is no such job; a network drop, a 5xx, a 401 or a restart keeps polling
+        if (!r.disconnected && r.error.code === "not_found") {
+          setMissing(true);
+          return;
+        }
+        setReconnecting(true);
+        timer = setTimeout(() => void tick(), POLL_MS);
         return;
       }
+      setReconnecting(false);
       setJob(r.data);
       if (ENDED.has(r.data.state)) {
-        if (!mirror && !told.current) {
+        if (!told.current) {  // a mirroring message reloads the chat too: its placeholder is replaced with the finished answer
           told.current = true;
           onFinished?.();
         }
@@ -50,10 +58,13 @@ export function ContractJobCard({ jobId, mirror, onFinished }: { jobId: string; 
   if (missing) return <Notice tone="info">This investigation is no longer on this computer.</Notice>;
   const ended = job ? ENDED.has(job.state) : false;
   const label = job?.label || "queued";
+  const endedWords = (mirror ? "That investigation " : "") +
+    (job?.state === "failed" ? (mirror ? "failed." : "The investigation failed.") : job?.state === "cancelled" ? (mirror ? "was stopped." : "Stopped.") : (mirror ? "has finished." : "Finished."));
   return (
     <div data-testid="contract-job" className="mt-3">
       <Notice tone="info">
-        <span data-testid="contract-job-label">{ended ? (mirror ? "That investigation has finished." : "Finished.") : label}</span>
+        <span data-testid="contract-job-label">{ended ? endedWords : label}</span>
+        {reconnecting && !ended && <span data-testid="contract-job-reconnecting"> · reconnecting to the app's server...</span>}
         {!ended && job && job.documents_total > 0 && (
           <span data-testid="contract-job-count"> · {job.documents_investigated} of {job.documents_total} contract documents investigated</span>
         )}

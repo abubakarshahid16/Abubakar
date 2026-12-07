@@ -1466,16 +1466,17 @@ def complete_background(conversation_id: str, job_id: str, result: dict, *, allo
     if conn.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone() is None:
         return False  # the chat was deleted: there is nothing to replace and nobody to wait for
     for _ in range(60):  # the placeholder is stored a moment after the job is queued
-        row = conn.execute("SELECT id FROM messages WHERE conversation_id = ? AND role = 'assistant' "
-                           "AND json_extract(payload, '$.contract_job.job_id') = ?", (conversation_id, job_id)).fetchone()
-        if row is not None:
+        rows = conn.execute("SELECT id FROM messages WHERE conversation_id = ? AND role = 'assistant' "
+                            "AND json_extract(payload, '$.contract_job.job_id') = ?", (conversation_id, job_id)).fetchall()
+        if rows:
             break
         time.sleep(0.5)
     else:
         return False
-    with conn:
-        conn.execute("UPDATE messages SET text = ?, answer_type = ?, reason = ?, payload = ? WHERE id = ?",
-                     (result.get("answer"), result["answer_type"], result.get("reason"), json.dumps(_payload(result)), row["id"]))
+    with conn:  # EVERY message holding the job (a second ask that only mirrored it too), never just the first
+        for row in rows:
+            conn.execute("UPDATE messages SET text = ?, answer_type = ?, reason = ?, payload = ? WHERE id = ?",
+                         (result.get("answer"), result["answer_type"], result.get("reason"), json.dumps(_payload(result)), row["id"]))
     return True
 
 

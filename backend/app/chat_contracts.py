@@ -68,10 +68,17 @@ _RULES = tuple(re.compile(p, re.IGNORECASE) for p in (
     rf"\b(?:all|every|each)\s+(?:of\s+)?(?:the\s+)?{_C}\s+(?:files?|documents?|papers?|obligations?|requirements?|schedules?|attachments?|"
     r"milestones?|terms|clauses|parts|annex(?:es|ures?)?|appendices)\b",
     rf"\b(?:the\s+)?(?:entire|whole|complete|full)\s+{_C}\b",
-    rf"\b{_VERB}\s+(?:all|every|each)\s+(?:of\s+)?(?:the\s+)?(?:{_C}\s+)?(?:schedules?|attachments?|appendices|appendix|annex(?:es|ures?)?)\b",
+    rf"\b{_VERB}\s+(?:all|every|each)\s+(?:of\s+)?(?:the\s+)?{_C}\s+(?:schedules?|attachments?|appendices|appendix|annex(?:es|ures?)?)\b",
     rf"\bcomprehensive(?:ly)?\s+(?:\w+\s+){{0,3}}(?:{_C}|schedules?)\b",
 ))
 _HOW_MANY = re.compile(r"^\s*how many\b", re.IGNORECASE)
+#: A question that names ONE topic ("all contract clauses on liquidated damages", "read the complete contract and tell me the termination
+#: rights") is answered by the ordinary investigation (minutes, not a 150-minute sweep), unless it also asks for the overview of the whole
+#: collection (its parts, schedules, obligations, milestones, interdependencies, contradictions, a summary).
+_TOPIC = re.compile(r"\b(?:clauses?|provisions?|terms|rights|requirements?|conditions?)\s+(?:on|about|for|regarding|concerning|relating\s+to)\b"
+                    r"|\btell\s+me\s+(?:the|about)\b|\bsay\s+(?:about|on|regarding)\b", re.IGNORECASE)
+_OVERVIEW = re.compile(r"\b(?:summar\w*|overview|divided|structure|schedules?|attachments?|obligations?|milestones?|interdependenc\w*|"
+                       r"contradiction\w*|comprehensive\w*|every\s+part)\b", re.IGNORECASE)
 
 
 def enabled() -> bool:
@@ -83,6 +90,8 @@ def enabled() -> bool:
 def asks(question: str) -> bool:
     """The question asks of the whole contract collection (one of `_RULES`). A count ("how many ...") is the records'."""
     q = question or ""
+    if _TOPIC.search(q) and not _OVERVIEW.search(q):
+        return False  # one topic: the ordinary agentic path
     return any(r.search(q) for r in _RULES) and not _HOW_MANY.search(q)
 
 
@@ -137,6 +146,7 @@ def plan(conn, allowed: frozenset[str]) -> dict:
         "batches": batches,
         "pages": sum(text_pages[d][0] for d in investigable),
         "pages_with_text": sum(text_pages[d][1] for d in investigable),
+        "doc_text_pages": {d: text_pages[d][1] for d in investigable},  # per document: the pages of the INVESTIGATED ones are counted
     }
 
 
@@ -150,7 +160,7 @@ def _renumber(text: str, offset: int) -> str:
     return re.sub(r"\[S(\d+)(?=[\s:,\]\"“])", lambda m: f"[S{int(m.group(1)) + offset}", text) if offset else text
 
 
-def _batch(index: int, ids: list[str], question: str, key: str, provider, cancel, minutes: float) -> dict:
+def _batch(index: int, ids: list[str], question: str, key: str, provider, cancel, minutes: float, allowed_now=None) -> dict:
     """One batch's investigation, quote-checked against its own passages. Never raises."""
     out: dict = {"status": "no_answer", "text": "", "claims": [], "passages": [], "removed": 0, "dropped": [], "verification": {},
                  "seen": set(), "cited": set(), "context": set(), "requests": 0, "pictures": 0, "stopped": ""}  # fmt: skip
@@ -174,7 +184,7 @@ def _batch(index: int, ids: list[str], question: str, key: str, provider, cancel
         out["status"] = "nothing"
         return out
     checked = chat_agentic._check(text, passages, question)
-    if checked[3]:  # the quote check removed a point: ONE correction, then the same check again
+    if checked[3] and (allowed_now is None or set(ids) <= set(allowed_now())):  # ONE correction (not if a grant was withdrawn meanwhile)
         again = run.correct(text, checked[4])
         if again:
             second = chat_agentic._check(again, passages, question)
@@ -212,7 +222,7 @@ FINDINGS:
 {findings}"""
 
 
-def _synthesize(question: str, passages: list[dict], findings: str, key: str, provider, cancel) -> tuple[dict | None, str | None]:
+def _synthesize(question: str, passages: list[dict], findings: str, key: str, provider, cancel, allowed_now=None) -> tuple[dict | None, str | None]:
     """The one consolidating request of the connected app over the checked findings and their unified sources. Its quotes are checked
     against the same passages (`chat_agentic._check`), one correction. (result, None) or (None, why it could not be used). Never raises."""
     import hashlib
@@ -239,7 +249,7 @@ def _synthesize(question: str, passages: list[dict], findings: str, key: str, pr
         if not text:
             return None, "the app gave no consolidated answer"
         checked = chat_agentic._check(text, passages, question)
-        if checked[3]:  # the quote check removed a point: ONE correction, then the same check again
+        if checked[3] and (allowed_now is None or docs <= set(allowed_now())):  # ONE correction (not if a grant was withdrawn meanwhile)
             again = syn.correct(text, checked[4])
             if again:
                 second = chat_agentic._check(again, passages, question)
@@ -360,7 +370,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                 if not ids:
                     continue
             tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)}; documents investigated {len(investigated)} of {p['total']}")
-            b = _batch(i, ids, question_b, key or f"chat-{started}", provider, cancel, BATCH_MINUTES)
+            b = _batch(i, ids, question_b, key or f"chat-{started}", provider, cancel, BATCH_MINUTES, allowed_now)
             requests += b["requests"]
             pictures += b["pictures"]
             if b["status"] == "stopped":
@@ -416,7 +426,8 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         not_reached = [d for d in p["investigable"] if d not in placed]
         cov = {
             "total": p["total"], "investigated": len(investigated), "nothing_found": len(nothing_docs),
-            "cited": len(cited), "batches": len(batches), "batches_done": done, "pages_with_text": p["pages_with_text"],
+            "cited": len(cited), "batches": len(batches), "batches_done": done,
+            "pages_with_text": sum(p["doc_text_pages"].get(d, 0) for d in investigated),  # only the documents actually investigated
             "not_ready": len(p["not_ready"]), "left_out": p["left_out"], "no_text": len(p["no_text"]),
             "not_reached": len(not_reached), "not_opened": len(not_opened), "batch_failed": len(failed), "withdrawn": len(withdrawn),
             "not_opened_names": not_opened, "batch_failed_names": failed, "not_ready_names": [r[0] for r in p["not_ready"]],
@@ -432,7 +443,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         consolidated, synthesis_note = None, None
         if sections and not (cancel is not None and cancel.is_set()):
             tell_progress(done, len(investigated), "Writing the consolidated answer from the checked findings")
-            consolidated, synthesis_note = _synthesize(question, passages, per_batch, key or f"chat-{started}", provider, cancel)
+            consolidated, synthesis_note = _synthesize(question, passages, per_batch, key or f"chat-{started}", provider, cancel, allowed_now)
         if consolidated is not None:
             requests += consolidated["requests"]
             removed += consolidated["removed"]
@@ -458,8 +469,9 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         elif sections:
             notices.append(f"The consolidated answer could not be used ({synthesis_note}), so the report of each batch is shown as it is.")
         if failed or not_opened or withdrawn:
-            notices.append(f"This answer is partial: {len(failed)} document(s) were in a batch that failed or gave no answer and "
-                           f"{len(not_opened)} were in a batch but never opened ({len(withdrawn)} no longer open to you); they are listed in the coverage, not claimed as investigated.")  # fmt: skip
+            notices.append(f"This answer is partial: {len(failed)} document(s) were in a batch that failed, gave no answer or was left out because a "
+                           f"document of it was withdrawn; {len(not_opened)} were in a batch but never opened; and {len(withdrawn)} were no longer open to you. "
+                           "None is claimed as investigated; the coverage lists them.")  # fmt: skip
         if stopped:
             notices.append(f"This answer is partial: it stopped early ({stopped}). {cov['investigated']} of {cov['total']} contract documents were investigated.")  # fmt: skip
         if pictures:

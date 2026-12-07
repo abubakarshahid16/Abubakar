@@ -32,16 +32,42 @@ describe("a whole-contract investigation running in the background", () => {
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
-  it("a message that only mirrors another request's job never reloads and says so when it ends", async () => {
+  it("a message that only mirrors another request's job reloads the chat once too and says so when it ends", async () => {
     vi.spyOn(client.api, "contractJob").mockResolvedValue({ ok: true, data: job({ state: "cancelled" }) } as never);
     const finished = vi.fn();
     render(<ContractJobCard jobId="j1" mirror onFinished={finished} />);
-    await waitFor(() => expect(screen.getByTestId("contract-job-label")).toHaveTextContent("That investigation has finished."));
-    expect(finished).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("contract-job-label")).toHaveTextContent("That investigation was stopped."));
+    expect(finished).toHaveBeenCalledTimes(1);
+  });
+
+  it("says stopped or failed, not Finished, after a cancelled or failed job", async () => {
+    const spy = vi.spyOn(client.api, "contractJob").mockResolvedValue({ ok: true, data: job({ state: "failed" }) } as never);
+    const { unmount } = render(<ContractJobCard jobId="j1" onFinished={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId("contract-job-label")).toHaveTextContent("The investigation failed."));
+    unmount();
+    spy.mockResolvedValue({ ok: true, data: job({ state: "cancelled" }) } as never);
+    render(<ContractJobCard jobId="j1" onFinished={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId("contract-job-label")).toHaveTextContent("Stopped."));
+  });
+
+  it("a network drop, a 5xx or a 401 is not 'gone': it keeps polling with a reconnecting line and recovers", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const spy = vi.spyOn(client.api, "contractJob")
+      .mockResolvedValueOnce({ ok: false, disconnected: true, error: { code: "internal", message: "x" } } as never)
+      .mockResolvedValueOnce({ ok: false, disconnected: false, error: { code: "internal", message: "x" } } as never)
+      .mockResolvedValue({ ok: true, data: job({}) } as never);
+    render(<ContractJobCard jobId="j1" />);
+    await waitFor(() => expect(screen.getByTestId("contract-job-reconnecting")).toBeInTheDocument());
+    expect(screen.queryByText(/no longer on this computer/)).toBeNull();
+    await vi.advanceTimersByTimeAsync(7000);
+    await waitFor(() => expect(screen.getByTestId("contract-job-count")).toBeInTheDocument());
+    expect(screen.queryByTestId("contract-job-reconnecting")).toBeNull();
+    expect(spy.mock.calls.length).toBeGreaterThanOrEqual(3);
+    vi.useRealTimers();
   });
 
   it("says plainly when the job is not found", async () => {
-    vi.spyOn(client.api, "contractJob").mockResolvedValue({ ok: false, error: { code: "not_found", message: "x" } } as never);
+    vi.spyOn(client.api, "contractJob").mockResolvedValue({ ok: false, disconnected: false, error: { code: "not_found", message: "x" } } as never);
     render(<ContractJobCard jobId="gone" />);
     await waitFor(() => expect(screen.getByText(/no longer on this computer/)).toBeInTheDocument());
   });
