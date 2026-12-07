@@ -9,6 +9,7 @@ import logging
 import re
 
 from . import EDITED, PROVISIONAL, PROVISIONAL_FAILS
+from . import check_flags as CF
 from . import prompts as P
 from .budget import cap
 from .engine import StepFailed
@@ -122,7 +123,12 @@ def _apply(out: dict, part: dict, offered: dict, sent: dict, paper) -> int:
             if isinstance(n, int) and n in part
             else None
         )
-        if why:
+        if (
+            why and CF.on()
+        ):  # store-time flags: the line stays on the sheet; the editor's reading is a flag (and a group proposal)
+            CF.add(part[n], _flag_words(why))
+            moved += 1
+        elif why:
             d = part.pop(n)
             offered.pop(n, None)
             sent.pop(n)
@@ -131,6 +137,13 @@ def _apply(out: dict, part: dict, offered: dict, sent: dict, paper) -> int:
     groups = out.get("groups")
     _accept_groups(groups if isinstance(groups, list) else [], part)
     return moved
+
+
+def _flag_words(why: str) -> str:
+    """The flag an editor's move becomes (`check_flags`): "repeats line N" or the page and words that state a value."""
+    if why.startswith("repeats line "):
+        return f"{CF.EDITOR_REPEATS} {why.removeprefix('repeats line ')}"
+    return f"{CF.EDITOR_OTHERWISE}: {why}"
 
 
 #: The code-note part that marks the lines the editor grouped as ONE point: every member carries "same point as line <the group's

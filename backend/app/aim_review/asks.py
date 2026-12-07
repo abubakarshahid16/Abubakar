@@ -59,6 +59,7 @@ def mark(decided: list[dict]) -> int:
     """Append the `no_ask` note to every decided line that asks nothing and would be sent (in place; the line stays on "All points").
     Returns how many. Runs after the last AI step, so no step sees a different list."""
     from . import NO_ASK, sendable
+    from . import check_flags as CF
     from .engine import to_line
 
     marked = 0
@@ -75,7 +76,15 @@ def mark(decided: list[dict]) -> int:
             )
         )
         if why:
-            d["code"] = "; ".join(x for x in (d.get("code"), f"{NO_ASK}: {why}") if x)
+            if CF.on():  # store-time flags: the line stays sent as the AI wrote it; "asks nothing" is a flag for the engineer
+                CF.add(
+                    d,
+                    CF.ASKS_NOTHING if why == NO_ASK_REASON else f"asks nothing: {why}",
+                )
+            else:
+                d["code"] = "; ".join(
+                    x for x in (d.get("code"), f"{NO_ASK}: {why}") if x
+                )
             marked += 1
     return marked
 

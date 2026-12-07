@@ -216,5 +216,12 @@ def _unverified(d: dict, why: str) -> dict:
 
 
 def _different(d: dict, items: list, page2: int) -> dict:
+    from . import check_flags as CF
+
+    if CF.on():  # store-time flags: the line stays sent as the AI wrote it; the two items are a flag for the engineer
+        words = (
+            f'{CF.TWO_ITEMS}: page {d["page"]} "{items[0]}" / page {page2} "{items[1]}"'
+        )
+        return CF.with_flag(d, words)
     note = f'{DIFFERENT_ITEMS_HELD}: page {d["page"]} "{items[0]}" / page {page2} "{items[1]}"'
     return {**d, "code": "; ".join(x for x in (d.get("code"), note) if x)}

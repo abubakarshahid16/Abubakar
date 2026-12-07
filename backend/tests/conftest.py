@@ -45,7 +45,6 @@ import os
 import pytest
 
 from app.config import settings
-
 from tests import env_isolation
 
 #: At import, not in a fixture: a test module imported during collection must
@@ -267,6 +266,15 @@ def ai_first(monkeypatch):
     monkeypatch.setattr(settings, "aim_ai_first_numbers_enabled", True, raising=False)
 
 
+@pytest.fixture
+def store_flags(monkeypatch, ai_first):
+    """Store-time flags on (`aim_review.check_flags`, AIM_STORE_FLAGS_ENABLED), with the two AI-first switches they need."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "aim_store_flags_enabled", True, raising=False)
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", True, raising=False)
+
+
 @pytest.fixture(autouse=True)
 def _the_local_answer_cache_is_off_unless_a_test_asks_for_it(monkeypatch):
     """No stored model answer is reused (or written) by a test that did not
@@ -420,7 +428,6 @@ def _never_the_developers_database(tmp_path_factory):
        `temp_storage` override this per test and are unaffected.
     """
     from app import db
-    from app import access
 
     session_dir = tmp_path_factory.mktemp("ragintel-session")
     settings.data_dir = session_dir

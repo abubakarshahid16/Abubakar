@@ -18,6 +18,7 @@ from . import (
     STATED_NOT_VERIFIED,
     calc_flags,
 )
+from . import check_flags as CF
 from . import code_numbers as CN
 from . import disciplines as D
 from . import items as I
@@ -613,6 +614,7 @@ def _lines_of(
             "",
         )
         line["code"] = NOT_ON_ANY_PAGE
+        line.pop("judge_label", None)  # code's own line: no judge said it
         return [dict(line, finding_no=1)]
     if not here:
         return [dict(_decide(it, None, paper, books, err), finding_no=1)]
@@ -627,6 +629,7 @@ def decided_as(it: dict, note: str, paper, books: dict) -> dict:
     its note as the whole code note (never sent, never counted as a book to review again)."""
     line = _decide(it, {"label": "Does not apply", "comment": note}, paper, books, "")
     line["code"] = note
+    line.pop("judge_label", None)  # code's own decision: no judge said it
     return line
 
 
@@ -674,7 +677,7 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
             "comment": "not judged (" + (err or "no answer for this item") + ")",
             "code": NOT_JUDGED,
         }
-    label = j.get("label") if j.get("label") in LABELS else "Question"
+    label, flags = CF.label_word(j.get("label"), LABELS)  # store-time flags
     quote = str(j.get("quote") or "")
     hint = j.get("page") if isinstance(j.get("page"), int) else None
     page = find_page(quote, paper.pages, hint) if quote else None
@@ -683,26 +686,24 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
     if j.get("scope_unverified"):
         notes.append(SCOPE_FLAG if j.get("label") == "Does not apply" else SCOPE_NOT_VERIFIED)  # fmt: skip
     deferred = _left_open(j, quote, page, notes)
-    if (
-        deferred and label != "Question"
-    ):  # ANY label (owner, 18 Nov): a value left to the vendor is a Question
-        label = "Question"
-        notes.append(LEFT_OPEN)
+    # ANY label (owner, 18 Nov): a value left to the vendor is a Question; with the store-time flags the AI's label stays, flagged
+    label, kept_open = CF.left_open(label, deferred, notes, LEFT_OPEN)
     nums = judge_numbers(j)
     quote = CN.cell_quote(it, nums, quote, paper.pages.get(page), deferred, notes)
     # code compares ONLY a quote it found on the paper (review of update 5, B1): an unfound quote is never compared, never firm (AI-first: `by_ai`)
-    label, code_cmp = by_ai(label, *_compare(it, label, nums, quote if page is not None else "", notes, paper, deferred), notes, nums)  # fmt: skip
+    # a value left open is never compared (`_compare`): the AI's label that stays is offered to it as the Question it asks
+    label, code_cmp = by_ai(label, *_compare(it, "Question" if kept_open else label, nums, quote if page is not None else "", notes, paper, deferred), notes, nums)  # fmt: skip
     if it["source"] != HELD and label in (
         "Met",
         "Not met",
     ):  # any knowledge item (not held, or not from a held standard)
-        label = "AI opinion" if label == "Not met" else "Does not apply"
-        notes.append("not from a held standard: never Met or Not met")
+        label = CF.knowledge(label, notes, "not from a held standard: never Met or Not met")  # fmt: skip
     notes += met_unproven(j.get("label"), label, nums, deferred, code_cmp)
     notes += _stated_unverified(j, label, quote, page, deferred, code_cmp)
     notes += U.claim_notes(paper, j, label, page is not None, deferred)
     code_note = _code_note(notes, code_cmp, j.get("label"))
     return {
+        **CF.of_decided(j.get("label"), flags),
         **base,
         "field": str(j.get("field") or "")[:100],
         "page": page if page is not None else hint,

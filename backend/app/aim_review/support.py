@@ -25,6 +25,7 @@ import re
 from app.crs_completeness import CUT_MARK
 
 from . import PROVISIONAL, QUOTE_NOT_SHOWN, held_for_engineer, sendable
+from . import check_flags as CF
 from .engine import StepFailed
 from .references import NOTE_CHECKED as REFERENCE_CHECKED
 from .verify import norm, quote_in
@@ -188,7 +189,13 @@ def s4d_support(model, paper, lines: list[dict], lead: str) -> dict:
                 seen = ", code also saw: " + " and ".join(flags[n]) if flags[n] else ""
                 _add(pool[n], f"{NOTE}: the quote does not show the claim{why}{seen}")
                 nots[n] = pool[n]
-    if nots:
+    if nots and CF.on():
+        # store-time flags: the line stays sent with the quote the AI gave; "the quote may not show the claim" is a flag, and a better
+        # quote is the checking engineer's to give (no retry, no replacement here)
+        for d in nots.values():
+            CF.add(d, CF.QUOTE_MAY_NOT_SHOW)
+        counts["flagged not shown"] = len(nots)
+    elif nots:
         _correct(model, paper, pool, nots, lead, counts)
     _counted(model, counts)
     return counts
