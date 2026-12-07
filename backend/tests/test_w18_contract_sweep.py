@@ -700,3 +700,15 @@ def test_s1_whole_collection_questions_sweep(q):
 @pytest.mark.parametrize("q", _NO_SWEEP)
 def test_s1_one_topic_questions_go_to_the_ordinary_path(q):
     assert not chat_contracts.asks(q)
+
+
+@pytest.mark.parametrize("q", ["tell me about the whole contract", "Tell me about the entire contract.", "Can you tell me about the complete contract?",
+                               "please tell me about the whole contract"])
+def test_a_bare_whole_contract_request_starts_the_sweep(q):
+    assert chat_contracts.asks(q)
+
+
+@pytest.mark.parametrize("q", ["tell me about the entire contract regarding insurance", "tell me about the whole contract and the payment terms",
+                               "tell me about the whole contract concerning spare parts", "tell me about the complete contract on ZQ-100 pumps"])
+def test_a_whole_contract_request_with_a_topic_stays_on_the_ordinary_path(q):
+    assert not chat_contracts.asks(q)
