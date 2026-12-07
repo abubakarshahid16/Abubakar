@@ -319,7 +319,19 @@ def run(
         references=state.references,
         answered=state.answered,
         book_why=state.every_reason(),
+        other_owner_books=_other_owner(conn, state),
     )
+
+
+def _other_owner(conn, state) -> list[str]:
+    """The books of this run that are another owner's company standards (`book_owner`); [] when the switch is off or on any fault."""
+    from . import book_owner as BO
+
+    try:
+        return BO.of_run(conn, state.paper_id, sorted(state.books - state.reference_ids), state.identity, state.cited)
+    except Exception as exc:  # noqa: BLE001 - nothing is marked; the run, its books and its sheets are as before
+        log.info("book owner not read (%s)", type(exc).__name__)
+        return []
 
 
 #: Failures raised BEFORE anything was sent (read by `roles.not_sent`, on the whole code): their documents were not carried.

@@ -100,6 +100,8 @@ class Result:
     answered: list = field(default_factory=list)
     #: {book document id: the reason the scope step chose it} for the books in `books` (empty text: no reason was recorded).
     book_why: dict = field(default_factory=dict)
+    #: The ids in `books` that are another owner's company standards for this paper (`book_owner`): reference practice, not governing.
+    other_owner_books: list = field(default_factory=list)
     #: CRS Round 2 (`round2.after_run`): {"rows": [each earlier comment's status]} or {"why": ...}; {} for a run that is no Round 2.
     round2: dict = field(default_factory=dict)
 

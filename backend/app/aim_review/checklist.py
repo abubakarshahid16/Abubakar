@@ -22,6 +22,7 @@ from app.aim_review_store import (  # BUILT_FROMS is read by the engine through 
 from . import attack_local as AL
 from . import attack_parts as AP
 from . import book_names as BN
+from . import book_owner as BO
 from . import citing as CI
 from . import faults
 from . import library as L
@@ -260,10 +261,13 @@ def s2_select(
                 "subjects": c["subjects"],
                 **({"required": required[c["book"]]} if c["required"] else {}),
                 **({"text_only": True} if c.get("text_only") else {}),
+                **({"other_owner": BO.REFERENCE_WORDS} if c.get("other_owner") else {}),
             }
         )
         for c in cat
     )
+    if any(c.get("other_owner") for c in cat):
+        lines = BO.CATALOG_NOTE + "\n" + lines
     out = model.ask(
         step="aim_select",
         model=lead,
@@ -342,9 +346,12 @@ def _catalog(
     cat.sort(
         key=lambda c: c["book"] not in required
     )  # governing, method and cited books first (never cut)
+    other = BO.other_owner_ids(by_id, [c["book"] for c in cat], ident, cited)  # another owner's books: said, never removed
     for i, c in enumerate(cat):
         c["alias"] = f"B{i + 1:02d}"
         c["required"] = c["book"] in required
+        if c["book"] in other:
+            c["other_owner"] = True
     return cat, pool, required, refused
 
 
@@ -383,7 +390,11 @@ def _chosen(out: dict, cat: list[dict], required: dict[str, str]) -> list[dict]:
 
 
 def _books_line(sel: dict) -> str:
-    return "; ".join(f"{b['alias']} = {b['identifier']}" for b in sel["books"])
+    line = "; ".join(
+        f"{b['alias']} = {b['identifier']}" + (f" ({BO.REFERENCE_WORDS})" if b.get("other_owner") else "")
+        for b in sel["books"]
+    )
+    return f"{line}. {BO.BOOKS_NOTE}" if any(b.get("other_owner") for b in sel["books"]) else line
 
 
 def check_rule_quote(

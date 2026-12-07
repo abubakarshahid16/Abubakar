@@ -691,7 +691,7 @@ def candidates(
     others are counted in `unreadable`, never named. Offered when public, the client's own (role) or cited (`usable`); <= MAX_CANDIDATES."""
     from app import standard_ids
 
-    from . import Candidates, book_names, contract_package, scope_books
+    from . import Candidates, book_names, book_owner, contract_package, scope_books
 
     paper_id = str(paper_id)
     kind, type_id, source = stored_reading(conn, paper_id, allowed)
@@ -709,6 +709,8 @@ def candidates(
     readable = [(d, w) for d, w in order if d in allowed]
     unreadable = sum(1 for d, _w in order if d not in allowed)
     books = [{"id": d, "why": w} for d, w in readable[:MAX_CANDIDATES]]
+    other = book_owner.on_plan(conn, paper_id, [b["id"] for b in books], by_id)  # another owner's company books, said on the plan
+    books = [{**b, "other_owner": True} if b["id"] in other else b for b in books]
     return Candidates(
         kind=kind,
         equipment_type=type_id,

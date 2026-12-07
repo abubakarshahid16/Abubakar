@@ -56,6 +56,7 @@ from openpyxl.worksheet.properties import PageSetupProperties
 from . import aim_review_card as K
 from . import aim_review_contractor as C
 from . import aim_review_to_confirm as TC
+from .aim_review.book_owner import BASIS_WORDS as REFERENCE_PRACTICE
 from .aim_review_gate import AI_MARK
 from .aim_review_sheet import applies_text
 from .crs_completeness import CUT_MARK, Incomplete, team_statement
@@ -231,6 +232,7 @@ def rows_of(view: dict, paper_name: str) -> list[list]:
 CLASS_WORDS = {K.CLARIFY: "Question"}
 #: Said beside a held standard when nothing recorded in the review establishes that the project's contract invokes it (A3).
 NOT_ESTABLISHED = "contract applicability to be confirmed"
+#: `REFERENCE_PRACTICE` (imported above) is said beside another owner's company standard (`aim_review.book_owner`), never the paper's governing book.
 #: Said beside a clause of a held contract part or specification: the contract itself is the basis.
 CONTRACT_BASIS = "project contract or specification"
 #: The basis when no held standard or contract clause governs the comment.
@@ -263,7 +265,7 @@ def basis_line(members: list[dict]) -> str:
             continue
         clause = _one_line(m.get("clause"))
         said = f"{std} cl. {clause}" if clause else std
-        said += f" ({CONTRACT_BASIS if contract_established(m) else NOT_ESTABLISHED})"
+        said += f" ({CONTRACT_BASIS if contract_established(m) else REFERENCE_PRACTICE if m.get('other_owner') else NOT_ESTABLISHED})"
         if said not in cites:
             cites.append(said)
     return ("Basis: " + "; ".join(cites)) if cites else PRACTICE_BASIS

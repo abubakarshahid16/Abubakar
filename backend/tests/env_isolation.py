@@ -281,6 +281,7 @@ EGRESS_SAFE: dict[str, object] = {
     "aim_part_reading_enabled": True,  # 1 Dec: the paper's pictures, equations and notes are read (pictures: MCP runs only); ON, the way back
     "table_formula_reading_enabled": True,  # 2 Dec: table rows and formulas read at ingestion; ON, the way back
     "aim_page_pictures_enabled": False,  # J3: page pictures in a review, off by default (owner 26 Nov, #1584 7188761254)
+    "aim_other_owner_books_enabled": True,  # another owner's company books said as reference practice, ON by default (7 Dec 2026)
     "aim_always_by_field_enabled": True,  # one comment per field for the always-on items, ON by default (F, 27 Nov 2026)
     "aim_formula_checks_enabled": True,  # the formula checks, ON by default (update 9); "all off = main" pins it off itself
     "aim_code_reads_numbers_enabled": True,  # 2 Dec: code reads datasheet numbers on every engine, ON as live, the way back
