@@ -509,6 +509,8 @@ def _with_visuals(raw, text: str, calls: list[dict]) -> tuple[str, list[dict]]:
 
     if not calls:
         return chat_visual_blocks.place_visuals(text, visuals), calls
+    if not any(c["name"] == "finish" for c in calls):  # tools but no finish: kept with the round's text, never dropped silently
+        return chat_visual_blocks.place_visuals(text, visuals), calls
     return text, [{**c, "input": {**c["input"], "visuals": visuals}} if c["name"] == "finish" and "visuals" not in c["input"] else c
                   for c in calls]  # fmt: skip
 

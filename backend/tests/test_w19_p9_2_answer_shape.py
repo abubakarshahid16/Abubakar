@@ -122,8 +122,13 @@ def test_p1_one_visual_instruction_on_every_route(shape, monkeypatch):
     previous = {"id": "m1", "text": "A [S1]", "payload": {"passages": [{"document_id": "ctr", "text": "t", "page_start": 1,
                                                                          "page_end": 1, "chunk_id": "c"}]}}  # fmt: skip
     monkeypatch.setattr(chat_answers, "_previous_passages", lambda prev: prev["payload"]["passages"])
+    monkeypatch.setattr(chat_model, "claude_will_answer", lambda preference: preference == "claude")
     chat_answers.rewrite(previous, styles=["chart"], history="", preference="claude", question="as a chart")
     assert seen["text"].count(visual_spec.PROMPT) == 1 and "```chart" not in seen["text"]
+    # review nit: the local engine keeps the old chart rules (its small window), as the comparison path does
+    seen.clear()
+    chat_answers.rewrite(previous, styles=["chart"], history="", preference="local", question="as a chart")
+    assert visual_spec.PROMPT not in seen["text"] and "```chart" in seen["text"]
 
 
 def test_p1_switch_on_pins(shape, monkeypatch):
@@ -240,12 +245,55 @@ def test_p3_ai_calls_per_turn_before_and_after(shape):
         assert after[name] == before[name], name
 
 
+def test_p3_review_a_an_answer_that_states_a_verdict_is_challenged(shape):
+    # review MUST (a): a plain question, but the answer adds an uncited verdict: the self-check round still comes
+    shape(True)
+    verdict = GOOD + " The seal arrangement fully complies with the company standard and is acceptable."
+    app = App(two_document_rounds(verdict))
+    result = ask(app, "what barrier fluid and flush plan are asked for?")
+    assert len(app.seen) == 4 and "Before this ends, challenge your own answer" in app.seen[3]["transcript"]
+    assert "a question or an answer about compliance or acceptance" in result["notices"][0]
+
+
+@pytest.mark.parametrize("question", [
+    "is the barrier fluid grade within the limits of the company standard?",  # review MUST (b)
+    "is the barrier fluid grade within limits?", "does the grade exceed the standard's value?", "is grade 32 adequate here?",
+    "is this fluid suitable?", "is water based fluid allowed?", "is it permitted by the standard?", "is grade 32 OK?",
+    "is the flush plan according to the standard?", "is it consistent with the standard?", "is it in accordance with the spec?",
+    "does the seal meet the standard?", "does it satisfy clause 5.1?", "is the vendor non-compliant?",
+])
+def test_p3_review_b_verdict_wordings_are_challenged(shape, question):
+    shape(True)
+    app = App(two_document_rounds())
+    ask(app, question)
+    assert len(app.seen) == 4, question
+
+
+def test_p3_review_a_visual_json_is_neither_a_citation_nor_a_verdict(shape):
+    # review nit: an [S2 inside a visual's JSON is not a citation of the second picked paper
+    shape(True)
+    table = {"v": 1, "kind": "table", "title": "[S2 \"x\"]", "columns": [{"name": "Plan"}], "rows": [["53B"]], "row_sources": [[1]]}
+    app = App([*ONE_SEARCH, [("finish", {"answer": PLAN, "points": [], "visuals": [table]})], [finish(PLAN)]])
+    result = ask(app, "what does each picked paper say about the flush?", selected=frozenset({"ctr", "std"}))
+    assert len(app.seen) == 3 and "a picked document the answer does not cite" in result["notices"][0]
+
+
+def test_p3_every_sweep_batch_is_challenged(shape):
+    # review nit: W19 P4 wants every batch of the contract sweep challenged, whatever P9-2 decides for an answer
+    from app.chat_contracts import _SweepRun
+
+    shape(True)
+    run = _SweepRun("k", "q", readable=frozenset(), selected=None, provider=object())
+    run.answer_text = PLAN
+    assert run.challenge_needed({"answer": PLAN, "points": []}) is True
+
+
 def test_p3_the_reason_is_said_beside_the_answer(shape):
     shape(True)
     result = ask(App(two_document_rounds()))
     assert "no self-check round needed" in result["notices"][0]
     result = ask(App(two_document_rounds()), "does the contract comply with the standard on the barrier fluid?")
-    assert "self-check asked: a question about compliance or acceptance" in result["notices"][0]
+    assert "self-check asked: a question or an answer about compliance or acceptance" in result["notices"][0]
     # the quote check and its one correction are unchanged: an invented quote is still removed and counted
     result = ask(App(two_document_rounds(GOOD + " " + INVENTED)))
     assert result["claims_removed"] == 1 and "a quote code could not find on its source" in result["notices"][0]
@@ -299,6 +347,10 @@ def test_p6_the_app_reply_carries_visuals_beside_its_text(shape):
     text, calls = claude_host._with_visuals(json.dumps({"text": "", "visuals": [CHART]}), "", [call])
     assert calls[0]["input"]["visuals"] == [CHART] and text == ""
     assert claude_host._with_visuals("not json", "not json", []) == ("not json", [])  # planted: a bare string is as before
+    # review nit: a round that calls tools but not finish keeps its visuals with its text, never drops them
+    search = {"name": "search_library", "input": {"query": "q"}}
+    text, calls = claude_host._with_visuals(json.dumps({"text": "Looking.", "visuals": [CHART]}), "Looking.", [search])
+    assert "```visual" in text and calls == [search]
 
 
 def test_p6_a_comparison_links_its_visuals_to_the_quotes_it_kept(shape, monkeypatch):

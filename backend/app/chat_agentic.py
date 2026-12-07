@@ -204,12 +204,15 @@ CHALLENGE_REASONS = {
     "quotes": "a quote code could not find on its source",
     "unanswered": "a point the answer leaves unanswered",
     "picked": "a picked document the answer does not cite",
-    "verdict": "a question about compliance or acceptance",
+    "verdict": "a question or an answer about compliance or acceptance",
 }
-#: A question that asks for a verdict: compliance, conformity, acceptance, a pass or a fail (the self-challenge is always asked).
+#: Words of a verdict: compliance, conformity, acceptance, limits, a pass or a fail. Looked for in the question AND in the first answer
+#: (an answer that states a verdict is always challenged). A false "needed" costs one request; a missed one is not allowed.
 _VERDICT_QUESTION = re.compile(
-    r"\b(?:compl(?:y|ies|ied|iant|iance)|non-?complian\w*|conform\w*|acceptab\w*|accept(?:ed|s)?|meets?|met|satisf(?:y|ies|ied)"
-    r"|deviat\w*|pass(?:es|ed)?|fail(?:s|ed|ure)?|verdict|approv\w*|in\s+line\s+with)\b",
+    r"\b(?:compl(?:y|ies|ied|ying|iant|iance)|non-?complian\w*|conform\w*|accept\w*|meets?|meeting\s+the|met|satisf\w*"
+    r"|deviat\w*|pass(?:es|ed)?|fail(?:s|ed|ure)?|verdict|approv\w*|in\s+line\s+with|within\s+(?:the\s+)?(?:\w+\s+)?limits?"
+    r"|limits?\s+of|exceed\w*|adequate\w*|inadequate|suitab\w*|unsuitab\w*|allow(?:s|ed|able)?|permit\w*|permissible|ok(?:ay)?"
+    r"|according\s+to|consistent\s+with|in\s+accordance|out\s+of\s+(?:the\s+)?(?:\w+\s+)?(?:limits?|range|tolerance))\b",
     re.IGNORECASE,
 )
 _CITED_N = re.compile(r"\[S(\d+)")
@@ -513,16 +516,17 @@ class ChatInvestigation(agentic_rag.Loop):
             return True
         why = []
         text = self.answer_text
+        words = chat_visual_blocks.without_blocks(text)  # what the answer SAYS: a visual's JSON is neither a citation nor a verdict
         if text and _check(text, self.shown_passages(), self.question)[3]:
             why.append("quotes")
         if any(isinstance(p, dict) and not p.get("answered") for p in inp.get("points") or ()):
             why.append("unanswered")
         if self.selected:
-            cited = {self.sources[n - 1]["document_id"] for n in (int(m.group(1)) for m in _CITED_N.finditer(text))
+            cited = {self.sources[n - 1]["document_id"] for n in (int(m.group(1)) for m in _CITED_N.finditer(words))
                      if 1 <= n <= len(self.sources)}  # fmt: skip
             if any(d not in cited for d in self.selected & self.readable):
                 why.append("picked")
-        if _VERDICT_QUESTION.search(self.question or ""):
+        if _VERDICT_QUESTION.search(self.question or "") or _VERDICT_QUESTION.search(words):
             why.append("verdict")
         if not text:
             why.append("unanswered")

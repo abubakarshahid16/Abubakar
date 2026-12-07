@@ -69,10 +69,15 @@ STYLE_WORDS_SHAPE = {
 }
 
 
-def instruction(styles: list[str]) -> str:
+def _shaped(preference: str | None) -> bool:
+    """W19 P9-2: the one visual grammar goes to Claude only; the local engine keeps the old chart rules (its small window)."""
     from . import chat_visual_blocks
 
-    table = {**STYLE_WORDS, **STYLE_WORDS_SHAPE} if chat_visual_blocks.grammar_on() else STYLE_WORDS
+    return chat_visual_blocks.grammar_on() and chat_model.claude_will_answer(preference)
+
+
+def instruction(styles: list[str], shaped: bool = False) -> str:
+    table = {**STYLE_WORDS, **STYLE_WORDS_SHAPE} if shaped else STYLE_WORDS
     words = [table[s] for s in styles if s in table]
     return " and ".join(words)
 
@@ -179,7 +184,7 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
         return {**base, "answer_type": "guidance", "reason": None,
                 "answer": "There is no earlier answer in this conversation to rework yet - ask a question first.",
                 "seconds": timer.seconds()}
-    how = " and ".join(p for p in (instruction(styles), extra) if p) or "more clearly"
+    how = " and ".join(p for p in (instruction(styles, _shaped(preference)), extra) if p) or "more clearly"
     previous, cut = _within_budget(previous)
     passages = _previous_passages(previous)
     derived = derived_document_ids(previous)
@@ -218,7 +223,7 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
     if visual:  # W19: the chart grammar, so the form is a checked block and never bars drawn with characters
         from . import chat_visual_blocks
 
-        if chat_visual_blocks.grammar_on():  # W19 P9-2: the one visual instruction (it says: never characters)
+        if _shaped(preference):  # W19 P9-2: the one visual instruction (it says: never characters)
             instruction_text += "\n" + chat_visual_blocks.visual_instructions()
         else:
             instruction_text += "\n" + chat_visual_blocks.prompt_for_now(chat_visual_blocks.INSTRUCTIONS) + (

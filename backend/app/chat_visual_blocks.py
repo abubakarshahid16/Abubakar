@@ -878,3 +878,8 @@ def place_visuals(text: str, visuals) -> str:
     text = _VISUAL_REF.sub(at, text)
     rest = [b for i, b in enumerate(blocks, start=1) if i not in used]
     return "\n\n".join(x for x in (text.strip(), *rest) if x)
+
+
+def without_blocks(text: str) -> str:
+    """The answer's words without its fenced blocks (a visual's JSON is data, never a sentence of the answer)."""
+    return _BLOCK.sub("", normalise(text or "")) if text else ""
