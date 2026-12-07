@@ -224,18 +224,46 @@ def write_task() -> str:
 
 def check_task() -> str:
     """CHECK_TASK, with THE COMMENT BAR before the comments when the bar is on (off: exactly as before). The checking engineer's
-    additions carry a bar too; a generic check (the revision block included) that finds no defect is an observation."""
-    return (
-        CHECK_TASK.replace(
-            _CHECK_ANCHOR, "\n" + BAR_RULES.replace("%", "%%") + _CHECK_ANCHOR, 1
-        )
-        if bar_on()
-        else CHECK_TASK
+    additions carry a bar too; a generic check (the revision block included) that finds no defect is an observation. With the
+    checker's bar challenge on as well (`comment_bar.check_on`), a fourth task asks it to name every writer's bar it disagrees with
+    (`BAR_CHECK`), in the same request (off: exactly as with the bar alone)."""
+    if not bar_on():
+        return CHECK_TASK
+    task = CHECK_TASK.replace(
+        _CHECK_ANCHOR, "\n" + BAR_RULES.replace("%", "%%") + _CHECK_ANCHOR, 1
     )
+    from .comment_bar import check_on
+
+    if check_on():
+        task = task.replace(_THREE, _FOUR, 1).replace(
+            _CHECK_REPLY_ANCHOR, BAR_CHECK.replace("%", "%%") + _CHECK_REPLY_BAR, 1
+        )
+    return task
+
+
+#: The checking engineer's fourth task under the checker's bar challenge (`comment_bar.check_on`): the writer's bar is checked, both
+#: ways. Code only labels what it names ("Checker disagrees: may be a real defect" / "Checker: no defect stated"); nothing moves.
+BAR_CHECK = """4. BAR: check the "bar" the writer gave EVERY writer's comment above (an id starting with W; never your own additions,
+   E ids), both ways:
+   - a comment classed as an observation ("checklist item, no defect found", "owner's own setting", "editorial", "not raised")
+     that is in fact a real defect the paper states, or a needed question;
+   - a comment classed "defect" or "needed question" that states no defect: a generic ask ("add a provision for ...", "consider
+     specifying ...", "please confirm ..." with nothing wrong on the page), or a value the paper does not need at its stage.
+   For each one you disagree with give {"id": "<the writer's comment id, W...>", "bar": "<the class you hold>", "reason": "<why, one sentence>"}.
+   List only disagreements. The writer's class is kept; the engineer sees yours beside it.
+"""
+_THREE, _FOUR = "Then do three things:", "Then do four things:"
+_CHECK_REPLY_ANCHOR = '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...]}\n'
+_CHECK_REPLY_BAR = (
+    '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...], '
+    '"bar_check": [<bar check>, ...]}\n'
+)
 
 
 assert (
     _WRITE_ANCHOR in WRITE_TASK
     and _CHECK_ANCHOR in CHECK_TASK
     and _SHAPE_ANCHOR in COMMENT_SHAPE
+    and _CHECK_REPLY_ANCHOR in CHECK_TASK
+    and _THREE in CHECK_TASK
 )
