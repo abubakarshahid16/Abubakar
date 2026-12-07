@@ -72,13 +72,20 @@ _RULES = tuple(re.compile(p, re.IGNORECASE) for p in (
     rf"\bcomprehensive(?:ly)?\s+(?:\w+\s+){{0,3}}(?:{_C}|schedules?)\b",
 ))
 _HOW_MANY = re.compile(r"^\s*how many\b", re.IGNORECASE)
-#: A question that names ONE topic ("all contract clauses on liquidated damages", "read the complete contract and tell me the termination
-#: rights") is answered by the ordinary investigation (minutes, not a 150-minute sweep), unless it also asks for the overview of the whole
-#: collection (its parts, schedules, obligations, milestones, interdependencies, contradictions, a summary).
-_TOPIC = re.compile(r"\b(?:clauses?|provisions?|terms|rights|requirements?|conditions?)\s+(?:on|about|for|regarding|concerning|relating\s+to)\b"
-                    r"|\btell\s+me\s+(?:the|about)\b|\bsay\s+(?:about|on|regarding)\b", re.IGNORECASE)
-_OVERVIEW = re.compile(r"\b(?:summar\w*|overview|divided|structure|schedules?|attachments?|obligations?|milestones?|interdependenc\w*|"
+#: A question that names ONE topic ("regarding X", "clauses on X", "tell me about X") is answered by the ordinary investigation (minutes,
+#: not a 150-minute sweep), unless it also asks how the WHOLE collection is built (a structural word below). Words that merely name a kind
+#: of content (summarize, schedule, attachment, obligation, milestone) do not make a question an overview: a topic question has them too.
+_TOPIC = re.compile(r"\b(?:regarding|concerning|relating\s+to|pertaining\s+to)\b"
+                    r"|\b(?:clauses?|provisions?|terms|rights|requirements?|conditions?)\s+(?:on|about|for)\b"
+                    r"|\btell\s+me\s+(?:the|about)\b|\bsay\s+(?:about|on)\b", re.IGNORECASE)
+_OVERVIEW = re.compile(r"\b(?:overview|divided|structure[sd]?|organi[sz]ed|broken\s+down|breakdown|interdependenc\w*|"
                        r"contradiction\w*|comprehensive\w*|every\s+part)\b", re.IGNORECASE)
+
+
+#: "tell me about the whole contract" with NOTHING after it names no topic: it is the sweep. Any topic word after it ("... regarding
+#: insurance", "... and the payment terms") keeps the ordinary path.
+_BARE_WHOLE = re.compile(rf"^\W*(?:(?:please|kindly)\s+)?(?:(?:can|could)\s+you\s+)?(?:please\s+)?tell\s+me\s+about\s+(?:the\s+)?"
+                         rf"(?:entire|whole|complete|full)\s+{_C}\s*(?:\W*|please\W*)$", re.IGNORECASE)
 
 
 def enabled() -> bool:
@@ -90,6 +97,8 @@ def enabled() -> bool:
 def asks(question: str) -> bool:
     """The question asks of the whole contract collection (one of `_RULES`). A count ("how many ...") is the records'."""
     q = question or ""
+    if _BARE_WHOLE.match(q):
+        return True
     if _TOPIC.search(q) and not _OVERVIEW.search(q):
         return False  # one topic: the ordinary agentic path
     return any(r.search(q) for r in _RULES) and not _HOW_MANY.search(q)

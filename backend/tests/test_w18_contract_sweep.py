@@ -662,3 +662,53 @@ def test_b2_every_message_holding_the_job_is_replaced(chat_lane):
     chat_contract_jobs.run_job(job, provider=chat_lane)
     held = [m for m in chat.get_messages(convo, allowed_document_ids=ALLOWED) if m["role"] == "assistant"]
     assert len(held) == 2 and all(m["answer_type"] == "generated" and m["text"].startswith("Coverage") for m in held)
+
+
+_SWEEP = [
+    "Identify every contract file in the project database, investigate the entire contract, explain how it is divided, summarize each schedule "
+    "and attachment, and provide the major contractual obligations, milestones and interdependencies with detailed source references.",
+    "Investigate the whole contract and explain how it is structured, with its schedules and attachments.",
+    "Read every contract document and give me an overview of the parts, milestones and interdependencies.",
+    "Go through all the contract files and tell me how the contract is organized, summarizing each schedule.",
+    "Analyze the complete contract, break it down by part, and list the contradictions between its attachments.",
+    "List all contract documents in the library and summarize each one with its obligations and milestones.",
+    "Review the full contract and describe its structure, appendices and interdependencies.",
+    "Examine each contract schedule and attachment and give a comprehensive summary with source references.",
+    "Study all of the contractual documents and explain how they are divided into parts and annexes.",
+    "Give a comprehensive review of every contract file, including the major obligations and contradictions.",
+]
+_NO_SWEEP = [
+    "Find all contract clauses on liquidated damages and summarize them",
+    "Review every contract obligation regarding insurance",
+    "read the entire contract and tell me about the payment schedule",
+    "Summarize all contract provisions concerning warranty periods.",
+    "Read the whole contract and tell me the termination rights.",
+    "List every contract obligation relating to spare parts.",
+    "What does the entire contract say about liquidated damages?",
+    "How many contract documents are there?",
+    "Summarize the paint requirements in the specification.",
+    "Check each contract clause about force majeure and explain it.",
+    "Find all contract terms on retention and summarize the milestones for it.",
+]
+
+
+@pytest.mark.parametrize("q", _SWEEP)
+def test_s1_whole_collection_questions_sweep(q):
+    assert chat_contracts.asks(q)
+
+
+@pytest.mark.parametrize("q", _NO_SWEEP)
+def test_s1_one_topic_questions_go_to_the_ordinary_path(q):
+    assert not chat_contracts.asks(q)
+
+
+@pytest.mark.parametrize("q", ["tell me about the whole contract", "Tell me about the entire contract.", "Can you tell me about the complete contract?",
+                               "please tell me about the whole contract"])
+def test_a_bare_whole_contract_request_starts_the_sweep(q):
+    assert chat_contracts.asks(q)
+
+
+@pytest.mark.parametrize("q", ["tell me about the entire contract regarding insurance", "tell me about the whole contract and the payment terms",
+                               "tell me about the whole contract concerning spare parts", "tell me about the complete contract on ZQ-100 pumps"])
+def test_a_whole_contract_request_with_a_topic_stays_on_the_ordinary_path(q):
+    assert not chat_contracts.asks(q)

@@ -57,7 +57,7 @@ def asks_nothing(line: dict) -> bool:
 
 def mark(decided: list[dict]) -> int:
     """Append the `no_ask` note to every decided line that asks nothing and would be sent (in place; the line stays on "All points").
-    Returns how many. Runs after the last AI step, so no step sees a different list."""
+    Returns how many. Runs after the last AI step, so no step sees a different list; then the comment bar (`comment_bar.mark`)."""
     from . import NO_ASK, sendable
     from .engine import to_line
 
@@ -77,6 +77,11 @@ def mark(decided: list[dict]) -> int:
         if why:
             d["code"] = "; ".join(x for x in (d.get("code"), f"{NO_ASK}: {why}") if x)
             marked += 1
+    from .comment_bar import mark as bar_mark
+
+    bar_mark(
+        decided
+    )  # then the comment bar: observations labelled, never deleted (switch off: nothing)
     return marked
 
 

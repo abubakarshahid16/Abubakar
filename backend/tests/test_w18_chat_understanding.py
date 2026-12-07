@@ -49,7 +49,8 @@ def library(monkeypatch):
     def document_answer(conversation_id, resolved, understood, **kw):
         seen["doc_answer"].append({"allowed": kw["allowed_document_ids"], "understood": understood, "resolved": resolved})
         return {"retrieval_mode": "hybrid", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "generated",
-                "answer": f"The layout is below.\n{SKETCH}\nDone.", "reason": None, "passages": [], "provider": "ollama"}, resolved
+                "answer": f"The layout is below [S1] [S2].\n{SKETCH}\nDone.", "reason": None, "provider": "ollama",
+                "passages": CITED, "cited": list(range(1, len(CITED) + 1)), "claims": [{"n": i + 1, "quote": "x"} for i in range(len(CITED))]}, resolved
 
     def general(question, **_k):
         return {"retrieval_mode": "none", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "general",
@@ -61,6 +62,7 @@ def library(monkeypatch):
     return seen
 
 
+CITED = [{"document_id": d, "page_start": p, "page_end": p, "text": f"{d} page {p}", "chunk_id": f"{d}-{p}"} for d, p in (("ctr", 2), ("ctr", 4))]
 ALLOWED = frozenset({"ctr", "std"})  # "outside" is outside the person's grants
 
 
@@ -93,7 +95,9 @@ def test_e_a_drawing_request_shows_the_original_page_and_names_document_and_page
     pages = out["page_pictures"]
     assert pages and pages[0]["document_id"] == "ctr" and pages[0]["page"] in (2, 4)
     assert all(p["document_id"] in ALLOWED for p in pages)  # a document outside the grants is never chosen
-    assert any(f"INV-CTR-100.pdf, page {pages[0]['page']}" in n for n in out["notices"])
+    assert [(p["document_id"], p["page"]) for p in pages] == [("ctr", 2), ("ctr", 4)]  # exactly the cited pages, in citation order
+    assert all(p["why"] == "page cited by the answer" for p in pages)
+    assert any(f"INV-CTR-100.pdf, page {pages[0]['page']}" in n and "the answer cites" in n for n in out["notices"])
     assert "```diagram" not in out["answer"] and chat_original_pages.SKETCH_LEFT_OUT in out["answer"]  # no sketch of a drawing
     assert "INV-OUT" not in json.dumps(out)
     stored = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]
@@ -110,7 +114,7 @@ def test_e_a_revoked_grant_withholds_the_pictures_with_the_answer(library):
 def test_e_no_drawing_page_says_so(library):
     convo = chat.create_conversation()["id"]
     out = ask(convo, "Show me the drawing in the contract", allowed=frozenset({"std"}))
-    assert not out.get("page_pictures") and chat_original_pages.NOT_FOUND in out["notices"]
+    assert not out.get("page_pictures") and chat_original_pages.NO_PAGE_CITED in out["notices"]
 
 
 def test_e_a_question_that_is_not_a_request_to_see_is_untouched(library):
@@ -134,8 +138,9 @@ def test_f_that_drawing_points_at_the_page_just_shown_and_says_so(library):
     first = ask(convo, "Show me the drawing in the contract")
     again = ask(convo, "show that drawing again")
     assert again["page_pictures"] == [{"document_id": first["page_pictures"][0]["document_id"], "page": first["page_pictures"][0]["page"],
-                                       "name": "INV-CTR-100.pdf", "why": "the page you pointed back at"}]
-    assert any(n.startswith('Taking "that drawing" as the first of 2 items shown earlier: INV-CTR-100.pdf, page') for n in again["notices"])
+                                       "name": "INV-CTR-100", "why": "the page you pointed back at"}]
+    assert again["page_pictures"][0]["page"] == 2
+    assert any(n.startswith('Taking "that drawing" as INV-CTR-100, page 2, the first page the earlier answer cited') for n in again["notices"])
 
 
 def test_f_the_second_one_is_the_second_item_of_the_earlier_answer(library):
@@ -176,10 +181,12 @@ def test_f_unit_references():
     assert chat_reference.resolve("what does this document say", None, allowed=frozenset({"a"})) is None  # not clearly a reference
     prev = {"page_pictures": [{"document_id": "a", "page": 3, "name": "A.pdf"}, {"document_id": "b", "page": 9, "name": "B.pdf"}]}
     got = chat_reference.resolve("that drawing", prev, allowed=frozenset({"a", "b"}))
-    assert got["item"]["document_id"] == "a" and "first of 2" in got["assumption"]
+    assert "Which page do you mean?" in got["clarify"]  # nothing was cited: asked, never the shown order
+    prev["sources"] = [{"document_id": "b", "display_name": "B", "page": 9, "cited": True}]
+    assert chat_reference.resolve("that drawing", prev, allowed=frozenset({"a", "b"}))["item"]["document_id"] == "b"
     assert chat_reference.resolve("the last one", prev, allowed=frozenset({"a", "b"}))["item"]["document_id"] == "b"
     assert "not open to you" in chat_reference.resolve("that drawing", prev, allowed=frozenset())["clarify"]
-    chips = {"sources": [{"document_id": "a", "display_name": "A", "page": 1}, {"document_id": "a", "display_name": "A", "page": 1}]}
+    chips = {"sources": [{"document_id": "a", "display_name": "A", "page": 1, "cited": True}, {"document_id": "a", "display_name": "A", "page": 1, "cited": True}]}
     assert chat_reference.resolve("this standard", chips, allowed=frozenset({"a"}))["item"]["page"] == 1  # one item once de-duplicated
 
 
@@ -195,8 +202,9 @@ def claude_lane(monkeypatch):
 
     def first(question, **kw):
         seen["first"].append({"allowed": kw["allowed_document_ids"], "carried": claude_approved.carried()})
-        return {"retrieval_mode": "claude_tools", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "general",
-                "answer": "An invented answer.", "reason": None, "passages": [], "provider": "claude"}
+        return {"retrieval_mode": "claude_tools", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "generated",
+                "answer": "An invented answer [S1].", "reason": None, "passages": CITED[:1], "cited": [1], "claims": [{"n": 1, "quote": "x"}],
+                "provider": "claude"}
 
     def for_turn(question, **kw):
         seen["turn"].append({"selected": kw["selected"], "carried": claude_approved.carried()})
@@ -248,7 +256,7 @@ def test_must2_the_same_pointing_word_with_a_real_pick_is_the_picks_consent_only
 
 def test_d_a_document_outside_the_grants_is_never_searched_for_a_page(library):
     out = ask(chat.create_conversation()["id"], "Show me the drawing in the contract")
-    assert library["search"] and all(q_allowed <= ALLOWED for _q, q_allowed in library["search"])
+    assert all(q_allowed <= ALLOWED for _q, q_allowed in library["search"])
     assert "outside" not in json.dumps(out)
 
 
@@ -256,7 +264,7 @@ def test_e_a_page_of_a_document_still_being_read_is_never_shown(library):
     with db.connect() as conn:
         conn.execute("UPDATE documents SET status = 'processing' WHERE id = 'ctr'")
     out = ask(chat.create_conversation()["id"], "Show me the drawing in the contract")
-    assert not out.get("page_pictures") and chat_original_pages.NOT_FOUND in out["notices"]
+    assert not out.get("page_pictures") and chat_original_pages.NO_PAGE_CITED in out["notices"]
 
 
 def test_e_the_claude_prompt_carries_the_drawing_line_only_while_its_switch_is_on(monkeypatch):
@@ -321,11 +329,3 @@ def test_e_requests_that_are_about_content_are_not_requests_to_see_a_picture():
         assert not chat_original_pages.asks(q), q
     for q in ("Show me the drawing in the contract", "show me the P&ID of the cooling system", "let me see the diagram"):
         assert chat_original_pages.asks(q), q
-
-
-def test_e_a_blank_or_cover_page_is_never_shown_as_the_drawing(library):
-    with db.connect() as conn:
-        assert chat_original_pages._drawing_page(conn, None, "ctr", 1, "", {}) is None
-        assert chat_original_pages._drawing_page(conn, None, "ctr", 1, "COVER", {}) is None
-        assert chat_original_pages._drawing_page(conn, "P&ID", "ctr", 1, "", {})  # a drawing class still counts
-        assert chat_original_pages._drawing_page(conn, None, "ctr", 3, "", {("ctr", 3): "x"})  # so does a picture reading

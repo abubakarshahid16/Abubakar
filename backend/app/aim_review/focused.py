@@ -35,6 +35,7 @@ import logging
 import re
 
 from . import EDITED
+from . import comment_bar as CB
 from . import focused_basis as FB
 from . import focused_prompts as FP
 from .engine import StepFailed
@@ -251,6 +252,7 @@ def comment_of(raw, cid: str) -> dict | None:
         "action": str(raw.get("action") or "").strip(),
         "numbers": raw.get("numbers") if isinstance(raw.get("numbers"), dict) else None,
         "notes": [], "absorbed": [], "off": "",
+        **({"bar": CB.bar_of(raw.get("bar"))} if CB.on() else {}),
     } | _other(raw)  # fmt: skip
 
 
@@ -292,7 +294,7 @@ def _unread(step: str, what: str, n: int) -> None:
 
 
 def _shown_comment(c: dict) -> dict:
-    return {
+    shown = {
         k: c[k]
         for k in (
             "id",
@@ -305,6 +307,11 @@ def _shown_comment(c: dict) -> dict:
             "action",
         )
     }
+    if (
+        "bar" in c
+    ):  # the comment bar is on: the checking engineer sees each comment's class
+        shown["bar"] = c["bar"]
+    return shown
 
 
 def _ask(
@@ -371,9 +378,9 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
         if _stopped(state, cancelled):
             break
         earlier = FP.EARLIER % {"found": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in found)} if found else ""  # fmt: skip
-        prompt = FP.WRITE_TASK % {
+        prompt = FP.write_task() % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m),
-            "rules": _rules_text(m), "earlier": earlier, "shape": FP.COMMENT_SHAPE, "basis_rule": FP.BASIS_RULE,
+            "rules": _rules_text(m), "earlier": earlier, "shape": FP.shape(), "basis_rule": FP.BASIS_RULE,
         }  # fmt: skip
         try:
             out = _ask(
@@ -417,9 +424,9 @@ def check(
         if _stopped(state, cancelled):
             _not_checked(comments + adds, "the review was stopped")
             break
-        prompt = FP.CHECK_TASK % {
+        prompt = FP.check_task() % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m), "rules": _rules_text(m),
-            "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": FP.COMMENT_SHAPE, "basis_rule": FP.BASIS_RULE,
+            "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": FP.shape(), "basis_rule": FP.BASIS_RULE,
             "comments": "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)",
         }  # fmt: skip
         try:
@@ -636,6 +643,10 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
     if contract:
         line["source"] = CR.SOURCE
     line["finding_no"] = 1
+    if c.get(
+        "bar"
+    ):  # the comment bar (on): the AI's class of this comment, read by `comment_bar.mark`
+        line["bar"] = c["bar"]
     off = f"{EDITED}: {c['off']}" if c["off"] else ""
     notes += FB.notes_of(c, m)  # a reference-practice basis said in the team note
     line["code"] = "; ".join(x for x in (off, f"severity: {c['severity']}", *c["notes"], *notes, line.get("code")) if x)  # fmt: skip
