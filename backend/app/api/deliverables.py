@@ -105,8 +105,8 @@ def decide_deliverable(deliverable_id: str, body: schemas.DeliverableDecision,
     """Accept or reject one deliverable. A named person only (the same check as a change); the item is never deleted, and the history
     keeps who decided, when and (for a rejection) why."""
     _require_named_reviewer(scope, "an accept or reject decision")
-    existing = deliverables_mod.get(deliverable_id)
-    if existing is None or not _deliverable_visible(existing, scope):
+    current = deliverables_mod.get(deliverable_id)
+    if current is None or not _deliverable_visible(current, scope):
         raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no deliverable with that id"))
     try:
         item = deliverables_mod.decide(deliverable_id, body.decision, body.reason, actor_user_id=scope.user_id)
