@@ -82,10 +82,46 @@ describe("chart labels and titles", () => {
   });
 });
 
+describe("review round 1 of the chart/table agreement", () => {
+  const agreement = { state: "differ" as const, differences: ["V-2: the chart says 15, the table 16"], chart_rows: 2, table_rows: 2, compared: 2 };
+  it("shows an agreement only from the record whose hash is this block's (another block's record is never read)", () => {
+    const raw = chart({});
+    const other = chart({ title: "Another" });
+    render(<VisualBlock kind="chart" raw={raw} passages={[]} checks={[...rec(other, { agreement }), ...rec("x".repeat(64), { agreement })]} />);
+    expect(screen.queryByTestId("figures-differ")).toBeNull();
+    expect(screen.queryByTestId("figures-agree")).toBeNull();
+  });
+  it("does not match a record on a short prefix of the hash", () => {
+    const raw = chart({});
+    const wrong = [{ hash: blockHash(raw).slice(0, 2) + "0".repeat(62), state: "no_numbers" as const, checked: [], missing: [], ignored: 0, agreement }];
+    render(<VisualBlock kind="chart" raw={raw} passages={[]} checks={wrong} />);
+    expect(screen.queryByTestId("figures-differ")).toBeNull();
+  });
+  it("says 'not compared by code' when the server could not pair the numbers", () => {
+    const raw = chart({});
+    render(<VisualBlock kind="chart" raw={raw} passages={[]} checks={rec(raw, { agreement: { state: "not_compared", differences: [], chart_rows: 2, table_rows: 2, compared: 0 } })} />);
+    expect(screen.getByTestId("figures-not-compared")).toHaveTextContent("not compared by code");
+    expect(screen.queryByTestId("figures-agree")).toBeNull();
+  });
+  it("hashes a table with trailing spaces the way the server does", () => {
+    const blocks = blocksOf("| A | B |  \n|---|---|\t\n| x | 1 | ");
+    const raw = (blocks[0] as { raw: string }).raw;
+    expect(raw).toBe("| A | B |\n|---|---|\n| x | 1 |");
+    expect(blockHash(raw)).toBe("476f832b9b4964e2b2c6953f5d0f5b47c1d4b9606a0601b45c7b03516a7d44d9"); // the same constant in the backend test
+  });
+});
+
 describe("statements the evidence check did not show", () => {
+  it("says how many more are not listed and marks a cut statement", async () => {
+    render(<UnverifiedPoints points={[{ text: "A long one", reason: "r", cut: true }]} more={5} />);
+    expect(screen.getByTestId("unverified-points")).toHaveTextContent("6 statements");
+    await userEvent.click(screen.getByRole("button", { name: /Show it/ }));
+    expect(screen.getByText(/cut here/)).toBeInTheDocument();
+    expect(screen.getByTestId("unverified-more")).toHaveTextContent("and 5 more");
+  });
   it("explains in plain words and lets the person open them, labelled not verified", async () => {
     render(<UnverifiedPoints points={[{ text: "The shell is 12 mm thick.", reason: "The words it quoted were not found on the page it pointed to." }]} />);
-    expect(screen.getByTestId("unverified-points")).toHaveTextContent("could not be matched to a page");
+    expect(screen.getByTestId("unverified-points")).toHaveTextContent("could not be checked against your documents");
     expect(screen.queryByText("The shell is 12 mm thick.")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /Show it/ }));
     expect(screen.getByText(/The shell is 12 mm thick\./)).toBeInTheDocument();

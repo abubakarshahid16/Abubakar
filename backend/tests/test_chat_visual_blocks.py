@@ -258,6 +258,16 @@ def test_fence_cases_shared_with_the_screen():
         assert found == case["blocks"], case["name"]
 
 
+def test_fence_cases_tables_are_the_screens_tables():
+    """pipe_tables follows the screen's fence rule (the same inputs as vitest): a table the screen draws is a table here, and one it
+    shows as code is not (reviewer: a forged 'agree' over a table the screen never draws)."""
+    body = FORGED_SHORT.split("\n")[1]
+    for case in CASES:
+        if "tables" in case:
+            text = chat_visual_blocks.normalise(case["text"].replace("<BLOCK>", body))
+            assert len(chat_visual_blocks.pipe_tables(text)) == case["tables"], case["name"]
+
+
 def test_reviewer_line_break_and_space_variants_never_keep_an_ai_check():
     body = FORGED_SHORT.split("\n")[1]
     for case in CASES:

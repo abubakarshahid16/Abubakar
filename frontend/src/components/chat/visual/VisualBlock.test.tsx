@@ -192,6 +192,7 @@ describe("the fence rule shared with the server (fenceCases.json, the same input
     const text = c.text.replaceAll("<BLOCK>", body);
     const drawn = blocksOf(text).filter((b) => b.kind === "visual" && b.visual !== "table");
     expect(drawn).toHaveLength(c.blocks);
+    if ("tables" in c) expect(blocksOf(text).filter((b) => b.kind === "visual" && b.visual === "table")).toHaveLength((c as { tables: number }).tables);
   });
   it("never shows Checked by code for the reviewer's CRLF block with an AI-written check", () => {
     render(<Markdown text={`Hi.\r\n\`\`\`chart\r\n${body}\r\n\`\`\`\r\n`} passages={PASSAGES} />);

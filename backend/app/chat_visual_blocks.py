@@ -309,8 +309,12 @@ def checked_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict
 
 _SEPARATOR = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _CITE = re.compile(r'\[S\d+(?:\s*,\s*S?\d+)*(?:\s+"[^"\n]*")?\]')
-_TOTAL = re.compile(r"^(grand\s+)?(total|sum|overall)\b", re.IGNORECASE)
+_TOTAL = re.compile(r"^(grand\s+)?(total|sum)\b", re.IGNORECASE)
 _FENCE_LINE = re.compile(r"^ *```")
+#: THE SCREEN'S FENCE RULE, word for word (`visualSpec.ts` FENCE_OPEN / FENCE_CLOSE): a fence opens only on ``` + letters, closes only on
+#: a bare ```; an unclosed one swallows the rest as code. Anything else that starts with ``` (```python3) is not a fence on the screen.
+_FENCE_OPEN = re.compile(r"^ *``` *[A-Za-z]* *$")
+_FENCE_CLOSE = re.compile(r"^ *``` *$")
 MAX_DIFFERENCES = 8
 
 
@@ -328,16 +332,17 @@ def pipe_tables(text: str) -> list[dict]:
     the text the screen hashes."""
     lines = text.split("\n")
     out: list[dict] = []
-    fenced = False
     i = 0
     while i < len(lines):
         line = lines[i].rstrip()
-        if _FENCE_LINE.match(line):
-            fenced = not fenced
+        if _FENCE_OPEN.match(line):  # code on the screen: skipped to its closing line; never closed: the rest is code
+            i += 1
+            while i < len(lines) and not _FENCE_CLOSE.match(lines[i]):
+                i += 1
             i += 1
             continue
         nxt = lines[i + 1] if i + 1 < len(lines) else None
-        if fenced or "|" not in line or nxt is None or "-" not in nxt or not _SEPARATOR.match(nxt):
+        if "|" not in line or nxt is None or "-" not in nxt or not _SEPARATOR.match(nxt):
             i += 1
             continue
         body = [line]
@@ -380,24 +385,60 @@ def _norm(s: str) -> str:
 def _cell(cell: str, header: str = "") -> tuple[float | None, str]:
     """(value, unit) of a table cell: its one number (read by `numparse`) and the words left beside it, or the unit in the
     header's brackets when the cell has none. (None, "") when the cell is not one number."""
-    clean = _CITE.sub("", cell or "").strip()
+    clean = re.sub(r"(?<=\d)[ \u202f](?=\d{3}(?!\d))", "", _CITE.sub("", cell or "").strip())  # "1 250" is 1250
     nums = [n for n in numparse.find_numbers(clean) if n.value is not None]
     if len(nums) != 1:
         return None, ""
     n = nums[0]
-    unit = (clean[:n.start] + " " + clean[n.end:]).strip(" ()")
+    unit = _balanced((clean[:n.start] + " " + clean[n.end:]).strip(" ,;:"))
     if not unit:
-        m = re.search(r"\(([^)]{1,20})\)\s*$", header or "")
-        unit = m.group(1).strip() if m else ""
+        m = re.search(r"\(([^)]{1,10})\)\s*$", header or "")
+        word = m.group(1).strip() if m else ""
+        unit = "" if word.casefold() in _QUALIFIERS else word  # "Pressure (design)" names a kind of pressure, not a unit
     return n.value, unit
 
 
+#: A bracket in a column header that says WHICH value the column holds, not its unit.
+_QUALIFIERS = frozenset({"design", "operating", "normal", "max", "min", "maximum", "minimum", "test", "rated", "actual", "calc",
+                         "calculated", "set", "required", "allowable", "nominal", "mean", "average"})
+
+
+def _balanced(s: str) -> str:
+    """The text with an unmatched bracket removed ("( bar)" from "(12 bar)"; "bar(g)" stays whole)."""
+    s = s.strip()
+    while s.count(")") > s.count("("):
+        s = (s[:s.rfind(")")] + s[s.rfind(")") + 1:]).strip()
+    while s.count("(") > s.count(")"):
+        s = (s[:s.find("(")] + s[s.find("(") + 1:]).strip()
+    return s
+
+
 def _unit_key(u: str) -> str:
-    return re.sub(r"[\s.]", "", u or "").casefold()
+    return re.sub(r"[\s.()]", "", u or "").casefold()
+
+
+def _units_agree(a: str, b: str) -> bool:
+    """The same unit, or the same unit with a word after it ("bar max" is bar); "bar(g)" and "barg" are one."""
+    if _unit_key(a) == _unit_key(b):
+        return True
+    return any(_unit_key(x.split()[0]) == _unit_key(y) for x, y in ((a, b), (b, a)) if x.split())
+
+
+def _decimal(x: float):
+    from decimal import Decimal
+
+    return Decimal(repr(round(float(x), 9)))
 
 
 def _close(a: float, b: float) -> bool:
-    return abs(a - b) <= 1e-6 * max(1.0, abs(a), abs(b))
+    """Equal, or one is an ordinary rounding of the other (`answer._is_rounding_of`: fewer decimals, equal when rounded to them):
+    33.3 x 3 is 100 as a percentage, 12.35 is 12.4. Never a different figure."""
+    if abs(a - b) <= 1e-9 * max(1.0, abs(a), abs(b)):
+        return True
+    from . import answer as answer_mod
+
+    da, db = _decimal(a), _decimal(b)
+    return answer_mod._is_rounding_of(format(da, "f"), {format(db, "f")}) or answer_mod._is_rounding_of(format(db, "f"), {format(da, "f")})
 
 
 def table_totals(table: dict) -> list[str]:
@@ -468,7 +509,7 @@ def compare_chart_table(spec: dict, table: dict) -> dict | None:
             if not _close(float(v), tv):
                 diffs.append(f"{shown}: the chart says {_clean(v)}, the table {_clean(tv)}")
             cu = spec.get("unit") or ""
-            if cu and tunit and _unit_key(cu) != _unit_key(tunit):
+            if cu and tunit and not _units_agree(cu, tunit):
                 diffs.append(f"{shown}: the chart's unit is {cu}, the table's is {tunit}")
     if spec["type"] == "pie":
         for t in total_rows:
@@ -478,8 +519,11 @@ def compare_chart_table(spec: dict, table: dict) -> dict | None:
                     diffs.append(f"the table's total is {_clean(tv)} but the chart's shares add up to {_clean(round(sums[si], 9))}")
     diffs += table_totals(table)
     seen = list(dict.fromkeys(diffs))
-    return {"state": "differ" if seen else "agree", "differences": seen[:MAX_DIFFERENCES], "more": max(0, len(seen) - MAX_DIFFERENCES),
-            "chart_rows": len(chart_labels), "table_rows": len(data), "compared": compared}
+    # nothing could be matched number to number (series and columns not paired): never "agree", said as it is
+    state = "differ" if seen else ("agree" if compared else "not_compared")
+    return {"state": state, "differences": seen[:MAX_DIFFERENCES], "more": max(0, len(seen) - MAX_DIFFERENCES),
+            "chart_rows": len(chart_labels), "table_rows": len(data), "compared": compared,
+            "against": ", ".join(h for h in table["header"] if h)}
 
 
 def _table_record(table: dict, agreement: dict) -> dict:
@@ -495,16 +539,19 @@ def reconcile(text: str, charts: list[tuple[dict, dict]]) -> list[dict]:
     records: list[dict] = []
     tables = pipe_tables(text)
     matched: set[int] = set()
+    by_table: dict[int, dict] = {}
+    rank = {"differ": 0, "not_compared": 1, "agree": 2}
     for spec, check in charts:
-        for ti, table in enumerate(tables):
+        for ti, table in enumerate(tables):  # every table about the chart's records is compared, the worst result is the chart's
             got = compare_chart_table(spec, table)
             if got is None:
                 continue
-            check["agreement"] = got
-            if ti not in matched:
-                records.append(_table_record(table, got))
+            if "agreement" not in check or rank[got["state"]] < rank[check["agreement"]["state"]]:
+                check["agreement"] = got
+            if ti not in by_table or rank[got["state"]] < rank[by_table[ti]["state"]]:
+                by_table[ti] = got
             matched.add(ti)
-            break
+    records.extend(_table_record(tables[ti], got) for ti, got in sorted(by_table.items()))
     for ti, table in enumerate(tables):
         sums = table_totals(table) if ti not in matched else []
         if sums:

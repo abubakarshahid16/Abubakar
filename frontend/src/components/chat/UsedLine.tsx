@@ -36,7 +36,7 @@ export function VerificationBadge({ verification }: { verification: ChatVerifica
 
 /** Statements the evidence check did not show. They are not part of the answer and not sources: they are kept here, labelled "not
  *  verified", with the reason in plain words, so the person can open them and judge for themselves. */
-export function UnverifiedPoints({ points }: { points: { text: string; reason: string }[] | null | undefined }) {
+export function UnverifiedPoints({ points, more = 0 }: { points: { text: string; reason: string; cut?: boolean }[] | null | undefined; more?: number }) {
   const [open, setOpen] = useState(false);
   const panel = useId();
   if (!points?.length) return null;
@@ -45,9 +45,9 @@ export function UnverifiedPoints({ points }: { points: { text: string; reason: s
     <div data-testid="unverified-points" className="mb-2 text-xs">
       <Notice tone="warn">
       <p>
-        {n === 1 ? "One statement" : `${n} statements`} the AI wrote {n === 1 ? "was" : "were"} left out of the answer because the words
-        {" "}{n === 1 ? "it" : "they"} relied on could not be matched to a page of your documents. {n === 1 ? "It is" : "They are"} not
-        wrong for certain: {n === 1 ? "it" : "they"} just could not be checked.{" "}
+        {n + more === 1 ? "One statement" : `${n + more} statements`} the AI wrote {n + more === 1 ? "was" : "were"} left out of the answer
+        because {n + more === 1 ? "it" : "they"} could not be checked against your documents (the reason is under each one).{" "}
+        {n + more === 1 ? "It is" : "They are"} not wrong for certain: {n + more === 1 ? "it" : "they"} just could not be verified.{" "}
         <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}
           className="text-signal-400 underline decoration-signal-500/40 underline-offset-2 hover:text-signal-300">
           {open ? "Hide" : "Show"} {n === 1 ? "it" : "them"}
@@ -59,9 +59,11 @@ export function UnverifiedPoints({ points }: { points: { text: string; reason: s
             <li key={i}>
               <span className="me-1 font-semibold text-warn-500">Not verified</span>
               {p.text}
+              {p.cut && <span className="text-slateish-400"> [cut here: the rest of this statement is not kept]</span>}
               <span className="block text-slateish-400">Why: {p.reason}</span>
             </li>
           ))}
+          {more > 0 && <li data-testid="unverified-more">and {more} more, not listed here.</li>}
         </ul>
       )}
       </Notice>

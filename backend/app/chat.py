@@ -713,7 +713,7 @@ _PAYLOAD_KEYS = (
     # the server's number check of each chart/diagram block, keyed by the block's hash (chat_visual_blocks.finalize_result)
     "visual_checks",
     # statements the evidence check did not show, kept to be opened and labelled "not verified" (chat_presentation.unverified_points)
-    "unverified_points",
+    "unverified_points", "unverified_more",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -721,7 +721,7 @@ _PAYLOAD_KEYS = (
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
-    "visual_checks", "unverified_points")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "visual_checks", "unverified_points", "unverified_more")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -1291,6 +1291,9 @@ def ask(
         result["cost_usd"] = round(float(result.get("cost_usd") or 0.0) + charged, 6)
         if claude_unverified:
             result["removed_points"] = claude_unverified[0]
+            # Claude's own text from passages whose documents this answer does not carry: kept for the audit, never shown, so a
+            # revoked grant cannot leave it on the screen (the points are not in the payload's document ids)
+            result["unverified_hidden"] = True
             result["notices"] = [*(result.get("notices") or []), (
                 "None of Claude's own points could be checked against the pages, so they were "
                 f"dropped (USD {charged:.4f}, included in the cost); this answer comes from the "
@@ -1301,6 +1304,7 @@ def ask(
                 "the answer came from the local pipeline, and its cost includes that call.")]
     elif claude_unverified:
         result["removed_points"] = claude_unverified[0]
+        result["unverified_hidden"] = True
     if family_notice:
         result["notices"] = [*(result.get("notices") or []), family_notice]
     # why the investigation's answer is not the one shown (plain words, counts only)

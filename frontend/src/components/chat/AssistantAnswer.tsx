@@ -190,7 +190,7 @@ export function AssistantAnswer({
       {!withheld && (
         <UsedLine text={m.used_line} verification={m.verification} steps={m.steps} />
       )}
-      {!withheld && <UnverifiedPoints points={m.unverified_points} />}
+      {!withheld && <UnverifiedPoints points={m.unverified_points} more={m.unverified_more ?? 0} />}
       {body}
       {/* the document cards show this themselves (AnswerCard); these two bodies do not use it */}
       {!withheld && (type === "general" || type === "cancelled") && (

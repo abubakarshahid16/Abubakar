@@ -348,6 +348,7 @@ _UNVERIFIED_WHY = (
 )
 UNVERIFIED_FALLBACK = "It could not be checked against the page."
 MAX_UNVERIFIED = 20
+CUT_AT = 2000  # `answer.verify_claims` stores each removed point up to this many characters; a longer one is cut WITH a mark
 
 
 def unverified_points(result: dict) -> list[dict]:
@@ -359,8 +360,15 @@ def unverified_points(result: dict) -> list[dict]:
             continue
         why = str(p.get("why") or "")
         plain = next((words for key, words in _UNVERIFIED_WHY if key in why), UNVERIFIED_FALLBACK)
-        out.append({"text": str(p["text"]).strip()[:400], "reason": plain})
+        text = str(p["text"]).strip()
+        out.append({"text": text[:CUT_AT] + ("…" if len(text) > CUT_AT else ""), "reason": plain, "cut": len(text) > CUT_AT})
     return out[:MAX_UNVERIFIED]
+
+
+def unverified_more(result: dict) -> int:
+    """How many points were not listed (past the first `MAX_UNVERIFIED`): said on the screen, never dropped silently."""
+    n = sum(1 for p in result.get("removed_points") or [] if isinstance(p, dict) and str(p.get("text") or "").strip())
+    return max(0, n - MAX_UNVERIFIED)
 
 
 def present(result: dict) -> dict:
@@ -378,5 +386,6 @@ def present(result: dict) -> dict:
         "draft": draft(result),
         "notices": notices,
         "cost_usd": result.get("cost_usd"),
-        "unverified_points": unverified_points(result),
+        "unverified_points": [] if result.get("unverified_hidden") else unverified_points(result),
+        "unverified_more": 0 if result.get("unverified_hidden") else unverified_more(result),
     }

@@ -28,17 +28,25 @@ type Agreement = NonNullable<VisualCheck["agreement"]>;
 /** The server's comparison of a chart and a table of the same answer (or of a table's total): a difference is LABELLED in words,
  *  never hidden; an agreement says how many records were compared. */
 function AgreementNote({ agreement }: { agreement: Agreement }) {
+  const against = agreement.against ? ` (table with columns ${agreement.against})` : "";
   if (agreement.state === "agree") {
     return (
       <span data-testid="figures-agree" className="basis-full">
-        Chart and table agree: {agreement.chart_rows} record{agreement.chart_rows === 1 ? "" : "s"} in the chart, {agreement.table_rows} in the table, {agreement.compared} number{agreement.compared === 1 ? "" : "s"} compared by code.
+        Chart and table agree{against}: {agreement.chart_rows} record{agreement.chart_rows === 1 ? "" : "s"} in the chart, {agreement.table_rows} in the table, {agreement.compared} number{agreement.compared === 1 ? "" : "s"} compared by code.
+      </span>
+    );
+  }
+  if (agreement.state === "not_compared") {
+    return (
+      <span data-testid="figures-not-compared" className="block basis-full">
+        <Notice tone="warn">Chart and table list the same records{against}, but their numbers could not be matched column to column, so they were not compared by code. AI-made, to be checked.</Notice>
       </span>
     );
   }
   return (
     <span data-testid="figures-differ" className="block basis-full">
       <Notice tone="warn">
-        Figures do not agree: {agreement.differences.join("; ")}{agreement.more ? `; and ${agreement.more} more` : ""}. AI-made, to be checked.
+        Figures do not agree{against}: {agreement.differences.join("; ")}{agreement.more ? `; and ${agreement.more} more` : ""}. AI-made, to be checked.
       </Notice>
     </span>
   );

@@ -295,7 +295,7 @@ export function serverAgreement(body: string, checks: readonly VisualCheck[] | u
   if (!checks?.length) return null;
   const key = blockHash(body);
   const a = checks.find((x) => x && x.hash === key)?.agreement;
-  return a && (a.state === "agree" || a.state === "differ") && Array.isArray(a.differences) ? a : null;
+  return a && (a.state === "agree" || a.state === "differ" || a.state === "not_compared") && Array.isArray(a.differences) ? a : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------- tables

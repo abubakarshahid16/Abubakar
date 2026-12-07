@@ -1406,7 +1406,7 @@ export interface VisualCheck {
   sources?: number[];
   /** Chart against a table of the same answer, or a table's total row, compared by code (`chat_visual_blocks.reconcile`). A
    *  difference is only ever labelled ("figures do not agree"), never hidden. */
-  agreement?: { state: "agree" | "differ"; differences: string[]; more?: number; chart_rows: number; table_rows: number; compared: number };
+  agreement?: { state: "agree" | "differ" | "not_compared"; differences: string[]; more?: number; chart_rows: number; table_rows: number; compared: number; against?: string };
   /** the record belongs to a table (not a chart or diagram) */
   table?: boolean;
 }
@@ -1422,7 +1422,9 @@ export interface ChatPresentation {
   draft?: Record<string, unknown> | null;
   notices?: string[];
   /** Statements the evidence check did not show, kept to be opened and labelled "not verified" (`chat_presentation.unverified_points`). */
-  unverified_points?: { text: string; reason: string }[];
+  unverified_points?: { text: string; reason: string; cut?: boolean }[];
+  /** How many unverified statements are not listed (past the first 20). */
+  unverified_more?: number;
   /** Several selected papers (`chat_coverage`): how many were read, counted by code from what the tools returned. */
   paper_coverage?: { selected: number; read: number | null; processing: number | null; not_read: string[]; sentence: string } | null;
   /** "Review these": the real Review offered for each selected paper (never a chat summary in its place). */
