@@ -84,11 +84,12 @@ def _answered_elsewhere(conn, document_id: str, reference: str) -> bool:
     the two arrived in."""
     from .correspondence_store import (
         RECOGNISER_VERSION,  # a row of an older recogniser is not trusted (corr-5)
+        approved_clause,
     )
 
     return (
         conn.execute(
-            "SELECT 1 FROM correspondence_items WHERE reference=? AND state='approved' AND document_id<>? AND recogniser_version=? LIMIT 1",
+            f"SELECT 1 FROM correspondence_items WHERE reference=? AND {approved_clause()} AND document_id<>? AND recogniser_version=? LIMIT 1",
             (reference, document_id, RECOGNISER_VERSION),
         ).fetchone()
         is not None

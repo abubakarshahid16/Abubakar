@@ -297,6 +297,32 @@ def _heading(line: str) -> tuple[str | None, str]:
     return None, ""
 
 
+def reply_section(pages: list[str]) -> tuple[int, int, str] | None:
+    """(first page index, last page index, the text) of the COMPANY reply section: from the reply heading `_reply_area` takes to the
+    contractor's own section after it, or the end of the form. It includes the form's name / position / date table that follows the
+    reply, because the signature table is read from there. The text is only for CHECKING a date the AI read from the picture
+    (`correspondence_signature.judge`): never a signature rule. None when the form has no reply heading."""
+    kept = _paged_lines(pages)
+    last = company = None
+    for i, (ln, _page) in enumerate(kept):
+        head, _rest = _heading(ln)
+        if head is None:
+            continue
+        last = i
+        if head.startswith("company"):
+            company = i
+    start = company if company is not None else last
+    if start is None:
+        return None
+    end = len(kept)
+    for j in range(start + 1, len(kept)):
+        if _OTHER_PARTY.match(kept[j][0]):
+            end = j
+            break
+    span = kept[start:end]
+    return span[0][1], span[-1][1], "\n".join(ln for ln, _p in span)
+
+
 def reply_state(pages: list[str]) -> tuple[str, int]:
     """(state, readable characters of the reply). See the module text for the five states."""
     state, chars, _signed = _reading(pages)
