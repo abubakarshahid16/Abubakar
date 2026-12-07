@@ -263,7 +263,7 @@ def run(
     """The general review of one paper. `cited_books`: the ids of the held company books the paper cites (the job may pass
     them; ids only); None: read by code from the stored paper (`library.cited_company`). Never writes the database itself (the checklist is saved through `store`), never raises
     for a model failure: a stopped run keeps the lines it judged and the rest as Question "not judged (<code>)"."""
-    from . import Result, book_names, faults, updates
+    from . import Result, book_names, faults, listed_papers, updates
 
     t0 = time.time()
     meter = Meter(cap=float(max_usd))
@@ -298,8 +298,7 @@ def run(
         )
         state.stop(f"fault: {type(exc).__name__} at {where}")
     say(100, "counts")
-    # THE COST IS THE LEDGER'S (review R1 N4; REVIEW.md: a paid run's cost is read from the ledger's lines, never from one stored
-    # field): what this run's lines in `claude_spend` hold, an open hold at its worst case. The run's own meter only stops calls.
+    # THE COST IS THE LEDGER'S (review R1 N4; REVIEW.md): this run's lines in `claude_spend`, an open hold at its worst; the meter only stops calls
     calls = [c.as_dict() for c in meter.calls]
     ledger_usd = _ledger_cost(str(run_id), calls)
     return Result(
@@ -319,6 +318,7 @@ def run(
         seconds=round(time.time() - t0, 2),
         references=state.references,
         answered=state.answered,
+        listed_papers=listed_papers.rows_of(conn, state, allowed_books),
         book_why=state.every_reason(),
         **BO.result_marks(conn, state, allowed_books),
     )

@@ -153,6 +153,27 @@ describe("H: How this review was made", () => {
     expect(screen.queryByTestId("how-listed")).toBeNull();
   });
 
+  it("3 says how many other listed papers were used, and why each other one was not", () => {
+    render(<HowReviewMade review={review({
+      listed_papers: { listed: 2, used: 1, cited: 1, sentence: "Other papers listed before the start: 1 of 2 was given to the reviewer; 1 comment cites one with a quote code found.",
+        papers: [
+          { name: "ZQ-SPEC-1", title: "zq-spec-1.pdf", status: "used", reason: "", pages_given: 2, pages_held: 2, comments: 1, quotes_not_found: 0 },
+          { name: "ZQ-CALC-9", title: null, status: "listed, not used", reason: "the send gate refused it (not_approved); nothing of it was sent", pages_given: 0, pages_held: 3 },
+        ] },
+    })} />);
+    open(/Picked the rule books/);
+    expect(screen.getByText("Other papers listed: 1 of 2 used")).toBeInTheDocument();
+    const rows = screen.getAllByTestId("how-listed-paper");
+    expect(rows[0]).toHaveTextContent("used: pages given 2 of 2; 1 comment cites it");
+    expect(rows[1]).toHaveTextContent("listed, not used: the send gate refused it");
+  });
+
+  it("3 says nothing about other listed papers for a run without the record", () => {
+    render(<HowReviewMade review={review({ listed_papers: null })} />);
+    open(/Picked the rule books/);
+    expect(screen.queryByTestId("how-listed-papers")).toBeNull();
+  });
+
   it("4 shows the checklist, and nothing for a part it does not hold", () => {
     render(<HowReviewMade review={review()} />);
     open(/Checked each point/);

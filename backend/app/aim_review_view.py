@@ -28,7 +28,7 @@ from . import (
 )
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
-from .aim_review import calc_flags, focused_basis, unread
+from .aim_review import calc_flags, focused_basis, listed_papers, unread
 from .aim_review import references as aim_review_references
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
 from .aim_review.updates import always_by_field as by_field
@@ -40,8 +40,7 @@ from .aim_review_signed_groups import groups as signed_groups
 BOUNDARY = "this paper, this review"
 
 
-#: The sentence when rule books apply that were not on the list the person saw (the same words the older reviews use).
-#: The sentence's one home is `review_shown` (the rule check's notes say it too).
+#: The sentence when rule books apply that were not on the list the person saw (as the older reviews; its home: `review_shown`).
 UNLISTED_SENTENCE = review_shown.FOUND_DURING_REVIEW_WORDS
 NOT_FINISHED_WORDS = "This general review has not finished, so it has no file yet."
 #: Run states that have lines to show: "done" (finished) and "stopped" (ended early; the lines so far are kept).
@@ -118,7 +117,7 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
             "book_document_id": None,
             "comment": aim_review_references.HIDDEN_COMMENT
             if aim_review_references.NOTE_CHECKED in str(row.get("code_note") or "")
-            else tag_cross.HIDDEN_COMMENT  # the other paper's value is its content too: never shown (rule 5)
+            else listed_papers.hidden_comment(row)
             if str(row.get("code_note") or "").startswith(tag_cross.NOTE)
             else comment,
             # code's note may hold the rule's words or numbers: only its state words stay (they decide whether the line is sent
@@ -763,6 +762,7 @@ def served(conn, paper_id: str, scope, run_id: str | None = None) -> dict | None
     if run is None:
         return None
     view = build(conn, run, scope)
+    view.update(listed_papers.view_entry(conn, run, scope))  # {} with the switch off
     view["completeness"] = aim_review_completeness.report_for(conn, run, view)
     view["is_latest"] = is_latest(conn, paper_id, run)
     return view
