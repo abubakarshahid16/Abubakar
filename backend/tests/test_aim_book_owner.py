@@ -4,6 +4,7 @@ the CRS basis line as reference practice, not governing; nothing is removed, rel
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -79,72 +80,117 @@ def test_family_reads_a_company_number_and_never_a_public_body():
         assert BO.family_of(name) is None
 
 
-def test_owner_families_come_only_from_held_company_books_the_paper_cites(aim_db):
-    assert BO.owner_families(["ZQ-ENG-501", "ZQP-MECH-3"]) == {"ZQ", "ZQP"}
-    assert BO.owner_families(["ISO 99101", "10-20-3004"]) == frozenset()  # no family
-    assert BO.owner_families([]) == frozenset()
-
-
-def test_another_owners_book_is_marked_the_papers_own_and_public_books_never(aim_db):
-    _company_book(aim_db, OWN)  # family ZQ: the paper's own owner
-    _their_book(aim_db)  # family XW
-    ids = [MINE, THEIRS, BOOK_A]  # BOOK_A: a public ISO book held as a company standard
-    by = _by_id(aim_db)
-    assert BO.other_owner_ids(by, ids, {MINE}) == {THEIRS}
-    # PLANTED FAULTS, each must leave the book unmarked
-    assert (
-        BO.other_owner_ids(by, ids, {MINE, THEIRS}) == frozenset()
-    )  # the paper cites both: joint owners
-    assert THEIRS not in BO.other_owner_ids(
-        by, ids, {THEIRS}
-    )  # the paper cites the book itself
-    assert (
-        BO.other_owner_ids(by, ids, {BOOK_A}) == frozenset()
-    )  # a public book names no owner
-    assert (
-        BO.other_owner_ids(by, ids, frozenset()) == frozenset()
-    )  # cites no held company book: nothing known
-
-
-def test_a_bare_cited_name_never_makes_an_owner_family(aim_db):
-    """The review's repro: the paper cites only DIN / vendor / project numbers and an ISO number; the library holds two owners' books."""
-    _company_book(aim_db, OWN)
-    _their_book(aim_db)
-    assert (
-        BO.other_owner_ids(_by_id(aim_db), [MINE, THEIRS], frozenset()) == frozenset()
-    )
-
-
-def test_a_cited_book_that_is_not_company_role_is_no_owner(aim_db):
-    _company_book(
-        aim_db, "REFERENCE_DOCUMENT"
-    )  # held, cited, but not a company-role book
-    _their_book(aim_db)
-    assert BO.other_owner_ids(_by_id(aim_db), [THEIRS], {MINE}) == frozenset()
-
-
-def test_sibling_prefixes_of_one_owner_are_never_told_apart(aim_db):
+def test_related_families_are_prefix_siblings():
     assert (
         BO._related("ZQ", "ZQP")
         and BO._related("SAES", "SAEP")
         and not BO._related("ZQ", "XW")
     )
-    _company_book(aim_db, OWN)
-    with aim_db:
-        _doc(aim_db, "doc_sibling01", "ZQP-MECH-009.pdf", OWN, {1: "x\n"})
-    ids = [THEIRS, "doc_sibling01"]
+
+
+def _fams(conn, cited, contract=None, monkeypatch=None):
+    ident = {"kind": "datasheet", "cited": [{"name": n} for n in cited]}
+    return BO.cited_families(conn, PAPER, ident, frozenset({PAPER}), None)
+
+
+def test_families_are_every_cited_name_even_a_bare_one(aim_db):
+    assert _fams(aim_db, ["DIN-4102", "VND-77-1", "10-20-3004"]) == {"DIN", "VND"}
+    assert _fams(aim_db, ["ISO 99101"]) == {
+        "ISO"
+    }  # cites a standard, no company-style family
+    assert _fams(aim_db, []) is None  # cites nothing at all
+
+
+def test_a_paper_citing_din_and_vendor_numbers_marks_every_unmentioned_company_family(
+    aim_db,
+):
+    _company_book(aim_db, OWN)  # ZQ
+    _their_book(aim_db)  # XW
+    by = _by_id(aim_db)
+    fams = _fams(aim_db, ["DIN-4102", "VND-77-1", "10-20-3004", "ISO 99101"])
+    assert BO.other_owner_ids(by, [MINE, THEIRS, BOOK_A], frozenset(), fams) == {
+        MINE,
+        THEIRS,
+    }  # BOOK_A: public ISO, never
+
+
+def test_a_paper_citing_a_book_of_family_x_never_has_x_books_marked(aim_db):
+    _company_book(aim_db, OWN)  # ZQ
+    _their_book(aim_db)  # XW
+    by = _by_id(aim_db)
+    fams = _fams(aim_db, ["ZQ-ENG-900 Part 2", "ISO 99101"])
+    assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), fams) == {THEIRS}
+    both = _fams(aim_db, ["ZQ-ENG-900", "XW-MECH-012 rev 3"])
+    assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), both) == frozenset()
+    assert (
+        BO.other_owner_ids(by, [THEIRS], {THEIRS}, frozenset({"ZQ"})) == frozenset()
+    )  # the paper cites the book itself
+
+
+def test_sibling_prefixes_count_as_cited(aim_db):
     _their_book(aim_db)
-    assert BO.other_owner_ids(_by_id(aim_db), ids, {MINE}) == {
-        THEIRS
-    }  # ZQP shares its prefix with ZQ: not stated
+    with aim_db:
+        _doc(aim_db, "doc_sibling01", "XWP-MECH-009.pdf", OWN, {1: "x\n"})
+    by = _by_id(aim_db)
+    assert (
+        BO.other_owner_ids(
+            by, [THEIRS, "doc_sibling01"], frozenset(), frozenset({"XW"})
+        )
+        == frozenset()
+    )
+    assert BO.other_owner_ids(
+        by, [THEIRS, "doc_sibling01"], frozenset(), frozenset({"ZQ"})
+    ) == {THEIRS, "doc_sibling01"}
 
 
-class _State:
-    paper_id, books, reference_ids, cited = (
-        PAPER,
-        {MINE, THEIRS},
-        set(),
-        frozenset({MINE}),
+def test_a_contract_part_citing_family_y_keeps_y_books_unmarked(aim_db, monkeypatch):
+    from app import agent_review_standards as ARS
+    from app.aim_review import contract_reqs as CR
+
+    _their_book(aim_db)  # XW
+    real = ARS.read_book
+
+    part = SimpleNamespace(
+        pages={1: "The vendor shall follow XW-MECH-012 for all marking."}
+    )
+
+    monkeypatch.setattr(
+        CR, "ordered", lambda conn, pid, allowed, etype: ([("doc_contract", "x")], 0)
+    )
+    monkeypatch.setattr(
+        ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d)
+    )
+    fams = _fams(aim_db, ["DIN-4102"])
+    assert "XW" in fams
+    assert (
+        BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == frozenset()
+    )
+    monkeypatch.setattr(
+        CR, "ordered", lambda conn, pid, allowed, etype: ([], 0)
+    )  # PLANTED: no contract part read
+    assert BO.other_owner_ids(
+        _by_id(aim_db), [THEIRS], frozenset(), _fams(aim_db, ["DIN-4102"])
+    ) == {THEIRS}
+
+
+def test_a_paper_that_cites_nothing_marks_nothing(aim_db):
+    _their_book(aim_db)
+    assert (
+        BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), _fams(aim_db, []))
+        == frozenset()
+    )
+    assert (
+        BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), None) == frozenset()
+    )
+
+
+def _State():
+    return SimpleNamespace(
+        paper_id=PAPER,
+        books={MINE, THEIRS},
+        reference_ids=set(),
+        identity=IDENT,
+        cited=frozenset(),
     )
 
 
@@ -158,7 +204,12 @@ def test_switch_off_marks_nothing(aim_db, monkeypatch):
     _company_book(aim_db, OWN)
     _their_book(aim_db)
     monkeypatch.setattr(settings, "aim_other_owner_books_enabled", False)
-    assert BO.other_owner_ids(_by_id(aim_db), [MINE, THEIRS], {MINE}) == frozenset()
+    assert (
+        BO.other_owner_ids(
+            _by_id(aim_db), [MINE, THEIRS], frozenset(), frozenset({"DIN"})
+        )
+        == frozenset()
+    )
     assert BO.of_run(aim_db, _State()) == []
 
 
@@ -289,29 +340,54 @@ def test_a_points_book_is_marked_from_the_runs_own_record(aim_db):
     assert pts[0]["other_owner"] is True
 
 
-def test_the_plan_marks_a_listed_book_by_the_company_books_the_paper_cites(
-    aim_db, monkeypatch
+def test_the_plan_marks_by_the_citations_of_the_last_review_and_marks_nothing_for_a_paper_citing_none(
+    aim_db,
 ):
     _company_book(aim_db, OWN)
     _their_book(aim_db)
     by = _by_id(aim_db)
     books = [{"id": MINE, "why": "x"}, {"id": THEIRS, "why": "y"}]
-    monkeypatch.setattr(
-        L, "cited_rule_books", lambda conn, pid, lib=None: [(by[MINE], "ZQ-ENG-501")]
+    assert (
+        BO.mark_plan(aim_db, PAPER, books, by) == books
+    )  # no review yet, the paper's text cites nothing: nothing is known
+    aim_review_store.ensure_schema(aim_db)
+    aim_review_store.start_run(aim_db, "run-3", PAPER, "2026-12-07T00:00:00Z")
+    aim_db.execute(
+        "UPDATE aim_runs SET status = 'done', identity_json = ? WHERE run_id = 'run-3'",
+        (json.dumps(IDENT),),
     )
-    got = BO.mark_plan(aim_db, PAPER, books, by)
-    assert got == [
+    assert BO.mark_plan(aim_db, PAPER, books, by) == [
         {"id": MINE, "why": "x"},
         {"id": THEIRS, "why": "y", "other_owner": True},
     ]
-    monkeypatch.setattr(L, "cited_rule_books", lambda conn, pid, lib=None: [])
-    assert (
-        BO.mark_plan(aim_db, PAPER, books, by) == books
-    )  # the paper cites no held company book: nothing marked
 
 
 def test_plan_words_are_the_same_words():
     from app import review_leaving
 
     assert review_leaving.BASIS_WORDS_PLAN.startswith(BO.REFERENCE_WORDS)
-    assert "held company standards the paper cites" in review_leaving.BASIS_WORDS_PLAN
+    assert (
+        "neither this paper nor its contract cites" in review_leaving.BASIS_WORDS_PLAN
+    )
+
+
+def test_only_company_role_books_are_marked_and_a_cited_books_family_counts(aim_db):
+    _company_book(
+        aim_db, "REFERENCE_DOCUMENT"
+    )  # a held document of another role, a company-style number
+    assert (
+        BO.other_owner_ids(_by_id(aim_db), [MINE], frozenset(), frozenset({"XW"}))
+        == frozenset()
+    )
+    _their_book(aim_db)
+    with aim_db:
+        _doc(aim_db, "doc_ownsib001", "XWQ-MECH-001.pdf", OWN, {1: "x\n"})
+    by = _by_id(aim_db)
+    # the paper cites THEIRS (held): its whole family is cited, so a sibling-numbered book is not marked either
+    assert (
+        BO.other_owner_ids(by, ["doc_ownsib001"], {THEIRS}, frozenset({"DIN"}))
+        == frozenset()
+    )
+    assert BO.other_owner_ids(
+        by, ["doc_ownsib001"], frozenset(), frozenset({"DIN"})
+    ) == {"doc_ownsib001"}

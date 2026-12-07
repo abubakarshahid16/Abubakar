@@ -1,22 +1,14 @@
-"""WHOSE COMPANY STANDARD A HELD BOOK IS (7 Dec 2026, acceptance benchmark of the general review: on two datasheets of one owner,
-39 issued comment rows rested on another owner's company standards, which the library holds in quantity, while the paper's own owner
-standards and the industry codes govern it).
+"""WHICH HELD COMPANY STANDARDS NOBODY CITES (7 Dec 2026, acceptance benchmark of the general review: on two datasheets of one owner, 39
+issued comment rows rested on company standards of a family that neither the paper nor its contract cites, offered like the paper's own).
 
-THE FACT GIVEN TO THE AI, NEVER A DECISION OVER IT (owner's AI-first decision of 7 Dec 2026): every held company standard is a rule
-book by its recorded role (`library.is_own`; the client is a joint operation of its owner companies, 18 Nov 2026), and `library.rule_pool`,
-`governing_books` and "rules of this kind" choose books by subject and kind only: nothing in the choice, in the catalog the AI reads or
-in the CRS basis line said whose standard a book is. Here code reads two facts and states them:
-  * the paper's OWNER FAMILIES, by POSITIVE evidence only: the issuing family of each HELD company-role book the paper itself cites (a bare
-    cited name never counts: DIN, NORSOK, DNV, vendor numbers and project document numbers have a family that is nobody's owner);
-  * a held book's family, by its identifier the same way (`family_of`: "<LETTERS>-..." and not a public body).
-A held company book that the paper does not cite, whose family is not one of the paper's owner families and shares no leading letters with
-one (sibling prefixes of one owner's numbering, ZQ / ZQP, SAES / SAEP, are never told apart: `_related`), when the paper cites at least one
-held company-role book, is "another owner's company standard": REFERENCE PRACTICE, NOT GOVERNING. The AI reads that in the catalog and
-in the books line and is asked to cite it that way (`CATALOG_NOTE`, `BOOKS_NOTE`); the plan and the run's book record carry it
-(`other_owner`); the CRS basis line says it instead of "contract applicability to be confirmed" (`BASIS_WORDS`). A book is still offered,
-still sent and still used when the AI chooses it: nothing is removed, no label, comment or class is changed. A paper that cites no
-held company-role book (nothing to compare with), a public code (API, ASME, ISO ...) or a book with no company-style family: never marked.
-Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false (nothing is marked; the run, the prompts and the sheets are as before).
+A FACT, NOT A GUESS ABOUT AN OWNER (coordinator, 7 Dec 2026): code reads which standard FAMILIES the paper and the contract parts on the run's
+list cite (S1's `cited` names, and the company-style numbers and public standards printed in their text; held or not held, any revision).
+A held company-role book is marked when the paper cites at least one standard and NEITHER the paper NOR its contract parts cite any standard
+of the book's family (a family sharing a prefix with a cited one counts as cited: `_related`). The AI reads it in the catalog and the books
+line, the plan and the basis line carry it: "a company standard of a family that neither this paper nor its contract cites: reference
+practice only, applicability to be confirmed". No owner is named or inferred. The AI still decides: a book is still offered, sent and used;
+no label, comment or class is changed. A public code (API, ASME, ISO ... `standards_web_search.FAMILIES`), a book the paper cites, a book
+with no company-style family, and a paper that cites no standard at all are never marked. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false.
 No model, no network, no write.
 """
 
@@ -29,22 +21,22 @@ import re
 log = logging.getLogger(__name__)
 
 #: Said beside the book in the catalog and the books line (what the AI reads).
-REFERENCE_WORDS = "another owner's company standard: reference practice, not governing"
+REFERENCE_WORDS = "a company standard of a family that neither this paper nor its contract cites: reference practice only, applicability to be confirmed"
 #: Said once above the catalog (the choice step).
 CATALOG_NOTE = (
-    'Books marked "other_owner" are another owner\'s company standards: reference practice for this paper, not its governing '
-    "standards. Choose them only for a subject no governing book of this paper's own owner or industry code (API, ASME, ISO, ...) "
-    'covers, and say so in "why".'
+    'Books marked "other_owner" are company standards of a family that neither this paper nor its contract cites: reference practice only, '
+    "applicability to be confirmed. Choose one only for a subject no book the paper or its contract cites, and no industry code "
+    '(API, ASME, ISO, ...), covers, and say so in "why".'
 )
 #: Said once with the books of the checklist step.
 BOOKS_NOTE = (
     'A book marked "'
     + REFERENCE_WORDS
-    + "\" is not a requirement of this paper's own owner: write its items as reference practice "
-    "(word what_to_check as good practice, never as what the paper's owner requires) and prefer a governing book of the same subject."
+    + '" is not known to apply: write its items as reference practice (word what_to_check as good '
+    "practice, not as a requirement of this paper) and prefer a book the paper or its contract cites for the same subject."
 )
 #: The basis line's words for a point resting on such a book (`aim_review_client_crs.basis_line`).
-BASIS_WORDS = "reference practice of another owner; not governing"
+BASIS_WORDS = REFERENCE_WORDS
 
 _FAMILY = re.compile(r"\s*([A-Za-z]{2,10})-(?=[A-Za-z0-9-]*\d)")
 
@@ -67,28 +59,83 @@ def family_of(name) -> str | None:
     return None if fam in standards_web_search.FAMILIES else fam
 
 
-def owner_families(held_cited_identifiers=()) -> frozenset[str]:
-    """The paper's owner families, by POSITIVE evidence only: the issuing family of each HELD company-role book the paper cites. A bare cited
-    name never counts (DIN, NORSOK, DNV, vendor and project numbers all have a family that is nobody's owner)."""
-    return frozenset(f for i in held_cited_identifiers or () if (f := family_of(i)))
-
-
 def _related(a: str, b: str) -> bool:
-    """Two families of one owner's numbering (ZQ / ZQP, SAES / SAEP): one starts with the other, or they share three leading letters."""
+    """Two families of one numbering (ZQ / ZQP, SAES / SAEP): one starts with the other, or they share three leading letters."""
     return a.startswith(b) or b.startswith(a) or a[:3] == b[:3]
 
 
-def other_owner_ids(lib_by_id: dict, book_ids, cited_ids=frozenset()) -> frozenset[str]:
-    """The ids among `book_ids` that are another owner's company standards for a paper citing the held books `cited_ids`
-    (see the module). `lib_by_id`: {id: library entry}; `cited_ids`: the held books the paper cites (never marked)."""
+_NAME = re.compile(r"\s*([A-Za-z]{2,10})(?=[-\s])")
+_IN_TEXT = re.compile(r"\b([A-Z]{2,10})-(?:[A-Z0-9]{1,8}-)*[A-Z0-9]*\d")
+
+
+def _name_family(name) -> str | None:
+    m = _NAME.match(str(name or ""))
+    return m.group(1).upper() if m else None
+
+
+def cited_families(
+    conn, paper_id, identity, allowed=(), etype=None
+) -> frozenset[str] | None:
+    """The families of every standard the paper (S1's `cited` names and its text) and the contract parts that apply to it cite; None when
+    they cite no standard at all (nothing is then known). Any shape counts: a bare name is never used to infer an owner."""
+    from app import agent_review_standards, standard_ids
+
+    from . import contract_reqs as CR
+
+    fams: set[str] = set()
+    cites = False
+    for c in (identity or {}).get("cited") or []:
+        n = c.get("name") if isinstance(c, dict) else c
+        if n and str(n).strip():
+            cites = True
+            if f := _name_family(n):
+                fams.add(f)
+    try:
+        parts = [d for d, _w in CR.ordered(conn, str(paper_id), allowed, etype)[0]]
+    except Exception as exc:  # noqa: BLE001 - the paper's own citations are still read
+        log.info("book owner: contract parts not read (%s)", type(exc).__name__)
+        parts = []
+    for doc in [str(paper_id), *parts]:
+        text = "\n".join(
+            t
+            for _n, t in sorted(
+                agent_review_standards.read_book(conn, doc).pages.items()
+            )
+        )
+        found = {m.group(1) for m in _IN_TEXT.finditer(text)}
+        fams |= found
+        cites = cites or bool(found) or bool(standard_ids.find_citations(text))
+    return frozenset(fams) if cites else None
+
+
+def catalog_families(conn, paper_id, identity, allowed):
+    """`cited_families` for the choice step: None when the switch is off or on any fault (nothing is then marked)."""
     if not on():
+        return None
+    try:
+        return cited_families(
+            conn, paper_id, identity, allowed, (identity or {}).get("equipment_type")
+        )
+    except Exception as exc:  # noqa: BLE001 - nothing is marked
+        log.info("book owner not read for the catalog (%s)", type(exc).__name__)
+        return None
+
+
+def other_owner_ids(
+    lib_by_id: dict, book_ids, cited_ids=frozenset(), families=None
+) -> frozenset[str]:
+    """The ids among `book_ids` that are held company-role books of a family that nothing the paper or its contract cites (see the module).
+    `families`: `cited_families` (None: no standard cited, nothing is marked); `cited_ids`: the held books the paper cites (never marked)."""
+    if not on() or families is None:
         return frozenset()
     from . import library as L
 
     cited_ids = frozenset(cited_ids or ())
-    fams = owner_families([L.identifier_of(lib_by_id[c]) for c in cited_ids if c in lib_by_id and L.is_own(lib_by_id[c])])  # fmt: skip
-    if not fams:  # the paper cites no held company-role book: nothing tells whose it is, nothing is marked
-        return frozenset()
+    fams = set(families) | {
+        f
+        for c in cited_ids
+        if c in lib_by_id and (f := family_of(L.identifier_of(lib_by_id[c])))
+    }
     out = set()
     for b in book_ids:
         e = lib_by_id.get(b)
@@ -100,9 +147,9 @@ def other_owner_ids(lib_by_id: dict, book_ids, cited_ids=frozenset()) -> frozens
     return frozenset(out)
 
 
-def of_run(conn, state) -> list[str]:
-    """The sorted ids among a run's books that are another owner's company standards; [] when the switch is off or on any fault (the run,
-    its books and its sheets are then as before). `state`: the run's state (paper, books, reference ids, identity, cited ids)."""
+def of_run(conn, state, allowed=()) -> list[str]:
+    """The sorted ids among a run's books that are marked (`other_owner_ids`); [] when the switch is off or on any fault (the run, its books
+    and its sheets are then as before). `state`: the run's state (paper, books, reference ids, identity, cited ids)."""
     from . import library as L
 
     if not on():
@@ -112,25 +159,33 @@ def of_run(conn, state) -> list[str]:
             e["id"]: e
             for e in L.library(conn, exclude=frozenset({str(state.paper_id)}))
         }
+        fams = catalog_families(conn, state.paper_id, state.identity, allowed)
         books = sorted(state.books - state.reference_ids)
-        return sorted(other_owner_ids(by_id, books, state.cited or ()))
+        return sorted(other_owner_ids(by_id, books, state.cited or (), fams))
     except Exception as exc:  # noqa: BLE001 - nothing is marked
         log.info("book owner not read (%s)", type(exc).__name__)
         return []
 
 
-def mark_plan(conn, paper_id, books: list[dict], by_id) -> list[dict]:
-    """PLAN TIME: the listed books (`{"id", "why"}`), each of another owner's company standards given `other_owner` True, by the held
-    company-role books the paper cites (read by code from its text, as the run does). Reads only."""
+def mark_plan(conn, paper_id, books: list[dict], by_id, allowed=()) -> list[dict]:
+    """PLAN TIME: the listed books (`{"id", "why"}`), each one marked (`other_owner_ids`) given `other_owner` True, from the paper's and its
+    contract parts' citations read by code (the last ended review's S1 names too). Reads only."""
     if not on() or not books:
         return books
+    from app import aim_review_store
+
     from . import library as L
 
     try:
+        run = aim_review_store.latest_run(conn, str(paper_id), ended=True)
+        ident = json.loads((run or {}).get("identity_json") or "{}") or {}
+        fams = cited_families(
+            conn, paper_id, ident, allowed, ident.get("equipment_type")
+        )
         cited = frozenset(
             e["id"] for e, _n in L.cited_rule_books(conn, str(paper_id)) if e
         )
-        other = other_owner_ids(by_id, [b["id"] for b in books], cited)
+        other = other_owner_ids(by_id, [b["id"] for b in books], cited, fams)
     except Exception as exc:  # noqa: BLE001 - nothing is marked on the plan
         log.info("book owner not read for the plan (%s)", type(exc).__name__)
         return books

@@ -523,10 +523,10 @@ class Settings(SettingsExt, BaseSettings):
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).
     aim_always_by_field_enabled: bool = True
-    #: Whose company standard a held book is (7 Dec 2026, acceptance benchmark; `aim_review/book_owner.py`): a held company book whose
-    #: issuing family is not one of the paper's own owner families (read from its cited standards) is said to the AI and on the sheet
-    #: as another owner's reference practice, not governing; nothing is removed, no label or comment changes. ON; this is the way
-    #: back (off: nothing marked, prompts, record and sheets as before). Env: AIM_OTHER_OWNER_BOOKS_ENABLED.
+    #: Held company standards nobody cites (7 Dec 2026, acceptance benchmark; `aim_review/book_owner.py`): a held company-role book of a family
+    #: that neither the paper nor its contract cites is said to the AI, the plan and the CRS basis line as reference practice only,
+    #: applicability to be confirmed; nothing is removed, no label or comment changes. ON; this is the way back (off: nothing marked, prompts,
+    #: record and sheets as before). Env: AIM_OTHER_OWNER_BOOKS_ENABLED.
     aim_other_owner_books_enabled: bool = True
     #: The review reads the paper's parts that are not plain text (owner, 1 Dec 2026; `aim_review.parts`, `part_reading`): a
     #: Word file's equations, text boxes and notes by code; its pictures by the connected Claude app in an MCP run (no API

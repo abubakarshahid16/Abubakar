@@ -346,9 +346,7 @@ def _catalog(
     cat.sort(
         key=lambda c: c["book"] not in required
     )  # governing, method and cited books first (never cut)
-    other = BO.other_owner_ids(
-        by_id, [c["book"] for c in cat], cited
-    )  # another owner's books: said, never removed
+    other = BO.other_owner_ids(by_id, [c["book"] for c in cat], cited, BO.catalog_families(conn, paper_id, ident, allowed_books))  # fmt: skip
     for i, c in enumerate(cat):
         c["alias"] = f"B{i + 1:02d}"
         c["required"] = c["book"] in required

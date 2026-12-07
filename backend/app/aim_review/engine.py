@@ -320,7 +320,7 @@ def run(
         references=state.references,
         answered=state.answered,
         book_why=state.every_reason(),
-        other_owner_books=BO.of_run(conn, state),
+        other_owner_books=BO.of_run(conn, state, allowed_books),
     )
 
 

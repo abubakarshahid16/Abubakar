@@ -713,7 +713,7 @@ def candidates(
         kind=kind,
         equipment_type=type_id,
         kind_source=source,
-        books=book_owner.mark_plan(conn, paper_id, books, by_id),
+        books=book_owner.mark_plan(conn, paper_id, books, by_id, allowed),
         not_held=_unique(not_held),
         unreadable=unreadable,
         checklist_key=key,
