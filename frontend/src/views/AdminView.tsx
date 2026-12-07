@@ -348,6 +348,8 @@ export interface AdminViewProps {
   databaseSection?: React.ReactNode;
   /** The Review model section (local default and one model per step), passed in already built. */
   reviewModelSection?: React.ReactNode;
+  /** The Quality section (how each kind of paper scored on practice copies): administrators only, so it lives here and nowhere else. */
+  qualitySection?: React.ReactNode;
   /** Who holds the technical-query reviewer role (owner, 26 Nov 2026), passed in already built; absent when not wanted. */
   technicalQueryReviewersSection?: React.ReactNode;
 }
@@ -735,6 +737,8 @@ export function AdminView(props: AdminViewProps) {
       {props.companyStandardsSection}
 
       {props.reviewModelSection}
+
+      {props.qualitySection}
 
       {props.technicalQueryReviewersSection}
 

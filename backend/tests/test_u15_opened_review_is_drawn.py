@@ -23,10 +23,10 @@ def test_one_run_carries_the_same_face_fields_as_its_row_in_the_list(temp_db):
     for run_id in (RUN, LOCAL_RUN):
         got = _fields(run_id)
         assert got["method"] == aim_review_runs.GENERAL
-        for key in ("engine", "engine_words", "general_signoff", "face", "newer_note"):
+        for key in ("engine", "engine_words", "general_signoff", "face", "newer_note", "last_signed_at"):
             assert got[key] == rows[run_id][key], key
-    assert _fields(RUN)["face"] is True and _fields(RUN)["newer_note"].startswith(aim_review_face.NEWER_UNSIGNED)
-    assert _fields(LOCAL_RUN)["face"] is False and _fields(LOCAL_RUN)["engine"] == aim_review_face.LOCAL
+    assert _fields(RUN)["face"] is False and _fields(LOCAL_RUN)["face"] is True  # owner, 7 Dec 2026: the newest review is the face
+    assert _fields(LOCAL_RUN)["engine"] == aim_review_face.LOCAL
 
 
 def test_a_run_outside_the_reader_s_papers_or_not_general_answers_nothing(temp_db):

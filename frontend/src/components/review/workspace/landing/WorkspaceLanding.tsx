@@ -93,8 +93,12 @@ interface BatchResult {
 
 export function WorkspaceLanding({
   documents, runs, submittalsTotal, isAdmin, onOpenRun, onOpenRunTab, onReload,
-  loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false,
+  loadReadyCounts = defaultLoadReadyCounts, generalReviewOn = false, loading = false, documentsLoading = false,
 }: {
+  /** The reviews list has not arrived yet: the page frame is drawn at once and the list says it is loading. */
+  loading?: boolean;
+  /** The papers never reviewed are still being read: they join the list when they come. */
+  documentsLoading?: boolean;
   documents: DocumentRecord[];
   runs: ReviewRunSummary[];
   submittalsTotal: number | null;
@@ -294,7 +298,12 @@ export function WorkspaceLanding({
             Open the newest review of a file, or start a new one. Older reviews stay folded under each file.
           </p>
         )}
-        {rows.length === 0 ? (
+        {loading || (rows.length === 0 && documentsLoading) ? (
+          <div role="status" aria-busy="true" className="space-y-2" data-testid="landing-loading">
+            <p className="text-sm text-slateish-300">Loading your reviews…</p>
+            {[0, 1, 2].map((n) => <div key={n} className="h-16 animate-pulse rounded-[var(--radius-md)] bg-ink-800" aria-hidden="true" />)}
+          </div>
+        ) : rows.length === 0 ? (
           <div className="rounded-[var(--radius-md)] border border-dashed border-ink-600 bg-ink-850 p-6" data-testid="landing-empty">
             <p className="font-semibold text-slateish-100">No documents from contractors yet</p>
             <p className="mt-2 max-w-2xl text-sm text-slateish-300">

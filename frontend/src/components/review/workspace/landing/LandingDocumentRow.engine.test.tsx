@@ -28,4 +28,18 @@ describe("LandingDocumentRow: the engine of the face", () => {
     screen.getByRole("button", { name: "Open the latest review of INV-PAPER-1.pdf" }).click();
     expect(onOpenRun).toHaveBeenCalledWith("claude");
   });
+
+  it("the card is the NEWEST review; an older signed one is named as 'Last signed' and nothing says a newer one exists (owner, 7 Dec 2026)", () => {
+    const runs = [
+      run("older-signed", "2026-11-18T10:00:00Z", { face: false, engine: "claude", engine_words: "Claude", general_signoff: "signed" }),
+      run("newest", "2026-11-26T08:00:00Z", { face: true, engine: "claude", engine_words: "Claude", last_signed_at: "2026-11-18T10:00:00Z" }),
+    ];
+    const [row] = landingRowsOf([doc], runs);
+    const onOpenRun = vi.fn();
+    render(<LandingDocumentRow row={row} counts={null} allRuns={runs} mayStart onOpenRun={onOpenRun} onChanged={vi.fn()} />);
+    expect(screen.getByTestId("row-last-signed")).toHaveTextContent("Last signed: 18 Nov 2026");
+    expect(screen.queryByTestId("row-newer")).toBeNull();
+    screen.getByRole("button", { name: "Open the latest review of INV-PAPER-1.pdf" }).click();
+    expect(onOpenRun).toHaveBeenCalledWith("newest");
+  });
 });

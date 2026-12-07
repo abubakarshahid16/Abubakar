@@ -177,6 +177,76 @@ def create(payload: dict, *, created_by: str | None) -> dict:
     return item
 
 
+def _decisions(conn, ids: list[str]) -> dict[str, dict]:
+    """{deliverable id: who accepted or rejected it last, when, and the reason}: the newest 'accepted' or 'rejected' event of each. Reads only."""
+    if not ids:
+        return {}
+    out: dict[str, dict] = {}
+    for start in range(0, len(ids), 500):
+        part = ids[start : start + 500]
+        marks = ",".join("?" for _ in part)
+        rows = conn.execute(
+            f"""SELECT e.deliverable_id, e.event_type, e.changes, e.created_at, u.display_name, u.email
+                FROM deliverable_events e LEFT JOIN users u ON u.id = e.actor_user_id
+                WHERE e.event_type IN ('accepted','rejected') AND e.deliverable_id IN ({marks}) ORDER BY e.rowid""",
+            part,
+        ).fetchall()
+        for r in rows:  # oldest first, so the newest decision of each item is the one kept
+            try:
+                reason = (json.loads(r["changes"] or "{}") or {}).get("reason")
+            except (TypeError, ValueError):
+                reason = None
+            out[r["deliverable_id"]] = {
+                "decision": r["event_type"],
+                "decided_at": r["created_at"],
+                "decided_by_name": r["display_name"] or r["email"],
+                "decision_reason": reason,
+            }
+    return out
+
+
+def with_decisions(items: list[dict]) -> list[dict]:
+    """The items with their last accept / reject decision (who, when, why) while their status still says so; else without."""
+    ensure_schema()
+    found = _decisions(connect(), [i["id"] for i in items])
+    out = []
+    for item in items:
+        got = found.get(item["id"])
+        keep = got is not None and item.get("status") == DECISIONS[got["decision"]]
+        out.append({**item, **got} if keep else item)
+    return out
+
+
+#: An engineer's decision on a deliverable, and the status it sets. Never a delete: the item stays, with the decision in its history.
+DECISIONS = {"accepted": "approved", "rejected": "rejected"}
+
+
+def decide(item_id: str, decision: str, reason: str | None, *, actor_user_id: str | None) -> dict | None:
+    """Accept or reject one deliverable: sets its status, records who and when (and, for a rejection, the reason) in its history.
+    None when there is no such item; ValueError when the decision is unknown or a rejection has no reason."""
+    ensure_schema()
+    if decision not in DECISIONS:
+        raise ValueError("decision must be accepted or rejected")
+    reason = (reason or "").strip()
+    if decision == "rejected" and not reason:
+        raise ValueError("Say in a few words why it is rejected.")
+    now = _now()
+    changes = {"status": DECISIONS[decision], **({"reason": reason} if reason else {})}
+    with connect() as conn:
+        sets, args = ["status = ?", "updated_at = ?"], [DECISIONS[decision], now]
+        if decision == "accepted":
+            sets.append("approved_at = ?"); args.append(now)
+        args.append(item_id)
+        if conn.execute(f"UPDATE deliverables SET {', '.join(sets)} WHERE id = ?", args).rowcount == 0:
+            return None
+        conn.execute(
+            "INSERT INTO deliverable_events (id, deliverable_id, event_type, changes, actor_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (str(uuid.uuid4()), item_id, decision, json.dumps(changes), actor_user_id, now),
+        )
+    row = connect().execute("SELECT * FROM deliverables WHERE id = ?", (item_id,)).fetchone()
+    return with_decisions([dict(row)])[0] if row else None
+
+
 def list_items(*, allowed_document_ids: frozenset[str] | None = None) -> list[dict]:
     ensure_schema()
     sql = "SELECT * FROM deliverables"
@@ -188,7 +258,7 @@ def list_items(*, allowed_document_ids: frozenset[str] | None = None) -> list[di
         sql += f" WHERE org_wide = 1 OR document_id IN ({marks})"
         args.extend(sorted(allowed_document_ids))
     sql += " ORDER BY wbs_code, due_date, revision"
-    return [dict(row) for row in connect().execute(sql, args).fetchall()]
+    return with_decisions([dict(row) for row in connect().execute(sql, args).fetchall()])
 
 
 def expected_missing(*, wbs_code: str | None = None,

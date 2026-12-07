@@ -33,6 +33,7 @@ import { AdminView } from "./AdminView";
 import { CompanyStandardsSection } from "./admin/CompanyStandardsSection";
 import { DatabaseSection } from "./admin/DatabaseSection";
 import { ReviewModelSection } from "./admin/ReviewModelSection";
+import { QualitySection } from "./admin/QualitySection";
 import { TechnicalQueryReviewersSection } from "./admin/TechnicalQueryReviewersSection";
 
 const BASE = "/api";
@@ -309,6 +310,7 @@ export function AdminScreen({
       companyStandardsSection={<CompanyStandardsSection client={api} />}
       databaseSection={<DatabaseSection client={api} />}
       reviewModelSection={<ReviewModelSection />}
+      qualitySection={<QualitySection />}
       technicalQueryReviewersSection={<TechnicalQueryReviewersSection users={users} />}
     />
   );

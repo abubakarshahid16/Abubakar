@@ -1061,6 +1061,11 @@ export interface Deliverable {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** The last accept / reject decision, while the status still says so: when, by whom (a name) and why. */
+  decision?: "accepted" | "rejected" | null;
+  decided_at?: string | null;
+  decided_by_name?: string | null;
+  decision_reason?: string | null;
 }
 export type StakeholderRole = "owner" | "reviewer" | "approver" | "informed";
 export interface DeliverableStakeholder {

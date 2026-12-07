@@ -1,0 +1,93 @@
+"""Accept / Reject on a deliverable (owner, 7 Dec 2026): sets the status, records who and when (and why for a rejection), never deletes."""
+import pytest
+
+from app import db, deliverables
+from app.config import settings
+
+
+@pytest.fixture(autouse=True)
+def temp_storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(settings, "db_path", tmp_path / "t.sqlite")
+    db.reset_connection()
+    db.init_db()
+    yield
+    db.reset_connection()
+
+
+def _item(title="Invented submittal"):
+    return deliverables.create({"wbs_code": "1.1", "title": title, "deliverable_type": "report"}, created_by="u1")
+
+
+def test_accept_sets_approved_and_records_who_and_when():
+    item = _item()
+    with db.connect() as conn:
+        conn.execute("INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES ('u1','a@example.test','Invented Engineer','x','2026-01-01')")
+    got = deliverables.decide(item["id"], "accepted", None, actor_user_id="u1")
+    assert got["status"] == "approved" and got["approved_at"]
+    assert got["decision"] == "accepted" and got["decided_by_name"] == "Invented Engineer" and got["decided_at"]
+    assert [e["event_type"] for e in deliverables.history(item["id"])] == ["created", "accepted"]
+
+
+def test_reject_needs_a_reason_and_keeps_the_item():
+    item = _item()
+    with pytest.raises(ValueError):
+        deliverables.decide(item["id"], "rejected", "  ", actor_user_id="u1")
+    got = deliverables.decide(item["id"], "rejected", "Wrong revision attached", actor_user_id="u1")
+    assert got["status"] == "rejected" and got["decision"] == "rejected" and got["decision_reason"] == "Wrong revision attached"
+    assert any(i["id"] == item["id"] for i in deliverables.list_items())  # never a delete
+    assert deliverables.history(item["id"])[-1]["changes"]["reason"] == "Wrong revision attached"
+
+
+def test_a_later_status_change_drops_the_old_decision_from_the_row_but_not_the_history():
+    item = _item()
+    deliverables.decide(item["id"], "rejected", "Missing pages", actor_user_id="u1")
+    deliverables.update(item["id"], {"status": "submitted"}, actor_user_id="u1")
+    row = next(i for i in deliverables.list_items() if i["id"] == item["id"])
+    assert row["status"] == "submitted" and "decision" not in row
+    assert [e["event_type"] for e in deliverables.history(item["id"])] == ["created", "rejected", "updated"]
+
+
+def test_unknown_item_and_unknown_decision():
+    assert deliverables.decide("nope", "accepted", None, actor_user_id="u1") is None
+    with pytest.raises(ValueError):
+        deliverables.decide(_item()["id"], "deleted", None, actor_user_id="u1")
+
+
+# ---- the route: a named person, a document the caller may read, a reason for a rejection ----
+from tests.r2_security_support import h, temp_storage as _ts, world  # noqa: E402,F401
+
+
+def _make(doc, title="Pack"):
+    return deliverables.create({"wbs_code": "1.1", "title": title, "deliverable_type": "datasheet", "document_id": doc}, created_by="u_admin")
+
+
+def test_route_accepts_for_a_named_person_and_lists_the_decision(world):
+    item = _make(None)
+    r = world.post(f"/api/deliverables/{item['id']}/decision", json={"decision": "accepted"}, headers=h("u_admin"))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "approved" and body["decision"] == "accepted" and body["decided_at"]
+    listed = world.get("/api/deliverables", headers=h("u_admin")).json()["deliverables"]
+    assert next(d for d in listed if d["id"] == item["id"])["decision"] == "accepted"
+
+
+def test_route_rejection_without_a_reason_is_refused_and_changes_nothing(world):
+    item = _make(None)
+    r = world.post(f"/api/deliverables/{item['id']}/decision", json={"decision": "rejected"}, headers=h("u_admin"))
+    assert r.status_code == 422
+    assert deliverables.get(item["id"])["status"] == "planned"
+
+
+def test_route_refuses_a_deliverable_the_caller_may_not_see(world):
+    item = _make("doc_std")
+    r = world.post(f"/api/deliverables/{item['id']}/decision", json={"decision": "accepted"}, headers=h("u_sub"))
+    assert r.status_code == 404
+    assert deliverables.get(item["id"])["status"] == "planned"
+
+
+def test_route_refuses_an_unsigned_caller(world):
+    item = _make(None)
+    r = world.post(f"/api/deliverables/{item['id']}/decision", json={"decision": "accepted"})
+    assert r.status_code in (401, 403)
+    assert deliverables.get(item["id"])["status"] == "planned"

@@ -276,7 +276,7 @@ export function ReviewCrsList({ isAdmin }: {
         {runs !== null && runs.length > 0 && <Small>A row offers its contractor copy once an engineer has signed that review.</Small>}
         {runs !== null && runs.length > 0 && (
           <Table caption="Reviews, newest first, with their CRS files"
-            columns={["Document", "Date", "Status", "Comments", "Points", "CRS files"]} rows={rows} />
+            columns={["Document", "Date", "Status", "Comments", "Points", "CRS files"]} numeric={["Comments", "Points"]} scroll rows={rows} />
         )}
         {runs !== null && runs.length > 0 && total !== null && (
           <Stack gap={2}>

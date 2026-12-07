@@ -118,7 +118,7 @@ def entries(
     newest_only: bool = False,
 ) -> list[dict]:
     """The general runs the caller may read, as rows of the runs list (`ReviewRunSummary`), newest first, each with its engine and
-    whether it is its paper's FACE (`aim_review_face`: newest signed, else newest on Claude, else newest); `newest_only` keeps the
+    whether it is its paper's FACE (`aim_review_face`: the newest finished review); `newest_only` keeps the
     face of each paper (the others are not even counted: reading a run's counts builds its whole page)."""
     from . import aim_review_face, review_jobs
 
@@ -164,6 +164,9 @@ def entries(
                 "engine_words": aim_review_face.engine_words(meta[run_id]["engine"]),
                 "face": run_id in faces,
                 "newer_note": aim_review_face.newer_words(list(meta.values()), run_id)
+                if run_id in faces
+                else None,
+                "last_signed_at": aim_review_face.last_signed_at(list(meta.values()), run_id)
                 if run_id in faces
                 else None,
                 "general_signoff": meta[run_id]["general_signoff"],
@@ -230,6 +233,7 @@ def face_fields(conn, allowed: frozenset[str], run_id: str) -> dict | None:
         "general_signoff": meta[run_id]["general_signoff"],
         "face": face,
         "newer_note": aim_review_face.newer_words(list(meta.values()), run_id) if face else None,
+        "last_signed_at": aim_review_face.last_signed_at(list(meta.values()), run_id) if face else None,
     }
 
 

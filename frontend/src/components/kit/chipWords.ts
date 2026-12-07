@@ -8,13 +8,13 @@ export type KitTone = "done" | "check" | "late" | "info" | "plain";
 
 const WORDS: Record<KitTone, string[]> = {
   done: ["approved", "signed off", "done", "closed", "sent", "ready", "active", "connected", "mailbox connected", "read", "kept", "answered", "held", "most trusted",
-    "claude connected", "finished", "signed"],
+    "claude connected", "finished", "signed", "on target", "accepted"],
   check: ["waiting for approval", "waiting for you", "needs a person", "not signed off", "review ready", "to check", "no contractor",
     "no query number", "being changed", "needs a label", "mailbox needs a label", "no mailbox connected", "not held", "superseded", "changed since",
-    "visible to nobody", "ai, to be checked", "yours to decide", "trust with care", "claude not connected", "values differ", "changed since signing"],
+    "visible to nobody", "ai, to be checked", "yours to decide", "trust with care", "claude not connected", "values differ", "changed since signing", "below target"],
   late: ["late", "overdue", "failed", "stopped by an error", "mailbox problem", "rejected", "not read", "blocked", "least trusted"],
   info: ["in progress", "running", "queued", "importing", "being read", "being rewritten", "checking", "waiting to start"],
-  plain: ["duplicate", "cancelled", "draft", "not started", "attached to a query", "not recorded", "not comparable"],
+  plain: ["duplicate", "cancelled", "draft", "not started", "attached to a query", "not recorded", "not comparable", "not measured yet"],
 };
 
 const TONE_OF = new Map<string, KitTone>(Object.entries(WORDS).flatMap(([tone, words]) => words.map((w) => [w, tone as KitTone])));

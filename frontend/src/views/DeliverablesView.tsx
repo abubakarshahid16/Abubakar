@@ -7,11 +7,21 @@ import { deliverables as deliverablesApi, management, risks as risksApi } from "
 import type { Deliverable, DeliverableCreate, DeliverableStatus, DeliverableStakeholder, StakeholderRole } from "../types/api";
 import type { EscalationRule } from "../types/api";
 import { Button, Fold, LinkButton, PageHeader, SectionTitle, Tag, TextField } from "../components/kit/Kit";
+import { formatWhen } from "../format/when";
 
 /** Expected deliverables shown before the fold (H's audit #45, 27 Nov 2026: 41 rows made a 7,330 px page); the rest stay one click away, counted. */
 export const EXPECTED_SHOWN = 8;
 
 const statuses: DeliverableStatus[] = ["planned", "in_progress", "submitted", "under_review", "approved", "rejected", "superseded"];
+
+/** The groups of the list, in the order a person works through them: each status is in exactly one group. */
+export const DELIVERABLE_GROUPS: { id: string; title: string; hint: string; statuses: DeliverableStatus[] }[] = [
+  { id: "waiting", title: "Waiting for a decision", hint: "Submitted by the contractor. Accept it or reject it.", statuses: ["submitted", "under_review"] },
+  { id: "open", title: "Not submitted yet", hint: "Planned or in progress on the contractor's side.", statuses: ["planned", "in_progress"] },
+  { id: "accepted", title: "Accepted", hint: "Checked and accepted.", statuses: ["approved"] },
+  { id: "rejected", title: "Rejected", hint: "Sent back to the contractor with a reason.", statuses: ["rejected"] },
+  { id: "replaced", title: "Replaced by a later revision", hint: "Kept for the record.", statuses: ["superseded"] },
+];
 
 type Panel = "register" | "alerts" | "rules" | "expected" | "risks";
 type Settled<T> = { ok: true; data: T } | { ok: false; error: { message: string } };
@@ -66,6 +76,9 @@ export function DeliverablesView() {
   const [riskTitle, setRiskTitle] = useState("");
   const [stakeholderUser, setStakeholderUser] = useState("");
   const [stakeholderRole, setStakeholderRole] = useState<StakeholderRole>("reviewer");
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [deciding, setDeciding] = useState<string | null>(null);
   const [form, setForm] = useState<DeliverableCreate>({ wbs_code: "1.0", title: "", deliverable_type: "Engineering submittal", due_date: "" });
 
   const load = useCallback(() => {
@@ -100,6 +113,15 @@ export function DeliverablesView() {
   async function changeStatus(item: Deliverable, status: DeliverableStatus) {
     const result = await deliverablesApi.update(item.id, { status });
     if (result.ok) setItems((current) => current.map((entry) => entry.id === item.id ? result.data : entry));
+    else setError(result.error.message);
+  }
+
+  /** Accept or reject: a named person's decision, recorded with who and when; a rejection carries its reason. Never a delete. */
+  async function decide(item: Deliverable, decision: "accepted" | "rejected", why?: string) {
+    setDeciding(item.id);
+    const result = await deliverablesApi.decide(item.id, decision, why?.trim() || undefined);
+    setDeciding(null);
+    if (result.ok) { setItems((current) => current.map((entry) => entry.id === item.id ? result.data : entry)); setRejecting(null); setReason(""); setError(null); }
     else setError(result.error.message);
   }
 
@@ -170,10 +192,44 @@ export function DeliverablesView() {
         )}
       </section>
   );
+  // THE LIST IS GROUPED BY WHERE EACH ITEM STANDS (owner, 7 Dec 2026): what waits for a decision first, then work in progress, then
+  // what was accepted, rejected or replaced. Every item is in exactly one group, so the group counts add up to the list.
+  const groups = DELIVERABLE_GROUPS.map((g) => ({ ...g, items: items.filter((item) => g.statuses.includes(item.status)) })).filter((g) => g.items.length > 0);
+  const itemRow = (item: Deliverable) => (
+    <div key={item.id} className="py-3" data-testid="deliverable-row">
+      <div className={NEW_LOOK ? "grid gap-2 xl:grid-cols-[100px_minmax(0,1fr)_150px_170px_auto] xl:items-center" : "grid gap-2 xl:grid-cols-[100px_minmax(0,1fr)_150px_130px_150px_auto] xl:items-center"}>
+        {NEW_LOOK ? <span><Tag>{item.wbs_code}</Tag></span> : <span className="font-mono text-xs text-signal-400">{item.wbs_code}</span>}
+        <div>
+          <p className="text-sm text-slateish-200">{item.title}</p>
+          <p className="text-xs text-slateish-500">{item.deliverable_type} · revision {item.revision}</p>
+          {item.decision && item.decided_at && <p className="text-xs text-slateish-400" data-testid="deliverable-decision">{item.decision === "accepted" ? "Accepted" : "Rejected"}{item.decided_by_name ? ` by ${item.decided_by_name}` : ""}, {formatWhen(item.decided_at)}{item.decision_reason ? `. Reason: ${item.decision_reason}` : ""}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 xl:contents">
+          <span className="text-xs text-slateish-400">Due {item.due_date || "not set"}</span>
+          {/* the new look shows the status once: the drop-down that also changes it (builder H's pass, 26 Nov 2026: it read twice) */}
+          {!NEW_LOOK && <StatusBadge tone={item.status === "approved" ? "good" : item.status === "rejected" ? "danger" : "neutral"}>{statusWords(item.status)}</StatusBadge>}
+          <select value={item.status} onChange={(e) => void changeStatus(item, e.target.value as DeliverableStatus)} aria-label={`Status for ${item.title}`} className="rounded-[var(--radius-xs)] border border-ink-600 bg-ink-900 px-2 py-1.5 text-xs text-slateish-200">{statuses.map((status) => <option key={status} value={status}>{statusWords(status)}</option>)}</select>
+          <span className="flex flex-wrap items-center gap-2">
+            {item.status !== "approved" && item.status !== "superseded" && <Button variant="secondary" size="sm" aria-label={`Accept ${item.title}`} disabled={deciding === item.id} onClick={() => void decide(item, "accepted")}>Accept</Button>}
+            {item.status !== "rejected" && item.status !== "superseded" && <Button variant="secondary" size="sm" aria-label={`Reject ${item.title}`} disabled={deciding === item.id} onClick={() => { setRejecting(item.id); setReason(""); }}>Reject</Button>}
+            <LinkButton tone="action" size="xs" onClick={() => void showStakeholders(item)}>People</LinkButton>
+          </span>
+        </div>
+      </div>
+      {rejecting === item.id && (
+        <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void decide(item, "rejected", reason); }}>
+          <div className="min-w-[16rem] flex-1"><TextField id={`reject-reason-${item.id}`} label="Why is it rejected? A few words." value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} /></div>
+          <Button variant="danger" size="sm" type="submit" disabled={!reason.trim() || deciding === item.id}>Reject this deliverable</Button>
+          <Button variant="secondary" size="sm" onClick={() => setRejecting(null)}>Cancel</Button>
+        </form>
+      )}
+      {selected === item.id && <div className="kit-card mt-2 text-xs text-slateish-400">{(stakeholders[item.id] ?? []).length === 0 ? "No one is assigned yet." : <div className="flex flex-wrap gap-2">{stakeholders[item.id].map((person) => <span key={`${person.user_id}-${person.role}`} className="rounded-full bg-ink-700 px-2 py-1"><strong className="text-signal-300">{person.role}</strong> · {person.display_name || person.email}</span>)}</div>}</div>}
+    </div>
+  );
   const register = (
       <section>
         <SectionTitle>Deliverables list</SectionTitle>
-      {pending.register ? <Spinner label="Loading deliverables" /> : !registerLoaded ? <p className="px-4 py-3 text-sm text-slateish-400">The deliverables list could not be loaded, so it is not known what is on it.</p> : items.length === 0 ? <EmptyState title="No deliverables have been registered yet." hint="Add one with the form on this page to start following it." /> : <div className="divide-y divide-ink-700/70">{items.map((item) => <div key={item.id} className="py-3"><div className={NEW_LOOK ? "grid gap-2 xl:grid-cols-[100px_minmax(0,1fr)_150px_170px_auto] xl:items-center" : "grid gap-2 xl:grid-cols-[100px_minmax(0,1fr)_150px_130px_150px_auto] xl:items-center"}>{NEW_LOOK ? <span><Tag>{item.wbs_code}</Tag></span> : <span className="font-mono text-xs text-signal-400">{item.wbs_code}</span>}<div><p className="text-sm text-slateish-200">{item.title}</p><p className="text-xs text-slateish-500">{item.deliverable_type} · revision {item.revision}</p></div><div className="flex flex-wrap items-center gap-3 xl:contents"><span className="text-xs text-slateish-400">Due {item.due_date || "not set"}</span>{/* the new look shows the status once: the drop-down that also changes it (builder H's pass, 26 Nov 2026: it read twice) */}{!NEW_LOOK && <StatusBadge tone={item.status === "approved" ? "good" : item.status === "rejected" ? "danger" : "neutral"}>{statusWords(item.status)}</StatusBadge>}<select value={item.status} onChange={(e) => void changeStatus(item, e.target.value as DeliverableStatus)} aria-label={`Status for ${item.title}`} className="rounded-[var(--radius-xs)] border border-ink-600 bg-ink-900 px-2 py-1.5 text-xs text-slateish-200">{statuses.map((status) => <option key={status} value={status}>{statusWords(status)}</option>)}</select><LinkButton tone="action" size="xs" onClick={() => void showStakeholders(item)}>People</LinkButton></div></div>{selected === item.id && <div className="mt-2 rounded-[var(--radius-xs)] border border-ink-700 bg-ink-900/60 px-3 py-2 text-xs text-slateish-400">{(stakeholders[item.id] ?? []).length === 0 ? "No one is assigned yet." : <div className="flex flex-wrap gap-2">{stakeholders[item.id].map((person) => <span key={`${person.user_id}-${person.role}`} className="rounded-full bg-ink-700 px-2 py-1"><strong className="text-signal-300">{person.role}</strong> · {person.display_name || person.email}</span>)}</div>}</div>}</div>)}</div>}
+      {pending.register ? <Spinner label="Loading deliverables" /> : !registerLoaded ? <p className="px-4 py-3 text-sm text-slateish-400">The deliverables list could not be loaded, so it is not known what is on it.</p> : items.length === 0 ? <EmptyState title="No deliverables have been registered yet." hint="Add one with the form below to start following it." /> : <div className="space-y-5">{groups.map((g) => <section key={g.id} aria-label={g.title} data-testid={`deliverable-group-${g.id}`}><h3 className="flex items-center gap-2 text-sm font-semibold text-slateish-200">{g.title}<span className="kit-chip kit-chip--plain">{g.items.length}</span></h3><p className="text-xs text-slateish-500">{g.hint}</p><div className="divide-y divide-ink-700/70">{g.items.map(itemRow)}</div></section>)}</div>}
       </section>
   );
   const matrix = (

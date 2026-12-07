@@ -70,13 +70,19 @@ export function Card({ title, children, labelledBy }: { title?: ReactNode; child
 }
 
 /** The one table: scrolls inside its own box, so it never widens the page. `columns` are the header words; rows are cells. */
-export function Table({ caption, columns, rows }: { caption: string; columns: string[]; rows: Array<{ key: string; cells: ReactNode[] }> }) {
+/** The one table: a header that stays in view while a long list scrolls inside its own box, light row lines with every second row
+ *  tinted, and numbers right-aligned (`numeric`: the names of the number columns). */
+export function Table({ caption, columns, rows, numeric = [], scroll = false }: {
+  caption: string; columns: string[]; rows: Array<{ key: string; cells: ReactNode[] }>;
+  numeric?: string[]; scroll?: boolean;
+}) {
+  const num = (i: number) => (numeric.includes(columns[i]) ? "kit-num" : undefined);
   return (
-    <div className="kit-table-wrap">
+    <div className={scroll ? "kit-table-wrap kit-table-wrap--scroll" : "kit-table-wrap"}>
       <table className="kit-table">
         <caption className="sr-only">{caption}</caption>
-        <thead><tr>{columns.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.key}>{r.cells.map((cell, i) => <td key={i}>{cell}</td>)}</tr>)}</tbody>
+        <thead><tr>{columns.map((c, i) => <th key={c} scope="col" className={num(i)}>{c}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.key}>{r.cells.map((cell, i) => <td key={i} className={num(i)}>{cell}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );
