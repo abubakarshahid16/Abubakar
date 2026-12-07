@@ -23,7 +23,7 @@ import { classification } from "../../api/client";
 import type { DocumentClassification, DocumentRole } from "../../types/api";
 import { confirmBody, TEXT_FIELDS } from "./metadataBody";
 
-/** The five roles, with the words an engineer uses for them.
+/** The six roles, with the words an engineer uses for them.
  *
  *  The VALUE is the contract and the LABEL is for people. They are kept
  *  together here so a renamed label can never silently change what is sent. */

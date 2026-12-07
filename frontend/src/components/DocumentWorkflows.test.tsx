@@ -86,13 +86,13 @@ describe("assigning a document role", () => {
     expect((sent[0] as Record<string, unknown>).document_role).toBe("COMPANY_STANDARD");
   });
 
-  it("offers all five roles and a way to record none", () => {
+  it("offers all six roles and a way to record none", () => {
     render(<MetadataEditor documentId="doc_1" record={classified} canEdit />);
     const select = screen.getByLabelText("Document role") as HTMLSelectElement;
     const values = Array.from(select.options).map((o) => o.value);
     expect(values).toEqual([
       "", "CONTRACTOR_SUBMITTAL", "COMPANY_STANDARD", "CONTRACT_DOCUMENT",
-      "SUPPORTING_DOCUMENT", "CRS_TEMPLATE",
+      "SPECIFICATION", "SUPPORTING_DOCUMENT", "CRS_TEMPLATE",
     ]);
   });
 });

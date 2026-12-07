@@ -12,7 +12,7 @@ import { ROLE_WORDS, type RoleSuggestionSwitch, roleSuggestionOf, roleSuggestion
 import type { DocumentClassification, DocumentRole } from "../types/api";
 import { LinkButton } from "./kit/Kit";
 
-const CHOICES: DocumentRole[] = ["CONTRACTOR_SUBMITTAL", "COMPANY_STANDARD", "CONTRACT_DOCUMENT", "SUPPORTING_DOCUMENT"];
+const CHOICES: DocumentRole[] = ["CONTRACTOR_SUBMITTAL", "COMPANY_STANDARD", "CONTRACT_DOCUMENT", "SPECIFICATION", "SUPPORTING_DOCUMENT"];
 
 export function DocumentRoleChip({ classification, isAdmin = false }: { classification: DocumentClassification; isAdmin?: boolean }) {
   const [sw, setSw] = useState<RoleSuggestionSwitch | null>(null);
