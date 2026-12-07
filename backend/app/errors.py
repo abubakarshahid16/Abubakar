@@ -81,6 +81,11 @@ ISSUE_THROUGH_POST = "issue_through_post"
 #: accounts. The route is visible to every reader of the paper, so a plain 403 reveals nothing.
 SUPER_USER_ONLY = "super_user_only"
 
+#: A deliverable decision: the same decision again, or one on a replaced item (409), or from someone who is not an engineer (403).
+#: Deliberate refusals the screen shows in plain words, so they MUST be client codes.
+DECISION_CONFLICT = "decision_conflict"
+DECISION_ENGINEER_ONLY = "decision_engineer_only"
+
 #: A resumable upload (`upload_sessions`, owner order of 2 Dec 2026). Each is a deliberate refusal the screen
 #: acts on (send a part again, wait, start over), never a crash, so each MUST be a client code.
 UPLOAD_CHANGED = "upload_changed"          # a part or the whole file did not match its check code
@@ -101,7 +106,7 @@ CLIENT_ERROR_CODES = frozenset(
      NOT_PDF, ENCRYPTED_PDF, TOO_LARGE, DUPLICATE,
      UNAUTHENTICATED, INVALID_CREDENTIALS, RATE_LIMITED,
      INVALID_RESET_TOKEN, WEAK_PASSWORD, ORPHANING_REFUSED, CODE_NOT_DECIDED,
-     CRS_NOT_FINISHED, ISSUE_THROUGH_POST, SUPER_USER_ONLY,
+     CRS_NOT_FINISHED, ISSUE_THROUGH_POST, SUPER_USER_ONLY, DECISION_CONFLICT, DECISION_ENGINEER_ONLY,
      UPLOAD_CHANGED, UPLOAD_INCOMPLETE, UPLOAD_BUSY, UPLOAD_LIMIT, READING_NOT_STOPPABLE,
      UPLOADER_ONLY, PAPER_STOPPED, EDITOR_ONLY}
 )

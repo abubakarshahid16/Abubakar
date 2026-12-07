@@ -248,7 +248,7 @@ export function DeliverablesView() {
     // the new look starts at the same left edge as every other page (C's walk: 60 px against 44 px)
     <section id="deliverables" className={NEW_LOOK ? "w-full" : "w-full px-4 py-6"}>
       {/* the kit's own page header: no one-off green eyebrow line above the title (H's audit #28) */}
-      <PageHeader title="Deliverables" lead={<>Every document the contractor must deliver: its number in the project list, its revision, where it stands and when it is due.{NEW_LOOK && <span data-testid="deliverables-summary" className="mt-2 block text-slateish-200">{deliverablesSummary(items, alerts)}</span>}</>} />
+      <PageHeader title="Deliverables" lead={<>Every document the contractor must deliver: its number in the project list, its revision, where it stands and when it is due.{NEW_LOOK && <span data-testid="deliverables-summary" className="mt-2 block text-slateish-200">{pending.register ? "Loading the deliverables." : !registerLoaded ? "The deliverables list could not be loaded, so it is not known what is on it." : deliverablesSummary(items, alerts)}</span>}</>} />
 
       {shownError !== "" && <InlineErrorState message={shownError} />}
       {alerts.length > 0 && <section className="mt-5 rounded-[var(--radius-md)] border border-warn-500/40 bg-warn-500/10 p-4"><h2 className="text-sm font-semibold text-warn-500">Late or due today</h2><ul className="mt-2 space-y-1 text-sm text-warn-500">{alerts.map((alert) => <li key={`${alert.title}-${alert.escalation_level}`}>{alert.days_overdue === 0 ? `${alert.title} is due today` : `${alert.title} is ${alert.days_overdue} day${alert.days_overdue === 1 ? "" : "s"} late`} · reminder step {alert.escalation_level} · {alert.severity}</li>)}</ul></section>}

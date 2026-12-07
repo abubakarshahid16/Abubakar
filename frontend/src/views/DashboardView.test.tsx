@@ -727,3 +727,13 @@ describe("rule 10: the Dashboard is unchanged when the AI reviewer's switch is o
     expect(spy).toHaveBeenCalled();
   });
 });
+
+import { readySentence } from "./DashboardViewContent";
+describe("readySentence: the screen-reader sentence has its numbers filled in", () => {
+  it("says the document count and the warnings", () => {
+    expect(readySentence(1, 0)).toBe("Ready to answer questions about 1 document. No system warnings.");
+    expect(readySentence(1234, 2)).toBe("Ready to answer questions about 1,234 documents, with 2 things to look at.");
+    expect(readySentence(3, 1)).toBe("Ready to answer questions about 3 documents, with 1 thing to look at.");
+    expect(readySentence(0, 0)).toBe("No documents yet. Upload a PDF to start asking questions.");
+  });
+});

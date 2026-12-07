@@ -91,6 +91,13 @@ describe("four cards, each with its population", () => {
     expect(screen.queryByRole("columnheader", { name: "Recommended" })).toBeNull();
   });
 
+  it("leaves the Suggested outcome column out when no run has a value for it", async () => {
+    dashboard.mockResolvedValue({ ok: true, data: data({ recent: [run({ recommended_code: null, recommended_code_note: null, engineer_final_code: null }), run({ review_run_id: "run-2", recommended_code: null, recommended_code_note: null })] }) });
+    panel();
+    expect(await screen.findByRole("columnheader", { name: "Status" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Suggested outcome" })).toBeNull();
+  });
+
   it("states the denominator on every count rule 4 covers", async () => {
     panel();
 
@@ -324,7 +331,7 @@ describe("order 14: the general reviews are in the recent table and the in-progr
     const cells = within(row).getAllByRole("cell");
     expect(cells[2]).toHaveTextContent("73 comments · 6 to confirm"); // one definition on every page (reviewChips)
     expect(cells[2]).not.toHaveTextContent(/contractor|company/);
-    expect(cells[4]).toHaveTextContent("Signed off");
+    expect(cells[3]).toHaveTextContent("Signed off");
     expect(row).not.toHaveTextContent("earlier version");
   });
 
@@ -335,7 +342,7 @@ describe("order 14: the general reviews are in the recent table and the in-progr
       general({ review_run_id: "g3", submittal_filename: "c.pdf", general_signoff: "not_signed", general_counts: { points: 5, comments: 1, stopped: true } }),
     ] }) });
     panel();
-    const cell = async (name: string) => within((await screen.findByText(name)).closest("tr") as HTMLElement).getAllByRole("cell")[4];
+    const cell = async (name: string) => within((await screen.findByText(name)).closest("tr") as HTMLElement).getAllByRole("cell")[3];
     expect(await cell("a.pdf")).toHaveTextContent("Not signed off yet");
     expect(await cell("b.pdf")).toHaveTextContent("Changed since sign-off");
     expect(await cell("c.pdf")).toHaveTextContent("Not signed off yet (stopped early)");

@@ -9,12 +9,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
-from .. import access, errors, schemas
+from .. import access, errors, finding_query, schemas
 from .. import admin as admin_mod
 from .. import deliverables as deliverables_mod
-from .. import finding_query
 from .. import notifications as notifications_mod
 from .. import review as review_mod
+from .. import technical_queries as technical_queries_mod
 from ..api_utils import (
     _deliverable_visible,
     _require_identity_to_write,
@@ -99,7 +99,7 @@ def update_deliverable(deliverable_id: str, body: schemas.DeliverableUpdate,
 
 
 @router.post("/api/deliverables/{deliverable_id}/decision", response_model=schemas.Deliverable,
-             responses={**schemas.ERRORS_401, **schemas.ERRORS_404, **schemas.ERRORS_422})
+             responses={**schemas.ERRORS_401, **schemas.ERRORS_404, **schemas.ERRORS_409, **schemas.ERRORS_422})
 def decide_deliverable(deliverable_id: str, body: schemas.DeliverableDecision,
                        scope: access.AccessScope = Depends(access.current_scope)):
     """Accept or reject one deliverable. A named person only (the same check as a change); the item is never deleted, and the history
@@ -108,6 +108,16 @@ def decide_deliverable(deliverable_id: str, body: schemas.DeliverableDecision,
     current = deliverables_mod.get(deliverable_id)
     if current is None or not _deliverable_visible(current, scope):
         raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no deliverable with that id"))
+    # Only an engineer (the reviewer role; an administrator counts) accepts or rejects; checked before anything is written.
+    if not (scope.is_admin or technical_queries_mod.is_reviewer(scope.capabilities, scope.unrestricted)):
+        raise HTTPException(status_code=403, detail=errors.safe_error(
+            errors.DECISION_ENGINEER_ONLY, "Only an engineer can accept or reject a deliverable."))
+    if current.get("status") == "superseded":
+        raise HTTPException(status_code=409, detail=errors.safe_error(
+            errors.DECISION_CONFLICT, "This deliverable was replaced by a later revision, so it cannot be accepted or rejected."))
+    if current.get("status") == deliverables_mod.DECISIONS.get(body.decision):
+        raise HTTPException(status_code=409, detail=errors.safe_error(
+            errors.DECISION_CONFLICT, f"This deliverable is already {'accepted' if body.decision == 'accepted' else 'rejected'}."))
     try:
         item = deliverables_mod.decide(deliverable_id, body.decision, body.reason, actor_user_id=scope.user_id)
     except ValueError as exc:

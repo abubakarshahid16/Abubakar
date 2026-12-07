@@ -405,6 +405,16 @@ export function queryTag(q: { ref_type?: string | null; ref_number?: string | nu
   return `${q.ref_type}-${q.ref_number}`;
 }
 
+const FILE_NAME_SUBJECT = /\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$/i;
+
+/** What a list row shows as the query's subject: its own subject, never a file name (a subject that is only "TQ-000NN - <file>.pdf" has none;
+ *  the file name is on the detail page). "" when there is none: the row then shows the query number alone, or "No subject" with no number. */
+export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null }): string {
+  const raw = (q.title_short ?? q.subject ?? "").trim();
+  if (!raw || FILE_NAME_SUBJECT.test(raw)) return queryTag(q) ? "" : "No subject";
+  return raw;
+}
+
 /** One status chip per row, in four plain words (and the closed ones), with its tone. */
 export type ChipTone = "neutral" | "wait" | "done" | "problem";
 export function statusChip(status: string, waitingOnPerson?: boolean | null): { words: string; tone: ChipTone } {

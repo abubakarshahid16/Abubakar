@@ -138,7 +138,7 @@ from tests.test_crs_endpoint import temp_db  # noqa: E402, F401 - fixture
 def test_the_page_json_carries_the_measured_sentence_of_the_runs_kind(
     world, monkeypatch
 ):
-    got = client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/general").json()
+    got = client(PAPER, BOOK, admin=True).get(f"/api/reviews/papers/{PAPER}/general").json()
     assert got["identity"]["kind"]
     assert set(got["measured"]) >= {
         "kind_label",

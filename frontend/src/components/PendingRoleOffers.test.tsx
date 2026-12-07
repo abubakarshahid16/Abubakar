@@ -34,13 +34,24 @@ describe("PendingRoleOffers", () => {
     const done = vi.fn();
     render(<PendingRoleOffers onDone={done} />);
     expect(await screen.findByTestId("pending-role-offer")).toHaveTextContent(
-      "These 3 parts of one split file look like contract documents (of these, 1 is a guess from the opening words). Set the role contract document?",
+      "3 parts of one split file (read as contract documents); 1 is a guess from the opening words. Suggested role: contract document. Parts of a contract are suggested as contract documents.",
     );
     expect(setRoleBulk).not.toHaveBeenCalled();
     offers = { can_confirm: true, total: 0, groups: [] };
     await userEvent.click(screen.getByRole("button", { name: "Set role for these 3" }));
     await waitFor(() => expect(setRoleBulk).toHaveBeenCalledWith({ document_ids: ["a", "b", "c"], document_role: "CONTRACT_DOCUMENT" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
+  });
+
+  it("never claims two roles for the same look: each group names its own description and its one role", async () => {
+    const loose = { ...group, scope: "loose" as const, role: "CONTRACTOR_SUBMITTAL", kind: "procedure", count: 4, guesses: 0, parent_id: null };
+    const parts = { ...group, scope: "package" as const, role: "CONTRACT_DOCUMENT", kind: "procedure", count: 4, guesses: 0 };
+    offers = { can_confirm: true, total: 8, groups: [parts, loose] };
+    render(<PendingRoleOffers />);
+    const rows = await screen.findAllByTestId("pending-role-offer");
+    expect(rows[0]).toHaveTextContent("4 parts of one split file (read as procedures). Suggested role: contract document.");
+    expect(rows[1]).toHaveTextContent("4 papers with no role (read as procedures). Suggested role: contractor submittal.");
+    expect(rows[1]).not.toHaveTextContent("Set the role");
   });
 
   it("says the real number sent when a group is past the cap", async () => {

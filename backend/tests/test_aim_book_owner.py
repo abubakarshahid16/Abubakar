@@ -448,3 +448,25 @@ def test_an_ordinary_word_before_a_number_is_not_read_as_a_family(aim_db, monkey
     fams = _fams(aim_db, [])
     assert fams is not None and not {"XWA", "SEE", "SHALL"} & fams
     assert BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == {THEIRS}
+
+
+@pytest.mark.parametrize("cited", ["PXW-MECH-077", "pxw mech 077", "AXW MECH-077"])
+def test_a_longer_family_cited_still_marks_a_held_book_of_the_shorter_family(
+    aim_db, monkeypatch, cited
+):
+    """Review of #2188 (lookbehind): a contract citing "PXW-MECH-077" cites family PXW, not the held XW; the XW book stays marked."""
+    from app import agent_review_standards as ARS
+    from app.aim_review import contract_reqs as CR
+
+    _their_book(aim_db)  # XW
+    real = ARS.read_book
+    part = SimpleNamespace(pages={1: f"Design per {cited} and ISO 99101."})
+    monkeypatch.setattr(
+        CR, "ordered", lambda conn, pid, allowed, etype: ([("doc_contract", "x")], 0)
+    )
+    monkeypatch.setattr(
+        ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d)
+    )
+    fams = _fams(aim_db, [])
+    assert fams is not None and "XW" not in fams
+    assert BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == {THEIRS}
