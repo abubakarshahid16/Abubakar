@@ -782,6 +782,13 @@ class SettingsExt(BaseModel):
     #: page's summary to the reviewer as a labelled reading and names a drawing's pages with no lines "not read for connections".
     #: Local only, sends nothing. The way-back switch. Env: PID_GRAPH_ENABLED.
     pid_graph_enabled: bool = True
+    #: A P&ID page read as STRUCTURED ITEMS with where each stands (owner acceptance item 1, 7 Dec 2026; `pid_reading`): equipment,
+    #: valves, instruments, line numbers and connections, each with its page and a box, read by code from the text layer and lines
+    #: and, through the connected Claude app only (the library picture lane and its send gate, USD 0, never the Claude API), from the
+    #: page's picture in overlapping zoomed parts merged by tag; code confirms tags against the text layer and keeps a connection
+    #: whose ends are not read items as "unsure". Served read-only to the page API, chat and the review. The way-back switch.
+    #: Env: PID_VISION_READING_ENABLED.
+    pid_vision_reading_enabled: bool = True
     #: The main search (`/api/search`) also returns the stored readings of pictures that hold its words, labelled with the AI mark
     #: and kept apart from the passages (never ranked among the author's text, never extracted text). Local only. The way-back
     #: switch. Env: PICTURE_READINGS_IN_SEARCH_ENABLED.

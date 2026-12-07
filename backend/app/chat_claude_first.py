@@ -192,6 +192,12 @@ def _available_tools(*, web_enabled: bool, database: bool = False, parts: bool =
             tools.append(chat_tools.WEB_SEARCH)
     # parts of a page (a grid) only through the connected Claude app; the Claude API lane keeps the whole-page look as it was
     tools.append(chat_tools.LOOK_AT_PAGE_PARTS if parts else chat_tools.LOOK_AT_PAGE)
+    from . import pid_reading
+
+    # a drawing page's stored structured reading (nothing read or sent by asking it), on the connected Claude app's lane only: the
+    # Claude API lane's request keeps its exact shape
+    if parts and pid_reading.on():
+        tools.append(chat_tools.QUERY_DRAWING)
     return tuple(tools)
 
 
