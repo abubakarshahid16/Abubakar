@@ -104,7 +104,7 @@ def halves(text: str) -> tuple[str, str] | None:
 #: A field with two names and two values split by "/": "Name A/Name B   x / y". The names are words (no figure); the values
 #: are the first two "/"-separated parts after a gap of two spaces or more.
 _PAIR = re.compile(
-    r"\b(?P<a>[A-Za-z][A-Za-z.]*)\s*/\s*(?P<b>[A-Za-z][A-Za-z.]*)\s*:?\s{2,}"
+    r"(?P<head>[A-Za-z][A-Za-z .()]*?)?\b(?P<a>[A-Za-z][A-Za-z.]*)\s*/\s*(?P<b>[A-Za-z][A-Za-z.]*)\s*:?\s{2,}"
     r"(?P<x>[^/\s](?:[^/\s]| (?! ))*?|-) ?/ {0,4}(?P<y>[^/\s]+)"  # a value holds no gap of two spaces
 )
 

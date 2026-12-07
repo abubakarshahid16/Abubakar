@@ -17,7 +17,8 @@ from app.aim_review import paper as PP
 
 BACKEND = Path(__file__).resolve().parents[1]
 
-#: `layout._PAIR` before its unused leading group was removed, kept to pin that every line reads the same.
+#: `layout._PAIR` as on main, kept to pin that every line up to `MAX_WIDTH` reads the same. Its leading group is never read but
+#: is kept: tried first, it makes "X.Name/ Y" read as "Name" (without it, "X.Name").
 _OLD_PAIR = re.compile(
     r"(?P<head>[A-Za-z][A-Za-z .()]*?)?\b(?P<a>[A-Za-z][A-Za-z.]*)\s*/\s*(?P<b>[A-Za-z][A-Za-z.]*)\s*:?\s{2,}"
     r"(?P<x>[^/\s](?:[^/\s]| (?! ))*?|-) ?/ {0,4}(?P<y>[^/\s]+)"
@@ -87,6 +88,7 @@ _LINES = [
     "no pair here at all",
     "Size/Rating 12 / 34",
     "Invented heading Mass/Volume     7 kg / 9 l  and more text",
+    "   Q.Inventedname/ R        12/34/5678        ABC",
 ]
 
 
