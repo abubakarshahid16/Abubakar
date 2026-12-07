@@ -31,6 +31,7 @@ from collections import Counter
 
 from . import aim_review
 from . import aim_review_card as K
+from .aim_review import comment_bar as CB
 from .aim_review.clause_flag import TABLE_ONLY, table_only
 from .aim_review.verify import CLAUSE_NOT_FOUND
 
@@ -147,6 +148,8 @@ def points(conn, run: dict, rows: list[dict], points: list[dict], rules):
         _first_reader(p, row)
         _uncut(p, row)
         _reflag(p)
+        for words in CB.checker_flags(p.get("code_note")):  # the checker challenged the writer's bar: a flag, nothing moves
+            _flag(p, words)
     _table_clauses(conn, rows, points)
     decided = HQ.decide(conn, run, rows)
     for p in points:

@@ -449,10 +449,32 @@ def check(
             c["notes"].append(ADDED)
         adds += new
         got, n2 = _challenges(out, {c["id"] for c in comments + adds})
+        if CB.check_on():  # the checker's bar challenge, in this same request: labels only
+            n2 += _bar_checks(out, comments)
         FB.coverage_of(out, seen if seen is not None else {})
         challenges, bad = challenges + got, bad + n + n2
     _unread(STEP_CHECK, "checking engineer", bad)
     return adds, challenges
+
+
+def _bar_checks(out, comments: list[dict]) -> int:
+    """The checking engineer's disagreements with the writer's bar (`comment_bar.check_on`): each named writer's comment whose class
+    it holds otherwise gets the label (`comment_bar.checker_label`) and its reason in the team note, once (the first part that names
+    it). Nothing is moved, removed or relabelled: the writer's bar still decides where the point stands. Returns the unreadable rows."""
+    rows, bad = _rows(out, "bar_check")
+    by_id = {c["id"]: c for c in comments}
+    for raw in rows:
+        if not isinstance(raw, dict) or not raw.get("id"):
+            bad += 1
+            continue
+        c = by_id.get(str(raw["id"]))
+        if c is None or c.get("bar_checked"):
+            continue
+        label = CB.checker_label(c.get("bar"), raw.get("bar"))
+        if label:
+            c["bar_checked"] = True
+            c["notes"].append(f"{label} - {safe(raw.get('reason') or 'no reason given')}")
+    return bad
 
 
 def _code(exc: StepFailed) -> str:
