@@ -333,6 +333,44 @@ def rests_on_ai_reading(result: dict) -> bool:
     return any(p.get("ai_reading") for p in chosen)
 
 
+#: Why a point was not shown, in a manager's words (keys: substrings of the reasons `answer.verify_claims` records in `removed_points`).
+_UNVERIFIED_WHY = (
+    ("no quoted source", "It gave a figure, code or abbreviation but did not quote where it came from, so there was nothing to check it against."),
+    ("promises an action", "It promised to do something instead of answering."),
+    ("citation numbers with no words", "It pointed to a source without quoting any words from it."),
+    ("source number that does not exist", "It pointed to a source that was not among the pages read."),
+    ("page image not found", "The words it quoted were not found in the picture of the page."),
+    ("quoted words not found", "The words it quoted were not found on the page it pointed to."),
+    ("unit does not match", "The number is on the page, but with a different unit."),
+    ("figure in it is not on the cited page", "A figure in it does not appear on the page it pointed to."),
+    ("opposite", "It says the opposite of the words it quotes."),
+    ("whose content was removed", "A heading or lead-in whose points could not be checked."),
+)
+UNVERIFIED_FALLBACK = "It could not be checked against the page."
+MAX_UNVERIFIED = 20
+CUT_AT = 2000  # `answer.verify_claims` stores each removed point up to this many characters; a longer one is cut WITH a mark
+
+
+def unverified_points(result: dict) -> list[dict]:
+    """The statements the evidence check did not show, kept so the person can open them ("not verified"), each with the reason in
+    plain words. Never part of the answer text and never a source. At most 20, each at most 400 characters (as stored)."""
+    out: list[dict] = []
+    for p in result.get("removed_points") or []:
+        if not isinstance(p, dict) or not str(p.get("text") or "").strip():
+            continue
+        why = str(p.get("why") or "")
+        plain = next((words for key, words in _UNVERIFIED_WHY if key in why), UNVERIFIED_FALLBACK)
+        text = str(p["text"]).strip()
+        out.append({"text": text[:CUT_AT] + ("…" if len(text) > CUT_AT else ""), "reason": plain, "cut": len(text) > CUT_AT})
+    return out[:MAX_UNVERIFIED]
+
+
+def unverified_more(result: dict) -> int:
+    """How many points were not listed (past the first `MAX_UNVERIFIED`): said on the screen, never dropped silently."""
+    n = sum(1 for p in result.get("removed_points") or [] if isinstance(p, dict) and str(p.get("text") or "").strip())
+    return max(0, n - MAX_UNVERIFIED)
+
+
 def present(result: dict) -> dict:
     """The additive fields, ready to merge into the answer and its payload."""
     notices = list(result.get("notices") or [])
@@ -348,4 +386,6 @@ def present(result: dict) -> dict:
         "draft": draft(result),
         "notices": notices,
         "cost_usd": result.get("cost_usd"),
+        "unverified_points": [] if result.get("unverified_hidden") else unverified_points(result),
+        "unverified_more": 0 if result.get("unverified_hidden") else unverified_more(result),
     }

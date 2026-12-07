@@ -16,12 +16,13 @@
 import type { ReactNode } from "react";
 
 import { VisualBlock } from "./visual/VisualBlock";
-import { FENCE_CLOSE, FENCE_OPEN, isTableStart, normaliseText } from "./visual/visualSpec";
+import { FENCE_CLOSE, FENCE_OPEN, isRuleLine, isSeparatorLine, isTableStart, normaliseText } from "./visual/visualSpec";
 import type { VisualCheck } from "../../types/api";
 
 type Block =
   | { kind: "visual"; visual: "chart" | "diagram" | "table"; raw: string }
   | { kind: "code"; text: string }
+  | { kind: "rule" }
   | { kind: "heading"; level: number; text: string }
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "paragraph"; lines: string[] };
@@ -60,9 +61,36 @@ export function blocksOf(text: string): Block[] {
     if (isTableStart(line, all[at + 1])) {
       flush();
       const rows = [line];
-      for (at++; at < all.length && all[at].includes("|") && all[at].trim() !== ""; at++) rows.push(all[at].trimEnd());
-      at--;
+      let k = at + 1;
+      while (k < all.length) {
+        const cur = all[k];
+        if (cur.includes("|") && cur.trim() !== "" && !/^ *```/.test(cur)) {
+          rows.push(cur.trimEnd());
+          k++;
+          continue;
+        }
+        if (cur.trim() === "") {
+          // a blank line inside a table: it goes on when the next non-blank line is one of its rows (the server's rule, `pipe_tables`)
+          let m = k;
+          while (m < all.length && all[m].trim() === "") m++;
+          if (m < all.length && all[m].includes("|") && !/^ *```/.test(all[m]) && !isTableStart(all[m].trimEnd(), all[m + 1])) {
+            k = m;
+            continue;
+          }
+        }
+        break;
+      }
+      at = k - 1;
       blocks.push({ kind: "visual", visual: "table", raw: rows.join("\n") });
+      continue;
+    }
+    // A line of dashes ("---") is a rule, and a stray table separator ("|---|---|") is formatting: neither is shown as text.
+    if (isRuleLine(line)) {
+      flush();
+      blocks.push({ kind: "rule" });
+      continue;
+    }
+    if (line.includes("|") && isSeparatorLine(line)) {
       continue;
     }
     if (!line.trim()) {
@@ -227,6 +255,7 @@ export function Markdown({
     <div className={`chat-markdown space-y-3 text-[15px] leading-7 text-slateish-200 ${className}`}>
       {blocks.map((b, i) => {
         if (b.kind === "visual") return <VisualBlock key={i} kind={b.visual} raw={b.raw} passages={passages} checks={visualChecks} onCite={onCite} />;
+        if (b.kind === "rule") return <hr key={i} />;
         if (b.kind === "code") return <pre key={i} className="overflow-x-auto whitespace-pre-wrap rounded bg-ink-800 p-2 text-xs">{b.text}</pre>;
         if (b.kind === "heading") {
           return (

@@ -305,6 +305,261 @@ def checked_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict
     return f"```{kind}\n{canonical}\n```", stored
 
 
+# --------------------------------------------------------------------------------------- chart and table: do the figures agree?
+
+_SEPARATOR = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+_CITE = re.compile(r'\[S\d+(?:\s*,\s*S?\d+)*(?:\s+"[^"\n]*")?\]')
+_TOTAL = re.compile(r"^(grand\s+)?(total|sum)\b", re.IGNORECASE)
+_FENCE_LINE = re.compile(r"^ *```")
+#: THE SCREEN'S FENCE RULE, word for word (`visualSpec.ts` FENCE_OPEN / FENCE_CLOSE): a fence opens only on ``` + letters, closes only on
+#: a bare ```; an unclosed one swallows the rest as code. Anything else that starts with ``` (```python3) is not a fence on the screen.
+_FENCE_OPEN = re.compile(r"^ *``` *[A-Za-z]* *$")
+_FENCE_CLOSE = re.compile(r"^ *``` *$")
+MAX_DIFFERENCES = 8
+
+
+def _cells(line: str) -> list[str]:
+    t = line.strip()
+    t = t[1:] if t.startswith("|") else t
+    t = t[:-1] if t.endswith("|") else t
+    return [c.strip() for c in t.split("|")]
+
+
+def pipe_tables(text: str) -> list[dict]:
+    """The pipe tables of a (normalised) answer, outside any fence, by the SAME rule as the screen (`Markdown.blocksOf`): a line
+    with a "|" followed by a separator line, then the rows while the lines hold a "|" (a blank line followed by more rows does
+    not end the table). Each is {header, rows (separator lines dropped; extra cells kept in the last cell), body}, `body` being
+    the text the screen hashes."""
+    lines = text.split("\n")
+    out: list[dict] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i].rstrip()
+        if _FENCE_OPEN.match(line):  # code on the screen: skipped to its closing line; never closed: the rest is code
+            i += 1
+            while i < len(lines) and not _FENCE_CLOSE.match(lines[i]):
+                i += 1
+            i += 1
+            continue
+        nxt = lines[i + 1] if i + 1 < len(lines) else None
+        if "|" not in line or nxt is None or "-" not in nxt or not _SEPARATOR.match(nxt):
+            i += 1
+            continue
+        body = [line]
+        j = i + 1
+        while j < len(lines):
+            cur = lines[j]
+            if "|" in cur and cur.strip() and not _FENCE_LINE.match(cur):
+                body.append(cur.rstrip())
+                j += 1
+            elif not cur.strip():  # a blank line inside a table: it goes on when the next non-blank line is a row
+                k = j
+                while k < len(lines) and not lines[k].strip():
+                    k += 1
+                starts_new = k + 1 < len(lines) and "-" in lines[k + 1] and bool(_SEPARATOR.match(lines[k + 1]))
+                if k < len(lines) and "|" in lines[k] and not _FENCE_LINE.match(lines[k]) and not starts_new:
+                    j = k
+                    continue
+                break
+            else:
+                break
+        header = _cells(body[0])
+        width = len(header)
+        rows = []
+        for raw in body[1:]:
+            if _SEPARATOR.match(raw):
+                continue
+            c = _cells(raw)
+            if len(c) > width:
+                c = c[:width - 1] + [" | ".join(c[width - 1:])]
+            rows.append(c + [""] * (width - len(c)))
+        out.append({"header": header, "rows": rows, "body": "\n".join(body)})
+        i = j
+    return out
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", _CITE.sub("", s or "")).strip().casefold()
+
+
+def _cell(cell: str, header: str = "") -> tuple[float | None, str]:
+    """(value, unit) of a table cell: its one number (read by `numparse`) and the words left beside it, or the unit in the
+    header's brackets when the cell has none. (None, "") when the cell is not one number."""
+    clean = re.sub(r"(?<=\d)[ \u202f](?=\d{3}(?!\d))", "", _CITE.sub("", cell or "").strip())  # "1 250" is 1250
+    nums = [n for n in numparse.find_numbers(clean) if n.value is not None]
+    if len(nums) != 1:
+        return None, ""
+    n = nums[0]
+    unit = _balanced((clean[:n.start] + " " + clean[n.end:]).strip(" ,;:"))
+    if not unit:
+        m = re.search(r"\(([^)]{1,10})\)\s*$", header or "")
+        word = m.group(1).strip() if m else ""
+        unit = "" if word.casefold() in _QUALIFIERS else word  # "Pressure (design)" names a kind of pressure, not a unit
+    return n.value, unit
+
+
+#: A bracket in a column header that says WHICH value the column holds, not its unit.
+_QUALIFIERS = frozenset({"design", "operating", "normal", "max", "min", "maximum", "minimum", "test", "rated", "actual", "calc",
+                         "calculated", "set", "required", "allowable", "nominal", "mean", "average"})
+
+
+def _balanced(s: str) -> str:
+    """The text with an unmatched bracket removed ("( bar)" from "(12 bar)"; "bar(g)" stays whole)."""
+    s = s.strip()
+    while s.count(")") > s.count("("):
+        s = (s[:s.rfind(")")] + s[s.rfind(")") + 1:]).strip()
+    while s.count("(") > s.count(")"):
+        s = (s[:s.find("(")] + s[s.find("(") + 1:]).strip()
+    return s
+
+
+def _unit_key(u: str) -> str:
+    return re.sub(r"[\s.()]", "", u or "").casefold()
+
+
+def _units_agree(a: str, b: str) -> bool:
+    """The same unit, or the same unit with a word after it ("bar max" is bar); "bar(g)" and "barg" are one."""
+    if _unit_key(a) == _unit_key(b):
+        return True
+    return any(_unit_key(x.split()[0]) == _unit_key(y) for x, y in ((a, b), (b, a)) if x.split())
+
+
+def _decimal(x: float):
+    from decimal import Decimal
+
+    return Decimal(repr(round(float(x), 9)))
+
+
+def _close(a: float, b: float) -> bool:
+    """Equal, or one is an ordinary rounding of the other (`answer._is_rounding_of`: fewer decimals, equal when rounded to them):
+    33.3 x 3 is 100 as a percentage, 12.35 is 12.4. Never a different figure."""
+    if abs(a - b) <= 1e-9 * max(1.0, abs(a), abs(b)):
+        return True
+    from . import answer as answer_mod
+
+    da, db = _decimal(a), _decimal(b)
+    return answer_mod._is_rounding_of(format(da, "f"), {format(db, "f")}) or answer_mod._is_rounding_of(format(db, "f"), {format(da, "f")})
+
+
+def table_totals(table: dict) -> list[str]:
+    """A sentence for each column whose total row is not the sum of the rows above it (added by code)."""
+    rows = table["rows"]
+    total_rows = [r for r in rows if _TOTAL.match(_norm(r[0]))]
+    if not total_rows:
+        return []
+    body = [r for r in rows if not _TOTAL.match(_norm(r[0]))]
+    out: list[str] = []
+    for t in total_rows:
+        for c in range(1, len(table["header"])):
+            tv, _ = _cell(t[c], table["header"][c])
+            vals = [_cell(r[c], table["header"][c])[0] for r in body]
+            if tv is None or not vals or any(v is None for v in vals):
+                continue
+            s = sum(vals)
+            if not _close(s, tv):
+                out.append(f"the total of {table['header'][c] or 'a column'} says {_clean(tv)} but its rows add up to {_clean(round(s, 9))}")
+    return out
+
+
+def compare_chart_table(spec: dict, table: dict) -> dict | None:
+    """A chart against a table made from the same data: the same records (rows), the same numbers (`numparse`), the same units,
+    and totals that add up. None when the table is not about the chart (under half of the chart's labels in its first column)."""
+    if spec["type"] == "scatter":
+        return None
+    data = [r for r in table["rows"] if not _TOTAL.match(_norm(r[0]))]
+    total_rows = [r for r in table["rows"] if _TOTAL.match(_norm(r[0]))]
+    by_label: dict[str, list[str]] = {}
+    for r in data:
+        by_label.setdefault(_norm(r[0]), r)
+    chart_labels = [_norm(x) for x in spec["labels"]]
+    if not chart_labels or sum(1 for x in chart_labels if x in by_label) * 2 < len(chart_labels):
+        return None
+    diffs: list[str] = []
+    for lab, shown in zip(chart_labels, spec["labels"]):
+        if lab not in by_label:
+            diffs.append(f"{shown} is in the chart but not in the table")
+    for r in data:
+        if _norm(r[0]) not in set(chart_labels):
+            diffs.append(f"{r[0]} is in the table but not in the chart")
+    if len(chart_labels) != len(data):
+        diffs.append(f"the chart has {len(chart_labels)} records, the table {len(data)}")
+    # which table column holds which series: by name, else by position when the numeric columns are exactly the series
+    num_cols = [c for c in range(1, len(table["header"])) if any(_cell(r[c], table["header"][c])[0] is not None for r in data)]
+    names = [_norm(h) for h in table["header"]]
+    cols = {si: names.index(_norm(s["name"]), 1) for si, s in enumerate(spec["series"]) if s.get("name") and _norm(s["name"]) in names[1:]}
+    if not cols and len(num_cols) == len(spec["series"]):
+        cols = dict(enumerate(num_cols))
+    compared = 0
+    sums: dict[int, float] = {}
+    for si, c in cols.items():
+        vals = spec["series"][si]["values"]
+        sums[si] = sum(v for v in vals if v is not None)
+        for lab, shown, v in zip(chart_labels, spec["labels"], vals):
+            r = by_label.get(lab)
+            if r is None:
+                continue
+            tv, tunit = _cell(r[c], table["header"][c])
+            if v is None or tv is None:
+                if v is None and tv is not None:
+                    diffs.append(f"{shown}: the chart has no value, the table says {_clean(tv)}")
+                elif v is not None and tv is None and r[c].strip():
+                    diffs.append(f"{shown}: the chart says {_clean(v)}, the table says {r[c].strip()}")
+                continue
+            compared += 1
+            if not _close(float(v), tv):
+                diffs.append(f"{shown}: the chart says {_clean(v)}, the table {_clean(tv)}")
+            cu = spec.get("unit") or ""
+            if cu and tunit and not _units_agree(cu, tunit):
+                diffs.append(f"{shown}: the chart's unit is {cu}, the table's is {tunit}")
+    if spec["type"] == "pie":
+        for t in total_rows:
+            for si, c in cols.items():
+                tv, _ = _cell(t[c], table["header"][c])
+                if tv is not None and not _close(sums[si], tv):
+                    diffs.append(f"the table's total is {_clean(tv)} but the chart's shares add up to {_clean(round(sums[si], 9))}")
+    diffs += table_totals(table)
+    seen = list(dict.fromkeys(diffs))
+    # nothing could be matched number to number (series and columns not paired): never "agree", said as it is
+    state = "differ" if seen else ("agree" if compared else "not_compared")
+    return {"state": state, "differences": seen[:MAX_DIFFERENCES], "more": max(0, len(seen) - MAX_DIFFERENCES),
+            "chart_rows": len(chart_labels), "table_rows": len(data), "compared": compared,
+            "against": ", ".join(h for h in table["header"] if h)}
+
+
+def _table_record(table: dict, agreement: dict) -> dict:
+    return {"hash": block_hash(table["body"]), "state": "no_numbers", "checked": [], "missing": [], "ignored": 0, "sources": [],
+            "agreement": agreement, "table": True}
+
+
+def reconcile(text: str, charts: list[tuple[dict, dict]]) -> list[dict]:
+    """The server's chart/table agreement. `charts` holds (spec, stored check) of each chart block of the answer; each stored check
+    gets an `agreement` when a table of the answer is about the same records, and the table gets a record keyed by the hash the
+    screen computes of its text. A table with a total row that does not add up gets one too. Nothing is hidden: a difference is
+    only ever labelled ("figures do not agree: ...")."""
+    records: list[dict] = []
+    tables = pipe_tables(text)
+    matched: set[int] = set()
+    by_table: dict[int, dict] = {}
+    rank = {"differ": 0, "not_compared": 1, "agree": 2}
+    for spec, check in charts:
+        for ti, table in enumerate(tables):  # every table about the chart's records is compared, the worst result is the chart's
+            got = compare_chart_table(spec, table)
+            if got is None:
+                continue
+            if "agreement" not in check or rank[got["state"]] < rank[check["agreement"]["state"]]:
+                check["agreement"] = got
+            if ti not in by_table or rank[got["state"]] < rank[by_table[ti]["state"]]:
+                by_table[ti] = got
+            matched.add(ti)
+    records.extend(_table_record(tables[ti], got) for ti, got in sorted(by_table.items()))
+    for ti, table in enumerate(tables):
+        sums = table_totals(table) if ti not in matched else []
+        if sums:
+            records.append(_table_record(table, {"state": "differ", "differences": sums[:MAX_DIFFERENCES], "more": max(0, len(sums) - MAX_DIFFERENCES),
+                                                 "chart_rows": 0, "table_rows": len(table["rows"]), "compared": 0}))
+    return records
+
+
 #: What stands in for a block of data that could not be drawn (its raw JSON is never shown as checked or unchecked prose).
 LEFT_OUT = "(A chart or diagram the AI wrote could not be drawn, so it was left out. AI-made, to be checked.)"
 
@@ -318,7 +573,10 @@ def finalize(text: str, passages: list[dict]) -> tuple[str, dict, list[dict]]:
     with a plain note (`LEFT_OUT`). Returns the text, the counts and the server's checks keyed by block hash."""
     counts = {"blocks": 0, "numbers_found": 0, "to_be_checked": 0}
     checks: list[dict] = []
-    if not text or "```" not in text:
+    if not text:
+        return text, counts, checks
+    if "```" not in text:  # no block, but a table's total row is still added up by code
+        checks.extend(reconcile(normalise(text), []))
         return text, counts, checks
     text = normalise(text)
 
@@ -341,11 +599,16 @@ def finalize(text: str, passages: list[dict]) -> tuple[str, dict, list[dict]]:
             counts["to_be_checked"] += 1
         kept.append(block)
         checks.append(check)
+        if m.group(1).lower() == "chart":
+            charts.append((parse_chart(m.group(2)), check))
         return _marker(kept.nonce, len(kept) - 1)
 
     kept = Stash()
+    charts: list[tuple[dict, dict]] = []
     out = _OPENING_LINE.sub("", _BLOCK.sub(take, text))  # an opening line never closed is not a block
-    return restore(re.sub(r"\n{3,}", "\n\n", out).strip(), kept), counts, checks
+    final = restore(re.sub(r"\n{3,}", "\n\n", out).strip(), kept)
+    checks.extend(reconcile(final, charts))  # chart against table, and totals that add up: by code, only ever a label
+    return final, counts, checks
 
 
 def finalize_result(result: dict, passages: list[dict]) -> dict:

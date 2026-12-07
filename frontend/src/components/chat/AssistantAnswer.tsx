@@ -23,7 +23,7 @@ import { DraftCommentCard, type FileResult, type UndoResult } from "./DraftComme
 import { Markdown } from "./Markdown";
 import { DocumentComparison } from "./DocumentComparison";
 import { ProviderNotice, providerNoteFor } from "./ProviderNotice";
-import { ProgressSteps, UsedLine } from "./UsedLine";
+import { ProgressSteps, UnverifiedPoints, UsedLine } from "./UsedLine";
 import { WebConsent, WebSources } from "./WebAnswer";
 import type { ChatStep, ChatVerification } from "../../types/api";
 import { Button } from "../kit/Kit";
@@ -190,6 +190,7 @@ export function AssistantAnswer({
       {!withheld && (
         <UsedLine text={m.used_line} verification={m.verification} steps={m.steps} />
       )}
+      {!withheld && <UnverifiedPoints points={m.unverified_points} more={m.unverified_more ?? 0} />}
       {body}
       {/* the document cards show this themselves (AnswerCard); these two bodies do not use it */}
       {!withheld && (type === "general" || type === "cancelled") && (

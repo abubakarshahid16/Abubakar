@@ -3,7 +3,7 @@
  * this needs). Axes are labelled, with the unit; a null value is a gap, never a zero; a pie says what its shares are shares OF.
  * The numbers are also listed under "Show the numbers" so the chart can be read without seeing it and checked against the sources.
  */
-import type { ChartSpec } from "./visualSpec";
+import { axisTitle, wrapLabel, type ChartSpec } from "./visualSpec";
 import { SortableTable } from "./SortableTable";
 
 const COLOURS = ["#2bafa6", "#6f93da", "#d9a441", "#c9709a", "#8d7fd6", "#82b36a", "#d9784a", "#7a8799"];
@@ -29,6 +29,9 @@ export function formatNumber(n: number): string {
 
 const withUnit = (n: number, unit: string | null) => (unit ? `${formatNumber(n)} ${unit}` : formatNumber(n));
 
+/** both axes given the same name: the title is drawn once (on the value axis), and the chart says so */
+const sameTitle = (spec: ChartSpec) => Boolean(spec.xLabel && spec.yLabel && spec.type !== "pie" && spec.xLabel.trim().toLowerCase() === spec.yLabel.trim().toLowerCase());
+
 function Axes({ spec, xTicks, yTicks, x, y }: { spec: ChartSpec; xTicks?: number[]; yTicks: number[]; x?: (v: number) => number; y: (v: number) => number }) {
   return (
     <g fontSize="11" fill="currentColor">
@@ -45,10 +48,10 @@ function Axes({ spec, xTicks, yTicks, x, y }: { spec: ChartSpec; xTicks?: number
       <line x1={M.l} x2={W - M.r} y1={H - M.b} y2={H - M.b} stroke="currentColor" strokeOpacity="0.5" />
       {spec.yLabel && (
         <text transform={`translate(14 ${(M.t + H - M.b) / 2}) rotate(-90)`} textAnchor="middle" fontWeight="600">
-          {spec.unit ? `${spec.yLabel} (${spec.unit})` : spec.yLabel}
+          {axisTitle(spec.yLabel, spec.unit)}
         </text>
       )}
-      {spec.xLabel && <text x={(M.l + W - M.r) / 2} y={H - 6} textAnchor="middle" fontWeight="600">{spec.xLabel}</text>}
+      {spec.xLabel && !sameTitle(spec) && <text x={(M.l + W - M.r) / 2} y={H - 6} textAnchor="middle" fontWeight="600">{spec.xLabel}</text>}
     </g>
   );
 }
@@ -82,9 +85,16 @@ function Cartesian({ spec }: { spec: ChartSpec }) {
   return (
     <>
       <Axes spec={spec} yTicks={yTicks} y={y} />
-      {spec.labels.map((l, i) => (
-        <text key={i} x={cx(i)} y={H - M.b + 16} textAnchor="middle" fontSize="11" fill="currentColor">{l.length > 14 && n > 5 ? `${l.slice(0, 13)}…` : l}</text>
-      ))}
+      {spec.labels.map((l, i) => {
+        // a long label wraps onto a second line; one that still does not fit is cut WITH a "…" and its full words are the tooltip
+        const w = wrapLabel(l, Math.max(6, Math.floor(band / 6.3)));
+        return (
+          <text key={i} x={cx(i)} y={H - M.b + 16} textAnchor="middle" fontSize="11" fill="currentColor">
+            <title>{l}</title>
+            {w.lines.map((ln, k) => <tspan key={k} x={cx(i)} dy={k === 0 ? 0 : 12}>{ln}</tspan>)}
+          </text>
+        );
+      })}
       {spec.type === "bar" && spec.series.map((s, si) => {
         const w = (band * 0.76) / spec.series.length;
         return s.values.map((v, i) => v === null ? null : (
@@ -149,6 +159,7 @@ export function ChartBlock({ spec }: { spec: ChartSpec }) {
     : { header: [spec.xLabel ?? "Item", ...spec.series.map((s) => s.name || spec.yLabel || "Value")], rows: spec.labels.map((l, i) => [l, ...spec.series.map((s) => (s.values[i] === null ? "" : formatNumber(s.values[i] as number)))]) };
   return (
     <div>
+      {sameTitle(spec) && <p className="mb-1 text-xs text-slateish-400" data-testid="same-axis-title">The AI gave both axes the same name ({spec.xLabel}), so it is shown once.</p>}
       {(!spec.xLabel && spec.type !== "pie") || (!spec.yLabel && spec.type !== "pie" && spec.type !== "scatter") ? (
         <p className="mb-1 text-xs text-slateish-400">The AI did not name every axis, so read the axes with care.</p>
       ) : null}

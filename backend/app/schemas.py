@@ -3797,6 +3797,10 @@ class ChatPresentation(BaseModel):
     visual_checks: list[dict] = Field(
         [], description="the server's number check of each chart/diagram block in the answer, keyed by the SHA-256 of the "
         "block's body (`chat_visual_blocks`); the screen shows a check only from here, never from the block text")
+    unverified_more: int = Field(0, description="how many unverified statements are not listed (past the first 20)")
+    unverified_points: list[dict] = Field(
+        [], description="statements the evidence check did not show, {text, reason}: kept so the person can open them, labelled "
+        "'not verified' (`chat_presentation.unverified_points`); never part of the answer text")
     paper_coverage: dict | None = Field(
         None, description="several selected papers (note A, 25 Nov 2026): how many the answer's tools read, how many are "
         "still processing, which were not opened, and the sentence, by code (`chat_coverage`)")
