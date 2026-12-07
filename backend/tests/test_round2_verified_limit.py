@@ -112,9 +112,9 @@ def test_a_code_verified_limit_is_taken_from_codes_own_comparison():
         # the seventh and eighth rounds' marks: their row whitelists leaked (#2176 eighth and ninth rounds)
         _cmp(plain=1),
         _cmp(plain=2),
-        _cmp(
-            plain=3
-        ),  # the ninth round's mark: a sibling row elsewhere on the page was not refused (#2176 tenth round)
+        # the ninth and tenth rounds' marks: a second value of the quantity on the paper was not refused (#2176 tenth, eleventh)
+        _cmp(plain=3),
+        _cmp(plain=4),
         # no subject names stored beside the mark: round 2 could not tie a new row to the rule
         {k: v for k, v in _cmp().items() if k != "names"},
         _cmp(names=[]),
@@ -458,3 +458,34 @@ def test_round2_gives_no_code_status_while_a_sibling_row_names_a_qualified_form(
         Paper(paper_id="doc_inv_new", pages={1: clean}),
     )
     assert got["status"] == S.CLOSED_CODE
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        "Design temperature, maximum   250 °C",
+        "Max. temp. (design)   250 °C",
+        "Note 2: the maximum design temperature is 250 °C.",
+    ],
+)
+def test_round2_gives_no_code_status_on_a_second_mention(on, second):
+    quote = "Design temp.   180 °C"
+    page = f"Size   4 in\n{quote}\nOutlet size   3 in\n{second}\n"
+    got = step.decide(
+        _temp_row(),
+        _closed("180", "°C", quote),
+        Paper(paper_id="doc_inv_new", pages={1: page}),
+    )
+    assert got["status"] == S.CLOSED_AI and got["compared"] == ""
+    lim = ("<=", "200", "°C", ("design temperature",))
+    assert (
+        step._whitelisted(
+            lim, "180", "°C", quote, Paper(paper_id="doc_inv_new", pages={1: page}), 1
+        )
+        is None
+    )
+    other_page = Paper(
+        paper_id="doc_inv_new",
+        pages={1: f"Size   4 in\n{quote}\nOutlet size   3 in\n", 2: second + "\n"},
+    )
+    assert step._whitelisted(lim, "180", "°C", quote, other_page, 1) is None

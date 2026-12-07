@@ -17,6 +17,9 @@ row of the PAGE (never from a quote's words) whose label is read whole and whose
   the value's unit: it is read as such, and gauge and absolute are never joined by the unit code), and the standard engineering
   abbreviations expanded word for word (a whole-word alias table, `_WORD`, `_ACRONYM`). Nothing else is trimmed; no containment.
 * ONE ROW: a name printed on more than one row of the page (`count`) gives no verdict.
+* ONE MENTION (review of #2176, eleventh round, `mentions`): exactly one line of the WHOLE paper may hold the quantity's folded words
+  (any order, any place), and it is the decided row. A second mention anywhere (a qualified row, a note, another page) gives no
+  verdict. A datasheet for several tags repeats its rows per tag: it gets no code verdict (WEAK, accepted for now).
 * THE PLAIN ROW FORM (review of #2176, fifth round: WHITELIST, `_plain`): one row on its line, one label cell, a bracket only as a
   unit of the value's own dimension (never "(min)", "(max)" or one letter), exactly one figure and its unit, nothing after it but
   a note reference; a page's first line is proven only on the paper's first page (`around`), and two numbered lines only when
@@ -389,19 +392,19 @@ def dimension(value: str) -> str | None:
 def _closes(label: str, value: str, above: str) -> bool:
     """POSITIVE EVIDENCE that a row below is a field of its own, so it closes the label of the row above (review of #2176, eighth
     round: a negative list of qualifier words over an open set of words leaked "Upset", "Peak", "Startup"): (1) its value has a
-    DIFFERENT dimension from the value above, both known (a case of a field shares the field's dimension); or (2) its label is two
-    printed words or more, or one known acronym ("MAWP"), and folded (abbreviations and acronyms expanded, `fold`) ENDS in a noun that
-    names a quantity whole of its value's dimension (`_WHOLE_NOUN`; "Pressure" or "Temp." alone may be a case of the field above),
-    and is not ONLY limit words (`_NOT_A_UNIT`: min, max, minimum, maximum and their short forms) and that noun: "Max. pressure   18
-    barg" under "Operating pressure   15 barg" is that field's maximum (review of #2176, ninth round)."""
+    DIFFERENT dimension from the value above, both known (a case of a field shares the field's dimension); or (2) its folded label
+    (abbreviations and acronyms expanded, `fold`) ENDS in a noun that names a quantity whole of its value's dimension (`_WHOLE_NOUN`)
+    AND holds a word before that noun that is not a limit word (`_NOT_A_UNIT`: min, max, minimum, maximum and their short forms).
+    "Operating pressure", "MAWP" (maximum allowable working pressure) and "Upset pressure" close; "Pressure" or "Temp." alone (no
+    word before the noun, review of #2176 eighth round) and "Max. pressure   18 barg" under "Operating pressure   15 barg" (only a
+    limit word before it: that field's maximum, ninth round) do not."""
     below, top = dimension(value), dimension(above)
     if below and top and below != top:
         return True
-    printed, words = printed_words(label), fold(label).split()
-    named = len(printed) >= 2 or (len(printed) == 1 and printed[0] in _ACRONYM)
+    words = fold(label).split()
     if all(w in _NOT_A_UNIT for w in words[:-1]):
-        return False  # "Max. pressure", "Minimum thickness": the limit of the field above, never a field of its own (ninth round)
-    return named and bool(below) and words[-1] in _WHOLE_NOUN.get(below, ())
+        return False  # no word before the noun, or only limit words: a case or a limit of the field above (eighth, ninth rounds)
+    return bool(below) and words[-1] in _WHOLE_NOUN.get(below, ())
 
 
 def _open_below(line: str | None, above: str = "") -> bool:
@@ -468,9 +471,8 @@ def flat(text: str) -> str:
 
 
 def count(text: str, name: str) -> int:
-    """How many rows of the page carry `name` (folded): rows with a value, cells naming it with no figure beside them ("MAWP   By
-    Vendor"), and SIBLINGS (`siblings`): cells anywhere on the page whose folded label holds the name inside a longer one ("Max.
-    design temp.", "Hot corroded MAWP"). One means code may take that one row as the quantity; any sibling makes it more."""
+    """How many rows of the page carry `name` (folded): rows with a value, and cells naming it with no figure beside them ("MAWP   By
+    Vendor")."""
     n = sum(1 for r in rows(text) if names(r.label, {name}))
     for line in str(text or "").splitlines():
         cs = cells(line)
@@ -479,28 +481,51 @@ def count(text: str, name: str) -> int:
                 rest = [x for x in cs[i + 1 : i + 3] if not unit_only(x)]
                 if not rest or not re.match(r"[-+]?\d", rest[0]):
                     n += 1
-    return n + siblings(text, name)
-
-
-def siblings(text: str, name: str) -> int:
-    """How many label cells of the page name a QUALIFIED form of `name` (folded): the words before a cell's first figure, a row
-    number dropped, fold to a longer name that holds `name`'s words in a row ("design temperature" in "maximum design temperature",
-    "design temperature (min)", "upset design temperature"; "maximum allowable working pressure" in "hot corroded MAWP"). Review of
-    #2176, tenth round: a row may be decided while another row of the page, however far, gives the same quantity another case.
-    Containment only ever removes a verdict here."""
-    want = f" {name} "
-    n = 0
-    for line in str(text or "").splitlines():
-        for c in cells(line):
-            c = ROW_NUMBER.sub("", c) if opens_with_row_number(c) else c
-            m = re.search(r"[-+]?\d", c)
-            label = c[: m.start()] if m else c
-            if not name or not re.search(r"[A-Za-z]", label):
-                continue
-            folded = fold(label)
-            if folded != name and want in f" {folded} ":
-                n += 1
     return n
+
+
+def _tokens(text: str) -> list[str]:
+    """A text's folded words for `mentions`: lower case, abbreviations and acronyms expanded word by word (`_WORD`, `_ACRONYM`),
+    every run of letters and digits one word (`[a-z0-9]+`: every other character separates), one trailing "s" dropped."""
+
+    def one(w: str) -> str:
+        return w[:-1] if len(w) > 1 and w.endswith("s") else w
+
+    out: list[str] = []
+    for w in re.findall(r"[a-z0-9]+", str(text or "").lower()):
+        full = (
+            _ACRONYM.get(w)
+            or _WORD.get(w)
+            or _ACRONYM.get(one(w))
+            or _WORD.get(one(w))
+            or w
+        )
+        out.extend(x for x in (one(y) for y in re.findall(r"[a-z0-9]+", full)) if x)
+    return out
+
+
+def mentions(pages: dict, name: str) -> list[tuple]:
+    """THE ONE-MENTION RULE (review of #2176, eleventh round, a design change after the sibling-row fault came back in new shapes:
+    a paper may hold a second value of the quantity in a shape code cannot read, "Design temperature, max. 250 C", "Note 2: 250 C
+    is the maximum design temperature.", "Upset   Design temperature   250 C", "Max. temp. (design)", or a single-space line of two halves
+    line). Every line of the WHOLE paper (`pages`: every page code reads for it) that MENTIONS the folded `name`: every folded word
+    of the name (`_tokens`) is among the line's folded words, in any order and at any place (a sub-multiset). (page, line number,
+    line) each. Code decides only when exactly ONE line of the whole paper mentions the quantity and it is the decided row
+    (`decidable`, `relative_limits.on_page`). It only ever removes a verdict, and it removes many: a line that holds the words for
+    another reason, and every repeat of a row on another page (a datasheet for several tags repeats its rows per tag), give no
+    verdict. A missed verdict is WEAK, never WRONG; that is accepted."""
+    from collections import Counter
+
+    want = Counter(_tokens(name))
+    if not want:
+        return []
+    out: list[tuple] = []
+    for page in sorted(k for k in (pages or {}) if isinstance(k, int)):
+        for i, line in enumerate(str(pages.get(page) or "").splitlines()):
+            have = Counter(_tokens(line))
+            if all(have[w] >= n for w, n in want.items()):
+                out.append((page, i, line))
+    return out
 
 
 def quote_rows(
@@ -524,17 +549,19 @@ def quote_rows(
     ]
 
 
-def decidable(text: str, row: Row, wanted: set[str]) -> bool:
+def decidable(text: str, row: Row, wanted: set[str], pages: dict) -> bool:
     """May code decide on this row as a value of the quantity `names` (folded spellings) gives: its start is proven, its whole
-    label folds to one of them exactly, no other row of the page carries that label, and no cell of the page names a qualified form
-    of it or of any wanted name (`count`, `siblings`)."""
-    return bool(
+    label folds to one of them exactly, no other row of the page carries that label, and exactly ONE line of the whole paper
+    (`pages`) mentions the row's name or any wanted name, the row's own line (`mentions`)."""
+    if not (
         row.proven
         and row.value
         and names(row.label, wanted)
         and count(text, fold(row.label)) == 1
-        and not any(siblings(text, w) for w in wanted)
-    )
+    ):
+        return False
+    seen = {m[:2]: m[2] for w in {*wanted, fold(row.label)} for m in mentions(pages, w)}
+    return list(seen.values()) == [row.line]
 
 
 def figure_unit(value: str) -> tuple[str, str] | None:
@@ -547,10 +574,16 @@ def figure_unit(value: str) -> tuple[str, str] | None:
 
 
 def quoted_row(
-    text: str, quote: str, wanted: set[str], first: bool = False, after: str = ""
+    text: str,
+    quote: str,
+    wanted: set[str],
+    pages: dict,
+    first: bool = False,
+    after: str = "",
 ) -> Row | None:
-    """The ONE row of the page that holds the quote (`quote_rows`), when code may decide on it (`decidable`); else None."""
+    """The ONE row of the page that holds the quote (`quote_rows`), when code may decide on it (`decidable`, the whole paper
+    `pages`); else None."""
     found = quote_rows(text, quote, first, after)
-    if len(found) != 1 or not decidable(text, found[0], wanted):
+    if len(found) != 1 or not decidable(text, found[0], wanted, pages):
         return None
     return found[0]

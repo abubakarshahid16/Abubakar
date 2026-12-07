@@ -226,7 +226,7 @@ def _whitelisted(limit, value: str, unit: str, quote: str, paper, page) -> dict 
     op, lim, lim_unit, names = limit
     pages = getattr(paper, "pages", None) or {}
     row = PR.quoted_row(
-        pages.get(page) or "", quote, set(names), **PR.around(pages, page)
+        pages.get(page) or "", quote, set(names), pages, **PR.around(pages, page)
     )
     printed = PR.figure_unit(row.value) if row is not None else None
     if printed is None:

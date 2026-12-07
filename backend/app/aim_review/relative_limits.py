@@ -283,6 +283,8 @@ def on_page(
     unread += (
         PR.count(text, want) - len(got) - unread
     )  # the name printed with no figure beside it
+    if len(PR.mentions(pages, want)) != 1:
+        unread += 1  # the one-mention rule (`page_rows.mentions`): another line of the paper names the reference
     return got, unread
 
 
@@ -309,7 +311,7 @@ def from_limit_quote(
     fig = _figure(row.value)
     if not fig:
         return None
-    named = PR.decidable(text, row, {fold(reference)})
+    named = PR.decidable(text, row, {fold(reference)}, pages)
     return Figure(fig[0], fig[1], page, row.label.strip(), named)
 
 

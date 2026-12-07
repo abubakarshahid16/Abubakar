@@ -384,7 +384,7 @@ def row_blocked(rule_quote: str, quote: str, paper, page: int | None) -> str | N
         return OTHER_FIELD
     text = pages.get(page) or ""
     found = PR.quote_rows(text, quote, **PR.around(pages, page))
-    if len(found) == 1 and PR.decidable(text, found[0], names):
+    if len(found) == 1 and PR.decidable(text, found[0], names, pages):
         return None
     if any(PR.names(r.label, names) for r in found):
         return ROW_UNREAD

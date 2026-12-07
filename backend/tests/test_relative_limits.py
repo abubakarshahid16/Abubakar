@@ -2219,29 +2219,120 @@ def test_a_sibling_of_the_reference_stops_a_relative_verdict(rule, rows, quote, 
     assert _verdict(_no_numbers(rule, quote, clean))
 
 
-def test_siblings_count_only_a_longer_name_holding_the_words_in_a_row():
-    text = "Design temperature   -46 °C\nMax. design temp.   250 °C\nTemperature design   1 °C\nDesign   200 °C\n"
-    assert PR.siblings(text, "design temperature") == 1
-    assert PR.siblings("Hot corroded MAWP   18 barg\n", PR.fold("MAWP")) == 1
-    assert PR.siblings("MAWP   18 barg\n", PR.fold("MAWP")) == 0
+def test_a_mention_is_every_name_word_anywhere_on_the_line():
+    """`page_rows.mentions`: a line mentions the quantity when every folded word of its name is among the line's folded words, in any
+    order, at any place; abbreviations expanded, one trailing "s" dropped, every other character a separator."""
+    for line in ("Design temperature   -46 °C", "Max. temp. (design)   250 °C", "Design max. temperature   250 °C",
+                 "Note 2: 250 °C is the maximum design temperature.", "Inlet size 2 in Max. design temp. 250 °C",
+                 "Design temperatures   250 °C", "Temperature, design (max)   250 °C", "DESIGN TEMPERATURE MAX   250 °C"):  # fmt: skip
+        assert len(PR.mentions({1: line}, "design temperature")) == 1, line
+    assert PR.mentions({1: "Design pressure   20 barg"}, "design temperature") == []
+    assert len(PR.mentions({1: "Hot corroded MAWP   18 barg"}, PR.fold("MAWP"))) == 1
+    assert (
+        len(PR.mentions({1: "MAWP   20 barg", 2: "MAWP   20 barg"}, PR.fold("MAWP")))
+        == 2
+    )  # the whole paper
 
 
-def test_a_sibling_of_any_wanted_name_stops_a_row():
-    """`decidable` refuses a row when a cell of the page names a qualified form of ANY wanted spelling, not only of the row's own."""
+def test_a_second_mention_of_any_wanted_name_stops_a_row():
+    """`decidable` refuses a row when any wanted spelling is mentioned on another line of the paper, not only the row's own name."""
     text = "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nMinimum metal temperature   -29 °C\n"
     row = next(r for r in PR.rows(text, first=True) if r.label == "Design temperature")
-    assert row.proven and PR.decidable(text, row, {"design temperature"})
-    assert not PR.decidable(text, row, {"design temperature", "metal temperature"})
+    assert row.proven and PR.decidable(text, row, {"design temperature"}, {1: text})
+    assert not PR.decidable(
+        text, row, {"design temperature", "metal temperature"}, {1: text}
+    )
+    assert not PR.decidable(
+        text, row, {"design temperature"}, {1: text, 2: "Design temperature   250 °C\n"}
+    )
+
+
+# ------------------------------------------------------------------ #2176 eleventh round: THE ONE-MENTION RULE (design change)
+
+ESCAPES = [
+    # reviewer A (probe2176m)
+    "Design temperature, max.   250 °C", "Design temperature: max   250 °C", "Design temperature;max   250 °C",
+    "Design temperature(max)   250 °C", "Note 2: maximum design temperature 250 °C", "Case 2 design temperature   250 °C",
+    "250 °C maximum design temperature", "Upset   Design temperature   250 °C", "Max. design temperatures   250 °C",
+    "Temperature, design (max)   250 °C",
+    # reviewer B (p14)
+    "Design temperature, maximum   250 °C", "Design temperature\u2013max   250 °C", "Design max. temperature   250 °C",
+    "Max. temp. (design)   250 °C", "Note 2: 250 °C is the maximum design temperature.",
+    "Upset   250 °C max. design temperature", "Inlet size 2 in Max. design temp. 250 °C",
+    "The design temperature at the maximum case is 250 °C.",  # a mention in a note sentence
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("second", ESCAPES)
+def test_one_mention_rule_stops_every_escape(second):
+    """Reviewers A and B, eleventh round: a second line of the paper that mentions the rule's quantity in ANY shape stops a verdict
+    on the plain row, with or without the judge's numbers; the clean single-mention page still decides."""
+    quote = "Design temperature   -46 °C"
+    page = _page(
+        "Size   4 in", quote, "Outlet size   3 in", "Body thickness   12 mm", second
+    )
+    assert not _verdict(_no_numbers(DT_RULE, quote, page))
+    assert not _verdict(
+        _decide(DT_RULE, _judge(quote, "-46", "°C", rule_value="200"), page)
+    )
+    clean = _page("Size   4 in", quote, "Outlet size   3 in", "Body thickness   12 mm")
+    assert _shown(_no_numbers(DT_RULE, quote, clean)) == ST.PASS_BY_CODE
+    assert (
+        _shown(_decide(DT_RULE, _judge(quote, "-46", "°C", rule_value="200"), clean))
+        == ST.PASS_BY_CODE
+    )
+
+
+@pytest.mark.parametrize(
+    "other",
+    ["Size   4 in\nMax. design temp.   250 °C\nOutlet size   3 in\n",
+     "Size   4 in\nDesign temperature   250 °C\nOutlet size   3 in\n"],  # a multi-tag sheet repeats its rows: refused, WEAK
+)  # fmt: skip
+def test_one_mention_rule_reads_the_whole_paper(other):
+    quote = "Design temperature   -46 °C"
+    pages = {1: "Size   4 in\n" + quote + "\nOutlet size   3 in\n", 2: other}
+    paper = Paper(paper_id="doc_r", pages=pages)
+    for j in (
+        {"label": "Question", "quote": quote, "page": 1},
+        _judge(quote, "-46", "°C", rule_value="200"),
+    ):
+        assert not _verdict(S._decide(_item(DT_RULE), j, paper, {}, ""))
+
+
+@pytest.mark.parametrize(
+    "rule, rows, quote, v, second",
+    [
+        ("The set pressure shall not exceed 110 % of the MAWP.", ("Set pressure   21 barg", "MAWP   20 barg"),
+         "Set pressure   21 barg", "21", "MAWP, hot corroded   18 barg"),
+        ("The set pressure shall not exceed 110 % of the MAWP.", ("Set pressure   21 barg", "MAWP   20 barg"),
+         "Set pressure   21 barg", "21", "MAWP: corroded   18 barg"),
+        ("The set pressure shall be at least 10 % above the operating pressure.",
+         ("Set pressure   10 barg", "Operating pressure   8 barg"), "Set pressure   10 barg", "10",
+         "Operating pressure, max.   12 barg"),
+    ],
+)  # fmt: skip
+def test_one_mention_rule_stops_a_relative_reference(rule, rows, quote, v, second):
+    op = ">=" if "at least" in rule else "<="
+    page = _page("Inlet size   2 in", *rows, "Outlet size   3 in", second)
+    assert not _verdict(_no_numbers(rule, quote, page))
+    assert not _verdict(_decide(rule, _judge(quote, v, "barg", op), page))
+    pages = {
+        1: "Inlet size   2 in\n" + "\n".join(rows) + "\nOutlet size   3 in\n",
+        2: "Size   4 in\n" + second + "\n",
+    }
+    assert not _verdict(_no_numbers(rule, quote, pages))  # on another page of the paper
+    clean = _page("Inlet size   2 in", *rows, "Outlet size   3 in")
+    assert _verdict(_no_numbers(rule, quote, clean))
 
 
 #: The two whitelist modules' source, as of the mark `rule_form.PLAIN_FORM` below. A change to either whitelist must raise the mark
 #: (a verdict stored under the older whitelists is then never reused by Round 2): change the source, raise PLAIN_FORM, then update
 #: both lines here (reviewer B, eighth round of #2176).
 WHITELIST_SOURCE = {
-    "rule_form.py": "883c7bf8e9895ed6ad252303eb2c5abaef9ee33ce8deaa67f4431c269bda6f3b",
-    "page_rows.py": "7aaf602c0c4659a2c17f3ac9a0b7bb004a29aa16a9e4ea317d0fdc255f62b5e6",
+    "rule_form.py": "eef763e553b368d519be1ee0f80f186aec316afcffb9738f23ea76d598187f92",
+    "page_rows.py": "c0789ff7385a9684fcca04c9391f71e5b5ee903307dd551fbf42d9cbe31d4472",
 }
-WHITELIST_MARK = 4
+WHITELIST_MARK = 5
 
 
 def test_a_whitelist_change_raises_the_plain_mark():
