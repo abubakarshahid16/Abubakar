@@ -1550,3 +1550,28 @@ def test_a_please_confirm_row_never_joins_into_advice(cls, why):
                    **{"class": "Clarification question"})  # fmt: skip
     changes, refused = _join(comment, confirm)
     assert refused == ({why: 1} if why else {}) and len(changes) == (0 if why else 1)
+
+
+@pytest.mark.parametrize(
+    ("line", "first", "second"),
+    [
+        ("Design / operating pressure 20 / 15 barg", ("Invented design pressure", "The invented design pressure of 20 barg is low."),
+         ("Invented operating pressure", "The invented operating pressure of 20 barg is not shown.")),
+        ("Body / trim A216 WCB / SS316", ("Invented body material", "The invented body material A216 is not accepted."),
+         ("Invented trim material", "The invented trim beside the A216 body is not stated.")),
+        ("N12 2 in 150 lb RF", ("Invented nozzle rating", "The invented rating of N12 is low."),
+         ("Invented nozzle size", "The invented size of N12 is small.")),
+        ("Motor 55 kW 440 V 50 Hz", ("Invented motor power", "The invented motor power of 55 kW is low."),
+         ("Invented motor duty", "The invented motor duty at 55 kW is not shown.")),
+    ],
+)  # fmt: skip
+def test_a_line_holding_several_values_never_joins_two_rows_of_different_fields(
+    line, first, second
+):
+    """A table line with several values (a "/" list, or two or more values with their units) may carry two decisions."""
+    a, b = _on(_say(1, *first), line), _on(_say(2, *second), line)
+    assert _join(a, b) == ([], {E.NO_LINE: 1})
+    single = "Invented line with one entry"
+    assert (
+        _join(_on(a, single), _on(b, single))[1] == {}
+    )  # the same rows on a line of one entry: the anchor decides

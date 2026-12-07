@@ -11,7 +11,7 @@ breaks a rule is ignored (the rows stay as drafted) and counted:
     words); or (2) rows of different fields that the model grouped (code never proposes one), where no two rows rest on page rows
     of their own that each state a value (`_two_values`: "MAWP 20 barg" and "hydrotest pressure 20 barg" are two quantities),
     every two rows rest on one IDENTICAL quoted page line (spaces folded, case kept, never empty) that no other row of the sheet
-    rests on (`lines_of`), and every two rows share an ANCHOR in their own words (`anchors`) that NO other row of the client sheet
+    rests on (`lines_of`) and that holds one value only (never a "/" list or two values with units: `_many`), and every two rows share an ANCHOR in their own words (`anchors`) that NO other row of the client sheet
     holds, decided, rejected and hidden rows included (`sheet`, read from the unmasked page): a number with its unit as written by
     the app's own reader (`claims.extract_measurements`; "7.6 bar" is not "7.6 barg", case kept; never a bound or a tolerance,
     `_bounded`, never "5A/6A"), or an identifier-like token (3 or more characters with a letter, and a digit, or an inner hyphen with
@@ -35,6 +35,7 @@ No rewrite and no split by the pass.
 from __future__ import annotations
 
 import json
+import re
 
 from .engine import StepFailed
 
@@ -400,6 +401,27 @@ def lines_of(row: dict) -> frozenset[str]:
     )
 
 
+#: A "/" between two figures ("20 / 15", "5A/6A") or between names (" / "): a list on one line.
+_SLASH_LIST = re.compile(r"\d\s*/\s*\d| / ")
+
+
+def _many(line: str) -> bool:
+    """Does a quoted page line hold several values: two or more numbers with their units read by the app's reader (`claims`), or a
+    "/" list of values or of names? Two rows on such a line may rest on two of its values (the safe side: no join on it)."""
+    from app import claims
+
+    text = line.removeprefix(LINE)
+    if _SLASH_LIST.search(text):
+        return True
+    found = [
+        m
+        for sentence in (claims.split_sentences(text) or [text])
+        for m in claims.extract_measurements(sentence)
+        if m.raw_unit
+    ]
+    return len(found) >= 2
+
+
 def marks(row: dict, identity=()) -> frozenset[str]:
     """A row's marks on the sheet: its anchors and the quoted page lines it rests on."""
     return anchors(row, identity) | lines_of(row)
@@ -421,7 +443,9 @@ def _anchored(rows: list[dict], sheet=None, identity=()) -> str | None:
     ids = {r["id"] for r in rows}
     elsewhere = {a for rid, held in sheet if rid not in ids for a in held}
     # every two rows rest on one IDENTICAL quoted page line that no other row of the sheet rests on
-    lines = [lines_of(r) - elsewhere for r in rows]
+    # never a line holding several values ("Design / operating pressure 20 / 15 barg", "Rating 55 kW 440 V 50 Hz"): two rows on it
+    # may be two decisions
+    lines = [{q for q in lines_of(r) - elsewhere if not _many(q)} for r in rows]
     if any(not lines[i] & lines[j] for i in range(len(rows)) for j in range(i)):
         return NO_LINE
     held = [anchors(r, identity) - elsewhere for r in rows]
