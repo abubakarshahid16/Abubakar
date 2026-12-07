@@ -193,6 +193,7 @@ def test_code_never_groups_lines_the_ai_did_not_group_and_keeps_the_ai_s_own_gro
         "item_id": "C01",
         "comment": "Invented: the same words.",
         "field": "Invented field",
+        "page": 3,
     }
     _make(
         [
@@ -673,4 +674,129 @@ def test_a_line_the_ai_wrote_no_request_for_is_still_sent_flagged(temp_db, on):
     v = _view()
     row = _row(v, 1)
     assert row in v["comments"] and AF.NO_WORDS in row["flags"]
+    assert row["we_ask"] == ""  # no template sentence stands in for the AI's missing words
     _complete(v)
+
+
+def test_a_comment_that_says_must_stays_a_clarification_question_when_the_ai_label_is_a_question(
+    temp_db, on
+):
+    _make([_q(1, comment="Invented: the device must be tested and shall be sized.")])
+    v = _view()
+    assert _row(v, 1)["severity"] == K.CLARIFY
+    assert AF.severity_of(_point(v, 1)) == K.CLARIFY
+
+
+# ------------------------------------------------------------------------------------------------ decided rows: audience, hidden books, overlap
+
+from tests.test_o14_company_paper_review import _role  # noqa: E402
+
+SECRET = "STD-SECRET-77"
+
+
+class _NoBook:
+    is_admin = False
+
+    def may_read(self, doc_id):
+        return doc_id != BOOK
+
+
+def _mark_per_issue() -> None:
+    from app import aim_review_merge as M
+
+    with db.connect() as conn:
+        conn.execute(
+            f"UPDATE {aim_review_store.RUNS} SET grouping_version = ? WHERE run_id = ?",
+            (M.PER_ISSUE, RUN),
+        )
+
+
+def test_a_decision_on_a_company_paper_keeps_its_company_words_and_audience_with_the_switch_on(
+    temp_db, monkeypatch
+):
+    """A paper the COMPANY issued, a row decided with the switch off: viewed with the switch on it reads and is addressed exactly as
+    it did (the earlier rules include the company wording), and the undecided row is worded for COMPANY too."""
+    from app import paper_issuer
+
+    _doc(PAPER, "invented-terms.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    _role(PAPER, "CONTRACT_DOCUMENT")
+    make_run(
+        lines=[
+            _q(1, comment="Contractor to confirm the invented warranty period."),
+            _q(2, comment="Contractor to state the invented spares list."),
+        ]
+    )
+    _mark_per_issue()
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)
+    v = _view()
+    before = _row(v, 1)
+    assert before["audience"] == "company" and before["we_ask"].startswith(
+        paper_issuer.contract_gap()
+    )
+    _decide(before, "comment", D.ACCEPT)
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", True)
+    v = _view()
+    row, other = _row(v, 1), _row(v, 2)
+    assert row["decision"]["state"] == D.ACCEPT and not row.get(K.RULE_AI_FIRST)
+    assert (row["we_ask"], row.get("audience"), row["basis"]) == (
+        before["we_ask"],
+        "company",
+        before["basis"],
+    )
+    assert other.get("audience") == "company" and other["we_ask"].startswith(
+        paper_issuer.contract_gap()
+    )
+    _complete(v)
+
+
+def test_a_restricted_viewer_s_decided_row_never_shows_a_hidden_books_name_clause_or_id(
+    temp_db, monkeypatch
+):
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)
+    _make(
+        [
+            _q(1, standard=SECRET, clause="4.1.9", comment=f"Invented: {SECRET} asks for a test."),
+            _q(2),
+        ]
+    )  # fmt: skip
+    _decide(_row(_view(), 1), "comment", D.ACCEPT)
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", True)
+    v = _view(_NoBook())
+    row = _row(v, 1)
+    assert row["decision"]["state"] == D.ACCEPT and not row.get(K.RULE_AI_FIRST)
+    text = repr(row)
+    assert SECRET not in text and "4.1.9" not in text and BOOK not in text
+    assert aim_review_view.HIDDEN_BOOK_WORDS in text
+    # the same decided row, seen by someone who may open the book, does name it
+    assert SECRET in repr(_row(_view(), 1))
+
+
+def test_a_restricted_viewer_never_gets_the_full_text_before_a_cut_of_a_hidden_book(
+    temp_db, on
+):
+    note = (f'side claim answered: the paper covers "the size" on page 4: "Invented size 8" - cut from the comment, which read '
+            f'before the cut: "Invented: {SECRET} asks for the size and the rating."')  # fmt: skip
+    _make([_q(1, standard=SECRET, comment="Invented: state the rating.", code_note=note)])
+    v = _view(_NoBook())
+    assert SECRET not in repr(v) and AF.CUT_KEPT not in repr(_point(v, 1))
+    # for a viewer who may open the book the full text is kept
+    full = _view()
+    assert (
+        SECRET in _row(full, 1)["we_ask"] and AF.CUT_KEPT in _point(full, 1)["flags"]
+    )
+
+
+def test_overlapping_decided_groups_put_every_line_on_one_row_only(temp_db, monkeypatch):
+    """Two recorded decisions share line 2 (one on lines 1-2, one on 2-3): the newer wins, the other is skipped, and no line is sent
+    twice."""
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)
+    _make([_q(1), _q(2), _q(3), _q(4)])
+    base = _row(_view(), 1)
+    for lines in ([1, 2], [2, 3]):
+        _decide({**base, "lines": lines, "n": lines[0]}, "comment", D.ACCEPT)
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", True)
+    v = _view()
+    sent = [n for row in _both(v) for n in row["lines"]]
+    assert sorted(sent) == sorted(set(sent)) and set(sent) >= {1, 2, 3, 4}
+    assert sum(1 for n in sent if n == 2) == 1

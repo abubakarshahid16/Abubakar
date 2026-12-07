@@ -234,7 +234,10 @@ def _as_before(
     from .aim_review_signed_groups import groups as before_groups
     from .aim_review_to_confirm import split_lines
 
-    rules = K.rules_in_force(ai_first=False)
+    from .aim_review_signoff import _company_rule
+
+    # the rules exactly as the switch-off path has them (`aim_review_signoff.card_rules`): a paper COMPANY issued keeps its wording
+    rules = K.rules_in_force(ai_first=False) + _company_rule(conn, run["run_id"])
     hidden = {p["n"] for p in points if p.get("standard") == V.HIDDEN_BOOK_WORDS}
     rows = aim_review_store.lines(conn, run["run_id"])
     pts = [V.line_view(r, i, i in hidden) for i, r in enumerate(rows, 1)]
@@ -256,7 +259,11 @@ def _decided(
     in the part it was decided in: one decided on a row with the AI's own words (`SHOWN_AI_FIRST`) rebuilt from its lines
     (`aim_review_signed_groups._rebuilt`); one decided on a row the earlier code showed is that row, words and all (`_as_before`), or,
     where that code no longer makes it, rebuilt from its lines. A recorded decision or an engineer's edit never falls off its row, and
-    keeps the words it was decided on (F, 27 Nov 2026; reviewer of #2184): the AI's grouping applies only to the other lines."""
+    keeps the words it was decided on (F, 27 Nov 2026; reviewer of #2184): the AI's grouping applies only to the other lines.
+
+    WAY BACK: a decision made with the switch on, on a row whose line the earlier rules hold (for example an "asks nothing" mark), is
+    hidden when the switch is turned off (the earlier rules do not send that line) and returns when it is turned on again; nothing is
+    lost from the database."""
     from .aim_review_merge import clause_merge_for
     from .aim_review_signed_groups import _rebuilt, _signed_groups
 
