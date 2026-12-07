@@ -76,7 +76,11 @@ def checker_label(writer_bar, checker_bar) -> str:
 def checker_flags(code_note) -> list[str]:
     """The checker's bar labels a point's code note carries (each part led by one of `CHECKER_LABELS`), in their fixed words."""
     parts = [p.strip() for p in str(code_note or "").split(";")]
-    return [w for w in CHECKER_LABELS if any(p == w or p.startswith(w + " - ") for p in parts)]
+    return [
+        w
+        for w in CHECKER_LABELS
+        if any(p == w or p.startswith(w + " - ") for p in parts)
+    ]
 
 
 def bar_of(raw) -> str:

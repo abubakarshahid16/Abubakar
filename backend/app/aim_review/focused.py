@@ -449,7 +449,9 @@ def check(
             c["notes"].append(ADDED)
         adds += new
         got, n2 = _challenges(out, {c["id"] for c in comments + adds})
-        if CB.check_on():  # the checker's bar challenge, in this same request: labels only
+        if (
+            CB.check_on()
+        ):  # the checker's bar challenge, in this same request: labels only
             n2 += _bar_checks(out, comments)
         FB.coverage_of(out, seen if seen is not None else {})
         challenges, bad = challenges + got, bad + n + n2
@@ -473,7 +475,9 @@ def _bar_checks(out, comments: list[dict]) -> int:
         label = CB.checker_label(c.get("bar"), raw.get("bar"))
         if label:
             c["bar_checked"] = True
-            c["notes"].append(f"{label} - {safe(raw.get('reason') or 'no reason given')}")
+            c["notes"].append(
+                f"{label} - {safe(raw.get('reason') or 'no reason given')}"
+            )
     return bad
 
 

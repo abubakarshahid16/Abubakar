@@ -252,9 +252,7 @@ BAR_CHECK = """4. BAR: check the "bar" the writer gave EVERY comment above, both
    List only disagreements. The writer's class is kept; the engineer sees yours beside it.
 """
 _THREE, _FOUR = "Then do three things:", "Then do four things:"
-_CHECK_REPLY_ANCHOR = (
-    '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...]}\n'
-)
+_CHECK_REPLY_ANCHOR = '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...]}\n'
 _CHECK_REPLY_BAR = (
     '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...], '
     '"bar_check": [<bar check>, ...]}\n'

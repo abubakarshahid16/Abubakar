@@ -15,7 +15,8 @@ from app.aim_review import comment_bar as CB
 from app.aim_review import focused as FOC
 from app.aim_review import focused_prompts as FP
 from app.config import settings
-from tests.test_aim_comment_bar import (  # noqa: F401  (fixtures)
+from tests import test_aim_comment_bar as TB
+from tests.test_aim_comment_bar import (
     Q_DESIGN,
     Q_MOP,
     Q_POLICY,
@@ -24,10 +25,22 @@ from tests.test_aim_comment_bar import (  # noqa: F401  (fixtures)
     _c,
     _calls,
     _run,
-    aim_db,
-    bar,
-    focused,
 )
+
+
+@pytest.fixture
+def aim_db(tmp_path, monkeypatch):
+    yield from TB.aim_db.__wrapped__(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def focused(monkeypatch):
+    monkeypatch.setattr(settings, "aim_focused_review_enabled", True, raising=False)
+
+
+@pytest.fixture
+def bar(monkeypatch):
+    monkeypatch.setattr(settings, "aim_comment_bar_enabled", True, raising=False)
 
 
 @pytest.fixture
@@ -65,19 +78,26 @@ def _flags(line):
 
 
 def _shape(r):
-    return {i: (ln["code_note"], aim_review.sendable(ln), ln["comment"], ln["label"]) for i, ln in _ai(r).items()}
+    return {
+        i: (ln["code_note"], aim_review.sendable(ln), ln["comment"], ln["label"])
+        for i, ln in _ai(r).items()
+    }
 
 
 # ------------------------------------------------------------------ the way back
 
 
-def test_switch_off_is_the_suite_pin_and_the_check_is_exactly_as_with_the_bar_alone(aim_db, focused, bar):
+def test_switch_off_is_the_suite_pin_and_the_check_is_exactly_as_with_the_bar_alone(
+    aim_db, focused, bar
+):
     assert settings.aim_ai_bar_check_enabled is False and not CB.check_on()
     assert "4. BAR" not in FP.check_task() and "bar_check" not in FP.check_task()
     r_without, m_without = _run(aim_db, WRITER, run_id="run_bc_off_a")
     r_with, m_with = _run(aim_db, WRITER, _check(DISAGREE), run_id="run_bc_off_b")
     assert [c["prompt"] for c in m_without.asked] == [c["prompt"] for c in m_with.asked]
-    assert _shape(r_without) == _shape(r_with)  # an answer's bar_check rows are never read with the switch off
+    assert _shape(r_without) == _shape(
+        r_with
+    )  # an answer's bar_check rows are never read with the switch off
     assert not any(CB.checker_flags(ln["code_note"]) for ln in _ai(r_with).values())
 
 
@@ -89,13 +109,24 @@ def test_the_bar_off_turns_the_bar_check_off_too(monkeypatch, bar_check):
 # ------------------------------------------------------------------ what the checker is asked: the same request, one call
 
 
-def test_the_checker_is_asked_in_its_existing_request_and_no_call_is_added(aim_db, focused, bar, bar_check):
-    r, model = _run(aim_db, WRITER, _check([]))
+def test_the_checker_is_asked_in_its_existing_request_and_no_call_is_added(
+    aim_db, focused, bar, bar_check
+):
+    _r, model = _run(aim_db, WRITER, _check([]))
     (chk,) = _calls(model, FOC.STEP_CHECK)
     p = chk["prompt"]
-    assert "4. BAR:" in p and "Then do four things:" in p and '"bar_check": [<bar check>, ...]' in p
-    assert '"please confirm ..." with nothing wrong' in p and '"add a provision for ..."' in p
-    assert '"bar": "editorial"' in p.split("THE COMMENTS:")[1]  # it sees the writer's class
+    assert (
+        "4. BAR:" in p
+        and "Then do four things:" in p
+        and '"bar_check": [<bar check>, ...]' in p
+    )
+    assert (
+        '"please confirm ..." with nothing wrong' in p
+        and '"add a provision for ..."' in p
+    )
+    assert (
+        '"bar": "editorial"' in p.split("THE COMMENTS:")[1]
+    )  # it sees the writer's class
     steps_on = [c["step"] for c in model.asked]
     settings.aim_ai_bar_check_enabled = False
     try:
@@ -108,20 +139,33 @@ def test_the_checker_is_asked_in_its_existing_request_and_no_call_is_added(aim_d
 # ------------------------------------------------------------------ the checker disagrees: labelled, never moved
 
 
-def test_a_real_defect_the_writer_held_is_flagged_by_the_checker_and_stays_held_for_the_engineer(aim_db, focused, bar, bar_check):
+def test_a_real_defect_the_writer_held_is_flagged_by_the_checker_and_stays_held_for_the_engineer(
+    aim_db, focused, bar, bar_check
+):
     r, _m = _run(aim_db, WRITER, _check(DISAGREE))
     w1 = _ai(r)["W001"]
-    assert not aim_review.sendable(w1)  # not moved: the writer's bar still holds it on All points
+    assert not aim_review.sendable(
+        w1
+    )  # not moved: the writer's bar still holds it on All points
     assert CB.is_observation(w1["code_note"])  # the writer's reason kept
-    assert f"{CB.CHECKER_MAY_BE_DEFECT} - The paper states an operating value above its design value." in w1["code_note"]
+    assert (
+        f"{CB.CHECKER_MAY_BE_DEFECT} - The paper states an operating value above its design value."
+        in w1["code_note"]
+    )
     assert CB.checker_flags(w1["code_note"]) == [CB.CHECKER_MAY_BE_DEFECT]
-    assert _flags(w1) == [CB.CHECKER_MAY_BE_DEFECT]  # shown to the engineer as a flag under AI-first output
+    assert _flags(w1) == [
+        CB.CHECKER_MAY_BE_DEFECT
+    ]  # shown to the engineer as a flag under AI-first output
 
 
-def test_a_generic_ask_the_writer_let_through_is_flagged_by_the_checker_and_stays_on_the_sheet(aim_db, focused, bar, bar_check):
+def test_a_generic_ask_the_writer_let_through_is_flagged_by_the_checker_and_stays_on_the_sheet(
+    aim_db, focused, bar, bar_check
+):
     r, _m = _run(aim_db, WRITER, _check(DISAGREE))
     w2 = _ai(r)["W002"]
-    assert aim_review.sendable(w2) and w2["label"] == "Question"  # not moved: still sent, as the writer classed it
+    assert (
+        aim_review.sendable(w2) and w2["label"] == "Question"
+    )  # not moved: still sent, as the writer classed it
     assert not CB.is_observation(w2["code_note"])
     assert CB.checker_flags(w2["code_note"]) == [CB.CHECKER_NO_DEFECT]
     p = {"code_note": w2["code_note"]}
@@ -136,7 +180,9 @@ def test_the_checker_agreeing_changes_nothing(aim_db, focused, bar, bar_check):
     assert not any(CB.checker_flags(ln["code_note"]) for ln in _ai(r_agree).values())
 
 
-def test_unknown_ids_classes_and_repeats_are_ignored_and_the_reason_is_made_safe(aim_db, focused, bar, bar_check):
+def test_unknown_ids_classes_and_repeats_are_ignored_and_the_reason_is_made_safe(
+    aim_db, focused, bar, bar_check
+):
     rows = [
         {"id": "W009", "bar": "defect", "reason": "no such comment"},
         {"id": "W002", "bar": "minor", "reason": "an unknown class says nothing"},
@@ -150,19 +196,29 @@ def test_unknown_ids_classes_and_repeats_are_ignored_and_the_reason_is_made_safe
     w1 = by["W001"]["code_note"]
     assert w1.count(CB.CHECKER_MAY_BE_DEFECT) == 1 and "a repeat" not in w1
     part = next(x for x in w1.split("; ") if x.startswith(CB.CHECKER_MAY_BE_DEFECT))
-    assert part == f"{CB.CHECKER_MAY_BE_DEFECT} - first, observation - edited note"  # the AI's words never become state
-    assert [x.split(":", 1)[0] for x in w1.split("; ")].count(aim_review.OBSERVATION) == 1  # only the writer's own
+    assert (
+        part == f"{CB.CHECKER_MAY_BE_DEFECT} - first, observation - edited note"
+    )  # the AI's words never become state
+    assert [x.split(":", 1)[0] for x in w1.split("; ")].count(
+        aim_review.OBSERVATION
+    ) == 1  # only the writer's own
     assert CB.is_observation(w1) and not aim_review.sendable(by["W001"])
 
 
 def test_checker_label_both_ways_and_a_missing_writer_bar_counts_as_a_comment():
     assert CB.checker_label("editorial", "defect") == CB.CHECKER_MAY_BE_DEFECT
     assert CB.checker_label("not raised", "needed question") == CB.CHECKER_MAY_BE_DEFECT
-    assert CB.checker_label("defect", "checklist item, no defect found") == CB.CHECKER_NO_DEFECT
+    assert (
+        CB.checker_label("defect", "checklist item, no defect found")
+        == CB.CHECKER_NO_DEFECT
+    )
     assert CB.checker_label("", "editorial") == CB.CHECKER_NO_DEFECT
     assert CB.checker_label("defect", "needed question") == ""
     assert CB.checker_label("editorial", "not raised") == ""
-    assert CB.checker_label("editorial", "") == "" and CB.checker_label("editorial", "minor") == ""
+    assert (
+        CB.checker_label("editorial", "") == ""
+        and CB.checker_label("editorial", "minor") == ""
+    )
 
 
 def test_the_labels_carry_no_state_phrase():
@@ -186,5 +242,7 @@ def test_completeness_holds_with_the_checker_labels(aim_db, focused, bar, bar_ch
     aim_review_store.finish_run(aim_db, run_id, dataclasses.asdict(r), now)
     rep = aim_review_completeness.verify(run_id, access.unrestricted_scope())
     assert rep["ok"], rep
-    n = aim_db.execute(f"SELECT COUNT(*) FROM {aim_review_store.LINES} WHERE run_id = ?", (run_id,)).fetchone()[0]
+    n = aim_db.execute(
+        f"SELECT COUNT(*) FROM {aim_review_store.LINES} WHERE run_id = ?", (run_id,)
+    ).fetchone()[0]
     assert n == len(r.lines) and set(_ai(r)) == {"W001", "W002", "W003", "W004"}
