@@ -221,9 +221,11 @@ def read(
             continue
         asked += 1
         # no text layer (measured so, or a drawing page the caller found with none): the app transcribes its text too
+        # a scanned page (`paper.scanned`) is transcribed too: its text layer or recognised text may be garbled (`misread`)
         blank = (
             why == NO_TEXT
             or len(str(paper.pages.get(n) or "").strip()) < MIN_PAGE_CHARS
+            or n in (getattr(paper, "scanned", None) or set())
         )
         note = PAGE_NOTE.format(text=NO_TEXT_NOTE if blank else HAS_TEXT)
         try:

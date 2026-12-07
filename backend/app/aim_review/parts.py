@@ -130,6 +130,7 @@ def _merge(paper, rows: list[dict]) -> None:
     brackets and signs are code's). So no code check, number reading or code-made line ever rests on a reading.
     `paper.read_spans`: [(page, text, note)] of the readings, for `qualify`."""
     paper.parts, paper.readings, paper.read_spans = rows, {}, []
+    paper.page_readings = {}
     last = max(paper.pages) if paper.pages else 1
     for r in rows:
         if (
@@ -156,6 +157,9 @@ def _merge(paper, rows: list[dict]) -> None:
             ).strip()
             continue
         paper.readings[page] = (paper.readings.get(page) or READINGS_HEAD) + "\n" + said
+        if r["kind"] == "page_picture" and r["method"] != DP.FILE:  # the WHOLE page read from its picture (`figure_pages.KIND`)
+            before = paper.page_readings.get(page)
+            paper.page_readings[page] = f"{before}\n{r['text']}" if before else str(r["text"])
         paper.read_spans.append(
             (page, str(r["text"]), EQUATION if r["method"] == DP.FILE else AI_READ)
         )
@@ -313,6 +317,43 @@ def qualify(line: dict, paper) -> dict:
     if label == "Question" and not out.get("ask"):
         out["ask"] = "concern"
     return out
+
+
+#: `code_note` part of a line whose quote code found on a page's text AND in the picture reading of that page.
+IN_BOTH = "quote found in the page's text and in its picture reading"
+#: The same for a quote found on the page's text only, on a page that has a picture reading.
+IN_TEXT_ONLY = "quote found in the page's text, not in its picture reading"
+
+
+def misread_note(line: dict, paper) -> dict:
+    """A line whose quote code found on the page's OWN text (`paper.pages`): on a page with a whole-page picture reading, its code
+    note says where the quote was found (`IN_BOTH`, `IN_TEXT_ONLY`); and when the quote looks misread - an odd word on a
+    machine-read page (a scan, or a page whose text reads as misread), or a word the picture reading writes otherwise - the
+    note carries `fail_words.MISREAD_FLAG` (team note). A label only: the AI's label, words and quote stand (owner's directive of
+    6 Dec 2026). Lines with no found quote, a quote from a reading, and every line of a paper with no picture reading and no
+    scanned page are returned as they are. Run again on its own result, it changes nothing."""
+    from . import misread
+    from .fail_words import MISREAD_FLAG
+    from .paper import _picture_first_on
+    from .verify import quote_in
+
+    page, quote = line.get("page"), str(line.get("quote") or "")
+    if not _picture_first_on() or not quote.strip() or from_reading(line) or not isinstance(page, int):
+        return line
+    reading = (getattr(paper, "page_readings", None) or {}).get(page, "")
+    scanned = page in (getattr(paper, "scanned", None) or set())
+    if not reading and not scanned:
+        return line
+    adds = []
+    if reading:
+        adds.append(IN_BOTH if quote_in(quote, reading, loose=False) else IN_TEXT_ONLY)
+    machine = scanned or page in paper.machine_read_pages()
+    odd = misread.odd_tokens(quote) if machine else []
+    if adds != [IN_BOTH] and (odd or misread.disagrees(quote, reading)):
+        adds.append(MISREAD_FLAG)
+    have = [x.strip() for x in str(line.get("code") or "").split(";") if x.strip()]
+    new = [x for x in adds if x not in have]
+    return {**line, "code": "; ".join([*have, *new])} if new else line
 
 
 def after_run(conn, paper_id: str) -> None:

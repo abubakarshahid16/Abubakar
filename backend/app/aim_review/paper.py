@@ -52,6 +52,11 @@ class Paper:
     #: code-made line read `pages`, the author's own words, alone.
     readings: dict = field(default_factory=dict)
     unread_checked: bool = False  # True only when the unread pages were really worked out (a check that failed or a missing file is not "none")
+    #: Pages the upload judged scans (`pages.needs_ocr`, or text that is the recogniser's): their text is machine-read (`misread`).
+    scanned: set = field(default_factory=set)
+    #: {page: what an AI read from that WHOLE page's picture} (`parts._merge`, kind page_picture): the reading a machine-read page
+    #: is shown after (`misread.machine_read`) and a quote is checked against (`parts.misread_note`). Also in `readings`.
+    page_readings: dict = field(default_factory=dict)
 
     def source_note(self) -> str:
         """Counts only, never text: "pages: 4 pdf_visual_order, 1 recognised_text" (+ why the file was not read)."""
@@ -70,15 +75,61 @@ class Paper:
         then its right half, under the same page number; any other page as it is. The quote check reads `pages` as stored."""
         keep = set(only) if only is not None else None
         extra = self.readings  # a page that is only a scan has no text of its own: its reading is all the reader gets
+        flip = self.machine_read_pages()
         return "\n".join(
-            _marked(n, self.pages.get(n, "")) + (f"\n{extra[n]}" if n in extra else "")
+            (
+                _reading_first(n, self.pages.get(n, ""), extra[n])
+                if n in flip
+                else _marked(n, self.pages.get(n, "")) + (f"\n{extra[n]}" if n in extra else "")
+            )
             for n in sorted(set(self.pages) | set(extra))
             if keep is None or n in keep
         )
 
+    def machine_read_pages(self) -> set[int]:
+        """The pages whose picture reading is shown FIRST and whose text is marked machine-read (`misread.machine_read`): a page
+        with a whole-page picture reading whose text is a scan's or reads as misread. Empty with the switch off or no reading."""
+        if not self.page_readings or not _picture_first_on():
+            return set()
+        from .misread import machine_read
+
+        return {
+            n
+            for n, said in self.page_readings.items()
+            if n in self.readings
+            and machine_read(self.pages.get(n, ""), said, n in self.scanned or self.sources.get(n) == FROM_OCR)
+        }
+
     @property
     def chars(self) -> int:
         return sum(len(t) for t in self.pages.values())
+
+
+#: The line in front of a machine-read page's own text, shown AFTER its picture reading (`Paper.machine_read_pages`).
+MACHINE_HEAD = (
+    "MACHINE-READ TEXT OF PAGE %d (the text layer or the recogniser's reading of a scanned page; it may be garbled: letters and "
+    "digits swapped, words misspelt). Where it differs from the picture reading above, the picture reading is the better guide. "
+    "Never report a garbled word, tag or number from here as the contractor's error unless the picture reading shows the same:"
+)
+
+
+def _picture_first_on() -> bool:
+    from app.config import settings
+
+    return bool(getattr(settings, "aim_picture_reading_first_enabled", True))
+
+
+def _reading_first(n: int, text: str, reading: str) -> str:
+    """A machine-read page as the model reads it: its picture reading first, then its own text under `MACHINE_HEAD`."""
+    from .layout import halves, with_pairs
+
+    two = halves(text)
+    body = (
+        with_pairs(text)
+        if two is None
+        else "\n".join(f"(page {n} {side} half)\n{with_pairs(x)}" for side, x in zip(("left", "right"), two))
+    )
+    return f"=== PAGE {n} ===\n{reading}\n{MACHINE_HEAD % n}\n{body}"
 
 
 def _marked(n: int, text: str) -> str:
@@ -106,12 +157,24 @@ def load_paper(conn, paper_id: str, data_dir=None) -> Paper:
         n: bounded(t) for n, t in book.pages.items()
     }  # the same bound as the visual reading (`_tidy`)
     sources = {n: (FROM_OCR if n in scanned else FROM_STORED) for n in pages}
+    needs_ocr = _needs_ocr(conn, str(paper_id))
     visual, note = _visual_pages(conn, str(paper_id), data_dir)
     for n, text in visual.items():
         # A scanned page keeps its recognised text: the few characters a scan's text layer may hold (a stamp) are not the page.
         if text.strip() and n not in scanned:
             pages[n], sources[n] = text, FROM_PDF
-    return Paper(paper_id=str(paper_id), pages=pages, sources=sources, file_note=note)
+    return Paper(paper_id=str(paper_id), pages=pages, sources=sources, file_note=note, scanned=scanned | needs_ocr)
+
+
+def _needs_ocr(conn, paper_id: str) -> set[int]:
+    """The pages the upload judged scans (`pages.needs_ocr`): their stored text is a scan's text layer. Empty on an old database."""
+    import sqlite3
+
+    try:
+        return {int(r[0]) for r in conn.execute(
+            "SELECT page_no FROM pages WHERE document_id = ? AND COALESCE(needs_ocr, 0) = 1", (paper_id,))}  # fmt: skip
+    except sqlite3.Error:
+        return set()
 
 
 #: The visual reading of the last few files, by the file's own identity (path, size, modified time): opening the pre-start plan

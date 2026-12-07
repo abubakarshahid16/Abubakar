@@ -36,6 +36,7 @@ NAMED_SWITCHES = frozenset(
         "aim_listed_papers_enabled",  # the other listed papers given to the focused review's writer and checking engineer (7 Dec 2026)
         "aim_question_set_answers_enabled",  # a question set's questions answered (7 Dec 2026)
         "chat_continuation_enabled",  # W19: chat's intent step (continuation or new question, which form) (7 Dec 2026)
+        "aim_picture_reading_first_enabled",  # what the AI reviewer is given first on a scanned page (8 Dec 2026)
     }
 )
 
