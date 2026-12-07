@@ -55,6 +55,11 @@ def _known_ids(conn, run: dict, ids: list[str], entries: list[dict]) -> set[str]
     except sqlite3.Error:
         shown = None
     known |= set(shown or ())
+    try:  # the held company books S1 was asked about (`aim_review.book_judgement`): their names were in that request
+        asked = json.loads(run.get("identity_json") or "{}").get("books_asked") or []
+    except (ValueError, TypeError, AttributeError):
+        asked = []
+    known |= {str(a) for a in asked if isinstance(a, str)}
     known.discard("")
     return known
 

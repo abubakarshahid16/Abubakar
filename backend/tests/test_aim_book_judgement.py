@@ -469,3 +469,80 @@ def test_the_record_points_plan_and_basis_line_carry_the_ai_words(aim_db, zq_pap
 
     assert focused._mark(plan[0]) == {"mark": BJ.CONFIRM_WORDS}
     assert focused._mark({"other_owner": True}) == {"mark": BO.REFERENCE_WORDS}
+
+
+# ------------------------------------------------------------------ review of #2206, round 3: the AI's reason as the caller may see it
+
+HIDDEN = "doc_aimhidden01"  # a held company book the caller may NOT read (invented)
+HIDDEN_REASON = "the paper follows QQ-HIDDEN-999 Secret Title of another owner"
+
+
+def _hidden_run(aim_db):
+    """The paper's last ended run (another user's): the AI was asked about THEIRS and HIDDEN, and its reason names HIDDEN."""
+    with aim_db:
+        _doc(
+            aim_db,
+            HIDDEN,
+            "QQ-HIDDEN-999.pdf",
+            OWN,
+            {1: "Section heading\n1.1 Invented rule.\n"},
+        )
+    aim_review_store.ensure_schema(aim_db)
+    aim_review_store.start_run(aim_db, "run-hid", PAPER_ZQ, "2026-12-08T00:00:00Z")
+    row = {**_j(THEIRS, BJ.REFERENCE), "reason": HIDDEN_REASON}
+    ident = {
+        "kind": "datasheet",
+        "books_asked": [THEIRS, HIDDEN],
+        "book_judgements": [row],
+    }
+    aim_db.execute("UPDATE aim_runs SET status = 'done', identity_json = ? WHERE run_id = 'run-hid'", (json.dumps(ident),))  # fmt: skip
+
+
+def test_the_plan_never_shows_an_ai_reason_naming_a_book_the_caller_may_not_read(
+    aim_db, zq_paper
+):
+    from app import aim_review_book_why as W
+    from app import review_leaving
+
+    _hidden_run(aim_db)
+    plan = BO.mark_plan(aim_db, PAPER_ZQ, [{"id": THEIRS, "why": L.WHY_GOVERNS}], _by_id(aim_db), frozenset({PAPER_ZQ, THEIRS}))  # fmt: skip
+    shown = review_leaving.book_why(plan[0])
+    assert plan[0][BO.BY] == BJ.REFERENCE and W.WHY_HIDDEN in shown
+    assert (
+        "QQ-HIDDEN" not in shown
+        and "Secret" not in shown
+        and "QQ-HIDDEN" not in json.dumps(plan)
+    )
+
+
+def test_the_plan_shows_an_ai_reason_naming_a_readable_book(aim_db, zq_paper):
+    from app import review_leaving
+
+    _hidden_run(aim_db)
+    plan = BO.mark_plan(aim_db, PAPER_ZQ, [{"id": THEIRS, "why": L.WHY_GOVERNS}], _by_id(aim_db), frozenset({PAPER_ZQ, THEIRS, HIDDEN}))  # fmt: skip
+    assert HIDDEN_REASON in review_leaving.book_why(plan[0])
+
+
+def test_the_run_view_hides_a_stored_ai_reason_naming_a_book_the_caller_may_not_read(
+    aim_db, zq_paper
+):
+    """The stored book reason (`mark_checklist` via `book_judgement.why`) is served through `aim_review_book_why.served`; the books
+    S1 was asked about are among the names it checks (`books_asked`)."""
+    from app import aim_review_book_why as W
+
+    _hidden_run(aim_db)
+    run = dict(
+        aim_db.execute("SELECT * FROM aim_runs WHERE run_id = 'run-hid'").fetchone()
+    )
+    why = {
+        THEIRS: BJ.why(
+            BJ.REFERENCE, {"reason": HIDDEN_REASON, "page": 1, "verified": True}
+        )
+    }
+    assert W.served(aim_db, run, BJ._Readable({PAPER_ZQ, THEIRS}), [THEIRS], why) == {
+        THEIRS: W.WHY_HIDDEN
+    }
+    assert (
+        W.served(aim_db, run, BJ._Readable({PAPER_ZQ, THEIRS, HIDDEN}), [THEIRS], why)
+        == why
+    )

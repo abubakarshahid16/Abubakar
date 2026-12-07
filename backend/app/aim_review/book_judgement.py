@@ -92,6 +92,38 @@ def said(row) -> str:
     return f"; AI reason: {reason or 'none given'} ({where})"
 
 
+class _Readable:
+    """A viewer's scope from the set of documents it may read (`aim_review_book_why.served` asks `may_read`)."""
+
+    def __init__(self, allowed) -> None:
+        self.allowed = frozenset(str(a) for a in allowed or ())
+
+    def may_read(self, doc_id) -> bool:
+        return str(doc_id) in self.allowed
+
+
+def said_for(conn, run, identity, allowed, books, marked) -> dict[str, str]:
+    """{book id: `said` text} for the `marked` plan books, as the CALLER may see it (`allowed`: the documents the caller may read;
+    rule 5): a reason that names a book the caller may not read (one the AI was asked about, one on that run's lists, one on this
+    plan) is replaced by `aim_review_book_why.WHY_HIDDEN`, the run view's own check. The run may be another user's."""
+    from app import aim_review_book_why as W
+
+    got = rows(identity)
+    text = {b: said(got.get(b)) for b in marked}
+    text = {b: t for b, t in text.items() if t}
+    if not text:
+        return {}
+    ids = sorted(
+        {str(x) for x in (identity or {}).get("books_asked") or []}
+        | {str(b["id"]) for b in books or []}
+    )
+    shown = W.served(conn, dict(run or {}), _Readable(allowed), ids, text)
+    return {
+        b: (f"; AI reason: {W.WHY_HIDDEN}" if shown.get(b) == W.WHY_HIDDEN else t)
+        for b, t in text.items()
+    }
+
+
 def rows(identity) -> dict[str, dict]:
     """{book id: its recorded judgement} (`identity["book_judgements"]`)."""
     got = (

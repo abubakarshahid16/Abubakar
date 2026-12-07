@@ -416,6 +416,8 @@ def mark_plan(conn, paper_id, books: list[dict], by_id, allowed=()) -> list[dict
         # the last ended review's AI judgement (`book_judgement`), on top of the code's mark, never in place of it
         ai = BJ.marks(ident)
         by_ai = BJ.applicable(ai, by_id, cited | cited_ids(conn, paper_id, by_id), other) if ai else {}  # fmt: skip
+        # the AI's reason as THIS caller may see it (the last run may be another user's): one naming an unreadable book is hidden
+        said = BJ.said_for(conn, run, ident, allowed, books, by_ai)
     except Exception as exc:  # noqa: BLE001 - nothing is marked on the plan
         log.info("book owner not read for the plan (%s)", type(exc).__name__)
         return books
@@ -426,7 +428,7 @@ def mark_plan(conn, paper_id, books: list[dict], by_id, allowed=()) -> list[dict
             **b,
             "other_owner": True,
             BY: by_ai[b["id"]],
-            "other_owner_said": BJ.said(BJ.rows(ident).get(b["id"])),
+            "other_owner_said": said.get(b["id"], ""),
         }
         if b["id"] in by_ai
         else b
