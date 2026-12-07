@@ -72,12 +72,13 @@ _RULES = tuple(re.compile(p, re.IGNORECASE) for p in (
     rf"\bcomprehensive(?:ly)?\s+(?:\w+\s+){{0,3}}(?:{_C}|schedules?)\b",
 ))
 _HOW_MANY = re.compile(r"^\s*how many\b", re.IGNORECASE)
-#: A question that names ONE topic ("all contract clauses on liquidated damages", "read the complete contract and tell me the termination
-#: rights") is answered by the ordinary investigation (minutes, not a 150-minute sweep), unless it also asks for the overview of the whole
-#: collection (its parts, schedules, obligations, milestones, interdependencies, contradictions, a summary).
-_TOPIC = re.compile(r"\b(?:clauses?|provisions?|terms|rights|requirements?|conditions?)\s+(?:on|about|for|regarding|concerning|relating\s+to)\b"
-                    r"|\btell\s+me\s+(?:the|about)\b|\bsay\s+(?:about|on|regarding)\b", re.IGNORECASE)
-_OVERVIEW = re.compile(r"\b(?:summar\w*|overview|divided|structure|schedules?|attachments?|obligations?|milestones?|interdependenc\w*|"
+#: A question that names ONE topic ("regarding X", "clauses on X", "tell me about X") is answered by the ordinary investigation (minutes,
+#: not a 150-minute sweep), unless it also asks how the WHOLE collection is built (a structural word below). Words that merely name a kind
+#: of content (summarize, schedule, attachment, obligation, milestone) do not make a question an overview: a topic question has them too.
+_TOPIC = re.compile(r"\b(?:regarding|concerning|relating\s+to|pertaining\s+to)\b"
+                    r"|\b(?:clauses?|provisions?|terms|rights|requirements?|conditions?)\s+(?:on|about|for)\b"
+                    r"|\btell\s+me\s+(?:the|about)\b|\bsay\s+(?:about|on)\b", re.IGNORECASE)
+_OVERVIEW = re.compile(r"\b(?:overview|divided|structure[sd]?|organi[sz]ed|broken\s+down|breakdown|interdependenc\w*|"
                        r"contradiction\w*|comprehensive\w*|every\s+part)\b", re.IGNORECASE)
 
 
