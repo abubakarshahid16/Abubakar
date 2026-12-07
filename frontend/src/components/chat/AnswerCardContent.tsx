@@ -1,4 +1,4 @@
-import type { AnswerPassage, Answerability, Comparison, ConditionChoice, CorpusFact, EvidenceRemoved, AnswerType, Message, ScopeAmbiguity, Understanding } from "../../types/api";
+import type { AnswerPassage, Answerability, Comparison, ConditionChoice, CorpusFact, EvidenceRemoved, AnswerType, Message, ScopeAmbiguity, Understanding, VisualCheck } from "../../types/api";
 import { PassageLocation } from "./EvidencePanel";
 import { Button } from "../kit/Kit";
 /** The parts of an answer this card renders, from a live reply or a replay. */
@@ -37,6 +37,8 @@ export interface AnswerView {
   condition_choice?: ConditionChoice | null;
   /** B9: reopened turn citing a document the reader can no longer read. */
   withheld?: boolean;
+  /** The server's number checks of the answer's chart/diagram blocks, keyed by block hash. */
+  visual_checks?: VisualCheck[];
   /** Plan C3: present on answer_type === "comparison" - each named side's
    *  own document ids and its own answer_type. */
   comparison?: Comparison | null;
@@ -99,6 +101,7 @@ export function viewFromMessage(m: Message): AnswerView {
     condition_choice: p.condition_choice ?? null,
     withheld: p.withheld === true,
     comparison: p.comparison ?? null,
+    visual_checks: m.visual_checks ?? p.visual_checks ?? [],
   };
 }
 

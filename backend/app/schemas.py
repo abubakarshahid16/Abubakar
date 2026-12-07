@@ -3794,6 +3794,9 @@ class ChatPresentation(BaseModel):
     suggestions: list[str] = []
     draft: dict | None = None
     notices: list[str] = Field([], description="plain notices above the answer, e.g. the engineer notice")
+    visual_checks: list[dict] = Field(
+        [], description="the server's number check of each chart/diagram block in the answer, keyed by the SHA-256 of the "
+        "block's body (`chat_visual_blocks`); the screen shows a check only from here, never from the block text")
     paper_coverage: dict | None = Field(
         None, description="several selected papers (note A, 25 Nov 2026): how many the answer's tools read, how many are "
         "still processing, which were not opened, and the sentence, by code (`chat_coverage`)")

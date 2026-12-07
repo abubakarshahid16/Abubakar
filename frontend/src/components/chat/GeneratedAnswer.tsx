@@ -58,6 +58,7 @@ export function GeneratedAnswer({
         onCite={(i) => setOpen((o) => (o === i ? null : i))}
         activeSource={open}
         passages={passages.map((p) => p.text)}
+        visualChecks={view.visual_checks}
       />
 
       {view.truncated && (

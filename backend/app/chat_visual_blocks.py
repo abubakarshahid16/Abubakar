@@ -10,15 +10,15 @@ inside a fence is removed exactly as one written outside it.
 ONLY CHAT SETS BLOCKS ASIDE: `verify_claims(..., visual_blocks=True)` is passed by the chat callers alone; a technical-query reply
 and its correction retry check every line as before.
 
-EVERY CHAT ANSWER PATH ENDS IN `finalize` (`chat.ask`, the web turn): whatever wrote the answer, a block is rebuilt there or
-becomes text, so an AI-written "check" never reaches the stored answer.
+EVERY CHAT ANSWER PATH ENDS IN `finalize` (`chat.ask`, the web turn): whatever wrote the answer, the text is normalised
+(line breaks and space characters, the rule shared with the screen), a block is rebuilt there or becomes text.
 
-THE NUMBER CHECK IS THE SERVER'S AND IS STORED WITH THE ANSWER (`check_numbers`): every number of a set-aside block (a chart's
-values and points, and any number written in its labels; a diagram's labels) is looked for in the passages the block names
-(`sources`, the answer's [S1] numbers). The result is written into the block itself (`"check"`, rebuilt from the validated fields
-only, so an AI-written "check" is never kept) and counted in the answer's verification (`visual_blocks`). Small numbers (0 to 10,
-and 100) are neither evidence nor missing: they are counted as "not counted". A block with no source, or with only small numbers,
-is "AI-made, to be checked" - labelled, never blocked. The browser shows the stored result (`frontend/.../visual/VisualBlock.tsx`).
+THE NUMBER CHECK IS THE SERVER'S AND LIVES ONLY IN THE MESSAGE'S METADATA: every number of a block (a chart's values and points,
+and any number written in its words, digits inside a tag included; a diagram's labels) is looked for in the passages the block
+names (`sources`, the answer's [S1] numbers). The result goes to `visual_checks` (a list keyed by the SHA-256 of the block's body
+as the server wrote it), stored with the message and returned with it. THE SCREEN NEVER READS A CHECK FROM THE BLOCK TEXT: it
+shows "Checked by code" only for a block whose hash matches a server record; any other block says "AI-made, not checked". A
+"check" key in the block JSON is ignored on both sides. Small numbers (0 to 10, and 100) are neither evidence nor missing.
 
 A table is NOT set aside: each of its rows is a sentence with its own [S1 "quote"], checked as any sentence is.
 
@@ -28,15 +28,28 @@ document comparison's prompt do not mention them.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import secrets
 
-#: The fenced blocks that may be drawn.
-_BLOCK = re.compile(r"^[ \t]*```[ \t]*(chart|diagram)[ \t]*\n(.*?)^[ \t]*```[ \t]*$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
+#: THE FENCE RULE, SHARED WORD FOR WORD WITH THE SCREEN (`frontend/.../visual/visualSpec.ts`: NEWLINES, SPACES, FENCE_OPEN,
+#: FENCE_CLOSE; both sides are tested on the same inputs, `frontend/.../visual/fenceCases.json`). The text is normalised first:
+#: every line break (\r\n, \r, U+2028, U+2029) becomes \n and every other space character (tab, NBSP, the U+2000 spaces, U+FEFF
+#: ...) becomes a plain space; then a fence is a line of "```" with optional spaces and the block's kind.
+_NEWLINES = re.compile("\r\n|[\r\u2028\u2029\u0085]")
+_SPACES = re.compile("[\t\v\f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]")
+
+
+def normalise(text: str) -> str:
+    return _SPACES.sub(" ", _NEWLINES.sub("\n", text or ""))
+
+
+#: The fenced blocks that may be drawn (on normalised text).
+_BLOCK = re.compile(r"^ *``` *(chart|diagram) *\n(.*?)^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
 _OPENING = re.compile(r"^\s*```\s*(chart|diagram)\s*$", re.IGNORECASE)
-_OPENING_LINE = re.compile(r"^[ \t]*```[ \t]*(chart|diagram)[ \t]*$\n?", re.MULTILINE | re.IGNORECASE)
+_OPENING_LINE = re.compile(r"^ *``` *(chart|diagram) *$\n?", re.MULTILINE | re.IGNORECASE)
 
 LABEL_MAX = 40
 LABEL_WORDS = 6
@@ -287,30 +300,41 @@ def _clean(n: float):
     return int(n) if float(n).is_integer() else n
 
 
+def block_hash(body: str) -> str:
+    """The key of a block's server check: SHA-256 of the block's body exactly as the server wrote it (`visualSpec.blockHash`)."""
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
 def checked_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict] | None:
-    """The block rebuilt with its stored number check, or None when it is not a valid block (it is then ordinary text)."""
+    """The block rebuilt from its validated fields (no "check" key: an AI-written one is ignored) and the server's number check
+    with the block's hash; None when it is not a valid block (it is then ordinary text). The check is NEVER written into the
+    block: it goes to the message's `visual_checks`, which the screen matches by hash."""
     spec = parse_chart(body) if kind == "chart" else parse_diagram(body)
     if spec is None:
         return None
     check = check_numbers(block_numbers(kind, spec), spec["sources"], passages)
-    spec["check"] = {**check, "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
-    return f"```{kind}\n{json.dumps(spec, ensure_ascii=False)}\n```", check
+    canonical = json.dumps(spec, ensure_ascii=False)
+    stored = {"hash": block_hash(canonical), **check,
+              "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
+    return f"```{kind}\n{canonical}\n```", stored
 
 
 #: What stands in for a block of data that could not be drawn (its raw JSON is never shown as checked or unchecked prose).
 LEFT_OUT = "(A chart or diagram the AI wrote could not be drawn, so it was left out. AI-made, to be checked.)"
 
 
-def finalize(text: str, passages: list[dict]) -> tuple[str, dict]:
+def finalize(text: str, passages: list[dict]) -> tuple[str, dict, list[dict]]:
     """THE ONE FINAL STEP OF EVERY CHAT ANSWER (`chat.ask` and the web turn, before the answer is stored or sent as done),
     whatever path wrote it - no tools, the local lane, the investigation, the document path. Every chart/diagram block is
     rebuilt by `checked_block` (any "check" the AI wrote is dropped and the server's is written; a block whose sources name no
     passage is "no_source": AI-made, to be checked); a block that is not valid loses its fences and is ordinary text (its
     figures checked against the passages when there are any, `answer.ground_numbers`), except raw JSON, which is left out
-    with a plain note (`LEFT_OUT`). Returns the text and the counts."""
+    with a plain note (`LEFT_OUT`). Returns the text, the counts and the server's checks keyed by block hash."""
     counts = {"blocks": 0, "numbers_found": 0, "to_be_checked": 0}
+    checks: list[dict] = []
     if not text or "```" not in text:
-        return text, counts
+        return text, counts, checks
+    text = normalise(text)
 
     def take(m: re.Match) -> str:
         got = checked_block(m.group(1).lower(), m.group(2), passages)
@@ -330,20 +354,24 @@ def finalize(text: str, passages: list[dict]) -> tuple[str, dict]:
         elif check["state"] != "no_numbers":
             counts["to_be_checked"] += 1
         kept.append(block)
+        checks.append(check)
         return _marker(kept.nonce, len(kept) - 1)
 
     kept = Stash()
     out = _OPENING_LINE.sub("", _BLOCK.sub(take, text))  # an opening line never closed is not a block
-    return restore(re.sub(r"\n{3,}", "\n\n", out).strip(), kept), counts
+    return restore(re.sub(r"\n{3,}", "\n\n", out).strip(), kept), counts, checks
 
 
 def finalize_result(result: dict, passages: list[dict]) -> dict:
-    """`finalize` on a chat result's answer; the counts go to its verification when it has one."""
+    """`finalize` on a chat result's answer. The server's checks go to `visual_checks` (stored with the message, returned by the
+    API, matched by the screen by hash; always written, so nothing earlier survives) and the counts to its verification."""
     answer_text = result.get("answer")
+    checks: list[dict] = []
     if isinstance(answer_text, str):
-        result["answer"], counts = finalize(answer_text, passages)
+        result["answer"], counts, checks = finalize(answer_text, passages)
         if counts["blocks"] and isinstance(result.get("verification"), dict):
             result["verification"] = {**result["verification"], "visual_blocks": counts}
+    result["visual_checks"] = checks
     return result
 
 
@@ -369,6 +397,7 @@ def stash(text: str, passages: list[dict] | None = None) -> tuple[str, Stash]:
     """The text with each VALID chart/diagram block replaced by a marker line (its number check stored in it); an invalid one
     loses its fence lines and stays as ordinary text for the claim check."""
     blocks = Stash()
+    text = normalise(text)
 
     def take(m: re.Match) -> str:
         got = checked_block(m.group(1).lower(), m.group(2), passages or [])

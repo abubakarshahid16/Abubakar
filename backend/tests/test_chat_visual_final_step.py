@@ -30,9 +30,11 @@ def test_no_tool_answer_never_keeps_an_ai_written_check(monkeypatch, tmp_path):
     convo = client.post("/api/conversations").json()["id"]
     body = _ask(client, convo, "hi")
     assert body["answer_type"] == "general"
-    for text in (body["answer"], _stored(client, convo)):
-        spec = json.loads(re.search(r"```chart\n(.*?)\n```", text, re.S).group(1))
-        assert spec["check"]["state"] == "no_source" and spec["check"]["checked"] == []
+    stored = client.get(f"/api/conversations/{convo}").json()["messages"][-1]
+    for text, checks in ((body["answer"], body["visual_checks"]), (stored["text"], stored["visual_checks"])):
+        raw = re.search(r"```chart\n(.*?)\n```", text, re.S).group(1)
+        assert "check" not in json.loads(raw)
+        assert [(c["hash"], c["state"], c["checked"]) for c in checks] == [(chat_visual_blocks.block_hash(raw), "no_source", [])]
 
 
 def test_no_tool_answer_leaves_out_a_block_with_a_sentence_title(monkeypatch, tmp_path):

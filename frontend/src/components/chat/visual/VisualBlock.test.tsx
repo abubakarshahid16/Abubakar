@@ -6,10 +6,16 @@ import { Markdown } from "../Markdown";
 import { layout, ranks } from "./DiagramBlock";
 import { niceTicks } from "./ChartBlock";
 import { VisualBlock } from "./VisualBlock";
+import { blockHash } from "./visualSpec";
+import CASES from "./fenceCases.json";
+import { blocksOf } from "../Markdown";
 
 const PASSAGES = ["The design pressure of V-1 is 12 bar. The design pressure of V-2 is 15 bar.", "Wall thickness 6.5 mm."];
-const stored = (state: string, checked: number[] = [], missing: number[] = [], ignored = 0) => ({ state, checked, missing, ignored });
-const chart = (o: object) => JSON.stringify({ type: "bar", title: "Design pressure", x_label: "Vessel", y_label: "Pressure", unit: "bar", labels: ["V-1", "V-2"], series: [{ name: "Design", values: [12, 15] }], sources: [1], check: stored("found", [12, 15]), ...o });
+type State = "found" | "missing" | "no_source" | "small_only" | "no_numbers";
+/** the server's record for this exact block body (its hash), as the message carries it in `visual_checks` */
+const server = (raw: string, state: State, checked: number[] = [], missing: number[] = [], ignored = 0) =>
+  [{ hash: blockHash(raw), state, checked, missing, ignored }];
+const chart = (o: object) => JSON.stringify({ type: "bar", title: "Design pressure", x_label: "Vessel", y_label: "Pressure", unit: "bar", labels: ["V-1", "V-2"], series: [{ name: "Design", values: [12, 15] }], sources: [1], ...o });
 
 describe("a table", () => {
   const raw = ["| Tag | Pressure |", "|---|---|", '| V-2 | 15 bar [S1] |', "| V-1 | 12 bar [S1] |", "| V-3 | n/a |"].join("\n");
@@ -57,28 +63,34 @@ describe("a chart", () => {
     expect(screen.getByTestId("chart-bar").querySelectorAll("rect")).toHaveLength(1);
   });
   it("shows the server's stored check: what was found", () => {
-    render(<VisualBlock kind="chart" raw={chart({ check: stored("found", [12, 15], [], 1) })} passages={PASSAGES} />);
+    const r = chart({});
+    render(<VisualBlock kind="chart" raw={r} checks={server(r, "found", [12, 15], [], 1)} passages={PASSAGES} />);
     expect(screen.getByTestId("numbers-found")).toHaveTextContent("Checked by code: 2 numbers (12, 15) found in the named sources. 1 small number");
   });
   it("labels a number the server did not find, and still draws", () => {
-    render(<VisualBlock kind="chart" raw={chart({ series: [{ name: "Design", values: [12, 99] }], check: stored("missing", [12], [99]) })} passages={PASSAGES} />);
+    const r = chart({ series: [{ name: "Design", values: [12, 99] }]});
+    render(<VisualBlock kind="chart" raw={r} checks={server(r, "missing", [12], [99])} passages={PASSAGES} />);
     expect(screen.getByTestId("chart-bar")).toBeInTheDocument();
     expect(screen.getByTestId("numbers-missing")).toHaveTextContent("Numbers not found in the sources: 99");
   });
   it("shows the stored result, not one worked out in the browser", () => {
     // the passages hold 12 and 15, but the stored check says missing: the stored check is what is shown
-    render(<VisualBlock kind="chart" raw={chart({ check: stored("missing", [12], [15]) })} passages={PASSAGES} />);
+    const r = chart({});
+    render(<VisualBlock kind="chart" raw={r} checks={server(r, "missing", [12], [15])} passages={PASSAGES} />);
     expect(screen.getByTestId("numbers-missing")).toHaveTextContent("15");
   });
   it("says there is no source to check against when the server found none", () => {
-    render(<VisualBlock kind="chart" raw={chart({ sources: [], check: stored("no_source") })} passages={PASSAGES} />);
+    const r = chart({ sources: []});
+    render(<VisualBlock kind="chart" raw={r} checks={server(r, "no_source")} passages={PASSAGES} />);
     expect(screen.getByTestId("numbers-no-source")).toHaveTextContent("AI-made, to be checked");
   });
   it("marks a block the server did not check, and one with only small numbers", () => {
-    const { unmount } = render(<VisualBlock kind="chart" raw={chart({ check: undefined })} passages={PASSAGES} />);
-    expect(screen.getByTestId("numbers-unchecked")).toHaveTextContent("AI-made, to be checked");
+    const { unmount } = render(<VisualBlock kind="chart" raw={chart({ check: { state: "found", checked: [12, 15], missing: [], ignored: 0 } })} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-unchecked")).toHaveTextContent("AI-made, not checked");
+    expect(screen.queryByTestId("numbers-found")).toBeNull(); // an AI-written "check" in the block is never read
     unmount();
-    render(<VisualBlock kind="chart" raw={chart({ check: stored("small_only", [], [], 2) })} passages={PASSAGES} />);
+    const r = chart({});
+    render(<VisualBlock kind="chart" raw={r} checks={server(r, "small_only", [], [], 2)} passages={PASSAGES} />);
     expect(screen.getByTestId("numbers-small-only")).toHaveTextContent("AI-made, to be checked");
   });
   it("says a pie's share with a missing slice is of the values shown", () => {
@@ -110,7 +122,12 @@ describe("a chart", () => {
 });
 
 describe("a diagram", () => {
-  const json = JSON.stringify({ title: "Feed line", direction: "LR", nodes: [{ id: "a", label: "Pump" }, { id: "b", label: "Filter" }, { id: "c", label: "Tank" }], edges: [{ from: "a", to: "b", label: "water" }, { from: "b", to: "c" }, { from: "c", to: "a" }], sources: [1], check: { state: "no_numbers", checked: [], missing: [], ignored: 0 } });
+  const json = JSON.stringify({ title: "Feed line", direction: "LR", nodes: [{ id: "a", label: "Pump" }, { id: "b", label: "Filter" }, { id: "c", label: "Tank" }], edges: [{ from: "a", to: "b", label: "water" }, { from: "b", to: "c" }, { from: "c", to: "a" }], sources: [1] });
+  it("says a diagram the server never saw is AI-made, not checked", () => {
+    render(<VisualBlock kind="diagram" raw={json} checks={server(json + " ", "found", [85])} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-unchecked")).toHaveTextContent("AI-made, not checked");
+    expect(screen.queryByTestId("numbers-found")).toBeNull();
+  });
   it("draws its nodes and says it is a sketch", () => {
     render(<VisualBlock kind="diagram" raw={json} passages={PASSAGES} />);
     const svg = screen.getByTestId("diagram");
@@ -118,7 +135,7 @@ describe("a diagram", () => {
     expect(screen.getByText(/not a drawing/)).toBeInTheDocument();
   });
   it("shows the server's number check for a diagram too", () => {
-    render(<VisualBlock kind="diagram" raw={json.replace('"state":"no_numbers"', '"state":"missing"').replace('"missing":[]', '"missing":[450]')} passages={PASSAGES} />);
+    render(<VisualBlock kind="diagram" raw={json} checks={server(json, "missing", [], [450])} passages={PASSAGES} />);
     expect(screen.getByTestId("numbers-missing")).toHaveTextContent("450");
   });
   it("ranks by the longest path and survives a loop", () => {
@@ -149,5 +166,25 @@ describe("in an answer", () => {
   it("leaves a prose line with a pipe alone", () => {
     render(<Markdown text="Use a | b to separate." passages={[]} />);
     expect(screen.queryByTestId("sortable-table")).toBeNull();
+  });
+});
+
+describe("the fence rule shared with the server (fenceCases.json, the same inputs as the backend test)", () => {
+  const body = chart({ check: { state: "found", checked: [42], missing: [], ignored: 0 } });
+  it.each(CASES.map((c) => [c.name, c] as const))("%s", (_name, c) => {
+    const text = c.text.replaceAll("<BLOCK>", body);
+    const drawn = blocksOf(text).filter((b) => b.kind === "visual" && b.visual !== "table");
+    expect(drawn).toHaveLength(c.blocks);
+  });
+  it("never shows Checked by code for the reviewer's CRLF block with an AI-written check", () => {
+    render(<Markdown text={`Hi.\r\n\`\`\`chart\r\n${body}\r\n\`\`\`\r\n`} passages={PASSAGES} />);
+    expect(screen.getByTestId("chart-bar")).toBeInTheDocument();
+    expect(screen.queryByTestId("numbers-found")).toBeNull();
+    expect(screen.getByTestId("numbers-unchecked")).toHaveTextContent("AI-made, not checked");
+  });
+  it("shows Checked by code for a block whose hash the server recorded", () => {
+    const clean = chart({});
+    render(<Markdown text={`Hi.\n\`\`\`chart\n${clean}\n\`\`\``} passages={PASSAGES} visualChecks={server(clean, "found", [12, 15])} />);
+    expect(screen.getByTestId("numbers-found")).toHaveTextContent("Checked by code: 2 numbers");
   });
 });

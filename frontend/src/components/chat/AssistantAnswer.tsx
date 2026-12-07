@@ -147,16 +147,16 @@ export function AssistantAnswer({
   } else if (type === "web") {
     body = (
       <>
-        <Markdown text={m.text ?? ""} />
+        <Markdown text={m.text ?? ""} visualChecks={m.visual_checks} />
         <WebSources sources={m.sources ?? []} />
       </>
     );
   } else if (type === "general" || type === "records") {
-    body = <Markdown text={m.text ?? ""} />;
+    body = <Markdown text={m.text ?? ""} visualChecks={m.visual_checks} />;
   } else if (type === "cancelled") {
     body = (
       <>
-        {m.text ? <Markdown text={m.text} /> : null}
+        {m.text ? <Markdown text={m.text} visualChecks={m.visual_checks} /> : null}
         <p className="mt-2 text-xs text-slateish-500">
           You stopped this answer. {m.text ? "The part above is what had been shown." : "Nothing had been shown yet."}
         </p>

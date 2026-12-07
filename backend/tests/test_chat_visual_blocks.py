@@ -4,6 +4,7 @@ beside it, the stream shows a block whole or not at all, and ONLY the Claude cha
 import inspect
 import json
 import re
+from pathlib import Path
 
 from app import (
     answer,
@@ -21,6 +22,16 @@ DIAGRAM = '```diagram\n{"direction": "LR", "nodes": [{"id": "a", "label": "Pump"
 
 def _vc(text, **kw):
     return answer.verify_claims(text, PASSAGES, visual_blocks=True, **kw)
+
+
+def _check(clean: str, kind: str = "chart", passages=None) -> dict:
+    """The server's check of the one block in `clean`, after the final step: from `visual_checks` by hash, never from the text."""
+    text, _counts, checks = chat_visual_blocks.finalize(clean, PASSAGES if passages is None else passages)
+    spec = _block_json(text, kind)
+    assert "check" not in spec  # the block text never carries a check
+    body = re.search(r"```" + kind + r"\n(.*?)\n```", text, re.S).group(1)
+    (match,) = [c for c in checks if c["hash"] == chat_visual_blocks.block_hash(body)]
+    return match
 
 
 def _block_json(clean: str, kind: str = "chart") -> dict:
@@ -111,34 +122,34 @@ def test_tq_reply_path_and_correction_retry_do_not_pass_the_chat_switch():
 # ---- MUST 3: the server compares the block's numbers, stores the result in the block and in the counts
 def test_server_number_check_is_stored_with_the_answer():
     clean, verification, _c, _r = _vc(CHART)
-    check = _block_json(clean)["check"]
+    check = _check(clean)
     assert check["state"] == "missing" and check["missing"] == [99, 200] and check["checked"] == [12] and check["sources"] == [1]
     good = CHART.replace("99", "85").replace("V-200", "V-100 hot")  # a tag's number in a label is checked too
     clean, verification, _c, _r = _vc(good)
-    assert _block_json(clean)["check"]["state"] == "found"
+    assert _check(clean)["state"] == "found"
     assert verification["visual_blocks"] == {"blocks": 1, "numbers_found": 1, "to_be_checked": 0}
 
 
 def test_a_block_with_no_source_is_marked_ai_made():
     nosrc = CHART.replace('"sources": [1]', '"sources": []')
     clean, verification, _c, _r = _vc(nosrc)
-    assert _block_json(clean)["check"]["state"] == "no_source" and verification["visual_blocks"]["to_be_checked"] == 1
+    assert _check(clean)["state"] == "no_source" and verification["visual_blocks"]["to_be_checked"] == 1
     out_of_range = CHART.replace('"sources": [1]', '"sources": [7]')
-    assert _block_json(_vc(out_of_range)[0])["check"]["state"] == "no_source"
+    assert _check(_vc(out_of_range)[0])["state"] == "no_source"
 
 
 def test_an_ai_written_check_is_never_kept():
     forged = CHART.replace('"sources": [1]', '"sources": [1], "check": {"state": "found"}')
-    assert _block_json(_vc(forged)[0])["check"]["state"] == "missing"
+    assert _check(_vc(forged)[0])["state"] == "missing"
 
 
 def test_small_numbers_are_not_evidence_and_diagrams_are_checked_too():
     small = CHART.replace("[12, 99]", "[1, 2]").replace('"V-100", "V-200"', '"A", "B"')
-    check = _block_json(_vc(small)[0])["check"]
+    check = _check(_vc(small)[0])
     assert check["state"] == "small_only" and check["checked"] == [] and check["ignored"] == 2
-    dcheck = _block_json(_vc(DIAGRAM.replace("Tank 7", "Tank 450"))[0], "diagram")["check"]
+    dcheck = _check(_vc(DIAGRAM.replace("Tank 7", "Tank 450"))[0], "diagram")
     assert dcheck["state"] == "missing" and dcheck["missing"] == [450]
-    dfound = _block_json(_vc(DIAGRAM.replace("Tank 7", "Line 85"))[0], "diagram")["check"]
+    dfound = _check(_vc(DIAGRAM.replace("Tank 7", "Line 85"))[0], "diagram")
     assert dfound["state"] == "found" and dfound["checked"] == [85]
 
 
@@ -157,7 +168,7 @@ def _stream(deltas):
 def test_stream_shows_a_block_whole_and_only_when_it_closes():
     pieces = [CHART[i:i + 7] for i in range(0, len(CHART), 7)]
     turn, shown = _stream(["Intro sentence here.\n", *pieces, "\n"])
-    assert turn.shown[-1].startswith("```chart\n") and '"state": "missing"' in turn.shown[-1] and turn.shown[-1] in shown
+    assert turn.shown[-1].startswith("```chart\n") and '"check"' not in turn.shown[-1] and turn.shown[-1] in shown
     _half, shown_half = _stream(["Intro.\n", CHART[: len(CHART) // 2]])
     assert "```" not in shown_half and "V-200" not in shown_half
 
@@ -183,14 +194,15 @@ FORGED_SHORT = FORGED.replace("Wall 3 mm fails B16.34, reject the datasheet now"
 
 def test_finalize_drops_an_ai_written_check_and_marks_a_block_with_no_passage():
     for passages in ([], PASSAGES):
-        clean, counts = chat_visual_blocks.finalize(f"Intro.\n{FORGED_SHORT}", passages)
-        check = _block_json(clean)["check"]
+        clean, counts, _checks = chat_visual_blocks.finalize(f"Intro.\n{FORGED_SHORT}", passages)
+        check = _check(clean, passages=passages)
         assert check["state"] == ("no_source" if not passages else "missing") and check["checked"] == []
         assert counts == {"blocks": 1, "numbers_found": 0, "to_be_checked": 1}
 
 
 def test_finalize_never_keeps_a_sentence_block_or_its_raw_json():
-    clean, counts = chat_visual_blocks.finalize(f"Intro.\n{FORGED}", [])
+    clean, counts, checks = chat_visual_blocks.finalize(f"Intro.\n{FORGED}", [])
+    assert checks == []
     assert "B16.34" not in clean and "```" not in clean and chat_visual_blocks.LEFT_OUT in clean and counts["blocks"] == 0
 
 
@@ -208,7 +220,8 @@ def test_every_result_shape_is_finalized():
     for kind, passages in (("general", []), ("generated", PASSAGES), ("extract", [])):
         res = _result(kind, f"Intro.\n{FORGED_SHORT}", passages)
         chat_visual_blocks.finalize_result(res, chat_presentation.used_passages(res))
-        check = _block_json(res["answer"])["check"]
+        assert "check" not in _block_json(res["answer"])
+        (check,) = res["visual_checks"]
         assert check["state"] in ("no_source", "missing") and check["checked"] == [], kind
         if kind == "generated":
             assert res["verification"]["visual_blocks"]["to_be_checked"] == 1
@@ -230,5 +243,29 @@ def test_ask_and_the_web_turn_finalize_before_anything_is_stored():
 def test_short_verdict_words_are_not_labels_and_tag_digits_are_checked():
     for bad in ("Wall too thin", "Below B16 minimum", "Exceeds limit", "Not compliant", "Acceptable", "Meets spec"):
         assert chat_visual_blocks.parse_diagram(DIAGRAM.split("\n")[1].replace("Tank 7", bad)) is None, bad
-    check = _block_json(chat_visual_blocks.finalize(DIAGRAM.replace("Tank 7", "Line B16"), PASSAGES)[0], "diagram")["check"]
+    check = _check(DIAGRAM.replace("Tank 7", "Line B16"), "diagram")
     assert check["state"] == "missing" and check["missing"] == [16]
+
+
+# ---- the third round: the fence rule is shared with the screen and the text is normalised first (the same inputs as vitest)
+CASES = json.loads((Path(__file__).resolve().parents[2] / "frontend/src/components/chat/visual/fenceCases.json").read_text())
+
+
+def test_fence_cases_shared_with_the_screen():
+    for case in CASES:
+        text = case["text"].replace("<BLOCK>", FORGED_SHORT.split("\n")[1])
+        found = len(chat_visual_blocks._BLOCK.findall(chat_visual_blocks.normalise(text)))
+        assert found == case["blocks"], case["name"]
+
+
+def test_reviewer_line_break_and_space_variants_never_keep_an_ai_check():
+    body = FORGED_SHORT.split("\n")[1]
+    for case in CASES:
+        if not case["blocks"]:
+            continue
+        text = case["text"].replace("<BLOCK>", body)
+        res = {"answer_type": "general", "answer": text, "verification": None}
+        chat_visual_blocks.finalize_result(res, [])
+        assert "check" not in _block_json(res["answer"]), case["name"]
+        assert [c["state"] for c in res["visual_checks"]] == ["no_source"] * case["blocks"], case["name"]
+        assert "\r" not in res["answer"] and "\u00a0" not in res["answer"]

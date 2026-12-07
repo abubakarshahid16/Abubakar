@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  cellNumber, checkNumbers, citedIn, isTableStart, missingNumbers, numbersIn, parseChart, parseDiagram, parseTable, sortKey,
+  blockHash, cellNumber, checkNumbers, serverCheck, sha256Hex, citedIn, isTableStart, missingNumbers, numbersIn, parseChart, parseDiagram, parseTable, sortKey,
 } from "./visualSpec";
 
 // Invented values only.
@@ -100,10 +100,23 @@ describe("the number check", () => {
     expect(checkNumbers([1, 2, 100], [1], ["1 2 100"])).toEqual({ state: "small_only", checked: [], missing: [], ignored: 3 });
     expect(checkNumbers([3, 12], [1], passages)).toEqual({ state: "found", checked: [12], missing: [], ignored: 1 });
   });
-  it("reads the server's stored check and nothing else", () => {
-    expect(parseChart(JSON.stringify({ type: "bar", labels: ["A"], series: [{ name: "a", values: [12] }], sources: [1], check: { state: "found", checked: [12], missing: [], ignored: 0 } }))!.check?.state).toBe("found");
-    expect(parseChart(JSON.stringify({ type: "bar", labels: ["A"], series: [{ name: "a", values: [12] }], check: { state: "fine" } }))!.check).toBeNull();
-    expect(parseChart(JSON.stringify({ type: "bar", labels: ["A"], series: [{ name: "a", values: [12] }] }))!.check).toBeNull();
+  it("never reads a check from the block text", () => {
+    const spec = parseChart(JSON.stringify({ type: "bar", labels: ["A"], series: [{ name: "a", values: [42] }], sources: [1], check: { state: "found", checked: [42], missing: [], ignored: 0 } }))!;
+    expect(spec).not.toHaveProperty("check");
+  });
+  it("hashes like the server (SHA-256 of the UTF-8 bytes)", () => {
+    expect(sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    expect(sha256Hex("")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    expect(sha256Hex('{"type": "bar", "title": "Wall"} — 12 bar µ')).toBe("298abac815c7ef41a65d51a23c536f3e5cfc87a1f61952a3123d2dd4c15b5e4c");
+    expect(sha256Hex("x".repeat(1000))).toHaveLength(64);
+  });
+  it("matches a server check by hash only; a block the server never saw has none", () => {
+    const body = '{"type": "bar"}';
+    const rec = { hash: blockHash(body), state: "found" as const, checked: [42], missing: [], ignored: 0 };
+    expect(serverCheck(body, [rec])?.state).toBe("found");
+    expect(serverCheck(body + " ", [rec])).toBeNull();
+    expect(serverCheck(body, [])).toBeNull();
+    expect(serverCheck(body, undefined)).toBeNull();
   });
   it("reads the source numbers of a text", () => {
     expect(citedIn('a [S1] b [S2, S3] c [S4 "words 5"]')).toEqual([1, 2, 3, 4]);

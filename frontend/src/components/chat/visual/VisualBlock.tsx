@@ -2,8 +2,9 @@
  * One structured block of a chat answer (table, chart or diagram) in its frame: what it is, where its numbers come from, and
  * whether code found every number in those sources.
  *
- * A CHART OR DIAGRAM SHOWS THE SERVER'S STORED CHECK (`spec.check`, written by backend/app/chat_visual_blocks.py); one without it
- * says it was not checked. A table's numbers are checked here by the same rule (small numbers are not counted as evidence).
+ * A CHART OR DIAGRAM SHOWS ONLY THE SERVER'S CHECK, from the message's `visual_checks` matched by the hash of the block's body
+ * (backend/app/chat_visual_blocks.py); the block's own text is never read for a check. One with no server record says
+ * "AI-made, not checked" and no check line. A table's numbers are checked here by the same rule (small numbers are not counted as evidence).
  *
  * LABEL, NEVER BLOCK: a number that is not in the cited sources does not hide the block; it says "numbers not found in the
  * sources: AI-made, to be checked". A spec that cannot be drawn shows the AI's own words (never an error page, never nothing).
@@ -15,9 +16,10 @@ import { ChartBlock } from "./ChartBlock";
 import { DiagramBlock } from "./DiagramBlock";
 import { SortableTable } from "./SortableTable";
 import {
-  cellNumber, checkNumbers, citedIn, parseChart, parseDiagram, parseTable,
+  cellNumber, checkNumbers, citedIn, parseChart, parseDiagram, parseTable, serverCheck,
   type NumberCheck,
 } from "./visualSpec";
+import type { VisualCheck } from "../../../types/api";
 
 export type VisualKind = "chart" | "diagram" | "table";
 
@@ -57,7 +59,7 @@ function NumberNote({ check }: { check: NumberCheck | "unchecked" }) {
   if (check === "unchecked") {
     return (
       <span data-testid="numbers-unchecked" className="block basis-full">
-        <Notice tone="warn">These numbers were not checked against the sources. AI-made, to be checked.</Notice>
+        <Notice tone="warn">AI-made, not checked.</Notice>
       </span>
     );
   }
@@ -101,9 +103,11 @@ function Fallback({ raw, what }: { raw: string; what: string }) {
   );
 }
 
-export function VisualBlock({ kind, raw, passages, onCite }: {
+export function VisualBlock({ kind, raw, passages, checks, onCite }: {
   kind: VisualKind;
   raw: string;
+  /** the server's checks of the answer's blocks (`visual_checks`); this block's is found by the hash of `raw` */
+  checks?: readonly VisualCheck[];
   /** passages[i] is the text of source number i + 1; empty for an answer that cites nothing */
   passages: readonly string[];
   onCite?: (index: number) => void;
@@ -112,7 +116,7 @@ export function VisualBlock({ kind, raw, passages, onCite }: {
     const spec = parseChart(raw);
     if (!spec) return <Fallback raw={raw} what="chart" />;
     return (
-      <Frame label="Chart" title={spec.title} sources={spec.sources} onCite={onCite} check={spec.check ?? "unchecked"}>
+      <Frame label="Chart" title={spec.title} sources={spec.sources} onCite={onCite} check={serverCheck(raw, checks) ?? "unchecked"}>
         <ChartBlock spec={spec} />
       </Frame>
     );
@@ -121,7 +125,7 @@ export function VisualBlock({ kind, raw, passages, onCite }: {
     const spec = parseDiagram(raw);
     if (!spec) return <Fallback raw={raw} what="diagram" />;
     return (
-      <Frame label="Diagram" title={spec.title} sources={spec.sources} onCite={onCite} check={spec.check ?? "unchecked"}>
+      <Frame label="Diagram" title={spec.title} sources={spec.sources} onCite={onCite} check={serverCheck(raw, checks) ?? "unchecked"}>
         <DiagramBlock spec={spec} />
         <p className="mt-1 text-xs text-slateish-500">A sketch of the flow the AI read from the sources, not a drawing. To be checked.</p>
       </Frame>

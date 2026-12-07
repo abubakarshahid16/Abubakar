@@ -1,0 +1,14 @@
+[
+  {"name": "plain", "text": "Hi.\n```chart\n<BLOCK>\n```\nDone.", "blocks": 1},
+  {"name": "CRLF", "text": "Hi.\r\n```chart\r\n<BLOCK>\r\n```\r\nDone.", "blocks": 1},
+  {"name": "CR only", "text": "Hi.\r```chart\r<BLOCK>\r```", "blocks": 1},
+  {"name": "U+2028 line separator", "text": "Hi.\u2028```chart\u2028<BLOCK>\u2028```", "blocks": 1},
+  {"name": "space before kind", "text": "Hi.\n``` chart\n<BLOCK>\n```", "blocks": 1},
+  {"name": "tab and NBSP around the fences", "text": "Hi.\n\t```\u00a0chart\u00a0\n<BLOCK>\n```\u00a0\n", "blocks": 1},
+  {"name": "BOM and U+2003 space", "text": "\ufeff```\u2003chart\n<BLOCK>\n```\u2003", "blocks": 1},
+  {"name": "upper case kind", "text": "```CHART\n<BLOCK>\n```", "blocks": 1},
+  {"name": "never closed", "text": "Hi.\n```chart\n<BLOCK>", "blocks": 0},
+  {"name": "another language", "text": "```python\nx = 12\n```", "blocks": 0},
+  {"name": "zero-width space is not a space", "text": "```\u200bchart\n<BLOCK>\n```", "blocks": 0},
+  {"name": "two blocks", "text": "```chart\n<BLOCK>\n```\n\n```chart\n<BLOCK>\n```", "blocks": 2}
+]

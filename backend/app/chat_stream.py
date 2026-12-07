@@ -102,7 +102,7 @@ class Turn:
 
     def _close_fence(self) -> None:
         """A closed block: shown whole with its number check when it is a valid chart or diagram (the same check the done answer
-        stores, `chat_visual_blocks.checked_block`); otherwise its lines are ordinary sentences and pass the gate one by one."""
+        stores, `chat_visual_blocks.checked_block`; the preview carries no check, so it shows "not checked" until done); otherwise its lines are ordinary sentences and pass the gate one by one."""
         lines = "".join(self._fence or []).strip().split("\n")
         self._fence = None
         kind = chat_visual_blocks.is_opening(lines[0]) and lines[0].strip().strip("`").strip().lower()
