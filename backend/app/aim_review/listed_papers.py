@@ -68,7 +68,9 @@ NO_TEXT = "no page text is stored for it, so it could not be read"
 NOT_READ = "its pages could not be read"
 REFUSED = "the privacy check did not allow it to be sent; nothing of it was sent"
 GATE_FAULT = "the privacy check could not be run, so nothing of it was sent"
-SIZE_USED = "the space this review gives other papers was used up by the papers before it"
+SIZE_USED = (
+    "the space this review gives other papers was used up by the papers before it"
+)
 JUDGE_PATH = "this review used the older method, which does not read other papers"
 JUDGE_PATH_CODE = "AIM_FOCUSED_REVIEW_ENABLED off"
 STOPPED = "the review stopped before the other papers were read"
@@ -246,7 +248,9 @@ def _row(
     }
 
 
-def not_used(conn, paper_id: str, allowed_books, why: str, code: str = "") -> Listed | None:
+def not_used(
+    conn, paper_id: str, allowed_books, why: str, code: str = ""
+) -> Listed | None:
     """Every listed paper said as not used, with `why` (the judge path; a run that stopped first). Switch off: None."""
     if not on():
         return None
@@ -320,7 +324,15 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
         given = pick(pages, tags, types, min(per, left)) if left >= MIN_CHARS else {}
         if not given:
             out.record.append(
-                _row(d, name, NOT_USED, SIZE_USED, 0, len(pages), f"{total:,} characters for all other papers")
+                _row(
+                    d,
+                    name,
+                    NOT_USED,
+                    SIZE_USED,
+                    0,
+                    len(pages),
+                    f"{total:,} characters for all other papers",
+                )
             )
             continue
         left -= sum(len(t) for t in given.values())
@@ -336,9 +348,7 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
         out.record.append(_row(d, name, USED, "", len(given), len(pages)))
     order = {d: i for i, (d, _e) in enumerate(found)}
     out.record.sort(key=lambda r: order.get(r["id"], len(order)))
-    log.info(
-        "listed papers: %d listed, %d given to the AI", len(found), len(out.papers)
-    )
+    log.info("listed papers: %d listed, %d given", len(found), len(out.papers))
     return out
 
 
@@ -352,7 +362,13 @@ def rows_of(conn, state, allowed_books) -> list[dict]:
         judge = not focused.on() and not state.stop_reason
         why = JUDGE_PATH if judge else STOPPED
         try:
-            listed = not_used(conn, state.paper_id, allowed_books, why, JUDGE_PATH_CODE if judge else "")
+            listed = not_used(
+                conn,
+                state.paper_id,
+                allowed_books,
+                why,
+                JUDGE_PATH_CODE if judge else "",
+            )
         except Exception:  # noqa: BLE001 - the record of a run never turns it into a fault
             log.warning(
                 "general review: the listed papers of run %s were not recorded",
@@ -560,7 +576,11 @@ def _own_words(row: dict) -> str | None:
     "<quote>".`), or None when it cannot be told safely. Conservative (rule 5: when unsure, hide): None when the tail's marker is
     not found, when the sentence that is left names the paper (or any book the line names), holds a quotation mark (it may quote
     a paper), or is empty."""
-    comment = str(row.get("comment") or "")
+    from . import calc_flags
+
+    comment = calc_flags.masked(
+        row
+    )  # a flag's own figures are masked, as for every hidden line
     named = row.get("named_books")
     if named is None:
         import json
@@ -581,6 +601,16 @@ def _own_words(row: dict) -> str | None:
     if any(n.lower() in low for n in [*names, str(row.get("standard") or "")] if n):
         return None
     return head
+
+
+def own_book_hidden(conn, row: dict, scope) -> bool:
+    """True when the line's OWN rule book (not a book its words name) is one the viewer cannot open or is no longer held. With no
+    viewer (`scope` None): False."""
+    doc_id = str(row.get("book_document_id") or "")
+    if scope is None or not doc_id:
+        return False
+    held = conn.execute("SELECT 1 FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    return held is None or not scope.may_read(doc_id)
 
 
 def hidden_comment(row: dict, own_book_hidden: bool = True) -> str:

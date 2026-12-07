@@ -536,7 +536,9 @@ def _listed_papers_part(ws: Worksheet, model: dict, row: int) -> int:
     if not got:
         return row
     row += 1
-    _put(ws, row, 1, f"Other papers listed: {got['used']} of {got['listed']} used").font = Font(bold=True)
+    _put(
+        ws, row, 1, f"Other papers listed: {got['used']} of {got['listed']} used"
+    ).font = Font(bold=True)
     row += 1
     _put(ws, row, 1, got["sentence"])
     row += 1
@@ -552,7 +554,9 @@ def _listed_papers_part(ws: Worksheet, model: dict, row: int) -> int:
         else:
             words = f"{p.get('status')}: {p.get('reason')}"
         _put(ws, row, 2, words)
-        _put(ws, row, 3, p.get("code") or None)  # team note: the technical code behind the reason
+        _put(
+            ws, row, 3, p.get("code") or None
+        )  # team note: the technical code behind the reason
         row += 1
     return row
 

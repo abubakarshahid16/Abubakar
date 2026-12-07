@@ -560,33 +560,75 @@ def test_f1_a_comment_bar_line_citing_a_listed_paper_still_gets_the_word_for_wor
     _shown(world, "run_lp_f1", BOOKS | {SPEC})
     r, _m = _run(world, "run_lp_f1", BOOKS | {SPEC}, _model(writer))
     w1, w2 = _ai(r)["W001"], _ai(r)["W002"]
-    assert "observation" in w1["code_note"] and "observation" in w2["code_note"]  # both are bar lines
-    assert fake not in w1["comment"] and "Compared with" not in w1["comment"]  # a fabricated quote is never cited
-    assert w1["code_note"].startswith(LP.NOTE_NOT_FOUND) or LP.NOTE_NOT_FOUND in w1["code_note"]
-    assert f'page 2: "{real}"' in w2["comment"] and LP.NOTE_VERIFIED in w2["code_note"]  # a real one is
+    assert (
+        "observation" in w1["code_note"] and "observation" in w2["code_note"]
+    )  # both are bar lines
+    assert (
+        fake not in w1["comment"] and "Compared with" not in w1["comment"]
+    )  # a fabricated quote is never cited
+    assert (
+        w1["code_note"].startswith(LP.NOTE_NOT_FOUND)
+        or LP.NOTE_NOT_FOUND in w1["code_note"]
+    )
+    assert (
+        f'page 2: "{real}"' in w2["comment"] and LP.NOTE_VERIFIED in w2["code_note"]
+    )  # a real one is
 
 
-def test_f2_a_viewer_who_may_not_open_the_paper_keeps_the_ais_own_sentence_only_when_safe(world):
+def test_f2_a_viewer_who_may_not_open_the_paper_keeps_the_ais_own_sentence_only_when_safe(
+    world,
+):
     _shown(world, "run_lp_f2", BOOKS | {SPEC})
     r, _m = _run(world, "run_lp_f2", BOOKS | {SPEC})
     w1 = _ai(r)["W001"]
-    row = {**w1, "shown_label": "AI opinion", "named_books": json.loads(w1["named_books_json"])}
+    row = {
+        **w1,
+        "shown_label": "AI opinion",
+        "named_books": json.loads(w1["named_books_json"]),
+    }
     kept = aim_review_view.line_view(row, 1, hidden=True, own_hidden=False)["comment"]
-    assert "below the minimum the specification sets" in kept  # the AI's own finding stays
+    assert (
+        "below the minimum the specification sets" in kept
+    )  # the AI's own finding stays
     assert LP.HIDDEN_COMMENT in kept
     assert Q_SPEC not in kept and "zq-spec-1" not in kept and "page 2" not in kept
     # unsure: the line's own book is hidden too, or the sentence quotes or names the paper: all of it is hidden
-    assert aim_review_view.line_view(row, 1, hidden=True)["comment"] == LP.HIDDEN_COMMENT
-    quoting = {**row, "comment": 'It says "at least 20" Compared with zq-spec-1, page 2: "x".'}
+    assert (
+        aim_review_view.line_view(row, 1, hidden=True)["comment"] == LP.HIDDEN_COMMENT
+    )
+    quoting = {
+        **row,
+        "comment": 'It says "at least 20" Compared with zq-spec-1, page 2: "x".',
+    }
     quoting["named_books"] = [{"id": SPEC, "name": "zq-spec-1"}]
-    assert aim_review_view.line_view(quoting, 1, hidden=True, own_hidden=False)["comment"] == LP.HIDDEN_COMMENT
-    naming = {**quoting, "comment": "Below zq-spec-1 limits. Compared with zq-spec-1, page 2: x."}
-    assert aim_review_view.line_view(naming, 1, hidden=True, own_hidden=False)["comment"] == LP.HIDDEN_COMMENT
+    assert (
+        aim_review_view.line_view(quoting, 1, hidden=True, own_hidden=False)["comment"]
+        == LP.HIDDEN_COMMENT
+    )
+    naming = {
+        **quoting,
+        "comment": "Below zq-spec-1 limits. Compared with zq-spec-1, page 2: x.",
+    }
+    assert (
+        aim_review_view.line_view(naming, 1, hidden=True, own_hidden=False)["comment"]
+        == LP.HIDDEN_COMMENT
+    )
 
 
 def test_f3_the_reasons_are_plain_words_and_the_codes_are_kept_apart(world):
-    for why in (LP.NOT_READ, LP.REFUSED, LP.GATE_FAULT, LP.SIZE_USED, LP.JUDGE_PATH, LP.NO_TEXT):
-        assert "(" not in why and "gate" not in why.lower().replace("privacy", "") and "AIM_" not in why
+    for why in (
+        LP.NOT_READ,
+        LP.REFUSED,
+        LP.GATE_FAULT,
+        LP.SIZE_USED,
+        LP.JUDGE_PATH,
+        LP.NO_TEXT,
+    ):
+        assert (
+            "(" not in why
+            and "gate" not in why.lower().replace("privacy", "")
+            and "AIM_" not in why
+        )
 
 
 def test_f4_rule_books_and_other_papers_are_counted_apart_and_agree(world):
@@ -594,7 +636,11 @@ def test_f4_rule_books_and_other_papers_are_counted_apart_and_agree(world):
 
     _shown(world, "run_lp_f4", BOOKS | {SPEC, HELD_BACK})
     r, _m = _run(world, "run_lp_f4", BOOKS | {SPEC, HELD_BACK})
-    run = {"run_id": "run_lp_f4", "paper_document_id": DS, "listed_papers": r.listed_papers}
+    run = {
+        "run_id": "run_lp_f4",
+        "paper_document_id": DS,
+        "listed_papers": r.listed_papers,
+    }
     got = W.listed_and_used(world, run, sorted(BOOKS))
     papers = LP.summary(r.listed_papers)
     assert got["listed"] == len(BOOKS) and got["used"] == len(BOOKS)
@@ -612,13 +658,17 @@ def test_f5_the_team_file_shows_the_listed_papers_like_the_page(world):
     )
     _shown(world, "run_lp_f5", BOOKS | {SPEC, HELD_BACK})
     r, _m = _run(world, "run_lp_f5", BOOKS | {SPEC, HELD_BACK})
-    model = {"listed_papers": LP.view_of(world, {"listed_papers": r.listed_papers}, None)}
+    model = {
+        "listed_papers": LP.view_of(world, {"listed_papers": r.listed_papers}, None)
+    }
     from openpyxl import Workbook
 
     wb = Workbook()
     ws = wb.active
     SH._listed_papers_part(ws, model, 1)
-    text = "\n".join(str(c.value) for row in ws.iter_rows() for c in row if c.value is not None)
+    text = "\n".join(
+        str(c.value) for row in ws.iter_rows() for c in row if c.value is not None
+    )
     assert "Other papers listed: 1 of 2 used" in text
     assert "characters in all" in text and "went with" in text
     assert "listed, not used: the privacy check did not allow it to be sent" in text
