@@ -58,7 +58,7 @@ with these pages):
 %(found)s
 """
 
-#: The checking engineer's generic sweep: every check is reported in its coverage list (`focused.coverage_gaps`).
+#: The checking engineer's generic sweep: every check is reported in its coverage list (`focused_basis.coverage_of`).
 GENERIC_CHECKS = (
     ("K1", "governing codes and standards the paper should invoke but does not cite"),
     (
