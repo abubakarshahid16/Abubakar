@@ -443,5 +443,40 @@ export interface PagesUnderstood {
   other_parts_not_read: { where: string; why: string; sentence: string }[];
   totals: { pages: number; read: number; not_read: number; picture_part_not_read: number; comments_on_pages: number; comments_sent: number; comments_without_page: number };
 }
+/** W17: the live review centre's one read (`GET /reviews/runs/{id}/live`): what a general review has STORED so far, in any state. Every
+ *  value is a stored record; a value that is not stored is null and the screen says "Not yet available". Read-only. */
+export type LivePageState = "pending" | "text_read" | "picture_read" | "text_and_picture_read" | "partly_understood" | "requires_confirmation" | "failed";
+export interface LivePage { page: number; state: LivePageState; text_by: string | null; picture_read: boolean; why: string | null; findings: number; tags: number }
+export type LiveStepState = "pending" | "active" | "completed" | "stopped" | "failed";
+export interface LiveStep { id: string; words: string; state: LiveStepState }
+export type LiveCapabilityState = "pending" | "active" | "completed" | "not_required" | "requires_confirmation" | "stopped" | "failed";
+export interface LiveCapability { id: string; words: string; state: LiveCapabilityState; basis: string }
+export interface LiveFinding {
+  n: number | null; title: string; pages: number[]; classification: string; standard: string; clause: string; source: string;
+  quote_found: boolean | null; compared_by_code: string; independent_check: "agree" | "readers_differ" | "second_reader" | null;
+  stage: "preliminary" | "draft_sheet";
+}
+export interface LiveBook { id: string; title: string; why: string }
+export interface LiveCentre {
+  run_id: string; status: string; finished: boolean; boundary: string;
+  /** The run ended (finished, stopped, failed or cancelled); `ended_note` is the plain sentence the server stored for how. */
+  ended: boolean; ended_note: string | null;
+  findings_by_stage: { draft_sheet: number; preliminary: number } | null;
+  paper: { document_id: string; title: string | null; page_count: number | null; kind: string | null; equipment_type: string | null; revision: string | null };
+  job: { id: string; state: string; label: string | null; done: number; total: number; cancel_requested: boolean; started_at: string | null; updated_at: string | null } | null;
+  steps: LiveStep[]; activity: { words: string; source: string }[]; pages: LivePage[];
+  counts: { pages: number; text_read: number; picture_read: number; failed: number; pending: number; partly: number; requires_confirmation: number };
+  capabilities: LiveCapability[];
+  sources: {
+    shown: { recorded: boolean; documents: { id: string; title: string }[]; not_readable: number };
+    used?: LiveBook[]; used_not_readable?: number; not_held?: { name: string; why: string }[]; needs_confirmation?: { count: number; sentence: string | null };
+    references?: { part: string; title: string | null; status: string; reason: string }[];
+  };
+  findings: LiveFinding[]; findings_total: number | null; findings_note: string | null;
+  elapsed: { started_at: string | null; seconds: number | null }; remaining: null;
+}
+export const liveOf = (runId: string) =>
+  request<LiveCentre>(`/reviews/runs/${encodeURIComponent(runId)}/live`, undefined,
+    (b) => typeof b === "object" && b !== null && Array.isArray((b as LiveCentre).pages) && Array.isArray((b as LiveCentre).steps) && typeof (b as LiveCentre).counts === "object");
 export const pagesOf = (runId: string) =>
   request<PagesUnderstood>(`/reviews/runs/${encodeURIComponent(runId)}/pages`, undefined, (b) => typeof b === "object" && b !== null && Array.isArray((b as PagesUnderstood).pages) && typeof (b as PagesUnderstood).totals === "object");

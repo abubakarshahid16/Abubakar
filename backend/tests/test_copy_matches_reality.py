@@ -57,6 +57,16 @@ ALLOWED = {"test_copy_matches_reality.py"}
 #: part of landing the capability, and the suite says so rather than a comment
 #: hoping somebody remembers.
 EXEMPTIONS: list[tuple[str, str, str]] = [
+    # W17 live review centre: "Not yet available" names a VALUE the run does
+    # not store yet (document revision, time left, findings while the review
+    # is still working), not a missing capability. True until those values are
+    # stored per run; then the screen shows them and these entries go.
+    ("aim_review_live.py", r"not yet available",
+     "per-run value not stored (revision); stops when the run stores it"),
+    ("LiveFindings.tsx", r"not yet available",
+     "findings are not stored while a review works; stops when live findings are stored"),
+    ("liveWords.ts", r"not yet available",
+     "the shared words for a value not stored yet; stops when every live value is stored"),
     # Empty, and that is the mechanism working rather than a gap.
     #
     # The one entry here said "true until stage 3 (single-batch synthesis)

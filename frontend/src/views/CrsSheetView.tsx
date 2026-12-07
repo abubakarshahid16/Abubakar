@@ -25,10 +25,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, reviews as reviewsApi } from "../api/client";
 import type { DocumentRecord, ReviewFinding, ReviewRunSummary, ReviewRunTierSummary } from "../types/api";
 import { downloadCrs } from "../components/review/downloadCrs";
-import { progressLine, runStatusLabel } from "../components/review/reviewFormat";
 import type { StandardsState } from "../components/review/panels/BehindTheScenes";
-import { ReviewProgressBlock } from "../components/review/progress/ReviewProgressBlock";
-import { ReviewJobControl } from "../components/review/panels/ReviewJobControl";
+import { LiveReviewCentre } from "../components/review/live/LiveReviewCentre";
+import { plainReason } from "../components/review/live/liveWords";
 import { BeforeYouSign } from "../components/review/crs/BeforeYouSign";
 import { signLeft, useIssueGate } from "../components/review/crs/issueGate";
 import { type IssueChecks, ISSUED_MESSAGE, issueContractorCopy } from "../components/review/crs/issueContractorCopy";
@@ -150,19 +149,14 @@ function useExport(runId: string, refresh: () => Promise<void>) {
 
 function RunNotReady({ run, active, onBack, onChanged }: { run: ReviewRunSummary; active: boolean; onBack: () => void; onChanged: () => void }) {
   return (
-    <section className="mx-auto w-full max-w-7xl space-y-3" aria-labelledby="crs-title">
-      <h1 id="crs-title" className="text-2xl font-semibold text-slateish-100">{run.submittal_filename ?? "Review"}</h1>
+    <section className="mx-auto w-full max-w-7xl space-y-3" aria-labelledby={active ? "live-title" : "crs-title"}>
       {active ? (
-        <>
-          <p aria-live="polite" className="text-slateish-300" data-testid="review-progress">
-            {run.status === "queued" ? "Waiting to start"
-              : run.job ? progressLine(run.job.progress_done, run.job.progress_total, run.job.progress_label) : runStatusLabel(run.status, run.waiting_reason)}
-          </p>
-          <ReviewProgressBlock job={run.job} />
-          <ReviewJobControl run={run} onChanged={onChanged} />
-        </>
+        <LiveReviewCentre run={run} active onChanged={onChanged} />
       ) : (
-        <p role="alert" className="text-danger-500">This review failed{run.failure_reason ? `: ${run.failure_reason}` : "."}</p>
+        <>
+          <h1 id="crs-title" className="text-2xl font-semibold text-slateish-100">{run.submittal_filename ?? "Review"}</h1>
+          <p role="alert" className="text-danger-500">This review failed{plainReason(run.failure_reason) ? `: ${plainReason(run.failure_reason)}` : "."}</p>
+        </>
       )}
       <LinkButton tone="action" size="sm" onClick={onBack}>← Reviews</LinkButton>
     </section>
