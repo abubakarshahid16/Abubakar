@@ -36,6 +36,8 @@ log = logging.getLogger(__name__)
 GOVERNS, REFERENCE, TO_CONFIRM = "governs", "reference practice", "to be confirmed"
 #: At most this many books are listed in the request (the run's list is capped well below it).
 MAX_BOOKS = 40
+#: S1's answer gets this many more tokens per listed book (one judgement each), so the paper's own naming is never cut short.
+TOKENS_PER_BOOK = 120
 #: The reason kept in the run record, at most this many characters.
 REASON_CHARS = 200
 

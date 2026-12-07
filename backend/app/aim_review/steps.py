@@ -103,7 +103,9 @@ def s1_identify(model, paper, known: list[str], lead: str, books=()) -> dict:
         }
         + BJ.prompt_block(list(books or ())),
         carries={paper.paper_id} | {str(c["book"]) for c in books or ()},
-        max_tokens=6000,
+        max_tokens=6000
+        + BJ.TOKENS_PER_BOOK
+        * len(books or ()),  # room for one judgement per listed book
         effort="low",
     )
     if not isinstance(out, dict):
