@@ -234,6 +234,7 @@ def search_all(
     replies = approved_reply_ids(frozenset(allowed) - frozenset(contracts))
     standards = standard_entries(frozenset(allowed) - frozenset(contracts) - frozenset(replies))
     first: dict = {"hits": [], "said": [], "cited": []}
+    cited_failed = False
     if cited_from or (standards and named):  # the form's citations, and the standards the request's own sentences name
         try:
             first = technical_query_cited.cited_first(
@@ -254,6 +255,7 @@ def search_all(
                 "said": ["the form's citations could not be looked up"],
                 "cited": [],
             }
+            cited_failed = True
     per_part: list[list[dict]] = []
     searched = failed = hits_in = 0
     from .config import settings
@@ -319,6 +321,10 @@ def search_all(
         ),
         "cited": first["cited"],
         "cited_first": said,
+        # each part that could not be searched, as a flag a caller can read (the review's question set: never "not found")
+        "standards_failed": bool(std_failed),
+        "replies_failed": bool(reply_failed),
+        "cited_failed": cited_failed,
     }
     return {"hits": hits, "coverage": coverage}
 

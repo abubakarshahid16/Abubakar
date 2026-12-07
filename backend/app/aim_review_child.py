@@ -66,6 +66,7 @@ LIMIT_FIELDS = {
     "checklist": "aim_step_minutes_checklist",
     "judge": "aim_step_minutes_judge",
     "counts": "aim_step_minutes_counts",
+    "answer the questions": "aim_step_minutes_questions",  # a question set's answers (`aim_review.question_set`)
 }
 #: Each step in everyday words, for the sentence a stopped run shows.
 PLAIN_STEP = {
@@ -74,6 +75,7 @@ PLAIN_STEP = {
     "checklist": "writing the checklist",
     "judge": "the judging step",
     "counts": "checking the counts",
+    "answer the questions": "answering the questions of a question set",
 }
 #: How often the worker looks at the child, the job row and the clock.
 TICK_SECONDS = 0.25

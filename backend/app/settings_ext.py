@@ -739,6 +739,9 @@ class SettingsExt(BaseModel):
     aim_step_minutes_checklist: float = 45
     aim_step_minutes_judge: float = 180
     aim_step_minutes_counts: float = 30
+    #: A question set's answers (`aim_review.question_set`): the step stops itself at HALF this limit (its unanswered rows say so)
+    #: so the review's process is never stopped by it and no line of the run is lost; the full limit stays the hard backstop.
+    aim_step_minutes_questions: float = 60
     #: THE LEARNER, v1 (planner 26 Nov 2026 16:03): a comment an engineer rejected before on the same rule and kind of paper is
     #: moved to the team-only "Rejected before" section with its note, not raised again (`aim_review_learner`). OFF until a
     #: scored read says it helps. Env: LEARNER_REJECTED_BEFORE_ENABLED.

@@ -48,6 +48,9 @@ log = logging.getLogger(__name__)
 
 STAGE = "aim_review"
 STEPS = ("read the paper", "name the paper", "checklist", "judge", "counts")
+#: A step inside one of the five, reported by its own name so the child times it on its own limit (`aim_review_child.LIMIT_FIELDS`);
+#: the bar keeps the place of the step it belongs to (the total stays five). A question set's answers run after the judging.
+SUB_STEPS = {"answer the questions": "judge"}
 ACTIVE_RUN = review_jobs.ACTIVE_RUN
 #: The run row's words when a run failed (the class of the fault is kept in the job; never a document's text).
 FAILED_WORDS = "the general review stopped on an error and was not retried (a retry would pay again); start it again"
@@ -659,11 +662,12 @@ def run(job_id: str, worker_id: str, heartbeat=None, *, model=None) -> str:
         def progress(_pct: int, words: str) -> None:
             if heartbeat is not None:
                 heartbeat()
-            if words in STEPS:
+            if words in STEPS or words in SUB_STEPS:
+                at = STEPS.index(SUB_STEPS.get(words, words))  # sub-step: own label
                 with conn:
                     conn.execute(
                         "UPDATE jobs SET progress_done = ?, progress_label = ?, claimed_at = ?, updated_at = ? WHERE id = ?",
-                        (STEPS.index(words), words, _now(), _now(), job_id),
+                        (at, words, _now(), _now(), job_id),
                     )
 
         result = _method(conn, job_id, run_id, paper_id, books, progress, model, local)

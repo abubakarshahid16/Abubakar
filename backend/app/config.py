@@ -526,6 +526,13 @@ class Settings(SettingsExt, BaseSettings):
     #: labels AI opinion / Question, never Met or Not met from the AI). Every request through the run's model and its gates. ON;
     #: this is the way back (off: the judge and the passes after it, exactly as before). Env: AIM_FOCUSED_REVIEW_ENABLED.
     aim_focused_review_enabled: bool = True
+    #: A QUESTION SET IS ANSWERED (independent benchmark, 7 Dec 2026: 2 of 9 question sets got a document review and no answer;
+    #: `aim_review/question_set.py`): S1 is unchanged; a paper on which code sees request lines is asked once whether it is a set of
+    #: questions the contractor asks the COMPANY; if so each question gets one line with the draft answer from the documents this
+    #: run may use (the technical-query evidence search, the run's own model and gates) and a quote code checks, else a Question
+    #: saying why; each carries the review's AI mark. ON; the way back (off: nothing asked, every line exactly as before).
+    #: Env: AIM_QUESTION_SET_ANSWERS_ENABLED.
+    aim_question_set_answers_enabled: bool = True
     #: THE OTHER PAPERS ON THE LIST SHOWN, GIVEN TO THE AI (7 Dec 2026; `aim_review/listed_papers.py`): every document on the run's
     #: list that is not a rule book (a specification, a datasheet, a calculation, a contract part) is read, asked of the send gate
     #: (unchanged) and its pages about the paper's recorded tag or equipment type given to the focused review's writer and checking

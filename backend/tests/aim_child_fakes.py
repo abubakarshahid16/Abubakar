@@ -143,3 +143,27 @@ def cancelled_while_counting() -> FakeModel:
 
     aim_review_completeness.record_after_run = late
     return normal()
+
+
+def _slow_question_list(step: str, cached: str, prompt: str) -> dict:
+    """The check for numbered questions answers after QUESTION_LIST_SECONDS: one invented question, named a question set."""
+    time.sleep(float(os.environ.get("QUESTION_LIST_SECONDS") or "0"))
+    return {
+        "question_set": True,
+        "questions": [
+            {"no": 1, "page": 1, "quote": "Invented question one about the flow?"}
+        ],
+    }
+
+
+def slow_questions() -> FakeModel:
+    """A paper the code's look takes for a question set (made so in the child: no invented page asks), whose question listing
+    is slow: the step 'answer the questions' runs on its own clock, and its own deadline comes before the answers."""
+    from app.aim_review import question_set
+
+    question_set.candidate = lambda pages: True
+    return FakeModel(
+        kind=KIND,
+        subject_key=SUBJECT,
+        answers={question_set.STEP_LIST: _slow_question_list},
+    )
