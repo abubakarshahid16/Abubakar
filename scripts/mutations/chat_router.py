@@ -83,7 +83,7 @@ MUTATIONS: tuple[Mutation, ...] = (
              description="an inventory question reaches Claude-first instead "
                          "of the database, on Model=Claude",
              path=APP / "chat.py",
-             anchor="    inventory_result = None\n    if collection_result is None and explain_of is None and document_id is None:\n",
+             anchor="    inventory_result = None\n    if collection_result is None and continuation is None and explain_of is None and document_id is None:\n",
              replacement="    inventory_result = None\n    if False:\n",
              target="tests/test_corpus_questions.py",
              keyword="never_asking_claude", tags=("honesty",)),
@@ -91,7 +91,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(id="M2090-01", phase=2090,
              description="a count question reaches a model instead of the records",
              path=APP / "chat.py",
-             anchor="        if explain_of is None and not document_ids and document_id is None\n        else None\n",
+             anchor="        if continuation is None and explain_of is None and not document_ids and document_id is None\n        else None\n",
              replacement="        if False\n        else None\n",
              target="tests/test_chat_counts.py",
              keyword="both_engines", tags=("honesty",)),
