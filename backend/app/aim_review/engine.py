@@ -320,7 +320,7 @@ def run(
         references=state.references,
         answered=state.answered,
         book_why=state.every_reason(),
-        other_owner_books=BO.of_run(conn, state, allowed_books),
+        **BO.result_marks(conn, state, allowed_books),
     )
 
 
@@ -455,7 +455,7 @@ def _steps(
     if not paper.pages:
         raise StepFailed("no_pages: the paper has no stored page text")
     say(5, "name the paper")
-    ident = DG.route(conn, state, S.s1_identify(mdl, paper, _known_keys(store), lead), _identity_record)  # fmt: skip
+    ident = BO.named(conn, state, mdl, paper, _known_keys(store), lead, allowed_books, gate_checker, S.s1_identify, lambda n: DG.route(conn, state, n, _identity_record))  # S1 (+ held company books judged, `book_judgement`)  # fmt: skip
     from app import aim_review_store
 
     aim_review_store.keep_identity(conn, state.run_id, state.identity)

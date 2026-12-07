@@ -55,6 +55,11 @@ def _known_ids(conn, run: dict, ids: list[str], entries: list[dict]) -> set[str]
     except sqlite3.Error:
         shown = None
     known |= set(shown or ())
+    try:  # the held company books S1 was asked about (`aim_review.book_judgement`): their names were in that request
+        asked = json.loads(run.get("identity_json") or "{}").get("books_asked") or []
+    except (ValueError, TypeError, AttributeError):
+        asked = []
+    known |= {str(a) for a in asked if isinstance(a, str)}
     known.discard("")
     return known
 
@@ -108,12 +113,25 @@ def served(
     names, aliases = (
         _hidden_names(conn, run, scope, ids) if scope is not None else ([], [])
     )
+    # the AI's own reason on a book it judged (`aim_review.book_judgement`): shown only to a viewer who may read every book the AI
+    # was asked about and every book of the run (by sets, never by names in the text); the verdict's fixed words always stay
+    from .aim_review import book_judgement
+
+    try:
+        ident = json.loads((run or {}).get("identity_json") or "{}")
+    except (ValueError, TypeError):
+        ident = {}
+    open_all = scope is None or book_judgement.reason_readable(
+        ident, scope.may_read, ids
+    )
     out: dict[str, str] = {}
     for doc_id, text in why.items():
         text = str(text or "").strip()
         if not text:
             out[doc_id] = WHY_NOT_RECORDED
             continue
+        if not open_all:
+            text = book_judgement.without_reason(text) or text
         squashed = _squash(text)
         hit = any(n in squashed for n in names) or any(
             re.search(rf"\b{re.escape(a)}\b", text, re.IGNORECASE) for a in aliases

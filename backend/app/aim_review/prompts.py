@@ -38,6 +38,17 @@ specification), use exactly that subject_key; otherwise make a new one.
 THE EQUIPMENT LIST (id: name):
 %(types)s"""
 
+#: Added to S1 only when held company standards are on the run's list (`book_judgement`; way back AIM_AI_GOVERNING_JUDGEMENT_ENABLED).
+S1_BOOKS = """
+HELD COMPANY STANDARDS on this review's list (one line each: alias, number, title). A company standard is one owner's own rule
+book: it GOVERNS this paper only when the paper (or the project and contract it belongs to) is that owner's, for example when the
+standards the paper calls up, its owner or its project are that owner's. Otherwise it is REFERENCE PRACTICE ONLY for this paper
+(another owner's good practice: advice, never a requirement). For EACH line below add one entry to your JSON object:
+ "books": [{"alias": "C..", "governs": true or false, "reason": "one line, at most 25 words, naming the evidence",
+   "page": n, "quote": "exact words copied from that page of THIS paper that show it (5 to 25 words)"}]
+A judgement of reference practice needs a quote. When the paper gives no evidence either way, say "governs": true with "quote": "".
+%(books)s"""
+
 S2_TASK = """TASK S2 - CHOOSE THE RULE BOOKS FOR THIS PAPER BY SUBJECT. The paper above was identified as:
 %(identity)s
 Below is THE LIBRARY CATALOG: one line per held book that holds rules labelled for this kind of paper (and, when the paper

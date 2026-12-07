@@ -535,6 +535,14 @@ class Settings(SettingsExt, BaseSettings):
     #: applicability to be confirmed; nothing is removed, no label or comment changes. ON; this is the way back (off: nothing marked, prompts,
     #: record and sheets as before). Env: AIM_OTHER_OWNER_BOOKS_ENABLED.
     aim_other_owner_books_enabled: bool = True
+    #: Does a held company standard govern this paper? The AI judges it (8 Dec 2026, regression run 3; `aim_review/book_judgement.py`):
+    #: in the request that names the paper (S1, no extra call) the AI says for each held company standard on the run's list whether
+    #: it governs the paper or is reference practice only, with a quote of the paper; code checks only that the quote stands on the
+    #: paper and the book is held. Verified reference practice: marked "reference practice only (AI judgement, to be checked)"; a quote
+    #: not found: "applicability to be confirmed". Marks only add to `aim_other_owner_books_enabled`'s; nothing is removed or saved
+    #: with the type's checklist. ON; this is the way back (off: S1's request, the record and the marks exactly as before).
+    #: Env: AIM_AI_GOVERNING_JUDGEMENT_ENABLED.
+    aim_ai_governing_judgement_enabled: bool = True
     #: The review reads the paper's parts that are not plain text (owner, 1 Dec 2026; `aim_review.parts`, `part_reading`): a
     #: Word file's equations, text boxes and notes by code; its pictures by the connected Claude app in an MCP run (no API
     #: call). ON; this is the way back. Env: AIM_PART_READING_ENABLED.

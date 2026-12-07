@@ -255,6 +255,17 @@ def contract_established(m: dict) -> bool:
     )
 
 
+def _reference_words(m: dict) -> str:
+    """`REFERENCE_PRACTICE`, or the AI judgement's own words for a point whose book the AI judged (`book_owner.words`)."""
+    from .aim_review.book_owner import words
+
+    return (
+        words(m.get("other_owner_by"))
+        if m.get("other_owner_by")
+        else REFERENCE_PRACTICE
+    )
+
+
 def basis_line(members: list[dict]) -> str:
     """ONE basis line for a row, from its points' own records: "Basis: <standard> cl. <clause> (<applicability>)", each distinct
     citation once in the points' order; engineering practice when none of them rests on a held book's clause (A7, A3)."""
@@ -265,7 +276,7 @@ def basis_line(members: list[dict]) -> str:
             continue
         clause = _one_line(m.get("clause"))
         said = f"{std} cl. {clause}" if clause else std
-        said += f" ({CONTRACT_BASIS if contract_established(m) else REFERENCE_PRACTICE if m.get('other_owner') else NOT_ESTABLISHED})"
+        said += f" ({CONTRACT_BASIS if contract_established(m) else _reference_words(m) if m.get('other_owner') else NOT_ESTABLISHED})"
         if said not in cites:
             cites.append(said)
     return ("Basis: " + "; ".join(cites)) if cites else PRACTICE_BASIS
