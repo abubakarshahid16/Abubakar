@@ -530,7 +530,7 @@ class Settings(SettingsExt, BaseSettings):
     #: focused review's writer and checking engineer class every comment ("defect", "needed question", or an observation: "checklist
     #: item, no defect found", "owner's own setting", "editorial", "not raised" with a list of patterns a senior reviewer does not
     #: raise); an observation is kept on All points with its reason ("observation: ..."), never a Comments row, never deleted; a sent
-    #: line with no quote code found on its page is labelled "observation_no_verified_quote" (a flag only under AI-first output). ON;
+    #: line with no quote code found on its page is labelled "no_verified_quote" (a label only, never held; a flag under AI-first output). ON;
     #: this is the way back (off: prompts and lines exactly as before). Env: AIM_COMMENT_BAR_ENABLED.
     aim_comment_bar_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a

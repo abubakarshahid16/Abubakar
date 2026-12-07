@@ -182,9 +182,10 @@ HELD_MARKS = (
 #: own owner sets by policy, an editorial or revision-block point, or a pattern a senior reviewer does not raise. The AI's own
 #: conclusion: kept on All points with its reason, never a Comments row, never deleted.
 OBSERVATION = "observation"
-#: `code_note` part of a sent line whose quote code could not find on its page (or that has none): code's check, labelled an
-#: observation on All points (`comment_bar`); under AI-first output it is a flag only and the line is sent as the AI wrote it.
-QUOTE_OBSERVATION = "observation_no_verified_quote"
+#: `code_note` part of a sent line whose quote code could not find on its page (or that has none): code's check (`comment_bar`), a
+#: LABEL only, never a hold: the line stays sendable in every mode (a value the paper does not state has no quote by nature; an
+#: unread or misread page is never the author's fault). Under AI-first output it is shown as a flag.
+QUOTE_NOT_FOUND = "no_verified_quote"
 NOT_SENT_NOTES = (
     NOT_JUDGED,
     PROVISIONAL,
@@ -198,7 +199,6 @@ NOT_SENT_NOTES = (
     ENGINEER_QUESTION,
     CALC_FLAG,
     OBSERVATION,
-    QUOTE_OBSERVATION,
 )
 
 
@@ -310,8 +310,8 @@ __all__ = [
     "PROVISIONAL",
     "PROVISIONAL_FAILS",
     "PROVISIONAL_UNCHECKED",
+    "QUOTE_NOT_FOUND",
     "QUOTE_NOT_SHOWN",
-    "QUOTE_OBSERVATION",
     "READERS_DIFFER",
     "SENDABLE",
     "STATED_NOT_VERIFIED",

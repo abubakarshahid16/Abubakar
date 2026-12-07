@@ -206,38 +206,71 @@ def test_each_weakness_kind_is_an_observation_kept_on_all_points_and_a_real_defe
         assert not aim_review.sendable(by[i]), i
         assert by[i]["comment"]  # the AI's own words kept
     note = {i: by[i]["code_note"] for i in OBSERVED}
-    assert f"{aim_review.OBSERVATION}: checklist item, no defect found" in note["W003"]
     assert (
-        "never raise or justify" in note["W004"]
-        and "question for the engineer" in note["W004"]
+        f"{aim_review.OBSERVATION}: no defect found: a checklist item the paper is silent on"
+        in note["W003"]
     )
-    assert "editorial or revision-block point" in note["W005"]
-    assert (
-        "a pattern a senior reviewer does not raise" in note["W006"]
-        and "does not raise" in note["W007"]
-    )
+    assert "no defect found: the paper's owner sets this value" in note["W004"]
+    assert "no defect found: an editorial or revision-block point" in note["W005"]
+    for i in ("W006", "W007"):
+        assert "no defect found: a point a senior reviewer does not raise" in note[i]
 
 
-def test_a_comment_with_no_verified_quote_is_an_observation_and_a_flag_under_ai_first(
-    aim_db, focused, bar
-):
+def test_the_quote_check_is_a_label_never_a_hold_in_a_full_run(aim_db, focused, bar):
     writer = [_c("must fix", "The rating is too low.", 1, "an invented sentence that is on no page of the ZQ paper", "defect"),
-              _c("must fix", "The impeller size is not stated.", 1, "", "defect")]  # fmt: skip
+              _c("clarification", "Please state the XW impeller size.", 1, "", "needed question"),
+              _c("must fix", "The casing rating is not stated.", 1, "")]  # fmt: skip
     r, _m = _run(aim_db, writer)
     by = _ai(r)
-    for i in ("W001", "W002"):
-        assert not aim_review.sendable(by[i])
+    for i in ("W001", "W002", "W003"):
+        assert aim_review.sendable(by[i]), (
+            i
+        )  # a defect, a needed question, no bar: never held by the quote check
         assert (
-            f"{aim_review.QUOTE_OBSERVATION}: {CB.NO_QUOTE_REASON}"
-            in by[i]["code_note"]
+            f"{aim_review.QUOTE_NOT_FOUND}: {CB.NO_QUOTE_REASON}" in by[i]["code_note"]
         )
     p = {"code_note": by["W001"]["code_note"]}
-    aim_review_ai_first._reflag(
-        p
-    )  # AI-first output: code's check is a flag, the line is sent as written
-    assert p["flags"] and p["code_note"].count("flag: ") >= 1
+    aim_review_ai_first._reflag(p)  # AI-first output: shown as a flag, still sent
+    assert p["flags"] and "flag: " + aim_review.QUOTE_NOT_FOUND in p["code_note"]
     assert aim_review.sendable(
         {"label": by["W001"]["label"], "code_note": p["code_note"]}
+    )
+
+
+def test_reviewer_repro_with_ai_first_off_both_lines_stay_sendable(monkeypatch, bar):
+    """Review of #2211 (MUST 1): AI-first output off, the bar on. A needed question for an unstated value (no quote by nature) and
+    a defect whose quote was misread are labelled, never held."""
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False, raising=False)
+    lines = [
+        {"label": "Question", "bar": "needed question", "field": "XW design pressure", "quote": "", "comment": "Please state the XW design pressure."},
+        {"label": "AI opinion", "bar": "defect", "quote": "", "quote_unverified": "rated 9O bar", "comment": "The ZQ rating is below the design."},
+    ]  # fmt: skip
+    before = [aim_review.sendable(E.to_line(n, d)) for n, d in enumerate(lines, 1)]
+    assert CB.mark(lines) == 2
+    after = [aim_review.sendable(E.to_line(n, d)) for n, d in enumerate(lines, 1)]
+    assert before == after == [True, True]
+    assert all(aim_review.QUOTE_NOT_FOUND in d["code"] for d in lines)
+    assert not any(CB.is_observation(d["code"]) for d in lines)
+
+
+def test_a_quote_kept_but_marked_unverified_is_no_verified_quote():
+    """Both "quote" and "quote_unverified" set (a quote code could not confirm): not verified."""
+    assert CB.has_verified_quote({"quote": "16 barg", "quote_unverified": ""})
+    assert not CB.has_verified_quote(
+        {"quote": "16 barg", "quote_unverified": "16 barg"}
+    )
+    note, _why = CB.reason_of(
+        {"bar": "defect", "quote": "16 barg", "quote_unverified": "16 barg"}
+    )
+    assert note == aim_review.QUOTE_NOT_FOUND
+
+
+def test_bar_rules_put_a_broken_rule_first_and_a_missing_approval_is_not_editorial():
+    assert 'A value that breaks an applicable rule is always a "defect"' in FP.BAR_RULES
+    assert "even if the owner set it, even if it looks\neditorial" in FP.BAR_RULES
+    assert (
+        "A required\n  approval or signature missing on a paper issued for use is NOT editorial"
+        in FP.BAR_RULES
     )
 
 
@@ -277,10 +310,12 @@ def test_observations_are_counted_under_their_own_reason_in_the_team_file_and_as
     from app import aim_review_contractor as AC
 
     obs = f"{aim_review.OBSERVATION}: {CB.REASONS[FP.BAR_EDITORIAL]}"
-    view = {"points": [{"n": 1, "code_note": obs}, {"n": 2, "code_note": ""}, {"n": 3, "code_note": "flag: " + aim_review.QUOTE_OBSERVATION}],
+    view = {"points": [{"n": 1, "code_note": obs}, {"n": 2, "code_note": ""}, {"n": 3, "code_note": "flag: " + aim_review.QUOTE_NOT_FOUND}, {"n": 4, "code_note": aim_review.QUOTE_NOT_FOUND + ": x; no_ask: y"}],
             "comments": [{"n": 3, "lines": [3]}]}  # fmt: skip
-    got = AC._no_comment_reasons(view, 2)
-    assert got == {AC.REASON_OBSERVATION: 1, AC.REASON_NO_COMMENT_RAISED: 1}
+    got = AC._no_comment_reasons(
+        view, 3
+    )  # line 4: held for another reason, its quote label is no observation
+    assert got == {AC.REASON_OBSERVATION: 1, AC.REASON_NO_COMMENT_RAISED: 2}
     assert AC.outward(got) == {
-        AC.REASON_NO_COMMENT_RAISED: 2
+        AC.REASON_NO_COMMENT_RAISED: 3
     }  # the contractor never reads "observations"

@@ -181,12 +181,13 @@ THE COMMENT BAR (what a senior client engineer would keep and sign). Give EVERY 
   wrong and the value is not needed at this stage. A generic "add a provision for ..." or "consider specifying ..." is this.
 - "owner's own setting": a value or choice the paper's OWN owner sets on purpose (its own tables, its own stated policy, its own
   categories or targets). Never ask to "raise or justify" it; at most it is a question for the engineer.
-- "editorial": wording, spelling, formatting, numbering style, the revision block, revision descriptions, dates and approval
-  signatures.
+- "editorial": wording, spelling, formatting, numbering style, the revision block and revision descriptions. A required
+  approval or signature missing on a paper issued for use is NOT editorial.
 - "not raised": a point a senior reviewer would not raise. Examples: a gap in a numbering sequence; the same item number under
   a different area or unit code; one value given in gauge and in absolute units (the two agree: no conflict); asking again for a
   package, document or deliverable the paper already provides; a check that passes (a value within its limit) written as a row.
-Only "defect" and "needed question" go to the author. Every other bar is kept for the engineer as an observation, never lost:
+A value that breaks an applicable rule is always a "defect", whatever else it is (even if the owner set it, even if it looks
+editorial). Only "defect" and "needed question" go to the author. Every other bar is kept for the engineer as an observation, never lost:
 write it all the same, with its quote, when you have one.
 """
 

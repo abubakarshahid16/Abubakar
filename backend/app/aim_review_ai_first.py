@@ -46,7 +46,7 @@ FLAGGED = {
     aim_review.DIFFERENT_ITEMS_HELD: "two different equipment items (code)",
     aim_review.DIFFERENT_ITEMS: "two different equipment items (code)",
     aim_review.OWN_PLACE_ANSWER: "the paper may state it on its own page (whole-paper check)",
-    aim_review.QUOTE_OBSERVATION: "no quote code found on the page: an observation to be checked (comment bar)",
+    aim_review.QUOTE_NOT_FOUND: "code did not find the quote on the page, for the engineer to check",
     CLAUSE_NOT_FOUND: CLAUSE_NOT_FOUND,
 }
 DISCREPANCY = "UNRESOLVED DISCREPANCY: the two readers differ (first reader's label kept; for human review)"

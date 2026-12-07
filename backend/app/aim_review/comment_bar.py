@@ -11,8 +11,9 @@ AI-first (owner, 7 Dec 2026): the AI decides. The focused review's writer and ch
     "not raised") gets the note "observation: <reason>" (`aim_review.OBSERVATION`): kept on All points with its reason, never a
     Comments row. It is the AI's own conclusion, so AI-first output keeps it off the sheet as it keeps the editor's "repeats";
   * code's own check: a line that would be sent with no quote code found on its page gets the note
-    `aim_review.QUOTE_OBSERVATION`. Off the sheet as an observation; under AI-first output it is a FLAG only
-    (`aim_review_ai_first.FLAGGED`) and the line is sent as the AI wrote it.
+    `aim_review.QUOTE_NOT_FOUND`. A LABEL only, in every mode: the line stays sendable (review of #2211: a needed question
+    for a value the paper does not state has no quote by nature, and a defect's quote may be misread by OCR; "label, never
+    block", "a missing value is a Question"). Under AI-first output it is shown as a flag (`aim_review_ai_first.FLAGGED`).
 
 A "defect", a "needed question", an unknown or missing bar: no mark (liberal: a point is never taken off for a word it lacks).
 Runs last, after every AI step, at the end of `asks.mark`, on the judge's lines too (only the quote check applies there: the judge
@@ -25,13 +26,13 @@ from . import focused_prompts as FP
 
 #: The reason written after "observation: " for each bar that is not a comment.
 REASONS = {
-    FP.BAR_CHECKLIST: "checklist item, no defect found",
-    FP.BAR_OWNER: "a value the paper's own owner sets by policy, a question for the engineer, never raise or justify",
-    FP.BAR_EDITORIAL: "editorial or revision-block point",
-    FP.BAR_NOT_RAISED: "a pattern a senior reviewer does not raise",
+    FP.BAR_CHECKLIST: "no defect found: a checklist item the paper is silent on",
+    FP.BAR_OWNER: "no defect found: the paper's owner sets this value",
+    FP.BAR_EDITORIAL: "no defect found: an editorial or revision-block point",
+    FP.BAR_NOT_RAISED: "no defect found: a point a senior reviewer does not raise",
 }
-#: The reason of code's quote check.
-NO_QUOTE_REASON = "no quote code found on the page"
+#: The reason of code's quote check (a label, never a hold).
+NO_QUOTE_REASON = "code did not find the quote on the page"
 
 
 def on() -> bool:
@@ -56,20 +57,21 @@ def has_verified_quote(line: dict) -> bool:
 
 
 def reason_of(line: dict) -> tuple[str, str]:
-    """(note, reason) for a line that is an observation under the bar, else ("", "")."""
-    from . import OBSERVATION, QUOTE_OBSERVATION
+    """(note, reason): the observation note of an AI observation (it holds the line off the sheet), else code's quote label (it
+    never holds), else ("", "")."""
+    from . import OBSERVATION, QUOTE_NOT_FOUND
 
     why = REASONS.get(bar_of(line.get("bar")))
     if why:
         return OBSERVATION, why
     if not has_verified_quote(line):
-        return QUOTE_OBSERVATION, NO_QUOTE_REASON
+        return QUOTE_NOT_FOUND, NO_QUOTE_REASON
     return "", ""
 
 
 def mark(decided: list[dict]) -> int:
-    """Append the observation note to every decided line that would be sent and is an observation under the bar (in place; the
-    line stays on All points). Returns how many. Switch off: nothing."""
+    """Append the bar's note to every decided line that would be sent (in place): an AI observation is kept on All points, off the
+    sheet; a line with no verified quote is only labelled and stays sendable. Returns how many. Switch off: nothing."""
     if not on():
         return 0
     from . import sendable
@@ -87,8 +89,8 @@ def mark(decided: list[dict]) -> int:
 
 
 def is_observation(code_note) -> bool:
-    """The point carries an observation note of the bar (either kind), as a part of its code note."""
-    from . import OBSERVATION, QUOTE_OBSERVATION
+    """The point carries the AI observation note of the bar, as a part of its code note (code's quote label is no observation)."""
+    from . import OBSERVATION
 
     heads = {p.split(":", 1)[0].strip() for p in str(code_note or "").split(";")}
-    return bool(heads & {OBSERVATION, QUOTE_OBSERVATION})
+    return OBSERVATION in heads
