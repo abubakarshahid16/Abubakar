@@ -78,6 +78,7 @@ export function SortableTable({ table, onCite, caption }: { table: TableSpec; on
           ))}
         </tbody>
       </table>
+      <p className="mt-1 text-xs text-slateish-500" data-testid="table-row-count">{table.rows.length} row{table.rows.length === 1 ? "" : "s"}</p>
     </div>
   );
 }

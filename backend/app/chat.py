@@ -35,7 +35,7 @@ from datetime import datetime, timezone
 
 from . import answer as answer_mod
 from . import analysis as analysis_mod
-from . import chat_answers
+from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
 from . import chat_agentic, chat_comparison, chat_counts, chat_documents_compare
 from . import family_search
@@ -712,6 +712,12 @@ _PAYLOAD_KEYS = (
     "picked",
     # the server's number check of each chart/diagram block, keyed by the block's hash (chat_visual_blocks.finalize_result)
     "visual_checks",
+    # statements the evidence check did not show, kept to be opened and labelled "not verified" (chat_presentation.unverified_points)
+    "unverified_points", "unverified_more",
+    # W18 (e): the original page pictures an answer shows ({document_id, page, name, why}); the person's access decides each
+    "page_pictures",
+    # W18 (f): the document a "that drawing / the second one" resolved to ({document_id, page}); the turn is withheld with it
+    "reference",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -719,7 +725,7 @@ _PAYLOAD_KEYS = (
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
-    "visual_checks",)  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -851,6 +857,7 @@ def ask(
         document_id = None
     conn = connect()
     understood: dict | None = None
+    reference: dict | None = None
     documents_map: dict[str, str] = {}
     route_kind = intent_mod.DOCUMENT
     routed: dict = {"styles": [], "small_talk": None, "compliance": False, "text": question}
@@ -916,6 +923,16 @@ def ask(
         elif route_kind == intent_mod.DOCUMENT and chat_agentic.everyday_phrase(question) and not chat_agentic.library_question(question):
             # "the standard deviation of a sample" names no document: the router's word "standard" is an everyday phrase here
             route_kind = intent_mod.EITHER
+        # W18 (f): "that drawing", "the second one": an item of the PREVIOUS ANSWER (its page pictures or numbered sources, ids and
+        # pages only), resolved by code against what the caller may still read; the assumption is stated, an unclear one asks once
+        if (bool(getattr(settings, "chat_followup_references_enabled", True)) and not routed.get("small_talk") and not in_scope
+                and chat_reference.mentions(question) is not None):
+            reference = chat_reference.resolve(
+                question, last_answer(conversation_id, allowed_document_ids=allowed_document_ids), allowed=allowed_document_ids)
+            if reference and reference.get("item") and route_kind == intent_mod.GENERAL:
+                route_kind = intent_mod.DOCUMENT
+            elif reference and reference.get("clarify"):
+                route_kind = intent_mod.GENERAL
         earlier_questions = prior_user_questions(conversation_id)
         carried: list[str] = []
         resolved = question
@@ -945,6 +962,10 @@ def ask(
             )
             understood = understanding.to_dict()
             understood["soft_identifiers"] = soft
+            if reference and reference.get("item"):
+                # narrows only (`_document_answer` intersects with the caller's grants); never a selection for Claude
+                understood["document_id"] = reference["item"]["document_id"]
+                understood["scope_reason"] = reference["assumption"]
             resolved = understanding.retrieval_query
             if soft:
                 resolved = f"{resolved} {' '.join(soft)}"
@@ -1042,6 +1063,12 @@ def ask(
         if roles is not None:
             inventory_result = corpus_mod.inventory_statement(
                 roles, allowed_document_ids=retrieval_allowed)
+
+    if reference and reference.get("clarify") and collection_result is None and explain_of is None:
+        # nothing to point back at: one short line, no search (never a guess at which document was meant)
+        collection_result = {**chat_answers._base(original, "clarify"), "answer_type": "guidance", "answer": reference["clarify"],
+                             "reason": None, "examples": [], "seconds": 0.0}
+        route_kind = intent_mod.GENERAL
 
     # AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): Claude chosen, the Claude app connected and a question that needs
     # several documents: the shared loop of the technical queries investigates it (`chat_agentic`), only through the app, only in
@@ -1289,6 +1316,9 @@ def ask(
         result["cost_usd"] = round(float(result.get("cost_usd") or 0.0) + charged, 6)
         if claude_unverified:
             result["removed_points"] = claude_unverified[0]
+            # Claude's own text from passages whose documents this answer does not carry: kept for the audit, never shown, so a
+            # revoked grant cannot leave it on the screen (the points are not in the payload's document ids)
+            result["unverified_hidden"] = True
             result["notices"] = [*(result.get("notices") or []), (
                 "None of Claude's own points could be checked against the pages, so they were "
                 f"dropped (USD {charged:.4f}, included in the cost); this answer comes from the "
@@ -1299,6 +1329,7 @@ def ask(
                 "the answer came from the local pipeline, and its cost includes that call.")]
     elif claude_unverified:
         result["removed_points"] = claude_unverified[0]
+        result["unverified_hidden"] = True
     if family_notice:
         result["notices"] = [*(result.get("notices") or []), family_notice]
     # why the investigation's answer is not the one shown (plain words, counts only)
@@ -1337,6 +1368,30 @@ def ask(
             result["notices"] = [*(result.get("notices") or []), *marks]
     if document_ids:
         result["picked"] = picked_papers(conn, document_ids, allowed_document_ids)
+    if reference and reference.get("item") and explain_of is None:
+        result["notices"] = [*(result.get("notices") or []), reference["assumption"]]  # an assumption is always said
+        # the notice names a file and a page: the turn carries the document id as DATA, whichever path answered (Claude-first, the
+        # investigation, the local pipeline), so a revoked grant withholds the whole turn (`referenced_document_ids`)
+        result["reference"] = {"document_id": reference["item"]["document_id"], "page": reference["item"].get("page")}
+    if (explain_of is None and chat_original_pages.on() and not (reference and reference.get("clarify"))
+            and result.get("answer_type") not in ("guidance", "web", "web_consent")):
+        # W18 (e): a request to SEE a drawing gets the document's own page picture (the page-image route), never an AI sketch
+        seen_page = None
+        if (reference and reference.get("item") and reference["item"].get("page")
+                and (chat_original_pages.asks(original) or (reference["item"].get("picture") and chat_original_pages.sees(original)))):
+            item = reference["item"]
+            seen_page = [{"document_id": item["document_id"], "page": int(item["page"]), "name": item["name"], "why": "the page you pointed back at"}]
+        elif chat_original_pages.asks(original) and not (reference and reference.get("item")):
+            seen_page = chat_original_pages.find(
+                conn, original, allowed=retrieval_allowed, passages=chat_presentation.used_passages(result),
+                wants_contract=chat_original_pages.wants_contract(original))
+            if not seen_page:
+                result["notices"] = [*(result.get("notices") or []), chat_original_pages.NOT_FOUND]
+        if seen_page:
+            result["page_pictures"] = seen_page
+            if isinstance(result.get("answer"), str):
+                result["answer"], _gone = chat_original_pages.without_sketch(result["answer"])
+            result["notices"] = [*(result.get("notices") or []), chat_original_pages.notice(seen_page)]
     # every path's answer ends here: each chart/diagram block rebuilt with the server's number check, or made ordinary text
     chat_visual_blocks.finalize_result(result, chat_presentation.used_passages(result))
     result.update(chat_presentation.present(result))

@@ -2,7 +2,7 @@
  * A flow or block diagram as plain SVG: boxes (nodes) in columns (or rows) by how far they are from the start, and arrows (edges).
  * A loop is drawn as an arrow back; nothing here is a technical drawing, it is the AI's sketch of a flow, and says so.
  */
-import type { DiagramSpec } from "./visualSpec";
+import { wrapLabel, type DiagramSpec } from "./visualSpec";
 
 const NODE_H = 36;
 const GAP_RANK = 70;
@@ -90,7 +90,11 @@ export function DiagramBlock({ spec }: { spec: DiagramSpec }) {
         {placed.map((p) => (
           <g key={p.id}>
             <rect x={p.x} y={p.y} width={p.w} height={p.h} rx="6" fill="var(--color-ink-800, #f3f4f6)" stroke="currentColor" strokeOpacity="0.6" />
-            <text x={p.x + p.w / 2} y={p.y + p.h / 2 + 4} textAnchor="middle" fontSize="12" fill="currentColor"><title>{p.label}</title>{p.label.length > 24 ? `${p.label.slice(0, 23)}…` : p.label}</text>
+            <text x={p.x + p.w / 2} y={p.y + p.h / 2 + 4} textAnchor="middle" fontSize="12" fill="currentColor"><title>{p.label}</title>{(() => {
+              // wrap onto two lines; a label still too long is cut WITH a "…" and its full words are the tooltip
+              const w = wrapLabel(p.label, 24);
+              return w.lines.map((ln, k) => <tspan key={k} x={p.x + p.w / 2} dy={k === 0 ? (w.lines.length > 1 ? -5 : 0) : 13}>{ln}</tspan>);
+            })()}</text>
           </g>
         ))}
       </svg>

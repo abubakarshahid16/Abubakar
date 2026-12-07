@@ -1074,7 +1074,7 @@ def verify_claims(text: str, passages: list[dict], *,
         # What was removed and why, kept for the reader's own audit of a
         # refusal (stored with the answer, never shown as an answer).
         if dropped is not None and segment.strip():
-            dropped.append({"text": segment.strip()[:400], "why": why})
+            dropped.append({"text": segment.strip()[:2000], "why": why})
 
     for line_index, line in enumerate(text.splitlines()):
         kept_segments: list[list] = []
