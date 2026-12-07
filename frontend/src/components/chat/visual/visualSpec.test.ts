@@ -110,6 +110,14 @@ describe("the number check", () => {
     expect(sha256Hex('{"type": "bar", "title": "Wall"} — 12 bar µ')).toBe("298abac815c7ef41a65d51a23c536f3e5cfc87a1f61952a3123d2dd4c15b5e4c");
     expect(sha256Hex("x".repeat(1000))).toHaveLength(64);
   });
+  it("hashes like Python's hashlib for non-ASCII text and at and past one 64-byte block", () => {
+    // expected values from Python: hashlib.sha256(text.encode()).hexdigest()
+    expect(sha256Hex("Ünïcödé — 12 bar µ ✓ 设计 🔧")).toBe("e81b3a6137cb3472cf3af95c2f3e0402bc6c67317596680ff5767c6bfc629e7f");
+    expect(sha256Hex("a".repeat(56))).toBe("b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+    expect(sha256Hex("a".repeat(64))).toBe("ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb");
+    expect(sha256Hex("a".repeat(65))).toBe("635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0");
+    expect(sha256Hex("é".repeat(40) + "🔧".repeat(10))).toBe("9fcfecb79f818a09383a60b35a6bbeffa6b4a6d99876b649bb2656926aaef43d");
+  });
   it("matches a server check by hash only; a block the server never saw has none", () => {
     const body = '{"type": "bar"}';
     const rec = { hash: blockHash(body), state: "found" as const, checked: [42], missing: [], ignored: 0 };

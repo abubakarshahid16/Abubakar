@@ -62,6 +62,23 @@ describe("a chart", () => {
     render(<VisualBlock kind="chart" raw={chart({ series: [{ name: "Design", values: [12, null] }] })} passages={PASSAGES} />);
     expect(screen.getByTestId("chart-bar").querySelectorAll("rect")).toHaveLength(1);
   });
+  it("breaks a line at a null: no segment across the gap, no point at zero", () => {
+    const raw = chart({ type: "line", labels: ["V-1", "V-2", "V-3", "V-4", "V-5"], series: [{ name: "Design", values: [12, 13, null, 15, null] }] });
+    render(<VisualBlock kind="chart" raw={raw} passages={PASSAGES} />);
+    const svg = screen.getByTestId("chart-line");
+    const lines = svg.querySelectorAll("polyline");
+    expect(lines).toHaveLength(1); // V-1 to V-2 only: V-4 stands alone, nothing joins across V-3
+    expect(lines[0].getAttribute("points")!.split(" ")).toHaveLength(2);
+    const dots = Array.from(svg.querySelectorAll("circle"));
+    expect(dots).toHaveLength(3);
+    expect(dots.map((c) => c.textContent)).toEqual(["V-1: 12 bar", "V-2: 13 bar", "V-4: 15 bar"]);
+    const zeroY = new Set(dots.map((c) => c.getAttribute("cy")));
+    expect(zeroY.size).toBe(3); // three different heights: no value was drawn as the same (zero) point
+  });
+  it("says a pie's share is of the values shown only when a slice is missing", () => {
+    render(<VisualBlock kind="chart" raw={chart({ type: "pie", labels: ["V-1", "V-2"], series: [{ name: "s", values: [12, 15] }] })} passages={PASSAGES} />);
+    expect(screen.getByTestId("chart-pie")).not.toHaveTextContent("of the values shown");
+  });
   it("shows the server's stored check: what was found", () => {
     const r = chart({});
     render(<VisualBlock kind="chart" raw={r} checks={server(r, "found", [12, 15], [], 1)} passages={PASSAGES} />);

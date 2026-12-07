@@ -1,27 +1,24 @@
 """WHICH HELD COMPANY STANDARDS NOBODY CITES (7 Dec 2026, acceptance benchmark of the general review: on two datasheets of one owner, 39
 issued comment rows rested on company standards of a family that neither the paper nor its contract cites, offered like the paper's own).
 
-A FACT, NOT A GUESS ABOUT AN OWNER (coordinator, 7 Dec 2026): code reads which standard FAMILIES the paper and the contract parts on the run's
-list cite (S1's `cited` names, and the company-style numbers and public standards printed in their text; held or not held, any revision).
-A held company-role book is marked when the paper cites at least one standard and NEITHER the paper NOR its contract parts cite any standard
-of the book's family (a family sharing a prefix with a cited one counts as cited: `_related`). The AI reads it in the catalog and the books
-line, the plan and the basis line carry it: "a company standard of a family that neither this paper nor its contract cites: reference
-practice only, applicability to be confirmed". No owner is named or inferred. The AI still decides: a book is still offered, sent and used;
-no label, comment or class is changed. NEVER GOVERNING (8 Dec 2026): such a book is taken out of the type's governing / method /
-service selection (`not_governing`, read by `checklist.wanted`: not required, offered in the catalog as reference practice), and every
-run marks its checklist's books again for its own paper (`mark_checklist`: a saved checklist is shared by its type), giving a marked
-book the reason `SEE_ALSO_WHY`. A book the paper or its contract cites, or of a cited family, keeps its place. A public code (API, ASME, ISO ... `standards_web_search.FAMILIES`), a book the paper cites, a book
-with no company-style family, and a paper that cites no standard at all are never marked. POSITIVE EVIDENCE ONLY (review of #2198): a
-book is marked only when the paper or its contract cites a family of some held company-role book (`_evidence`); a public family
-(API, ASME, ISO ...) or a family of no held company book is no evidence, and without evidence nothing is marked (a paper citing only
-public codes keeps every company book as the tables give it). S1 NAMES ONLY (round 7 of #2198, final design): the evidence of the
-paper's owner is the S1 `cited` names (the AI's list of what the paper cites, reference lists included) that are EXACTLY a held
-company book's number (`_is_number`: leading words without digits and an edition ":YYYY", " YYYY" or "(YYYY)" aside; case and one
-dash, space or dot between parts folded), and nothing else. The page text of the paper and of its contract parts, the books cited
-by id (`cited_ids`) and every name that is not exactly a held number only KEEP a book governing; a citation found only in a
-contract part therefore demotes nothing (the safe side). No shape, prefix or `_related` match decides a demotion. Every fault
-marks nothing. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false (a checklist saved with marks then reads as on main:
-`mark_checklist` strips them).
+THE RULE (final, after #2198): a held company-role book is marked "see also: reference practice only, not governing for this paper"
+when, and only when,
+  * EVIDENCE: an S1 `cited` name (the AI's list of what the paper cites, reference lists included) is EXACTLY the number of a held
+    company book of another family (`_is_number`: leading words without digits and an edition ":YYYY", " YYYY" or "(YYYY)" aside;
+    case and one dash, space or dot between parts folded), and
+  * nothing KEEPS the book: no family read anywhere in an S1 name (every family in a name, `_name_families`), in the paper's page
+    text or in the text of the contract parts on the run's list, and no book the paper cites by id (`cited_ids`), is of the book's
+    family or a family sharing its prefix (`_related`).
+Page text, contract parts, ids and any name that is not exactly a held number only KEEP; a citation found only in a contract part
+demotes nothing. A public code (API, ASME, ISO ... `standards_web_search.FAMILIES`), a book with no company-style family, and a paper
+with no evidence are never marked; with no evidence no page text is read at all. No owner is named or inferred.
+
+WHERE IT ACTS: the checklist is built for the paper's TYPE (no citation), so it never marks; every run marks its checklist's books
+for its own paper (`mark_checklist`: a marked book gets `other_owner`, required False and the reason `SEE_ALSO_WHY`, never
+"governs"; a saved checklist is shared by its type and stays untouched), the run records the marked books (`of_run`), the plan shows
+them (`mark_plan`) and the sheet's basis line says `BASIS_WORDS` (`mark_points`). A checklist saved with marks by an older build is
+still read (`book_names._reference_only`). Every fault marks nothing. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false (a checklist
+saved with marks then reads as on main: `mark_checklist` strips them).
 No model, no network, no write.
 """
 
@@ -33,21 +30,8 @@ import re
 
 log = logging.getLogger(__name__)
 
-#: Said beside the book in the catalog and the books line (what the AI reads).
+#: Said beside a marked book (the writer, the checking engineer, the plan and the sheet read it).
 REFERENCE_WORDS = "a company standard of a family that neither this paper nor its contract cites: reference practice only, applicability to be confirmed"
-#: Said once above the catalog (the choice step).
-CATALOG_NOTE = (
-    'Books marked "other_owner" are company standards of a family that neither this paper nor its contract cites: reference practice only, '
-    "applicability to be confirmed. Choose one only for a subject no book the paper or its contract cites, and no industry code "
-    '(API, ASME, ISO, ...), covers, and say so in "why".'
-)
-#: Said once with the books of the checklist step.
-BOOKS_NOTE = (
-    'A book marked "'
-    + REFERENCE_WORDS
-    + '" is not known to apply: write its items as reference practice (word what_to_check as good '
-    "practice, not as a requirement of this paper) and prefer a book the paper or its contract cites for the same subject."
-)
 #: The basis line's words for a point resting on such a book (`aim_review_client_crs.basis_line`).
 BASIS_WORDS = REFERENCE_WORDS
 #: NEVER GOVERNING (8 Dec 2026, live after #2196: two datasheets of one owner listed another owner's company books as governing their
@@ -87,7 +71,7 @@ _NAME = re.compile(r"(?<![A-Z0-9])([A-Z]{2,10})[- ](?:[A-Z]{1,8}[- ])?[A-Z0-9]*\
 # a citation is matched in any spelling: every kind of dash, slashes and case are folded first (a missed family would mark a book the
 # paper relies on). A number written with spaces ("XY MECH 102", "XY MECH-102") is looked for only by the families of the company books
 # actually held (`_held_in`), so an ordinary word before a number never becomes a family.
-_SEP = re.compile(r"[\u2010-\u2015\u2212/\\_]")
+_SEP = re.compile(r"[\u00ad\u2010-\u2015\u2212\ufe63\uff0d/\\_]")
 _IN_TEXT = re.compile(r"\b([A-Z]{2,10})-(?:[A-Z0-9]{1,8}-)*[A-Z0-9]*\d")
 
 
@@ -96,33 +80,35 @@ def _spelled(text) -> str:
     return _SEP.sub("-", str(text or "")).upper()
 
 
+#: KEEP side: between the parts of a held number, a hyphen, dot or space (and, should an unfolded text come here, every dash `_SEP` folds).
+_HELD_SEP = r"[-. \u00ad\u2010-\u2015\u2212\ufe63\uff0d]"
+
+
 def _held_in(text: str, held) -> set[str]:
     """The held families written in the folded text as a number in any spelling (spaces, dots and hyphens, up to two letter codes)."""
     return {
         f
         for f in held
         if re.search(
-            rf"(?<![A-Z0-9]){re.escape(f)}[-. ]+(?:[A-Z]{{1,8}}[-. ]+){{0,2}}[A-Z0-9]*\d",
+            rf"(?<![A-Z0-9]){re.escape(f)}{_HELD_SEP}+(?:[A-Z]{{1,8}}{_HELD_SEP}+){{0,2}}[A-Z0-9]*\d",
             text,
         )
     }
 
 
-def _name_family(name, held=()) -> str | None:
-    """KEEP SIDE ONLY: the family of one cited NAME in any spelling, wherever it stands in the name ("Company spec ZQ-ENG-900"):
-    the first company-style number, else a held family's number in any spelling (`_held_in`). Never evidence."""
+def _name_families(name, held=()) -> set[str]:
+    """KEEP SIDE ONLY: EVERY family one cited NAME carries, in any spelling, wherever it stands ("Company spec ZQ-ENG-900",
+    "ZQ-ENG-501 & XW-MECH-077", "XW ZQ-ENG-501"): each company-style number in it and each held family written as a number in any
+    spelling (`_held_in`). Never evidence (`_is_number` alone is)."""
     one = _spelled(name).replace(".", "-")
-    found = [m for m in (_IN_TEXT.search(one), _NAME.search(one)) if m]
-    if found:
-        # the first family token in the name
-        return min(found, key=lambda m: m.start()).group(1)
-    got = _held_in(one, held)
-    return min(got) if got else None
+    found = {m.group(1) for m in _IN_TEXT.finditer(one)}
+    found |= {m.group(1) for m in _NAME.finditer(one)}
+    return found | _held_in(one, held)
 
 
 class Cited(frozenset):
-    """`cited_families`' answer: the families that KEEP a book (every family read, text too) and `.owner`, the EVIDENCE: the families
-    of the held company books that a citation RESOLVES to (`library.resolve`), nothing else."""
+    """`cited_families`' answer: the families that KEEP a book (every family read: S1 names, page text, contract parts) and `.owner`,
+    the EVIDENCE: the families of the held company books whose number an S1 `cited` name is EXACTLY (`_is_number`), nothing else."""
 
     owner: frozenset = frozenset()
 
@@ -136,8 +122,8 @@ def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
     """What the paper (S1's `cited` names, its text) and the contract parts that apply to it cite: a `Cited` (the families that keep a
     book; `.owner`, the EVIDENCE: the families of the held company books whose number an S1 `cited` name is EXACTLY, `_is_number`).
     Page text (the paper's and the contract parts') only keeps a book: a number inside a tag, a line or a document number, and a
-    name that is not exactly the held number, are never evidence. Empty when they cite nothing. Raises on any fault (the callers then mark
-    nothing): a contract part not read is never left out quietly."""
+    name that is not exactly the held number, are never evidence. With no evidence only the names are read (nothing can be marked).
+    Raises on any fault (the callers then mark nothing): a contract part not read is never left out quietly."""
     from app import agent_review_standards
 
     from . import contract_reqs as CR
@@ -162,8 +148,9 @@ def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
         if n and str(n).strip():
             # the whole name IS a held number (a prefix resolve is not enough)
             owner |= {f for f, ident in own if _is_number(str(n), ident)}
-            if f := _name_family(n, held):
-                fams.add(f)  # KEEP side only
+            fams |= _name_families(n, held)  # KEEP side only
+    if not owner:  # no evidence: nothing can be marked (`other_owner_ids`), so no page text is read
+        return Cited(fams, owner)
     # the contract parts that apply, among those the caller may read (`allowed`; privacy rule 5): KEEP side only, never evidence
     parts = [d for d, _w in CR.ordered(conn, str(paper_id), allowed, etype)[0]]
     for doc in [str(paper_id), *parts]:
@@ -205,7 +192,8 @@ def _is_number(name: str, identifier: str) -> bool:
 
 
 def catalog_families(conn, paper_id, identity, allowed):
-    """`cited_families` for the choice step: None when the switch is off or on any fault (nothing is then marked)."""
+    """`cited_families` for a run (`mark_checklist`, `of_run`, `book_names._reference_only`): None when the switch is off or on any
+    fault (nothing is then marked)."""
     if not on():
         return None
     try:
@@ -213,7 +201,7 @@ def catalog_families(conn, paper_id, identity, allowed):
             conn, paper_id, identity, allowed, (identity or {}).get("equipment_type")
         )
     except Exception as exc:  # noqa: BLE001 - nothing is marked
-        log.info("book owner not read for the catalog (%s)", type(exc).__name__)
+        log.info("book owner not read (%s)", type(exc).__name__)
         return None
 
 
@@ -226,7 +214,7 @@ def _evidence(families) -> set[str]:
 
 def cited_ids(conn, paper_id, by_id, cited=()) -> frozenset[str]:
     """The held books the paper cites: the job's / run's ids (`cited`) and the paper's own stored citations (`book_names.paper_cited`).
-    One home for every caller (`not_governing`, `mark_checklist`, `of_run`), so the selection and the run's mark never disagree."""
+    One home for every caller (`mark_checklist`, `of_run`, `book_names._reference_only`), so they never disagree."""
     from . import book_names as BN
 
     return frozenset(cited or ()) | BN.paper_cited(
@@ -266,32 +254,6 @@ def other_owner_ids(
         if fam and not any(_related(fam, o) for o in fams):
             out.add(b)
     return frozenset(out)
-
-
-def not_governing(
-    conn, paper_id, ident, allowed, ids, by_id=None, cited=()
-) -> frozenset[str]:
-    """THE GOVERNING SELECTION (`checklist.wanted`): the ids among `ids` (the type's governing, method and service books) that are
-    marked (`other_owner_ids`, with the books the paper itself cites never marked): they are not required and never "governs", only
-    offered as reference practice. frozenset() when the switch is off or on any fault (the selection is then as before)."""
-    if not on() or not ids:
-        return frozenset()
-    from . import library as L
-
-    try:
-        if by_id is None:
-            by_id = {
-                e["id"]: e for e in L.library(conn, exclude=frozenset({str(paper_id)}))
-            }
-        return other_owner_ids(
-            by_id,
-            ids,
-            cited_ids(conn, paper_id, by_id, cited),
-            catalog_families(conn, paper_id, ident, allowed),
-        )
-    except Exception as exc:  # noqa: BLE001 - nothing is taken out of the governing selection
-        log.info("book owner not read for the governing books (%s)", type(exc).__name__)
-        return frozenset()
 
 
 def mark_checklist(conn, state, checklist, allowed=()):

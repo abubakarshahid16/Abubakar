@@ -222,6 +222,8 @@ def test_a_cited_clause_the_rule_record_does_not_hold_is_not_shown(
     assert w1["book_document_id"] == BOOK_A and w1["comment"].startswith(
         "Pressure."
     )  # the finding stays
+    for w in (w1, w2):  # the note is the team's: never in the finding's own words
+        assert CP.NOT_CONFIRMED not in w["comment"]
     assert (
         w2["clause"] == "4.2" and CP.NOT_CONFIRMED not in w2["code_note"]
     )  # the record confirms it
@@ -321,6 +323,7 @@ def test_a_rule_record_match_shows_the_clause_and_its_branch(store):
         ([("",)], _RULE),  # a stored rule with no clause
         ([(None,)], _RULE),
         ([("5.3.2",), ("6.1",)], _RULE),  # the words stand in rows of two clauses
+        ([("6.1",), ("5.3.2",)], _RULE),  # the same, the other order (never the first row alone)
         (
             [("5.3.2", "other invented words of another rule entirely")],
             _RULE,
@@ -365,21 +368,20 @@ def test_a_number_prefix_is_never_the_same_branch(store, a, b):
     assert not _line(a, conn=store)[1]
 
 
+@pytest.mark.parametrize(
+    ("basis", "target"),
+    [
+        ({"type": "held rule", "rule": "C003"}, "Z999"),  # a rule not held
+        ({"type": "held rule", "book": "B02", "clause": "7.3"}, "C003"),  # a HELD rule of the reference-practice book
+    ],
+)
 def test_a_re_base_onto_a_rule_that_is_not_governing_is_never_applied(
-    aim_db, focused, b_is_reference
+    aim_db, focused, b_is_reference, basis, target
 ):
-    writer = [
-        _c(
-            "must fix",
-            "The grade is missing.",
-            2,
-            Q_MATERIAL,
-            basis={"type": "held rule", "rule": "C003"},
-        )
-    ]
+    writer = [_c("must fix", "The grade is missing.", 2, Q_MATERIAL, basis=basis)]
     resolve = {
         "decisions": [
-            {"n": 1, "decision": "accept", "reason": "ok", "basis": {"rule": "Z999"}}
+            {"n": 1, "decision": "accept", "reason": "ok", "basis": {"rule": target}}
         ]
     }
     r, _m = _run(aim_db, _scripted(writer, NO_CHALLENGE, resolve))
