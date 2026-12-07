@@ -265,7 +265,10 @@ def test_fence_cases_tables_are_the_screens_tables():
     for case in CASES:
         if "tables" in case:
             text = chat_visual_blocks.normalise(case["text"].replace("<BLOCK>", body))
-            assert len(chat_visual_blocks.pipe_tables(text)) == case["tables"], case["name"]
+            tables = chat_visual_blocks.pipe_tables(text)
+            assert len(tables) == case["tables"], case["name"]
+            if "last_table_has" in case:  # WHICH table the screen draws last (a forged one inside a fence is never it)
+                assert case["last_table_has"] in tables[-1]["body"], case["name"]
 
 
 def test_reviewer_line_break_and_space_variants_never_keep_an_ai_check():
