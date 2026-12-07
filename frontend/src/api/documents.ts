@@ -447,8 +447,9 @@ export interface PagesUnderstood {
  *  value is a stored record; a value that is not stored is null and the screen says "Not yet available". Read-only. */
 export type LivePageState = "pending" | "text_read" | "picture_read" | "text_and_picture_read" | "partly_understood" | "requires_confirmation" | "failed";
 export interface LivePage { page: number; state: LivePageState; text_by: string | null; picture_read: boolean; why: string | null; findings: number; tags: number }
-export interface LiveStep { id: string; words: string; state: "pending" | "active" | "completed" }
-export type LiveCapabilityState = "pending" | "active" | "completed" | "not_required" | "requires_confirmation";
+export type LiveStepState = "pending" | "active" | "completed" | "stopped" | "failed";
+export interface LiveStep { id: string; words: string; state: LiveStepState }
+export type LiveCapabilityState = "pending" | "active" | "completed" | "not_required" | "requires_confirmation" | "stopped" | "failed";
 export interface LiveCapability { id: string; words: string; state: LiveCapabilityState; basis: string }
 export interface LiveFinding {
   n: number | null; title: string; pages: number[]; classification: string; standard: string; clause: string; source: string;
@@ -458,6 +459,9 @@ export interface LiveFinding {
 export interface LiveBook { id: string; title: string; why: string }
 export interface LiveCentre {
   run_id: string; status: string; finished: boolean; boundary: string;
+  /** The run ended (finished, stopped, failed or cancelled); `ended_note` is the plain sentence the server stored for how. */
+  ended: boolean; ended_note: string | null;
+  findings_by_stage: { draft_sheet: number; preliminary: number } | null;
   paper: { document_id: string; title: string | null; page_count: number | null; kind: string | null; equipment_type: string | null; revision: string | null };
   job: { id: string; state: string; label: string | null; done: number; total: number; cancel_requested: boolean; started_at: string | null; updated_at: string | null } | null;
   steps: LiveStep[]; activity: { words: string; source: string }[]; pages: LivePage[];

@@ -17,6 +17,8 @@ engineer signs.
 
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 
 from . import aim_review_pages as PG
@@ -32,6 +34,27 @@ STEP_WORDS = (
     ("counts", "Counting and checking the result"),
 )
 ENDED_WITH_LINES = ("done", "stopped")
+#: A run that ended without a finished review: what it had reached is shown as stopped or failed, never as completed.
+ENDED_UNFINISHED = ("stopped", "failed", "cancelled")
+_CODE_LIKE = re.compile(
+    r"^\s*[A-Za-z_.]+(?:\s*:\s*[\w.]+)?\s*$|[A-Z][a-z]+[A-Z][a-z]+|\b\w+_\w+\b"
+)
+GENERIC_STOP = "The review stopped on an error and was not retried; start it again."
+
+
+def plain_stop(reason) -> str | None:
+    """The sentence a person sees for why a run ended early: an account refusal's own words, a stored sentence as it is, and for
+    anything that is only a technical code (a class name, a snake_case code) a generic sentence, never the code itself."""
+    from . import aim_review_gate
+
+    said = str(reason or "").strip()
+    if not said:
+        return None
+    words = aim_review_gate.account_words(said)
+    if words:
+        return words
+    return GENERIC_STOP if _CODE_LIKE.search(said) or " " not in said else said
+
 
 PENDING, TEXT, PICTURE, BOTH, PARTIAL, CONFIRM, FAILED = (
     "pending", "text_read", "picture_read", "text_and_picture_read", "partly_understood", "requires_confirmation", "failed",
@@ -62,14 +85,16 @@ def _steps(job: dict | None, status: str) -> list[dict]:
     now = next((i for i, (code, _w) in enumerate(STEP_WORDS) if code == label), None)
     out = []
     for i, (code, words) in enumerate(STEP_WORDS):
-        if status in ENDED_WITH_LINES:
-            state = "completed"
+        if status == "done":
+            state = "completed"  # only a finished review completes every step
         elif now is None:
             state = "pending"  # queued, or a label the five names do not hold: nothing is claimed
         else:
             state = (
                 "completed"
                 if i < now
+                else ("failed" if status == "failed" else "stopped")
+                if i == now and status in ENDED_UNFINISHED
                 else "active"
                 if i == now and status == "running"
                 else "pending"
@@ -219,26 +244,26 @@ def _capabilities(
         if counts["failed"] and status in ENDED_WITH_LINES:
             add(
                 "text",
-                "Text reading",
+                "Text in the library",
                 "requires_confirmation",
                 f"{held}; {counts['failed']} not read",
             )
         elif counts["text_read"] == n:
-            add("text", "Text reading", "completed", held)
+            add("text", "Text in the library", "completed", held)
         else:
             add(
                 "text",
-                "Text reading",
+                "Text in the library",
                 "active" if by["read the paper"] == "active" else "pending",
                 held,
             )
     if counts["picture_read"]:
-        add("picture", "Picture reading", "active" if by["read the paper"] == "active" else "completed",
-            f"{counts['picture_read']} page picture readings stored")  # fmt: skip
+        add("picture", "Picture readings in the library", "active" if by["read the paper"] == "active" else "completed",
+            f"{counts['picture_read']} page picture readings held (they may predate this review)")  # fmt: skip
     elif status in ENDED_WITH_LINES:
         add(
             "picture",
-            "Picture reading",
+            "Picture readings in the library",
             "not_required",
             "no page picture reading is stored for this paper",
         )
@@ -268,6 +293,29 @@ def _capabilities(
     return out
 
 
+def _ended_note(conn, run: dict, status: str) -> str | None:
+    """Why a run ended the way it did, in plain words: the cancel note of a run that finished with its points (#2201), or the plain
+    sentence for a stopped, failed or cancelled run. Never a raw error code."""
+    if status == "done":
+        row = conn.execute(
+            "SELECT outcome_json FROM review_runs WHERE id = ?", (run["run_id"],)
+        ).fetchone()
+        try:
+            note = (json.loads(row["outcome_json"] or "{}") if row else {}).get(
+                "cancel_note"
+            )
+        except ValueError:
+            note = None
+        return str(note) if note else None
+    if status in ENDED_UNFINISHED:
+        return plain_stop(run.get("stop_reason")) or (
+            "This review was cancelled before it finished."
+            if status == "cancelled"
+            else None
+        )
+    return None
+
+
 def build(conn, run: dict, scope=None) -> dict:
     """The live centre's answer for ONE stored general run, in any state (the caller has checked the run and its paper are readable)."""
     run_id = str(run["run_id"])
@@ -276,6 +324,7 @@ def build(conn, run: dict, scope=None) -> dict:
     finished = status in ENDED_WITH_LINES
     job = _job(conn, run_id)
     view = None
+    ended = status in ENDED_UNFINISHED or finished
     if finished:
         try:
             view = aim_review_view.build(conn, run, scope)
@@ -288,12 +337,17 @@ def build(conn, run: dict, scope=None) -> dict:
     steps = _steps(job, status)
     findings: list[dict] = []
     total = 0
+    by_stage = None
     if view is not None:
         sent = {n for c in comments for n in (c.get("lines") or [c.get("n")])}
         every = [_finding(c, "draft_sheet") for c in comments] + [
             _finding(p, "preliminary") for p in points if p["n"] not in sent
         ]
         total, findings = len(every), every[:MAX_FINDINGS]
+        by_stage = {
+            "draft_sheet": sum(1 for f in every if f["stage"] == "draft_sheet"),
+            "preliminary": sum(1 for f in every if f["stage"] == "preliminary"),
+        }
     doc = conn.execute(
         "SELECT filename, display_name, page_count FROM documents WHERE id = ?",
         (paper_id,),
@@ -326,11 +380,12 @@ def build(conn, run: dict, scope=None) -> dict:
     sources: dict = {"shown": _shown(conn, run_id, scope)}
     if view is not None:
         sources.update({
-            "used": view["books"], "used_not_readable": view["books_not_readable"], "not_held": view["not_held"],
-            "needs_confirmation": view["unlisted_books"], "references": view["references"],
+            "used": [{"id": b["id"], "title": b["title"], "why": b["why"]} for b in view["books"]], "used_not_readable": view["books_not_readable"], "not_held": [{"name": b.get("name"), "why": b.get("why")} for b in view["not_held"]],
+            "needs_confirmation": {k: view["unlisted_books"].get(k) for k in ("count", "sentence")}, "references": [{k: r.get(k) for k in ("part", "title", "status", "reason")} for r in view["references"]],
         })  # fmt: skip
     return {
-        "run_id": run_id, "status": status, "finished": finished, "boundary": BOUNDARY,
+        "run_id": run_id, "status": status, "finished": finished, "ended": ended,
+        "ended_note": _ended_note(conn, run, status), "findings_by_stage": by_stage, "boundary": BOUNDARY,
         "paper": {
             "document_id": paper_id, "title": (doc["display_name"] or doc["filename"]) if doc else None,
             "page_count": doc["page_count"] if doc else None, "kind": identity.get("kind"),

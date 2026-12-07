@@ -12,17 +12,20 @@ import { stageWords } from "./liveWords";
 
 const STEP = 25;
 
-export function LiveFindings({ findings, total, note, onOpenPage }: {
-  findings: LiveFinding[]; total: number | null; note: string | null; onOpenPage: (page: number) => void;
+export function LiveFindings({ findings, total, byStage, note, onOpenPage }: {
+  findings: LiveFinding[]; total: number | null; byStage: { draft_sheet: number; preliminary: number } | null; note: string | null;
+  onOpenPage: (page: number) => void;
 }) {
   const [shown, setShown] = useState(STEP);
   if (total === null) return <p className="text-sm text-slateish-300" data-testid="live-findings-none">{note ?? "Not yet available"}</p>;
   if (findings.length === 0) return <p className="text-sm text-slateish-300" data-testid="live-findings-none">This review stored no findings.</p>;
-  const on = findings.filter((f) => f.stage === "draft_sheet").length;
+  // the counts are the server's, over every stored finding (the list below is capped)
+  const on = byStage?.draft_sheet ?? null;
+  const off = byStage?.preliminary ?? null;
   return (
     <div className="space-y-2 text-sm" data-testid="live-findings">
       <p className="text-slateish-200" data-testid="live-findings-counts">
-        {total} stored: {on} on the draft comment sheet, {total - on} preliminary (kept off the sheet). All are AI findings, to be checked; none is approved.
+        {total} stored{on !== null && off !== null ? `: ${on} on the draft comment sheet, ${off} preliminary (kept off the sheet)` : ""}. All are AI findings, to be checked; none is approved.
       </p>
       <ul className="space-y-2">
         {findings.slice(0, shown).map((f, i) => {

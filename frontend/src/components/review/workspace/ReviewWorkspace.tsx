@@ -54,6 +54,7 @@ import { RULE_CHECK_NAME, aiHeadline, aiReviewName } from "../agent/plainWords";
 import { SIGN_GUARD_WAITS } from "../agent/signGuardWords";
 import { BehindTheScenes } from "../panels/BehindTheScenes";
 import { LiveReviewCentre } from "../live/LiveReviewCentre";
+import { plainReason } from "../live/liveWords";
 import { useCrsDecisions } from "../crs/useCrsDecisions";
 import { useIssueGate } from "../crs/issueGate";
 import { CrsFooter, standardsErrorLine } from "../crs/CrsFooter";
@@ -161,7 +162,7 @@ function ReviewHelpLine({ words }: { words: string | null }) {
 
 /** Why a review that is not running has no sheet, in one plain sentence. */
 export function notFinishedWords(run: ReviewRunSummary): string {
-  if (run.status === "failed") return `This review failed${run.failure_reason ? `: ${run.failure_reason}` : "."}`;
+  if (run.status === "failed") { const why = plainReason(run.failure_reason); return `This review failed${why ? `: ${why}` : "."}`; }
   if (run.status === "cancelled") return "This review was cancelled before it finished, so there is no sheet to show.";
   return "This review did not finish, so there is no sheet to show.";
 }
@@ -181,13 +182,13 @@ function RunNotReady({ run, active, onBack, onChanged, onOpenRun, openRun, befor
   isAdmin?: boolean;
 }) {
   return (
-    <section className="mx-auto w-full max-w-7xl space-y-3" aria-labelledby={active ? "live-title" : "ws-title"} data-testid="review-workspace">
+    <section className="mx-auto w-full max-w-7xl space-y-3" aria-labelledby="live-title" data-testid="review-workspace">
       {active ? (
         <LiveReviewCentre run={run} active onChanged={onChanged} />
       ) : (
         <>
-          <h1 id="ws-title" className="text-2xl font-semibold text-slateish-100">{run.submittal_filename ?? "Review"}</h1>
           <p role="alert" data-testid="ws-not-finished" className="text-danger-500">{notFinishedWords(run)}</p>
+          <LiveReviewCentre run={run} active={false} onChanged={onChanged} />
           {run.submittal_document_id && isAdmin !== false && (
             <ReviewAgainButton documentId={run.submittal_document_id} filename={run.submittal_filename} label="New review"
               beforeStart={beforeStart} onStarted={onOpenRun} onOpenRun={openRun} />

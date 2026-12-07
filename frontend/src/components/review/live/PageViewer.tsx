@@ -11,6 +11,8 @@ import { Button, StatusChip } from "../../kit/Kit";
 import { useAuthedImage } from "../../useAuthedImage";
 import { PAGE_STATE_WHY, PAGE_STATE_WORDS } from "./liveWords";
 
+/** How long the thumbnail list must stand still before its pictures are asked for. */
+export const THUMB_SETTLE_MS = 250;
 const ROW = 64;
 const WINDOW = 420;
 const RAIL_MIN = 128;
@@ -23,8 +25,10 @@ export function visibleRange(top: number, total: number, rowHeight = ROW, window
   return [first, Math.min(total, first + Math.ceil(windowHeight / rowHeight) + 5)];
 }
 
-function Thumb({ docId, page }: { docId: string; page: number }) {
-  const img = useAuthedImage(`${api.pageImageUrl(docId, page)}?dpi=50`);
+/** `load` is false while the list is scrolling fast: a picture is asked for only once the list has settled (page renders queue behind
+ *  the server's PDF lock, so a fast scroll would otherwise queue a render per row it passed). */
+function Thumb({ docId, page, load }: { docId: string; page: number; load: boolean }) {
+  const img = useAuthedImage(load ? `${api.pageImageUrl(docId, page)}?dpi=50` : null);
   return img.src
     ? <img src={img.src} alt="" className="h-12 w-9 shrink-0 rounded-sm border border-ink-600 object-cover object-top" />
     : <span aria-hidden="true" className="h-12 w-9 shrink-0 rounded-sm border border-ink-600" />;
@@ -32,9 +36,18 @@ function Thumb({ docId, page }: { docId: string; page: number }) {
 
 function ThumbRail({ docId, pages, selected, onSelect }: { docId: string; pages: LivePage[]; selected: number | null; onSelect: (page: number) => void }) {
   const [top, setTop] = useState(0);
+  const [settled, setSettled] = useState(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   const [from, to] = visibleRange(top, pages.length);
+  const [sFrom, sTo] = visibleRange(settled, pages.length);
   return (
-    <div data-testid="live-thumbs" className="overflow-y-auto" style={{ height: WINDOW }} onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
+    <div data-testid="live-thumbs" className="overflow-y-auto" style={{ height: WINDOW }} onScroll={(e) => {
+      const at = e.currentTarget.scrollTop;
+      setTop(at);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setSettled(at), THUMB_SETTLE_MS);
+    }}>
       <ul style={{ height: pages.length * ROW, position: "relative" }} aria-label="Pages">
         {pages.slice(from, to).map((p, i) => (
           <li key={p.page} style={{ position: "absolute", top: (from + i) * ROW, height: ROW, left: 0, right: 0 }}>
@@ -44,7 +57,7 @@ function ThumbRail({ docId, pages, selected, onSelect }: { docId: string; pages:
               onClick={() => onSelect(p.page)}
               className={`kit-row-btn${selected === p.page ? " kit-row-btn--selected" : ""} flex h-full w-full items-center gap-2 text-left text-xs`}
             >
-              <Thumb docId={docId} page={p.page} />
+              <Thumb docId={docId} page={p.page} load={from + i >= sFrom && from + i < sTo} />
               <span className="min-w-0">
                 <span className="block font-medium text-slateish-100">Page {p.page}</span>
                 <span className="block truncate text-slateish-300">{PAGE_STATE_WORDS[p.state]}</span>
@@ -68,7 +81,7 @@ function StoredReading({ docId, page }: { docId: string; page: number }) {
   }, [docId, page]);
   if (failed) return <p className="text-sm text-slateish-300" data-testid="live-reading-failed">The stored reading of this page could not be loaded.</p>;
   if (!data) return <p className="text-sm text-slateish-300">Loading the stored reading…</p>;
-  const one = data.pages.find((p) => p.page === page) ?? data.pages[0];
+  const one = data.pages.find((p) => p.page === page);
   if (!one) return <p className="text-sm text-slateish-300">No reading is stored for this page.</p>;
   return (
     <div className="space-y-3 text-sm" data-testid="live-reading">
@@ -77,7 +90,7 @@ function StoredReading({ docId, page }: { docId: string; page: number }) {
         <p className="text-xs text-slateish-300">
           {one.characters > 0 ? `Read by: ${one.method}. ${one.characters} characters stored.` : "No text is stored for this page."}
         </p>
-        {one.text && <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-xs text-slateish-200">{one.text.slice(0, 2000)}{one.text.length > 2000 ? "\n… (cut here; the full text is in the library)" : ""}</pre>}
+        {one.text && <pre data-testid="live-text" className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-xs text-slateish-200">{one.text}</pre>}
       </section>
       <section aria-label="Picture reading">
         <h3 className="font-semibold text-slateish-100">Pictures, equations and notes on this page</h3>
@@ -88,7 +101,7 @@ function StoredReading({ docId, page }: { docId: string; page: number }) {
               {one.parts.map((part) => (
                 <li key={`${part.kind}-${part.number}`} data-testid="live-part">
                   <p className="text-xs text-slateish-300">{part.kind} {part.number} · {part.state} · read by {part.method} · AI reading, to be checked</p>
-                  {part.text && <p className="whitespace-pre-wrap text-xs text-slateish-200">{part.text.slice(0, 800)}</p>}
+                  {part.text && <p className="max-h-32 overflow-auto whitespace-pre-wrap text-xs text-slateish-200">{part.text}</p>}
                   {part.reason && <p className="text-xs text-slateish-400">{part.reason}</p>}
                 </li>
               ))}

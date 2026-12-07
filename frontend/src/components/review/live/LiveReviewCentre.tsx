@@ -79,7 +79,7 @@ export function LiveReviewCentre({ run, active, onChanged, retry }: {
           </p>
         ) : null}
         {active ? <ReviewProgressBlock job={run.job} /> : null}
-        <p className="text-xs text-slateish-300" data-testid="live-remaining">Time left: {NOT_YET} (no reliable estimate is stored).</p>
+        {active && <p className="text-xs text-slateish-300" data-testid="live-remaining">Time left: {NOT_YET} (no reliable estimate is stored).</p>}
       </div>
 
       <div className="flex flex-wrap items-center gap-3" data-testid="live-controls" role="group" aria-label="Review controls">
@@ -106,6 +106,9 @@ export function LiveReviewCentre({ run, active, onChanged, retry }: {
         )}
       </div>
 
+      {live?.ended_note && (
+        <p role="status" data-testid="live-ended-note" className="text-sm text-slateish-100">{live.ended_note}</p>
+      )}
       {load.kind === "loading" && <p className="text-sm text-slateish-300">Loading what the review has stored…</p>}
       {load.kind === "error" && (
         <p role="alert" className="text-sm text-danger-500" data-testid="live-error">
@@ -121,6 +124,7 @@ export function LiveReviewCentre({ run, active, onChanged, retry }: {
       {live && (
         <>
           <Section id="counters" title="Counters">
+            <p className="mb-1 text-xs text-slateish-300" data-testid="live-boundary">Counted over: {live.boundary}.</p>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Counters from stored records">
               <Counter label="Steps finished" value={stepsDone === null ? NOT_YET : `${stepsDone} of ${live.steps.length}`} />
               <Counter label="Pages with text" value={ofPages(c?.text_read)} />
@@ -177,7 +181,7 @@ export function LiveReviewCentre({ run, active, onChanged, retry }: {
           </Section>
 
           <Section id="findings" title="Findings">
-            <LiveFindings findings={live.findings} total={live.findings_total} note={live.findings_note} onOpenPage={setSelected} />
+            <LiveFindings findings={live.findings} total={live.findings_total} byStage={live.findings_by_stage} note={live.findings_note} onOpenPage={setSelected} />
           </Section>
         </>
       )}

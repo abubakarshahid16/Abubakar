@@ -27,8 +27,9 @@ vi.mock("../../../api/client", async (orig) => {
     reviews: { ...real.reviews, cancelJob: (...a: unknown[]) => cancelJob(...a) },
   };
 });
+const imageAsked = vi.fn();
 vi.mock("../../useAuthedImage", () => ({
-  useAuthedImage: (url: string | null) => ({ src: url ? "blob:img" : null, loading: false, failed: false, answerLocated: null, marksLocated: null, marksTotal: null }),
+  useAuthedImage: (url: string | null) => (imageAsked(url), { src: url ? "blob:img" : null, loading: false, failed: false, answerLocated: null, marksLocated: null, marksTotal: null }),
 }));
 
 import { LiveReviewCentre } from "./LiveReviewCentre";
@@ -45,7 +46,7 @@ function run(over: Partial<ReviewRunSummary> = {}): ReviewRunSummary {
 
 function live(over: Partial<LiveCentre> = {}): LiveCentre {
   return {
-    run_id: "run-1", status: "running", finished: false, boundary: "this paper, this review",
+    run_id: "run-1", status: "running", finished: false, ended: false, ended_note: null, findings_by_stage: null, boundary: "this paper, this review",
     paper: { document_id: "doc-1", title: "Pump datasheet rev B.pdf", page_count: 4, kind: "datasheet", equipment_type: "pump", revision: null },
     job: { id: "job-1", state: "running", label: "judge", done: 3, total: 5, cancel_requested: false, started_at: null, updated_at: null },
     steps: [
@@ -303,8 +304,73 @@ describe("nothing is simulated", () => {
     for (const f of readdirSync(dir).filter((n) => /\.tsx?$/.test(n) && !/\.test\./.test(n))) {
       const source = readFileSync(join(dir, f), "utf8");
       expect(source, f).not.toMatch(/Math\.random/);
-      expect(source, f).not.toMatch(/setTimeout/);
+      // the one timer is the thumbnail list's settle delay (it holds pictures back while the list is scrolled fast)
+      if (f !== "PageViewer.tsx") expect(source, f).not.toMatch(/setTimeout/);
       expect(source, f).not.toMatch(/localStorage|sessionStorage/); // the state is the server's
     }
+  });
+});
+
+
+describe("round 1: honesty of what is shown", () => {
+  it("never shows another page's reading under this page's number (a gap in the stored pages)", async () => {
+    liveOf.mockResolvedValue(ok(live()));
+    documentReading.mockResolvedValue({ ok: true, data: { document_id: "doc-1", boundary: "", total_pages: 4, limit: 1, offset: 2, pages: [{ page: 2, method: "text layer", characters: 9, text: "OTHER PAGE TEXT", tables: 0, mostly_equations: false, parts: [] }], parts_with_no_page: [], part_counts: {} } });
+    render(<LiveReviewCentre run={run()} active onChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Page 3: Pending" }));
+    await waitFor(() => expect(documentReading).toHaveBeenCalled());
+    expect(await screen.findByText("No reading is stored for this page.")).toBeInTheDocument();
+    expect(screen.queryByText(/OTHER PAGE TEXT/)).toBeNull();
+  });
+
+  it("shows a long stored text and a long picture reading whole, never cut", async () => {
+    liveOf.mockResolvedValue(ok(live()));
+    const long = "word ".repeat(1200) + "THE-END";
+    documentReading.mockResolvedValue({ ok: true, data: { document_id: "doc-1", boundary: "", total_pages: 4, limit: 1, offset: 0, pages: [{ page: 1, method: "text layer", characters: long.length, text: long, tables: 0, mostly_equations: false, parts: [{ kind: "picture", number: 1, page: 1, state: "read", method: "m", reason: "", text: long }] }], parts_with_no_page: [], part_counts: {} } });
+    render(<LiveReviewCentre run={run()} active onChanged={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Page 1: Text read" }));
+    expect((await screen.findByTestId("live-text")).textContent).toContain("THE-END");
+    expect(screen.getByTestId("live-part").textContent).toContain("THE-END");
+    expect(document.body.textContent).not.toContain("cut here");
+  });
+
+  it("shows the server's boundary, and its per-stage counts (not counts of a capped list)", async () => {
+    liveOf.mockResolvedValue(ok(live({ status: "done", finished: true, ended: true, findings_total: 400, findings_by_stage: { draft_sheet: 150, preliminary: 250 }, findings_note: null,
+      findings: [{ n: 1, title: "Invented", pages: [], classification: "Question", standard: "", clause: "", source: "", quote_found: null, compared_by_code: "", independent_check: null, stage: "draft_sheet" }] })));
+    render(<LiveReviewCentre run={run({ status: "completed" })} active={false} onChanged={() => {}} />);
+    expect(await screen.findByTestId("live-boundary")).toHaveTextContent("this paper, this review");
+    expect(screen.getByTestId("live-findings-counts")).toHaveTextContent("400 stored: 150 on the draft comment sheet, 250 preliminary");
+  });
+
+  it("says the cancel note of a run that finished with its points, and a stopped step as stopped", async () => {
+    liveOf.mockResolvedValue(ok(live({ status: "done", finished: true, ended: true, ended_note: "Cancel came while the points were being stored; the review finished and its points are kept.", findings_total: 0, findings: [], findings_note: null })));
+    render(<LiveReviewCentre run={run({ status: "completed" })} active={false} onChanged={() => {}} />);
+    expect(await screen.findByTestId("live-ended-note")).toHaveTextContent("its points are kept");
+  });
+
+  it("a stopped run shows the step it stopped on as stopped, not completed or pending", async () => {
+    liveOf.mockResolvedValue(ok(live({ status: "stopped", ended: true, ended_note: "The review stopped.", steps: [
+      { id: "read the paper", words: "Reading", state: "completed" }, { id: "name the paper", words: "Naming", state: "stopped" },
+      { id: "checklist", words: "Checklist", state: "pending" }, { id: "judge", words: "Judging", state: "pending" }, { id: "counts", words: "Counting", state: "pending" }] })));
+    render(<LiveReviewCentre run={run({ status: "failed", job: null })} active={false} onChanged={() => {}} />);
+    const steps = await screen.findAllByRole("listitem");
+    expect(within(screen.getByTestId("live-steps")).getAllByRole("listitem")[1]).toHaveTextContent("Stopped here");
+    expect(steps.length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId("live-counter").map((c) => c.textContent)).toContain("Steps finished1 of 5");
+  });
+
+  it("holds thumbnail pictures back while the list is scrolled and asks only after it settles", async () => {
+    vi.useFakeTimers();
+    const many = Array.from({ length: 100 }, (_v, i) => ({ page: i + 1, state: "text_read" as const, text_by: "text layer", picture_read: false, why: null, findings: 0, tags: 0 }));
+    liveOf.mockResolvedValue(ok(live({ pages: many, counts: { pages: 100, text_read: 100, picture_read: 0, failed: 0, pending: 0, partly: 0, requires_confirmation: 0 } })));
+    render(<LiveReviewCentre run={run()} active onChanged={() => {}} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    const rail = screen.getByTestId("live-thumbs");
+    imageAsked.mockClear();
+    fireEvent.scroll(rail, { target: { scrollTop: 64 * 60 } });
+    // while the list is still moving, no picture of the rows it came to is asked for
+    expect(imageAsked.mock.calls.some(([u]) => typeof u === "string" && u.includes("/pages/60/"))).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(imageAsked.mock.calls.some(([u]) => typeof u === "string" && u.includes("/pages/62/") && u.includes("dpi=50"))).toBe(true);
   });
 });

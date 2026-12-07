@@ -1,7 +1,7 @@
 /**
  * W17: the words of the live review centre. Pure: a stored code in, plain words out. Nothing is worked out here.
  */
-import type { LiveCapabilityState, LiveFinding, LivePageState } from "../../../api/documents";
+import type { LiveCapabilityState, LiveFinding, LivePageState, LiveStepState } from "../../../api/documents";
 
 export const NOT_YET = "Not yet available";
 
@@ -33,11 +33,22 @@ export const CAPABILITY_WORDS: Record<LiveCapabilityState, string> = {
   completed: "Completed",
   not_required: "Not required",
   requires_confirmation: "Requires confirmation",
+  stopped: "Stopped here",
+  failed: "Failed here",
 };
 
-export const STEP_WORDS: Record<"pending" | "active" | "completed", string> = {
-  pending: "Pending", active: "In progress", completed: "Completed",
+export const STEP_WORDS: Record<LiveStepState, string> = {
+  pending: "Pending", active: "In progress", completed: "Completed", stopped: "Stopped here", failed: "Failed here",
 };
+
+/** A stored reason that is only a technical code (a class name, a snake_case code) is never shown: a plain sentence stands in. */
+export const GENERIC_STOP = "The review stopped on an error and was not retried; start it again.";
+export function plainReason(reason: string | null | undefined): string | null {
+  const said = (reason ?? "").trim();
+  if (!said) return null;
+  const codeLike = /^[A-Za-z_.]+(?:\s*:\s*[\w.]+)?$/.test(said) || /[A-Z][a-z]+[A-Z][a-z]+/.test(said) || /\b\w+_\w+\b/.test(said);
+  return codeLike || !said.includes(" ") ? GENERIC_STOP : said;
+}
 
 /** A finding's stage: kept apart, never "approved". */
 export function stageWords(f: Pick<LiveFinding, "stage" | "independent_check">): { stage: string; check: string } {
