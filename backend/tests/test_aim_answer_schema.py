@@ -62,6 +62,7 @@ def test_only_a_step_with_a_full_shape_is_forced_and_every_other_step_keeps_plai
             "aim_checklist_retry",
             "aim_checklist_knowledge",
             "aim_attack_items",  # the local attack's short verdicts (lead-4, 26 Nov 2026: no answer cut)
+            "aim_derived",  # the figures the paper derives: each figure's inputs, expression and result (7 Dec 2026)
         }
     )
     for step in forced:

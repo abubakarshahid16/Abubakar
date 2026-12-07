@@ -124,6 +124,8 @@ NOT_APPLIED_WORDS = {
     "aim_checklist_missed": "The checklist did not ask again on this sheet ({why}): the items the judge left not judged stay not judged.",
     "aim_second_read": "The second reader did not run on this sheet ({why}): its findings are sent as the first reader judged "
     'them, none is marked "two readers agree".',
+    "aim_derived": "The check of the figures the paper derives did not run on this sheet ({why}): no stated total, percentage, "
+    "conversion, calculated value or duration was recomputed by code.",
     "aim_answered": "The whole-paper check did not run on this sheet ({why}): no comment was taken off for a claim the paper "
     "contradicts.",
     "aim_edit": "The editor did not run on this sheet ({why}): repeated comments are not grouped or taken off.",
