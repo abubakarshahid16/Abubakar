@@ -12,10 +12,13 @@ The way back: CHAT_ORIGINAL_PAGES_ENABLED=false (the answer is then written as b
 
 from __future__ import annotations
 
+import logging
 import re
 
 from . import document_parts
 from .config import settings
+
+log = logging.getLogger(__name__)
 
 MAX_PAGES = 3
 #: A document class (`document_classification.doc_class`) that is a drawing by itself.
@@ -86,7 +89,8 @@ def find(conn, question: str, *, allowed: frozenset[str], passages: list[dict] |
     topic = " ".join(w for w in re.findall(r"[\w&./-]+", question or "") if w.lower() not in _STOP)
     try:
         hits = search_mod.search(f"{topic} drawing".strip(), limit=20, allowed_document_ids=allowed).get("hits", [])
-    except Exception:  # noqa: BLE001 - a fault in the search is "no page found", never a chat error
+    except Exception as exc:  # noqa: BLE001 - a fault in the search is "no page found", never a chat error
+        log.debug("chat_original_pages: search failed (%s)", type(exc).__name__)
         hits = []
     for h in hits:
         if str(h.get("document_id") or "") in allowed and h.get("page_start"):
