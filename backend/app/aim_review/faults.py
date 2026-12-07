@@ -133,6 +133,10 @@ NOT_APPLIED_WORDS = {
     "(rows asking the same thing are not joined).",
     "aim_check_coverage": "The checking engineer did not report every general check ({why}): those checks may not have been "
     "made on this paper; an engineer makes them.",
+    "aim_check_items": "The second ask for the checklist items no one had judged did not run ({why}): each such item is on All "
+    "points as not judged, for an engineer to check.",
+    "aim_item_coverage": "Not every checklist item was judged ({why}): each one is on All points as not judged, for an engineer "
+    "to check.",
     "aim_quote_support": "The check that each comment's quote shows its claim did not run on this sheet ({why}): a quote only "
     "shows where the point is on the paper; an engineer checks that it supports the comment.",
     "aim_quote_support_retry": "The second ask for words that show a comment's claim did not run ({why}): each comment whose "

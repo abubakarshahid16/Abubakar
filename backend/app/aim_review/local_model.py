@@ -65,6 +65,7 @@ STEP_GROUPS = {
         "aim_checklist_missed",
         "aim_write",
         "aim_check",
+        "aim_check_items",
         "aim_resolve",
     ),
     "second reader": ("aim_second_read",),

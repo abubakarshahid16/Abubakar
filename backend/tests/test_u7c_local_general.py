@@ -426,6 +426,7 @@ def test_each_step_may_name_its_own_local_model_and_one_model_is_in_memory_at_a_
             # the focused review's writer, checking engineer and resolution run on the judge's model (`aim_review.focused`)
             "aim_write": "invented-small:9b",
             "aim_check": "invented-small:9b",
+            "aim_check_items": "invented-small:9b",  # its sweep of the items not yet judged (`focused_items`)
             "aim_resolve": "invented-small:9b",
         }
     )
