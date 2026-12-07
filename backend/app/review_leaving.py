@@ -33,7 +33,7 @@ WHY_PAPER = "paper under review"
 WHY_CITED = "cited by the paper"
 WHY_GOVERNS = "governs the equipment type"
 #: Said beside a held company book that is another owner's on the plan's list (`aim_review.book_owner`).
-BASIS_WORDS_PLAN = "another owner's company standard: reference practice, not governing"
+BASIS_WORDS_PLAN = "another owner's company standard: reference practice, not governing (read from the held company standards the paper cites)"
 WHY_CHOSEN = "chosen by you for this review"
 WHY_EARLIER_SCOPE = "applied by scope in the last review of this paper"
 CONTRACT_WORDS = "a contract goes to Claude only when you choose Claude for the review"

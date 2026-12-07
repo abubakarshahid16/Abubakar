@@ -347,7 +347,7 @@ def _catalog(
         key=lambda c: c["book"] not in required
     )  # governing, method and cited books first (never cut)
     other = BO.other_owner_ids(
-        by_id, [c["book"] for c in cat], ident, cited
+        by_id, [c["book"] for c in cat], cited
     )  # another owner's books: said, never removed
     for i, c in enumerate(cat):
         c["alias"] = f"B{i + 1:02d}"
