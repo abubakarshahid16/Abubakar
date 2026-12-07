@@ -35,8 +35,20 @@ function serve() {
   return calls;
 }
 
+import { ROLE_OPTIONS } from "../../components/classification/roleOptions";
+
 describe("Project facts", () => {
   beforeEach(() => { req.mockReset(); });
+
+  it("asks the document list for contracts with a role name the server knows", async () => {
+    serve();
+    render(<ProjectFactsSection />);
+    await screen.findByRole("option", { name: "CONTRACT-ZQ.pdf" });
+    const path = String(req.mock.calls.map((c) => c[0]).find((p) => String(p).startsWith("/documents")));
+    const role = new URL(path, "http://x").searchParams.get("document_role");
+    expect(ROLE_OPTIONS.map((o) => o.value)).toContain(role);
+    expect(role).toBe("CONTRACT_DOCUMENT");
+  });
 
   it("lists a contract's facts with their basis in plain words, nothing until a contract is chosen", async () => {
     serve();
