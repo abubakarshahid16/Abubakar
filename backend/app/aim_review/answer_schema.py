@@ -166,7 +166,12 @@ SCHEMAS["aim_checklist_missed"] = SCHEMAS["aim_judge"]
 #: The figures the paper derives (`derived.STEP`): each figure's inputs, expression and stated result (code checks every part).
 _STATED = {
     "type": "object",
-    "properties": {"page": _PAGE, "quote": _text(400), "value": _text(40), "unit": _text(20)},
+    "properties": {
+        "page": _PAGE,
+        "quote": _text(400),
+        "value": _text(40),
+        "unit": _text(20),
+    },
     "required": ["page", "quote", "value", "unit"],
 }
 SCHEMAS["aim_derived"] = {

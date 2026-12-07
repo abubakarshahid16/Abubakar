@@ -29,10 +29,12 @@ AI_WORDS = re.compile(r"(^|_)(ai|reasoning|judge|match|model|reader|wording|visi
 _ROW = re.compile(r"^\|\s*`([a-z0-9_]+)`\s*\|\s*`([^`]*)`\s*\|")
 SWITCH_HEADING = "## AI switches"
 #: AI switches whose name does not carry one of `AI_WORDS` but that turn an AI step on or off (listed by name, never by guess).
-NAMED_SWITCHES = frozenset({
-    "aim_focused_review_enabled",  # writer, checking engineer, resolution (7 Dec 2026)
-    "aim_derived_figures_enabled",  # the figures a paper derives: one added AI step (7 Dec 2026)
-})
+NAMED_SWITCHES = frozenset(
+    {
+        "aim_focused_review_enabled",  # writer, checking engineer, resolution (7 Dec 2026)
+        "aim_derived_figures_enabled",  # the figures a paper derives: one added AI step
+    }
+)
 
 
 def is_switch(name: str, kind: type) -> bool:

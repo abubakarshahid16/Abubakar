@@ -330,7 +330,7 @@ ANSWER_KEYS: dict[str, frozenset[str]] = {
     ),  # role 5 of the nine roles: the judge's question asked again
     "aim_answered": frozenset({"verdicts"}),
     "aim_second_read": frozenset({"reads"}),
-    "aim_derived": frozenset({"derived"}),  # the figures the paper derives (`derived.STEP`)
+    "aim_derived": frozenset({"derived"}),  # `derived.STEP`
     "aim_quote_support": frozenset({"supports"}),  # `support.STEP`
     "aim_quote_support_retry": frozenset({"quotes"}),  # `support.RETRY_STEP`
     "aim_edit": frozenset({"moves", "groups"}),

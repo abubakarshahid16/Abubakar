@@ -61,7 +61,7 @@ def _fixed_answer(step: str, prompt: str = "", pages=()) -> dict | None:
         return {"items": [dict(KNOWLEDGE_ITEM)]}
     if step == "aim_attack":
         return {"remove": [], "fix": [], "add": []}
-    if step == "aim_derived":  # the figures the paper derives (`derived`): none listed by the fake
+    if step == "aim_derived":  # `derived`: the fake lists none
         return {"derived": []}
     return None
 

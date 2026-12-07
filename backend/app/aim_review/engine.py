@@ -318,7 +318,7 @@ def run(
         references=state.references,
         answered=state.answered,
         book_why=state.every_reason(),
-        derived=getattr(state, "derived", None),  # `derived`: the figures the paper derives (None: off)
+        derived=getattr(state, "derived", None),  # `derived` (None: off)
         **BO.result_marks(conn, state, allowed_books),
     )
 
@@ -505,8 +505,8 @@ def _steps(
         if not state.stop_reason:
             from .updates import numeric_lines
 
-            # last: calculations, quote labels, why not compared (own way-back switch)
-            numeric_lines(paper, state, checklist, mdl, lead)  # then the figures the paper derives (`derived`)
+            # last: calculations, quote labels, why not compared (own way-back switch); then the figures the paper derives (`derived`)
+            numeric_lines(paper, state, checklist, mdl, lead)
     finally:
         flags = calc_flags.take(pending)  # stop keeping, even when a step raises
     # AI-first: each code-read flag a line of its own, after every other line (switch off: none)

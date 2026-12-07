@@ -177,7 +177,9 @@ OWN_PLACE_ANSWER = "own_place_answer"
 #: `code_note` part of a Question whose stated figure code's calculation of the paper's own figures does not match (`derived`: the
 #: AI pairs, code calculates). Never sent by itself: it waits on the engineer's "Please confirm" list (`aim_review_to_confirm`).
 #: No ";" or ":" in it (the note's separators).
-DERIVED_DISAGREES = "calculation by code disagrees with the stated figure, pairing by AI, to be checked"
+DERIVED_DISAGREES = (
+    "calculation by code disagrees with the stated figure, pairing by AI, to be checked"
+)
 #: The marks of a line held for the engineer (`held_for_engineer`): shown the same to every viewer.
 HELD_MARKS = (
     STATED_NOT_VERIFIED,

@@ -360,7 +360,9 @@ def counts(view: dict) -> dict:
         **(
             {MET_CALC: by[MET_CALC]} if by.get(MET_CALC) else {}
         ),  # AI-first: only a review that has one
-        **({DERIVED: by[DERIVED]} if by.get(DERIVED) else {}),  # only a review that has one
+        **(
+            {DERIVED: by[DERIVED]} if by.get(DERIVED) else {}
+        ),  # only a review that has one
         **{s: state.get(s, 0) for s in ("accepted", "rejected", "waiting")},
     }
 
@@ -424,7 +426,11 @@ def first_sheet(view: dict, *, team: bool) -> list[tuple[str, str]]:
     if words:
         out.append(("To confirm", words))
     if team:  # the figures the paper derives: what code's calculation found (`aim_review.derived`; team file only, it names the AI)
-        derived = (view.get("derived") or {}).get("words") if isinstance(view.get("derived"), dict) else None
+        derived = (
+            (view.get("derived") or {}).get("words")
+            if isinstance(view.get("derived"), dict)
+            else None
+        )
         if derived:
             out.append(("Derived figures", derived))
     if team:  # the comments held for a page reading that may be garbled (`aim_review_held_quality`; none without its rule)
