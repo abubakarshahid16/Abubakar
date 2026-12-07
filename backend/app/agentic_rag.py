@@ -333,7 +333,9 @@ class Loop:
         reading = bool(passage.get("ai_reading"))
         if reading:  # an AI's reading of a picture is kept whole (a piece is short), never cut so a title block is lost
             limit = max(limit, picture_sources.READING_PIECE * 2)
-        if doc not in self.authority or (reading and not self.readings_citable):
+        # a drawing's structured listing (`drawing_refs`) is context everywhere, never a numbered source: its lines are a reader's
+        # list (code's or the picture's), never the document's own words
+        if doc not in self.authority or (reading and not self.readings_citable) or passage.get("context_only"):
             if reading:  # context (never stored, never cited here), and it says what it is
                 label_words = f"{self._reading_words(passage)}; {CONTEXT}"
             else:
@@ -368,7 +370,7 @@ class Loop:
     @staticmethod
     def _reading_words(passage: dict) -> str:
         """An AI's reading of a picture says so; a picture the app looked at in this run says too that it is not checked on text."""
-        words = picture_sources.AI_READING_WORDS
+        words = passage.get("reading_words") or picture_sources.AI_READING_WORDS  # a drawing listing says who made it
         return f"{words}; {page_pictures.VISUAL_WORDS}" if passage.get("picture") else words
 
     def _next(self) -> int:
@@ -607,7 +609,8 @@ class Loop:
         if not got or not got["reading"]:
             return []
         ref = self.add(conn, {"document_id": doc, "page_start": page, "page_end": page, "text": pid_reading.as_text(got["reading"]),
-                              "ai_reading": pid_reading.label_of(got["reading"]) == pid_reading.LABEL}, limit=CLAUSE_CHARS)  # fmt: skip
+                              "ai_reading": True, "context_only": True, "reading_words": pid_reading.label_of(got["reading"])},
+                       limit=CLAUSE_CHARS)  # fmt: skip
         return [ref] if ref else []
 
     def reading_search_refs(self, conn, query: str, within: frozenset[str]) -> list[str]:

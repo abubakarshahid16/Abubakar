@@ -749,3 +749,72 @@ def test_a4_the_drawing_tool_is_served_only_on_the_app_lane(aim_db, tmp_path, la
     ok, _ = chat_tools.dispatch("query_drawing", {"document_id": doc, "page": 1}, allowed_document_ids=frozenset({doc}),
                                 pages_used=[], parts_allowed=True)  # fmt: skip
     assert ok.ok and "AI reading of the picture, to be checked" in ok.context[0]
+
+
+# ------------------------------------------------------------------ reviewer A delta and reviewer B of #2195
+
+
+def test_b1_a_code_only_listing_in_chat_is_context_with_its_code_mark_never_a_numbered_source(
+    aim_db, tmp_path, monkeypatch
+):
+    from app import chat_agentic
+
+    monkeypatch.setattr(settings, "pid_vision_reading_enabled", True)
+    doc = _vector_paper(aim_db, tmp_path)
+    R.read_page(doc, 1)  # no app: code's part alone
+    loop = chat_agentic.ChatInvestigation(
+        "k-pid",
+        "what is on page 1?",
+        readable=frozenset({doc}),
+        selected=frozenset({doc}),
+    )
+    said = loop.tool_page(aim_db, {"document_id": doc, "page": 1})
+    # the page's own text may be a source; the listing never is, nor is it kept as the document's own words
+    assert not any("STRUCTURED READING" in x["text"] for x in loop.sources)
+    assert not any("STRUCTURED READING" in p["text"] for p in loop.passages.values())
+    listing = [
+        c
+        for c in loop.context
+        if c["raw"].startswith("STRUCTURED READING OF THE DRAWING")
+    ]
+    assert len(listing) == 1 and listing[0]["ai_reading"] is True
+    assert (
+        R.CODE_LABEL in listing[0]["label"]
+        and "AI reading of the picture" not in listing[0]["label"]
+    )
+    assert "C1" in said
+
+
+def test_b2_a_document_with_no_checksum_matches_no_stored_reading(
+    aim_db, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(settings, "pid_vision_reading_enabled", True)
+    doc = _vector_paper(aim_db, tmp_path)
+    with aim_db:
+        aim_db.execute("UPDATE documents SET sha256 = '' WHERE id = ?", (doc,))
+    R.read_page(doc, 1)  # stored under the empty checksum
+    assert R.stored(aim_db, doc, 1) is None and R.pages_of(aim_db, doc) == []
+    with aim_db:
+        aim_db.execute("PRAGMA ignore_check_constraints = ON")
+        aim_db.execute(
+            "UPDATE pid_drawing_readings SET file_sha256 = 'x' WHERE document_id = ?",
+            (doc,),
+        )
+    assert R.stored(aim_db, doc, 1) is None
+
+
+def test_b3_upstream_follows_read_connections_only_and_lists_unsure_ones_apart():
+    reading = {"equipment": [{"tag": "P-1", "page": 1, "box": [0, 0, 1, 1], "confidence": R.READ}],
+               "valves": [{"tag": "XV-2", "page": 1, "box": [5, 0, 6, 1], "confidence": R.READ},
+                          {"tag": "XV-3", "page": 1, "box": [9, 0, 10, 1], "confidence": R.UNSURE}],
+               "instruments": [], "lines": [],
+               "connections": [{"from": "P-1", "to": "XV-2", "flow": "P-1 -> XV-2", "confidence": R.READ},
+                               {"from": "XV-3", "to": "P-1", "flow": "XV-3 -> P-1", "confidence": R.UNSURE}]}  # fmt: skip
+    up = R.upstream_of(reading, "XV-2")
+    assert [i["tag"] for i in up["upstream"]] == [
+        "P-1"
+    ]  # the unsure XV-3 -> P-1 is never followed
+    assert [(c["from"], c["to"]) for c in up["unsure_not_followed"]] == [
+        ("XV-3", "P-1")
+    ]
+    assert up["joined_direction_not_read"] == []

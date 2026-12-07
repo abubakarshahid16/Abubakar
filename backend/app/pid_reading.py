@@ -529,8 +529,9 @@ def on_line(reading: dict, line: str) -> dict:
 
 
 def upstream_of(reading: dict, tag: str, most: int = 12) -> dict:
-    """What lies upstream of `tag`, following connections whose flow arrow was read (to -> from, step by step, at most `most`
-    steps); the items joined to it whose direction was not read are listed apart (never called upstream)."""
+    """What lies upstream of `tag`, following READ connections whose flow arrow was read (to -> from, step by step, at most `most`
+    steps); the items joined to it whose direction was not read, and the UNSURE connections into any item on the way (an end not
+    read, or the reader not sure), are listed apart (never called upstream, never followed)."""
     key = norm(tag)
     joins = reading.get("connections", [])
     shown = [
@@ -539,6 +540,8 @@ def upstream_of(reading: dict, tag: str, most: int = 12) -> dict:
         if str(c.get("flow", "")).endswith(f"-> {c['to']}")
         and c.get("flow") != FLOW_NOT_SHOWN
     ]
+    unsure = [c for c in shown if c.get("confidence") != READ]
+    shown = [c for c in shown if c.get("confidence") == READ]
     found, todo, path = [], [key], []
     seen = {key}
     while todo and len(found) < most:
@@ -550,8 +553,13 @@ def upstream_of(reading: dict, tag: str, most: int = 12) -> dict:
                 found.append(norm(c["from"]))
                 path.append(c)
     undirected = [
-        c for c in joins if c not in shown and key in (norm(c["from"]), norm(c["to"]))
+        c
+        for c in joins
+        if c not in shown
+        and c not in unsure
+        and key in (norm(c["from"]), norm(c["to"]))
     ]
+    unsure = [c for c in unsure if norm(c["to"]) in seen]
     items = [
         i
         for t in found
@@ -562,6 +570,7 @@ def upstream_of(reading: dict, tag: str, most: int = 12) -> dict:
         "upstream": items,
         "via": path,
         "joined_direction_not_read": undirected,
+        "unsure_not_followed": unsure,
     }
 
 
@@ -649,7 +658,13 @@ def stored(conn, document_id: str, page_no: int) -> dict | None:
         if "no such table" in str(exc):
             return None
         raise
-    if row is None or str(row[7]) != str(row[8] or "") or row[6] != VERSION:
+    # a document with no checksum recorded matches no stored reading (never "" against ""): stale, read again
+    if (
+        row is None
+        or not str(row[8] or "")
+        or str(row[7]) != str(row[8])
+        or row[6] != VERSION
+    ):
         return None
     reading = json.loads(row[4]) if row[4] else None
     return {
@@ -667,7 +682,7 @@ def pages_of(conn, document_id: str) -> list[int]:
     try:
         rows = conn.execute(
             "SELECT r.page_no FROM pid_drawing_readings r JOIN documents d ON d.id = r.document_id WHERE r.document_id = ? AND "
-            "r.file_sha256 = d.sha256 AND r.version = ? ORDER BY r.page_no", (str(document_id), VERSION)
+            "r.file_sha256 = d.sha256 AND COALESCE(d.sha256, '') != '' AND r.version = ? ORDER BY r.page_no", (str(document_id), VERSION)
         ).fetchall()  # fmt: skip
     except sqlite3.Error as exc:
         if "no such table" in str(exc):
