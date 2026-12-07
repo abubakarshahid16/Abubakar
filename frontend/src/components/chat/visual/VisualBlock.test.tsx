@@ -1,0 +1,125 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { Markdown } from "../Markdown";
+import { layout, ranks } from "./DiagramBlock";
+import { niceTicks } from "./ChartBlock";
+import { VisualBlock } from "./VisualBlock";
+
+const PASSAGES = ["The design pressure of V-1 is 12 bar. The design pressure of V-2 is 15 bar.", "Wall thickness 6.5 mm."];
+const chart = (o: object) => JSON.stringify({ type: "bar", title: "Design pressure", x_label: "Vessel", y_label: "Pressure", unit: "bar", labels: ["V-1", "V-2"], series: [{ name: "Design", values: [12, 15] }], sources: [1], ...o });
+
+describe("a table", () => {
+  const raw = ["| Tag | Pressure |", "|---|---|", '| V-2 | 15 bar [S1] |', "| V-1 | 12 bar [S1] |", "| V-3 | n/a |"].join("\n");
+  it("is a real table that sorts by number, then back", async () => {
+    render(<VisualBlock kind="table" raw={raw} passages={PASSAGES} onCite={() => {}} />);
+    const order = () => within(screen.getByTestId("sortable-table")).getAllByRole("row").slice(1).map((r) => r.querySelector("td")?.textContent);
+    expect(order()).toEqual(["V-2", "V-1", "V-3"]);
+    const header = screen.getByRole("button", { name: /Pressure/ });
+    await userEvent.click(header);
+    expect(order()).toEqual(["V-1", "V-2", "V-3"]);
+    expect(screen.getByRole("columnheader", { name: /Pressure/ })).toHaveAttribute("aria-sort", "ascending");
+    await userEvent.click(header);
+    expect(order()).toEqual(["V-3", "V-2", "V-1"]);
+  });
+  it("says every number was found, or names the one that was not", () => {
+    const { unmount } = render(<VisualBlock kind="table" raw={raw} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-found")).toBeInTheDocument();
+    unmount();
+    render(<VisualBlock kind="table" raw={raw.replace("12 bar", "13 bar")} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-missing")).toHaveTextContent("13");
+    expect(screen.getByTestId("numbers-missing")).toHaveTextContent("AI-made, to be checked");
+  });
+  it("falls back to the AI's own text when it is not a table", () => {
+    render(<VisualBlock kind="table" raw="| only one |" passages={[]} />);
+    expect(screen.getByTestId("visual-fallback")).toHaveTextContent("only one");
+  });
+});
+
+describe("a chart", () => {
+  it.each(["bar", "line", "scatter"] as const)("draws a %s chart with labelled axes, the unit and the numbers", (type) => {
+    const spec = type === "scatter" ? chart({ type, labels: undefined, series: [{ name: "run", points: [[1, 12], [2, 15]] }] }) : chart({ type });
+    render(<VisualBlock kind="chart" raw={spec} passages={PASSAGES} />);
+    const svg = screen.getByTestId(`chart-${type}`);
+    expect(svg).toHaveAccessibleName(/chart: Design pressure/);
+    expect(svg).toHaveTextContent("Vessel");
+    expect(svg).toHaveTextContent("Pressure (bar)");
+    expect(screen.getByText("Show the numbers")).toBeInTheDocument();
+  });
+  it("draws a pie with a percentage that names its whole", () => {
+    render(<VisualBlock kind="chart" raw={chart({ type: "pie", series: [{ name: "s", values: [12, 15] }] })} passages={PASSAGES} />);
+    expect(screen.getByTestId("chart-pie")).toHaveTextContent("44.4% of the total 27 bar");
+  });
+  it("draws a null as a gap: no bar, no zero", () => {
+    render(<VisualBlock kind="chart" raw={chart({ series: [{ name: "Design", values: [12, null] }] })} passages={PASSAGES} />);
+    expect(screen.getByTestId("chart-bar").querySelectorAll("rect")).toHaveLength(1);
+  });
+  it("labels a number that is not in the cited source, and still draws", () => {
+    render(<VisualBlock kind="chart" raw={chart({ series: [{ name: "Design", values: [12, 99] }] })} passages={PASSAGES} />);
+    expect(screen.getByTestId("chart-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("numbers-missing")).toHaveTextContent("Numbers not found in the sources: 99");
+  });
+  it("checks only the sources it names", () => {
+    render(<VisualBlock kind="chart" raw={chart({ series: [{ name: "Design", values: [6.5, 12] }] })} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-missing")).toHaveTextContent("6.5");
+  });
+  it("says there is no source to check against when none is named", () => {
+    render(<VisualBlock kind="chart" raw={chart({ sources: [] })} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-no-source")).toHaveTextContent("AI-made, to be checked");
+  });
+  it("shows the model's text for a spec it cannot draw", () => {
+    render(<VisualBlock kind="chart" raw='{"type": "bar", "series": [' passages={PASSAGES} />);
+    expect(screen.getByTestId("visual-fallback")).toHaveTextContent('{"type": "bar"');
+    expect(screen.queryByTestId("chart-bar")).toBeNull();
+  });
+  it("makes its source numbers buttons that open the source", async () => {
+    const seen: number[] = [];
+    render(<VisualBlock kind="chart" raw={chart({})} passages={PASSAGES} onCite={(i) => seen.push(i)} />);
+    await userEvent.click(screen.getByRole("button", { name: "Source 1" }));
+    expect(seen).toEqual([0]);
+  });
+  it("picks round axis steps", () => {
+    expect(niceTicks(0, 15)).toEqual([0, 5, 10, 15]);
+    expect(niceTicks(0, 0)[0]).toBe(0);
+  });
+});
+
+describe("a diagram", () => {
+  const json = JSON.stringify({ title: "Feed line", direction: "LR", nodes: [{ id: "a", label: "Pump" }, { id: "b", label: "Filter" }, { id: "c", label: "Tank" }], edges: [{ from: "a", to: "b", label: "water" }, { from: "b", to: "c" }, { from: "c", to: "a" }], sources: [1] });
+  it("draws its nodes and says it is a sketch", () => {
+    render(<VisualBlock kind="diagram" raw={json} passages={PASSAGES} />);
+    const svg = screen.getByTestId("diagram");
+    for (const word of ["Pump", "Filter", "Tank", "water"]) expect(svg).toHaveTextContent(word);
+    expect(screen.getByText(/not a drawing/)).toBeInTheDocument();
+  });
+  it("ranks by the longest path and survives a loop", () => {
+    const d = { title: "", direction: "LR" as const, sources: [], nodes: ["a", "b", "c"].map((id) => ({ id, label: id })), edges: [{ from: "a", to: "b", label: null }, { from: "b", to: "c", label: null }, { from: "a", to: "c", label: null }, { from: "c", to: "a", label: null }] };
+    expect([...ranks(d)]).toEqual([["a", 0], ["b", 1], ["c", 2]]);
+    expect(layout(d).placed.map((p) => p.x)).toEqual([...layout(d).placed.map((p) => p.x)].sort((x, y) => x - y));
+  });
+  it("falls back for text that is not a diagram", () => {
+    render(<VisualBlock kind="diagram" raw="The pump feeds the tank." passages={[]} />);
+    expect(screen.getByTestId("visual-fallback")).toBeInTheDocument();
+  });
+});
+
+describe("in an answer", () => {
+  const text = ["**Partly.** The two vessels differ.", "", "```chart", chart({}), "```", "", "| Tag | Pressure |", "|---|---|", "| V-1 | 12 bar [S1] |", "", "```python", "x = <b>1</b>", "```"].join("\n");
+  it("draws a fenced chart and a table, and shows any other fence as plain characters", () => {
+    render(<Markdown text={text} onCite={() => {}} passages={PASSAGES} />);
+    expect(screen.getByTestId("chart-bar")).toBeInTheDocument();
+    expect(screen.getAllByTestId("sortable-table")).toHaveLength(2); // the chart's numbers, and the table
+    expect(screen.getByText("x = <b>1</b>")).toBeInTheDocument();
+    expect(document.querySelector("b")).toBeNull();
+  });
+  it("does not draw a block that is still being written", () => {
+    render(<Markdown text={'Intro.\n```chart\n{"type": "bar", "ser'} passages={PASSAGES} />);
+    expect(screen.queryByTestId("visual-block")).toBeNull();
+    expect(screen.queryByTestId("visual-fallback")).toBeNull();
+  });
+  it("leaves a prose line with a pipe alone", () => {
+    render(<Markdown text="Use a | b to separate." passages={[]} />);
+    expect(screen.queryByTestId("sortable-table")).toBeNull();
+  });
+});

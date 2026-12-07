@@ -33,6 +33,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from . import chat_visual_blocks
 from .sentence_guard import NOT_AN_ABBREVIATION
 
 #: What a turn's event queue raises when it holds nothing yet (main.ask_stream's poll).
@@ -62,6 +63,8 @@ class Turn:
     passages: list[dict] | None = None
     verify: bool = False
     general: bool = False
+    #: The text of a chart or diagram block being written: held until its closing line, then shown whole (never in pieces)
+    _fence: list[str] | None = None
 
     def emit(self, event: str, data: dict) -> None:
         self.events.put((event, data))
@@ -75,6 +78,7 @@ class Turn:
         whether its sentences must pass the quote check before they show."""
         self.passages, self.verify, self.general = passages, verify, general
         self._buffer = ""
+        self._fence = None
         self.shown = []
 
     def text(self, delta: str) -> None:
@@ -83,17 +87,29 @@ class Turn:
         start = 0
         for match in _BOUNDARY.finditer(self._buffer):
             piece = self._buffer[start:match.start()]
-            if piece.count("[") > piece.count("]"):
+            if self._fence is None and piece.count("[") > piece.count("]"):
                 continue          # inside [S1 "...": wait for the bracket to close
-            self._release(piece)
+            if self._fence is not None:
+                self._fence.append(self._buffer[start:match.end()])
+                if piece.rstrip().endswith("```"):
+                    block = "".join(self._fence).strip()
+                    self._fence = None
+                    self.shown.append(block)
+                    self.emit("delta", {"text": block + "\n"})
+            elif chat_visual_blocks.is_opening(piece):
+                self._fence = [self._buffer[start:match.end()]]
+            else:
+                self._release(piece)
             start = match.end()
         self._buffer = self._buffer[start:]
 
     def discard(self) -> None:
         self._buffer = ""
+        self._fence = None
 
     def flush(self) -> None:
-        if self._buffer.strip():
+        unfinished, self._fence = self._fence is not None, None  # a block never closed is not shown
+        if self._buffer.strip() and not unfinished:
             self._release(self._buffer)
         self._buffer = ""
 

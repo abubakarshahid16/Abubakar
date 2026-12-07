@@ -1,7 +1,7 @@
 /**
  * Numbered source chips under an answer, and ONE full-width preview of the
  * chip that is open: which document, which page and clause, the passage with
- * the exact words the answer stood on marked, and "Open page" for the
+ * the exact words the answer stood on marked, and "View page" for the
  * rendered page itself (the evidence panel, unchanged).
  *
  * The chip numbers are the answer's superscripts: chip 2 is `²` in the text.
@@ -151,7 +151,7 @@ export function SourcePreview({
              
               onClick={onOpenPage}
             >
-              Open page
+              View page
             </Button>
           )}
           {p && onSideBySide && hasPrintedPage(p) && (

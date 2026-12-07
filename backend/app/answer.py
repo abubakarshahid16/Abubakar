@@ -1054,7 +1054,11 @@ def verify_claims(text: str, passages: list[dict], *,
     same rule the quoted answer's count follows (chat_presentation). Its
     words are on the page; they do not answer the question.
     """
+    from . import chat_visual_blocks
     from .model_evidence import claim_quote_verified
+
+    # a chart or diagram block is not a claim: set aside while the sentences are checked, put back in its place
+    text, visual_blocks = chat_visual_blocks.stash(text)
 
     # Each kept segment is [text, kind, claims]: kind "verified", "image" or
     # "plain" - so a segment dropped later is taken out of the right count.
@@ -1213,7 +1217,7 @@ def verify_claims(text: str, passages: list[dict], *,
         for seg in entry["segments"]:
             claims.extend(seg[2])
         kept_lines.append(" ".join(seg[0] for seg in entry["segments"]))
-    clean = re.sub(r"\n{3,}", "\n\n", "\n".join(kept_lines)).strip()
+    clean = chat_visual_blocks.restore(re.sub(r"\n{3,}", "\n\n", "\n".join(kept_lines)).strip(), visual_blocks)
     verification = {"verified": verified, "total": total, "method": "quote found on the page"}
     if image_only:
         verification["image_only"] = image_only

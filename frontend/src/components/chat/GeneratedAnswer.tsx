@@ -1,7 +1,7 @@
 /**
  * A written answer from the documents, laid out as a chat answer: plain text
  * with superscript source numbers, the sources as chips, one preview open at
- * a time, and "Open page" for the rendered page.
+ * a time, and "View page" for the rendered page.
  *
  * EVERY WARNING THE CARD CARRIED IS STILL HERE, word for word: the answer is
  * the model's words and not the document's; it stopped at its length limit;
@@ -57,6 +57,7 @@ export function GeneratedAnswer({
         text={view.answer ?? ""}
         onCite={(i) => setOpen((o) => (o === i ? null : i))}
         activeSource={open}
+        passages={passages.map((p) => p.text)}
       />
 
       {view.truncated && (

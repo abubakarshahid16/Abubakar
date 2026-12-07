@@ -482,7 +482,7 @@ describe("a document answer", () => {
     expect(within(preview).getByText(/DS-0003 · page 5 · Sheet 5/)).toBeInTheDocument();
     expect(within(preview).getByText("Hydrostatic test pressure basis").tagName).toBe("MARK");
 
-    await userEvent.click(within(preview).getByRole("button", { name: "Open page" }));
+    await userEvent.click(within(preview).getByRole("button", { name: "View page" }));
     expect(await screen.findByRole("complementary", { name: "Sources" })).toBeInTheDocument();
     await waitFor(() => expect(calls.some((c) => c.url.includes("/documents/doc_ds/pages/5"))).toBe(true));
   });

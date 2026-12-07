@@ -15,7 +15,12 @@
  */
 import type { ReactNode } from "react";
 
+import { VisualBlock } from "./visual/VisualBlock";
+import { isTableStart } from "./visual/visualSpec";
+
 type Block =
+  | { kind: "visual"; visual: "chart" | "diagram" | "table"; raw: string }
+  | { kind: "code"; text: string }
   | { kind: "heading"; level: number; text: string }
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "paragraph"; lines: string[] };
@@ -34,8 +39,30 @@ export function blocksOf(text: string): Block[] {
     paragraph = [];
     list = null;
   };
-  for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
+  const all = text.replace(/\r\n?/g, "\n").split("\n");
+  for (let at = 0; at < all.length; at++) {
+    const raw = all[at];
     const line = raw.trimEnd();
+    // A fenced block: ```chart / ```diagram are drawn (visual/), any other fence is shown as the characters it is.
+    const fence = /^\s*```\s*([A-Za-z]*)\s*$/.exec(line);
+    if (fence) {
+      flush();
+      const body: string[] = [];
+      for (at++; at < all.length && !/^\s*```\s*$/.test(all[at]); at++) body.push(all[at]);
+      const lang = fence[1].toLowerCase();
+      const closed = at < all.length; // an unfinished block (the answer is still being written) is not drawn yet
+      blocks.push(closed && (lang === "chart" || lang === "diagram") ? { kind: "visual", visual: lang, raw: body.join("\n") } : { kind: "code", text: body.join("\n") });
+      continue;
+    }
+    // A pipe table: its header line, its separator line, and the rows that follow.
+    if (isTableStart(line, all[at + 1])) {
+      flush();
+      const rows = [line];
+      for (at++; at < all.length && all[at].includes("|") && all[at].trim() !== ""; at++) rows.push(all[at].trimEnd());
+      at--;
+      blocks.push({ kind: "visual", visual: "table", raw: rows.join("\n") });
+      continue;
+    }
     if (!line.trim()) {
       flush();
       continue;
@@ -178,11 +205,14 @@ export function Markdown({
   onCite,
   activeSource = null,
   verified = [],
+  passages = [],
   className = "",
 }: {
   text: string;
   onCite?: (index: number) => void;
   activeSource?: number | null;
+  /** The text of each source, source n at index n - 1: what a chart's or table's numbers are checked against. */
+  passages?: readonly string[];
   /** The answer's checked claims: a raw quoted citation shows its words inline only when it is one of them. */
   verified?: readonly Claim[];
   className?: string;
@@ -191,6 +221,8 @@ export function Markdown({
   return (
     <div className={`chat-markdown space-y-3 text-[15px] leading-7 text-slateish-200 ${className}`}>
       {blocks.map((b, i) => {
+        if (b.kind === "visual") return <VisualBlock key={i} kind={b.visual} raw={b.raw} passages={passages} onCite={onCite} />;
+        if (b.kind === "code") return <pre key={i} className="overflow-x-auto whitespace-pre-wrap rounded bg-ink-800 p-2 text-xs">{b.text}</pre>;
         if (b.kind === "heading") {
           return (
             <p key={i} role="heading" aria-level={b.level + 2} className="font-semibold text-slateish-100">
