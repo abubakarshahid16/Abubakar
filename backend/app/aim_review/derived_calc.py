@@ -442,6 +442,13 @@ class _Parser:
         return ("in", raw)
 
 
+def times_hundred(tree) -> bool:
+    """Anywhere in the expression a product takes a literal 100 as a factor."""
+    if tree[0] == "*" and ("num", 100.0) in tree[1:3]:
+        return True
+    return any(isinstance(t, tuple) and times_hundred(t) for t in tree[1:])
+
+
 def hundredfold(tree) -> bool:
     """The expression multiplies by a literal 100 in its top product (``a / b * 100``, ``100 * a / b``, not a divisor): decided
     from the structure alone."""

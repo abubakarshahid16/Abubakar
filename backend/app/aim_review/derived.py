@@ -53,6 +53,10 @@ SOURCE = "the paper's own figures, calculated by code"
 TOPIC = "derived figure"
 #: What a percentage written as share / base * 100 is read as when the stated figure is a percentage (said in the record).
 HUNDREDFOLD = "the expression gives the percentage itself (x 100)"
+#: The reasons code does not compute: a date span inside arithmetic (review round 2: a range of counts is not a printed figure),
+#: and x 100 where an input is already a percentage (its unit already makes it a share).
+DATE_SPAN = "date span used in a calculation"
+PERCENT_HUNDRED = "a figure already in % is multiplied by 100"
 #: The reason of a figure the printed inputs miss but their rounding could reach: not an agreement and not a disagreement.
 ROUNDING = "agrees only within the rounding of the inputs (the printed inputs give another figure)"
 _ID = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,19}$")
@@ -183,6 +187,11 @@ def check(fig, pages: dict[int, str], comma: bool) -> dict:
     )
     if "days" in _heads(tree):
         rec["counting_both_days"] = f"{C.shown(point.hi, factor)} {unit}".strip()
+    if tree[0] == "days":
+        # dates are exact: each count (without and with both days) is a point; no interval arithmetic on dates
+        if any(C.agrees(C.Q(n, n, point.unit), said) for n in (point.lo, point.hi)):
+            return {**rec, "status": CHECKED}
+        return {**rec, "status": DISAGREES, "quote": _text(result.get("quote"), 300)}
     if C.agrees(point, said):
         return {**rec, "status": CHECKED}
     if C.agrees(computed, said):
@@ -195,13 +204,21 @@ def _computed(fig: dict, result: dict, pages: dict[int, str], comma: bool):
     its own rounding); raises `derived_calc.Refused` with the reason code does not compute it."""
     inputs = _inputs(fig.get("inputs"))
     tree = C.parse(str(fig.get("expression") or ""), inputs)
+    if tree[0] != "days" and "days" in _heads(tree):
+        raise C.Refused(DATE_SPAN)
     used = C.inputs_of(tree)
+    if C.times_hundred(tree) and any(
+        C.unit_of(str(inputs[i].get("unit") or "").strip()) == C.unit_of("%")
+        for i in used
+        if str(inputs[i].get("unit") or "").strip().casefold() != C.DATE
+    ):
+        raise C.Refused(PERCENT_HUNDRED)
     _distinct([inputs[i] for i in sorted(used)], pages)
     values = {i: stated(inputs[i], pages, comma, exact=False) for i in sorted(used)}
     computed = C.evaluate(tree, values)
     printed = {i: stated(inputs[i], pages, comma, exact=True) for i in sorted(used)}
     point = C.evaluate(tree, printed)
-    said = stated(result, pages, comma, exact=False)
+    said = stated(result, pages, comma, exact=False, count=False)
     if said.date:
         raise C.Refused("the stated figure is a date")
     if "days" in _heads(tree) and _WORKING.search(
@@ -295,7 +312,9 @@ def _input_record(ident: str, item: dict) -> dict:
             "value": _text(item.get("value"), 40), "unit": _text(item.get("unit"), 20)}  # fmt: skip
 
 
-def stated(item, pages: dict[int, str], comma: bool, *, exact: bool) -> C.Q:
+def stated(
+    item, pages: dict[int, str], comma: bool, *, exact: bool, count: bool = True
+) -> C.Q:
     """A figure as the paper states it, checked by code: its quote on its page (word for word), its printed value and unit inside the
     quote; then its quantity (`derived_calc.quantity`). Raises `derived_calc.Refused` with the reason."""
     from app import numparse
@@ -330,9 +349,8 @@ def stated(item, pages: dict[int, str], comma: bool, *, exact: bool) -> C.Q:
         raise C.Refused("a figure is not read as one number")
     if unit and not _in_quote(unit, quote, digits=False):
         raise C.Refused("a figure's unit is not in its quote as printed")
-    count = (
-        not unit and re.fullmatch(r"[+-]?\d+", value) is not None
-    )  # a whole number, no unit: exact
+    # an INPUT that is a whole number with no unit is a count (exact); a stated result keeps its own printed rounding
+    count = count and not unit and re.fullmatch(r"[+-]?\d+", value) is not None
     return C.quantity(
         float(number), value, C.unit_of(unit), exact=exact or count, comma_decimal=comma
     )

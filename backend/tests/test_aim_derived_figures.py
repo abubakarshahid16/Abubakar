@@ -717,3 +717,59 @@ def test_should_switch_off_leaves_the_page_json_as_before(temp_db):
     make_run(RUN, list(LINES))  # derived_json NULL: the step was off
     assert "derived" not in _view()
 
+
+
+# ------------------------------------------------------------------------------------------------ review round 2 (#2214, reviewer A)
+
+SHEET4 = (
+    "TQ-90012 INVENTED FILL PLAN\n"
+    "Fill start: 01-Mar-2026, fill end: 31-Mar-2026\n"
+    "Fill rate 100 m3/h, volume filled 73000 m3\n"
+    "Fill period 30 days, also 31 days, also 30.6 days, also 740 h\n"
+    "Length 9.8 m over width 5.0 m, ratio 2\n"
+    "Base load 2000 kW, growth 10 %, future load 2200 kW\n"
+)
+P4 = {**PAGES, 4: SHEET4}
+S4 = _in("s", "Fill start: 01-Mar-2026, fill end", "01-Mar-2026", "date", 4)
+E4 = _in("e", "fill end: 31-Mar-2026", "31-Mar-2026", "date", 4)
+
+
+def _on4(expr, inputs, result) -> dict:
+    fig = {"what": "an invented figure", "expression": expr, "inputs": inputs, "result": _res(*result, page=4)}
+    recs, _ = D.check_all([fig], P4)
+    return recs[0]
+
+
+def test_must_a_date_span_inside_a_calculation_is_not_checked():
+    q = _in("q", "Fill rate 100 m3/h, volume", "100", "m3/h", 4)
+    for expr in ("days(e, s) * q", "q * days(e, s)", "days(e, s) + 0"):
+        rec = _on4(expr, [S4, E4, q], ("volume filled 73000 m3", "73000", "m3"))
+        assert rec["status"] == D.NOT_CHECKED and rec["why"] == D.DATE_SPAN, rec
+
+
+@pytest.mark.parametrize(
+    ("stated", "status"),
+    [
+        (("Fill period 30 days, also", "30", "days"), D.CHECKED),
+        (("also 31 days, also", "31", "days"), D.CHECKED),
+        (("also 30.6 days, also", "30.6", "days"), D.DISAGREES),
+        (("also 740 h", "740", "h"), D.DISAGREES),
+    ],
+    ids=["without both days", "with both days", "between the counts", "hours between the counts"],
+)
+def test_must_a_date_span_alone_agrees_only_with_one_of_its_two_exact_counts(stated, status):
+    assert _on4("days(e, s)", [S4, E4], stated)["status"] == status
+
+
+def test_should_a_unitless_result_keeps_its_own_rounding_while_a_unitless_whole_input_is_a_count():
+    inputs = [_in("a", "Length 9.8 m over width", "9.8", "m", 4), _in("b", "width 5.0 m, ratio 2", "5.0", "m", 4)]
+    assert _on4("a / b", inputs, ("width 5.0 m, ratio 2", "2", ""))["status"] == D.CHECKED
+
+
+def test_should_times_a_hundred_on_a_figure_already_in_percent_is_not_checked():
+    b = _in("b", "Base load 2000 kW, growth", "2000", "kW", 4)
+    p = _in("p", "growth 10 %, future load", "10", "%", 4)
+    result = ("future load 2200 kW", "2200", "kW")
+    rec = _on4("b * (1 + p * 100)", [b, p], result)
+    assert rec["status"] == D.NOT_CHECKED and rec["why"] == D.PERCENT_HUNDRED
+    assert _on4("b * (1 + p)", [b, p], result)["status"] == D.CHECKED
