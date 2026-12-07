@@ -77,48 +77,82 @@ def _fold(text) -> str:
 # ------------------------------------------------------------------ the words code writes
 
 
-def own_words(c: dict, by_n: dict) -> dict:
-    """{"title", "we_ask", "lead"}: a row's own words as its card takes them before its class words (`aim_review_card.own_ask`)."""
-    from .aim_review_card import OWN_WORDS, own_ask, title
+def own_words(c: dict, by_n: dict, rules=()) -> dict:
+    """{"title", "we_ask", "lead"}: a row's own words as its card takes them before its class words (`aim_review_card.own_ask`, under
+    the run's card rules: the one count's exact-repeat rule when it holds)."""
+    from .aim_review_card import OWN_WORDS, RULE_ISSUED_ONE_COUNT, own_ask, title
 
     members = [by_n[n] for n in _key(c) if n in by_n] or [c]
     lead = c.get("joined_lead")
     first = next((m for m in members if m["n"] == lead), members[0])
     return {
         "title": (c.get(OWN_WORDS) or {}).get("title") or title(first),
-        "we_ask": own_ask(c, members),
+        "we_ask": own_ask(c, members, RULE_ISSUED_ONE_COUNT in tuple(rules or ())),
         "lead": first["n"],
     }
 
 
-def joined_words(rows: list[dict], by_n: dict) -> dict:
-    """The words of rows joined into one (the kept row first): the kept row's own words, then each other row's own words WHOLE after
-    "Also:", unless they are already in the row word for word (spaces folded; the whole text or one of its lines). The kept row's
-    title and lead. No word is written that a row did not hold."""
-    from .aim_review_card import ALSO_ASKED
+def _with_also(texts: list[str]) -> str:
+    """Texts joined as one "We ask": the first, then each other WHOLE after "Also:", unless its whole text equals the whole text or a
+    part of one already there (`aim_review_card._whole`: spaces folded, one trailing full stop ignored, case kept; never
+    containment: "6 bar." is not said by "Head is 17.6 bar."). The ONE exact-repeat rule of the card (`joined_ask`)."""
+    from .aim_review_card import ALSO_ASKED, _whole
 
-    kept = own_words(rows[0], by_n)
-    texts = [kept["we_ask"]]
-    present = {_fold(kept["we_ask"])} | _lines_of(kept["we_ask"])
-    for r in rows[1:]:
-        text = own_words(r, by_n)["we_ask"]
-        if text.strip() and _fold(text) not in present:
-            texts.append(text)
-            present |= {_fold(text)} | _lines_of(text)
-    ask = "\n".join([texts[0], *(f"{ALSO_ASKED} {t}" for t in texts[1:])])
-    return {"title": kept["title"], "we_ask": ask, "lead": kept["lead"]}
+    kept: list[str] = []
+    said: set[str] = set()
+    for text in texts:
+        if not str(text or "").strip() or _whole(text) in said:
+            continue
+        kept.append(text)
+        said |= {_whole(text)} | _parts_of(text)
+    return (
+        "\n".join([kept[0], *(f"{ALSO_ASKED} {t}" for t in kept[1:])]) if kept else ""
+    )
 
 
-def _lines_of(text: str) -> set[str]:
-    from .aim_review_card import ALSO_ASKED
+def _parts_of(text: str) -> set[str]:
+    """The whole text of each part of a "We ask" (its first line, each "Also:" line), as `_whole` gives it."""
+    from .aim_review_card import ALSO_ASKED, _whole
 
     out = set()
     for line in str(text or "").splitlines():
-        line = _fold(line)
+        line = line.strip()
         out.add(
-            line[len(ALSO_ASKED) :].strip() if line.startswith(ALSO_ASKED) else line
+            _whole(line[len(ALSO_ASKED) :] if line.startswith(ALSO_ASKED) else line)
         )
     return {x for x in out if x}
+
+
+def _field_names(c: dict, by_n: dict) -> list[str]:
+    return [by_n[n].get("field") for n in _key(c) if n in by_n and by_n[n].get("field")]
+
+
+def joined_words(rows: list[dict], by_n: dict, rules=()) -> dict:
+    """The words of rows joined into one (the kept row first): the kept row's own words, then each other row's own words WHOLE after
+    "Also:" (`_with_also`). The kept row's lead; its title when every row has the same fields, else a title code composes from every
+    row's field names as written, " / " between them, in row order. No word is written that a row did not hold."""
+    from .aim_review_one_finding import field_of
+
+    words = [own_words(r, by_n, rules) for r in rows]
+    keys = [
+        frozenset(field_of({"field": f}) for f in _field_names(r, by_n)) for r in rows
+    ]
+    title = words[0]["title"]
+    if len(set(keys)) > 1:
+        names = [f for r in rows for f in _field_names(r, by_n)]
+        title = " / ".join(dict.fromkeys(names)) or title
+    return {
+        "title": title,
+        "we_ask": _with_also([w["we_ask"] for w in words]),
+        "lead": words[0]["lead"],
+    }
+
+
+def _asks_field(point: dict, text: str) -> bool:
+    """Do a target row's words already ask this moved point's field: they name the field as written (spaces and case folded; the
+    target holds that exact field already, `crs_editor._move`)? Otherwise the moved point's own request is added to its words."""
+    name = _fold(point.get("field")).casefold()
+    return bool(name) and name in _fold(text).casefold()
 
 
 def _froms(ch: dict) -> list[tuple[str, tuple[int, ...]]]:
@@ -137,7 +171,7 @@ def made(ch: dict, present: dict, by_n: dict, rules) -> list[dict]:
             {
                 "part": ch["part"],
                 "lines": list(ch["lines"]),
-                "words": joined_words(rows, by_n),
+                "words": joined_words(rows, by_n, rules),
                 "mark": None,
             }
         ]
@@ -157,7 +191,22 @@ def made(ch: dict, present: dict, by_n: dict, rules) -> list[dict]:
             )
         else:
             target = present[(p["part"], tuple(p["keep"]))]
-            out.append({"part": p["part"], "lines": list(p["lines"]), "words": own_words(target, by_n),
+            words = own_words(target, by_n, rules)
+            # each moved point's own request stays readable: the same composer's sentence for it, unless the target already asks it
+            need = [
+                by_n[n]
+                for n in p["lines"]
+                if n not in p["keep"] and not _asks_field(by_n[n], words["we_ask"])
+            ]
+            if need:
+                card = one_finding._blank_card(need, tuple(rules))
+                words = {
+                    **words,
+                    "we_ask": _with_also(
+                        [words["we_ask"], card[one_finding.OWN_WORDS]["we_ask"]]
+                    ),
+                }
+            out.append({"part": p["part"], "lines": list(p["lines"]), "words": words,
                         "mark": target.get(one_finding.MARK)})  # fmt: skip
     return out
 
@@ -407,9 +456,7 @@ def rows_for(
         if any(m.get("standard") == HIDDEN_BOOK_WORDS for m in members):
             hidden += 1
             continue
-        request = "\n".join(
-            x for x in (_fold(ln) for ln in str(C._ask(c) or "").splitlines()) if x
-        )
+        request = _request_of(c)
         docs: set[str] | None = set()
         for m in members:
             other = (named or {}).get(m.get("n"), [])
@@ -427,11 +474,76 @@ def rows_for(
             "class": X.honest_class(c, members, part == "confirmation")[0], "compared": any(X.compared(m) for m in members),
             "fields": list(dict.fromkeys(m.get("field") or "" for m in members if m.get("field"))),
             "pages": sorted({m["page"] for m in members if m.get("page") is not None}),
-            "refs": sorted({str(m.get(k) or "") for m in members for k in ("standard", "clause") if m.get(k)}),
-            "request": request or _fold(c.get("title")), "blank_list": c.get(one_finding.MARK) == one_finding.BLANKS,
-            "lines": [{"n": m["n"], "field": m.get("field") or "", "page": m.get("page"), "ask": m.get("comment") or ""} for m in members],
+            "refs": _refs_of(members), "request": request,
+            "blank_list": c.get(one_finding.MARK) == one_finding.BLANKS,
+            "lines": [{"n": m["n"], "field": m.get("field") or "", "page": m.get("page"), "ask": m.get("comment") or "",
+                       "page_row": _valued(m.get("quote"))} for m in members],
         })  # fmt: skip
     return rows, hidden
+
+
+def _valued(quote) -> str:
+    """The point's quoted page line (spaces folded) when it states a value (a number with its unit, read by `claims`), else ""."""
+    from . import claims
+
+    text = _fold(quote)
+    found = any(
+        m.raw_unit
+        for sentence in (claims.split_sentences(text) or [text])
+        for m in claims.extract_measurements(sentence)
+    )
+    return text if found else ""
+
+
+def _request_of(c: dict) -> str:
+    """A client row's request as the editor reads it (the contractor's words, spaces folded; its title when it has none)."""
+    from . import aim_review_contractor as C
+
+    request = "\n".join(
+        x for x in (_fold(ln) for ln in str(C._ask(c) or "").splitlines()) if x
+    )
+    return request or _fold(c.get("title"))
+
+
+def _refs_of(members: list[dict]) -> list[str]:
+    return sorted(
+        {
+            str(m.get(k) or "")
+            for m in members
+            for k in ("standard", "clause")
+            if m.get(k)
+        }
+    )
+
+
+def sheet_for(
+    view: dict, rows: list[dict], identity=()
+) -> list[tuple[str, frozenset[str]]]:
+    """Every row of the client sheet with its anchors (`crs_editor.anchors`), decided, to-confirm and hidden rows included: an anchor
+    another row also holds never joins (the paper's tag, its number, a material named on many rows). An offered row keeps its own id;
+    the others are named by their part and points."""
+    from . import aim_review_contractor as C
+
+    by_n = {p["n"]: p for p in view.get("points") or []}
+    offered = {(r["part"], tuple(r["key"])): r["id"] for r in rows}
+    out = []
+    for part, c in C._issued(view)[0]:
+        key = (part, _key(c))
+        members = [by_n[n] for n in key[1] if n in by_n] or [c]
+        row = {"request": _request_of(c), "refs": _refs_of(members)}
+        out.append((offered.get(key) or f"{part}:{key[1]}", E.anchors(row, identity)))
+    return out
+
+
+def identity_of(conn, paper_id: str) -> tuple[str, ...]:
+    """The paper's own names: its file name, shown name, title, document number and submittal number (none of their tokens is an
+    anchor; read locally, never sent)."""
+    row = conn.execute(
+        "SELECT d.filename, d.display_name, c.title, c.document_number, c.transmittal_number FROM documents d"
+        " LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?",
+        (paper_id,),
+    ).fetchone()
+    return tuple(str(v) for v in (tuple(row) if row else ()) if v)
 
 
 def rows_after(rows_before: int, changes: list[dict]) -> int:
@@ -509,7 +621,10 @@ def run_pass(
     conn, run_id: str, model=None, scope=None, *, local: bool = False, cancelled=None
 ) -> dict:
     """The pass on one finished run; returns its record (stored with the run). Never raises for a model failure. Writes NOTHING for
-    a signed review, the way-back switch off, a Local only review or a paper the COMPANY issued (no client sheet)."""
+    a signed review, the way-back switch off, a Local only review or a paper the COMPANY issued (no client sheet). A Stop pressed
+    while the editor is asked ends the wait: the review itself has finished and stays "done", and the editor record says "failed"
+    with the stop's reason ("stop cancelled"); every row stays as drafted. A starter who may not read the paper gets the same
+    refusal as a gate that does not let it go (`PAPER_REFUSED`)."""
     from . import aim_review_store, aim_review_view
     from .aim_review_signoff import card_rules
 
@@ -524,14 +639,15 @@ def run_pass(
             "status": SKIPPED,
             "why": OFF_WORDS if not on() else LOCAL_WORDS,
         }
+    view = aim_review_view.build(conn, run, viewer(scope))
+    # no client sheet: nothing is written, whatever else holds
+    if view.get("company_issued"):
+        return {"version": VERSION, "status": SKIPPED, "why": COMPANY_WORDS}
     if run.get("status") != "done":
         return _skip(conn, run_id, STOPPED_WORDS)
     host = _model(model, cancelled)
     if host is None:
         return _skip(conn, run_id, API_WORDS)
-    view = aim_review_view.build(conn, run, viewer(scope))
-    if view.get("company_issued"):
-        return {"version": VERSION, "status": SKIPPED, "why": COMPANY_WORDS}
     rows, hidden = rows_for(view, _decided(conn, run_id), _named(conn, run_id))
     rec = {"version": VERSION, "at": _now(), "status": APPLIED, "engine": "claude_mcp", "rows_before": len(rows),
            "changes": [], "refused": {HIDDEN: hidden} if hidden else {}}  # fmt: skip
@@ -548,7 +664,10 @@ def run_pass(
         rec.update(status=FAILED, why=why[:120])
         _store(conn, run_id, rec, [*calls, _note(why[:120], False)])
         return rec
-    changes, refused = E.checked(answer or {}, offered)
+    identity = identity_of(conn, str(view["paper_document_id"]))
+    changes, refused = E.checked(
+        answer or {}, offered, sheet_for(view, rows, identity), identity
+    )
     by_n = {p["n"]: p for p in view.get("points") or []}
     present = {(r["part"], tuple(r["key"])): r["row"] for r in offered}
     rules = card_rules(conn, run_id)
@@ -600,8 +719,12 @@ def _sendable(rows: list[dict], paper: str, scope) -> tuple[list[dict] | None, i
     (`host_model.gate_refusal`). A row naming another paper whose id is not stored (`docs` None) never goes."""
     from .aim_review import host_model
 
-    if host_model.gate_refusal({paper}) is not None:
-        return None, len(rows)
+    if (scope is not None and not scope.may_read(paper)) or host_model.gate_refusal(
+        {paper}
+    ) is not None:
+        return None, len(
+            rows
+        )  # the starter may not read the paper, or the gate does not let it go
     seen: dict[str, bool] = {}
 
     def goes(doc: str) -> bool:

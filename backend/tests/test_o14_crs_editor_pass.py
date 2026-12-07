@@ -232,7 +232,7 @@ def _row(i: int, field: str = "", **over) -> dict:
     field = field or f"Invented field {i}"
     base = {"id": f"R{i}", "part": "comment", "key": [i], "class": "Missing information", "compared": False, "fields": [field],
             "pages": [3], "request": f"Please state the {field.lower()}.", "blank_list": False,
-            "lines": [{"n": i, "field": field, "page": 3, "ask": ""}]}  # fmt: skip
+            "lines": [{"n": i, "field": field, "page": 3, "ask": "", "page_row": ""}]}  # fmt: skip
     return {**base, **over}
 
 
@@ -454,7 +454,7 @@ def test_the_same_value_under_two_names_joins_only_when_the_model_groups_it(worl
 
 def _list(fields: dict[int, str]) -> dict:
     return _row(1, key=list(fields), fields=list(dict.fromkeys(fields.values())), blank_list=True,
-                lines=[{"n": n, "field": f, "page": 4, "ask": ""} for n, f in fields.items()])  # fmt: skip
+                lines=[{"n": n, "field": f, "page": 3, "ask": ""} for n, f in fields.items()])  # fmt: skip
 
 
 def test_a_move_takes_points_of_a_list_of_blank_values_into_the_row_asking_that_exact_field():
@@ -669,13 +669,12 @@ def test_the_accepted_groupings_are_applied_with_the_rows_own_words_and_every_co
     assert rec["status"] == EP.APPLIED and rec["refused"] == {
         E.NO_ANCHOR: 1,
         E.CODE: 1,
+        E.NO_PAGE: 1,
     }, (
         rec.get("why"),
         rec,
-    )
-    assert (
-        rec["rows_after"] == rec["rows_before"] - 1
-    )  # one join (2 -> 1), one move (2 -> 2)
+    )  # the blank speed (page 4) never goes to the row asking the speed on page 6
+    assert rec["rows_after"] == rec["rows_before"] - 1  # one join (2 -> 1)
     # the editor saw the rows only; the documents its words come from are declared to the send gate
     asked = model.asked[0]
     assert (
@@ -685,23 +684,16 @@ def test_the_accepted_groupings_are_applied_with_the_rows_own_words_and_every_co
     )
     after = _view()
     assert _shape(after) == {
-        "c": [(1, 2), (3,), (4,), (5,), (6, 8), (7,), (9,)],
+        "c": [(1, 2), (3,), (4,), (5,), (6, 7), (8,), (9,)],
         "f": [(10,)],
     }
     rows = _rows(after)
     assert (
         rows[(1, 2)]["we_ask"] == JOINED
     )  # the comment's words, then the please-confirm's, whole
-    # the target's own words unchanged, the point attached (the class words are code's, from its points: the blank point shows the
-    # value's place, so "We could not find this value on the page" is no longer said)
-    assert (
-        rows[(6, 8)]["we_ask"] == SPEED_AT
-        and _rows(before)[(8,)]["we_ask"] == f"{K.VALUE_NOT_SHOWN} {SPEED_AT}"
-    )
-    assert rows[(6, 8)]["title"] == _rows(before)[(8,)]["title"]
-    assert (
-        rows[(7,)]["we_ask"] == REST
-    )  # the list composed again by its own code from what is left
+    # the move refused (no shared page): the list and the row asking the speed as drafted
+    assert rows[(6, 7)]["we_ask"] == _rows(before)[(6, 7)]["we_ask"]
+    assert rows[(8,)]["we_ask"] == _rows(before)[(8,)]["we_ask"]
     assert (
         rows[(9,)]["we_ask"] == _rows(before)[(9,)]["we_ask"]
         and rows[(10,)]["we_ask"] == DP
@@ -731,9 +723,7 @@ def test_the_team_file_says_what_the_pass_did_and_the_run_says_its_counts(world)
     top = next(i for i, v in enumerate(values) if v and v[0] == S.FIRST_HEADER)
     note_at = values[top].index("Team note (AI process)")
     notes = [str(r[note_at] or "") for r in values[top + 1 :] if r[0] is not None]
-    assert (
-        sum(EP.EDITED in n for n in notes) == 3
-    )  # the joined row, the target, what is left of the list
+    assert sum(EP.EDITED in n for n in notes) == 1  # the joined row
     assert not any("Request before" in n for n in notes)
     how = " ".join(
         str(v)
@@ -742,7 +732,7 @@ def test_the_team_file_says_what_the_pass_did_and_the_run_says_its_counts(world)
         if v is not None
     )
     assert (
-        "editor pass applied: 1 joins, 1 moves; 2 rows or proposals refused by code"
+        "editor pass applied: 1 joins, 0 moves; 3 rows or proposals refused by code"
         in how
     )
 
@@ -869,6 +859,7 @@ def test_a_group_an_engineer_decided_is_never_offered_or_regrouped(world):
         E.UNKNOWN: 1,
         E.NO_ANCHOR: 1,
         E.CODE: 1,
+        E.NO_PAGE: 1,
     }  # the join naming it names one row only
     assert (1,) in _shape(_view())["c"] and (2,) in _shape(_view())["f"]
 
@@ -888,16 +879,12 @@ def test_a_row_decided_after_the_pass_keeps_the_shape_and_words_it_was_decided_w
     _age_record()
     rows = _rows(_view())
     _decide(rows[(1, 2)])
-    _decide(rows[(7,)])
     monkeypatch.setattr(settings, "crs_editor_pass_enabled", False)
     now = _rows(_view())
     assert (
         now[(1, 2)]["we_ask"] == JOINED and now[(1, 2)]["decision"]["state"] == D.ACCEPT
     )
-    assert now[(7,)]["we_ask"] == REST and now[(7,)]["decision"]["state"] == D.ACCEPT
-    assert (6, 8) not in now and (
-        8,
-    ) in now  # undecided: as drafted again with the switch off
+    assert (8,) in now and (6, 7) in now  # undecided: as drafted
 
 
 def test_a_viewer_who_may_not_open_the_rule_book_never_gets_its_words_through_a_joined_row(
@@ -919,15 +906,13 @@ def test_a_viewer_who_may_not_open_the_rule_book_never_gets_its_words_through_a_
 def test_a_row_decided_while_the_editor_is_asked_is_left_as_drafted_and_counted(world):
     def deciding(step, cached, prompt):
         _decide(
-            {"lines": [8]}
-        )  # the engineer decides the speed row while the editor is working
+            {"lines": [1]}
+        )  # the engineer decides the rated power row while the editor is working
         return scripted(step, cached, prompt)
 
     rec, _model = _pass(deciding)
-    assert [ch["kind"] for ch in rec["changes"]] == ["join"] and rec["refused"][
-        EP.DECIDED
-    ] == 1
-    assert (8,) in _shape(_view())["c"] and (6, 7) in _shape(_view())["c"]
+    assert rec["changes"] == [] and rec["refused"][EP.DECIDED] == 1
+    assert (1,) in _shape(_view())["c"] and (2,) in _shape(_view())["f"]
 
 
 def test_a_review_signed_while_the_editor_is_asked_takes_nothing(world):
@@ -1056,7 +1041,6 @@ def test_a_stored_grouping_naming_a_row_decided_in_its_own_shape_is_not_applied(
     _store_record("2000-01-01T00:00:00+00:00", changes)
     shape = _shape(_view())
     assert (1,) in shape["c"] and (2,) in shape["f"] and (1, 2) not in shape["c"]
-    assert (6, 8) in shape["c"]  # the other grouping still applies
 
 
 def test_a_decided_row_is_never_offered_even_when_no_decided_groups_are_given(world):
@@ -1078,3 +1062,314 @@ def test_a_document_the_starter_may_not_read_is_not_sent_even_if_the_page_shows_
     scope = AccessScope(user_id=None, allowed_document_ids=frozenset({PAPER}))
     kept, left = EP._sendable(rows, PAPER, scope)
     assert [r["id"] for r in kept] == ["R2"] and left == 2
+
+
+# ------------------------------------------------------------------ reviewer B of 998426f6: anchors held by one group only
+
+
+def _said(i: int, field: str, request: str, **over) -> dict:
+    """A row whose point rests on a page row of its own that states a value."""
+    row = _say(i, field, request, **over)
+    return {
+        **row,
+        "lines": [{**ln, "page_row": f"{field}: {request}"} for ln in row["lines"]],
+    }
+
+
+def test_an_anchor_another_row_of_the_sheet_also_holds_never_joins():
+    """The paper's own tag on every row: no two of them join on it (counted over the whole sheet, the group's rows apart)."""
+    rows = [
+        _say(
+            i, f"Invented field {i}", f"Please state the invented field {i} of P-101A."
+        )
+        for i in (1, 2, 3)
+    ]
+    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == (
+        [],
+        {E.NO_ANCHOR: 1},
+    )
+    assert E.checked({"joins": [{"rows": ["R1", "R2", "R3"]}]}, rows)[1] == {}
+
+
+def test_a_decided_row_of_the_sheet_counts_too(world):
+    a = _say(1, "Invented alpha", "Invented alpha at 7.6 bar.")
+    b = _say(2, "Invented beta", "Invented beta at 7.6 bar.")
+    decided = (
+        "comment:(9,)",
+        frozenset({"7.6 bar"}),
+    )  # a row an engineer decided, not offered
+    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, [a, b])[1] == {}
+    assert E.checked(
+        {"joins": [{"rows": ["R1", "R2"]}]}, [a, b], [*E.sheet_of([a, b]), decided]
+    ) == ([], {E.NO_ANCHOR: 1})
+    _decide(_rows(_view())[(1,)])
+    sheet = dict(EP.sheet_for(_view(), []))
+    assert (
+        "250 kW" in sheet["comment:(1,)"]
+    )  # the sheet the pass counts over holds the decided row
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "identity"),
+    [
+        (
+            "Datasheet ABC-DS-0001 leaves the invented alpha blank.",
+            "Datasheet ABC-DS-0001 leaves the invented beta blank.",
+            ("ABC-DS-0001_Rev2.pdf",),
+        ),  # the paper's own number, from its file name
+        (
+            "The invented alpha of PX-77Q is blank.",
+            "The invented beta of PX-77Q is blank.",
+            ("Invented data sheet for pump PX-77Q",),
+        ),  # a token of the paper's title
+        (
+            "The invented alpha is dated 07-Dec-2026.",
+            "The invented beta is dated 07-Dec-2026.",
+            (),
+        ),  # a date with a month's name
+        (
+            "The invented alpha is dated 2026-12-07.",
+            "The invented beta is dated 2026-12-07.",
+            (),
+        ),  # a date in figures
+        (
+            "The invented alpha runout is ±0.5 mm.",
+            "The invented beta flatness is 0.5 mm.",
+            (),
+        ),  # a tolerance
+        (
+            "The invented alpha is 20 +/- 2 barg.",
+            "The invented beta is 2 barg.",
+            (),
+        ),
+        (
+            "The invented alpha shall not exceed 20 barg.",
+            "The invented beta is 20 barg.",
+            (),
+        ),  # a bound
+        (
+            "The invented alpha is max. 20 barg.",
+            "The invented beta is 20 barg.",
+            (),
+        ),
+        (
+            "The invented alpha is 20 barg max.",
+            "The invented beta is 20 barg.",
+            (),
+        ),
+        (
+            "The invented alpha is at least 20 barg.",
+            "The invented beta is 20 barg.",
+            (),
+        ),
+        (
+            "The invented alpha is 10 to 20 barg.",
+            "The invented beta is 20 barg.",
+            (),
+        ),  # the end of a range
+        (
+            "The invented alpha is 10-20 barg.",
+            "The invented beta is 20 barg.",
+            (),
+        ),
+        (
+            "The invented alpha is to ISO 15156-2.",
+            "The invented beta is to ISO 15156-2.",
+            (),
+        ),  # a rule book's number in the words
+        (
+            "The invented alpha per SAES-Q-001.",
+            "The invented beta per SAES-Q-001.",
+            (),
+        ),
+        (
+            "The invented alpha gives 6 bar.",
+            "The invented beta gives 16 bar.",
+            (),
+        ),  # never inside a longer number
+    ],
+)
+def test_an_anchor_of_the_papers_identity_a_date_a_bound_or_a_book_never_joins(
+    first, second, identity
+):
+    a, b = _say(1, "Invented alpha", first), _say(2, "Invented beta", second)
+    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, [a, b], None, identity) == (
+        [],
+        {E.NO_ANCHOR: 1},
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (
+            ("Invented MAWP", "The invented MAWP of 20 barg is below the design."),
+            (
+                "Invented hydrotest pressure",
+                "The invented hydrotest pressure of 20 barg is low.",
+            ),
+        ),
+        (
+            (
+                "Invented design temperature",
+                "Invented design temperature 80 °C gives no margin.",
+            ),
+            (
+                "Invented operating temperature",
+                "Invented operating temperature 80 °C exceeds the limit.",
+            ),
+        ),
+    ],
+)
+def test_two_page_rows_each_with_its_own_value_never_join_on_the_shared_value(
+    first, second
+):
+    a, b = _said(1, *first), _said(2, *second)
+    assert _join(a, b) == ([], {E.TWO_VALUES: 1})
+    blank = _say(
+        2, *second
+    )  # one of them a value the paper leaves blank: the same value may be one decision
+    assert _join(a, blank)[1] == {}
+
+
+def test_rows_of_the_same_fields_join_only_when_they_share_a_page():
+    a = _say(1, "Invented alpha", "Please state the invented alpha.")
+    b = _say(2, "Invented alpha", "Please state the invented alpha.", pages=(5,))
+    assert _join(a, b) == ([], {E.NO_PAGE: 1})
+    assert _join(a, {**b, "pages": [3, 5]})[1] == {}
+
+
+@pytest.mark.parametrize(
+    ("target", "why"),
+    [
+        ({"class": "Recommendation"}, E.CLASS),  # never into advice
+        ({"class": "Non-conformance"}, E.CLASS),  # never into a firm finding
+        ({"class": "Clarification question"}, None),  # a question asks too
+        ({"class": "Missing information"}, None),
+    ],
+)
+def test_a_blank_value_moves_only_into_a_row_that_asks(target, why):
+    source = _row(
+        1, "Invented beta", key=[1, 2], blank_list=True,
+        lines=[{"n": 1, "field": "Invented alpha", "page": 3}, {"n": 2, "field": "Invented beta", "page": 3}],
+    )  # fmt: skip
+    into = {**_row(4, "Invented beta"), **target}
+    changes, refused = E.checked(
+        {"moves": [{"row": "R1", "into": [{"row": "R4", "lines": [2]}]}]},
+        [source, into],
+    )
+    assert refused == ({why: 1} if why else {}) and len(changes) == (0 if why else 1)
+
+
+def test_a_moved_point_keeps_its_own_request_when_the_target_does_not_name_its_field():
+    from app.aim_review_view import line_view
+
+    stored = [
+        _line(1, "Question", "Question", field="Invented alpha", page=4, comment="Left blank.", **BLANK),
+        _line(2, "Question", "Question", field="Invented beta", page=4, comment="Left blank.", **BLANK),
+        _line(4, "Question", "Question", field="Invented beta", page=4, ask=ASK, comment="Please confirm the duty point."),
+    ]  # fmt: skip
+    by_n = {n: line_view(row, n) for n, row in zip((1, 2, 4), stored, strict=True)}
+    source = {**F._blank_card([by_n[1], by_n[2]], K.rules_in_force()), "lines": [1, 2]}
+    target = {**by_n[4], "lines": [4]}
+    ch = {"kind": "move", "part": "comment", "from": [[1, 2], [4]], "from_parts": ["comment", "comment"],
+          "parts": [{"part": "comment", "lines": [2, 4], "keep": [4]}, {"part": "comment", "lines": [1], "rest": True}]}  # fmt: skip
+    present = {("comment", (1, 2)): source, ("comment", (4,)): target}
+    made = EP.made(ch, present, by_n, K.rules_in_force())
+    assert made[0]["words"]["we_ask"] == (
+        f"Please confirm the duty point.\n{K.ALSO_ASKED} {F.BLANK_ONE_ASK} Invented beta (page 4)."
+    )
+
+
+def test_a_join_of_different_fields_is_titled_by_code_from_every_rows_field_names():
+    from app.aim_review_view import line_view
+
+    stored = [
+        _line(1, "Question", "Question", field="Invented head", page=3, ask=ASK, comment="Invented head at 7.6 bar."),
+        _line(2, "Question", "Question", field="Invented differential pressure", page=3, ask=ASK,
+              comment="Invented differential pressure 7.6 bar."),
+        _line(3, "Question", "Question", field="Invented head", page=3, ask=ASK, comment="Invented head again."),
+    ]  # fmt: skip
+    by_n = {n: line_view(row, n) for n, row in zip((1, 2, 3), stored, strict=True)}
+    rows = [{**by_n[1], "lines": [1, 3]}, {**by_n[2], "lines": [2]}]
+    words = EP.joined_words(rows, by_n, K.rules_in_force())
+    assert words["title"] == "Invented head / Invented differential pressure"
+    same = EP.joined_words([{**by_n[1], "lines": [1]}, {**by_n[3], "lines": [3]}], by_n)
+    assert same["title"] == K.title(
+        by_n[1]
+    )  # the same fields: the kept row's own title
+
+
+@pytest.mark.parametrize(
+    ("texts", "said"),
+    [
+        (["Head is 17.6 bar.", "6 bar."], ["Head is 17.6 bar.", "6 bar."]),  # never containment
+        (["Please state the alpha.", "Please  state the alpha"], ["Please state the alpha."]),  # spaces, one stop
+        (["Please state the alpha.", "please state the alpha."], ["Please state the alpha.", "please state the alpha."]),  # case kept
+    ],
+)  # fmt: skip
+def test_the_one_exact_repeat_rule_of_the_card(texts, said):
+    out = EP._with_also(texts)
+    assert out == "\n".join([said[0], *(f"{K.ALSO_ASKED} {t}" for t in said[1:])])
+
+
+def test_the_cards_own_repeat_rule_still_holds_on_a_card():
+    """#2178: under the one count a part said again (spaces, a trailing stop) is said once, on the card and in the editor's words."""
+    lead = {"n": 1, "comment": "Please state the invented alpha."}
+    again = {"n": 2, "comment": "Please  state the invented alpha"}
+    other = {"n": 3, "comment": "Please state the invented beta."}
+    members = [lead, again, other]
+    comment = {"joined_lead": 1, "lines": [1, 2, 3]}
+    assert K.own_ask(comment, members, True) == (
+        f"Please state the invented alpha.\n{K.ALSO_ASKED} Please state the invented beta."
+    )
+    assert (
+        K.own_ask(comment, members).count("alpha") == 2
+    )  # a review signed before the one count keeps its words
+    by_n = {m["n"]: m for m in members}
+    rows = [{"n": 1, "lines": [1]}, {"n": 2, "lines": [2]}, {"n": 3, "lines": [3]}]
+    rules = (K.RULE_ISSUED_ONE_COUNT,)
+    assert EP.joined_words(rows, by_n, rules)["we_ask"] == K.own_ask(
+        comment, members, True
+    )
+
+
+def test_a_comparator_the_apps_reader_finds_makes_a_bound():
+    a = _say(1, "Invented alpha", "The invented alpha is ⩾ 20 barg.")
+    b = _say(2, "Invented beta", "The invented beta is 20 barg.")
+    assert _join(a, b) == ([], {E.NO_ANCHOR: 1})
+
+
+def test_a_blank_value_moves_only_to_a_row_asking_on_its_own_page():
+    source = _row(
+        1, "Invented beta", key=[1, 2], blank_list=True, pages=[5],
+        lines=[{"n": 1, "field": "Invented alpha", "page": 5}, {"n": 2, "field": "Invented beta", "page": 5}],
+    )  # fmt: skip
+    into = _row(4, "Invented beta")  # page 3
+    move = {"moves": [{"row": "R1", "into": [{"row": "R4", "lines": [2]}]}]}
+    assert E.checked(move, [source, into]) == ([], {E.NO_PAGE: 1})
+    assert E.checked(move, [source, {**into, "pages": [3, 5]}])[1] == {}
+
+
+def test_a_rows_own_words_keep_the_one_count_rule_in_the_editor_and_on_the_card():
+    """A row that is itself one issue raised twice: under the one count its repeated part is said once in the words the editor
+    pass writes (`own_words`) and on its card (`card`)."""
+    from app.aim_review_view import line_view
+
+    stored = [
+        _line(1, "Question", "Question", field="Invented alpha", page=3, ask=ASK, comment="Please state the invented alpha."),
+        _line(2, "Question", "Question", field="Invented alpha", page=3, ask=ASK, comment="Please  state the invented alpha"),
+    ]  # fmt: skip
+    by_n = {n: line_view(row, n) for n, row in zip((1, 2), stored, strict=True)}
+    row = {**by_n[1], "lines": [1, 2], "joined_lead": 1}
+    once = (*K.rules_in_force(),)
+    assert K.RULE_ISSUED_ONE_COUNT in once
+    assert EP.own_words(row, by_n, once)["we_ask"] == "Please state the invented alpha."
+    before = tuple(r for r in once if r != K.RULE_ISSUED_ONE_COUNT)
+    assert K.ALSO_ASKED in EP.own_words(row, by_n, before)["we_ask"]
+    card = K.card(row, [by_n[1], by_n[2]], rules=once)
+    assert (
+        K.ALSO_ASKED not in card["we_ask"]
+        and card["we_ask"].count("invented alpha") == 1
+    )
+    assert K.ALSO_ASKED in K.card(row, [by_n[1], by_n[2]], rules=before)["we_ask"]

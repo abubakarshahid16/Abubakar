@@ -70,6 +70,9 @@ def _refusal(conn, run_id: str, root: Path, dry: bool = False) -> str | None:
         return "no such general review"
     if run.get("status") != "done":
         return "the review did not finish"
+    scope = _scope(conn, run_id)
+    if scope is not None and not scope.may_read(str(run["paper_document_id"])):
+        return f"{EP.PAPER_REFUSED}: the person who started the review may not read the paper"
     if (
         aim_review_signoff._has(conn)
         and aim_review_signoff.latest(conn, run_id) is not None

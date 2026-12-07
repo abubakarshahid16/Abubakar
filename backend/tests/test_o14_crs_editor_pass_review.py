@@ -26,6 +26,7 @@ from tests.test_o14_crs_editor_pass import (  # noqa: F401 - fixtures
     BLANK,
     REFUSED,
     _client_rows,
+    _decide,
     _file,
     _id,
     _pass,
@@ -119,11 +120,14 @@ REWORDS = [
 def test_m2_to_m4_words_the_model_writes_never_reach_a_row(papers, words):
     alpha = _line(1, "Question", "Question", field="Invented alpha", page=3, ask="concern",
                   comment="Please state the invented alpha of 10 kW within ±5 % for the only unit.")  # fmt: skip
-    beta = _line(3, "Question", "Question", field="Invented alpha", page=5, ask="concern", item_id="C07",
+    beta = _line(3, "Question", "Question", field="Invented alpha", page=3, ask="confirm", quote_unverified="", item_id="C07",
                  comment="Please state the invented alpha of 10 kW for the duty point.")  # fmt: skip
 
     def rewording(step, cached, prompt):
-        ids = _id(prompt, "comment", "Invented alpha")
+        ids = [
+            *_id(prompt, "comment", "Invented alpha"),
+            *_id(prompt, "confirmation", "Invented alpha"),
+        ]
         return {"joins": [{"rows": ids, "request": words}], "rewrites": [{"row": ids[0], "request": words}],
                 "splits": [{"row": ids[0], "parts": [{"lines": [1], "request": words}]}],
                 "moves": [{"row": ids[0], "into": [{"row": ids[1], "lines": [1], "request": words}]}]}  # fmt: skip
@@ -277,7 +281,7 @@ DUPLICATES = [
     _line(1, "Question", "Question", item_id="C01", field="Invented head", page=3, ask="concern", comment="Please state the invented head of 40 m."),
     _line(2, "Question", "Question", item_id="C02", field="Invented head", page=3, ask="confirm", quote_unverified="",
           comment="Please confirm the invented head of 40 m."),
-    # the same field asked under two checklist items on two pages
+    # the same field asked under two checklist items on two pages: never one row (a join needs a shared page)
     _line(3, "Question", "Question", item_id="C05", field="Invented NPSH margin", page=4, ask="concern",
           comment="Please state the invented NPSH margin at 150 % flow."),
     _line(4, "Question", "Question", item_id="C06", field="Invented NPSH margin", page=7, ask="concern",
@@ -319,17 +323,18 @@ def test_the_duplicate_kinds_that_share_their_exact_fields_are_joined_with_every
     assert _shape(before) == {"c": [(1,), (3,), (4,), (5, 6), (7,), (8,)], "f": [(2,)]}
     _rows_before, head_before = _client_rows(_file("crs"))
     rec, _model = _pass(_dedupe)
-    assert rec["status"] == EP.APPLIED and rec["refused"] == {E.TWICE: 1}, rec
+    assert rec["status"] == EP.APPLIED and rec["refused"] == {
+        E.TWICE: 1,
+        E.NO_PAGE: 2,
+    }, (
+        rec
+    )  # the NPSH rows on two pages, and the blank coupling (page 5) into the row on page 8
     after = _view()
-    assert _shape(after) == {"c": [(1, 2), (3, 4), (5, 6, 7), (8,)], "f": []}
+    assert _shape(after) == {"c": [(1, 2), (3,), (4,), (5, 6), (7,), (8,)], "f": []}
     rows = _rows(after)
-    assert rows[(3, 4)]["we_ask"].endswith(
-        "Please state the invented NPSH margin at 150 % flow."
-    )  # said once, word for word
-    assert rows[(3, 4)]["we_ask"].count("NPSH") == 1
-    assert rows[(5, 6, 7)]["we_ask"].endswith(
-        "Please state the invented coupling type and its spacer length."
-    )
+    assert (
+        rows[(7,)]["we_ask"] == _rows(before)[(7,)]["we_ask"]
+    )  # the move refused: as drafted
     assert (
         after["counts"]["points"] == before["counts"]["points"] == len(DUPLICATES)
         and after["completeness"]["ok"] is True
@@ -341,4 +346,128 @@ def test_the_duplicate_kinds_that_share_their_exact_fields_are_joined_with_every
         was["in_file"],
         was["not_issued"],
     )
-    assert said["rows"] == len(got) == rec["rows_after"] == rec["rows_before"] - 3
+    assert said["rows"] == len(got) == rec["rows_after"] == rec["rows_before"] - 1
+
+
+# ------------------------------------------------------------------ reviewer B of 998426f6: the sheet and the paper's own names
+
+
+def _two_of(first: str, second: str):
+    def joining(step, cached, prompt):
+        return {
+            "joins": [
+                {
+                    "rows": [
+                        *_id(prompt, "comment", first),
+                        *_id(prompt, "comment", second),
+                    ]
+                }
+            ]
+        }
+
+    return joining
+
+
+def test_an_anchor_a_decided_row_holds_never_joins_two_other_rows(papers):
+    alpha = _line(
+        1,
+        "Question",
+        "Question",
+        field="Invented alpha",
+        page=3,
+        ask="concern",
+        comment="The invented alpha is ZQ-41.",
+    )
+    beta = _line(
+        3,
+        "Question",
+        "Question",
+        field="Invented beta",
+        page=3,
+        ask="concern",
+        item_id="C07",
+        comment="The invented beta is ZQ-41.",
+    )
+    gamma = _line(4, "Question", "Question", field="Invented gamma", page=3, ask="concern", item_id="C08",
+                  comment="The invented gamma is ZQ-41.")  # fmt: skip
+    rec, _asked = _run_with(
+        None,
+        alpha,
+        beta,
+        answer=_two_of("Invented alpha", "Invented beta"),
+        run_id="invented-run-two",
+    )
+    assert [ch["kind"] for ch in rec["changes"]] == [
+        "join"
+    ]  # ZQ-41 held by these two rows only
+    make_run(lines=[alpha, beta, gamma])
+    _decide(_rows(_view())[(3,)])  # gamma, the third point
+    model = FakeModel(answers={E.STEP: _two_of("Invented alpha", "Invented beta")})
+    with db.connect() as conn:
+        rec = EP.run_pass(conn, RUN, model, None)
+    assert rec["changes"] == [] and rec["refused"] == {
+        E.NO_ANCHOR: 1
+    }  # the decided row holds it too
+
+
+def test_a_token_of_the_papers_own_names_never_joins(papers):
+    alpha = _line(
+        1,
+        "Question",
+        "Question",
+        field="Invented alpha",
+        page=3,
+        ask="concern",
+        comment="The invented alpha of PX-77Q.",
+    )
+    beta = _line(3, "Question", "Question", field="Invented beta", page=3, ask="concern", item_id="C07",
+                 comment="The invented beta of PX-77Q.")  # fmt: skip
+    make_run(lines=[alpha, beta])
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE documents SET display_name = ? WHERE id = ?",
+            ("Invented data sheet PX-77Q", PAPER),
+        )
+        conn.commit()
+        assert "Invented data sheet PX-77Q" in EP.identity_of(conn, PAPER)
+    model = FakeModel(answers={E.STEP: _two_of("Invented alpha", "Invented beta")})
+    with db.connect() as conn:
+        rec = EP.run_pass(conn, RUN, model, None)
+    assert rec["changes"] == [] and rec["refused"] == {E.NO_ANCHOR: 1}
+
+
+def test_rows_that_do_not_carry_the_page_row_fact_never_join_on_a_shared_value():
+    rows = [
+        {"id": f"R{i}", "part": "comment", "key": [i], "class": "Missing information", "compared": False, "fields": [f],
+         "pages": [3], "request": f"The invented {f} of 20 barg.", "blank_list": False, "lines": [{"n": i, "field": f, "page": 3}]}
+        for i, f in ((1, "alpha"), (2, "beta"))
+    ]  # fmt: skip
+    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == (
+        [],
+        {E.TWO_VALUES: 1},
+    )
+
+
+def test_a_paper_the_company_issued_writes_nothing_even_when_its_review_stopped(
+    papers, monkeypatch
+):
+    make_run(lines=[NOISE], status="stopped")
+    build = aim_review_view.build
+    monkeypatch.setattr(
+        aim_review_view,
+        "build",
+        lambda *a, **k: {**build(*a, **k), "company_issued": True},
+    )
+    rec, model = _pass()
+    assert (
+        rec["status"] == EP.SKIPPED
+        and rec["why"] == EP.COMPANY_WORDS
+        and model.asked == []
+    )
+    with db.connect() as conn:
+        assert aim_review_store.run(conn, RUN).get("editor") is None  # nothing written
+
+
+def test_a_starter_who_may_not_read_the_paper_gets_the_papers_refusal(papers):
+    rec, asked = _run_with(frozenset({BOOK}), NOISE)
+    assert rec["status"] == EP.FAILED and rec["why"] == EP.PAPER_REFUSED and asked == []
