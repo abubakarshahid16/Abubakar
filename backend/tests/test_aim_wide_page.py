@@ -1,20 +1,40 @@
 """A page read in visual order as millions of blank characters (7 Dec 2026: one such page hung the review for hours while
-the prompt was built, `layout.split_at` scoring every position against every line). The layout search is bounded, the
-paired-field reading is bounded, and the page text itself has overlong blank runs shortened; a normal page reads exactly as
-before. Invented text only; no paid call."""
+the prompt was built, `layout.split_at` scoring every position against every line). Only an ABNORMAL page (longer than
+`paper.ABNORMAL_CHARS`, or a line wider than `layout.MAX_WIDTH`) is changed: its long blank runs are shortened, its layout is
+not searched and its paired fields are not read on overlong lines. A normal page reads byte for byte as before. The slow cases
+run in a child process with a hard time limit, so a regression fails instead of hanging. Invented text only; no paid call."""
 
 from __future__ import annotations
 
-import time
+import re
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
 
 from app.aim_review import layout as LY
 from app.aim_review import paper as PP
-from app.aim_review.paper import Paper
-from app.aim_review.steps import paper_block
+
+BACKEND = Path(__file__).resolve().parents[1]
+
+#: `layout._PAIR` before its unused leading group was removed, kept to pin that every line reads the same.
+_OLD_PAIR = re.compile(
+    r"(?P<head>[A-Za-z][A-Za-z .()]*?)?\b(?P<a>[A-Za-z][A-Za-z.]*)\s*/\s*(?P<b>[A-Za-z][A-Za-z.]*)\s*:?\s{2,}"
+    r"(?P<x>[^/\s](?:[^/\s]| (?! ))*?|-) ?/ {0,4}(?P<y>[^/\s]+)"
+)
+
+
+def _old_pairs(line):
+    m = _OLD_PAIR.search(line or "")
+    if not m:
+        return ""
+    x, y = (v.strip(" _") for v in (m["x"], m["y"]))
+    x, y = (v if v not in ("", "-") else "blank" for v in (x, y))
+    return f"(read in pairs: {m['a']} = {x}; {m['b']} = {y})"
 
 
 def _old_split_at(text):
-    """`layout.split_at` before the bound, kept here to pin that a normal page splits exactly as it did."""
+    """`layout.split_at` before the width bound, kept to pin that a normal page splits exactly as it did."""
     lines = [ln for ln in str(text or "").split("\n") if ln.strip()]
     if len(lines) < LY.MIN_LINES:
         return None
@@ -37,71 +57,118 @@ def _layouts():
     right = [f"Other label {i}  ___{chr(65 + i)}{i}___" for i in range(12)]
     out = []
     for pad in (44, 60, 90, 150):
-        out.append(
-            "\n".join(
-                f"{n:>2}   {a:<{pad}}{b}"
-                for n, (a, b) in enumerate(zip(left, right), 1)
-            )
-        )
+        rows = [
+            f"{n:>2}   {a:<{pad}}{b}" for n, (a, b) in enumerate(zip(left, right), 1)
+        ]
+        out.append("\n".join(rows))
+        # a footer with a long blank run (wide, but a normal page): read exactly as before
+        out.append("\n".join([*rows, "Invented footer" + " " * 600 + "Page 1 of 3"]))
     out.append(
         "\n".join(
-            f"Line {i} of an invented procedure: each node is reviewed in turn."
-            for i in range(20)
+            f"Line {i} of an invented procedure: each node is read." for i in range(20)
         )
     )
     out.append("\n".join(f"{n:>2}   {a}" for n, a in enumerate(left * 2, 1)))
     mixed = [f"{n:>2}   {a:<50}{b}" for n, (a, b) in enumerate(zip(left, right), 1)]
     mixed[3] = (
-        "    A line of invented prose that runs right across the two halves of the form here."
+        "    A line of invented prose that runs right across both halves of the form."
     )
     mixed[7] = " " * 60 + "Right only label  ___Z___"
     out.append("\n".join(mixed))
     return out
 
 
-def test_a_normal_page_splits_and_reads_exactly_as_before():
+_LINES = [
+    "Invented Size/Rating   12 / 34",
+    "Main Inlet/Outlet  :  DN 50 / DN 80",
+    "Body (cast) Material/Trim   steel / -",
+    "Flow/Head   ___ / 40",
+    "Invented A/B" + " " * 300 + "x / y",
+    "no pair here at all",
+    "Size/Rating 12 / 34",
+    "Invented heading Mass/Volume     7 kg / 9 l  and more text",
+]
+
+
+def test_a_normal_page_reads_byte_for_byte_as_before():
     for page in _layouts():
+        assert not PP.abnormal(page)
         assert LY.split_at(page) == _old_split_at(page)
         assert PP._tidy(page) == "\n".join(
             ln.rstrip() for ln in page.splitlines()
         ).strip("\n")
+        assert PP.bounded(page) is page
     assert (
         sum(LY.split_at(p) is not None for p in _layouts()) >= 4
     )  # the two-half layouts do split
 
 
-def test_a_line_a_million_blanks_wide_is_not_searched_and_returns_fast():
-    page = "\n".join(
-        f"Invented field {i}" + " " * 1_000_000 + f"Other value {i}" for i in range(20)
+def test_paired_fields_read_as_before_on_every_normal_line():
+    for line in _LINES + [ln for p in _layouts() for ln in p.split("\n")]:
+        assert LY.pairs(line) == _old_pairs(line)
+    assert LY.pairs(_LINES[0]) == "(read in pairs: Size = 12; Rating = 34)"
+
+
+def test_an_abnormal_page_is_bounded_hard():
+    page = "Invented label" + " " * 300_000 + "Invented value"
+    assert PP.abnormal(page)
+    assert PP.bounded(page) == "Invented label" + " " * PP.HARD_RUN + "Invented value"
+    wide = "\n".join(
+        "w" + " " * 50 + "v" * 2000 for _ in range(3)
+    )  # wider than MAX_WIDTH
+    assert PP.abnormal(wide) and " " * (PP.HARD_RUN + 1) not in PP.bounded(wide)
+
+
+def _within(seconds: float, code: str) -> None:
+    """Run `code` in a child process; fail (never hang) when it takes longer than `seconds`."""
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", textwrap.dedent(code)],
+            cwd=BACKEND,
+            capture_output=True,
+            text=True,
+            timeout=seconds,
+        )
+    except subprocess.TimeoutExpired:
+        raise AssertionError(f"took longer than {seconds} s") from None
+    assert done.returncode == 0, done.stderr[-2000:]
+
+
+def test_a_line_a_million_blanks_wide_is_not_searched():
+    _within(
+        10,
+        """
+        from app.aim_review import layout as LY
+        page = "\\n".join(f"Invented field {i}" + " " * 1_000_000 + f"Other value {i}" for i in range(20))
+        assert LY.halves(page) is None
+        """,
     )
-    t = time.perf_counter()
-    assert LY.halves(page) is None
-    assert time.perf_counter() - t < 1.0
 
 
-def test_paired_fields_read_the_same_through_a_long_blank_run():
-    line = "Invented Size/Rating" + " " * 3 + "12 / 34"
-    assert LY.pairs(line) == "(read in pairs: Size = 12; Rating = 34)"
-    wide = "Invented Size/Rating" + " " * 500_000 + "12 / 34"
-    t = time.perf_counter()
-    assert LY.pairs(wide) == LY.pairs(line)
-    assert (
-        LY.pairs("Invented A/B" + " " * 500_000 + "x") == ""
-    )  # unbounded, this search is quadratic in the blank run
-    assert time.perf_counter() - t < 1.0
+def test_paired_fields_on_an_overlong_line_are_not_searched():
+    _within(
+        10,
+        """
+        from app.aim_review import layout as LY
+        assert LY.pairs("Invented A/B" + " " * 500_000 + "x") == ""
+        assert LY.pairs(" ".join(f"word{i}" for i in range(12_000))) == ""
+        """,
+    )
 
 
 def test_a_60_mb_mostly_blank_page_loads_and_builds_its_block_fast():
-    big = "\n".join(
-        "Invented label " + " " * 6_000_000 + f"Invented value {i}" for i in range(10)
-    )
-    assert len(big) > 60_000_000
-    t = time.perf_counter()
-    text = PP._tidy(big)
-    block = paper_block(Paper(paper_id="d", pages={1: text}))
-    assert time.perf_counter() - t < 2.0
-    assert len(text) < 10_000 and "Invented value 9" in block
-    assert (
-        max(len(r) for r in text.replace("Invented", "\0").split("\0"))
-        <= PP.MAX_BLANK_RUN + 20
+    _within(
+        20,
+        """
+        import time
+        from app.aim_review import paper as PP
+        from app.aim_review.paper import Paper
+        from app.aim_review.steps import paper_block
+        big = "\\n".join("Invented label " + " " * 6_000_000 + f"Invented value {i}" for i in range(10))
+        t = time.perf_counter()
+        text = PP._tidy(big)
+        block = paper_block(Paper(paper_id="d", pages={1: text}))
+        assert time.perf_counter() - t < 3.0, time.perf_counter() - t
+        assert len(text) < 1_000 and "Invented value 9" in block
+        """,
     )

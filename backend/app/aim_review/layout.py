@@ -28,8 +28,6 @@ MIN_LEFT = 40
 #: A page whose widest line is longer than this is not searched for a split (a two-half form is a few hundred characters wide;
 #: a page read as millions of blank characters would cost hours, since every position is scored against every line).
 MAX_WIDTH = 2000
-#: A run of more spaces than this is read as this many before a paired field is looked for (same reading, bounded cost).
-MAX_RUN = 40
 
 
 def cut(line: str, c: int) -> int | None:
@@ -106,17 +104,17 @@ def halves(text: str) -> tuple[str, str] | None:
 #: A field with two names and two values split by "/": "Name A/Name B   x / y". The names are words (no figure); the values
 #: are the first two "/"-separated parts after a gap of two spaces or more.
 _PAIR = re.compile(
-    r"(?P<head>[A-Za-z][A-Za-z .()]*?)?\b(?P<a>[A-Za-z][A-Za-z.]*)\s*/\s*(?P<b>[A-Za-z][A-Za-z.]*)\s*:?\s{2,}"
+    r"\b(?P<a>[A-Za-z][A-Za-z.]*)\s*/\s*(?P<b>[A-Za-z][A-Za-z.]*)\s*:?\s{2,}"
     r"(?P<x>[^/\s](?:[^/\s]| (?! ))*?|-) ?/ {0,4}(?P<y>[^/\s]+)"  # a value holds no gap of two spaces
 )
 
 
-_RUNS = re.compile(f" {{{MAX_RUN + 1},}}")
-
-
 def pairs(line: str) -> str:
-    """The reading of a paired field on one line, "(read in pairs: A = x; B = y)", or "" when the line holds none."""
-    m = _PAIR.search(_RUNS.sub(" " * MAX_RUN, line or ""))
+    """The reading of a paired field on one line, "(read in pairs: A = x; B = y)", or "" when the line holds none or is wider
+    than `MAX_WIDTH` (no form field is that wide; the search costs more than linear time on such a line)."""
+    if len(line or "") > MAX_WIDTH:
+        return ""
+    m = _PAIR.search(line or "")
     if not m:
         return ""
     x, y = (v.strip(" _") for v in (m["x"], m["y"]))
