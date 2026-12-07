@@ -159,6 +159,16 @@ def rows(identity) -> dict[str, dict]:
     }
 
 
+class _Asked(list):
+    """The books asked about; `.total` is how many applied before the cap (MAX_BOOKS), so the rest can be counted, never silent."""
+
+    total = 0
+
+    def _with_total(self, total: int) -> _Asked:
+        self.total = total
+        return self
+
+
 def candidates(conn, paper_id, allowed_books, cited=None, gate_ok=None) -> list[dict]:
     """The held company-role books on this run's list that the AI judges: recorded role company standard (`library.is_own`), a rule
     book, not a public code by its number, not cited by the paper (`book_owner.cited_ids`: a cited book governs), and one the send
@@ -189,11 +199,15 @@ def candidates(conn, paper_id, allowed_books, cited=None, gate_ok=None) -> list[
                 and (gate_ok is None or gate_ok(e["id"]) is None)
             ),
             key=lambda e: (L.identifier_of(e), e["id"]),
-        )[:MAX_BOOKS]
+        )
+        total = len(
+            own
+        )  # every book that applies; only the first MAX_BOOKS are asked (disclosed as "N more not asked")
+        own = own[:MAX_BOOKS]
     except Exception as exc:  # noqa: BLE001 - nothing is judged; S1 as before
         log.info("governing judgement: books not listed (%s)", type(exc).__name__)
         return []
-    return [
+    return _Asked(
         {
             "alias": f"C{i:02d}",
             "book": e["id"],
@@ -201,7 +215,7 @@ def candidates(conn, paper_id, allowed_books, cited=None, gate_ok=None) -> list[
             "title": str(e.get("title") or ""),
         }
         for i, e in enumerate(own, start=1)
-    ]
+    )._with_total(total)
 
 
 def prompt_block(cands: list[dict]) -> str:
@@ -333,12 +347,20 @@ def named(conn, state, mdl, paper, known, lead, allowed_books, gate_checker, s1,
         "answered": len(got),
         "judged": sum(1 for g in got if g["verdict"]),
     }
+    total = max(int(getattr(cands, "total", 0) or 0), len(cands))
+    not_asked = total - len(cands)  # books over the cap: not asked, and said so
     # the books asked about (ids only), the judgements and the counts: an unanswered judgement is disclosed, never more confident
     state.identity |= {
+        "book_judgement_total": total,
+        "book_judgement_not_asked": not_asked,
         "books_asked": [c["book"] for c in cands],
         "book_judgements": got,
         "book_judgement_counts": counts,
     }
+    if not_asked:
+        from . import faults
+
+        faults.record(STEP, "the governing judgement of the held company standards", f"{total} books apply; {counts['asked']} asked, {not_asked} more not asked")  # fmt: skip
     if counts["answered"] < counts["asked"]:
         from . import faults
 

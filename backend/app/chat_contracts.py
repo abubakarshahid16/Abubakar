@@ -85,7 +85,7 @@ _OVERVIEW = re.compile(r"\b(?:overview|divided|structure[sd]?|organi[sz]ed|broke
 #: "tell me about the whole contract" with NOTHING after it names no topic: it is the sweep. Any topic word after it ("... regarding
 #: insurance", "... and the payment terms") keeps the ordinary path.
 _BARE_WHOLE = re.compile(rf"^\W*(?:(?:please|kindly)\s+)?(?:(?:can|could)\s+you\s+)?(?:please\s+)?tell\s+me\s+about\s+(?:the\s+)?"
-                         rf"(?:entire|whole|complete|full)\s+{_C}\s*(?:\W*|please\W*)$", re.IGNORECASE)
+                         rf"(?:entire|whole|complete|full)\s+contract(?:ual|s)?\s*\W*(?:please\W*)?$", re.IGNORECASE)
 
 
 def enabled() -> bool:

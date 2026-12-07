@@ -58,6 +58,10 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip().lower()
 
 
+#: A quote shorter than this many words never picks a page of a spanning passage.
+MIN_QUOTE_WORDS = 4
+
+
 def _quoted_page(conn, doc: str, start: int, end, quotes: list[str]) -> tuple[int, bool]:
     """(page, onward). A passage on one page is that page. A passage spanning pages shows the page where a claim's quote is found in the
     stored page text, only if it is on exactly one page of the span; otherwise the first page, with onward=True (never a guess)."""
@@ -71,6 +75,8 @@ def _quoted_page(conn, doc: str, start: int, end, quotes: list[str]) -> tuple[in
         "SELECT page_no, text FROM pages WHERE document_id = ? AND page_no BETWEEN ? AND ?", (doc, start, last))}
     for q in quotes:
         needle = _squash(q)
+        if len(needle.split()) < MIN_QUOTE_WORDS:
+            continue  # a short quote can sit on several pages by chance: it never picks a page
         found = [pg for pg, t in texts.items() if needle and needle in t]
         if len(found) == 1:
             return found[0], False

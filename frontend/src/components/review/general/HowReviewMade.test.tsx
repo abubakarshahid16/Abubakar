@@ -158,14 +158,14 @@ describe("H: How this review was made", () => {
       listed_papers: { listed: 2, used: 1, cited: 1, sentence: "Other papers listed before the start: 1 of 2 was given to the reviewer; 1 comment cites one with a quote code found.",
         papers: [
           { name: "ZQ-SPEC-1", title: "zq-spec-1.pdf", status: "used", reason: "", pages_given: 2, pages_held: 2, comments: 1, quotes_not_found: 0 },
-          { name: "ZQ-CALC-9", title: null, status: "listed, not used", reason: "the send gate refused it (not_approved); nothing of it was sent", pages_given: 0, pages_held: 3 },
+          { name: "ZQ-CALC-9", title: null, status: "listed, not used", reason: "the privacy check did not allow it to be sent; nothing of it was sent", pages_given: 0, pages_held: 3 },
         ] },
     })} />);
     open(/Picked the rule books/);
     expect(screen.getByText("Other papers listed: 1 of 2 used")).toBeInTheDocument();
     const rows = screen.getAllByTestId("how-listed-paper");
     expect(rows[0]).toHaveTextContent("used: pages given 2 of 2; 1 comment cites it");
-    expect(rows[1]).toHaveTextContent("listed, not used: the send gate refused it");
+    expect(rows[1]).toHaveTextContent("listed, not used: the privacy check did not allow it to be sent");
   });
 
   it("3 says nothing about other listed papers for a run without the record", () => {

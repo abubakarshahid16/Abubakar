@@ -40,6 +40,7 @@ STEP_WORDS = {
     "aim_reference": "judge",
     "aim_answered": "whole-paper check",
     "aim_second_read": "second reader",
+    "aim_derived": "figures the paper derives",
     "aim_edit": "editor",
 }
 

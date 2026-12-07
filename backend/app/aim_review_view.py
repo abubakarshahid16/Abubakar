@@ -28,7 +28,7 @@ from . import (
 )
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
-from .aim_review import calc_flags, focused_basis, listed_papers, unread
+from .aim_review import calc_flags, derived, focused_basis, listed_papers, unread
 from .aim_review import references as aim_review_references
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
 from .aim_review.updates import always_by_field as by_field
@@ -670,7 +670,7 @@ def listed(conn, run: dict, carried: list[str], rows: list[dict], rules) -> dict
     return aim_review_book_why.listed_and_used(conn, run, carried, gave)
 
 
-@calc_flags.recorded
+@derived.recorded  # `calc_flags.recorded`, then the figures the paper derives (`view["derived"]`)
 def build(conn, run: dict, scope=None) -> dict:
     """The page's JSON for ONE stored general run, without the completeness answer (that needs the built file). Raises
     `NotFinished` for a run that has not ended."""

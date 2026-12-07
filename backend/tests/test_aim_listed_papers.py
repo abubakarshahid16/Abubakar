@@ -245,7 +245,8 @@ def test_a_blocked_listed_paper_is_never_sent_and_is_said(world):
     row = _row(r, HELD_BACK)
     assert (
         row["status"] == LP.NOT_USED
-        and "send gate refused" in row["reason"]
+        and "privacy check did not allow" in row["reason"]
+        and row["code"]
         and row["pages_given"] == 0
     )
     assert _row(r, SPEC)["status"] == LP.USED  # the others still go
@@ -262,7 +263,7 @@ def test_a_listed_contract_without_consent_is_refused_and_said(world):
     assert NOTE_WORDS not in _everything_sent(model)
     assert (
         _row(r, HELD_BACK)["status"] == LP.NOT_USED
-        and "send gate refused" in _row(r, HELD_BACK)["reason"]
+        and "privacy check did not allow" in _row(r, HELD_BACK)["reason"]
     )
 
 
@@ -283,6 +284,9 @@ def test_the_judge_path_says_every_listed_paper_was_not_used(world, monkeypatch)
     assert (
         _row(r, SPEC)["status"] == LP.NOT_USED
         and _row(r, SPEC)["reason"] == LP.JUDGE_PATH
+        and "older method" in LP.JUDGE_PATH
+        and "AIM_FOCUSED" not in LP.JUDGE_PATH
+        and _row(r, SPEC)["code"] == LP.JUDGE_PATH_CODE
     )
 
 
@@ -535,3 +539,247 @@ def test_s5_switch_off_keeps_the_page_and_the_tag_check_words_as_before(
     aim_review_store.finish_run(world, "run_lp_s5", dataclasses.asdict(r), now)
     view = aim_review_view.served(world, DS, access.unrestricted_scope(), "run_lp_s5")
     assert "listed_papers" not in view
+
+
+# ------------------------------------------------------------------ follow-ups of the first review (7 Dec 2026)
+
+
+def test_f1_a_comment_bar_line_citing_a_listed_paper_still_gets_the_word_for_word_quote_check(
+    world, monkeypatch
+):
+    monkeypatch.setattr(settings, "aim_comment_bar_enabled", True, raising=False)
+    bar = "checklist item, no defect found"
+    fake = "The casing shall be made of an invented alloy nobody printed."
+    real = Q_SPEC
+    writer = [
+        {**_c("should fix", "Add a provision for casing checks.", 2, "Casing material of pump ZQ-100: cast iron",
+              {"paper": "O1", "page": 2, "quote": fake}), "bar": bar},
+        {**_c("should fix", "Add a provision for pressure checks.", 1, Q_DS,
+              {"paper": "O1", "page": 2, "quote": real}), "bar": bar},
+    ]  # fmt: skip
+    _shown(world, "run_lp_f1", BOOKS | {SPEC})
+    r, _m = _run(world, "run_lp_f1", BOOKS | {SPEC}, _model(writer))
+    w1, w2 = _ai(r)["W001"], _ai(r)["W002"]
+    assert (
+        "observation" in w1["code_note"] and "observation" in w2["code_note"]
+    )  # both are bar lines
+    assert (
+        fake not in w1["comment"] and "Compared with" not in w1["comment"]
+    )  # a fabricated quote is never cited
+    assert (
+        w1["code_note"].startswith(LP.NOTE_NOT_FOUND)
+        or LP.NOTE_NOT_FOUND in w1["code_note"]
+    )
+    assert (
+        f'page 2: "{real}"' in w2["comment"] and LP.NOTE_VERIFIED in w2["code_note"]
+    )  # a real one is
+
+
+LEAKY = {
+    "value+unit": ("Design pressure 10 barg is below the 16 barg minimum the specification sets.", "16 barg minimum"),
+    "clause": ("The datasheet omits the seal flush plan required by clause 6.3.2 of the specification.", "6.3.2"),
+    "tag": ("Pump ZQ-100B is listed as standby there, but this sheet shows it duty.", "standby there"),
+    "docnum": ("Conflicts with ZQ SPEC 1 on casing material.", "ZQ SPEC 1"),
+    "alias": ("O1 calls for duplex stainless steel casing; this sheet says cast iron.", "duplex stainless"),
+    "title": ("The pump spec zeta asks for API Plan 53B.", "Plan 53B"),
+    "spacing": ("Below the  zq-spec-1  limit.", "zq-spec-1"),
+}  # fmt: skip
+
+
+class _NotThisPaper:
+    """A viewer who may open everything except the listed specification."""
+
+    def may_read(self, doc_id):
+        return doc_id != SPEC
+
+    def __getattr__(self, name):  # any other part of a scope: open, as for the starter
+        return lambda *a, **k: True
+
+
+def _stored_view(world, run_id, scope):
+    import dataclasses
+
+    writer = [
+        _c("should fix", text, 1, Q_DS, {"paper": "O1", "page": 2, "quote": Q_SPEC}) | {"field": f"invented field {i}"}
+        for i, (text, _tok) in enumerate(LEAKY.values())
+    ]  # fmt: skip
+    _shown(world, run_id, BOOKS | {SPEC})
+    r, _m = _run(world, run_id, BOOKS | {SPEC}, _model(writer))
+    now = "2026-12-07T10:00:00Z"
+    world.execute("INSERT INTO review_runs (id, submittal_document_id, status, created_at, updated_at, started_at) VALUES (?,?,?,?,?,?)",
+                  (run_id, DS, "completed", now, now, now))  # fmt: skip
+    aim_review_store.start_run(world, run_id, DS, now)
+    aim_review_store.finish_run(world, run_id, dataclasses.asdict(r), now)
+    run = aim_review_store.run(world, run_id)
+    return {
+        **aim_review_view.build(world, run, scope),
+        **LP.view_entry(world, run, scope),
+    }  # as `served` makes it
+
+
+def _xlsx_text(data: bytes) -> str:
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    wb = load_workbook(BytesIO(data))
+    return "\n".join(
+        str(c.value)
+        for ws in wb
+        for row in ws.iter_rows()
+        for c in row
+        if c.value is not None
+    )
+
+
+def test_f2_a_viewer_who_may_not_open_the_paper_sees_none_of_its_values_anywhere(world):
+    from app import aim_review_contractor as CON
+    from app import aim_review_sheet as SH
+    from app.aim_review_book_why import listed_and_used  # noqa: F401
+
+    view = _stored_view(world, "run_lp_f2", _NotThisPaper())
+    mine = [p for p in view["points"] if p["comment"] == LP.HIDDEN_COMMENT]
+    assert len(mine) == len(
+        LEAKY
+    )  # every line that cites the paper is there, counted, with only the fixed words
+    team = json.dumps(view) + "\n" + _xlsx_text(SH.build(view))
+    for key, (text, token) in LEAKY.items():
+        assert token not in team and text not in team, key
+    assert "zq-spec-1" not in team.lower()  # the paper is named nowhere
+    try:
+        contractor = _xlsx_text(
+            CON.build(
+                view, signed_by="Invented Engineer", signed_at="2026-12-07", code="X1"
+            )[0]
+        )
+    except (
+        CON.NotIssuable
+    ) as exc:  # refused for another reason: nothing is issued, so nothing leaks
+        contractor = str(exc)
+    for key, (text, token) in LEAKY.items():
+        assert token not in contractor and text not in contractor, key
+    # a viewer who may open it sees the AI's sentences (the control: the test can fail)
+    full = json.dumps(_stored_view(world, "run_lp_f2b", None))
+    assert LEAKY["clause"][1] in full
+
+
+def test_f2b_the_team_file_names_a_paper_the_reader_may_not_open_only_by_fixed_words(
+    world,
+):
+    from app import aim_review_sheet as SH
+
+    view = _stored_view(world, "run_lp_f2c", _NotThisPaper())
+    text = _xlsx_text(SH.build(view))
+    assert LP.HIDDEN_PAPER_WORDS in text and "Other papers listed: 1 of 1 used" in text
+    assert "zq-spec-1" not in text.lower() and "ZQ-SPEC-1" not in text
+
+
+def test_f3_the_reasons_are_plain_words_and_the_codes_are_kept_apart(world):
+    for why in (
+        LP.NOT_READ,
+        LP.REFUSED,
+        LP.GATE_FAULT,
+        LP.SIZE_USED,
+        LP.JUDGE_PATH,
+        LP.NO_TEXT,
+    ):
+        assert (
+            "(" not in why
+            and "gate" not in why.lower().replace("privacy", "")
+            and "AIM_" not in why
+        )
+
+
+def test_f4_rule_books_and_other_papers_are_counted_apart_and_agree(world):
+    from app import aim_review_book_why as W
+
+    _shown(world, "run_lp_f4", BOOKS | {SPEC, HELD_BACK})
+    r, _m = _run(world, "run_lp_f4", BOOKS | {SPEC, HELD_BACK})
+    run = {
+        "run_id": "run_lp_f4",
+        "paper_document_id": DS,
+        "listed_papers": r.listed_papers,
+    }
+    got = W.listed_and_used(world, run, sorted(BOOKS))
+    papers = LP.summary(r.listed_papers)
+    assert got["listed"] == len(BOOKS) and got["used"] == len(BOOKS)
+    assert "rule book" in got["sentence"] and "counted apart" in got["sentence"]
+    assert papers["listed"] == 2 and "not counting rule books" in papers["sentence"]
+    # every listed document is counted once: books + other papers = all documents listed before the start
+    assert got["listed"] + papers["listed"] == len(BOOKS) + 2
+
+
+def test_f5_the_team_file_shows_the_listed_papers_like_the_page(world):
+    from app import aim_review_sheet as SH
+
+    claude_approved.block_file_path().write_text(
+        json.dumps({"blocked_sha256": [_hex(HELD_BACK)]}), encoding="utf-8"
+    )
+    _shown(world, "run_lp_f5", BOOKS | {SPEC, HELD_BACK})
+    r, _m = _run(world, "run_lp_f5", BOOKS | {SPEC, HELD_BACK})
+    model = {
+        "listed_papers": LP.view_of(world, {"listed_papers": r.listed_papers}, None)
+    }
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    SH._listed_papers_part(ws, model, 1)
+    text = "\n".join(
+        str(c.value) for row in ws.iter_rows() for c in row if c.value is not None
+    )
+    assert "Other papers listed: 1 of 2 used" in text
+    assert "characters in all" in text and "went with" in text
+    assert "listed, not used: the privacy check did not allow it to be sent" in text
+    assert any(c.value for c in ws["C"])  # the code, in the team note column only
+    for row in ws.iter_rows():
+        code, reason = row[2].value, row[1].value
+        if code and row[0].value:
+            assert str(code) not in str(
+                reason
+            )  # the reason column holds plain words, never the code
+    assert "Team note" in text
+    ws2 = Workbook().active
+    assert SH._listed_papers_part(ws2, {}, 5) == 5  # an older run: nothing said
+
+
+def test_f6_only_a_rule_book_is_counted_as_one_and_the_counts_add_up(world):
+    from app import aim_review_book_why as W
+
+    # CALC is on the list shown but is no rule book and was not read by this run (an earlier revision, or outside the starter's access)
+    _shown(world, "run_lp_f6", BOOKS | {SPEC, CALC})
+    r, _m = _run(world, "run_lp_f6", BOOKS | {SPEC})
+    run = {
+        "run_id": "run_lp_f6",
+        "paper_document_id": DS,
+        "listed_papers": r.listed_papers,
+    }
+    got = W.listed_and_used(world, run, sorted(BOOKS))
+    papers = LP.summary(r.listed_papers)
+    assert got["listed"] == len(BOOKS) and got["other"] == 1
+    assert (
+        "in neither count" in got["sentence"] and "earlier revision" in got["sentence"]
+    )
+    assert got["listed"] + papers["listed"] + got["other"] == len(BOOKS) + 2
+
+
+def test_g1_page_and_team_file_carry_the_same_other_papers_line_on_summary_and_how(
+    world,
+):
+    """The page's line (`HowReviewMade`: "Other papers listed: {used} of {listed} used") is the team file's line on BOTH the Summary
+    and the How sheets, from the one record, so the file and the page never disagree."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app import aim_review_sheet as SH
+
+    view = _stored_view(world, "run_lp_g1", None)
+    got = view["listed_papers"]
+    line = f"Other papers listed: {got['used']} of {got['listed']} used"
+    wb = load_workbook(BytesIO(SH.build(view)))
+    for name in (SH.SUMMARY, SH.HOW):
+        cells = [c.value for row in wb[name].iter_rows() for c in row]
+        assert line in cells, name
+        assert got["sentence"] in cells, name  # the page's own sentence beside it
+    assert got["listed"] >= 1 and got["used"] <= got["listed"]

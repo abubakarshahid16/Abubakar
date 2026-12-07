@@ -130,7 +130,17 @@ def numeric_checks() -> bool:
     return bool(getattr(settings, "aim_numeric_checks_enabled", True))
 
 
-def numeric_lines(paper, state, checklist: dict) -> None:
+def numeric_lines(paper, state, checklist: dict, model=None, lead: str = "") -> None:
+    """`code_lines`, then (with the run's `model`) the figures the paper derives, recomputed by code (`derived.add_lines`, its own
+    way-back switch AIM_DERIVED_FIGURES_ENABLED): last, so no step after it rewrites what code wrote."""
+    code_lines(paper, state, checklist)
+    if model is not None:
+        from .derived import add_lines
+
+        add_lines(paper, state, model, lead)
+
+
+def code_lines(paper, state, checklist: dict) -> None:
     """After every other step (so no AI step rewrites what code wrote): the calculations by code (`relations.apply`), the quote labels
     (`quote_checks.mark`), then on every point code did not decide, why (`not_compared.mark`). Each part that fails is a step that
     did not run (recorded on the run, shown on the sheet); the review goes on. Off: nothing."""

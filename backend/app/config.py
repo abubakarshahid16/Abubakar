@@ -547,6 +547,13 @@ class Settings(SettingsExt, BaseSettings):
     #: line with no quote code found on its page is labelled "no_verified_quote" (a label only, never held; a flag under AI-first output). ON;
     #: this is the way back (off: prompts and lines exactly as before). Env: AIM_COMMENT_BAR_ENABLED.
     aim_comment_bar_enabled: bool = True
+    #: THE FIGURES A PAPER DERIVES, RECOMPUTED BY CODE (independent benchmark, 7 Dec 2026: 15 of 21 misses were stated totals,
+    #: percentages, conversions, calculated values and durations nobody recomputed; `aim_review/derived.py`): one added step lists each
+    #: derived figure with its inputs (quote, page, value, unit), a fixed expression form and the stated result (pairing by AI);
+    #: code finds each quote on its page and computes the expression with units (no eval). Agreement is the run's record ("checked
+    #: by code"); a disagreement is a Question on the engineer's Please confirm list, never sent by itself; never Pass or Fail.
+    #: Through the run's own model and gates (the paper only). ON; this is the way back. Env: AIM_DERIVED_FIGURES_ENABLED.
+    aim_derived_figures_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).
