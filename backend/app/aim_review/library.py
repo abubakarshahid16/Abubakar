@@ -709,13 +709,11 @@ def candidates(
     readable = [(d, w) for d, w in order if d in allowed]
     unreadable = sum(1 for d, _w in order if d not in allowed)
     books = [{"id": d, "why": w} for d, w in readable[:MAX_CANDIDATES]]
-    other = book_owner.on_plan(conn, paper_id, [b["id"] for b in books], by_id)  # another owner's company books, said on the plan
-    books = [{**b, "other_owner": True} if b["id"] in other else b for b in books]
     return Candidates(
         kind=kind,
         equipment_type=type_id,
         kind_source=source,
-        books=books,
+        books=book_owner.mark_plan(conn, paper_id, books, by_id),
         not_held=_unique(not_held),
         unreadable=unreadable,
         checklist_key=key,

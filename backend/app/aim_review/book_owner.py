@@ -22,7 +22,10 @@ No model, no network, no write.
 from __future__ import annotations
 
 import json
+import logging
 import re
+
+log = logging.getLogger(__name__)
 
 #: Said beside the book in the catalog and the books line (what the AI reads).
 REFERENCE_WORDS = "another owner's company standard: reference practice, not governing"
@@ -110,21 +113,30 @@ def other_owner_ids(
     return frozenset(out)
 
 
-def of_run(conn, paper_id, book_ids, identity, cited_ids) -> list[str]:
-    """The sorted ids among a run's books that are another owner's company standards."""
+def of_run(conn, state) -> list[str]:
+    """The sorted ids among a run's books that are another owner's company standards; [] when the switch is off or on any fault (the run,
+    its books and its sheets are then as before). `state`: the run's state (paper, books, reference ids, identity, cited ids)."""
     from . import library as L
 
     if not on():
         return []
-    by_id = {e["id"]: e for e in L.library(conn, exclude=frozenset({str(paper_id)}))}
-    return sorted(other_owner_ids(by_id, book_ids, identity, cited_ids or ()))
+    try:
+        by_id = {
+            e["id"]: e
+            for e in L.library(conn, exclude=frozenset({str(state.paper_id)}))
+        }
+        books = sorted(state.books - state.reference_ids)
+        return sorted(other_owner_ids(by_id, books, state.identity, state.cited or ()))
+    except Exception as exc:  # noqa: BLE001 - nothing is marked
+        log.info("book owner not read (%s)", type(exc).__name__)
+        return []
 
 
-def on_plan(conn, paper_id, book_ids, by_id) -> frozenset[str]:
-    """PLAN TIME: the listed books that are another owner's company standards for a paper with an ended review, by that review's S1 identity
-    (a first review has none: nothing is marked). Reads only."""
-    if not on() or not book_ids:
-        return frozenset()
+def mark_plan(conn, paper_id, books: list[dict], by_id) -> list[dict]:
+    """PLAN TIME: the listed books (`{"id", "why"}`), each of another owner's company standards given `other_owner` True, by the paper's
+    last ended review's S1 identity (a first review has none: nothing is marked). Reads only."""
+    if not on() or not books:
+        return books
     from app import aim_review_store
 
     from . import library as L
@@ -135,9 +147,11 @@ def on_plan(conn, paper_id, book_ids, by_id) -> frozenset[str]:
         cited = frozenset(
             e["id"] for e, _n in L.cited_rule_books(conn, str(paper_id)) if e
         )
-        return other_owner_ids(by_id, book_ids, ident, cited)
-    except Exception:  # noqa: BLE001 - nothing is marked on the plan; the list is as before
-        return frozenset()
+        other = other_owner_ids(by_id, [b["id"] for b in books], ident, cited)
+    except Exception as exc:  # noqa: BLE001 - nothing is marked on the plan
+        log.info("book owner not read for the plan (%s)", type(exc).__name__)
+        return books
+    return [{**b, "other_owner": True} if b["id"] in other else b for b in books]
 
 
 def mark_points(conn, points: list[dict], run_id) -> None:
@@ -150,7 +164,8 @@ def mark_points(conn, points: list[dict], run_id) -> None:
             "SELECT books_json FROM aim_runs WHERE run_id = ?", (str(run_id),)
         ).fetchone()
         books = json.loads(row[0]) if row and row[0] else []
-    except Exception:  # noqa: BLE001 - nothing is marked; the sheet is as before
+    except Exception as exc:  # noqa: BLE001 - nothing is marked; the sheet is as before
+        log.info("book owner record not read (%s)", type(exc).__name__)
         return
     marked = {
         str(b.get("id")) for b in books if isinstance(b, dict) and b.get("other_owner")

@@ -112,12 +112,28 @@ def test_another_owners_book_is_marked_the_papers_own_and_public_books_never(aim
     assert BO.other_owner_ids(_by_id(aim_db), ids, joint) == frozenset()
 
 
+class _State:
+    paper_id, books, reference_ids, identity, cited = (
+        PAPER,
+        {MINE, THEIRS},
+        set(),
+        IDENT,
+        frozenset(),
+    )
+
+
+def test_the_run_state_gives_its_other_owner_books(aim_db):
+    _company_book(aim_db, OWN)
+    _their_book(aim_db)
+    assert BO.of_run(aim_db, _State()) == [THEIRS]
+
+
 def test_switch_off_marks_nothing(aim_db, monkeypatch):
     _company_book(aim_db, OWN)
     _their_book(aim_db)
     monkeypatch.setattr(settings, "aim_other_owner_books_enabled", False)
     assert BO.other_owner_ids(_by_id(aim_db), [MINE, THEIRS], IDENT) == frozenset()
-    assert BO.of_run(aim_db, PAPER, [MINE, THEIRS], IDENT, frozenset()) == []
+    assert BO.of_run(aim_db, _State()) == []
 
 
 def test_the_catalog_and_the_books_line_say_it_and_off_they_do_not(aim_db, monkeypatch):
@@ -242,11 +258,14 @@ def test_the_plan_marks_a_listed_book_by_the_last_reviews_identity(aim_db):
         "UPDATE aim_runs SET status = 'done', identity_json = ? WHERE run_id = 'run-3'",
         (json.dumps(IDENT),),
     )
-    got = book_owner.on_plan(aim_db, PAPER, [MINE, THEIRS], _by_id(aim_db))
-    assert got == {THEIRS}
+    books = [{"id": MINE, "why": "x"}, {"id": THEIRS, "why": "y"}]
+    got = book_owner.mark_plan(aim_db, PAPER, books, _by_id(aim_db))
+    assert got == [
+        {"id": MINE, "why": "x"},
+        {"id": THEIRS, "why": "y", "other_owner": True},
+    ]
     assert (
-        book_owner.on_plan(aim_db, "doc_none", [MINE, THEIRS], _by_id(aim_db))
-        == frozenset()
+        book_owner.mark_plan(aim_db, "doc_none", books, _by_id(aim_db)) == books
     )  # a first review: nothing marked
 
 

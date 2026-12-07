@@ -346,7 +346,9 @@ def _catalog(
     cat.sort(
         key=lambda c: c["book"] not in required
     )  # governing, method and cited books first (never cut)
-    other = BO.other_owner_ids(by_id, [c["book"] for c in cat], ident, cited)  # another owner's books: said, never removed
+    other = BO.other_owner_ids(
+        by_id, [c["book"] for c in cat], ident, cited
+    )  # another owner's books: said, never removed
     for i, c in enumerate(cat):
         c["alias"] = f"B{i + 1:02d}"
         c["required"] = c["book"] in required
@@ -391,10 +393,15 @@ def _chosen(out: dict, cat: list[dict], required: dict[str, str]) -> list[dict]:
 
 def _books_line(sel: dict) -> str:
     line = "; ".join(
-        f"{b['alias']} = {b['identifier']}" + (f" ({BO.REFERENCE_WORDS})" if b.get("other_owner") else "")
+        f"{b['alias']} = {b['identifier']}"
+        + (f" ({BO.REFERENCE_WORDS})" if b.get("other_owner") else "")
         for b in sel["books"]
     )
-    return f"{line}. {BO.BOOKS_NOTE}" if any(b.get("other_owner") for b in sel["books"]) else line
+    return (
+        f"{line}. {BO.BOOKS_NOTE}"
+        if any(b.get("other_owner") for b in sel["books"])
+        else line
+    )
 
 
 def check_rule_quote(
