@@ -796,14 +796,12 @@ def _declaring_the_conversation(fn):
                 return fn(conversation_id, question, *args, **kwargs)
         if kwargs.get("model") == "claude" and chat_continuation.app_lane(kwargs.get("model")):
             # W19: through the connected Claude app every document the person may open NOW may go (owner, 1 Dec 2026 21:43 and
-            # 21:45 PKT), so the history covers their current read access (re-checked: grants, block file); each document the kept
-            # turns carry is declared to the send gate and consented for the app only (never the Claude API)
+            # 21:45 PKT), so the history covers their current read access (re-checked: grants, block file). The lane is decided
+            # ONCE here and the turn is bound to it: `ask` declares the documents of exactly the turns it gives the model (consented
+            # for the app only), and while bound no request of this turn goes to the Claude API (`chat_model.provider`, the gate)
             readable = chat_continuation.app_readable(frozenset(kwargs.get("allowed_document_ids") or ()))
-            ids, hidden = chat_continuation.history_documents(conversation_id, readable)
-            from . import claude_app_lane
-
-            with (claude_approved.carrying(ids), claude_app_lane.chat_documents(ids),
-                  chat_continuation.app_history(readable, hidden)):  # fmt: skip
+            with claude_approved.carrying(()), chat_continuation.app_turn(
+                    readable, chat_continuation.hidden_turns(conversation_id, readable)):  # fmt: skip
                 return fn(conversation_id, question, *args, **kwargs)
         if kwargs.get("model") == "claude":
             # Claude may still answer a general question, but a selected model
@@ -878,15 +876,28 @@ def ask(
     history_allowed = allowed_document_ids
     # W19: on the connected Claude app with nothing picked, the person's current read access less blocked files
     # (`chat_continuation.app_readable`, set by `_declaring_the_conversation` with the documents declared); else the old rule
-    app_history = chat_continuation.current_app_history() if model == "claude" and not claude_document_selection else None
+    app_turn = chat_continuation.current_app_turn() if model == "claude" and not claude_document_selection else None
     if model == "claude":
         history_allowed = (allowed_document_ids & claude_document_selection if claude_document_selection else
-                           allowed_document_ids & app_history[0] if app_history is not None else frozenset())  # fmt: skip
+                           allowed_document_ids & app_turn.readable if app_turn is not None else frozenset())  # fmt: skip
     continuation: chat_continuation.Decision | None = None
     continuation_result: dict | None = None
     continuation_notices: list[str] = []
-    if app_history is not None and app_history[1]:
-        continuation_notices.append(chat_continuation.HIDDEN_NOTICE.format(n=app_history[1]))
+    if app_turn is not None:
+        # the history the model is given this turn, built ONCE (the budget `memory` uses on Claude); the documents of exactly those
+        # turns are declared and consented for the app, and nothing else of the chat is
+        sent_ids: set[str] = set()
+        # an Explain upgrade sees the turns before the question it explains, as `memory` gives it (before_ordinal)
+        asked_at = connect().execute(
+            "SELECT MAX(u.ordinal) FROM messages u JOIN messages t ON t.conversation_id = u.conversation_id "
+            "WHERE t.id = ? AND t.conversation_id = ? AND u.role = 'user' AND u.ordinal < t.ordinal",
+            (explain_of, conversation_id)).fetchone()[0] if explain_of is not None else None  # fmt: skip
+        sent_turns = chat_model.history(conversation_id, allowed_document_ids=history_allowed, before_ordinal=asked_at,
+                                        token_budget=settings.chat_history_token_budget, ids_out=sent_ids)
+        app_turn.transcript, app_turn.turns = chat_model.transcript(sent_turns), len(sent_turns)
+        app_turn.declare(sent_ids)
+        if app_turn.hidden:
+            continuation_notices.append(chat_continuation.HIDDEN_NOTICE.format(n=app_turn.hidden))
     if document_ids and document_id not in retrieval_allowed:
         # the picked documents win over the conversation's older single scope
         document_id = None
@@ -975,14 +986,15 @@ def ask(
                 and not routed.get("command") and route_kind not in (intent_mod.WEB, intent_mod.RECORDS, intent_mod.ACTION)
                 and not (reference and reference.get("clarify")) and not _sweep_asked(original, model, claude_document_selection,
                                                                                          document_id)):  # fmt: skip
-            continuation = chat_continuation.decide(original, chat_model.transcript(chat_model.history(
-                conversation_id, allowed_document_ids=history_allowed, max_turns=chat_continuation.TURNS)), model=model)
+            continuation = chat_continuation.decide(original, app_turn.transcript if app_turn is not None else chat_model.transcript(
+                chat_model.history(conversation_id, allowed_document_ids=history_allowed, max_turns=chat_continuation.TURNS)),
+                model=model)  # fmt: skip
             if continuation is None:
                 continuation_notices.append(chat_continuation.FALLBACK_NOTICE)  # the word-matching routes above stand
             elif not continuation.uses_previous_answer:
                 continuation = None  # a new question: routed as it always was
             elif continuation.format == "drawing" and not continuation.needs_more_documents and (pages := chat_continuation.previous_pages(
-                    previous, conn, allowed=allowed_document_ids & history_allowed)):  # fmt: skip
+                    previous, conn, allowed=history_allowed)):  # fmt: skip
                 # the original pages the previous answer cites, through the access-checked page-image route; nothing is sent
                 continuation_result = {**chat_answers._base(original, "previous_pages"), "answer_type": "guidance",
                                        "answer": chat_continuation.PAGES_ANSWER, "reason": None, "examples": [], "seconds": 0.0,
@@ -1049,6 +1061,10 @@ def ask(
         """The permission-filtered conversation for the model (chat_model)."""
         if not always and tier != "generated":
             return ""
+        if app_turn is not None and app_turn.transcript is not None:
+            # W19: the one history built and declared for this app turn (never rebuilt wider or narrower than what was declared)
+            memory.turns = app_turn.turns
+            return app_turn.transcript
         local = not chat_model.claude_will_answer(model)
         turns = chat_model.history(
             conversation_id, allowed_document_ids=history_allowed,
@@ -1172,7 +1188,7 @@ def ask(
             document_question=route_kind == intent_mod.DOCUMENT,
             earlier=earlier_questions,
             # the documents the history carries (W19, the app lane): declared and consented with every request of the loop
-            history_ids=chat_continuation.history_documents(conversation_id, history_allowed)[0] if app_history is not None else frozenset(),
+            history_ids=app_turn.ids if app_turn is not None else frozenset(),
         )
         collection_result = agentic.result
         route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind
@@ -1416,11 +1432,9 @@ def ask(
     # why the investigation's answer is not the one shown (plain words, counts only)
     if agentic.notices:
         result["notices"] = [*(result.get("notices") or []), *agentic.notices]
-    if app_history is not None and memory.turns:
+    if app_turn is not None and memory.turns and app_turn.ids:
         # W19: the history this turn's model saw carried these documents' answers: a revoked grant withholds this turn too
-        carried_ids = chat_continuation.history_documents(conversation_id, history_allowed)[0]
-        if carried_ids:
-            result["context_document_ids"] = sorted(set(result.get("context_document_ids") or ()) | carried_ids)
+        result["context_document_ids"] = sorted(set(result.get("context_document_ids") or ()) | app_turn.ids)
     if continuation_notices:  # W19: the intent step's fallback; earlier answers not given to the AI (counted, never named)
         result["notices"] = [*(result.get("notices") or []), *continuation_notices]
     over = chat_documents_compare.over_limit_notice(original, len(document_ids or ()))

@@ -116,43 +116,77 @@ def app_readable(allowed_document_ids: frozenset[str]) -> frozenset[str]:
         return frozenset()
 
 
-def history_documents(conversation_id: str, readable: frozenset[str]) -> tuple[frozenset[str], int]:
-    """(the documents the kept turns refer to, how many assistant turns are hidden): an assistant turn referring to any document
-    outside `readable` is hidden whole, exactly as `chat.get_messages` withholds it."""
+def hidden_turns(conversation_id: str, readable: frozenset[str]) -> int:
+    """How many assistant turns of this chat refer to a document outside `readable`: `chat.get_messages` withholds each whole, so no
+    model sees them (counted, never named)."""
     from . import chat
     from .db import connect
 
-    kept: set[str] = set()
     hidden = 0
-    for row in connect().execute(
-        "SELECT payload FROM messages WHERE conversation_id = ? AND role = 'assistant'", (conversation_id,)
-    ):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT payload FROM messages WHERE conversation_id = ? AND role = 'assistant'", (conversation_id,)
+        ).fetchall()
+    for row in rows:
         try:
             ids = chat.referenced_document_ids(json.loads(row["payload"] or "{}"))
         except (TypeError, ValueError):
             continue
         if ids - readable:
             hidden += 1
-        else:
-            kept |= ids
-    return frozenset(kept), hidden
+    return hidden
 
 
-_APP_HISTORY: ContextVar[tuple[frozenset[str], int] | None] = ContextVar("chat_continuation_app_history", default=None)
+class AppTurn:
+    """ONE chat turn bound to the connected Claude app (decided once, in `chat._declaring_the_conversation`): the person's readable
+    set, the hidden-turn count, and the history really sent (`declare`: the documents of exactly the turns the model is given,
+    declared to the send gate and consented for the app, until the turn ends). While a turn is bound, chat's Claude requests go to
+    the app or to the local model, never to the Claude API (`chat_model.provider`, `claude_approved.refusal`)."""
+
+    def __init__(self, readable: frozenset[str], hidden: int, stack: contextlib.ExitStack) -> None:
+        self.readable, self.hidden, self._stack = frozenset(readable), int(hidden), stack
+        self.ids: frozenset[str] = frozenset()
+        self.transcript: str | None = None
+        self.turns = 0
+
+    def declare(self, ids) -> None:
+        from . import claude_app_lane, claude_approved
+
+        ids = frozenset(str(d) for d in ids if d)
+        self._stack.enter_context(claude_approved.carrying(ids))
+        self._stack.enter_context(claude_app_lane.chat_documents(ids))
+        self.ids = ids
+
+
+_APP_TURN: ContextVar[AppTurn | None] = ContextVar("chat_continuation_app_turn", default=None)
 
 
 @contextlib.contextmanager
-def app_history(readable: frozenset[str], hidden: int):
-    """The turn's history scope on the app lane (set by `chat._declaring_the_conversation`, read by `chat.ask`)."""
-    token = _APP_HISTORY.set((frozenset(readable), int(hidden)))
-    try:
-        yield
-    finally:
-        _APP_HISTORY.reset(token)
+def app_turn(readable: frozenset[str], hidden: int):
+    """Bind this chat turn to the connected app; what `AppTurn.declare` adds is undone when the turn ends."""
+    with contextlib.ExitStack() as stack:
+        turn = AppTurn(readable, hidden, stack)
+        token = _APP_TURN.set(turn)
+        try:
+            yield turn
+        finally:
+            _APP_TURN.reset(token)
 
 
-def current_app_history() -> tuple[frozenset[str], int] | None:
-    return _APP_HISTORY.get()
+def current_app_turn() -> AppTurn | None:
+    return _APP_TURN.get()
+
+
+def api_refusal() -> tuple[str, str] | None:
+    """The send gate's answer for a request NOT going to the connected app while this chat turn is bound to it: refused (it carries
+    the app lane's history; never the Claude API). None otherwise."""
+    from . import claude_app_lane, claude_approved
+
+    if _APP_TURN.get() is None or claude_app_lane.in_app_request():
+        return None
+    return claude_approved.NOT_APPROVED, (
+        "this chat turn was started on the Claude app on this computer and carries its history, so nothing is sent to the Claude API"
+    )
 
 
 def is_document_turn(message: dict | None) -> bool:

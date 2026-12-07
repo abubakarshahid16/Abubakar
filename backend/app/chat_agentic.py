@@ -162,8 +162,13 @@ CHALLENGE = (
 
 CORRECTION = (
     "Code checked every quote of your answer against the source it cites and removed {n} point(s):\n{points}\n\nWrite the whole "
-    "answer again. Quote each source's exact words inside the quotation marks, or leave the point out. Keep every table, ```chart "
-    "and ```diagram block in the format the rules give (never bars or timelines drawn with characters). Do not call a tool."
+    "answer again. Quote each source's exact words inside the quotation marks, or leave the point out. Do not call a tool."
+)
+#: W19 (CHAT_CONTINUATION_ENABLED on): the same request, keeping the answer's charts in the format the rules give.
+CORRECTION_CHARTS = CORRECTION.replace(
+    " Do not call a tool.",
+    " Keep every table, ```chart and ```diagram block in the format the rules give (never bars or timelines drawn with "
+    "characters). Do not call a tool.",
 )
 
 #: W19: added to the investigation's system prompt with chat's chart grammar (`chat_visual_blocks.INSTRUCTIONS`): asked for a chart,
@@ -311,7 +316,9 @@ class ChatInvestigation(agentic_rag.Loop):
     SYSTEM = SYSTEM
     TOOLS = TOOLS
     CHALLENGE = CHALLENGE
-    PROMPT_VERSION = "chat-investigation-v2"
+    PROMPT_VERSION = "chat-investigation-v1"
+    #: W19: the prompt with chat's chart grammar (CHAT_CONTINUATION_ENABLED on)
+    PROMPT_VERSION_CHARTS = "chat-investigation-v2"
     #: an AI's reading of a picture may be a citable S source here: its quote is checked against the reading's own text
     readings_citable: ClassVar[bool] = True
     #: the app may look at page pictures (only through the connected app: `agentic_rag.Loop.pictures_offered`)
@@ -333,6 +340,8 @@ class ChatInvestigation(agentic_rag.Loop):
         )
         self.selected = frozenset(selected or ())
         self.history = history
+        if _charts_on():  # the request names the prompt it really carries (W19)
+            self.PROMPT_VERSION = self.PROMPT_VERSION_CHARTS
         #: the documents the history carries (W19, the app lane): declared and consented with every request, as its sources are
         self.history_ids = frozenset(str(d) for d in history_ids if d) if history else frozenset()
         self.answer_text = ""
@@ -350,11 +359,14 @@ class ChatInvestigation(agentic_rag.Loop):
             self.turn.emit("step", {"label": words, "count": None, "done": False})
 
     def system_prompt(self) -> str:
+        pictures = PICTURE_RULES if self.pictures_offered() else ""
+        if not _charts_on():
+            return self.SYSTEM + pictures  # the switch off: exactly the prompt before W19
         from . import chat_visual_blocks
 
         # chat's chart grammar, read at call time (the drawing line only while its switch is on: `prompt_for_now`)
         charts = chat_visual_blocks.prompt_for_now(VISUAL_RULES + chat_visual_blocks.INSTRUCTIONS)
-        return self.SYSTEM + charts + (PICTURE_RULES if self.pictures_offered() else "")
+        return self.SYSTEM + charts + pictures
 
     def label(self, conn, document_id: str) -> str:
         from . import technical_query_contracts as C
@@ -450,7 +462,7 @@ class ChatInvestigation(agentic_rag.Loop):
         answered = [{"type": "tool_result", "tool_use_id": b.get("id"), "content": [{"type": "text", "text": "Finished."}]}
                     for b in (last or {}).get("content") or [] if isinstance(b, dict) and b.get("type") == "tool_use"]  # fmt: skip
         listed = "\n".join(f"- {d.get('text')} ({d.get('why')})" for d in dropped)
-        words = CORRECTION.format(n=len(dropped), points=listed)
+        words = (CORRECTION_CHARTS if _charts_on() else CORRECTION).format(n=len(dropped), points=listed)
         messages = [
             *self.messages,
             {"role": "user", "content": [*answered, {"type": "text", "text": words}]},
@@ -466,6 +478,13 @@ class ChatInvestigation(agentic_rag.Loop):
         if getattr(response, "finish_reason", "") == "cancelled":
             return None
         return str(getattr(response, "text", "") or "").strip() or None
+
+
+def _charts_on() -> bool:
+    """Chat's chart grammar joins the investigation's prompts (W19): behind CHAT_CONTINUATION_ENABLED, its way back."""
+    from .config import settings
+
+    return bool(getattr(settings, "chat_continuation_enabled", True))
 
 
 def _shown_name(conn, document_id: str) -> str:

@@ -338,11 +338,47 @@ def test_i_a_valid_answer_is_read():
     assert got == chat_continuation.Decision("show the package dates as a Gantt chart", True, False, "timeline", "only ZQ-1")
 
 
-def test_i_the_chart_grammar_reaches_every_claude_chat_prompt():
+def test_i_the_chart_grammar_reaches_every_claude_chat_prompt(monkeypatch):
+    monkeypatch.setattr(settings, "chat_continuation_enabled", True)
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
     assert "```chart" in run.system_prompt() and "never draw a chart" in run.system_prompt().lower()
-    assert "```chart" in chat_agentic.CORRECTION and "characters" in chat_agentic.CORRECTION
-    assert "Gantt chart" in chat_contracts.SYNTHESIS_PROMPT and "characters" in chat_contracts.SYNTHESIS_PROMPT
+    assert run.PROMPT_VERSION == "chat-investigation-v2"
+    assert "```chart" in chat_agentic.CORRECTION_CHARTS and "characters" in chat_agentic.CORRECTION_CHARTS
+    words = chat_contracts.synthesis_prompt("q", "f")
+    assert "Gantt chart" in words and "characters" in words and words.index("Gantt chart") < words.index("FINDINGS:")
+
+
+#: sha256 of the prompts on main before W19 (merge base of #2223): the switch off must send exactly these
+MAIN_SYSTEM = "d7bfef6105c5b45bd4065970d858e2e268ea8cd68fdbeb75e705a532c68e7644"
+MAIN_SYSTEM_PICTURES = "66578fa27118244b33c11f48662af5e91e3c5f6af958d5f120c8adfc6ff640da"
+MAIN_CORRECTION = "f60eefad0eda0fd7fd3ae6e7c0a7ecea2dec519cec14cd08fa1576c16cfed393"
+MAIN_SYNTHESIS = "82809b228276c150f2b51eb630cc204a7f71ec566f36361377e9885a24b97809"
+
+
+def test_i_switch_off_the_prompts_are_main_s(monkeypatch):
+    import hashlib
+
+    def sha(text):
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    monkeypatch.setattr(settings, "chat_continuation_enabled", False)
+    run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
+    assert sha(run.system_prompt()) == MAIN_SYSTEM and run.PROMPT_VERSION == "chat-investigation-v1"
+    monkeypatch.setattr(chat_agentic.ChatInvestigation, "pictures_offered", lambda self: True)
+    assert sha(run.system_prompt()) == MAIN_SYSTEM_PICTURES
+    assert sha(chat_agentic.CORRECTION) == MAIN_CORRECTION and sha(chat_contracts.SYNTHESIS_PROMPT) == MAIN_SYNTHESIS
+    assert chat_contracts.synthesis_prompt("q", "f") == chat_contracts.SYNTHESIS_PROMPT.format(question="q", findings="f")
+    sent = {}
+
+    class Ask:
+        def _ask(self, messages, cancel, final=False):
+            sent["words"] = messages[-1]["content"]
+            return rp.Response(text="again", provider="claude", model_tag="m", digest="d", finish_reason="stop", prompt_sha256="p")
+
+    run.messages, run.cancel = [], __import__("threading").Event()
+    run._ask = Ask()._ask
+    run.correct("text", [{"text": "a point", "why": "not found"}])
+    assert sent["words"] == chat_agentic.CORRECTION.format(n=1, points="- a point (not found)")
 
 
 def test_i_word_styles_for_another_form(monkeypatch):
@@ -368,3 +404,61 @@ def test_j_the_way_back_switch(library, app_lane, seen, monkeypatch):
     call = seen["claude_first"][0]
     assert A1[:20] not in (call["history"] or "") and call["carried"] == frozenset() and asked == []
     assert chat_model.CLAUDE == "claude"
+
+
+# ---------------------------------------------------------------------------------------------------------------- K (review A of #2223)
+
+
+def test_k_the_app_switch_going_off_mid_turn_never_sends_the_app_history_to_the_api(library, app_lane, monkeypatch):
+    # the Claude API would be open on this machine: key, egress flags, provider claude
+    monkeypatch.setattr(settings, "reasoning_provider", "claude")
+    monkeypatch.setenv("STANDARDS_READER_ENABLED", "true")
+    monkeypatch.setenv("STANDARDS_READER_ALLOW_PUBLIC_EGRESS", "true")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-invented-test-key")
+
+    def api(*_a, **_k):
+        raise AssertionError("the Claude API was asked during a turn bound to the app")
+
+    monkeypatch.setattr(rp.ClaudeProvider, "reason", api)
+
+    class Flip(FakeEngine):
+        def reason(self, packet, cancel=None):  # the history is built and declared; now the app switch goes off
+            monkeypatch.setattr(settings, "chat_mcp_enabled", False)
+            monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (False, "switched off"))
+            return super().reason(packet, cancel)
+
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: Flip(_decision()))
+    chosen = []
+
+    def generate(system, prompt, *, temperature, preference=None, timeout=180.0, engine=None):
+        engine = engine or chat_model.provider(preference)
+        chosen.append((type(engine), claude_approved.carried()))
+        if isinstance(engine, rp.ClaudeProvider) and not isinstance(engine, claude_host.HostProvider):
+            engine.reason(rp.Packet(prompt=prompt, num_ctx=1, num_predict=1))
+        return {"response": 'Package ZQ-1 runs from week 4 to week 9 [S1 "erection starts in week 4 and finishes in week 9"].',
+                "model": "local", "provider": "ollama"}
+
+    monkeypatch.setattr(chat_model, "generate", generate)
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    out = chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    assert chosen and all(kind is rp.OllamaProvider for kind, _carried in chosen)  # the local model, never the API
+    assert out["answer_type"]
+    # the gate's backstop: inside a turn bound to the app, any request not to the app is refused
+    with chat_continuation.app_turn(frozenset({"zq1"}), 0):
+        assert claude_approved.refusal() is not None
+        with claude_app_lane.app_request():
+            assert claude_approved.refusal() is None
+    assert chat_continuation.current_app_turn() is None
+
+
+def test_k_only_the_turns_really_sent_are_declared(library, app_lane, seen, monkeypatch):
+    monkeypatch.setattr(settings, "chat_history_turns", 2)  # only the last question and answer reach the model
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: FakeEngine(_decision()))
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo, docs=("zq3", "zq3"))
+    _document_turn(convo)
+    out = chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    sent = seen["generate"][0]
+    assert {"zq1", "zq2"} <= sent["carried"] and "zq3" not in sent["carried"] and "zq3" not in sent["app"]
+    assert out["history_turns"] == 2 and "zq3" not in (out.get("context_document_ids") or [])

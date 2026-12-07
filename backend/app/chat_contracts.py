@@ -225,12 +225,26 @@ for, from these findings only: how the contract is divided (its parts, schedules
 of each schedule and attachment named in the findings, the major obligations, the milestones and dates, the interdependencies between
 documents, and any contradictions between documents. Every fact carries [Sn "the exact words of that source"] with the source's own
 number as given in the findings (and in SOURCES). Do not state a fact no finding supports; say plainly which part the findings do not
-cover. Do not write a coverage count (code writes it), and do not call a tool. When the person asked for a table, a chart, a Gantt chart
-or a timeline, give it in the format the TABLES, CHARTS AND DIAGRAMS rules of your instructions set (a fenced block, or a markdown
-table of the values with their sources), never bars or timelines drawn with characters.
+cover. Do not write a coverage count (code writes it), and do not call a tool.
 
 FINDINGS:
 {findings}"""
+
+
+#: W19 (CHAT_CONTINUATION_ENABLED on): added before the findings, so a requested chart is a checked block, never characters.
+SYNTHESIS_CHARTS = """When the person asked for a table, a chart, a Gantt chart or a timeline, give it in the format the TABLES, CHARTS
+AND DIAGRAMS rules of your instructions set (a fenced block, or a markdown table of the values with their sources), never bars or
+timelines drawn with characters.
+
+"""
+
+
+def synthesis_prompt(question: str, findings: str) -> str:
+    """The consolidating request's words; the switch off: exactly as before W19."""
+    text = SYNTHESIS_PROMPT.format(question=question, findings=findings)
+    if chat_agentic._charts_on():
+        text = text.replace("\n\nFINDINGS:\n", "\n\n" + SYNTHESIS_CHARTS + "FINDINGS:\n", 1)
+    return text
 
 
 def _synthesize(question: str, passages: list[dict], findings: str, key: str, provider, cancel, allowed_now=None) -> tuple[dict | None, str | None]:
@@ -250,7 +264,7 @@ def _synthesize(question: str, passages: list[dict], findings: str, key: str, pr
                                 "page_end": p["page_end"], "text": agentic_rag.cut(p["text"], agentic_rag.SOURCE_CHARS),
                                 "label": f"contract document: {p.get('filename') or p['document_id']}", "ai_reading": False,
                                 "locator": p.get("section"), "seq": i})  # fmt: skip
-        first = {"role": "user", "content": SYNTHESIS_PROMPT.format(question=question, findings=findings)}
+        first = {"role": "user", "content": synthesis_prompt(question, findings)}
         syn.messages = [first]
         syn.cancel = cancel if cancel is not None else threading.Event()  # `correct` asks it (a loop that never ran has none yet)
         response = syn._ask([first], cancel, final=True)
