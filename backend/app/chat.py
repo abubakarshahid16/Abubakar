@@ -1403,11 +1403,9 @@ def ask(
             item = reference["item"]
             seen_page = [{"document_id": item["document_id"], "page": int(item["page"]), "name": item["name"], "why": "the page you pointed back at"}]
         elif chat_original_pages.asks(original) and not (reference and reference.get("item")):
-            seen_page = chat_original_pages.find(
-                conn, original, allowed=retrieval_allowed, passages=chat_presentation.used_passages(result),
-                wants_contract=chat_original_pages.wants_contract(original))
+            seen_page = chat_original_pages.cited_pages(result, conn, allowed=retrieval_allowed)  # exactly the pages the answer cites
             if not seen_page:
-                result["notices"] = [*(result.get("notices") or []), chat_original_pages.NOT_FOUND]
+                result["notices"] = [*(result.get("notices") or []), chat_original_pages.NO_PAGE_CITED]
         if seen_page:
             result["page_pictures"] = seen_page
             if isinstance(result.get("answer"), str):
