@@ -493,10 +493,13 @@ def test_r5_the_drawing_tool_is_offered_on_the_app_lane_only(monkeypatch):
     from app import chat_claude_first
 
     monkeypatch.setattr(settings, "pid_vision_reading_enabled", True)
-    names = lambda parts: {
-        t["name"]
-        for t in chat_claude_first._available_tools(web_enabled=False, parts=parts)
-    }  # noqa: E731
+
+    def names(parts):
+        return {
+            t["name"]
+            for t in chat_claude_first._available_tools(web_enabled=False, parts=parts)
+        }
+
     assert "query_drawing" in names(True) and "query_drawing" not in names(
         False
     )  # the Claude API request keeps its shape
