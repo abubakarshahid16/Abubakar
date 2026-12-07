@@ -27,7 +27,8 @@
     "label_show": 80,
     "bins_min": 2,
     "bins_max": 50,
-    "number_abs": 1000000000000000.0
+    "number_abs": 1000000000000000.0,
+    "label_text": 480
   },
   "keys": {
     "chart": [
@@ -36,7 +37,6 @@
       "title",
       "sources",
       "notes",
-      "cleaned",
       "data",
       "layers"
     ],
@@ -46,7 +46,6 @@
       "title",
       "sources",
       "notes",
-      "cleaned",
       "nodes",
       "edges",
       "groups",
@@ -59,11 +58,9 @@
       "title",
       "sources",
       "notes",
-      "cleaned",
       "columns",
       "rows",
-      "row_sources",
-      "fallback"
+      "row_sources"
     ],
     "gantt": [
       "v",
@@ -71,7 +68,6 @@
       "title",
       "sources",
       "notes",
-      "cleaned",
       "data"
     ],
     "timeline": [
@@ -80,7 +76,6 @@
       "title",
       "sources",
       "notes",
-      "cleaned",
       "data"
     ],
     "data": [
@@ -142,6 +137,10 @@
       "align"
     ]
   },
+  "server_only": [
+    "cleaned",
+    "fallback"
+  ],
   "enums": {
     "field_type": [
       "nominal",
@@ -230,7 +229,7 @@
     "constructor",
     "prototype"
   ],
-  "verdict_words": "\\b(pass(es|ed)?|fail(s|ed|ing|ure)?|compl(y|ies|ied|iant|iance)|non-?compliant|accept(s|ed|able)?|unacceptable|reject(s|ed|ion)?)\\b",
+  "verdict_words": "\\b(pass(es|ed)?|fail(s|ed|ing|ure)?|compl(y|ies|ied|iant|iance)|non-?compliant|(non-?)?conform\\w*|accept(s|ed|able|ance)?|unacceptable|reject(s|ed|ion)?|not\\s+(met|meet|meets|ok|okay|acceptable))\\b|[✓✔✕✖✗✘❌❎✅]",
   "strip_chars": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]",
   "palette": [
     "#2bafa6",

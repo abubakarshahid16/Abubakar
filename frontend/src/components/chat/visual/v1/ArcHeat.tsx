@@ -4,21 +4,27 @@
  */
 import { wrapLabel } from "../visualSpec";
 import { colour, fit, formatNum, PALETTE, type DrawnArc, type DrawnHeat } from "./spec";
+import { useWidth } from "./useWidth";
 
 const W = 600;
 const H = 300;
 const withUnit = (n: number, unit: string | null) => (unit ? `${formatNum(n)} ${unit}` : formatNum(n));
 
 export function ArcChart({ d }: { d: DrawnArc }) {
+  const [box, width] = useWidth<HTMLDivElement>(W);
+  const narrow = width < 480; // on a phone the names go under the pie, at full size, instead of beside it
   const R = 110;
   const r = d.hole ? 58 : 0;
-  const c = { x: 150, y: H / 2 };
+  const c = { x: narrow ? width / 2 : 150, y: R + 20 };
+  const keyAt = (i: number) => (narrow ? { x: 12, y: 2 * R + 56 + i * 20 } : { x: 290, y: 26 + i * 20 });
+  const height = narrow ? 2 * R + 56 + d.slices.length * 20 : Math.max(H, 40 + d.slices.length * 20);
   const total = d.total;
   let a0 = -Math.PI / 2;
   const pt = (rad: number, a: number) => `${c.x + rad * Math.cos(a)} ${c.y + rad * Math.sin(a)}`;
   return (
-    <svg role="img" aria-label={`${d.hole ? "donut" : "pie"} chart of ${d.title || "values"}`} viewBox={`0 0 ${W} ${H}`}
-      className="h-auto w-full max-w-[680px] text-slateish-300" data-testid="v1-chart" data-frame={d.hole ? "donut" : "pie"}>
+    <div ref={box} className="w-full max-w-[680px]">
+    <svg role="img" aria-label={`${d.hole ? "donut" : "pie"} chart of ${d.title || "values"}`} viewBox={`0 0 ${width} ${height}`} width={width} height={height}
+      className="h-auto max-w-full text-slateish-300" data-testid="v1-chart" data-frame={d.hole ? "donut" : "pie"}>
       {d.slices.map((s, i) => {
         if (s.value === null || s.value <= 0) return null;
         const frac = s.value / total; // the angle of the slice: drawing only, the share shown is the server's
@@ -40,13 +46,14 @@ export function ArcChart({ d }: { d: DrawnArc }) {
       {d.hole && <text x={c.x} y={c.y + 4} textAnchor="middle" fontSize="12" fill="currentColor">{withUnit(total, d.unit)}</text>}
       <g fontSize="12" fill="currentColor">
         {d.slices.map((s, i) => (
-          <g key={i} transform={`translate(290 ${26 + i * 20})`}>
+          <g key={i} transform={`translate(${keyAt(i).x} ${keyAt(i).y})`}>
             <rect width="11" height="11" y="-10" fill={colour(s.color)} />
-            <text x="18"><title>{s.label}</title>{`${fit(s.label, 28).shown}: ${s.value === null ? "no value" : withUnit(s.value, d.unit)}${s.share !== null ? ` (${formatNum(s.share)}% of ${withUnit(total, d.unit)})` : ""}`}</text>
+            <text x="18"><title>{s.label}</title>{`${fit(s.label, narrow ? 16 : 28).shown}: ${s.value === null ? "no value" : withUnit(s.value, d.unit)}${s.share !== null ? ` (${formatNum(s.share)}% of ${withUnit(total, d.unit)})` : ""}`}</text>
           </g>
         ))}
       </g>
     </svg>
+    </div>
   );
 }
 

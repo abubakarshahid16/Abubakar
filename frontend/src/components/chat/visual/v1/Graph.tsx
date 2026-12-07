@@ -63,11 +63,14 @@ export function place(spec: GraphV1): { boxes: Box[]; width: number; height: num
 function groupBoxes(spec: GraphV1, boxes: Box[]) {
   const groups = spec.groups ?? [];
   const parent = new Map(groups.map((g) => [g.id, g.parent]));
-  const within = (gid: string, nodeGroup?: string) => {
-    for (let g = nodeGroup; g; g = parent.get(g)) if (g === gid) return true;
-    return false;
+  // the chain of groups a group sits in; a loop (a group inside itself, which the server refuses) stops at the first repeat
+  const chain = (start?: string) => {
+    const seen: string[] = [];
+    for (let g = start; g && !seen.includes(g) && seen.length <= groups.length; g = parent.get(g)) seen.push(g);
+    return seen;
   };
-  const depth = (gid: string) => { let d = 0; for (let g = parent.get(gid); g; g = parent.get(g)) d++; return d; };
+  const within = (gid: string, nodeGroup?: string) => chain(nodeGroup).includes(gid);
+  const depth = (gid: string) => chain(gid).length - 1;
   const maxDepth = Math.max(0, ...groups.map((g) => depth(g.id)));
   return groups.map((g) => {
     const mine = boxes.filter((b) => within(g.id, b.group));

@@ -23,7 +23,7 @@ export const colour = (i: number) => PALETTE[((Math.trunc(i) % PALETTE.length) +
 
 export type Cell = string | number | null;
 export interface Field { name: string; type: string; unit?: string; basis: string; formula?: { op: string; of: string[] } }
-interface Envelope { v: 1; title?: string; sources: number[]; notes?: string[]; cleaned?: string[] }
+interface Envelope { v: 1; title?: string; sources: number[]; notes?: string[] }
 export interface ChartV1 extends Envelope { kind: "chart"; data: { fields: Field[]; rows: Cell[][] }; layers: Obj[] }
 export interface GraphNode { id: string; label: string; group?: string; shape?: "round" | "diamond" | "box" }
 export interface GraphEdge { from: string; to: string; label?: string; style?: "dashed" | "solid" }
@@ -32,14 +32,16 @@ export interface GraphV1 extends Envelope {
   kind: "graph"; nodes: GraphNode[]; edges: GraphEdge[]; groups?: GraphGroup[]; layout: "layered" | "tree" | "radial" | "grid"; direction: "LR" | "TB";
 }
 export interface TableV1 extends Envelope {
-  kind: "table"; columns: { name: string; unit?: string; align?: string }[]; rows: Cell[][]; row_sources?: number[][]; fallback?: string;
+  kind: "table"; columns: { name: string; unit?: string; align?: string }[]; rows: Cell[][]; row_sources?: number[][];
 }
 export interface ScheduleV1 extends Envelope { kind: "gantt" | "timeline"; data: Obj }
 export type SpecV1 = ChartV1 | GraphV1 | TableV1 | ScheduleV1;
 
 const isObj = (v: unknown): v is Obj => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const isText = (v: unknown, max = LIMITS.text): v is string => typeof v === "string" && v.length <= max;
+/** Text no longer than `max` CHARACTERS, counted as the server counts them (code points, so an emoji is one, not two). */
+export const textLength = (s: string) => { let n = 0; for (const _ of s) n++; return n; };
+const isText = (v: unknown, max = LIMITS.text): v is string => typeof v === "string" && (v.length <= max || textLength(v) <= max);
 const isCell = (v: unknown): v is Cell => v === null || isNum(v) || isText(v);
 const onlyKeys = (o: Obj, kind: string) => Object.keys(o).every((k) => KEYS[kind].includes(k));
 const inEnum = (v: unknown, name: string) => typeof v === "string" && ENUMS[name].includes(v);
@@ -56,15 +58,14 @@ function safeTree(root: unknown): boolean {
       if (isObj(v) && Object.keys(v).some((k) => FORBIDDEN.has(k))) return false;
       for (const x of Array.isArray(v) ? v : Object.values(v)) stack.push([x, d + 1]);
     } else if (typeof v === "number" && !Number.isFinite(v)) return false;
-    else if (typeof v === "string" && v.length > LIMITS.text) return false;
+    else if (typeof v === "string" && !isText(v)) return false;
   }
   return true;
 }
 
 function envelopeOk(o: Obj, kind: string): boolean {
   return o.v === 1 && onlyKeys(o, kind) && (o.title === undefined || isText(o.title)) && ints(o.sources ?? [])
-    && (o.notes === undefined || (list(o.notes, LIMITS.notes) && o.notes.every((n) => isText(n))))
-    && (o.cleaned === undefined || (list(o.cleaned, 20) && o.cleaned.every((c) => inEnum(c, "cleaned"))));
+    && (o.notes === undefined || (list(o.notes, LIMITS.notes) && o.notes.every((n) => isText(n))));
 }
 
 function rowsOk(rows: unknown, width: number): rows is Cell[][] {
@@ -102,7 +103,6 @@ export function parseVisual(raw: string): SpecV1 | null {
   }
   if (o.kind === "table") {
     if (!list(o.columns, LIMITS.columns) || !o.columns.every((c) => isObj(c) && onlyKeys(c, "column") && isText(c.name))) return null;
-    if (o.fallback !== undefined && !isText(o.fallback)) return null;
     if (o.row_sources !== undefined && !(list(o.row_sources, LIMITS.rows) && o.row_sources.every(ints))) return null;
     return rowsOk(o.rows, o.columns.length) ? (o as unknown as TableV1) : null;
   }
@@ -168,10 +168,14 @@ export function recordFor(raw: string, checks: readonly VisualCheck[] | undefine
   return checks.find((c) => c && c.hash === key) ?? null;
 }
 
-/** The record's plain-word labels (what code cleaned, worked out or could not check), when well formed. */
+/** The record's plain-word labels (what code cleaned, worked out or could not check), when well formed. One that is not is never
+ * dropped silently: a plain line says a note of the server could not be shown. */
 export function recordLabels(rec: VisualCheck | null): Label[] {
   const labels = rec?.v1?.labels;
-  return Array.isArray(labels) ? labels.filter((l): l is Label => isObj(l) && isText(l.code, 40) && isText(l.text, 600)) : [];
+  if (!Array.isArray(labels)) return [];
+  const ok = labels.filter((l): l is Label => isObj(l) && isText(l.code, 40) && isText(l.text, LIMITS.label_text));
+  return ok.length === labels.length ? ok
+    : [...ok, { code: "label_unreadable", text: `${labels.length - ok.length} note(s) from the server about this visual could not be shown: to be checked.` }];
 }
 
 /** A cell as a reader sees it. */

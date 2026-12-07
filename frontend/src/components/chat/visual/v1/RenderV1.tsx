@@ -23,7 +23,7 @@ export const KIND_LABEL: Record<SpecV1["kind"], string> = { chart: "Chart", grap
 
 /** Labels that ask the reader to check something; the others say what code did. */
 const WARN = new Set(["verdict", "fallback", "calc_mismatch", "calc_no_formula", "calc_zero", "assumed", "stack_negative", "same_unit", "mixed_units",
-  "dates_unchecked", "share_gaps", "unknown_keys", "text_cut", "controls_stripped", "rows_capped", "notes_capped", "cells_emptied", "sources_capped", "stack_ignored"]);
+  "dates_unchecked", "share_gaps", "unknown_keys", "text_cut", "controls_stripped", "rows_capped", "notes_capped", "cells_emptied", "sources_capped", "stack_ignored", "label_unreadable"]);
 
 function Labels({ labels }: { labels: Label[] }) {
   if (!labels.length) return null;

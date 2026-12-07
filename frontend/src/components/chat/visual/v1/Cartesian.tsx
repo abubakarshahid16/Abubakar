@@ -6,9 +6,10 @@
 import { niceTicks } from "../ChartBlock";
 import { axisTitle, wrapLabel } from "../visualSpec";
 import { colour, fit, formatNum, type DrawnCartesian, type DrawnLayer, type Pt } from "./spec";
+import { useWidth } from "./useWidth";
 
-const W = 600;
-const H = 320;
+/** the least room one written category name needs along the axis (pixels); fewer names are written when they do not fit */
+const PITCH = { across: 30, down: 14 };
 
 type Scale = (v: number) => number;
 
@@ -20,6 +21,8 @@ function ticks(domain: [number, number]) {
 const withUnit = (n: number, unit: string | null) => (unit ? `${formatNum(n)} ${unit}` : formatNum(n));
 
 export function Cartesian({ d }: { d: DrawnCartesian }) {
+  const [box, W] = useWidth<HTMLDivElement>(600);
+  const H = W < 480 ? 360 : 320; // taller when narrow, so the plot keeps its height under wrapped names
   const right = d.y.right;
   const M = { l: d.horizontal ? 130 : 62, r: right ? 62 : 18, t: 16, b: 60 };
   const left = ticks(d.y.left.domain);
@@ -53,7 +56,14 @@ export function Cartesian({ d }: { d: DrawnCartesian }) {
   const sizes = d.layers.flatMap((l) => l.series.flatMap((s) => s.points.map((p) => p.size).filter((v): v is number => v !== undefined)));
   const [smin, smax] = sizes.length ? [Math.min(...sizes), Math.max(...sizes)] : [0, 1];
   const radius = (p: Pt) => (p.size === undefined ? 4 : 3 + 11 * Math.sqrt(smax > smin ? (p.size - smin) / (smax - smin) : 0.5));
-  const legend = [...new Map(d.layers.flatMap((l) => l.series.map((s) => [s.name, s.color] as const))).entries()];
+  // which side's axis a series is read against, said in the legend when there is a right axis
+  const legend = [...new Map(d.layers.flatMap((l) => l.series.map((s) => [`${s.name}${right && l.axis === "right" ? " (right axis)" : ""}`, s.color] as const))).entries()];
+  // when the names do not all fit along the axis, one in `every` is written; each bar's own name stays in its tooltip and Show data
+  // across the page a name needs room for its longest line (names wrap at 16 letters), down the page one line
+  const longest = band ? Math.min(16, Math.max(1, ...band.map((k) => k.length))) : 1;
+  const pitch = d.horizontal ? PITCH.down : Math.max(PITCH.across, longest * 6.6 + 10);
+  const every = band ? Math.max(1, Math.ceil(band.length / Math.max(1, Math.floor(span / pitch)))) : 1;
+  const zero = (t: { lo: number; hi: number }) => t.lo < 0 && t.hi > 0;
   const summary = `chart: ${d.layers.map((l) => l.mark).join(" and ")} of ${d.y.left.title || "values"} by ${d.x.title || "item"}`;
 
   const rect = (c: number, w: number, a: number, b: number) => (d.horizontal
@@ -138,14 +148,15 @@ export function Cartesian({ d }: { d: DrawnCartesian }) {
     )));
 
   return (
-    <div>
-      <svg role="img" aria-label={summary} viewBox={`0 0 ${W} ${H}`} className="h-auto w-full max-w-[680px] text-slateish-300" data-testid="v1-chart" data-frame="cartesian">
+    <div ref={box} className="w-full max-w-[680px]">
+      <svg role="img" aria-label={summary} viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="h-auto max-w-full text-slateish-300" data-testid="v1-chart" data-frame="cartesian">
         <g fontSize="11" fill="currentColor">
           {valTicks(left, yl, "left")}
           {rightT && valTicks(rightT, yr, "right")}
           {band && band.map((k, i) => {
+            if (i % every !== 0) return null;
             const c = (d.horizontal ? M.t : M.l) + step * (i + 0.5);
-            const w = wrapLabel(k, d.horizontal ? 20 : Math.max(6, Math.floor(step / 6.3)));
+            const w = wrapLabel(k, d.horizontal ? 20 : Math.max(6, Math.floor((step * every) / 6.3)));
             return d.horizontal
               ? <text key={i} x={M.l - 6} y={c + 4} textAnchor="end"><title>{k}</title>{w.lines[0]}{w.lines.length > 1 || w.cut ? "…" : ""}</text>
               : <text key={i} x={c} y={H - M.b + 16} textAnchor="middle"><title>{k}</title>{w.lines.map((ln, j) => <tspan key={j} x={c} dy={j === 0 ? 0 : 12}>{ln}</tspan>)}</text>;
@@ -154,6 +165,9 @@ export function Cartesian({ d }: { d: DrawnCartesian }) {
           <line x1={M.l} x2={M.l} y1={M.t} y2={H - M.b} stroke="currentColor" strokeOpacity="0.5" />
           <line x1={M.l} x2={W - M.r} y1={H - M.b} y2={H - M.b} stroke="currentColor" strokeOpacity="0.5" />
           {right && <line x1={W - M.r} x2={W - M.r} y1={M.t} y2={H - M.b} stroke="currentColor" strokeOpacity="0.5" />}
+          {zero(left) && (d.horizontal
+            ? <line x1={yl(0)} x2={yl(0)} y1={M.t} y2={H - M.b} stroke="currentColor" strokeOpacity="0.7" data-testid="v1-zero" />
+            : <line x1={M.l} x2={W - M.r} y1={yl(0)} y2={yl(0)} stroke="currentColor" strokeOpacity="0.7" data-testid="v1-zero" />)}
           {d.horizontal ? (
             <text x={(M.l + W - M.r) / 2} y={H - 8} textAnchor="middle" fontWeight="600">{fit(axisTitle(d.y.left.title || "Value", d.y.left.unit)).shown}</text>
           ) : (
@@ -166,7 +180,10 @@ export function Cartesian({ d }: { d: DrawnCartesian }) {
         </g>
         {d.layers.map(drawLayer)}
       </svg>
-      {legend.length > 1 && (
+      {every > 1 && (
+        <p className="mt-1 text-xs text-slateish-400" data-testid="v1-names-thinned">Not every name fits along the axis: one in {every} is written. Each bar's own name is in its tooltip and in Show data.</p>
+      )}
+      {(legend.length > 1 || right) && (
         <ul className="mt-1 flex flex-wrap gap-3 text-xs text-slateish-300" aria-label="Legend">
           {legend.map(([name, c]) => (
             <li key={name} className="inline-flex items-center gap-1"><span aria-hidden="true" className="inline-block size-2.5" style={{ background: colour(c) }} />{fit(name).shown}</li>

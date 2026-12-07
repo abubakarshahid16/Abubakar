@@ -165,6 +165,21 @@ function Fallback({ raw, what }: { raw: string; what: string }) {
   );
 }
 
+/** A ```visual block the screen cannot draw: it is data, not words, so it is not shown as the AI's words; its text stays in a
+ * closed box (plain text, cut with a visible mark). */
+function DataFallback({ raw }: { raw: string }) {
+  const MAX = 4000;
+  return (
+    <figure className="kit-card" data-testid="visual-fallback">
+      <figcaption className="mb-1 text-xs text-slateish-400">This visual could not be drawn on this screen: AI-made, to be checked.</figcaption>
+      <details className="text-xs text-slateish-400">
+        <summary className="cursor-pointer">Show the data as the AI wrote it</summary>
+        <pre className="whitespace-pre-wrap break-words text-xs text-slateish-300">{raw.length > MAX ? `${raw.slice(0, MAX)}… (cut: ${raw.length - MAX} more characters)` : raw}</pre>
+      </details>
+    </figure>
+  );
+}
+
 export function VisualBlock({ kind, raw, passages, checks, onCite }: {
   kind: VisualKind;
   raw: string;
@@ -177,7 +192,7 @@ export function VisualBlock({ kind, raw, passages, checks, onCite }: {
   if (kind === "visual") {
     // W19 P9-1: the visual grammar; the server's record (by hash) decides what is drawn and whether it was checked
     const spec = parseVisual(raw);
-    if (!spec) return <Fallback raw={raw} what="visual" />;
+    if (!spec) return <DataFallback raw={raw} />;
     const record = recordFor(raw, checks);
     const schedule = spec.kind === "gantt" || spec.kind === "timeline";
     return (

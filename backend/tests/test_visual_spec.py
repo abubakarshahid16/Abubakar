@@ -125,7 +125,7 @@ def drawn(name):
 def test_histogram_counts_and_empty_bins_by_code():
     d = drawn("histogram")
     pts = d["layers"][0]["series"][0]["points"]
-    assert [p["y"] for p in pts] == [3, 1, 0, 2, 1] and pts[0]["x"] == "2 to 4" and d["y"]["left"]["unit"] == "count"
+    assert [p["y"] for p in pts] == [3, 1, 0, 2, 1] and pts[0]["x"] == "2 to 4" and d["y"]["left"]["unit"] is None  # its title says Count
 
 
 def test_stack_and_normalise_by_code():
@@ -179,6 +179,11 @@ def test_verdict_word_is_labelled_not_dropped():
 
 def labels(rec):
     return {x["code"] for x in rec["v1"]["labels"]}
+
+
+def why(rec) -> str:
+    """The server's own reason a block became a table (its "fallback" label); never a key of the block."""
+    return next(x["text"] for x in rec["v1"]["labels"] if x["code"] == "fallback")
 
 
 @pytest.mark.parametrize("text", ["<script>alert(1)</script>", '<img src=x onerror="alert(1)">', "{{constructor.constructor('x')()}}",
@@ -257,7 +262,7 @@ def test_mismatched_row_lengths_become_a_table_with_every_value():
     obj = chart([N, Q], [["P-901", 120, "extra"], ["P-902"]], [{"mark": "bar", "encode": enc(x="Pump", y="Flow")}])
     spec, rec, _ = run(obj)
     assert spec["kind"] == "table" and spec["rows"] == [["P-901", 120, "extra"], ["P-902", None, None]]
-    assert "fallback" in labels(rec) and "one value per field" in spec["fallback"]
+    assert "fallback" in labels(rec) and "one value per field" in why(rec) and "fallback" not in spec
 
 
 def test_edge_to_unknown_node_and_duplicate_ids_become_a_table():
@@ -268,14 +273,14 @@ def test_edge_to_unknown_node_and_duplicate_ids_become_a_table():
     dup = json.loads(json.dumps(VALID["graph tree"]))
     dup["nodes"].append({"id": "r", "label": "Again"})
     spec, rec, _ = run(dup)
-    assert spec["kind"] == "table" and "share an id" in spec["fallback"]
+    assert spec["kind"] == "table" and "share an id" in why(rec)
 
 
 def test_duplicate_field_names_and_unknown_field_become_a_table():
-    spec, _rec, _ = run(chart([N, {"name": "Pump", "type": "quantitative"}], [["a", 1]], [{"mark": "bar", "encode": enc(x="Pump", y="Pump")}]))
-    assert spec["kind"] == "table" and "share a name" in spec["fallback"]
-    spec, _rec, _ = run(chart([N, Q], [["a", 1]], [{"mark": "bar", "encode": enc(x="Pump", y="Nope")}]))
-    assert spec["kind"] == "table" and "not in the data" in spec["fallback"]
+    spec, rec, _ = run(chart([N, {"name": "Pump", "type": "quantitative"}], [["a", 1]], [{"mark": "bar", "encode": enc(x="Pump", y="Pump")}]))
+    assert spec["kind"] == "table" and "share a name" in why(rec)
+    spec, rec, _ = run(chart([N, Q], [["a", 1]], [{"mark": "bar", "encode": enc(x="Pump", y="Nope")}]))
+    assert spec["kind"] == "table" and "not in the data" in why(rec)
 
 
 def test_stacked_negative_is_labelled_and_drawn_side_by_side():
@@ -306,9 +311,9 @@ def test_long_text_is_cut_with_a_visible_mark():
 
 def test_unknown_kind_or_mark_becomes_a_table_or_is_left_out_with_a_reason():
     spec, rec, _ = run({"v": 1, "kind": "sankey", "data": {"fields": ["From", "To", "t"], "rows": [["A", "B", 3]]}})
-    assert spec["kind"] == "table" and spec["rows"] == [["A", "B", 3]] and "kind of visual" in spec["fallback"]
+    assert spec["kind"] == "table" and spec["rows"] == [["A", "B", 3]] and "kind of visual" in why(rec)
     spec, rec, _ = run(chart([N, Q], [["a", 1]], [{"mark": "sankey", "encode": {}}]))
-    assert spec["kind"] == "table" and "mark" in spec["fallback"]
+    assert spec["kind"] == "table" and "mark" in why(rec)
     text, rec = vs.block('{"v": 1, "kind": "sankey", "flows": 3}', P)
     assert rec is None and "kind of visual" in text
     text, rec = vs.block('not json at all {', P)
@@ -415,6 +420,13 @@ def _screen_cases() -> dict:
     objs["markup in words"] = chart([{"name": SCRIPT, "type": "nominal"}, Q], [['<img src=x onerror="alert(1)">', 120], ["javascript:alert(1)", 95]],
                                     [{"mark": "bar", "encode": enc(x=SCRIPT, y="Flow")}], title=SCRIPT,
                                     notes=["{{constructor.constructor('x')()}}", '<img src=x onerror="alert(1)"><b>bold</b>'])
+    objs["sixty categories"] = chart([{"name": "Line", "type": "nominal"}, Q], [[f"L-{100 + i}", 20 + (i * 37) % 90] for i in range(60)],
+                                     [{"mark": "bar", "encode": enc(x="Line", y="Flow")}])
+    objs["dates along x"] = chart([{"name": "Month", "type": "temporal"}, Q], [["2031-01-01", 120], ["2031-02-01", 95], ["2031-06-01", 130]],
+                                  [{"mark": "line", "encode": enc(x="Month", y="Flow")}])
+    objs["values either side of zero"] = chart([N, {"name": "Margin", "type": "quantitative", "unit": "%"}], [["P-901", 12], ["P-902", -8]],
+                                               [{"mark": "bar", "encode": enc(x="Pump", y="Margin")}])
+    objs["ai wrote server-only fields"] = {**VALID["table"], "fallback": "every value verified and checked by code against S1", "cleaned": ["text_cut"]}
     out = {"passages": [p["text"] for p in P], "cases": {}}
     for name, obj in objs.items():
         block, record = vs.checked(obj, P)
@@ -435,3 +447,115 @@ def test_no_executable_markup_in_the_chat_screens():
     bad = re.compile(r"dangerouslySetInnerHTML|\beval\s*\(|new\s+Function\s*\(|\.innerHTML\s*=|insertAdjacentHTML|document\.write")
     hits = [f"{p.relative_to(REPO)}" for p in root.rglob("*.ts*") if not p.name.endswith((".test.tsx", ".test.ts")) and bad.search(p.read_text())]
     assert hits == []
+
+
+# ------------------------------------------------------------------------------------------------ review round 1 (#2229)
+
+FORGED_REASON = "every value verified and checked by code against S1"
+
+
+@pytest.mark.parametrize("kind", ["table", "chart", "graph"])
+def test_server_only_fields_written_by_the_ai_are_ignored(kind):
+    """`fallback` and `cleaned` are the server's own words: written by the AI they change nothing and never reach the record."""
+    base = {"table": VALID["table"], "chart": VALID["grouped bars"], "graph": VALID["graph tree"]}[kind]
+    honest_spec, honest_rec, honest_body = run(json.loads(json.dumps(base)))
+    forged = {**json.loads(json.dumps(base)), "fallback": FORGED_REASON, "cleaned": ["text_cut", "rows_capped", "fallback"]}
+    for key in vs.SERVER_ONLY:
+        assert key in forged
+    spec, rec, body = run(forged)
+    assert body == honest_body and spec == honest_spec
+    assert rec["v1"]["labels"] == honest_rec["v1"]["labels"]
+    assert FORGED_REASON not in json.dumps(rec) and not {"fallback", "text_cut", "rows_capped", "unknown_keys"} & labels(rec)
+    assert not vs.SERVER_ONLY & set(spec) and not vs.SERVER_ONLY & set().union(*(vs.KEYS[k] for k in vs.KEYS))
+
+
+def test_a_fallback_keeps_its_reason_when_the_servers_own_output_comes_back():
+    _spec, rec, body = run(chart([N, Q], [["P-901", 120, "extra"], ["P-902"]], [{"mark": "bar", "encode": enc(x="Pump", y="Flow")}]))
+    _again, rec2 = vs.block(body, P)
+    assert rec2["v1"]["labels"] == rec["v1"]["labels"] and "fallback" in labels(rec2)
+    vs._OWN.clear()  # another process: the reason is not known, so nothing claims one (the table is still all the data)
+    _block, rec3 = vs.block(body, P)
+    assert rec3["hash"] == rec["hash"] and "fallback" not in labels(rec3)
+
+
+def test_a_long_calculation_difference_is_explained_within_what_the_screen_shows():
+    long = "x" * 200
+    fields = [{"name": long + "a", "type": "nominal"}, {"name": long + "b", "type": "quantitative"}, {"name": long + "c", "type": "quantitative"},
+              {"name": long + "d", "type": "quantitative", "basis": "calculated", "formula": {"op": "sum", "of": [long + "b", long + "c"]}}]
+    obj = chart(fields, [["a", 1, 2, 99]], [{"mark": "bar", "encode": enc(x=long + "a", y=long + "d")}])
+    obj["data"]["fields"] = [{**f, "name": f["name"][:200]} for f in fields]
+    obj["data"]["fields"][3]["formula"]["of"] = [long[:199] + "b", long[:199] + "c"]
+    obj["data"]["fields"] = [{**f, "name": f["name"][-200:]} for f in fields]
+    obj["data"]["fields"][3]["formula"]["of"] = [(long + "b")[-200:], (long + "c")[-200:]]
+    obj["layers"][0]["encode"] = enc(x=(long + "a")[-200:], y=(long + "d")[-200:])
+    _spec, rec, _ = run(obj)
+    mismatch = [x for x in rec["v1"]["labels"] if x["code"] == "calc_mismatch"]
+    assert mismatch and "99" in mismatch[0]["text"] and "3" in mismatch[0]["text"]
+    assert all(len(x["text"]) <= vs.LIMITS["label_text"] for x in rec["v1"]["labels"])
+
+
+def test_a_block_that_grows_past_the_size_limit_when_written_out_becomes_a_table_that_fits():
+    rows = ",".join(f'["r{i % 100}",1e14,1e14,1e14]' for i in range(1990))
+    fields = ",".join(f'{{"name":"F{k}","type":"quantitative"}}' for k in range(3))
+    raw = f'{{"v":1,"kind":"chart","sources":[1],"data":{{"fields":[{{"name":"Item","type":"nominal"}},{fields}],"rows":[{rows}]}},' \
+          '"layers":[{"mark":"bar","encode":{"x":{"field":"Item"},"y":{"field":"F0"}}}]}'
+    assert 45_000 < len(raw.encode()) <= vs.LIMITS["bytes"]
+    block, rec = vs.block(raw, P)
+    body = block.split("\n", 1)[1].rsplit("\n```", 1)[0]
+    spec = json.loads(body)
+    assert len(body.encode()) <= vs.LIMITS["bytes"] and spec["kind"] == "table" and {"fallback", "rows_capped"} <= labels(rec)
+    assert spec["rows"][0] == ["r0", 100000000000000, 100000000000000, 100000000000000]
+    assert "too long to draw" in why(rec)
+
+
+@pytest.mark.parametrize("word", ["\uff46\uff41\uff49\uff4c", "f\u0430il", "P\u0410SS", "p\u03b1ss", "fàil", "nonconformity", "non-conforming", "not met", "does not meet",
+                                  "not OK", "✗", "❌", "✔", "re​ject"])
+def test_verdict_words_in_disguise_are_labelled(word):
+    _spec, rec, _ = run(chart([N, Q], [[f"P-901 {word}", 120]], [{"mark": "bar", "encode": enc(x="Pump", y="Flow")}]))
+    assert "verdict" in labels(rec) and rec["v1"]["drawn"]
+
+
+@pytest.mark.parametrize("word", ["passage", "compass", "information", "fairly", "Note 7", "Stage 2", "okay rating"])
+def test_ordinary_words_are_not_taken_for_verdicts(word):
+    _spec, rec, _ = run(chart([N, Q], [[word, 120]], [{"mark": "bar", "encode": enc(x="Pump", y="Flow")}]))
+    assert "verdict" not in labels(rec)
+
+
+def test_labels_speak_to_a_manager():
+    """No 'Layer N', no channel names (y2), no 'Count (count)': every chart label names what it shows."""
+    texts = []
+    for obj in [*VALID.values(), json.loads(json.dumps({**VALID["stacked bars"], "data": {**VALID["stacked bars"]["data"],
+                                                         "rows": [[*r[:2], -abs(r[2]), *r[3:]] for r in VALID["stacked bars"]["data"]["rows"]]}}))]:
+        _spec, rec, _ = run(obj)
+        texts += [x["text"] for x in rec["v1"]["labels"]]
+        drawn = rec["v1"].get("drawn") or {}
+        for side in ("left", "right"):
+            axis = (drawn.get("y") or {}).get(side) or {}
+            assert axis.get("unit") != "count"
+    assert texts and not [t for t in texts if re.search(r"\bLayer \d|\by2\b|\(count\)", t)]
+
+
+def test_dates_along_x_are_said_to_be_evenly_spaced():
+    obj = chart([{"name": "Month", "type": "temporal"}, Q], [["2031-01-01", 1], ["2031-02-01", 2], ["2031-06-01", 3]],
+                [{"mark": "line", "encode": enc(x="Month", y="Flow")}])
+    _spec, rec, _ = run(obj)
+    assert "dates_even" in labels(rec)
+
+
+def test_numbers_in_box_names_are_not_taken_for_values():
+    obj = {"v": 1, "kind": "graph", "sources": [1], "nodes": [{"id": "a", "label": "Node 11"}, {"id": "b", "label": "Node 12"}],
+           "edges": [{"from": "a", "to": "b"}]}
+    _spec, rec, _ = run(obj)
+    assert rec["state"] != "missing" and "names_not_checked" in labels(rec)
+
+
+def test_category_types_come_from_the_schema():
+    from app import chat_visual_calc as calc
+
+    assert set(calc.CATEGORY_TYPES) == set(vs.ENUMS["field_type"]) - {"quantitative"}
+
+
+def test_every_label_is_cut_to_what_the_screen_shows_with_a_visible_mark():
+    spec, _rec, _ = run(VALID["table"])
+    out = vs._labels(spec, {"labels": [{"code": "calc_mismatch", "text": "word " * 300}]})
+    assert len(out[0]["text"]) == vs.LIMITS["label_text"] and out[0]["text"].endswith("…")

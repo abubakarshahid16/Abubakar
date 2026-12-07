@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import OrderedDict
 from pathlib import Path
 
 from . import chat_visual_calc as calc
@@ -49,6 +50,8 @@ LIMITS: dict = SCHEMA.get("limits", {})
 KEYS: dict = {k: frozenset(v) for k, v in SCHEMA.get("keys", {}).items()}
 ENUMS: dict = {k: tuple(v) for k, v in SCHEMA.get("enums", {}).items()}
 _VERDICT = re.compile(SCHEMA.get("verdict_words", r"(?!x)x"), re.IGNORECASE)
+#: keys only the server writes: what it cleaned and why a block became a table. In what the AI wrote they are ignored.
+SERVER_ONLY = frozenset(SCHEMA.get("server_only", ()))
 _STRIP = re.compile(SCHEMA.get("strip_chars", r"(?!x)x"))
 FENCE = SCHEMA.get("fence", "visual")
 
@@ -63,7 +66,7 @@ def enabled() -> bool:
 #: claim check never takes it for a claim).
 LEFT_OUT = "(A visual the AI wrote could not be read, so it was left out: {reason}. AI-made, to be checked.)"
 
-#: The record's plain words for what the server cleaned (`cleaned` in the canonical block, so a second pass keeps them).
+#: The record's plain words for what the server cleaned (kept with the server's own output, `_OWN`, never read from a block).
 CLEANED_TEXT = {
     "unknown_keys": "Keys that are not part of the format were left out.",
     "text_cut": "Text longer than the limit was cut; the cut is marked with …",
@@ -135,8 +138,10 @@ def read(raw: str) -> dict:
 class _Clean:
     """What the rebuild cleaned (codes of `ENUMS["cleaned"]`)."""
 
-    def __init__(self, prior=None):
-        self.codes: set[str] = {c for c in (prior if isinstance(prior, list) else []) if c in ENUMS.get("cleaned", ())}
+    def __init__(self):
+        self.codes: set[str] = set()
+        #: why the block is drawn as a table: set by the server's own fallback path only, never read from the block
+        self.fallback: str | None = None
 
     def text(self, v, limit: int | None = None) -> str | None:
         if v is None or isinstance(v, bool):
@@ -160,6 +165,7 @@ class _Clean:
         return s or None
 
     def keys(self, o: dict, allowed: frozenset) -> dict:
+        o = {k: v for k, v in o.items() if k not in SERVER_ONLY}  # the server's own words: never taken from the AI
         if set(o) - allowed:
             self.codes.add("unknown_keys")
         return {k: v for k, v in o.items() if k in allowed}
@@ -224,7 +230,8 @@ def _envelope(o: dict, kind: str, c: _Clean) -> dict:
 # ------------------------------------------------------------------------------------------------ chart
 
 def _table_from(head: dict, columns: list[dict], rows: list[list], reason: str) -> dict:
-    return {**{k: v for k, v in head.items() if k != "kind"}, "kind": "table", "columns": columns, "rows": rows, "fallback": reason}
+    del reason  # the reason goes with the _Fallback, never into the block
+    return {**{k: v for k, v in head.items() if k != "kind"}, "kind": "table", "columns": columns, "rows": rows}
 
 
 def _channel(v, names: set[str], c: _Clean, where: str) -> dict | None:
@@ -448,7 +455,6 @@ def _table(o: dict, c: _Clean) -> dict:
         c.codes.add("rows_capped")
     rows = [[c.cell(x) for x in r] if isinstance(r, list) else [c.cell(r)] for r in rows_raw]
     width = max([len(cols_raw)] + [len(r) for r in rows] + [1])
-    fallback = c.text(o.get("fallback"))
     if width > LIMITS["columns"]:
         rows = [r[:LIMITS["columns"]] for r in rows]
         width = LIMITS["columns"]
@@ -466,15 +472,13 @@ def _table(o: dict, c: _Clean) -> dict:
         if align:
             column["align"] = align
         columns.append(column)
-    if any(len(r) != width for r in rows) and not fallback:
-        fallback = "some rows had fewer values than columns; their empty cells are shown empty"
+    if any(len(r) != width for r in rows) and not c.fallback:
+        c.fallback = "some rows had fewer values than columns; their empty cells are shown empty"
     rows = [r + [None] * (width - len(r)) for r in rows]
     spec = {**head, "columns": columns, "rows": rows}
     rs = o.get("row_sources")
     if isinstance(rs, list):
         spec["row_sources"] = [c.sources(x) for x in rs[:len(rows)]]
-    if fallback:
-        spec["fallback"] = fallback
     return spec
 
 
@@ -549,8 +553,8 @@ def _numbers(spec: dict) -> list[float]:
                     words.append(v)
         words += [f["name"] for f in fields]
     elif kind == "graph":
-        words += [n["label"] for n in spec["nodes"]] + [e.get("label") or "" for e in spec["edges"]]
-        words += [g["label"] for g in spec.get("groups", [])]
+        # box and group names are names ("Node 11", "Stage 2"), not values: only the arrows' words are looked for (said, _labels)
+        words += [e.get("label") or "" for e in spec["edges"]]
     elif kind == "table":
         words += [col["name"] for col in spec["columns"]]
         for r in spec["rows"]:
@@ -565,7 +569,7 @@ def _numbers(spec: dict) -> list[float]:
 def canonical(obj: dict) -> tuple[dict, dict]:
     """The canonical block (allow-listed, cleaned, possibly turned into a table) and what code made of it:
     {kind, labels, drawn?, schedule_spec?}. Never raises for a readable object."""
-    c = _Clean(obj.get("cleaned"))
+    c = _Clean()
     kind = obj.get("kind") if obj.get("kind") in ENUMS_KINDS() else None
     extra: dict = {"labels": []}
     try:
@@ -586,14 +590,44 @@ def canonical(obj: dict) -> tuple[dict, dict]:
     except _Fallback as fb:
         if fb.table is None:
             fb.table = _guess_table(obj, c)
-        if fb.table is not None:
-            fb.table.setdefault("fallback", fb.reason)
-        spec = _table(fb.table, c) if fb.table else None
-        if spec is None:
+        if fb.table is None:
             raise Unreadable(fb.reason) from None
+        c.fallback = fb.reason
+        spec = _table(fb.table, c)
         extra = {"labels": []}
-    if c.codes:
-        spec["cleaned"] = sorted(c.codes)
+    spec, extra = _fit_size(spec, extra, obj, c)
+    extra["fallback"], extra["cleaned"] = c.fallback, sorted(c.codes)
+    return spec, extra
+
+
+def _size(spec: dict) -> int:
+    return len(json.dumps(spec, ensure_ascii=False).encode("utf-8"))
+
+
+def _fit_size(spec: dict, extra: dict, obj: dict, c: _Clean) -> tuple[dict, dict]:
+    """The block as written out must still fit the format's size (long numbers grow when written in full): a chart becomes a
+    table of its data, and a table keeps its first rows (said); anything else that does not fit is left out with its reason."""
+    cap = LIMITS.get("bytes", 65536)
+    if _size(spec) <= cap:
+        return spec, extra
+    if spec["kind"] == "chart":
+        table = _guess_table(obj, c)
+        if table is None:
+            raise Unreadable("written out in full it is larger than a visual may be")
+        c.fallback = "written out in full, its numbers are too long to draw as a chart; its data is shown instead"
+        spec, extra = _table(table, c), {"labels": []}
+    if spec["kind"] != "table":
+        raise Unreadable("written out in full it is larger than a visual may be")
+    rows = spec["rows"]
+    keep = len(rows)
+    while keep > 1 and _size({**spec, "rows": rows[:keep], "row_sources": (spec.get("row_sources") or [])[:keep]}) > cap:
+        keep = keep * 3 // 4
+    spec = {**spec, "rows": rows[:keep]}
+    if "row_sources" in spec:
+        spec["row_sources"] = spec["row_sources"][:keep]
+    if _size(spec) > cap:
+        raise Unreadable("written out in full it is larger than a visual may be")
+    c.codes.add("rows_capped")
     return spec, extra
 
 
@@ -614,15 +648,44 @@ def _guess_table(obj: dict, c: _Clean) -> dict | None:
     return {**head, "columns": [{"name": x.get("name"), **({"unit": x["unit"]} if x.get("unit") else {})} for x in cols], "rows": rows}
 
 
+def verdict_in(s: str) -> bool:
+    """A verdict word in `s`, also when written with look-alike letters (fullwidth, Cyrillic, Greek) or accents."""
+    from .word_fold import fold_compat
+
+    return bool(_VERDICT.search(fold_compat(_STRIP.sub("", s))))
+
+
+def _cut_label(text: str) -> str:
+    cap = LIMITS.get("label_text", 480)
+    return text if len(text) <= cap else text[:cap - 1].rstrip() + "…"
+
+
 def _labels(spec: dict, extra: dict) -> list[dict]:
     out = list(extra.get("labels") or [])
-    if spec.get("fallback"):
-        out.insert(0, {"code": "fallback", "text": f"Drawn as a table: {spec['fallback']}."})
-    for code in spec.get("cleaned") or []:
+    if spec["kind"] == "graph" and any(re.search(r"\d", x["label"]) for x in [*spec["nodes"], *spec.get("groups", [])]):
+        out.append({"code": "names_not_checked", "text": "Numbers in the names of boxes and groups are read as names, not values: "
+                                                         "code does not look for them in the sources."})
+    if extra.get("fallback"):
+        out.insert(0, {"code": "fallback", "text": f"Drawn as a table: {extra['fallback']}."})
+    for code in extra.get("cleaned") or []:
         out.append({"code": code, "text": CLEANED_TEXT[code]})
-    if any(_VERDICT.search(s) for s in _strings({k: v for k, v in spec.items() if k not in ("kind", "cleaned")})):
+    if any(verdict_in(s) for s in _strings({k: v for k, v in spec.items() if k != "kind"})):
         out.insert(0, {"code": "verdict", "text": VERDICT_TEXT})
-    return out
+    return [{"code": lab["code"], "text": _cut_label(lab["text"])} for lab in out]
+
+
+#: The labels of the blocks this server wrote, by the hash of the body it wrote: when its own output comes back (a block set
+#: aside while the claims are checked is checked again at the final step) it keeps what the server said of it the first time.
+#: Only the server's exact output matches; nothing the AI writes can set these.
+_OWN: OrderedDict[str, list[dict]] = OrderedDict()
+_OWN_MAX = 4096
+
+
+def _remember(key: str, labels: list[dict]) -> None:
+    _OWN[key] = labels
+    _OWN.move_to_end(key)
+    while len(_OWN) > _OWN_MAX:
+        _OWN.popitem(last=False)
 
 
 def checked(obj: dict, passages: list[dict]) -> tuple[str, dict]:
@@ -631,8 +694,12 @@ def checked(obj: dict, passages: list[dict]) -> tuple[str, dict]:
     from . import chat_gantt
     from .chat_visual_blocks import _clean, block_hash, check_numbers, table_totals
 
+    came = block_hash(json.dumps(obj, ensure_ascii=False))
     spec, extra = canonical(obj)
     body = json.dumps(spec, ensure_ascii=False)
+    key = block_hash(body)
+    labels = _OWN[key] if came == key and key in _OWN else _labels(spec, extra)
+    _remember(key, labels)
     if spec["kind"] in ("gantt", "timeline"):
         check = chat_gantt.check(spec["kind"], extra["schedule_spec"], passages)
     else:
@@ -640,9 +707,9 @@ def checked(obj: dict, passages: list[dict]) -> tuple[str, dict]:
         for rs in spec.get("row_sources") or []:
             sources += [n for n in rs if n not in sources]
         check = check_numbers(_numbers(spec), sources, passages)
-    record = {"hash": block_hash(body), **check,
+    record = {"hash": key, **check,
               "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
-    v1: dict = {"kind": spec["kind"], "labels": _labels(spec, extra)}
+    v1: dict = {"kind": spec["kind"], "labels": [dict(lab) for lab in labels]}
     if "drawn" in extra:
         v1["drawn"] = extra["drawn"]
     record["v1"] = v1

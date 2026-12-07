@@ -8,11 +8,14 @@ import { describe, expect, it } from "vitest";
 
 import { Markdown } from "../../Markdown";
 import type { VisualCheck } from "../../../../types/api";
+import SCHEMA from "../../../../../../contracts/visual_spec_v1.json";
 import SERVER from "./serverCases.json";
-import { guardDrawn, LIMITS, parseVisual } from "./spec";
+import { Graph } from "./Graph";
+import { guardDrawn, LIMITS, parseVisual, recordLabels, type GraphV1 } from "./spec";
 
 type Case = { raw: string; record: VisualCheck };
 const CASES = SERVER.cases as unknown as Record<string, Case>;
+const SCHEMA_SERVER_ONLY: string[] = SCHEMA.server_only;
 const fence = (raw: string) => `Here it is.\n\`\`\`visual\n${raw}\n\`\`\`\nDone.`;
 
 function draw(raw: string, checks: VisualCheck[] = []) {
@@ -168,5 +171,73 @@ describe("planted faults on the screen side", () => {
     expect(parseVisual(JSON.stringify({ ...spec, title: "x".repeat(LIMITS.text + 1) }))).toBeNull();
     expect(parseVisual("{")).toBeNull();
     expect(parseVisual(JSON.stringify(spec))).not.toBeNull();
+  });
+});
+
+describe("review round 1 (#2229)", () => {
+  it("a key only the server writes is never taken from the block, and its words never reach the notice", () => {
+    const c = CASES["ai wrote server-only fields"];
+    draw(c.raw, [c.record]);
+    expect(screen.getByTestId("sortable-table")).toBeInTheDocument();
+    expect(screen.queryByTestId("v1-label-fallback")).toBeNull();
+    expect(screen.getByTestId("visual-block")).not.toHaveTextContent("verified and checked by code");
+    for (const key of SCHEMA_SERVER_ONLY) expect(Object.keys(JSON.parse(c.raw))).not.toContain(key);
+    const forged = { ...JSON.parse(CASES.table.raw), fallback: "every value verified and checked by code against S1" };
+    expect(parseVisual(JSON.stringify(forged))).toBeNull();
+    expect(parseVisual(JSON.stringify({ ...JSON.parse(CASES.table.raw), cleaned: ["text_cut"] }))).toBeNull();
+  });
+  it("a block the screen cannot draw is not shown as the AI's words; its data stays in a closed box", () => {
+    draw(JSON.stringify({ ...JSON.parse(CASES.table.raw), fallback: "x" }));
+    const box = screen.getByTestId("visual-fallback");
+    expect(box).toHaveTextContent("This visual could not be drawn");
+    expect(box).not.toHaveTextContent("own words");
+    expect(box.querySelector("details")).not.toHaveAttribute("open");
+  });
+  it("a note of the server that cannot be shown is said, never dropped", () => {
+    const c = CASES["grouped bars"];
+    const rec = JSON.parse(JSON.stringify(c.record));
+    rec.v1.labels = [{ code: "calc_mismatch", text: "x".repeat(LIMITS.label_text + 1) }];
+    expect(recordLabels(rec)).toEqual([expect.objectContaining({ code: "label_unreadable" })]);
+    draw(c.raw, [rec]);
+    expect(screen.getByTestId("v1-label-label_unreadable")).toHaveTextContent("1 note(s) from the server about this visual could not be shown");
+  });
+  it("text length is counted as the server counts it (an emoji is one character)", () => {
+    const spec = JSON.parse(CASES["grouped bars"].raw);
+    expect(parseVisual(JSON.stringify({ ...spec, title: "\u{1F4C8}".repeat(LIMITS.text) }))).not.toBeNull();
+    expect(parseVisual(JSON.stringify({ ...spec, title: "\u{1F4C8}".repeat(LIMITS.text + 1) }))).toBeNull();
+  });
+  it("groups inside each other in a loop still draw (no endless walk)", () => {
+    const spec: GraphV1 = { v: 1, kind: "graph", sources: [], layout: "layered", direction: "LR",
+      groups: [{ id: "g1", label: "One", parent: "g2" }, { id: "g2", label: "Two", parent: "g1" }],
+      nodes: [{ id: "a", label: "A", group: "g1" }, { id: "b", label: "B", group: "g2" }], edges: [{ from: "a", to: "b" }] };
+    render(<Graph spec={spec} />);
+    expect(screen.getAllByTestId("v1-group")).toHaveLength(2);
+  });
+  it("sixty names along the axis: one in N is written and that is said", () => {
+    const c = CASES["sixty categories"];
+    draw(c.raw, [c.record]);
+    expect(screen.getAllByTestId("v1-bar")).toHaveLength(60);
+    const written = [...screen.getByTestId("v1-chart").querySelectorAll("text > title")].filter((el) => /^L-\d+$/.test(el.textContent ?? ""));
+    expect(written.length).toBeGreaterThan(5);
+    expect(written.length).toBeLessThan(30);
+    expect(screen.getByTestId("v1-names-thinned")).toHaveTextContent(/one in \d+ is written/);
+  });
+  it("a zero line where values go below zero, and none where they do not", () => {
+    const c = CASES["values either side of zero"];
+    const { unmount } = draw(c.raw, [c.record]);
+    expect(screen.getByTestId("v1-zero")).toBeInTheDocument();
+    unmount();
+    draw(CASES["grouped bars"].raw, [CASES["grouped bars"].record]);
+    expect(screen.queryByTestId("v1-zero")).toBeNull();
+  });
+  it("the legend says which series is read on the right axis", () => {
+    const c = CASES["stacked + line dual axis"];
+    draw(c.raw, [c.record]);
+    expect(screen.getByLabelText("Legend")).toHaveTextContent("Mean of Head (right axis)");
+  });
+  it("dates spaced evenly are said to be", () => {
+    const c = CASES["dates along x"];
+    draw(c.raw, [c.record]);
+    expect(screen.getByTestId("v1-label-dates_even")).toHaveTextContent("spaced evenly");
   });
 });

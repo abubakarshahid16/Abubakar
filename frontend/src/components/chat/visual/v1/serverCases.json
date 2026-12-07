@@ -121,7 +121,7 @@
      "labels": [
       {
        "code": "stacked",
-       "text": "Layer 1: stacked; each total is the sum of its parts, added by code."
+       "text": "The Flow bars: stacked; each total is the sum of its parts, added by code."
       }
      ],
      "drawn": {
@@ -252,7 +252,7 @@
      "labels": [
       {
        "code": "normalized",
-       "text": "Layer 1: each bar shows percent of its own total, worked out by code."
+       "text": "The Flow bars: each bar shows percent of its own total, worked out by code."
       }
      ],
      "drawn": {
@@ -459,7 +459,7 @@
          3
         ],
         "title": "Count",
-        "unit": "count"
+        "unit": null
        },
        "right": null
       },
@@ -682,6 +682,10 @@
       {
        "code": "dates_unchecked",
        "text": "The dates in Day were not checked against the sources by code."
+      },
+      {
+       "code": "dates_even",
+       "text": "The dates along Day are spaced evenly, one step each, not to the scale of time: read the gaps from the dates, not the spacing."
       }
      ],
      "drawn": {
@@ -840,7 +844,7 @@
      "labels": [
       {
        "code": "stacked",
-       "text": "Layer 1: stacked; each total is the sum of its parts, added by code."
+       "text": "The Flow area: stacked; each total is the sum of its parts, added by code."
       }
      ],
      "drawn": {
@@ -1177,18 +1181,21 @@
    "raw": "{\"v\": 1, \"kind\": \"graph\", \"sources\": [1], \"nodes\": [{\"id\": \"t\", \"label\": \"Tank T-7\", \"group\": \"g1\"}, {\"id\": \"p\", \"label\": \"Pump P-901\", \"group\": \"g2\", \"shape\": \"round\"}, {\"id\": \"v\", \"label\": \"Valve\", \"shape\": \"diamond\"}], \"edges\": [{\"from\": \"t\", \"to\": \"p\", \"label\": \"suction\"}, {\"from\": \"p\", \"to\": \"v\"}, {\"from\": \"v\", \"to\": \"t\", \"label\": \"return\", \"style\": \"dashed\"}], \"groups\": [{\"id\": \"g1\", \"label\": \"Package A\"}, {\"id\": \"g2\", \"label\": \"Skid\", \"parent\": \"g1\"}], \"layout\": \"layered\", \"direction\": \"LR\"}",
    "record": {
     "hash": "1cd4d919f39d9754b95fbc1861e70a022bc69cbbf804dfc1fea381392af0e9d0",
-    "state": "found",
-    "checked": [
-     901
-    ],
+    "state": "no_numbers",
+    "checked": [],
     "missing": [],
     "sources": [
      1
     ],
-    "ignored": 1,
+    "ignored": 0,
     "v1": {
      "kind": "graph",
-     "labels": []
+     "labels": [
+      {
+       "code": "names_not_checked",
+       "text": "Numbers in the names of boxes and groups are read as names, not values: code does not look for them in the sources."
+      }
+     ]
     }
    }
   },
@@ -1215,10 +1222,15 @@
     "checked": [],
     "missing": [],
     "sources": [],
-    "ignored": 5,
+    "ignored": 0,
     "v1": {
      "kind": "graph",
-     "labels": []
+     "labels": [
+      {
+       "code": "names_not_checked",
+       "text": "Numbers in the names of boxes and groups are read as names, not values: code does not look for them in the sources."
+      }
+     ]
     }
    }
   },
@@ -1385,9 +1397,9 @@
    }
   },
   "fallback: rows of different lengths": {
-   "raw": "{\"v\": 1, \"kind\": \"table\", \"sources\": [1], \"columns\": [{\"name\": \"Pump\"}, {\"name\": \"Flow\", \"unit\": \"m3/h\"}, {\"name\": \"Column 3\"}], \"rows\": [[\"P-901\", 120, \"extra\"], [\"P-902\", null, null]], \"fallback\": \"its rows do not all have one value per field\"}",
+   "raw": "{\"v\": 1, \"kind\": \"table\", \"sources\": [1], \"columns\": [{\"name\": \"Pump\"}, {\"name\": \"Flow\", \"unit\": \"m3/h\"}, {\"name\": \"Column 3\"}], \"rows\": [[\"P-901\", 120, \"extra\"], [\"P-902\", null, null]]}",
    "record": {
-    "hash": "6f37545bb4c0b478579f9e498096f4d3668d559e79e2126ea7342307ff2ed9f9",
+    "hash": "b160259224b50eac66195c0a05cd766dc582087ac79e65f6fcebc46054cdf857",
     "state": "found",
     "checked": [
      120,
@@ -1411,9 +1423,9 @@
    }
   },
   "fallback: unknown mark": {
-   "raw": "{\"v\": 1, \"kind\": \"table\", \"sources\": [1], \"columns\": [{\"name\": \"Pump\"}, {\"name\": \"Flow\", \"unit\": \"m3/h\"}], \"rows\": [[\"P-901\", 120]], \"fallback\": \"layer 1 asks for a mark code cannot draw\"}",
+   "raw": "{\"v\": 1, \"kind\": \"table\", \"sources\": [1], \"columns\": [{\"name\": \"Pump\"}, {\"name\": \"Flow\", \"unit\": \"m3/h\"}], \"rows\": [[\"P-901\", 120]]}",
    "record": {
-    "hash": "faa012150b782d40b16be28d8acb7efd79eb65ad248383192c22d0e762aa4c2e",
+    "hash": "5c4eb729c273675d2fdac51e5dc5fa20183bbcc001c371b5ce5b3c0caf0a529d",
     "state": "found",
     "checked": [
      120,
@@ -1573,6 +1585,649 @@
        }
       ]
      }
+    }
+   }
+  },
+  "sixty categories": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Line\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}], \"rows\": [[\"L-100\", 20], [\"L-101\", 57], [\"L-102\", 94], [\"L-103\", 41], [\"L-104\", 78], [\"L-105\", 25], [\"L-106\", 62], [\"L-107\", 99], [\"L-108\", 46], [\"L-109\", 83], [\"L-110\", 30], [\"L-111\", 67], [\"L-112\", 104], [\"L-113\", 51], [\"L-114\", 88], [\"L-115\", 35], [\"L-116\", 72], [\"L-117\", 109], [\"L-118\", 56], [\"L-119\", 93], [\"L-120\", 40], [\"L-121\", 77], [\"L-122\", 24], [\"L-123\", 61], [\"L-124\", 98], [\"L-125\", 45], [\"L-126\", 82], [\"L-127\", 29], [\"L-128\", 66], [\"L-129\", 103], [\"L-130\", 50], [\"L-131\", 87], [\"L-132\", 34], [\"L-133\", 71], [\"L-134\", 108], [\"L-135\", 55], [\"L-136\", 92], [\"L-137\", 39], [\"L-138\", 76], [\"L-139\", 23], [\"L-140\", 60], [\"L-141\", 97], [\"L-142\", 44], [\"L-143\", 81], [\"L-144\", 28], [\"L-145\", 65], [\"L-146\", 102], [\"L-147\", 49], [\"L-148\", 86], [\"L-149\", 33], [\"L-150\", 70], [\"L-151\", 107], [\"L-152\", 54], [\"L-153\", 91], [\"L-154\", 38], [\"L-155\", 75], [\"L-156\", 22], [\"L-157\", 59], [\"L-158\", 96], [\"L-159\", 43]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Line\"}, \"y\": {\"field\": \"Flow\"}}}]}",
+   "record": {
+    "hash": "36bb1a46c07cada730231cd9aef2eee38a2b6da5c0dac97c85e3c9c2c2b4b026",
+    "state": "missing",
+    "checked": [
+     40,
+     45,
+     55,
+     120
+    ],
+    "missing": [
+     20,
+     57,
+     94,
+     41,
+     78,
+     25,
+     62,
+     99,
+     46,
+     83,
+     30,
+     67,
+     104,
+     51,
+     88,
+     35,
+     72,
+     109,
+     56,
+     93,
+     77,
+     24,
+     61,
+     98,
+     82,
+     29,
+     66,
+     103,
+     50,
+     87,
+     34,
+     71,
+     108,
+     92,
+     39,
+     76,
+     23,
+     60,
+     97,
+     44,
+     81,
+     28,
+     65,
+     102,
+     49,
+     86,
+     33,
+     70,
+     107,
+     54,
+     91,
+     38,
+     75,
+     22,
+     59,
+     96,
+     43,
+     101,
+     105,
+     106,
+     110,
+     111,
+     112,
+     113,
+     114,
+     115,
+     116,
+     117,
+     118,
+     119,
+     121,
+     122,
+     123,
+     124,
+     125,
+     126,
+     127,
+     128,
+     129,
+     130,
+     131,
+     132,
+     133,
+     134,
+     135,
+     136,
+     137,
+     138,
+     139,
+     140,
+     141,
+     142,
+     143,
+     144,
+     145,
+     146,
+     147,
+     148,
+     149,
+     150,
+     151,
+     152,
+     153,
+     154,
+     155,
+     156,
+     157,
+     158,
+     159
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 1,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "L-100",
+        "L-101",
+        "L-102",
+        "L-103",
+        "L-104",
+        "L-105",
+        "L-106",
+        "L-107",
+        "L-108",
+        "L-109",
+        "L-110",
+        "L-111",
+        "L-112",
+        "L-113",
+        "L-114",
+        "L-115",
+        "L-116",
+        "L-117",
+        "L-118",
+        "L-119",
+        "L-120",
+        "L-121",
+        "L-122",
+        "L-123",
+        "L-124",
+        "L-125",
+        "L-126",
+        "L-127",
+        "L-128",
+        "L-129",
+        "L-130",
+        "L-131",
+        "L-132",
+        "L-133",
+        "L-134",
+        "L-135",
+        "L-136",
+        "L-137",
+        "L-138",
+        "L-139",
+        "L-140",
+        "L-141",
+        "L-142",
+        "L-143",
+        "L-144",
+        "L-145",
+        "L-146",
+        "L-147",
+        "L-148",
+        "L-149",
+        "L-150",
+        "L-151",
+        "L-152",
+        "L-153",
+        "L-154",
+        "L-155",
+        "L-156",
+        "L-157",
+        "L-158",
+        "L-159"
+       ],
+       "title": "Line",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         109
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Flow",
+          "color": 0,
+          "points": [
+           {
+            "x": "L-100",
+            "y": 20
+           },
+           {
+            "x": "L-101",
+            "y": 57
+           },
+           {
+            "x": "L-102",
+            "y": 94
+           },
+           {
+            "x": "L-103",
+            "y": 41
+           },
+           {
+            "x": "L-104",
+            "y": 78
+           },
+           {
+            "x": "L-105",
+            "y": 25
+           },
+           {
+            "x": "L-106",
+            "y": 62
+           },
+           {
+            "x": "L-107",
+            "y": 99
+           },
+           {
+            "x": "L-108",
+            "y": 46
+           },
+           {
+            "x": "L-109",
+            "y": 83
+           },
+           {
+            "x": "L-110",
+            "y": 30
+           },
+           {
+            "x": "L-111",
+            "y": 67
+           },
+           {
+            "x": "L-112",
+            "y": 104
+           },
+           {
+            "x": "L-113",
+            "y": 51
+           },
+           {
+            "x": "L-114",
+            "y": 88
+           },
+           {
+            "x": "L-115",
+            "y": 35
+           },
+           {
+            "x": "L-116",
+            "y": 72
+           },
+           {
+            "x": "L-117",
+            "y": 109
+           },
+           {
+            "x": "L-118",
+            "y": 56
+           },
+           {
+            "x": "L-119",
+            "y": 93
+           },
+           {
+            "x": "L-120",
+            "y": 40
+           },
+           {
+            "x": "L-121",
+            "y": 77
+           },
+           {
+            "x": "L-122",
+            "y": 24
+           },
+           {
+            "x": "L-123",
+            "y": 61
+           },
+           {
+            "x": "L-124",
+            "y": 98
+           },
+           {
+            "x": "L-125",
+            "y": 45
+           },
+           {
+            "x": "L-126",
+            "y": 82
+           },
+           {
+            "x": "L-127",
+            "y": 29
+           },
+           {
+            "x": "L-128",
+            "y": 66
+           },
+           {
+            "x": "L-129",
+            "y": 103
+           },
+           {
+            "x": "L-130",
+            "y": 50
+           },
+           {
+            "x": "L-131",
+            "y": 87
+           },
+           {
+            "x": "L-132",
+            "y": 34
+           },
+           {
+            "x": "L-133",
+            "y": 71
+           },
+           {
+            "x": "L-134",
+            "y": 108
+           },
+           {
+            "x": "L-135",
+            "y": 55
+           },
+           {
+            "x": "L-136",
+            "y": 92
+           },
+           {
+            "x": "L-137",
+            "y": 39
+           },
+           {
+            "x": "L-138",
+            "y": 76
+           },
+           {
+            "x": "L-139",
+            "y": 23
+           },
+           {
+            "x": "L-140",
+            "y": 60
+           },
+           {
+            "x": "L-141",
+            "y": 97
+           },
+           {
+            "x": "L-142",
+            "y": 44
+           },
+           {
+            "x": "L-143",
+            "y": 81
+           },
+           {
+            "x": "L-144",
+            "y": 28
+           },
+           {
+            "x": "L-145",
+            "y": 65
+           },
+           {
+            "x": "L-146",
+            "y": 102
+           },
+           {
+            "x": "L-147",
+            "y": 49
+           },
+           {
+            "x": "L-148",
+            "y": 86
+           },
+           {
+            "x": "L-149",
+            "y": 33
+           },
+           {
+            "x": "L-150",
+            "y": 70
+           },
+           {
+            "x": "L-151",
+            "y": 107
+           },
+           {
+            "x": "L-152",
+            "y": 54
+           },
+           {
+            "x": "L-153",
+            "y": 91
+           },
+           {
+            "x": "L-154",
+            "y": 38
+           },
+           {
+            "x": "L-155",
+            "y": 75
+           },
+           {
+            "x": "L-156",
+            "y": 22
+           },
+           {
+            "x": "L-157",
+            "y": 59
+           },
+           {
+            "x": "L-158",
+            "y": 96
+           },
+           {
+            "x": "L-159",
+            "y": 43
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "dates along x": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Month\", \"type\": \"temporal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}], \"rows\": [[\"2031-01-01\", 120], [\"2031-02-01\", 95], [\"2031-06-01\", 130]]}, \"layers\": [{\"mark\": \"line\", \"encode\": {\"x\": {\"field\": \"Month\"}, \"y\": {\"field\": \"Flow\"}}}]}",
+   "record": {
+    "hash": "7bd10904b5699228236a85ea108be5f777a5ca9bfcdb7053d67a6c339f6cd8a3",
+    "state": "missing",
+    "checked": [
+     120,
+     95
+    ],
+    "missing": [
+     130
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [
+      {
+       "code": "dates_unchecked",
+       "text": "The dates in Month were not checked against the sources by code."
+      },
+      {
+       "code": "dates_even",
+       "text": "The dates along Month are spaced evenly, one step each, not to the scale of time: read the gaps from the dates, not the spacing."
+      }
+     ],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "2031-01-01",
+        "2031-02-01",
+        "2031-06-01"
+       ],
+       "title": "Month",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         95,
+         130
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "line",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Flow",
+          "color": 0,
+          "points": [
+           {
+            "x": "2031-01-01",
+            "y": 120
+           },
+           {
+            "x": "2031-02-01",
+            "y": 95
+           },
+           {
+            "x": "2031-06-01",
+            "y": 130
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "values either side of zero": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Margin\", \"type\": \"quantitative\", \"unit\": \"%\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", 12], [\"P-902\", -8]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Margin\"}}}]}",
+   "record": {
+    "hash": "6ff21e99fb98999b4572d4db92438963faffbf30cdeb28b6dcb28e74344b2de9",
+    "state": "missing",
+    "checked": [
+     901,
+     902
+    ],
+    "missing": [
+     12
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 1,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         -8,
+         12
+        ],
+        "title": "Margin",
+        "unit": "%"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Margin",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 12
+           },
+           {
+            "x": "P-902",
+            "y": -8
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "ai wrote server-only fields": {
+   "raw": "{\"v\": 1, \"kind\": \"table\", \"sources\": [1], \"columns\": [{\"name\": \"Pump\"}, {\"name\": \"Flow\", \"unit\": \"m3/h\", \"align\": \"right\"}], \"rows\": [[\"P-901\", 120], [\"P-902\", 95]], \"row_sources\": [[1], [1]]}",
+   "record": {
+    "hash": "c2a1f1b89586113feac45a3d676180b8580d7fae63d9be1956b9d65eea25ea8f",
+    "state": "found",
+    "checked": [
+     120,
+     95,
+     901,
+     902
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "table",
+     "labels": []
     }
    }
   }
