@@ -278,9 +278,16 @@ async def lifespan(app: FastAPI):
 
         gmail_import_jobs.recover_interrupted()
         gmail_import_jobs.start()
+    from . import chat_contract_jobs
+
+    chat_contract_jobs.recover_interrupted()  # a whole-contract investigation cut off by a restart is said so in its chat
+    chat_contract_jobs.start()
     warmup_mod.start()
     yield
     gmail_sync_mod.stop()
+    from . import chat_contract_jobs as _contract_jobs
+
+    _contract_jobs.stop()
     if technical_queries_mod.enabled():
         from . import technical_query_jobs
 
@@ -2496,6 +2503,29 @@ async def ask_stream(conversation_id: str, body: schemas.AskRequest, request: Re
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/chat/contract-jobs/{job_id}", response_model=schemas.ContractJob, responses={**schemas.ERRORS_404})
+def contract_job_status(job_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """Where a whole-contract investigation is ("Contract documents: batch 3 of 16; documents investigated 18 of 91"). Only the person who
+    started it (any other id is 404). The chat screen polls it, also after a refresh."""
+    from . import chat_contract_jobs
+
+    found = chat_contract_jobs.status(job_id, owner=scope.user_id, unrestricted=scope.unrestricted)
+    if found is None:
+        raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no investigation with that id"))
+    return found
+
+
+@app.post("/api/chat/contract-jobs/{job_id}/cancel", response_model=schemas.ContractJob, responses={**schemas.ERRORS_404})
+def contract_job_cancel(job_id: str, request: Request, scope: access.AccessScope = Depends(access.current_scope)):
+    """Stop a whole-contract investigation: what it had done is kept and said in the answer."""
+    from . import chat_contract_jobs
+
+    reject_unknown_params(request, set())
+    if not chat_contract_jobs.cancel(job_id, owner=scope.user_id, unrestricted=scope.unrestricted):
+        raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no investigation with that id"))
+    return chat_contract_jobs.status(job_id, owner=scope.user_id, unrestricted=scope.unrestricted)
 
 
 @app.post("/api/conversations/{conversation_id}/ask/{turn_id}/cancel",

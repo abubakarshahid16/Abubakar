@@ -23,6 +23,7 @@ import { DraftCommentCard, type FileResult, type UndoResult } from "./DraftComme
 import { Markdown } from "./Markdown";
 import { DocumentComparison } from "./DocumentComparison";
 import { ProviderNotice, providerNoteFor } from "./ProviderNotice";
+import { ContractJobCard } from "./ContractJobCard";
 import { OriginalPages } from "./OriginalPages";
 import { ProgressSteps, UnverifiedPoints, UsedLine } from "./UsedLine";
 import { WebConsent, WebSources } from "./WebAnswer";
@@ -89,6 +90,7 @@ export function AssistantAnswer({
   onUndoComment,
   onOpenReview,
   onWebSearch,
+  onJobFinished,
 }: {
   message: Message;
   question: string | null;
@@ -118,6 +120,8 @@ export function AssistantAnswer({
   onOpenReview?: (reviewRunId: string) => void;
   /** "Search once" on a web consent turn */
   onWebSearch?: () => Promise<{ ok: true } | { ok: false; message: string }>;
+  /** a whole-contract investigation of this turn ended: the chat reloads and the finished answer takes its place */
+  onJobFinished?: () => void;
 }) {
   const view = viewFromMessage(m);
   const type = m.answer_type;
@@ -193,6 +197,9 @@ export function AssistantAnswer({
       )}
       {!withheld && <UnverifiedPoints points={m.unverified_points} more={m.unverified_more ?? 0} />}
       {body}
+      {!withheld && m.contract_job && m.contract_job.state !== "done" && (
+        <ContractJobCard jobId={m.contract_job.job_id} mirror={m.contract_job.state === "already"} onFinished={onJobFinished} />
+      )}
       {/* the document cards show this themselves (AnswerCard); these two bodies do not use it */}
       {!withheld && (type === "general" || type === "cancelled") && (
         <div className="mt-2"><ProviderNotice note={providerNoteFor(view)} /></div>

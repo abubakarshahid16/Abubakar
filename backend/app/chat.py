@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -720,6 +721,8 @@ _PAYLOAD_KEYS = (
     "reference",
     # W18 PR 3: the contract sweep's coverage counts (`chat_contracts`), counts only
     "contract_coverage",
+    # W18 PR 3: the background job of a whole-contract investigation ({job_id, state}); the screen follows it
+    "contract_job",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -727,7 +730,7 @@ _PAYLOAD_KEYS = (
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
-    "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -1070,6 +1073,19 @@ def ask(
         collection_result = {**chat_answers._base(original, "clarify"), "answer_type": "guidance", "answer": reference["clarify"],
                              "reason": None, "examples": [], "seconds": 0.0}
         route_kind = intent_mod.GENERAL
+
+    # THE WHOLE CONTRACT COLLECTION (W18 PR 3): a question that asks of every contract document (`chat_contracts.asks`), nothing picked
+    # (a pick narrows, it never widens), Claude chosen and the app connected: queued as a BACKGROUND JOB (`chat_contract_jobs`) and
+    # answered at once with its progress; the finished answer replaces this turn (`complete_background`).
+    if (collection_result is None and inventory_result is None and explain_of is None and model == chat_model.CLAUDE
+            and not claude_document_selection and not document_id):
+        from . import chat_contract_jobs, chat_contracts
+
+        if chat_contracts.enabled() and chat_contracts.asks(original):
+            collection_result = chat_contract_jobs.begin(conversation_id, original, allowed_document_ids,
+                                                         conversation.get("owner_user_id"))
+            if collection_result is not None:
+                route_kind = intent_mod.DOCUMENT
 
     # AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): Claude chosen, the Claude app connected and a question that needs
     # several documents: the shared loop of the technical queries investigates it (`chat_agentic`), only through the app, only in
@@ -1427,6 +1443,34 @@ def ask(
         "resolved_question": resolved,
         "carried_terms": user_message["carried_terms"],
     }
+
+
+def complete_background(conversation_id: str, job_id: str, result: dict, *, allowed: frozenset[str]) -> bool:
+    """Replace the placeholder turn of a background job (`chat_contract_jobs`) with its finished answer, built as `ask` builds one: the
+    same visual checks, the same presentation. False: the placeholder is not in the conversation (it was deleted)."""
+    from . import evidence_authority
+
+    result = dict(result)
+    if result.get("answer_type") == "generated" and result.get("answer"):
+        marks = evidence_authority.check_answer(result["answer"], chat_presentation.used_passages(result), allowed)
+        if marks:
+            result["notices"] = [*(result.get("notices") or []), *marks]
+    chat_visual_blocks.finalize_result(result, chat_presentation.used_passages(result))
+    result.update(chat_presentation.present(result))
+    result["contract_job"] = {"job_id": job_id, "state": "done"}
+    conn = connect()
+    for _ in range(60):  # the placeholder is stored a moment after the job is queued
+        row = conn.execute("SELECT id FROM messages WHERE conversation_id = ? AND role = 'assistant' "
+                           "AND json_extract(payload, '$.contract_job.job_id') = ?", (conversation_id, job_id)).fetchone()
+        if row is not None:
+            break
+        time.sleep(0.5)
+    else:
+        return False
+    with conn:
+        conn.execute("UPDATE messages SET text = ?, answer_type = ?, reason = ?, payload = ? WHERE id = ?",
+                     (result.get("answer"), result["answer_type"], result.get("reason"), json.dumps(_payload(result)), row["id"]))
+    return True
 
 
 def claude_scope(retrieval_allowed: frozenset[str], *, document_id: str | None,

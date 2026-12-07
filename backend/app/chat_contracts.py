@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 import time
 
 from . import chat_agentic, document_names
@@ -43,7 +44,11 @@ BATCH_DOCS = 6
 BATCH_PAGES = 400
 #: Minutes one batch may take, and the whole sweep (a batch is never started after the whole sweep's time is used).
 BATCH_MINUTES = 6
-TOTAL_MINUTES = 60
+#: 91 documents / about 5,000 pages are some 16 batches of up to BATCH_MINUTES each, then the synthesis: the whole run may take two hours;
+#: when this limit is reached the answer says so and says how far it got.
+TOTAL_MINUTES = 150
+#: Minutes the one consolidating request may take.
+SYNTHESIS_MINUTES = 10
 #: The role the library files a contract paper under.
 CONTRACT_ROLE = "CONTRACT_DOCUMENT"
 #: The one line a batch finishes with when its documents hold nothing relevant.
@@ -51,13 +56,18 @@ NOTHING = "Nothing relevant in this batch."
 #: Most document names listed under "not investigated"; the rest is a count.
 LIST_MAX = 15
 
-_CONTRACT = re.compile(r"\bcontract(?:s|ual)?\b|\bschedules?\b|\bagreements?\b", re.IGNORECASE)
-_WHOLE = re.compile(
-    r"\b(?:all|every|each|whole|entire|complete|comprehensive(?:ly)?|thorough(?:ly)?|exhaustive(?:ly)?|throughout|across|"
-    r"investigate|go through)\b",
-    re.IGNORECASE,
-)
-_LISTING = re.compile(r"^\s*(?:list|count|how many)\b", re.IGNORECASE)
+#: THE TRIGGER: a small explicit list (owner's acceptance question and its close paraphrases), never a broad guess; a question none of
+#: these matches is investigated by the ordinary path, which is acceptable. Each rule needs a breadth word AND a contract word.
+_C = r"contract(?:ual)?"
+_VERB = r"(?:identify|list|find|investigate|read|review|analy[sz]e|go\s+through|summari[sz]e|study|examine|explain|compare|check)"
+_RULES = tuple(re.compile(p, re.IGNORECASE) for p in (
+    rf"\b(?:all|every|each)\s+(?:of\s+)?(?:the\s+)?{_C}\s+(?:files?|documents?|papers?|obligations?|requirements?|schedules?|attachments?|"
+    r"milestones?|terms|clauses|parts|annex(?:es|ures?)?|appendices)\b",
+    rf"\b(?:the\s+)?(?:entire|whole|complete|full)\s+{_C}\b",
+    rf"\b{_VERB}\s+(?:all|every|each)\s+(?:of\s+)?(?:the\s+)?(?:{_C}\s+)?(?:schedules?|attachments?|appendices|appendix|annex(?:es|ures?)?)\b",
+    rf"\bcomprehensive(?:ly)?\s+(?:\w+\s+){{0,3}}(?:{_C}|schedules?)\b",
+))
+_HOW_MANY = re.compile(r"^\s*how many\b", re.IGNORECASE)
 
 
 def enabled() -> bool:
@@ -67,10 +77,9 @@ def enabled() -> bool:
 
 
 def asks(question: str) -> bool:
-    """The question asks of the whole contract collection: a contract word and a word of breadth ("all", "every schedule", "the entire
-    contract", "comprehensive"). A request to list or count documents is the records' (never this)."""
+    """The question asks of the whole contract collection (one of `_RULES`). A count ("how many ...") is the records'."""
     q = question or ""
-    return bool(_CONTRACT.search(q) and _WHOLE.search(q)) and not _LISTING.search(q)
+    return any(r.search(q) for r in _RULES) and not _HOW_MANY.search(q)
 
 
 def _label(conn, document_id: str) -> str:
@@ -183,6 +192,67 @@ def _batch_question(question: str) -> str:
             f"listed below, citing every fact. If they hold nothing relevant to the question, finish with exactly: {NOTHING})")
 
 
+SYNTHESIS_PROMPT = """THE QUESTION:
+{question}
+
+You investigated the whole contract collection in batches. Below are the findings of every batch: each fact already carries a source
+number and the exact words of that source, and every quote was checked against its page by code. Write the ONE answer the person asked
+for, from these findings only: how the contract is divided (its parts, schedules and attachments, each by its document name), a summary
+of each schedule and attachment named in the findings, the major obligations, the milestones and dates, the interdependencies between
+documents, and any contradictions between documents. Every fact carries [Sn "the exact words of that source"] with the source's own
+number as given in the findings (and in SOURCES). Do not state a fact no finding supports; say plainly which part the findings do not
+cover. Do not write a coverage count (code writes it), and do not call a tool.
+
+FINDINGS:
+{findings}"""
+
+
+def _synthesize(question: str, passages: list[dict], findings: str, key: str, provider, cancel) -> tuple[dict | None, str | None]:
+    """The one consolidating request of the connected app over the checked findings and their unified sources. Its quotes are checked
+    against the same passages (`chat_agentic._check`), one correction. (result, None) or (None, why it could not be used). Never raises."""
+    import hashlib
+
+    from . import agentic_rag
+
+    try:
+        docs = frozenset(p["document_id"] for p in passages)
+        syn = chat_agentic.ChatInvestigation(f"{key}-syn", question, readable=docs, selected=None, provider=provider, minutes=SYNTHESIS_MINUTES)
+        for i, p in enumerate(passages):  # the unified numbering: source n of the answer is passages[n - 1]
+            eid = hashlib.sha256(f"{i}\x00{p['document_id']}\x00{p['text']}".encode()).hexdigest()[:16]
+            syn.passages[eid] = p
+            syn.sources.append({"evidence_id": eid, "document_id": p["document_id"], "page_start": p["page_start"],
+                                "page_end": p["page_end"], "text": agentic_rag.cut(p["text"], agentic_rag.SOURCE_CHARS),
+                                "label": f"contract document: {p.get('filename') or p['document_id']}", "ai_reading": False,
+                                "locator": p.get("section"), "seq": i})  # fmt: skip
+        first = {"role": "user", "content": SYNTHESIS_PROMPT.format(question=question, findings=findings)}
+        syn.messages = [first]
+        syn.cancel = cancel if cancel is not None else threading.Event()  # `correct` asks it (a loop that never ran has none yet)
+        response = syn._ask([first], cancel, final=True)
+        if getattr(response, "finish_reason", "") == "cancelled":
+            return None, "stopped"
+        text = str(getattr(response, "text", "") or "").strip()
+        if not text:
+            return None, "the app gave no consolidated answer"
+        checked = chat_agentic._check(text, passages, question)
+        if checked[3]:  # the quote check removed a point: ONE correction, then the same check again
+            again = syn.correct(text, checked[4])
+            if again:
+                second = chat_agentic._check(again, passages, question)
+                if second[1].get("verified", 0) >= checked[1].get("verified", 0):
+                    checked = second
+        clean, verification, claims, removed, dropped = checked
+        clean, visual = chat_agentic._visual(clean, passages)
+        if not clean.strip() or (not claims and not visual):  # nothing of it is shown, but what was removed is still counted
+            return {"text": None, "claims": [], "removed": removed, "dropped": dropped, "cited": set(), "requests": syn.result.requests,
+                    "verified": 0, "total": 0}, "no point of it could be checked against the pages"  # fmt: skip
+        cited = {passages[c["n"] - 1]["document_id"] for c in claims if 1 <= c.get("n", 0) <= len(passages)}
+        return {"text": clean, "claims": claims, "removed": removed, "dropped": dropped, "cited": cited, "requests": syn.result.requests,
+                "verified": int((verification or {}).get("verified", 0) or 0), "total": int((verification or {}).get("total", 0) or 0)}, None  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - the consolidation is a second step: the per-batch report stands
+        log.info("contract sweep: consolidation not made (%s)", type(exc).__name__)
+        return None, "the consolidation step failed"
+
+
 def _coverage_text(cov: dict, names: dict[str, str], stopped: str | None) -> str:
     lines = [f"Coverage (counted by code, of the {cov['total']} contract documents you may read):",
              f"- Investigated: {cov['investigated']} of {cov['total']}, in {cov['batches_done']} of {cov['batches']} batches "
@@ -207,9 +277,11 @@ def _coverage_text(cov: dict, names: dict[str, str], stopped: str | None) -> str
 
 
 def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = "", provider=None, cancel=None,
-           on_fallback=None, tell_step=None, clock=time.monotonic) -> dict | None:  # fmt: skip
+           on_fallback=None, tell_step=None, progress=None, clock=time.monotonic) -> dict | None:  # fmt: skip
     """The sweep's answer, or None to leave the turn to the ordinary path (switch off, app not ready or busy, no contract document the
-    person may read, or no batch answered). `on_fallback(words, skip_app)` says why, as `chat_agentic.answer` does."""
+    person may read, or no batch answered). `on_fallback(words, skip_app)` says why, as `chat_agentic.answer` does.
+    `progress(batch, batches, documents_investigated, documents_total, label)` is told before and after every batch and at the
+    consolidation (the background job stores it)."""
     from . import chat_stream, claude_host
     from .config import settings
 
@@ -237,6 +309,12 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         turn = chat_stream.current()
         cancel = cancel if cancel is not None else (turn.cancel if turn is not None else None)
         step = tell_step or (lambda words: turn.emit("step", {"label": words, "count": None, "done": False}) if turn is not None else None)
+
+        def tell_progress(batch: int, count: int, label: str) -> None:
+            step(label)
+            if progress is not None:
+                progress(batch, len(p["batches"]), count, p["total"], label)
+
         batches = p["batches"]
         question_b = _batch_question(question)
         passages: list[dict] = []
@@ -260,7 +338,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
             if (clock() - started) / 60 >= TOTAL_MINUTES:
                 stopped = f"the {TOTAL_MINUTES}-minute limit of one answer was used"
                 break
-            step(f"Contract documents: batch {i} of {len(batches)}")
+            tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)}; documents investigated {len(investigated)} of {p['total']}")
             b = _batch(i, ids, question_b, key or f"chat-{started}", provider, cancel, BATCH_MINUTES)
             requests += b["requests"]
             pictures += b["pictures"]
@@ -276,6 +354,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                 continue  # this batch gave no answer: its documents are counted as not reached, the next batch goes on
             done += 1
             investigated += ids
+            tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)} done; documents investigated {len(investigated)} of {p['total']}")
             if b["status"] == "nothing":
                 nothing_docs |= set(ids)
             seen |= b["seen"]
@@ -307,10 +386,35 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         cov["balanced"] = balanced(cov)
         if not cov["balanced"]:  # a count that does not add up is never shown as one
             log.warning("contract sweep: coverage counts do not add up")
-        body = "\n\n".join(sections) if sections else "No contract document of those investigated holds a point that answers this question."
+        per_batch = "\n\n".join(sections) if sections else "No contract document of those investigated holds a point that answers this question."
+        consolidated, synthesis_note = None, None
+        if sections and not (cancel is not None and cancel.is_set()):
+            tell_progress(done, len(investigated), "Writing the consolidated answer from the checked findings")
+            consolidated, synthesis_note = _synthesize(question, passages, per_batch, key or f"chat-{started}", provider, cancel)
+        if consolidated is not None:
+            requests += consolidated["requests"]
+            removed += consolidated["removed"]
+            dropped += consolidated["dropped"]
+            verified += consolidated["verified"]
+            total += consolidated["total"]
+        if consolidated is not None and consolidated["text"] is None:
+            consolidated = None
+        if consolidated is not None:
+            have = {(c["n"], c.get("quote")) for c in claims}
+            claims += [c for c in consolidated["claims"] if (c["n"], c.get("quote")) not in have]
+            cited |= consolidated["cited"]
+            cov["cited"] = len(cited)
+            body = consolidated["text"] + "\n\n**Findings by batch (each quote checked against its page)**\n\n" + per_batch
+        else:
+            body = per_batch
         text = (_coverage_text(cov, names, stopped) if cov["balanced"] else "Coverage could not be counted.") + "\n\n" + body
         notices = [f"Investigated with the Claude app: {requests} question(s) to the app, no cost, in {done} batch(es); every quote "
-                   "checked against its page by code; the findings of each batch are put together by code, not rewritten by an AI."]  # fmt: skip
+                   "checked against its page by code."]  # fmt: skip
+        if consolidated is not None:
+            notices.append("The consolidated answer was written by the Claude app from the checked findings; its quotes were checked "
+                           "against the pages by code, and the findings of each batch follow it.")  # fmt: skip
+        elif sections:
+            notices.append(f"The consolidated answer could not be used ({synthesis_note}), so the report of each batch is shown as it is.")
         if stopped:
             notices.append(f"This answer is partial: it stopped early ({stopped}). {cov['investigated']} of {cov['total']} contract documents were investigated.")  # fmt: skip
         if pictures:

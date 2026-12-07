@@ -20,7 +20,7 @@ import threading
 
 import pytest
 
-from app import chat, chat_agentic, chat_contracts, chat_presentation, claude_app_lane, claude_approved, claude_host, db
+from app import chat, chat_agentic, chat_contract_jobs, chat_contracts, chat_presentation, claude_app_lane, claude_approved, claude_host, db
 from app.config import settings
 
 N_OK, N_NOT_READY, N_NO_TEXT, N_BLOCKED, N_OUTSIDE = 111, 5, 3, 1, 10
@@ -67,7 +67,7 @@ def library(tmp_path, monkeypatch):
             for r in conn.execute("SELECT document_id, text FROM pages WHERE page_no = 1 AND char_count > 0 ORDER BY document_id"):
                 if r["document_id"] in allowed_document_ids:
                     hits.append({"document_id": r["document_id"], "page_start": 1, "page_end": 1, "text": r["text"], "rerank_score": 1.0})
-        return {"hits": hits[:limit]}
+        return {"hits": hits[:limit], "seconds": 0.0}
 
     monkeypatch.setattr("app.search.search", search)
     yield
@@ -78,8 +78,9 @@ class App:
     """The connected Claude app. For each batch: one search, then the answer (twice: the first finish is challenged). It cites the
     first document of the batch it was handed. Records every request's documents and the gate's answers."""
 
-    def __init__(self, nothing_after=None, on_batch=None):
+    def __init__(self, nothing_after=None, on_batch=None, synthesis="ok"):
         self.seen, self.batches, self.nothing_after, self.on_batch = [], [], nothing_after, on_batch
+        self.synthesis, self.synthesis_requests = synthesis, 0
 
     def reason(self, packet, cancel=None):
         with claude_app_lane.app_request():
@@ -88,6 +89,13 @@ class App:
         ids = sorted(set(re.findall(r"- document (\w+):", dump)))
         self.seen.append({"ids": ids, "dump": dump, "carried": claude_approved.carried(), "gate_app": gate_app,
                           "gate_api": claude_approved.refusal()})  # fmt: skip
+        if "FINDINGS:" in dump:  # the consolidating request: no tool, the answer as text
+            self.synthesis_requests += 1
+            self.seen[-1]["synthesis"] = True
+            words = {"ok": f'The contract is divided into 111 documents [S1 "{quote("c000")}"]. Delivery runs through them [S2 "{quote("c001")}"].',
+                     "bad": 'The contract is divided into parts [S1 "The contractor shall deliver nothing at all."].',
+                     "empty": ""}[self.synthesis]
+            return type("R", (), {"text": words, "content_blocks": (), "finish_reason": "stop"})()
         mine = [m for m in packet.messages if m.get("role") == "assistant"]
         if not mine:
             if ids not in self.batches:
@@ -146,6 +154,9 @@ def test_s2_every_investigable_document_is_in_one_batch_and_an_outside_one_is_in
     excluded = [*OUTSIDE, BLOCKED, "std", *NOT_READY, *NO_TEXT]
     assert not any(f"INV-CTR-{d}" in everything or f"document {d}:" in everything for d in excluded)  # named in no request
     for s in app.seen:  # a request carries only its own batch (never another batch's document, never an outside one)
+        if s.get("synthesis"):  # the consolidating request carries only documents that were investigated, never an excluded one
+            assert set(s["carried"] or ()) <= seen_ids and app.synthesis_requests == 1
+            continue
         assert set(s["carried"] or ()) <= set(s["ids"]) and not set(s["ids"]) & (set(OUTSIDE) | {BLOCKED, "std"})
     assert all(not any(o in s["dump"] for o in OUTSIDE) for s in app.seen)
     assert all(BLOCKED not in s["dump"] and not any(d in s["dump"] for d in NOT_READY) for s in app.seen)
@@ -154,10 +165,10 @@ def test_s2_every_investigable_document_is_in_one_batch_and_an_outside_one_is_in
 def test_s3_quotes_are_checked_and_source_numbers_are_unique_across_batches():
     result = sweep(App())
     passages, claims = result["passages"], result["claims"]
-    assert len(passages) >= 19 and len({c["n"] for c in claims}) == 19 == len(claims)  # one number per cited source, none repeated
+    assert len(passages) >= 19 and len({c["n"] for c in claims}) == len(claims) >= 19  # one number per cited source, none repeated
     for c in claims:  # each cited number resolves to the passage that holds the quote
         assert c["quote"] in passages[c["n"] - 1]["text"]
-    assert result["verification"]["verified"] == 19 == result["verification"]["total"] and result["claims_removed"] == 0
+    assert result["verification"]["verified"] == result["verification"]["total"] >= 19 and result["claims_removed"] == 0
     assert result["cited"] == sorted(c["n"] for c in claims)
     assert {int(n) for n in re.findall(r"\[S(\d+)", result["answer"])} == {c["n"] for c in claims}  # the text and the claims agree
 
@@ -268,33 +279,210 @@ def chat_lane(monkeypatch):
     monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (True, None))
     monkeypatch.setattr(claude_host, "busy_with_review", lambda root=None: False)
     monkeypatch.setattr(claude_host, "HostProvider", lambda *a, **k: app)
+    monkeypatch.setattr(chat_contract_jobs, "AUTO_START", False)  # a test runs the job by hand
     return app
 
 
-def test_s6_a_pick_narrows_so_the_sweep_is_not_used_and_the_switch_restores_the_old_path(chat_lane, monkeypatch):
-    calls = []
-    real = chat_contracts.answer
-    monkeypatch.setattr(chat_contracts, "answer", lambda *a, **k: calls.append(1) or real(*a, **k))
-    chat_agentic.for_turn(QUESTION, allowed_document_ids=ALLOWED, selected=frozenset({"c000", "c001"}), retrieval_allowed=ALLOWED,
-                          history=lambda: "", key="k")  # fmt: skip
-    assert not calls
+def jobs_count():
+    with db.connect() as conn:
+        chat_contract_jobs.create_table(conn)
+        return conn.execute("SELECT COUNT(*) FROM chat_contract_jobs").fetchone()[0]
+
+
+def test_s6_a_pick_narrows_so_no_job_is_started_and_the_switch_restores_the_old_path(chat_lane, monkeypatch):
+    from app import chat_claude_first
+
+    plain = {"retrieval_mode": "claude_tools", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "general",
+             "answer": "An invented answer.", "reason": None, "passages": [], "provider": "claude"}  # fmt: skip
+    monkeypatch.setattr(chat_claude_first, "answer", lambda *a, **k: dict(plain))  # the ordinary path, answered without a model
+    monkeypatch.setattr(chat_agentic, "for_turn", lambda *a, **k: chat_agentic.Turn())
+    monkeypatch.setattr(chat, "_document_answer", lambda cid, resolved, *a, **k: ({**plain, "answer_type": "generated"}, resolved))
+    monkeypatch.setattr(chat.chat_answers, "general", lambda *a, **k: dict(plain))
+    convo = chat.create_conversation()["id"]
+    chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude", document_ids=frozenset({"c000", "c001"}))
+    assert jobs_count() == 0  # a pick narrows, it never widens
+    chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="local")
+    assert jobs_count() == 0  # Local never reaches the Claude app
     monkeypatch.setattr(settings, "chat_contract_sweep_enabled", False)
-    chat_agentic.for_turn(QUESTION, allowed_document_ids=ALLOWED, selected=frozenset(), retrieval_allowed=ALLOWED, history=lambda: "", key="k")
-    assert not calls
+    chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude")
+    assert jobs_count() == 0
     monkeypatch.setattr(settings, "chat_contract_sweep_enabled", True)
-    turn = chat_agentic.for_turn(QUESTION, allowed_document_ids=ALLOWED, selected=frozenset(), retrieval_allowed=ALLOWED, history=lambda: "",
-                                 key="k")  # fmt: skip
-    assert calls == [1] and turn.result["contract_coverage"]["investigated"] == 111
+    out = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude")
+    assert jobs_count() == 1 and out["contract_job"]["state"] == "running" and out["answer_type"] == "guidance"
 
 
-# ------------------------------------------------------------------ S7
+# ------------------------------------------------------------------ S7 and S10: the background job
+
+
+def started(convo, app, question=QUESTION, **kw):
+    out = chat.ask(convo, question, allowed_document_ids=kw.pop("allowed", ALLOWED), model="claude")
+    return out, out["contract_job"]["job_id"]
+
+
+def test_s10_the_turn_returns_at_once_and_the_job_runs_apart_with_stored_progress(chat_lane):
+    convo = chat.create_conversation()["id"]
+    out, job = started(convo, chat_lane)
+    assert chat_lane.seen == []  # the chat turn made no request to the app: it only queued the job
+    assert chat_contract_jobs.status(job, owner=None)["state"] == "queued"
+    stored = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]  # a refreshed page finds the job through the stored turn
+    assert stored["contract_job"]["job_id"] == job and "background" in stored["text"]
+    labels = []
+    real = chat_contract_jobs._set
+
+    def spy(job_id, **fields):
+        if "label" in fields:
+            labels.append((fields.get("batch_i"), fields.get("batch_n"), fields.get("docs_done"), fields.get("docs_total")))
+        return real(job_id, **fields)
+
+    chat_contract_jobs._set = spy
+    try:
+        chat_contract_jobs.run_job(job, provider=chat_lane)
+    finally:
+        chat_contract_jobs._set = real
+    done = chat_contract_jobs.status(job, owner=None)
+    assert (done["state"], done["batches"], done["documents_investigated"], done["documents_total"]) == ("done", 19, 111, 120)
+    assert (1, 19, 0, 120) in labels and (19, 19, 111, 120) in labels  # "batch i of n; documents investigated k of M", stored as it ran
+    final = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]
+    assert final["answer_type"] == "generated" and final["contract_coverage"]["investigated"] == 111
+    assert final["text"].startswith("Coverage (counted by code")
+    assert final["contract_job"] == {"job_id": job, "state": "done"} and final["used_line"].startswith("Investigated 111 of 120")
+
+
+def test_s10_one_sweep_at_a_time_per_person(chat_lane):
+    convo = chat.create_conversation()["id"]
+    first, job = started(convo, chat_lane)
+    second = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude")
+    assert second["contract_job"] == {"job_id": job, "state": "already"} and jobs_count() == 1
+    assert "already running" in second["answer"]
+
+
+def test_s10_stop_before_any_batch_is_said_and_the_job_ends(chat_lane):
+    convo = chat.create_conversation()["id"]
+    _out, job = started(convo, chat_lane)
+    assert chat_contract_jobs.cancel(job, owner=None)
+    chat_contract_jobs.run_job(job, provider=chat_lane)
+    assert chat_contract_jobs.status(job, owner=None)["state"] == "cancelled" and chat_lane.seen == []
+    assert "You stopped the investigation before any batch finished." in chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]["text"]
+
+
+def test_s10_stop_in_the_middle_keeps_what_was_done(chat_lane):
+    convo = chat.create_conversation()["id"]
+    _out, job = started(convo, chat_lane)
+    chat_lane.on_batch = lambda n: chat_contract_jobs.cancel(job, owner=None) if n == 3 else None
+    chat_contract_jobs.run_job(job, provider=chat_lane)
+    final = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]
+    assert chat_contract_jobs.status(job, owner=None)["state"] == "cancelled"
+    assert 0 < final["contract_coverage"]["investigated"] < 111 and "this is NOT the whole collection" in final["text"]
+    assert chat_lane.synthesis_requests == 0
+
+
+def test_s10_another_persons_job_is_not_found_and_cannot_be_stopped(chat_lane):
+    convo = chat.create_conversation(owner_user_id="u1")["id"]
+    _out, job = started(convo, chat_lane)
+    assert chat_contract_jobs.status(job, owner="u2") is None and not chat_contract_jobs.cancel(job, owner="u2")
+    assert chat_contract_jobs.status(job, owner="u1")["state"] == "queued"
+    # one sweep per PERSON: u2 may start their own while u1's runs
+    convo2 = chat.create_conversation(owner_user_id="u2")["id"]
+    other = chat.ask(convo2, QUESTION, allowed_document_ids=ALLOWED, model="claude")
+    assert other["contract_job"]["state"] == "running" and other["contract_job"]["job_id"] != job
+
+
+def test_s10_a_job_cut_off_by_a_restart_says_so_in_its_chat(chat_lane):
+    convo = chat.create_conversation()["id"]
+    _out, job = started(convo, chat_lane)
+    with db.connect() as conn:
+        conn.execute("UPDATE chat_contract_jobs SET state='running' WHERE id = ?", (job,))
+    assert chat_contract_jobs.recover_interrupted() == 1
+    assert chat_contract_jobs.status(job, owner=None)["state"] == "failed"
+    assert chat_contract_jobs.INTERRUPTED_WORDS in chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]["text"]
+
+
+def test_s10_the_app_not_answering_ends_the_job_with_the_reason_in_the_chat(chat_lane, monkeypatch):
+    convo = chat.create_conversation()["id"]
+    _out, job = started(convo, chat_lane)
+    monkeypatch.setattr(chat_contracts, "_batch", lambda *a, **k: {"status": "no_answer", "stopped": "the Claude app did not answer in time",
+                                                                   "requests": 0, "pictures": 0})  # fmt: skip
+    chat_contract_jobs.run_job(job, provider=chat_lane)
+    assert chat_contract_jobs.status(job, owner=None)["state"] == "failed"
+    assert chat_agentic.TIMED_OUT in chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]["text"]
 
 
 def test_s7_a_stored_sweep_answer_is_withheld_when_a_grant_it_names_is_revoked(chat_lane):
     convo = chat.create_conversation()["id"]
-    out = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude")
-    assert out["contract_coverage"]["investigated"] == 111
-    assert chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]["text"] == out["answer"]
+    _out, job = started(convo, chat_lane)
+    for revoked in ("c000", NOT_READY[0], NO_TEXT[0]):  # the placeholder names nothing; the finished answer is checked below
+        assert chat.get_messages(convo, allowed_document_ids=ALLOWED - {revoked})[-1]["answer_type"] == "guidance"
+    chat_contract_jobs.run_job(job, provider=chat_lane)
+    assert chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]["contract_coverage"]["investigated"] == 111
     for revoked in ("c000", NOT_READY[0], NO_TEXT[0]):  # one it cites, one it lists as still being read, one it lists as having no text
         gone = chat.get_messages(convo, allowed_document_ids=ALLOWED - {revoked})[-1]
         assert gone["text"] == chat.WITHHELD_TEXT and "contract_coverage" not in gone
+
+
+# ------------------------------------------------------------------ S8: the consolidated answer
+
+
+def test_s8_one_consolidated_answer_with_its_quotes_checked_and_the_coverage_on_top_never_written_by_the_model():
+    app = App()
+    result = sweep(app)
+    head, rest = result["answer"].split("\n\n", 1)
+    assert head.startswith("Coverage (counted by code")
+    assert rest.startswith("The contract is divided into 111 documents") and "**Findings by batch" in rest  # one answer, then the batches
+    assert app.synthesis_requests == 1 and sum(1 for s in app.seen if s.get("synthesis")) == 1
+    assert any("consolidated answer was written by the Claude app" in n for n in result["notices"])
+    consolidated = {c["n"] for c in result["claims"] if c["quote"] == quote("c001")}
+    assert consolidated and all(quote("c001") in result["passages"][n - 1]["text"] for n in consolidated)  # checked against the same passages
+    assert result["contract_coverage"]["cited"] >= 19
+
+
+def test_s8_a_fabricated_quote_in_the_consolidation_is_removed_and_counted_and_the_batch_report_stands():
+    result = sweep(App(synthesis="bad"))
+    assert result["claims_removed"] >= 1 and result["removed_points"], result["notices"]
+    assert "nothing at all" not in result["answer"]  # the fabricated quote never reaches the answer
+    body = result["answer"].split("\n\n", 1)[1]
+    assert body.startswith("**From ") and any("could not be used" in n for n in result["notices"])  # fell back, and said so
+
+
+def test_s8_no_consolidated_answer_falls_back_to_the_batch_report_and_says_so():
+    result = sweep(App(synthesis="empty"))
+    assert result["answer"].split("\n\n", 1)[1].startswith("**From ")
+    assert any("consolidated answer could not be used" in n and "gave no consolidated answer" in n for n in result["notices"])
+    assert result["contract_coverage"]["investigated"] == 111  # the coverage is unchanged
+
+
+def test_s8_a_stopped_run_does_not_ask_for_a_consolidation():
+    stop = threading.Event()
+    app = App(on_batch=lambda n: stop.set() if n == 4 else None)
+    sweep(app, cancel=stop)
+    assert app.synthesis_requests == 0
+
+
+def test_s8_the_cap_is_stated_and_fake_batch_times_are_measured():
+    ticks = iter(range(0, 10_000_000, 10))
+    marks = []
+    result = sweep(App(), clock=lambda: next(ticks) * 60, progress=lambda i, n, k, m, label: marks.append((i, n, k, m, label)))
+    assert f"{chat_contracts.TOTAL_MINUTES}-minute limit" in result["answer"] and marks
+    assert chat_contracts.TOTAL_MINUTES >= 120 and chat_contracts.BATCH_DOCS <= 6  # sized for 91 documents / ~5,000 pages, batches bounded
+    assert marks[0][4].startswith("Contract documents: batch 1 of 19; documents investigated 0 of 120")
+
+
+# ------------------------------------------------------------------ S9: the trigger
+
+
+@pytest.mark.parametrize("question", [
+    "Identify every contract file in the project database, investigate the entire contract, explain how it is divided, summarize each "
+    "schedule and attachment, and provide the major contractual obligations, milestones and interdependencies with detailed source references.",
+    "read the entire contract", "all contractual obligations", "review every schedule", "compare all contract requirements",
+    "summarise all contract documents", "Investigate all the contract documents and list every obligation on delivery.",
+    "What does the entire contract say about liquidated damages?", "Give me a comprehensive review of the schedules",
+])
+def test_s9_the_owners_acceptance_question_and_its_paraphrases_take_the_sweep(question):
+    assert chat_contracts.asks(question)
+
+
+@pytest.mark.parametrize("question", [
+    "What does the contract say about delivery?", "How many contract documents are there?", "What is the mean of all the test pressures?",
+    "what does schedule C say about payment", "Is the contract signed?",
+])
+def test_s9_a_narrow_question_keeps_the_ordinary_path(question):
+    assert not chat_contracts.asks(question)

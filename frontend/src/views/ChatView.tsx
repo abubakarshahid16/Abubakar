@@ -765,6 +765,12 @@ export function ChatView({
               return r.ok ? { ok: true } : { ok: false, error: r.error };
             } : undefined}
             onOpenReview={onNavigate ? (runId) => onNavigate("review", runId) : undefined}
+            onJobFinished={current ? async () => {
+              const conversation = current;
+              const fresh = await api.conversation(conversation);
+              if (owned.current === conversation && fresh.ok) setMessages(fresh.data.messages);
+              listChanged();
+            } : undefined}
             onWebSearch={current ? async () => {
               const r = await api.webSearch(current, m.id);
               if (!r.ok) return { ok: false, message: r.error.message };
