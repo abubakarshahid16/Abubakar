@@ -332,8 +332,8 @@ IN_TEXT_ONLY = "quote found in the page's text, not in its picture reading"
 def misread_note(line: dict, paper) -> dict:
     """A line whose quote code found on the page's OWN text (`paper.pages`): on a page with a whole-page picture reading, its code
     note says where the quote was found (`IN_BOTH`, `IN_TEXT_ONLY`); and when the quote looks misread - an odd word on a
-    machine-read page (a scan, or a page whose text reads as misread), or a word the picture reading writes otherwise - the
-    note carries `fail_words.MISREAD_FLAG` (team note). A label only: the AI's label, words and quote stand (owner's directive of
+    machine-read page (a scan, or a page whose reading is a full copy), or a word the picture reading writes otherwise there -
+    the note carries `fail_words.MISREAD_FLAG` (team note). A label only: the AI's label, words and quote stand (owner's directive of
     6 Dec 2026). Lines with no found quote, a quote from a reading, and every line of a paper with no picture reading and no
     scanned page are returned as they are. Run again on its own result, it changes nothing."""
     from . import misread
@@ -350,15 +350,14 @@ def misread_note(line: dict, paper) -> dict:
     ):
         return line
     reading = (getattr(paper, "page_readings", None) or {}).get(page, "")
-    scanned = page in (getattr(paper, "scanned", None) or set())
-    if not reading and not scanned:
+    # a scan, or a page whose reading is a full copy: only there are the page's words tested (`misread`, reviewer A of #2232)
+    machine = paper.is_scan(page) or page in paper.machine_read_pages()
+    if not reading and not machine:
         return line
     adds = []
     if reading:
         adds.append(IN_BOTH if quote_in(quote, reading, loose=False) else IN_TEXT_ONLY)
-    machine = scanned or page in paper.machine_read_pages()
-    odd = misread.odd_tokens(quote) if machine else []
-    if adds != [IN_BOTH] and (odd or misread.disagrees(quote, reading)):
+    if machine and adds != [IN_BOTH] and misread.suspect(quote, reading):
         adds.append(MISREAD_FLAG)
     have = [x.strip() for x in str(line.get("code") or "").split(";") if x.strip()]
     new = [x for x in adds if x not in have]

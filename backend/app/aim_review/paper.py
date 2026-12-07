@@ -89,7 +89,8 @@ class Paper:
 
     def machine_read_pages(self) -> set[int]:
         """The pages whose picture reading is shown FIRST and whose text is marked machine-read (`misread.machine_read`): a page
-        with a whole-page picture reading whose text is a scan's or reads as misread. Empty with the switch off or no reading."""
+        with a whole-page picture reading whose text is a scan's, or so short its reading is a full copy. Empty with the switch off
+        or no reading. Set lookups only: cheap enough to ask per line."""
         if not self.page_readings or not _picture_first_on():
             return set()
         from .misread import machine_read
@@ -98,12 +99,12 @@ class Paper:
             n
             for n, said in self.page_readings.items()
             if n in self.readings
-            and machine_read(
-                self.pages.get(n, ""),
-                said,
-                n in self.scanned or self.sources.get(n) == FROM_OCR,
-            )
+            and machine_read(self.pages.get(n, ""), said, self.is_scan(n))
         }
+
+    def is_scan(self, n) -> bool:
+        """Is page n's text a scan's (the upload's own mark, or the recogniser's text)?"""
+        return n in self.scanned or self.sources.get(n) == FROM_OCR
 
     @property
     def chars(self) -> int:
@@ -165,7 +166,7 @@ def load_paper(conn, paper_id: str, data_dir=None) -> Paper:
         n: bounded(t) for n, t in book.pages.items()
     }  # the same bound as the visual reading (`_tidy`)
     sources = {n: (FROM_OCR if n in scanned else FROM_STORED) for n in pages}
-    needs_ocr = _needs_ocr(conn, str(paper_id))
+    needs_ocr = _needs_ocr(conn, str(paper_id)) if _picture_first_on() else set()
     visual, note = _visual_pages(conn, str(paper_id), data_dir)
     for n, text in visual.items():
         # A scanned page keeps its recognised text: the few characters a scan's text layer may hold (a stamp) are not the page.

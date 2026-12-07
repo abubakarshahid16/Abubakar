@@ -62,6 +62,9 @@ def test_code_tells_a_misread_word_from_a_clean_one():
         == []
     )
     assert M.disagrees(GARBLED, CLEAN) == ["VaIve", "5O0", "psl"]
+    assert (
+        M.odd_tokens(GLYPHS) == []
+    )  # a symbol font's check boxes are the author's own
     assert M.disagrees(CLEAN, CLEAN) == [] and M.disagrees(GARBLED, "") == []
 
 
@@ -81,13 +84,47 @@ def test_a_scanned_page_gives_the_ai_its_picture_reading_first_and_its_text_mark
     assert shown.startswith(_marked(1, OTHER) + "\n")
 
 
-def test_a_text_layer_that_disagrees_with_the_picture_reading_is_also_shown_after_it():
-    """Not marked a scan by the upload, but its words read as misread against the reading: machine-read all the same."""
+def test_a_born_digital_page_is_never_judged_machine_read_by_its_words():
+    """Reviewer A of #2232: a page the upload did not mark a scan keeps its text first, whatever its words look like next to a
+    picture reading that only describes the page (it was asked not to repeat running text)."""
     paper = _paper(scanned=False)
+    assert paper.machine_read_pages() == set()
+    assert paper.text_with_markers() == _old_markers(paper)
+
+
+# the two plants of reviewer A of #2232: a clean born-digital page with a describing reading
+PLANT_TEXT = "Rating Class 150\nActuator mounting ISO 5211\nDrain plug item 011\nDesign pressure 19.6 barg"
+PLANT_READING = "Section view, ISO projection, oil drain at the bottom"
+GLYPHS = "Fire safe \uf06f yes \uf0fe no\nLocking device \uf0fe yes \uf06f no"
+
+
+@pytest.mark.parametrize(
+    "text,reading",
+    [
+        (PLANT_TEXT, PLANT_READING),
+        (GLYPHS, "what it is: sketch\nan invented hand sketch of a handle"),
+    ],
+)
+def test_a_clean_page_with_a_describing_reading_is_given_exactly_as_before(
+    text, reading
+):
+    paper = Paper(paper_id="doc_pf", pages={1: text})
+    PARTS._merge(paper, [_row(1, reading)])
+    assert paper.machine_read_pages() == set()
+    assert paper.text_with_markers() == _old_markers(paper)
+    for quote in ("Rating Class 150", "Drain plug item 011", "Fire safe \uf06f yes"):
+        if quote.split()[0] in text:
+            out = I.check({**_line(quote), "page": 1}, None, paper)
+            assert MISREAD_FLAG not in out["code"] and out["code"] == PARTS.IN_TEXT_ONLY
+
+
+def test_a_page_whose_reading_is_a_full_copy_is_given_reading_first():
+    """Text shorter than 20 characters (a stamp): the reading was asked as a full copy of the page."""
+    paper = Paper(paper_id="doc_pf", pages={1: "5O0 psl"})
+    PARTS._merge(paper, [_row(1, CLEAN)])
+    assert paper.machine_read_pages() == {1}
     shown = paper.text_with_markers()
-    assert paper.machine_read_pages() == {2} and shown.index(CLEAN) < shown.index(
-        GARBLED
-    )
+    assert shown.index(CLEAN) < shown.index(MACHINE_HEAD % 1) < shown.index("5O0 psl")
 
 
 def test_a_clean_page_with_a_drawing_reading_and_a_paper_with_no_reading_are_given_exactly_as_before():
@@ -207,7 +244,22 @@ def test_a_page_the_upload_judged_a_scan_is_a_scanned_page_of_the_paper(aim_db):
     assert load_paper(aim_db, "doc_pf").scanned == {2}
 
 
-def test_a_scanned_page_read_as_a_picture_is_asked_for_all_its_text(monkeypatch):
+def test_with_the_switch_off_the_upload_mark_is_not_read(aim_db, monkeypatch):
+    from tests.test_aim_method_helpers import _doc
+
+    monkeypatch.setattr(settings, "aim_picture_reading_first_enabled", False)
+    _doc(
+        aim_db, "doc_pf", "invented.pdf", "CONTRACTOR_SUBMITTAL", {1: OTHER, 2: GARBLED}
+    )
+    aim_db.execute(
+        "UPDATE pages SET needs_ocr = 1 WHERE document_id = 'doc_pf' AND page_no = 2"
+    )
+    aim_db.commit()
+    assert load_paper(aim_db, "doc_pf").scanned == set()
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_a_scanned_page_read_as_a_picture_is_asked_for_all_its_text(monkeypatch, on):
     from app.aim_review import figure_pages as FP
 
     class _Meter:
@@ -230,11 +282,14 @@ def test_a_scanned_page_read_as_a_picture_is_asked_for_all_its_text(monkeypatch)
     monkeypatch.setattr(FP, "_png", lambda *a: b"png")
     monkeypatch.setattr(FP.DP, "of", lambda *a, **k: [])
     monkeypatch.setattr(FP, "_keep", lambda *a, **k: kept.append(a[2]))
+    monkeypatch.setattr(settings, "aim_picture_reading_first_enabled", on)
     model = _Model()
     paper = Paper(paper_id="doc_pf", pages={1: OTHER, 2: GARBLED}, scanned={2})
     FP.read(None, "doc_pf", "/nowhere.pdf", paper, model, "sha", by_host=True)
     assert kept == [1, 2]
-    assert FP.HAS_TEXT in model.systems[0] and FP.NO_TEXT_NOTE in model.systems[1]
+    assert FP.HAS_TEXT in model.systems[0]
+    # the switch off asks exactly as main did: the page's text was read, do not repeat it
+    assert (FP.NO_TEXT_NOTE if on else FP.HAS_TEXT) in model.systems[1]
 
 
 def test_a_quote_the_picture_reading_holds_too_is_not_flagged_even_when_it_reads_oddly():
@@ -253,3 +308,40 @@ def test_one_odd_word_on_a_born_digital_page_with_a_drawing_reading_is_the_contr
     out = I.check(_line("see note 1O0"), None, paper)
     assert paper.machine_read_pages() == set()
     assert out["code"] == PARTS.IN_TEXT_ONLY and MISREAD_FLAG not in out["code"]
+
+
+@pytest.mark.parametrize(
+    "word", ["10O", "20O", "1OOO", "FIC-IOO1", "10Ohm", "5O0", "l00", "VaIve"]
+)
+def test_cheap_misreadings_of_digits_are_caught(word):
+    """Reviewer B of #2232: a capital O or a run of them after a number's digits, and a tag number that starts with I or O."""
+    assert M.odd_token(word)
+
+
+@pytest.mark.parametrize(
+    "word",
+    [
+        "H2O",
+        "CO2",
+        "O2",
+        "PSV-901A",
+        "I2C",
+        "ISO",
+        "150",
+        "DN100",
+        "O-ring",
+        "McIntyre",
+        "MacIntosh",
+    ],
+)
+def test_a_formula_a_tag_a_unit_and_a_mc_name_are_not_misreadings(word):
+    assert not M.odd_token(word)
+
+
+def test_a_look_alike_match_on_a_born_digital_page_is_never_a_flag():
+    """Reviewer B of #2232 (a): "150" folds to the reading's "ISO", "ses" to "5e5": on a page that is not a scan, no flag."""
+    paper = Paper(paper_id="doc_pf", pages={1: "Rating Class 150 ses"})
+    PARTS._merge(paper, [_row(1, "ISO projection, 5e5 cycles")])
+    assert M.disagrees("Class 150 ses", "ISO projection, 5e5 cycles") == ["150", "ses"]
+    out = I.check({**_line("Class 150 ses"), "page": 1}, None, paper)
+    assert out["code"] == PARTS.IN_TEXT_ONLY
