@@ -89,9 +89,13 @@ _OF_OURS = re.compile(r"\s+of\s+the\s+(?:contract|agreement|works)\b", re.IGNORE
 #: follow; a full stop must end the sentence.
 _JOINING = r"(?:and|or|shall|will|is|are|whichever|unless|but|subject|provided|plus|at\s+the\s+latest)\b"
 _ENDS = re.compile(
-    r"\s*(?:$|\.(?:\s|$)|[,;:)\]]+\s*$|[,;:)\]]*\s+" + _JOINING + r"|[,;:]\s+(?=\d))",  # or the next count starts
+    # possessive runs: no alternative re-reads the spaces another one gave up (review A of #2236: the earlier form was quadratic)
+    r"\s*+(?:$|\.(?:\s|$)|[,;:)\]]++\s*+$|(?<=\s)" + _JOINING + r"|[,;:)\]]++\s++" + _JOINING
+    + r"|[,;:]\s++(?=\d+\s*+(?:\(?\s*+(?:calendar|working|work|business)\s*+\)?\s*+)?days?\b))",  # or the next count starts
     re.IGNORECASE,
 )
+#: Only the next words decide where the clause ends; a long run of layout spaces is cut, never scanned.
+_ENDS_LOOK = 200
 #: A number just before "N days" that makes it the end of a range: "30-45 days", "30 to 45 days", "30 or 45 days".
 _RANGE_BEFORE = re.compile(r"\d\s*\)?\s*(?:-|\u2013|\u2014|to|and|or)\s*\(?$", re.IGNORECASE)
 
@@ -256,7 +260,7 @@ def calculate(passages: list[dict], facts: list[project_facts.Fact], *, weekend:
             words = project_facts.KIND_WORDS[kind]
             rest = text[m.end():]
             ours = _OF_OURS.match(rest)
-            if not _ENDS.match(rest[ours.end():] if ours else rest):
+            if not _ENDS.match((rest[ours.end():] if ours else rest)[:_ENDS_LOOK]):
                 refused.append({"source": n, "days": days, "kind": kind,
                                 "reason": f"{source_words} {n}: {days} days from a {words}: {OTHER_DATE_REFUSED}"})
                 continue

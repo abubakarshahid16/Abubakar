@@ -384,7 +384,9 @@ def test_chat_reads_the_project_facts_through_the_one_module():
                                   "within 30 days after the Effective Date: Phase 2.",
                                   "within 30 days after the Effective Date; Phase 2.",
                                   "within 30 days after the Effective Date, being the date of termination.",
-                                  "within 30 days after the Effective Date) 2 of Phase 2."])
+                                  "within 30 days after the Effective Date) 2 of Phase 2.",
+                                  "within 30 days after the Effective Date, 2nd Amendment.",
+                                  "within 30 days after the Effective Date, 2 Phase 2."])
 def test_a_date_of_something_else_is_refused(library, text):
     with db.connect() as conn:
         pf.add_fact(conn, scope_id="zqc", kind="effective_date", value="2031-09-01", basis=pf.BASIS_PROVISIONAL,
@@ -500,3 +502,11 @@ def test_switched_off_the_intent_step_is_exactly_main_s(library, monkeypatch):
     assert chat_continuation.validate(_decision(about_dates=True)) is None  # main's strict key set
     monkeypatch.setattr(settings, "chat_project_facts_enabled", True)
     assert chat_continuation.step_prompt()[2] == "chat-intent-v2" and "about_dates" in chat_continuation.step_prompt()[0]
+
+
+def test_the_clause_end_rule_never_scans_long_runs_of_spaces():
+    import time
+    for tail in (" " * 50000 + "x", "\n" * 50000 + "x", ", " + " " * 50000 + "x"):
+        started = time.perf_counter()
+        assert chat_project_facts._ENDS.match(tail) is None
+        assert time.perf_counter() - started < 0.1
