@@ -718,6 +718,8 @@ _PAYLOAD_KEYS = (
     "page_pictures",
     # W18 (f): the document a "that drawing / the second one" resolved to ({document_id, page}); the turn is withheld with it
     "reference",
+    # W18 PR 3: the contract sweep's coverage counts (`chat_contracts`), counts only
+    "contract_coverage",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -725,7 +727,7 @@ _PAYLOAD_KEYS = (
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
-    "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:

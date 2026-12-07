@@ -770,6 +770,10 @@ class SettingsExt(BaseModel):
     #: image route) and the document and page named, never an AI sketch of it (`chat_original_pages`). Local only, nothing leaves the
     #: machine. The way-back switch: off, the answer is written as before. Env: CHAT_ORIGINAL_PAGES_ENABLED.
     chat_original_pages_enabled: bool = True
+    #: W18 (PR 3): a question over the WHOLE contract collection, nothing picked, is investigated in batches through the connected Claude
+    #: app only (USD 0), every contract document the person may read in one batch or another, with the coverage counted by code
+    #: (`chat_contracts`). The way-back switch: off, such a question is investigated as before. Env: CHAT_CONTRACT_SWEEP_ENABLED.
+    chat_contract_sweep_enabled: bool = True
     #: The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "The register
     #: block is lifted"); never to the Claude API; owner-marked files stay blocked. The way-back switch. Env: CLAUDE_APP_REGISTER_ALLOWED.
     claude_app_register_allowed: bool = True

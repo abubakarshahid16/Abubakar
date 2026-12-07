@@ -528,6 +528,16 @@ class Turn:
     skip_app: bool = False
 
 
+def fallback_for(turn: "Turn"):
+    """The `on_fallback` of a turn: the words are shown beside whatever answers, and `skip_app` stops any further wait on the app."""
+
+    def fallback(words: str, skip_app: bool) -> None:
+        turn.notices.append(words)
+        turn.skip_app = turn.skip_app or skip_app
+
+    return fallback
+
+
 def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: frozenset[str], retrieval_allowed: frozenset[str],
              history, key: str, document_question: bool = False, earlier: list[str] | None = None) -> Turn:  # fmt: skip
     """`chat.ask`'s one call (Claude chosen, a document question): the switch and the app lane, a question that needs several
@@ -544,10 +554,15 @@ def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: f
         return turn
     if _names_standards(question, retrieval_allowed):
         return turn
+    from . import chat_contracts
 
-    def fallback(words: str, skip_app: bool) -> None:
-        turn.notices.append(words)
-        turn.skip_app = turn.skip_app or skip_app
+    if not selected and chat_contracts.enabled() and chat_contracts.asks(question):
+        # the WHOLE contract collection, nothing picked (a pick narrows, it never widens): investigated in batches, coverage by code
+        turn.result = chat_contracts.answer(question, allowed_document_ids=allowed_document_ids, key=key, on_fallback=fallback_for(turn))
+        if turn.result is not None or turn.skip_app:
+            return turn
+
+    fallback = fallback_for(turn)
 
     turn.result = answer(question, allowed_document_ids=allowed_document_ids, selected=selected or None, history=history(), key=key,
                          earlier=earlier, on_unverified=lambda _dropped: turn.notices.append(DROPPED_NOTICE), on_fallback=fallback)  # fmt: skip

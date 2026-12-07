@@ -1427,6 +1427,11 @@ export interface ChatPresentation {
   unverified_more?: number;
   /** The ORIGINAL pages an answer to "show me the drawing" shows (`chat_original_pages`): the document, the page, why it was chosen. */
   page_pictures?: { document_id: string; page: number; name: string; why?: string }[];
+  /** A question over the whole contract collection (`chat_contracts`): counts by code, of the contract documents the person may read. */
+  contract_coverage?: {
+    total: number; investigated: number; nothing_found: number; cited: number; batches: number; batches_done: number;
+    pages_with_text: number; not_ready: number; left_out: number; no_text: number; not_reached: number; balanced: boolean;
+  } | null;
   /** Several selected papers (`chat_coverage`): how many were read, counted by code from what the tools returned. */
   paper_coverage?: { selected: number; read: number | null; processing: number | null; not_read: string[]; sentence: string } | null;
   /** "Review these": the real Review offered for each selected paper (never a chat summary in its place). */

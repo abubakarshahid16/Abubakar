@@ -3804,6 +3804,9 @@ class ChatPresentation(BaseModel):
     page_pictures: list[dict] = Field(
         [], description="the ORIGINAL page pictures an answer to 'show me the drawing' shows, {document_id, page, name, why}, each "
         "through the access-checked page-image route (`chat_original_pages`); never an AI sketch")
+    contract_coverage: dict | None = Field(
+        None, description="a question over the whole contract collection (`chat_contracts`): counts by code of the contract documents "
+        "the person may read, investigated, not investigated and why (counts only; the boundary is the documents they may read)")
     paper_coverage: dict | None = Field(
         None, description="several selected papers (note A, 25 Nov 2026): how many the answer's tools read, how many are "
         "still processing, which were not opened, and the sentence, by code (`chat_coverage`)")
