@@ -32,6 +32,8 @@ PAPER, RULE_BOOK, SPECIFICATION, PROJECT_PAPER, CONTRACT = (
 WHY_PAPER = "paper under review"
 WHY_CITED = "cited by the paper"
 WHY_GOVERNS = "governs the equipment type"
+#: Said beside a held company book that is another owner's on the plan's list (`aim_review.book_owner`).
+BASIS_WORDS_PLAN = "a company standard of a family that neither this paper nor its contract cites: reference practice only, applicability to be confirmed"
 WHY_CHOSEN = "chosen by you for this review"
 WHY_EARLIER_SCOPE = "applied by scope in the last review of this paper"
 CONTRACT_WORDS = "a contract goes to Claude only when you choose Claude for the review"
@@ -476,7 +478,8 @@ def _general_fill(
             "id": row["id"],
             "title": _title(row),
             "kind": kind,
-            "why": str(book.get("why") or ""),
+            "why": str(book.get("why") or "")
+            + (f"; {BASIS_WORDS_PLAN}" if book.get("other_owner") else ""),
         }
         reason = gate.why_not(row, kind)
         if reason:

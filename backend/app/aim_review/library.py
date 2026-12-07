@@ -691,7 +691,7 @@ def candidates(
     others are counted in `unreadable`, never named. Offered when public, the client's own (role) or cited (`usable`); <= MAX_CANDIDATES."""
     from app import standard_ids
 
-    from . import Candidates, book_names, contract_package, scope_books
+    from . import Candidates, book_names, book_owner, contract_package, scope_books
 
     paper_id = str(paper_id)
     kind, type_id, source = stored_reading(conn, paper_id, allowed)
@@ -713,7 +713,7 @@ def candidates(
         kind=kind,
         equipment_type=type_id,
         kind_source=source,
-        books=books,
+        books=book_owner.mark_plan(conn, paper_id, books, by_id, allowed),
         not_held=_unique(not_held),
         unreadable=unreadable,
         checklist_key=key,

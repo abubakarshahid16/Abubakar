@@ -18,6 +18,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import book_owner as BO
 from . import budget
 from .prompts import (
     ANSWER_KEYS,
@@ -319,6 +320,7 @@ def run(
         references=state.references,
         answered=state.answered,
         book_why=state.every_reason(),
+        other_owner_books=BO.of_run(conn, state, allowed_books),
     )
 
 

@@ -232,9 +232,8 @@ def _as_before(
     from . import aim_review_store
     from . import aim_review_view as V
     from .aim_review_signed_groups import groups as before_groups
-    from .aim_review_to_confirm import split_lines
-
     from .aim_review_signoff import _company_rule
+    from .aim_review_to_confirm import split_lines
 
     # the rules exactly as the switch-off path has them (`aim_review_signoff.card_rules`): a paper COMPANY issued keeps its wording
     rules = K.rules_in_force(ai_first=False) + _company_rule(conn, run["run_id"])
@@ -298,9 +297,11 @@ def groups(conn, run: dict, points: list[dict], rules) -> tuple[list[dict], list
     lines, a line that only asks to confirm a stated value (or that the AI alone read as met or not applying) a confirmation as before,
     grouped only where the AI grouped (`_ai_groups`, then the CRS editor pass's JOINS, which never touch a decided group)."""
     from . import aim_review_editor_pass, aim_review_to_confirm, evidence_authority
+    from .aim_review import book_owner
     from .aim_review_view import _confirm_only, _same_point
 
     evidence_authority.label_points(conn, points, run.get("paper_document_id"))
+    book_owner.mark_points(conn, points, run.get("run_id"))  # a book that is another owner's company standard (the run's record)
     kept, used = _decided(conn, run, points)
     sent = [p for p in points if aim_review.sendable(p) and p["n"] not in used]
     comments = sorted(

@@ -419,10 +419,20 @@ def _books_with_why(result: dict) -> list:
     keeps its place. A result without reasons stores the plain ids as before."""
     ids = list(result.get("books") or [])
     why = result.get("book_why")
-    if not isinstance(why, dict) or not why:
+    other = {
+        str(b) for b in result.get("other_owner_books") or []
+    }  # another owner's company standards (`aim_review.book_owner`)
+    if (not isinstance(why, dict) or not why) and not other:
         return ids
+    why = why if isinstance(why, dict) else {}
     return [
-        {"id": b, "why": str(why.get(b) or "")} if isinstance(b, str) else b
+        {
+            "id": b,
+            "why": str(why.get(b) or ""),
+            **({"other_owner": True} if b in other else {}),
+        }
+        if isinstance(b, str)
+        else b
         for b in ids
     ]
 
