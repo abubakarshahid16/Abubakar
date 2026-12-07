@@ -208,13 +208,13 @@ def test_s4_the_coverage_is_in_the_answer_and_the_grey_line_never_says_your_subm
     assert (cov["total"], cov["investigated"], cov["not_ready"], cov["no_text"], cov["left_out"], cov["not_reached"]) == (120, 111, 5, 3, 1, 0)
     assert chat_contracts.balanced(cov) and cov["balanced"]
     head = result["answer"].split("\n\n", 1)[0]
-    assert "of the 120 contract documents you may read" in head and "Investigated: 111 of 120, in 19 of 19 batches" in head
-    assert "Not investigated, still being read or failed (5)" in head and "no readable text (3)" in head
+    assert "of the 120 contract documents you may read" in head and "111 opened (some of their text was given to the app, in 19 of 19 batches" in head
+    assert "Not opened, still being read or failed (5)" in head and "no readable text (3)" in head
     assert "1 contract document(s) were left out" in head and "not named" in head
     assert "INV-CTR-" + BLOCKED not in result["answer"]  # blocked: counted, never named
     assert not any(o in json.dumps(result) for o in OUTSIDE)
     line = chat_presentation.present({**result, "question": "q"})["used_line"]
-    assert line.startswith("Investigated 111 of 120 contract documents you may read") and "submittal" not in line
+    assert line.startswith("Opened 111 of 120 contract documents you may read · read through 0") and "submittal" not in line
     assert not any(k.endswith("_names") for k in cov)  # counts only are stored
 
 
@@ -359,7 +359,7 @@ def test_s10_the_turn_returns_at_once_and_the_job_runs_apart_with_stored_progres
     final = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]
     assert final["answer_type"] == "generated" and final["contract_coverage"]["investigated"] == 111
     assert final["text"].startswith("Coverage (counted by code")
-    assert final["contract_job"] == {"job_id": job, "state": "done"} and final["used_line"].startswith("Investigated 111 of 120")
+    assert final["contract_job"] == {"job_id": job, "state": "done"} and final["used_line"].startswith("Opened 111 of 120")
 
 
 def test_s10_one_sweep_at_a_time_per_person(chat_lane):
@@ -477,7 +477,7 @@ def test_s8_the_cap_is_stated_and_fake_batch_times_are_measured():
     result = sweep(App(), clock=lambda: next(ticks) * 60, progress=lambda i, n, k, m, label: marks.append((i, n, k, m, label)))
     assert f"{chat_contracts.TOTAL_MINUTES}-minute limit" in result["answer"] and marks
     assert chat_contracts.TOTAL_MINUTES >= 120 and chat_contracts.BATCH_DOCS <= 6  # sized for 91 documents / ~5,000 pages, batches bounded
-    assert marks[0][4].startswith("Contract documents: batch 1 of 19; documents investigated 0 of 120")
+    assert marks[0][4].startswith("Contract documents: batch 1 of 19; documents opened 0 of 120")
 
 
 # ------------------------------------------------------------------ S9: the trigger
@@ -773,17 +773,17 @@ def test_u1_a_lazy_app_opened_by_code_is_told_apart_from_searched_further():
     cov = sweep(LazyApp())["contract_coverage"]
     assert cov["investigated"] == N_OK and cov["searched_further"] == 0 and cov["not_opened"] == 0
     text = sweep(LazyApp())["answer"]
-    assert "documents opened: the app was given their best passages" in text and "0 of them were searched or read further" in text
+    assert "111 opened (some of their text was given to the app" in text and "0 of them searched or read further" in text
+    assert "opening is not reading" in text and "0 read through" in text
     assert sweep(App())["contract_coverage"]["searched_further"] >= 0
 
 
 def test_u2_pages_given_never_exceed_pages_with_text_and_the_partial_sentence_only_when_short():
     result = sweep(App())
     cov = result["contract_coverage"]
-    assert 0 < cov["pages_read"] <= cov["pages_with_text"]
-    short = cov["pages_read"] < cov["pages_with_text"]
-    assert ("read only in part" in result["answer"]) == short
-    assert f"text from {cov['pages_read']} of the {cov['pages_with_text']} pages with text" in result["answer"]
+    assert 0 < cov["pages_read"] <= cov["pages_with_text"] and cov["pages_given"] == cov["pages_read"]
+    assert cov["pages_available"] == cov["pages_with_text"] and cov["pages_read_through"] == 0  # nothing read through: reader off
+    assert f"{cov['pages_available']} pages with text; text from {cov['pages_given']} of them was given to the app; 0 read through" in result["answer"]
 
 
 def test_u3_the_consolidation_gets_every_cited_passage_and_discloses_what_it_left_out(monkeypatch):

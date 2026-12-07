@@ -22,11 +22,16 @@ NOW, only for a question that asks of the whole contract collection (`asks`) wit
     the connected app writes ONE consolidated answer from the checked findings (`_synthesize`); its quotes are checked against the same
     pages (one correction) and the batches' own checked findings follow it, so a consolidation that fails or cannot be checked is
     disclosed and the per-batch report stands. A batch that found nothing says so in the coverage, not as text.
-  * the coverage at the top of the answer, from the counts: "Investigated N of M contract documents you may read ...", what was not
+  * the coverage at the top of the answer, from the counts: "N opened ... K read through ... of M contract documents you may read", what was not
     investigated and why, and `result["contract_coverage"]` (the counts; they add up, checked by `balanced`). A run that stopped early
     (Stop, the time limit, the app not answering) says how far it got and never claims the whole collection.
   * the boundary of every count is "contract documents you may read": a document outside the person's grants is never counted or
     named (CLAUDE.md rules 4 and 5).
+W19 P4 (trace-A A1, A2, A9): before the batches every contract document is READ part by part by `contract_reader` (stored, quote-checked
+notes per document version, reused while the document is unchanged and the person may read it; a stopped run keeps what it read and
+the next one reads on); each batch is handed its documents' notes first (`_notes`), an answer given as text is taken as `finish` so the
+challenge round runs (`_SweepRun`), and every request is counted, corrections included. Coverage has three levels per document:
+opened (some text given), searched, read through (every part read); "opened" is never called investigated or read.
 The way back is CHAT_CONTRACT_SWEEP_ENABLED=false (then such a question is investigated as before). No document text is logged here.
 """
 
@@ -84,8 +89,8 @@ _OVERVIEW = re.compile(r"\b(?:overview|divided|structure[sd]?|organi[sz]ed|broke
 
 #: "tell me about the whole contract" with NOTHING after it names no topic: it is the sweep. Any topic word after it ("... regarding
 #: insurance", "... and the payment terms") keeps the ordinary path.
-_BARE_WHOLE = re.compile(rf"^\W*(?:(?:please|kindly)\s+)?(?:(?:can|could)\s+you\s+)?(?:please\s+)?tell\s+me\s+about\s+(?:the\s+)?"
-                         rf"(?:entire|whole|complete|full)\s+contract(?:ual|s)?\s*\W*(?:please\W*)?$", re.IGNORECASE)
+_BARE_WHOLE = re.compile(r"^\W*(?:(?:please|kindly)\s+)?(?:(?:can|could)\s+you\s+)?(?:please\s+)?tell\s+me\s+about\s+(?:the\s+)?"
+                         r"(?:entire|whole|complete|full)\s+contract(?:ual|s)?\s*\W*(?:please\W*)?$", re.IGNORECASE)
 
 
 def enabled() -> bool:
@@ -156,6 +161,7 @@ def plan(conn, allowed: frozenset[str]) -> dict:
         "pages": sum(text_pages[d][0] for d in investigable),
         "pages_with_text": sum(text_pages[d][1] for d in investigable),
         "doc_text_pages": {d: text_pages[d][1] for d in investigable},  # per document: the pages of the INVESTIGATED ones are counted
+        "doc_pages": {d: text_pages[d][0] for d in investigable},
     }
 
 
@@ -175,6 +181,12 @@ SEED_HITS = 2
 SPREAD_PAGES = 200
 SPREAD_BANDS = 6
 SPREAD_POOL = 60
+
+
+def _reader_on() -> bool:
+    from . import contract_reader
+
+    return contract_reader.enabled()
 
 
 def _tidy() -> bool:
@@ -262,17 +274,85 @@ def dedupe_quotes(text: str, seen: set | None = None) -> tuple[str, int]:
     return _CITE.sub(one, text), count
 
 
+class _SweepRun(chat_agentic.ChatInvestigation):
+    """One batch of the sweep: chat's investigation, with the section reader's notes of its documents in the first message, and an
+    answer given as text taken as `finish` so the challenge round runs (W19 P4, trace-A A1)."""
+
+    TEXT_IS_FINISH = True
+    notes_block = ""
+
+    def first_message(self, start: list[dict]) -> str:
+        base = super().first_message(start)
+        return base + ("\n\n" + self.notes_block if self.notes_block else "")
+
+
+#: Characters of reading notes one batch's requests carry (the rest is counted and the app may search for it).
+NOTES_CHARS = 60_000
+NOTES_HEAD = ("READING NOTES of these documents (code walked every part of them and the Claude app wrote a note of each part; every "
+              "quotation below was checked on its page by code and carries its source number: cite it as [Sn \"the exact words\"]). "
+              "Use them first; search and read for more where they are thin.")  # fmt: skip
+
+
+def _notes(run, conn, ids: list[str], allowed) -> dict:
+    """The stored notes of the batch's documents (only while the person may read each: re-checked here), as lines for the first
+    message; each verified point's page is handed over as a citable source (the document's own words). Counts."""
+    from . import contract_reader
+
+    got = {"points": 0, "unverified": 0, "listed": 0, "not_listed": 0, "documents": 0}
+    per_doc: list[tuple[str, list[dict]]] = []
+    for d in ids:
+        items = contract_reader.notes_for(conn, d, allowed=allowed)
+        if items:
+            per_doc.append((d, items))
+    if not per_doc:
+        return got
+    share = max(2_000, NOTES_CHARS // len(per_doc))
+    blocks = [NOTES_HEAD]
+    if not hasattr(run, "seeded"):
+        run.seeded = set()
+    for d, items in per_doc:
+        got["documents"] += 1
+        st = contract_reader.status(conn, d)
+        lines = [f"### document {d}: {_label(conn, d)} (read part by part: {st['windows_done']} of {st['windows']} parts)"]
+        used = len(lines[0])
+        for it in items:
+            got["points"] += 1
+            got["unverified"] += 0 if it.get("verified") else 1
+            ref = None
+            if it.get("verified") and it.get("page"):
+                row = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_no = ?", (d, int(it["page"]))).fetchone()
+                if row is not None and (row[0] or "").strip():
+                    ref = run.add(conn, {"document_id": d, "page_start": int(it["page"]), "page_end": int(it["page"]), "text": row[0]})
+                    if ref and ref.startswith("S"):
+                        run.seeded.add(run.sources[int(ref[1:]) - 1]["evidence_id"])
+            line = contract_reader.note_line(it, ref)
+            if used + len(line) > share:
+                got["not_listed"] += 1
+                continue
+            lines.append(line)
+            used += len(line) + 1
+            got["listed"] += 1
+        blocks.append("\n".join(lines))
+    if got["not_listed"]:
+        blocks.append(f"({got['not_listed']} more noted point(s) are not listed here: this request holds a limited amount; search for them.)")
+    run.notes_block = "\n\n".join(blocks)
+    return got
+
+
 def _batch(index: int, ids: list[str], question: str, key: str, provider, cancel, minutes: float, allowed_now=None) -> dict:
     """One batch's investigation, quote-checked against its own passages. Never raises."""
     out: dict = {"status": "no_answer", "text": "", "claims": [], "passages": [], "removed": 0, "dropped": [], "verification": {},
-                 "seen": set(), "pages": set(), "further": set(), "cited": set(), "context": set(), "requests": 0, "pictures": 0, "stopped": ""}  # fmt: skip
+                 "seen": set(), "pages": set(), "further": set(), "cited": set(), "context": set(), "requests": 0, "pictures": 0, "stopped": "",
+                 "notes": {}}  # fmt: skip
     try:
-        run = chat_agentic.ChatInvestigation(f"{key}-b{index}", question, readable=frozenset(ids), selected=frozenset(ids),
-                                             provider=provider, minutes=minutes)  # fmt: skip
+        run = _SweepRun(f"{key}-b{index}", question, readable=frozenset(ids), selected=frozenset(ids), provider=provider, minutes=minutes)
         if _tidy():
             t0 = time.monotonic()
             _seed(run, ids, question, cancel)
             run.deadline -= time.monotonic() - t0  # the seeding's minutes are the batch's minutes
+        if _reader_on():
+            with connect() as conn:
+                out["notes"] = _notes(run, conn, ids, allowed_now() if allowed_now is not None else ids)
         result = run.run([], cancel)
     except Exception as exc:  # noqa: BLE001 - one batch failing never stops the others; it is counted as a failed batch
         log.info("contract sweep: batch %s not run (%s)", index, type(exc).__name__)
@@ -299,6 +379,7 @@ def _batch(index: int, ids: list[str], question: str, key: str, provider, cancel
             second = chat_agentic._check(again, passages, question)
             if second[1].get("verified", 0) >= checked[1].get("verified", 0):
                 checked = second
+    out["requests"] = run.result.requests  # every request of the batch, its correction included (trace-A A9: 67 sent, 54 shown)
     clean, verification, claims, removed, dropped = checked
     clean, visual = chat_agentic._visual(clean, passages)
     out.update(removed=removed, dropped=dropped, verification=verification or {}, passages=passages, claims=claims)
@@ -416,30 +497,94 @@ def _pages_given(investigated: list[str], recs: list[dict]) -> int:
     return n
 
 
+def _unverified_words() -> str:
+    from . import contract_reader
+
+    return contract_reader.UNVERIFIED
+
+
+def _levels(p: dict, investigated: list[str], withdrawn: list[str], cov: dict, reading: dict | None, recs: list[dict]) -> dict:
+    """W19 P4 (trace-A A2): three levels per document, never "investigated" for one passage. Boundary: the contract documents the
+    person may read with readable text, less those withdrawn meanwhile (`accessible`). opened = some of its text was given to the app
+    (a code seed counts); searched = the app searched or read it further; read through = every part of its text read by the section
+    reader, no page cut; read in part = some parts read. Pages: with text / given to the app (a batch passage or a part read) / read
+    through (in a part read, not cut)."""
+    from . import contract_reader
+
+    gone = set(withdrawn)
+    accessible = [d for d in p["investigable"] if d not in gone]
+    out = {"identified": p["total"], "accessible": len(accessible), "opened": len(investigated), "searched": int(cov.get("searched_further", 0)),
+           "read_through": 0, "read_in_part": 0, "parts": 0, "parts_read": 0, "parts_failed": 0, "pages_read_through": 0, "pages_cut": 0,
+           "pages_available": sum(p["doc_text_pages"].get(d, 0) for d in accessible),
+           "pages_unreadable": sum(p.get("doc_pages", {}).get(d, 0) - p["doc_text_pages"].get(d, 0) for d in accessible),
+           "reader": _reader_on(), "parts_read_now": int((reading or {}).get("read", 0)),
+           "reading_requests": int((reading or {}).get("requests", 0)),
+           "notes_unverified": sum(int((r["b"].get("notes") or {}).get("unverified", 0)) for r in recs)}  # fmt: skip
+    given = {(d, pg) for r in recs for d, pg in r["b"].get("pages", ()) if d in set(accessible)}
+    with connect() as conn:
+        if out["reader"]:
+            for d in accessible:
+                st = contract_reader.status(conn, d)
+                out["parts"] += st["windows"]
+                out["parts_read"] += st["windows_done"]
+                out["parts_failed"] += st["windows_failed"]
+                out["pages_read_through"] += st["pages_read_through"]
+                out["pages_cut"] += st["pages_cut"]
+                given |= {(d, pg) for pg in st["read_pages"]}
+                if st["windows"] and st["windows_done"] == st["windows"] and not st["pages_cut"]:
+                    out["read_through"] += 1
+                elif st["windows_done"]:
+                    out["read_in_part"] += 1
+        n = 0
+        for d, pg in sorted(given):
+            row = conn.execute("SELECT char_count FROM pages WHERE document_id = ? AND page_no = ?", (d, pg)).fetchone()
+            n += 1 if row is not None and int(row[0] or 0) > 0 else 0
+    out["pages_given"] = n
+    return out
+
+
 def _coverage_text(cov: dict, names: dict[str, str], stopped: str | None) -> str:
+    if "opened" not in cov:  # the tidy switch off: the coverage words as before, byte for byte (its way back)
+        return _old_coverage_text(cov, names, stopped)
+    lines = [f"Coverage (counted by code, of the {cov['total']} contract documents you may read):",
+             f"- Documents: {cov.get('identified', cov['total'])} identified; {cov.get('accessible', 0)} with readable text; "
+             f"{cov['investigated']} opened (some of their text was given to the app, in {cov['batches_done']} of {cov['batches']} "
+             f"batches; opening is not reading); {cov.get('searched', cov.get('searched_further', 0))} of them searched or read further "
+             f"by the app; {cov.get('read_through', 0)} read through and {cov.get('read_in_part', 0)} read in part, part by part, by the "
+             "section reader.",
+             f"- Pages: {cov.get('pages_available', cov['pages_with_text'])} pages with text; text from {cov.get('pages_given', 0)} of "
+             f"them was given to the app; {cov.get('pages_read_through', 0)} read through."]  # fmt: skip
+    if cov.get("reader"):
+        lines.append(f"- Section reader: {cov['parts_read']} of {cov['parts']} parts read ({cov['parts_read_now']} now, the others "
+                     f"from earlier reading of the same version); {cov['parts_failed']} failed and are read again next time; "
+                     f"{cov['pages_cut']} page(s) longer than one part read only in part; {cov['pages_unreadable']} page(s) have no "
+                     "text and were not read.")  # fmt: skip
+    else:
+        lines.append("- Section reader: off, so no document was read through; the documents were searched.")
+    return _coverage_tail(lines, cov, names, stopped, "Not opened")
+
+
+def _old_coverage_text(cov: dict, names: dict[str, str], stopped: str | None) -> str:
     lines = [f"Coverage (counted by code, of the {cov['total']} contract documents you may read):",
              f"- Investigated: {cov['investigated']} of {cov['total']}, in {cov['batches_done']} of {cov['batches']} batches "
              f"({cov['pages_with_text']} pages with text)."]  # fmt: skip
-    if _tidy():
-        lines[-1] = (f"- Investigated: {cov['investigated']} of {cov['total']}, in {cov['batches_done']} of {cov['batches']} batches "
-                     f"(documents opened: the app was given their best passages; {cov.get('searched_further', 0)} of them were searched or "
-                     f"read further by the app; {cov['pages_with_text']} pages with text).")  # fmt: skip
-        given = cov.get("pages_read", 0)
-        lines.append(f"- Pages: the app was given text from {given} of the {cov['pages_with_text']} pages with text of those documents"
-                     + ("; the rest were not read, so these documents are read only in part." if given < cov["pages_with_text"] else "."))
+    return _coverage_tail(lines, cov, names, stopped, "Not investigated")
+
+
+def _coverage_tail(lines: list[str], cov: dict, names: dict[str, str], stopped: str | None, prefix: str) -> str:
     if cov["nothing_found"]:
         lines.append(f"- {cov['nothing_found']} of them were in batches that found nothing relevant to the question.")
     lines.append(f"- Cited in this answer: {cov['cited']} documents.")
-    for label, key, why in (("Not investigated, still being read or failed", "not_ready_names", None),
-                            ("Not investigated, no readable text", "no_text_names", None),
-                            ("Not investigated, in a batch but not opened (no search or read brought their text back)", "not_opened_names", None),
-                            ("Not investigated, the batch failed, gave no answer or was left out because a document of it was withdrawn", "batch_failed_names", None),
-                            ("Not investigated, the run stopped before them", "not_reached_names", None)):  # fmt: skip
+    for label, key, _why in (("still being read or failed", "not_ready_names", None),
+                            ("no readable text", "no_text_names", None),
+                            ("in a batch but not opened (no search or read brought their text back)", "not_opened_names", None),
+                            ("the batch failed, gave no answer or was left out because a document of it was withdrawn", "batch_failed_names", None),
+                            ("the run stopped before them", "not_reached_names", None)):  # fmt: skip
         listed = cov.get(key) or []
         if listed:
             shown = "; ".join(names.get(d, d) for d in listed[:LIST_MAX])
             more = f"; and {len(listed) - LIST_MAX} more" if len(listed) > LIST_MAX else ""
-            lines.append(f"- {label} ({len(listed)}): {shown}{more}.")
+            lines.append(f"- {prefix}, {label} ({len(listed)}): {shown}{more}.")
     if cov.get("withdrawn"):
         lines.append(f"- {cov['withdrawn']} contract document(s) were no longer open to you when their batch came up and were not sent "
                      "(not named).")  # fmt: skip
@@ -493,6 +638,16 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
 
         batches = p["batches"]
         question_b = _batch_question(question)
+        reading = None
+        if _reader_on() and p["investigable"]:  # W19 P4: every contract document read part by part first (stored notes reused)
+            from . import contract_reader
+
+            reading = contract_reader.read(
+                p["investigable"], provider=provider, lane="app",
+                allowed_now=allowed_now if allowed_now is not None else (lambda: allowed_document_ids), cancel=cancel,
+                progress=lambda label: tell_progress(0, 0, label), minutes=min(contract_reader.READ_MINUTES, TOTAL_MINUTES / 2),
+                busy=(lambda: root is not None and claude_host.busy_with_review(root)), clock=clock,
+            )  # fmt: skip
         passages: list[dict] = []
         claims: list[dict] = []
         sections: list[str] = []
@@ -510,9 +665,12 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         recs: list[dict] = []  # one record per batch that answered
         done = 0
         requests = pictures = 0
+        reading_requests = reading["requests"] if reading else 0
         stopped: str | None = None
+        if cancel is not None and cancel.is_set():
+            stopped = "you pressed Stop"
         for i, ids in enumerate(batches, start=1):
-            if cancel is not None and cancel.is_set():
+            if stopped or (cancel is not None and cancel.is_set()):
                 stopped = "you pressed Stop"
                 break
             if (clock() - started) / 60 >= TOTAL_MINUTES:
@@ -524,7 +682,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                 ids = [d for d in ids if d in still]
                 if not ids:
                     continue
-            tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)}; documents investigated {len(investigated)} of {p['total']}")
+            tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)}; documents opened {len(investigated)} of {p['total']}")
             b = _batch(i, ids, question_b, key or f"chat-{started}", provider, cancel, BATCH_MINUTES, allowed_now)
             requests += b["requests"]
             pictures += b["pictures"]
@@ -542,7 +700,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
             opened = [d for d in ids if d in b["seen"]]
             recs.append({"i": i, "ids": ids, "b": b, "opened": opened})
             investigated += opened
-            tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)} done; documents investigated {len(investigated)} of {p['total']}")
+            tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)} done; documents opened {len(investigated)} of {p['total']}")
         # THE GRANT AGAIN, right before anything of the batches is put into one more request (the consolidation sends every earlier
         # batch's passages): a batch holding a document whose grant was withdrawn meanwhile is left out whole, its withdrawn documents
         # counted as withdrawn (not named), the others of it as "batch left out".
@@ -575,7 +733,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                 heading = f"From {len(ids)} contract document(s), batch {i} of {len(batches)}: " + "; ".join(names[d] for d in ids)
                 sections.append(f"**{heading}**\n{_renumber(b['text'], offset)}")
         done = len(recs)
-        if not done and not withdrawn:
+        if not done and not withdrawn and not reading_requests:
             return None
         placed = set(investigated) | set(not_opened) | set(failed) | set(withdrawn)
         not_reached = [d for d in p["investigable"] if d not in placed]
@@ -593,10 +751,14 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         names.update({r[0]: r[1] for r in p["not_ready"]})
         for d in [*not_reached, *not_opened, *failed]:
             names.setdefault(d, d)
+        if _tidy():  # the three levels and their words (tidy off: the counts and words as before)
+            cov.update(_levels(p, investigated, withdrawn, cov, reading, recs))
         cov["balanced"] = balanced(cov)
         if not cov["balanced"]:  # a count that does not add up is never shown as one
             log.warning("contract sweep: coverage counts do not add up")
-        per_batch = "\n\n".join(sections) if sections else "No contract document of those investigated holds a point that answers this question."
+        per_batch = ("\n\n".join(sections) if sections else
+                     "No contract document of those investigated holds a point that answers this question." if recs else
+                     "No batch was run: the investigation stopped before its batches. What was read part by part is kept for the next question.")
         consolidated, synthesis_note = None, None
         left_out_passages = 0
         if sections and not (cancel is not None and cancel.is_set()):
@@ -624,8 +786,17 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         if _tidy():  # a quoted fact is stated once, every later mention keeps its source number
             body, repeats = dedupe_quotes(body)
         text = (_coverage_text(cov, names, stopped) if cov["balanced"] else "Coverage could not be counted.") + "\n\n" + body
-        notices = [f"Investigated with the Claude app: {requests} question(s) to the app, no cost, in {done} batch(es); every quote "
-                   "checked against its page by code."]  # fmt: skip
+        batch_requests = requests - (consolidated["requests"] if consolidated is not None else 0)
+        notices = [f"Investigated with the Claude app: {requests + reading_requests} question(s) to the app, no cost: "
+                   f"{reading_requests} to read the documents part by part, {batch_requests} in {done} batch(es) (corrections included)"
+                   + (f", {consolidated['requests']} for the consolidated answer" if consolidated is not None else "")
+                   + "; every quote checked against its page by code."]  # fmt: skip
+        if reading is not None and reading.get("stopped"):
+            notices.append(f"The reading part by part stopped early ({reading['stopped']}): {cov.get('parts_read', reading.get('read', 0))} of {cov.get('parts', '?')} parts "
+                           "are read; what is read is kept and the next question reads on.")  # fmt: skip
+        if cov.get("notes_unverified"):
+            notices.append(f"{cov['notes_unverified']} point(s) of the reading notes are labelled \"{_unverified_words()}\": code could not "
+                           "find their quotation on the page, so they are kept in the notes and never stated as a fact.")  # fmt: skip
         if consolidated is not None:
             notices.append("The consolidated answer was written by the Claude app from the checked findings; its quotes were checked "
                            "against the pages by code, and the findings of each batch follow it.")  # fmt: skip
@@ -636,7 +807,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                            f"document of it was withdrawn; {len(not_opened)} were in a batch but never opened; and {len(withdrawn)} were no longer open to you. "
                            "None is claimed as investigated; the coverage lists them.")  # fmt: skip
         if stopped:
-            notices.append(f"This answer is partial: it stopped early ({stopped}). {cov['investigated']} of {cov['total']} contract documents were investigated.")  # fmt: skip
+            notices.append(f"This answer is partial: it stopped early ({stopped}). {cov['investigated']} of {cov['total']} contract documents were opened, {cov.get('read_through', 0)} read through.")  # fmt: skip
         if left_out_passages:
             notices.append(f"{left_out_passages} passage(s) handed over in the batches and not cited by them were not sent to the consolidating "
                            "request (it holds a limited amount); the findings of each batch still follow it.")
@@ -665,11 +836,20 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
 
 
 def used_line(cov: dict) -> str:
-    """The grey line above the answer: counts and their boundary, never "your submittal"."""
-    line = f"Investigated {cov['investigated']} of {cov['total']} contract documents you may read · {cov['cited']} cited"
-    if cov["investigated"] < cov["total"]:
+    """The grey line above the answer: counts and their boundary, never "your submittal"; "opened" is never "read" (W19 P4)."""
+    if "opened" not in cov:  # stored before W19 P4, or the tidy switch off: the words as before
+        line = f"Investigated {cov['investigated']} of {cov['total']} contract documents you may read · {cov['cited']} cited"
+        return line + (" · not the whole collection" if cov["investigated"] < cov["total"] else "") + " · Claude"
+    opened = cov["opened"]
+    line = f"Opened {opened} of {cov['total']} contract documents you may read"
+    if cov.get("read_through") is not None:  # an answer stored before W19 P4 has no reading counts
+        line += f" · read through {cov['read_through']}"
+    line += f" · {cov['cited']} cited"
+    if opened < cov["total"]:
         line += " · not the whole collection"
+    elif cov.get("read_through") is not None and cov["read_through"] < cov["total"]:
+        line += " · not all read through"
     return line + " · Claude"
 
 
-__all__ = ["asks", "plan", "balanced", "answer", "used_line", "enabled"]
+__all__ = ["answer", "asks", "balanced", "enabled", "plan", "used_line"]

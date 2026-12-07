@@ -791,6 +791,10 @@ class SettingsExt(BaseModel):
     #: [Sn] (the source stays), and every document of a batch has its best passages handed to the app first (`chat_contracts`).
     #: The way-back switch: off, the answer is written as before. Env: CHAT_CONTRACT_SWEEP_TIDY_ENABLED.
     chat_contract_sweep_tidy_enabled: bool = True
+    #: W19 P4: the whole-contract sweep first READS every contract document part by part (about 100,000 characters a request), through
+    #: the connected Claude app only (USD 0), and stores a quote-checked note per part and document version for later questions
+    #: (`contract_reader`). The way-back switch: off, the sweep searches as before. Env: CONTRACT_SECTION_READER_ENABLED.
+    contract_section_reader_enabled: bool = True
     #: W18 (f): a short follow-up that points back ("show me the second one", "that drawing") is resolved to an item of the previous answer
     #: by code (`chat_reference`), local, no AI step. The way-back switch: off, such a message is routed exactly as before.
     #: Env: CHAT_FOLLOWUP_REFERENCES_ENABLED.
