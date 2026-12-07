@@ -42,6 +42,12 @@ describe("parsing mirrors the server", () => {
     expect(spec?.notes).toEqual([note, note]);
     expect(spec?.title.length).toBeLessThanOrEqual(TITLE_MAX);
   });
+  it("treats a blank title as no title and counts length in characters, as the server does", () => {
+    const o = base();
+    expect(parseGantt(JSON.stringify({ ...o, title: "   " }))?.title).toBe("");
+    const astral = "\u{1F6E0}".repeat(NAME_MAX);
+    expect(parseGantt(JSON.stringify({ ...o, tasks: [{ ...o.tasks[0], label: astral }, ...o.tasks.slice(1)] }))?.tasks[0].label).toBe(astral);
+  });
   it("dedupes dependencies after trimming, as the server does", () => {
     const o = base();
     expect(parseGantt(JSON.stringify({ ...o, tasks: [o.tasks[0], { ...o.tasks[1], depends: [" ZQ-1", "ZQ-1"] }] }))).toBeNull();

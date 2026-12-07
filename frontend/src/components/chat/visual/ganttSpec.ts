@@ -67,7 +67,7 @@ function name(v: unknown, limit = NAME_MAX): string | null {
   if (typeof v !== "string" && typeof v !== "number") return null;
   // eslint-disable-next-line no-control-regex
   const s = String(v).replace(/[\u0000-\u001f\u007f]/g, " ").split(/\s+/).filter(Boolean).join(" ");
-  return s && s.length <= limit ? s : null;
+  return s && [...s].length <= limit ? s : null; // code points, as the server's len() counts
 }
 
 /** Day number (days since 1970-01-01, UTC) of a real calendar date written YYYY-MM-DD; null otherwise. */
@@ -159,7 +159,7 @@ const anchor = (o: Obj): ScheduleAnchor | null => {
 };
 
 function common(o: Obj): { title: string; anchors: ScheduleAnchor[]; notes: string[]; sources: number[] } | null {
-  const title = o.title === undefined || o.title === null || o.title === "" ? "" : name(o.title, TITLE_MAX);
+  const title = o.title === undefined || o.title === null || (typeof o.title === "string" && !o.title.trim()) ? "" : name(o.title, TITLE_MAX);
   const anchors = list(o.anchors, MAX_ANCHORS, ["id", "label", "date", "basis"], anchor);
   const raw = o.notes ?? [];
   const notes = (Array.isArray(raw) ? raw : [raw]).map((n) => name(n, NOTE_MAX)).filter((n): n is string => n !== null).slice(0, MAX_NOTES);
