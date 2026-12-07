@@ -324,7 +324,11 @@ def _company_block_dated(after: list[str]) -> bool:
             crossed = True  # a note under the reply, or the page footer before the block: the block may still follow
             continue
         labels = labels or bool(_BLOCK_LABEL.match(ln))
-        if _NOT_A_SIGNATURE.search(ln) or not _DATE.search(ln) or (crossed and not labels):
+        if (
+            _NOT_A_SIGNATURE.search(ln)
+            or not _DATE.search(ln)
+            or (crossed and not labels)
+        ):
             continue
         bare = _DATE.sub("", ln).strip(" :-\t").casefold()
         if bare in ("", "date", "dated", "signed", "signature date"):

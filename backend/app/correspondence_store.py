@@ -332,18 +332,34 @@ def refresh_states() -> dict:
     for row in rows:
         try:
             with connect() as conn:
-                item = correspondence.recognise(row["filename"], page_texts(conn, row["document_id"]))
+                item = correspondence.recognise(
+                    row["filename"], page_texts(conn, row["document_id"])
+                )
                 conn.execute(
                     "UPDATE correspondence_items SET state = ?, reply_chars = ?, recogniser_version = ?, recognised_at = ?"
                     " WHERE document_id = ?",
-                    (item.state, item.reply_chars, RECOGNISER_VERSION, _now(), row["document_id"]),
+                    (
+                        item.state,
+                        item.reply_chars,
+                        RECOGNISER_VERSION,
+                        _now(),
+                        row["document_id"],
+                    ),
                 )
             read += 1
             changed += item.state != row["state"]
         except Exception as exc:  # noqa: BLE001 - one item that cannot be read again keeps its stored state; logged by type only
-            log.warning("correspondence: a stored item was not read again (%s)", type(exc).__name__)
+            log.warning(
+                "correspondence: a stored item was not read again (%s)",
+                type(exc).__name__,
+            )
     if changed:
-        log.warning("correspondence: %d of %d stored items read again by %s changed their reply state", changed, read, RECOGNISER_VERSION)
+        log.warning(
+            "correspondence: %d of %d stored items read again by %s changed their reply state",
+            changed,
+            read,
+            RECOGNISER_VERSION,
+        )
     return {"read": read, "changed": changed}
 
 
@@ -355,6 +371,8 @@ def refresh_states_in_background() -> None:
         try:
             refresh_states()
         except Exception as exc:  # noqa: BLE001 - the stored states stay as they were; logged by type only
-            log.warning("correspondence: stored items not read again (%s)", type(exc).__name__)
+            log.warning(
+                "correspondence: stored items not read again (%s)", type(exc).__name__
+            )
 
     threading.Thread(target=run, name="correspondence-refresh", daemon=True).start()
