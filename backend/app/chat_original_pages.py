@@ -5,8 +5,8 @@ not the drawing.
 
 Nothing here is an engine and nothing leaves the machine: it only chooses pages among the documents the person may read
 (`allowed`, an intersection with their grants), by what the library already stores - a stored picture reading of the page
-(`document_parts`), a document classed as a drawing / P&ID, a page whose own heading names drawings (`drawing_pictures.names_drawings`)
-or a page with no text layer - and it reads page text only to decide that. A document outside the grants is never opened or named.
+(`document_parts`) that says the page is a drawing or diagram, or a picture-only page of a document classed as a drawing / P&ID; a page whose
+TEXT only mentions or is headed by drawings never counts. The pages the answer itself cites come first. It reads page text only to decide that. A document outside the grants is never opened or named.
 The way back: CHAT_ORIGINAL_PAGES_ENABLED=false (the answer is then written as before, sketch and all).
 """
 
@@ -59,17 +59,37 @@ def without_sketch(answer: str) -> tuple[str, int]:
     return (out, n) if n else (answer, 0)
 
 
-def _drawing_page(conn, doc_class: str | None, doc_id: str, page: int, text: str, parts: dict) -> str | None:
-    """Why this page is a drawing page (a short phrase), or None."""
-    from . import drawing_pictures
+#: What a stored picture reading must say for the page to count as a drawing (the reading is the app's own words about the picture).
+_SAYS_DRAWING = re.compile(r"\b(?:drawings?|diagrams?|p\s?&\s?ids?|pids?|schematics?|isometrics?|plot\s+plans?|flow\s+sheets?|single[- ]line)\b",
+                           re.IGNORECASE)
+#: A page of a drawing document with fewer characters than this is picture-only (a drawing sheet), not a page of prose.
+LOW_TEXT_CHARS = 200
+#: A short page of a drawing set that is the set's own front matter (cover, contents, index, list, revisions, transmittal) is not "the drawing".
+_FRONT_MATTER = re.compile(r"\b(?:cover|contents|index|list\s+of|revision\s+(?:history|table)|transmittal|title\s+page|notes?\s+page)\b", re.IGNORECASE)
 
-    if (doc_id, page) in parts:
-        return "a page read as a picture"
-    if doc_class and any(c in doc_class.upper() for c in _DRAWING_CLASSES):
-        return "a drawing document"
-    if drawing_pictures.names_drawings(text):
-        return "a page headed as drawings"
-    return None  # a blank, cover or near-empty page is never shown as "the drawing": only a picture reading, a class or a heading says so
+
+def _drawing_page(conn, doc_class: str | None, doc_id: str, page: int, text: str, parts: dict) -> str | None:
+    """Why this page is a drawing page (a short phrase), or None. ONLY (1) a stored picture reading that says it is a drawing or
+    diagram, or (2) a picture-only / low-text page of a document classed as a drawing. A page whose TEXT merely mentions or is headed
+    by drawings is never one (a procedure page that talks about P&IDs, a table of contents, a cover page)."""
+    reading = parts.get((doc_id, page))
+    if reading is not None and _SAYS_DRAWING.search(str(reading.get("text") or "")):
+        return "a picture reading says it is a drawing"
+    if (doc_class and any(c in doc_class.upper() for c in _DRAWING_CLASSES) and len((text or "").strip()) < LOW_TEXT_CHARS
+            and not _FRONT_MATTER.search(text or "")):
+        return "a picture-only page of a drawing document"
+    return None
+
+
+def is_drawing_page(conn, doc_id: str, page: int) -> bool:
+    """The same decision for one stored page (the document must be ready)."""
+    if not page or conn.execute("SELECT 1 FROM documents WHERE id = ? AND status = 'ready'", (doc_id,)).fetchone() is None:
+        return False
+    parts = {(doc_id, int(x["page_no"])): x for x in document_parts.of(conn, doc_id)
+             if x.get("kind") == "page_picture" and x.get("state") == document_parts.READ and x.get("page_no")}
+    row = conn.execute("SELECT doc_class FROM document_classification WHERE document_id = ?", (doc_id,)).fetchone()
+    text = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_no = ?", (doc_id, int(page))).fetchone()
+    return _drawing_page(conn, row[0] if row else None, doc_id, int(page), str(text[0] or "") if text else "", parts) is not None
 
 
 def _name(conn, doc_id: str) -> str:
@@ -83,9 +103,11 @@ def find(conn, question: str, *, allowed: frozenset[str], passages: list[dict] |
     from . import search as search_mod
 
     candidates: list[tuple[str, int]] = []
+    cited_pages: set[tuple[str, int]] = set()
     for p in passages or []:
         if isinstance(p, dict) and str(p.get("document_id") or "") in allowed and p.get("page_start"):  # only what the person may read
             candidates.append((str(p["document_id"]), int(p["page_start"])))
+            cited_pages.add((str(p["document_id"]), int(p["page_start"])))
     topic = " ".join(w for w in re.findall(r"[\w&./-]+", question or "") if w.lower() not in _STOP)
     try:
         hits = search_mod.search(f"{topic} drawing".strip(), limit=20, allowed_document_ids=allowed).get("hits", [])
@@ -115,7 +137,9 @@ def find(conn, question: str, *, allowed: frozenset[str], passages: list[dict] |
         why = _drawing_page(conn, classes[doc][0], doc, page, str(row[0] or "") if row else "", parts_by_doc[doc])
         if why:
             contract = (classes[doc][1] or "") == "CONTRACT_DOCUMENT"
-            out.append({"document_id": doc, "page": page, "name": _name(conn, doc), "why": why, "_rank": 0 if (contract or not wants_contract) else 1})
+            out.append({"document_id": doc, "page": page, "name": _name(conn, doc), "why": why,
+                        "_rank": (0 if (doc, page) in cited_pages else 1, 0 if (doc, page) in parts_by_doc[doc] else 1,
+                                  0 if (contract or not wants_contract) else 1)})  # the pages the answer cites first, picture readings first
     out.sort(key=lambda x: x["_rank"])
     return [{k: v for k, v in x.items() if k != "_rank"} for x in out[:MAX_PAGES]]
 

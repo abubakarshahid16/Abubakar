@@ -935,7 +935,8 @@ def ask(
         if (bool(getattr(settings, "chat_followup_references_enabled", True)) and not routed.get("small_talk") and not in_scope
                 and chat_reference.mentions(question) is not None):
             reference = chat_reference.resolve(
-                question, last_answer(conversation_id, allowed_document_ids=allowed_document_ids), allowed=allowed_document_ids)
+                question, last_answer(conversation_id, allowed_document_ids=allowed_document_ids), allowed=allowed_document_ids,
+                is_drawing=lambda item: chat_original_pages.is_drawing_page(connect(), item["document_id"], int(item["page"])))
             if reference and reference.get("item") and route_kind == intent_mod.GENERAL:
                 route_kind = intent_mod.DOCUMENT
             elif reference and reference.get("clarify"):

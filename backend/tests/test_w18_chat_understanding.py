@@ -328,4 +328,6 @@ def test_e_a_blank_or_cover_page_is_never_shown_as_the_drawing(library):
         assert chat_original_pages._drawing_page(conn, None, "ctr", 1, "", {}) is None
         assert chat_original_pages._drawing_page(conn, None, "ctr", 1, "COVER", {}) is None
         assert chat_original_pages._drawing_page(conn, "P&ID", "ctr", 1, "", {})  # a drawing class still counts
-        assert chat_original_pages._drawing_page(conn, None, "ctr", 3, "", {("ctr", 3): "x"})  # so does a picture reading
+        assert chat_original_pages._drawing_page(conn, None, "ctr", 3, "", {("ctr", 3): {"text": "A P&ID drawing."}})  # so does a picture reading that says so
+        assert chat_original_pages._drawing_page(conn, None, "ctr", 3, "", {("ctr", 3): {"text": "A table."}}) is None
+        assert chat_original_pages._drawing_page(conn, None, "ctr", 2, "LIST OF DRAWINGS ... P&ID", {}) is None  # a heading alone never counts
