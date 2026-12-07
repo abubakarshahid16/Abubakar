@@ -85,6 +85,15 @@ def update_deliverable(deliverable_id: str, body: schemas.DeliverableUpdate,
     if existing is None or not _deliverable_visible(existing, scope):
         raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no deliverable with that id"))
     changes = body.model_dump(exclude_unset=True)
+    # A decision is made only through the decision route (who, when and why are recorded there); a replaced item only by an engineer.
+    new_status = changes.get("status")
+    if new_status in ("approved", "rejected") and new_status != existing.get("status"):
+        raise HTTPException(status_code=409, detail=errors.safe_error(
+            errors.DECISION_CONFLICT, "Use Accept or Reject to decide a deliverable."))
+    if new_status == "superseded" and new_status != existing.get("status") and not (
+            scope.is_admin or technical_queries_mod.is_reviewer(scope.capabilities, scope.unrestricted)):
+        raise HTTPException(status_code=403, detail=errors.safe_error(
+            errors.DECISION_ENGINEER_ONLY, "Only an engineer can mark a deliverable as replaced."))
     if changes.get("document_id"):
         require_document(changes["document_id"], scope)
     if changes.get("parent_id") and deliverables_mod.get(changes["parent_id"]) is None:

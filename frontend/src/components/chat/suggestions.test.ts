@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { GENERAL_STARTERS, buildSuggestions } from "./suggestions";
+import { GENERAL_STARTERS, buildSuggestions, sameTitle } from "./suggestions";
 
 describe("suggested questions come from the reader's own work", () => {
   it("names the reader's recent review and document", () => {
@@ -45,6 +45,13 @@ describe("two titles that are the same after folding are offered once, the newer
     const got = buildSuggestions({ documents: [{ filename: "Invented valve datasheet.pdf" }, { filename: "Invented valve datashet.pdf" }, { filename: "Invented valve datasheat.pdf" }] });
     expect(got).toHaveLength(1);
     expect(got[0].ask).toBe("Summarise Invented valve datasheet in plain English");
+  });
+  it("keeps apart papers that differ by a tag, letter, number or plural", () => {
+    for (const [a, b] of [["Pump P-101A datasheet", "Pump P-101B datasheet"], ["Pump A datasheet", "Pump B datasheet"], ["Rev A pump", "Rev B pump"], ["Tank 1A spec", "Tank 1B spec"], ["Pump datasheet", "Pumps datasheet"], ["Valve datasheet", "Valves datasheet"]]) {
+      expect(sameTitle(a, b)).toBe(false);
+    }
+    expect(sameTitle("Invented valve datasheet", "Invented valve datashet")).toBe(true);
+    expect(sameTitle("Invented valve datasheet", "Invented valve datasheat")).toBe(true);
   });
   it("keeps titles that differ by more than a letter", () => {
     const got = buildSuggestions({ documents: [{ filename: "Invented valve datasheet A.pdf" }, { filename: "Invented valve datasheet B.pdf" }] });

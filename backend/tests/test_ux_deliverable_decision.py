@@ -131,3 +131,28 @@ def test_route_plain_user_is_refused_and_a_reviewer_may_decide(world):
     _make_reviewer("u_full")
     r = world.post(f"/api/deliverables/{item['id']}/decision", json={"decision": "accepted"}, headers=h("u_full"))
     assert r.status_code == 200, r.text
+
+
+# ---- PATCH may not decide (follow-up review) ----
+def test_patch_to_approved_or_rejected_is_refused_for_everyone_and_writes_nothing(world):
+    item = _make("doc_sub")
+    r = world.patch(f"/api/deliverables/{item['id']}", json={"status": "approved"}, headers=h("u_full"))
+    assert r.status_code == 409 and "Accept or Reject" in r.text
+    _make_reviewer("u_full")
+    for status in ("approved", "rejected"):
+        r = world.patch(f"/api/deliverables/{item['id']}", json={"status": status}, headers=h("u_full"))
+        assert r.status_code == 409 and "Accept or Reject" in r.text
+    r = world.patch(f"/api/deliverables/{item['id']}", json={"status": "approved"}, headers=h("u_admin"))
+    assert r.status_code == 409
+    assert deliverables.get(item["id"])["status"] == "planned"
+
+
+def test_patch_to_replaced_needs_an_engineer_and_other_fields_still_edit(world):
+    item = _make("doc_sub")
+    r = world.patch(f"/api/deliverables/{item['id']}", json={"status": "superseded"}, headers=h("u_full"))
+    assert r.status_code == 403 and deliverables.get(item["id"])["status"] == "planned"
+    r = world.patch(f"/api/deliverables/{item['id']}", json={"title": "Renamed", "status": "in_progress"}, headers=h("u_full"))
+    assert r.status_code == 200 and r.json()["title"] == "Renamed" and r.json()["status"] == "in_progress"
+    _make_reviewer("u_full")
+    r = world.patch(f"/api/deliverables/{item['id']}", json={"status": "superseded"}, headers=h("u_full"))
+    assert r.status_code == 200 and r.json()["status"] == "superseded"

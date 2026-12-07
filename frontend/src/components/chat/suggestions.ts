@@ -21,18 +21,24 @@ const usable = (name: string | null | undefined): string => {
 };
 
 const fold = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-/** The same title once case, spacing and punctuation are folded away, or one letter apart (a typo): offered once, the newer kept. */
-export function sameTitle(a: string, b: string): boolean {
-  const x = fold(a), y = fold(b);
-  if (x === y) return true;
-  if (Math.abs(x.length - y.length) > 1 || Math.min(x.length, y.length) < 4) return false;
-  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+/** Two words one letter apart (a typo): both only letters, at least 5 long, not a plural ("pump" / "pumps"). */
+function typoOf(a: string, b: string): boolean {
+  if (!/^\p{L}{5,}$/u.test(a) || !/^\p{L}{5,}$/u.test(b) || Math.abs(a.length - b.length) > 1) return false;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (long === `${short}s`) return false;
   let i = 0;
   while (i < short.length && short[i] === long[i]) i++;
-  // a revision letter or number at the end ("... A" / "... B", "2" / "3") is a different paper, not a typo
-  if (i >= short.length - 1 && short.length === long.length) return false;
-  if (/\d/.test(short[i] ?? "") || /\d/.test(long[i] ?? "")) return false;
   return short.length === long.length ? short.slice(i + 1) === long.slice(i + 1) : short.slice(i) === long.slice(i + 1);
+}
+/** The same title once case, spacing and punctuation are folded away; or the same but for one typo inside one plain word of 5 or more
+ *  letters. A code, a tag, a single letter or a number ("P-101A" / "P-101B", "Pump A" / "Pump B", "1A" / "1B") is a different paper. */
+export function sameTitle(a: string, b: string): boolean {
+  if (fold(a) === fold(b)) return true;
+  const words = (t: string) => t.toLowerCase().replace(/_/g, " ").trim().split(/\s+/);
+  const x = words(a), y = words(b);
+  if (x.length !== y.length) return false;
+  const diff = x.map((w, i) => [w, y[i]] as const).filter(([p, q]) => p !== q);
+  return diff.length === 1 && typoOf(diff[0][0], diff[0][1]);
 }
 export function buildSuggestions(input: {
   documents?: readonly { filename: string; status?: string }[];
