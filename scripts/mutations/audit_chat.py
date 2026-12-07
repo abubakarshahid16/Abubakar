@@ -40,8 +40,8 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(id="M1523", phase=90,
              description="Claude-first appends the conversation (quoted documents) to the system prompt",
              path=APP / "chat_claude_first.py",
-             anchor="    system = chat_visual_blocks.prompt_for_now(SYSTEM_PROMPT)\n    #: Every round's text",
-             replacement='    system = chat_visual_blocks.prompt_for_now(SYSTEM_PROMPT) + ("\\n\\n" + history if history else "")\n'
+             anchor="    system = system_prompt()\n    #: Every round's text",
+             replacement='    system = system_prompt() + ("\\n\\n" + history if history else "")\n'
                          "    #: Every round's text",
              target=_T, keyword="history_on_the_user_side",
              tags=("security", "critical")),

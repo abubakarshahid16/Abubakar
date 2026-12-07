@@ -446,6 +446,13 @@ _POINTS = {
     },
 }
 SCHEMA = {"type": "object", "required": ["agree", "differ"], "properties": {"agree": _POINTS, "differ": _POINTS}}
+#: W19 P9-2 (CHAT_ANSWER_SHAPE_ENABLED on, the visual grammar on, Claude through the connected app): the comparison may carry
+#: visuals AS DATA, objects of the one grammar; code links each to the quotes it kept (its "sources") and the server's number
+#: check looks for every stated number in those quotes. The local engine is never told the grammar (its small window).
+SCHEMA_VISUALS = {**SCHEMA, "properties": {**SCHEMA["properties"], "visuals": {"type": "array", "items": {"type": "object"}}}}
+VISUALS_LINE = """
+- "visuals" (optional): when a table or chart of the compared values answers better than the lists, objects of the VISUALS rules
+  below, of values your points quote; leave their "sources" out (code links them to the quotes it keeps)."""
 
 
 # ------------------------------------------------------------------ the quote check
@@ -551,7 +558,7 @@ def _failure_words(exc: BaseException) -> str:
     return chat_model.fallback_words(exc) or "the AI did not answer"
 
 
-def _ask(engine, provider: str, system: str, prompt: str) -> tuple[str, str | None, float | None]:
+def _ask(engine, provider: str, system: str, prompt: str, shaped: bool = False) -> tuple[str, str | None, float | None]:
     from . import chat_stream, reasoning_provider as rp
     from .claude_host import HostProvider
     from .config import settings
@@ -559,8 +566,8 @@ def _ask(engine, provider: str, system: str, prompt: str) -> tuple[str, str | No
     claude = provider == "claude"
     packet = rp.Packet(
         prompt=prompt, system=system, num_ctx=settings.num_ctx if not claude else 200_000,
-        num_predict=4000 if claude else LOCAL_ANSWER_TOKENS, temperature=0.0, json_schema=SCHEMA,
-        step="chat", prompt_version=PROMPT_VERSION,
+        num_predict=4000 if claude else LOCAL_ANSWER_TOKENS, temperature=0.0, json_schema=SCHEMA_VISUALS if shaped else SCHEMA,
+        step="chat", prompt_version=PROMPT_VERSION + ("-shape" if shaped else ""),
     )  # fmt: skip
     if isinstance(engine, HostProvider):
         turn = chat_stream.current()
@@ -699,6 +706,10 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
         turn.emit("step", {"label": f"Compared the values of {len(papers)} documents; the AI is writing the points", "count": None,
                            "done": False})  # fmt: skip
     prompt = f"QUESTION: {question}\n\nMATERIAL:\n{material}"
+    from . import chat_visual_blocks
+
+    shaped = provider == "claude" and chat_visual_blocks.grammar_on()  # W19 P9-2: visuals as data, Claude only
+    system = SYSTEM_PROMPT + VISUALS_LINE + chat_visual_blocks.visual_instructions() if shaped else SYSTEM_PROMPT
     ids = [p["id"] for p in papers]
     model_tag, cost, failure, parsed = None, None, refusal, None
     try:
@@ -709,7 +720,7 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
             text, model_tag = generate(SYSTEM_PROMPT, prompt)
         elif provider == "claude":
             with claude_approved.per_request_consent(ids):
-                text, model_tag, cost = _ask(engine, provider, SYSTEM_PROMPT, prompt)
+                text, model_tag, cost = _ask(engine, provider, system, prompt, **({"shaped": True} if shaped else {}))
         else:
             text, model_tag, cost = _ask(engine, provider, SYSTEM_PROMPT, prompt)
         if text is not None:
@@ -840,7 +851,12 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
     if lines:
         total = len(agree) + len(differ) + removed
         on_pages = len(agree) + len(differ)  # every kept point quotes the author's page text in two papers
-        return {**base, "answer_type": "generated", "answer": "\n".join(lines), "reason": None,
+        answer_text = "\n".join(lines)
+        if shaped and parsed is not None and isinstance(parsed.get("visuals"), list):
+            # code links every visual to the quotes it kept: the server's check looks for its stated numbers in them only
+            linked = [{**v, "sources": list(range(1, len(passages) + 1))} if isinstance(v, dict) else v for v in parsed["visuals"]]
+            answer_text = chat_visual_blocks.place_visuals(answer_text, linked)
+        return {**base, "answer_type": "generated", "answer": answer_text, "reason": None,
                 "verification": {"verified": on_pages, "total": total, "method": "quotes found on their pages"}}  # fmt: skip
     if failure:
         reason = failure if failure == APP_NOT_CONNECTED else f"The AI could not write the points ({failure})."

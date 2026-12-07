@@ -429,8 +429,28 @@ timelines drawn with characters.
 """
 
 
+#: W19 P9-2 (CHAT_ANSWER_SHAPE_ENABLED on): the consolidation answers the QUESTION ASKED, shaped as it needs; no fixed sections. What
+#: was covered is counted by code beside the answer, as before.
+SYNTHESIS_PROMPT_LED = """THE QUESTION:
+{question}
+
+You investigated the whole contract collection in batches. Below are the findings of every batch: each fact already carries a source
+number and the exact words of that source, and every quote was checked against its page by code. Write the ONE answer to the question
+above, from these findings only. Answer what was asked, directly first; choose the shape the question needs (a short answer, a list, a
+table or a visual as your instructions give it); add no section the question did not ask for. Every fact carries [Sn "the exact words of that
+source"] with the source's own number as given in the findings (and in SOURCES). {ONCE}Do not state a fact no finding supports; say
+plainly what the question asks that the findings do not cover. Do not write a coverage count (code writes it), and do not call a tool.
+
+FINDINGS:
+{findings}"""
+
+
 def synthesis_prompt(question: str, findings: str, once: str = "") -> str:
     """The consolidating request's words; the switch off: exactly as before W19."""
+    from . import chat_visual_blocks
+
+    if chat_visual_blocks.shape_on():  # W19 P9-2: question-led; the grammar is in the system prompt, told once
+        return SYNTHESIS_PROMPT_LED.format(question=question, findings=findings, ONCE=once)
     text = SYNTHESIS_PROMPT.format(question=question, findings=findings, ONCE=once)
     if chat_agentic._charts_on():
         text = text.replace("\n\nFINDINGS:\n", "\n\n" + SYNTHESIS_CHARTS + "FINDINGS:\n", 1)
