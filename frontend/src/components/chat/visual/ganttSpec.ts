@@ -50,11 +50,24 @@ function json(raw: string): Obj | null {
   }
 }
 
-/** A short label (the server's rule: at most 40 characters and 6 words), or null. */
+/** A short label (the server's id rule: at most 40 characters and 6 words), or null. Used for ids and references only. */
 function label(v: unknown): string | null {
   if (typeof v !== "string" && typeof v !== "number") return null;
   const s = String(v).trim();
   return s && !tooLong(s) ? s : null;
+}
+
+/** The server's schedule NAME rule (chat_gantt._name): a bar, group, milestone, event or lane name, the title or a note is the
+ * document's own words; spaces folded, control characters removed, any words, only a length limit (8 Dec 2026: the screen kept the
+ * old short-label rule after the server dropped it, so a chart the server had checked showed "could not be drawn"). */
+export const NAME_MAX = 120;
+export const TITLE_MAX = 160;
+export const NOTE_MAX = 400;
+function name(v: unknown, limit = NAME_MAX): string | null {
+  if (typeof v !== "string" && typeof v !== "number") return null;
+  // eslint-disable-next-line no-control-regex
+  const s = String(v).replace(/[\u0000-\u001f\u007f]/g, " ").split(/\s+/).filter(Boolean).join(" ");
+  return s && s.length <= limit ? s : null;
 }
 
 /** Day number (days since 1970-01-01, UTC) of a real calendar date written YYYY-MM-DD; null otherwise. */
@@ -102,18 +115,18 @@ function list<T extends { id: string }>(raw: unknown, max: number, keys: string[
 
 function task(o: Obj): GanttTask | null {
   const id = label(o.id);
-  const name = label(o.label);
+  const nm = name(o.label);
   const b = basis(o.date_basis);
   const src = sources(o.sources);
   const dur = o.duration_days;
   const deps = o.depends ?? [];
-  if (!id || !name || !b || !src || (o.group !== undefined && o.group !== null && !label(o.group))) return null;
+  if (!id || !nm || !b || !src || (o.group !== undefined && o.group !== null && !label(o.group))) return null;
   if (!TASK_DATES.every((k) => optDate(o[k]))) return null;
   if (dur !== undefined && dur !== null && (typeof dur !== "number" || !Number.isInteger(dur) || dur < 0 || dur > MAX_DURATION)) return null;
   if (o.milestone !== undefined && typeof o.milestone !== "boolean") return null;
   if (o.milestone && dur !== undefined && dur !== null && dur !== 0) return null;
   if (!Array.isArray(deps) || deps.length > MAX_DEPENDS || deps.some((d) => !label(d)) || new Set(deps.map((d) => String(d).trim())).size !== deps.length) return null;
-  const t: GanttTask = { id, label: name, date_basis: b, sources: src };
+  const t: GanttTask = { id, label: nm, date_basis: b, sources: src };
   if (o.group) t.group = String(o.group).trim();
   for (const k of TASK_DATES) if (typeof o[k] === "string") t[k] = o[k] as string;
   if (typeof dur === "number") t.duration_days = dur;
@@ -141,17 +154,18 @@ export function topoOrder(tasks: readonly GanttTask[]): string[] | null {
 }
 
 const anchor = (o: Obj): ScheduleAnchor | null => {
-  const id = label(o.id); const name = label(o.label); const b = basis(o.basis);
-  return id && name && b && dayOf(o.date) !== null ? { id, label: name, date: o.date as string, basis: b } : null;
+  const id = label(o.id); const nm = name(o.label); const b = basis(o.basis);
+  return id && nm && b && dayOf(o.date) !== null ? { id, label: nm, date: o.date as string, basis: b } : null;
 };
 
 function common(o: Obj): { title: string; anchors: ScheduleAnchor[]; notes: string[]; sources: number[] } | null {
-  const title = o.title === undefined || o.title === null || o.title === "" ? "" : label(o.title);
+  const title = o.title === undefined || o.title === null || o.title === "" ? "" : name(o.title, TITLE_MAX);
   const anchors = list(o.anchors, MAX_ANCHORS, ["id", "label", "date", "basis"], anchor);
-  const notes = o.notes ?? [];
+  const raw = o.notes ?? [];
+  const notes = (Array.isArray(raw) ? raw : [raw]).map((n) => name(n, NOTE_MAX)).filter((n): n is string => n !== null).slice(0, MAX_NOTES);
   const src = sources(o.sources);
-  if (title === null || !anchors || !src || !Array.isArray(notes) || notes.length > MAX_NOTES || notes.some((n) => !label(n))) return null;
-  return { title, anchors, notes: (notes as unknown[]).map((n) => String(n).trim()), sources: src };
+  if (title === null || !anchors || !src) return null;
+  return { title, anchors, notes, sources: src };
 }
 
 function groupsOk(groups: GanttGroup[]): boolean {
@@ -172,9 +186,9 @@ export function parseGantt(raw: string): GanttSpec | null {
   if (!o || !onlyKeys(o, ["title", "groups", "tasks", "anchors", "notes", "sources", "check"])) return null;
   const c = common(o);
   const groups = list(o.groups, MAX_GROUPS, ["id", "label", "parent"], (g) => {
-    const id = label(g.id); const name = label(g.label);
-    if (!id || !name || (g.parent !== undefined && g.parent !== null && !label(g.parent))) return null;
-    return g.parent ? { id, label: name, parent: String(g.parent).trim() } : { id, label: name };
+    const id = label(g.id); const nm = name(g.label);
+    if (!id || !nm || (g.parent !== undefined && g.parent !== null && !label(g.parent))) return null;
+    return g.parent ? { id, label: nm, parent: String(g.parent).trim() } : { id, label: nm };
   });
   const tasks = list(o.tasks, MAX_TASKS, [...TASK_KEYS], task);
   if (!c || !groups || !tasks || !tasks.length || !groupsOk(groups)) return null;
@@ -190,11 +204,11 @@ export function parseTimeline(raw: string): TimelineSpec | null {
   const o = json(raw);
   if (!o || !onlyKeys(o, ["title", "lanes", "events", "anchors", "notes", "sources", "check"])) return null;
   const c = common(o);
-  const lanes = list(o.lanes, MAX_LANES, ["id", "label"], (l) => { const id = label(l.id); const name = label(l.label); return id && name ? { id, label: name } : null; });
+  const lanes = list(o.lanes, MAX_LANES, ["id", "label"], (l) => { const id = label(l.id); const nm = name(l.label); return id && nm ? { id, label: nm } : null; });
   const events = list(o.events, MAX_EVENTS, ["id", "label", "lane", "date", "date_basis", "sources"], (e) => {
-    const id = label(e.id); const name = label(e.label); const b = basis(e.date_basis); const src = sources(e.sources);
-    if (!id || !name || !b || !src || !optDate(e.date) || (e.lane !== undefined && e.lane !== null && !label(e.lane))) return null;
-    return { id, label: name, date_basis: b, sources: src, ...(e.lane ? { lane: String(e.lane).trim() } : {}), ...(e.date ? { date: e.date as string } : {}) };
+    const id = label(e.id); const nm = name(e.label); const b = basis(e.date_basis); const src = sources(e.sources);
+    if (!id || !nm || !b || !src || !optDate(e.date) || (e.lane !== undefined && e.lane !== null && !label(e.lane))) return null;
+    return { id, label: nm, date_basis: b, sources: src, ...(e.lane ? { lane: String(e.lane).trim() } : {}), ...(e.date ? { date: e.date as string } : {}) };
   });
   if (!c || !lanes || !events || !events.length || events.some((e) => e.lane && !lanes.some((l) => l.id === e.lane))) return null;
   return { ...c, lanes, events };
