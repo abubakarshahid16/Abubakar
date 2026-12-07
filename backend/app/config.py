@@ -527,11 +527,11 @@ class Settings(SettingsExt, BaseSettings):
     #: this is the way back (off: the judge and the passes after it, exactly as before). Env: AIM_FOCUSED_REVIEW_ENABLED.
     aim_focused_review_enabled: bool = True
     #: A QUESTION SET IS ANSWERED (independent benchmark, 7 Dec 2026: 2 of 9 question sets got a document review and no answer;
-    #: `aim_review/question_set.py`): when the review's naming step (S1) says the paper is a set of numbered questions the
-    #: contractor asks the COMPANY, each question gets one line with the draft answer from the documents this run may use (the
-    #: technical-query evidence search, the run's own model and gates), its source, page and a quote code checks, else "not found
-    #: in the documents held, engineer to answer"; each carries the review's AI mark. ON; the way back (off: S1's prompt and every line
-    #: exactly as before). Env: AIM_QUESTION_SET_ANSWERS_ENABLED.
+    #: `aim_review/question_set.py`): S1 is unchanged; a paper on which code sees request lines is asked once whether it is a set of
+    #: questions the contractor asks the COMPANY; if so each question gets one line with the draft answer from the documents this
+    #: run may use (the technical-query evidence search, the run's own model and gates) and a quote code checks, else a Question
+    #: saying why; each carries the review's AI mark. ON; the way back (off: nothing asked, every line exactly as before).
+    #: Env: AIM_QUESTION_SET_ANSWERS_ENABLED.
     aim_question_set_answers_enabled: bool = True
     #: THE COMMENT BAR (7 Dec 2026, independent benchmark: 95% of points acceptable but 45% firm; `aim_review/comment_bar.py`): the
     #: focused review's writer and checking engineer class every comment ("defect", "needed question", or an observation: "checklist

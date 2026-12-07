@@ -507,7 +507,7 @@ def _steps(
             from .updates import numeric_lines
 
             numeric_lines(paper, state, checklist)  # calculations, quote labels, why not compared (own switch)  # fmt: skip
-            question_set.answer(conn, state, mdl, paper, ident, allowed_books, lead, say)  # a question set: answered  # fmt: skip
+            question_set.answer(conn, state, mdl, paper, allowed_books, lead, say)  # a question set: answered  # fmt: skip
     finally:
         flags = calc_flags.take(pending)  # stop keeping, even when a step raises
     # AI-first: each code-read flag a line of its own, after every other line (switch off: none)

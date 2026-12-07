@@ -363,6 +363,7 @@ def test_the_production_default_is_the_child_process():
         "aim_step_minutes_checklist": 45,
         "aim_step_minutes_judge": 180,
         "aim_step_minutes_counts": 30,
+        "aim_step_minutes_questions": 60,
     }
 
 

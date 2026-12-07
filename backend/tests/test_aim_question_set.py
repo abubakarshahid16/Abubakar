@@ -16,7 +16,14 @@ from app import aim_review, aim_review_store
 from app.aim_review import engine as E
 from app.aim_review import question_set as QS
 from app.config import settings
-from tests.test_aim_method_helpers import BOOK_A, BOOK_C, MemoryStore, _doc, open_aim_db
+from tests.test_aim_method_helpers import (
+    BOOK_A,
+    BOOK_C,
+    PAPER,
+    MemoryStore,
+    _doc,
+    open_aim_db,
+)
 
 TQ = "doc_tq90012"
 SPEC = "doc_zqspec1"
@@ -60,13 +67,8 @@ def on(monkeypatch):
     )
 
 
-@pytest.fixture
-def searched(monkeypatch):
-    """The local search, faked: every page of a document inside `allowed_document_ids` that holds a word of the query's subject is a
-    hit (as the real search, it never looks outside that set). Records each call's allowed set."""
+def _fake_search(seen):
     from app import db
-
-    seen: list[frozenset] = []
 
     def fake(question, **kw):
         allowed = frozenset(kw.get("allowed_document_ids") or ())
@@ -95,25 +97,24 @@ def searched(monkeypatch):
                         )
         return {"hits": hits}
 
-    monkeypatch.setattr("app.search.search", fake)
+    return fake
+
+
+@pytest.fixture
+def searched(monkeypatch):
+    """The local search, faked: every line of a document inside `allowed_document_ids` that holds a word of the query's subject is a
+    hit (as the real search, it never looks outside that set). Records each call's allowed set."""
+    seen: list[frozenset] = []
+    monkeypatch.setattr("app.search.search", _fake_search(seen))
     return seen
 
 
-def _identify(question_set=True):
-    def answer(_step, _cached, _prompt):
-        out = {"kind": "other", "equipment_type": None, "subject": "a technical query", "subject_key": "technical_query", "service": "",
-               "evidence": [{"page": 1, "quote": "TECHNICAL QUERY TQ-90012"}], "cited": []}  # fmt: skip
-        return {**out, "question_set": True} if question_set else out
-
-    return answer
-
-
-def _listed(_step, _cached, _prompt):
+def _listed(_step, _cached, _prompt, qs=(Q1, Q2, Q3, Q4)):
     return {
+        "question_set": True,
         "questions": [
-            {"no": str(n), "page": 1, "quote": q}
-            for n, q in enumerate((Q1, Q2, Q3, Q4), 1)
-        ]
+            {"no": str(n), "page": 1, "quote": q} for n, q in enumerate(qs, 1)
+        ],
     }
 
 
@@ -132,7 +133,7 @@ def _answering(quote_for=None, source_for=None):
                 (
                     s
                     for s in q["sources"]
-                    if any(w in s["text"].lower() for w in WORDS[n])
+                    if any(w in s["text"].lower() for w in WORDS.get(n, ()))
                 ),
                 None,
             )
@@ -164,11 +165,7 @@ def _answering(quote_for=None, source_for=None):
 
 
 def _model(answers=None, **kw):
-    base = {
-        "aim_identify": _identify(),
-        "aim_question_list": _listed,
-        "aim_question_answers": _answering(),
-    }
+    base = {"aim_question_list": _listed, "aim_question_answers": _answering()}
     return E.FakeModel(
         kind="other",
         subject_key="technical_query",
@@ -196,7 +193,7 @@ def _run(
             [paper, *sorted(allowed if shown is None else shown)],
             "2026-12-07T00:00:00Z",
         )
-    r = aim_review.run(
+    return aim_review.run(
         conn,
         run_id=run_id,
         paper_id=paper,
@@ -205,11 +202,15 @@ def _run(
         max_usd=5.0,
         model=model,
     )
-    return r
 
 
 def _qs(r):
     return [ln for ln in r.lines if re.match(r"^QS\d{2}$", ln["item_id"])]
+
+
+def _body(ln):
+    """The comment after the AI mark and the question."""
+    return ln["comment"].split('" ', 1)[1]
 
 
 # ------------------------------------------------------------------ answered, not found, misquoted
@@ -239,31 +240,26 @@ def test_each_question_is_one_row_answered_from_the_held_spec_with_a_checked_quo
             "4.1",
             "4.2",
         )
-    assert "page 1" in rows[0]["comment"] and "page 2" in rows[1]["comment"]
+    assert "page 1:" in rows[0]["comment"] and "page 2:" in rows[1]["comment"]
     assert all(
-        ln["comment"].startswith(QS.LABEL) for ln in rows
-    )  # every row "AI, to be checked"
+        ln["comment"].startswith(QS.LABEL + " Question ") for ln in rows
+    )  # every row carries the AI mark and the question
     assert all(QS.NOTE in ln["code_note"] for ln in rows)
     assert r.identity["question_set"] == {
-        "listed": True,
         "questions": 4,
         "answered": 2,
         "engineer_to_answer": 2,
     }
-    # the questions were answered on top of the review's ordinary comments, which stay
-    assert len(r.lines) > len(rows)
+    assert len(r.lines) > len(rows)  # the review's ordinary comments stay
+    assert r.status == "done"
 
 
-def test_a_question_no_held_document_answers_says_not_found_engineer_to_answer(
+def test_a_question_no_held_document_answers_says_not_found_only_when_all_was_searched(
     aim_db, on, searched
 ):
     rows = _qs(_run(aim_db, _model()))
     for ln in rows[2:]:
-        assert (
-            ln["label"] == "Question"
-            and ln["comment"]
-            == f'{QS.LABEL} Question {ln["field"][9:]}: "{ln["quote"]}" {QS.NOT_FOUND}'
-        )
+        assert ln["label"] == "Question" and _body(ln) == QS.NOT_FOUND
         assert ln["book_document_id"] == "" and ln["standard"] == ""
     assert aim_review.sendable(rows[2]) and aim_review.sendable(
         rows[0]
@@ -283,10 +279,19 @@ def test_a_misquoted_answer_is_flagged_never_shown_as_answered(aim_db, on, searc
     bad = rows[1]
     assert bad["label"] == "Question" and QS.QUOTE_NOT_IN_SOURCE in bad["code_note"]
     assert (
-        QS.NOT_FOUND in bad["comment"]
-        and "were not found in ZQ-SPEC-1" in bad["comment"]
-        and "Invented answer 2." in bad["comment"]
+        "were not found in ZQ-SPEC-1" in bad["comment"]
+        and "Its draft: Invented answer 2." in bad["comment"]
     )
+    assert QS.NOT_FOUND not in bad["comment"]
+
+
+def test_a_one_word_quote_never_verifies(aim_db, on, searched):
+    rows = _qs(
+        _run(
+            aim_db, _model({"aim_question_answers": _answering(quote_for={1: "shall"})})
+        )
+    )
+    assert rows[0]["label"] == "Question" and "too short to check" in rows[0]["comment"]
 
 
 def test_an_answer_resting_on_another_questions_source_is_not_evidence(
@@ -330,6 +335,42 @@ def test_a_question_not_on_its_page_is_kept_and_flagged(aim_db, on, searched):
     )
 
 
+def test_more_than_thirty_questions_are_thirty_rows_and_one_counted_row(
+    aim_db, on, searched
+):
+    many = [
+        f"{n}. Please confirm the invented value number {n} of the ZQ-100 pump casing."
+        for n in range(1, 33)
+    ]
+    with aim_db:
+        aim_db.execute(
+            "UPDATE pages SET text = ? WHERE document_id = ?",
+            ("TECHNICAL QUERY\n" + "\n".join(many) + "\n", TQ),
+        )
+    rows = _qs(
+        _run(aim_db, _model({"aim_question_list": lambda *a: _listed(*a, qs=many)}))
+    )
+    assert len(rows) == QS.MAX_QUESTIONS + 1
+    last = rows[-1]
+    assert (
+        last["item_id"] == "QS31"
+        and "2 more question(s)" in last["comment"]
+        and not aim_review.sendable(last)
+    )
+
+
+def test_the_quote_shows_the_page_it_stands_on_when_the_passage_spans_pages(aim_db):
+    src = {"doc": SPEC, "name": "ZQ-SPEC-1", "page": 1, "page_end": 2}
+    assert QS._where(aim_db, src, "double seal to Plan 53B") == "ZQ-SPEC-1, page 2"
+    assert (
+        QS._where(aim_db, src, "words on no page of the span")
+        == "ZQ-SPEC-1, page 1 onward"
+    )
+    assert (
+        QS._where(aim_db, {**src, "page_end": None}, "anything") == "ZQ-SPEC-1, page 1"
+    )
+
+
 # ------------------------------------------------------------------ privacy: only the run's list, every request through the gate
 
 
@@ -342,12 +383,24 @@ def test_only_documents_on_the_runs_list_are_searched_or_sent(aim_db, on, search
     asks = [c for c in model.asked if c["step"] == QS.STEP_ANSWER]
     assert asks and all(c["carries"] <= {TQ, SPEC, BOOK_A} for c in asks)
     assert all(SECRET not in c["prompt"] for c in model.asked)
-    assert rows[2]["comment"].endswith(
-        QS.NOT_FOUND
+    assert (
+        _body(rows[2]) == QS.NOT_FOUND
     )  # the unlisted book would have answered it: it was not used
 
 
-def test_a_document_the_send_gate_refuses_is_never_in_a_request_and_is_counted(
+def test_every_request_declares_every_document_whose_passage_it_carries(
+    aim_db, on, searched
+):
+    model = _model()
+    _run(aim_db, model)
+    asks = [c for c in model.asked if c["step"] == QS.STEP_ANSWER]
+    assert asks
+    for c in asks:
+        named = {s["document"] for q in _material(c["prompt"]) for s in q["sources"]}
+        assert named == {"ZQ-SPEC-1"} and c["carries"] == {TQ, SPEC}
+
+
+def test_a_document_the_send_gate_refuses_is_never_in_a_request_and_is_said_so(
     aim_db, on, searched, monkeypatch
 ):
     monkeypatch.setattr(
@@ -355,9 +408,17 @@ def test_a_document_the_send_gate_refuses_is_never_in_a_request_and_is_counted(
     )
     model = _model()
     r = _run(aim_db, model)
-    asks = [c for c in model.asked if c["step"] == QS.STEP_ANSWER]
-    assert all(SPEC not in c["carries"] for c in asks)
-    assert all(ln["label"] == "Question" for ln in _qs(r))
+    assert all(
+        SPEC not in c["carries"] for c in model.asked if c["step"] == QS.STEP_ANSWER
+    )
+    rows = _qs(r)
+    # 3: no listed document holds its subject, truly not found; 1, 2 and 4: a passage held back by the gate
+    assert [_body(ln) for ln in rows] == [
+        QS.NOT_SENDABLE,
+        QS.NOT_SENDABLE,
+        QS.NOT_FOUND,
+        QS.NOT_SENDABLE,
+    ]
     assert any(
         c["step"] == QS.STEP_EVIDENCE and "not sent" in c["code"] for c in r.calls
     )
@@ -370,24 +431,47 @@ def test_a_specification_not_on_the_list_shown_is_refused_by_the_real_gate(
     r = _run(aim_db, model, shown={BOOK_A})
     assert all(SPEC not in c["carries"] for c in model.asked)
     assert [ln["label"] for ln in _qs(r)] == ["Question"] * 4
-    assert any(
-        c["step"] == QS.STEP_EVIDENCE and "not sent" in c["code"] for c in r.calls
-    )
+    assert [_body(ln) for ln in _qs(r)] == [
+        QS.NOT_SENDABLE,
+        QS.NOT_SENDABLE,
+        QS.NOT_FOUND,
+        QS.NOT_SENDABLE,
+    ]
+
+
+def test_nothing_on_the_list_is_said_so_never_not_found(aim_db, on, searched):
+    rows = _qs(_run(aim_db, _model(), allowed=frozenset()))
+    assert len(rows) == 4 and all(_body(ln) == QS.NOTHING_LISTED for ln in rows)
+    assert not searched
 
 
 # ------------------------------------------------------------------ failures are said, never "not found"
 
 
-def test_a_failed_search_is_said_on_the_row_not_as_not_found(aim_db, on, monkeypatch):
+def test_a_failed_search_of_a_list_holding_only_a_standard_is_said_on_every_row(
+    aim_db, on, monkeypatch
+):
+    """`search_all` catches its own failures: its coverage says so, and the rows say the search did not complete."""
+
     def broken(*_a, **_k):
         raise RuntimeError("index unreadable")
 
     monkeypatch.setattr("app.search.search", broken)
-    rows = _qs(_run(aim_db, _model()))
-    assert len(rows) == 4 and all(
-        "could not be searched" in ln["comment"] and QS.NOT_FOUND not in ln["comment"]
+    rows = _qs(_run(aim_db, _model(), allowed=frozenset({BOOK_A})))
+    assert len(rows) == 4
+    assert all(
+        "did not complete" in ln["comment"] and QS.NOT_FOUND not in ln["comment"]
         for ln in rows
     )
+
+
+def test_a_failed_specification_search_is_said_on_the_row(aim_db, on, monkeypatch):
+    def broken(*_a, **_k):
+        raise RuntimeError("index unreadable")
+
+    monkeypatch.setattr("app.search.search", broken)
+    rows = _qs(_run(aim_db, _model(), allowed=frozenset({SPEC})))
+    assert all("did not complete" in ln["comment"] for ln in rows)
 
 
 def test_a_failed_answer_step_is_said_on_each_row_and_in_the_run(aim_db, on, searched):
@@ -398,54 +482,102 @@ def test_a_failed_answer_step_is_said_on_each_row_and_in_the_run(aim_db, on, sea
     assert any(c["step"] == QS.STEP_ANSWER and c["ok"] is False for c in r.calls)
 
 
-def test_a_failed_list_is_one_row_that_says_so(aim_db, on, searched):
-    rows = _qs(_run(aim_db, _model(fail={QS.STEP_LIST: "bad_answer"})))
-    assert (
-        len(rows) == 1
-        and "could not be listed" in rows[0]["comment"]
-        and rows[0]["label"] == "Question"
+def test_a_failed_list_writes_no_invented_row_and_is_said_in_the_run(
+    aim_db, on, searched
+):
+    r = _run(aim_db, _model(fail={QS.STEP_LIST: "bad_answer"}))
+    assert not _qs(r) and any(
+        c["step"] == QS.STEP_LIST and c["ok"] is False for c in r.calls
     )
 
 
-# ------------------------------------------------------------------ the way back and other papers
-
-
-def test_a_paper_s1_does_not_name_a_question_set_is_reviewed_exactly_as_before(
+def test_the_steps_own_time_limit_marks_only_its_rows_and_keeps_the_run(
     aim_db, on, searched, monkeypatch
 ):
-    on_model = _model({"aim_identify": _identify(question_set=False)})
-    r_on = _run(aim_db, on_model, run_id="run_qs_on")
-    monkeypatch.setattr(settings, "aim_question_set_answers_enabled", False)
-    off_model = _model({"aim_identify": _identify(question_set=False)})
-    r_off = _run(aim_db, off_model, run_id="run_qs_off")
-    assert not _qs(r_on) and r_on.lines == r_off.lines
-    assert not any(c["step"].startswith("aim_question") for c in on_model.asked)
-    assert "question_set" not in r_on.identity
+    from app import aim_review_child
+
+    assert aim_review_child.LIMIT_FIELDS[QS.LABEL_STEP] == "aim_step_minutes_questions"
+    monkeypatch.setattr(settings, "aim_step_minutes_questions", 1e-9)
+    r = _run(aim_db, _model())
+    rows = _qs(r)
+    assert r.status == "done" and len(rows) == 4 and len(r.lines) > 4
+    assert all(
+        "time limit" in ln["comment"] and ln["label"] == "Question" for ln in rows
+    )
+    assert not any(c["step"] == QS.STEP_ANSWER and c["code"] == "fake" for c in r.calls)
 
 
-def test_switch_off_sends_s1_as_before_and_answers_nothing(
-    aim_db, searched, monkeypatch
+# ------------------------------------------------------------------ S1 unchanged; the way back; other papers
+
+
+def test_s1_is_byte_identical_with_the_switch_on_and_off(aim_db, searched, monkeypatch):
+    prompts = []
+    for state in (True, False):
+        monkeypatch.setattr(settings, "aim_question_set_answers_enabled", state)
+        model = _model()
+        _run(aim_db, model, run_id=f"run_s1_{state}")
+        prompts.append(
+            [
+                (c["prompt"], c["cached_text"])
+                for c in model.asked
+                if c["step"] == "aim_identify"
+            ]
+        )
+    assert prompts[0] == prompts[1] and prompts[0]
+
+
+def test_a_paper_with_no_request_lines_is_never_asked_and_is_reviewed_exactly_as_before(
+    aim_db, on, searched, monkeypatch
 ):
+    assert not QS.candidate(
+        {1: "Design pressure 12 bar\nNoise level: to be advised by the vendor later\n"}
+    )
+    on_model = E.FakeModel(kind="datasheet", subject_key="test_item")
+    r_on = _run(
+        aim_db, on_model, run_id="run_dat_on", paper=PAPER, allowed=frozenset({BOOK_A})
+    )
+    monkeypatch.setattr(settings, "aim_question_set_answers_enabled", False)
+    off_model = E.FakeModel(kind="datasheet", subject_key="test_item")
+    r_off = _run(
+        aim_db,
+        off_model,
+        run_id="run_dat_off",
+        paper=PAPER,
+        allowed=frozenset({BOOK_A}),
+    )
+    assert (
+        not _qs(r_on)
+        and r_on.lines == r_off.lines
+        and "question_set" not in r_on.identity
+    )
+    assert [c["prompt"] for c in on_model.asked] == [
+        c["prompt"] for c in off_model.asked
+    ]
+
+
+def test_a_paper_the_ai_says_is_not_a_question_set_gets_no_row(aim_db, on, searched):
+    model = _model({"aim_question_list": {"question_set": False, "questions": []}})
+    r = _run(aim_db, model)
+    assert not _qs(r) and "question_set" not in r.identity
+    assert not any(c["step"] == QS.STEP_ANSWER for c in model.asked) and not searched
+
+
+def test_switch_off_asks_nothing_and_answers_nothing(aim_db, searched, monkeypatch):
     monkeypatch.setattr(settings, "aim_question_set_answers_enabled", False)
     model = _model()
     r = _run(aim_db, model)
     assert not _qs(r) and "question_set" not in r.identity
-    s1 = next(c for c in model.asked if c["step"] == "aim_identify")
-    assert "question_set" not in s1["prompt"] and not any(
-        c["step"].startswith("aim_question") for c in model.asked
-    )
-    assert not searched  # nothing searched
-    assert QS.s1_mark({"question_set": True}) == {} and QS.s1_line() == ""
+    assert not any(c["step"].startswith("aim_question") for c in model.asked)
+    assert not searched
 
 
-def test_switch_on_asks_s1_whether_the_paper_is_a_question_set(aim_db, on, searched):
-    model = _model()
-    _run(aim_db, model)
-    s1 = next(c for c in model.asked if c["step"] == "aim_identify")
-    assert s1["prompt"].endswith(QS.S1_LINE)
-    assert QS.s1_mark({"question_set": "yes"}) == {} and QS.s1_mark(
-        {"question_set": True}
-    ) == {"question_set": True}
+def test_code_sees_request_lines_on_a_query_form():
+    assert QS.candidate(TQ_PAGES)
+    assert QS.candidate({1: "Is the casing duplex?\nIs the seal double?\n"})
+    assert QS.candidate({1: "CLARIFICATION\n1. Please confirm the casing material.\n"})
+    assert not QS.candidate(
+        {1: "1. Please confirm the casing material.\n"}
+    )  # one request, no form word
 
 
 # ------------------------------------------------------------------ the store, the CRS files and completeness

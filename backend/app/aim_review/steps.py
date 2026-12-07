@@ -24,7 +24,6 @@ from . import items as I
 from . import library as L
 from . import places as PL
 from . import prompts as P
-from . import question_set as QS
 from . import unread as U
 from .budget import cap
 from .clause_text import CLAUSE_WINDOW  # noqa: F401 - one home: clause_text
@@ -95,7 +94,7 @@ def s1_identify(model, paper, known: list[str], lead: str) -> dict:
         prompt=P.S1_TASK
         % {
             "kinds": _dumps(list(L.KINDS)),
-            "types": types + QS.s1_line(),  # a question set is named (`question_set`)
+            "types": types,
             "known": _dumps(known or []),
         },
         carries={paper.paper_id},
@@ -143,7 +142,6 @@ def s1_identify(model, paper, known: list[str], lead: str) -> dict:
         "evidence_verified": sum(1 for e in ev if e["verified"]),
         "cited": cited,
         "cited_unverified": cited_dropped,
-        **QS.s1_mark(out),
     }
 
 
