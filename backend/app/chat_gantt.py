@@ -119,8 +119,40 @@ def _ids(raw, limit: int, keys: set[str], item) -> list[dict] | None:
     return out
 
 
+#: A schedule NAME (a bar, a group, a milestone, an event, the title) is the document's own activity name, not a judgement: it may be
+#: a long phrase with any words (8 Dec 2026, live: "Commencement of Site preparation & Office Construction" is seven words, and the
+#: chart-label rule of 6 words / 40 characters / no "not", "so", "under" refused the whole Gantt chart). Ids keep the strict rule.
+NAME_MAX = 120
+TITLE_MAX = 160
+#: A note is an explanation under the chart: sentences are fine. A note that is not one is dropped alone, never the chart.
+NOTE_MAX = 400
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+#: A bar is never a verdict: a NAME holding a verdict word is refused (the chart falls back to a table that says why). Ordinary words
+#: of activity names ("not", "so", "under", "since") are not verdicts. Notes are explanations and are not checked for them.
+_VERDICT = re.compile(
+    r"\b(fail(s|ed|ing|ure)?|pass(es|ed)?|reject(s|ed)?|accept(s|ed|able)?|unacceptable|compl(y|ies|iant|iance)|non-?compliant|"
+    r"violat(e|es|ed|ion))\b", re.IGNORECASE)
+
+
+def _name(v, limit: int = NAME_MAX, verdicts: bool = False) -> str | None:
+    if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+        return None
+    s = " ".join(_CONTROL.sub(" ", str(v)).split())
+    if not s or len(s) > limit or (not verdicts and _VERDICT.search(s)):
+        return None
+    return s
+
+
+def _opt_name(o: dict, key: str, limit: int = NAME_MAX) -> tuple[bool, str | None]:
+    v = o.get(key)
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return True, None
+    got = _name(v, limit)
+    return got is not None, got
+
+
 def _group(g: dict) -> dict | None:
-    gid, label = _label(g.get("id")), _label(g.get("label"))
+    gid, label = _label(g.get("id")), _name(g.get("label"))
     ok, parent = _opt_label(g, "parent")
     if gid is None or label is None or not ok:
         return None
@@ -141,7 +173,7 @@ def _groups_ok(groups: list[dict]) -> bool:
 
 
 def _anchor(a: dict) -> dict | None:
-    aid, label = _label(a.get("id")), _label(a.get("label"))
+    aid, label = _label(a.get("id")), _name(a.get("label"))
     ok, when = _iso(a.get("date"))
     basis = _basis(a.get("basis"))
     if aid is None or label is None or not ok or when is None or basis is None:
@@ -154,7 +186,7 @@ def _pair_ok(task: dict, a: str, b: str) -> bool:
 
 
 def _task(t: dict) -> dict | None:
-    tid, label = _label(t.get("id")), _label(t.get("label"))
+    tid, label = _label(t.get("id")), _name(t.get("label"))
     ok_group, group = _opt_label(t, "group")
     basis = _basis(t.get("date_basis"))
     srcs = _sources(t.get("sources"))
@@ -234,14 +266,13 @@ def topo_order(tasks: list[dict]) -> list[str] | None:
 
 def _common(o: dict) -> tuple[bool, dict]:
     """The title, anchors, notes and sources every schedule block may carry."""
-    ok, title = _opt_label(o, "title")
+    ok, title = _opt_name(o, "title", TITLE_MAX)
     anchors = _ids(o.get("anchors"), MAX_ANCHORS, _ANCHOR_KEYS, _anchor)
     srcs = _sources(o.get("sources"))
     notes_raw = o.get("notes", [])
-    if not isinstance(notes_raw, list) or len(notes_raw) > MAX_NOTES:
-        return False, {}
-    notes = [_label(n) for n in notes_raw]
-    if not ok or anchors is None or srcs is None or any(n is None for n in notes):
+    notes_raw = notes_raw if isinstance(notes_raw, list) else [notes_raw]
+    notes = [n for n in (_name(x, NOTE_MAX, verdicts=True) for x in notes_raw) if n][:MAX_NOTES]
+    if not ok or anchors is None or srcs is None:
         return False, {}
     return True, {"title": title, "anchors": anchors, "notes": notes, "sources": srcs}
 
@@ -282,7 +313,7 @@ def parse_gantt(raw: str) -> dict | None:
 
 
 def _event(e: dict) -> dict | None:
-    eid, label = _label(e.get("id")), _label(e.get("label"))
+    eid, label = _label(e.get("id")), _name(e.get("label"))
     ok_lane, lane = _opt_label(e, "lane")
     ok, when = _iso(e.get("date"))
     basis, srcs = _basis(e.get("date_basis")), _sources(e.get("sources"))
@@ -316,8 +347,8 @@ def parse_timeline(raw: str) -> dict | None:
         MAX_LANES,
         {"id", "label"},
         lambda x: (
-            {"id": _label(x.get("id")), "label": _label(x.get("label"))}
-            if _label(x.get("id")) and _label(x.get("label"))
+            {"id": _label(x.get("id")), "label": _name(x.get("label"))}
+            if _label(x.get("id")) and _name(x.get("label"))
             else None
         ),
     )

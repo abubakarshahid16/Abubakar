@@ -121,7 +121,6 @@ def test_rejections():
             ]
         ),  # group cycle
         gantt(tasks=[]),
-        gantt(notes=["x" * 60]),
     ]
     for raw in bad:
         assert chat_gantt.parse_gantt(raw) is None, raw[:120]
@@ -816,3 +815,37 @@ def test_a_clause_number_with_a_year_like_tail_is_never_a_date(text):
 def test_a_dotted_date_with_two_digit_day_and_month_is_still_read():
     assert chat_gantt.dates_in("issued 24.03.2031") == {"2031-03-24"}
     assert chat_gantt.dates_in("4 March 2031 and March 5, 2031") == {"2031-03-04", "2031-03-05"}
+
+
+# ---------------------------------------------------------------------------------- 8 Dec 2026 live: schedule names and notes
+
+
+def test_a_long_activity_name_a_long_title_and_sentence_notes_keep_the_chart():
+    tasks = json.loads(gantt())["tasks"]
+    name = "Commencement of Site preparation & Office Construction under the main works"
+    note = ("The phase bars come from one sheet that lists only critical-path activities, so they show that span, "
+            "not necessarily the full length of each phase; check the programme before planning on them.")
+    spec = chat_gantt.parse_gantt(gantt(title="Invented onshore package of an invented contract: level 3 schedule, critical path only",
+                                        tasks=[{**tasks[0], "label": name}, *tasks[1:]], notes=[note, note, note]))
+    assert spec is not None
+    assert spec["tasks"][0]["label"] == name and spec["notes"] == [note, note, note]
+
+
+def test_a_note_that_is_too_long_or_not_text_is_dropped_alone():
+    spec = chat_gantt.parse_gantt(gantt(notes=["x" * (chat_gantt.NOTE_MAX + 1), {"a": 1}, "kept"]))
+    assert spec is not None and spec["notes"] == ["kept"]
+    many = chat_gantt.parse_gantt(gantt(notes=[f"note {i}" for i in range(chat_gantt.MAX_NOTES + 3)]))
+    assert many is not None and len(many["notes"]) == chat_gantt.MAX_NOTES
+
+
+@pytest.mark.parametrize("label", ["ZQ-1 passes the review", "Rejected submittal", "Non-compliant coating", "Accepted"])
+def test_a_bar_named_with_a_verdict_is_still_refused(label):
+    tasks = json.loads(gantt())["tasks"]
+    assert chat_gantt.parse_gantt(gantt(tasks=[{**tasks[0], "label": label}, *tasks[1:]])) is None
+
+
+def test_ids_keep_the_strict_rule_and_names_have_a_length_limit():
+    tasks = json.loads(gantt())["tasks"]
+    assert chat_gantt.parse_gantt(gantt(tasks=[{**tasks[0], "label": "x" * (chat_gantt.NAME_MAX + 1)}, *tasks[1:]])) is None
+    assert chat_gantt.parse_gantt(gantt(tasks=[{**tasks[0], "id": "an id that is a whole long sentence of words here"}, *tasks[1:]])) is None
+    assert chat_gantt.parse_gantt(gantt(tasks=[{**tasks[0], "label": "Line one\nline two"}, *tasks[1:]]))["tasks"][0]["label"] == "Line one line two"
