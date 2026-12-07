@@ -100,9 +100,6 @@ def test_rejections():
         gantt(tasks=[{**tasks[0], "depends": ["ZQ-9"]}]),  # unknown dependency
         gantt(tasks=[{**tasks[0], "depends": ["ZQ-1"]}]),  # depends on itself
         gantt(tasks=[{**tasks[0], "group": "g9"}]),  # unknown group
-        gantt(
-            tasks=[{**tasks[0], "label": "ZQ-1 fails the delivery date"}]
-        ),  # a verdict, not a label
         gantt(tasks=[{**tasks[0], "duration_days": -2}]),
         gantt(tasks=[{**tasks[0], "duration_days": 2.5}]),
         gantt(tasks=[{**tasks[0], "milestone": True, "duration_days": 4}]),
@@ -838,10 +835,11 @@ def test_a_note_that_is_too_long_or_not_text_is_dropped_alone():
     assert many is not None and len(many["notes"]) == chat_gantt.MAX_NOTES
 
 
-@pytest.mark.parametrize("label", ["ZQ-1 passes the review", "Rejected submittal", "Non-compliant coating", "Accepted"])
-def test_a_bar_named_with_a_verdict_is_still_refused(label):
+@pytest.mark.parametrize("label", ["Hydrotest passed", "Compliance review", "Accept delivery", "Reject spares"])
+def test_a_milestone_name_with_an_ordinary_verdict_like_word_keeps_the_chart(label):
     tasks = json.loads(gantt())["tasks"]
-    assert chat_gantt.parse_gantt(gantt(tasks=[{**tasks[0], "label": label}, *tasks[1:]])) is None
+    spec = chat_gantt.parse_gantt(gantt(title="Fail-safe system schedule", tasks=[{**tasks[0], "label": label}, *tasks[1:]]))
+    assert spec is not None and spec["tasks"][0]["label"] == label
 
 
 def test_ids_keep_the_strict_rule_and_names_have_a_length_limit():

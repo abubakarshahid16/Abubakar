@@ -127,20 +127,15 @@ TITLE_MAX = 160
 #: A note is an explanation under the chart: sentences are fine. A note that is not one is dropped alone, never the chart.
 NOTE_MAX = 400
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-#: A bar is never a verdict: a NAME holding a verdict word is refused (the chart falls back to a table that says why). Ordinary words
-#: of activity names ("not", "so", "under", "since") are not verdicts. Notes are explanations and are not checked for them.
-_VERDICT = re.compile(
-    r"\b(fail(s|ed|ing|ure)?|pass(es|ed)?|reject(s|ed)?|accept(s|ed|able)?|unacceptable|compl(y|ies|iant|iance)|non-?compliant|"
-    r"violat(e|es|ed|ion))\b", re.IGNORECASE)
+#: A schedule name is the document's activity name: "Hydrotest passed", "Compliance review", "Accept delivery" are milestones, not a
+#: code verdict, and the chart is labelled as made by the AI (owner, 6 Dec: rules label, never block). No word refuses a name.
 
 
-def _name(v, limit: int = NAME_MAX, verdicts: bool = False) -> str | None:
+def _name(v, limit: int = NAME_MAX) -> str | None:
     if isinstance(v, bool) or not isinstance(v, (str, int, float)):
         return None
     s = " ".join(_CONTROL.sub(" ", str(v)).split())
-    if not s or len(s) > limit or (not verdicts and _VERDICT.search(s)):
-        return None
-    return s
+    return s if s and len(s) <= limit else None
 
 
 def _opt_name(o: dict, key: str, limit: int = NAME_MAX) -> tuple[bool, str | None]:
@@ -271,7 +266,7 @@ def _common(o: dict) -> tuple[bool, dict]:
     srcs = _sources(o.get("sources"))
     notes_raw = o.get("notes", [])
     notes_raw = notes_raw if isinstance(notes_raw, list) else [notes_raw]
-    notes = [n for n in (_name(x, NOTE_MAX, verdicts=True) for x in notes_raw) if n][:MAX_NOTES]
+    notes = [n for n in (_name(x, NOTE_MAX) for x in notes_raw) if n][:MAX_NOTES]
     if not ok or anchors is None or srcs is None:
         return False, {}
     return True, {"title": title, "anchors": anchors, "notes": notes, "sources": srcs}
