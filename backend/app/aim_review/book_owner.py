@@ -323,7 +323,7 @@ def mark_checklist(conn, state, checklist, allowed=()):
         if bid in other:
             b |= {"other_owner": True, "why": SEE_ALSO_WHY, "required": False}
         elif bid in by_ai:
-            b |= {"other_owner": True, BY: by_ai[bid], "why": BJ.why(by_ai[bid]), "required": False}  # fmt: skip
+            b |= {"other_owner": True, BY: by_ai[bid], "why": BJ.why(by_ai[bid], BJ.rows(state.identity).get(bid)), "required": False}  # fmt: skip
         out.append(b)
     return {**checklist, "books": out}
 
@@ -422,7 +422,12 @@ def mark_plan(conn, paper_id, books: list[dict], by_id, allowed=()) -> list[dict
     return [
         {**b, "other_owner": True}
         if b["id"] in other
-        else {**b, "other_owner": True, BY: by_ai[b["id"]]}
+        else {
+            **b,
+            "other_owner": True,
+            BY: by_ai[b["id"]],
+            "other_owner_said": BJ.said(BJ.rows(ident).get(b["id"])),
+        }
         if b["id"] in by_ai
         else b
         for b in books

@@ -99,10 +99,35 @@ def test_a_verified_governs_judgement_governs():
     assert BJ.read([_judge(True)], CANDS, PAPER_ZQ_PAGES)[0]["verdict"] == BJ.GOVERNS
 
 
-@pytest.mark.parametrize("governs", [True, False])
-def test_evidence_not_on_the_paper_is_applicability_to_be_confirmed(governs):
-    got = BJ.read([_judge(governs, NOT_ON_PAPER)], CANDS, PAPER_ZQ_PAGES)[0]
+def test_reference_evidence_not_on_the_paper_is_applicability_to_be_confirmed():
+    got = BJ.read([_judge(False, NOT_ON_PAPER)], CANDS, PAPER_ZQ_PAGES)[0]
     assert got["verdict"] == BJ.TO_CONFIRM and got["verified"] is False
+
+
+def test_governs_with_evidence_not_on_the_paper_is_never_demoted():
+    """Review of #2206 (MUST 1): only a "reference practice" answer may demote; the AI's own "governs" with an unverified quote is not
+    judged (the book as before), recorded as such."""
+    got = BJ.read([_judge(True, NOT_ON_PAPER)], CANDS, PAPER_ZQ_PAGES)[0]
+    assert (
+        got["verdict"] == "" and got["verified"] is False and got["said"] == BJ.GOVERNS
+    )
+    assert BJ.marks({"book_judgements": [got]}) == {}
+
+
+def test_a_demotion_needs_a_quote_of_five_words():
+    """Review of #2206 (SHOULD 1): a quote shorter than `MIN_WORDS` words proves no demotion, even when found on the paper."""
+    short = "GENERAL DATA SHEET FOR"  # on page 1, four words
+    got = BJ.read([_judge(False, short)], CANDS, PAPER_ZQ_PAGES)[0]
+    assert got["verdict"] == BJ.TO_CONFIRM and got["verified"] is False
+    five = "GENERAL DATA SHEET FOR A"
+    assert (
+        BJ.read([_judge(False, five)], CANDS, PAPER_ZQ_PAGES)[0]["verdict"]
+        == BJ.REFERENCE
+    )
+    assert (
+        BJ.read([_judge(True, short)], CANDS, PAPER_ZQ_PAGES)[0]["verdict"]
+        == BJ.GOVERNS
+    )  # the rule is for demotions only
 
 
 def test_a_demotion_without_a_quote_is_to_be_confirmed_and_governs_without_one_is_as_before():
@@ -179,9 +204,41 @@ def test_owners_books_not_held_and_another_owners_held_the_ai_marks_it_reference
                                              identity=r.identity, cited=frozenset())) == []  # the code rule: no evidence  # fmt: skip
     assert r.identity["book_judgements"][0]["verdict"] == BJ.REFERENCE
     assert THEIRS in r.other_owner_books and r.other_owner_by == {THEIRS: BJ.REFERENCE}
-    assert r.book_why.get(THEIRS) == BJ.REFERENCE_WHY and "governs" not in r.book_why[
-        THEIRS
-    ].lower().replace("not governing", "")
+    why = r.book_why.get(THEIRS)
+    assert (
+        why
+        == BJ.REFERENCE_WHY
+        + "; AI reason: invented reason (paper page 1, quote found on the paper)"
+    )
+    assert "governs" not in why.lower()  # never said to govern
+    assert (
+        "AI judges it not governing" in BJ.REFERENCE_WORDS
+    )  # a judgement, not a fact (review of #2206, SHOULD 4)
+    # every book asked about is recorded (ids only) with the counts (SHOULD 3 and 5)
+    assert r.identity["books_asked"] == [THEIRS]
+    assert r.identity["book_judgement_counts"] == {
+        "asked": 1,
+        "answered": 1,
+        "judged": 1,
+    }
+    assert not any(c["step"] == BJ.STEP for c in r.calls)
+
+
+def test_an_unanswered_judgement_is_a_failed_step_and_marks_nothing(aim_db, zq_paper):
+    """Review of #2206 (SHOULD 3): the AI gave no judgement: counted, shown as a failed step in the run's calls, nothing marked."""
+    r = _run(aim_db, _model(None))
+    assert r.identity["book_judgement_counts"] == {
+        "asked": 1,
+        "answered": 0,
+        "judged": 0,
+    }
+    failed = [c for c in r.calls if c["step"] == BJ.STEP]
+    assert (
+        len(failed) == 1
+        and failed[0]["ok"] is False
+        and "answered 0 of 1" in failed[0]["code"]
+    )
+    assert r.other_owner_by == {} and THEIRS not in r.other_owner_books
 
 
 def test_s1_names_the_books_and_carries_only_their_names(aim_db, zq_paper):
@@ -208,14 +265,19 @@ def test_ai_evidence_that_does_not_verify_is_applicability_to_be_confirmed(
     aim_db, zq_paper
 ):
     r = _run(aim_db, _model([_judge(False, NOT_ON_PAPER)]))
-    assert (
-        r.other_owner_by == {THEIRS: BJ.TO_CONFIRM}
-        and r.book_why[THEIRS] == BJ.CONFIRM_WHY
-    )
-    r = _run(
-        aim_db, _model([_judge(True, NOT_ON_PAPER)]), run_id="run_bj_2"
-    )  # never silently governing either
     assert r.other_owner_by == {THEIRS: BJ.TO_CONFIRM}
+    assert (
+        r.book_why[THEIRS]
+        == BJ.CONFIRM_WHY
+        + "; AI reason: invented reason (paper page 1, quote not found on the paper)"
+    )
+    # the AI's own "governs" with a quote not found: never demoted (review of #2206, MUST 1); the record says so
+    r = _run(aim_db, _model([_judge(True, NOT_ON_PAPER)]), run_id="run_bj_2")
+    assert r.other_owner_by == {} and THEIRS not in r.other_owner_books
+    assert (
+        r.identity["book_judgements"][0]["verdict"] == ""
+        and r.identity["book_judgement_counts"]["judged"] == 0
+    )
 
 
 def test_a_reused_saved_checklist_gets_the_runs_own_marks_and_is_never_marked_itself(
@@ -301,7 +363,9 @@ def test_the_ai_marks_a_book_the_code_did_not_and_never_a_cited_or_public_one(ai
         and got[MINE][BO.BY] == BJ.REFERENCE
         and got[MINE]["required"] is False
     )
-    assert got[MINE]["why"] == BJ.REFERENCE_WHY
+    assert got[MINE]["why"].startswith(
+        BJ.REFERENCE_WHY + "; AI reason: none given (paper page 1"
+    )
     assert (
         "other_owner" not in got[BOOK_A] and got[BOOK_A] == GOV["books"][2]
     )  # a public code: untouched
@@ -388,11 +452,19 @@ def test_the_record_points_plan_and_basis_line_carry_the_ai_words(aim_db, zq_pap
         aim_db, PAPER_ZQ, [{"id": THEIRS, "why": L.WHY_GOVERNS}], _by_id(aim_db)
     )
     assert plan == [
-        {"id": THEIRS, "why": L.WHY_GOVERNS, "other_owner": True, BO.BY: BJ.TO_CONFIRM}
+        {
+            "id": THEIRS,
+            "why": L.WHY_GOVERNS,
+            "other_owner": True,
+            BO.BY: BJ.TO_CONFIRM,
+            "other_owner_said": "; AI reason: none given (paper page 1, quote found on the paper)",
+        }
     ]
     from app import review_leaving
 
-    assert review_leaving.book_why(plan[0]) == BJ.CONFIRM_WHY
+    assert (
+        review_leaving.book_why(plan[0]) == BJ.CONFIRM_WHY + plan[0]["other_owner_said"]
+    )
     from app.aim_review import focused
 
     assert focused._mark(plan[0]) == {"mark": BJ.CONFIRM_WORDS}
