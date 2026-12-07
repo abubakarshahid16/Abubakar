@@ -16,6 +16,7 @@ from openpyxl import load_workbook
 from app import aim_review_card as K
 from app import aim_review_merge as M
 from app import aim_review_signed_groups, aim_review_store, aim_review_view, db
+from app.config import settings
 from tests.test_aim_sheet_rule import BOOK, PAPER, _doc, _line, make_run
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 from tests.test_g_asks import point
@@ -190,8 +191,10 @@ def _without_one_finding(mp) -> None:
         r for r in K.CARD_RULES if r not in (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD)
     )
     mp.setattr(K, "CARD_RULES", old)
+    mp.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_marked_run_merges_and_page_database_and_file_agree(stored, monkeypatch):
     page = _page(stored, MARKED)
     assert [cm["lines"] for cm in page["comments"]] == [[1, 2], [3]]

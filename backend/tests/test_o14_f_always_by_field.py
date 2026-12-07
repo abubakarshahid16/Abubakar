@@ -60,6 +60,7 @@ def test_the_switch_is_on_by_default():
     assert Settings.model_fields["aim_always_by_field_enabled"].default is True
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_each_always_on_finding_is_its_own_comment_and_off_is_one_comment(
     world, monkeypatch
 ):

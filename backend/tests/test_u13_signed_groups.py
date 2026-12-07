@@ -85,6 +85,7 @@ def test_a_signed_review_keeps_its_signed_comments_after_a_regrouping(
     assert _contractor(c) == issued  # the contractor copy, byte for byte
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_an_unsigned_review_takes_todays_grouping(signed, monkeypatch):
     c, signed_keys = signed
     _a_later_update_that_joins_two_comments(monkeypatch)

@@ -11,6 +11,7 @@ import pytest
 
 from app import aim_review_card as card_mod
 from app import aim_review_contractor
+from app.config import settings
 
 
 def _q(
@@ -50,6 +51,7 @@ def test_a_value_is_unshown_only_when_no_place_has_a_verified_quote(members, uns
     assert card_mod.value_not_shown(members) is unshown
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_card_of_an_unshown_value_is_missing_information_and_says_so():
     members = [_q("confirm")]
     got = card_mod.card({"n": 1}, members)
@@ -69,6 +71,7 @@ def test_a_verified_value_keeps_its_card_unchanged():
     )
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_comment_asks_open_when_its_value_is_unshown():
     assert card_mod.card({"n": 1}, [_q("concern")])["ask"] == "open"
     assert "ask" not in card_mod.card(
@@ -131,6 +134,7 @@ def _sign(c):
     )
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_review_signed_under_the_rule_keeps_its_wording(every_value_unshown):
     c = every_value_unshown
     before = _asks(c)
@@ -141,6 +145,7 @@ def test_a_review_signed_under_the_rule_keeps_its_wording(every_value_unshown):
     assert _asks(c) == before  # signed under the rule: the same wording after sign-off
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_review_signed_before_the_rule_keeps_its_old_wording(every_value_unshown):
     from app import aim_review_store, db
 
@@ -200,6 +205,7 @@ def test_a_re_sign_of_a_review_signed_before_the_rule_keeps_its_old_wording(
         monkeypatch.context() as before_the_rule
     ):  # signed while the rule did not exist yet
         before_the_rule.setattr(card_mod, "CARD_RULES", ())
+        before_the_rule.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
         _sign(c)
         old_asks, old_cells = _asks(c), _contractor_cells(c)
     assert old_asks and not any(card_mod.VALUE_NOT_SHOWN in a for a in old_asks)

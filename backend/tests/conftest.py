@@ -472,3 +472,13 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             "A run this small has not tested the system, whatever it reports. "
             "Check collection, testpaths and conftest import errors.\n"
         )
+
+
+@pytest.fixture
+def old_crs_path(monkeypatch):
+    """OPT-IN, never autouse: the test pins the comment sheet as the earlier code made it, the way back of the owner's AI-first
+    decision of 7 Dec 2026 (CRS_AI_FIRST_ENABLED=false: code's grouping, wording, holds and classes). The AI-first output itself is
+    pinned by test_o14_ai_first.py."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)

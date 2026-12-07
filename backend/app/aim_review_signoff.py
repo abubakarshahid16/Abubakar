@@ -244,6 +244,10 @@ def status(conn, run: dict, view: dict, may_sign: bool = False) -> dict:
         "bulk_accept": not rough_draft(view), "rough_draft_words": ROUGH_DRAFT_NO_BULK if rough_draft(view) else None,
         "no_contractor_copy": no_contractor_copy(conn, run),  # a paper the COMPANY issued: no copy is offered, in this sentence
     }  # fmt: skip
+    from .aim_review_ai_first import discrepancies
+
+    if found := discrepancies(view):  # AI-first: the readers differ, for the signer
+        out["discrepancies"] = found
     if row is not None:
         from . import aim_review_contractor
 

@@ -318,6 +318,7 @@ def test_an_ai_opinion_is_labelled_as_such():
     assert X.label(K.MUST_FIX, K.BASIS_CODE) == "Must fix (Verified by code)"
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_file_prints_the_honest_class_on_every_row(temp_db):
     _doc(PAPER, "invented-paper.pdf")
     _doc(BOOK, "invented-book.pdf")
@@ -469,6 +470,7 @@ def grouped(temp_db):
     return client(PAPER, BOOK)
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_merged_and_split_groups_follow_the_reviews_own_grouping(grouped):
     c = grouped
     for run, lines in (("run-merged", [[1, 2], [3]]), ("run-split", [[1], [2], [3]])):
@@ -562,6 +564,7 @@ def test_a_decision_after_the_sign_off_puts_the_sheet_back_to_the_ai_mark(world)
     assert all(r[4] == AI_MARK and r[6] is None for r in s["rows"])
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_sheet_class_above_the_pages_is_refused(world, monkeypatch):
     """PLANTED FAULT: an honest class may only lower the page's; a higher one is refused (409), never printed."""
     monkeypatch.setattr(X, "honest_point", lambda p: (K.MUST_FIX, K.BASIS_CODE))
