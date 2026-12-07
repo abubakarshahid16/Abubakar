@@ -1043,7 +1043,9 @@ def test_the_page_row_reading_itself():
 
     got = {
         (r.label, r.value, r.proven)
-        for r in PR.rows("Minimum   Design pressure   5 barg\nMAWP   barg   20\n")
+        for r in PR.rows(
+            "Minimum   Design pressure   5 barg\nMAWP   barg   20\n", first=True
+        )
     }
     # a label of two word cells is not the plain form; and the line holding it proves nothing for the row below
     assert got == {
@@ -1198,6 +1200,15 @@ def test_a_plain_rule_against_a_plain_row_is_still_decided_on_both_paths(
             "The set pressure shall never exceed 22 barg.",
             RF.NOT_PLAIN,
         ),  # not on the closed list
+        # nor is this (">=" read as "<=" would be a wrong verdict)
+        ("The set pressure shall be a minimum of 22 barg.", RF.NOT_PLAIN),
+        ("The set pressure shall go above 22 barg.", RF.NOT_PLAIN),
+        # a relative limit whose reference is followed by more words
+        ("The set pressure shall not exceed 110 % of the MAWP (cold).", RF.NOT_PLAIN),
+        (
+            "The set pressure shall not exceed 110 % of the MAWP, as marked.",
+            RF.NOT_PLAIN,
+        ),
         # M5: a condition with no condition word, or a leading phrase
         (
             "For cyclic service, the set pressure shall not exceed 22 barg.",
@@ -1260,6 +1271,31 @@ def test_only_a_condition_word_stops_the_verdict(rule):
     assert (
         _shown(_decide(plain, _j(plain, "Set pressure   23 barg", "23"), _clean("23")))
         == ST.FAIL_BY_CODE
+    )
+
+
+def test_the_rule_figure_code_read_must_be_the_plain_form_s_own():
+    """`whitelist_blocked` with the rule figure code read: another figure (the bracketed second unit) or another comparison than the
+    form's own is not decided."""
+    page = Paper(paper_id="doc_r", pages=_clean("23"))
+    q = "Set pressure   23 barg"
+    assert (
+        RF.whitelist_blocked(
+            ABSOLUTE_RULE, q, page, 1, {"value": "22", "unit": "barg", "op": "<="}
+        )
+        is None
+    )
+    assert (
+        RF.whitelist_blocked(
+            ABSOLUTE_RULE, q, page, 1, {"value": "22", "unit": "barg", "op": ">="}
+        )
+        == RF.NOT_PLAIN
+    )
+    assert (
+        RF.whitelist_blocked(
+            ABSOLUTE_RULE, q, page, 1, {"value": "30", "unit": "barg", "op": "<="}
+        )
+        == RF.NOT_PLAIN
     )
 
 
@@ -1341,6 +1377,7 @@ def test_a_min_bracket_is_never_dropped_as_a_unit_and_the_sign_is_kept():
         (("Size   4 in", "Set pressure   Cold   23 barg", "Body   Alloy X 7"), "Set pressure   Cold   23 barg"),
         (("Size   4 in", "Set pressure (g)   23 barg", "Body   Alloy X 7"), "Set pressure (g)   23 barg"),
         (("Size   4 in", "Set pressure (mm)   23", "Body   Alloy X 7"), "Set pressure (mm)   23"),
+        (("Size   4 in", "Set pressure (mm)   23 barg", "Body   Alloy X 7"), "Set pressure (mm)   23 barg"),
         # S4: two numbered lines with a words-only numbered line between
         (("1   Size   4 in", "2   Cold differential", "3   Set pressure   23 barg", "4   Body   Alloy X 7"),
          "3   Set pressure   23 barg"),
