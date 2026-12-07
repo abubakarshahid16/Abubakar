@@ -87,7 +87,10 @@
     "CENELEC",
     "NF",
     "UNE",
-    "NEN"
+    "NEN",
+    "SABP",
+    "IOGP",
+    "DEP"
   ],
   "class_designations": {
     "TEMA": [

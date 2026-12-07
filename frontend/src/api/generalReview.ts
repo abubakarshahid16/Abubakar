@@ -131,6 +131,15 @@ export interface GeneralReference {
   differs: number | null;
 }
 
+/** What goes to the contractor (`aim_review_contractor.counts_of`): the same numbers and words as the team file and the client sheet. */
+export interface IssuedCounts {
+  points: number; in_file: number; not_issued: number; rows: number; comments: number; confirmations: number; waiting: number;
+  /** "N points reviewed, M in the contractor's file, K not issued: ... R rows for the contractor: C comments and Q please-confirm questions." */
+  sentence: string;
+  /** "R rows for the contractor: C comments and Q please-confirm questions". */
+  rows_words: string;
+}
+
 export interface GeneralReview {
   paper_document_id: string;
   run_id: string;
@@ -152,6 +161,9 @@ export interface GeneralReview {
     by_severity?: Partial<Record<Severity, number>>;
     /** How many points code decided (Pass or Fail, compared by code), out of all points; null for a review with no points. */
     decided_by_code?: { count: number; of: number; sentence: string } | null;
+    /** What goes to the contractor, the one count every file states (CRS output audit A9): rows = comments + please-confirm
+     *  questions; absent on a review signed before it. */
+    issued?: IssuedCounts;
   };
   comments: GeneralLine[];
   /** The confirmations not included (absent on an older answer). */
@@ -166,7 +178,7 @@ export interface GeneralReview {
   documents_listed?: { listed: number; used: number; gave?: number; sentence: string } | null;
   not_held: { name: string; why: string }[];
   /** Project document numbers and cut-off fragments the paper cites: not rule books, listed apart (absent on an older answer). */
-  project_documents_cited?: { name: string; why: string; kind: "project_document" | "cut_off" }[];
+  project_documents_cited?: { name: string; why: string; kind: "project_document" | "cut_off" | "described" }[];
   /** The parts of the contract package a contract review read (a Schedule), and what was done with each; absent for other papers. */
   references?: GeneralReference[];
   unlisted_books: { count: number; sentence: string | null };

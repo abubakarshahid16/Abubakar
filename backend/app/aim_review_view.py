@@ -17,7 +17,6 @@ from . import (
     aim_review,
     aim_review_book_why,
     aim_review_card,
-    aim_review_decisions,
     aim_review_gate,
     aim_review_local_view,
     aim_review_merge,
@@ -680,12 +679,12 @@ def build(conn, run: dict, scope=None) -> dict:
         raise NotFinished(NOT_FINISHED_WORDS)
     rows = aim_review_store.lines(conn, run["run_id"])
     rules = aim_review_signoff.card_rules(conn, run["run_id"])
-    # a cited book not held is listed, not a point (a signed review: as signed); a "not judged" Question stays a point, never a
-    # comment; one point's lines make ONE comment; each comment gets its card
-    points, cited = to_confirm.split([line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)], rules)  # fmt: skip
+    # a cited book not held is listed, not a point (a signed review: as signed); a garbled reading or an unrelated held clause is
+    # labelled (`aim_review_held_quality`); a "not judged" Question stays a point; one point's lines make ONE comment, with its card
+    points, cited, decided = to_confirm.split_lines(conn, run, rows, [line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)], rules)  # fmt: skip
     comments, confirmations = signed_groups(conn, run, points, rules)
     by_severity = aim_review_card.add(comments, confirmations, points, rules)
-    aim_review_decisions.attach(conn, run["run_id"], comments, confirmations)
+    to_confirm.attach_decisions(conn, run, comments, confirmations, points, rules)
     edit_marks(comments)
     comments, rejected_before = learner_split(conn, run, comments, scope, by_severity)
     by_label = {lab: sum(1 for p in points if p["label"] == lab) for lab in aim_review.LABELS}  # fmt: skip
@@ -730,7 +729,7 @@ def build(conn, run: dict, scope=None) -> dict:
         "points_from_books_not_readable": sum(
             1 for p in points if p["standard"] == HIDDEN_BOOK_WORDS
         ),
-        "not_held": to_confirm.not_held_of(run),
+        "not_held": to_confirm.not_held_of(run, decided),
         "project_documents_cited": to_confirm.project_documents_of(run),
         "cited_not_held": cited,  # None: a review signed under the older rules (its cited books stay points, as signed)
         "unlisted_books": {
@@ -748,9 +747,9 @@ def build(conn, run: dict, scope=None) -> dict:
         "created_at": run.get("created_at"),
         "finished_at": run.get("finished_at"),
     }
-    view["signoff"] = aim_review_signoff.status(
-        conn, run, view, bool(getattr(scope, "is_admin", False))
-    )
+    from . import aim_review_contractor  # card rules; one count (A9)
+
+    view["signoff"] = aim_review_signoff.status(conn, run, aim_review_contractor.attach_issued(view, rules, conn), bool(getattr(scope, "is_admin", False)))  # fmt: skip
     return aim_round2_sheet.attach(conn, run, view, scope)  # CRS Round 2 only
 
 

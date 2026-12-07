@@ -11,6 +11,9 @@ decision, the earlier rows stay (`revisions` counts them). Who and when are the 
 A comment is named by the run and the point numbers it covers ("3,7,12"), so a decision is never carried to a different comment (a run
 whose grouping changed leaves the comment undecided: said, never guessed). No contractor copy is made here: that follows the sign-off.
 
+THE SHAPE SHOWN (review of #2171): `original` holds `SHOWN_MISSING` when the comment was shown as ONE missing value
+(`aim_review_one_finding.MISSING_MARK`), so a rebuild gives the decided row the shape and words it was decided with; never any text.
+
 Ids, the state and the point numbers only in the audit; the engineer's own text and a reject's reason are stored in the table and
 nowhere else. No model, no socket.
 """
@@ -58,6 +61,10 @@ def check(state: str, text: str | None, reason: str | None) -> tuple[str, str]:
     return text, reason
 
 
+#: `original` of a decision on a comment shown as one missing value (no text: the shape only).
+SHOWN_MISSING = "shape: one missing value"
+
+
 def record(
     conn,
     run_id: str,
@@ -74,7 +81,7 @@ def record(
     text, reason = check(state, text, reason)
     row = {
         "id": str(uuid.uuid4()), "run_id": run_id, "paper_document_id": paper_id, "comment_key": key_of(comment), "part": part,
-        "state": state, "text": text or None, "original": None, "reason": reason or None, "decided_by": actor, "decided_at": _now(),
+        "state": state, "text": text or None, "original": SHOWN_MISSING if comment.get("one_finding") == "missing" else None, "reason": reason or None, "decided_by": actor, "decided_at": _now(),
     }  # fmt: skip
     conn.execute(
         f"INSERT INTO {DECISIONS} (id, run_id, paper_document_id, comment_key, part, state, text, original, reason, decided_by, decided_at)"

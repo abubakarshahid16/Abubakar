@@ -62,7 +62,7 @@ class Candidates:
     unreadable: int  # books outside `allowed`: counted, never named
     checklist_key: str | None
     checklist_saved: bool
-    #: [{"count", "why"}] of the books a contract paper's subject leaves out (`contract_package.by_subject`): counts, never names.
+    #: [{"count", "why"}] of the books a paper's subject (a contract: `contract_package.by_subject`) or recorded scope (`scope_books.narrow_plan`) leaves out: counts, never names.
     left_out: list = field(default_factory=list)
 
 

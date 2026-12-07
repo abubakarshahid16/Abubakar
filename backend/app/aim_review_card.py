@@ -65,11 +65,17 @@ CLAUSE_SOURCES = frozenset({HELD, aim_review.CONTRACT_REQUIREMENT})
 #: The stored sources of an item from engineering knowledge, where no held rule book is its rule (`aim_review.checklist.KNOWLEDGE`,
 #: `KNOWLEDGE_NOT_HELD`, and `book_names`' cited-not-held line). Another source (a held contract paper of the same package, an
 #: older line with none) is not advice: its AI finding is a clarification question.
+#: The source a HELD-clause finding is read with when it is not about its cited clause (`aim_review_held_quality`, card rule
+#: `RULE_HELD_QUALITY`): engineering judgment, never the clause's verdict. Read time only; never a stored source.
+JUDGMENT_SOURCE = "engineering judgment, not from a held standard (the cited clause is about something else)"
+#: Its RULE SAYS: the card never shows the held clause as the basis of a finding that is not about it.
+JUDGMENT_RULE_SAYS = "Engineering judgment, not from the cited clause"
 ADVICE_SOURCES = frozenset(
     {
         "not from a held standard",
         "engineering knowledge (book not held)",
         "cited by the paper (book not held)",
+        JUDGMENT_SOURCE,
     }
 )
 #: G2 (lead-4, 26 Nov 2026): a Question that asks to confirm, or raises a concern about, a value the paper is said to state, with
@@ -95,6 +101,9 @@ RULE_HIDDEN_CONFIRM = "hidden_points_confirm"
 #: A page READ but with no point of the review on it is said on the page and in the file (`aim_review_pages_no_point.pages`,
 #: builder's live walk of 6 Dec 2026). A review signed before it keeps its file byte for byte.
 RULE_PAGES_WITHOUT_POINTS = "pages_without_points"
+#: The same line for a WORD paper (its pages are reading units; `aim_review_pages_no_point`). A Word review signed before it keeps its
+#: file byte for byte.
+RULE_WORD_PAGES_WITHOUT_POINTS = "word_pages_without_points"
 #: "N were used" also says how many of them gave at least one point (`aim_review_book_why.listed_and_used`; builder's live walk of
 #: 6 Dec 2026: "20 of 20 used" while 4 gave a point). A review signed before it keeps its file byte for byte.
 RULE_BOOKS_GAVE_POINTS = "books_gave_points"
@@ -102,6 +111,21 @@ RULE_BOOKS_GAVE_POINTS = "books_gave_points"
 #: builder's comment-by-comment read of a live datasheet review, 6 Dec 2026). A review signed before them keeps its file byte for byte.
 RULE_ONE_FINDING = "one_finding_all_bases"
 RULE_BLANK_CARD = "vendor_blank_one_card"
+#: ONE BLANK VALUE, ONE ROW (CRS output audit A2, 7 Dec 2026; `aim_review_one_finding.per_field` and `_same_missing`): a comment or
+#: confirmation that is a list of values the vendor left blank (not one editor same-point group) over several fields (the exact
+#: folded field name, `aim_review_one_finding.field_of`) is one per field; on one field and page the "Missing information" lines are
+#: one row with every basis. Every other comment keeps its grouping (one finding over related fields stays one row: no duplicates).
+#: A group an engineer decided keeps its lines and words; a review signed before it keeps its files byte for byte.
+RULE_ONE_FIELD_PER_ROW = "one_field_per_row"
+#: ONE DEFINITION OF ISSUED, AND THE CLIENT SHEET'S PROFESSIONAL LAYOUT (CRS output audit A9, A6, A7, A3, 7 Dec 2026): every file and
+#: the page state the contractor's rows and points from ONE function (`aim_review_contractor.counts_of`, worded by
+#: `aim_review_contractor.issued_statement`); the client sheet has a compact header, print setup and a concise COMPANY comment with
+#: one basis line. A review signed before it keeps its files and statements byte for byte.
+RULE_ISSUED_ONE_COUNT = "issued_one_count_client_v2"
+#: A finding about wording, a citation, a number's or a tag's format or a spelling whose quote stands on a page reading that may be
+#: garbled is held for the engineer, and a held-clause finding that is not about its clause is read as engineering judgment
+#: (`aim_review_held_quality`, owner order of 7 Dec 2026). A review signed before it keeps its file byte for byte.
+RULE_HELD_QUALITY = "reading_quality_and_clause_subject"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -109,20 +133,29 @@ CARD_RULES = (
     RULE_CLASSES_V2,
     RULE_HIDDEN_CONFIRM,
     RULE_PAGES_WITHOUT_POINTS,
+    RULE_WORD_PAGES_WITHOUT_POINTS,
     RULE_BOOKS_GAVE_POINTS,
     RULE_ONE_FINDING,
     RULE_BLANK_CARD,
+    RULE_ONE_FIELD_PER_ROW,
+    RULE_ISSUED_ONE_COUNT,
+    RULE_HELD_QUALITY,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
 
 def rules_in_force() -> tuple[str, ...]:
     """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
-    (CRS_CLASSES_V2_ENABLED). A signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
+    (CRS_CLASSES_V2_ENABLED), and the reading-quality and clause-subject rule only while its own is (AIM_HELD_QUALITY_ENABLED). A
+    signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
     from .config import settings
 
-    on = bool(getattr(settings, "crs_classes_v2_enabled", True))
-    return tuple(r for r in CARD_RULES if on or r != RULE_CLASSES_V2)
+    off = set()
+    if not bool(getattr(settings, "crs_classes_v2_enabled", True)):
+        off.add(RULE_CLASSES_V2)
+    if not bool(getattr(settings, "aim_held_quality_enabled", True)):
+        off.add(RULE_HELD_QUALITY)
+    return tuple(r for r in CARD_RULES if r not in off)
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
@@ -306,6 +339,10 @@ def title(p: dict) -> str:
         topic.strip().lower() == ALWAYS_TOPIC
     ):  # an always-checked item has no subject of its own: the field is the subject
         topic = ""
+    if (
+        p.get("source") == JUDGMENT_SOURCE
+    ):  # the item's topic is the unrelated clause's: the field is the subject
+        topic = ""
     words = str(topic or p.get("field") or "Comment").replace("\n", " ").split()
     short = " ".join(words[: TITLE_WORDS - 1]).strip(" .;:,")
     return short + (" ..." if len(words) >= TITLE_WORDS else "")
@@ -313,7 +350,10 @@ def title(p: dict) -> str:
 
 def rule_says(p: dict) -> str:
     """The rule a point rests on as the viewer may see it (a hidden book is already masked): the checklist item's own few words (its
-    topic), then the book and clause, with code's comparison when made."""
+    topic), then the book and clause, with code's comparison when made. A finding read as engineering judgment because it is not
+    about its cited clause (`JUDGMENT_SOURCE`) says so, never the clause."""
+    if p.get("source") == JUDGMENT_SOURCE:
+        return JUDGMENT_RULE_SAYS
     if p.get("source") not in CLAUSE_SOURCES:
         return KNOWLEDGE
     rule = " ".join(
@@ -450,14 +490,27 @@ def _ask_of(m: dict) -> str:
     return (m.get("comment") or "").replace(_steps.PAIRED_NOTE, "")
 
 
-def joined_ask(lead: dict, members: list[dict]) -> str:
+def _whole(text: str) -> str:
+    """A part's whole text for the comparison: spacing made single, one trailing full stop ignored, the case kept ("10 MW" is not
+    "10 mW"). Never cut into sentences: a short form's stop ("dia.", "thk.", "U.S.") is not a sentence end (REVIEW.md)."""
+    t = " ".join(text.split())
+    return t[:-1] if t.endswith(".") else t
+
+
+def joined_ask(lead: dict, members: list[dict], once: bool = False) -> str:
     """The "We ask" of one issue raised as a Question and an AI opinion: the lead finding's words, then each other line's own ask that
-    says something else (line order), so the contractor copy loses neither."""
+    says something else (line order), so the contractor copy loses neither. Under the one count (`once`; a review signed before it
+    keeps its bytes) a part is not said again after "Also:" only when its WHOLE text equals an earlier part's (or the lead's) exactly
+    (`_whole`); a missed repeat is weak, a dropped distinct ask is wrong."""
     asks = [_ask_of(lead)]
+    said = {_whole(asks[0])}
     for m in members:
         own = _ask_of(m).strip()
         if m is not lead and own and all(own != a.strip() for a in asks):
+            if once and _whole(own) in said:
+                continue
             asks.append(own)
+            said.add(_whole(own))
     return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
 
 
@@ -581,7 +634,9 @@ def card(
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     own = comment.get(OWN_WORDS) or {}
     ask = own.get("we_ask") or (
-        _ask_of(first) if lead is None else joined_ask(first, members)
+        _ask_of(first)
+        if lead is None
+        else joined_ask(first, members, RULE_ISSUED_ONE_COUNT in rules)
     )
     if severity == RECOMMEND:
         ask = as_advice(ask)

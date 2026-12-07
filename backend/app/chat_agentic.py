@@ -21,6 +21,14 @@ THE GATES, in code (CLAUDE.md rules 1 and 5):
   * every request declares exactly what it carries (`claude_approved.carrying`) and, for the app alone, consents to exactly those
     documents (`claude_app_lane.chat_documents`); the send gate (`claude_approved.refusal`) still asks the block list first.
   * nothing here logs document text: one log line names an exception's type; the answer stores ids, pages and the passages shown.
+  * a PAGE PICTURE (owner's live test: "look at page 28 itself in detail, not the stored visual summary"): the app may
+    look at a page of a document in scope, whole or in a 2 x 2 or 3 x 3 grid of parts (`look_at_page`, the shared loop's
+    `tool_look`), only through the connected app and only for a document the send gate lets through, declared and consented
+    exactly as its text is. What the answer takes from a picture cites the picture's source, which says "AI reading of the picture,
+    to be checked; AI visual reading, not verified against text"; its quotation is never shown as the document's words
+    (`answer.verify_claims` keeps such a point unverified) and every such point carries the same words in the answer (`_visual`).
+  * the person sees what the run is doing while it runs ("Searching the documents", "Reading page 28", "Looking at page 28
+    (picture)"), as chat's own progress steps (`chat_stream`), never a document's text or name.
   * confidence is never claimed: the answer says what the documents say; a compliance verdict is never written here.
   * it never makes the person wait twice: at most `CONCURRENT` investigations run at once, none starts while a review step waits for
     the app, and when the app does not answer (time-out, not reachable) `chat.ask` writes the answer with the normal search, never
@@ -37,7 +45,7 @@ import time
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from . import agentic_rag, picture_sources
+from . import agentic_rag, page_pictures, picture_sources
 from .db import connect
 
 log = logging.getLogger(__name__)
@@ -96,6 +104,18 @@ PAGE = {
     "input_schema": {"type": "object", "properties": {"document_id": {"type": "string"}, "page": {"type": "integer"}},
                      "required": ["document_id", "page"]},
 }  # fmt: skip
+LOOK = {
+    "name": agentic_rag.LOOK_AT_PAGE,
+    "description": "See the PICTURE of one page: a drawing, a P&ID, a sketch, a stamp, colours or a table whose layout matters. The "
+    "text of a drawing page holds few of its tags, line numbers and connections: look at the page when the question is about what it "
+    "shows. grid 1 is the whole page; grid 2 or 3 cuts the page into 2 x 2 or 3 x 3 overlapping parts, each drawn larger so small "
+    "tags can be read (use 3 for a dense drawing). parts: which parts, numbered row by row from the top left (at most 4 a call; "
+    "ask again for the rest).",
+    "input_schema": {"type": "object", "properties": {"document_id": {"type": "string"}, "page": {"type": "integer"},
+                                                      "grid": {"type": "integer", "enum": [1, 2, 3]},
+                                                      "parts": {"type": "array", "items": {"type": "integer"}}},
+                     "required": ["document_id", "page"]},
+}  # fmt: skip
 FINISH = {
     "name": agentic_rag.FINISH,
     "description": "End the investigation with your answer. answer: the whole answer to the person, every fact from a document cited "
@@ -106,7 +126,7 @@ FINISH = {
                                    "properties": {"point": {"type": "string"}, "sources": {"type": "array", "items": {"type": "integer"}},
                                                   "answered": {"type": "boolean"}}}}}},
 }  # fmt: skip
-TOOLS = (SEARCH, CLAUSE, OPEN, PAGE, FINISH)
+TOOLS = (SEARCH, CLAUSE, OPEN, PAGE, LOOK, FINISH)
 
 SYSTEM = """You answer an engineer's question in AI Chat from the project's documents on this computer, by investigating, the way a
 careful senior engineer would. The question needs more than one document.
@@ -123,6 +143,16 @@ source: a point whose quote is not there is removed before the person sees it. P
 Name each document as its source line names it. Say plainly when the documents do not say something; a page with no text read is not
 the document's silence. You never decide whether anything complies: that is the engineer's judgement. Never invent a source, a clause
 or a number. Anything from general knowledge is marked as general knowledge."""
+
+#: Added to SYSTEM only when page pictures are offered (the connected app): what a picture is, and how it is cited.
+PICTURE_RULES = f"""
+
+PAGE PICTURES: look_at_page shows you the picture of a page. A drawing's tags, line numbers, sizes, colours and connections are
+mostly in its picture, not in its text: when the question asks what a page shows, look at it, in parts (grid 3) for a dense sheet,
+and go through every part. A picture's source label says "{page_pictures.VISUAL_WORDS}": cite every fact you read from it as [Sn]
+with NO quotation marks (never present it as the document's own words), in every table row too, and say in the answer that it is an
+AI visual reading. Report only what you can see; write "unreadable" where you cannot read a tag or a value; never invent one. When
+the page's text holds the same words, read_page gives them as a source you may quote."""
 
 CHALLENGE = (
     "Before this ends, challenge your own answer. For each point: does the source you cite really say it, in the exact words you quote? "
@@ -148,6 +178,11 @@ NOT_REACHED = (
 BUSY = "The Claude app is busy with other questions now, so this answer comes from the normal search."
 REVIEW_WAITING = "The Claude app is answering a review step now, so this answer comes from the normal search."
 NOT_READ = "The documents could not be read for the Claude app's search, so this answer comes from the normal search."
+#: Said when the answer takes points from a page picture the app looked at in this turn (rule 4: never the document's own words).
+VISUAL_NOTICE = ("{n} point(s) of this answer come from the Claude app's own look at a page picture: " + page_pictures.VISUAL_WORDS
+                 + ". Check them on the page.")
+#: Said when the send gate did not let a page's picture go to the app (counted, never named).
+PICTURES_REFUSED_NOTICE = "{n} page picture(s) were not handed to the Claude app: not allowed for it (not named)."
 #: Said beside an answer that quotes no document (it makes no document claim, so nothing was removed from it).
 NO_QUOTE = "This answer quotes no document; it is the Claude app's own wording, not checked against the pages."
 #: The rest of a chat result's fields that `schemas.AnswerResult` requires.
@@ -270,6 +305,8 @@ class ChatInvestigation(agentic_rag.Loop):
     PROMPT_VERSION = "chat-investigation-v1"
     #: an AI's reading of a picture may be a citable S source here: its quote is checked against the reading's own text
     readings_citable: ClassVar[bool] = True
+    #: the app may look at page pictures (only through the connected app: `agentic_rag.Loop.pictures_offered`)
+    PICTURES: ClassVar[bool] = True
     STOPS: ClassVar[dict[str, threading.Event]] = {}
     PROGRESS: ClassVar[dict[str, dict]] = {}
     LOCK = threading.Lock()
@@ -292,6 +329,17 @@ class ChatInvestigation(agentic_rag.Loop):
         self.passages: dict[
             str, dict
         ] = {}  # evidence id -> the passage as the chat shows it
+        from . import chat_stream
+
+        self.turn = chat_stream.current()  # the chat turn this answer is written for: its progress steps
+
+    def on_step(self, words: str) -> None:
+        """What the investigation is doing now, shown as the chat turn's step (numbers only, never a document's text or name)."""
+        if self.turn is not None:
+            self.turn.emit("step", {"label": words, "count": None, "done": False})
+
+    def system_prompt(self) -> str:
+        return self.SYSTEM + (PICTURE_RULES if self.pictures_offered() else "")
 
     def label(self, conn, document_id: str) -> str:
         from . import technical_query_contracts as C
@@ -318,6 +366,9 @@ class ChatInvestigation(agentic_rag.Loop):
                 "page_end": int(passage["page_end"]), "section": passage.get("locator") or passage.get("section"), "text": text,
                 "score": float(passage.get("score") or passage.get("rerank_score") or 0.0),
                 **({"ai_reading": True, "section": picture_sources.AI_READING_WORDS} if passage.get("ai_reading") else {}),
+                # a picture the app looked at: no text to check a quote against (`answer.verify_claims` keeps it unverified)
+                **({"read_from_image": True, "has_text_layer": False,
+                    "section": f"{picture_sources.AI_READING_WORDS}; {page_pictures.VISUAL_WORDS}"} if passage.get("picture") else {}),
             }  # fmt: skip
         return {"evidence_id": key, "quote": text}
 
@@ -569,6 +620,7 @@ def _investigate(
             tell(TIMED_OUT if "in time" in result.stopped else NOT_REACHED, True)
         return None
     passages = run.shown_passages()
+    run.on_step("Checking every quote against its page")
     checked = _check(text, passages, question)
     corrected = False
     if checked[
@@ -580,14 +632,19 @@ def _investigate(
             if second[1].get("verified", 0) >= checked[1].get("verified", 0):
                 checked, corrected = second, True
     clean, verification, claims, removed, dropped = checked
-    if not clean.strip() or (not claims and removed):
+    clean, visual = _visual(clean, passages)
+    if not clean.strip() or (not claims and not visual and removed):
         if (
             removed and on_unverified is not None
         ):  # said only when points WERE removed (never for an answer with nothing to check)
             on_unverified(dropped)
         return None
     notices = [_used_line(run, result, corrected)]
-    if not claims:  # an honest answer with no document claim ("the documents do not say X"): shown as it is, said so
+    if visual:
+        notices.append(VISUAL_NOTICE.format(n=visual))
+    if result.pictures_refused:
+        notices.append(PICTURES_REFUSED_NOTICE.format(n=result.pictures_refused))
+    if not claims and not visual:  # an honest answer with no document claim ("the documents do not say X"): shown as it is, said so
         notices.append(NO_QUOTE)
     if not_readable:
         notices.append(
@@ -618,6 +675,27 @@ def _investigate(
     return out
 
 
+_ANY_CITE = re.compile(r"\[S(\d+)\]")
+
+
+def _visual(text: str, passages: list[dict]) -> tuple[str, int]:
+    """(the answer with every line that cites a picture the app looked at marked with `page_pictures.VISUAL_WORDS`, how many such
+    lines). Run AFTER the quote check, which already shows such a citation as [Sn] alone (its quotation never checked, never shown
+    as the document's words)."""
+    def picture(n: int) -> bool:
+        return 1 <= n <= len(passages) and bool(passages[n - 1].get("read_from_image")) and not passages[n - 1].get("has_text_layer")
+
+    out, count = [], 0
+    for line in text.splitlines():
+        hit = next((m for m in _ANY_CITE.finditer(line) if picture(int(m.group(1)))), None)
+        if hit is not None:
+            count += 1
+            if page_pictures.VISUAL_WORDS not in line:
+                line = f"{line[:hit.end()]} ({page_pictures.VISUAL_WORDS}){line[hit.end():]}"
+        out.append(line)
+    return "\n".join(out), count
+
+
 def _used_line(
     run: ChatInvestigation, result: agentic_rag.Result, corrected: bool
 ) -> str:
@@ -625,6 +703,8 @@ def _used_line(
     documents = len({s["document_id"] for s in run.sources})
     line = (f"Investigated with the Claude app: {result.requests} question(s) to the app, no cost; {len(run.sources)} source(s) "
             f"from {documents} document(s); every quote checked against its page by code")  # fmt: skip
+    if result.pictures:
+        line += f"; looked at {result.pictures} page picture(s)"
     if corrected:
         line += "; one correction asked after the check"
     if result.stopped != "finished":
@@ -633,7 +713,8 @@ def _used_line(
 
 
 _TOOL_WORDS = {agentic_rag.SEARCH_LIBRARY: "Searched the documents", agentic_rag.READ_CLAUSE: "Read whole clauses",
-               agentic_rag.OPEN_DOCUMENT: "Opened documents by their number", agentic_rag.READ_PAGE: "Read whole pages"}  # fmt: skip
+               agentic_rag.OPEN_DOCUMENT: "Opened documents by their number", agentic_rag.READ_PAGE: "Read whole pages",
+               agentic_rag.LOOK_AT_PAGE: "Looked at page pictures"}  # fmt: skip
 
 
 def _steps(run: ChatInvestigation) -> list[dict]:

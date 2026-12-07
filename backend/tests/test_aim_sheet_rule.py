@@ -14,6 +14,7 @@ from openpyxl import load_workbook
 from app import (
     access,
     aim_review,
+    aim_review_card,
     aim_review_completeness,
     aim_review_gate,
     aim_review_sheet,
@@ -150,7 +151,14 @@ def test_the_page_json_has_the_contract_shape(world):
         "by_shown_label": body["counts"]["by_shown_label"], "boundary": "this paper, this review",
         # update 7, the planner's measure: the points code decided (Pass or Fail, compared by code), with the denominator
         "decided_by_code": {"count": 2, "of": 6, "sentence": body["counts"]["decided_by_code"]["sentence"]},
+        # the one count of what goes to the contractor (CRS output audit A9): the 3 comments are the rows; the 2 points to confirm wait
+        "issued": body["counts"]["issued"],
     }  # fmt: skip
+    issued = body["counts"]["issued"]
+    assert (issued["rows"], issued["comments"], issued["confirmations"], issued["waiting"], issued["in_file"]) == (3, 3, 0, 2, 3)
+    assert issued["sentence"].startswith("6 points reviewed, 3 in the contractor's file, 3 not issued: ")
+    assert issued["sentence"].endswith(". 3 rows for the contractor: 3 comments and 0 please-confirm questions.")
+    assert body["card_rules"] == list(aim_review_card.rules_in_force())
     assert [c["n"] for c in body["comments"]] == [1, 3, 5]
     assert set(body["comments"][0]) >= {
         "n",
@@ -365,7 +373,7 @@ def test_every_sheet_carries_the_mark_and_the_first_sheet_states_the_counts(worl
     assert wb.sheetnames == [
         "Summary",
         "Comments",
-        "Confirmations (not sent)",
+        "To confirm",  # its please-confirm questions are issued (CRS output audit A9): never called "not sent"
         "All points",
         "How it was reviewed",
     ]
@@ -889,10 +897,25 @@ def test_the_summary_sheet_states_the_measured_score_of_the_papers_kind(world):
     assert rows and rows[0][1] == measured["sentence"]
 
 
+def test_one_item_of_missing_values_over_two_fields_is_one_row_per_field(world):
+    """ONE MISSING VALUE, ONE ROW (`aim_review_card.RULE_ONE_FIELD_PER_ROW`, CRS output audit A2): the values one item finds left
+    blank on two fields are separate requests, so one row per field (the exact folded name: "design  pressure" is "Design pressure"),
+    each closable on its own; nothing lost."""
+    blank = {"ask": "open", "deferred": 1, "quote": "TBA", "quote_unverified": ""}
+    a = _line(1, "Question", "Question", item_id="G2", field="Design pressure", page=1, comment="Left blank.", **blank)
+    b = _line(2, "Question", "Question", item_id="G2", field="Tag number", page=1, comment="Left blank.", **blank)
+    c = _line(3, "Question", "Question", item_id="G2", field="design  pressure", page=1, comment="Left blank.", **blank)
+    make_run("gen_two", [a, b, c], created="2026-11-18T17:00:00Z")
+    body = client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/general?run_id=gen_two").json()
+    assert sorted(cm["lines"] for cm in body["comments"]) == [[1, 3], [2]]
+    assert body["completeness"]["ok"] is True  # fmt: skip
+
+
 def test_different_findings_of_one_item_are_one_lossless_comment(world):
     """The owner's order (one comment per check point, listing every place; valve sheet at most 40 comments): the findings of
     one item are ONE comment, and it keeps every member's own words and field (final light check B1 forbade LOSING them, which
-    this never does); a member's unverified quote is carried."""
+    this never does); a member's unverified quote is carried. One finding over several fields stays ONE row under one missing value
+    per row (A2): only a row of missing-value lines is cut by field."""
     a = _line(
         1,
         "Question",
@@ -1242,13 +1265,15 @@ def test_a_comment_whose_lines_all_say_confirm_is_a_confirmation_not_sent_and_co
     first = " ".join(
         str(v) for r in wb["Summary"].iter_rows(values_only=True) for v in r if v
     )
+    # the two confirmations ask the vendor to confirm a stated value: they ARE rows for the contractor (CRS output audit A9: the
+    # team file said "2 confirmations not included" while the client sheet issued them)
     assert (
-        "5 points reviewed, 2 comments for the contractor, 2 confirmations not included"
+        "5 points reviewed, 5 in the contractor's file. 4 rows for the contractor: 2 comments and 2 please-confirm questions."
         in first
     )
     lines = aim_review_sheet.COMMENT_HEADERS.index("Lines")
     assert [
-        r[lines] for r in aim_review_completeness._table(wb, "Confirmations (not sent)")
+        r[lines] for r in aim_review_completeness._table(wb, "To confirm")
     ] == ["1, 2", "3"]
     assert (
         len(aim_review_completeness._table(wb, "All points")) == 5

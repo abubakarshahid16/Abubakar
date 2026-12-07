@@ -1,9 +1,11 @@
 """CRS Round 2's step (`app.aim_round2`): after the general review of a NEW revision, each comment of the EARLIER revision's
 sheet is asked, in batches, whether this revision addresses it. Code decides every status from the answer:
   closed      the AI names the page and a quote of this revision that shows it, and code finds that quote on the page (else on
-              any page): "Closed (AI, to be checked)". When the earlier comment carries a rule's limit (operator, value, unit)
-              and the AI gives the new value that code finds in the quote, code compares it: pass -> "Closed, compared by
-              code"; fail -> "Still open, compared by code". A quote code cannot find: "not checked", with that reason.
+              any page): "Closed (AI, to be checked)". When the earlier comment carries a limit CODE read from a rule's
+              verified words (its line's own code comparison, `code_limit`; never the judge's numbers, which may be a limit
+              the AI read or computed) and the AI gives the new value that code finds in the quote, code compares it: pass ->
+              "Closed, compared by code"; fail -> "Still open, compared by code". Otherwise the new value is shown as the AI's
+              reading, to be checked. A quote code cannot find: "not checked", with that reason.
   still open  the AI says the revision does not address it: "Still open (AI, to be checked)", with the quote of what it still
               says when code finds it, else said as not found.
   not checked anything else (the AI cannot tell, no answer for the comment, a failed or refused call), with the reason.
@@ -72,9 +74,95 @@ def _found(quote: str, page, paper) -> int | None:
     return find_page(quote, paper.pages, hint)
 
 
+#: `code_compare.read_from` of code's own comparison with a limit it read from verified words (`code_numbers.decide_quoted`).
+VERIFIED = "verified quotes"
+NOT_CODE_LIMIT = "not compared by code: the earlier comment's limit was not read by code from the rule's verified words"
+NEW_VALUE = "new value as the AI read it, to be checked: {value}"
+
+
+def _formula(line: dict) -> bool:
+    """A formula check's line (`formulas`): its limit is computed from ANOTHER value of the earlier revision."""
+    return str(line.get("item_id") or "").startswith("F-") or str(
+        line.get("code_note") or ""
+    ).startswith("formula check")
+
+
+def _plain(value: float) -> str:
+    return (
+        str(int(value))
+        if float(value).is_integer() and abs(value) < 1e15
+        else repr(float(value))
+    )
+
+
+def _limit_of(line) -> tuple[str, str, str] | None:
+    """(operator, limit, unit) when the earlier line's OWN code comparison read its limit from a rule's verified words and gave a
+    pass or a fail; None otherwise: the judge's numbers alone (a limit the AI read or computed), a comparison of two paper values
+    (the AI chose the limit), a calculation, a "cannot", a mismatch between papers, and a limit code computed from another value of
+    the earlier revision (a relative limit or a formula check: the new revision may change that value)."""
+    import math
+
+    from .verify import OPS
+
+    cmp_ = line.get("code_compare") if isinstance(line, dict) else None
+    if (
+        not isinstance(cmp_, dict)
+        or cmp_.get("read_from") != VERIFIED
+        or cmp_.get("result") not in ("pass", "fail")
+        or "relative" in cmp_
+        or _formula(line)
+    ):
+        return None
+    op, rule = cmp_.get("op"), cmp_.get("rule")
+    if op not in OPS or not isinstance(rule, (list, tuple)) or len(rule) != 2:
+        return None
+    value, unit = rule
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or not isinstance(unit, str)
+    ):
+        return None
+    return str(op), _plain(value), unit.strip()
+
+
+def code_limit(lines: list[dict]) -> dict | None:
+    """The limit Round 2 may compare a new value with BY CODE for one earlier comment made of `lines` (its stored lines): every line
+    carries code's own comparison with a limit read from verified words (`_limit_of`) and all give the same one. None otherwise:
+    Round 2 then gives the AI's status, never "by code"."""
+    got = [_limit_of(x) for x in lines]
+    if not got or any(g is None for g in got) or len(set(got)) != 1:
+        return None
+    op, value, unit = got[0]
+    return {"op": op, "value": value, "unit": unit}
+
+
+def _stored_limit(r: dict) -> tuple[str, str, str] | None:
+    """The code-read limit stored with the earlier comment's Round 2 row at the start (its own stored field, `code_limit`; never a key of
+    the judge's numbers), or None."""
+    from .verify import OPS
+
+    lim = r.get("code_limit")
+    if not isinstance(lim, dict):
+        return None
+    op, value, unit = lim.get("op"), lim.get("value"), lim.get("unit")
+    if (
+        op not in OPS
+        or not isinstance(value, str)
+        or not value.strip()
+        or not isinstance(unit, str)
+    ):
+        return None
+    return op, value, unit
+
+
 def _code_compare(r: dict, a: dict, quote: str, page_text: str = "") -> dict | None:
-    """Code's comparison of the new value against the earlier comment's rule limit, or None when there is nothing code can
-    compare (no limit recorded, no new value, the value not in the quote, units code does not compare)."""
+    """Code's comparison of the new value against the earlier comment's limit, or None when there is nothing code can compare (no
+    limit, no new value, the value not in the quote, units code does not compare). The limit is the one CODE read from verified
+    words (`code_limit`, stored at the start), never the judge's numbers; numeric checks off (`updates.numeric_checks`): the judge's
+    numbers, as before."""
+    from .updates import numeric_checks
     from .verify import compare, value_in
 
     nums = r.get("numbers") if isinstance(r.get("numbers"), dict) else None
@@ -82,12 +170,17 @@ def _code_compare(r: dict, a: dict, quote: str, page_text: str = "") -> dict | N
         str(a.get("new_value") or "").strip(),
         str(a.get("new_unit") or "").strip(),
     )
-    if (
-        not nums
-        or not value
-        or not nums.get("operator")
-        or nums.get("rule_value") in (None, "")
-    ):
+    if numeric_checks():
+        limit = _stored_limit(r)
+    elif nums and nums.get("operator") and nums.get("rule_value") not in (None, ""):
+        limit = (
+            str(nums["operator"]),
+            str(nums["rule_value"]),
+            str(nums.get("rule_unit") or ""),
+        )
+    else:
+        limit = None
+    if limit is None or not value:
         return None
     found = value_in(value, unit, quote)
     if found is None or not _same_quantity(r, quote, page_text):
@@ -95,14 +188,23 @@ def _code_compare(r: dict, a: dict, quote: str, page_text: str = "") -> dict | N
     # the AI converted the figure: code compares the figure the quote PRINTS, never the AI's own
     if found.get("converted"):
         value, unit = str(found["value"]), str(found.get("unit") or "")
-    got = compare(
-        value,
-        unit,
-        str(nums["operator"]),
-        str(nums["rule_value"]),
-        str(nums.get("rule_unit") or ""),
-    )
+    got = compare(value, unit, *limit)
     return got if got.get("result") in ("pass", "fail") else None
+
+
+def _ai_value(r: dict, a: dict) -> list[str]:
+    """When code did not compare: the new value the AI gave, shown as its reading, and why code did not compare it when the earlier
+    comment carries only the judge's limit. Numeric checks off: nothing (as before)."""
+    from .updates import numeric_checks
+
+    value = " ".join(f"{a.get('new_value') or ''} {a.get('new_unit') or ''}".split())
+    if not numeric_checks() or not str(a.get("new_value") or "").strip():
+        return []
+    nums = r.get("numbers") if isinstance(r.get("numbers"), dict) else {}
+    judged = bool(nums.get("operator")) and nums.get("rule_value") not in (None, "")
+    return [NEW_VALUE.format(value=value[:80])] + (
+        [NOT_CODE_LIMIT] if judged and _stored_limit(r) is None else []
+    )
 
 
 def _words(text) -> set[str]:
@@ -148,6 +250,8 @@ def decide(r: dict, a: dict | None, paper) -> dict:
             if cmp is None
             else (S.CLOSED_CODE if cmp["result"] == "pass" else S.OPEN_CODE)
         )
+        if cmp is None:
+            why = "; ".join(x for x in (why, *_ai_value(r, a)) if x)
         return {"n": r["n"], "status": status, "page": page, "quote": quote, "reason": why,
                 "compared": cmp["why"] if cmp else ""}  # fmt: skip
     if said == "open":

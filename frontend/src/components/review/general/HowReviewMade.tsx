@@ -348,7 +348,7 @@ function PanelBooks({ review }: { review: GeneralReview }) {
           <ul className="space-y-1" data-testid="how-project-documents">
             {review.project_documents_cited!.map((d) => (
               <li key={d.name}><span className="text-slateish-100">{d.name}</span>
-                <span className="block text-xs text-slateish-300">{d.kind === "cut_off" ? "Cut off: no document or standard can be named from it" : "The project's own document number"}</span></li>
+                <span className="block text-xs text-slateish-300">{d.kind === "cut_off" ? "Cut off: no document or standard can be named from it" : d.kind === "described" ? "Named by description, with no standard number: ask for the document" : "The project's own document number"}</span></li>
             ))}
           </ul>
         </Part>

@@ -10,6 +10,7 @@ import sqlite3
 
 from .aim_review import unread
 from .aim_review_card import RULE_PAGES_WITHOUT_POINTS as RULE
+from .aim_review_card import RULE_WORD_PAGES_WITHOUT_POINTS as WORD_RULE
 
 
 def _calls(run: dict) -> list:
@@ -23,6 +24,12 @@ def _calls(run: dict) -> list:
 
 #: The sentence for the pages of the paper that were read but carry no point of this review (`pages`).
 WORDS = "{pages} {verb} read, but no point of this review is on {it}: nothing on {it} was checked against a rule or by the AI."
+
+
+#: Added for a Word file, whose "pages" are reading units of the stored text, not print pages.
+WORD_NOTE = (
+    " (A Word file has no fixed pages: page numbers are this app's reading units.)"
+)
 
 
 def _flowing(pagination, filename) -> bool:
@@ -46,9 +53,13 @@ def pages(conn, run: dict, points: list[dict], rules=(RULE,)) -> dict | None:
         ).fetchone()
     except sqlite3.Error:  # an older database: nothing is said, nothing is guessed
         return None
-    if row and _flowing(
-        row[1], row[2]
-    ):  # a Word file's pages are an estimate: a page number named here could not exist
+    # A Word file is judged by the SAME rule as a PDF (live walk of 7 Dec 2026: pages 10, 17 and 24 of a Word procedure held text and
+    # no point, and the line was missing). Its page numbers are the app's own reading units, the numbers every point, quote and
+    # "not read" line of the review already uses, so the same numbers are named here; the sentence says so.
+    word = bool(row) and _flowing(row[1], row[2])
+    if (
+        word and WORD_RULE not in rules
+    ):  # a Word review signed before this rule keeps its file byte for byte
         return None
     count = row[0] if row else None
     if not isinstance(count, int) or count <= 0 or count > 2000:
@@ -75,4 +86,6 @@ def pages(conn, run: dict, points: list[dict], rules=(RULE,)) -> dict | None:
         verb="was" if one else "were",
         it="it" if one else "them",
     )
+    if word:
+        words += WORD_NOTE
     return {"pages": pages, "sentence": words}

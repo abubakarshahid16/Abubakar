@@ -147,7 +147,7 @@ def _finish(text: str, sources: list[dict]) -> dict:
 def test_an_image_only_point_is_kept_labelled_and_the_notice_counts_it():
     body = _finish("The nameplate shows a stamp from the inspector [S1].", [IMAGE_PAGE])
     assert body["answer"] == ("The nameplate shows a stamp from the inspector "
-                              "[DS.pdf, page 4, read from image - check the page].")
+                              "[DS.pdf, page 4, read from image: AI visual reading, not verified against text - check the page].")
     assert body["notices"] == ["1 point(s) were read from a page image with no text layer "
                                "- check the page"]
     assert body["verification"]["verified"] == 0

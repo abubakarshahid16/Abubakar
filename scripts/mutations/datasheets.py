@@ -113,7 +113,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="drop the SAMSS alternative, making ten citations invisible",
         # Re-anchored 2026-10-08 (#623): the SAMSS shape is in standard_ids.
         path=APP / "standard_ids.py",
-        anchor=r'        (re.compile(r"\b(?P<cat>\d{2})[-\s]*SAMSS[-\s]*(?P<num>\d{1,4})(?!\d)"), _samss),' + "\n",
+        anchor=r'        (re.compile(r"\b(?P<cat>\d{1,2})[-\s]*SAMSS[-\s]*(?P<num>\d{1,4})(?!\d)"), _samss),' + "\n",
         replacement="",
         target="tests/test_reference_identifiers.py",
         keyword="citation_shape_is_read_whole",

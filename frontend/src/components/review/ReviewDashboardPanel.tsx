@@ -41,8 +41,9 @@ type RecentRun = ReviewDashboard["recent"][number];
 
 /** A general review's own words in the Recent reviews table: its comments and confirmations, as the results page counts them. */
 function generalFindings(run: RecentRun): string {
-  const c = (run.general_counts ?? null) as { comments?: number; confirmations?: number; stopped?: boolean } | null;
+  const c = (run.general_counts ?? null) as { comments?: number; confirmations?: number; stopped?: boolean; issued?: { rows_words: string } } | null;
   if (!c || typeof c.comments !== "number") return "";
+  if (c.issued) return c.issued.rows_words; // the one count every file states (CRS output audit A9)
   const sent = `${c.comments.toLocaleString()} comment${c.comments === 1 ? "" : "s"} for the contractor`;
   const held = typeof c.confirmations === "number" ? `, ${c.confirmations.toLocaleString()} confirmation${c.confirmations === 1 ? "" : "s"} not included` : "";
   return sent + held;

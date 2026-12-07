@@ -17,6 +17,9 @@ from .config import settings
 from .db import connect
 
 log = logging.getLogger(__name__)
+#: The "sender" written on a query made from a library paper (no e-mail came in): a placeholder, never a company or a person.
+LIBRARY_SENDER = "library upload"
+
 _OPEN_STATES = (
     "unanswered",
 )  # a written but undated reply is a draft or proposal: "needs a person", never opened on a guess
@@ -125,7 +128,7 @@ def _open(document_id: str, item: correspondence.Item, pages: list[str]) -> str 
         "provider": "library",
         "mailbox_id": None,
         "provider_message_id": f"library-{item.reference}",
-        "from_address": "library upload",
+        "from_address": LIBRARY_SENDER,
         "to_addresses": [],
         "cc_addresses": [],
         "subject": f"{item.reference} - {doc['filename']}"[

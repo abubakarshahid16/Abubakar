@@ -268,7 +268,7 @@ def test_the_team_files_first_sheet_lists_each_cited_book_and_states_the_counts(
     cells = _first_sheet(r.content, "Summary")
     assert f"Cited by the paper, not held, not checked: {CITED_A}" in cells
     assert f"Cited by the paper, not held, not checked: {CITED_B}" in cells
-    said = next(c for c in cells if "read as not applying" in c)
+    said = next(c for c in cells if "points the AI read as not applying" in c)
     assert said.startswith(
         "1 points the AI read as not applying and 3 it read as met with no value compared by code"
     )
@@ -290,7 +290,7 @@ def test_the_team_files_first_sheet_lists_each_cited_book_and_states_the_counts(
 
 def test_the_confirmations_sheet_holds_every_point_to_confirm_once(world):
     r = world.get(f"{BASE}/sheet?run_id={RUN}")
-    ws = load_workbook(io.BytesIO(r.content))["Confirmations (not sent)"]
+    ws = load_workbook(io.BytesIO(r.content))["To confirm"]  # CRS output audit A9: no longer "not sent"
     values = [list(v) for v in ws.iter_rows(values_only=True)]
     top = next(i for i, v in enumerate(values) if v[0] == "No.")
     lines = values[top].index("Lines")
@@ -378,10 +378,7 @@ def test_a_team_file_that_loses_a_point_to_confirm_is_refused(world, monkeypatch
                         lambda model, part="comments": real(model, part)[:-1] if part == "confirmations" else real(model, part))  # fmt: skip
     r = world.get(f"{BASE}/sheet?run_id={RUN}")
     assert r.status_code == 409
-    assert (
-        "Confirmations (not sent)" in r.json()["detail"]["message"]
-        or "Confirmations" in r.text
-    )
+    assert "on the sheet To confirm" in r.json()["detail"]["message"]
 
 
 # ------------------------------------------------------------------------------------------------ the client and contractor files
@@ -393,7 +390,7 @@ def _client_sheet(c) -> dict:
     ws = load_workbook(io.BytesIO(r.content))[X.SHEET]
     values = [list(v) for v in ws.iter_rows(values_only=True)]
     top = next(i for i, v in enumerate(values) if v[0] == "Item No")
-    head = [(str(v[0]), v[1]) for v in values[:top] if v[0]]
+    head = list(X._header_said(values, top).items())  # the professional layout (CRS output audit A6): two columns of fields
     return {
         "head": head,
         "rows": [v for v in values[top + 1 :] if any(x is not None for x in v)],
@@ -419,14 +416,13 @@ def test_a_draft_client_sheet_holds_no_point_to_confirm_and_says_how_many_wait(w
         f"10 points reviewed, {len(covered)} in this file, {10 - len(covered)} not issued: "
     )
     assert f"4 {TC.REASON_WAITING}" in pts
-    assert (
-        "Not checked:",
-        f"Cited by the paper, not held, not checked: {CITED_A}",
-    ) in s["head"]
-    assert head["To confirm:"].startswith(
-        "1 points read as not applying and 3 read as met"
-    )
-    assert "AI" not in head["To confirm:"].replace("AI opinion", "")
+    # the cited books not held and the counts to confirm are the team file's first sheet now (CRS output audit A6): the client
+    # sheet's header is compact and names nothing internal; nothing is lost (the team file lists both, tests above)
+    assert not any("Cited by the paper" in str(v) for _lab, v in s["head"])
+    assert "To confirm:" not in head and "Not checked:" not in head
+    team = _first_sheet(world.get(f"{BASE}/sheet?run_id={RUN}").content, "Summary")
+    assert f"Cited by the paper, not held, not checked: {CITED_A}" in team
+    assert any(c.startswith("1 points the AI read as not applying and 3 it read as met") for c in team)
 
 
 def test_counts_add_up_with_points_waiting_accepted_and_rejected(world):
@@ -697,7 +693,8 @@ def test_a_name_with_no_number_is_said_once_on_one_line_and_full_stops_are_dropp
     rep = AC.report_for(db.connect(), aim_review_store.run(db.connect(), RUN), v)
     assert rep["ok"] and rep["cited_not_held"] == 4, rep["sentence"]
     head = dict(_client_sheet(c)["head"])
-    assert "Named without a number: INVA, INVB" in head.values()
+    # the client sheet's compact header no longer lists them (CRS output audit A6); the team file does (above)
+    assert "Named without a number: INVA, INVB" not in head.values()
 
 
 # ------------------------------------------------------------------------------------------------ the missing-documents list

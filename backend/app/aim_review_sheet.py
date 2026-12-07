@@ -1,12 +1,13 @@
 """The general review's Excel file (order 14, piece C). Built from the view's dict (`aim_review_view.build`), never from the database
-a second time, so the page and the file say the same thing. Five sheets: Summary, Comments, Confirmations (not sent), All points,
-How it was reviewed.
+a second time, so the page and the file say the same thing. Five sheets: Summary, Comments, To confirm (a review signed before the
+one definition of issued: "Confirmations (not sent)"), All points, How it was reviewed.
 
 Honesty:
   * EVERY sheet carries the mark `aim_review_gate.AI_MARK` in its first cell, and every row of Comments and All points carries it in
     its last column.
   * The first sheet states "N points reviewed, N in this file" (`crs_completeness.team_statement`, the one statement) and
-    "N points reviewed, M comments for the contractor, K confirmations not included" (`sent_statement`).
+    the contractor's rows and points in the one sentence every file and the page say (`issued_line`; a review signed before
+    it: "N points reviewed, M comments for the contractor, K confirmations not included", `sent_statement`).
   * A cell of the Comments sheet longer than `COMMENT_CELL_LIMIT` is cut ONLY with `crs_completeness.CUT_MARK`, says where the full
     text is, and the full text stands on All points. All points is cut only beyond Excel's own limit, with the mark, and the
     completeness check refuses a file in which that happens.
@@ -42,6 +43,59 @@ HOW = "How it was reviewed"
 #: rejected before on the same rule and kind of paper, with its note.
 REJECTED_BEFORE = "Rejected before"
 SHEETS = (SUMMARY, COMMENTS, CONFIRMATIONS, ALL_POINTS, HOW)
+#: The confirmations' sheet under the one definition of issued (`aim_review_card.RULE_ISSUED_ONE_COUNT`, CRS output audit A9): its
+#: please-confirm questions ARE issued to the contractor, so it is no longer called "not sent"; the page's tab says the same words.
+TO_CONFIRM = "To confirm"
+
+
+def issued_on(model: dict) -> bool:
+    """The review takes the one definition of issued (`aim_review_contractor.issued_on`); a review signed before it keeps its file."""
+    from .aim_review_contractor import issued_on as on
+
+    return on(model)
+
+
+def confirm_sheet(model: dict) -> str:
+    """The name of the confirmations' sheet: `TO_CONFIRM`, or `CONFIRMATIONS` for a review signed before the one definition of issued."""
+    return TO_CONFIRM if issued_on(model) else CONFIRMATIONS
+
+
+def _confirm_words(model: dict) -> tuple[str, str]:
+    """The confirmations' sheet title and first line. Under the one definition of issued (CRS output audit A9) a please-confirm
+    question goes to the contractor; a review signed before it keeps the older words."""
+    n = model["counts"].get("confirmations") or 0
+    if issued_on(model):
+        from .aim_review_contractor import team_where
+
+        return f"{TO_CONFIRM}: {n}", (
+            "Questions asking the vendor to confirm a value the paper states (nothing is suspected): each is a please-confirm row "
+            f"of {team_where(model)} unless an engineer rejects it; every point is on the sheet {ALL_POINTS}."
+        )
+    return f"Confirmations (not sent): {n}", (
+        "Points the AI only asks the vendor to confirm (the value is stated and nothing is suspected): kept here, not sent; "
+        f"every point is on the sheet {ALL_POINTS}."
+    )
+
+
+def sheets(model: dict) -> tuple[str, ...]:
+    """The sheets every team file has, by name (`SHEETS`, the confirmations' sheet named by `confirm_sheet`)."""
+    return tuple(confirm_sheet(model) if s == CONFIRMATIONS else s for s in SHEETS)
+
+
+def issued_line(model: dict) -> str:
+    """The first sheet's count of what goes to the contractor: the one sentence (`aim_review_contractor.issued_statement`, the page's
+    and every file's own words) under the one definition of issued; else the older `sent_statement`."""
+    if issued_on(model):
+        from . import aim_review_contractor as C
+
+        return C.issued_statement(C.counts_of(model), C.team_where(model))
+    counts = model["counts"]
+    return (
+        sent_statement(
+            counts["points"], counts["comments"], counts.get("confirmations") or 0
+        )
+        + "."
+    )
 
 
 def sent_statement(points: int, comments: int, confirmations: int) -> str:
@@ -306,14 +360,20 @@ def point_rows(model: dict) -> list[list]:
     return out
 
 
-def severity_words(by_severity, boundary: str | None = None) -> str | None:
+def severity_words(
+    by_severity, boundary: str | None = None, sent_word: bool = True
+) -> str | None:
     """ "Must fix 4 · Check a value 9 · Missing information 12 · Please confirm 16 (own sheet)", then what was counted ("the comments
     of this paper, this review"); None when the run has no card counts."""
     if not isinstance(by_severity, dict) or not by_severity:
         return None
     parts = [f"{k} {by_severity[k]}" for k in SEVERITY_FILLS if k in by_severity]
+    # under the one definition of issued (`sent_word` False) a please-confirm question is issued: its sheet is named, never "not sent"
     words = " · ".join(parts).replace(
-        "Please confirm", "Please confirm (own sheet, not sent)"
+        "Please confirm",
+        "Please confirm (own sheet, not sent)"
+        if sent_word
+        else f"Please confirm (sheet {TO_CONFIRM})",
     )
     if words and boundary:
         words += f" (counted over the comments of {boundary})"
@@ -343,7 +403,7 @@ def tile_line(model: dict) -> str | None:
     classes keeps its words, without the count's suffix)."""
     counts = model.get("counts") or {}
     boundary = counts.get("boundary") if classes_v2(model) else None
-    return severity_words(counts.get("by_severity"), boundary)
+    return severity_words(counts.get("by_severity"), boundary, not issued_on(model))
 
 
 def signoff_words(signoff) -> str | None:
@@ -386,13 +446,7 @@ def _summary(ws: Worksheet, model: dict) -> None:
             team_statement(counts["points"], counts["comments"])
             + f" ({counts['boundary']}).",
         ),
-        (
-            "",
-            sent_statement(
-                counts["points"], counts["comments"], counts.get("confirmations") or 0
-            )
-            + ".",
-        ),
+        ("", issued_line(model)),
         (
             "Status",
             model["status"]
@@ -608,14 +662,14 @@ def build(model: dict) -> bytes:
         comment_headers(model),
         comment_rows(model),
     )
-    ws = wb.create_sheet(CONFIRMATIONS)
-    _head(ws, f"Confirmations (not sent): {model['counts'].get('confirmations') or 0}")
+    ws = wb.create_sheet(confirm_sheet(model))
+    title, intro = _confirm_words(model)
+    _head(ws, title)
     _put(
         ws,
         3,
         1,
-        "Points the AI only asks the vendor to confirm (the value is stated and nothing is suspected): kept here, not sent; "
-        f"every point is on the sheet {ALL_POINTS}."
+        intro
         + (
             " Also here, for the engineer: each point the AI alone read as not applying, or as met with no value compared by"
             " code, with the AI's reason; it goes to the contractor only once an engineer accepts it."

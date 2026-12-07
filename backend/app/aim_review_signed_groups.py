@@ -17,15 +17,20 @@ import sqlite3
 
 from . import aim_review_merge as M
 from . import aim_review_one_finding as one_finding
-from .aim_review_card import RULE_BLANK_CARD, RULE_ONE_FINDING
+from .aim_review_card import RULE_BLANK_CARD, RULE_ONE_FIELD_PER_ROW, RULE_ONE_FINDING
+from .aim_review_decisions import SHOWN_MISSING
 
 log = logging.getLogger(__name__)
 
 
-def _signed_groups(conn, run_id: str) -> dict[str, list[list[int]]]:
+def _signed_groups(
+    conn, run_id: str, shown: set | None = None
+) -> dict[str, list[list[int]]]:
     """{part: [the lines of each group decided up to the latest sign-off]}; with no sign-off, every group an engineer has DECIDED
     (F, 27 Nov 2026: a regrouping, such as one comment per field for the always-on items, must never take a recorded decision off its
-    comment on a review not signed yet). The latest decided group comes first, so where two decided groups overlap the newer wins."""
+    comment on a review not signed yet). The latest decided group comes first, so where two decided groups overlap the newer wins.
+    `shown`, when given, gets each decided comment group (frozenset of lines) whose latest decision was made on it shown as ONE missing
+    value (`aim_review_decisions.SHOWN_MISSING`): it is rebuilt in that shape, and no other decided group is."""
     from . import aim_review_signoff
     from .aim_review_store import DECISIONS
 
@@ -35,7 +40,7 @@ def _signed_groups(conn, run_id: str) -> dict[str, list[list[int]]]:
         signed = aim_review_signoff.latest(conn, run_id)
         until = signed["signed_at"] if signed is not None else None
         rows = conn.execute(
-            f"SELECT part, comment_key, MAX(decided_at) AS at FROM {DECISIONS} WHERE run_id = ?"
+            f"SELECT part, comment_key, MAX(decided_at) AS at, original FROM {DECISIONS} WHERE run_id = ?"
             + (" AND decided_at <= ?" if until is not None else "")
             + " GROUP BY part, comment_key ORDER BY at DESC, comment_key",
             (run_id, until) if until is not None else (run_id,),
@@ -52,6 +57,12 @@ def _signed_groups(conn, run_id: str) -> dict[str, list[list[int]]]:
         )
         if lines:
             out.setdefault(r["part"], []).append(lines)
+            if (
+                shown is not None
+                and r["part"] == "comment"
+                and r["original"] == SHOWN_MISSING
+            ):
+                shown.add(frozenset(lines))
     return out
 
 
@@ -125,11 +136,19 @@ def groups(
             by_n,
             V.comments_and_confirmations(points, by_clause=True, by_editor=True)[0],
         )
+    if RULE_ONE_FIELD_PER_ROW in rules:
+        # one blank value, one row (A2): a list of blank values over several fields is one per field; others as they are
+        signed, by_n = _signed_groups(conn, run["run_id"]), {p["n"]: p for p in points}
+        comments = one_finding.per_field(comments, by_n, signed.get("comment", []))
+        confirmations = one_finding.per_field(
+            confirmations, by_n, signed.get("confirmation", [])
+        )
     if set(rules) & {RULE_ONE_FINDING, RULE_BLANK_CARD}:
         # one comment per finding, one card for the blanks; a decided group keeps its lines and the words it was decided with
-        decided = _signed_groups(conn, run["run_id"]).get("comment", [])
+        shown: set = set()
+        decided = _signed_groups(conn, run["run_id"], shown).get("comment", [])
         by_n = {p["n"]: p for p in points}
-        comments = one_finding.apply(comments, by_n, rules, decided)
+        comments = one_finding.apply(comments, by_n, rules, decided, shown)
     evidence_authority.label_groups(points, [*comments, *confirmations])
     return comments, confirmations
 

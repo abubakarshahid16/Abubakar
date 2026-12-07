@@ -10,6 +10,9 @@ from pathlib import Path
 from app import aim_review_pages_no_point as N
 
 
+_WORD = (N.RULE, N.WORD_RULE)
+
+
 def _conn(pages, pagination=None, filename="invented.pdf"):
     conn = sqlite3.connect(":memory:")
     conn.execute(
@@ -86,9 +89,14 @@ def test_a_review_signed_before_this_rule_keeps_its_file():
     )
 
 
-def test_a_word_file_says_nothing_its_pages_are_an_estimate():
-    assert N.pages(_conn(5, filename="invented.docx"), _run(), _points(1)) is None
-    assert N.pages(_conn(5, pagination="flow"), _run(), _points(1)) is None
+def test_a_word_file_is_judged_by_the_same_rule_and_says_its_pages_are_reading_units():
+    for conn in (_conn(5, filename="invented.docx"), _conn(5, pagination="flow")):
+        got = N.pages(conn, _run(), _points(1, 3, 4), _WORD)
+        assert got["pages"] == [2, 5] and got["sentence"].endswith(N.WORD_NOTE)
+        assert got["sentence"].startswith("Pages 2, 5 were read, but no point")
+        assert N.pages(conn, _run(), _points(1, 2, 3, 4, 5), _WORD) is None
+        # signed before the Word rule: its file stays as it was
+        assert N.pages(conn, _run(), _points(1, 3, 4), (N.RULE,)) is None
     assert N.pages(_conn(5, pagination="fixed"), _run(), _points(1))["pages"] == [
         2,
         3,

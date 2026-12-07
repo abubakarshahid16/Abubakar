@@ -231,6 +231,9 @@ class HostProvider(rp.ClaudeProvider):
                     "\n\nANSWER FORMAT: ONE JSON object matching this schema:\n"
                     + json.dumps(packet.json_schema)
                 )
+        # the pictures this request REALLY hands over (a conversation's come from its tool results, never `packet.images`, which a
+        # chat turn fills for its budget estimate only): the usage line counts these
+        row["images"] = len(pictures_png)
         with self._lock:
             self._seq += 1
             rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
