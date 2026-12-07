@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import type { ScheduleCheck } from "../../../types/api";
 import { Undated } from "./GanttBlock";
+import { useVisualFit } from "./fit";
 import { autoZoom, basisWords, checkWords, dayOf, PX_PER_DAY, showDate, ticks, ZOOMS, type TimelineSpec, type Zoom } from "./ganttSpec";
 
 const LANE = 44;
@@ -18,13 +19,15 @@ export function TimelineBlock({ spec, schedule }: { spec: TimelineSpec; schedule
   const days = [...dated.map((e) => dayOf(e.date) as number), ...spec.anchors.map((a) => dayOf(a.date) as number)];
   const [lo, hi] = days.length ? [Math.min(...days), Math.max(...days)] : [0, 0];
   const [zoom, setZoom] = useState<Zoom>(autoZoom(hi - lo));
+  const fit = useVisualFit();   // only a full-screen host offers room: inline keeps the ordinary size
   const lanes = [...spec.lanes, ...(dated.some((e) => !e.lane) ? [{ id: "", label: spec.lanes.length ? "Other" : "Events" }] : [])];
   const d0 = lo - 2;
   const d1 = hi + 2;
-  const px = PX_PER_DAY[zoom];
+  const px = fit ? Math.min(60, Math.max(PX_PER_DAY[zoom], (fit.width - 144 - PAD * 2) / Math.max(1, d1 - d0))) : PX_PER_DAY[zoom];
+  const lane_h = fit ? Math.min(88, Math.max(LANE, Math.floor((fit.height - 250 - HEAD) / Math.max(1, lanes.length)))) : LANE;
   const x = (day: number) => PAD + (day - d0) * px;
   const width = Math.max(320, (d1 - d0) * px + PAD * 2);
-  const height = HEAD + lanes.length * LANE;
+  const height = HEAD + lanes.length * lane_h;
   if (!dated.length) return <Undated labels={undated.map((e) => e.label)} notes={spec.notes} />;
   const summary = `Timeline${spec.title ? `: ${spec.title}` : ""}, ${spec.events.length} events${dated.length ? `, ${showDate(lo)} to ${showDate(hi)}` : ""}`;
   return (
@@ -37,7 +40,7 @@ export function TimelineBlock({ spec, schedule }: { spec: TimelineSpec; schedule
       </div>
       <div className="flex">
         <ul className="w-36 shrink-0 text-xs" aria-label="Rows of events" style={{ paddingTop: HEAD }}>
-          {lanes.map((l) => <li key={l.id || "other"} style={{ height: LANE }} className="flex items-center truncate font-semibold">{l.label}</li>)}
+          {lanes.map((l) => <li key={l.id || "other"} style={{ height: lane_h }} className="flex items-center truncate font-semibold">{l.label}</li>)}
         </ul>
         <div className="min-w-0 flex-1 overflow-x-auto">
           <svg role="img" aria-label={summary} width={width} height={height} viewBox={`0 0 ${width} ${height}`} data-testid="timeline-svg">
@@ -52,7 +55,7 @@ export function TimelineBlock({ spec, schedule }: { spec: TimelineSpec; schedule
             {dated.map((e) => {
               const lane = Math.max(0, lanes.findIndex((l) => l.id === (e.lane ?? "")));
               const cx = x(dayOf(e.date) as number);
-              const cy = HEAD + lane * LANE + LANE / 2;
+              const cy = HEAD + lane * lane_h + lane_h / 2;
               const w = checkWords(schedule?.events?.[e.id]);
               const words = `${e.label}: ${e.date}. Basis: ${basisWords(e.date_basis)}; ${w.text}.${e.sources.length ? ` Sources ${e.sources.map((n) => `S${n}`).join(", ")}.` : ""}`;
               return (

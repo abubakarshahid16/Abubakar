@@ -12,6 +12,10 @@ import { Shell, type Connection } from "../components/Shell";
 import {
   clampWidth, isNearBottom, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_OPEN_KEY, SIDEBAR_WIDTH_KEY,
 } from "./layoutPrefs";
+import { VisualBlock } from "../components/chat/visual/VisualBlock";
+import { VisualFitContext } from "../components/chat/visual/fit";
+import { blockTitle } from "../components/chat/blockTitle";
+import CASE from "../components/chat/visual/ganttServerCase.json";
 import { useFollowScroll } from "./useFollowScroll";
 
 const online: Connection = { state: "connecting" };
@@ -156,7 +160,7 @@ describe("one scroller, no page overflow", () => {
 describe("full-screen workspace", () => {
   it("opens the block full screen, Esc closes it, focus returns to the button", () => {
     render(<WideBlock label="chart" render={() => <p>the chart</p>} />);
-    const open = screen.getByRole("button", { name: "Open the chart full screen" });
+    const open = screen.getByRole("button", { name: "Open chart full screen" });
     open.focus();
     fireEvent.click(open);
     const dialog = screen.getByRole("dialog", { name: "chart" });
@@ -189,3 +193,32 @@ describe("full-screen workspace", () => {
   });
 });
 
+
+describe("names and room for a full-screen block", () => {
+  it("names a block by its own title, else by the plain word of its kind", () => {
+    expect(blockTitle("chart", JSON.stringify({ title: "Valve counts" }))).toBe("Valve counts");
+    expect(blockTitle("chart", "{}")).toBe("Chart");
+    expect(blockTitle("gantt", "not json")).toBe("Programme chart");
+    expect(blockTitle("timeline", "{}")).toBe("Timeline");
+    expect(blockTitle("diagram", "{}")).toBe("Diagram");
+    expect(blockTitle("table", "| a | b |")).toBe("Table");
+  });
+
+  it("a Gantt given room draws wider and taller; without a host it keeps its ordinary size", () => {
+    const size = () => {
+      const svg = document.querySelector('[data-testid="gantt-svg"]')!;
+      return [Number(svg.getAttribute("width")), Number(svg.getAttribute("height"))];
+    };
+    const { unmount } = render(<VisualBlock kind="gantt" raw={CASE.computed.raw} passages={[]} checks={[]} />);
+    const [w0, h0] = size();
+    unmount();
+    render(
+      <VisualFitContext.Provider value={{ width: 1400, height: 800 }}>
+        <VisualBlock kind="gantt" raw={CASE.computed.raw} passages={[]} checks={[]} />
+      </VisualFitContext.Provider>,
+    );
+    const [w1, h1] = size();
+    expect(w1).toBeGreaterThan(w0);
+    expect(h1).toBeGreaterThan(h0);
+  });
+});

@@ -602,9 +602,7 @@ table {
 .tight-targets-xs :where(button, a, [role="button"]) { min-height: 24px; }
 .tight-targets .kit-btn { min-height: 32px; }
 
-/* FULL-SCREEN BLOCK (W19): a chart or diagram scales (a Gantt or timeline keeps its own pixel layout - its row labels sit beside the drawing - and uses the room through its own zoom buttons); to the dialog (full width, no taller than the window); tables scroll in the dialog. */
+/* FULL-SCREEN BLOCK (W19): a chart or diagram scales (a Gantt or timeline lays itself out for the room the dialog offers through VisualFitContext, since its row labels sit beside the drawing); to the dialog (full width, no taller than the window); tables scroll in the dialog. */
 .fullscreen-block svg:not([data-testid="gantt-svg"]):not([data-testid="timeline-svg"]) { width: 100% !important; max-width: none !important; height: auto !important; max-height: calc(100dvh - 9rem); }
 .fullscreen-block [data-testid="visual-block"] { max-width: none; }
 @media (min-width: 768px) { .tight-targets-md :where(button, select, textarea, input, a, [role="button"]) { min-height: 32px; } }
-/* a Gantt or timeline is enlarged as a whole (drawing and its row labels together) so its labels stay lined up with its rows */
-.fullscreen-block [data-testid="visual-block"]:has([data-testid="gantt-svg"], [data-testid="timeline-svg"]) { zoom: 1.8; }

@@ -3,13 +3,16 @@
  * block component); this only frames it: Esc closes, Tab stays inside, focus returns to the button that opened it.
  */
 import { Button } from "../kit/Kit";
-import { useEffect, useRef, type ReactNode } from "react";
+import { VisualFitContext, type VisualFit } from "./visual/fit";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 export function FullscreenDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<VisualFit>(null);
   const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
 
   useEffect(() => {
@@ -23,6 +26,19 @@ export function FullscreenDialog({ title, onClose, children }: { title: string; 
       others.forEach((n, i) => { n.removeAttribute("inert"); if (before[i] === null) n.removeAttribute("aria-hidden"); else n.setAttribute("aria-hidden", before[i]!); });
       back?.focus?.();
     };
+  }, []);
+
+  // The room the block may fill: the dialog's body less its padding and the block's own frame. A block that lays itself out at a fixed
+  // width (Gantt, timeline) reads it through VisualFitContext.
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const measure = () => setFit(el.clientWidth > 0 && el.clientHeight > 0 ? { width: el.clientWidth - 72, height: el.clientHeight - 32 } : null);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -52,7 +68,7 @@ export function FullscreenDialog({ title, onClose, children }: { title: string; 
         <Button size="sm" data-autofocus onClick={onClose}>Close (Esc)</Button>
       </div>
       {/* the block is drawn at the dialog's size: its pictures scale to the full width (and the window's height); see .fullscreen-block */}
-      <div className="fullscreen-block min-h-0 flex-1 overflow-auto p-4">{children}</div>
+      <div ref={body} className="fullscreen-block min-h-0 flex-1 overflow-auto p-4"><VisualFitContext.Provider value={fit}>{children}</VisualFitContext.Provider></div>
     </div>,
     document.body,
   );

@@ -13,7 +13,7 @@ export function WideBlock({ label, render }: { label: string; render: () => Reac
   return (
     <div className="chat-wide relative" data-testid="wide-block" ref={box} style={full && held ? { minHeight: held } : undefined}>
       <div className="absolute end-2 top-2 z-10">
-        <Button size="sm" onClick={() => { setHeld(box.current?.getBoundingClientRect().height ?? 0); setFull(true); }} aria-label={`Open the ${label} full screen`}>Full screen</Button>
+        <Button size="sm" onClick={() => { setHeld(box.current?.getBoundingClientRect().height ?? 0); setFull(true); }} aria-label={`Open ${label} full screen`}>Full screen</Button>
       </div>
       {!full && render()}
       {full && <FullscreenDialog title={label} onClose={() => setFull(false)}>{render()}</FullscreenDialog>}
