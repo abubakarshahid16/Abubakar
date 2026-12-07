@@ -263,6 +263,15 @@ def not_used(
     )
 
 
+def _gate_row(gate_ok, doc_id: str, name: str, held: int) -> dict | None:
+    """The "not used" row of a paper the send gate refuses (or cannot be asked about: it sends nothing), else None."""
+    try:
+        code = gate_ok(doc_id)
+    except Exception as exc:  # noqa: BLE001 - a gate that cannot answer sends nothing
+        return _row(doc_id, name, NOT_USED, GATE_FAULT, 0, held, type(exc).__name__)
+    return _row(doc_id, name, NOT_USED, REFUSED, 0, held, str(code)) if code else None
+
+
 def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | None:
     """The listed papers of this run, read and checked against the send gate, with the pages given to the AI. Switch off: None
     (nothing read, nothing said, every request byte for byte as before). A fault of one paper is that paper's "not used" row."""
@@ -297,25 +306,8 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
         if not pages:
             out.record.append(_row(d, name, NOT_USED, NO_TEXT, 0, 0))
             continue
-        try:
-            code = gate_ok(d)
-        except Exception as exc:  # noqa: BLE001 - a gate that cannot answer sends nothing
-            out.record.append(
-                _row(
-                    d,
-                    name,
-                    NOT_USED,
-                    GATE_FAULT,
-                    0,
-                    len(pages),
-                    type(exc).__name__,
-                )
-            )
-            continue
-        if code:
-            out.record.append(
-                _row(d, name, NOT_USED, REFUSED, 0, len(pages), str(code))
-            )
+        if row := _gate_row(gate_ok, d, name, len(pages)):
+            out.record.append(row)
             continue
         about = any(_names_item(t, tags, types) for t in pages.values())
         readable.append((d, name, pages, about))
