@@ -3,9 +3,10 @@
  * so the classic look keeps its own markup exactly. The same words and numbers: a long sentence is FOLDED behind "Details" (or an
  * info button), never cut or dropped; a status keeps its word and gains the spec's colour (never colour alone).
  */
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import "../kit/kit.css";
 
+import { type ReviewCountsLike, reviewChips } from "../../format/reviewChips";
 import type { ChipTone } from "./lookTone";
 
 /** A tile's line: shown whole when it is short; a long one folds behind "Details" (owner: "at most one short line under it"). */
@@ -37,6 +38,19 @@ export function InfoFold({ title, children, className = "" }: { title: string; c
   );
 }
 
+
+/** A small info icon that opens a short note beside a figure or a line (a count may move behind it, never disappear). Phrasing
+ *  content only, so it can sit inside a sentence. */
+export function InfoTip({ label = "More about this", children }: { label?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="ms-1 inline-flex flex-wrap items-center align-middle text-xs text-slateish-300">
+      <button type="button" aria-label={label} title={label} aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        className="inline-flex min-h-0 min-w-0 cursor-pointer items-center border-0 bg-transparent p-0 text-slateish-400 hover:text-slateish-200"><InfoIcon /></button>
+      {open && <span role="note" className="ms-1 block max-w-sm leading-snug">{children}</span>}
+    </span>
+  );
+}
 
 /** A long section folded under the new look (owner: the main thing first, detail folded): its heading stays visible as the fold's
  *  summary, with its count, so nothing waiting is hidden from view; the classic look shows the heading and body as before. */
@@ -110,4 +124,17 @@ export function NavIcon({ id }: { id: string }) {
     default:
       return <Svg><circle cx="12" cy="12" r="3" /></Svg>;
   }
+}
+
+/** What a finished review holds, as chips ("50 comments · 35 to confirm"): the same words on every page that lists reviews. The points
+ *  reviewed and what each number counts sit behind the info icon (never dropped). */
+export function ReviewCountChips({ counts }: { counts: ReviewCountsLike }) {
+  const c = reviewChips(counts);
+  return (
+    <span data-testid="review-count-chips" className="inline-flex flex-wrap items-center gap-1.5">
+      <span className="kit-chip kit-chip--plain">{c.text}</span>
+      {c.stopped && <span className="kit-chip kit-chip--check">stopped early</span>}
+      <InfoTip label="What these numbers count">{c.detail}</InfoTip>
+    </span>
+  );
 }

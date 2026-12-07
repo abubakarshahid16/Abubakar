@@ -29,6 +29,8 @@ export interface AdminUser {
    *  dash, never a zero, never "never". */
   last_login_at: string | null;
   warning: UserWarning | null;
+  /** a test account: normal views hide it, an administrator can show it (absent on an older answer) */
+  is_test?: boolean;
 }
 
 export interface AdminUserList {

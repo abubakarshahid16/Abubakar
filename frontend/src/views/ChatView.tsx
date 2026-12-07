@@ -18,10 +18,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { api, askStream, reports as reportsApi, structuredSearch, type StreamOutcome } from "../api/client";
+import { api, askStream, reports as reportsApi, reviews as reviewsApi, structuredSearch, type StreamOutcome } from "../api/client";
 import { sourcesOf, viewFromMessage, type UpgradeFailure } from "../components/chat/AnswerCard";
 import { AssistantAnswer, StreamingAnswer } from "../components/chat/AssistantAnswer";
 import { ChatEmptyHeading, ChatStarters } from "../components/chat/ChatEmptyState";
+import { InfoTip } from "../components/look/LookParts";
+import { type Suggestion, buildSuggestions } from "../components/chat/suggestions";
 import { Composer, type ModelChoice } from "../components/chat/Composer";
 import type { PickedDocument } from "../components/chat/DocumentPicker";
 import { lastPicked } from "../components/chat/pickedScope";
@@ -185,7 +187,7 @@ export function ChatView({
   const claudeViaApp = models?.models.find((m) => m.id === "claude")?.via === "app";
 
   const refreshRecent = useCallback(async () => {
-    const r = await api.conversations(3);
+    const r = await api.conversations(12); // more than shown: the list drops repeats and test chats before it takes three
     if (r.ok) setRecent(r.data.conversations);
   }, []);
 
@@ -197,6 +199,21 @@ export function ChatView({
   useEffect(() => {
     void refreshRecent();
   }, [refreshRecent]);
+
+  // Suggested questions from the reader's own recent documents and reviews (what they may already open); general ones only if none
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const [docs, runs] = await Promise.all([api.documents({ limit: 8 }), reviewsApi.reviewRunsPage(0, 6)]);
+      if (!live) return;
+      setSuggestions(buildSuggestions({
+        documents: docs.ok ? docs.data : [],
+        reviews: runs.ok ? runs.data.runs : [],
+      }));
+    })();
+    return () => { live = false; };
+  }, []);
 
   // ------------------------------------------------------------- opening
   const open = useCallback(async (id: string) => {
@@ -558,14 +575,18 @@ export function ChatView({
     : undefined;
   const explainingNote = "The explanation is written below as it arrives.";
 
+  // ONE LINE (owner, 7 Dec 2026): the check-the-source line; who answered and what leaves the computer sit behind the info icon
+  const footerDetail = model === "claude" && claudeViaApp
+    ? "Answered by the Claude app on this computer. It can read the documents you may open."
+    : model === "claude"
+      ? "Claude receives this question and only the documents you selected for this request. With no selected documents, no document content leaves this computer. Anthropic may keep requests for up to 30 days, with some exceptions."
+      : model === "local"
+        ? "The AI on this computer writes these answers. Your question is not sent to Claude."
+        : null;
   const footer = (
-    <p className="mt-2 text-center text-xs text-slateish-500">
-      AI can be wrong. Open a source to check the page it came from.
-      {model === "claude" && claudeViaApp &&
-        " Answered by the Claude app on this computer through your subscription; documents you may open can be read; no paid API. "}
-      {model === "claude" && !claudeViaApp &&
-        " Claude sends this question and only the documents you selected for this request to Anthropic. With no selected documents, document content stays local. Standard API retention is up to 30 days, with exceptions. "}
-      {model === "local" && " The AI on this computer writes these answers; your question is not sent to Claude."}
+    <p className="mt-2 text-center text-xs text-slateish-500" data-testid="chat-footer">
+      AI answer, check the source pages
+      {footerDetail && <InfoTip label="Who answers and what is sent">{footerDetail}</InfoTip>}
     </p>
   );
 
@@ -864,6 +885,7 @@ export function ChatView({
         {empty && (
           <div className="mx-auto w-full max-w-[820px] px-2 pb-10 sm:flex-1">
             <ChatStarters
+              suggestions={suggestions}
               onAsk={(t) => void send(t)}
               recent={recent}
               onOpen={(id) => {

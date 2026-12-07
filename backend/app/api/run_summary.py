@@ -250,6 +250,10 @@ class GeneralRunCounts(BaseModel):
     comments: int
     confirmations: int | None = None
     stopped: bool = False
+    #: What the files hold (`aim_review_contractor.counts_of`, the one count every file states): the Review page and the Dashboard
+    #: both read it, so both say the same numbers. It was dropped here (7 Dec 2026), so this page fell back to `confirmations`
+    #: (all of them, 39) while the Dashboard showed the file's (35).
+    issued: dict | None = None
 
 
 class RunCountsBatch(BaseModel):

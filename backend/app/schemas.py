@@ -4310,6 +4310,7 @@ class AdminUser(BaseModel):
     created_at: str | None = Field(None, examples=["2026-09-05T18:12:04Z"])
     last_login_at: str | None = Field(None, description="null when never signed in")
     warning: Literal["no_discipline"] | None = None
+    is_test: bool = Field(False, description="a test account (reserved test e-mail domain or a name marked test); normal views hide it")
 
 
 class AdminUserList(ListPage):

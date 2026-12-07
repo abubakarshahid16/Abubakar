@@ -54,8 +54,8 @@ describe("the new look on the Dashboard (owner's notes)", () => {
       "Deliverables", "Ingestion", "Technical Queries and CFCs", "Administration",
     ]); // the owner's 11 items (Administration for an admin reader)
     for (const b of buttons) expect(b.querySelector("svg")).not.toBeNull();
-    expect(buttons[0]).toHaveAttribute("title", "Metrics, models, readiness");
-    expect(within(nav).queryByText("Metrics, models, readiness")).toBeNull(); // not a second grey line
+    expect(buttons[0]).toHaveAttribute("title", "Overview of your work");
+    expect(within(nav).queryByText("Overview of your work")).toBeNull(); // not a second grey line
     const privacy = within(nav).getByText("Private by design.").closest("details")!;
     expect(privacy).not.toBeNull();
   });

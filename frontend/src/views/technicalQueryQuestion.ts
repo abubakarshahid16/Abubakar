@@ -31,7 +31,7 @@ const NUMBERED = /^\s*(\d{1,2})[.)]\s+(.*\S)\s*$/;
 
 /** The subject without mail prefixes ("Fw:", "Re:"), for a lead-in when the email itself asks nothing. */
 function plainSubject(q: QuestionSource): string {
-  const subject = (q.title_short || q.subject || "").replace(/^\s*((fw|fwd|re)\s*:\s*)+/i, "").trim();
+  const subject = (q.title_short || q.subject || "").replace(/_+/g, " ").replace(/^\s*((fw|fwd|re)\s*:\s*)+/i, "").trim();
   return subject;
 }
 
@@ -260,6 +260,7 @@ export function citedSplit(
 /** The subject's topic: the short title, else the subject, without mail prefixes and a trailing "Clarification". */
 function topicOf(q: { title_short?: string | null; subject?: string | null }): string {
   return (q.title_short || q.subject || "")
+    .replace(/_+/g, " ")
     .replace(/^\s*((fw|fwd|re)\s*:\s*)+/i, "")
     .replace(/[\s_-]*clarification\s*$/i, "")
     .trim();

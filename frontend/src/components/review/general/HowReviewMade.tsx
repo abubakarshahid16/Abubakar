@@ -16,6 +16,8 @@ import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } 
 import type { GeneralCall, GeneralCompleteness, GeneralLine, GeneralReview } from "../../../api/generalReview";
 import { Fold, LinkButton, RowButton, SelectField, ShowMore, StatusChip, Table, TextField, Tile, Tiles } from "../../kit/Kit";
 import { useOpenSides } from "../sides";
+import { NavLink } from "../../NavLink";
+import { subjectView } from "../../../format/plainWords";
 
 /** The completeness result in words. Three counts of 0 compared nothing: never "all three agree" (REVIEW.md: 0 == 0 is not a pass;
  *  H's one-real-file pass, 27 Nov 2026, R5). */
@@ -172,7 +174,7 @@ export function sixSteps(review: GeneralReview): Step[] {
   ];
 }
 
-function Fact({ label, value }: { label: string; value: string | number | null | undefined }) {
+function Fact({ label, value }: { label: string; value: ReactNode }) {
   if (value == null || value === "") return null; // null renders as nothing
   return (
     <div className="kit-fact">
@@ -299,6 +301,14 @@ function PanelRead({ review }: { review: GeneralReview }) {
   );
 }
 
+/** The subject as words, or "Subject unreadable" with a link to the page picture when the scan text cannot be read (owner, 7 Dec 2026). */
+function subjectFact(subject: string | null | undefined, paperId: string): ReactNode {
+  const view = subjectView(subject);
+  if (!view.text) return null;
+  if (!view.unreadable) return view.text;
+  return <>{view.text}. <NavLink view="documents" recordId={paperId} className="underline">Open the page picture</NavLink></>;
+}
+
 function PanelNamed({ review }: { review: GeneralReview }) {
   const id = review.identity;
   return (
@@ -308,7 +318,7 @@ function PanelNamed({ review }: { review: GeneralReview }) {
         <div className="flex flex-wrap gap-2">
           <Fact label="Type of paper" value={id.kind} />
           <Fact label="Equipment or subject" value={id.equipment_type?.replace(/_/g, " ")} />
-          <Fact label="Subject in the paper's words" value={id.subject} />
+          <Fact label="Subject in the paper's words" value={subjectFact(id.subject, review.paper_document_id)} />
         </div>
         {!id.kind && !id.equipment_type && !id.subject && <p className="text-slateish-300">This review did not record what the paper is.</p>}
       </Part>

@@ -14,6 +14,7 @@
  *   the job or run is running       -> Running, step N of M with its name
  *   any other status                -> shown as itself, never Ready
  */
+import { reviewChips } from "../../../format/reviewChips";
 import type { ReviewRunSummary } from "../../../types/api";
 import { progressLine, whenLabel } from "../reviewFormat";
 import { shown } from "../progress/reviewProgress";
@@ -98,16 +99,12 @@ export interface GeneralRunCounts {
   issued?: { rows: number; comments: number; confirmations: number; waiting: number; rows_words: string } | null;
 }
 
-/** "General review: 129 points reviewed, 66 comments for the contractor (20 confirmations not included)": the new method's own numbers, labelled as
- *  such; a count not known is left out (never 0). */
+/** "Review: 129 points reviewed · 66 comments · 20 to confirm": the new method's own numbers, from the ONE shared definition
+ *  (`reviewChips`, the same on the Dashboard and the Review page); a count not known is left out (never 0). */
 export function generalLine(g: GeneralRunCounts): string {
-  const n = (x: number) => x.toLocaleString("en-US");
-  const plural = (x: number, word: string) => `${n(x)} ${word}${x === 1 ? "" : "s"}`;
-  const held = typeof g.confirmations === "number" ? ` (${plural(g.confirmations, "confirmation")} not included)` : "";
-  const early = g.stopped ? "; stopped early" : "";
-  // the one count of what goes to the contractor: a please-confirm question IS issued, so nothing is called "not included"
-  if (g.issued) return `Review: ${plural(g.points, "point")} reviewed, ${g.issued.rows_words}${early}`;
-  return `Review: ${plural(g.points, "point")} reviewed, ${plural(g.comments, "comment")} for the contractor${held}${early}`;
+  const chips = reviewChips(g);
+  const points = typeof g.points === "number" ? `${g.points.toLocaleString("en-US")} point${g.points === 1 ? "" : "s"} reviewed · ` : "";
+  return `Review: ${points}${chips.text}${g.stopped ? "; stopped early" : ""}`;
 }
 
 /** "Found by the review: 12 findings, 3 needing your judgement": the

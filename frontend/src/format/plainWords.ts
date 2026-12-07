@@ -75,3 +75,20 @@ export function isTestRecord(rec: { email?: string | null; name?: string | null;
   if (rec.isChat && rec.title && TRIVIAL_CHAT.test(rec.title)) return true;
   return false;
 }
+
+/**
+ * A chat list for reading: test chats left out, the same chat title shown once (the newest), each title short. The list keeps its
+ * order (newest first, as the server sends it). `keepId`: a chat the reader has open stays, whatever its title.
+ */
+export function tidyChats<T extends { id: string; title: string }>(list: readonly T[], opts: { max?: number; keepId?: string | null } = {}): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const c of list) {
+    const key = cleanSubject(c.title).toLowerCase();
+    if (c.id !== opts.keepId && (isTestRecord({ title: c.title, isChat: true }) || seen.has(key))) continue;
+    seen.add(key);
+    out.push(c);
+    if (opts.max && out.length >= opts.max) break;
+  }
+  return out;
+}

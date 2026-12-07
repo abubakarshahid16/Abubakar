@@ -7,13 +7,12 @@
  * "Continue" links are the reader's own most recent conversations.
  */
 import type { ConversationSummary } from "../../types/api";
+import { formatDay } from "../../format/when";
+import { shortTitle, tidyChats } from "../../format/plainWords";
+import { GENERAL_STARTERS, type Suggestion } from "./suggestions";
 
-export const STARTERS: readonly { ask: string; kind: string }[] = [
-  { ask: "Does my latest submittal meet the standards it references?", kind: "Submittal check" },
-  { ask: "Which standards apply to this datasheet?", kind: "Standards check" },
-  { ask: "Summarise the hydrotest requirements in plain English", kind: "Understand a standard" },
-  { ask: "What is the difference between barg and bara?", kind: "General question" },
-];
+/** Kept for callers that show the general examples. */
+export const STARTERS = GENERAL_STARTERS;
 
 export function ChatEmptyHeading() {
   // the page title is the menu's name (owner, 26 Nov 2026: title = menu name); the question stays as the big line under it
@@ -29,8 +28,11 @@ export function ChatStarters({
   recent,
   onOpen,
   disabled,
+  suggestions = GENERAL_STARTERS,
 }: {
   onAsk: (text: string) => void;
+  /** Questions made from the reader's own documents and reviews; the general examples only when there are none. */
+  suggestions?: readonly Suggestion[];
   recent: ConversationSummary[];
   onOpen: (id: string) => void;
   disabled?: boolean;
@@ -38,7 +40,7 @@ export function ChatStarters({
   return (
     <div>
       <div className="mt-5 grid gap-2.5 sm:grid-cols-2">
-        {STARTERS.map((s) => (
+        {suggestions.map((s) => (
           <button
             key={s.ask}
             type="button"
@@ -51,10 +53,10 @@ export function ChatStarters({
           </button>
         ))}
       </div>
-      {recent.length > 0 && (
-        <nav aria-label="Recent conversations" className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-slateish-500">
+      {tidyChats(recent, { max: 3 }).length > 0 && (
+        <nav aria-label="Recent conversations" className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-slateish-500">
           <span>Continue:</span>
-          {recent.slice(0, 3).map((c) => (
+          {tidyChats(recent, { max: 3 }).map((c) => (
             <button
               key={c.id}
               type="button"
@@ -63,7 +65,8 @@ export function ChatStarters({
               title={c.title}
               className="min-h-0 min-w-0 max-w-full truncate text-signal-400 underline decoration-signal-500/40 underline-offset-2 hover:text-signal-300 sm:max-w-[24rem]"
             >
-              {c.title}
+              {shortTitle(c.title, 36)}
+              {formatDay(c.updated_at) && <span className="ms-1.5 text-slateish-500 no-underline">{formatDay(c.updated_at)}</span>}
             </button>
           ))}
         </nav>

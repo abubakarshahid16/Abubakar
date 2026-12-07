@@ -20,7 +20,8 @@ import { api, reviews as reviewsApi } from "../../api/client";
 import type { DocumentRecord, ReviewDashboard } from "../../types/api";
 import { StartReviewStep } from "./panels/StartReviewStep";
 import { NEW_LOOK } from "../../look";
-import { StatusChip, TileLine } from "../look/LookParts";
+import { ReviewCountChips, StatusChip, TileLine } from "../look/LookParts";
+import type { ReviewCountsLike } from "../../format/reviewChips";
 import { reviewStatusTone } from "../look/lookTone";
 import {
   LIST_MAX, runStatusLabel, statusLabel, totalFromResponse,
@@ -39,14 +40,10 @@ function boundary(data: ReviewDashboard): string {
 
 type RecentRun = ReviewDashboard["recent"][number];
 
-/** A general review's own words in the Recent reviews table: its comments and confirmations, as the results page counts them. */
-function generalFindings(run: RecentRun): string {
-  const c = (run.general_counts ?? null) as { comments?: number; confirmations?: number; stopped?: boolean; issued?: { rows_words: string } } | null;
-  if (!c || typeof c.comments !== "number") return "";
-  if (c.issued) return c.issued.rows_words; // the one count every file states (CRS output audit A9)
-  const sent = `${c.comments.toLocaleString()} comment${c.comments === 1 ? "" : "s"} for the contractor`;
-  const held = typeof c.confirmations === "number" ? `, ${c.confirmations.toLocaleString()} confirmation${c.confirmations === 1 ? "" : "s"} not included` : "";
-  return sent + held;
+/** A general review's counts as the one shared helper reads them (`reviewChips`): null when the run holds none. */
+function generalCounts(run: RecentRun): ReviewCountsLike | null {
+  const c = (run.general_counts ?? null) as ReviewCountsLike | null;
+  return c && typeof c.comments === "number" ? c : null;
 }
 
 /** The status of a row: a general review says whether an engineer signed it; an earlier-method run says so. */
@@ -176,7 +173,7 @@ export function ReviewDashboardPanel(
         <Card
           label="Submittals" // one line in its card at every width (lead 4's 07:48 audit: "Contractor submittals" wrapped at 800)
           value={data.submittals_total}
-          detail={`${data.submittals_awaiting_review} of ${data.submittals_total} not reviewed yet`}
+          detail={data.submittals_awaiting_review === 0 ? `All ${data.submittals_total} reviewed` : `${data.submittals_awaiting_review} of ${data.submittals_total} waiting for review`}
         />
         <Card
           label="Active standards"
@@ -318,7 +315,7 @@ export function ReviewDashboardPanel(
                   <th scope="col" className={HEAD}>Document</th>
                   <th scope="col" className={HEAD}>Equipment</th>
                   <th scope="col" className={HEAD}>Findings or comments</th>
-                  <th scope="col" className={HEAD}>Suggested code</th>
+                  <th scope="col" className={HEAD}>Suggested outcome</th>
                   <th scope="col" className={HEAD}>Status</th>
                   <th scope="col" className={HEAD}><span className="sr-only">Open</span></th>
                 </tr>
@@ -340,14 +337,14 @@ export function ReviewDashboardPanel(
                     </td>
                     <td className={NEW_LOOK ? `${CELL} min-w-[10.5rem]` : CELL} data-label="Findings or comments">
                       {/* The count as it is, 0 included: the run record does not say whether it is an AI review, so no guess. A general review says its own comments. */}
-                      {run.method === "general" ? generalFindings(run) : run.findings_total.toLocaleString()}
+                      {run.method === "general" ? (generalCounts(run) ? <ReviewCountChips counts={generalCounts(run)!} /> : null) : run.findings_total.toLocaleString()}
                       {run.method !== "general" && run.by_status.NON_COMPLIANT ? (
                         <span className="kit-chip kit-chip--late">
                           {run.by_status.NON_COMPLIANT} {statusLabel("NON_COMPLIANT").toLowerCase()}
                         </span>
                       ) : null}
                     </td>
-                    <td className={CELL} data-label="Suggested code">
+                    <td className={CELL} data-label="Suggested outcome">
                       {/* order 14: one run never shows an approving code; the server's note stands in its place */}
                       {(run.recommended_code ?? run.recommended_code_note) || null}
                       {/* BOTH CODES, NEVER ONE. An engineer's decision does
@@ -358,7 +355,7 @@ export function ReviewDashboardPanel(
                         </span>
                       )}
                     </td>
-                    {/* its own label when the row stacks (F's gate: the chip landed after "Suggested code:" and read as the code) */}
+                    {/* its own label when the row stacks (F's gate: the chip landed after "Suggested outcome:" and read as the code) */}
                     <td className={NEW_LOOK ? "whitespace-nowrap px-3 py-3.5" : "px-3 py-2 text-slateish-300"} data-label="Status">
                       {NEW_LOOK ? <StatusChip tone={reviewStatusTone(rowStatus(run))}>{rowStatus(run)}</StatusChip> : rowStatus(run)}
                     </td>

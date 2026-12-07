@@ -130,7 +130,7 @@ describe("connection state", () => {
     // /api/health is unauthenticated and the exact name and version is
     // fingerprinting material. The name is on the Dashboard, from the scoped
     // metrics route.
-    expect(await screen.findByText(/The AI that answers is ready/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI ready$/)).toBeInTheDocument();
     expect(screen.queryByText("qwen3.5:4b")).toBeNull();
 
     online = false;
@@ -184,7 +184,7 @@ describe("connection stability", () => {
       return polls === failOn ? Promise.reject(new TypeError("blip")) : json(healthOnline);
     });
     render(<App />);
-    expect(await screen.findByText(/The AI that answers is ready/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI ready$/)).toBeInTheDocument();
 
     failOn = polls + 1;
     // Wait until the poll AFTER the failed one has been sent: with a single
@@ -208,7 +208,7 @@ describe("connection stability", () => {
         : json(healthOnline);
     });
     render(<App />);
-    expect(await screen.findByText(/The AI that answers is ready/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI ready$/)).toBeInTheDocument();
 
     failing = true;
     const from = polls;
@@ -222,6 +222,16 @@ describe("answer model badge (#656)", () => {
   it("says no answer model is configured when the health field is false", async () => {
     mockFetch(() => json({ ...healthOnline, answer_model_configured: false }));
     render(<App />);
-    expect(await screen.findByText(/The AI that answers is not set up/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^AI not set up$/)).toBeInTheDocument();
+  });
+});
+
+describe("the AI's name is for administrators (owner, 7 Dec 2026)", () => {
+  it("a person who is not an administrator sees 'AI ready' with no model name behind it", async () => {
+    mockFetch((url) => (/\/metrics\b/.test(url) ? json({ models: { answer_model: "invented-model:9b" } }) : json(healthOnline)));
+    render(<App />);
+    const badge = await screen.findByText(/^AI ready$/);
+    expect(badge).not.toHaveAttribute("title");
+    expect(badge.textContent).not.toMatch(/invented-model/);
   });
 });

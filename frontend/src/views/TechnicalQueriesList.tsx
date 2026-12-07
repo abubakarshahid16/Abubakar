@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { ChipButton, LinkButton, MoreMenu, Notice, PageHeader, RowButton, Button, Small, Stack, StatusChip, Tag, OneLine } from "../components/kit/Kit";
 import type { TechnicalQuery, TechnicalQueryAssignee } from "../api/client";
 import { formatWhen } from "../format/when";
+import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
 import { countLine, partSays, queryTag, quickMatch, statusChip, type QuickView } from "./technicalQueryQuestion";
 
@@ -37,6 +38,8 @@ export function TechnicalQueriesList(props: {
   handOpen: boolean; onHand: () => void; filtersOpen: boolean; onFilters: () => void;
   importing: boolean; selectedId: string | null; onOpen: (id: string) => void; assignees: TechnicalQueryAssignee[];
   panels: ListPanels;
+  /** An administrator sees the setup hints (who a query goes to); everyone else sees the work. */
+  isAdmin?: boolean;
 }) {
   const { chip, items, quick } = props;
   const line = countLine(items);
@@ -68,7 +71,7 @@ export function TechnicalQueriesList(props: {
           <strong>{line.total} quer{line.total === 1 ? "y" : "ies"}{props.activeFilters > 0 ? " match the filters" : ""}</strong>{line.parts.length ? ": " : ""}
           {/* the state an unmarked row is in is said HERE, in the count sentence ("32 waiting for approval (no label)"), not as a third note
               over the list (F's gate on #1987, 27 Nov 2026) */}
-          {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton>{mixed && partSays(part.view, common!) ? <span data-testid="no-label-part"> (no label)</span> : null}</span>)}
+          {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton>{mixed && partSays(part.view, common!) ? <span data-testid="no-label-part"> (no tag)</span> : null}</span>)}
           {line.ofThem ? <>. <LinkButton pressed={quick === "person"} onClick={() => toggle("person")}>{line.ofThem.n} of them {line.ofThem.words}</LinkButton></> : null}
           {quick ? <> · <LinkButton onClick={() => props.onQuick(null)}>show all</LinkButton></> : null}
         </p>
@@ -81,7 +84,7 @@ export function TechnicalQueriesList(props: {
       {props.panels.handForm}
       {props.panels.filters}
       {/* a problem every query shares is said ONCE above the list, never as a chip on every row (H's audit, 27 Nov 2026, (d)) */}
-      {noContractor > 0 ? <Notice tone="warn"><span data-testid="no-contractor-note">{noContractor === items.length ? `None of the ${items.length}` : `${noContractor} of the ${items.length}`} quer{items.length === 1 ? "y has" : noContractor === items.length ? "ies has" : "ies have"} a contractor yet. Add the contractor&rsquo;s code once, under More, &ldquo;Rules for who it goes to&rdquo;. Every query with that code then gets its contractor.</span></Notice> : null}
+      {noContractor > 0 && props.isAdmin ? <Notice tone="warn"><span data-testid="no-contractor-note">{noContractor === items.length ? `None of the ${items.length}` : `${noContractor} of the ${items.length}`} quer{items.length === 1 ? "y has" : noContractor === items.length ? "ies has" : "ies have"} a contractor yet. Add the contractor&rsquo;s code once, under More, &ldquo;Rules for who it goes to&rdquo;. Every query with that code then gets its contractor.</span></Notice> : null}
       {/* the same said-once rule (H's gate on #1971: "Nobody assigned" on every one of 34 rows) */}
       {nobodyAll ? <Small><span data-testid="nobody-assigned-note">Nobody is assigned to any of these {items.length} queries yet.</span></Small> : null}
       <div className="kit-stack kit-gap-2" aria-label="Technical query list">
@@ -90,7 +93,8 @@ export function TechnicalQueriesList(props: {
         {shown.map((item) => {
           const tag = queryTag(item);
           const who = item.assignee_user_id ? (props.assignees.find((p) => p.id === item.assignee_user_id)?.display_name ?? "a person") : nobodyAll ? "" : "Nobody assigned";
-          const title = item.title_short ?? item.subject;
+          // the subject as words: underscores read as spaces; scan noise says it cannot be read (stored text is not changed)
+          const title = subjectView(item.title_short ?? item.subject).text || (item.title_short ?? item.subject);
           return (
             <RowButton key={item.id} selected={props.selectedId === item.id} onClick={() => props.onOpen(item.id)}
               first={<>{tag ? <Tag testId="query-tag">{tag}</Tag> : null}{item.discipline_code ? <Tag>{item.discipline_code}</Tag> : null}<OneLine title={title} lines={NEW_LOOK ? 2 : 1}>{title}</OneLine></>}

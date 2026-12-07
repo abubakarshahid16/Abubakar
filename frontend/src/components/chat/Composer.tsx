@@ -180,7 +180,7 @@ export function Composer({
               title={models.web_available ? "Offer a web search. Nothing is sent until you approve the phrase." : models.web_reason ?? "Web search is off"}
               onClick={() => onWeb?.(!web)}
             >
-              {web ? "Web on" : "Web off"}
+              {web ? "Web search: on" : "Web search: off"}
             </Button>
           )}
           {pickerOpen && onPick && onPickerOpen && (
@@ -245,7 +245,7 @@ export function Composer({
           ))}
           {models && model && (
             <label className="flex max-w-full min-w-0 items-center gap-1 rounded-[var(--radius-full)] border border-ink-600 px-2.5 py-1 text-xs text-slateish-300">
-              <span>Answered by:</span>
+              <span>Answer with:</span>
               <select
                 aria-label="Who answers"
                 value={model}

@@ -374,6 +374,10 @@ export function AdminView(props: AdminViewProps) {
   } = props;
 
   const summary = summarise(users, disciplines, documents);
+  // test accounts (a reserved test e-mail domain) are left out of the list unless asked for; nothing is deleted
+  const [showTestUsers, setShowTestUsers] = useState(false);
+  const testUsers = (users ?? []).filter((u) => u.is_test === true);
+  const shownUsers = users === null ? null : showTestUsers ? users : users.filter((u) => u.is_test !== true);
   const disciplineNames = (disciplines ?? []).map((d) => d.name);
   // The grant list is searched and shown one page at a time: it holds hundreds of documents.
   const [grantQuery, setGrantQuery] = useState("");
@@ -495,7 +499,14 @@ export function AdminView(props: AdminViewProps) {
           <EmptyState title="No users" hint="Nobody can sign in to this app yet." />
         )}
 
-        {!usersFailure && users !== null && users.length > 0 && (
+        {testUsers.length > 0 && (
+          <p className="text-xs text-slateish-400" data-testid="test-users-line">
+            {showTestUsers ? `Showing ${testUsers.length} test ${testUsers.length === 1 ? "account" : "accounts"}. ` : `${testUsers.length} test ${testUsers.length === 1 ? "account is" : "accounts are"} hidden. `}
+            <LinkButton onClick={() => setShowTestUsers((v) => !v)}>{showTestUsers ? "Hide test accounts" : "Show test accounts"}</LinkButton>
+          </p>
+        )}
+
+        {!usersFailure && shownUsers !== null && shownUsers.length > 0 && (
           // the kit's stacking table in the new look: below 42rem each user is a block of labelled facts, not columns running off the
           // right edge (C's walk at 480 px, 27 Nov 2026: "Last sign-in" ran off and wrapped)
           <div className={NEW_LOOK ? "kit-stack-wrap overflow-x-auto rounded-[var(--radius-md)] border border-ink-600" : "overflow-x-auto rounded-[var(--radius-md)] border border-ink-600"}>
@@ -511,7 +522,7 @@ export function AdminView(props: AdminViewProps) {
                 </tr>
               </thead>
               <tbody>
-                {users.map((u) => (
+                {shownUsers.map((u) => (
                   // Keyed by user_id and every cell read from `u`. One user's
                   // data appearing in another's row is the failure mode of
                   // index keys plus row-level state; there is no row state

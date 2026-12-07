@@ -48,7 +48,7 @@ vi.mock("../NewReviewDropZone", () => ({
   NewReviewDropZone: ({ isAdmin }: { isAdmin?: boolean }) => <p data-testid="drop-zone">{`admin: ${String(isAdmin)}`}</p>,
 }));
 
-import { LANDING_COUNTS_NOTE, LANDING_HELP_HIDDEN_KEY, LANDING_HELP_TEXT, NOT_ADMIN_LANDING_MESSAGE, WorkspaceLanding } from "./WorkspaceLanding";
+import { LANDING_COUNTS_NOTE, LANDING_COUNTS_SHORT, LANDING_HELP_HIDDEN_KEY, LANDING_HELP_TEXT, NOT_ADMIN_LANDING_MESSAGE, WorkspaceLanding } from "./WorkspaceLanding";
 import { VIEW_MODE_KEY } from "../useViewMode";
 
 function run(over: Partial<ReviewRunSummary>): ReviewRunSummary {
@@ -246,21 +246,21 @@ describe("WorkspaceLanding: the rows (L2, L3, L4, L9)", () => {
     expect(text).not.toBe(`Started ${fmt(new Date("2026-11-18T12:53:29Z"))}`);
   });
 
-  it("H11: the Simple view says a general review's comments as a chip; the Detailed view keeps the long line", async () => {
+  it("H11: a general review's counts are chips (comments · to confirm), in the Simple and the Detailed view", async () => {
     loadCounts.mockResolvedValue({ "run-1": { findings: null, needs_you: null, general: { points: 193, comments: 73, confirmations: 5 } } });
     localStorage.setItem(VIEW_MODE_KEY, "simple");
     renderLanding();
     const chip = await waitFor(() => within(rowOf("Pump")).getByTestId("row-general-chip"));
-    expect(chip).toHaveTextContent("Review: 73 comments");
-    expect(within(rowOf("Pump")).queryByTestId("row-counts")).toBeNull(); // the long line stays folded away in Simple
+    expect(chip).toHaveTextContent("73 comments · 5 to confirm");
+    expect(within(rowOf("Pump")).queryByTestId("row-counts")).toBeNull(); // no long line for a general review: the chip says it
   });
 
   it("H7: a general review's line is its own numbers, labelled, not '0 findings'", async () => {
     loadCounts.mockResolvedValue({ "run-1": { findings: null, needs_you: null, general: { points: 129, comments: 66, confirmations: 20 } } });
     renderLanding();
-    await waitFor(() => expect(within(rowOf("Pump")).getByTestId("row-counts"))
-      .toHaveTextContent("Review: 129 points reviewed, 66 comments for the contractor (20 confirmations not included)"));
-    expect(within(rowOf("Pump")).getByTestId("row-counts")).not.toHaveTextContent(/0 findings|needing your judgement/);
+    const chips = await waitFor(() => within(rowOf("Pump")).getByTestId("row-general-chip"));
+    expect(chips).toHaveTextContent("66 comments · 20 to confirm");
+    expect(chips).not.toHaveTextContent(/0 findings|needing your judgement|contractor/);
     expect(within(rowOf("Pump")).getByTestId("status-chip")).toHaveTextContent(/^Review ready$/); // no tiers: nothing "waiting for you"
   });
 
@@ -336,6 +336,8 @@ describe("WorkspaceLanding: every count states its boundary (rule 4)", () => {
     await waitFor(() => expect(within(rowOf("Pump")).getByTestId("row-counts")).toBeInTheDocument());
     const notes = screen.getAllByTestId("landing-counts-note");
     expect(notes).toHaveLength(1);
+    expect(notes[0]).toHaveTextContent(LANDING_COUNTS_SHORT);  // one short line; the full note is behind its info icon
+    await userEvent.click(within(notes[0]).getByRole("button", { name: "What the counts show" }));
     expect(notes[0]).toHaveTextContent(LANDING_COUNTS_NOTE);
     expect(LANDING_COUNTS_NOTE).toContain("still holds: its comments, and the points waiting for your decision");
     expect(LANDING_COUNTS_NOTE).toContain("Comments an engineer removed are not counted");
@@ -435,7 +437,7 @@ describe("WorkspaceLanding v2.2: Simple | Detailed, Open CRS, counts, help", () 
     expect(screen.queryByTestId("landing-counts-note")).toBeNull();
     // Simple, but the All reviews list is open: it shows counts, so the note shows.
     await userEvent.click(screen.getByRole("button", { name: "All reviews you may open (4)" }));
-    expect(await screen.findByTestId("landing-counts-note")).toHaveTextContent('"Found by the review" counts');
+    expect(await screen.findByTestId("landing-counts-note")).toHaveTextContent("Counts show what each review still holds.");
     await userEvent.click(screen.getByRole("button", { name: "All reviews you may open (4)" }));
     expect(screen.queryByTestId("landing-counts-note")).toBeNull();
     // Detailed: the rows show their count line and the note with it.
@@ -515,9 +517,9 @@ describe("WorkspaceLanding v2.2: Simple | Detailed, Open CRS, counts, help", () 
   it("v2.2 round 2: rows and All reviews say dates one way: day month year, time", async () => {
     renderLanding();
     // H8: a reviewed file's date is the latest review's own start, said "Started ..."
-    const style = /^Started \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} (GMT[+-]\d{1,2}(:\d{2})?|UTC|GMT|[A-Z]{2,5})$/; // the zone is named (lead-4, 26 Nov 2026)
+    const style = /^Started \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/; // one local format, no zone (owner, 7 Dec 2026)
     expect(within(rowOf("Pump")).getByTestId("row-date").textContent).toMatch(style);
     await userEvent.click(screen.getByRole("button", { name: "All reviews you may open (4)" }));
-    expect(screen.getAllByText(/^Started \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2} (GMT[+-]\d{1,2}(:\d{2})?|UTC|GMT|[A-Z]{2,5})$/)).toHaveLength(4);
+    expect(screen.getAllByText(/^Started \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/)).toHaveLength(4);
   });
 });

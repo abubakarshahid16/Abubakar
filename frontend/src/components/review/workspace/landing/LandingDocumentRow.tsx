@@ -20,6 +20,7 @@ import { dayTimeWords } from "./dateWords";
 import { type ChipTone, type LandingRow, NO_ROLE_LINE, countsLine, hasFinishedReview, rowChip } from "./landingRows";
 import { NEW_LOOK } from "../../../../look";
 import { Button } from "../../../kit/Kit";
+import { ReviewCountChips } from "../../../look/LookParts";
 
 /** The row's chip in the shared kit's one shape and tone colours (F's gate, 27 Nov 2026: two chip shapes on one page). */
 const TONE: Record<ChipTone, string> = {
@@ -65,12 +66,9 @@ export function LandingDocumentRow({ row, counts, allRuns, mayStart, onOpenRun, 
   const chip = row.state.kind === "not_reviewed" && failedStart
     ? { text: `Not reviewed: the start failed (${failedStart})`, tone: "failed" as const }
     : rowChip(row.state, row.latest, counts);
-  const detail = simple ? "" : countsLine(row.state, counts);
+  const detail = simple || counts?.general ? "" : countsLine(row.state, counts);
   // The Simple view folds the long counts line away; a general review still says what it found, as a chip (like the AI review's), so a
   // reader of the default view can tell the new method's reviews from the earlier ones.
-  const generalChip = simple && row.state.kind === "ready" && counts?.general
-    ? `Review: ${counts.general.comments.toLocaleString("en-US")} comment${counts.general.comments === 1 ? "" : "s"}${counts.general.stopped ? " (stopped early)" : ""}`
-    : "";
   const moving = row.state.kind === "queued" || row.state.kind === "running";
 
   // A reviewed file shows when its latest review STARTED (the run's own start, as the history says it); a file never reviewed
@@ -87,7 +85,7 @@ export function LandingDocumentRow({ row, counts, allRuns, mayStart, onOpenRun, 
             <StatusChip tone={chip.tone} text={chip.text} />
             {aiMark && !counts?.general && !counts?.aiLines && row.latest && row.latest.status === "completed" && <AiMark runId={row.latest.review_run_id}
               earlierRunIds={row.runs.filter((r) => r.review_run_id !== row.latest!.review_run_id && r.status === "completed").map((r) => r.review_run_id)} />}
-            {generalChip && <span data-testid="row-general-chip" className="kit-chip kit-chip--plain kit-chip--note">{generalChip}</span>}
+            {row.state.kind === "ready" && counts?.general && <span data-testid="row-general-chip"><ReviewCountChips counts={counts.general} /></span>}
             {row.latest?.engine_words && <span data-testid="row-engine" className="kit-chip kit-chip--plain kit-chip--note">{row.latest.engine_words}</span>}
             {row.latest?.newer_note && <span data-testid="row-newer" className="kit-chip kit-chip--check kit-chip--note">{row.latest.newer_note}</span>}
             {detail && <span data-testid="row-counts">{detail}</span>}

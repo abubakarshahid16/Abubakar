@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import { paperPicker, type PaperPickerList, type PickerGroup, type PickerItem } from "../../../../api/paperPicker";
+import { InfoTip } from "../../../look/LookParts";
 import { Button, LinkButton, RowButton, ShowMore, Small, Stack, TextField } from "../../../kit/Kit";
 
 /** Rows drawn per group at first, and added by each press of "Show more". */
@@ -22,6 +23,12 @@ export function matches(item: PickerItem, query: string): boolean {
 function secondLine(item: PickerItem): string | undefined {
   const parts = [item.number, item.title && item.title !== item.name ? item.title : null].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+const TEMPLATE_NOTE = /, not counting the CRS template/;
+/** "573 documents you may open": the count stays in the line; what it leaves out moves behind an info icon. */
+function boundaryHead(boundary: string): string {
+  return boundary.replace(TEMPLATE_NOTE, "");
 }
 
 export function PaperPicker({ chosen, onChoose, onLoaded }: {
@@ -84,7 +91,8 @@ export function PaperPicker({ chosen, onChoose, onLoaded }: {
         onChange={(e) => setQuery(e.target.value)}
       />
       <Small>
-        {searching ? `${matching.toLocaleString("en-US")} of ${list.total.toLocaleString("en-US")} match` : list.boundary}
+        {searching ? `${matching.toLocaleString("en-US")} of ${list.total.toLocaleString("en-US")} match` : boundaryHead(list.boundary)}
+        {!searching && TEMPLATE_NOTE.test(list.boundary) && <InfoTip label="What is not counted">The CRS template is not counted.</InfoTip>}
       </Small>
       {/* the lists scroll inside their own box, so the Start button stays near the find box however long a group is */}
       <div role="group" aria-label="Choose a document" className="max-h-[26rem] overflow-y-auto pr-1">

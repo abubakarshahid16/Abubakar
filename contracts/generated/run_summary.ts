@@ -111,6 +111,8 @@ export interface ReviewRunGeneralCounts {
   comments: number;
   confirmations?: number | null;
   stopped?: boolean;
+  /** What the files hold (`aim_review_contractor.counts_of`, the one count every file states): the Review page and the Dashboard both read it, so both say the same numbers. It was dropped here (7 Dec 2026), so this page fell back to `confirmations` (all of them, 39) while the Dashboard showed the file's (35). */
+  issued?: Record<string, unknown> | null;
 }
 
 /** `GET /api/reviews/runs/counts`: the tier counts of many runs in one call, each the same as that run's `/summary` `counts`. A run that is not there, or that the caller may not read, is absent, never zeros. A GENERAL review has no tiers: its own numbers are in `general`, never in `counts`. */
