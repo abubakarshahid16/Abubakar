@@ -607,7 +607,7 @@ class Loop:
         if not got or not got["reading"]:
             return []
         ref = self.add(conn, {"document_id": doc, "page_start": page, "page_end": page, "text": pid_reading.as_text(got["reading"]),
-                              "ai_reading": True}, limit=CLAUSE_CHARS)  # fmt: skip
+                              "ai_reading": pid_reading.label_of(got["reading"]) == pid_reading.LABEL}, limit=CLAUSE_CHARS)  # fmt: skip
         return [ref] if ref else []
 
     def reading_search_refs(self, conn, query: str, within: frozenset[str]) -> list[str]:

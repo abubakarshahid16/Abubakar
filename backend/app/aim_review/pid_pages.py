@@ -40,6 +40,8 @@ FROM_LINES = "the quote is from the drawing's lines as code summarised them: not
 WHAT = "reading the drawing's lines"
 #: The `code_note` of a line whose quote stands in a page's STRUCTURED reading (`app.pid_reading`: items with page and box).
 FROM_DRAWING = "the quote is from the structured AI reading of the drawing (items with their page and box): not the paper's own text"
+#: The same for a reading code alone made from the drawing's own text layer and lines (no picture reading in it).
+FROM_DRAWING_TEXT = "the quote is from the drawing's text and lines as code listed them (items with their page and box): to be checked"
 
 
 def _drawing_paper(conn, paper_id: str) -> bool:
@@ -117,7 +119,15 @@ def add_items(conn, paper_id: str, paper) -> None:
             said = pid_reading.as_text(got["reading"])
             before = paper.readings.get(n)
             paper.readings[n] = f"{before}\n{said}" if before else said
-            spans.append((n, said, FROM_DRAWING))
+            spans.append(
+                (
+                    n,
+                    said,
+                    FROM_DRAWING
+                    if pid_reading.label_of(got["reading"]) == pid_reading.LABEL
+                    else FROM_DRAWING_TEXT,
+                )
+            )
             added.append(n)
         if added:
             paper.read_spans = spans

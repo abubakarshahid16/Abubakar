@@ -375,7 +375,7 @@ def page_pid_reading(
         answer = pid_reading.in_loop(reading, loop)
     elif tag:
         answer = {"tag": tag, "item": pid_reading.item(reading, tag)}
-    return {"document_id": document_id, "page": page_no, "state": got["state"], "label": pid_reading.LABEL,
+    return {"document_id": document_id, "page": page_no, "state": got["state"], "label": pid_reading.label_of(reading),
             "method": got["method"], "picture": got["reason"], "counts": pid_reading.counts(reading), "reading": reading,
             "answer": answer}
 

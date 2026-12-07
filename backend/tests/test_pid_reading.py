@@ -370,7 +370,16 @@ def test_r3_code_reads_a_vector_drawing_alone_tags_confirmed_in_text_connections
     joins = {(c["from"], c["to"]) for c in reading["connections"]}
     assert ("P-101", "XV-201") in joins or ("XV-201", "P-101") in joins
     assert all(c["flow"] == R.FLOW_NOT_READ_BY_CODE for c in reading["connections"])
-    assert reading["label"] == "AI reading of the drawing, to be checked"
+    # code alone made it: its own label, never "AI reading of the picture" (reviewer A, #2195)
+    assert reading["label"] == "read from the drawing's text by code, to be checked"
+    said = R.as_text(reading)
+    assert said.startswith(
+        "STRUCTURED READING OF THE DRAWING, page 1, read from the drawing's text by code, to be checked"
+    )
+    assert "AI reading" not in said
+    paper = SimpleNamespace(readings={}, read_spans=[], pages={1: ""})
+    PP.add_items(aim_db, doc, paper)
+    assert paper.read_spans[0][2] == PP.FROM_DRAWING_TEXT
 
 
 # ------------------------------------------------------------------ R5: end to end through the app
@@ -504,7 +513,7 @@ def test_r5_the_chat_tool_answers_from_the_stored_reading_as_context_with_page_a
     finally:
         stop.set()
     run, image = chat_tools.dispatch("query_drawing", {"document_id": doc, "page": 1, "line": '4"-P-9001-B2'},
-                                     allowed_document_ids=frozenset({doc}), pages_used=[])  # fmt: skip
+                                     allowed_document_ids=frozenset({doc}), pages_used=[], parts_allowed=True)  # fmt: skip
     assert (
         image is None
         and run.ok
@@ -517,7 +526,7 @@ def test_r5_the_chat_tool_answers_from_the_stored_reading_as_context_with_page_a
         and '"box"' in run.context[0]
     )
     whole, _ = chat_tools.dispatch("query_drawing", {"document_id": doc, "page": 1}, allowed_document_ids=frozenset({doc}),
-                                   pages_used=[])  # fmt: skip
+                                   pages_used=[], parts_allowed=True)  # fmt: skip
     assert "valve XV-911" in whole.context[0] and "box" in whole.context[0]
 
 
@@ -550,7 +559,7 @@ def test_r6_a_caller_who_may_not_read_the_document_gets_the_same_404_as_a_missin
     finally:
         app.dependency_overrides.pop(access.current_scope, None)
     run, _ = chat_tools.dispatch("query_drawing", {"document_id": doc, "page": 1}, allowed_document_ids=frozenset({"doc_other"}),
-                                 pages_used=[])  # fmt: skip
+                                 pages_used=[], parts_allowed=True)  # fmt: skip
     assert not run.ok and run.note == chat_tools.NOT_FOUND and not run.context
 
 
@@ -584,6 +593,7 @@ def test_r7_switch_off_nothing_is_read_stored_served_offered_or_given_to_a_revie
         {"document_id": doc, "page": 1},
         allowed_document_ids=frozenset({doc}),
         pages_used=[],
+        parts_allowed=True,
     )
     assert not run.ok
     paper = SimpleNamespace(readings={}, read_spans=[], pages={1: ""})
@@ -648,3 +658,91 @@ def test_r8_the_review_gets_the_stored_items_as_a_labelled_reading_with_page_and
         and out["page"] == 1
         and PP.FROM_DRAWING in out["code"]
     )
+
+
+# ------------------------------------------------------------------ reviewer A of #2195: plants no test caught
+
+
+def test_a1_a_blocked_file_is_never_read_or_sent_by_the_picture_part(
+    aim_db, tmp_path, lane
+):
+    from tests.test_wp007_tq_material import _mark
+
+    doc = _picture_paper(aim_db, tmp_path, doc="doc_pid_marked")
+    _mark("doc_pid_marked")
+    seen = []
+    stop = _fake_vision(lane, seen)
+    try:
+        got = R.read_page(doc, 1)
+    finally:
+        stop.set()
+    assert (
+        seen == [] and _consents(aim_db, doc) == []
+    )  # nothing handed over, no consent written for it
+    assert got["state"] == R.CODE_ONLY and got["picture"].startswith("blocked")
+
+
+def test_a2_read_now_by_a_reader_who_is_not_an_administrator_is_refused(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    from app.main import app
+
+    doc = _picture_paper(aim_db, tmp_path)
+    started = []
+    monkeypatch.setattr(R, "read_later", lambda *a, **k: started.append(a) or True)
+    reader = SimpleNamespace(
+        may_read=lambda d: True, is_admin=False, user_id="a-reader"
+    )
+    app.dependency_overrides[access.current_scope] = lambda: reader
+    try:
+        assert (
+            TestClient(app).post(f"/api/documents/{doc}/pages/1/pid/read").status_code
+            == 403
+        )
+    finally:
+        app.dependency_overrides.pop(access.current_scope, None)
+    assert started == []
+    admin = SimpleNamespace(may_read=lambda d: True, is_admin=True, user_id="an-admin")
+    app.dependency_overrides[access.current_scope] = lambda: admin
+    try:
+        assert (
+            TestClient(app)
+            .post(f"/api/documents/{doc}/pages/1/pid/read")
+            .json()["started"]
+            is True
+        )
+    finally:
+        app.dependency_overrides.pop(access.current_scope, None)
+    assert len(started) == 1
+
+
+def _read_picture_paper(aim_db, tmp_path, lane):
+    doc = _picture_paper(aim_db, tmp_path)
+    seen = []
+    stop = _fake_vision(lane, seen)
+    try:
+        R.read_page(doc, 1)
+    finally:
+        stop.set()
+    return doc
+
+
+def test_a3_a_paper_the_send_gate_refuses_is_left_out_and_nothing_of_it_handed_over(
+    aim_db, tmp_path, lane
+):
+    doc = _read_picture_paper(aim_db, tmp_path, lane)
+    run, image = chat_tools.dispatch("query_drawing", {"document_id": doc, "page": 1}, allowed_document_ids=frozenset({doc}),
+                                     pages_used=[], may_send=lambda ids: set(), parts_allowed=True)  # fmt: skip
+    assert image is None and not run.ok and run.label == chat_tools.LEFT_OUT_LABEL
+    assert run.context == [] and run.left_out_documents == [doc]
+    assert "query_drawing" in chat_tools.DOCUMENT_TOOLS
+
+
+def test_a4_the_drawing_tool_is_served_only_on_the_app_lane(aim_db, tmp_path, lane):
+    doc = _read_picture_paper(aim_db, tmp_path, lane)
+    run, _ = chat_tools.dispatch("query_drawing", {"document_id": doc, "page": 1}, allowed_document_ids=frozenset({doc}),
+                                 pages_used=[], parts_allowed=False)  # fmt: skip
+    assert not run.ok and run.note == chat_tools.NO_DRAWING_TOOL and run.context == []
+    ok, _ = chat_tools.dispatch("query_drawing", {"document_id": doc, "page": 1}, allowed_document_ids=frozenset({doc}),
+                                pages_used=[], parts_allowed=True)  # fmt: skip
+    assert ok.ok and "AI reading of the picture, to be checked" in ok.context[0]

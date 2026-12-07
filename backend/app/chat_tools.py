@@ -180,6 +180,9 @@ QUERY_DRAWING = {
     },
 }
 
+#: Said when the drawing tool is called off the connected Claude app's lane (nothing is read or handed over).
+NO_DRAWING_TOOL = "the drawing's structured reading is not available on this lane"
+
 #: Said when a part of a page is asked for off the connected Claude app (nothing is drawn).
 NO_PARTS = "parts of a page are not available on this lane: look at the whole page (no grid)"
 
@@ -774,6 +777,8 @@ def _dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
         return run_look_at_page(input, allowed_document_ids=allowed_document_ids,
                                pages_used=pages_used, parts_allowed=parts_allowed)
     if name == "query_drawing":
+        if not parts_allowed:  # served only when the turn goes to the connected Claude app (the lane it is offered on)
+            return ToolRun(name, input, "Asked a drawing's reading", False, note=NO_DRAWING_TOOL), None
         return run_query_drawing(input, allowed_document_ids=allowed_document_ids), None
     return ToolRun(name, input, "Used a tool", False, note="unknown tool"), None
 
@@ -808,7 +813,7 @@ def run_query_drawing(input: dict, *, allowed_document_ids: frozenset[str]) -> T
         answer = {"tag": str(input["tag"]), "item": pid_reading.item(reading, str(input["tag"]))}
     else:
         answer = None
-    text = (f"[{pid_reading.LABEL}, page {page_no}; boxes are page points x0,y0,x1,y1]\n"
+    text = (f"[{pid_reading.label_of(reading)}, page {page_no}; boxes are page points x0,y0,x1,y1; each item says how it was read]\n"
             + (json.dumps(answer, ensure_ascii=False)[:12000] if answer is not None else pid_reading.as_text(reading)))
     return ToolRun("query_drawing", input, f"Asked the reading of page {page_no}", True, context=[text],
                    context_documents=[document_id])

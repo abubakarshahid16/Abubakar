@@ -73,7 +73,7 @@ def _in_memory(conn, data: Path, document_id: str, page_no: int) -> dict | None:
     reading["page"], reading["page_box"], reading["label"] = (
         page_no,
         [round(v, 1) for v in rect],
-        R.LABEL,
+        R.label_of(reading),
     )
     reading["picture"] = (
         "code only, in memory: the picture was not read (ask the app to read the page first)"
