@@ -35,9 +35,9 @@ def test_number_in_equals_the_plain_regex():
         "12",
         "345",
         "x",
-        "ı",
-        "ſ",
-        "K",
+        "\u0131",
+        "\u017f",
+        "\u212a",
         "\n",
         "ab",
     ]

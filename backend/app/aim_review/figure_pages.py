@@ -95,17 +95,17 @@ def _why(
 #: drawing set takes tens of seconds to measure page by page, and the pre-start plan, the run and the idle pass ask it again. A
 #: changed file or changed text has another key, so a stale answer is never served.
 _KEEP = 6
-_ANSWERS: "dict[tuple, list[tuple[int, str]]]" = {}
+_ANSWERS: dict[tuple, list[tuple[int, str]]] = {}
 
 
 def candidates(
     conn, paper_id: str, path, pages: dict[int, str], extra=None, only=None, skip=()
 ) -> list[tuple[int, str]]:
     """[(page, why)] of the pages that hold more than their text (see `_candidates_read`), the answer kept by what it depends on."""
-    import os
+    from pathlib import Path
 
     try:
-        st = os.stat(str(path))
+        st = Path(str(path)).stat()
         heavy = frozenset(int(r[0]) for r in conn.execute(
             "SELECT page_no FROM pages WHERE document_id = ? AND COALESCE(equation_heavy, 0) = 1", (paper_id,)))  # fmt: skip
         key = (
@@ -116,7 +116,12 @@ def candidates(
             frozenset(skip),
         )  # fmt: skip
         hash(key)
-    except (OSError, sqlite3.Error, TypeError, ValueError):  # nothing to key on: measure as before
+    except (
+        OSError,
+        sqlite3.Error,
+        TypeError,
+        ValueError,
+    ):  # nothing to key on: measure as before
         return _candidates_read(conn, paper_id, path, pages, extra, only, skip)
     if key not in _ANSWERS:
         got = _candidates_read(conn, paper_id, path, pages, extra, only, skip)

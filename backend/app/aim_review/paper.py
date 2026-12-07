@@ -117,7 +117,7 @@ def load_paper(conn, paper_id: str, data_dir=None) -> Paper:
 #: reads every page of the paper, and the plan is asked again at each change of the choice and again by the run itself. A changed
 #: file has another identity, so a stale reading is never served. Only a successful reading is kept; callers never change it.
 _VISUAL_KEEP = 4
-_VISUAL: "dict[tuple, tuple[dict[int, str], str]]" = {}
+_VISUAL: dict[tuple, tuple[dict[int, str], str]] = {}
 
 
 def _visual_pages(conn, paper_id: str, data_dir) -> tuple[dict[int, str], str]:
@@ -136,7 +136,13 @@ def _visual_pages(conn, paper_id: str, data_dir) -> tuple[dict[int, str], str]:
             st.st_size,
             st.st_mtime_ns,
         )
-    except (OSError, KeyError, TypeError, ValueError, agent_review_pages.PageImageUnavailable):  # no file identity: no cache, the full path below answers as before
+    except (
+        OSError,
+        KeyError,
+        TypeError,
+        ValueError,
+        agent_review_pages.PageImageUnavailable,
+    ):  # no file identity: no cache, the full path below answers as before
         return _visual_pages_read(conn, paper_id, data_dir)
     if key in _VISUAL:
         return _VISUAL[key]
