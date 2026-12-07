@@ -9,23 +9,25 @@ breaks a rule is ignored (the rows stay as drafted) and counted:
     (1) every row has the IDENTICAL set of fields (`aim_review_one_finding.field_of`, the whole name as written: "pressure (barg)" is
     not "pressure", "minimum design temperature" is not "design temperature"; REVIEW.md: never decide "the same field" by trimming
     words); or (2) rows of different fields that the model grouped (code never proposes one), where no two rows rest on page rows
-    of their own that each state a value (`_two_values`: "MAWP 20 barg" and "hydrotest pressure 20 barg" are two quantities), and
-    every two rows share an ANCHOR in their own words (`anchors`) that NO other row of the client sheet holds, decided rows
-    included (`sheet`): a number with its unit as written by the app's own reader (`claims.extract_measurements`; "7.6 bar" is not
-    "7.6 barg", case kept; never a bound or a tolerance, `_bounded`), or an identifier-like token (3 or more characters with a
-    letter, and a digit or an inner hyphen with a capital: "G1.0", "P-101A"; never "single-phase", never a date); never a page or
-    clause reference, a rule book's number, a word of a cited book's name or clause, or a token of the paper's own names
-    (`_of_paper`). Never on a page alone. Both routes: never a value code compared, the comments among the rows of one class family
-    (`FAMILIES`) and the please-confirm rows too. A please-confirm row may join the comment that asks the same thing: the joined row
-    is a comment. Its words are the rows' own, joined by code (`aim_review_editor_pass.joined_words`); every point keeps its own
-    field and value.
+    of their own that each state a value (`_two_values`: "MAWP 20 barg" and "hydrotest pressure 20 barg" are two quantities),
+    every two rows rest on one IDENTICAL quoted page line (spaces folded, case kept, never empty) that no other row of the sheet
+    rests on (`lines_of`), and every two rows share an ANCHOR in their own words (`anchors`) that NO other row of the client sheet
+    holds, decided, rejected and hidden rows included (`sheet`, read from the unmasked page): a number with its unit as written by
+    the app's own reader (`claims.extract_measurements`; "7.6 bar" is not "7.6 barg", case kept; never a bound or a tolerance,
+    `_bounded`, never "5A/6A"), or an identifier-like token (3 or more characters with a letter, and a digit, or an inner hyphen with
+    a capital that does not start a part: "G1.0", "P-101A", "PSV-AB"; never "Single-phase" or "Joule-Thomson", never a date);
+    never a page or clause reference, a rule book's number, a word of a cited book's name or clause, or a token of the paper's own
+    names (`_of_paper`). Never on a page alone. Both routes: never a value code compared, the comments among the rows of one class
+    family (`FAMILIES`) and the please-confirm rows too; a please-confirm row never joins a Recommendation (advice reads "shall" as
+    "should"). A please-confirm row may join the comment that asks the same thing: the joined row is a comment. Its words are the
+    rows' own, joined by code (`aim_review_editor_pass.joined_words`); every point keeps its own field and value.
   * MOVE points out of a code-composed list of blank values ("Please state the value ...: A (page 2); B (page 2)") into the rows that
     already ask the same field ON THE SAME PAGE: each moved point's field is one of the target's own fields (the same name as
-    written) and its page one of the target's pages, the target asks too (the "ask" family: never advice or a firm finding), never
-    a row holding a value code compared, and a comment's point never into a please-confirm row; the target keeps its words, and the
-    moved point's own request is added after "Also:" (composed by the list's own code) unless the target already names its field;
-    the list is composed again by the same code from what is left (or goes). Under one field per row the page itself already joins
-    a blank value with the row asking that field on its page, so a move is rare.
+    written, case kept) and its page one of the target's pages, the target asks too (the "ask" family: never advice or a firm
+    finding), never a row holding a value code compared, and a comment's point never into a please-confirm row; the target keeps
+    its words, and the moved point's own request is always added after "Also:" (composed by the list's own code; a whole-text
+    repeat is dropped); the list is composed again by the same code from what is left (or goes). Under one field per row the page
+    itself already joins a blank value with the row asking that field on its page, so a move is rare.
 
 No rewrite and no split by the pass.
 """
@@ -62,6 +64,9 @@ NO_PAGE, NO_ANCHOR, TWO_VALUES = (
     "rows of different fields where two rows share no value with its unit and no identifier that only they hold",
     "rows of different fields that each state their own value on the paper",
 )
+NO_LINE = "rows of different fields that do not rest on one quoted line of the paper that only they rest on"
+#: A row's quoted page line as a mark of the sheet (`marks`): a line feed first, which no anchor holds (anchors are whole words).
+LINE = "\n"
 #: The words that make the token after them a reference to a place, never an anchor ("page 12", "clause 4.1a", "table 3B").
 _PLACE_WORDS = frozenset(
     {"page", "pages", "p.", "pp.", "clause", "clauses", "cl.", "section", "sec.", "para", "para.", "paragraph",
@@ -93,7 +98,7 @@ _BOUND_BEFORE = (
 )  # fmt: skip
 _BOUND_AFTER = (
     "\u00b1", "+/-", "+-", "max", "min", "(max", "(min", "or less", "or more", "or above", "or below", "or lower", "or higher",
-    "and above", "and below", "and over", "and under", "limit", "-", "\u2013", "to ",
+    "or greater", "and higher", "and lower", "and above", "and below", "and over", "and under", "limit", "-", "\u2013", "to ",
 )  # fmt: skip
 _EDGE = "()[]{}.,;:!?\"'\u201c\u201d\u2018\u2019"  # the curly quotes written as escapes
 
@@ -175,7 +180,21 @@ def _mixable(rows: list[dict]) -> str | None:
     for part in ("comment", "confirmation"):
         if len({family(r["class"]) for r in rows if r["part"] == part}) > 1:
             return CLASS
+    # a please-confirm row's words never go into advice: a Recommendation's request reads "shall" as "should" (`as_advice`)
+    from app.aim_review_card import RECOMMEND
+
+    if any(r["part"] == "confirmation" for r in rows) and any(
+        r["part"] == "comment" and r["class"] == RECOMMEND for r in rows
+    ):
+        return CLASS
     return None
+
+
+def _as_written(name) -> str:
+    """A field's name as written for a move: spaces folded and one trailing ":" or "." left out, the case KEPT (a unit's case is
+    part of it: "Power (mW)" is not "Power (MW)")."""
+    t = " ".join(str(name or "").split())
+    return t[:-1].rstrip() if t.endswith((":", ".")) else t
 
 
 def _fields(row: dict) -> frozenset[str]:
@@ -267,6 +286,9 @@ def _bounded(sentence: str, value: str, unit: str) -> bool:
             end = k + len(unit)
             if _after_bound(sentence[:i]) or _before_bound(sentence[end:]):
                 return True
+            # "5A/6A": a code or a pair of sizes, never a value with its unit
+            if sentence[end : end + 1] == "/" and sentence[end + 1 : end + 2].isdigit():
+                return True
         at = j
 
 
@@ -314,9 +336,11 @@ def anchors(row: dict, identity=()) -> frozenset[str]:
             continue  # a unit alone ("m3/h"), a bare number, a date in figures
         if _after_bound(" ".join(kept[:i])) or _date(token):
             continue
-        # a hyphenated plain word ("single-phase") names nothing: a hyphen counts only with a capital ("P-101A")
+        # a hyphenated plain word ("single-phase", "Built-up", "Joule-Thomson") names nothing: a hyphen counts only with a capital
+        # that is not the first letter of one of its parts ("PSV-A", "HV-ABC")
         if any(c.isdigit() for c in token) or (
-            "-" in token[1:-1] and any(c.isupper() for c in token)
+            "-" in token[1:-1]
+            and any(c.isupper() for part in token.split("-") for c in part[1:])
         ):
             out.add(token)
     return frozenset(a for a in out if not _of_paper(a, identity))
@@ -367,24 +391,43 @@ def _two_values(rows: list[dict]) -> bool:
     return False
 
 
+def lines_of(row: dict) -> frozenset[str]:
+    """The quoted page lines a row rests on, as marks (`LINE` first): spaces folded, the case KEPT, never an empty one."""
+    return frozenset(
+        LINE + q
+        for ln in row.get("lines") or ()
+        if (q := " ".join(str(ln.get("quote") or "").split()))
+    )
+
+
+def marks(row: dict, identity=()) -> frozenset[str]:
+    """A row's marks on the sheet: its anchors and the quoted page lines it rests on."""
+    return anchors(row, identity) | lines_of(row)
+
+
 def sheet_of(rows: list[dict], identity=()) -> list[tuple[str, frozenset[str]]]:
-    """[(row id, its anchors)] of the given rows: the sheet a join's anchors are counted over when no other is given."""
-    return [(r["id"], anchors(r, identity)) for r in rows]
+    """[(row id, its marks)] of the given rows: the sheet a join's marks are counted over when no other is given."""
+    return [(r["id"], marks(r, identity)) for r in rows]
 
 
 def _anchored(rows: list[dict], sheet=None, identity=()) -> str | None:
     """Why rows of different fields may not be one row, or None: no two rows each stating its own value of a different field
-    (`_two_values`), and every two rows share an anchor (`anchors`) that NO row of the sheet outside the group holds (`sheet`: every
-    client row, decided ones included, as [(id, anchors)]; the rows themselves when not given). Never on a page alone."""
+    (`_two_values`), every two rows rest on one identical quoted page line (`lines_of`) and share an anchor (`anchors`) that NO row of
+    the sheet outside the group holds (`sheet`: every client row, decided, rejected and hidden ones included, as [(id, marks)]; the
+    rows themselves when not given). Never on a page alone."""
     if _two_values(rows):
         return TWO_VALUES
     sheet = sheet_of(rows, identity) if sheet is None else sheet
     ids = {r["id"] for r in rows}
-    elsewhere = {a for rid, marks in sheet if rid not in ids for a in marks}
-    marks = [anchors(r, identity) - elsewhere for r in rows]
+    elsewhere = {a for rid, held in sheet if rid not in ids for a in held}
+    # every two rows rest on one IDENTICAL quoted page line that no other row of the sheet rests on
+    lines = [lines_of(r) - elsewhere for r in rows]
+    if any(not lines[i] & lines[j] for i in range(len(rows)) for j in range(i)):
+        return NO_LINE
+    held = [anchors(r, identity) - elsewhere for r in rows]
     for i in range(len(rows)):
         for j in range(i):
-            if not marks[i] & marks[j]:
+            if not held[i] & held[j]:
                 return NO_ANCHOR
     return None
 
@@ -438,7 +481,9 @@ def _move(prop, by_id: dict, used: set) -> tuple[dict | None, str | None]:
             family(t["class"]) != _ASK or family(row["class"]) != _ASK
         ):  # a blank value asks: only into a row that asks too
             return None, CLASS
-        if any(field_key(by_n[n]["field"]) not in _fields(t) for n in g):
+        # the name as written, case KEPT: "Power (mW)" is not "Power (MW)"
+        named = {_as_written(f) for f in t["fields"]}
+        if any(_as_written(by_n[n]["field"]) not in named for n in g):
             return None, NOT_ITS_FIELD
         # a blank value goes only to a row asking on its own page
         if any(by_n[n].get("page") not in t["pages"] for n in g):

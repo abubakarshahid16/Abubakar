@@ -148,13 +148,6 @@ def joined_words(rows: list[dict], by_n: dict, rules=()) -> dict:
     }
 
 
-def _asks_field(point: dict, text: str) -> bool:
-    """Do a target row's words already ask this moved point's field: they name the field as written (spaces and case folded; the
-    target holds that exact field already, `crs_editor._move`)? Otherwise the moved point's own request is added to its words."""
-    name = _fold(point.get("field")).casefold()
-    return bool(name) and name in _fold(text).casefold()
-
-
 def _froms(ch: dict) -> list[tuple[str, tuple[int, ...]]]:
     return [(p, tuple(k)) for p, k in zip(ch["from_parts"], ch["from"], strict=True)]
 
@@ -192,12 +185,9 @@ def made(ch: dict, present: dict, by_n: dict, rules) -> list[dict]:
         else:
             target = present[(p["part"], tuple(p["keep"]))]
             words = own_words(target, by_n, rules)
-            # each moved point's own request stays readable: the same composer's sentence for it, unless the target already asks it
-            need = [
-                by_n[n]
-                for n in p["lines"]
-                if n not in p["keep"] and not _asks_field(by_n[n], words["we_ask"])
-            ]
+            # each moved point's own request stays readable: ALWAYS the same composer's sentence for it after "Also:" (a whole-text
+            # repeat is dropped by `_with_also`; at worst one sentence more, never a point that nothing asks for)
+            need = [by_n[n] for n in p["lines"] if n not in p["keep"]]
             if need:
                 card = one_finding._blank_card(need, tuple(rules))
                 words = {
@@ -477,7 +467,7 @@ def rows_for(
             "refs": _refs_of(members), "request": request,
             "blank_list": c.get(one_finding.MARK) == one_finding.BLANKS,
             "lines": [{"n": m["n"], "field": m.get("field") or "", "page": m.get("page"), "ask": m.get("comment") or "",
-                       "page_row": _valued(m.get("quote"))} for m in members],
+                       "page_row": _valued(m.get("quote")), "quote": _fold(m.get("quote"))} for m in members],
         })  # fmt: skip
     return rows, hidden
 
@@ -519,19 +509,26 @@ def _refs_of(members: list[dict]) -> list[str]:
 def sheet_for(
     view: dict, rows: list[dict], identity=()
 ) -> list[tuple[str, frozenset[str]]]:
-    """Every row of the client sheet with its anchors (`crs_editor.anchors`), decided, to-confirm and hidden rows included: an anchor
-    another row also holds never joins (the paper's tag, its number, a material named on many rows). An offered row keeps its own id;
-    the others are named by their part and points."""
-    from . import aim_review_contractor as C
-
+    """Every row of the page's comments and confirmations with its marks (`crs_editor.marks`: its anchors and the quoted page lines
+    it rests on): issued, decided, rejected, waiting to be confirmed and hidden rows alike (the safe side: a mark another row also
+    holds never joins; the paper's tag, its number, a material named on many rows, a "TBA" line). `view`: the UNMASKED page (built
+    without a viewer, read locally, never sent). An offered row keeps its own id; the others are named by their part and points."""
     by_n = {p["n"]: p for p in view.get("points") or []}
     offered = {(r["part"], tuple(r["key"])): r["id"] for r in rows}
     out = []
-    for part, c in C._issued(view)[0]:
+    every = [
+        *(("comment", c) for c in view.get("comments") or []),
+        *(("confirmation", c) for c in view.get("confirmations") or []),
+    ]
+    for part, c in every:
         key = (part, _key(c))
         members = [by_n[n] for n in key[1] if n in by_n] or [c]
-        row = {"request": _request_of(c), "refs": _refs_of(members)}
-        out.append((offered.get(key) or f"{part}:{key[1]}", E.anchors(row, identity)))
+        row = {
+            "request": _request_of(c),
+            "refs": _refs_of(members),
+            "lines": [{"quote": _fold(m.get("quote"))} for m in members],
+        }
+        out.append((offered.get(key) or f"{part}:{key[1]}", E.marks(row, identity)))
     return out
 
 
@@ -665,8 +662,10 @@ def run_pass(
         _store(conn, run_id, rec, [*calls, _note(why[:120], False)])
         return rec
     identity = identity_of(conn, str(view["paper_document_id"]))
+    # the sheet is counted over the WHOLE page, unmasked (read here, never sent): a row the starter may not open holds marks too
+    whole = aim_review_view.build(conn, run, None)
     changes, refused = E.checked(
-        answer or {}, offered, sheet_for(view, rows, identity), identity
+        answer or {}, offered, sheet_for(whole, rows, identity), identity
     )
     by_n = {p["n"]: p for p in view.get("points") or []}
     present = {(r["part"], tuple(r["key"])): r["row"] for r in offered}

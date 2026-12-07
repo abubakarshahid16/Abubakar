@@ -228,11 +228,15 @@ def _shape(view: dict) -> dict[str, list[tuple]]:
 # ------------------------------------------------------------------------------------------------ code checks every grouping
 
 
+#: The quoted page line the invented rows rest on, unless a test says otherwise.
+LINE = "Invented page line of page 3"
+
+
 def _row(i: int, field: str = "", **over) -> dict:
     field = field or f"Invented field {i}"
     base = {"id": f"R{i}", "part": "comment", "key": [i], "class": "Missing information", "compared": False, "fields": [field],
             "pages": [3], "request": f"Please state the {field.lower()}.", "blank_list": False,
-            "lines": [{"n": i, "field": field, "page": 3, "ask": "", "page_row": ""}]}  # fmt: skip
+            "lines": [{"n": i, "field": field, "page": 3, "ask": "", "page_row": "", "quote": LINE}]}  # fmt: skip
     return {**base, **over}
 
 
@@ -643,7 +647,10 @@ def test_a_move_keeps_the_targets_own_words_and_composes_what_is_left_of_the_lis
         K.rules_in_force(),
     )
     assert [(m["lines"], m["words"]["we_ask"]) for m in got] == [
-        ([2, 4], "Please state the invented beta at 10 kW."),
+        (
+            [2, 4],
+            f"Please state the invented beta at 10 kW.\n{K.ALSO_ASKED} {F.BLANK_ONE_ASK} Invented beta (page 4).",
+        ),  # the target's own words first; the moved point's own request always follows
         ([1], f"{F.BLANK_ONE_ASK} Invented alpha (page 4)."),
     ]
 
@@ -666,11 +673,15 @@ def test_the_accepted_groupings_are_applied_with_the_rows_own_words_and_every_co
     before = _view()
     rows_before, head_before = _client_rows(_file("crs"))
     rec, model = _pass()
-    assert rec["status"] == EP.APPLIED and rec["refused"] == {
-        E.NO_ANCHOR: 1,
-        E.CODE: 1,
-        E.NO_PAGE: 1,
-    }, (
+    assert (
+        rec["status"] == EP.APPLIED
+        and rec["refused"]
+        == {
+            E.NO_LINE: 1,  # the head and the differential pressure rest on two lines of the page
+            E.CODE: 1,
+            E.NO_PAGE: 1,
+        }
+    ), (
         rec.get("why"),
         rec,
     )  # the blank speed (page 4) never goes to the row asking the speed on page 6
@@ -857,7 +868,7 @@ def test_a_group_an_engineer_decided_is_never_offered_or_regrouped(world):
     assert POWER not in model.asked[0]["prompt"]  # a decided row is not offered
     assert rec["refused"] == {
         E.UNKNOWN: 1,
-        E.NO_ANCHOR: 1,
+        E.NO_LINE: 1,
         E.CODE: 1,
         E.NO_PAGE: 1,
     }  # the join naming it names one row only
@@ -1079,16 +1090,22 @@ def _said(i: int, field: str, request: str, **over) -> dict:
 def test_an_anchor_another_row_of_the_sheet_also_holds_never_joins():
     """The paper's own tag on every row: no two of them join on it (counted over the whole sheet, the group's rows apart)."""
     rows = [
-        _say(
-            i, f"Invented field {i}", f"Please state the invented field {i} of P-101A."
+        _on(
+            _say(
+                i,
+                f"Invented field {i}",
+                f"Please state the invented field {i} of P-101A.",
+            ),
+            LINE if i < 3 else "Invented other line",
         )
         for i in (1, 2, 3)
-    ]
+    ]  # the third row on a line of its own: only the tag is shared
     assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == (
         [],
         {E.NO_ANCHOR: 1},
     )
-    assert E.checked({"joins": [{"rows": ["R1", "R2", "R3"]}]}, rows)[1] == {}
+    same_line = [_on(r, LINE) for r in rows]
+    assert E.checked({"joins": [{"rows": ["R1", "R2", "R3"]}]}, same_line)[1] == {}
 
 
 def test_a_decided_row_of_the_sheet_counts_too(world):
@@ -1373,3 +1390,163 @@ def test_a_rows_own_words_keep_the_one_count_rule_in_the_editor_and_on_the_card(
         and card["we_ask"].count("invented alpha") == 1
     )
     assert K.ALSO_ASKED in K.card(row, [by_n[1], by_n[2]], rules=before)["we_ask"]
+
+
+@pytest.mark.parametrize(
+    ("field", "target_field", "words"),
+    [
+        ("Invented design pressure", "Invented design pressure",
+         "Please confirm the invented design pressure of 10 barg applies to the shell side."),
+        ("Type", "Type", "Please confirm the seal type stated for the drive end."),
+    ],
+)  # fmt: skip
+def test_a_moved_point_always_brings_its_own_request_even_when_the_target_names_its_field(
+    field, target_field, words
+):
+    """Reviewer A of e445d2b6: a target that merely names the field does not ask for the blank value; the moved point's own request
+    is always added (a whole-text repeat is the only one left out)."""
+    from app.aim_review_view import line_view
+
+    stored = [
+        _line(1, "Question", "Question", field="Invented alpha", page=2, comment="Left blank.", **BLANK),
+        _line(2, "Question", "Question", field=field, page=2, comment="Left blank.", **BLANK),
+        _line(4, "Question", "Question", field=target_field, page=2, ask=ASK, comment=words),
+    ]  # fmt: skip
+    by_n = {n: line_view(row, n) for n, row in zip((1, 2, 4), stored, strict=True)}
+    source = {**F._blank_card([by_n[1], by_n[2]], K.rules_in_force()), "lines": [1, 2]}
+    ch = {"kind": "move", "part": "comment", "from": [[1, 2], [4]], "from_parts": ["comment", "comment"],
+          "parts": [{"part": "comment", "lines": [2, 4], "keep": [4]}, {"part": "comment", "lines": [1], "rest": True}]}  # fmt: skip
+    got = EP.made(
+        ch,
+        {("comment", (1, 2)): source, ("comment", (4,)): {**by_n[4], "lines": [4]}},
+        by_n,
+        K.rules_in_force(),
+    )
+    assert (
+        got[0]["words"]["we_ask"]
+        == f"{words}\n{K.ALSO_ASKED} {F.BLANK_ONE_ASK} {field} (page 2)."
+    )
+
+
+def test_a_blank_value_never_moves_into_a_field_whose_name_differs_only_in_case():
+    """ "Power (mW)" is not "Power (MW)": a move compares the field's name as written, case kept."""
+    source = _row(
+        1, "Invented alpha", key=[1, 2], blank_list=True, fields=["Invented alpha", "Power (mW)"],
+        lines=[{"n": 1, "field": "Invented alpha", "page": 3}, {"n": 2, "field": "Power (mW)", "page": 3}],
+    )  # fmt: skip
+    move = {"moves": [{"row": "R1", "into": [{"row": "R4", "lines": [2]}]}]}
+    assert E.checked(move, [source, _row(4, "Power (MW)")]) == (
+        [],
+        {E.NOT_ITS_FIELD: 1},
+    )
+    assert (
+        E.checked(move, [source, _row(4, "Power (mW):")])[1] == {}
+    )  # one trailing colon is not part of the name
+
+
+# ------------------------------------------------------------------ reviewer B of e445d2b6: one quoted line, words that name nothing
+
+
+def _on(row: dict, quote: str) -> dict:
+    """The row's points rest on this quoted page line."""
+    return {**row, "lines": [{**ln, "quote": quote} for ln in row["lines"]]}
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (("Invented MAWP", "The invented MAWP of 20 barg is low."), ("Invented hydrotest", "The invented hydrotest of 20 barg is low.")),
+        (("Invented design temperature", "Invented design temperature 80 °C."), ("Invented operating temperature", "Invented operating temperature 80 °C.")),
+        (("Invented insulation", "Invented insulation is not required at 60 °C."), ("Invented tracing", "Invented tracing is required to keep 60 °C.")),
+        (("Invented motor enclosure", "Invented motor enclosure IP66 is asked."), ("Invented box enclosure", "Invented box enclosure IP66 is not stated.")),
+        (("Invented efficiency", "Invented efficiency 75 % is low."), ("Invented duty", "Invented duty at 75 % is not shown.")),
+    ],
+)  # fmt: skip
+def test_rows_of_different_fields_on_two_different_page_lines_never_join(first, second):
+    a = _on(_say(1, *first), f"{first[0]}: invented value")
+    b = _on(_say(2, *second), f"{second[0]}: invented value")
+    assert _join(a, b) == ([], {E.NO_LINE: 1})
+    line = "Invented line holding both"
+    assert (
+        _join(_on(a, line), _on(b, line))[1] == {}
+    )  # one line that only they rest on: the anchor decides
+
+
+def test_the_shared_line_is_compared_case_kept_and_must_be_theirs_alone():
+    a = _say(1, "Invented alpha", "The invented alpha is ZQ-41.")
+    b = _say(2, "Invented beta", "The invented beta is ZQ-41.")
+    assert _join(_on(a, "Invented Line A"), _on(b, "invented line a")) == (
+        [],
+        {E.NO_LINE: 1},
+    )
+    assert (
+        _join(_on(a, "Invented  line A"), _on(b, "Invented line A"))[1] == {}
+    )  # spaces folded only
+    third = _on(
+        _say(3, "Invented gamma", "The invented gamma is blank."), "Invented line A"
+    )
+    rows = [_on(a, "Invented line A"), _on(b, "Invented line A"), third]
+    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == ([], {E.NO_LINE: 1})
+    assert _join(_on(a, ""), _on(b, ""))[1] == {E.NO_LINE: 1}  # never an empty line
+
+
+@pytest.mark.parametrize(
+    "word",
+    [
+        "Single-phase",
+        "Dual-service",
+        "Built-up",
+        "Joule-Thomson",
+        "single-phase",
+        "dual-Service",
+    ],
+)
+def test_a_hyphenated_word_names_nothing(word):
+    a = _say(1, "Invented alpha", f"{word} invented alpha is blank.")
+    b = _say(2, "Invented beta", f"The invented beta is {word} too.")
+    assert word not in E.anchors(a) | E.anchors(b)
+    assert _join(a, b) == ([], {E.NO_ANCHOR: 1})
+
+
+def test_a_hyphenated_code_with_an_inner_capital_is_an_anchor():
+    a = _say(1, "Invented alpha", "The invented alpha of PSV-AB is blank.")
+    b = _say(2, "Invented beta", "The invented beta of PSV-AB is blank.")
+    assert "PSV-AB" in E.anchors(a)
+    assert _join(a, b)[1] == {}
+
+
+def test_a_rule_books_number_in_rows_that_do_not_cite_it_is_no_anchor():
+    a = _say(
+        1,
+        "Invented flange rating",
+        "Invented flanges to ASME B16.5 Class 300 are asked.",
+    )
+    b = _say(2, "Invented gasket", "Invented gasket to suit ASME B16.5 flanges.")
+    assert not (E.anchors(a) & E.anchors(b))
+    assert _join(a, b) == ([], {E.NO_ANCHOR: 1})
+
+
+@pytest.mark.parametrize("bound", ["or greater", "and higher", "and lower", "or less"])
+def test_a_value_with_a_bound_after_it_is_no_anchor(bound):
+    a = _say(1, "Invented alpha", f"The invented alpha is 20 barg {bound}.")
+    b = _say(2, "Invented beta", "The invented beta is 20 barg.")
+    assert "20 barg" not in E.anchors(a)
+    assert _join(a, b) == ([], {E.NO_ANCHOR: 1})
+
+
+def test_a_value_followed_by_a_slash_and_a_figure_is_no_measurement():
+    a = _say(1, "Invented alpha", "The invented alpha class is 5A/6A.")
+    assert "5 A" not in E.anchors(a)
+
+
+@pytest.mark.parametrize(
+    ("cls", "why"), [("Recommendation", E.CLASS), ("Clarification question", None)]
+)
+def test_a_please_confirm_row_never_joins_into_advice(cls, why):
+    comment = _say(
+        1, "Invented alpha", "Invented alpha shall be stated.", **{"class": cls}
+    )
+    confirm = _say(2, "Invented alpha", "Please confirm the invented alpha shall be 10 kW.", part="confirmation",
+                   **{"class": "Clarification question"})  # fmt: skip
+    changes, refused = _join(comment, confirm)
+    assert refused == ({why: 1} if why else {}) and len(changes) == (0 if why else 1)
