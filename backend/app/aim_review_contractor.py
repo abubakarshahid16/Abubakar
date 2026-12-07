@@ -116,6 +116,14 @@ INTERNAL_V2 = (
     (LIBRARY_WORDS, "the review's library words", "We ask"),
     (r"(?i)could not find this value on the page", "the review's own search words"),
 )
+#: AI-first numbers (#2183; `calc_flags.on`): a calculation by code and the team note are said in the team file only, a second
+#: lock under the one count. With the switch off main's guard stands (main's relation rows say "a calculation by code" and are sent).
+CALC_WORDS = (
+    (
+        r"(?i)\bcalculation by code\b|\bteam note\b",
+        "the review's own calculation words",
+    ),
+)
 #: The app's OWN template sentences as a contractor reads them (under the one count): the review's search words never go out.
 FOR_CONTRACTOR = {
     VALUE_NOT_SHOWN: "This value is not shown on the paper; please state it or point to where it is given."
@@ -123,8 +131,16 @@ FOR_CONTRACTOR = {
 
 
 def internal(view: dict) -> tuple:
-    """The internal-word guard of this review's files: `INTERNAL_V2` under the one count (`issued_on`), else `INTERNAL`."""
-    return INTERNAL_V2 if issued_on(view) else INTERNAL
+    """The internal-word guard of this review's files: `INTERNAL_V2` under the one count (`issued_on`; AI-first: and `CALC_WORDS`),
+    else `INTERNAL`."""
+    if not issued_on(view):
+        return INTERNAL
+    from .aim_review import calc_flags
+
+    # a signed review keeps the guard it was signed with
+    signed = bool((view.get("signoff") or {}).get("signed"))
+    on = calc_flags.on() and not signed
+    return (*INTERNAL_V2, *CALC_WORDS) if on else INTERNAL_V2
 
 
 AVAILABLE = "not available to the reviewer"

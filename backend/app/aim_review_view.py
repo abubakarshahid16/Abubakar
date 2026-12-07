@@ -103,7 +103,7 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
     raw_note = row.get("code_note")
     facts = aim_review_card.class_facts(row, _numbers(row), _compare_kind(row))
     if hidden:
-        comment = str(row.get("comment") or "")
+        comment = calc_flags.masked(row)  # a flag: no figure of the book
         names = [str(row.get("standard") or "")] + [
             str(b.get("name") or "") for b in _named_books(row)
         ]

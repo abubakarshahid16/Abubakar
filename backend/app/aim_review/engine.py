@@ -491,22 +491,25 @@ def _steps(
     from . import calc_flags
 
     pending = calc_flags.start()  # AI-first: what code read itself on a judged line, kept apart until every AI step is done
-    _judge(state, mdl, paper, checklist, text, allowed_books, windows(paper, ident["kind"]), lead, say, cancelled)  # fmt: skip
-    if not state.stop_reason:
-        _after_judge(conn, state, mdl, paper, checklist, allowed_books, lead, say)
-        from .updates import formula_lines
+    try:
+        _judge(state, mdl, paper, checklist, text, allowed_books, windows(paper, ident["kind"]), lead, say, cancelled)  # fmt: skip
+        if not state.stop_reason:
+            _after_judge(conn, state, mdl, paper, checklist, allowed_books, lead, say)
+            from .updates import formula_lines
 
-        formula_lines(conn, paper, state)  # own switch, on; off: none
-    state.decided += BN.cited_points(
-        state.not_held
-    )  # a cited book not held: one stored line each, listed on every file's first sheet (`aim_review_to_confirm`)
-    if not state.stop_reason:
-        from .updates import numeric_lines
+            formula_lines(conn, paper, state)  # own switch, on; off: none
+        state.decided += BN.cited_points(
+            state.not_held
+        )  # a cited book not held: one stored line each, listed on every file's first sheet (`aim_review_to_confirm`)
+        if not state.stop_reason:
+            from .updates import numeric_lines
 
-        # last: calculations, quote labels, why not compared (own way-back switch)
-        numeric_lines(paper, state, checklist)
+            # last: calculations, quote labels, why not compared (own way-back switch)
+            numeric_lines(paper, state, checklist)
+    finally:
+        flags = calc_flags.take(pending)  # stop keeping, even when a step raises
     # AI-first: each code-read flag a line of its own, after every other line (switch off: none)
-    state.decided += calc_flags.take(pending)
+    state.decided += flags
 
 
 def _after_judge(

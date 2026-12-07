@@ -38,8 +38,9 @@ from .aim_review_card import (
 
 NOT_APPLY, MET = "not_apply", "met"
 KINDS = (NOT_APPLY, MET)
-#: AI-first numbers: a point the AI read as met on which code made a calculation (`fail_words.CALCULATION` in its note). It is asked
-#: in its own words: "no value was compared" would not be true. Counted only when a review has one (`counts`).
+#: AI-first numbers: a point the AI read as met on which code made a calculation (`fail_words.CALCULATION` in its note). Its ask is
+#: main's MET sentence without "no value was compared" (not true for it); the calculation is said only in the team note and the team
+#: first sheet (`team_words`), never to the contractor. Counted only when a review has one (`counts`).
 MET_CALC = "met_calculated"
 #: The first-sheet line of each standard the paper cites that is not held (team, contractor and client files).
 CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
@@ -69,15 +70,14 @@ _SHOWN = {
 ASKS = {
     NOT_APPLY: "Please confirm that this requirement does not apply to this paper.",
     MET: "Please confirm that the paper meets this requirement (no value was compared by calculation).",
-    MET_CALC: "Please confirm that the paper meets this requirement (a calculation by code is shown in the team note).",
+    MET_CALC: "Please confirm that the paper meets this requirement.",
 }
 #: The same for an item from engineering knowledge (no held rule book is its rule, `knowledge`): it is advice, not a requirement,
 #: so it never asks whether the paper "meets this requirement".
 ASKS_KNOWLEDGE = {
     NOT_APPLY: "Please confirm that this engineering advice does not apply to this paper (no held rule book).",
     MET: "Please confirm that engineering advice finds no problem here (no held rule book; nothing compared by calculation).",
-    MET_CALC: "Please confirm that engineering advice finds no problem here (no held rule book; a calculation by code is shown in "
-    "the team note).",
+    MET_CALC: "Please confirm that engineering advice finds no problem here (no held rule book).",
 }
 REASON = "The review's reason:"
 #: Said in place of the reason when the review gave none; such a point is listed after every other confirmation (`add`).
@@ -90,8 +90,6 @@ REASON_WAITING_READING = (
     "waiting for the engineer to confirm (read as not applying, read as met with no value compared, or quoted from a page "
     "reading that may be garbled)"
 )
-#: The same reasons when a point waiting was read as met with a calculation by code (`MET_CALC`): its own words are true for it.
-CALC_WAITING = " (or read as met with a calculation by code to be checked)"
 
 
 def reason_waiting(view: dict) -> str:
@@ -101,9 +99,7 @@ def reason_waiting(view: dict) -> str:
     from .aim_review_held_quality import READING
 
     held = any(c.get("to_confirm") == READING for c in waiting(view))
-    calc = any(c.get("to_confirm") == MET_CALC for c in waiting(view))
-    words = REASON_WAITING_READING if held else REASON_WAITING
-    return words + CALC_WAITING if calc else words
+    return REASON_WAITING_READING if held else REASON_WAITING
 
 
 def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
@@ -375,10 +371,8 @@ def issued_words(view: dict) -> str | None:
     if not c:
         return None
     calc = (
-        f" and {c[MET_CALC]} read as met with a calculation by code to be checked"
-        if c.get(MET_CALC)
-        else ""
-    )
+        f" and {c[MET_CALC]} read as met" if c.get(MET_CALC) else ""
+    )  # AI-first: no process words in this file
     return (
         f"{c[NOT_APPLY]} points read as not applying and {c[MET]} read as met with no value compared by calculation{calc}: "
         f"{c['accepted']} accepted by the engineer and in this file, {c['rejected']} rejected, {c['waiting']} waiting for the engineer."

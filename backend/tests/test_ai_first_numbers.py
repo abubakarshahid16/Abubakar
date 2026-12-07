@@ -8,6 +8,8 @@ is as before (the rest of the suite runs with it off). Invented papers, rules an
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 
 from app import aim_review
@@ -294,18 +296,33 @@ def test_a_met_with_a_calculation_is_asked_in_its_own_true_words(ai_first, value
     k = TC.kind(p)
     assert not comments and len(confirmations) == 1 and k == TC.MET_CALC
     ask = TC.ask(k, TC.reason_of(p))
-    assert (
-        "a calculation by code is shown in the team note" in ask
-        and "no value was compared" not in ask
-    )
+    # the contractor reads main's MET sentence without the part that is not true for it; no process words (review S of #2183, M2)
+    assert ask.startswith("Please confirm that the paper meets this requirement. ")
+    from app import aim_review_contractor as C
+
+    for said in (
+        ask,
+        C.contractor_ask({"we_ask": ask}),
+        TC.issued_words({"confirmations": confirmations}),
+    ):
+        low = said.lower()
+        assert (
+            "calculation by code" not in low
+            and "team note" not in low
+            and "no value was compared" not in low
+        )
     note = SH.team_note(confirmations[0])
     assert FW.CALCULATION.capitalize() in note and (
         FW.DISCREPANCY.capitalize() in note
     ) is (value == "21")
     view = {"confirmations": confirmations}
-    assert "1 it read as met with a calculation by code" in TC.team_words(view)
-    assert "1 read as met with a calculation by code" in TC.issued_words(view)
-    assert TC.reason_waiting(view).endswith(TC.CALC_WAITING)
+    assert "1 it read as met with a calculation by code" in TC.team_words(
+        view
+    )  # the team first sheet only
+    assert "and 1 read as met:" in TC.issued_words(view)
+    assert (
+        TC.reason_waiting(view) == TC.REASON_WAITING
+    )  # the contractor's reason: main's words
     assert (
         TC.kind(_point(_value("Met", value, nums=False))) == TC.MET
     )  # no calculation: the older words, true for it
@@ -967,3 +984,162 @@ def test_a_value_code_read_that_may_be_a_thousand_or_a_decimal_gives_no_flag(
     it = _item("The set pressure shall not exceed 2000 barg.")
     lines, got = _code_read(it, j, Paper(paper_id="doc_inv_amb", pages={1: page}))
     assert lines[0]["label"] == "Met" and len(got) == flags
+
+
+def test_the_contractor_copy_refuses_calculation_words_as_a_second_lock(ai_first):
+    """Review S of #2183 (M2): under the one count, a contractor cell with the team's calculation words is refused before issue;
+    a signed review keeps the guard it was signed with, and with the switch off main's guard stands."""
+    from app import aim_review_contractor as C
+    from app.aim_review.updates import forced
+    from app.aim_review_card import RULE_ISSUED_ONE_COUNT
+
+    view = {"card_rules": [RULE_ISSUED_ONE_COUNT]}
+    for text in (
+        "Please check (a calculation by code is shown).",
+        "See the team note.",
+    ):
+        assert C._problems("c", {"n": 1}, {"We ask": text}, C.internal(view))
+        assert not C._problems(
+            "c",
+            {"n": 1},
+            {"We ask": text},
+            C.internal({**view, "signoff": {"signed": {"by": "x"}}}),
+        )
+        with forced(False):
+            assert not C._problems("c", {"n": 1}, {"We ask": text}, C.internal(view))
+
+
+RELATION_ROW = {"label": "Question", "shown_label": "Question", "comment": "Relation: 2 x 3 = 6, the sheet says 7.",
+                "code_note": "engineer_question", "field": "flow", "page": 1, "quote": "Flow : 7", "standard": "", "clause": "",
+                "code_compare": {"result": "calculated", "why": "2 x 3 = 6", "read_from": "verified quotes"}, "ask": "",
+                "deferred": False}  # fmt: skip
+MAIN_PLACE = 'page 1: "Flow : 7" (2 x 3 = 6)'  # main's output for this stored relation line (review S of #2183, M1)
+
+
+def test_with_the_switch_off_a_stored_calculated_line_shows_as_on_main():
+    from app import aim_review_view as V
+
+    p = V.line_view(dict(RELATION_ROW), 1)
+    assert (p["compared"], p["compare_kind"], V._place(p)) == (
+        "2 x 3 = 6",
+        "verified quotes",
+        MAIN_PLACE,
+    )
+
+
+def test_with_the_switch_set_off_explicitly_a_stored_calculated_line_shows_as_on_main(
+    monkeypatch,
+):
+    """Outside the autouse fixture's reach: the setting is set off here, and the override is forced off too."""
+    from app import aim_review_view as V
+    from app.aim_review.updates import forced
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "aim_ai_first_numbers_enabled", False, raising=False)
+    assert V._place(V.line_view(dict(RELATION_ROW), 1)) == MAIN_PLACE
+    monkeypatch.setattr(settings, "aim_ai_first_numbers_enabled", True, raising=False)
+    with forced(False):  # a signed review is viewed this way
+        assert V._place(V.line_view(dict(RELATION_ROW), 1)) == MAIN_PLACE
+    assert (
+        V._place(V.line_view(dict(RELATION_ROW), 1)) == 'page 1: "Flow : 7"'
+    )  # AI-first: no calculation in the place
+
+
+def test_a_flag_on_a_book_the_viewer_may_not_open_shows_no_figure(ai_first):
+    from app import aim_review_view as V
+    from app.aim_review import calc_flags
+
+    d = _decide("Met", "Complies.")
+    flag = calc_flags.as_flag(
+        {**d, "code_note": d["code"], "standard": "Invented Book 9"},
+        calc_flags.CODE_READ,
+    )
+    p = V.line_view({**flag, "shown_label": "Question"}, 1, True)
+    assert p["comment"] == aim_review.CALC_FLAG and not any(
+        ch.isdigit() for ch in p["comment"] + p["code_note"]
+    )
+    assert (
+        "21" in V.line_view({**flag, "shown_label": "Question"}, 1, False)["comment"]
+    )  # a reader of the book sees it
+
+
+def test_a_pairing_with_the_operator_from_the_ai_says_so(ai_first):
+    pages = {
+        1: "Invented sheet\nSet pressure (barg) : 21\nMaximum allowable working pressure (barg) : 20\n"
+    }
+    nums = {"paper_value": "21", "paper_unit": "barg", "operator": "<=", "rule_value": "20", "rule_unit": "barg",
+            "limit_quote": "Maximum allowable working pressure (barg) : 20", "limit_page": 1}  # fmt: skip
+    d = _decide("Met", "Complies.", nums=nums, rule="Each relief valve shall have a nameplate.",
+                paper=Paper(paper_id="doc_inv_pair_ai", pages=pages))  # fmt: skip
+    assert "(operator <= from the AI's answer)" in d["code"] and d["label"] == "Met"
+
+
+@pytest.mark.parametrize("printed", ["1.500", "1,500"])
+def test_a_code_made_flag_on_an_ambiguous_figure_gives_no_figure(ai_first, printed):
+    from app.aim_review import calc_flags
+
+    line = {"label": "Question", "comment": f"Calculation: 2 x 750 = 1500, the sheet says {printed}.", "quote": f"Flow : {printed}",
+            "code": f"calculation by code [ka]: computed 1500, stated {printed}",
+            "code_compare": {"result": "pass", "why": f"1500 = {printed}"}, "numbers": {"paper_value": printed}}  # fmt: skip
+    only_said = {
+        **line,
+        "quote": "Flow : see table",
+        "code": "c",
+    }  # the figure only in code's own words
+    only_note = {
+        **line,
+        "quote": "Flow : see table",
+        "comment": "x",
+        "code_compare": None,
+    }  # only in the note
+    kinds = (
+        calc_flags.FORMULA,
+        calc_flags.CONTRACT,
+        calc_flags.RELATION,
+        calc_flags.CROSS_DOCUMENT,
+    )
+    for kind, given in itertools.product(kinds, (line, only_said, only_note)):
+        f = calc_flags.as_flag(given, kind)
+        assert f["comment"] == f"{aim_review.CALC_FLAG}: {calc_flags.AMBIGUOUS_FLAG}"
+        assert f["code_compare"]["result"] == "cannot" and f["numbers"] is None
+        assert not any(ch.isdigit() for ch in f["code"]) and calc_flags.is_flag(f)
+    plain = calc_flags.as_flag(
+        {
+            **line,
+            "comment": "x 1500",
+            "quote": "Flow : 1500",
+            "code": "c",
+            "code_compare": None,
+        },
+        calc_flags.FORMULA,
+    )
+    assert plain["comment"].endswith(
+        "x 1500"
+    )  # a figure that is not ambiguous is shown
+
+
+def test_the_quote_flag_is_on_the_team_note_of_the_sent_card(ai_first):
+    from app import aim_review_sheet as SH
+    from app import aim_review_view as V
+
+    d = _decide(
+        "Not met",
+        "Invented AI words.",
+        quote="Invented quote that is not on the page",
+        nums=None,
+    )
+    comments, _ = V.comments_and_confirmations([_point(d)])
+    assert len(
+        comments
+    ) == 1 and "Quote not found by code, to be checked." in SH.team_note(comments[0])
+
+
+def test_by_number_never_makes_a_concern_with_the_switch_on(ai_first):
+    """`steps._ask` never meets a failed compare under AI-first (`by_ai` makes it a calculation); the rule holds on its own too."""
+    from app.aim_review.updates import forced
+
+    assert not any(
+        FW.by_number(f, n) for f in (True, False) for n in (None, {"paper_value": "21"})
+    )
+    with forced(False):
+        assert FW.by_number(True, None) and FW.by_number(False, {"paper_value": "21"})

@@ -24,7 +24,7 @@ from contextlib import nullcontext
 from contextvars import ContextVar
 
 from . import CALC_FLAG
-from .fail_words import CALCULATION, DISCREPANCY, LINE_FLAGS
+from .fail_words import AMBIGUOUS, CALCULATION, DISCREPANCY, LINE_FLAGS, ambiguous
 
 FORMULA = "formula rows"
 CONTRACT = "contract figures"
@@ -32,6 +32,8 @@ RELATION = "relation between the paper's rows"
 CROSS_DOCUMENT = "cross-document compare"
 CODE_READ = "a value code read itself"
 CALCULATED = "calculated"
+#: A flag whose figures may be a thousand or a decimal ("1.500", "1,500"; `fail_words.ambiguous`): its comment, with no figure.
+AMBIGUOUS_FLAG = "ambiguous figure, not calculated"
 
 #: The words of a line's code note that every viewer sees (`aim_review_view._STATE_WORDS`): that code made a calculation, that it
 #: disagrees with the AI, and the flags on an AI line (`fail_words.LINE_FLAGS`); never the figures (a rule book the viewer may not
@@ -58,14 +60,26 @@ def as_flag(line: dict, kind: str) -> dict:
         out["code_compare"] = {**cmp_, "result": CALCULATED, "compared": cmp_["result"]}
     said = str(cmp_.get("why") or "") if isinstance(cmp_, dict) else ""
     said = said or str(line.get("comment") or "").removeprefix(f"{PROVEN_FAIL}: ")
+    keys = [k for k in ("code", "code_note") if k in line] or ["code"]
+    unsure = ambiguous(said, line.get("quote"), *(line.get(k) for k in keys))
+    if unsure:  # a figure that may be a thousand or a decimal: no calculation and no figure, only that it was not calculated
+        said, out["code_compare"], out["numbers"] = (
+            AMBIGUOUS_FLAG,
+            {"result": "cannot", "why": AMBIGUOUS},
+            None,
+        )
     out.update(
         label="Question", ask="", deferred=False, comment=f"{CALC_FLAG}: {said}".strip()
     )
     # the line's own notes first (a cross-document note leads, so a reader who may not open the other paper never sees its value)
-    for key in [k for k in ("code", "code_note") if k in line] or ["code"]:
-        out[key] = "; ".join(
-            x for x in (str(line.get(key) or ""), f"{CALC_FLAG}: {kind}") if x
+    for key in keys:
+        own = str(line.get(key) or "")
+        own = (
+            "; ".join(x.split(":", 1)[0].strip() for x in own.split(";"))
+            if unsure and own
+            else own
         )
+        out[key] = "; ".join(x for x in (own, f"{CALC_FLAG}: {kind}") if x)
     return out
 
 
@@ -78,6 +92,12 @@ def is_flag(line: dict) -> bool:
     return any(
         p.split(":", 1)[0].strip() == CALC_FLAG for p in str(note or "").split(";")
     )
+
+
+def masked(row: dict) -> str:
+    """The comment of a line on a rule book the viewer may not open (`aim_review_view.line_view`): a flag's comment holds code's
+    figures from that book, so it is `CALC_FLAG` alone; any other line's comment as stored."""
+    return CALC_FLAG if is_flag(row) else str(row.get("comment") or "")
 
 
 def of(lines: list[dict]) -> list[dict]:
@@ -102,7 +122,6 @@ def code_read(it: dict, js: list[dict], paper, books: dict, decide) -> None:
     a Pass or a Fail and the AI-first line has no comparison at all (so code read a value itself: beside a label, its own read, a
     direction from a limit word), kept as a flag (`start` / `take`): never the AI's line. A figure that may be a thousand or a decimal
     gives none. Switch off, or no review keeping flags: nothing."""
-    from .fail_words import ambiguous
     from .steps import item_book
     from .updates import forced
 
@@ -142,9 +161,12 @@ def relation_flags(decided: list[dict], pages: dict[int, str]) -> int:
 
 
 def calculated(row: dict) -> bool:
-    """Is the line's comparison a calculation (AI-first: never a comparison of the line, `aim_review_view.line_view`)?"""
+    """AI-first only (`on`): is the line's comparison a calculation (never a comparison of the line, `aim_review_view.line_view`)?
+    With the switch off, or for a signed review (`viewed`), False: a line stored as "calculated" (main's relations) shows as on main."""
     import json
 
+    if not on():
+        return False
     cmp_ = row.get("code_compare")
     if cmp_ is None and row.get("code_compare_json"):
         try:
