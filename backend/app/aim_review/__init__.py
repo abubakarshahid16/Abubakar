@@ -177,6 +177,14 @@ HELD_MARKS = (
     QUOTE_NOT_SHOWN,
     OWN_PLACE_ANSWER,
 )
+#: `code_note` part ("observation: <reason>") of a point the WRITING AI itself classed as no defect under the comment bar
+#: (`comment_bar`, way back AIM_COMMENT_BAR_ENABLED): a checklist item the paper is silent on with nothing wrong, a value the paper's
+#: own owner sets by policy, an editorial or revision-block point, or a pattern a senior reviewer does not raise. The AI's own
+#: conclusion: kept on All points with its reason, never a Comments row, never deleted.
+OBSERVATION = "observation"
+#: `code_note` part of a sent line whose quote code could not find on its page (or that has none): code's check, labelled an
+#: observation on All points (`comment_bar`); under AI-first output it is a flag only and the line is sent as the AI wrote it.
+QUOTE_OBSERVATION = "observation_no_verified_quote"
 NOT_SENT_NOTES = (
     NOT_JUDGED,
     PROVISIONAL,
@@ -189,6 +197,8 @@ NOT_SENT_NOTES = (
     AI_MET_UNPROVEN,
     ENGINEER_QUESTION,
     CALC_FLAG,
+    OBSERVATION,
+    QUOTE_OBSERVATION,
 )
 
 
@@ -294,12 +304,14 @@ __all__ = [
     "NOT_JUDGED",
     "NOT_SENT_NOTES",
     "NO_ASK",
+    "OBSERVATION",
     "OWN_PLACE_ANSWER",
     "PAPER_COMPARE_PASSED",
     "PROVISIONAL",
     "PROVISIONAL_FAILS",
     "PROVISIONAL_UNCHECKED",
     "QUOTE_NOT_SHOWN",
+    "QUOTE_OBSERVATION",
     "READERS_DIFFER",
     "SENDABLE",
     "STATED_NOT_VERIFIED",

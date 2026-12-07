@@ -149,3 +149,92 @@ id>"}; otherwise "reject" (the comment keeps its basis, flagged as reference pra
 THE GOVERNING RULES:
 %(rules)s
 """
+
+
+# ------------------------------------------------------------------ the comment bar (`comment_bar`, way back AIM_COMMENT_BAR_ENABLED)
+
+#: The classes of a comment under the bar, as the AI writes them. Only DEFECT and NEEDED stay comments; the rest are observations.
+BAR_DEFECT, BAR_NEEDED = "defect", "needed question"
+BAR_CHECKLIST, BAR_OWNER, BAR_EDITORIAL, BAR_NOT_RAISED = (
+    "checklist item, no defect found",
+    "owner's own setting",
+    "editorial",
+    "not raised",
+)
+BARS = (BAR_DEFECT, BAR_NEEDED, BAR_CHECKLIST, BAR_OWNER, BAR_EDITORIAL, BAR_NOT_RAISED)
+
+#: The comment's shape with its bar (added after the severity line when the bar is on).
+_SHAPE_ANCHOR = ' "finding": "<what is wrong, in one or two plain sentences>",\n'
+BAR_SHAPE_LINE = (
+    ' "bar": "defect" | "needed question" | "checklist item, no defect found" | "owner\'s own setting" | "editorial" | '
+    '"not raised",\n'
+)
+
+#: What the writer and the checking engineer are told (generic: no paper, kind, client or project is named).
+BAR_RULES = """
+THE COMMENT BAR (what a senior client engineer would keep and sign). Give EVERY comment a "bar":
+- "defect": the paper STATES something wrong, inconsistent, implausible or against a rule above that applies to it, and the quote
+  shows it. Only a defect is a "must fix" or a "should fix".
+- "needed question": the paper is silent or unclear on a value or requirement that APPLIES to this paper and is truly needed at
+  its stage (a design value, a rating, a material, an entry left blank or "by vendor"): a "clarification" that asks for it.
+- "checklist item, no defect found": a rule or checklist requirement the paper is silent on where nothing the paper states is
+  wrong and the value is not needed at this stage. A generic "add a provision for ..." or "consider specifying ..." is this.
+- "owner's own setting": a value or choice the paper's OWN owner sets on purpose (its own tables, its own stated policy, its own
+  categories or targets). Never ask to "raise or justify" it; at most it is a question for the engineer.
+- "editorial": wording, spelling, formatting, numbering style, the revision block, revision descriptions, dates and approval
+  signatures.
+- "not raised": a point a senior reviewer would not raise. Examples: a gap in a numbering sequence; the same item number under
+  a different area or unit code; one value given in gauge and in absolute units (the two agree: no conflict); asking again for a
+  package, document or deliverable the paper already provides; a check that passes (a value within its limit) written as a row.
+Only "defect" and "needed question" go to the author. Every other bar is kept for the engineer as an observation, never lost:
+write it all the same, with its quote, when you have one.
+"""
+
+
+def bar_on() -> bool:
+    from .comment_bar import on
+
+    return on()
+
+
+def shape() -> str:
+    """COMMENT_SHAPE, with the "bar" line when the comment bar is on (off: exactly as before)."""
+    return (
+        COMMENT_SHAPE.replace(_SHAPE_ANCHOR, _SHAPE_ANCHOR + BAR_SHAPE_LINE, 1)
+        if bar_on()
+        else COMMENT_SHAPE
+    )
+
+
+_WRITE_ANCHOR = "Every quote is copied exactly from the page you name.\n"
+_CHECK_ANCHOR = "\nTHE COMMENTS:\n%(comments)s\n"
+
+
+def write_task() -> str:
+    """WRITE_TASK, with THE COMMENT BAR after its rules when the bar is on (off: exactly as before)."""
+    return (
+        WRITE_TASK.replace(
+            _WRITE_ANCHOR, _WRITE_ANCHOR + BAR_RULES.replace("%", "%%"), 1
+        )
+        if bar_on()
+        else WRITE_TASK
+    )
+
+
+def check_task() -> str:
+    """CHECK_TASK, with THE COMMENT BAR before the comments when the bar is on (off: exactly as before). The checking engineer's
+    additions carry a bar too; a generic check (the revision block included) that finds no defect is an observation."""
+    return (
+        CHECK_TASK.replace(
+            _CHECK_ANCHOR, "\n" + BAR_RULES.replace("%", "%%") + _CHECK_ANCHOR, 1
+        )
+        if bar_on()
+        else CHECK_TASK
+    )
+
+
+assert (
+    _WRITE_ANCHOR in WRITE_TASK
+    and _CHECK_ANCHOR in CHECK_TASK
+    and _SHAPE_ANCHOR in COMMENT_SHAPE
+)
