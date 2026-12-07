@@ -289,7 +289,7 @@ def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -
 
 
 def _stored_state(conn, document_id: str, item: correspondence.Item) -> correspondence.Item:
-    """The item with the state and reply date the store now holds (a current AI reading of the signature table may have signed it)."""
+    """The item with the state and reply date the store now holds (an engineer-confirmed AI reading of the signature table may have signed it)."""
     row = conn.execute("SELECT state, reply_date FROM correspondence_items WHERE document_id = ?", (document_id,)).fetchone()
     if row is None or row["state"] == item.state:
         return item
@@ -467,6 +467,8 @@ def refresh_states_in_background() -> None:
     def run() -> None:
         try:
             refresh_states()
+            with connect() as conn:
+                correspondence_signature.demote_all(conn)  # the way back: a confirmed form is corr-5 again while the switch is off
             correspondence_signature.enqueue_pending()  # forms with a written reply and no current signature reading
         except Exception as exc:  # noqa: BLE001 - the stored states stay as they were; logged by type only
             log.warning(

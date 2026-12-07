@@ -45,7 +45,8 @@ log = logging.getLogger(__name__)
 CONTRACT = "contract_requirement"
 STANDARD = "engineering_standard"
 COMPANY_APPROVED = "company_position_approved"
-#: the same authority, when the signed state rests on the AI's reading of the signature table picture and no engineer confirmed that form
+#: the same authority, when the form is still "reply_unsigned" but the AI's reading of the signature table picture says COMPANY signed it and
+#: no engineer has confirmed that form (the reading never changes the form's state)
 COMPANY_APPROVED_AI = "company_position_approved_ai_signature"
 CONTRACTOR = "contractor_proposal"
 CORRESPONDENCE = "correspondence_unapproved"
@@ -136,7 +137,9 @@ def classify(facts: dict | None) -> str:
     )
     if kind in _CORRESPONDENCE_KINDS:
         if state == "approved" and f.get("correspondence_reference"):
-            return COMPANY_APPROVED_AI if f.get("signature_ai") else COMPANY_APPROVED
+            return COMPANY_APPROVED
+        if state == "reply_unsigned" and f.get("signature_ai") and f.get("correspondence_reference"):
+            return COMPANY_APPROVED_AI  # the AI read the signature table as signed; no engineer confirmed it; the form is still unsigned
         if kind in _QUERY_FORMS and state == "unanswered":
             return CONTRACTOR  # the form holds only the contractor's request
         return CORRESPONDENCE
@@ -195,11 +198,11 @@ def facts_of(conn, document_ids: Iterable[str]) -> dict[str, dict]:
         )
     from . import correspondence_signature
 
-    for doc in correspondence_signature.ai_signed_ids(conn, ids):  # a signed state resting on the AI reading: labelled, and nothing with the switch off
-        if correspondence_signature.on():
-            out[doc]["signature_ai"] = not correspondence_signature.is_confirmed(conn, doc)
-        else:
-            out[doc]["correspondence_state"] = "reply_unsigned"
+    for doc in correspondence_signature.ai_yes_ids(conn, ids):  # an unconfirmed AI "yes": the form stays reply_unsigned, only its label differs
+        out[doc]["signature_ai"] = True
+    if not correspondence_signature.on():  # the way back: a confirmed form counts as corr-5 alone until the start-up sweep has run
+        for r in _rows(conn, "SELECT document_id FROM correspondence_items WHERE signed_by IS NOT NULL AND document_id IN ({marks})", ids):
+            out[r[0]]["correspondence_state"] = "reply_unsigned"
     for r in _rows(conn, "SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
                          "WHERE m.is_inbound = 1 AND a.document_id IN ({marks})", ids):  # fmt: skip
         out[r[0]]["query_attachment"] = True

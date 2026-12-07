@@ -119,15 +119,22 @@ def approved_reply_ids(allowed: frozenset[str], conn=None) -> list[str]:
     query's answer, a benchmark's included: never offered). Held-out numbers are already outside `allowed`."""
     import sqlite3
 
+    from . import correspondence_signature
+
+    conn = conn or connect()
     try:
-        rows = (conn or connect()).execute(
+        rows = conn.execute(
             f"SELECT document_id FROM correspondence_items WHERE {_approved_clause()} AND reference IS NOT NULL AND recogniser_version = ?"
             " ORDER BY document_id",  # a row read by an older recogniser is not trusted until the start-up re-read has run (corr-5)
             (_recogniser_version(),),
         ).fetchall()
     except sqlite3.OperationalError:  # no correspondence table yet: nothing recognised
         return []
-    return [r[0] for r in rows if r[0] in allowed]
+    ids = {r[0] for r in rows}
+    # an unconfirmed AI reading of the signature table may stand as a labelled precedent for a DRAFT (`source_of` names it so); it is
+    # never a state, so no other consumer of a signed reply sees it
+    ids |= correspondence_signature.ai_yes_ids(conn, numbered=True, recogniser_version=_recogniser_version())
+    return sorted(d for d in ids if d in allowed)
 
 
 def source_of(conn, document_id: str) -> tuple[str, str]:
