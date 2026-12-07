@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi import HTTPException
 
 from app import db
 from app import technical_queries as tq
@@ -110,7 +109,7 @@ def test_a_system_draft_keeps_its_reply_and_puts_the_advice_beside_it(query, mon
     assert any(m.startswith(RC.ADVICE_MARK) and "coating test record" in m for m in json.loads(got["drafts"][-1]["unresolved_json"]))
 
 
-def test_a_draft_that_speaks_as_i_is_written_again_once_then_stopped(query, monkeypatch):
+def test_a_draft_that_speaks_as_i_is_written_again_once_then_kept_labelled_and_never_approved(query, monkeypatch):
     item, scope, _asked = query
     calls = _answers(monkeypatch, {"answer": "1. I recommend class 300 [S1]."}, {"answer": "1. Class 300 applies [S1]."})
     J.enqueue(item["id"], scope.readable_with_attachments, "u1", False, False)
@@ -119,7 +118,17 @@ def test_a_draft_that_speaks_as_i_is_written_again_once_then_stopped(query, monk
     calls = _answers(monkeypatch, {"answer": "1. I recommend class 300 [S1]."})
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
-    assert auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False) == RC.FIRST_PERSON_NOTE and len(calls) == 2
+    # owner, 6 Dec 2026, goals first: kept and labelled, never hidden; the approval still refuses it while it speaks as "I"
+    assert auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False) is None and len(calls) == 2
+    got = tq.get(item["id"], "u1", False, False)
+    draft = got["drafts"][-1]
+    assert draft["answer"] == "1. I recommend class 300 [S1]." and RC.FIRST_PERSON_MARK in json.loads(draft["unresolved_json"])
+    evidence = got["evidence"][0]  # kept and confirmed: only the first person stands in the way
+    tq.update_evidence(item["id"], evidence["id"], "verified", "current", None, "u1", "u1", False, False, reviewer=True)
+    with db.connect() as conn:
+        conn.execute("UPDATE document_classification SET confirmed_by='u1' WHERE document_id='d1'")
+    with pytest.raises(ValueError, match="speaks as"):
+        tq.decide(item["id"], "approve", "u1", None, draft["id"], "u1", False, False, reviewer=True)
 
 
 def test_a_draft_whose_only_words_are_advice_is_not_a_reply(query, monkeypatch):
@@ -131,16 +140,40 @@ def test_a_draft_whose_only_words_are_advice_is_not_a_reply(query, monkeypatch):
     assert got["drafts"] == [] and got["ready"]["draft_note"] == RC.FIRST_PERSON_NOTE
 
 
-def test_a_draft_that_named_a_source_it_was_not_given_is_never_kept_neither_automatic_nor_generated(query, monkeypatch):
+def test_a_draft_that_named_a_source_it_was_not_given_is_kept_with_the_mark_taken_out_and_said(query, monkeypatch):
     item, scope, _asked = query
-    _answers(monkeypatch, {"answer": "1. Class 300 applies [S1]. The test is waived.", "rejected_citations": [4]})
+    calls = _answers(monkeypatch, {"answer": "1. Class 300 applies [S1]. The test is waived [S4].", "rejected_citations": [4]})
     J.enqueue(item["id"], scope.readable_with_attachments, "u1", False, False)
     _run(item["id"])
     got = tq.get(item["id"], "u1", False, False)
-    assert got["drafts"] == [] and got["ready"]["draft_note"] == RC.UNKNOWN_SOURCE_NOTE
-    with pytest.raises(HTTPException) as refused:
-        api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
-    assert "a source it was not given" in str(refused.value.detail)
+    assert len(calls) == 2  # written again once first
+    draft = got["drafts"][-1]
+    assert draft["answer"] == "1. Class 300 applies [S1]. The test is waived."  # the mark of a source it was not given is taken out
+    marks = json.loads(draft["unresolved_json"])
+    assert any(m.startswith("The AI named source number(s) it was not given (S4)") for m in marks)
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
+    out = api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))  # the route keeps it the same way
+    assert "[S4]" not in out["drafts"][-1]["answer"]
+    assert any("(S4)" in m for m in json.loads(out["drafts"][-1]["unresolved_json"]))
+
+
+def test_a_bare_yes_is_kept_with_its_mark_beside_the_reply(query, monkeypatch):
+    item, scope, _asked = query
+    _answers(monkeypatch, {"answer": "1. Yes.\n2. Class 300 applies [S1]."})
+    J.enqueue(item["id"], scope.readable_with_attachments, "u1", False, False)
+    _run(item["id"])
+    draft = tq.get(item["id"], "u1", False, False)["drafts"][-1]
+    assert draft["answer"].startswith("1. Yes.") and auto.BARE_MARK in json.loads(draft["unresolved_json"])
+
+
+def test_the_source_marks_taken_out_are_only_the_ones_named_and_the_regex_is_bounded():
+    import time
+
+    assert auto.without_tags("A [S1]. B [S4, p. 2]. C [S12].", [4, 12]) == "A [S1]. B. C."
+    t = time.perf_counter()
+    auto.without_tags(" " * 50000 + "x" + "[S" * 5000, [1])
+    assert time.perf_counter() - t < 0.1
 
 
 def test_the_generate_route_cuts_the_advice_and_marks_an_unsourced_company_position(query, monkeypatch):
@@ -336,7 +369,7 @@ def test_an_older_ai_reply_whose_rewrite_was_stopped_is_said_to_be_old(query, mo
     with db.connect() as conn:  # the reply was written before today's checks
         conn.execute("UPDATE query_drafts SET prompt_version='system-draft-2' WHERE query_id=?", (item["id"],))
         conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
-    _answers(monkeypatch, {"answer": "1. I recommend class 300 [S1]."})  # today's rewrite is stopped (first person, twice)
+    _answers(monkeypatch, {"answer": ADVICE})  # today's rewrite is stopped (its only words are advice: no reply to keep)
     assert auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False) == RC.FIRST_PERSON_NOTE
     ready = tq.get(item["id"], "u1", False, False)["ready"]
     assert ready["draft"] == "ready" and ready["draft_old"] is True and ready["draft_note"] == RC.FIRST_PERSON_NOTE

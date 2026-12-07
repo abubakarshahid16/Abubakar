@@ -217,6 +217,25 @@ FALSE_QUOTE = (
     "press Write the reply again (under Redo), or write the reply yourself"
 )
 FALSE_QUOTE_MARK = "A quote in this reply is not in its source."
+#: The faults a draft is kept with, labelled, once its one retry did no better (owner, 6 Dec 2026, goals first: a rule labels a
+#: result, never hides it). The first person stays a hold at approval (`technical_query_reply_checks.stored_first_person`); a source
+#: number it was not given is taken out of the text and said; a bare "Yes" / "No" is said beside the reply. The engineer decides.
+LABELLED_FAULTS = (FALSE_QUOTE, RC.FIRST_PERSON_NOTE, RC.UNKNOWN_SOURCE_NOTE, RC.BARE_NOTE)
+UNKNOWN_SOURCE_MARK = (
+    "The AI named source number(s) it was not given ({tags}): they were taken out of the reply. Check that each sentence they "
+    "marked has a real source before you approve."
+)
+BARE_MARK = (
+    "A request is answered with only \u201cYes\u201d or \u201cNo\u201d. Add its basis (the clause or document) before you approve."
+)
+_TAG = re.compile(r"\[S(\d{1,4})[^\]\n]{0,80}\]")
+
+
+def without_tags(answer: str, numbers: list[int]) -> str:
+    """The reply without the source marks of `numbers` (each "[Sn...]" whole), spacing tidied; nothing else changes."""
+    drop = set(numbers)
+    out = _TAG.sub(lambda m: "" if int(m.group(1)) in drop else m.group(0), answer or "")
+    return re.sub(r"[ \t]+([.,;:])", r"\1", re.sub(r"[ \t]{2,}", " ", out))
 #: How many more times the automatic draft is written when its fault is one a reply is never shown with: a false quote, the first
 #: person, a source it was not given (the model varies from run to run).
 FALSE_QUOTE_RETRIES = 1
@@ -426,22 +445,42 @@ def checked_reply(
         # kept, labelled point by point (owner, 6 Dec 2026, goals first; scorer, 8 Dec 2026: a whole draft was refused for it)
         reply, counts = label_false_quotes(reply, seen_sources(result), question)
         result = {**result, "answer": reply, "quote_check": counts}
+    labels: list[str] = []
     if RC.first_person(reply):
-        return result, citations, advice, RC.FIRST_PERSON_NOTE
-    if RC.unknown_sources(result):
-        return result, citations, advice, RC.UNKNOWN_SOURCE_NOTE
+        if not label_quotes:  # the caller writes it again once; then it is kept, and held at approval while it speaks as "I"
+            return result, citations, advice, RC.FIRST_PERSON_NOTE
+        labels.append(RC.FIRST_PERSON_MARK)
+    unknown = RC.unknown_sources(result)
+    if unknown:
+        if not label_quotes:
+            return result, citations, advice, RC.UNKNOWN_SOURCE_NOTE
+        reply = without_tags(reply, unknown)
+        result = {**result, "answer": reply}
+        labels.append(UNKNOWN_SOURCE_MARK.format(tags=", ".join(f"S{n}" for n in unknown)))
     if RC.bare_answer(reply):
-        return result, citations, advice, RC.BARE_NOTE
+        if not label_quotes:
+            return result, citations, advice, RC.BARE_NOTE
+        labels.append(BARE_MARK)
+    if labels:
+        result = {**result, "fault_marks": labels}
     return result, citations, advice, None
 
 
 def labelled_reply(
     result: dict[str, Any], passages: list[dict[str, Any]], question: str
 ) -> tuple[dict[str, Any], list[dict[str, Any]], str | None, None] | None:
-    """`checked_reply` of a reply whose only fault is a false quote, kept with each such point labelled; None when it has another fault
-    (first person, a source it was not given, a bare answer) or cites outside `passages`: those are not changed here."""
+    """`checked_reply` of a reply kept with its faults labelled (`LABELLED_FAULTS`: a false quote point by point; the first person, a
+    source number it was not given and a bare answer said beside it); None when it cites outside `passages` or is empty."""
     checked = checked_reply(result, passages, question, label_quotes=True)
     return checked if checked[1] is not None and checked[3] is None else None  # type: ignore[return-value]
+
+
+def kept_attempt(new, old):
+    """Of two labelled attempts (`labelled_reply`), the one to keep: an attempt whose only fault is a false quote (labelled point by
+    point) before one labelled as a whole (the first person, a source it was not given, a bare answer); else the newer one."""
+    if new is None or old is None:
+        return new or old
+    return old if new[0].get("fault_marks") and not old[0].get("fault_marks") else new
 
 
 def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> list[str]:
@@ -452,6 +491,7 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     from . import evidence_authority
 
     out = [RC.ADVICE_MARK + advice] if advice else []
+    out += [m for m in result.get("fault_marks") or [] if isinstance(m, str)]  # kept and labelled, never hidden (`checked_reply`)
     if (result.get("quote_check") or {}).get("not_found"):  # points whose quote was not found: labelled in the reply, counted here
         out.append(quote_check_mark(result["quote_check"]))
     if result.get("cut_off"):  # the reply stopped before its end: shown, and said
@@ -570,10 +610,10 @@ def write_draft(
             return OUTSIDE
         if fault is None:
             break
-        if fault == FALSE_QUOTE:
-            labelled = labelled_reply(raw, passages, question) or labelled
+        if fault in LABELLED_FAULTS:
+            labelled = kept_attempt(labelled_reply(raw, passages, question), labelled)
         if attempt == FALSE_QUOTE_RETRIES:
-            if labelled is None:  # another fault (the first person, a source it was not given, a bare answer)
+            if labelled is None:  # nothing could be kept (an empty reply): the reason is said
                 _note(query_id, fault)
                 return fault
             result, citations, advice, fault = labelled

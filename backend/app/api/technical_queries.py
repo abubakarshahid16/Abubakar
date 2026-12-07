@@ -1298,10 +1298,10 @@ def generate_query_draft(
                 )
             if not fault:
                 break
-            if fault == technical_query_auto.FALSE_QUOTE:  # kept, labelled, should the retry not do better
-                labelled = technical_query_auto.labelled_reply(raw, usable_evidence, question) or labelled
+            if fault in technical_query_auto.LABELLED_FAULTS:  # kept, labelled, should the retry not do better
+                labelled = technical_query_auto.kept_attempt(technical_query_auto.labelled_reply(raw, usable_evidence, question), labelled)
             if attempt == technical_query_auto.FALSE_QUOTE_RETRIES:
-                if labelled is None:  # the first person, a source it was not given or a bare answer
+                if labelled is None:  # nothing could be kept (an empty reply): the reason is said
                     raise _refuse(409, fault)
                 result, citations, advice, fault = labelled
     unresolved = [result.get("reason")] if result.get("reason") else []

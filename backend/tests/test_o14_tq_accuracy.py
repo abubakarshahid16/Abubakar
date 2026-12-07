@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi import HTTPException
 
 from app import correspondence, correspondence_store, db
 from app import technical_queries as tq
@@ -391,9 +390,9 @@ def test_the_requested_reply_gets_one_correction_retry_and_a_second_fault_still_
     monkeypatch.setattr("app.answer.answer", lambda q, **k: calls.append(1) or first_person)
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
-    with pytest.raises(HTTPException) as refused:  # a second fault of another kind still stops it
-        api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
-    assert "COMPANY" in str(refused.value.detail) and len(calls) == 2
+    # a second fault of another kind: kept and labelled (owner, 6 Dec 2026), held at approval while it speaks as "I"
+    out = api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
+    assert "I would" in out["drafts"][-1]["answer"] and len(calls) == 2
 
 
 def test_the_requested_reply_that_stopped_early_is_kept_with_its_mark(
