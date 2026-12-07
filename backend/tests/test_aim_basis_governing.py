@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -158,6 +159,77 @@ def test_switch_off_the_checklist_is_given_back_as_it_is(
 ):
     monkeypatch.setattr(settings, "aim_other_owner_books_enabled", False)
     assert BO.mark_checklist(aim_db, _state(), SAVED, LISTED) is SAVED
+
+
+# ------------------------------------------------------------------ review of #2198: positive evidence only
+
+
+PUBLIC_ONLY = {
+    **IDENT,
+    "cited": [{"name": "API 610", "page": 1}, {"name": "ISO 99101", "page": 1}],
+}
+
+
+def test_a_paper_citing_only_public_codes_keeps_every_company_book_governing(
+    aim_db, both_govern
+):
+    """MUST 1: a public code is no evidence of the paper's owner; with no company family cited nothing is demoted (as on main)."""
+    want = CL.wanted(aim_db, PAPER, PUBLIC_ONLY, LISTED)
+    assert want["listed"] == {MINE: L.WHY_GOVERNS, THEIRS: L.WHY_GOVERNS}
+    assert want["reference"] == []
+    got = BO.mark_checklist(aim_db, _state(PUBLIC_ONLY), SAVED, LISTED)["books"]
+    assert not any(b.get("other_owner") for b in got)
+    assert BO.of_run(aim_db, SimpleNamespace(paper_id=PAPER, books=set(LISTED), reference_ids=set(),
+                                             identity=PUBLIC_ONLY, cited=frozenset())) == []  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "spelling", ["ZQENG900", "ZQ.ENG.900", "ZQ ENG 900", "zq-eng-900", "ZQ-ENG-900"]
+)
+def test_one_family_in_every_spelling_of_the_citation(aim_db, both_govern, spelling):
+    """MUST 1: "ZQENG900", "ZQ.ENG.900" and "ZQ ENG 900" are the same family: the paper's owner's book governs, the other is demoted."""
+    assert BO._name_family(spelling, {"ZQ", "XW"}) == "ZQ"
+    ident = {**IDENT, "cited": [{"name": spelling, "page": 1}, {"name": "API 610", "page": 1}]}  # fmt: skip
+    want = CL.wanted(aim_db, PAPER, ident, LISTED)
+    assert want["listed"] == {MINE: L.WHY_GOVERNS} and want["reference"] == [THEIRS]
+
+
+def test_a_run_together_number_of_no_held_family_is_no_evidence(aim_db, both_govern):
+    assert BO._name_family("QQENG900", {"ZQ", "XW"}) is None
+    ident = {**IDENT, "cited": [{"name": "QQENG900", "page": 1}]}
+    assert CL.wanted(aim_db, PAPER, ident, LISTED)["reference"] == []
+
+
+def test_a_saved_checklist_holding_a_required_book_only_as_reference_practice_is_built_again(
+    aim_db, both_govern
+):
+    """SHOULD b: a checklist saved for an owner-ZQ paper holds XW only as reference practice; an XW paper requires XW: build again."""
+    from app.aim_review import book_names as BN
+
+    saved = {"books": [{"alias": "B01", "book": MINE, "required": True},
+                       {"alias": "B02", "book": THEIRS, "required": False}], "items": []}  # fmt: skip
+
+    def needs(saved_):
+        return BN.new_required(aim_db, PAPER, saved_, {THEIRS: L.WHY_GOVERNS}, frozenset(), LISTED, "datasheet", lambda b: None)  # fmt: skip
+
+    assert needs(saved) == [THEIRS]
+    marked = {**saved, "books": [saved["books"][0], {"alias": "B02", "book": THEIRS, "other_owner": True}]}  # fmt: skip
+    assert needs(marked) == [THEIRS]
+    full = {**saved, "books": [saved["books"][0], {"alias": "B02", "book": THEIRS, "required": True}]}  # fmt: skip
+    assert needs(full) == []  # governing there too: reused
+    older = {**saved, "books": [saved["books"][0], {"alias": "B02", "book": THEIRS}]}  # fmt: skip
+    assert needs(older) == []  # an older checklist without the field: as before
+
+
+def test_g1_library_facts_never_call_a_demoted_book_governing(aim_db, both_govern):
+    from app.aim_review import always
+
+    facts, _named = always._library_facts(aim_db, IDENT, LISTED, {1: ""}, {THEIRS})
+    gov = next(x for x in facts.splitlines() if "governing table" in x)
+    see = next(x for x in facts.splitlines() if "reference practice only" in x)
+    assert "XW-MECH-077" not in gov and "XW-MECH-077" in see and "ZQ-ENG-501" in gov
+    plain, _n = always._library_facts(aim_db, IDENT, LISTED, {1: ""})
+    assert "reference practice only" not in plain and "XW-MECH-077" in plain
 
 
 def test_the_writer_and_checker_are_told_see_also_and_the_run_records_it(

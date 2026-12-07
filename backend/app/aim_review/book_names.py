@@ -157,7 +157,9 @@ def new_required(
     governing and method books on the shown list (`listed`), and the held books the paper cites (the job's ids, `cited`, and
     the paper's own stored citations), each usable here, its role applying to the kind and the send gate allowing it, so a
     book the build itself would leave out never forces a build again. 18 Nov 2026: a newly uploaded company book that a paper
-    cites, never named in the tables or by the AI, was not used while a saved checklist of the type was reused."""
+    cites, never named in the tables or by the AI, was not used while a saved checklist of the type was reused. 8 Dec 2026 (review
+    of #2198): a book the saved checklist holds only as reference practice (saved `required` False, or marked `other_owner`: built
+    for a paper of another owner) does not count as held there when this run requires it, so its thin coverage is built again."""
     lib = {
         e["id"]: e
         for e in L.library(
@@ -169,7 +171,12 @@ def new_required(
         | set(cited or ())
         | set(paper_cited(conn, paper_id, frozenset(lib)))
     )
-    have = set(L.saved_books(saved))
+    thin = {
+        str(b.get("book") or "")
+        for b in (saved or {}).get("books") or []
+        if isinstance(b, dict) and (b.get("required") is False or b.get("other_owner"))
+    }
+    have = set(L.saved_books(saved)) - thin
     return sorted(
         b
         for b in want - have

@@ -478,8 +478,12 @@ def _general_fill(
             "id": row["id"],
             "title": _title(row),
             "kind": kind,
-            "why": str(book.get("why") or "")
-            + (f"; {BASIS_WORDS_PLAN}" if book.get("other_owner") else ""),
+            # a marked book is never said to govern (review of #2198): reference practice in place of "governs the equipment type"
+            "why": (
+                f"see also: {BASIS_WORDS_PLAN}; not governing for this paper"
+                if book.get("other_owner")
+                else str(book.get("why") or "")
+            ),
         }
         reason = gate.why_not(row, kind)
         if reason:

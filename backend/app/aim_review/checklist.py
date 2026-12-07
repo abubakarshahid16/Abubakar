@@ -218,7 +218,7 @@ def wanted(
             listed.setdefault(e["id"], SVC.WHY_SERVICE)
         elif e and e["id"] not in unlisted:
             unlisted.append(e["id"])
-    reference = BO.not_governing(conn, paper_id, ident, allowed_books, [*listed, *unlisted], {e["id"]: e for e in lib})  # another owner's company book never governs: offered as reference practice only  # fmt: skip
+    reference = BO.not_governing(conn, paper_id, ident, allowed_books, [*listed, *unlisted], {e["id"]: e for e in lib}, cited)  # another owner's company book never governs: offered as reference practice only  # fmt: skip
     return {"listed": {b: w for b, w in listed.items() if b not in reference}, "unlisted": [b for b in unlisted if b not in reference],
             "not_held": not_held, "reference": sorted(b for b in reference if b in listed)}  # fmt: skip
 

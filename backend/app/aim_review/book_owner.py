@@ -11,7 +11,10 @@ no label, comment or class is changed. NEVER GOVERNING (8 Dec 2026): such a book
 service selection (`not_governing`, read by `checklist.wanted`: not required, offered in the catalog as reference practice), and every
 run marks its checklist's books again for its own paper (`mark_checklist`: a saved checklist is shared by its type), giving a marked
 book the reason `SEE_ALSO_WHY`. A book the paper or its contract cites, or of a cited family, keeps its place. A public code (API, ASME, ISO ... `standards_web_search.FAMILIES`), a book the paper cites, a book
-with no company-style family, and a paper that cites no standard at all are never marked. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false.
+with no company-style family, and a paper that cites no standard at all are never marked. POSITIVE EVIDENCE ONLY (review of #2198): a
+book is marked only when the paper or its contract cites a family of some held company-role book (`_evidence`); a public family
+(API, ASME, ISO ...) or a family of no held company book is no evidence, and without evidence nothing is marked (a paper citing only
+public codes keeps every company book as the tables give it). Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false.
 No model, no network, no write.
 """
 
@@ -97,20 +100,29 @@ def _held_families(conn) -> frozenset[str]:
 
 
 def _held_in(text: str, held) -> set[str]:
-    """The held families written in the folded text as a number in any spelling (spaces and hyphens, up to two letter codes)."""
+    """The held families written in the folded text as a number in any spelling (spaces, dots and hyphens, up to two letter codes)."""
     return {
         f
         for f in held
         if re.search(
-            rf"(?<![A-Z0-9]){re.escape(f)}[- ]+(?:[A-Z]{{1,8}}[- ]+){{0,2}}[A-Z0-9]*\d",
+            rf"(?<![A-Z0-9]){re.escape(f)}[-. ]+(?:[A-Z]{{1,8}}[-. ]+){{0,2}}[A-Z0-9]*\d",
             text,
         )
     }
 
 
-def _name_family(name) -> str | None:
-    m = _NAME.match(_spelled(name))
-    return m.group(1).upper() if m else None
+def _name_family(name, held=()) -> str | None:
+    """The family of one cited NAME in any spelling: "ZQ-ENG-900", "ZQ ENG 900", "ZQ.ENG.900" and, for a held family only,
+    "ZQENG900" (written run together) are one family."""
+    one = _spelled(name).replace(".", "-")
+    m = _NAME.match(one)
+    if m:
+        return m.group(1).upper()
+    compact = re.sub(r"[^A-Z0-9]", "", one)
+    hits = [
+        f for f in held if re.match(rf"{re.escape(f)}[A-Z]{{0,8}}\d", compact)
+    ]  # the longest held family the run-together number starts with
+    return max(hits, key=len) if hits else None
 
 
 def cited_families(
@@ -129,7 +141,7 @@ def cited_families(
         n = c.get("name") if isinstance(c, dict) else c
         if n and str(n).strip():
             cites = True
-            if f := _name_family(n):
+            if f := _name_family(n, held):
                 fams.add(f)
     try:
         parts = [d for d, _w in CR.ordered(conn, str(paper_id), allowed, etype)[0]]
@@ -163,6 +175,35 @@ def catalog_families(conn, paper_id, identity, allowed):
         return None
 
 
+def _evidence(lib_by_id: dict, fams) -> set[str]:
+    """POSITIVE EVIDENCE of the paper's owner: the cited families that are a family of some held company-role book (`_related`).
+    A public family (`standards_web_search.FAMILIES`) never counts, nor a family no held company book shares."""
+    from app import standards_web_search
+
+    from . import library as L
+
+    held = {
+        f
+        for e in lib_by_id.values()
+        if L.is_own(e) and (f := family_of(L.identifier_of(e)))
+    }
+    return {
+        f
+        for f in fams
+        if f
+        and f.upper() not in standards_web_search.FAMILIES
+        and any(_related(f.upper(), h) for h in held)
+    }
+
+
+def cited_ids(conn, paper_id, by_id, cited=()) -> frozenset[str]:
+    """The held books the paper cites: the job's / run's ids (`cited`) and the paper's own stored citations (`book_names.paper_cited`).
+    One home for every caller (`not_governing`, `mark_checklist`, `of_run`), so the selection and the run's mark never disagree."""
+    from . import book_names as BN
+
+    return frozenset(cited or ()) | BN.paper_cited(conn, str(paper_id), frozenset(by_id))
+
+
 def other_owner_ids(
     lib_by_id: dict, book_ids, cited_ids=frozenset(), families=None
 ) -> frozenset[str]:
@@ -178,6 +219,8 @@ def other_owner_ids(
         for c in cited_ids
         if c in lib_by_id and (f := family_of(L.identifier_of(lib_by_id[c])))
     }
+    if not _evidence(lib_by_id, fams):
+        return frozenset()  # no company family of a held book is cited: nothing is known about the paper's owner
     out = set()
     for b in book_ids:
         e = lib_by_id.get(b)
@@ -189,13 +232,14 @@ def other_owner_ids(
     return frozenset(out)
 
 
-def not_governing(conn, paper_id, ident, allowed, ids, by_id=None) -> frozenset[str]:
+def not_governing(
+    conn, paper_id, ident, allowed, ids, by_id=None, cited=()
+) -> frozenset[str]:
     """THE GOVERNING SELECTION (`checklist.wanted`): the ids among `ids` (the type's governing, method and service books) that are
     marked (`other_owner_ids`, with the books the paper itself cites never marked): they are not required and never "governs", only
     offered as reference practice. frozenset() when the switch is off or on any fault (the selection is then as before)."""
     if not on() or not ids:
         return frozenset()
-    from . import book_names as BN
     from . import library as L
 
     try:
@@ -203,9 +247,11 @@ def not_governing(conn, paper_id, ident, allowed, ids, by_id=None) -> frozenset[
             by_id = {
                 e["id"]: e for e in L.library(conn, exclude=frozenset({str(paper_id)}))
             }
-        cited = BN.paper_cited(conn, str(paper_id), frozenset(by_id))
         return other_owner_ids(
-            by_id, ids, cited, catalog_families(conn, paper_id, ident, allowed)
+            by_id,
+            ids,
+            cited_ids(conn, paper_id, by_id, cited),
+            catalog_families(conn, paper_id, ident, allowed),
         )
     except Exception as exc:  # noqa: BLE001 - nothing is taken out of the governing selection
         log.info("book owner not read for the governing books (%s)", type(exc).__name__)
@@ -232,7 +278,10 @@ def mark_checklist(conn, state, checklist, allowed=()):
         }
         fams = catalog_families(conn, state.paper_id, state.identity, allowed)
         other = other_owner_ids(
-            by_id, [str(b.get("book") or "") for b in books], state.cited or (), fams
+            by_id,
+            [str(b.get("book") or "") for b in books],
+            cited_ids(conn, state.paper_id, by_id, state.cited),
+            fams,
         )
     except Exception as exc:  # noqa: BLE001 - no book is marked
         log.info("book owner not read for the checklist (%s)", type(exc).__name__)
@@ -260,7 +309,8 @@ def of_run(conn, state, allowed=()) -> list[str]:
         }
         fams = catalog_families(conn, state.paper_id, state.identity, allowed)
         books = sorted(state.books - state.reference_ids)
-        return sorted(other_owner_ids(by_id, books, state.cited or (), fams))
+        cited = cited_ids(conn, state.paper_id, by_id, state.cited)
+        return sorted(other_owner_ids(by_id, books, cited, fams))
     except Exception as exc:  # noqa: BLE001 - nothing is marked
         log.info("book owner not read (%s)", type(exc).__name__)
         return []

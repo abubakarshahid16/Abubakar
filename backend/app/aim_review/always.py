@@ -70,7 +70,9 @@ def items(
     names = {str(b.get("book")): b.get("identifier") for b in books.values()}
     ok = L.usable_ids(conn, {b for _it, b in listed}, names)
     listed = [(it, b) for it, b in listed if b and b in allowed_books and b in ok]
-    facts, named = _library_facts(conn, identity, allowed_books, text)
+    # the books this run marked as another owner's (`book_owner.mark_checklist`): never said to govern in G1's facts
+    reference = {str(b.get("book")) for b in books.values() if b.get("other_owner")}
+    facts, named = _library_facts(conn, identity, allowed_books, text, reference)
     g3_named = {
         b: str((books.get(it.get("book") or "") or {}).get("identifier") or "")
         for it, b in listed
@@ -245,10 +247,12 @@ def _library_facts(
     identity: dict,
     allowed_books: frozenset[str],
     text: dict[int, str],
+    reference: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[str, dict[str, str]]:
     """G1's facts, from the app's own tables: each cited standard and whether a book on this review's list holds it (with the edition
     its file name or title prints), and the standards governing the paper's type. Never a book that is not on the list. Returns
-    (the facts, {book id: identifier} of the listed books they name)."""
+    (the facts, {book id: identifier} of the listed books they name). `reference`: the ids this run marked as another owner's company
+    book (`book_owner`): said as reference practice only, never as governing."""
     from app import cited_edition
 
     from . import library as L
@@ -275,14 +279,21 @@ def _library_facts(
             rows.append(
                 f"- cited: {ident}" + (f" ({year})" if year else "") + f"; {where}"
             )
+        table = L.governing_books(lib, identity.get("equipment_type"))
         gov = [
             (
                 f"{name} (on this review's list as {L.identifier_of(entry)})"
                 if entry
                 else f"{name} (not among this review's books)"
             )
-            for entry, name in L.governing_books(lib, identity.get("equipment_type"))
+            for entry, name in table
+            if not (entry and str(entry["id"]) in reference)
         ]  # the governing table names company-standard books only: every one is a usable rule book (N4: no check needed)
+        see_also = [
+            L.identifier_of(entry)
+            for entry, _name in table
+            if entry and str(entry["id"]) in reference
+        ]
         named |= {
             str(entry["id"]): L.identifier_of(entry)
             for entry, _name in L.governing_books(lib, identity.get("equipment_type"))
@@ -297,4 +308,9 @@ def _library_facts(
     out += rows or ["- the paper cites no standard the app can read"]
     if gov:
         out.append("- the app's governing table names for this type: " + "; ".join(gov))
+    if see_also:
+        out.append(
+            "- reference practice only, not governing for this paper (a company standard of a family that neither this paper nor "
+            "its contract cites): " + "; ".join(see_also)
+        )
     return "\n".join(out), named
