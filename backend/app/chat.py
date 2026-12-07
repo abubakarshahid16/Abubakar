@@ -39,6 +39,7 @@ from . import analysis as analysis_mod
 from . import chat_answers, chat_original_pages, chat_reference
 from . import chat_db_tools, chat_records
 from . import chat_agentic, chat_comparison, chat_continuation, chat_counts, chat_documents_compare
+from . import chat_project_facts
 from . import family_search
 from . import chat_model
 from . import chat_presentation, chat_visual_blocks
@@ -732,6 +733,8 @@ _PAYLOAD_KEYS = (
     "contract_coverage",
     # W18 PR 3: the background job of a whole-contract investigation ({job_id, state}); the screen follows it
     "contract_job",
+    # W19 F2: the project facts the turn used (fact ids, the dates code calculated, counts; never a note or a passage's words)
+    "project_facts",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -808,7 +811,15 @@ def _declaring_the_conversation(fn):
             # alone is not consent to send documents from chat history (the Claude API's rule, unchanged).
             with claude_approved.carrying(()):
                 return fn(conversation_id, question, *args, **kwargs)
-        with claude_approved.carrying(conversation_document_ids(conversation_id)):
+        declared_ids = set(conversation_document_ids(conversation_id))
+        if chat_project_facts.enabled() and chat_project_facts.local_lane(kwargs.get("model")):
+            # W19 F2: the project facts a local turn may give the model are declared with their scope documents (nothing leaves; a
+            # request that ever reached the Claude API would be refused for them, never sent)
+            with connect() as facts_conn:
+                declared_ids |= chat_project_facts.gather(
+                    facts_conn, frozenset(kwargs.get("allowed_document_ids") or ()), lane=chat_project_facts.LANE_LOCAL,
+                    user_id=kwargs.get("asker_user_id")).document_ids()  # fmt: skip
+        with claude_approved.carrying(declared_ids):
             return fn(conversation_id, question, *args, **kwargs)
     return declared
 
@@ -883,6 +894,10 @@ def ask(
     continuation: chat_continuation.Decision | None = None
     continuation_result: dict | None = None
     continuation_notices: list[str] = []
+    # W19 F2: the intent step's own answer (kept when it says "a new question") and the passages of the answer it works on
+    intent_decision: chat_continuation.Decision | None = None
+    intent_step_ran = False
+    facts_passages: list[dict] = []
     if app_turn is not None:
         # the history the model is given this turn, built ONCE (the budget `memory` uses on Claude); the documents of exactly those
         # turns are declared and consented for the app, and nothing else of the chat is
@@ -1010,6 +1025,7 @@ def ask(
                 if app_turn is not None:
                     app_turn.declare(carries)  # the documents the step's transcript carries, declared like the history's
             continuation = chat_continuation.decide(original, transcript, model=model)
+            intent_decision, intent_step_ran = continuation, continuation is not None
             if continuation is None:
                 continuation_notices.append(chat_continuation.FALLBACK_NOTICE)
                 if route_kind in (intent_mod.EITHER, intent_mod.DOCUMENT) or (short and routed.get("small_talk") == "not_a_question"):
@@ -1038,6 +1054,8 @@ def ask(
             else:  # the previous answer and its cited sources, re-authorized now (`last_answer` over `history_allowed`)
                 route_kind = intent_mod.REWRITE
                 routed = {**routed, "styles": chat_continuation.styles_for(continuation)}
+        if continuation is not None and previous is not None:
+            facts_passages = list((previous.get("payload") or {}).get("passages") or [])  # the answer it works on (re-authorized)
         if app_turn is not None and previous is not None and route_kind in (intent_mod.REWRITE, intent_mod.ACTION):
             # a rework of the previous answer sends that answer and its sources even when the history budget left it out: its
             # documents (re-authorized now: `last_answer` over the readable set, block file honoured) are declared for the app
@@ -1093,10 +1111,32 @@ def ask(
                     (_title_from(original), conversation_id),
                 )
 
+    # W19 F2: the person-confirmed project facts (`chat_project_facts`): current date facts of the scopes this person may read on
+    # this turn's lane (the app's readable set; the local model: their grants; never sent to the Claude API), when the intent step
+    # says the message is about dates or no step answered. A labelled block beside the conversation, never in a passage.
+    facts_turn: chat_project_facts.TurnFacts | None = None
+    if chat_project_facts.enabled() and chat_project_facts.wanted(intent_decision, step_ran=intent_step_ran):
+        facts_lane = chat_project_facts.lane_for(model, app_turn)
+        facts_turn = chat_project_facts.gather(
+            conn, app_turn.readable & allowed_document_ids if app_turn is not None else allowed_document_ids, lane=facts_lane,
+            user_id=asker_user_id)  # fmt: skip
+        facts_turn.asked_dates = chat_project_facts.asked_dates(intent_decision, step_ran=intent_step_ran)
+        if facts_turn.given:
+            facts_turn.computed, facts_turn.refused = chat_project_facts.calculate(
+                facts_passages, facts_turn.facts, source_words="the previous answer's source")
+            if app_turn is not None:
+                app_turn.declare(facts_turn.document_ids())  # declared and consented for the app like the history's documents
+    facts_text = facts_turn.block() if facts_turn is not None else ""
+
     def memory(always: bool = False) -> str:
-        """The permission-filtered conversation for the model (chat_model)."""
+        """The permission-filtered conversation for the model (chat_model), and the turn's project facts after it (W19 F2)."""
         if not always and tier != "generated":
             return ""
+        if facts_text and facts_turn is not None:
+            facts_turn.sent = True  # the block goes into this prompt (`chat_project_facts.notices` says so only then)
+        return _conversation() + facts_text
+
+    def _conversation() -> str:
         if app_turn is not None and app_turn.transcript is not None:
             # W19: the one history built and declared for this app turn (never rebuilt wider or narrower than what was declared)
             memory.turns = app_turn.turns
@@ -1528,8 +1568,22 @@ def ask(
             if isinstance(result.get("answer"), str):
                 result["answer"], _gone = chat_original_pages.without_sketch(result["answer"])
             result["notices"] = [*(result.get("notices") or []), chat_original_pages.notice(seen_page)]
-    # every path's answer ends here: each chart/diagram block rebuilt with the server's number check, or made ordinary text
-    chat_visual_blocks.finalize_result(result, chat_presentation.used_passages(result))
+    owner_dates: frozenset[str] = frozenset()
+    if facts_turn is not None:
+        if facts_turn.given and facts_turn.sent:
+            # code works out "N days from the <fact kind>" in the answer's own sources too; the answer says which fact it used
+            computed, refused = chat_project_facts.calculate(chat_presentation.used_passages(result), facts_turn.facts)
+            chat_project_facts.merge(facts_turn, computed, refused)
+            owner_dates = facts_turn.dates()
+            # the answer may carry a fact of these documents: a revoked grant withholds the turn (`referenced_document_ids`)
+            result["context_document_ids"] = sorted(set(result.get("context_document_ids") or ()) | facts_turn.document_ids())
+        told_facts = chat_project_facts.notices(facts_turn, result.get("answer") if isinstance(result.get("answer"), str) else "")
+        if told_facts:
+            result["notices"] = [*(result.get("notices") or []), *told_facts]
+        result["project_facts"] = chat_project_facts.record(facts_turn)
+    # every path's answer ends here: each chart/diagram block rebuilt with the server's number check, or made ordinary text; a date
+    # of a project fact (or calculated by code from one) the sources do not print is an owner assumption (W19 F2)
+    chat_visual_blocks.finalize_result(result, chat_presentation.used_passages(result), owner_dates)
     result.update(chat_presentation.present(result))
     thought_seconds = result.pop("thought_seconds", None)
     if thought_seconds is not None:

@@ -724,10 +724,16 @@ def date_status(
     date_keys: tuple[str, ...],
     block_sources: list[int],
     passages: list[dict],
+    owner_dates: frozenset[str] = frozenset(),
 ) -> dict:
     """The check of the values one task, event or anchor gives (whatever its basis: a value the AI calls "calculated" is checked
     like a stated one; only a value code itself works out is "calculated"): found / not found / owner assumption / no source /
-    no values, the values not found, and the sources looked in."""
+    no values, the values not found, and the sources looked in.
+
+    `owner_dates` (W19 F2, `chat_project_facts`): the dates of the person-confirmed project facts this turn gave the AI and the
+    dates code calculated from them. Such a date the cited sources do not print is an OWNER ASSUMPTION whatever basis the AI wrote
+    (listed under "assumed"), never "found in the source"; a block with no source at all is one too when every value is such a
+    date."""
     basis = item.get("date_basis") or item.get("basis") or "stated"
     if basis == "owner assumption":
         return {
@@ -745,12 +751,14 @@ def date_status(
             "found": [],
             "looked_in": looked,
         }
-    if not looked:
+    assumed = [(k, v) for k, v in values if k != "duration_days" and v in owner_dates]
+    if not looked and (not assumed or len(assumed) < len(values)):
         return {
             "status": "no_source",
-            "not_found": [f"{k} {v}" for k, v in values],
+            "not_found": [f"{k} {v}" for k, v in values if (k, v) not in assumed],
             "found": [],
             "looked_in": [],
+            **({"assumed": [f"{k} {v} ({OWNER_DATE_WORDS})" for k, v in assumed]} if assumed else {}),
         }
     text = "\n".join(str(passages[n - 1].get("text") or "") for n in looked)
     seen_dates, seen_days, working = (
@@ -758,7 +766,7 @@ def date_status(
         durations_in(text),
         working_days_in(text),
     )
-    found, not_found = [], []
+    found, not_found, kept = [], [], []
     for k, v in values:
         if k == "duration_days":
             hit, words = int(v) in seen_days, f"duration {v} days"
@@ -769,13 +777,23 @@ def date_status(
             if hit:
                 for label in sorted(seen_dates[v]):
                     words += f" ({label})"
+            elif (k, v) in assumed:  # W19 F2: a project fact's date (or one code calculated from it) the sources do not print
+                kept.append(f"{k} {v} ({OWNER_DATE_WORDS})")
+                continue
         (found if hit else not_found).append(words)
-    return {
-        "status": "stated_not_found" if not_found else "stated_found",
+    out = {
+        "status": "stated_not_found" if not_found else "owner_assumption" if kept else "stated_found",
         "not_found": not_found,
         "found": found,
         "looked_in": looked,
     }
+    if kept:
+        out["assumed"] = kept
+    return out
+
+
+#: How a date of the turn's project facts (or calculated by code from one) is said when the cited sources do not print it (W19 F2).
+OWNER_DATE_WORDS = "a person-confirmed project fact, or a date calculated by code from one; not from the source"
 
 
 def _words(spec: dict) -> list[str]:
@@ -822,8 +840,8 @@ def _task_record(t: dict, got: dict, status: dict, floats: dict) -> dict:
         rec["status"] = "calculated_by_ai"
     elif got["calculated"] and got["from_unchecked"]:
         rec["status"] = "calculated_unchecked"
-    elif t["date_basis"] == "owner assumption":
-        pass  # its own dates are the owner's: "owner assumption", visibly
+    elif t["date_basis"] == "owner assumption" or status["status"] == "owner_assumption":
+        pass  # its own dates are the owner's (or a project fact's, W19 F2): "owner assumption", visibly
     elif got["calculated"] and got["from_assumption"]:
         rec["status"] = "calculated_from_assumption"
     elif got["calculated"] and (
@@ -846,21 +864,22 @@ def _input_keys(t: dict) -> tuple[str, ...]:
     return _TASK_DATES
 
 
-def check(kind: str, spec: dict, passages: list[dict]) -> dict:
+def check(kind: str, spec: dict, passages: list[dict], owner_dates: frozenset[str] = frozenset()) -> dict:
     """The server's stored check of a gantt or timeline block (without its hash): the state the screen's number note reads, the
-    numbers written in its words, and `schedule`: each task's (event's, anchor's) dates and status, the critical path."""
+    numbers written in its words, and `schedule`: each task's (event's, anchor's) dates and status, the critical path.
+    `owner_dates`: see `date_status` (W19 F2)."""
     srcs = spec["sources"]
     words = check_numbers(
         [n for w in _words(spec) for n in numbers_in(w)], srcs, passages
     )
     anchors = {
-        a["id"]: date_status(a, ("date",), srcs, passages)
+        a["id"]: date_status(a, ("date",), srcs, passages, owner_dates)
         for a in spec.get("anchors", [])
     }
     sched: dict = {"convention": CONVENTION, "anchors": anchors}
     if kind == "gantt":
         inputs = {
-            t["id"]: date_status(t, _input_keys(t), srcs, passages)
+            t["id"]: date_status(t, _input_keys(t), srcs, passages, owner_dates)
             for t in spec["tasks"]
         }
         bad = {i for i, r in {**inputs, **anchors}.items() if r["status"] in _UNCHECKED}
@@ -888,7 +907,7 @@ def check(kind: str, spec: dict, passages: list[dict]) -> dict:
         statuses = [r["status"] for r in sched["tasks"].values()]
     else:
         sched["events"] = {
-            e["id"]: date_status(e, ("date",), srcs, passages) for e in spec["events"]
+            e["id"]: date_status(e, ("date",), srcs, passages, owner_dates) for e in spec["events"]
         }
         sched["undated"] = [e["id"] for e in spec["events"] if not e.get("date")]
         statuses = [r["status"] for r in sched["events"].values()]
