@@ -804,7 +804,7 @@ TABLES, CHARTS AND DIAGRAMS: when the question asks for a comparison, a trend, a
 
 
 def shape_on() -> bool:
-    """P9-2's way-back switch (CHAT_ANSWER_SHAPE_ENABLED): off, every chat prompt and call pattern is exactly as before."""
+    """P9-2's way-back switch (CHAT_ANSWER_SHAPE_ENABLED): off, every chat prompt is exactly as before."""
     from .config import settings
 
     return bool(getattr(settings, "chat_answer_shape_enabled", True))
@@ -879,7 +879,3 @@ def place_visuals(text: str, visuals) -> str:
     rest = [b for i, b in enumerate(blocks, start=1) if i not in used]
     return "\n\n".join(x for x in (text.strip(), *rest) if x)
 
-
-def without_blocks(text: str) -> str:
-    """The answer's words without its fenced blocks (a visual's JSON is data, never a sentence of the answer)."""
-    return _BLOCK.sub("", normalise(text or "")) if text else ""

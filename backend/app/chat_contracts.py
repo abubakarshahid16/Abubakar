@@ -281,11 +281,6 @@ class _SweepRun(chat_agentic.ChatInvestigation):
     TEXT_IS_FINISH = True
     notes_block = ""
 
-    def challenge_needed(self, inp: dict) -> bool:  # noqa: ARG002
-        """Every batch is challenged (W19 P4): its answer is a finding for the synthesis, not an answer to the person."""
-        self.challenge_why = None
-        return True
-
     def first_message(self, start: list[dict]) -> str:
         base = super().first_message(start)
         return base + ("\n\n" + self.notes_block if self.notes_block else "")

@@ -199,24 +199,6 @@ CORRECTION_SHAPE = CORRECTION.replace(
     " Keep every table and visual of the answer in the VISUALS format (never bars or timelines drawn with characters). Do not "
     "call a tool.",
 )
-#: W19 P9-2: the self-challenge round is asked only for a reason code finds in the first finished answer (counted per turn).
-CHALLENGE_REASONS = {
-    "quotes": "a quote code could not find on its source",
-    "unanswered": "a point the answer leaves unanswered",
-    "picked": "a picked document the answer does not cite",
-    "verdict": "a question or an answer about compliance or acceptance",
-}
-#: Words of a verdict: compliance, conformity, acceptance, limits, a pass or a fail. Looked for in the question AND in the first answer
-#: (an answer that states a verdict is always challenged). A false "needed" costs one request; a missed one is not allowed.
-_VERDICT_QUESTION = re.compile(
-    r"\b(?:compl(?:y|ies|ied|ying|iant|iance)|non-?complian\w*|conform\w*|accept\w*|meets?|meeting\s+the|met|satisf\w*"
-    r"|deviat\w*|pass(?:es|ed)?|fail(?:s|ed|ure)?|verdict|approv\w*|in\s+line\s+with|within\s+(?:the\s+)?(?:\w+\s+)?limits?"
-    r"|limits?\s+of|exceed\w*|adequate\w*|inadequate|suitab\w*|unsuitab\w*|allow(?:s|ed|able)?|permit\w*|permissible|ok(?:ay)?"
-    r"|according\s+to|consistent\s+with|in\s+accordance|out\s+of\s+(?:the\s+)?(?:\w+\s+)?(?:limits?|range|tolerance))\b",
-    re.IGNORECASE,
-)
-_CITED_N = re.compile(r"\[S(\d+)")
-
 #: Said when the investigation's answer is not shown because every point of it was removed by the quote check.
 DROPPED_NOTICE = (
     "The Claude app's search through the documents is not shown, because none of its quotes could be found word for word "
@@ -384,8 +366,6 @@ class ChatInvestigation(agentic_rag.Loop):
             self.PROMPT_VERSION = self.PROMPT_VERSION_CHARTS
         if _shape_on():  # W19 P9-2: the one visual grammar, visuals as data in finish
             self.PROMPT_VERSION = self.PROMPT_VERSION_SHAPE
-        #: why the self-challenge round was asked (W19 P9-2): CHALLENGE_REASONS keys; None until the first finish
-        self.challenge_why: list[str] | None = None
         #: the documents the history carries (W19, the app lane): declared and consented with every request, as its sources are
         self.history_ids = frozenset(str(d) for d in history_ids if d) if history else frozenset()
         self.answer_text = ""
@@ -506,33 +486,6 @@ class ChatInvestigation(agentic_rag.Loop):
 
                 self.answer_text = chat_visual_blocks.place_visuals(self.answer_text, inp.get("visuals"))
 
-    def challenge_needed(self, inp: dict) -> bool:
-        """W19 P9-2: the self-challenge round only when code finds a reason in the first finished answer: a quote it cannot find on
-        its source, a point left unanswered, a picked document not cited, or a question about compliance or acceptance. Off (the
-        way-back switch): always, as before."""
-        from . import chat_visual_blocks
-
-        if not chat_visual_blocks.shape_on():
-            return True
-        why = []
-        text = self.answer_text
-        words = chat_visual_blocks.without_blocks(text)  # what the answer SAYS: a visual's JSON is neither a citation nor a verdict
-        if text and _check(text, self.shown_passages(), self.question)[3]:
-            why.append("quotes")
-        if any(isinstance(p, dict) and not p.get("answered") for p in inp.get("points") or ()):
-            why.append("unanswered")
-        if self.selected:
-            cited = {self.sources[n - 1]["document_id"] for n in (int(m.group(1)) for m in _CITED_N.finditer(words))
-                     if 1 <= n <= len(self.sources)}  # fmt: skip
-            if any(d not in cited for d in self.selected & self.readable):
-                why.append("picked")
-        if _VERDICT_QUESTION.search(self.question or "") or _VERDICT_QUESTION.search(words):
-            why.append("verdict")
-        if not text:
-            why.append("unanswered")
-        self.challenge_why = why
-        return bool(why)
-
     def shown_passages(self) -> list[dict]:
         """The S sources in their numbers' order, as the chat shows and checks them (the full passage, never the cut one)."""
         return [self.passages[s["evidence_id"]] for s in self.sources]
@@ -572,7 +525,7 @@ def _charts_on() -> bool:
 
 def _shape_on() -> bool:
     """W19 P9-2 (CHAT_ANSWER_SHAPE_ENABLED, its way back) with the visual grammar on: the one visual instruction, visuals as data in
-    finish, the conditional self-challenge. Off: exactly as before."""
+    finish, the self-challenge unchanged. Off: exactly as before."""
     from . import chat_visual_blocks
 
     return chat_visual_blocks.grammar_on()
@@ -835,9 +788,6 @@ def _used_line(
             f"from {documents} document(s); every quote checked against its page by code")  # fmt: skip
     if result.pictures:
         line += f"; looked at {result.pictures} page picture(s)"
-    if run.challenge_why is not None:  # W19 P9-2: whether the self-challenge round was asked, and why (counts and reasons only)
-        line += ("; self-check asked: " + ", ".join(CHALLENGE_REASONS[w] for w in dict.fromkeys(run.challenge_why))
-                 if run.challenge_why else "; no self-check round needed: code found no reason for one")
     if corrected:
         line += "; one correction asked after the check"
     if result.stopped != "finished":

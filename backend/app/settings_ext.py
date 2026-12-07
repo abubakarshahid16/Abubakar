@@ -800,10 +800,9 @@ class SettingsExt(BaseModel):
     chat_visual_grammar_enabled: bool = True
     #: W19 P9-2: the shape of a chat answer is Claude's. ONE visual instruction (`visual_spec.PROMPT`) on every chat route that
     #: writes an answer; the investigation's `finish` (and the connected app's reply) carries visuals as data (`visuals`), turned
-    #: into ```visual blocks by code before the checks; the self-challenge round only when code finds a reason (a quote it could
-    #: not find, a point left unanswered, a picked document not cited, a compliance question); earlier answers keep their line
-    #: breaks in the history; the whole-contract synthesis answers the question asked. Prompt and call-count change only: no new
-    #: lane, nothing new leaves the machine. The way-back switch: off, every prompt and the call pattern are exactly as before.
+    #: into ```visual blocks by code before the checks (the self-challenge round runs on every answer, as before); earlier answers keep their line
+    #: breaks in the history; the whole-contract synthesis answers the question asked. Prompt change only (the same AI calls): no new
+    #: lane, nothing new leaves the machine. The way-back switch: off, every prompt is exactly as before.
     #: Env: CHAT_ANSWER_SHAPE_ENABLED.
     chat_answer_shape_enabled: bool = True
     #: W18 (PR 3): a question over the WHOLE contract collection, nothing picked, is investigated in batches through the connected Claude

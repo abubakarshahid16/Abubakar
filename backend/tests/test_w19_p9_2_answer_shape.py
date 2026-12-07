@@ -83,7 +83,6 @@ def test_p0_switch_off_every_prompt_is_main_s(shape, monkeypatch):
     assert sha(cdc.SYSTEM_PROMPT + json.dumps(cdc.SCHEMA, sort_keys=True)) == MAIN["compare"]
     assert sha(claude_host.FREE_TEXT_FORMAT) == MAIN["host_free"]
     assert sha(chat_model._turn_text(TURN)) == MAIN["turn"]
-    assert run.challenge_needed({"answer": GOOD, "points": []}) is True  # the challenge round always comes, as before
     sent = {}
     run.messages, run.cancel = [], __import__("threading").Event()
     run._ask = lambda messages, cancel, final=False: sent.setdefault("w", messages[-1]["content"]) and None
@@ -179,7 +178,7 @@ def test_p2_finish_visuals_are_drawn_with_the_server_record(shape):
     assert len(checks) == 1 and checks[0]["state"] == "found" and checks[0]["checked"] == [32]  # 32 is in the cited source
     assert result["verification"]["visual_blocks"]["blocks"] == 1
     assert result["verification"]["verified"] == 2  # the quotes are still checked as before
-    assert len(app.seen) == 3  # no reason for a self-check: search, search, finish
+    assert len(app.seen) == 4 and "Before this ends, challenge your own answer" in app.seen[3]["transcript"]  # always challenged
 
 
 def test_p2_planted_broken_visuals_are_left_out_with_their_reason(shape):
@@ -230,73 +229,75 @@ def calls_per_turn(shape, on: bool) -> dict[str, int]:
 
 
 def test_p3_ai_calls_per_turn_before_and_after(shape):
+    """Review round 2 (design decision): chat ALWAYS runs the self-check, as main does; P9-2 changes no call count."""
     before, after = calls_per_turn(shape, False), calls_per_turn(shape, True)
     print("\nAI calls per turn (invented replays), before -> after:")
     for name in before:
         print(f"  {name}: {before[name]} -> {after[name]}")
     print(f"  total over {len(before)} turns: {sum(before.values())} -> {sum(after.values())}")
-    assert all(after[n] <= before[n] for n in before)
-    # no reason found: one request less (the challenge round is not asked)
-    assert after["two documents, plain"] == before["two documents, plain"] - 1
-    assert after["one document, plain"] == before["one document, plain"] - 1
-    assert after["asked for a chart"] == before["asked for a chart"] - 1
-    # a reason found: the challenge round still comes (planted faults: a bad quote, a verdict question, a gap, a picked paper uncited)
-    for name in ("compliance question", "invented quote", "a point unanswered", "two picked, one cited"):
-        assert after[name] == before[name], name
+    assert after == before
+
+
+def _challenged(app) -> bool:
+    return any("Before this ends, challenge your own answer" in s["transcript"] for s in app.seen)
 
 
 def test_p3_review_a_an_answer_that_states_a_verdict_is_challenged(shape):
-    # review MUST (a): a plain question, but the answer adds an uncited verdict: the self-check round still comes
     shape(True)
     verdict = GOOD + " The seal arrangement fully complies with the company standard and is acceptable."
     app = App(two_document_rounds(verdict))
-    result = ask(app, "what barrier fluid and flush plan are asked for?")
-    assert len(app.seen) == 4 and "Before this ends, challenge your own answer" in app.seen[3]["transcript"]
-    assert "a question or an answer about compliance or acceptance" in result["notices"][0]
+    ask(app, "what barrier fluid and flush plan are asked for?")
+    assert len(app.seen) == 4 and _challenged(app)
 
 
 @pytest.mark.parametrize("question", [
-    "is the barrier fluid grade within the limits of the company standard?",  # review MUST (b)
-    "is the barrier fluid grade within limits?", "does the grade exceed the standard's value?", "is grade 32 adequate here?",
-    "is this fluid suitable?", "is water based fluid allowed?", "is it permitted by the standard?", "is grade 32 OK?",
-    "is the flush plan according to the standard?", "is it consistent with the standard?", "is it in accordance with the spec?",
-    "does the seal meet the standard?", "does it satisfy clause 5.1?", "is the vendor non-compliant?",
+    "is the barrier fluid grade within the limits of the company standard?", "is the grade unacceptable?",
+    "is the seal nonconforming?", "must the fluid be rejected?", "does it fulfil clause 5.1?", "does it agree with the standard?",
+    "plain question about the flush plan",
 ])
-def test_p3_review_b_verdict_wordings_are_challenged(shape, question):
+def test_p3_every_question_is_challenged(shape, question):
     shape(True)
     app = App(two_document_rounds())
     ask(app, question)
-    assert len(app.seen) == 4, question
+    assert len(app.seen) == 4 and _challenged(app), question
 
 
-def test_p3_review_a_visual_json_is_neither_a_citation_nor_a_verdict(shape):
-    # review nit: an [S2 inside a visual's JSON is not a citation of the second picked paper
+def test_p3_review_2_a_verdict_inside_a_visual_table_is_challenged(shape):
+    # review round 2 plant: the verdict sits only in a visual's table row ("Complies")
     shape(True)
-    table = {"v": 1, "kind": "table", "title": "[S2 \"x\"]", "columns": [{"name": "Plan"}], "rows": [["53B"]], "row_sources": [[1]]}
+    table = {"v": 1, "kind": "table", "title": "Seal check", "columns": [{"name": "Item"}, {"name": "Status"}],
+             "rows": [["Flush plan", "Complies"]], "row_sources": [[1]]}  # fmt: skip
     app = App([*ONE_SEARCH, [("finish", {"answer": PLAN, "points": [], "visuals": [table]})], [finish(PLAN)]])
-    result = ask(app, "what does each picked paper say about the flush?", selected=frozenset({"ctr", "std"}))
-    assert len(app.seen) == 3 and "a picked document the answer does not cite" in result["notices"][0]
+    ask(app, "what flush plan does the contract ask for?")
+    assert len(app.seen) == 3 and _challenged(app)
+
+
+def test_p3_review_2_two_finish_calls_in_one_round_never_skip_the_challenge(shape):
+    # review round 2 plant: two finish calls in ONE round, the second holding a verdict: the round is answered with the challenge
+    shape(True)
+    verdict = PLAN + " The flush plan is acceptable and complies with the standard."
+    app = App([*ONE_SEARCH, [finish(PLAN), finish(verdict)], [finish(verdict)]])
+    result = ask(app, "what flush plan does the contract ask for?")
+    assert len(app.seen) == 3 and _challenged(app) and result is not None
 
 
 def test_p3_every_sweep_batch_is_challenged(shape):
-    # review nit: W19 P4 wants every batch of the contract sweep challenged, whatever P9-2 decides for an answer
+    shape(True)
+    app = App(two_document_rounds())
     from app.chat_contracts import _SweepRun
 
-    shape(True)
-    run = _SweepRun("k", "q", readable=frozenset(), selected=None, provider=object())
-    run.answer_text = PLAN
-    assert run.challenge_needed({"answer": PLAN, "points": []}) is True
+    run = _SweepRun("k", "q", readable=ALL, selected=None, provider=app)
+    run.run([], None)
+    assert _challenged(app)
 
 
-def test_p3_the_reason_is_said_beside_the_answer(shape):
+def test_p3_the_notice_is_main_s(shape):
     shape(True)
     result = ask(App(two_document_rounds()))
-    assert "no self-check round needed" in result["notices"][0]
-    result = ask(App(two_document_rounds()), "does the contract comply with the standard on the barrier fluid?")
-    assert "self-check asked: a question or an answer about compliance or acceptance" in result["notices"][0]
+    assert "self-check" not in result["notices"][0]
     # the quote check and its one correction are unchanged: an invented quote is still removed and counted
     result = ask(App(two_document_rounds(GOOD + " " + INVENTED)))
-    assert result["claims_removed"] == 1 and "a quote code could not find on its source" in result["notices"][0]
+    assert result["claims_removed"] == 1
 
 
 # ------------------------------------------------------------------------------------------------------------ P4 history lines
