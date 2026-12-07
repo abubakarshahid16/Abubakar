@@ -160,9 +160,7 @@ AI_FIRST_BYPASSES = (
     RULE_ONE_FIELD_PER_ROW,
     RULE_HELD_QUALITY,
 )
-#: AI-FIRST NUMBERS (owner decision of 7 Dec 2026; `aim_review.updates.ai_first`): a review is viewed with the switch state its
-#: sign-off recorded (`aim_review.calc_flags.recorded`); in force for an unsigned review while the switch is on. A sign-off that
-#: recorded nothing was made with it off.
+#: AI-first numbers as recorded at sign-off (`aim_review.calc_flags.recorded`; nothing recorded: off); unsigned: while the switch is on
 RULE_AI_FIRST_NUMBERS = "ai_first_numbers"
 RECORDED_RULES = (*CARD_RULES, RULE_AI_FIRST, RULE_COMPANY_WORDS, RULE_AI_FIRST_NUMBERS)
 
@@ -187,9 +185,7 @@ def rules_in_force(ai_first: bool | None = None) -> tuple[str, ...]:
     if first:
         off.update(AI_FIRST_BYPASSES)  # code's checks are flags (`aim_review_ai_first`)
     ai_first = (RULE_AI_FIRST,) if first else ()
-    from .aim_review import updates
-
-    numbers = (RULE_AI_FIRST_NUMBERS,) if updates.ai_first() else ()
+    numbers = (RULE_AI_FIRST_NUMBERS,) if by_label() else ()
     return tuple(r for r in CARD_RULES if r not in off) + ai_first + numbers
 
 
@@ -299,8 +295,7 @@ def from_reading(code_note) -> bool:
 
 
 def by_label() -> bool:
-    """AI-first numbers (`aim_review.updates.ai_first`): a number never sets a class; the AI's label does, as for the same line
-    without numbers (no "Check a value" for a number at stake)."""
+    """AI-first numbers (`aim_review.updates.ai_first`): a number never sets a class; the AI's label does (no number at stake)."""
     from .aim_review.updates import ai_first
 
     return ai_first()
