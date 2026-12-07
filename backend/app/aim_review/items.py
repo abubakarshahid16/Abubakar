@@ -121,6 +121,9 @@ def check(d: dict, j: dict | None, paper) -> dict:
     )  # a quote from a picture read by AI is marked first, and is never a verdict
     if parts.from_reading(d):
         return d  # its words are not in the page's text: the two-items check reads that text alone
+    d = parts.misread_note(
+        d, paper
+    )  # a quote that rests on machine-read text that looks misread is flagged, never left plain
     if (
         not isinstance(j, dict)
         or d.get("label") == "Met"

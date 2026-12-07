@@ -37,6 +37,7 @@ NAMED_SWITCHES = frozenset(
         "aim_question_set_answers_enabled",  # a question set's questions answered (7 Dec 2026)
         "chat_continuation_enabled",  # W19: chat's intent step (continuation or new question, which form) (7 Dec 2026)
         "chat_project_facts_enabled",  # W19 F2: project facts join chat's prompt (app and local only) (8 Dec 2026)
+        "aim_picture_reading_first_enabled",  # what the AI reviewer is given first on a scanned page (8 Dec 2026)
     }
 )
 

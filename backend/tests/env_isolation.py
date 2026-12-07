@@ -317,6 +317,7 @@ EGRESS_SAFE: dict[str, object] = {
     "merged_pdf_split_enabled": True,  # WP008, 2 Dec: a merged PDF is split into its documents; ON as live, the way back
     "contract_package_context_enabled": True,  # 2 Dec: a contract paper's books by subject + its package as context; ON, the way back
     "aim_part_reading_enabled": True,  # 1 Dec: the paper's pictures, equations and notes are read (pictures: MCP runs only); ON, the way back
+    "aim_picture_reading_first_enabled": True,  # 8 Dec: a scanned page's picture reading first, its text marked machine-read; ON, the way back
     "table_formula_reading_enabled": True,  # 2 Dec: table rows and formulas read at ingestion; ON, the way back
     "aim_page_pictures_enabled": False,  # J3: page pictures in a review, off by default (owner 26 Nov, #1584 7188761254)
     "aim_other_owner_books_enabled": True,  # another owner's company books said as reference practice, ON by default (7 Dec 2026)

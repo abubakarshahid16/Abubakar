@@ -221,9 +221,11 @@ def read(
             continue
         asked += 1
         # no text layer (measured so, or a drawing page the caller found with none): the app transcribes its text too
+        # a scanned page (`paper.scanned`) is transcribed too: its text layer or recognised text may be garbled (`misread`)
         blank = (
             why == NO_TEXT
             or len(str(paper.pages.get(n) or "").strip()) < MIN_PAGE_CHARS
+            or (_scan_copy_on() and n in (getattr(paper, "scanned", None) or set()))
         )
         note = PAGE_NOTE.format(text=NO_TEXT_NOTE if blank else HAS_TEXT)
         try:
@@ -241,6 +243,12 @@ def read(
     have = DP.state_of(DP.of(conn, paper_id, sha))
     return [{"where": f"page {n}", "why": "figure_part_not_read"} for n, why in found
             if why != NO_TEXT and have.get((KIND, n), {}).get("state") not in (DP.READ, DP.NO_TEXT)]  # fmt: skip
+
+
+def _scan_copy_on() -> bool:
+    from .paper import _picture_first_on
+
+    return _picture_first_on()
 
 
 def _keep(
