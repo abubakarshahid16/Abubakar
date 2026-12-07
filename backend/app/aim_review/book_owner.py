@@ -65,11 +65,32 @@ def _related(a: str, b: str) -> bool:
 
 
 _NAME = re.compile(r"\s*([A-Za-z]{2,10})(?=[-\s])")
+# a citation is matched in any spelling: every kind of dash, slashes and case are folded first (a missed family would mark a book the
+# paper relies on); a number spelled with spaces counts only in the shape family + letter code + number ("XY MECH 102"), never after a
+# public body's code, so ordinary words before a number are not read as families
+_SEP = re.compile(r"[\u2010-\u2015\u2212/\\_]")
 _IN_TEXT = re.compile(r"\b([A-Z]{2,10})-(?:[A-Z0-9]{1,8}-)*[A-Z0-9]*\d")
+_SPACED = re.compile(r"\b(?=([A-Z]{2,10}) ([A-Z]{2,8}) ([A-Z0-9]{0,6}\d[A-Z0-9]*)\b)")
+
+
+def _spelled(text) -> str:
+    """One spelling for scanning: every dash, slash and underscore a hyphen, upper case."""
+    return _SEP.sub("-", str(text or "")).upper()
+
+
+def _spaced(text: str) -> set[str]:
+    from app import standards_web_search
+
+    pub = standards_web_search.FAMILIES
+    return {
+        m.group(1)
+        for m in _SPACED.finditer(text)
+        if m.group(1) not in pub and m.group(2) not in pub
+    }
 
 
 def _name_family(name) -> str | None:
-    m = _NAME.match(str(name or ""))
+    m = _NAME.match(_spelled(name))
     return m.group(1).upper() if m else None
 
 
@@ -102,7 +123,8 @@ def cited_families(
                 agent_review_standards.read_book(conn, doc).pages.items()
             )
         )
-        found = {m.group(1) for m in _IN_TEXT.finditer(text)}
+        one = _spelled(text)
+        found = {m.group(1) for m in _IN_TEXT.finditer(one)} | _spaced(one)
         fams |= found
         cites = cites or bool(found) or bool(standard_ids.find_citations(text))
     return frozenset(fams) if cites else None

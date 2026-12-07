@@ -391,3 +391,37 @@ def test_only_company_role_books_are_marked_and_a_cited_books_family_counts(aim_
     assert BO.other_owner_ids(
         by, ["doc_ownsib001"], frozenset(), frozenset({"DIN"})
     ) == {"doc_ownsib001"}
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "XW MECH 012",
+        "XW\N{EN DASH}MECH\N{EN DASH}012",
+        "XW\N{NON-BREAKING HYPHEN}MECH\N{NON-BREAKING HYPHEN}012",
+        "XW/MECH/012",
+        "xw-mech-012",
+    ],
+)
+def test_a_book_cited_in_any_spelling_in_the_text_is_never_marked(
+    aim_db, monkeypatch, spelling
+):
+    """Review of #2188 at 056ea757: spaces, en dashes, non-breaking hyphens, slashes and lower case each missed the family."""
+    from app import agent_review_standards as ARS
+    from app.aim_review import contract_reqs as CR
+
+    _their_book(aim_db)  # XW
+    real = ARS.read_book
+    part = SimpleNamespace(pages={1: f"Design per {spelling} and ISO 99101."})
+    monkeypatch.setattr(
+        CR, "ordered", lambda conn, pid, allowed, etype: ([("doc_contract", "x")], 0)
+    )
+    monkeypatch.setattr(
+        ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d)
+    )
+    fams = _fams(aim_db, [])
+    assert fams is not None and "XW" in fams
+    assert (
+        BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == frozenset()
+    )
+    assert BO._name_family(spelling) == "XW"  # an S1 name in the same spelling
