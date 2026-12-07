@@ -310,6 +310,14 @@ describe("H: How this review was made", () => {
     expect(screen.getByTestId("how-time")).toHaveTextContent("No calls were recorded");
   });
 
+  it("totalsByStep never counts the checking engineer's coverage record as a call", () => {
+    const rows = totalsByStep([
+      { step: "aim_check", model: "m", usd: null, seconds: 3 },
+      { step: "aim_check_coverage", model: "code", usd: null, seconds: 0 },
+    ]);
+    expect(rows.map((r) => [r.step, r.calls])).toEqual([["aim_check", 1]]);
+  });
+
   it("totalsByStep keeps a step with no cost at null, not 0", () => {
     expect(totalsByStep([{ step: "aim_edit", model: "m", usd: null, seconds: 3 }])[0].usd).toBeNull();
   });

@@ -57,10 +57,14 @@ export function stepName(step: string): string {
 
 export interface StepTotals { step: string; name: string; calls: number; models: string[]; seconds: number; usd: number | null }
 
+/** Run-record rows that are no call at all (code's own bookkeeping, e.g. the checking engineer's coverage list): never counted. */
+export const NOT_A_CALL = new Set(["aim_check_coverage"]);
+
 /** One row per step, in the order the steps first appear. `usd` is null when no call of the step carried a cost (never 0). */
 export function totalsByStep(calls: GeneralCall[]): StepTotals[] {
   const by = new Map<string, StepTotals>();
   for (const c of calls) {
+    if (NOT_A_CALL.has(c.step)) continue;
     const row = by.get(c.step) ?? { step: c.step, name: stepName(c.step), calls: 0, models: [], seconds: 0, usd: null };
     row.calls += 1;
     if (c.model && !row.models.includes(c.model)) row.models.push(c.model);

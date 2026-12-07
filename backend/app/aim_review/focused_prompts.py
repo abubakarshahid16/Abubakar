@@ -10,7 +10,8 @@ COMMENT_SHAPE = """{"severity": "must fix" | "should fix" | "clarification",
  "page": <page number>,
  "quote": "<a SHORT verbatim quote copied exactly from that page, the words the finding rests on>",
  "basis": {"type": "held rule" | "engineering knowledge" | "contract", "rule": "<rule id from THE RULES, when one applies>",
-           "book": "<book alias, when a held book>", "clause": "<clause, when a held book>"},
+           "book": "<book alias, when a held book>", "clause": "<clause, when a held book>",
+           "see_also": "<alias of a reference-practice book, only BESIDE a governing basis, optional>"},
  "action": "<what the author must do: revise, state, correct, confirm ...>",
  "numbers": null | {"paper_value": "...", "paper_unit": "...", "operator": "<=|>=|<|>|==|!=", "rule_value": "...",
                     "rule_unit": "...", "arithmetic": "<the arithmetic you did, written out>"}}"""
@@ -26,6 +27,8 @@ THE RULES held for this paper (rule id, book alias, clause, page of the book, th
 with a "mark" of reference practice only is good practice, NOT a requirement of this paper, unless the paper or its contract
 adopts that family of standards: never write it as non-compliance; at most a "should fix" or a clarification saying so:
 %(rules)s
+
+%(basis_rule)s
 %(earlier)s
 Write ONLY the comments a senior client engineer would really raise before approving this paper:
 - errors and wrong values;
@@ -55,13 +58,34 @@ with these pages):
 %(found)s
 """
 
-GENERIC_CHECKS = """- governing codes and standards the paper should invoke but does not cite;
-- internal consistency: fields, sheets, notes, units, section cross-references, day counts, definitions;
-- entries required at this stage that are blank;
-- sentences cut off or incomplete;
-- the revision block, revision description and approvals;
-- materials against the service;
-- limits against the design conditions."""
+#: The checking engineer's generic sweep: every check is reported in its coverage list (`focused_basis.coverage_of`).
+GENERIC_CHECKS = (
+    ("K1", "governing codes and standards the paper should invoke but does not cite"),
+    (
+        "K2",
+        "internal consistency between fields, sheets, notes, units, section cross-references, day counts and definitions",
+    ),
+    ("K3", "entries required at this stage of the paper that are blank"),
+    ("K4", "sentences cut off or incomplete"),
+    ("K5", "the revision block, the revision description and the approvals"),
+    (
+        "K6",
+        "materials against the service, including trim, spring and bolting condition and hardness limits for sour, chloride "
+        "or hydrogen service",
+    ),
+    ("K7", "temperature and pressure limits against the design conditions"),
+    ("K8", "certification, marking and testing required by the governing codes"),
+    (
+        "K9",
+        "service-specific requirements (for example liquid against gas certification, two-phase service)",
+    ),
+)
+
+#: Said to the writer and the checking engineer: which book a basis must be.
+BASIS_RULE = """THE BASIS OF A COMMENT: when a GOVERNING book (one the paper or its contract cites, or one that governs the equipment
+type: see "why" above) has a clause on the point, that clause is the basis. A book marked reference practice only may appear
+only as "see_also" beside a governing basis or beside engineering knowledge; never as the only basis, and never on a
+"must fix". Cite the clause printed directly above the rule's words in THE RULES, never another clause of the book."""
 
 CHECK_TASK = """TASK - YOU ARE THE CHECKING ENGINEER. Another engineer reviewed the paper above and wrote THE COMMENTS below. %(part)s
 THE PAPER: %(identity)s
@@ -76,20 +100,28 @@ THE COVERAGE LIST: topics this paper should be checked for. Use it to find what 
 comment per topic, and never a comment that a topic is met:
 %(coverage)s
 
-ALSO CHECK:
+THE GENERIC CHECKS (go through EVERY one, one by one):
 %(generic)s
+
+%(basis_rule)s
 
 THE COMMENTS:
 %(comments)s
 
-Do two things:
-1. ADD: a real problem the comments missed (same rules as the writer: no compliance comments; all blank entries of one kind in
-   ONE comment; a short verbatim quote copied from the page you name).
-2. CHALLENGE: a comment that is wrong, not supported by the page, a duplicate, or cites the wrong basis. For each give
+Sweep the paper completely: go through EVERY topic of THE COVERAGE LIST and EVERY generic check above, against the whole of the
+pages above. Then do three things:
+1. ADD: every material problem the comments lack (same rules as the writer: no compliance comments; all blank entries of one
+   kind in ONE comment; a short verbatim quote copied from the page you name). Do not hold back: a missed real problem is worse
+   than a long answer.
+2. CHALLENGE: a comment that is wrong, not supported by the page, a duplicate, or cites the wrong basis (including a
+   reference-practice book used alone where a governing book has a clause). For each give
    {"id": "<comment id>", "action": "remove" | "fix basis" | "merge", "basis": <the right basis, for "fix basis">,
     "merge_with": "<the comment id it repeats, for "merge">", "reason": "<why, one sentence>"}.
+3. COVERAGE: for EVERY generic check id, {"check": "K1", "status": "covered" | "added" | "not applicable", "by": "<the
+   comment id that covers it, or the id of your addition (E + number in the order of ADD), or empty>"}.
 
-Reply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...]} where each comment is
+Reply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...]}
+where each comment is
 %(shape)s
 """
 
@@ -104,7 +136,16 @@ THE COMMENTS:
 
 THE CHALLENGES (numbered):
 %(challenges)s
-
+%(rebase)s
 Reply with ONE JSON object only: {"decisions": [{"n": <challenge number>, "decision": "accept" | "reject",
-"reason": "...", "comment": "<only for an accepted merge, optional>"}, ...]}
+"reason": "...", "comment": "<only for an accepted merge, optional>", "basis": <only for an accepted re-base: the new basis>}, ...]}
+"""
+
+#: Added to the resolution when code found comments whose ONLY basis is a reference-practice book (`focused_basis`).
+REBASE = """
+Some challenges above are "re-base" requests made by code: the comment's only basis is a book marked reference practice only.
+If a GOVERNING rule below has a clause on the same point, "accept" and give "basis": {"type": "held rule", "rule": "<its rule
+id>"}; otherwise "reject" (the comment keeps its basis, flagged as reference practice only).
+THE GOVERNING RULES:
+%(rules)s
 """

@@ -35,13 +35,15 @@ import logging
 import re
 
 from . import EDITED
+from . import focused_basis as FB
 from . import focused_prompts as FP
 from .engine import StepFailed
 
 log = logging.getLogger(__name__)
 
 STEP_WRITE, STEP_CHECK, STEP_RESOLVE = "aim_write", "aim_check", "aim_resolve"
-WRITE_MAX_TOKENS, CHECK_MAX_TOKENS, RESOLVE_MAX_TOKENS = 16000, 12000, 6000
+#: The checking engineer has the writer's room (8 Dec 2026: on live it answered in about 1k tokens).
+WRITE_MAX_TOKENS, CHECK_MAX_TOKENS, RESOLVE_MAX_TOKENS = 16000, 16000, 6000
 MUST, SHOULD, CLARIFY = "must fix", "should fix", "clarification"
 SEVERITIES = (MUST, SHOULD, CLARIFY)
 #: The team note of a comment the checking engineer challenged and the writer did not give up (or that was never resolved).
@@ -60,6 +62,7 @@ MERGED_INTO = "merged into"
 #: The note of a remove that was not applied because the comment holds another one merged into it (nothing is lost).
 KEPT_HOLDS_MERGE = "removal not applied: it holds merged"
 REMOVE, FIX_BASIS, MERGE = "remove", "fix basis", "merge"
+BASIS_KEYS = ("type", "rule", "book", "clause", "see_also")
 
 
 def on() -> bool:
@@ -222,7 +225,7 @@ def comment_of(raw, cid: str) -> dict | None:
     return {
         "id": cid, "severity": sev if sev in SEVERITIES else CLARIFY, "finding": finding, "field": str(raw.get("field") or ""),
         "page": _page(raw.get("page")), "quote": str(raw.get("quote") or ""),
-        "basis": {k: str(basis.get(k) or "") for k in ("type", "rule", "book", "clause")},
+        "basis": {k: str(basis.get(k) or "") for k in BASIS_KEYS},
         "action": str(raw.get("action") or "").strip(),
         "numbers": raw.get("numbers") if isinstance(raw.get("numbers"), dict) else None,
         "notes": [], "absorbed": [], "off": "",
@@ -340,7 +343,7 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
         earlier = FP.EARLIER % {"found": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in found)} if found else ""  # fmt: skip
         prompt = FP.WRITE_TASK % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m),
-            "rules": _rules_text(m), "earlier": earlier, "shape": FP.COMMENT_SHAPE,
+            "rules": _rules_text(m), "earlier": earlier, "shape": FP.COMMENT_SHAPE, "basis_rule": FP.BASIS_RULE,
         }  # fmt: skip
         try:
             out = _ask(
@@ -365,7 +368,15 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
 
 
 def check(
-    state, mdl, paper, m: dict, parts, comments: list[dict], lead: str, cancelled=None
+    state,
+    mdl,
+    paper,
+    m: dict,
+    parts,
+    comments: list[dict],
+    lead: str,
+    cancelled=None,
+    seen=None,
 ) -> tuple[list[dict], list[dict]]:
     """(additions, challenges), one call per part. A failed call or a Stop: every comment says it was not checked (the run goes
     on after a failed call, unless the failure stops every later call)."""
@@ -378,7 +389,7 @@ def check(
             break
         prompt = FP.CHECK_TASK % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m), "rules": _rules_text(m),
-            "coverage": _coverage_text(m), "generic": FP.GENERIC_CHECKS, "shape": FP.COMMENT_SHAPE,
+            "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": FP.COMMENT_SHAPE, "basis_rule": FP.BASIS_RULE,
             "comments": "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)",
         }  # fmt: skip
         try:
@@ -401,6 +412,7 @@ def check(
             c["notes"].append(ADDED)
         adds += new
         got, n2 = _challenges(out, {c["id"] for c in comments + adds})
+        FB.coverage_of(out, seen if seen is not None else {})
         challenges, bad = challenges + got, bad + n + n2
     _unread(STEP_CHECK, "checking engineer", bad)
     return adds, challenges
@@ -431,7 +443,7 @@ def _challenge(raw) -> dict | None:
         return None
     basis = raw.get("basis") if isinstance(raw.get("basis"), dict) else {}
     return {
-        "id": str(raw["id"]), "action": action, "basis": {k: str(basis.get(k) or "") for k in ("type", "rule", "book", "clause")},
+        "id": str(raw["id"]), "action": action, "basis": {k: str(basis.get(k) or "") for k in BASIS_KEYS},
         "merge_with": str(raw.get("merge_with") or ""), "reason": str(raw.get("reason") or "").strip() or "no reason given",
     }  # fmt: skip
 
@@ -454,6 +466,7 @@ def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[d
         "comments": "\n".join(_dumps(_shown_comment(c)) for c in shown),
         "challenges": "\n".join(_dumps({"n": n, **{k: ch[k] for k in ("id", "action", "basis", "merge_with", "reason")}})
                                 for n, ch in enumerate(challenges, 1)),
+        "rebase": FB.rebase_block(challenges, m, _rules_text),
     }  # fmt: skip
     try:
         out = _ask(mdl, STEP_RESOLVE, lead, paper_block(paper, pages) if pages else None, prompt, m["carries"], RESOLVE_MAX_TOKENS)  # fmt: skip
@@ -474,7 +487,10 @@ def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[d
 
 
 def apply(
-    comments: list[dict], challenges: list[dict], decisions: dict[int, dict]
+    comments: list[dict],
+    challenges: list[dict],
+    decisions: dict[int, dict],
+    m: dict | None = None,
 ) -> list[dict]:
     """Every comment, in order, after the resolution. An accepted challenge is applied: a removed or merged comment stays, marked
     `off` (kept on All points, never sent); a basis is fixed. Any other challenge keeps the comment and records the disagreement in
@@ -483,6 +499,11 @@ def apply(
     for n, ch in enumerate(challenges, 1):
         c = by_id.get(ch["id"])
         if c is None or c["off"]:
+            continue
+        if ch.get(
+            "by_code"
+        ):  # code's re-base request (`focused_basis`): applied only onto a governing rule
+            FB.apply_rebase(c, decisions.get(n), m or {"items": {}, "books": {}})
             continue
         d = decisions.get(n)
         target = by_id.get(ch["merge_with"])
@@ -564,7 +585,6 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
     from . import calc_flags
     from . import contract_reqs as CR
     from . import steps as S
-    from . import verify as V
 
     it, notes = _item_for(c, m)
     contract = _kind_of_item(it) == "contract" if it.get("id") else False
@@ -587,9 +607,22 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
         line["source"] = CR.SOURCE
     line["finding_no"] = 1
     off = f"{EDITED}: {c['off']}" if c["off"] else ""
+    notes += FB.notes_of(c, m)  # a reference-practice basis said in the team note
     line["code"] = "; ".join(x for x in (off, f"severity: {c['severity']}", *c["notes"], *notes, line.get("code")) if x)  # fmt: skip
-    V.keep_clause_if_found(line, text)
+    _clause(line, str(it.get("rule_quote") or ""), text)
     return line
+
+
+def _clause(line: dict, rule_quote: str, text) -> None:
+    """A clause is shown only when the library's rule record confirms it (`clause_place`: never from page text) AND the held
+    book prints it; otherwise the clause is not shown and the team note says why (the finding stays)."""
+    from . import clause_place
+    from . import verify as V
+
+    clause_place.check(line, rule_quote, getattr(text, "conn", None))
+    V.keep_clause_if_found(line, text)
+    if V.CLAUSE_NOT_FOUND in str(line.get("code") or ""):
+        line["clause"] = ""
 
 
 # ------------------------------------------------------------------ the run's part
@@ -617,18 +650,24 @@ def review(
     parts = parts_of(paper, (state.identity or {}).get("kind"))
     say(30, "write the comments")
     comments = write(state, mdl, paper, m, parts, lead, cancelled)
-    adds, challenges, decisions = [], [], {}
+    adds, challenges, decisions, seen = [], [], {}, {}
     if state.stop_reason:
         _not_checked(comments, "the review stopped before the check")
     else:
         say(60, "checking engineer")
-        adds, challenges = check(state, mdl, paper, m, parts, comments, lead, cancelled)
+        adds, challenges = check(
+            state, mdl, paper, m, parts, comments, lead, cancelled, seen
+        )
+        FB.record_coverage(
+            mdl.meter, seen
+        )  # every generic check reported, or a failed step
+    challenges += FB.rebase_requests(comments + adds, m)
     if challenges:
         say(80, "resolve the challenges")
         decisions = resolve(
             state, mdl, paper, m, comments + adds, challenges, lead, cancelled
         )
-    every = apply(comments + adds, challenges, decisions)
+    every = apply(comments + adds, challenges, decisions, m)
     say(90, "verify quotes and clauses")
     state.decided += [line_of(c, m, paper, text) for c in every]
     log.info("general review %s: focused review wrote %d, added %d, challenged %d, taken off %d", state.run_id, len(comments),
