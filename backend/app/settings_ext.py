@@ -791,6 +791,13 @@ class SettingsExt(BaseModel):
     #: step of its own and nothing new leaves the machine (the chat prompt only names the block). The way-back switch: off, such a
     #: block is not drawn and the prompt does not offer it. Env: CHAT_GANTT_ENABLED.
     chat_gantt_enabled: bool = True
+    #: W19 P9-1: ONE declarative visual grammar for chat answers (a ```visual block of JSON, `visual_spec`, schema in
+    #: contracts/visual_spec_v1.json): the AI writes data, code validates it, works out every sum, bin, stack and share
+    #: (`chat_visual_calc`), checks the stated numbers against the cited passages and the screen draws it as SVG; a block that
+    #: cannot be drawn becomes a table of its data, and an old chart the short-label rule would drop is carried over and labelled.
+    #: Local code only, no AI step, nothing leaves the machine. The way-back switch: off, a ```visual block is left out and old
+    #: ```chart / ```diagram blocks are handled exactly as before. Env: CHAT_VISUAL_GRAMMAR_ENABLED.
+    chat_visual_grammar_enabled: bool = True
     #: W18 (PR 3): a question over the WHOLE contract collection, nothing picked, is investigated in batches through the connected Claude
     #: app only (USD 0), every contract document the person may read in one batch or another, with the coverage counted by code
     #: (`chat_contracts`). The way-back switch: off, such a question is investigated as before. Env: CHAT_CONTRACT_SWEEP_ENABLED.
@@ -799,6 +806,10 @@ class SettingsExt(BaseModel):
     #: [Sn] (the source stays), and every document of a batch has its best passages handed to the app first (`chat_contracts`).
     #: The way-back switch: off, the answer is written as before. Env: CHAT_CONTRACT_SWEEP_TIDY_ENABLED.
     chat_contract_sweep_tidy_enabled: bool = True
+    #: W19 P4: the whole-contract sweep first READS every contract document part by part (about 100,000 characters a request), through
+    #: the connected Claude app only (USD 0), and stores a quote-checked note per part and document version for later questions
+    #: (`contract_reader`). The way-back switch: off, the sweep searches as before. Env: CONTRACT_SECTION_READER_ENABLED.
+    contract_section_reader_enabled: bool = True
     #: W18 (f): a short follow-up that points back ("show me the second one", "that drawing") is resolved to an item of the previous answer
     #: by code (`chat_reference`), local, no AI step. The way-back switch: off, such a message is routed exactly as before.
     #: Env: CHAT_FOLLOWUP_REFERENCES_ENABLED.

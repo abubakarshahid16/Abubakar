@@ -121,6 +121,9 @@ TEST_PINS: dict[str, object] = {
     # 2 Dec 2026: agentic chat (ON in production, behind chat's app lane) would be rounds of app requests before a chat answer a
     # test plays; its own tests (`test_agentic_rag_chat.py`) turn it on.
     "chat_agentic_enabled": False,
+    # 8 Dec 2026 (W19 P4): the section reader (ON in production, behind chat's app lane) would be reading requests before every
+    # whole-contract sweep a test plays; its own tests (`test_w19_section_reader.py`) turn it on.
+    "contract_section_reader_enabled": False,
     # 7 Dec 2026 (W19): chat's continuation (ON in production) would add an intent-step model call to every follow-up of a document
     # answer a test plays; its own tests (`test_w19_conversation_continuation.py`) turn it on.
     "chat_continuation_enabled": False,
@@ -220,10 +223,14 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_agentic_enabled": False,
     "chat_contract_sweep_tidy_enabled": True,  # local code only: repeats shortened, batch documents opened first
     "chat_contract_sweep_enabled": True,  # W18 PR 3: through the connected app only; off, the old single investigation
+    # W19 P4 (ON in code): the section reader reads through chat's app lane before the sweep's batches; off here so the sweep's own
+    # tests play only the batch requests; its own tests turn it on
+    "contract_section_reader_enabled": False,
     "chat_followup_references_enabled": True,  # W18 (f): local code only, no AI step
     "chat_continuation_enabled": False,  # W19: an intent step on the turn's own engine + app-lane history; its own tests turn it on
     "chat_original_pages_enabled": True,  # W18 (e): local only, no AI step; the original page of a drawing instead of a sketch
     "chat_gantt_enabled": True,  # W19: local code only, no AI step; Gantt charts and timelines in a chat answer, dates worked out by code
+    "chat_visual_grammar_enabled": True,  # W19 P9-1: local code only, no AI step; the chat visual grammar, drawn as SVG, values by code
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
     "drawing_tags_enabled": True,  # local only: tags on drawings read by code from the text layer; sends nothing out
     "pid_graph_enabled": True,  # local only: a drawing's symbols and connections read by code from its lines; sends nothing out

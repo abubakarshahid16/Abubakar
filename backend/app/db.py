@@ -987,6 +987,32 @@ CREATE INDEX IF NOT EXISTS idx_register_revision
 CREATE INDEX IF NOT EXISTS idx_subjects_revision
     ON subjects(register_revision, kind);
 
+-- W19 P4: the section reader's notes of a contract document, per document VERSION (the sha256 of its pages' text) and reading plan
+-- (`contract_reader`). Holds document excerpts (quotes): local database only, never logged, never sent anywhere but the gated
+-- requests that read them; a changed document's notes are marked stale, never deleted. Additive.
+CREATE TABLE IF NOT EXISTS contract_reading_notes (
+    document_id   TEXT NOT NULL,
+    content_hash  TEXT NOT NULL,
+    plan_key      TEXT NOT NULL,
+    window_index  INTEGER NOT NULL,
+    window_count  INTEGER NOT NULL,
+    page_from     INTEGER NOT NULL,
+    page_to       INTEGER NOT NULL,
+    pages_json    TEXT NOT NULL,
+    cut_pages_json TEXT NOT NULL DEFAULT '[]',
+    state         TEXT NOT NULL CHECK(state IN ('done', 'failed')),
+    why           TEXT,
+    items_json    TEXT NOT NULL DEFAULT '[]',
+    verified      INTEGER NOT NULL DEFAULT 0,
+    unverified    INTEGER NOT NULL DEFAULT 0,
+    lane          TEXT NOT NULL,
+    seconds       REAL,
+    stale         INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (document_id, content_hash, plan_key, window_index)
+);
+
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, ordinal);
 CREATE INDEX IF NOT EXISTS idx_conversations_updated ON conversations(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_exclusions_document ON exclusions(document_id, scope);

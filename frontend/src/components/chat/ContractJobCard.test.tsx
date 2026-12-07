@@ -10,7 +10,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const job = (over: Partial<ContractJobStatus>): ContractJobStatus => ({
   job_id: "j1", state: "running", batch: 3, batches: 16, documents_investigated: 18, documents_total: 91,
-  label: "Contract documents: batch 3 of 16; documents investigated 18 of 91", error: null, ...over,
+  label: "Contract documents: batch 3 of 16; documents opened 18 of 91", error: null, ...over,
 });
 
 describe("a whole-contract investigation running in the background", () => {
@@ -18,8 +18,8 @@ describe("a whole-contract investigation running in the background", () => {
     vi.spyOn(client.api, "contractJob").mockResolvedValue({ ok: true, data: job({}) } as never);
     const stop = vi.spyOn(client.api, "cancelContractJob").mockResolvedValue({ ok: true, data: job({ label: "stopping" }) } as never);
     render(<ContractJobCard jobId="j1" />);
-    await waitFor(() => expect(screen.getByTestId("contract-job-label")).toHaveTextContent("batch 3 of 16; documents investigated 18 of 91"));
-    expect(screen.getByTestId("contract-job-count")).toHaveTextContent("18 of 91 contract documents investigated");
+    await waitFor(() => expect(screen.getByTestId("contract-job-label")).toHaveTextContent("batch 3 of 16; documents opened 18 of 91"));
+    expect(screen.getByTestId("contract-job-count")).toHaveTextContent("18 of 91 contract documents opened");
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalledWith("j1");
   });
