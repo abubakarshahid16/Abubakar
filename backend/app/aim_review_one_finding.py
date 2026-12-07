@@ -26,6 +26,15 @@ live datasheet review, 6 Dec 2026: W27, five findings said twice; W28, thirteen 
     row, every basis kept (a held rule book's line leads). A Question on a stated value's correctness is another class and never
     joins. The key (field, page) is fixed, so deciding one row never reshapes another. A group an engineer decided keeps its lines,
     its decision and its words (never made into one missing value). A review signed before this rule keeps its per-page cards.
+  * `RULE_ONE_BLANK_LINE` (7 Dec 2026): ONE BLANK OF THE PAPER, ONE ROW. Values left blank (`blank`) that rest on the SAME
+    code-verified quoted line of ONE page (the quote as written, `_spaced`, case kept) are one missing value even when the AI named
+    the field two ways ("X concentration" and "X concentration (ppm)"), but only when that line is ONE label and ONE blank
+    (`one_value_line`, positive evidence, the refusing side): one drawn blank, a label before it with no second value (no stated
+    measurement, at most one standalone number, no list mark outside a unit), nothing but units after it; and no field name that
+    lists several values ("min flow, power"). A line with two blanks
+    ("RATING ____ bar g @ ____ C"), a "/" list, a sentence or a quote that is only the blank never joins: a missed join is a weak
+    row, a false join a wrong one. The key (page and quoted line) is fixed; every line keeps its own words (a held rule book's line
+    leads); a group an engineer decided keeps its lines and words. A review signed before this rule keeps its rows.
 
 Only a Question or an AI opinion that code compared nothing on may join: a Not met, a Fail or a Pass by code, a provisional figure and
 a line code tried to compare stay their own comment, so nothing is weakened and no label changes (each point keeps its own on "All
@@ -51,6 +60,7 @@ from .aim_review_card import (
     KNOWLEDGE,
     OWN_WORDS,
     RULE_BLANK_CARD,
+    RULE_ONE_BLANK_LINE,
     RULE_ONE_FIELD_PER_ROW,
     RULE_ONE_FINDING,
     SEVERITIES,
@@ -156,6 +166,89 @@ def field_of(p: dict) -> str:
     (bara)" nor "Pressure", "Pump type A" is not "Pump type", and no name inside another counts ("minimum design temperature" is not
     "design temperature"). A missed join is a weak comment; a false join a wrong one."""
     return _exact(p.get("field"))
+
+
+#: A drawn blank on a printed line: a run of "_" (two or more together) with any stars inside or at its ends ("___*___" is ONE blank).
+_BLANK_RUN = re.compile(r"[_*]*_{2,}[_*]*")
+#: A dotted run: another way a line leaves a value's place empty, so a second blank beside a drawn one.
+_DOTS = re.compile(r"\.{4,}")
+#: A number standing on its own ("40", "1234", "(9.8.7)" is one), not the digit of a word or a unit ("X2Y", "m3/h", "Q2.5").
+_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)*(?!\w)")
+#: A list mark: a line that holds one is read as several values (the "/" inside a unit such as "m3/h" is checked apart, `_slash_list`).
+_LIST_MARK = re.compile(r"[,;&+|]|(?<!\w)(?:and|or)(?!\w)", re.IGNORECASE)
+#: A word of a label: two letters or more (a unit word such as "mm" or "min" is not counted, `_label_word`).
+_WORD = re.compile(r"[^\W\d_]{2,}")
+_EDGE = "()[]{}:;,.\"'"
+
+
+def _units_only(text: str) -> bool:
+    """Is `text` nothing but units (`claims.is_unit`, brackets and stops set aside) and punctuation: "kW", "(%)", "m3/h", "bar g"?"""
+    from .claims import is_unit
+
+    tokens = [t.strip(_EDGE) for t in text.split()]
+    return all(is_unit(t) or not any(ch.isalnum() for ch in t) for t in tokens)
+
+
+def _slash_list(text: str) -> bool:
+    """A "/" outside a unit token ("Oil/Gas", "N/A", "A / B"); the "/" of a unit the app's unit reader knows ("m3/h") is not one."""
+    from .claims import is_unit
+
+    return any("/" in t and not is_unit(t.strip(_EDGE)) for t in text.split())
+
+
+def _label_word(text: str) -> bool:
+    """Does `text` hold a word that is not a unit (a label: "RATED", "LENGTH"), never only "mm", "min" or "bar"?"""
+    from .claims import is_unit
+
+    return any(not is_unit(w) for w in _WORD.findall(text))
+
+
+def one_value_line(quote) -> bool:
+    """Is this printed line ONE label and ONE blank, positive evidence that it holds ONE value (`RULE_ONE_BLANK_LINE`)? Exactly one
+    drawn blank (`_BLANK_RUN`) and no dotted run; before it a label (a word that is not a unit) with no second value: no stated
+    measurement (`claims.extract_measurements`), at most one standalone number (a clause or a standard's number), no list mark
+    ("," ";" "&" "+" "|" "and" "or", a "/" outside a unit); after it nothing but units. Anything else, a sentence, a quote that is
+    only the blank, two blanks ("RATING ____ bar g @ ____ C"), a stated value beside the blank, is refused: a missed join is a weak
+    row, a false join a wrong one."""
+    from .claims import extract_measurements
+
+    line = " ".join(str(quote or "").split())
+    runs = list(_BLANK_RUN.finditer(line))
+    if len(runs) != 1 or _DOTS.search(line):
+        return False
+    before, after = line[: runs[0].start()], line[runs[0].end() :]
+    return (
+        _label_word(before)
+        and _units_only(after)
+        and len(_NUMBER.findall(before)) <= 1
+        and not _LIST_MARK.search(before)
+        and not _slash_list(before)
+        and not extract_measurements(before)
+    )
+
+
+def _several_named(field) -> bool:
+    """Does a field name list several values ("Min flow, power, NPSHR", "Coupling / spacer length")? Such an item asks more than the
+    one blank it quotes, so it is never read as another name of that blank (its asks would leave the row's "We ask")."""
+    name = str(field or "")
+    return bool(_LIST_MARK.search(name)) or _slash_list(name)
+
+
+def one_line(lines: list[dict]) -> bool:
+    """ONE BLANK OF THE PAPER (`RULE_ONE_BLANK_LINE`): every line a value the vendor left blank (`blank`) whose quote code verified,
+    all on ONE page and quoting the SAME line (`_spaced`, case kept, nothing else folded), that line ONE label and ONE blank
+    (`one_value_line`), and no field name a list of several values (`_several_named`). Checked on the whole group, never a chain."""
+    keys = {(m.get("page"), _spaced(m.get("quote"))) for m in lines}
+    if len(keys) != 1:
+        return False
+    page, quote = next(iter(keys))
+    return (
+        page is not None
+        and bool(quote)
+        and all(blank(m) and not m.get("quote_unverified") for m in lines)
+        and not any(_several_named(m.get("field")) for m in lines)
+        and one_value_line(quote)
+    )
 
 
 def one_finding(members: list[dict]) -> bool:
@@ -266,6 +359,14 @@ def recompose(
     (`_same_missing`): the engineer decided its words, and they stay."""
     if len(members) < 2:
         return None
+    if (
+        RULE_ONE_BLANK_LINE in rules
+        and not decided
+        and len({field_of(m) for m in members}) > 1
+        and one_line(members)
+    ):
+        # one blank of the paper the AI named two ways: one missing value, every line's own words (not a card of several fields)
+        return _bases(members, rules, ALSO_MISSING, MISSING_MARK)
     if RULE_BLANK_CARD in rules and all(map(blank, members)):
         return _blank_card(members, rules)
     if RULE_ONE_FINDING in rules and one_finding(members):
@@ -307,17 +408,20 @@ def _low(members: list[dict]):
 
 def _same_missing(old: list[dict], new: list[dict], rules: tuple[str, ...]) -> bool:
     """ONE missing value (`RULE_ONE_FIELD_PER_ROW`): plain lines (`_plain`) all of class "Missing information", ONE field (`field_of`,
-    exact equality, not empty) and, when joining, the same lowest page as the group (a fixed key: page and field)."""
+    exact equality, not empty) and, when joining, the same lowest page as the group (a fixed key: page and field); or, under
+    `RULE_ONE_BLANK_LINE`, values left blank on ONE quoted line of one page that holds one value (`one_line`; a fixed key: page and
+    quoted line)."""
     from .aim_review_card import MISSING
 
     lines = old + new
     fields = {field_of(m) for m in lines}
-    return (
+    by_field = (
         all(_plain(m) and point_severity(m, rules) == MISSING for m in lines)
         and len(fields) == 1
         and "" not in fields
         and (not old or _low(old) == _low(new))
     )
+    return by_field or (RULE_ONE_BLANK_LINE in rules and one_line(lines))
 
 
 def _composed(

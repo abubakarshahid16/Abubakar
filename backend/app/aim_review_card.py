@@ -117,6 +117,11 @@ RULE_BLANK_CARD = "vendor_blank_one_card"
 #: one row with every basis. Every other comment keeps its grouping (one finding over related fields stays one row: no duplicates).
 #: A group an engineer decided keeps its lines and words; a review signed before it keeps its files byte for byte.
 RULE_ONE_FIELD_PER_ROW = "one_field_per_row"
+#: ONE BLANK OF THE PAPER, ONE ROW (`aim_review_one_finding.one_line`): values left blank that rest on the SAME code-verified quoted
+#: line of one page are one row even when the AI named the field two ways, but only when that line holds ONE blank and nothing else
+#: that could be a second value (no second blank, no stated measurement, at most one standalone number, no list mark). A group an
+#: engineer decided keeps its lines and words; a review signed before it keeps its files byte for byte.
+RULE_ONE_BLANK_LINE = "one_blank_line_one_row"
 #: ONE DEFINITION OF ISSUED, AND THE CLIENT SHEET'S PROFESSIONAL LAYOUT (CRS output audit A9, A6, A7, A3, 7 Dec 2026): every file and
 #: the page state the contractor's rows and points from ONE function (`aim_review_contractor.counts_of`, worded by
 #: `aim_review_contractor.issued_statement`); the client sheet has a compact header, print setup and a concise COMPANY comment with
@@ -140,6 +145,7 @@ CARD_RULES = (
     RULE_ONE_FIELD_PER_ROW,
     RULE_ISSUED_ONE_COUNT,
     RULE_HELD_QUALITY,
+    RULE_ONE_BLANK_LINE,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
