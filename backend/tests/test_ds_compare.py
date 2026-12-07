@@ -141,9 +141,15 @@ def test_with_the_switch_on_a_value_read_from_page_text_is_never_a_pass_or_fail_
         # calculation is code's own work, so the not-compared count gives it no reason
         cmp_ = got["code_compare"]
         assert cmp_["result"] == "calculated" and cmp_["compared"] in ("pass", "fail")
-        assert NC.reason(got, _item(rule)) is None and NC.REASONS["page_text"][0] == NC.PAIRING
+        assert (
+            NC.reason(got, _item(rule)) is None
+            and NC.REASONS["page_text"][0] == NC.PAIRING
+        )
         if cmp_["compared"] == "fail":
-            assert got["comment"].startswith("The stated ") and "contractor to confirm the value" in got["comment"]
+            assert (
+                got["comment"].startswith("The stated ")
+                and "contractor to confirm the value" in got["comment"]
+            )
     got = _decide(
         "The minimum orifice diameter shall be 3 mm.",
         "Orifice diameter : 2.5 mm",
@@ -153,7 +159,9 @@ def test_with_the_switch_on_a_value_read_from_page_text_is_never_a_pass_or_fail_
 
 
 @pytest.mark.parametrize("result", ["pass", "fail"])
-def test_with_the_switch_on_code_s_own_read_keeps_a_computed_pass_or_fail_as_a_calculation(monkeypatch, result):
+def test_with_the_switch_on_code_s_own_read_keeps_a_computed_pass_or_fail_as_a_calculation(
+    monkeypatch, result
+):
     """Review A of #2176 (should-fix A, thirteenth round): when code read the numbers itself (no judge numbers) and the method's
     comparison reached Pass or Fail, the result is never lost and never a verdict: a Question carrying a calculation by code with
     both figures and what it computed, the page-text reason in the notes."""
@@ -172,8 +180,16 @@ def test_with_the_switch_on_code_s_own_read_keeps_a_computed_pass_or_fail_as_a_c
                      PAPER, False, compare)  # fmt: skip
     assert got is not None
     label, calc = got
-    assert label == "Question" and calc["result"] == "calculated" and calc["compared"] == result
-    assert calc["paper_value"] == 12.0 and calc["rule_value"] == 10.0 and "12 barg <= 10 barg" in calc["why"]
+    assert (
+        label == "Question"
+        and calc["result"] == "calculated"
+        and calc["compared"] == result
+    )
+    assert (
+        calc["paper_value"] == 12.0
+        and calc["rule_value"] == 10.0
+        and "12 barg <= 10 barg" in calc["why"]
+    )
     assert CN.PAGE_TEXT in notes and "tried note" in notes
 
 

@@ -705,8 +705,14 @@ def test_the_twelfth_round_escapes_and_their_clean_control_give_no_verdict(extra
     )  # code's arithmetic, the AI's pairing
     d = _no_numbers(rule, row, pages)
     # code's own read (no judge numbers): the same calculation with its figures, never a verdict (#2176 follow-up, review A)
-    assert not _verdict(d) and _calc(d)["compared"] == "pass" and CN.PAGE_TEXT in d["code"]
-    assert d["label"] == "Question" and _reason(d, rule) is None and NC.REASONS["page_text"][0] == NC.PAIRING
+    assert (
+        not _verdict(d) and _calc(d)["compared"] == "pass" and CN.PAGE_TEXT in d["code"]
+    )
+    assert (
+        d["label"] == "Question"
+        and _reason(d, rule) is None
+        and NC.REASONS["page_text"][0] == NC.PAIRING
+    )
 
 
 def test_a_picture_reading_or_an_unread_page_changes_nothing():
@@ -833,7 +839,14 @@ _PAGES = {1: "Line size   2 in\n" + _ROW + "\nMAWP   20 barg\nOutlet size   3 in
 
 
 def _judged(label: str, comment: str, rule: str, **more) -> dict:
-    nums = {"paper_value": "23", "paper_unit": "barg", "operator": "<=", "rule_value": "22", "rule_unit": "barg", **more}
+    nums = {
+        "paper_value": "23",
+        "paper_unit": "barg",
+        "operator": "<=",
+        "rule_value": "22",
+        "rule_unit": "barg",
+        **more,
+    }
     return S._decide(_item(rule), {"label": label, "quote": _ROW, "page": 1, "comment": comment, "numbers": nums},
                      Paper(paper_id="doc_r", pages=_PAGES), {}, "")  # fmt: skip
 
@@ -848,7 +861,9 @@ def _line(d: dict) -> dict:
     (ABSOLUTE_RULE, {}, "22 barg"),
     (REL_RULE, {"limit_quote": "MAWP   20 barg", "limit_page": 1}, "22 barg (110 %"),
 ])  # fmt: skip
-def test_a_computed_fail_keeps_code_s_figures_in_the_comment_and_is_sent(monkeypatch, u7b, local, rule, more, limit):
+def test_a_computed_fail_keeps_code_s_figures_in_the_comment_and_is_sent(
+    monkeypatch, u7b, local, rule, more, limit
+):
     """B M1: 23 barg against "shall not exceed 22 barg" (or 110 % of 20 barg) with the AI's Met and "Complies.": code's sentence
     with both figures is the comment, the line is sent (never withheld as an unproven Met, on any engine), the AI's contrary
     words are kept whole in the team note (`formulas.CALC_REPLACED`), never a Pass or a Fail."""
@@ -862,12 +877,19 @@ def test_a_computed_fail_keeps_code_s_figures_in_the_comment_and_is_sent(monkeyp
     d = _judged("Met", "Complies.", rule, **more)
     cmp_ = _calc(d)
     assert cmp_["compared"] == "fail"
-    assert d["comment"].startswith("The stated 23 barg is above the ") and limit in d["comment"]
+    assert (
+        d["comment"].startswith("The stated 23 barg is above the ")
+        and limit in d["comment"]
+    )
     assert "Complies" not in d["comment"]
     assert aim_review.sendable(_line(d)) and aim_review.AI_MET_UNPROVEN not in d["code"]
-    assert FM.replaced_of(d["code"]) == [{"kind": "replaced_calc", "before": "Complies."}]
+    assert FM.replaced_of(d["code"]) == [
+        {"kind": "replaced_calc", "before": "Complies."}
+    ]
     other = _judged("Not met", "Above the limit.", rule, **more)
-    assert other["comment"].endswith(" Above the limit.") and aim_review.sendable(_line(other))
+    assert other["comment"].endswith(" Above the limit.") and aim_review.sendable(
+        _line(other)
+    )
 
 
 @pytest.mark.parametrize("label", ["Met", "Question", "AI opinion", "Not met"])
@@ -877,12 +899,21 @@ def test_a_computed_pass_on_a_held_limit_is_held_back_never_a_new_sent_row(label
     from app import aim_review
 
     pages = {1: _PAGES[1].replace("23 barg", "21 barg")}
-    nums = {"paper_value": "21", "paper_unit": "barg", "operator": "<=", "rule_value": "22", "rule_unit": "barg"}
+    nums = {
+        "paper_value": "21",
+        "paper_unit": "barg",
+        "operator": "<=",
+        "rule_value": "22",
+        "rule_unit": "barg",
+    }
     d = S._decide(_item(ABSOLUTE_RULE), {"label": label, "quote": "Set pressure   21 barg", "page": 1, "comment": "Complies.",
                   "numbers": nums}, Paper(paper_id="doc_r", pages=pages), {}, "")  # fmt: skip
     assert _calc(d)["compared"] == "pass"
     held = label == "Met"
-    assert aim_review.sendable(_line(d)) is not held and d["code"].endswith(aim_review.PAPER_COMPARE_PASSED) is held
+    assert (
+        aim_review.sendable(_line(d)) is not held
+        and d["code"].endswith(aim_review.PAPER_COMPARE_PASSED) is held
+    )
     assert S.AI_SAID_NOT_MET not in d["code"] and d["label"] != "Met"
 
 
@@ -890,9 +921,15 @@ def test_the_editor_counts_a_computed_paper_pair_fail():
     """B S2 (plant Q9): the editor's `_code_failed` sees a computed fail of two paper values (a calculation now)."""
     from app.aim_review import editor as ED
 
-    calc = {"result": "calculated", "compared": "fail", "read_from": "verified paper quotes"}
+    calc = {
+        "result": "calculated",
+        "compared": "fail",
+        "read_from": "verified paper quotes",
+    }
     assert ED._code_failed({"code_compare": calc, "code": ""})
-    assert not ED._code_failed({"code_compare": {**calc, "compared": "pass"}, "code": ""})
+    assert not ED._code_failed(
+        {"code_compare": {**calc, "compared": "pass"}, "code": ""}
+    )
 
 
 def test_the_relative_path_changes_none_of_its_inputs_and_gives_one_answer():
@@ -905,7 +942,13 @@ def test_the_relative_path_changes_none_of_its_inputs_and_gives_one_answer():
         for label in ("Met", "Not met", "Question", "AI opinion"):
             nums = {"paper_value": "23", "paper_unit": "barg", "operator": "<=", "rule_value": "9", "rule_unit": "barg",
                     "limit_quote": "MAWP   20 barg", "limit_page": 1}  # fmt: skip
-            j = {"label": label, "quote": _ROW, "page": 1, "comment": "c", "numbers": nums}
+            j = {
+                "label": label,
+                "quote": _ROW,
+                "page": 1,
+                "comment": "c",
+                "numbers": nums,
+            }
             before = (copy.deepcopy(j), copy.deepcopy(paper.pages))
             d = S._decide(_item(REL_RULE), j, paper, {}, "")
             assert (j, paper.pages) == before
@@ -917,4 +960,8 @@ def test_the_team_file_says_a_calculation_replaced_the_ai_s_words():
     from app.aim_review_sheet import cut_words
 
     words = cut_words({"kind": "replaced_calc", "before": "Complies."})
-    assert "calculation by code, to be checked" in words and '"Complies."' in words and "proven" not in words
+    assert (
+        "calculation by code, to be checked" in words
+        and '"Complies."' in words
+        and "proven" not in words
+    )

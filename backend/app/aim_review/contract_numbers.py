@@ -106,13 +106,13 @@ _BRACKET = re.compile(
 #: reads whole numbers in words only, so such a run is never read (it would read "five point five" as five).
 FRACTION_WORDS = frozenset({"point", "half", "halves", "quarter", "quarters", "third", "thirds", "fifth", "fifths", "tenth", "tenths",
                             "hundredth", "hundredths", "decimal"})  # fmt: skip
-#: A figure whose separator reads two ways: "1.000" (a thousands dot, or a decimal point) and "1,000" alone (a thousands comma, or
+#: A figure whose digit mark reads two ways: "1.000" (a thousands dot, or a decimal point) and "1,000" alone (a thousands comma, or
 #: a decimal comma). Never read one way only (`figure_readings`): no comparison is made on a guessed reading.
 AMBIGUOUS_FIGURE = re.compile(r"\d{1,3}[.,]\d{3}")
 
 
 def figure_readings(fig: str) -> list[float]:
-    """Every number a bracketed figure can mean: one, or two for a separator that reads two ways (`AMBIGUOUS_FIGURE`: "1.000" is
+    """Every number a bracketed figure can mean: one, or two for a digit mark that reads two ways (`AMBIGUOUS_FIGURE`: "1.000" is
     1000 or 1.0, "1,000" is 1000 or 1.0). A check that compares it with words finds a difference only when NO reading agrees."""
     if AMBIGUOUS_FIGURE.fullmatch(fig):
         return [
@@ -476,7 +476,7 @@ def percent_statements(pages: dict[int, str]) -> list[dict]:
             r"(?<![\d.,])(\d+(?:\.\d+)?)\s*%", fp_raw
         ):  # "2,5%" is never read as 5%
             if AMBIGUOUS_FIGURE.fullmatch(m.group(1)):
-                continue  # "1.000%": a separator that reads two ways
+                continue  # "1.000%": a digit mark that reads two ways
             li = max(i for i, o in enumerate(offsets) if o <= m.start())
             head = heads.get((page, li), "")
             pre = fp_raw[max(0, m.start() - 220) : m.start()]
