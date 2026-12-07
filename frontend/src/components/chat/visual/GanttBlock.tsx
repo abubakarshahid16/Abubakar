@@ -12,7 +12,7 @@ import { useId, useMemo, useState } from "react";
 
 import type { ScheduleCheck, ScheduleItemCheck } from "../../../types/api";
 import { Table as KitTable } from "../../kit/Kit";
-import { autoZoom, checkWords, dayOf, isoOf, PX_PER_DAY, showDate, ticks, ZOOMS, type GanttSpec, type GanttTask, type Zoom } from "./ganttSpec";
+import { autoZoom, checkWords, howWords, dayOf, isoOf, PX_PER_DAY, showDate, ticks, ZOOMS, type GanttSpec, type GanttTask, type Zoom } from "./ganttSpec";
 
 const ROW = 30;
 const HEAD = 30;
@@ -56,7 +56,7 @@ function tip(d: Drawn, critical: boolean): string {
   const t = d.task;
   const when = d.start !== null && d.finish !== null && d.start !== d.finish ? `${isoOf(d.start)} to ${isoOf(d.finish)} (${d.finish - d.start} days)`
     : d.start !== null ? `${isoOf(d.start)}${t.milestone ? " (milestone)" : d.finish === null ? ", finish not stated" : ""}` : `finish ${isoOf(d.finish as number)}, start not stated`;
-  const how = d.check?.how?.length ? ` ${d.check.from_unchecked ? "Worked out by code from an unchecked input" : "Worked out by code"}: ${d.check.how.join("; ")}.` : "";
+  const how = d.check?.how?.length ? ` ${howWords(d.check).replace(/^calculated/, "worked out").replace(/^./, (c) => c.toUpperCase())}: ${d.check.how.join("; ")}.` : "";
   const float = d.check?.total_float !== undefined ? ` Total float ${d.check.total_float} days, free float ${d.check.free_float} days${critical ? ", on the critical path" : ""}.` : "";
   const src = t.sources.length ? ` Sources ${t.sources.map((n) => `S${n}`).join(", ")}.` : "";
   return `${t.label}: ${when}. Basis: ${t.date_basis}; ${checkWords(d.check).text}.${how}${float}${src}`;
@@ -64,7 +64,7 @@ function tip(d: Drawn, critical: boolean): string {
 
 function Bar({ d, y, x, critical }: { d: Drawn; y: number; x: (day: number) => number; critical: boolean }) {
   const t = d.task;
-  const warn = !d.check || ["stated_not_found", "calculated_by_ai", "calculated_unchecked", "no_source"].includes(d.check.status);
+  const warn = !d.check || ["stated_not_found", "calculated_by_ai", "calculated_unchecked", "calculated_from_assumption", "no_source"].includes(d.check.status);
   const fill = critical ? C.critical : C.bar;
   const mid = y + ROW / 2;
   const line = (a?: string, z?: string, top = 0, h = 3, colour = C.baseline, what = "") => {
@@ -93,7 +93,7 @@ function Table({ items, onCite }: { items: Drawn[]; onCite?: (index: number) => 
     const w = checkWords(d.check);
     const check = (
       <span className={w.warn ? "text-[var(--color-warn-500)]" : undefined}>
-        {w.text}{d.check?.how?.length ? `; ${d.check.from_unchecked ? "worked out by code from an unchecked input" : "calculated by code"}: ${d.check.how.join("; ")}` : ""}
+        {w.text}{d.check?.how?.length ? `; ${howWords(d.check)}: ${d.check.how.join("; ")}` : ""}
         {[...(d.check?.conflicts ?? []), ...(d.check?.ai_differs ?? [])].map((c) => <span key={c} className="block text-[var(--color-warn-500)]">{c}</span>)}
       </span>
     );
@@ -114,7 +114,7 @@ function CriticalNote({ schedule }: { schedule: ScheduleCheck | null }) {
   const cp = schedule?.critical_path;
   if (!cp) return <p className="text-xs text-slateish-400">No critical path drawn: code has not checked this chart.</p>;
   if (cp.state === "computed") {
-    return <p className="text-xs text-slateish-300" data-testid="critical-path">Critical path, worked out by code{cp.from_unchecked ? " from inputs not all found in the source (AI, not checked)" : ""}: {(cp.path ?? []).join(" → ")} ({cp.project_days} days). Convention: {schedule.convention}.</p>;
+    return <p className="text-xs text-slateish-300" data-testid="critical-path">Critical path, worked out by code{cp.from_unchecked ? " from inputs not all found in the source (AI, not checked)" : cp.from_assumption ? " from owner-provided assumptions (to be checked)" : ""}: {(cp.path ?? []).join(" → ")} ({cp.project_days} days{cp.counted_from?.date ? `, counted from ${cp.counted_from.date}, ${cp.counted_from.what}` : ""}). Convention: {schedule.convention}.</p>;
   }
   return (
     <p className="text-xs text-slateish-400" data-testid="no-critical-path">

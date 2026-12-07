@@ -239,6 +239,11 @@ export function ticks(from: number, to: number, zoom: Zoom): { day: number; labe
 
 export type ItemCheck = ScheduleItemCheck;
 
+/** How code's working is named: plain "calculated by code" only from checked inputs. */
+export function howWords(c: ScheduleItemCheck | undefined): string {
+  return c?.from_unchecked ? "worked out by code from an unchecked input" : c?.from_assumption ? "worked out by code from an owner-provided assumption" : "calculated by code";
+}
+
 /** The plain words of an item's check (from the server's record only). */
 export function checkWords(c: ScheduleItemCheck | undefined): { text: string; warn: boolean } {
   if (!c) return { text: "AI-made, not checked", warn: true };
@@ -246,6 +251,7 @@ export function checkWords(c: ScheduleItemCheck | undefined): { text: string; wa
     case "stated_found": return { text: "found in the source", warn: false };
     case "stated_not_found": return { text: `not found in the source: ${c.not_found.join(", ")}`, warn: true };
     case "calculated": return { text: "worked out by code", warn: false };
+    case "calculated_from_assumption": return { text: "worked out by code from an owner-provided assumption: an assumption, to be checked", warn: true };
     case "calculated_unchecked": return { text: `worked out by code from an unchecked input${c.not_found.length ? ` (not found in the source: ${c.not_found.join(", ")})` : ""}: AI, not checked`, warn: true };
     case "calculated_by_ai": return { text: "worked out by the AI, not by code: to be checked", warn: true };
     case "owner_assumption": return { text: "owner assumption", warn: false };

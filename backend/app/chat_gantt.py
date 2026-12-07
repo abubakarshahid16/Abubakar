@@ -430,7 +430,11 @@ def _ai_differs(t: dict, got: dict) -> list[str]:
     return out
 
 
-def schedule_dates(spec: dict, unchecked: frozenset[str] = frozenset()) -> dict:
+def schedule_dates(
+    spec: dict,
+    unchecked: frozenset[str] = frozenset(),
+    assumed: frozenset[str] = frozenset(),
+) -> dict:
     """Every task's dates as code works them out (`CONVENTION`), in dependency order. `unchecked`: the tasks and anchors whose
     own input (a date or duration) was not found in a cited source; a value code works out from one of them, or from a task
     whose own result was, is marked `from_unchecked` ("worked out by code from an unchecked input"), never plain "by code"."""
@@ -448,6 +452,14 @@ def schedule_dates(spec: dict, unchecked: frozenset[str] = frozenset()) -> dict:
         )
         got["from_unchecked"] = bool(got["calculated"]) and (
             tid in unchecked or (got["from_deps"] and upstream)
+        )
+        # `assumed`: the tasks and anchors whose dates are an owner's assumption; a value worked out from one is never plain "by code"
+        assumed_up = any(
+            d in assumed or (done.get(d) or {}).get("from_assumption")
+            for d in t.get("depends", [])
+        )
+        got["from_assumption"] = bool(got["calculated"]) and (
+            tid in assumed or (got["from_deps"] and assumed_up)
         )
         if (
             t["date_basis"] == "calculated"
@@ -499,6 +511,22 @@ def critical_path(spec: dict, dates: dict) -> dict:
         ]
     every = [d for v in cons.values() for d in v]
     base = min(every) if every else None
+    used_anchors = [
+        a
+        for a, d in anchor_dates.items()
+        if d == base and any(a in t.get("depends", []) for t in tasks)
+    ]
+    first = [i for i in ids if fixed.get(i) == base]
+    counted_from = (
+        {
+            "date": base.isoformat(),
+            "what": f"the date of anchor {used_anchors[0]}"
+            if used_anchors
+            else f"the start of {first[0]}",
+        }
+        if base
+        else {"date": None, "what": "the start of the first task (no date given)"}
+    )
     es: dict[str, int] = {}
     for i in order:
         own = max([(d - base).days for d in cons[i]] or [0]) if base else 0
@@ -520,6 +548,7 @@ def critical_path(spec: dict, dates: dict) -> dict:
         "state": "computed",
         "path": path,
         "project_days": end,
+        "counted_from": counted_from,
         "floats": floats,
         "missing_duration": [],
     }
@@ -566,10 +595,18 @@ _DATE_FORMS = (
         ("M", "d", "y"),
     ),
 )
+#: "N days" with any qualifier written before or after "day(s)": "20 working days", "20 working-days", "20-working-day",
+#: "20 days (working)", "20 business days", "20 work days", "20 calendar days". Group 2 / group 3: the qualifier.
+_QUALIFIER = r"calendar|working|work|business"
 _DAYS = re.compile(
-    r"(?<![\d.])(\d{1,4})(?:\s*|-)(calendar\s+|working\s+|work\s+|business\s+)?days?\b",
+    r"(?<![\d.])(\d{1,4})(?:\s*|-)(?:\(?\s*(" + _QUALIFIER + r")\s*\)?[\s-]*)?days?\b"
+    r"(?:[\s,-]*\(?\s*(" + _QUALIFIER + r")\b)?",
     re.IGNORECASE,
 )
+
+
+def _qualifier(m: re.Match) -> str:
+    return (m.group(2) or m.group(3) or "").lower()
 
 
 def dates_in(text: str) -> set[str]:
@@ -607,7 +644,7 @@ def durations_in(text: str) -> set[int]:
     return {
         int(m.group(1))
         for m in _DAYS.finditer(text or "")
-        if not m.group(2) or m.group(2).lower().startswith("calendar")
+        if _qualifier(m) in ("", "calendar")
     }
 
 
@@ -616,7 +653,7 @@ def working_days_in(text: str) -> set[int]:
     return {
         int(m.group(1))
         for m in _DAYS.finditer(text or "")
-        if m.group(2) and not m.group(2).lower().startswith("calendar")
+        if _qualifier(m) not in ("", "calendar")
     }
 
 
@@ -704,6 +741,9 @@ def _overall(statuses: list[str], words: dict, any_source: bool) -> str:
         "stated_not_found" in statuses
         or "no_source" in statuses
         or "calculated_unchecked" in statuses
+        or "calculated_from_assumption" in statuses
+        or "owner_assumption"
+        in statuses  # an owner's provisional date is never "found": it stays to be checked
         or words["state"] == "missing"
     ):
         return "missing" if any_source else "no_source"
@@ -725,10 +765,15 @@ def _task_record(t: dict, got: dict, status: dict, floats: dict) -> dict:
         "ai_differs": got["ai_differs"],
     }
     rec["from_unchecked"] = got["from_unchecked"]
+    rec["from_assumption"] = got["from_assumption"]
     if got.get("by_ai"):
         rec["status"] = "calculated_by_ai"
     elif got["calculated"] and got["from_unchecked"]:
         rec["status"] = "calculated_unchecked"
+    elif t["date_basis"] == "owner assumption":
+        pass  # its own dates are the owner's: "owner assumption", visibly
+    elif got["calculated"] and got["from_assumption"]:
+        rec["status"] = "calculated_from_assumption"
     elif got["calculated"] and (
         status["status"] == "no_values" or t["date_basis"] == "calculated"
     ):
@@ -767,7 +812,12 @@ def check(kind: str, spec: dict, passages: list[dict]) -> dict:
             for t in spec["tasks"]
         }
         bad = {i for i, r in {**inputs, **anchors}.items() if r["status"] in _UNCHECKED}
-        dates = schedule_dates(spec, frozenset(bad))
+        assumed = {
+            i
+            for i, r in {**inputs, **anchors}.items()
+            if r["status"] == "owner_assumption"
+        }
+        dates = schedule_dates(spec, frozenset(bad), frozenset(assumed))
         cp = critical_path(spec, dates)
         floats = cp.get("floats", {})
         sched["tasks"] = {
@@ -779,6 +829,7 @@ def check(kind: str, spec: dict, passages: list[dict]) -> dict:
             cp["state"] == "computed"
         ):  # a path from a duration or date not found in the source is never plain "by code"
             sched["critical_path"]["from_unchecked"] = bool(bad)
+            sched["critical_path"]["from_assumption"] = bool(assumed)
         sched["undated"] = [
             i for i, r in sched["tasks"].items() if not r["start"] and not r["finish"]
         ]

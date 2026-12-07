@@ -1416,7 +1416,7 @@ export interface VisualCheck {
 
 /** One task's, event's or anchor's check: stated and found / stated and not found / worked out by code / owner assumption. */
 export interface ScheduleItemCheck {
-  status: "stated_found" | "stated_not_found" | "calculated" | "calculated_unchecked" | "calculated_by_ai" | "owner_assumption" | "no_source" | "no_values";
+  status: "stated_found" | "stated_not_found" | "calculated" | "calculated_unchecked" | "calculated_from_assumption" | "calculated_by_ai" | "owner_assumption" | "no_source" | "no_values";
   found: string[];
   not_found: string[];
   looked_in: number[];
@@ -1428,6 +1428,8 @@ export interface ScheduleItemCheck {
   calculated?: string[];
   /** a value code worked out from an input not found in a cited source (or from such a result): never plain "by code" */
   from_unchecked?: boolean;
+  /** a value code worked out from an owner's assumed date (the task's own, an anchor's or a predecessor's) */
+  from_assumption?: boolean;
   how?: string[];
   conflicts?: string[];
   ai_differs?: string[];
@@ -1441,7 +1443,8 @@ export interface ScheduleCheck {
   anchors: Record<string, ScheduleItemCheck>;
   tasks?: Record<string, ScheduleItemCheck>;
   events?: Record<string, ScheduleItemCheck>;
-  critical_path?: { state: "computed" | "not_computed"; from_unchecked?: boolean; path?: string[]; project_days?: number; reason?: string; missing_duration: string[] };
+  critical_path?: { state: "computed" | "not_computed"; from_unchecked?: boolean; from_assumption?: boolean;
+    counted_from?: { date: string | null; what: string }; path?: string[]; project_days?: number; reason?: string; missing_duration: string[] };
   undated: string[];
 }
 

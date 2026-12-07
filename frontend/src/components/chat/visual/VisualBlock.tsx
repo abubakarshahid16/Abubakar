@@ -134,11 +134,13 @@ function ScheduleNote({ schedule }: { schedule: ScheduleCheck }) {
   const n = (s: string) => items.filter((i) => i.status === s).length;
   const notFound = items.flatMap((i) => i.not_found);
   // "worked out by code" only where code computed a date from checked inputs (an undated "calculated" task is not counted)
-  const byCode = items.filter((i) => (i.calculated?.length ?? 0) > 0 && !i.from_unchecked).length;
+  const byCode = items.filter((i) => (i.calculated?.length ?? 0) > 0 && !i.from_unchecked && !i.from_assumption).length;
+  const fromAssumption = n("calculated_from_assumption");
   const unchecked = n("calculated_unchecked") + n("calculated_by_ai") + n("no_source");
   const parts = [
     `${n("stated_found")} found in the source`,
     byCode ? `${byCode} worked out by code` : "",
+    fromAssumption ? `${fromAssumption} worked out by code from an owner-provided assumption` : "",
     n("owner_assumption") ? `${n("owner_assumption")} owner assumption` : "",
     schedule.undated.length ? `${schedule.undated.length} with no date stated` : "",
   ].filter(Boolean);

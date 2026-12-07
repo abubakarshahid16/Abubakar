@@ -429,7 +429,13 @@ def _fixture():
     )  # no date: listed, never placed
     missing = run(json.dumps(o))
     case = lambda got: {"raw": got[0].split("\n")[1], "check": got[1]}  # noqa: E731
+    assumed = json.loads(gantt())
+    assumed["tasks"][0]["date_basis"] = (
+        "owner assumption"  # ZQ-1's dates are the owner's: everything after them is assumed
+    )
+    assumption = run(json.dumps(assumed))
     return {
+        "assumption": case(assumption),
         "passages": [p["text"] for p in P],
         "computed": case(computed),
         "missing_duration": case(missing),
@@ -597,3 +603,108 @@ def test_a_critical_path_from_checked_inputs_is_plain_by_code():
     del o["tasks"][1]["start"]
     cp = run(json.dumps(o))[1]["schedule"]["critical_path"]
     assert cp["state"] == "computed" and cp["from_unchecked"] is False
+
+
+# ---- review A, second round (#2224 at 7de6ee8e)
+
+
+def test_every_working_day_form_never_matches_a_calendar_duration():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {"id": "A", "label": "ZQ-1", "start": "2031-03-03", "duration_days": 20}
+            ],
+            "sources": [1],
+        }
+    )
+    for form in (
+        "20 days (working)",
+        "20 working-days",
+        "20-working-day",
+        "20 business days",
+        "20 work days",
+        "20 days, working",
+    ):
+        t = run(raw, passages=[{"text": f"ZQ-1 starts 2031-03-03 and takes {form}."}])[
+            1
+        ]["schedule"]["tasks"]["A"]
+        assert t["not_found"] == [
+            "duration 20 days (the source states 20 working days, not calendar days)"
+        ], form
+    for form in ("20 days", "20 calendar days", "a 20-day run"):
+        t = run(raw, passages=[{"text": f"ZQ-1 starts 2031-03-03, {form}."}])[1][
+            "schedule"
+        ]["tasks"]["A"]
+        assert t["status"] == "stated_found", form
+
+
+def test_a_date_worked_out_from_an_owner_assumption_says_so():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {
+                    "id": "A",
+                    "label": "ZQ-1",
+                    "start": "2031-03-03",
+                    "duration_days": 20,
+                    "date_basis": "owner assumption",
+                },
+                {
+                    "id": "B",
+                    "label": "ZQ-2",
+                    "depends": ["A"],
+                    "duration_days": 20,
+                    "date_basis": "calculated",
+                },
+                {
+                    "id": "C",
+                    "label": "ZQ-3",
+                    "depends": ["Y"],
+                    "duration_days": 20,
+                    "date_basis": "calculated",
+                },
+            ],
+            "anchors": [
+                {
+                    "id": "Y",
+                    "label": "Award",
+                    "date": "2031-03-01",
+                    "basis": "owner assumption",
+                }
+            ],
+            "sources": [1],
+        }
+    )
+    check = run(raw)[1]
+    t = check["schedule"]["tasks"]
+    assert t["A"]["status"] == "owner_assumption"
+    assert (
+        t["B"]["status"] == "calculated_from_assumption"
+        and t["B"]["from_assumption"] is True
+    )
+    assert t["C"]["status"] == "calculated_from_assumption"
+    assert check["schedule"]["critical_path"]["from_assumption"] is True
+    assert check["state"] != "found"
+
+
+def test_the_critical_path_says_which_date_it_counts_from():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {"id": "A", "label": "ZQ-1", "start": "2031-03-10", "duration_days": 5},
+                {
+                    "id": "B",
+                    "label": "ZQ-2",
+                    "depends": ["A", "KO"],
+                    "duration_days": 5,
+                },
+            ],
+            "anchors": [{"id": "KO", "label": "Kick-off", "date": "2031-03-01"}],
+            "sources": [2],
+        }
+    )
+    cp = run(raw)[1]["schedule"]["critical_path"]
+    assert cp["counted_from"] == {"date": "2031-03-01", "what": "the date of anchor KO"}
+    assert cp["project_days"] == 19  # 1 March to B's finish on 20 March
+    cp = run(gantt())[1]["schedule"]["critical_path"]
+    assert cp["counted_from"] == {"date": "2031-03-03", "what": "the start of ZQ-1"}

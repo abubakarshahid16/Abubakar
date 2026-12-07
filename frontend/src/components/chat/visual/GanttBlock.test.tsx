@@ -10,7 +10,7 @@ import CASE from "./ganttServerCase.json";
 import { parseGantt, parseTimeline, ticks, dayOf } from "./ganttSpec";
 import { VisualBlock } from "./VisualBlock";
 
-const { passages, computed, missing_duration: missing } = CASE;
+const { passages, computed, missing_duration: missing, assumption } = CASE;
 const checks = (c: { check: unknown }) => [c.check as VisualCheck];
 const base = () => JSON.parse(computed.raw) as Record<string, unknown> & { tasks: Record<string, unknown>[] };
 
@@ -54,7 +54,7 @@ describe("a Gantt chart", () => {
 
   it("with the server's record: dates worked out by code, the critical path, floats, arrows and the not-found mark", () => {
     render(<VisualBlock kind="gantt" raw={computed.raw} passages={passages} checks={checks(computed)} onCite={() => {}} />);
-    expect(screen.getByTestId("critical-path")).toHaveTextContent("Critical path, worked out by code from inputs not all found in the source (AI, not checked): ZQ-2 → ZQ-4 (32 days)");
+    expect(screen.getByTestId("critical-path")).toHaveTextContent("Critical path, worked out by code from inputs not all found in the source (AI, not checked): ZQ-2 → ZQ-4 (32 days, counted from 2031-03-03, the start of ZQ-1)");
     expect(screen.getByTestId("gantt-bar-ZQ-2")).toHaveAttribute("data-critical", "true");
     expect(screen.getByTestId("gantt-bar-ZQ-1")).not.toHaveAttribute("data-critical");
     expect(screen.getByTestId("gantt-bar-ZQ-3")).toHaveAccessibleName(/2031-03-23 to 2031-03-28 \(5 days\).*worked out by code.*Total float 7 days/);
@@ -70,6 +70,15 @@ describe("a Gantt chart", () => {
     const table = screen.getByTestId("gantt-table");
     expect(within(table).getByText("ZQ-3 testing").closest("tr")).toHaveTextContent("calculated by code: start = the finish of ZQ-1");
     expect(within(table).getAllByRole("button", { name: "Source 1" }).length).toBeGreaterThan(0);
+  });
+
+  it("names a date worked out from an owner's assumption, never plain worked out by code", () => {
+    render(<VisualBlock kind="gantt" raw={assumption.raw} passages={passages} checks={checks(assumption)} />);
+    expect(screen.getByTestId("gantt-bar-ZQ-3")).toHaveAccessibleName(/worked out by code from an owner-provided assumption/);
+    expect(screen.getByTestId("gantt-bar-ZQ-1")).toHaveAccessibleName(/Basis: owner assumption; owner assumption/);
+    expect(screen.getByTestId("critical-path")).toHaveTextContent("worked out by code from owner-provided assumptions (to be checked)");
+    // ZQ-2's finish comes from its own dates found in the source: by code; ZQ-3 and ZQ-4 follow the owner's ZQ-1: assumption
+    expect(screen.getByTestId("schedule-check")).toHaveTextContent("1 worked out by code, 2 worked out by code from an owner-provided assumption, 1 owner assumption");
   });
 
   it("with a missing duration: no critical path, and says which task", () => {
