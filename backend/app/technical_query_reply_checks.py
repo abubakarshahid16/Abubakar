@@ -116,6 +116,13 @@ CUT_OFF_MARK = (
     "The AI ran out of room before the end of its reply: its unfinished last line was taken out. Check that every request is "
     "answered before you approve."
 )
+
+
+def cut_off_mark(dropped: str) -> str:
+    """CUT_OFF_MARK with the line taken out beside it, so nothing is cut without its full text shown (owner, 15 Nov 2026)."""
+    return CUT_OFF_MARK + (f" The line taken out: \u201c{dropped}\u201d" if dropped.strip() else "")
+
+
 MID_SENTENCE_MARK = "The reply's last line ends mid-sentence: the AI may have stopped early. Check the end of the reply before you approve."
 #: The note when a request is answered with a bare "Yes." or "No." (N3).
 BARE_NOTE = (
@@ -266,7 +273,8 @@ def line_shape(answer: str) -> str:
 
 
 def without_last_line(answer: str) -> str:
-    """The reply without its last non-empty line (the unfinished one of a reply that ran out of room)."""
+    """The reply with its last line removed, after trailing blank lines are dropped. Called only for a reply the model reports
+    it ran out of room on, so the line removed is the one it was still writing; every line above it is kept as written."""
     lines = (answer or "").rstrip().split("\n")
     return "\n".join(lines[:-1]).rstrip()
 

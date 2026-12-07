@@ -71,14 +71,17 @@ def working(item: dict[str, Any]) -> tuple[str, str]:
 
 
 def _held_out(item: dict[str, Any] | None = None) -> frozenset[str]:
-    """Held-out numbers (strict benchmark) and, in a benchmark, this query's own answer (`correspondence_store.own_answer_ids`)."""
+    """Held-out numbers (strict benchmark) and, in a benchmark, this query's own answer and every COMPANY reply not dated before it
+    (`correspondence_store.benchmark_out_ids`)."""
     from . import correspondence_store
     from .db import connect
 
     conn = connect()
     item = item or {}
-    own = correspondence_store.own_answer_ids(conn, item.get("ref_key"), item.get("ref_type"), item.get("ref_number"))
-    return correspondence_store.held_out_ids(conn) | own
+    out = correspondence_store.benchmark_out_ids(
+        conn, item.get("ref_key"), item.get("ref_type"), item.get("ref_number"), item.get("received_at")
+    )
+    return correspondence_store.held_out_ids(conn) | out
 
 
 def draft_passages(
@@ -301,10 +304,13 @@ def checked_reply(
         log.info("draft cut off; last line shape %r", RC.line_shape(result.get("answer") or ""))
         # labelled, never hidden (owner, 6 Dec 2026, goals first): a reply that ran out of room loses only its unfinished last line;
         # a last line that merely ends mid-sentence stays as written; either way the engineer is told (`reply_marks`)
-        kept = RC.without_last_line(result.get("answer") or "") if result.get("truncated") else (result.get("answer") or "")
+        whole = result.get("answer") or ""
+        kept = RC.without_last_line(whole) if result.get("truncated") else whole
         if not kept.strip():
             return result, [], None, RC.CUT_OFF_NOTE
-        result = {**result, "answer": kept, "cut_off": "truncated" if result.get("truncated") else "mid_sentence"}
+        # the line taken out is kept beside the mark for the engineer (never cut without its full text beside it, owner 15 Nov 2026)
+        dropped = whole.rstrip()[len(kept) :].strip() if result.get("truncated") else ""
+        result = {**result, "answer": kept, "cut_off": "truncated" if result.get("truncated") else "mid_sentence", "cut_line": dropped}
     reply, advice = RC.split_advice(result.get("answer") or "")
     reply, cost = RC.split_unsourced_cost(RC.drop_cost_standin(reply))
     # a second cost / schedule message with no source goes beside the reply for the engineer (reply_marks), never in it
@@ -339,7 +345,7 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
 
     out = [RC.ADVICE_MARK + advice] if advice else []
     if result.get("cut_off"):  # the reply stopped before its end: shown, and said
-        out.append(RC.CUT_OFF_MARK if result["cut_off"] == "truncated" else RC.MID_SENTENCE_MARK)
+        out.append(RC.cut_off_mark(result.get("cut_line") or "") if result["cut_off"] == "truncated" else RC.MID_SENTENCE_MARK)
     if result.get("cost_words"):
         out.append(RC.COST_MARK + result["cost_words"])
     removed = int(result.get("claims_removed") or 0)
@@ -600,7 +606,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     position with no source (`reply_marks`), and a source that may not say its sentence (technical_query_source_fit). They are about
     THAT reply's text, so they are read back as stored; the rest of that list (the question's own marks) is worked out fresh by `ready`.
     An engineer's own reply carries none (builder H, 27 Nov 2026 on live: 11 of 33 replies held a fit mark that no screen showed)."""
-    from .technical_query_source_fit import MARK, NOT_CHECKED
+    from .technical_query_source_fit import MARK, NOT_RUN, OLDER_NOT_CHECKED
 
     if not draft or not draft.get("model"):
         return []
@@ -612,7 +618,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     from .evidence_authority import MARK_STARTS
 
     starts = (RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
-              RC.MID_SENTENCE_MARK, fit_start, NOT_CHECKED, *MARK_STARTS)  # fmt: skip
+              RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
 from . import technical_query_subject
 
@@ -121,6 +122,11 @@ class Item:
     #: EVERY prefixed number in the name and the page's number fields (also when two different ones leave no identity): a held-out
     #: number among them holds the document out, so the hold-out fails closed (review A of e938d427)
     numbers: tuple[str, ...] = ()
+    #: dates as ISO text, for the benchmark rule "an earlier reply counts only when dated BEFORE the tested query"
+    #: (`correspondence_store.not_dated_before_ids`). Day and month can be read either way round, so each is the reading that
+    #: fails closed: the EARLIEST reading of any date in the form's head (its raise date), the LATEST reading of the COMPANY block's date
+    form_date: str | None = None
+    reply_date: str | None = None
 
 
 class _Ambiguous(Exception):
@@ -238,13 +244,18 @@ def _repeated_lines(pages: list[str]) -> set[str]:
 
 
 def _lines(pages: list[str]) -> list[str]:
+    return [ln for ln, _page in _paged_lines(pages)]
+
+
+def _paged_lines(pages: list[str]) -> list[tuple[str, int]]:
+    """Each kept line with the index of its page (`_lines`)."""
     skip = _repeated_lines(pages)
     out = []
-    for page in pages:
+    for n, page in enumerate(pages):
         for ln in page.splitlines():
             bare = ln.strip()
             if bare and bare.casefold() not in skip:
-                out.append(bare)
+                out.append((bare, n))
     return out
 
 
@@ -296,44 +307,158 @@ def _heading(line: str) -> tuple[str | None, str]:
 
 def reply_state(pages: list[str]) -> tuple[str, int]:
     """(state, readable characters of the reply). See the module text for the five states."""
+    state, chars, _signed = _reading(pages)
+    return state, chars
+
+
+def _reading(pages: list[str]) -> tuple[str, int, str | None]:
+    """`reply_state`, and the line holding the COMPANY block's date (None unless approved)."""
     readable = sum(len(re.sub(r"\s+", "", p)) for p in pages)
     if not pages or readable < _MIN_TEXT * len(pages):
-        return "unread", 0
-    found, reply, after = _reply_area(_lines(pages))
+        return "unread", 0, None
+    paged = _paged_lines(pages)
+    found, reply, after = _reply_area([ln for ln, _page in paged])
     if not found:
-        return "no_form", 0
+        return "no_form", 0, None
     if len(reply) < _MIN_REPLY and not _DECISION.search(reply):
-        return "unanswered", 0
-    return ("approved" if _company_block_dated(after) else "reply_unsigned"), len(reply)
+        return "unanswered", 0, None
+    on = [page for _ln, page in paged[len(paged) - len(after) :]]
+    signed = _company_block_dated(after, on)
+    return ("approved" if signed else "reply_unsigned"), len(reply), signed
 
 
-def _company_block_dated(after: list[str]) -> bool:
+def _company_block_dated(after: list[str], pages: list[int] | None = None) -> str | None:
     """A date written in the COMPANY block itself: on its own line (the value under the block's Date column) or on a "Date:" line, before
-    the form's footer, never on a revision, issue or print line. A date anywhere else after the reply proves no signature.
+    the form's footer, never on a revision, issue or print line, and on the page the reply area ends on (a date on a later page, an
+    attachment's or a sketch's, proves no signature). A date anywhere else after the reply proves no signature. `pages`: each line's
+    page (all on one page when not given).
 
-    A form note or a page break BETWEEN the reply and the block's own labels (Position / Name / Date / Signature) is not the form's
-    footer: the block follows it (7 Dec 2026: forms whose printed note sits under the reply, or whose block starts on the next page,
-    read as unsigned although signed and dated). Past such a line a date counts only after the block's labels, never before them."""
-    labels = crossed = False
-    for ln in after:
+    A printed note under the reply, or a page footer, before any of the block's labels: the block may still follow (7 Dec 2026: forms
+    whose note sits under the reply read as unsigned although signed and dated), but ONLY on positive evidence (`_dated_span`). When
+    in doubt the reply stays unsigned: a signed reply missed is a weakness, an unsigned one read as signed is wrong. Returns the line
+    holding the signature date, or None."""
+    pages = list(pages) if pages is not None else [0] * len(after)
+    labels = False
+    for i, ln in enumerate(after):
         if "contractor" in ln.casefold():
-            return False
+            return None
         if _BLOCK_END.match(ln):
             if labels or not _BEFORE_BLOCK.match(ln):
-                return False
-            crossed = True  # a note under the reply, or the page footer before the block: the block may still follow
+                return None
+            return _dated_span(after, pages, i)
+        if pages[i] != pages[0]:
+            return None
+        labels = labels or _label_count(ln) > 0
+        if _NOT_A_SIGNATURE.search(ln) or not _DATE.search(ln):
             continue
-        labels = labels or bool(_BLOCK_LABEL.match(ln))
-        if (
-            _NOT_A_SIGNATURE.search(ln)
-            or not _DATE.search(ln)
-            or (crossed and not labels)
-        ):
+        if _signature_date(ln):
+            return ln
+    return None
+
+
+def _signature_date(line: str) -> bool:
+    """The line is a date alone, or "Date: <date>" ("dated", "signed", "signature date")."""
+    bare = _DATE.sub("", line).strip(" :-\t").casefold()
+    return bool(_DATE.search(line)) and bare in ("", "date", "dated", "signed", "signature date")
+
+
+_LABEL_WORDS = ("position", "name", "date", "signature")
+#: the most value lines under the block's labels in which its date is looked for
+_SPAN_VALUES = 8
+
+
+def _label_count(line: str) -> int:
+    """How many different block labels a line holds when it is made of block labels only ("DATE", "Position | Name | Date"), else 0."""
+    words = re.findall(r"[a-z]+", line.casefold())
+    return len(set(words)) if words and all(w in _LABEL_WORDS for w in words) else 0
+
+
+def _dated_span(after: list[str], pages: list[int], at: int) -> str | None:
+    """After a note or a page footer (`after[at]`): signed only when a real COMPANY block comes next, with nothing else first, and its
+    date is inside it. Positive evidence only:
+      * before the block: more notes or footers, and at most ONE line straight after a note (the note's own next line), holding no
+        date and no label; a footer moves to a new page, and the block must then open that page;
+      * the block: at least 3 of its 4 labels (Position, Name, Date, Signature), as consecutive lines or on one line;
+      * its date: among the value lines straight under the labels, on the labels' page, before another label, a footer, a
+        contractor's line or `_SPAN_VALUES` lines.
+    Anything else (an attachment, a letter, a transmittal, another form, a third party's name and date): not signed."""
+    i, after_note = at, False
+    while i < len(after):
+        ln = after[i]
+        if "contractor" in ln.casefold():
+            return None
+        if _BLOCK_END.match(ln):
+            if not _BEFORE_BLOCK.match(ln):
+                return None
+            after_note, i = ln.casefold().startswith("note"), i + 1
             continue
-        bare = _DATE.sub("", ln).strip(" :-\t").casefold()
-        if bare in ("", "date", "dated", "signed", "signature date"):
-            return True
-    return False
+        if _label_count(ln):
+            break
+        if not after_note or _DATE.search(ln) or _BLOCK_LABEL.match(ln) or (i and pages[i] != pages[i - 1]):
+            return None
+        after_note, i = False, i + 1
+    found: set[str] = set()
+    while i < len(after) and _label_count(after[i]) and (not found or pages[i] == pages[i - 1]):
+        found |= set(re.findall(r"[a-z]+", after[i].casefold()))
+        i += 1
+    if len(found) < 3:
+        return None
+    page = pages[i - 1]
+    for j in range(i, min(len(after), i + _SPAN_VALUES)):
+        ln = after[j]
+        if pages[j] != page or _label_count(ln) or _BLOCK_END.match(ln) or "contractor" in ln.casefold() or _heading(ln)[0]:
+            return None
+        if not _NOT_A_SIGNATURE.search(ln) and _signature_date(ln):
+            return ln
+    return None
+
+
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def date_readings(text: str) -> list[date]:
+    """Every calendar date the first date written in `text` can be (`_DATE`): "03/04/2026" is 3 April or 4 March; "30 Nov 2026" is one.
+    A two-figure year is 20xx. Nothing when no date is written or no reading is a real day."""
+    found = _DATE.search(text or "")
+    if not found:
+        return []
+    said = found.group(0).casefold()
+    figures = [int(f) for f in re.findall(r"\d+", said)]
+    month = next((n for n, m in enumerate(_MONTHS, 1) if m in said), None)
+    if month is not None and len(figures) == 2:
+        day, year = (figures[0], figures[1]) if figures[0] <= 31 and len(str(figures[1])) >= 2 else (figures[1], figures[0])
+        tries = [(year, month, day)]
+    elif len(figures) == 3 and figures[0] > 999:
+        tries = [(figures[0], figures[1], figures[2])]
+    elif len(figures) == 3:
+        tries = [(figures[2], figures[1], figures[0]), (figures[2], figures[0], figures[1])]
+    else:
+        return []
+    out = []
+    for year, mon, day in tries:
+        try:
+            out.append(date(year + 2000 if year < 100 else year, mon, day))
+        except ValueError:
+            continue
+    return sorted(set(out))
+
+
+def _latest(line: str) -> str | None:
+    readings = date_readings(line)
+    return readings[-1].isoformat() if readings else None
+
+
+def form_date(pages: list[str]) -> str | None:
+    """The EARLIEST reading of a date in the form's head (the lines before its first reply heading): its raise date. A head line that
+    says "date" is preferred; with none, any date in the head. None when the head holds no date."""
+    head = []
+    for ln in _lines(pages):
+        if _heading(ln)[0] is not None:
+            break
+        head.append(ln)
+    dated = [ln for ln in head if "date" in ln.casefold() and _DATE.search(ln)] or [ln for ln in head if _DATE.search(ln)]
+    readings = [d for ln in dated for d in date_readings(ln)]
+    return min(readings).isoformat() if readings else None
 
 
 def recognise(filename: str, pages: list[str]) -> Item:
@@ -343,7 +468,7 @@ def recognise(filename: str, pages: list[str]) -> Item:
     numbers = all_numbers(filename, first)
     if kind is None:
         return Item(None, None, None, "no_form", None, 0, numbers)
-    state, chars = reply_state(pages) if kind != "LETTER" else ("no_form", 0)
+    state, chars, signed = _reading(pages) if kind != "LETTER" else ("no_form", 0, None)
     if _several_forms(
         pages
     ):  # a file of several forms (not split): no identity and no state is claimed for it as one item
@@ -365,6 +490,8 @@ def recognise(filename: str, pages: list[str]) -> Item:
         subject.group("s").strip()[:200] if subject else None,
         chars,
         numbers,
+        form_date(pages),
+        _latest(signed) if signed else None,
     )
 
 

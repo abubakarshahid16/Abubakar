@@ -1561,8 +1561,8 @@ def prepare_evidence(
 
     with connect() as conn:
         attachment_documents = query_attachment_document_ids(conn)
-        own_answer = correspondence_store.own_answer_ids(  # a benchmark: never the tested answer
-            conn, current.get("ref_key"), current.get("ref_type"), current.get("ref_number")
+        own_answer = correspondence_store.benchmark_out_ids(  # a benchmark: never the tested answer, never a later reply
+            conn, current.get("ref_key"), current.get("ref_type"), current.get("ref_number"), current.get("received_at")
         )
     allowed = frozenset(allowed_document_ids) - attachment_documents - own_answer
     cut = question[:MAX_PROPOSED_QUESTION]

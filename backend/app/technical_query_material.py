@@ -62,12 +62,12 @@ def _own_answer(conn, query_id: str) -> frozenset[str]:
     from . import correspondence_store
 
     row = conn.execute(
-        "SELECT ref_key, ref_type, ref_number FROM technical_queries WHERE id = ?",
+        "SELECT ref_key, ref_type, ref_number, received_at FROM technical_queries WHERE id = ?",
         (query_id,),
     ).fetchone()
     if row is None:
         return frozenset()
-    return correspondence_store.own_answer_ids(conn, row[0], row[1], row[2])
+    return correspondence_store.benchmark_out_ids(conn, row[0], row[1], row[2], row[3])
 
 
 def _cut(text: str, limit: int, what: str) -> str:
