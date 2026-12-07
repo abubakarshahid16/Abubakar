@@ -761,3 +761,25 @@ def test_f6_only_a_rule_book_is_counted_as_one_and_the_counts_add_up(world):
         "in neither count" in got["sentence"] and "earlier revision" in got["sentence"]
     )
     assert got["listed"] + papers["listed"] + got["other"] == len(BOOKS) + 2
+
+
+def test_g1_page_and_team_file_carry_the_same_other_papers_line_on_summary_and_how(
+    world,
+):
+    """The page's line (`HowReviewMade`: "Other papers listed: {used} of {listed} used") is the team file's line on BOTH the Summary
+    and the How sheets, from the one record, so the file and the page never disagree."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app import aim_review_sheet as SH
+
+    view = _stored_view(world, "run_lp_g1", None)
+    got = view["listed_papers"]
+    line = f"Other papers listed: {got['used']} of {got['listed']} used"
+    wb = load_workbook(BytesIO(SH.build(view)))
+    for name in (SH.SUMMARY, SH.HOW):
+        cells = [c.value for row in wb[name].iter_rows() for c in row]
+        assert line in cells, name
+        assert got["sentence"] in cells, name  # the page's own sentence beside it
+    assert got["listed"] >= 1 and got["used"] <= got["listed"]
