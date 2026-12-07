@@ -1,9 +1,9 @@
 # ruff: noqa: F811 - pytest fixtures imported from the ready-query tests are used as parameters
 """Technical-query reply accuracy (7 Dec 2026, from the blind benchmark's drafts and logs; invented forms, numbers and words only):
 
-1. a reply is a signed COMPANY reply only when the COMPANY reply section ITSELF carries a name, a date or a signature: the query's
-   originator / approval rows, which carry the contractor's short name, never sign it (owner's finding, 7 Dec 2026); a printed note
-   under the reply does not hide the section's own sign-off;
+1. page text never signs a reply (corr-5): a written reply is "reply_unsigned" until the AI reading of the signature table says it
+   is COMPANY's; the query's originator / approval rows, which carry the contractor's short name, never sign it (owner's finding,
+   7 Dec 2026); code checks only that a date lies in the reply section;
 2. stored items read by the older recogniser are read again once (state only; the work queue is never touched);
 3. a Claude-app reply that hit a fault it is never shown with was refused at once, losing a whole look-through: it now gets the one
    correction retry the system draft has; a reply that stopped before its end is shown with a mark instead of refused;
@@ -197,8 +197,8 @@ def _item_row(doc: str, state: str, reference: str, form_date, reply_date=None) 
         )
         conn.execute(
             "INSERT INTO correspondence_items(document_id,kind,reference,number,state,reply_chars,read_from,recogniser_version,"
-            "recognised_at,numbers,form_date,reply_date) VALUES (?,'CFC',?,'1',?,10,'pages','v','x',?,?,?)",
-            (doc, reference, state, reference, form_date, reply_date),
+            "recognised_at,numbers,form_date,reply_date,form_date_latest) VALUES (?,'CFC',?,'1',?,10,'pages','v','x',?,?,?,?)",
+            (doc, reference, state, reference, form_date, reply_date, form_date),
         )
 
 
@@ -246,6 +246,28 @@ def test_with_no_raise_date_for_the_query_everything_is_out_and_its_arrival_neve
     monkeypatch.setattr(correspondence_store.settings, "search_holdout_policy", "normal")
     with db.connect() as conn:
         assert correspondence_store.benchmark_out_ids(conn, "PRJ-CTR-CMP-CFC-90001", "CFC", "90001") == frozenset()
+
+
+def test_an_item_counts_by_the_latest_reading_and_latest_date_line_of_its_head(monkeypatch):
+    # an ambiguous item date is read as the LATER day; of several date lines the latest counts; the query keeps the EARLIEST
+    amb = HEADER.replace("rev. 00\n", "rev. 00\ndate: 04/02/2026\n")
+    item = correspondence.recognise(NAME, [amb + QUESTION])
+    assert (item.form_date, item.form_date_latest) == ("2026-02-04", "2026-04-02")
+    two = HEADER.replace("rev. 00\n", "rev. 00\nform rev date: 01/01/2020\ndate: 05/06/2026\n")
+    item = correspondence.recognise(NAME, [two + QUESTION])
+    assert item.form_date_latest == "2026-06-05"
+    _item_row("amb_item", "unanswered", "PRJ-CTR-CMP-CFC-90021", "2026-02-04")  # filled below with its latest reading
+    _item_row("rev_item", "unanswered", "PRJ-CTR-CMP-CFC-90022", "2026-06-05")
+    with db.connect() as conn:
+        conn.execute("UPDATE correspondence_items SET form_date_latest='2026-04-02' WHERE document_id='amb_item'")
+        conn.execute("UPDATE correspondence_items SET form_date = '2020-01-01' WHERE document_id='rev_item'")
+        for policy in ("operational", "strict"):
+            monkeypatch.setattr(correspondence_store.settings, "search_holdout_policy", policy)
+            assert {"amb_item", "rev_item"} <= correspondence_store.not_dated_before_ids(conn, "2026-03-01")
+            assert correspondence_store.not_dated_before_ids(conn, "2026-05-01") >= {"rev_item"}
+            assert "amb_item" not in correspondence_store.not_dated_before_ids(conn, "2026-05-01")
+        monkeypatch.setattr(correspondence_store.settings, "search_holdout_policy", "normal")
+        assert correspondence_store.not_dated_before_ids(conn, "2026-03-01") == frozenset()
 
 
 # ---- 3. a reply that stopped early, and the one correction retry of the requested reply

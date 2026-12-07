@@ -116,6 +116,9 @@ class Item:
     #: fails closed: the EARLIEST reading of any date in the form's head (its raise date), the LATEST reading of the COMPANY block's date
     form_date: str | None = None
     reply_date: str | None = None
+    #: the LATEST reading of any date in the form's head: the date the form counts as having when it is an ITEM the tested query
+    #: might see (a benchmark admits it only when this is before the query; the query's own date is `form_date`, the earliest)
+    form_date_latest: str | None = None
 
 
 class _Ambiguous(Exception):
@@ -366,6 +369,18 @@ def form_date(pages: list[str]) -> str | None:
     return min(readings).isoformat() if readings else None
 
 
+def form_date_latest(pages: list[str]) -> str | None:
+    """The LATEST reading of any date written in the form's head (every head line that holds a date, not only "date" lines): the
+    benchmark's rule for an item the tested query might see fails closed on it. None when the head holds no date."""
+    head = []
+    for ln in _lines(pages):
+        if _heading(ln)[0] is not None:
+            break
+        head.append(ln)
+    readings = [d for ln in head for d in date_readings(ln)]
+    return max(readings).isoformat() if readings else None
+
+
 def recognise(filename: str, pages: list[str]) -> Item:
     """What this document is, as correspondence. `pages` is the item's page text in order (empty strings for pages with no text)."""
     first = pages[0] if pages else ""
@@ -397,6 +412,7 @@ def recognise(filename: str, pages: list[str]) -> Item:
         numbers,
         form_date(pages),
         _latest(signed) if signed else None,
+        form_date_latest(pages),
     )
 
 

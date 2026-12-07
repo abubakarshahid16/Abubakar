@@ -63,6 +63,7 @@ def ensure(conn: sqlite3.Connection) -> None:
     for column in (
         "form_date",
         "reply_date",
+        "form_date_latest",
     ):  # ISO dates for the benchmark's "dated before" rule (`not_dated_before_ids`)
         if column not in columns:
             conn.execute(f"ALTER TABLE correspondence_items ADD COLUMN {column} TEXT")
@@ -162,7 +163,7 @@ def not_dated_before_ids(conn: sqlite3.Connection, day: str | None) -> frozenset
         rows = conn.execute(
             "SELECT document_id FROM correspondence_items WHERE ? IS NULL OR state = 'reply_unsigned'"
             " OR (state = 'approved' AND (reply_date IS NULL OR reply_date >= ?))"
-            " OR (state NOT IN ('approved', 'reply_unsigned') AND (form_date IS NULL OR form_date >= ?))",
+            " OR (state NOT IN ('approved', 'reply_unsigned') AND (form_date_latest IS NULL OR form_date_latest >= ?))",
             (day, day, day),
         ).fetchall()
     except sqlite3.OperationalError:  # an older table without the date columns: every item is out (fails closed)
@@ -251,9 +252,9 @@ def holdout_summary() -> (
 def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -> None:
     conn.execute(
         "INSERT INTO correspondence_items(document_id, kind, reference, number, state, subject, reply_chars, read_from, recogniser_version,"
-        " recognised_at, numbers, form_date, reply_date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET"
+        " recognised_at, numbers, form_date, reply_date, form_date_latest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET"
         " kind=excluded.kind, reference=excluded.reference, numbers=excluded.numbers, form_date=excluded.form_date,"
-        " reply_date=excluded.reply_date,"
+        " reply_date=excluded.reply_date, form_date_latest=excluded.form_date_latest,"
         " number=excluded.number, state=excluded.state, subject=excluded.subject, reply_chars=excluded.reply_chars,"
         " read_from=excluded.read_from, recogniser_version=excluded.recogniser_version, recognised_at=excluded.recognised_at",
         (
@@ -270,6 +271,7 @@ def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -
             " ".join(item.numbers),
             item.form_date,
             item.reply_date,
+            item.form_date_latest,
         ),
     )
 
@@ -402,13 +404,14 @@ def refresh_states() -> dict:
                     row["filename"], page_texts(conn, row["document_id"])
                 )
                 conn.execute(
-                    "UPDATE correspondence_items SET state = ?, reply_chars = ?, form_date = ?, reply_date = ?, recogniser_version = ?,"
+                    "UPDATE correspondence_items SET state = ?, reply_chars = ?, form_date = ?, reply_date = ?, form_date_latest = ?, recogniser_version = ?,"
                     " recognised_at = ? WHERE document_id = ?",
                     (
                         item.state,
                         item.reply_chars,
                         item.form_date,
                         item.reply_date,
+                        item.form_date_latest,
                         RECOGNISER_VERSION,
                         _now(),
                         row["document_id"],
