@@ -78,9 +78,7 @@ def _held_out(item: dict[str, Any] | None = None) -> frozenset[str]:
 
     conn = connect()
     item = item or {}
-    out = correspondence_store.benchmark_out_ids(
-        conn, item.get("ref_key"), item.get("ref_type"), item.get("ref_number"), item.get("received_at")
-    )
+    out = correspondence_store.benchmark_out_ids(conn, item.get("ref_key"), item.get("ref_type"), item.get("ref_number"))
     return correspondence_store.held_out_ids(conn) | out
 
 

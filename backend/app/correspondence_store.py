@@ -31,8 +31,9 @@ from .config import settings
 from .db import connect
 
 log = logging.getLogger(__name__)
-#: corr-2 (7 Dec 2026): a note or page break between the reply and the COMPANY block no longer hides the block's date
-RECOGNISER_VERSION = "corr-4"
+#: corr-5 (7 Dec 2026): page text never reads a reply as signed ("approved"); a written reply is "reply_unsigned" until the AI reading
+#: of the signature table says otherwise. The start-up re-derive therefore DOWNGRADES every reply an older recogniser read as signed.
+RECOGNISER_VERSION = "corr-5"
 LIBRARY_PROVIDER = "library"
 _MAX_PAGES = 80  # a correspondence item is short; a longer document is read for its first pages only
 _QUESTION_CHARS = 20_000
@@ -131,56 +132,42 @@ def own_answer_ids(
     return frozenset(r[0] for r in rows)
 
 
-#: the states of a document that holds a COMPANY reply, signed or not
-_REPLY_STATES = ("approved", "reply_unsigned")
-
-
-def query_date(
-    conn: sqlite3.Connection, own: frozenset[str], received_at: str | None = None
-) -> str | None:
-    """The tested query's date for the "dated before" rule: the earliest of its arrival and the raise date on any document of its own
-    number (`own_answer_ids`; the earliest reading, so the rule fails closed). None when neither is known."""
-    days = (
-        [str(received_at)[:10]]
-        if received_at and str(received_at)[:4].isdigit()
-        else []
-    )
-    if own:
-        try:
-            rows = conn.execute(
-                f"SELECT form_date FROM correspondence_items WHERE form_date IS NOT NULL AND document_id IN ({','.join('?' * len(own))})",
-                sorted(own),
-            ).fetchall()
-        except (
-            sqlite3.OperationalError
-        ):  # an older table without the date columns: by the arrival alone
-            rows = []
-        days += [r[0] for r in rows]
+def query_date(conn: sqlite3.Connection, own: frozenset[str]) -> str | None:
+    """The tested query's date for the "dated before" rule: the earliest raise date on any form of its own number (`own_answer_ids`;
+    the earliest reading, so the rule fails closed). Never its arrival time (a query entered by hand arrives today). None when no
+    form of its number carries a raise date: the benchmark then holds every correspondence item out."""
+    if not own:
+        return None
+    try:
+        rows = conn.execute(
+            f"SELECT form_date FROM correspondence_items WHERE form_date IS NOT NULL AND document_id IN ({','.join('?' * len(own))})",
+            sorted(own),
+        ).fetchall()
+    except sqlite3.OperationalError:  # an older table without the date columns: no date known
+        return None
+    days = [r[0] for r in rows]
     return min(days) if days else None
 
 
 def not_dated_before_ids(conn: sqlite3.Connection, day: str | None) -> frozenset[str]:
-    """In a benchmark (operational or strict), every document holding a COMPANY reply that is NOT proven to be dated before the tested
-    query (`day`, ISO): a reply of the same day or later, a reply whose date is not known (an unsigned one), or every reply when the
-    query's own date is not known. Second reviewer of #2181 (7 Dec 2026): an earlier ruling may be cited only when it was earlier.
-    Normal use: nothing."""
+    """In a benchmark (operational or strict), every correspondence item NOT proven to be dated before the tested query (`day`, ISO):
+      * a signed COMPANY reply ("approved") whose reply date is not before it, or not known;
+      * a written reply whose signing is not proven ("reply_unsigned"): its reply date is never known, so it is always out;
+      * any other item (unanswered, no form, unread) whose own raise date is not before it, or not known;
+      * every item when the query's own date is not known.
+    Second reviewer of #2181 (7 Dec 2026): what a benchmark query sees must be earlier than it. Normal use: nothing."""
     if policy() == "normal":
         return frozenset()
-    marks = ",".join("?" * len(_REPLY_STATES))
     try:
         rows = conn.execute(
-            f"SELECT document_id FROM correspondence_items WHERE state IN ({marks})"
-            " AND (reply_date IS NULL OR ? IS NULL OR reply_date >= ?)",
-            (*_REPLY_STATES, day, day),
+            "SELECT document_id FROM correspondence_items WHERE ? IS NULL OR state = 'reply_unsigned'"
+            " OR (state = 'approved' AND (reply_date IS NULL OR reply_date >= ?))"
+            " OR (state NOT IN ('approved', 'reply_unsigned') AND (form_date IS NULL OR form_date >= ?))",
+            (day, day, day),
         ).fetchall()
-    except (
-        sqlite3.OperationalError
-    ):  # an older table without the date columns: every reply is out (fails closed)
+    except sqlite3.OperationalError:  # an older table without the date columns: every item is out (fails closed)
         try:
-            rows = conn.execute(
-                f"SELECT document_id FROM correspondence_items WHERE state IN ({marks})",
-                _REPLY_STATES,
-            ).fetchall()
+            rows = conn.execute("SELECT document_id FROM correspondence_items").fetchall()
         except sqlite3.OperationalError:  # no table yet
             return frozenset()
     return frozenset(r[0] for r in rows)
@@ -191,15 +178,14 @@ def benchmark_out_ids(
     reference: str | None,
     kind: str | None = None,
     number: str | None = None,
-    received_at: str | None = None,
 ) -> frozenset[str]:
-    """In a benchmark, what one tested query may never see: its own answer (`own_answer_ids`) and every COMPANY reply not proven to be
-    dated before it (`not_dated_before_ids`). Normal use: nothing. ONE home for the evidence job, the draft, the look-through and the
-    query's own material."""
+    """In a benchmark, what one tested query may never see: its own answer (`own_answer_ids`) and every correspondence item not proven
+    to be dated before it (`not_dated_before_ids`). Normal use: nothing. ONE home for the evidence job, the draft, the look-through
+    and the query's own material."""
     if policy() == "normal":
         return frozenset()
     own = own_answer_ids(conn, reference, kind, number)
-    return own | not_dated_before_ids(conn, query_date(conn, own, received_at))
+    return own | not_dated_before_ids(conn, query_date(conn, own))
 
 
 def held_out_ids(conn: sqlite3.Connection) -> frozenset[str]:

@@ -54,200 +54,75 @@ def _pages(*after_reply: str, split: bool = False) -> list[str]:
     return [head + "".join(after_reply)]
 
 
-# ---- 1. the recogniser
-
-
-def test_a_note_under_the_reply_does_not_hide_the_company_rows_own_sign_off():
-    assert (
-        correspondence.recognise(NAME, _pages(NOTE, FORM_LINE, BLOCK)).state
-        == "approved"
-    )
-    item = correspondence.recognise(NAME, _pages(BLOCK))
-    assert (item.state, item.reply_date) == (
-        "approved",
-        "2026-11-30",
-    )  # COMPANY's own date, never the contractor's rows'
-
-
-def test_the_contractors_own_rows_never_sign_the_reply():
-    # the contractor's originator and approval rows filled and dated, COMPANY's row empty: unsigned
-    empty = "position\nname\ndate\nsignature\n" + CONTRACTOR_ROWS + "company rep.\n"
-    assert correspondence.recognise(NAME, _pages(empty)).state == "reply_unsigned"
-    # the query's own originator block (Prepared / Approved) filled before the reply, the reply's section empty: unsigned
-    originator = "prepared\napproved\ntitle: invented engineer\nname: invented originator\ndate: 11/18/26\nsignature:\n"
-    pages = [
-        HEADER + QUESTION + originator + "company evaluation\n" + REPLY + "\n" + empty
-    ]
-    assert correspondence.recognise(NAME, pages).state == "reply_unsigned"
-    # a role that does not name COMPANY proves nothing, even filled; and an "approved" block under the reply ends its section
-    other = "position\nname\ndate\nsignature\nsuperintendent\ninvented person\n11/30/26\ncompany rep.\n"
-    assert correspondence.recognise(NAME, _pages(other)).state == "reply_unsigned"
-    assert (
-        correspondence.recognise(
-            NAME, _pages("approved\nname: invented approver\ndate: 11/30/26\n")
-        ).state
-        == "reply_unsigned"
-    )
-    # a COMPANY row carrying the contractor's mark, or a blank placeholder, signs nothing
-    marked = "position\nname\ndate\nsignature\ncompany rep. (ctr)\ninvented person\n11/30/26\n"
-    assert correspondence.recognise(NAME, _pages(marked)).state == "reply_unsigned"
-    blank = "position\nname\ndate\nsignature\ncompany rep.\nxxxxxx\n"
-    assert correspondence.recognise(NAME, _pages(blank)).state == "reply_unsigned"
-
-
-def test_the_reply_sections_own_name_or_date_signs_it():
-    table = "position\nname\ndate\nsignature\ncompany rep.\n"
-    assert (
-        correspondence.recognise(NAME, _pages(table + "invented person\n")).state
-        == "approved"
-    )  # a name
-    assert (
-        correspondence.recognise(NAME, _pages(table + "11/30/26\n")).state == "approved"
-    )  # a date
-    fields = "name: invented person\ndate: 11/30/26\n"
-    assert (
-        correspondence.recognise(NAME, _pages(fields)).state == "approved"
-    )  # the section's own labelled fields
-    # both filled: the contractor's rows and COMPANY's row
-    assert correspondence.recognise(NAME, _pages(BLOCK)).state == "approved"
-
-
-def test_a_reply_section_on_page_two_is_signed_only_by_its_own_fields():
-    originator = "prepared\napproved\nname: invented originator\ndate: 11/18/26\nsignature:\npage 1 of 2\n"
-    first = HEADER + QUESTION + originator
-    second = HEADER + "company evaluation\n" + REPLY + "\n"
-    empty = "position\nname\ndate\nsignature\n" + CONTRACTOR_ROWS + "company rep.\n"
-    assert (
-        correspondence.recognise(NAME, [first, second + empty]).state
-        == "reply_unsigned"
-    )
-    assert correspondence.recognise(NAME, [first, second + BLOCK]).state == "approved"
-
-
-def test_a_sign_off_on_a_later_page_than_the_reply_is_not_taken():
-    # the block opening the next page after a footer: the section's own sign-off is not proven (a known weakness, on the safe side)
-    assert (
-        correspondence.recognise(
-            NAME, _pages(NOTE + FORM_LINE, BLOCK, split=True)
-        ).state
-        == "reply_unsigned"
-    )
-
-
-def test_past_a_note_a_date_counts_only_after_the_blocks_own_labels():
-    # a print date between the note and the block is not a signature; with no dated block the reply stays unsigned
-    undated = BLOCK.replace("invented person\n11/30/26\n", "")
-    assert (
-        correspondence.recognise(NAME, _pages(NOTE, "12/01/26\n", undated)).state
-        == "reply_unsigned"
-    )
-    # a note AFTER the block's labels is the form's footer: a date after it is not the block's
-    assert (
-        correspondence.recognise(NAME, _pages(undated, NOTE, "12/01/26\n")).state
-        == "reply_unsigned"
-    )
-    # the contractor's section still ends the COMPANY block wherever it is
-    assert (
-        correspondence.recognise(
-            NAME, _pages(NOTE, "contractor acknowledgement\n", BLOCK)
-        ).state
-        == "reply_unsigned"
-    )
-    # the older footers still end it at once
-    assert (
-        correspondence.recognise(
-            NAME, _pages("docusign envelope id: invented-1\n", BLOCK)
-        ).state
-        == "reply_unsigned"
-    )
-
+# ---- 1. the recogniser: page text never signs a reply (three review rounds of #2181; owner, 7 Dec 2026)
 
 EMPTY_BLOCK = "position\nname\ndate\nsignature\n"
 _HEAD = HEADER + QUESTION + "company evaluation\n" + REPLY + "\n"
+T = EMPTY_BLOCK
 
-#: review A of the first fix (7 Dec 2026): after a note or a page footer ANY later label switched the block on, so these unsigned
-#: layouts read "approved". Each must stay unsigned: a date only counts inside a real COMPANY block, with nothing else first.
-UNSIGNED_LAYOUTS = {
-    "empty block, then an attachment page with a date": [
-        _HEAD + "note: invented note.\n" + EMPTY_BLOCK,
-        "invented sketch\nDATE\n12-03-2026\ndrawn by xy\n",
-    ],
-    "page footer, then a transmittal's date": [
-        _HEAD + "note: invented note.\npage 1 of 2\n",
-        "transmittal\ndate: 03/04/2026\nattached sketch\n",
-    ],
-    "an attached letter's date": [
-        _HEAD + "note: invented note.\n",
-        "invented letter\ndate: 5 march 2026\ndear sir\n",
-    ],
-    "empty block, then another form's date on the next page": [
-        _HEAD + "note: invented note.\n" + EMPTY_BLOCK,
-        "invented inspection record\nname\ndate\n01/02/2026\n",
-    ],
-    "a heading, a page footer, then a date label": [
-        _HEAD + "approved\npage 1 of 2\n",
-        "date\n01/02/2026\n",
-    ],
-    "the note's own next line holds a date": [
-        _HEAD + "note: invented note continues\ndate 01/02/2026\n"
-    ],
-    "another party's name and date": [
-        _HEAD
-        + "note: invented note.\nname: invented checker (third party)\ndate: 01/02/2026\n"
-    ],
-    "a date above the block on the next page": [
-        _HEAD + "note: invented note.\npage 1 of 2\n",
-        "date: 01/02/2026\ninvented continuation sheet\n" + EMPTY_BLOCK,
-    ],
-    # no note at all: an empty block, then an attachment's date (read approved on main before this change)
-    "empty block, no note, then an attachment's date": [
-        _HEAD + EMPTY_BLOCK,
-        "invented sketch\nDATE\n12-03-2026\n",
-    ],
-    "the note's next line, then another line, then a dated block": [
-        _HEAD + "note: invented note.\n" + FORM_LINE + "invented second line\n" + BLOCK
-    ],
-    "an empty block, then a date after a second note": [
-        _HEAD + EMPTY_BLOCK + "note: invented note.\n11/30/26\n"
-    ],
+#: every layout from the reviews of #2181: the earlier rules read some of these as signed. Page text cannot tell COMPANY's signature
+#: from the contractor's own approval rows, so ALL of them, the "signed-looking" ones included, read as an unsigned reply.
+TEXT_LAYOUTS = {
+    # review A of 8374e606
+    "empty block, then an attachment page with a date": [_HEAD + "note: invented note.\n" + T, "invented sketch\nDATE\n12-03-2026\n"],
+    "page footer, then a transmittal's date": [_HEAD + "note: invented note.\npage 1 of 2\n", "transmittal\ndate: 03/04/2026\n"],
+    "an attached letter's date": [_HEAD + "note: invented note.\n", "invented letter\ndate: 5 march 2026\ndear sir\n"],
+    "empty block, then another form's date": [_HEAD + "note: invented note.\n" + T, "invented record\nname\ndate\n01/02/2026\n"],
+    "a heading, a page footer, then a date label": [_HEAD + "approved\npage 1 of 2\n", "date\n01/02/2026\n"],
+    "the note's own next line holds a date": [_HEAD + "note: invented note continues\ndate 01/02/2026\n"],
+    "another party's name and date": [_HEAD + "note: invented note.\nname: invented checker (third party)\ndate: 01/02/2026\n"],
+    "a date above the block on the next page": [_HEAD + "note: invented note.\npage 1 of 2\n", "date: 01/02/2026\nsheet\n" + T],
+    "empty block, no note, then an attachment's date": [_HEAD + T, "invented sketch\nDATE\n12-03-2026\n"],
+    # review A3 of 26397801
+    "column-ordered table: the contractor's dates after the roles": [_HEAD + T + "discipline engineer (ctr)\nengineering manager (ctr)\n"
+                                                                   "company rep.\njon doe\nmary roe\n11/28/26\n11/29/26\n"],
+    "a row with no role word under an empty COMPANY row": [_HEAD + T + "company rep.\npmc\njon doe\n11/30/26\n"],
+    "a third party's row under an empty COMPANY row": [_HEAD + T + "company rep.\nthird party inspection (tpi)\njon doe\n11/30/26\n"],
+    "a print classification": [_HEAD + T + "company rep.\nuncontrolled copy\n"],
+    "a confidentiality line": [_HEAD + T + "company rep.\ncompany confidential\n"],
+    "the next section's label": [_HEAD + T + "company rep.\nattachments\nnone\n"],
+    "remarks": [_HEAD + T + "company rep.\nremarks\n"],
+    "query closed boxes": [_HEAD + T + "company rep.\nquery closed\nyes no\n"],
+    "underscore fields": [_HEAD + "name: ____________\nsignature: ____________\n"],
+    "n/a fields": [_HEAD + "name: n/a\nsignature: n/a\n"],
+    "placeholder fields": [_HEAD + "name: xxxxxx\nsignature: xxxxxx\n"],
+    "dash fields under a COMPANY position": [_HEAD + "position: company rep.\nname: -\nsignature: -\n"],
+    "the contractor's representative under the COMPANY row": [_HEAD + T + "company rep.\ncontractor rep. jon doe\n"],
+    "the contractor's mark on the values": [_HEAD + T + "company rep.\njon doe (ctr)\n11/30/26 (ctr)\n"],
+    "a template code": [_HEAD + T + "company rep.\nfrm eng xx\n"],
+    "a second form on the next page": [_HEAD + T + "company rep.\n", HEADER + T + "company rep.\njon doe\n11/30/26\n"],
+    "the word signed as a signature": [_HEAD + "name: jon doe\nsignature: signed\n"],
+    "client in the contractor's role": [_HEAD + T + "client liaison engineer (ctr)\njon doe\n11/30/26\n"],
+    "company only as a column title": [_HEAD + T + "company\ncontractor\n"],
+    **{f"the COMPANY row says '{w}'": [_HEAD + T + f"company rep.\n{w}\n"] for w in (
+        "stamp", "for information only", "see attached", "not applicable", "to be signed", "nil", "none", "pending", "not signed",
+        "unsigned", "draft")},
+    **{f"fields say '{w}'": [_HEAD + f"name: {w}\nsignature: {w}\n"] for w in ("write here", "pending", "not signed")},
+    "a COMPANY position with awaited values": [_HEAD + "position: company rep.\nname: to be advised\nsignature: awaited\n"],
+    # layouts that LOOK signed: the text still cannot prove whose signature it is
+    "a filled COMPANY row": [_HEAD + T + "company rep.\njon doe\n11/30/26\n"],
+    "filled name and date fields": [_HEAD + "name: jon doe\ndate: 11/30/26\n"],
+    "the contractor's rows and a filled COMPANY row": [_HEAD + BLOCK],
+    "a note, then a filled block": [_HEAD + NOTE + FORM_LINE + BLOCK],
 }
 
 
-@pytest.mark.parametrize("layout", sorted(UNSIGNED_LAYOUTS))
-def test_an_unsigned_layout_never_reads_signed(layout):
-    assert (
-        correspondence.recognise(NAME, UNSIGNED_LAYOUTS[layout]).state
-        == "reply_unsigned"
-    )
+@pytest.mark.parametrize("layout", sorted(TEXT_LAYOUTS))
+def test_page_text_never_signs_a_reply(layout):
+    item = correspondence.recognise(NAME, TEXT_LAYOUTS[layout])
+    assert (item.state, item.reply_date) == ("reply_unsigned", None)
 
 
-def test_signed_layouts_still_read_signed():
-    # positive controls: the note's own next line, then the table, COMPANY's row dated
-    signed = EMPTY_BLOCK + "company rep.\ninvented person\n11/30/26\n"
-    assert (
-        correspondence.recognise(
-            NAME, [_HEAD + "note: invented note.\n" + signed]
-        ).state
-        == "approved"
-    )
-    # one block line with all four labels, COMPANY's row under it
-    one_line = "position | name | date | signature\ncompany representative\ninvented person\n30 nov 2026\n"
-    assert correspondence.recognise(NAME, [_HEAD + NOTE + one_line]).state == "approved"
-    assert correspondence.recognise(NAME, _pages(BLOCK)).state == "approved"
+def test_the_reply_is_still_read_and_an_empty_one_is_still_unanswered():
+    assert correspondence.recognise(NAME, _pages(BLOCK)).reply_chars == len(REPLY)
+    empty = [HEADER + QUESTION + "company evaluation\nwrite here\n" + T]
+    assert correspondence.recognise(NAME, empty).state == "unanswered"
 
 
-def test_a_block_whose_date_is_on_a_later_page_is_not_signed():
-    undated = BLOCK.replace("invented person\n11/30/26\n", "")
-    pages = [_HEAD + NOTE + undated + "page 1 of 2\n", "11/30/26\n"]
-    assert correspondence.recognise(NAME, pages).state == "reply_unsigned"
+# ---- 2. stored items read again once; the re-derive downgrades
 
 
-# ---- 2. stored items read again once
-
-
-def _stored(
-    doc: str, pages: list[str], state: str, version: str, read_from: str = "pages"
-) -> None:
+def _stored(doc: str, pages: list[str], state: str, version: str, read_from: str = "pages", query_id=None, queue_action=None) -> None:
     with db.connect() as conn:
         conn.execute(
             "INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) VALUES (?,?,?,1,?,'ready','x')",
@@ -261,71 +136,29 @@ def _stored(
         correspondence_store.ensure(conn)
         conn.execute(
             "INSERT INTO correspondence_items(document_id,kind,reference,number,state,reply_chars,read_from,recogniser_version,"
-            "recognised_at) VALUES (?,'CFC','PRJ-CTR-CMP-CFC-42','42',?,10,?,?,'x')",
-            (doc, state, read_from, version),
+            "recognised_at,query_id,queue_action) VALUES (?,'CFC','PRJ-CTR-CMP-CFC-42','42',?,10,?,?,'x',?,?)",
+            (doc, state, read_from, version, query_id, queue_action),
         )
 
 
-def test_items_read_by_an_older_recogniser_get_their_state_again_and_nothing_else(
-    monkeypatch,
-):
-    monkeypatch.setattr(correspondence_store, "enabled", lambda: True)
-    _stored("doc_old", _pages(NOTE, FORM_LINE, BLOCK), "reply_unsigned", "corr-1")
-    _stored(
-        "doc_name",
-        _pages(NOTE, FORM_LINE, BLOCK),
-        "reply_unsigned",
-        "corr-1",
-        read_from="name",
-    )
-    assert correspondence_store.refresh_states() == {"read": 1, "changed": 1}
-    with db.connect() as conn:
-        rows = dict(
-            conn.execute(
-                "SELECT document_id, state FROM correspondence_items"
-            ).fetchall()
-        )
-        versions = {
-            r[0]
-            for r in conn.execute(
-                "SELECT recogniser_version FROM correspondence_items WHERE read_from='pages'"
-            )
-        }
-        queue = conn.execute("SELECT query_id, queue_action FROM correspondence_items WHERE query_id IS NOT NULL OR queue_action"
-                             " IS NOT NULL").fetchall()  # fmt: skip
-    assert (
-        queue == []
-    )  # the work queue is never touched: no query opened, linked or closed
-    assert rows == {
-        "doc_old": "approved",
-        "doc_name": "reply_unsigned",
-    }  # a name-only item has no page reading to redo
-    assert versions == {correspondence_store.RECOGNISER_VERSION}
-    assert correspondence_store.refresh_states() == {
-        "read": 0,
-        "changed": 0,
-    }  # once per version
-
-
-def test_the_refresh_may_downgrade_a_reply_only_the_contractors_rows_signed(
-    monkeypatch,
-):
-    # read "approved" by an older recogniser from the contractor's own rows: read again, it is unsigned, and no longer citable
+def test_the_re_derive_downgrades_a_reply_read_as_signed_and_never_touches_the_queue(monkeypatch):
     from app import technical_query_contracts as TC
 
     monkeypatch.setattr(correspondence_store, "enabled", lambda: True)
-    contractor_only = (
-        "position\nname\ndate\nsignature\n" + CONTRACTOR_ROWS + "company rep.\n"
-    )
-    _stored("doc_was_signed", _pages(contractor_only), "approved", "corr-3")
-    assert TC.approved_reply_ids(frozenset({"doc_was_signed"})) == ["doc_was_signed"]
-    assert correspondence_store.refresh_states() == {"read": 1, "changed": 1}
+    _stored("doc_answered", _pages(BLOCK), "approved", "corr-4", query_id=None, queue_action="answered_in_library")
+    _stored("doc_closed", _pages(BLOCK), "approved", "corr-1", query_id="q-invented-1", queue_action="closed_answered")
+    _stored("doc_name", _pages(BLOCK), "approved", "corr-1", read_from="name")
+    assert TC.approved_reply_ids(frozenset({"doc_answered", "doc_closed"})) == ["doc_answered", "doc_closed"]
+    assert correspondence_store.refresh_states() == {"read": 2, "changed": 2}
     with db.connect() as conn:
-        row = conn.execute(
-            "SELECT state, reply_date FROM correspondence_items WHERE document_id='doc_was_signed'"
-        ).fetchone()
-    assert tuple(row) == ("reply_unsigned", None)
-    assert TC.approved_reply_ids(frozenset({"doc_was_signed"})) == []
+        rows = {r[0]: tuple(r[1:]) for r in conn.execute(
+            "SELECT document_id, state, reply_date, query_id, queue_action, recogniser_version FROM correspondence_items")}
+    version = correspondence_store.RECOGNISER_VERSION
+    assert rows["doc_answered"] == ("reply_unsigned", None, None, "answered_in_library", version)
+    assert rows["doc_closed"] == ("reply_unsigned", None, "q-invented-1", "closed_answered", version)  # the queue as it was
+    assert rows["doc_name"][0] == "approved"  # a name-only item has no page reading to redo
+    assert TC.approved_reply_ids(frozenset({"doc_answered", "doc_closed"})) == []  # no longer cited as COMPANY's ruling
+    assert correspondence_store.refresh_states() == {"read": 0, "changed": 0}  # once per version
 
 
 def test_the_refresh_does_nothing_with_the_way_back_switch_off(monkeypatch):
@@ -333,63 +166,29 @@ def test_the_refresh_does_nothing_with_the_way_back_switch_off(monkeypatch):
     assert correspondence_store.refresh_states() == {"read": 0, "changed": 0}
 
 
-def test_a_now_signed_earlier_reply_is_offered_as_an_earlier_company_reply(monkeypatch):
-    from app import technical_query_contracts as C
-
-    monkeypatch.setattr(correspondence_store, "enabled", lambda: True)
-    _stored("doc_old", _pages(NOTE, FORM_LINE, BLOCK), "reply_unsigned", "corr-1")
-    assert C.approved_reply_ids(frozenset({"doc_old"})) == []
-    correspondence_store.refresh_states()
-    assert C.approved_reply_ids(frozenset({"doc_old"})) == ["doc_old"]
-
-
-# ---- 2b. a benchmark cites an earlier reply only when it is dated BEFORE the tested query (second reviewer of #2181)
+# ---- 2b. in a benchmark everything a query sees is dated BEFORE it (second reviewer of #2181)
 
 
 def test_a_date_is_read_both_ways_round_when_it_can_be():
-    assert [d.isoformat() for d in correspondence.date_readings("03/04/2026")] == [
-        "2026-03-04",
-        "2026-04-03",
-    ]
-    assert [d.isoformat() for d in correspondence.date_readings("11/30/26")] == [
-        "2026-11-30"
-    ]
-    assert [
-        d.isoformat() for d in correspondence.date_readings("signed 30 nov 2026")
-    ] == ["2026-11-30"]
-    assert (
-        correspondence.date_readings("rev. 00") == []
-        and correspondence.date_readings("13/13/2026") == []
-    )
+    assert [d.isoformat() for d in correspondence.date_readings("03/04/2026")] == ["2026-03-04", "2026-04-03"]
+    assert [d.isoformat() for d in correspondence.date_readings("11/30/26")] == ["2026-11-30"]
+    assert [d.isoformat() for d in correspondence.date_readings("signed 30 nov 2026")] == ["2026-11-30"]
+    assert correspondence.date_readings("rev. 00") == [] and correspondence.date_readings("13/13/2026") == []
 
 
-def test_a_form_carries_its_earliest_raise_date_and_its_latest_reply_date():
+def test_a_form_carries_its_earliest_raise_date_and_the_refresh_stores_it(monkeypatch):
     head = HEADER.replace("rev. 00\n", "rev. 00\ndate: 03/04/2026\n")
-    pages = [
-        head
-        + QUESTION
-        + "company evaluation\n"
-        + REPLY
-        + "\n"
-        + BLOCK.replace("11/30/26", "05/06/2026")
-    ]
-    item = correspondence.recognise(NAME, pages)
-    assert (item.state, item.form_date, item.reply_date) == (
-        "approved",
-        "2026-03-04",
-        "2026-06-05",
-    )
-    unsigned = correspondence.recognise(
-        NAME, [head + QUESTION + "company evaluation\n" + REPLY + "\n"]
-    )
-    assert (unsigned.state, unsigned.form_date, unsigned.reply_date) == (
-        "reply_unsigned",
-        "2026-03-04",
-        None,
-    )
+    item = correspondence.recognise(NAME, [head + QUESTION + "company evaluation\n" + REPLY + "\n" + BLOCK])
+    assert (item.state, item.form_date, item.reply_date) == ("reply_unsigned", "2026-03-04", None)
+    monkeypatch.setattr(correspondence_store, "enabled", lambda: True)
+    _stored("doc_dated", [head + QUESTION + "company evaluation\n" + REPLY + "\n"], "approved", "corr-1")
+    correspondence_store.refresh_states()
+    with db.connect() as conn:
+        row = conn.execute("SELECT form_date, reply_date FROM correspondence_items WHERE document_id='doc_dated'").fetchone()
+    assert tuple(row) == ("2026-03-04", None)
 
 
-def _reply_row(doc: str, state: str, reference: str, form_date, reply_date) -> None:
+def _item_row(doc: str, state: str, reference: str, form_date, reply_date=None) -> None:
     with db.connect() as conn:
         correspondence_store.ensure(conn)
         conn.execute(
@@ -404,83 +203,49 @@ def _reply_row(doc: str, state: str, reference: str, form_date, reply_date) -> N
 
 
 def _benchmark_library():
-    _reply_row(
-        "tested_answer", "approved", "PRJ-CTR-CMP-CFC-90001", "2026-02-01", "2026-03-01"
-    )
-    _reply_row(
-        "earlier", "approved", "PRJ-CTR-CMP-CFC-90002", "2026-01-01", "2026-01-20"
-    )
-    _reply_row(
-        "same_day", "approved", "PRJ-CTR-CMP-CFC-90003", "2026-01-25", "2026-02-01"
-    )
-    _reply_row("later", "approved", "PRJ-CTR-CMP-CFC-90004", "2026-02-02", "2026-03-01")
-    _reply_row("undated", "reply_unsigned", "PRJ-CTR-CMP-CFC-90005", "2026-01-01", None)
-    _reply_row("a_question", "unanswered", "PRJ-CTR-CMP-CFC-90006", "2026-01-01", None)
+    _item_row("tested_form", "unanswered", "PRJ-CTR-CMP-CFC-90001", "2026-02-01")
+    _item_row("tested_answer", "approved", "PRJ-CTR-CMP-CFC-90001", "2026-02-03", "2026-03-01")
+    _item_row("earlier_signed", "approved", "PRJ-CTR-CMP-CFC-90002", "2026-01-01", "2026-01-20")
+    _item_row("same_day_signed", "approved", "PRJ-CTR-CMP-CFC-90003", "2026-01-25", "2026-02-01")
+    _item_row("later_signed", "approved", "PRJ-CTR-CMP-CFC-90004", "2026-02-02", "2026-03-01")
+    _item_row("signed_no_date", "approved", "PRJ-CTR-CMP-CFC-90005", "2026-01-01", None)
+    _item_row("earlier_unsigned_reply", "reply_unsigned", "PRJ-CTR-CMP-CFC-90006", "2026-01-01")
+    _item_row("earlier_question", "unanswered", "PRJ-CTR-CMP-CFC-90007", "2026-01-05")
+    _item_row("later_question", "unanswered", "PRJ-CTR-CMP-CFC-90008", "2026-03-05")
+    _item_row("letter_no_date", "no_form", "PRJ-CTR-CMP-CFC-90009", None)
+    _item_row("earlier_scan", "unread", "PRJ-CTR-CMP-CFC-90010", "2026-01-02")
+
+
+ALL = {"tested_form", "tested_answer", "earlier_signed", "same_day_signed", "later_signed", "signed_no_date", "earlier_unsigned_reply",
+       "earlier_question", "later_question", "letter_no_date", "earlier_scan"}  # fmt: skip
 
 
 @pytest.mark.parametrize("policy", ["operational", "strict"])
-def test_in_a_benchmark_only_replies_dated_before_the_tested_query_are_seen(
-    monkeypatch, policy
-):
+def test_in_a_benchmark_a_query_sees_only_items_dated_before_it(monkeypatch, policy):
     monkeypatch.setattr(correspondence_store.settings, "search_holdout_policy", policy)
     _benchmark_library()
     with db.connect() as conn:
-        out = correspondence_store.benchmark_out_ids(
-            conn, "PRJ-CTR-CMP-CFC-90001", "CFC", "90001", "2026-12-07T10:00:00"
-        )
-    # the query's date is its own form's raise date (2026-02-01): its own answer, a reply of the same day, a later one and an
-    # unsigned one (date not known) are out; the earlier ruling and a plain question stay
-    assert out == {"tested_answer", "same_day", "later", "undated"}
-    item = {
-        "ref_key": "PRJ-CTR-CMP-CFC-90001",
-        "ref_type": "CFC",
-        "ref_number": "90001",
-        "received_at": "2026-12-07T10:00:00",
-    }
-    assert {"tested_answer", "same_day", "later", "undated"} <= auto._held_out(item)
-    assert "earlier" not in auto._held_out(item)
+        out = correspondence_store.benchmark_out_ids(conn, "PRJ-CTR-CMP-CFC-90001", "CFC", "90001")
+    # its date is the earliest raise date on its own forms (2026-02-01); an unsigned reply is never dated, so always out; any other
+    # item by its own raise date; unknown dates fail closed
+    assert ALL - out == {"earlier_signed", "earlier_question", "earlier_scan"}
+    item = {"ref_key": "PRJ-CTR-CMP-CFC-90001", "ref_type": "CFC", "ref_number": "90001", "received_at": "2026-12-07T10:00:00"}
+    assert ALL - auto._held_out(item) == {"earlier_signed", "earlier_question", "earlier_scan"}
 
 
-def test_with_no_date_for_the_query_every_reply_is_out_and_normal_use_holds_nothing(
-    monkeypatch,
-):
+def test_with_no_raise_date_for_the_query_everything_is_out_and_its_arrival_never_counts(monkeypatch):
     _benchmark_library()
-    monkeypatch.setattr(
-        correspondence_store.settings, "search_holdout_policy", "operational"
-    )
+    monkeypatch.setattr(correspondence_store.settings, "search_holdout_policy", "operational")
     with db.connect() as conn:
-        assert correspondence_store.not_dated_before_ids(conn, None) == {
-            "tested_answer",
-            "earlier",
-            "same_day",
-            "later",
-            "undated",
-        }
-        # the arrival date counts when it is earlier than any raise date
-        assert "earlier" in correspondence_store.benchmark_out_ids(
-            conn, "PRJ-CTR-CMP-CFC-99999", "CFC", "99999", "2026-01-10"
-        )
-    monkeypatch.setattr(
-        correspondence_store.settings, "search_holdout_policy", "normal"
-    )
+        # a query with no form of its own number: no raise date, so every item is out (its arrival time is never used)
+        assert correspondence_store.query_date(conn, frozenset()) is None
+        assert correspondence_store.benchmark_out_ids(conn, "PRJ-CTR-CMP-CFC-99999", "CFC", "99999") >= ALL
+        assert correspondence_store.not_dated_before_ids(conn, None) == ALL
+    item = {"ref_key": "PRJ-CTR-CMP-CFC-99999", "ref_type": "CFC", "ref_number": "99999", "received_at": "2025-01-01T00:00:00"}
+    assert auto._held_out(item) >= ALL
+    monkeypatch.setattr(correspondence_store.settings, "search_holdout_policy", "normal")
     with db.connect() as conn:
-        assert (
-            correspondence_store.benchmark_out_ids(
-                conn, "PRJ-CTR-CMP-CFC-90001", "CFC", "90001", None
-            )
-            == frozenset()
-        )
-
-
-def test_the_refresh_also_stores_the_two_dates(monkeypatch):
-    monkeypatch.setattr(correspondence_store, "enabled", lambda: True)
-    _stored("doc_old", _pages(NOTE, FORM_LINE, BLOCK), "reply_unsigned", "corr-1")
-    correspondence_store.refresh_states()
-    with db.connect() as conn:
-        row = conn.execute(
-            "SELECT state, reply_date FROM correspondence_items WHERE document_id='doc_old'"
-        ).fetchone()
-    assert tuple(row) == ("approved", "2026-11-30")
+        assert correspondence_store.benchmark_out_ids(conn, "PRJ-CTR-CMP-CFC-90001", "CFC", "90001") == frozenset()
 
 
 # ---- 3. a reply that stopped early, and the one correction retry of the requested reply

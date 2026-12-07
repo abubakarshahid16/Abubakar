@@ -4,8 +4,9 @@ CFCs, IQs and letters. Distinguish formally approved COMPANY replies from contra
 Pure reading, no database: `recognise(filename, pages)` names the kind (TQ, CFC, IQ, LETTER or None), the reference (the same identity
 `technical_query_subject.parse` gives a query, so a document and a query with one number meet), and the reply state read from the form:
 
-  * "approved"      a COMPANY reply is written in the form's reply area AND the COMPANY block below it carries a date (signed and dated);
-  * "reply_unsigned" a reply is written but the COMPANY block is not dated: a draft or a proposal, never shown as an approved reply;
+  * "approved"      a COMPANY reply proven signed by COMPANY. Page text never gives it (7 Dec 2026: no text rule tells COMPANY's
+                    signature from the contractor's own approval rows); only the AI reading of the signature table, a later change;
+  * "reply_unsigned" a reply is written; whether COMPANY signed it is not proven: never shown or cited as an approved reply;
   * "unanswered"    the form's reply area is there and empty (or holds only the form's own placeholder);
   * "unread"        the item is (almost) all pictures: its reply cannot be read from text, so nothing is assumed;
   * "no_form"       no reply area was found (a letter, a covering note): the kind stands, no reply state is claimed.
@@ -69,16 +70,6 @@ _DATE = re.compile(
     + _MONTH
     + r"\s+\d{1,2},?\s+\d{4}\b",
     re.IGNORECASE,
-)
-#: the COMPANY block ends at the form's footer: a date after this (a revision line, a print stamp, a template number) is not a signature
-_BLOCK_END = re.compile(
-    r"^(?:note\s*:|docusign envelope id\b|page\s*\d+\s*of\s*\d+|contract\s+no\b)",
-    re.IGNORECASE,
-)
-#: a label of the COMPANY block itself, alone on its line or opening it ("Date", "Name:", "Signature")
-_BLOCK_LABEL = re.compile(r"^(?:position|name|date|signature)\b", re.IGNORECASE)
-_NOT_A_SIGNATURE = re.compile(
-    r"\b(?:rev(?:ision)?|issue|print(?:ed)?|template|form)\b", re.IGNORECASE
 )
 #: on page 1 a number counts only on the form's own number field ("Code: ...", "Ref. No: ..."), never one the text merely cites
 #: a short line naming the contractor's own section ("Contractor reply", "Contractor's comments:"): never part of the COMPANY's reply
@@ -310,188 +301,21 @@ def reply_state(pages: list[str]) -> tuple[str, int]:
 
 
 def _reading(pages: list[str]) -> tuple[str, int, str | None]:
-    """`reply_state`, and the line holding the COMPANY block's date (None unless approved)."""
+    """`reply_state`, and the line that would sign the reply: ALWAYS None, so a written reply is always "reply_unsigned".
+
+    No text rule can tell a COMPANY signature from the contractor's own originator / approval rows (owner's finding, 7 Dec 2026, and
+    three review rounds on #2181: column-ordered tables, rows with no role word, placeholder and "not signed" values). Page text
+    never proves a reply signed; the signed state ("approved") will come only from the AI reading of the signature table as a
+    picture (a later change). Until then no reply in the library is cited as an earlier signed COMPANY ruling."""
     readable = sum(len(re.sub(r"\s+", "", p)) for p in pages)
     if not pages or readable < _MIN_TEXT * len(pages):
         return "unread", 0, None
-    paged = _paged_lines(pages)
-    found, reply, after = _reply_area([ln for ln, _page in paged])
+    found, reply, _after = _reply_area(_lines(pages))
     if not found:
         return "no_form", 0, None
     if len(reply) < _MIN_REPLY and not _DECISION.search(reply):
         return "unanswered", 0, None
-    on = [page for _ln, page in paged[len(paged) - len(after) :]]
-    signed = _company_block_dated(after, on)
-    return ("approved" if signed else "reply_unsigned"), len(reply), signed
-
-
-def _company_block_dated(after: list[str], pages: list[int] | None = None) -> str | None:
-    """The COMPANY reply section's OWN sign-off: a name, a date or a signature that the section itself carries, on positive evidence
-    only. Returns the line that signs it (a date in it gives the reply's date), or None. `pages`: each line's page (all on one page
-    when not given).
-
-    Owner's finding of 7 Dec 2026: the originator / approved rows that carry the contractor's short name are the CONTRACTOR's own
-    approval of its query, never COMPANY's reply, wherever they sit (they were read as COMPANY's signature). So:
-      * the section is the lines under the reply, on the reply's page, before the form's footer, a contractor's line, the query's
-        originator or approval labels (Prepared / Revised / Approved / Originator / Issued by) or another heading; a printed note
-        and "Query closed" may stand before its sign-off, with at most one line straight after a note;
-      * in a signature TABLE (at least 3 of Position / Name / Date / Signature), a value counts only under a row whose role names
-        COMPANY ("COMPANY Rep.", "Client representative") and carries no other party's mark; a value under any other role, or under
-        no role, proves nothing (page text cannot prove which party's row an unnamed role is);
-      * labelled FIELDS of the section itself ("Name: ..." with "Date: ..." or "Signature: ..."), at least two, carrying no other
-        party's mark, and a "Position:" among them must name COMPANY.
-    When in doubt the reply is unsigned: a signed reply missed is a weakness, an unsigned one read as signed is wrong."""
-    pages = list(pages) if pages is not None else [0] * len(after)
-    if not after:
-        return None
-    page, i, after_note = pages[0], 0, False
-    while i < len(after):  # before the sign-off: printed notes, "Query closed", one line straight after a note
-        ln = after[i]
-        if pages[i] != page or _ends_section(ln):
-            return None
-        if _label_count(ln) or _FIELD.match(ln):
-            break
-        if ln.casefold().startswith("note"):
-            after_note, i = True, i + 1
-            continue
-        if _QUERY_CLOSED.match(ln) or _YES_NO.fullmatch(ln):
-            after_note, i = False, i + 1
-            continue
-        if after_note and not _DATE.search(ln) and not _BLOCK_LABEL.match(ln):
-            after_note, i = False, i + 1
-            continue
-        return None
-    if i >= len(after):
-        return None
-    if _label_count(after[i]):
-        return _company_row(after, pages, i)
-    return _company_fields(after, pages, i)
-
-
-#: "Query closed: Yes / No" under a reply: part of the reply section, never a sign-off
-_QUERY_CLOSED = re.compile(r"^query\s+closed\b", re.IGNORECASE)
-#: the "Yes / No" boxes of "Query closed" printed on their own lines
-_YES_NO = re.compile(r"[\W_]*(?:yes|no)(?:[\W_]+(?:yes|no))?[\W_]*", re.IGNORECASE)
-#: the query's own originator / approval labels, or another party's line: the reply section ends there and they never sign it
-_NOT_COMPANY_BLOCK = re.compile(
-    r"^(?:prepared|revised|approved|checked|originator|originated|issued\s+by|raised\s+by)\b|\bcontractor\b", re.IGNORECASE
-)
-#: a role line of a signature table (generic job words, a short line)
-_ROLE = re.compile(
-    r"\b(?:engineer|manager|superintendent|rep|representative|lead|leader|director|coordinator|supervisor|officer|specialist|"
-    r"inspector|head|chief|consultant|reviewer|checker|approver|originator)\b",
-    re.IGNORECASE,
-)
-_COMPANY_WORD = re.compile(r"\b(?:company|client)\b", re.IGNORECASE)
-#: a short mark in brackets ("(ABC)"): the party a row or a name belongs to
-_PARTY_MARK = re.compile(r"\(([^)]{1,30})\)")
-_FIELD = re.compile(r"^(position|name|date|signature|signed)\s*:\s*(\S.*)$", re.IGNORECASE)
-#: the most lines of a signature table read
-_SECTION_LINES = 40
-
-
-def _ends_section(line: str) -> bool:
-    """The reply section ends here: the query's originator / approval labels, a contractor's line, the form's footer (not a printed
-    note, which may stand inside it) or another reply heading."""
-    return bool(
-        _NOT_COMPANY_BLOCK.search(line)
-        or (_BLOCK_END.match(line) and not line.casefold().startswith("note"))
-        or _heading(line)[0] is not None
-    )
-
-
-def _names_company(text: str) -> bool:
-    """The text names COMPANY's own role, and every party mark on it is COMPANY's."""
-    return bool(_COMPANY_WORD.search(text)) and all(_COMPANY_WORD.search(m) for m in _PARTY_MARK.findall(text))
-
-
-def _other_party(text: str) -> bool:
-    """A party mark on the text that is not COMPANY's ("(ABC)", "(third party)")."""
-    return any(not _COMPANY_WORD.search(m) for m in _PARTY_MARK.findall(text))
-
-
-def _is_role(line: str) -> bool:
-    return len(line.split()) <= 6 and bool(_ROLE.search(line)) and not _DATE.search(line)
-
-
-def _is_value(line: str) -> bool:
-    """A name, a date or a signature written in a row: a date, or a short line that is not a label or a printed sentence."""
-    if _NOT_A_SIGNATURE.search(line) or _PLACEHOLDER.match(line):  # "xxxxxx", "n/a", "tbd": a blank, not a name
-        return False
-    if _signature_date(line):
-        return True
-    # a name or a signature: letters only (no figure, no colon, no code), a few words; a footer, a code or a template number is none
-    return (
-        len(line.split()) <= 4
-        and len(line) <= 40
-        and not _label_count(line)
-        and re.fullmatch(r"[^\W\d_][^\d:/\\=_]*", line) is not None
-        and sum(ch.isalpha() for ch in line) >= 3
-    )
-
-
-def _company_row(after: list[str], pages: list[int], at: int) -> str | None:
-    """The signature table: a value under a role naming COMPANY, on the table's page, before the section ends."""
-    found: set[str] = set()
-    i = at
-    while i < len(after) and _label_count(after[i]) and pages[i] == pages[at]:
-        found |= set(re.findall(r"[a-z]+", after[i].casefold()))
-        i += 1
-    if len(found) < 3:
-        return None
-    role, value = None, None
-    for j in range(i, min(len(after), i + _SECTION_LINES)):
-        ln = after[j]
-        if pages[j] != pages[at] or _ends_section(ln) or _BLOCK_END.match(ln) or _label_count(ln):
-            break
-        if _is_role(ln):
-            role = ln
-            continue
-        if role is None or not _names_company(role) or _other_party(ln) or not _is_value(ln):
-            continue
-        if _signature_date(ln):
-            return ln  # its date is the reply's date
-        value = value or ln
-    return value
-
-
-def _company_fields(after: list[str], pages: list[int], at: int) -> str | None:
-    """Labelled fields of the reply section itself: two or more of Name / Date / Signature, no other party's mark, a Position (if
-    any) naming COMPANY."""
-    fields: dict[str, str] = {}
-    i = at
-    while i < len(after) and pages[i] == pages[at]:
-        found = _FIELD.match(after[i])
-        if not found:
-            break
-        label, value = found.group(1).casefold(), found.group(2)
-        if _other_party(value) or (label == "position" and not _names_company(value)):
-            return None
-        if label in ("date", "signed") and (_NOT_A_SIGNATURE.search(value) or not _DATE.search(value)):
-            return None
-        fields.setdefault(label, after[i])
-        i += 1
-    signs = {k: v for k, v in fields.items() if k != "position"}
-    if len(signs) < 2:
-        return None
-    return signs.get("date") or signs.get("signed") or next(iter(signs.values()))
-
-
-def _signature_date(line: str) -> bool:
-    """The line is a date alone, or "Date: <date>" ("dated", "signed", "signature date")."""
-    bare = _DATE.sub("", line).strip(" :-\t").casefold()
-    return bool(_DATE.search(line)) and bare in ("", "date", "dated", "signed", "signature date")
-
-
-_LABEL_WORDS = ("position", "name", "date", "signature")
-#: the most value lines under the block's labels in which its date is looked for
-_SPAN_VALUES = 8
-
-
-def _label_count(line: str) -> int:
-    """How many different block labels a line holds when it is made of block labels only ("DATE", "Position | Name | Date"), else 0."""
-    words = re.findall(r"[a-z]+", line.casefold())
-    return len(set(words)) if words and all(w in _LABEL_WORDS for w in words) else 0
+    return "reply_unsigned", len(reply), None
 
 
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
