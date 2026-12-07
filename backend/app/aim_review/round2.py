@@ -108,7 +108,13 @@ def _limit_of(line) -> tuple[str, str, str] | None:
     if (
         not isinstance(cmp_, dict)
         or cmp_.get("read_from") != VERIFIED
-        or cmp_.get("result") not in ("pass", "fail")
+        # AI-first: a calculation keeps what code computed (`compared`): its limit is code's own as much as a pass or a fail
+        or (
+            cmp_.get("compared")
+            if cmp_.get("result") == "calculated"
+            else cmp_.get("result")
+        )
+        not in ("pass", "fail")
         or "relative" in cmp_
         or _formula(line)
     ):
@@ -232,8 +238,12 @@ def _same_quantity(r: dict, quote: str, page_text: str = "") -> bool:
 
 
 def decide(r: dict, a: dict | None, paper) -> dict:
-    """One earlier comment's status, decided by code from the AI's answer `a` (None: no answer)."""
+    """One earlier comment's status, decided by code from the AI's answer `a` (None: no answer). AI-first (`updates.ai_first`): the
+    AI's status and reason stand; code's comparison is a calculation, never "closed / open by code", said in the "compared" field
+    only, and one that fails under the AI's "closed" is flagged there as an unresolved discrepancy (the row is not moved or held)."""
     from app import aim_round2_store as S
+
+    from .updates import ai_first
 
     if not isinstance(a, dict):
         return {"n": r["n"], "status": S.NOT_CHECKED, "reason": NO_ANSWER}
@@ -252,8 +262,10 @@ def decide(r: dict, a: dict | None, paper) -> dict:
         )
         if cmp is None:
             why = "; ".join(x for x in (why, *_ai_value(r, a)) if x)
+        elif ai_first():  # the AI's "closed" stands; code's comparison is a calculation in the "compared" field only
+            status = S.CLOSED_AI
         return {"n": r["n"], "status": status, "page": page, "quote": quote, "reason": why,
-                "compared": cmp["why"] if cmp else ""}  # fmt: skip
+                "compared": _compared(cmp, ai_first())}  # fmt: skip
     if said == "open":
         if page is None:
             return {
@@ -269,6 +281,23 @@ def decide(r: dict, a: dict | None, paper) -> dict:
             "reason": why,
         }
     return {"n": r["n"], "status": S.NOT_CHECKED, "reason": why or CANNOT_TELL}
+
+
+def _compared(cmp: dict | None, calculation: bool) -> str:
+    """The "compared" field: code's comparison words; AI-first (`calculation`): led by `fail_words.CALCULATION`, and a fail under
+    the AI's "closed" carries `fail_words.DISCREPANCY`."""
+    from .fail_words import CALCULATION, DISCREPANCY
+
+    if not cmp:
+        return ""
+    if not calculation:
+        return cmp["why"]
+    flag = (
+        f"; {DISCREPANCY}: the AI said closed, code's calculation fails"
+        if cmp["result"] == "fail"
+        else ""
+    )
+    return f"{CALCULATION}: {cmp['why']}{flag}"
 
 
 def _held_back(part: list[dict], gate_ok) -> tuple[list[dict], list[dict]]:

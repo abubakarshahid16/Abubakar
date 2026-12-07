@@ -131,6 +131,11 @@ RULE_HELD_QUALITY = "reading_quality_and_clause_subject"
 #: already asking them; code writes every word from the rows' own words. A review signed before it keeps its files
 #: byte for byte; an unsigned review takes it only while its way-back switch is on (CRS_EDITOR_PASS_ENABLED).
 RULE_EDITOR_PASS = "crs_editor_pass"
+#: AI-FIRST OUTPUT (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review_ai_first`): the AI's own label, words and
+#: grouping reach the sheets unchanged; code's checks are FLAGS, never edits or removals. Under it the card rules that rewrite, regroup
+#: or hold the AI's content (`AI_FIRST_BYPASSES`) are not in force. Only while its way-back switch is on (CRS_AI_FIRST_ENABLED); a
+#: review signed before it keeps its files byte for byte.
+RULE_AI_FIRST = "ai_first_output"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -147,14 +152,25 @@ CARD_RULES = (
     RULE_HELD_QUALITY,
     RULE_EDITOR_PASS,
 )
-RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
+#: The card rules whose effect is code rewriting, regrouping or holding the AI's content: never in force with `RULE_AI_FIRST`.
+AI_FIRST_BYPASSES = (
+    RULE_VALUE_NOT_SHOWN,
+    RULE_ONE_FINDING,
+    RULE_BLANK_CARD,
+    RULE_ONE_FIELD_PER_ROW,
+    RULE_HELD_QUALITY,
+)
+#: AI-first numbers as recorded at sign-off (`aim_review.calc_flags.recorded`; nothing recorded: off); unsigned: while the switch is on
+RULE_AI_FIRST_NUMBERS = "ai_first_numbers"
+RECORDED_RULES = (*CARD_RULES, RULE_AI_FIRST, RULE_COMPANY_WORDS, RULE_AI_FIRST_NUMBERS)
 
 
-def rules_in_force() -> tuple[str, ...]:
+def rules_in_force(ai_first: bool | None = None) -> tuple[str, ...]:
     """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
     (CRS_CLASSES_V2_ENABLED), the reading-quality and clause-subject rule only while its own is (AIM_HELD_QUALITY_ENABLED), and the
-    editor pass only while its own is (CRS_EDITOR_PASS_ENABLED). A signed review takes what its sign-off recorded
-    (`aim_review_signoff.card_rules`)."""
+    editor pass only while its own is (CRS_EDITOR_PASS_ENABLED); AI-first output only while its own is (CRS_AI_FIRST_ENABLED), and then
+    without `AI_FIRST_BYPASSES`. `ai_first` False: the rules with that switch off (a row an engineer decided before it, rebuilt as it
+    was decided: `aim_review_ai_first`). A signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
     from .config import settings
 
     off = set()
@@ -164,7 +180,13 @@ def rules_in_force() -> tuple[str, ...]:
         off.add(RULE_HELD_QUALITY)
     if not bool(getattr(settings, "crs_editor_pass_enabled", True)):
         off.add(RULE_EDITOR_PASS)
-    return tuple(r for r in CARD_RULES if r not in off)
+    switch = bool(getattr(settings, "crs_ai_first_enabled", True))
+    first = switch and ai_first is not False
+    if first:
+        off.update(AI_FIRST_BYPASSES)  # code's checks are flags (`aim_review_ai_first`)
+    ai_first = (RULE_AI_FIRST,) if first else ()
+    numbers = (RULE_AI_FIRST_NUMBERS,) if by_label() else ()
+    return tuple(r for r in CARD_RULES if r not in off) + ai_first + numbers
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
@@ -257,6 +279,7 @@ def class_facts(row: dict, numbers, compare_kind: str) -> dict:
     reading = from_reading(row.get("code_note"))
     return {
         "number_at_stake": not reading
+        and not by_label()
         and stake_of(numbers, compare_kind, quote, row.get("code_note")),
         "from_reading": reading,
         "has_clause": bool(str(row.get("clause") or "").strip()),
@@ -271,12 +294,19 @@ def from_reading(code_note) -> bool:
     return any(x.startswith((AI_READ, EQUATION)) for x in _parts(code_note))
 
 
+def by_label() -> bool:
+    """AI-first numbers (`aim_review.updates.ai_first`): a number never sets a class; the AI's label does (no number at stake)."""
+    from .aim_review.updates import ai_first
+
+    return ai_first()
+
+
 def number_at_stake(p: dict) -> bool:
     """`stake_of` for a point. The page's points carry it computed from the STORED line before a hidden book is masked
     (`aim_review_view.line_view`), so every viewer sees the same class. A point resting on a reading: never."""
     if "number_at_stake" in p:
         return bool(p["number_at_stake"])
-    if from_reading(p.get("code_note")):
+    if from_reading(p.get("code_note")) or by_label():
         return False
     return stake_of(
         p.get("numbers"), p.get("compare_kind"), place_text(p), p.get("code_note")
@@ -709,6 +739,10 @@ def add(
 
         for p in [*points, *comments, *confirmations]:
             p["comment"] = paper_issuer.address(p.get("comment") or "")
+    if RULE_AI_FIRST in rules:  # the AI's own words and class (`aim_review_ai_first`)
+        from . import aim_review_ai_first
+
+        return aim_review_ai_first.add(comments, confirmations, points, rules)
     by_n = {p["n"]: p for p in points}
     counts = dict.fromkeys(SEVERITIES if RULE_CLASSES_V2 in rules else SEVERITIES_V1, 0)
     for group, confirm in ((comments, False), (confirmations, True)):

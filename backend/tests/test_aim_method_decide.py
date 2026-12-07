@@ -1202,6 +1202,7 @@ class _Text:
         return self._pages
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_an_unfound_clause_is_dropped_and_noted_the_standard_stays():
     from app.aim_review import verify as V
 

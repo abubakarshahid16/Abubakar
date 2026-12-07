@@ -28,8 +28,8 @@ from . import (
 )
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
+from .aim_review import calc_flags, unread
 from .aim_review import references as aim_review_references
-from .aim_review import unread
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
 from .aim_review.updates import always_by_field as by_field
 from .aim_review_learner import split as learner_split
@@ -103,7 +103,7 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
     raw_note = row.get("code_note")
     facts = aim_review_card.class_facts(row, _numbers(row), _compare_kind(row))
     if hidden:
-        comment = str(row.get("comment") or "")
+        comment = calc_flags.masked(row)  # a flag: no figure of the book
         names = [str(row.get("standard") or "")] + [
             str(b.get("name") or "") for b in _named_books(row)
         ]
@@ -148,8 +148,8 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
         ),
         "quote_unverified": bool(row.get("quote_unverified")),
         "book_document_id": _blank(row.get("book_document_id")),
-        "compared": "" if hidden else _compared(row),
-        "compare_kind": _compare_kind(row),
+        "compared": "" if hidden or calc_flags.calculated(row) else _compared(row),
+        "compare_kind": "" if calc_flags.calculated(row) else _compare_kind(row),
         "compare_result": _compare_result(row),
         # recorded state (18 Nov 2026): what a Question asks ("" when not recorded: an older run), whether its value is left
         # open, and the judge's numbers (none for a book the viewer may not open: rule 5)
@@ -179,7 +179,7 @@ def _numbers(row: dict) -> dict | None:
 
 
 #: The code-note words that are STATE, not text: whether a line is sent (`aim_review.NOT_SENT_NOTES`) and its provisional kind.
-_STATE_WORDS = frozenset(aim_review.NOT_SENT_NOTES) | {
+_STATE_WORDS = frozenset([*aim_review.NOT_SENT_NOTES, *calc_flags.STATE_WORDS]) | {
     aim_review.PROVISIONAL_FAILS,
     aim_review.PROVISIONAL_UNCHECKED,
     aim_review.CONTRACTOR_FILLED,  # where the figure came from: shown to every viewer
@@ -671,6 +671,7 @@ def listed(conn, run: dict, carried: list[str], rows: list[dict], rules) -> dict
     return aim_review_book_why.listed_and_used(conn, run, carried, gave)
 
 
+@calc_flags.recorded
 def build(conn, run: dict, scope=None) -> dict:
     """The page's JSON for ONE stored general run, without the completeness answer (that needs the built file). Raises
     `NotFinished` for a run that has not ended."""

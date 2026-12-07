@@ -766,6 +766,7 @@ def test_a_comment_of_several_points_names_each_known_class():
     ) == (EA.UNKNOWN, "contract requirement; AI reading, to be checked")
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_review_pages_groups_are_labelled_where_they_are_made(monkeypatch):
     # B: `aim_review_signed_groups.groups` (the one place the page's comments are made) labels the points AND each group
     from app import aim_review_signed_groups as G

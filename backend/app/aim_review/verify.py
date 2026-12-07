@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
+from .clause_flag import keep_clause_if_found, table_value  # noqa: F401
+
 #: Typography folded before a quote is looked for (by code point): curly quotes, dashes, the minus sign, no-break space, bullet.
 _SUBS = {
     chr(0x2018): "'",
@@ -656,13 +658,13 @@ _LEAD_WORD = re.compile(r"^\s*" + _CLAUSE_WORDS + r"\s*", re.IGNORECASE)
 _NUMBER = re.compile(r"^\d+(?:\.\d+)*")
 
 
-def clause_in_book(clause: str, pages: dict[int, str]) -> bool:
+def clause_in_book(clause: str, pages: dict[int, str], *, table_cells=True) -> bool:
     """Does the book print `clause` as a clause, anywhere in the WHOLE book?
     A clause word before the number is set aside ("Clause 4.2", "Section 5", "\u00a74.2" -> "4.2", "5"); a sub-item is looked for
     by its base ("4.2.1 (a)" -> "4.2.1"). A dotted number must start a line or follow a clause word, and not run on into more
     digits ("4.2" is not "4.21"). A bare single number ("5") must start a line and be followed by a capitalised word (a heading,
     not "5 valves shall"), or follow a clause word. A clause with no number (a heading word) is found when its words stand in the
-    book. Empty: nothing to check."""
+    book. Empty: nothing to check. `table_cells` False: a lone number between figures is no clause (`clause_flag.table_value`)."""
     c = " ".join(str(clause or "").split())
     if not c:
         return True
@@ -686,23 +688,9 @@ def clause_in_book(clause: str, pages: dict[int, str]) -> bool:
     else:
         pat = r"(?:^[ \t]*" + num + tail + r"\.?[ \t]+[A-Z]|" + after_word + ")"
     found = re.compile(pat, re.MULTILINE)
-    return any(found.search(t) for t in texts)
-
-
-def keep_clause_if_found(line: dict, text) -> None:
-    """A line's clause is kept only when its book prints it (`clause_in_book`); else the standard stays, the clause is blank and
-    the code note says CLAUSE_NOT_FOUND ("not confirmed": never a claim that the book lacks it)."""
-    book = line.get("book_document_id")
-    if not book or not line.get("clause"):
-        return
-    if not clause_in_book(str(line["clause"]), text.pages(str(book))):
-        line["clause"] = ""
-        if (
-            line.get("code") not in _whole_notes()
-        ):  # a line never judged keeps its one note (it is no finding)
-            line["code"] = "; ".join(
-                x for x in (line.get("code"), CLAUSE_NOT_FOUND) if x
-            )
+    if table_cells:  # the run's check as it was: the first match answers
+        return any(found.search(t) for t in texts)
+    return any(not table_value(t, m) for t in texts for m in found.finditer(t))
 
 
 def _whole_notes() -> tuple[str, ...]:

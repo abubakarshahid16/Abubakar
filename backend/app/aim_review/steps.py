@@ -16,6 +16,7 @@ from . import (
     PAPER_COMPARE_PASSED,
     PROVISIONAL,
     STATED_NOT_VERIFIED,
+    calc_flags,
 )
 from . import code_numbers as CN
 from . import disciplines as D
@@ -31,9 +32,14 @@ from .engine import StepFailed
 from .fail_words import (  # noqa: F401 - one home: fail_words
     PAIRED_NOTE,
     PROVEN_FAIL,
+    SCOPE_FLAG,
     _fails_comment,
     _num,
+    by_ai,
+    by_number,
+    no_quote,
     proven_fail,
+    scope_kept,
 )
 from .verify import (
     find_page,
@@ -158,18 +164,17 @@ ASK_CONCERN, ASK_CONFIRM, ASK_OPEN = "concern", "confirm", "open"
 
 
 def _ask(j: dict, label: str, deferred: bool, code_cmp, nums, note: str = "") -> str:
-    """The mark of a Question line, decided by code from the judge's "ask" and the run's state; "" for any other label.
-    "concern" when code saw a conflict (a failed compare, numbers the judge gave), on ANY provisional figure (a figure beside a
-    who-supplies note is never only confirmed) or when the judge suspects the value; "open" when the value is left open (the judge's deferred flag or code reading the quote as open: a judge's
-    "confirm" there stays a question to the vendor, never "confirm"); "confirm" only on the judge's own word; any other answer
-    (missing, unknown) is "concern" (the safe side)."""
+    """The mark of a Question line, by code from the judge's "ask" and the run's state; "" for any other label. "concern" when code saw a
+    conflict (a failed compare, numbers the judge gave; AI-first: never, `by_number`), on ANY provisional figure (one beside a who-supplies
+    note is never only confirmed) or when the judge suspects the value; "open" when the value is left open (deferred, or code reads the quote
+    as open: a judge's "confirm" stays a question to the vendor); "confirm" only on the judge's own word; any other answer is "concern"."""
     if label != "Question":
         return ""
     failed = isinstance(code_cmp, dict) and code_cmp.get("result") == "fail"
     provisional = any(
         x.strip().startswith(PROVISIONAL) for x in str(note or "").split(";")
     )
-    if failed or nums or provisional or j.get("ask") == ASK_CONCERN:
+    if by_number(failed, nums) or provisional or j.get("ask") == ASK_CONCERN:
         return ASK_CONCERN
     if deferred:
         return ASK_OPEN
@@ -521,12 +526,13 @@ SCOPE_NOT_VERIFIED = (
 def _scope_unverified(j: dict, verified: bool) -> dict:
     """N1, enforced in code on the MODEL's own answer: a "Does not apply" whose reason says the paper's scope, phase or stage
     differs stands only when S1 found the paper's scope quote on its page; without it the answer is judged as a Question (and
-    `_decide` notes why). Code's own relabels (a knowledge item's Met) are never touched: they happen later, in `_decide`."""
+    `_decide` notes why; AI-first: it stays, flagged, `fail_words.scope_kept`). Code's own relabels (a knowledge item's Met) are
+    never touched: they happen later, in `_decide`."""
     if verified or not isinstance(j, dict) or j.get("label") != "Does not apply":
         return j
     if not _scope_reason(j.get("comment")):
         return j
-    return {**j, "label": "Question", "scope_unverified": True}
+    return {**j, "scope_unverified": True, **({} if scope_kept() else {"label": "Question"})}  # fmt: skip
 
 
 def _scope_line(identity: dict | None) -> str:
@@ -610,6 +616,7 @@ def _lines_of(
         return [dict(line, finding_no=1)]
     if not here:
         return [dict(_decide(it, None, paper, books, err), finding_no=1)]
+    calc_flags.code_read(it, here, paper, books, _decide)  # AI-first: kept as flags
     return PL.one_per_place(
         [I.check(_decide(it, j, paper, books, ""), j, paper) for j in here]
     )  # an item's value, not another's
@@ -672,14 +679,9 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
     hint = j.get("page") if isinstance(j.get("page"), int) else None
     page = find_page(quote, paper.pages, hint) if quote else None
     notes = [] if page is None else loose_note(quote, paper.pages.get(page))
-    if quote and page is None:
-        notes.append("paper quote not found by code")
-        if label in ("Met", "Not met"):
-            label = "Question"
-    if label in ("Met", "Not met") and not quote:
-        label, _ = "Question", notes.append("no paper quote for a verdict")
+    label = no_quote(label, quote, page, notes)  # AI-first: the AI's label stays
     if j.get("scope_unverified"):
-        notes.append(SCOPE_NOT_VERIFIED)
+        notes.append(SCOPE_FLAG if j.get("label") == "Does not apply" else SCOPE_NOT_VERIFIED)  # fmt: skip
     deferred = _left_open(j, quote, page, notes)
     if (
         deferred and label != "Question"
@@ -688,10 +690,8 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
         notes.append(LEFT_OPEN)
     nums = judge_numbers(j)
     quote = CN.cell_quote(it, nums, quote, paper.pages.get(page), deferred, notes)
-    # code compares ONLY a quote it found on the paper (review of update 5, B1): an unfound quote is never compared, never firm
-    label, code_cmp = _compare(
-        it, label, nums, quote if page is not None else "", notes, paper, deferred
-    )
+    # code compares ONLY a quote it found on the paper (review of update 5, B1): an unfound quote is never compared, never firm (AI-first: `by_ai`)
+    label, code_cmp = by_ai(label, *_compare(it, label, nums, quote if page is not None else "", notes, paper, deferred), notes, nums)  # fmt: skip
     if it["source"] != HELD and label in (
         "Met",
         "Not met",

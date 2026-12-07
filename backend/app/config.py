@@ -512,6 +512,13 @@ class Settings(SettingsExt, BaseSettings):
     #: point code did not decide says why ("not compared by code (<group>): <reason>"). ON; this is the way back. Env:
     #: AIM_NUMERIC_CHECKS_ENABLED.
     aim_numeric_checks_enabled: bool = True
+    #: AI-FIRST NUMBERS (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review.updates.ai_first`): no number
+    #: sets, changes or overrides a verdict, label or comment the AI wrote. Code still COMPUTES a value the AI supplied with its
+    #: verified quote, recorded as a calculation and, when it disagrees with the AI, flagged as an unresolved discrepancy for human
+    #: review (team note and All points; never moved, held or rewritten); values code reads itself are calculation flags (stored
+    #: lines of their own for the checking engineer, never sent: `aim_review/calc_flags.py`). ON; this is the
+    #: way back (off: as before). Env: AIM_AI_FIRST_NUMBERS_ENABLED.
+    aim_ai_first_numbers_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).
@@ -525,6 +532,12 @@ class Settings(SettingsExt, BaseSettings):
     #: attached to the row asking them); code checks each and writes every word from the rows' own (a signed review keeps what it was
     #: signed with). ON; this is the way back. Env: CRS_EDITOR_PASS_ENABLED.
     crs_editor_pass_enabled: bool = True
+    #: AI-first output (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review_ai_first`, card rule `ai_first_output`):
+    #: each AI line's own label, words and grouping reach the page, the team file and the client sheet unchanged; code's checks (a quote
+    #: not found, a clause number not confirmed, the two readers differing, asks nothing, a reading in doubt) are FLAGS in the team
+    #: note, never edits, holds or removals. ON (the owner's decision: the review runs AI-first); OFF is the way back: the comment sheet
+    #: as before, byte for byte. Env: CRS_AI_FIRST_ENABLED.
+    crs_ai_first_enabled: bool = True
     #: A document's tables are read row by row with their header cells and page, and its formulas with the meaning of their
     #: variables, at ingestion (`table_parts`, kinds in `document_parts`), searchable by `part_search` as "table row, page N" and
     #: "formula, page N"; a scanned page's tables are listed as not read. ON; this is the way back. Env: TABLE_FORMULA_READING_ENABLED.

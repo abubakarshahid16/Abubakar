@@ -484,6 +484,7 @@ def test_joined_words_are_the_rows_own_whole_words_each_once_word_for_word():
     assert _words([{**_c(1, a), "card_words": {"we_ask": joined}}, _c(2, b)]) == joined
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_move_keeps_the_targets_own_words_and_composes_what_is_left_of_the_list_by_its_own_code():
     from app.aim_review_view import line_view
 
@@ -553,6 +554,7 @@ def _drafted(view: dict) -> set[str]:
     return out
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_accepted_groupings_are_applied_with_the_rows_own_words_and_every_count_holds(
     world,
 ):
@@ -744,6 +746,7 @@ def _age_record() -> None:
         conn.commit()
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_group_an_engineer_decided_is_never_offered_or_regrouped(world):
     _decide(_rows(_view())[(1,)])
     rec, model = _pass()
@@ -765,6 +768,7 @@ def test_a_group_decided_in_another_shape_is_never_offered(world):
     assert POWER not in model.asked[0]["prompt"] and (1,) in _shape(_view())["c"]
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_row_decided_after_the_pass_keeps_the_shape_and_words_it_was_decided_with_whatever_the_switch(
     world, monkeypatch
 ):
@@ -873,6 +877,7 @@ def test_a_review_signed_before_the_rule_keeps_its_files_byte_for_byte(
     with monkeypatch.context() as before:
         old = tuple(r for r in K.CARD_RULES if r != K.RULE_EDITOR_PASS)
         before.setattr(K, "CARD_RULES", old)
+        before.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
         before.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
         then = _sign()
     _store_record(
@@ -997,6 +1002,7 @@ def test_a_blank_value_moves_only_into_a_row_that_asks(target, why):
     assert refused == ({why: 1} if why else {}) and len(changes) == (0 if why else 1)
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_moved_point_keeps_its_own_request_when_the_target_does_not_name_its_field():
     from app.aim_review_view import line_view
 
@@ -1094,6 +1100,7 @@ def test_a_rows_own_words_keep_the_one_count_rule_in_the_editor_and_on_the_card(
         ("Type", "Type", "Please confirm the seal type stated for the drive end."),
     ],
 )  # fmt: skip
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_moved_point_always_brings_its_own_request_even_when_the_target_names_its_field(
     field, target_field, words
 ):

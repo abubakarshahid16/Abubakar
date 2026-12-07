@@ -19,6 +19,7 @@ from app import aim_review_contractor as C
 from app import aim_review_one_finding as OF
 from app import aim_review_sheet as S
 from app.aim_review_store import FAIL_BY_CODE
+from app.config import settings
 from app.crs_export import HEADERS
 from tests.test_aim_sheet_rule import BOOK, PAPER, RUN, _doc, _line, make_run
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
@@ -96,6 +97,7 @@ def _numbers(said: dict) -> tuple:
 # ------------------------------------------------------------------------------------------------ A9: one definition of issued
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_team_file_the_client_sheet_and_the_page_state_the_same_numbers_in_the_same_words(
     temp_db,
 ):
@@ -133,6 +135,7 @@ def test_the_team_file_the_client_sheet_and_the_page_state_the_same_numbers_in_t
     assert f"2 {C.TC.REASON_WAITING}" in issued["sentence"]
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_after_sign_off_the_contractor_copy_states_the_same_numbers_too(temp_db):
     _make(MIXED)
     c = client(PAPER, BOOK)
@@ -229,6 +232,7 @@ def test_a_page_with_five_blank_fields_gives_five_rows_each_one_decision(temp_db
     ]
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_two_lines_of_one_field_on_one_page_are_one_card_and_a_unit_apart_is_two(
     temp_db,
 ):
@@ -498,6 +502,7 @@ def _before_these_rules(mp) -> None:
         if r not in (K.RULE_ISSUED_ONE_COUNT, K.RULE_ONE_FIELD_PER_ROW)
     )
     mp.setattr(K, "CARD_RULES", old)
+    mp.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
     mp.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
 
 
@@ -565,6 +570,7 @@ def test_deciding_one_part_of_a_split_row_never_reshapes_the_others(temp_db):
     assert got == {(1,): None, (2,): "reject", (3,): None}  # fmt: skip
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_deciding_a_joined_missing_value_row_keeps_its_lines_words_and_decision(temp_db):
     """Reviewer's probe, and a decided row is never re-worded or re-joined: one item's two blank fields and another item's blank of
     the first field on the same page give [1, 3] and [2]; the edited [1, 3] keeps its lines, words and decision, and a new blank of
@@ -607,6 +613,7 @@ def _kept(before: dict, after: dict) -> bool:
     return {k: v for k, v in before.items() if k != "cells"} == {k: v for k, v in after.items() if k != "cells"}
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_row_decided_as_one_missing_value_keeps_those_words_after_the_rebuild(temp_db):
     """Words at decision = words after the rebuild: a row shown as one missing value (both asks in it) and accepted stays that row."""
     _make(_flow_lines())
