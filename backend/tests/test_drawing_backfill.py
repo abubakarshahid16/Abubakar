@@ -67,7 +67,7 @@ def lane(tmp_path, monkeypatch):
     monkeypatch.setattr(
         DPIC, "kick", lambda: None
     )  # the line itself is driven by hand here
-    for name in ("_FOUND", "_CLEAN", "_TRIED", "_ASKED"):
+    for name in ("_FOUND", "_FAILED_AT", "_INFLIGHT", "_CLEAN", "_TRIED", "_ASKED"):
         monkeypatch.setattr(BF, name, type(getattr(BF, name))())
     monkeypatch.setattr(DPIC, "_KEPT", {})
     host_queue.touch_alive(root)
@@ -741,3 +741,79 @@ def test_c4_a_failure_that_repeats_never_spins_the_line(monkeypatch):
     )
     DPIC._loop(DPIC._gen)
     assert ran == [1] and waits == [DPIC.YIELD_SECONDS]
+
+
+def test_d1_a_failed_count_is_tried_again_after_a_while_not_on_every_look(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    doc = _paper(aim_db, tmp_path, [_sketch], doc="doc_retry")
+    real, calls = DPIC.drawing_pages, []
+    fail = {"on": True}
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if fail["on"]:
+            raise ValueError("invented")
+        return real(*a, **k)
+
+    monkeypatch.setattr(DPIC, "drawing_pages", flaky)
+    assert BF.status(aim_db, doc)["found"] is None
+    assert BF.status(aim_db, doc)["found"] is None
+    assert len(calls) == 1
+    fail["on"] = False
+    assert BF.status(aim_db, doc)["found"] is None  # not due yet
+    for key in list(BF._FAILED_AT):
+        BF._FAILED_AT[key] -= BF.FOUND_RETRY_SECONDS + 1
+    assert BF.status(aim_db, doc)["found"] == 1
+    assert not BF._FAILED_AT
+
+
+def test_d2_the_failure_path_keeps_the_count_under_its_cap(monkeypatch):
+    monkeypatch.setattr(BF, "_KEEP", 5)
+    monkeypatch.setattr(BF, "_FOUND", {})
+    monkeypatch.setattr(BF, "_FAILED_AT", {})
+    for i in range(20):
+        BF._remember((f"d{i}", "s"), None if i % 2 else {1: "x"})
+    assert len(BF._FOUND) <= 5
+    assert set(BF._FAILED_AT) <= set(BF._FOUND)
+
+
+def test_d3_the_kept_pages_are_keyed_by_file_and_checksum(monkeypatch):
+    monkeypatch.setattr(DPIC, "_KEPT", {})
+    calls = []
+    monkeypatch.setattr(
+        DPIC, "drawing_pages", lambda c, d, p: calls.append(p) or {len(calls): "w"}
+    )
+    a = DPIC.drawing_pages_kept(None, "d", "sha1", "/f/a.pdf")
+    assert DPIC.drawing_pages_kept(None, "d", "sha1", "/f/a.pdf") == a
+    assert DPIC.drawing_pages_kept(None, "d", "sha1", "/f/b.pdf") != a  # another file
+    assert DPIC.drawing_pages_kept(None, "d", "sha2", "/f/a.pdf") != a  # another checksum
+    DPIC.drawing_pages_kept(None, "d", "", "/f/a.pdf")
+    DPIC.drawing_pages_kept(None, "d", "", "/f/a.pdf")
+    assert len(calls) == 5  # no checksum: never kept
+
+
+def test_d4_two_starts_never_double_run(aim_db, tmp_path, lane, monkeypatch):
+    monkeypatch.setattr(BF, "_ASKED", {})
+    monkeypatch.setattr(DPIC, "kick", lambda: None)
+    assert BF.ask("doc_a", "u") is True
+    assert BF.ask("doc_a", "u") is False
+    started, release, results = threading.Event(), threading.Event(), []
+
+    def slow(document_id, **k):
+        started.set()
+        release.wait(5)
+        return {"picture read": 1}
+
+    monkeypatch.setattr(DPIC, "read_document", slow)
+    monkeypatch.setattr(BF, "_INFLIGHT", set())
+    monkeypatch.setattr(BF, "_TRIED", set())
+    item = ("doc_a", DPIC.WHY_ASKED, None, frozenset({1}))
+    t = threading.Thread(target=lambda: results.append(BF.execute(item, lambda: False)))
+    t.start()
+    assert started.wait(5)
+    second = BF.execute(item, lambda: False)  # a second start while the first is in hand
+    release.set()
+    t.join(5)
+    assert "waiting" in second
+    assert results == [{"picture read": 1}]

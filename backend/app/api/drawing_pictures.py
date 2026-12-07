@@ -206,7 +206,14 @@ def start_reading(
             "pages": None,
             "words": f"not started: {apart}",
         }
-    drawing_backfill.ask(document_id, scope.user_id)
+    fresh = drawing_backfill.ask(document_id, scope.user_id)
+    if not fresh:
+        return {
+            "document_id": document_id,
+            "queued": True,
+            "pages": None,
+            "words": "already started: its drawing pages are being read one by one",
+        }
     return {
         "document_id": document_id,
         "queued": True,
