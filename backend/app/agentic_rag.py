@@ -560,6 +560,7 @@ class Loop:
         text = str(row[0] or "") if row is not None else ""
         # a page with no or little text (a drawing): the AI's reading of its picture, when one is stored, is given as well
         readings = self.reading_refs(conn, doc, page) if len(text.strip()) < THIN_PAGE_CHARS else []
+        readings += self.drawing_refs(conn, doc, page)
         if not text.strip():
             if readings:
                 return self.shown(readings)
@@ -590,6 +591,24 @@ class Loop:
             log.info("agentic rag: picture readings not read (%s)", type(exc).__name__)
             return []
         return self._reading_pieces(conn, [h for h in hits if h.get("page_no") == page], [])
+
+    def drawing_refs(self, conn, doc: str, page: int) -> list[str]:
+        """A drawing page's STORED structured reading (`pid_reading`: items with page and box), handed over as an AI reading (context
+        unless this loop makes readings citable). Only a readable document; nothing read or sent to make it; never stops a tool."""
+        from . import pid_reading
+
+        if doc not in self.readable or not pid_reading.on():
+            return []
+        try:
+            got = pid_reading.stored(conn, doc, page)
+        except Exception as exc:  # noqa: BLE001 - the reading is an extra; the tool's own answer stands
+            log.info("agentic rag: drawing reading not read (%s)", type(exc).__name__)
+            return []
+        if not got or not got["reading"]:
+            return []
+        ref = self.add(conn, {"document_id": doc, "page_start": page, "page_end": page, "text": pid_reading.as_text(got["reading"]),
+                              "ai_reading": True}, limit=CLAUSE_CHARS)  # fmt: skip
+        return [ref] if ref else []
 
     def reading_search_refs(self, conn, query: str, within: frozenset[str]) -> list[str]:
         """The readings (of the readable documents in `within`) that hold the query's words: their pieces that do, best first."""

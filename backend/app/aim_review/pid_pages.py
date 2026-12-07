@@ -38,6 +38,10 @@ NO_LINES, TOO_MANY, NOT_YET = (
 #: The `code_note` of a line whose quote stands in a page's code-made summary (not the author's text, never a verdict).
 FROM_LINES = "the quote is from the drawing's lines as code summarised them: not the paper's own text"
 WHAT = "reading the drawing's lines"
+#: The `code_note` of a line whose quote stands in a page's STRUCTURED reading (`app.pid_reading`: items with page and box).
+FROM_DRAWING = (
+    "the quote is from the structured AI reading of the drawing (items with their page and box): not the paper's own text"
+)
 
 
 def _drawing_paper(conn, paper_id: str) -> bool:
@@ -60,6 +64,7 @@ def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
     from app import pid_graph_store as S
     from app.drawing_tags import looks_like_drawing, pages_to_read
 
+    add_items(conn, paper_id, paper)
     if not G.enabled():
         return
     try:
@@ -93,6 +98,35 @@ def add(conn, paper_id: str, paper, path, cancelled=None) -> None:
         from . import faults
 
         faults.record(STEP, WHAT, exc)
+
+
+def add_items(conn, paper_id: str, paper) -> None:
+    """The STORED structured readings of the paper's drawing pages (`app.pid_reading`, for its current file), each given to the
+    reviewer as a READING of its page under the label "AI reading of the drawing, to be checked": every item with its page and its
+    box, so a comment can cite a drawing item by page and box. Never part of `paper.pages`, so never a verdict (`parts.qualify`,
+    FROM_DRAWING). Nothing is read or sent here; a paper with no stored reading is untouched. Never raises."""
+    from app import pid_reading
+
+    if not pid_reading.on():
+        return
+    try:
+        spans = list(getattr(paper, "read_spans", None) or [])
+        added = []
+        for n in pid_reading.pages_of(conn, paper_id):
+            got = pid_reading.stored(conn, paper_id, n)
+            if not got or not got["reading"]:
+                continue
+            said = pid_reading.as_text(got["reading"])
+            before = paper.readings.get(n)
+            paper.readings[n] = f"{before}\n{said}" if before else said
+            spans.append((n, said, FROM_DRAWING))
+            added.append(n)
+        if added:
+            paper.read_spans = spans
+    except Exception as exc:  # noqa: BLE001 - never a failed review: the run records that the stored items were not given
+        from . import faults
+
+        faults.record(STEP, "reading the drawing's stored items", exc)
 
 
 def _apply(

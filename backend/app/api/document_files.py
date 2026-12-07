@@ -324,6 +324,92 @@ def page_image(
     return FileResponse(path, media_type="image/png", headers=headers)
 
 
+class PidReadingOut(BaseModel):
+    """A drawing page's structured reading (`app/pid_reading.py`): items with page and box, labelled, and the answer to one question."""
+
+    document_id: str
+    page: int
+    state: str
+    label: str
+    method: str | None = None
+    picture: str | None = None
+    counts: dict = Field(default_factory=dict)
+    reading: dict | None = None
+    answer: dict | None = None
+
+
+@router.get("/api/documents/{document_id}/pages/{page_no}/pid", response_model=PidReadingOut,
+            responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
+def page_pid_reading(
+    document_id: str,
+    page_no: int,
+    request: Request,
+    line: str | None = Query(None, max_length=80),
+    upstream: str | None = Query(None, max_length=80),
+    loop: str | None = Query(None, max_length=40),
+    tag: str | None = Query(None, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+) -> dict:
+    """The stored structured reading of one drawing page: equipment, valves, instruments, line numbers and connections, each with its
+    page and a box in page points (x0, y0, x1, y1 from the top left, as the page image is drawn) so a screen can outline it, and the
+    label "AI reading of the drawing, to be checked". One question may be asked of it: `line` (the items on a line), `upstream` (what
+    lies upstream of a tag, only along flow arrows that were read), `loop` (the instruments of a loop) or `tag` (one item). Read-only:
+    nothing is read or sent here. A document the caller may not read is the same 404 as a missing one."""
+    from .. import pid_reading
+
+    reject_unknown_params(request, {"line", "upstream", "loop", "tag"})
+    require_document(document_id, scope)
+    if not pid_reading.on():
+        raise HTTPException(status_code=404, detail=errors.safe_error(
+            errors.NOT_FOUND, "the structured drawing reading is switched off on this server", document_id=document_id))
+    got = pid_reading.stored(connect(), document_id, page_no)
+    if got is None or not got["reading"]:
+        return {"document_id": document_id, "page": page_no, "state": "not read yet", "label": pid_reading.LABEL}
+    reading = got["reading"]
+    answer = None
+    if line:
+        answer = pid_reading.on_line(reading, line)
+    elif upstream:
+        answer = pid_reading.upstream_of(reading, upstream)
+    elif loop:
+        answer = pid_reading.in_loop(reading, loop)
+    elif tag:
+        answer = {"tag": tag, "item": pid_reading.item(reading, tag)}
+    return {"document_id": document_id, "page": page_no, "state": got["state"], "label": pid_reading.LABEL,
+            "method": got["method"], "picture": got["reason"], "counts": pid_reading.counts(reading), "reading": reading,
+            "answer": answer}
+
+
+class PidReadNowOut(BaseModel):
+    document_id: str
+    page: int
+    started: bool
+    words: str
+
+
+@router.post("/api/documents/{document_id}/pages/{page_no}/pid/read", response_model=PidReadNowOut,
+             responses={**schemas.ERRORS_404})
+def page_pid_read_now(
+    document_id: str,
+    page_no: int,
+    scope: access.AccessScope = Depends(access.current_scope),
+) -> dict:
+    """An administrator's "read this drawing page now": its structured reading is made on a background thread (code's part always;
+    the picture through the connected Claude app only, behind the library picture lane's own gate and consent record). Nothing is
+    read on this request; one page at a time."""
+    from .. import pid_reading
+
+    require_document(document_id, scope)
+    if not scope.is_admin:
+        raise HTTPException(status_code=403, detail="administrators only")
+    if not pid_reading.on():
+        raise HTTPException(status_code=404, detail=errors.safe_error(
+            errors.NOT_FOUND, "the structured drawing reading is switched off on this server", document_id=document_id))
+    started = pid_reading.read_later(document_id, page_no, user_id=scope.user_id)
+    return {"document_id": document_id, "page": page_no, "started": started,
+            "words": "started: the page is being read" if started else "not started: another drawing page is being read"}
+
+
 class EvidencePageAsk(BaseModel):
     """What to show: a page (or, for a rule book, a clause whose page is looked up) and the words to box on it."""
 

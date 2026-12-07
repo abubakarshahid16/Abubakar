@@ -155,6 +155,31 @@ LOOK_AT_PAGE_PARTS = {
         "required": ["document_id", "page"],
     },
 }
+#: A drawing page's STORED structured reading (`pid_reading`), asked one question: offered only with its switch on
+#: (`chat_claude_first._available_tools`). Nothing is read or sent by it: it answers from what is stored.
+QUERY_DRAWING = {
+    "name": "query_drawing",
+    "description": (
+        "Ask a P&ID page's stored structured reading: its equipment, valves, instruments, line numbers and connections, each with "
+        "its page and a box on the page. Give document_id and page, and at most one of: line (which items are on that line), "
+        "upstream (what is upstream of that tag, only along flow arrows that were read), loop (the instruments of that loop), tag "
+        "(one item). With none of them: the whole reading. It is an AI reading of the drawing, to be checked: never the document's "
+        "own words."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "document_id": {"type": "string"},
+            "page": {"type": "integer"},
+            "line": {"type": "string"},
+            "upstream": {"type": "string"},
+            "loop": {"type": "string"},
+            "tag": {"type": "string"},
+        },
+        "required": ["document_id", "page"],
+    },
+}
+
 #: Said when a part of a page is asked for off the connected Claude app (nothing is drawn).
 NO_PARTS = "parts of a page are not available on this lane: look at the whole page (no grid)"
 
@@ -648,7 +673,7 @@ def run_look_at_page(input: dict, *, allowed_document_ids: frozenset[str],
 
 #: The tools that read the reader's documents (`dispatch`): with NO documents in scope they say so, never "no results".
 DOCUMENT_TOOLS = frozenset({"search_documents", "read_document", "get_datasheet_fields", "list_cited_standards",
-                            "look_at_page"})
+                            "look_at_page", "query_drawing"})
 #: The step shown, and what the model is told, when a document tool had no documents to read (planner 19 Nov 02:05: Claude
 #: mode with no document chosen answered "I searched your documents and found nothing" while the library held hundreds).
 NO_DOCUMENTS_LABEL = "No documents were given to search"
@@ -748,4 +773,42 @@ def _dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
     if name == "look_at_page":
         return run_look_at_page(input, allowed_document_ids=allowed_document_ids,
                                pages_used=pages_used, parts_allowed=parts_allowed)
+    if name == "query_drawing":
+        return run_query_drawing(input, allowed_document_ids=allowed_document_ids), None
     return ToolRun(name, input, "Used a tool", False, note="unknown tool"), None
+
+
+def run_query_drawing(input: dict, *, allowed_document_ids: frozenset[str]) -> ToolRun:
+    """One question asked of a drawing page's stored structured reading (`pid_reading`), for a document the caller may read only
+    (one it may not read is "not found", the same as a missing one). The answer is CONTEXT under its AI mark, never a numbered
+    source (owner's decision of 2 Dec 2026 for picture readings): each item with its page and box. Nothing is read or sent here."""
+    import json
+
+    from . import pid_reading
+
+    document_id = str(input.get("document_id") or "")
+    page_no = input.get("page")
+    label = "Asked a drawing's reading"
+    if not pid_reading.on():
+        return ToolRun("query_drawing", input, label, False, note="the structured drawing reading is switched off")
+    if _readable(document_id, allowed_document_ids=allowed_document_ids) is None or not isinstance(page_no, int) or page_no < 1:
+        return ToolRun("query_drawing", input, label, False, note=NOT_FOUND)
+    got = pid_reading.stored(connect(), document_id, page_no)
+    if got is None or not got["reading"]:
+        return ToolRun("query_drawing", input, label, False,
+                       note=f"page {page_no} has no structured reading yet: it is not read, which is not the same as empty")
+    reading = got["reading"]
+    if input.get("line"):
+        answer = pid_reading.on_line(reading, str(input["line"]))
+    elif input.get("upstream"):
+        answer = pid_reading.upstream_of(reading, str(input["upstream"]))
+    elif input.get("loop"):
+        answer = pid_reading.in_loop(reading, str(input["loop"]))
+    elif input.get("tag"):
+        answer = {"tag": str(input["tag"]), "item": pid_reading.item(reading, str(input["tag"]))}
+    else:
+        answer = None
+    text = (f"[{pid_reading.LABEL}, page {page_no}; boxes are page points x0,y0,x1,y1]\n"
+            + (json.dumps(answer, ensure_ascii=False)[:12000] if answer is not None else pid_reading.as_text(reading)))
+    return ToolRun("query_drawing", input, f"Asked the reading of page {page_no}", True, context=[text],
+                   context_documents=[document_id])

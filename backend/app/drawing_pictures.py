@@ -218,8 +218,13 @@ class _Unanswered(Exception):
 class _AppReader:
     """`ask`, `meter`, `engine` as `aim_review.parts.read` expects, answered by the connected Claude app for ONE library document."""
 
-    def __init__(self, stopped) -> None:
+    def __init__(self, stopped, *, schema: dict | None = None, note: str | None = None, step: str | None = None) -> None:
         from .aim_review import host_model
+
+        # another library reading on the same lane (`pid_reading`) asks for its own answer shape; the gate is the same
+        self.schema = SCHEMA if schema is None else schema
+        self.note = DRAWING_NOTE if note is None else note
+        self.step = STEP if step is None else step
 
         self.engine = (
             host_model.ENGINE
@@ -243,15 +248,15 @@ class _AppReader:
         if not docs:
             self.refused = True
             raise _Unanswered("no document declared")
-        packet = rp.Packet(prompt=prompt, system=system + DRAWING_NOTE + (cached or ""), num_ctx=8192, num_predict=int(max_tokens),
-                           step=STEP, images=tuple(tqp._image(i) for i in images), json_schema=SCHEMA)  # fmt: skip
+        packet = rp.Packet(prompt=prompt, system=system + self.note + (cached or ""), num_ctx=8192, num_predict=int(max_tokens),
+                           step=self.step, images=tuple(tqp._image(i) for i in images), json_schema=self.schema)  # fmt: skip
         try:
             with (
                 claude_approved.carrying(docs),
                 claude_app_lane.library_documents(docs),
             ):
                 response = claude_host.HostProvider(
-                    claude_host.LIBRARY, step=STEP
+                    claude_host.LIBRARY, step=self.step
                 ).reason(packet, cancel=self.cancel)
         except claude_host.HostRefused as exc:
             self.unanswered = True
@@ -262,7 +267,7 @@ class _AppReader:
         if response.finish_reason == "cancelled":
             raise _Unanswered("stopped")
         self.meter.calls.append(
-            SimpleNamespace(model=response.model_tag, step=STEP, ok=True)
+            SimpleNamespace(model=response.model_tag, step=self.step, ok=True)
         )
         try:
             answer = json.loads(response.text)
