@@ -148,9 +148,11 @@ def run_job(job_id: str, *, provider=None) -> None:
 
     def allowed_now() -> frozenset[str]:
         """What the asker may read NOW (stored list narrowed by their current grants), asked before every batch and at job start."""
-        if row["owner_key"] == DEV_OWNER:
-            return stored
         from . import access
+        from .config import settings
+
+        if row["owner_key"] == DEV_OWNER:  # the development key counts only while sign-in is really off (checked now, every time)
+            return stored if settings.auth_mode == access.AUTH_DISABLED else frozenset()
 
         return stored & access.scope_for_user(row["owner_key"]).allowed_document_ids
 

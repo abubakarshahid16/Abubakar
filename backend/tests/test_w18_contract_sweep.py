@@ -587,3 +587,26 @@ def test_r5_a_deleted_chat_stops_the_job_and_it_is_not_marked_done(chat_lane):
         conn.execute("DELETE FROM conversations WHERE id = ?", (convo,))
     chat_contract_jobs.run_job(job, provider=chat_lane)
     assert chat_contract_jobs.status(job, owner="u1")["state"] != "done" and chat_lane.seen == []
+
+
+def test_r6_a_grant_withdrawn_during_a_later_batch_never_reaches_the_consolidation_request():
+    gone = set(IDS[:6])  # batch 1's documents, withdrawn while batch 2 runs
+    taken: set[str] = set()
+    app = App(on_batch=lambda n: taken.update(gone) if n == 2 else None)
+    result = sweep(app, allowed_now=lambda: ALLOWED - taken)
+    cov = result["contract_coverage"]
+    assert cov["withdrawn"] == 6 and cov["investigated"] == N_OK - 6 and cov["batch_failed"] == 0 and chat_contracts.balanced(cov)
+    first = next(s for s in app.seen if s.get("synthesis"))["dump"]  # the consolidation request as it was sent (before any correction)
+    assert "FINDINGS:" in first and not any(f"item {d} " in first or f"document {d}:" in first for d in gone)
+    assert not any(quote(d) in result["answer"] or f"INV-CTR-{d}" in result["answer"] for d in gone)
+    assert not any(d in c.get("quote", "") for d in gone for c in result["claims"]) and "no longer open to you" in result["answer"]
+    assert not set(gone) & set(result.get("context_document_ids") or [])  # nothing of them is kept as a source
+
+
+def test_r7_the_development_owner_key_counts_only_while_sign_in_is_off(chat_lane, monkeypatch):
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
+    convo = chat.create_conversation()["id"]
+    out = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude", asker_unrestricted=True)
+    job = out["contract_job"]["job_id"]
+    chat_contract_jobs.run_job(job, provider=chat_lane)
+    assert chat_lane.seen == [] and chat_contract_jobs.status(job, owner="x", unrestricted=True)["state"] != "done"

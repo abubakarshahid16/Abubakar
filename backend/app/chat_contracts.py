@@ -158,7 +158,7 @@ def _batch(index: int, ids: list[str], question: str, key: str, provider, cancel
         run = chat_agentic.ChatInvestigation(f"{key}-b{index}", question, readable=frozenset(ids), selected=frozenset(ids),
                                              provider=provider, minutes=minutes)  # fmt: skip
         result = run.run([], cancel)
-    except Exception as exc:  # noqa: BLE001 - one batch failing never stops the others; it is counted as not reached
+    except Exception as exc:  # noqa: BLE001 - one batch failing never stops the others; it is counted as a failed batch
         log.info("contract sweep: batch %s not run (%s)", index, type(exc).__name__)
         out["stopped"] = "the batch could not be started"
         return out
@@ -268,7 +268,7 @@ def _coverage_text(cov: dict, names: dict[str, str], stopped: str | None) -> str
     for label, key, why in (("Not investigated, still being read or failed", "not_ready_names", None),
                             ("Not investigated, no readable text", "no_text_names", None),
                             ("Not investigated, in a batch but not opened (no search or read brought their text back)", "not_opened_names", None),
-                            ("Not investigated, the batch failed or gave no answer", "batch_failed_names", None),
+                            ("Not investigated, the batch failed, gave no answer or was left out because a document of it was withdrawn", "batch_failed_names", None),
                             ("Not investigated, the run stopped before them", "not_reached_names", None)):  # fmt: skip
         listed = cov.get(key) or []
         if listed:
@@ -342,6 +342,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         withdrawn: list[str] = []  # the person's grant was withdrawn before the batch came up: never sent, counted, never named
         failed: list[str] = []  # in a batch that raised or gave no answer
         nothing_docs: set[str] = set()
+        recs: list[dict] = []  # one record per batch that answered
         done = 0
         requests = pictures = 0
         stopped: str | None = None
@@ -373,13 +374,28 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                     break
                 failed += ids  # this batch failed: its documents are counted as such, the next batch goes on
                 continue
-            done += 1
             opened = [d for d in ids if d in b["seen"]]
+            recs.append({"i": i, "ids": ids, "b": b, "opened": opened})
             investigated += opened
-            not_opened += [d for d in ids if d not in b["seen"]]
             tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)} done; documents investigated {len(investigated)} of {p['total']}")
+        # THE GRANT AGAIN, right before anything of the batches is put into one more request (the consolidation sends every earlier
+        # batch's passages): a batch holding a document whose grant was withdrawn meanwhile is left out whole, its withdrawn documents
+        # counted as withdrawn (not named), the others of it as "batch left out".
+        if allowed_now is not None and recs:
+            still = frozenset(allowed_now())
+            gone = {d for r in recs for d in r["ids"] if d not in still}
+            if gone:
+                hit = [r for r in recs if set(r["ids"]) & gone]
+                withdrawn += [d for r in hit for d in r["ids"] if d in gone]
+                failed += [d for r in hit for d in r["ids"] if d not in gone]
+                recs = [r for r in recs if not set(r["ids"]) & gone]
+        investigated, not_opened, nothing_docs = [], [], set()
+        for r in recs:  # everything shown, counted or sent on is folded from the batches that remain
+            b, ids, i = r["b"], r["ids"], r["i"]
+            investigated += r["opened"]
+            not_opened += [d for d in ids if d not in b["seen"]]
             if b["status"] == "nothing":
-                nothing_docs |= set(opened)
+                nothing_docs |= set(r["opened"])
             seen |= b["seen"]
             context |= b["context"]
             removed += b["removed"]
@@ -393,7 +409,8 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                 cited |= b["cited"]
                 heading = f"From {len(ids)} contract document(s), batch {i} of {len(batches)}: " + "; ".join(names[d] for d in ids)
                 sections.append(f"**{heading}**\n{_renumber(b['text'], offset)}")
-        if not done:
+        done = len(recs)
+        if not done and not withdrawn:
             return None
         placed = set(investigated) | set(not_opened) | set(failed) | set(withdrawn)
         not_reached = [d for d in p["investigable"] if d not in placed]
