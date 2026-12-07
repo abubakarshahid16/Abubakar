@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sqlite3
 import threading
 import time
 from datetime import UTC, datetime
@@ -165,7 +166,7 @@ def reading(conn, document_id: str) -> dict | None:
         row = conn.execute(
             f"SELECT r.*, d.sha256 AS now_sha FROM {_TABLE} r JOIN documents d ON d.id = r.document_id WHERE r.document_id = ?", (document_id,)
         ).fetchone()
-    except Exception:  # noqa: BLE001 - no table yet: nothing read
+    except sqlite3.OperationalError:  # no table or column yet
         return None
     if row is None or row["file_sha256"] != row["now_sha"]:
         return None
@@ -218,14 +219,14 @@ def ai_signed_ids(conn, ids) -> list[str]:
         return [r[0] for r in conn.execute(
             f"SELECT document_id FROM correspondence_items WHERE signed_by = ? AND state = 'approved' AND document_id IN ({','.join('?' * len(ids))})",
             (SIGNED_BY, *ids))]
-    except Exception:  # noqa: BLE001 - no column yet
+    except sqlite3.OperationalError:  # no table or column yet
         return []
 
 
 def is_confirmed(conn, document_id: str) -> bool:
     try:
         row = conn.execute(f"SELECT confirmed_by FROM {_TABLE} WHERE document_id = ?", (document_id,)).fetchone()
-    except Exception:  # noqa: BLE001
+    except sqlite3.OperationalError:  # no table yet
         return False
     return bool(row and row[0])
 
@@ -241,7 +242,7 @@ def unconfirmed_ai_ids(conn, ids) -> frozenset[str]:
             f"WHERE c.signed_by = ? AND c.state = 'approved' AND (r.confirmed_by IS NULL) AND c.document_id IN ({','.join('?' * len(ids))})",
             (SIGNED_BY, *ids),
         ).fetchall()
-    except Exception:  # noqa: BLE001 - no table yet
+    except sqlite3.OperationalError:  # no table or column yet
         return frozenset()
     return frozenset(r[0] for r in rows)
 
@@ -448,7 +449,7 @@ def enqueue_pending() -> int:
                 f"LEFT JOIN {_TABLE} r ON r.document_id = c.document_id "
                 "WHERE c.read_from = 'pages' AND c.state = 'reply_unsigned' AND c.kind IN ('TQ','CFC') "
                 "AND (r.document_id IS NULL OR r.file_sha256 <> d.sha256 OR r.failed = 1) ORDER BY c.document_id")]
-    except Exception:  # noqa: BLE001
+    except sqlite3.OperationalError:  # no table yet
         return 0
     for doc in ids:
         n += bool(enqueue(doc))
