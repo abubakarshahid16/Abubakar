@@ -188,6 +188,9 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("canonical_field_names", "quote"): (
         DELETED_BY_ROUTE, "a quote from the document that justified a field name;"
         " the delete route removes the rows drawn from the document (#437)"),
+    # W19 section reader: reading notes (points with quotes) per document version, no foreign key.
+    ("contract_reading_notes", "document_id"): (
+        DELETED_BY_ROUTE, "reading notes quote the document; the delete route removes them (`forget_reading_notes`)"),
     ("document_reading", "document_id"): (
         FK_CASCADE,
         "what was read of the document, in counts and places (`reading_state`)",
@@ -396,6 +399,12 @@ def forget_quotes(conn: sqlite3.Connection, document_id: str) -> int:
     claude_answer_cache.forget_documents([document_id])
     clause_review_claude.forget_documents(conn, [document_id])
     return forget_document(conn, document_id)
+
+
+def forget_reading_notes(conn: sqlite3.Connection, document_id: str) -> int:
+    """W19: the section reader's stored notes (points quoting the document) go with it; no foreign key, so the
+    delete route removes them inside its transaction. Returns the rows removed."""
+    return max(conn.execute("DELETE FROM contract_reading_notes WHERE document_id = ?", (document_id,)).rowcount, 0)
 
 
 def submittals_citing(standard_document_id: str) -> list[str]:
