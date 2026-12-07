@@ -16,7 +16,7 @@ import { AiMark } from "../../agent/AiMark";
 import { PastReviewsButton } from "../PastReviewsButton";
 import { ReviewAgainButton } from "../ReviewAgainButton";
 import { useStartFailure } from "../startFailures";
-import { dayTimeWords } from "./dateWords";
+import { dayTimeWords, dayWords } from "./dateWords";
 import { type ChipTone, type LandingRow, NO_ROLE_LINE, countsLine, hasFinishedReview, rowChip } from "./landingRows";
 import { NEW_LOOK } from "../../../../look";
 import { Button } from "../../../kit/Kit";
@@ -90,6 +90,7 @@ export function LandingDocumentRow({ row, counts, allRuns, mayStart, onOpenRun, 
             {generalChip && <span data-testid="row-general-chip" className="kit-chip kit-chip--plain kit-chip--note">{generalChip}</span>}
             {row.latest?.engine_words && <span data-testid="row-engine" className="kit-chip kit-chip--plain kit-chip--note">{row.latest.engine_words}</span>}
             {row.latest?.newer_note && <span data-testid="row-newer" className="kit-chip kit-chip--check kit-chip--note">{row.latest.newer_note}</span>}
+            {row.latest?.last_signed_at && dayWords(row.latest.last_signed_at) && <span data-testid="row-last-signed">Last signed: {dayWords(row.latest.last_signed_at)}</span>}
             {detail && <span data-testid="row-counts">{detail}</span>}
             {row.noRole && <span data-testid="row-no-role">{NO_ROLE_LINE}</span>}
             {shownWhen && <span data-testid="row-date">{shownWhen}</span>}

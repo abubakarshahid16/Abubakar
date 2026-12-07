@@ -125,7 +125,10 @@ function LastCompleteReview({ review, onOpenRun }: { review: GeneralReview; onOp
   );
 }
 
-export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onReload, onOpenRun }: {
+export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onReload, onOpenRun, isAdmin = false }: {
+  /** Quality scores (how well this kind of paper scored on practice copies) are for administrators; they live on the Administration
+   *  page's Quality section and are not drawn for anyone else (owner, 7 Dec 2026). */
+  isAdmin?: boolean;
   review: GeneralReview; howTab: ReactNode; onViewPage: (page: number) => void; onDownloaded?: () => void;
   /** Read the whole review again (after "accept the rest": the cards then show the accepted comments). */
   onReload?: () => void | Promise<void>;
@@ -265,7 +268,7 @@ export function GeneralResults({ review, howTab, onViewPage, onDownloaded, onRel
       )}
       {/* C's notes on #1981: the way to the last complete review comes FIRST, straight under the verdict */}
       <LastCompleteReview review={review} onOpenRun={onOpenRun} />
-      {tab === "comments" && <MeasuredBadge measured={review.measured} />}{/* the kind's real score stays on screen (standing order: "below target" shown) */}
+      {tab === "comments" && isAdmin && <MeasuredBadge measured={review.measured} />}{/* quality scores: administrators only (owner, 7 Dec 2026); everyone else sees none */}
       {review.status === "stopped" && (
         <p role="alert" data-testid="general-stopped" className="text-sm text-danger-500">
           This review stopped early.{review.stop_reason && !review.stop_words ? ` ${stopSentence(review.stop_reason)}` : ""}

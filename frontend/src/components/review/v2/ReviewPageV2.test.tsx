@@ -1159,6 +1159,16 @@ describe("13 the measured score of the paper's kind on the general results (orde
     expect(screen.getByTestId("general-measured-sentence")).toHaveTextContent("6.5 of 10 found, below target");
   });
 
+  it("shows the score to an administrator only: a manager sees no quality score on the review page (owner, 7 Dec 2026)", async () => {
+    const measured = { kind_label: "relief valve", found: 6.5, target: 9, verdict: "below target", sentence: "Invented: 6.5 of 10 found, below target" };
+    api.general.mockResolvedValue(ok(general({ measured } as Partial<GeneralReview>)));
+    mount({ isAdmin: false });
+    await screen.findByTestId("general-results");
+    expect(screen.queryByTestId("general-measured")).toBeNull();
+    expect(screen.queryByText(/below target/i)).toBeNull();
+    expect(screen.queryByText(/practice cop/i)).toBeNull();
+  });
+
   it("shows no measured line for a run with no kind", async () => {
     api.general.mockResolvedValue(ok(general({ measured: null } as Partial<GeneralReview>)));
     mount();

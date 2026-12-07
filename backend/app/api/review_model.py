@@ -92,3 +92,29 @@ def save_review_model(
     except review_model_setting.Refused as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"stored": saved}
+
+
+class QualityRow(BaseModel):
+    kind: str
+    equipment_type: str | None = None
+    kind_label: str
+    found: float | None = None
+    target: float | None = None
+    measured_against: float | None = None
+    verdict: str
+    sentence: str
+    false_alarm: dict | None = None
+
+
+class QualityList(BaseModel):
+    rows: list[QualityRow]
+
+
+@router.get("/api/admin/quality", response_model=QualityList)
+def quality_rows(
+    _admin: dict | None = Depends(admin_mod.current_admin),
+) -> dict:
+    """The measured score of each paper kind, for administrators only (the same guard as the Review model section)."""
+    from .. import aim_review_measured
+
+    return {"rows": aim_review_measured.quality_rows()}

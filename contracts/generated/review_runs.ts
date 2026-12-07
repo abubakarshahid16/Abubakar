@@ -80,8 +80,10 @@ export interface ReviewRunSummary {
   engine?: string | null;
   /** The row's engine words: "Claude", or the local model's rough-draft label (`aim_review_gate.LOCAL_TEAM_NOTE` words). Null for an earlier review. */
   engine_words?: string | null;
-  /** True for the run the paper's row shows and opens (`aim_review_face`: newest signed, else newest on Claude, else newest). */
+  /** True for the run the paper's row shows and opens (`aim_review_face`: the newest finished Claude review, else the newest finished). */
   face?: boolean | null;
+  /** On the face row: when the paper's newest still-signed OLDER review started (ISO), for the card's "last signed" line; else null. */
+  last_signed_at?: string | null;
   /** The face row's note when a newer review of the paper exists, not signed ("A newer review exists, not signed (Claude)"). */
   newer_note?: string | null;
   /** Every distinct equipment tag the run's findings name, in order; empty (shown as nothing, never a guess) when the datasheet states none. */

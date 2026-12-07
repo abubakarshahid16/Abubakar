@@ -60,7 +60,7 @@ def test_a_newer_local_draft_does_not_hide_the_claude_review_and_each_row_names_
     make_run(RUN)  # Claude, 18 Nov
     _make_local()  # local, 26 Nov: newer
     rows = {e["review_run_id"]: e for e in _entries()}
-    assert rows[RUN]["face"] is True and rows[LOCAL_RUN]["face"] is False
+    assert rows[RUN]["face"] is True and rows[LOCAL_RUN]["face"] is False  # a local result never sits above a Claude review
     assert rows[RUN]["engine_words"] == "Claude"
     assert (
         rows[LOCAL_RUN]["engine"] == "local"
@@ -73,7 +73,7 @@ def test_a_newer_local_draft_does_not_hide_the_claude_review_and_each_row_names_
     assert {r["review_run_id"]: r.get("face") for r in listed}.get(RUN) is True
 
 
-def test_the_face_rule_signed_then_claude_then_newest():
+def test_the_face_rule_is_the_newest_finished_claude_review_else_the_newest_finished():
     def row(run_id, created, engine, signoff=None, status="done"):
         return {"review_run_id": run_id, "submittal_document_id": "p", "created_at": created, "engine": engine,
                 "general_signoff": signoff, "status": status}  # fmt: skip
@@ -81,17 +81,19 @@ def test_the_face_rule_signed_then_claude_then_newest():
     claude_old = row("c1", "2026-11-01", "claude", aim_review_face.SIGNED)
     claude_new = row("c2", "2026-11-10", "claude")
     local_new = row("l1", "2026-11-20", "local")
-    assert aim_review_face.face_ids([claude_old, claude_new, local_new]) == {
-        "c1"
-    }  # signed wins
-    assert aim_review_face.face_ids([claude_new, local_new]) == {
-        "c2"
-    }  # else the newest on Claude
-    assert aim_review_face.face_ids([local_new]) == {"l1"}  # else the newest
-    changed = row("c3", "2026-11-25", "claude", aim_review_face.CHANGED)
-    assert aim_review_face.face_ids([claude_new, changed, local_new]) == {
-        "c3"
-    }  # changed since sign-off: not signed
+    # lead decision, 7 Dec 2026: the newest Claude review, signed or not; a newer local draft never replaces it
+    assert aim_review_face.face_ids([claude_old, claude_new, local_new]) == {"c2"}  # newer Claude over older signed Claude
+    assert aim_review_face.face_ids([claude_old, local_new]) == {"c1"}  # older Claude over a newer local draft
+    assert aim_review_face.face_ids([local_new]) == {"l1"}
+    local_old = row("l0", "2026-11-05", "local")
+    assert aim_review_face.face_ids([local_old, local_new]) == {"l1"}  # only local reviews: the newest
+    failed = row("f1", "2026-11-30", "claude", status="failed")
+    assert aim_review_face.face_ids([claude_new, failed]) == {"c2"}  # a failed run never replaces a finished review
+    rows = [claude_old, claude_new, local_new]
+    assert aim_review_face.last_signed_at(rows, "c2") == "2026-11-01"  # the card's "last signed" line
+    assert aim_review_face.last_signed_at(rows, "c1") is None  # the signed one is the face itself
+    assert aim_review_face.newer_words(rows, "c2") == aim_review_face.NEWER_LOCAL
+    assert aim_review_face.newer_words([claude_old, claude_new], "c1").startswith(aim_review_face.NEWER_UNSIGNED)
 
 
 def test_a_local_draft_offers_no_bulk_accept_and_the_server_refuses_one_writing_nothing(
@@ -160,24 +162,19 @@ def test_a_sign_off_of_a_local_draft_decided_one_by_one_says_it_was_made_from_a_
     assert SO.ROUGH_DRAFT_SIGNED in text  # the team file's Sign-off row
 
 
-def test_the_face_row_says_when_a_newer_review_exists_not_signed():
-    """Lead-4, 26 Nov 2026: the signed-first face never hides a newer review; its row names it with its engine."""
+def test_the_face_row_says_when_a_newer_review_is_still_going():
+    """A review still being made is newer than the face: the face's row names it with its engine."""
     rows = [
-        {"review_run_id": "signed", "submittal_document_id": "p", "created_at": "2026-11-01", "status": "done", "engine": "claude",
-         "general_signoff": aim_review_face.SIGNED},
-        {"review_run_id": "newer", "submittal_document_id": "p", "created_at": "2026-11-20", "status": "done", "engine": "local",
+        {"review_run_id": "done", "submittal_document_id": "p", "created_at": "2026-11-01", "status": "done", "engine": "claude",
+         "general_signoff": None},
+        {"review_run_id": "newer", "submittal_document_id": "p", "created_at": "2026-11-20", "status": "running", "engine": "local",
          "general_signoff": None},
     ]  # fmt: skip
     (face,) = aim_review_face.face_ids(rows)
-    assert face == "signed"
+    assert face == "done"
     note = aim_review_face.newer_words(rows, face)
-    assert (
-        note.startswith(aim_review_face.NEWER_UNSIGNED)
-        and aim_review_gate.LOCAL_ROUGH_DRAFT in note
-    )
-    assert (
-        aim_review_face.newer_words(rows[1:], "newer") is None
-    )  # the face is the newest: no note
+    assert note == aim_review_face.NEWER_LOCAL
+    assert aim_review_face.newer_words(rows[:1] + [], "newer") is None  # an id that is not in the rows: no note
 
 
 def test_the_runs_list_carries_the_note_on_the_face_row_only(temp_db):
@@ -185,8 +182,8 @@ def test_the_runs_list_carries_the_note_on_the_face_row_only(temp_db):
     make_run(RUN)
     _make_local()
     rows = {e["review_run_id"]: e for e in _entries()}
-    assert rows[RUN]["newer_note"].startswith(aim_review_face.NEWER_UNSIGNED)
-    assert rows[LOCAL_RUN]["newer_note"] is None
+    assert rows[RUN]["newer_note"] == aim_review_face.NEWER_LOCAL
+    assert rows[LOCAL_RUN]["newer_note"] is None and rows[LOCAL_RUN]["last_signed_at"] is None
 
 
 def test_a_failed_claude_run_is_never_the_face_over_a_finished_local_draft():

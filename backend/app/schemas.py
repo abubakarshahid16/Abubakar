@@ -3091,8 +3091,10 @@ class ReviewRunSummary(BaseModel):
     #: The row's engine words: "Claude", or the local model's rough-draft label (`aim_review_gate.LOCAL_TEAM_NOTE` words). Null for an
     #: earlier review.
     engine_words: str | None = None
-    #: True for the run the paper's row shows and opens (`aim_review_face`: newest signed, else newest on Claude, else newest).
+    #: True for the run the paper's row shows and opens (`aim_review_face`: the newest finished Claude review, else the newest finished).
     face: bool | None = None
+    #: On the face row: when the paper's newest still-signed OLDER review started (ISO), for the card's "last signed" line; else null.
+    last_signed_at: str | None = None
     #: The face row's note when a newer review of the paper exists, not signed ("A newer review exists, not signed (Claude)").
     newer_note: str | None = None
     #: Every distinct equipment tag the run's findings name, in order; empty
@@ -3430,6 +3432,17 @@ class Deliverable(BaseModel):
     created_by: str | None
     created_at: str
     updated_at: str
+    #: The last accept / reject decision while the status still says so: "accepted" or "rejected", when, by whom (a name), and why.
+    decision: Literal["accepted", "rejected"] | None = None
+    decided_at: str | None = None
+    decided_by_name: str | None = None
+    decision_reason: str | None = None
+
+
+class DeliverableDecision(BaseModel):
+    decision: Literal["accepted", "rejected"]
+    #: Required for a rejection (a few words); optional for an acceptance.
+    reason: str | None = Field(default=None, max_length=1000)
 
 
 class DeliverableList(ListPage):

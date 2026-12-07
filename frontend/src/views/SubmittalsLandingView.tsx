@@ -30,7 +30,7 @@ import { latestGeneralRun } from "../components/review/v2/OlderFiles";
 import { NEW_LOOK } from "../look";
 import { InfoFold } from "../components/look/LookParts";
 import { REVIEW_EACH_LINE } from "../components/review/workspace/landing/WorkspaceLanding";
-import { LinkButton } from "../components/kit/Kit";
+import { LinkButton, PageHeader } from "../components/kit/Kit";
 
 /** Order 95 piece 3: while a review is queued or running, the list re-reads
  *  on this interval so its state moves without a refresh. */
@@ -86,6 +86,8 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [submittalsTotal, setSubmittalsTotal] = useState<number | null>(null);
   const [documentsFailed, setDocumentsFailed] = useState(false);
+  /** False until the document list (the papers never reviewed) has been read: the reviews list is drawn before it. */
+  const [documentsLoaded, setDocumentsLoaded] = useState(false);
   const [runs, setRuns] = useState<ReviewRunSummary[]>([]);
   const [startingDocumentId] = useState<string | null>(null);
   /** The paper whose pre-start step is open (the one start path). */
@@ -113,27 +115,31 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
   }, [load]);
 
   const fetchBoth = async () => {
-    // Order 14 lane E: the roles this page lists come from the suggested-role switch: off, contractor submittals only (as before).
-    const listing = await roleSuggestionSwitch();
-    // Order 14 (G2): the general review takes every kind of paper, so the list is every paper that is not a rule book (a paper
-    // with no role recorded included); the earlier engine keeps the roles it always listed.
-    const exclude = listing.exclude_roles ?? [];
-    setGeneralOn(exclude.length > 0);
-    const [subs, runsResult] = await Promise.all([
-      exclude.length > 0
-        ? api.documents({ exclude_role: exclude, limit: LIST_MAX })
-        : api.documents({ document_role: listing.review_roles, limit: LIST_MAX }),
-      reviewsApi.reviewRuns(),
-    ]);
+    // THE PAGE DOES NOT WAIT FOR THE LONG DOCUMENT LIST (owner, 7 Dec 2026: "Loading documents" for 5-8 s). The reviews list is what a
+    // manager came for, so it is asked first and drawn as soon as it arrives; the papers never reviewed are read after it and join
+    // the list when they come. Both requests start at once; nothing is dropped (a failed document list is still said).
+    const listingPromise = roleSuggestionSwitch();
+    const runsPromise = reviewsApi.reviewRuns();
+    const runsResult = await runsPromise;
     if (!runsResult.ok) {
       setPhase({ kind: "error", message: runsResult.error.message, failure: runsResult });
       return;
     }
+    setRuns(runsResult.data.runs);
+    setPhase({ kind: "ready" });
+    // Order 14 lane E: the roles this page lists come from the suggested-role switch: off, contractor submittals only (as before).
+    const listing = await listingPromise;
+    // Order 14 (G2): the general review takes every kind of paper, so the list is every paper that is not a rule book (a paper
+    // with no role recorded included); the earlier engine keeps the roles it always listed.
+    const exclude = listing.exclude_roles ?? [];
+    setGeneralOn(exclude.length > 0);
+    const subs = await (exclude.length > 0
+      ? api.documents({ exclude_role: exclude, limit: LIST_MAX })
+      : api.documents({ document_role: listing.review_roles, limit: LIST_MAX }));
     setSubmittalsTotal(subs.ok ? totalFromResponse(subs.response) : null);
     setDocumentsFailed(!subs.ok);
     setDocuments(subs.ok ? subs.data : []);
-    setRuns(runsResult.data.runs);
-    setPhase({ kind: "ready" });
+    setDocumentsLoaded(true);
   };
 
   useEffect(() => { void load(); }, [load]);
@@ -198,7 +204,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
       {NEW_LOOK ? (
         // the new look (owner): the page title is the menu's name; the purpose is one fold away, the work comes first
         <header>
-          <h1 id="submittals-landing-title" className="text-3xl font-semibold text-slateish-100">AI Submittal Review</h1>
+          <PageHeader title="AI Submittal Review" titleId="submittals-landing-title" lead="Check one contractor document against the standards that apply. An engineer signs before the contractor sees anything." />
           <InfoFold title="What a review does" className="mt-2">
             <p>{PURPOSE}</p>
             <p className="mt-1">{REVIEW_EACH_LINE}</p>
@@ -220,7 +226,7 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
       </header>
       )}
 
-      {phase.kind === "loading" && <p className="text-slateish-300">Loading documents…</p>}
+      {phase.kind === "loading" && !workspace && <p className="text-slateish-300">Loading reviews…</p>}
       {phase.kind === "error" && !workspace && (
         <p role="alert" className="rounded-[var(--radius-md)] border border-danger-500/40 bg-danger-500/10 px-4 py-3 text-danger-500">
           {phase.message}
@@ -271,8 +277,9 @@ export function SubmittalsLandingView({ onOpenRun, onOpenRunTab, inbox = INBOX_I
 
       {workspace && inbox && <NewReviewDropZone onStarted={onOpenRun} isAdmin={isAdmin} />}
 
-      {phase.kind === "ready" && workspace && !inbox && (
+      {(phase.kind === "ready" || phase.kind === "loading") && workspace && !inbox && (
         <WorkspaceLanding
+          loading={phase.kind === "loading"} documentsLoading={!documentsLoaded}
           documents={documents} runs={runs} submittalsTotal={submittalsTotal}
           documentsFailed={documentsFailed} isAdmin={isAdmin} generalReviewOn={generalOn}
           onOpenRun={onOpenRun} onOpenRunTab={onOpenRunTab} onReload={reload}

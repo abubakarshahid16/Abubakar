@@ -13,7 +13,7 @@ import type { ReportRecord, ReportVerification } from "../types/api";
 import { ReportsView } from "./ReportsView";
 import { ReviewCrsList } from "./ReviewCrsList";
 import { NEW_LOOK } from "../look";
-import { Button, TextField } from "../components/kit/Kit";
+import { Button, PageHeader, TextField } from "../components/kit/Kit";
 
 /** What the reader is told when a download does not produce a file.
  *
@@ -150,7 +150,7 @@ export function ReportsScreen({ isAdmin }: { isAdmin?: boolean } = {}) {
 
   return (
     <div className="space-y-4">
-      {NEW_LOOK && <h1 className="text-3xl font-semibold text-slateish-100">CRS &amp; Reports</h1>}
+      {NEW_LOOK && <PageHeader title="CRS & Reports" lead="Every finished review with its CRS files, and your chat and analysis reports." />}
       {/* C.11: the register of reviews and their CRS files, on the page named after them; the chat and analysis reports follow, in their own section. */}
       <ReviewCrsList isAdmin={isAdmin} />
       {downloadState.state === "failed" && (

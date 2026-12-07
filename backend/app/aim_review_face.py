@@ -1,9 +1,10 @@
 """THE FACE OF A FILE ON THE REVIEWS LIST (lead-4's walk of the live app, 26 Nov 2026): which of a paper's general reviews its row
 shows and opens, in ONE place, for the Reviews list and the dashboard alike.
 
-THE RULE: the newest SIGNED review (its sign-off still matches the decisions), else the newest review made on Claude, else the
-newest review. A review made on the local model (a rough draft: `aim_review_gate.LOCAL_ROUGH_DRAFT`) is the face only when the paper has
-nothing else; otherwise it is listed folded under the face, named by its engine words. Whatever is the face, its row names the
+THE RULE (owner 26 Nov: a local result never sits above a Claude review; lead decision 7 Dec 2026): the newest FINISHED review made
+by Claude, signed or not; only when the paper has no finished Claude review, the newest finished review of any engine. A newer local
+rough draft (`aim_review_gate.LOCAL_ROUGH_DRAFT`) is folded below and the card says "A newer local rough draft exists". An older signed
+review is named on the card as "last signed" (`last_signed_at`). (Before 7 Dec an old signed review hid a newer Claude one.) Whatever is the face, its row names the
 engine (`engine_words`: "Claude", or the local model's rough-draft label from `aim_review_gate`). Reads only.
 """
 
@@ -18,6 +19,8 @@ CLAUDE, LOCAL, UNKNOWN = "claude", "local", "unknown"
 FINISHED = "done"
 #: The face row's note when a newer review of the paper exists (lead-4, 26 Nov 2026: so the signed-first face never hides it).
 NEWER_UNSIGNED = "A newer review exists, not signed"
+#: The face row's note when the newer review is a local rough draft (lead decision, 7 Dec 2026).
+NEWER_LOCAL = "A newer local rough draft exists"
 
 
 def engine_words(engine: str) -> str:
@@ -58,9 +61,8 @@ def signoff_state(conn, run_id: str) -> str:
 
 def face_ids(rows: list[dict]) -> set[str]:
     """The face run id of each paper among `rows` (dicts with review_run_id, submittal_document_id, created_at, status, engine
-    and general_signoff), by THE RULE, among FINISHED runs first: newest signed, else newest finished on Claude, else newest
-    finished (a local draft). A paper with no finished run shows its newest run still going, else its newest run (a failure is
-    shown, never hidden)."""
+    and general_signoff), by THE RULE, among FINISHED runs first: the newest finished Claude run, else the newest finished run. A paper with no finished run shows its
+    newest run still going, else its newest run (a failure is shown, never hidden)."""
 
     def newest(xs: list[dict]) -> dict | None:
         return max(
@@ -76,8 +78,7 @@ def face_ids(rows: list[dict]) -> set[str]:
     for runs in by_paper.values():
         done = [r for r in runs if r.get("status") == FINISHED]
         face = (
-            newest([r for r in done if r.get("general_signoff") == SIGNED])
-            or newest([r for r in done if r.get("engine") == CLAUDE])
+            newest([r for r in done if r.get("engine") == CLAUDE])
             or newest(done)
             or newest([r for r in runs if r.get("status") in ("queued", "running")])
             or newest(runs)
@@ -102,4 +103,27 @@ def newer_words(rows: list[dict], face_id: str) -> str | None:
     ]
     if not newer:
         return None
-    return f"{NEWER_UNSIGNED} ({engine_words(max(newer, key=key).get('engine') or UNKNOWN)})"
+    top = max(newer, key=key)
+    if top.get("engine") == LOCAL:
+        return NEWER_LOCAL
+    return f"{NEWER_UNSIGNED} ({engine_words(top.get('engine') or UNKNOWN)})"
+
+
+def last_signed_at(rows: list[dict], face_id: str) -> str | None:
+    """The start time of the newest still-signed review of the face's paper OTHER than the face (the card's "last signed" line), or
+    None when there is none (or the face itself is the signed one)."""
+    face = next((r for r in rows if str(r["review_run_id"]) == face_id), None)
+    if face is None:
+        return None
+    signed = [
+        r
+        for r in rows
+        if r["submittal_document_id"] == face["submittal_document_id"]
+        and str(r["review_run_id"]) != face_id
+        and r.get("status") == FINISHED
+        and r.get("general_signoff") == SIGNED
+    ]
+    if not signed:
+        return None
+    best = max(signed, key=lambda r: (str(r.get("created_at") or ""), str(r["review_run_id"])))
+    return str(best.get("created_at") or "") or None

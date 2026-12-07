@@ -95,7 +95,7 @@ export function ReviewPageV2({ run, submittal, isAdmin, onBack, onOpenRun, sheet
       )}
       {latest && (
         <OpenSides.Provider value={opener}>
-        <GeneralResults review={latest} onViewPage={(page) => setViewing({ page })} onReload={reloadGeneral} onOpenRun={onOpenRun}
+        <GeneralResults review={latest} isAdmin={isAdmin === true} onViewPage={(page) => setViewing({ page })} onReload={reloadGeneral} onOpenRun={onOpenRun}
           // a general review's "How this review was made" is its OWN: paper type, rule books, points and how decided, comments, cost,
           // engine (HowReviewMade). The earlier method's panels (run record, Rules used, behind the scenes) describe a method this
           // review did not use; they are never drawn for it (the owner's order, 27 Nov 2026; aim_review_gate). They stay for an older run.

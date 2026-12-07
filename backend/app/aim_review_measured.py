@@ -242,3 +242,24 @@ def for_local_run(identity: dict | None, models: list[str]) -> dict:
             " " + x["sentence"] for x in [document_groups.not_scored(identity)] if x
         ),
     }
+
+
+def quality_rows() -> list[dict]:
+    """Every kind (and every equipment type with a row of its own) with its measured score, for the Administration page's Quality
+    section (owner, 7 Dec 2026: quality scores are for administrators, not for a manager's review page). Each row is `for_run`'s answer
+    for that kind, with the kind and equipment type named; nothing is computed here and a kind with no number says so."""
+    out: list[dict] = []
+    kinds = _table().get("kinds")
+    if not isinstance(kinds, dict):
+        return out
+    for kind, row in kinds.items():
+        types = [""] + (
+            sorted((row or {}).get("equipment_types") or {})
+            if isinstance(row, dict) and isinstance((row or {}).get("equipment_types"), dict)
+            else []
+        )
+        for equipment_type in types:
+            got = for_run({"kind": kind, "equipment_type": equipment_type})
+            if got is not None:
+                out.append({"kind": str(kind), "equipment_type": equipment_type or None, **got})
+    return out

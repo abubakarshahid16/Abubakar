@@ -18,6 +18,7 @@ from .. import review as review_mod
 from ..api_utils import (
     _deliverable_visible,
     _require_identity_to_write,
+    _require_named_reviewer,
     require_document,
 )
 from ..config import settings
@@ -90,6 +91,25 @@ def update_deliverable(deliverable_id: str, body: schemas.DeliverableUpdate,
         raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "parent WBS node not found"))
     try:
         item = deliverables_mod.update(deliverable_id, changes, actor_user_id=scope.user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if item is None or not _deliverable_visible(item, scope):
+        raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no deliverable with that id"))
+    return item
+
+
+@router.post("/api/deliverables/{deliverable_id}/decision", response_model=schemas.Deliverable,
+             responses={**schemas.ERRORS_401, **schemas.ERRORS_404, **schemas.ERRORS_422})
+def decide_deliverable(deliverable_id: str, body: schemas.DeliverableDecision,
+                       scope: access.AccessScope = Depends(access.current_scope)):
+    """Accept or reject one deliverable. A named person only (the same check as a change); the item is never deleted, and the history
+    keeps who decided, when and (for a rejection) why."""
+    _require_named_reviewer(scope, "an accept or reject decision")
+    current = deliverables_mod.get(deliverable_id)
+    if current is None or not _deliverable_visible(current, scope):
+        raise HTTPException(status_code=404, detail=errors.safe_error(errors.NOT_FOUND, "no deliverable with that id"))
+    try:
+        item = deliverables_mod.decide(deliverable_id, body.decision, body.reason, actor_user_id=scope.user_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if item is None or not _deliverable_visible(item, scope):

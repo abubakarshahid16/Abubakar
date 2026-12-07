@@ -108,6 +108,12 @@
 .kit-table th { text-align: left; font-size: 13px; font-weight: 600; color: var(--color-slateish-300); padding: var(--kit-space-2) var(--kit-space-3); border-bottom: 1px solid var(--color-ink-600); background: var(--color-ink-850); }
 .kit-table td { padding: var(--kit-space-2) var(--kit-space-3); border-bottom: 1px solid var(--color-ink-600); color: var(--color-slateish-200); vertical-align: top; }
 .kit-table tr:last-child td { border-bottom: 0; }
+/* a long list scrolls inside its own box and keeps its header in view; every second row is tinted; numbers sit on the right */
+.kit-table-wrap--scroll { max-height: 70vh; overflow: auto; }
+.kit-table thead th { position: sticky; top: 0; z-index: 1; }
+.kit-table tbody tr:nth-child(even) td, .kit-table tbody tr:nth-child(even) th { background: var(--color-ink-900); }
+.kit-table .kit-num { text-align: right; font-variant-numeric: tabular-nums; }
+.kit-table tbody th { padding: var(--kit-space-2) var(--kit-space-3); border-bottom: 1px solid var(--color-ink-600); text-align: left; color: var(--color-slateish-200); vertical-align: top; }
 
 /* ---- form controls: one input, one select, one label ---- */
 .kit-field { display: block; min-width: 0; }
