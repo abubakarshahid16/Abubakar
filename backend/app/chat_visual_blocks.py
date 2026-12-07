@@ -49,9 +49,9 @@ def normalise(text: str) -> str:
 
 
 #: The fenced blocks that may be drawn (on normalised text).
-_BLOCK = re.compile(r"^ *``` *(chart|diagram) *\n(.*?)^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
-_OPENING = re.compile(r"^\s*```\s*(chart|diagram)\s*$", re.IGNORECASE)
-_OPENING_LINE = re.compile(r"^ *``` *(chart|diagram) *$\n?", re.MULTILINE | re.IGNORECASE)
+_BLOCK = re.compile(r"^ *``` *(chart|diagram|gantt|timeline) *\n(.*?)^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
+_OPENING = re.compile(r"^\s*```\s*(chart|diagram|gantt|timeline)\s*$", re.IGNORECASE)
+_OPENING_LINE = re.compile(r"^ *``` *(chart|diagram|gantt|timeline) *$\n?", re.MULTILINE | re.IGNORECASE)
 
 LABEL_MAX = 40
 LABEL_WORDS = 6
@@ -60,7 +60,7 @@ MAX_POINTS = 200
 MAX_SERIES = 8
 MAX_NODES = 40
 CHART_KINDS = ("bar", "line", "pie", "scatter")
-_CHART_KEYS = {"type", "title", "x_label", "y_label", "unit", "labels", "series", "sources", "check"}
+_CHART_KEYS = {"type", "title", "x_label", "y_label", "unit", "labels", "series", "sources", "check", "orientation", "stacked"}
 _DIAGRAM_KEYS = {"title", "direction", "nodes", "edges", "sources", "check"}
 
 #: Sentence punctuation: . ! ? ; : (a "." between digits, as in 12.5, is a number, not a sentence end).
@@ -127,6 +127,18 @@ def _json(raw: str) -> dict | None:
     return v if isinstance(v, dict) else None
 
 
+def _bar_options(o: dict) -> dict | None:
+    """A bar chart's optional layout: "orientation" ("vertical", the default, or "horizontal") and "stacked" (true or false).
+    Written into the rebuilt chart only when not the default, so a chart without them is rebuilt exactly as before; None when
+    either is not valid or is given for another kind of chart."""
+    orientation, stacked = o.get("orientation"), o.get("stacked")
+    if (orientation is not None or stacked is not None) and o.get("type") != "bar":
+        return None
+    if orientation not in (None, "vertical", "horizontal") or not isinstance(stacked, (bool, type(None))):
+        return None
+    return {**({"orientation": "horizontal"} if orientation == "horizontal" else {}), **({"stacked": True} if stacked else {})}
+
+
 def parse_chart(raw: str) -> dict | None:
     """The chart, rebuilt from its validated fields; None when it is not a drawable chart of short labels."""
     o = _json(raw)
@@ -140,6 +152,10 @@ def parse_chart(raw: str) -> dict | None:
             return None
         if val is not None:
             spec[key] = val
+    bar_options = _bar_options(o)
+    if bar_options is None:
+        return None
+    spec.update(bar_options)
     labels_raw = o.get("labels", [])
     if not isinstance(labels_raw, list):
         return None
@@ -179,6 +195,8 @@ def parse_chart(raw: str) -> dict | None:
             series.append({"name": name or "", "values": vals})
     if total == 0 or total > MAX_POINTS:
         return None
+    if spec.get("stacked") and any(v is not None and v < 0 for s in series for v in s["values"]):
+        return None  # a stack of a negative value has no honest drawing
     srcs = _sources(o.get("sources"))
     if srcs is None:
         return None
@@ -295,10 +313,30 @@ def checked_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict
     """The block rebuilt from its validated fields (no "check" key: an AI-written one is ignored) and the server's number check
     with the block's hash; None when it is not a valid block (it is then ordinary text). The check is NEVER written into the
     block: it goes to the message's `visual_checks`, which the screen matches by hash."""
+    if kind in ("gantt", "timeline"):
+        return _schedule_block(kind, body, passages)
     spec = parse_chart(body) if kind == "chart" else parse_diagram(body)
     if spec is None:
         return None
     check = check_numbers(block_numbers(kind, spec), spec["sources"], passages)
+    canonical = json.dumps(spec, ensure_ascii=False)
+    stored = {"hash": block_hash(canonical), **check,
+              "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
+    return f"```{kind}\n{canonical}\n```", stored
+
+
+def _schedule_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict] | None:
+    """A ```gantt or ```timeline block (`chat_gantt`): rebuilt from its validated fields, with the server's date check and the
+    dates, floats and critical path CODE worked out, stored under `schedule`; None when it is not valid or the way-back switch
+    CHAT_GANTT_ENABLED is off."""
+    from . import chat_gantt
+
+    if not chat_gantt.enabled():
+        return None
+    spec = chat_gantt.parse_gantt(body) if kind == "gantt" else chat_gantt.parse_timeline(body)
+    if spec is None:
+        return None
+    check = chat_gantt.check(kind, spec, passages)
     canonical = json.dumps(spec, ensure_ascii=False)
     stored = {"hash": block_hash(canonical), **check,
               "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
@@ -682,11 +720,27 @@ DRAWING_LINE = """- A request to SEE a drawing, P&ID or figure of a document is 
 """
 
 
+#: The Gantt and timeline lines of the Claude chat prompt (`chat_gantt`); taken out while CHAT_GANTT_ENABLED is off.
+GANTT_LINES = """- A programme, schedule or plan over time: a fenced block ```gantt of JSON with "title", "groups" [{id, label, parent}],
+  "tasks" [{id, label, group, start, finish, duration_days, milestone, depends: [ids], baseline_start, baseline_finish,
+  actual_start, actual_finish, date_basis, sources: [1]}], "anchors" [{id, label, date, basis}], "sources" [1]. Only id, label
+  and sources are required. Dates are YYYY-MM-DD only. date_basis is "stated" (written in the cited source), "calculated"
+  (write no date: code works it out from the duration, what the task depends on or an anchor) or "owner assumption" (the person
+  gave it). A date or duration the sources do not give is not written: never invent a date or a duration; never work out a date, a float or a critical path
+  yourself. Write depends only where the source says what follows what.
+- Dated events only (milestones, letters, meetings): ```timeline of JSON with "title", "lanes" [{id, label}], "events" [{id,
+  label, lane, date, date_basis, sources}], "sources".
+- Never draw a schedule as text bars or characters in a table.
+"""
+
+
 def prompt_for_now(prompt: str) -> str:
     """The Claude chat prompt with the drawing line only while CHAT_ORIGINAL_PAGES_ENABLED is on (its way back): off, the prompt is
-    exactly what it was before W18."""
+    exactly what it was before W18. The Gantt and timeline lines only while CHAT_GANTT_ENABLED is on (its way back)."""
     from .config import settings
 
+    if not bool(getattr(settings, "chat_gantt_enabled", True)):
+        prompt = prompt.replace(GANTT_LINES, "")
     return prompt if bool(getattr(settings, "chat_original_pages_enabled", True)) else prompt.replace(DRAWING_LINE, "")
 
 
@@ -698,7 +752,8 @@ TABLES, CHARTS AND DIAGRAMS: when the question asks for a comparison, a trend, a
 - A chart ONLY when the numbers come from the sources: write a fenced block ```chart containing JSON:
   {"type": "bar" | "line" | "pie" | "scatter", "title": "...", "x_label": "...", "y_label": "...", "unit": "bar",
    "labels": ["A", "B"], "series": [{"name": "...", "values": [10, 12]}], "sources": [1, 2]}
-  (scatter: "series": [{"name": "...", "points": [[x, y], ...]}]). Every number is copied from the source numbers listed in
+  (scatter: "series": [{"name": "...", "points": [[x, y], ...]}]; a bar chart may add "orientation": "horizontal" for long
+  names, and "stacked": true when the series are parts of one whole). Every number is copied from the source numbers listed in
   "sources", with its unit; a value you do not have is null, never 0. Label both axes. A pie states a whole (a total), so its
   shares add up to it; never give a percentage without what it is a percentage of.
 - A flow or block diagram: a fenced block ```diagram containing JSON
@@ -708,5 +763,5 @@ TABLES, CHARTS AND DIAGRAMS: when the question asks for a comparison, a trend, a
   sentence in it is not drawn. No other keys.
 - A request to SEE a drawing, P&ID or figure of a document is never answered with a ```diagram block: the screen shows the
   document's own page; say which document and page.
-- Never a chart or diagram for a question that has a one-line answer. Write the sentences of your answer outside the block, with
+""" + GANTT_LINES + """- Never a chart or diagram for a question that has a one-line answer. Write the sentences of your answer outside the block, with
   their citations as always."""

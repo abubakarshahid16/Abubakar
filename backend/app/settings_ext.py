@@ -783,6 +783,11 @@ class SettingsExt(BaseModel):
     #: image route) and the document and page named, never an AI sketch of it (`chat_original_pages`). Local only, nothing leaves the
     #: machine. The way-back switch: off, the answer is written as before. Env: CHAT_ORIGINAL_PAGES_ENABLED.
     chat_original_pages_enabled: bool = True
+    #: W19: Gantt charts and timelines in a chat answer (a ```gantt or ```timeline block of JSON, `chat_gantt`): code works out the
+    #: missing dates, the float and the critical path, and looks for every stated date in the cited passages; local code only, no AI
+    #: step of its own and nothing new leaves the machine (the chat prompt only names the block). The way-back switch: off, such a
+    #: block is not drawn and the prompt does not offer it. Env: CHAT_GANTT_ENABLED.
+    chat_gantt_enabled: bool = True
     #: W18 (PR 3): a question over the WHOLE contract collection, nothing picked, is investigated in batches through the connected Claude
     #: app only (USD 0), every contract document the person may read in one batch or another, with the coverage counted by code
     #: (`chat_contracts`). The way-back switch: off, such a question is investigated as before. Env: CHAT_CONTRACT_SWEEP_ENABLED.
