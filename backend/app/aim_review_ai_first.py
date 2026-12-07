@@ -207,11 +207,10 @@ def groups(conn, run: dict, points: list[dict], rules) -> tuple[list[dict], list
 
 
 def severity_of(p: dict) -> str:
-    """The class of ONE point from the AI's own label, one for one: a value code compared and found failing (code's own verdict),
-    "Must fix"; a value the AI marked left open, "Missing information"; the AI's "Not met", "Must fix"; its opinion, "Recommendation";
-    any other (a Question), "Clarification question". Never from the content's words, never from code's reading of it."""
-    if p.get("shown_label") == K.FAIL_BY_CODE:
-        return K.MUST_FIX
+    """The class of ONE point from the AI's own label, one for one: a value the AI marked left open, "Missing information"; the AI's
+    "Not met", "Must fix"; its opinion, "Recommendation"; any other (a Question), "Clarification question". Never from the content's
+    words, never from code's reading of it, and never from code's own calculation (a calculation is a flag for the checking engineer,
+    the numbers lane's team note, not a class)."""
     if p.get("deferred") or p.get("ask") == "open":
         return K.MISSING
     return {"Not met": K.MUST_FIX, "AI opinion": K.RECOMMEND}.get(

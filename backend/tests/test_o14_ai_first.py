@@ -235,6 +235,9 @@ def test_values_left_open_keep_each_line_s_own_words_never_the_blank_template(
         ("Not met", "AI opinion: not met", K.MUST_FIX),
         ("AI opinion", "AI opinion", K.RECOMMEND),
         ("Question", "Question", K.CLARIFY),
+        # code's own calculation is a flag for the checking engineer, never the class (numbers lane, owner 7 Dec 2026)
+        ("Question", aim_review_store.FAIL_BY_CODE, K.CLARIFY),
+        ("AI opinion", aim_review_store.FAIL_BY_CODE, K.RECOMMEND),
     ],
 )
 def test_the_class_is_the_ai_s_own_label_one_for_one(temp_db, on, label, shown, want):
