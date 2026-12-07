@@ -25,6 +25,9 @@ MAX_CROSS = 0.25
 #: `MIN_LEFT` characters (a half of a form is wider than a line number and its gap).
 FROM, TO = 0.3, 0.75
 MIN_LEFT = 40
+#: A page whose widest line is longer than this is not searched for a split (a two-half form is a few hundred characters wide;
+#: a page read as millions of blank characters would cost hours, since every position is scored against every line).
+MAX_WIDTH = 2000
 
 
 def cut(line: str, c: int) -> int | None:
@@ -64,6 +67,8 @@ def split_at(text: str) -> int | None:
     if len(lines) < MIN_LINES:
         return None
     width = max(len(ln) for ln in lines)
+    if width > MAX_WIDTH:
+        return None
     best = None
     for c in range(max(int(width * FROM), MIN_LEFT), int(width * TO) + 1):
         both, cross = _score(lines, c)
@@ -105,7 +110,10 @@ _PAIR = re.compile(
 
 
 def pairs(line: str) -> str:
-    """The reading of a paired field on one line, "(read in pairs: A = x; B = y)", or "" when the line holds none."""
+    """The reading of a paired field on one line, "(read in pairs: A = x; B = y)", or "" when the line holds none or is wider
+    than `MAX_WIDTH` (no form field is that wide; the search costs more than linear time on such a line)."""
+    if len(line or "") > MAX_WIDTH:
+        return ""
     m = _PAIR.search(line or "")
     if not m:
         return ""

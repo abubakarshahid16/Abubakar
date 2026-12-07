@@ -17,6 +17,7 @@ DEFAULT_WINDOW_TOKENS. A paper that fits is ONE window, the whole paper, exactly
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 
 from .budget import cap
@@ -100,7 +101,9 @@ def load_paper(conn, paper_id: str, data_dir=None) -> Paper:
 
     book = agent_review_standards.read_book(conn, str(paper_id))
     scanned = set(book.ocr)
-    pages = dict(book.pages)
+    pages = {
+        n: bounded(t) for n, t in book.pages.items()
+    }  # the same bound as the visual reading (`_tidy`)
     sources = {n: (FROM_OCR if n in scanned else FROM_STORED) for n in pages}
     visual, note = _visual_pages(conn, str(paper_id), data_dir)
     for n, text in visual.items():
@@ -148,13 +151,40 @@ def _visual_pages(conn, paper_id: str, data_dir) -> tuple[dict[int, str], str]:
 
 
 def _tidy(text: str) -> str:
-    """Trailing spaces off each line and runs of blank lines down to one (the sorted reading leaves gaps); words untouched."""
+    """Trailing spaces off each line and runs of blank lines down to one (the sorted reading leaves gaps); words untouched; an
+    abnormal page then `bounded`."""
     lines = [ln.rstrip() for ln in text.splitlines()]
     out: list[str] = []
     for ln in lines:
         if ln or (out and out[-1]):
             out.append(ln)
-    return "\n".join(out).strip("\n")
+    return bounded("\n".join(out).strip("\n"))
+
+
+#: AN ABNORMAL PAGE (7 Dec 2026: a page read in visual order as tens of MB of blanks, its widest line millions of characters, hung
+#: the review while the prompt was built) is a page whose text is longer than `ABNORMAL_CHARS` or whose widest line is wider than
+#: `layout.MAX_WIDTH`. On such a page, and ONLY there, every run of more than `HARD_RUN` spaces is shortened to `HARD_RUN`: its
+#: layout is not searched anyway (`layout.split_at`), and the quote check reads a blank run as one space. Every other page is left
+#: exactly as read, byte for byte.
+ABNORMAL_CHARS = 200_000
+HARD_RUN = 8
+_HARD = re.compile(f" {{{HARD_RUN + 1},}}")
+
+
+def abnormal(text: str) -> bool:
+    """True for a page longer than `ABNORMAL_CHARS` or with a line wider than `layout.MAX_WIDTH`."""
+    from .layout import MAX_WIDTH
+
+    if len(text) > ABNORMAL_CHARS:
+        return True
+    return len(text) > MAX_WIDTH and max(map(len, text.split("\n"))) > MAX_WIDTH
+
+
+def bounded(text):
+    """The page as read, except an `abnormal` page, whose runs of more than `HARD_RUN` spaces are shortened to `HARD_RUN`."""
+    if not isinstance(text, str) or not abnormal(text):
+        return text
+    return _HARD.sub(" " * HARD_RUN, text)
 
 
 def windows(paper: Paper, kind: str | None) -> list[list[int]]:
