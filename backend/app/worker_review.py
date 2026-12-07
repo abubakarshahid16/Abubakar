@@ -132,7 +132,13 @@ class ReviewDrain:
 
     def _drain_review_jobs(self) -> bool:
         """Run one queued review, if any. True when one was run."""
-        from . import agent_review_jobs, aim_review_jobs, job_queue, review_jobs
+        from . import (
+            agent_review_jobs,
+            aim_review_child,
+            aim_review_jobs,
+            job_queue,
+            review_jobs,
+        )
 
         try:
             review_jobs.recover_stale()
@@ -147,7 +153,8 @@ class ReviewDrain:
             if job_id is None:
                 # after the two old stages (a review queued before the switch still finishes); None with the old engine on
                 job_id = aim_review_jobs.claim_next(job_queue.worker_id())
-                job_run = aim_review_jobs.run
+                # its own process under a hard time limit per step, unless switched back (`aim_review_child`, owner 7 Dec 2026)
+                job_run = aim_review_child.run_guarded
             if job_id is None:
                 return False
             self.reviewing = True

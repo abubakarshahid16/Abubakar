@@ -726,6 +726,19 @@ class SettingsExt(BaseModel):
     #: Seconds a review step waits for the connected Claude app to answer before the run stops with "host_timeout".
     #: Env: AIM_MCP_HOST_TIMEOUT_SECONDS.
     aim_mcp_host_timeout_seconds: int = 1200
+    #: A HARD TIME LIMIT PER STEP (owner, 7 Dec 2026: "one document can never freeze the server again"). A general review runs in
+    #: its own child process (`aim_review_child`), so a step stuck in pure Python cannot starve the server's request threads; the
+    #: review worker waits on it, relays its progress, stops it at a step's limit (below) and stops it at once on Cancel. ON; this is
+    #: the way back (off: the review runs inside the server process, as before). Env: AIM_REVIEW_CHILD_PROCESS_ENABLED.
+    aim_review_child_process_enabled: bool = True
+    #: Minutes each step of a general review may take (wall clock) before the review is stopped as a failed step. Time while a step
+    #: waits for the connected Claude app is not counted (each wait has its own limit, AIM_MCP_HOST_TIMEOUT_SECONDS). Measured:
+    #: whole reviews took 7 to 30 minutes, the judge most of it. Env: AIM_STEP_MINUTES_<STEP>.
+    aim_step_minutes_read: float = 15
+    aim_step_minutes_name: float = 20
+    aim_step_minutes_checklist: float = 45
+    aim_step_minutes_judge: float = 180
+    aim_step_minutes_counts: float = 30
     #: THE LEARNER, v1 (planner 26 Nov 2026 16:03): a comment an engineer rejected before on the same rule and kind of paper is
     #: moved to the team-only "Rejected before" section with its note, not raised again (`aim_review_learner`). OFF until a
     #: scored read says it helps. Env: LEARNER_REJECTED_BEFORE_ENABLED.

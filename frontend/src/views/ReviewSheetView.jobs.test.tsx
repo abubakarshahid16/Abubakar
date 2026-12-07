@@ -76,7 +76,7 @@ describe("a review on the queue", () => {
       job: { id: "job-1", state: "running", progress_done: 2, progress_total: 3,
         progress_label: "comparing", cancel_requested: true } })] } });
     render(sheet());
-    expect(await screen.findByTestId("review-progress")).toHaveTextContent("stopping at the next step");
+    expect(await screen.findByTestId("review-progress")).toHaveTextContent("cancellation requested, stopping");
     expect(screen.queryByRole("button", { name: "Cancel this review" })).toBeNull();
   });
 

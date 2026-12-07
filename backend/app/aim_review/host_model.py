@@ -205,7 +205,10 @@ class HostModel:
                 "images": [p.name for p in pictures],
                 **({"lane": self.lane, "deadline": t0 + self.timeout} if self.lane else {}),
             })  # fmt: skip
-            body = self._wait(answer, t0)
+            from app import aim_review_child
+
+            with aim_review_child.waiting_on_app():  # the step's time limit does not count this wait (it has its own)
+                body = self._wait(answer, t0)
         finally:  # the step's material and its pictures never stay on disk after the call
             for f in (request, answer, *pictures):
                 f.unlink(missing_ok=True)
