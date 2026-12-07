@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import * as drawing from "../api/drawingPictures";
 import type { DocumentRecord } from "../types/api";
@@ -62,5 +62,49 @@ describe("DrawingPicturesPanel", () => {
     render(<DrawingPicturesPanel doc={doc} isAdmin />);
     fireEvent.click(await screen.findByRole("button", { name: "Read drawings as pictures" }));
     expect(await screen.findByText("administrators only")).toBeTruthy();
+  });
+});
+
+describe("DrawingPicturesPanel refresh", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("says it is waiting for the Claude app, not reading, while the app is not connected", async () => {
+    vi.spyOn(drawing, "drawingPicturesStatus").mockResolvedValue(ok(status({ running: true, app_connected: false })));
+    render(<DrawingPicturesPanel doc={doc} isAdmin />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText(/Waiting for the Claude app/)).toBeTruthy();
+    expect(screen.queryByText(/Reading now/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Read drawings as pictures" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("asks again every few seconds only while reading, and stops after unmount", async () => {
+    const load = vi.spyOn(drawing, "drawingPicturesStatus").mockResolvedValue(ok(status({ running: true })));
+    const { unmount } = render(<DrawingPicturesPanel doc={doc} isAdmin />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40000);
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask again when nothing is running", async () => {
+    const load = vi.spyOn(drawing, "drawingPicturesStatus").mockResolvedValue(ok(status()));
+    render(<DrawingPicturesPanel doc={doc} isAdmin />);
+    await vi.advanceTimersByTimeAsync(40000);
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });

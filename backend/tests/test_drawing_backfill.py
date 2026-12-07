@@ -69,6 +69,7 @@ def lane(tmp_path, monkeypatch):
     )  # the line itself is driven by hand here
     for name in ("_FOUND", "_CLEAN", "_TRIED", "_ASKED"):
         monkeypatch.setattr(BF, name, type(getattr(BF, name))())
+    monkeypatch.setattr(DPIC, "_KEPT", {})
     host_queue.touch_alive(root)
     return root
 
@@ -611,3 +612,117 @@ def test_b7_switched_off_and_not_ready_documents_say_so(
         is False
     )
     assert not BF.running(doc)
+
+
+# ------------------------------------------------------------------ the fix round: plain words, no re-measuring, no spinning
+
+
+def _internal_words():
+    import re
+    from pathlib import Path
+
+    src = (
+        Path(__file__).resolve().parents[2]
+        / "frontend"
+        / "src"
+        / "everydayWords.test.ts"
+    ).read_text()
+    block = src.split("export const INTERNAL = [", 1)[1].split("];", 1)[0]
+    return re.findall(r'"([^"]+)"', block)
+
+
+def test_c1_every_real_reason_is_shown_in_plain_words(aim_db, tmp_path, lane):
+    import re
+
+    from app import part_reading
+
+    reasons = [
+        "", DPIC.REFUSED_WORDS, DPIC.PAST_LIMIT, "past the limit of 20 pages read as pictures in one review", DPIC.WHY_LATER,
+        DPIC.NOT_CONNECTED, part_reading.WHY_HUGE, "not read: the review was stopped",
+        "not read: the picture reader stopped (ValueError)", "the page's picture holds nothing more than its text",
+    ]  # fmt: skip
+    said = [BF.plain_reason(None)]
+    for state in (DP.REFUSED, DP.FAILED, DP.NOT_READABLE):
+        said += [BF.plain_reason({"reason": r, "state": state}) for r in reasons]
+    words = _internal_words()
+    assert len(words) > 50
+    for line in said:
+        assert line and line not in (
+            DP.REFUSED,
+            DP.FAILED,
+            DP.NOT_READABLE,
+        )  # never a raw state code
+        assert not re.search(
+            r"not read:.*not read|read drawing pages now|send gate", line, re.I
+        )
+        for w in words:
+            assert not re.search(
+                rf"(?<![A-Za-z0-9_]){w.replace(' ', r'\s+')}(?![A-Za-z0-9_])",
+                line,
+                re.I,
+            ), (w, line)
+
+
+def test_c2_a_one_page_read_does_not_measure_the_whole_document_again(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    stop = _app(lane, [])
+    try:
+        doc = _first_pass_with_limit(aim_db, tmp_path, monkeypatch)
+        calls = []
+        real = DPIC.drawing_pages
+        monkeypatch.setattr(
+            DPIC, "drawing_pages", lambda *a, **k: calls.append(1) or real(*a, **k)
+        )
+        _drive(aim_db)
+    finally:
+        stop.set()
+    assert BF.status(aim_db, doc)["read"] == 3
+    assert (
+        len(calls) == 1
+    )  # measured once for the checksum, then two pages read from it
+
+
+def test_c3_a_document_whose_measuring_fails_is_not_measured_again_for_that_checksum(
+    aim_db, tmp_path, lane, monkeypatch
+):
+    doc = _paper(aim_db, tmp_path, [_sketch], doc="doc_fail")
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise ValueError("invented")
+
+    monkeypatch.setattr(DPIC, "drawing_pages", boom)
+    for _ in range(3):
+        assert BF.status(aim_db, doc)["found"] is None
+    assert len(calls) == 1
+
+
+def test_c4_a_failure_that_repeats_never_spins_the_line(monkeypatch):
+    waits, ran = [], []
+
+    class Wake:
+        def wait(self, t):
+            waits.append(t)
+            monkeypatch.setattr(
+                DPIC, "_gen", DPIC._gen + 1
+            )  # ends the loop after the first rest
+
+        def clear(self):
+            pass
+
+        def set(self):
+            pass
+
+    monkeypatch.setattr(DPIC, "_wake", Wake())
+    monkeypatch.setattr(DPIC, "_next", lambda: ("doc_x", DPIC.WHY_BACKFILL, None, None))
+    monkeypatch.setattr(
+        BF,
+        "execute",
+        lambda item, stopped: (
+            ran.append(1) or (_ for _ in ()).throw(ValueError("invented"))
+        ),
+    )
+    DPIC._loop(DPIC._gen)
+    assert ran == [1] and waits == [DPIC.YIELD_SECONDS]

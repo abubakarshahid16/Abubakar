@@ -218,7 +218,14 @@ class _Unanswered(Exception):
 class _AppReader:
     """`ask`, `meter`, `engine` as `aim_review.parts.read` expects, answered by the connected Claude app for ONE library document."""
 
-    def __init__(self, stopped, *, schema: dict | None = None, note: str | None = None, step: str | None = None) -> None:
+    def __init__(
+        self,
+        stopped,
+        *,
+        schema: dict | None = None,
+        note: str | None = None,
+        step: str | None = None,
+    ) -> None:
         from .aim_review import host_model
 
         # another library reading on the same lane (`pid_reading`) asks for its own answer shape; the gate is the same
@@ -354,6 +361,22 @@ def drawing_pages(conn, document_id: str, path=None) -> dict[int, str]:
         for n, why in picture_drawing_pages(conn, document_id, path).items():
             out.setdefault(n, why)
     return out
+
+
+_KEPT: dict[tuple[str, str], dict[int, str]] = {}
+_KEPT_MOST = 3000
+
+
+def drawing_pages_kept(conn, document_id: str, sha: str, path) -> dict[int, str]:
+    """`drawing_pages`, worked out once for a file checksum (a page-by-page read must not measure every page again each time)."""
+    key = (document_id, sha)
+    got = _KEPT.get(key)
+    if got is None:
+        got = drawing_pages(conn, document_id, path)
+        while len(_KEPT) >= _KEPT_MOST:
+            _KEPT.pop(next(iter(_KEPT)), None)
+        _KEPT[key] = got
+    return got
 
 
 # ------------------------------------------------------------------ drawing pages that have no text layer, found by a general rule
@@ -882,11 +905,13 @@ def read_document(
             ref = unread._ref(conn, document_id)
             pdf_path = ref["path"] if ref and not ref["word"] else None
             prose = text_pages(conn, document_id, pdf_path) if only is None else set()
-            extra = {
-                n: w
-                for n, w in drawing_pages(conn, document_id, pdf_path).items()
-                if n not in prose
-            }
+            # a read of chosen pages (one page at a time in the back-fill) never measures the whole document again
+            measured = (
+                drawing_pages_kept(conn, document_id, sha, pdf_path)
+                if only is not None and pdf_path is not None
+                else drawing_pages(conn, document_id, pdf_path)
+            )
+            extra = {n: w for n, w in measured.items() if n not in prose}
             tiled = read_in_parts(conn, document_id, sha, extra, only, reader, stopped)
             parts.read(conn, document_id, SimpleNamespace(pages=texts), reader, cancelled=stopped, extra=extra, only=only,
                        skip=tiled | prose)  # fmt: skip
@@ -1071,6 +1096,8 @@ def _loop(gen: int, old: threading.Thread | None = None) -> None:
             got = drawing_backfill.execute((doc, why, user_id, pages), stopped)
         except Exception as exc:  # noqa: BLE001 - the line keeps running for the next document
             log.warning("library pictures: pass failed (%s)", type(exc).__name__)
+            _wake.wait(YIELD_SECONDS)  # a failure that repeats never spins the line
+            _wake.clear()
             continue
         if "waiting" in got:
             _wake.wait(YIELD_SECONDS)  # gave way, or no app: rest before the next try

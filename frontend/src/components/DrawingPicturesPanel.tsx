@@ -75,10 +75,15 @@ export function DrawingPicturesPanel({ doc, isAdmin }: { doc: DocumentRecord; is
             {status.pid_pages > 0 ? (
               <Small>{`Pages that are piping and instrument drawings: ${status.pid_pages}. With their items and connections read: ${status.pid_read}.`}</Small>
             ) : null}
-            {!status.app_connected && status.can_start ? (
+            {!status.app_connected && status.can_start && !running ? (
               <Small>The Claude app is not connected, so nothing can be read until it is.</Small>
             ) : null}
-            {running ? <Small>Reading now, one page at a time. The counts update by themselves.</Small> : null}
+            {running && !status.app_connected ? (
+              <Small>Waiting for the Claude app. Reading starts when it is connected.</Small>
+            ) : null}
+            {running && status.app_connected ? (
+              <Small>Reading now, one page at a time. The counts update by themselves.</Small>
+            ) : null}
           </Stack>
         ) : null}
         {isAdmin && status?.can_start ? (

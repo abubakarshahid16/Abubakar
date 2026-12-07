@@ -46,7 +46,7 @@ _KEEP = 3000
 
 _lock = threading.Lock()
 #: {(document, file checksum): {page: why}} the drawing pages found; kept in memory, worked out again after a restart.
-_FOUND: dict[tuple[str, str], dict[int, str]] = {}
+_FOUND: dict[tuple[str, str], dict[int, str] | None] = {}
 #: (document, checksum) known to owe nothing: not looked at again until the file changes.
 _CLEAN: set[tuple[str, str]] = set()
 #: (kind, document, checksum, page) asked in this run of the server: not asked a second time here.
@@ -106,11 +106,15 @@ def found(conn, document_id: str, sha: str) -> dict[int, str] | None:
         text = drawing_pictures.text_pages(conn, document_id, path)
         got = {
             n: w
-            for n, w in drawing_pictures.drawing_pages(conn, document_id, path).items()
+            for n, w in drawing_pictures.drawing_pages_kept(
+                conn, document_id, sha, path
+            ).items()
             if n not in text
         }
     except Exception as exc:  # noqa: BLE001 - counted as "could not be counted", never a failed request
         log.info("drawing back-fill: pages not counted (%s)", type(exc).__name__)
+        with _lock:  # failed for this checksum: not measured again on every look
+            _FOUND[key] = None
         return None
     with _lock:
         while len(_FOUND) >= _KEEP:
@@ -345,6 +349,30 @@ def _run_pid(document_id: str, page: int, user_id: str | None, stopped) -> dict:
 
 
 # ------------------------------------------------------------------ honest counts for one document
+
+
+def plain_reason(row: dict | None) -> str:
+    """Why a drawing page is not read, in plain words for the screen (never a raw state code, never the send gate's own words)."""
+    from . import drawing_pictures, part_reading
+
+    if row is None:
+        return NOT_TRIED
+    reason = str(row["reason"] or "")
+    if reason == drawing_pictures.REFUSED_WORDS:
+        return "this file may not be shown to the Claude app, so it is not read"
+    if reason.startswith("past the limit") or reason == drawing_pictures.PAST_LIMIT:
+        return "more pages than one automatic reading takes; they are read one by one"
+    if (
+        reason == drawing_pictures.WHY_LATER
+        or reason.startswith("not read: the review was stopped")
+        or reason.startswith("not read: the picture reader stopped")
+    ):
+        return "waiting: it gave way to someone else using the Claude app, and is tried again later"
+    if reason == drawing_pictures.NOT_CONNECTED:
+        return "waiting: the Claude app is not connected"
+    if reason == part_reading.WHY_HUGE or row["state"] == DP.NOT_READABLE:
+        return "the page is too large to be handed over as a picture"
+    return "could not be read this time; tried again later"
 
 
 def status(conn, document_id: str) -> dict:
