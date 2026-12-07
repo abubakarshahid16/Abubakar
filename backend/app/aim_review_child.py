@@ -465,7 +465,12 @@ def _sent(run_id: str, app_requests: int) -> bool:
 
     try:
         return any(e.get("run") == run_id for e in claude_spend.entries())
-    except Exception:  # noqa: BLE001 - a ledger that cannot be read: say it may have been sent, never "nothing"
+    except Exception as exc:  # noqa: BLE001 - a ledger that cannot be read: say it may have been sent, never "nothing"
+        log.warning(
+            "general review %s: the spend ledger could not be read (%s)",
+            run_id,
+            type(exc).__name__,
+        )
         return True
 
 
