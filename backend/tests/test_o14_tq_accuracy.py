@@ -102,6 +102,7 @@ TEXT_LAYOUTS = {
     # layouts that LOOK signed: the text still cannot prove whose signature it is
     "a filled COMPANY row": [_HEAD + T + "company rep.\njon doe\n11/30/26\n"],
     "filled name and date fields": [_HEAD + "name: jon doe\ndate: 11/30/26\n"],
+    "a one-line COMPANY rep. with a name and a day-first date": [_HEAD + T + "company rep. j. doe 30/11/2026\n"],
     "the contractor's rows and a filled COMPANY row": [_HEAD + BLOCK],
     "a note, then a filled block": [_HEAD + NOTE + FORM_LINE + BLOCK],
 }
@@ -148,7 +149,8 @@ def test_the_re_derive_downgrades_a_reply_read_as_signed_and_never_touches_the_q
     _stored("doc_answered", _pages(BLOCK), "approved", "corr-4", query_id=None, queue_action="answered_in_library")
     _stored("doc_closed", _pages(BLOCK), "approved", "corr-1", query_id="q-invented-1", queue_action="closed_answered")
     _stored("doc_name", _pages(BLOCK), "approved", "corr-1", read_from="name")
-    assert TC.approved_reply_ids(frozenset({"doc_answered", "doc_closed"})) == ["doc_answered", "doc_closed"]
+    # a row read by an older recogniser is not offered even before the start-up re-read has run
+    assert TC.approved_reply_ids(frozenset({"doc_answered", "doc_closed"})) == []
     assert correspondence_store.refresh_states() == {"read": 2, "changed": 2}
     with db.connect() as conn:
         rows = {r[0]: tuple(r[1:]) for r in conn.execute(

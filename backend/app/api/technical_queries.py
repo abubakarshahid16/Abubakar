@@ -61,6 +61,7 @@ class QueryOut(_Open):
 
 class QueryList(BaseModel):
     items: list[QueryOut]
+    can_review: bool | None = None  # whether the caller is a technical-query reviewer (the page shows reviewer-only parts by it)
 
 
 class ImportOut(BaseModel):
@@ -460,7 +461,7 @@ def list_technical_queries(
         needs_person=needs_person,
     )
     # The queue shows a fixed set of columns: stored attachment text and the questions found in it are in the detail, behind the grant check.
-    return {"items": [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows]}
+    return {"items": [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows], "can_review": _reviewer(scope)}
 
 
 @router.get("/api/technical-queries/metrics", response_model=MetricsOut)
@@ -679,6 +680,43 @@ class PrepareAllOut(BaseModel):
     minutes_each: int | None = None
     waiting_or_running: int
     queued_now: int | None = None
+
+
+class ReopenOfferOut(BaseModel):
+    items: list[dict[str, Any]]
+    boundary: str
+
+
+class ReopenOut(BaseModel):
+    result: str
+    query_id: str | None = None
+
+
+@router.get("/api/technical-queries/reopen-offers", response_model=ReopenOfferOut)
+def reopen_offers(scope: access.AccessScope = Depends(access.current_scope)):
+    """Items treated as answered under an earlier rule (a contractor approval read as COMPANY's signed reply) that an engineer may reopen."""
+    if not _reviewer(scope):
+        raise _refuse(403, "a qualified technical-query reviewer is required")
+    from .. import correspondence_reopen
+
+    return {
+        "items": correspondence_reopen.offered(None if scope.unrestricted else scope.readable_with_attachments),
+        "boundary": "documents you may read",
+    }
+
+
+@router.post("/api/technical-queries/reopen/{item_id}", response_model=ReopenOut)
+def reopen_for_review(item_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """An engineer's click: put one such item back in the work queue (never automatic; a second click does nothing)."""
+    _require_identity_to_write(scope)
+    if not _reviewer(scope):
+        raise _refuse(403, "a qualified technical-query reviewer is required")
+    from .. import correspondence_reopen
+
+    try:
+        return correspondence_reopen.reopen(item_id, scope.user_id, None if scope.unrestricted else scope.readable_with_attachments)
+    except PermissionError as exc:
+        raise _refuse(403, "this document is not readable by you") from exc
 
 
 @router.get("/api/technical-queries/prepare-all", response_model=PrepareAllOut)

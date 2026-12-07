@@ -100,6 +100,12 @@ SOURCE_REPLY = "earlier COMPANY reply (signed and dated on its form)"
 MAX_REPLY_PARTS = 3
 
 
+def _recogniser_version() -> str:
+    from .correspondence_store import RECOGNISER_VERSION
+
+    return RECOGNISER_VERSION
+
+
 def approved_reply_ids(allowed: frozenset[str], conn=None) -> list[str]:
     """The readable library documents recognised as a signed and dated COMPANY reply WITH a number (one with no number could be any
     query's answer, a benchmark's included: never offered). Held-out numbers are already outside `allowed`."""
@@ -107,7 +113,9 @@ def approved_reply_ids(allowed: frozenset[str], conn=None) -> list[str]:
 
     try:
         rows = (conn or connect()).execute(
-            "SELECT document_id FROM correspondence_items WHERE state='approved' AND reference IS NOT NULL ORDER BY document_id"
+            "SELECT document_id FROM correspondence_items WHERE state='approved' AND reference IS NOT NULL AND recogniser_version = ?"
+            " ORDER BY document_id",  # a row read by an older recogniser is not trusted until the start-up re-read has run (corr-5)
+            (_recogniser_version(),),
         ).fetchall()
     except sqlite3.OperationalError:  # no correspondence table yet: nothing recognised
         return []
