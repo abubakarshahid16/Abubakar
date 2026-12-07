@@ -601,7 +601,12 @@ def _how(ws: Worksheet, model: dict) -> None:
     facts = [
         ("Checklist key", ck["key"]),
         ("Checklist items", ck["items"]),
-        ("Items every review checks besides the checklist", ck.get("always_items")),
+        (
+            "Items every review checks besides the checklist",
+            f"{ck['always_items']} of {ck['always_of']} reported by the checking engineer"
+            if ck.get("always_of")
+            else ck.get("always_items"),
+        ),
         ("Checklist built from", ck["built_from"]),
         (
             "Checklist",

@@ -7,7 +7,10 @@ A held company-role book is marked when the paper cites at least one standard an
 of the book's family (a family sharing a prefix with a cited one counts as cited: `_related`). The AI reads it in the catalog and the books
 line, the plan and the basis line carry it: "a company standard of a family that neither this paper nor its contract cites: reference
 practice only, applicability to be confirmed". No owner is named or inferred. The AI still decides: a book is still offered, sent and used;
-no label, comment or class is changed. A public code (API, ASME, ISO ... `standards_web_search.FAMILIES`), a book the paper cites, a book
+no label, comment or class is changed. NEVER GOVERNING (8 Dec 2026): such a book is taken out of the type's governing / method /
+service selection (`not_governing`, read by `checklist.wanted`: not required, offered in the catalog as reference practice), and every
+run marks its checklist's books again for its own paper (`mark_checklist`: a saved checklist is shared by its type), giving a marked
+book the reason `SEE_ALSO_WHY`. A book the paper or its contract cites, or of a cited family, keeps its place. A public code (API, ASME, ISO ... `standards_web_search.FAMILIES`), a book the paper cites, a book
 with no company-style family, and a paper that cites no standard at all are never marked. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false.
 No model, no network, no write.
 """
@@ -37,6 +40,11 @@ BOOKS_NOTE = (
 )
 #: The basis line's words for a point resting on such a book (`aim_review_client_crs.basis_line`).
 BASIS_WORDS = REFERENCE_WORDS
+#: NEVER GOVERNING (8 Dec 2026, live after #2196: two datasheets of one owner listed another owner's company books as governing their
+#: equipment type, and 13 comment lines rested only on them): the reason a marked book is on a run's list, in place of "governs the
+#: equipment type" (the table's) or a reason the scope step wrote for it ("Governs ..."). The writer, the checking engineer and the
+#: run record (`books_json`) read it.
+SEE_ALSO_WHY = "see also: " + REFERENCE_WORDS + "; not governing for this paper"
 
 _FAMILY = re.compile(r"\s*([A-Za-z]{2,10})-(?=[A-Za-z0-9-]*\d)")
 
@@ -179,6 +187,63 @@ def other_owner_ids(
         if fam and not any(_related(fam, o) for o in fams):
             out.add(b)
     return frozenset(out)
+
+
+def not_governing(conn, paper_id, ident, allowed, ids, by_id=None) -> frozenset[str]:
+    """THE GOVERNING SELECTION (`checklist.wanted`): the ids among `ids` (the type's governing, method and service books) that are
+    marked (`other_owner_ids`, with the books the paper itself cites never marked): they are not required and never "governs", only
+    offered as reference practice. frozenset() when the switch is off or on any fault (the selection is then as before)."""
+    if not on() or not ids:
+        return frozenset()
+    from . import book_names as BN
+    from . import library as L
+
+    try:
+        if by_id is None:
+            by_id = {
+                e["id"]: e for e in L.library(conn, exclude=frozenset({str(paper_id)}))
+            }
+        cited = BN.paper_cited(conn, str(paper_id), frozenset(by_id))
+        return other_owner_ids(
+            by_id, ids, cited, catalog_families(conn, paper_id, ident, allowed)
+        )
+    except Exception as exc:  # noqa: BLE001 - nothing is taken out of the governing selection
+        log.info("book owner not read for the governing books (%s)", type(exc).__name__)
+        return frozenset()
+
+
+def mark_checklist(conn, state, checklist, allowed=()):
+    """THE RUN'S OWN MARK ON ITS CHECKLIST'S BOOKS (8 Dec 2026): a SAVED checklist is reused by every paper of its type, so a mark
+    (or a "governs" reason) saved with it belongs to the paper it was built for. Each run marks again, from THIS paper's and its
+    contract's citations: a marked book gets `other_owner` and the reason `SEE_ALSO_WHY` (never "governs"), an unmarked one loses a
+    saved mark. A copy; the saved checklist and its sha are untouched. Switch off: the checklist as given (as main); a fault: no book
+    is marked."""
+    if not on() or not isinstance(checklist, dict):
+        return checklist
+    books = [b for b in checklist.get("books") or [] if isinstance(b, dict)]
+    if not books:
+        return checklist
+    from . import library as L
+
+    try:
+        by_id = {
+            e["id"]: e
+            for e in L.library(conn, exclude=frozenset({str(state.paper_id)}))
+        }
+        fams = catalog_families(conn, state.paper_id, state.identity, allowed)
+        other = other_owner_ids(
+            by_id, [str(b.get("book") or "") for b in books], state.cited or (), fams
+        )
+    except Exception as exc:  # noqa: BLE001 - no book is marked
+        log.info("book owner not read for the checklist (%s)", type(exc).__name__)
+        other = frozenset()
+    out = []
+    for b in books:
+        b = {k: v for k, v in b.items() if k != "other_owner"}
+        if str(b.get("book") or "") in other:
+            b |= {"other_owner": True, "why": SEE_ALSO_WHY, "required": False}
+        out.append(b)
+    return {**checklist, "books": out}
 
 
 def of_run(conn, state, allowed=()) -> list[str]:

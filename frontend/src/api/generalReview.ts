@@ -182,7 +182,7 @@ export interface GeneralReview {
   /** The parts of the contract package a contract review read (a Schedule), and what was done with each; absent for other papers. */
   references?: GeneralReference[];
   unlisted_books: { count: number; sentence: string | null };
-  checklist: { key: string | null; items: number | null; always_items?: number; reused: boolean | null; built_from: string | null };
+  checklist: { key: string | null; items: number | null; always_items?: number; always_of?: number; reused: boolean | null; built_from: string | null };
   /** Piece G: the measured score of this paper's kind (found of 10 on planted test copies against the current target, 9; it was 7); null when no kind is named. */
   measured?: GeneralMeasured | null;
   /** The engine the run's own calls name; `local` true for a rough draft from the local model (absent on an older answer). */

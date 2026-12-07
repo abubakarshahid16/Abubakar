@@ -130,6 +130,27 @@ def coverage_of(out, seen: dict[str, str]) -> None:
             seen[k] = status + (f" by {by}" if _ID.match(by) else "")
 
 
+_REPORTED = re.compile(r"(?:^|; )(K\d+) (?:covered|added|not applicable)\b")
+
+
+def reported(calls) -> tuple[int, int] | None:
+    """(generic checks the checking engineer reported, generic checks asked) from a run's calls (the coverage row `record_coverage`
+    writes: ids and fixed words only); None for a run with no such row (a run of the judge, or stopped before the check). The
+    screen and the team file read it: the focused review's generic checks are "the items every review checks besides the checklist"
+    (8 Dec 2026: they read only the judge's always-items, so every focused run said 0)."""
+    rows = [c for c in calls if isinstance(c, dict) and c.get("step") == COVERAGE_STEP and c.get("ok") is not False] if isinstance(calls, list) else []  # fmt: skip
+    if not rows:
+        return None
+    known = {k for k, _w in FP.GENERIC_CHECKS}
+    got = {
+        k
+        for r in rows
+        for k in _REPORTED.findall(str(r.get("note") or ""))
+        if k in known
+    }
+    return len(got), len(known)
+
+
 def record_coverage(meter, seen: dict[str, str]) -> list[str]:
     """The coverage in the run record (one row of the run's calls, ids only) and, for each generic check not reported, a failed
     step. Returns the missing check ids."""

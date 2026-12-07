@@ -162,6 +162,16 @@ describe("H: How this review was made", () => {
     expect(s).toHaveTextContent("standards only, no paper");
   });
 
+  it("4 says how many general checks the checking engineer reported, 0 included (8 Dec 2026)", () => {
+    const base = review();
+    for (const [n, text] of [[7, "7 of 9 reported"], [0, "0 of 9 reported"]] as const) {
+      const { unmount } = render(<HowReviewMade review={{ ...base, checklist: { ...base.checklist, always_items: n, always_of: 9 } }} />);
+      open(/Checked each point/);
+      expect(screen.getByTestId("how-checklist")).toHaveTextContent(text);
+      unmount();
+    }
+  });
+
   it("4 lists every point with book, clause, quote and what code compared; the filter narrows it", () => {
     render(<HowReviewMade review={review()} />);
     open(/Checked each point/);
