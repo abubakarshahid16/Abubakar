@@ -56,7 +56,7 @@ def offered(readable: frozenset[str] | None) -> list[dict]:
 def reopen(
     document_id: str, actor_user_id: str | None, readable: frozenset[str] | None
 ) -> dict:
-    """Reopen one item. Returns {"result": "reopened" | "nothing_to_do", "query_id"}. The caller checked that the person is a reviewer;
+    """Reopen one item. Returns {"result": "reopened" | "linked" | "nothing_to_do", "query_id"}. The caller checked that the person is a reviewer;
     `readable` None = unrestricted; a document the person may not read raises PermissionError."""
     if readable is not None and document_id not in readable:
         raise PermissionError("this document is not readable by this person")
@@ -83,6 +83,13 @@ def reopen(
             queue._record(document_id, query_id, "linked")
             return {"result": "nothing_to_do", "query_id": query_id}
     else:
+        with connect() as conn:
+            existing = queue._existing(
+                conn, row["reference"]
+            )  # the check `register` makes first: a number with a query never gets another
+        if existing:  # link only: no status change, no message, nothing of a person's work is touched
+            queue._record(document_id, existing["id"], "linked")
+            return {"result": "linked", "query_id": existing["id"]}
         item = SimpleNamespace(reference=row["reference"])
         query_id = queue._open(
             document_id, item, []

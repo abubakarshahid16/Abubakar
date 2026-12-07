@@ -18,7 +18,7 @@ describe("Reopen for review notice", () => {
     api.reopenOffers.mockResolvedValue({ ok: true, data: { items: offers, boundary: "" } });
     api.reopenForReview.mockResolvedValue({ ok: true, data: { result: "reopened", query_id: "q1" } });
     const onReopened = vi.fn();
-    render(<TechnicalQueryReopenNotice onReopened={onReopened} />);
+    render(<TechnicalQueryReopenNotice canReview onReopened={onReopened} />);
     expect(await screen.findByText(/2 items were treated as answered under an earlier rule/)).toBeTruthy();
     expect(screen.getByText("PRJ-CTR-CMP-CFC-90001")).toBeTruthy();
     expect(screen.getByText(/No query was opened for it/)).toBeTruthy();
@@ -33,20 +33,26 @@ describe("Reopen for review notice", () => {
 
   it("shows nothing when there is nothing to offer or the person may not reopen", async () => {
     api.reopenOffers.mockResolvedValue({ ok: true, data: { items: [], boundary: "" } });
-    const { container, unmount } = render(<TechnicalQueryReopenNotice />);
+    const { container, unmount } = render(<TechnicalQueryReopenNotice canReview />);
     await waitFor(() => expect(api.reopenOffers).toHaveBeenCalled());
     expect(container.textContent).toBe("");
     unmount();
     api.reopenOffers.mockResolvedValue({ ok: false, error: { message: "a reviewer is required" } });
-    const second = render(<TechnicalQueryReopenNotice />);
+    const second = render(<TechnicalQueryReopenNotice canReview />);
     await waitFor(() => expect(api.reopenOffers).toHaveBeenCalledTimes(2));
     expect(second.container.textContent).toBe("");
+  });
+
+  it("never asks when the person is not a reviewer", async () => {
+    render(<TechnicalQueryReopenNotice canReview={false} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.reopenOffers).not.toHaveBeenCalled();
   });
 
   it("keeps the row and says why when the reopen is refused", async () => {
     api.reopenOffers.mockResolvedValue({ ok: true, data: { items: offers, boundary: "" } });
     api.reopenForReview.mockResolvedValue({ ok: false, error: { message: "this document is not readable by you" } });
-    render(<TechnicalQueryReopenNotice />);
+    render(<TechnicalQueryReopenNotice canReview />);
     fireEvent.click((await screen.findAllByRole("button", { name: "Reopen for review" }))[0]);
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText("PRJ-CTR-CMP-CFC-90001")).toBeTruthy();

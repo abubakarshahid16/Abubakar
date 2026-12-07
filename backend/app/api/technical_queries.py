@@ -61,6 +61,7 @@ class QueryOut(_Open):
 
 class QueryList(BaseModel):
     items: list[QueryOut]
+    can_review: bool | None = None  # whether the caller is a technical-query reviewer (the page shows reviewer-only parts by it)
 
 
 class ImportOut(BaseModel):
@@ -460,7 +461,7 @@ def list_technical_queries(
         needs_person=needs_person,
     )
     # The queue shows a fixed set of columns: stored attachment text and the questions found in it are in the detail, behind the grant check.
-    return {"items": [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows]}
+    return {"items": [{key: row.get(key) for key in LIST_COLUMNS if key in row} for row in rows], "can_review": _reviewer(scope)}
 
 
 @router.get("/api/technical-queries/metrics", response_model=MetricsOut)

@@ -129,6 +129,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [visibleTotal, setVisibleTotal] = useState<number | null>(null);
   const [mailboxes, setMailboxes] = useState<TechnicalQueryMailbox[]>([]);
   const [canManageGmail, setCanManageGmail] = useState(false);
+  const [canReview, setCanReview] = useState(false); // from the list answer: the caller is a technical-query reviewer
   /** The mailbox chip's panel (address, import counts, the import buttons) and the count line's quick filter (owner, 27 Nov 2026). */
   const [mailboxOpen, setMailboxOpen] = useState(false);
   // the count line's filter lives in the address (?show=waiting), so a bookmark or a reload keeps it (F's walk, 27 Nov 2026)
@@ -286,6 +287,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     }).then((result) => {
       if (!result.ok) { setError(result.error.message); return; }
       setItems(result.data.items);
+      setCanReview(Boolean(result.data.can_review));
       if (selected && !result.data.items.some((item) => item.id === selected.id)) setSelected(null);
     });
     void technicalQueriesApi.metrics(common).then((result) => {
@@ -390,6 +392,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       if (!alive) return;
       if (!result.ok) { setError(result.error.message); return; }
       setItems(result.data.items);
+      setCanReview(Boolean(result.data.can_review));
       setVisibleTotal(result.data.items.length);
       const first = queryId && queryId !== "gmail-return" ? result.data.items.find((item) => item.id === queryId) : result.data.items[0];
       if (first) void technicalQueriesApi.get(first.id).then((detail) => { if (alive && detail.ok) { setSelected(detail.data); setEditedAnswer(detail.data.drafts?.at(-1)?.answer || ""); } });
@@ -541,7 +544,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         {gmailReturn === "working" && <p role="status" className="mt-4 text-sm text-slateish-300">Finishing the Gmail connection.</p>}
         {gmailReturn === "connected" && !mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Gmail is connected. Choose the label to import below.</p>}
         {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
-        <TechnicalQueryReopenNotice onReopened={() => refreshList.current()} />
+        <TechnicalQueryReopenNotice canReview={canReview} onReopened={() => refreshList.current()} />
             </>,
             more: (canManageGmail || rules !== null) ? <>
         {canManageGmail && <div className="text-xs text-slateish-200" data-testid="prepare-all">

@@ -9,17 +9,18 @@ import { Button, Notice } from "../components/kit/Kit";
  * COMPANY's signed reply). Shown only to a person who may reopen them and only while there are some; each one is reopened by a click, never
  * automatically.
  */
-export function TechnicalQueryReopenNotice({ onReopened }: { onReopened?: () => void }) {
+export function TechnicalQueryReopenNotice({ canReview, onReopened }: { canReview: boolean; onReopened?: () => void }) {
   const [offers, setOffers] = useState<ReopenOffer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!canReview) return; // only a reviewer may reopen: others never ask (no refusal to show)
     let live = true;
     // a person who may not reopen gets a refusal: the notice is simply not shown
     void Promise.resolve(technicalQueriesApi.reopenOffers()).then((result) => { if (live && result?.ok && Array.isArray(result.data?.items)) setOffers(result.data.items); });
     return () => { live = false; };
-  }, []);
+  }, [canReview]);
 
   if (offers.length === 0 && !error) return null;
   const reopen = (offer: ReopenOffer) => {

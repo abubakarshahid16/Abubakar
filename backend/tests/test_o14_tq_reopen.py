@@ -220,3 +220,105 @@ def test_start_up_and_the_re_derive_reopen_nothing(monkeypatch):
         actions["d_none"] == "answered_in_library"
         and actions["d_closed"] == "closed_answered"
     )
+
+
+# ---- a number that already has a query is linked, never joined or duplicated (final review of #2185)
+
+
+def _other_query(
+    reference: str, provider: str, mailbox: str, status: str, reason: str | None = None
+) -> str:
+    from tests.test_technical_queries import envelope
+
+    env = {
+        **envelope(f"m-{provider}-{mailbox}"),
+        "provider": provider,
+        "mailbox_id": mailbox,
+        "provider_thread_id": f"t-{mailbox}",
+        "subject": f"{reference} invented question",
+    }
+    query, _dup = tq.import_message(env, None, True, True)
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE technical_queries SET status=?, resolution_reason=?, resolved_at=? WHERE id=?",
+            (
+                status,
+                reason,
+                "2026-12-01T00:00:00+00:00" if status == "resolved" else None,
+                query["id"],
+            ),
+        )
+    return query["id"]
+
+
+@pytest.mark.parametrize(
+    ("provider", "mailbox", "status", "reason"),
+    [
+        ("manual", "", "resolved", "answered by phone"),
+        ("manual", "", "sent", None),
+        ("gmail", "mbx-other", "triage", None),
+    ],
+)
+def test_a_number_with_a_query_already_is_linked_and_that_query_is_left_as_it_is(
+    monkeypatch, provider, mailbox, status, reason
+):
+    on(monkeypatch)
+    ref = "PRJ-CTR-CMP-CFC-90031"
+    _item("d_link", ref, "reply_unsigned", "answered_in_library")
+    qid = _other_query(ref, provider, mailbox, status, reason)
+    with db.connect() as conn:
+        before = conn.execute(
+            "SELECT status, resolution_reason, updated_at FROM technical_queries WHERE id=?",
+            (qid,),
+        ).fetchone()
+        msgs = conn.execute("SELECT COUNT(*) FROM query_messages").fetchone()[0]
+        total = conn.execute("SELECT COUNT(*) FROM technical_queries").fetchone()[0]
+    scope = AccessScope("u1", frozenset({"d_link"}), capabilities=REVIEWER)
+    out = api.reopen_for_review("d_link", scope)
+    assert out == {"result": "linked", "query_id": qid}
+    with db.connect() as conn:
+        after = conn.execute(
+            "SELECT status, resolution_reason, updated_at FROM technical_queries WHERE id=?",
+            (qid,),
+        ).fetchone()
+        assert tuple(after) == tuple(before)
+        assert conn.execute("SELECT COUNT(*) FROM query_messages").fetchone()[0] == msgs
+        assert (
+            conn.execute("SELECT COUNT(*) FROM technical_queries").fetchone()[0]
+            == total
+        )
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM query_events WHERE event='reopened'"
+            ).fetchone()[0]
+            == 0
+        )
+        assert tuple(
+            conn.execute(
+                "SELECT queue_action, query_id FROM correspondence_items WHERE document_id='d_link'"
+            ).fetchone()
+        ) == ("linked", qid)
+    assert "d_link" not in {i["document_id"] for i in api.reopen_offers(scope)["items"]}
+    assert api.reopen_for_review("d_link", scope)["result"] == "nothing_to_do"
+
+
+def test_a_row_read_by_an_older_recogniser_never_counts_as_an_earlier_reply(
+    monkeypatch,
+):
+    from app import correspondence_queue as queue
+    from app import technical_query_contracts as TC
+
+    on(monkeypatch)
+    _item("d_new", "PRJ-CTR-CMP-CFC-90041", "approved", "linked")
+    _item("d_old", "PRJ-CTR-CMP-CFC-90042", "approved", "linked")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE correspondence_items SET recogniser_version='corr-5' WHERE document_id='d_new'"
+        )
+        conn.execute(
+            "UPDATE correspondence_items SET recogniser_version='corr-4' WHERE document_id='d_old'"
+        )
+        _item("d_asker", "PRJ-CTR-CMP-CFC-90042", "unanswered", None)
+    assert TC.approved_reply_ids(frozenset({"d_new", "d_old"})) == ["d_new"]
+    with db.connect() as conn:
+        assert not queue._answered_elsewhere(conn, "d_asker", "PRJ-CTR-CMP-CFC-90042")

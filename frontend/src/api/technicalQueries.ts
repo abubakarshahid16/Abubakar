@@ -173,7 +173,7 @@ function queryPath(filters: TechnicalQueryFilters): string {
 }
 
 export const technicalQueriesApi = {
-  list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[] }>> =>
+  list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[]; can_review?: boolean | null }>> =>
     request(queryPath(filters), undefined, hasArrayField("items")),
   metrics: (filters: Omit<TechnicalQueryFilters, "status"> = {}): Promise<Result<Record<string, number>>> =>
     request(queryPath(filters).replace("/technical-queries", "/technical-queries/metrics")),
@@ -192,7 +192,7 @@ export const technicalQueriesApi = {
   /** Items the library treated as answered under an earlier rule, which an engineer may put back (counts nothing: only what the person may read). */
   reopenOffers: (): Promise<Result<{ items: ReopenOffer[]; boundary: string }>> => request(`/technical-queries/reopen-offers`, undefined, hasArrayField("items")),
   /** One click by an engineer: puts one such item back for review. A second click answers "nothing_to_do". */
-  reopenForReview: (documentId: string): Promise<Result<{ result: "reopened" | "nothing_to_do"; query_id: string | null }>> =>
+  reopenForReview: (documentId: string): Promise<Result<{ result: "reopened" | "linked" | "nothing_to_do"; query_id: string | null }>> =>
     request(`/technical-queries/reopen/${encodeURIComponent(documentId)}`, { method: "POST" }),
   importAgain: (mailboxId: string): Promise<Result<{ import_job: string }>> =>
     request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/import-again`, { method: "POST" }),
