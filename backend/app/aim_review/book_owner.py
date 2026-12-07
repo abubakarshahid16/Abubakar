@@ -14,13 +14,14 @@ book the reason `SEE_ALSO_WHY`. A book the paper or its contract cites, or of a 
 with no company-style family, and a paper that cites no standard at all are never marked. POSITIVE EVIDENCE ONLY (review of #2198): a
 book is marked only when the paper or its contract cites a family of some held company-role book (`_evidence`); a public family
 (API, ASME, ISO ...) or a family of no held company book is no evidence, and without evidence nothing is marked (a paper citing only
-public codes keeps every company book as the tables give it). RESOLVED BOOKS ONLY (round 4 of #2198, final design): the evidence of
-the paper's owner is the set of HELD company books that a citation RESOLVES to, and nothing else: the books the paper's stored
-citations name (`cited_ids`), S1's `cited` names resolved by the library's own resolver against the held rule books, and the
-contract parts' stored citations (`library.cited_rule_books`). A name that resolves to no held company book is never evidence,
-whatever its shape (S1 also names datasheet, drawing and tag numbers); no shape, prefix or `_related` match decides a demotion.
-Text read from the pages may only KEEP a book governing. Every fault marks nothing. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false
-(a checklist saved with marks then reads as on main: `mark_checklist` strips them).
+public codes keeps every company book as the tables give it). HELD BOOKS CITED STANDING ALONE (rounds 4 and 5 of #2198, final
+design): the evidence of the paper's owner is the set of HELD company books cited on their own, and nothing else: an S1 `cited`
+name that the library's own resolver answers with a held company book whose number stands alone in that name, and a held company
+book's number standing alone in the paper's or a contract part's text (`_alone_in`, the rule of `standard_ids._standalone`). A
+number inside a longer code (a tag, a line number, a datasheet number), a name that resolves to no held company book, the books
+cited by id (`cited_ids`) and any other token read in the text only KEEP a book governing; no shape, prefix or `_related` match
+decides a demotion. Every fault marks nothing. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false (a checklist saved with marks then
+reads as on main: `mark_checklist` strips them).
 No model, no network, no write.
 """
 
@@ -133,11 +134,12 @@ class Cited(frozenset):
 
 def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
     """What the paper (S1's `cited` names, its text) and the contract parts that apply to it cite: a `Cited` (the families that keep a
-    book; `.owner`, the EVIDENCE: the families of the HELD company books that S1's names and the contract parts' stored citations
-    RESOLVE to through the library's own resolver, `library.resolve` against the held rule books as `book_names.paper_cited` does).
-    A name that resolves to no held company book is never evidence, whatever its shape (S1 also names datasheet, drawing and tag
-    numbers). Empty when they cite nothing. Raises on any fault (the callers then mark nothing): a contract part not read is
-    never left out quietly."""
+    book; `.owner`, the EVIDENCE: the families of the HELD company books cited STANDING ALONE (`_alone_in`, the rule of
+    `standard_ids._standalone`): an S1 name that `library.resolve` answers with a held company book whose number stands alone in
+    the name, and a held company book's number standing alone in the paper's or a contract part's text). A number inside a longer
+    code (a tag "10-PV-1001", a line number, a document number "ZQ-ENG-501-DS-0001") and a name that resolves to no held company
+    book are never evidence, whatever their shape. Empty when they cite nothing. Raises on any fault (the callers then mark
+    nothing): a contract part not read is never left out quietly."""
     from app import agent_review_standards
 
     from . import contract_reqs as CR
@@ -151,22 +153,28 @@ def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
         f for e in lib if L.is_own(e) and (f := family_of(L.identifier_of(e)))
     )
 
-    def resolved(e) -> str | None:
-        """The family of a held company book a citation resolved to; None for anything else."""
-        return family_of(L.identifier_of(e)) if e and L.is_own(e) else None
+    own = [
+        (f, L.identifier_of(e))
+        for e in rules
+        if L.is_own(e) and (f := family_of(L.identifier_of(e)))
+    ]
 
     for c in (identity or {}).get("cited") or []:
         n = c.get("name") if isinstance(c, dict) else c
         if n and str(n).strip():
-            if f := resolved(L.resolve(rules, str(n))):
-                owner.add(f)
+            e = L.resolve(rules, str(n))
+            if (
+                e
+                and L.is_own(e)
+                and (f := family_of(L.identifier_of(e)))
+                and _alone_in(str(n), L.identifier_of(e))
+            ):
+                owner.add(f)  # resolved AND the number stands alone in the name
             if f := _name_family(n, held):
                 fams.add(f)  # KEEP side only
+    # the contract parts that apply, among those the caller may read (`allowed`): the evidence can only narrow with access
+    # (privacy rule 5: a part the person may not read never decides anything for them)
     parts = [d for d, _w in CR.ordered(conn, str(paper_id), allowed, etype)[0]]
-    for part in parts:  # the contract's STRUCTURED citations: the held company books its stored citations name
-        for e, _n in L.cited_rule_books(conn, str(part)):
-            if f := resolved(e):
-                owner.add(f)
     for doc in [str(paper_id), *parts]:
         text = "\n".join(
             t
@@ -176,9 +184,28 @@ def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
         )
         one = _spelled(text)
         found = {m.group(1) for m in _IN_TEXT.finditer(one)} | _held_in(one, held)
-        # KEEP side only: a token read in the text never counts as evidence
+        # KEEP side: any token read in the text; EVIDENCE: only a held company book's number standing alone
         fams |= found
+        owner |= {f for f, ident in own if _alone_in(text, ident)}
     return Cited(fams | owner, owner)
+
+
+def _alone_in(text: str, identifier: str) -> bool:
+    """Does the held book's number stand ALONE in `text` (any case; spaces, dots, dashes or nothing between its parts), by the rule
+    of `standard_ids._standalone`: never the middle or the start of a longer hyphen-joined code, nothing glued to either end."""
+    from app import standard_ids
+
+    parts = [p for p in re.split(r"[^A-Za-z0-9]+", str(identifier or "")) if p]
+    if not parts or not text:
+        return False
+    upper = standard_ids._same_length_upper(str(text))
+    if parts[0].upper() not in upper:
+        return False
+    pattern = r"[\s./_-]?".join(re.escape(p.upper()) for p in parts)
+    return any(
+        standard_ids._standalone(upper, m.start(), m.end())
+        for m in re.finditer(pattern, upper)
+    )
 
 
 def catalog_families(conn, paper_id, identity, allowed):
@@ -194,21 +221,11 @@ def catalog_families(conn, paper_id, identity, allowed):
         return None
 
 
-def _evidence(lib_by_id: dict, families, cited_ids) -> set[str]:
-    """POSITIVE EVIDENCE of the paper's owner: the families of HELD company books that a citation resolved to: a `Cited`'s `.owner`
-    (S1's names and the contract parts' citations, resolved by `cited_families`) and the held company books the paper cites
-    (`cited_ids`). A plain set of families (keep side only) is never evidence; no shape, prefix or `_related` match is."""
-    from . import library as L
-
-    named = set(getattr(families, "owner", ()) or ())
-    by_ids = {
-        f
-        for c in cited_ids
-        if c in lib_by_id
-        and L.is_own(lib_by_id[c])
-        and (f := family_of(L.identifier_of(lib_by_id[c])))
-    }
-    return named | by_ids
+def _evidence(families) -> set[str]:
+    """POSITIVE EVIDENCE of the paper's owner: a `Cited`'s `.owner` only (held company books cited standing alone, `cited_families`).
+    The held books the paper cites by id (`cited_ids`: the text path may read a number inside a longer code) and a plain set of
+    families only KEEP a book; no shape, prefix or `_related` match is evidence."""
+    return set(getattr(families, "owner", ()) or ())
 
 
 def cited_ids(conn, paper_id, by_id, cited=()) -> frozenset[str]:
@@ -231,11 +248,19 @@ def other_owner_ids(
     from . import library as L
 
     cited_ids = frozenset(cited_ids or ())
-    evidence = _evidence(lib_by_id, families, cited_ids)
+    evidence = _evidence(families)
     if not evidence:
-        return frozenset()  # no structured citation of a held company family: nothing is known about the paper's owner
-    # KEEP side (`_related` allowed here only: it can only keep a book governing)
-    fams = set(families) | evidence
+        return frozenset()  # no held company book cited standing alone: nothing is known about the paper's owner
+    # KEEP side (`_related` allowed here only: it can only keep a book governing); the cited books' families keep too
+    fams = (
+        set(families)
+        | evidence
+        | {
+            f
+            for c in cited_ids
+            if c in lib_by_id and (f := family_of(L.identifier_of(lib_by_id[c])))
+        }
+    )
     out = set()
     for b in book_ids:
         e = lib_by_id.get(b)

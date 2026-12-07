@@ -233,7 +233,9 @@ def test_a_saved_checklist_holding_a_required_book_only_as_reference_practice_is
     assert _needs(aim_db, SAVED_REF, typed) == [
         THEIRS
     ]  # nothing structured says ZQ here
-    monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset({MINE}) & within)  # fmt: skip
+    _paper_text(
+        monkeypatch, "Design per ZQ-ENG-501."
+    )  # the held ZQ book standing alone in the paper
     assert (
         _needs(aim_db, SAVED_REF, typed) == []
     )  # the paper cites the ZQ book: its build marks XW too
@@ -353,9 +355,9 @@ def test_evidence_is_only_a_resolved_book_never_a_family_name(aim_db, both_gover
     assert BO.other_owner_ids(
         by, [MINE, THEIRS], frozenset(), BO.Cited({"ZQ"}, {"ZQ"})
     ) == {THEIRS}
-    assert BO.other_owner_ids(by, [MINE, THEIRS], {MINE}, frozenset()) == {
-        THEIRS
-    }  # the paper cites the held ZQ book
+    assert (
+        BO.other_owner_ids(by, [MINE, THEIRS], {MINE}, frozenset()) == frozenset()
+    )  # a book cited by id only keeps (the text path may read it inside a longer code)
 
 
 def test_a_contract_part_not_read_marks_nothing(aim_db, both_govern, monkeypatch):
@@ -367,8 +369,9 @@ def test_a_contract_part_not_read_marks_nothing(aim_db, both_govern, monkeypatch
     from app.aim_review import book_names as BN
 
     monkeypatch.setattr(CR, "ordered", boom)
-    # SHOULD 2: other evidence stands (S1 names the held ZQ book, the stored citations name it too): a fault still marks nothing
+    # SHOULD 2: other evidence stands (S1 names the held ZQ book, the paper prints it alone too): a fault still marks nothing
     monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset({MINE}) & within)  # fmt: skip
+    _paper_text(monkeypatch, "Design per ZQ-ENG-501.")
     assert CL.wanted(aim_db, PAPER, IDENT, LISTED)["reference"] == []
     got = BO.mark_checklist(aim_db, _state(), SAVED, LISTED)["books"]
     assert not any(b.get("other_owner") for b in got)
@@ -381,6 +384,12 @@ def test_the_type_identity_demotes_nothing_in_wanted(aim_db, both_govern, monkey
     from app.aim_review import book_names as BN
 
     monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset({MINE}) & within)  # fmt: skip
+    _paper_text(
+        monkeypatch, "Design per ZQ-ENG-501."
+    )  # evidence stands: only `wanted` must not use it
+    assert BO.cited_families(aim_db, PAPER, CL.type_identity(IDENT), LISTED).owner == {
+        "ZQ"
+    }
     want = CL.wanted(aim_db, PAPER, CL.type_identity(IDENT), LISTED)
     assert want["reference"] == [] and THEIRS in want["listed"]
 
@@ -528,3 +537,63 @@ def test_the_team_file_says_n_of_m():
         == "0 of 9 reported by the checking engineer"
     )
     assert facts({"always_items": 3})[label] == 3  # a judge run: as before
+
+
+# ------------------------------------------------------------------ round 5 of #2198: a held number inside a longer code
+
+
+ISO_ONLY = {**IDENT, "cited": [{"name": "ISO 99101", "page": 1}]}
+
+
+def _nothing_demoted(aim_db, ident):
+    assert BO.cited_families(aim_db, PAPER, ident, LISTED).owner == frozenset()
+    want = CL.wanted(aim_db, PAPER, ident, LISTED)
+    assert (
+        want["listed"] == {MINE: L.WHY_GOVERNS, THEIRS: L.WHY_GOVERNS}
+        and want["reference"] == []
+    )
+    got = BO.mark_checklist(aim_db, _state(ident), SAVED, LISTED)["books"]
+    assert not any(b.get("other_owner") for b in got)
+
+
+def test_a_held_number_inside_a_tag_in_the_text_is_no_evidence(
+    aim_db, both_govern, monkeypatch
+):
+    """Reviewer A, round 5: a held company book PV-1234 and the tag "Instrument tag 90-PV-1234" in the text: nothing demoted."""
+    from tests.test_aim_method_helpers import _doc
+
+    with aim_db:
+        _doc(aim_db, "doc_pvbook001", "PV-1234.pdf", OWN, {1: "p\n"})
+    _paper_text(monkeypatch, "Instrument tag 90-PV-1234, design per ISO 99101.")
+    _nothing_demoted(aim_db, ISO_ONLY)
+
+
+def test_a_held_number_inside_a_line_number_in_the_text_is_no_evidence(
+    aim_db, both_govern, monkeypatch
+):
+    _paper_text(monkeypatch, "Line 100-ZQ-ENG-501-0001-A1, design per ISO 99101.")
+    _nothing_demoted(aim_db, ISO_ONLY)
+
+
+def test_a_held_number_at_the_start_of_an_s1_document_number_is_no_evidence(
+    aim_db, both_govern
+):
+    _nothing_demoted(aim_db, {**IDENT, "cited": [{"name": "ZQ-ENG-501-DS-0001", "page": 1}, {"name": "ISO 99101", "page": 1}]})  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Design per ZQ-ENG-501.",
+        "Design per ZQ-ENG-501-2019 and ISO 99101.",
+        "(ZQ ENG 501)",
+    ],
+)
+def test_a_held_number_standing_alone_in_the_text_is_evidence(
+    aim_db, both_govern, monkeypatch, text
+):
+    """The positive control: the held ZQ book's number standing alone (an edition year allowed) is evidence: XW is demoted."""
+    _paper_text(monkeypatch, text)
+    assert BO.cited_families(aim_db, PAPER, ISO_ONLY, LISTED).owner == {"ZQ"}
+    want = CL.wanted(aim_db, PAPER, ISO_ONLY, LISTED)
+    assert want["listed"] == {MINE: L.WHY_GOVERNS} and want["reference"] == [THEIRS]
