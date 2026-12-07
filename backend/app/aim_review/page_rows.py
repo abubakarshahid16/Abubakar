@@ -468,8 +468,9 @@ def flat(text: str) -> str:
 
 
 def count(text: str, name: str) -> int:
-    """How many rows of the page carry `name` (folded): rows with a value, and cells naming it with no figure beside them
-    ("MAWP   By Vendor")."""
+    """How many rows of the page carry `name` (folded): rows with a value, cells naming it with no figure beside them ("MAWP   By
+    Vendor"), and SIBLINGS (`siblings`): cells anywhere on the page whose folded label holds the name inside a longer one ("Max.
+    design temp.", "Hot corroded MAWP"). One means code may take that one row as the quantity; any sibling makes it more."""
     n = sum(1 for r in rows(text) if names(r.label, {name}))
     for line in str(text or "").splitlines():
         cs = cells(line)
@@ -478,6 +479,27 @@ def count(text: str, name: str) -> int:
                 rest = [x for x in cs[i + 1 : i + 3] if not unit_only(x)]
                 if not rest or not re.match(r"[-+]?\d", rest[0]):
                     n += 1
+    return n + siblings(text, name)
+
+
+def siblings(text: str, name: str) -> int:
+    """How many label cells of the page name a QUALIFIED form of `name` (folded): the words before a cell's first figure, a row
+    number dropped, fold to a longer name that holds `name`'s words in a row ("design temperature" in "maximum design temperature",
+    "design temperature (min)", "upset design temperature"; "maximum allowable working pressure" in "hot corroded MAWP"). Review of
+    #2176, tenth round: a row may be decided while another row of the page, however far, gives the same quantity another case.
+    Containment only ever removes a verdict here."""
+    want = f" {name} "
+    n = 0
+    for line in str(text or "").splitlines():
+        for c in cells(line):
+            c = ROW_NUMBER.sub("", c) if opens_with_row_number(c) else c
+            m = re.search(r"[-+]?\d", c)
+            label = c[: m.start()] if m else c
+            if not name or not re.search(r"[A-Za-z]", label):
+                continue
+            folded = fold(label)
+            if folded != name and want in f" {folded} ":
+                n += 1
     return n
 
 
@@ -504,12 +526,14 @@ def quote_rows(
 
 def decidable(text: str, row: Row, wanted: set[str]) -> bool:
     """May code decide on this row as a value of the quantity `names` (folded spellings) gives: its start is proven, its whole
-    label folds to one of them exactly, and no other row of the page carries that label."""
+    label folds to one of them exactly, no other row of the page carries that label, and no cell of the page names a qualified form
+    of it or of any wanted name (`count`, `siblings`)."""
     return bool(
         row.proven
         and row.value
         and names(row.label, wanted)
         and count(text, fold(row.label)) == 1
+        and not any(siblings(text, w) for w in wanted)
     )
 
 

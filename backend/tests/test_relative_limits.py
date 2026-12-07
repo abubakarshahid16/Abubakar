@@ -2174,14 +2174,74 @@ def test_the_limit_word_rule_is_narrow(below, closes):
     assert PR._closes(*PR.cells(below)[:1], PR.cells(below)[-1], "15 barg") is closes
 
 
+# ------------------------------------------------------------------ #2176 tenth round (reviewer B NO GO at 1d7c1962): sibling rows
+
+DT_RULE = "The design temperature shall not exceed 200 °C."
+
+
+@pytest.mark.parametrize(
+    "sibling",
+    ["Max. design temp.   250 °C", "Maximum design temperature   250 °C", "Upset design temperature   250 °C",
+     "Design temperature (min)   -46 °C", "1   Max. design temp.   250 °C"],
+)  # fmt: skip
+def test_a_sibling_row_anywhere_on_the_page_stops_a_verdict(sibling):
+    """Another row of the page, however far, names a qualified form of the rule's quantity: code never decides on the plain row,
+    with or without the judge's numbers."""
+    quote = "Design temperature   -46 °C"
+    page = _page(
+        "Size   4 in", quote, "Outlet size   3 in", "Body thickness   12 mm", sibling
+    )
+    assert not _verdict(_no_numbers(DT_RULE, quote, page))
+    assert not _verdict(
+        _decide(DT_RULE, _judge(quote, "-46", "°C", rule_value="200"), page)
+    )
+    clean = _page("Size   4 in", quote, "Outlet size   3 in", "Body thickness   12 mm")
+    assert _shown(_no_numbers(DT_RULE, quote, clean)) == ST.PASS_BY_CODE
+
+
+@pytest.mark.parametrize(
+    "rule, rows, quote, v",
+    [
+        ("The set pressure shall be at least 10 % above the operating pressure.",
+         ("Set pressure   10 barg", "Operating pressure   8 barg", "Outlet size   3 in", "Maximum operating pressure   12 barg"),
+         "Set pressure   10 barg", "10"),
+        ("The set pressure shall not exceed 110 % of the MAWP.",
+         ("Set pressure   21 barg", "MAWP   20 barg", "Outlet size   3 in", "Hot corroded MAWP   18 barg"),
+         "Set pressure   21 barg", "21"),
+    ],
+)  # fmt: skip
+def test_a_sibling_of_the_reference_stops_a_relative_verdict(rule, rows, quote, v):
+    page = _page("Inlet size   2 in", *rows)
+    op = ">=" if "at least" in rule else "<="
+    assert not _verdict(_no_numbers(rule, quote, page))
+    assert not _verdict(_decide(rule, _judge(quote, v, "barg", op), page))
+    clean = _page("Inlet size   2 in", *rows[:3])
+    assert _verdict(_no_numbers(rule, quote, clean))
+
+
+def test_siblings_count_only_a_longer_name_holding_the_words_in_a_row():
+    text = "Design temperature   -46 °C\nMax. design temp.   250 °C\nTemperature design   1 °C\nDesign   200 °C\n"
+    assert PR.siblings(text, "design temperature") == 1
+    assert PR.siblings("Hot corroded MAWP   18 barg\n", PR.fold("MAWP")) == 1
+    assert PR.siblings("MAWP   18 barg\n", PR.fold("MAWP")) == 0
+
+
+def test_a_sibling_of_any_wanted_name_stops_a_row():
+    """`decidable` refuses a row when a cell of the page names a qualified form of ANY wanted spelling, not only of the row's own."""
+    text = "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nMinimum metal temperature   -29 °C\n"
+    row = next(r for r in PR.rows(text, first=True) if r.label == "Design temperature")
+    assert row.proven and PR.decidable(text, row, {"design temperature"})
+    assert not PR.decidable(text, row, {"design temperature", "metal temperature"})
+
+
 #: The two whitelist modules' source, as of the mark `rule_form.PLAIN_FORM` below. A change to either whitelist must raise the mark
 #: (a verdict stored under the older whitelists is then never reused by Round 2): change the source, raise PLAIN_FORM, then update
 #: both lines here (reviewer B, eighth round of #2176).
 WHITELIST_SOURCE = {
-    "rule_form.py": "a02af82639e5b8d59c66fa77973d19044534ecf516f1a19e71b66fcd8effbe71",
-    "page_rows.py": "74d0774428b7c4df372b6e1d3ec623f515873c42f4fa71dd6c9e7a822e29b8c9",
+    "rule_form.py": "883c7bf8e9895ed6ad252303eb2c5abaef9ee33ce8deaa67f4431c269bda6f3b",
+    "page_rows.py": "7aaf602c0c4659a2c17f3ac9a0b7bb004a29aa16a9e4ea317d0fdc255f62b5e6",
 }
-WHITELIST_MARK = 3
+WHITELIST_MARK = 4
 
 
 def test_a_whitelist_change_raises_the_plain_mark():

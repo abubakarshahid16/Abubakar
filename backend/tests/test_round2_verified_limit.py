@@ -112,6 +112,9 @@ def test_a_code_verified_limit_is_taken_from_codes_own_comparison():
         # the seventh and eighth rounds' marks: their row whitelists leaked (#2176 eighth and ninth rounds)
         _cmp(plain=1),
         _cmp(plain=2),
+        _cmp(
+            plain=3
+        ),  # the ninth round's mark: a sibling row elsewhere on the page was not refused (#2176 tenth round)
         # no subject names stored beside the mark: round 2 could not tie a new row to the rule
         {k: v for k, v in _cmp().items() if k != "names"},
         _cmp(names=[]),
@@ -435,3 +438,23 @@ def test_round2_compares_the_rows_printed_figure_never_the_ais():
     assert PR.figure_unit("-46 °C") == ("-46", "°C")
     assert PR.figure_unit("40 mm (Note 2)") == ("40", "mm")
     assert PR.figure_unit("40 to 50 mm") is None
+
+
+def test_round2_gives_no_code_status_while_a_sibling_row_names_a_qualified_form(on):
+    """Reviewer B, tenth round: "Design temp. 180 °C" with "Max. design temp. 250 °C" on the same page: the new value is the AI's
+    reading, never Closed by code."""
+    quote = "Design temp.   180 °C"
+    page = f"Size   4 in\n{quote}\nOutlet size   3 in\nMax. design temp.   250 °C\n"
+    got = step.decide(
+        _temp_row(),
+        _closed("180", "°C", quote),
+        Paper(paper_id="doc_inv_new", pages={1: page}),
+    )
+    assert got["status"] == S.CLOSED_AI and got["compared"] == ""
+    clean = f"Size   4 in\n{quote}\nOutlet size   3 in\n"
+    got = step.decide(
+        _temp_row(),
+        _closed("180", "°C", quote),
+        Paper(paper_id="doc_inv_new", pages={1: clean}),
+    )
+    assert got["status"] == S.CLOSED_CODE
