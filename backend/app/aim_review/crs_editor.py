@@ -7,7 +7,8 @@ breaks a rule is ignored (the rows stay as drafted) and counted:
 
   * JOIN rows that are the same decision, only when every row has the IDENTICAL set of fields (`aim_review_one_finding.field_of`,
     the whole name as written: "pressure (barg)" is not "pressure", "minimum design temperature" is not "design temperature";
-    REVIEW.md: never decide "the same field" by trimming words) and every row shares a page with another row of the group. Rows of
+    REVIEW.md: never decide "the same field" by trimming words), never a field 3 or more client rows of the sheet hold (`GENERIC`: a
+    notes field or a heading says nothing about the decision), and every row shares a page with another row of the group. Rows of
     different fields are never joined (three review rounds found ways for them to pass a quoted-line or an anchor rule: REVIEW.md,
     change the design; a missed join is WEAK, a false one WRONG). Never a value code compared, the comments among the rows of one
     class family (`FAMILIES`) and the please-confirm rows too; a please-confirm row never joins a Recommendation (advice reads
@@ -52,6 +53,11 @@ UNKNOWN, TWICE, CODE, CLASS, FIELDS, LINES, NOT_A_LIST, NOT_ITS_FIELD = (
     "a moved point's field is not one of the target row's fields",
 )
 NO_PAGE = "rows where a row shares no page with another"
+GENERIC = (
+    "rows of a field that many rows of the sheet hold (a notes field or a heading)"
+)
+#: A field held by this many client rows of the sheet or more is generic (notes, a section heading): its rows are never joined on it.
+GENERIC_AT = 3
 
 TASK = """TASK - GROUP THE ROWS OF THE CLIENT COMMENT SHEET. Below are the draft rows of a comment resolution sheet the COMPANY will send
 to the contractor about one document. Each row is ONE decision the contractor must answer. One row per line: id, part, class, fields,
@@ -151,7 +157,7 @@ def _fields(row: dict) -> frozenset[str]:
     return frozenset(field_key(f) for f in row["fields"])
 
 
-def _join(prop, by_id: dict, used: set) -> tuple[dict | None, str | None]:
+def _join(prop, by_id: dict, used: set, held=None) -> tuple[dict | None, str | None]:
     ids = prop.get("rows") if isinstance(prop, dict) else None
     if (
         not isinstance(ids, list)
@@ -173,6 +179,9 @@ def _join(prop, by_id: dict, used: set) -> tuple[dict | None, str | None]:
         return None, FIELDS
     if not _paged(rows):
         return None, NO_PAGE
+    # a field many rows of the sheet hold (notes, a heading) says nothing about the decision: never joined on it
+    if any((held or {}).get(f, 0) >= GENERIC_AT for f in _fields(rows[0])):
+        return None, GENERIC
     # the kept row (its words first): the first comment named, else the first row named
     part = target_part(rows)
     rows.sort(key=lambda r: r["part"] != part)
@@ -253,10 +262,23 @@ def _move(prop, by_id: dict, used: set) -> tuple[dict | None, str | None]:
             "from_parts": [row["part"], *(t["part"] for t in targets)], "parts": parts}, None  # fmt: skip
 
 
-def checked(answer, rows: list[dict]) -> tuple[list[dict], dict[str, int]]:
+def held_by(rows) -> dict[str, int]:
+    """{field as code compares it: how many of these rows hold it} (a row counts once per field)."""
+    out: dict[str, int] = {}
+    for r in rows:
+        for f in _fields(r):
+            out[f] = out.get(f, 0) + 1
+    return out
+
+
+def checked(
+    answer, rows: list[dict], held: dict[str, int] | None = None
+) -> tuple[list[dict], dict[str, int]]:
     """(the groupings code accepts, {reason: how many proposals were refused}). Joins first, then moves; a row takes part in one
-    grouping at most (a later proposal that names it again is refused)."""
+    grouping at most (a later proposal that names it again is refused). `held`: how many client rows of the sheet hold each field
+    (`held_by`; the given rows when not given)."""
     by_id = {r["id"]: r for r in rows}
+    held = held_by(rows) if held is None else held
     used: set[str] = set()
     changes: list[dict] = []
     refused: dict[str, int] = {}
@@ -264,7 +286,13 @@ def checked(answer, rows: list[dict]) -> tuple[list[dict], dict[str, int]]:
         props = answer.get(key) if isinstance(answer, dict) else None
         for prop in props if isinstance(props, list) else []:
             change, why = (
-                check(prop, by_id, used) if isinstance(prop, dict) else (None, UNKNOWN)
+                (
+                    _join(prop, by_id, used, held)
+                    if check is _join
+                    else check(prop, by_id, used)
+                )
+                if isinstance(prop, dict)
+                else (None, UNKNOWN)
             )
             if change is not None:
                 changes.append(change)

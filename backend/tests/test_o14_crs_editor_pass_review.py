@@ -412,3 +412,49 @@ def test_rows_of_different_fields_on_one_single_value_line_are_never_joined_end_
     )
     assert asked and rec["changes"] == [] and rec["refused"] == {E.FIELDS: 1}
     assert _shape(_view()) == {"c": [(1,), (2,)], "f": []}  # two rows, as drafted
+
+
+def test_a_field_a_decided_row_also_holds_counts_toward_a_generic_field(papers):
+    """The pass counts every row of the page (decided ones too): a comment and a please-confirm row of a field that a third, decided
+    row holds never join; without the third row they do."""
+    from app import aim_review_decisions as D
+
+    comment = _line(1, "Question", "Question", field="Invented notes", page=3, ask="concern", item_id="C01",
+                    comment="Invented note one is not clear.")  # fmt: skip
+    confirm = _line(2, "Question", "Question", field="Invented notes", page=3, ask="confirm", quote_unverified="",
+                    item_id="C02", comment="Please confirm invented note one.")  # fmt: skip
+    third = _line(3, "Question", "Question", field="Invented notes", page=5, ask="concern", item_id="C03",
+                  comment="Invented note three is not clear.")  # fmt: skip
+
+    def joining(step, cached, prompt):
+        shown = [
+            json.loads(x)
+            for x in prompt.split("THE ROWS:\n", 1)[1].splitlines()
+            if x.strip()
+        ]
+        return {"joins": [{"rows": [r["id"] for r in shown if 3 in r["pages"]]}]}
+
+    rec, _asked = _run_with(
+        None, comment, confirm, answer=joining, run_id="invented-run-two"
+    )
+    assert [ch["kind"] for ch in rec["changes"]] == [
+        "join"
+    ]  # two rows of the field: it is theirs
+    make_run(lines=[comment, confirm, third])
+    with db.connect() as conn:
+        D.record(
+            conn,
+            RUN,
+            PAPER,
+            _rows(_view())[(3,)],
+            "comment",
+            D.ACCEPT,
+            actor="eng",
+            text=None,
+            reason=None,
+        )
+        conn.commit()
+    model = FakeModel(answers={E.STEP: joining})
+    with db.connect() as conn:
+        rec = EP.run_pass(conn, RUN, model, None)
+    assert rec["changes"] == [] and rec["refused"] == {E.GENERIC: 1}

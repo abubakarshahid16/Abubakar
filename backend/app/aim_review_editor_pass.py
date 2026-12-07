@@ -407,6 +407,23 @@ def _named(conn, run_id: str) -> dict[int, list[str] | None]:
     return out
 
 
+def held_fields(view: dict) -> dict[str, int]:
+    """{field: how many client rows of the page hold it}, over EVERY comment and confirmation (issued, decided, rejected, waiting and
+    hidden alike: the safe side), each by its points' fields (`crs_editor.held_by`)."""
+    by_n = {p["n"]: p for p in view.get("points") or []}
+    every = [*(view.get("comments") or []), *(view.get("confirmations") or [])]
+    return E.held_by(
+        {
+            "fields": [
+                by_n[n].get("field")
+                for n in _key(c)
+                if n in by_n and by_n[n].get("field")
+            ]
+        }
+        for c in every
+    )
+
+
 def rows_for(
     view: dict, decided: dict | None = None, named: dict | None = None
 ) -> tuple[list[dict], int]:
@@ -587,7 +604,7 @@ def run_pass(
         rec.update(status=FAILED, why=why[:120])
         _store(conn, run_id, rec, [*calls, _note(why[:120], False)])
         return rec
-    changes, refused = E.checked(answer or {}, offered)
+    changes, refused = E.checked(answer or {}, offered, held_fields(view))
     by_n = {p["n"]: p for p in view.get("points") or []}
     present = {(r["part"], tuple(r["key"])): r["row"] for r in offered}
     rules = card_rules(conn, run_id)
