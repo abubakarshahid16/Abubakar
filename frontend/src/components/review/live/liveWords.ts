@@ -46,8 +46,9 @@ export const GENERIC_STOP = "The review stopped on an error and was not retried;
 export function plainReason(reason: string | null | undefined): string | null {
   const said = (reason ?? "").trim();
   if (!said) return null;
-  const codeLike = /^[A-Za-z_.]+(?:\s*:\s*[\w.]+)?$/.test(said) || /[A-Z][a-z]+[A-Z][a-z]+/.test(said) || /\b\w+_\w+\b/.test(said);
-  return codeLike || !said.includes(" ") ? GENERIC_STOP : said;
+  // a reason is a CODE only when the whole string is one token ("StepTimeLimit", "review_process_ended"); any sentence is shown as written
+  if (!/\s/.test(said)) return GENERIC_STOP;
+  return said.replace(/^[A-Za-z_.]+:\s+(?=\S+\s)/, "");
 }
 
 /** A finding's stage: kept apart, never "approved". */

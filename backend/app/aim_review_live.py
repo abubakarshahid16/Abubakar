@@ -36,9 +36,8 @@ STEP_WORDS = (
 ENDED_WITH_LINES = ("done", "stopped")
 #: A run that ended without a finished review: what it had reached is shown as stopped or failed, never as completed.
 ENDED_UNFINISHED = ("stopped", "failed", "cancelled")
-_CODE_LIKE = re.compile(
-    r"^\s*[A-Za-z_.]+(?:\s*:\s*[\w.]+)?\s*$|[A-Z][a-z]+[A-Z][a-z]+|\b\w+_\w+\b"
-)
+#: A stored sentence may start with its own code ("mcp_not_available: this review was planned ..."): the code is dropped, the sentence stays.
+_CODE_PREFIX = re.compile(r"^[A-Za-z_.]+:\s+(?=\S+\s)")
 GENERIC_STOP = "The review stopped on an error and was not retried; start it again."
 
 
@@ -53,7 +52,10 @@ def plain_stop(reason) -> str | None:
     words = aim_review_gate.account_words(said)
     if words:
         return words
-    return GENERIC_STOP if _CODE_LIKE.search(said) or " " not in said else said
+    # a reason is a CODE only when the whole string is one token ("StepTimeLimit", "review_process_ended"); any sentence is shown as written
+    if not re.search(r"\s", said):
+        return GENERIC_STOP
+    return _CODE_PREFIX.sub("", said, count=1)
 
 
 PENDING, TEXT, PICTURE, BOTH, PARTIAL, CONFIRM, FAILED = (
