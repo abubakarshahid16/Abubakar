@@ -376,7 +376,15 @@ def test_chat_reads_the_project_facts_through_the_one_module():
                                   "within 30 days after the Effective Date of the Amendment.",
                                   "within 30 days from the Commencement Date of Phase 2.",
                                   "within 30 days from the Work Commencement Date of the Contract Amendment.",
-                                  "within 30 days from the Work Commencement Date for Phase 2."])
+                                  "within 30 days from the Work Commencement Date for Phase 2.",
+                                  # review round 2: punctuation alone never ends the clause
+                                  "within 30 days after the Effective Date) of Phase 2.",
+                                  "within 30 days after the Effective Date, of Phase 2.",
+                                  "within 30 days after the Effective Date, Phase 2.",
+                                  "within 30 days after the Effective Date: Phase 2.",
+                                  "within 30 days after the Effective Date; Phase 2.",
+                                  "within 30 days after the Effective Date, being the date of termination.",
+                                  "within 30 days after the Effective Date) 2 of Phase 2."])
 def test_a_date_of_something_else_is_refused(library, text):
     with db.connect() as conn:
         pf.add_fact(conn, scope_id="zqc", kind="effective_date", value="2031-09-01", basis=pf.BASIS_PROVISIONAL,
@@ -389,7 +397,11 @@ def test_a_date_of_something_else_is_refused(library, text):
 @pytest.mark.parametrize("text", ["within 30 days from the Work Commencement Date of the Contract.",
                                   "within 30 days from the Work Commencement Date of the Works, and",
                                   "within 30 days from the Work Commencement Date of the Agreement",
-                                  "within 30 days from the Work Commencement Date shall be"])
+                                  "within 30 days from the Work Commencement Date shall be",
+                                  "within 30 days from the Work Commencement Date",
+                                  "within 30 days from the Work Commencement Date. Phase 2 follows.",
+                                  "within 30 days from the Work Commencement Date, and",
+                                  "within 30 days from the Work Commencement Date of the Contract), or"])
 def test_the_contract_s_own_date_is_computed(library, text):
     computed, refused = chat_project_facts.calculate([_passage("zq1", text)], _facts())
     assert refused == [] and [c["date"] for c in computed] == ["2031-12-01"]

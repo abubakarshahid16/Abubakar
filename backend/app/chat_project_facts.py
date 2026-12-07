@@ -84,8 +84,12 @@ RANGE_REFUSED = "the passage gives a range of days, so code does not choose a da
 #: "of the Amendment", "for Phase 2", "Amendment", is a different date): "of the Contract / Agreement / Works" at most once, then
 #: the end of the sentence or clause, or a word that only joins or ends the phrase.
 _OF_OURS = re.compile(r"\s+of\s+the\s+(?:contract|agreement|works)\b", re.IGNORECASE)
+#: Punctuation proves nothing by itself ("Effective Date) of Phase 2", "Effective Date, being the date of termination"): after a
+#: comma, colon, semicolon or bracket only the end of the text, a joining word or the next count ("; 30 working days") may
+#: follow; a full stop must end the sentence.
+_JOINING = r"(?:and|or|shall|will|is|are|whichever|unless|but|subject|provided|plus|at\s+the\s+latest)\b"
 _ENDS = re.compile(
-    r"\s*(?:$|[.,;:)\]]|\s(?:and|or|shall|will|is|are|whichever|unless|but|subject|provided|plus|at\s+the\s+latest)\b)",
+    r"\s*(?:$|\.(?:\s|$)|[,;:)\]]+\s*$|[,;:)\]]*\s+" + _JOINING + r"|[,;:]\s+(?=\d))",  # or the next count starts
     re.IGNORECASE,
 )
 #: A number just before "N days" that makes it the end of a range: "30-45 days", "30 to 45 days", "30 or 45 days".
