@@ -127,6 +127,20 @@ FINISH = {
                                                   "answered": {"type": "boolean"}}}}}},
 }  # fmt: skip
 TOOLS = (SEARCH, CLAUSE, OPEN, PAGE, LOOK, FINISH)
+#: W19 P9-2 (CHAT_ANSWER_SHAPE_ENABLED on, with the visual grammar): `finish` also carries the answer's visuals AS DATA, an array of
+#: objects of the grammar, never JSON escaped inside the answer string (a likely cause of broken blocks); code writes them in as
+#: ```visual blocks before every check (`chat_visual_blocks.place_visuals`).
+FINISH_VISUALS = {
+    **FINISH,
+    "description": FINISH["description"] + " visuals: the answer's charts, tables, graphs or schedules as objects of the VISUALS "
+    "rules (never a fence inside answer); write a line [visual 1] in answer where the first one goes.",
+    "input_schema": {**FINISH["input_schema"], "properties": {**FINISH["input_schema"]["properties"],
+                                                              "visuals": {"type": "array", "items": {"type": "object"}}}},
+}  # fmt: skip
+#: Said with the grammar in the investigation's system prompt: where a visual goes on this path.
+FINISH_VISUALS_LINE = """- In this investigation a visual goes in finish's "visuals" array as an object (the same JSON), never as a fence inside
+  "answer"; write a line [visual 1] in "answer" where the first one goes.
+"""
 
 SYSTEM = """You answer an engineer's question in AI Chat from the project's documents on this computer, by investigating, the way a
 careful senior engineer would. The question needs more than one document.
@@ -178,6 +192,27 @@ VISUAL_RULES = """
 CHARTS: never draw a chart, bars, a Gantt chart or a timeline with characters (blocks, shades, diamonds) in a table or in text.
 Write the fenced block the rules below give, or, when they give none for this kind, a markdown table of the values (each task with
 its start, finish and source)."""
+
+#: W19 P9-2: the correction request with the one visual grammar (CHAT_ANSWER_SHAPE_ENABLED on).
+CORRECTION_SHAPE = CORRECTION.replace(
+    " Do not call a tool.",
+    " Keep every table and visual of the answer in the VISUALS format (never bars or timelines drawn with characters). Do not "
+    "call a tool.",
+)
+#: W19 P9-2: the self-challenge round is asked only for a reason code finds in the first finished answer (counted per turn).
+CHALLENGE_REASONS = {
+    "quotes": "a quote code could not find on its source",
+    "unanswered": "a point the answer leaves unanswered",
+    "picked": "a picked document the answer does not cite",
+    "verdict": "a question about compliance or acceptance",
+}
+#: A question that asks for a verdict: compliance, conformity, acceptance, a pass or a fail (the self-challenge is always asked).
+_VERDICT_QUESTION = re.compile(
+    r"\b(?:compl(?:y|ies|ied|iant|iance)|non-?complian\w*|conform\w*|acceptab\w*|accept(?:ed|s)?|meets?|met|satisf(?:y|ies|ied)"
+    r"|deviat\w*|pass(?:es|ed)?|fail(?:s|ed|ure)?|verdict|approv\w*|in\s+line\s+with)\b",
+    re.IGNORECASE,
+)
+_CITED_N = re.compile(r"\[S(\d+)")
 
 #: Said when the investigation's answer is not shown because every point of it was removed by the quote check.
 DROPPED_NOTICE = (
@@ -319,6 +354,8 @@ class ChatInvestigation(agentic_rag.Loop):
     PROMPT_VERSION = "chat-investigation-v1"
     #: W19: the prompt with chat's chart grammar (CHAT_CONTINUATION_ENABLED on)
     PROMPT_VERSION_CHARTS = "chat-investigation-v2"
+    #: W19 P9-2: the one visual grammar and finish's visuals (CHAT_ANSWER_SHAPE_ENABLED on)
+    PROMPT_VERSION_SHAPE = "chat-investigation-v3"
     #: an AI's reading of a picture may be a citable S source here: its quote is checked against the reading's own text
     readings_citable: ClassVar[bool] = True
     #: the app may look at page pictures (only through the connected app: `agentic_rag.Loop.pictures_offered`)
@@ -342,6 +379,10 @@ class ChatInvestigation(agentic_rag.Loop):
         self.history = history
         if _charts_on():  # the request names the prompt it really carries (W19)
             self.PROMPT_VERSION = self.PROMPT_VERSION_CHARTS
+        if _shape_on():  # W19 P9-2: the one visual grammar, visuals as data in finish
+            self.PROMPT_VERSION = self.PROMPT_VERSION_SHAPE
+        #: why the self-challenge round was asked (W19 P9-2): CHALLENGE_REASONS keys; None until the first finish
+        self.challenge_why: list[str] | None = None
         #: the documents the history carries (W19, the app lane): declared and consented with every request, as its sources are
         self.history_ids = frozenset(str(d) for d in history_ids if d) if history else frozenset()
         self.answer_text = ""
@@ -360,6 +401,10 @@ class ChatInvestigation(agentic_rag.Loop):
 
     def system_prompt(self) -> str:
         pictures = PICTURE_RULES if self.pictures_offered() else ""
+        if _shape_on():  # W19 P9-2: the one visual instruction, told once; visuals travel as data in finish
+            from . import chat_visual_blocks
+
+            return self.SYSTEM + chat_visual_blocks.visual_instructions() + FINISH_VISUALS_LINE.rstrip("\n") + pictures
         if not _charts_on():
             return self.SYSTEM + pictures  # the switch off: exactly the prompt before W19
         from . import chat_visual_blocks
@@ -445,10 +490,44 @@ class ChatInvestigation(agentic_rag.Loop):
         stack.enter_context(claude_app_lane.chat_documents(carried))
         return stack
 
+    def offered_tools(self) -> tuple[dict, ...]:
+        tools = super().offered_tools()
+        return tuple(FINISH_VISUALS if t is FINISH else t for t in tools) if _shape_on() else tools
+
     def on_finish(self, inp: dict) -> None:
         super().on_finish(inp)
         if isinstance(inp.get("answer"), str) and inp["answer"].strip():
             self.answer_text = inp["answer"].strip()
+            if _shape_on():  # W19 P9-2: the visuals carried as data become ```visual blocks, checked with the answer
+                from . import chat_visual_blocks
+
+                self.answer_text = chat_visual_blocks.place_visuals(self.answer_text, inp.get("visuals"))
+
+    def challenge_needed(self, inp: dict) -> bool:
+        """W19 P9-2: the self-challenge round only when code finds a reason in the first finished answer: a quote it cannot find on
+        its source, a point left unanswered, a picked document not cited, or a question about compliance or acceptance. Off (the
+        way-back switch): always, as before."""
+        from . import chat_visual_blocks
+
+        if not chat_visual_blocks.shape_on():
+            return True
+        why = []
+        text = self.answer_text
+        if text and _check(text, self.shown_passages(), self.question)[3]:
+            why.append("quotes")
+        if any(isinstance(p, dict) and not p.get("answered") for p in inp.get("points") or ()):
+            why.append("unanswered")
+        if self.selected:
+            cited = {self.sources[n - 1]["document_id"] for n in (int(m.group(1)) for m in _CITED_N.finditer(text))
+                     if 1 <= n <= len(self.sources)}  # fmt: skip
+            if any(d not in cited for d in self.selected & self.readable):
+                why.append("picked")
+        if _VERDICT_QUESTION.search(self.question or ""):
+            why.append("verdict")
+        if not text:
+            why.append("unanswered")
+        self.challenge_why = why
+        return bool(why)
 
     def shown_passages(self) -> list[dict]:
         """The S sources in their numbers' order, as the chat shows and checks them (the full passage, never the cut one)."""
@@ -462,7 +541,7 @@ class ChatInvestigation(agentic_rag.Loop):
         answered = [{"type": "tool_result", "tool_use_id": b.get("id"), "content": [{"type": "text", "text": "Finished."}]}
                     for b in (last or {}).get("content") or [] if isinstance(b, dict) and b.get("type") == "tool_use"]  # fmt: skip
         listed = "\n".join(f"- {d.get('text')} ({d.get('why')})" for d in dropped)
-        words = (CORRECTION_CHARTS if _charts_on() else CORRECTION).format(n=len(dropped), points=listed)
+        words = (CORRECTION_SHAPE if _shape_on() else CORRECTION_CHARTS if _charts_on() else CORRECTION).format(n=len(dropped), points=listed)
         messages = [
             *self.messages,
             {"role": "user", "content": [*answered, {"type": "text", "text": words}]},
@@ -485,6 +564,14 @@ def _charts_on() -> bool:
     from .config import settings
 
     return bool(getattr(settings, "chat_continuation_enabled", True))
+
+
+def _shape_on() -> bool:
+    """W19 P9-2 (CHAT_ANSWER_SHAPE_ENABLED, its way back) with the visual grammar on: the one visual instruction, visuals as data in
+    finish, the conditional self-challenge. Off: exactly as before."""
+    from . import chat_visual_blocks
+
+    return chat_visual_blocks.grammar_on()
 
 
 def _shown_name(conn, document_id: str) -> str:
@@ -744,6 +831,9 @@ def _used_line(
             f"from {documents} document(s); every quote checked against its page by code")  # fmt: skip
     if result.pictures:
         line += f"; looked at {result.pictures} page picture(s)"
+    if run.challenge_why is not None:  # W19 P9-2: whether the self-challenge round was asked, and why (counts and reasons only)
+        line += ("; self-check asked: " + ", ".join(CHALLENGE_REASONS[w] for w in dict.fromkeys(run.challenge_why))
+                 if run.challenge_why else "; no self-check round needed: code found no reason for one")
     if corrected:
         line += "; one correction asked after the check"
     if result.stopped != "finished":

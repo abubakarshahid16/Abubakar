@@ -423,6 +423,9 @@ def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
     budget_chars = (settings.chat_history_token_budget if token_budget is None
                     else token_budget) * CHARS_PER_TOKEN
     turns = []
+    # W19 P9-2 (CHAT_ANSWER_SHAPE_ENABLED on): an earlier answer keeps its lines (a table, a visual), so a turn may be longer, never
+    # more than half the history's budget (a small local budget keeps the old per-turn size); off: TURN_CHARS, as before
+    turn_limit = max(TURN_CHARS, min(TURN_CHARS_KEPT, budget_chars // 2)) if _lines_kept() else TURN_CHARS
     for message in chat.get_messages(conversation_id, allowed_document_ids=allowed_document_ids):
         if before_ordinal is not None and message["ordinal"] >= before_ordinal:
             continue
@@ -430,7 +433,7 @@ def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
             continue
         if (message.get("payload") or {}).get("input_kind") == "records_question":
             continue  # a records answer (`chat_records`, code's words) never reaches a model, not even as history
-        text = _turn_text(message)
+        text = _turn_text(message, turn_limit)
         if text:
             turns.append({"role": message["role"], "text": text, "_payload": message.get("payload")})
     kept: list[dict] = []
@@ -452,15 +455,30 @@ def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
 _OLD_CITATION = re.compile(r"\s*\[S\d+\]")
 
 
-def _turn_text(message: dict) -> str:
-    text = " ".join(_OLD_CITATION.sub("", message.get("text") or "").split())
+#: W19 P9-2: the most characters of one earlier turn when its lines are kept (a table or a visual block is longer than a sentence).
+TURN_CHARS_KEPT = 4000
+
+
+def _lines_kept() -> bool:
+    from . import chat_visual_blocks
+
+    return chat_visual_blocks.shape_on()
+
+
+def _turn_text(message: dict, limit: int = TURN_CHARS) -> str:
+    raw = _OLD_CITATION.sub("", message.get("text") or "")
+    if _lines_kept():  # W19 P9-2: each line's spaces squeezed, the line breaks kept (one blank line at most), so a table stays a table
+        lines = [" ".join(line.split()) for line in raw.splitlines()]
+        text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    else:
+        text = " ".join(raw.split())
     if not text and message["role"] == "assistant":
         # A refusal has no answer text; the model still needs to know one
         # happened, or "try again" and "why not" have nothing to point at.
         reason = message.get("reason")
         text = f"(no answer given: {reason})" if reason else ""
-    if len(text) > TURN_CHARS:
-        text = text[:TURN_CHARS].rstrip() + " ..."
+    if len(text) > limit:
+        text = text[:limit].rstrip() + " ..."
     return text
 
 

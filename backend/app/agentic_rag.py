@@ -304,6 +304,11 @@ class Loop:
     def on_finish(self, inp: dict) -> None:
         self.result.points = points_of(inp, len(self.sources))
 
+    def challenge_needed(self, inp: dict) -> bool:  # noqa: ARG002 - the hook's shape: a user of the loop reads the finish
+        """Is the challenge round asked after this FIRST `finish`? Always, by default (a technical query's loop is unchanged); a user
+        of the loop may ask it only when code finds a reason (W19 P9-2, chat)."""
+        return True
+
     def on_step(self, words: str) -> None:
         """What the run is doing now, in plain words (`doing`), for the person waiting; nothing by default."""
 
@@ -879,7 +884,7 @@ class Loop:
         messages: list[dict] = [{"role": "user", "content": self.first_message(start)}]
         self.messages = messages
         limit = self.round_cap()
-        finished, idle = 0, 0
+        finished, idle, done_now = 0, 0, False
         while True:
             over = self._over(cancel)
             if over:
@@ -922,7 +927,9 @@ class Loop:
                 if name == FINISH:
                     self.on_finish(inp)
                     finish_now = True
-                    text = self.CHALLENGE if finished == 0 else "Finished."
+                    # the first finish is challenged unless the user of the loop finds no reason to (`challenge_needed`)
+                    done_now = done_now or (finished == 0 and not self.challenge_needed(inp))
+                    text = self.CHALLENGE if finished == 0 and not done_now else "Finished."
                 elif late or (
                     late := self._over(cancel)
                 ):  # the time is checked inside a round too
@@ -942,9 +949,9 @@ class Loop:
                     }
                 )
             self._progress()
-            if finish_now:  # several finish calls in one round count once: the challenge round always comes
+            if finish_now:  # several finish calls in one round count once: the challenge round comes unless no reason was found
                 finished += 1
-                if finished >= 2:
+                if finished >= 2 or done_now:
                     return
             if late:
                 self.result.stopped = late
