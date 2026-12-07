@@ -712,3 +712,88 @@ def test_the_critical_path_says_which_date_it_counts_from():
 
 def test_the_prompt_says_never_invent_a_duration():
     assert "never invent a date or a duration" in chat_visual_blocks.GANTT_LINES
+
+
+# ---- F1: one format-equivalent date matcher (invented 2031 dates)
+
+
+def _status(start, text):
+    raw = json.dumps({"tasks": [{"id": "A", "label": "ZQ-1", "start": start}], "sources": [1]})
+    return run(raw, passages=[{"text": text}])[1]["schedule"]["tasks"]["A"]
+
+
+def test_every_printed_form_of_one_date_is_found():
+    for text in (
+        "ZQ-1 starts 2031-03-04.",
+        "ZQ-1 starts 04/03/2031.",
+        "ZQ-1 starts 04.03.2031.",
+        "ZQ-1 starts 4 March 2031.",
+        "ZQ-1 starts March 4, 2031.",
+        "ZQ-1 starts 04-Mar-2031.",
+        "ZQ-1 starts 04-Mar-31.",
+        "ZQ-1 starts 4th Mar 2031.",
+    ):
+        assert chat_gantt.dates_in(text) == {"2031-03-04"}, text
+    assert _status("2031-03-24", "ZQ-1 on 24-Mar-31.")["status"] == "stated_found"
+
+
+def test_a_two_digit_year_is_labelled():
+    t = _status("2031-03-24", "ZQ-1 on 24-Mar-31.")
+    assert t["found"] == ["start 2031-03-24 (2-digit year read as 20yy)"]
+    assert _status("2031-03-24", "ZQ-1 on 24/03/31.")["found"] == ["start 2031-03-24 (2-digit year read as 20yy)"]
+    # a plain four-digit print of the same date elsewhere in the passage carries no label
+    assert _status("2031-03-24", "ZQ-1 on 24-Mar-31, also 24 March 2031.")["found"] == ["start 2031-03-24"]
+
+
+def test_the_century_comes_from_the_passages_own_four_digit_years_else_20yy_up_to_69():
+    assert chat_gantt.dates_in("on 05-Jun-31 (issued 1999)") == {"1931-06-05"}
+    assert chat_gantt.dates_in("on 05-Jun-69") == {"2069-06-05"}
+    assert chat_gantt.dates_in("on 05-Jun-70") == set()  # no century to give it: refused
+
+
+def test_an_ambiguous_numeric_order_is_labelled_day_first():
+    assert _status("2031-03-04", "ZQ-1 on 04/03/2031.")["found"] == ["start 2031-03-04 (day-first order assumed)"]
+
+
+def test_a_passage_that_mixes_orders_refuses_the_ambiguous_date():
+    both = "ZQ-1 on 04/03/2031, ZQ-2 on 24/03/2031 and ZQ-3 on 03/24/2031."
+    assert chat_gantt.dates_in(both) == {"2031-03-24"}  # only the unambiguous one
+    t = _status("2031-03-04", both)
+    assert t["status"] == "stated_not_found" and t["not_found"] == ["start 2031-03-04"]
+
+
+def test_a_numeric_two_digit_year_that_could_be_month_first_or_year_first_is_refused():
+    assert chat_gantt.dates_in("on 04/03/31") == set()
+    assert chat_gantt.dates_in("on 03/24/31") == set()  # mm/dd/yy
+    assert chat_gantt.dates_in("on 24/03/31") == {"2031-03-24"}  # day above 12: only day first fits
+
+
+def test_a_date_that_is_not_in_the_source_stays_not_found():
+    # planted fault: a matcher that is loose (year-less, any month, nearby digits) would find these
+    for text in (
+        "ZQ-1 on 24-Mar-30 and 25-Mar-31.",
+        "ZQ-1 on 2031-03-25.",
+        "ZQ-1 in March 2031 (week 24).",
+        "ZQ-1 on 1 March 24 pieces.",  # a count, not a year
+        "ZQ-1 on 24-Mar 31 units.",  # a space before the year: not the printed 04-Mar-31 shape
+        "Spec 1.24/03/2031 revision.",  # a revision chain, not a date
+    ):
+        assert _status("2031-03-24", text)["status"] == "stated_not_found", text
+
+
+def test_one_function_checks_every_visual_date():
+    import pathlib
+    import re
+
+    app = pathlib.Path(chat_gantt.__file__).parent
+    code = {p.name: p.read_text() for p in app.glob("*.py")}
+    import inspect
+
+    assert "dates_found(" in inspect.getsource(chat_gantt.date_status)  # the check of every task, event and anchor reads dates here
+    assert len(re.findall(r"\bdates_found\(", code["chat_gantt.py"])) == 3  # its definition, dates_in and date_status: no other reader
+    assert len(re.findall(r"\bdate_status\(", code["chat_gantt.py"])) == 4  # the definition and the three kinds of item it checks
+    for name, text in code.items():
+        if name != "chat_gantt.py":
+            assert "_DATE_FORMS" not in text and "dates_found(" not in text and "dates_in(" not in text, name
+            # no second month-name date matcher anywhere else in the app
+            assert not re.search(r"\(jan\(\?:uary\)\?", text), name
