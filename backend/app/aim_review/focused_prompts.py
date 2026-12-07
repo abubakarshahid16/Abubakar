@@ -22,7 +22,9 @@ THE RULE BOOKS of this review (alias, name, why it was chosen; a book marked as 
 requirement):
 %(books)s
 
-THE RULES held for this paper (rule id, book alias, clause, page of the book, the rule's own words, when it applies):
+THE RULES held for this paper (rule id, book alias, clause, page of the book, the rule's own words, when it applies). A rule
+with a "mark" of reference practice only is good practice, NOT a requirement of this paper, unless the paper or its contract
+adopts that family of standards: never write it as non-compliance; at most a "should fix" or a clarification saying so:
 %(rules)s
 %(earlier)s
 Write ONLY the comments a senior client engineer would really raise before approving this paper:

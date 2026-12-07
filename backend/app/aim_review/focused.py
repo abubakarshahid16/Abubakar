@@ -10,15 +10,22 @@ AI steps over the WHOLE paper, then code that only verifies:
    comment per item) and generic checks; it returns ADD (new comments) and CHALLENGE (remove / fix basis / merge).
 3. RESOLUTION (`aim_resolve`, one call, the writer's model): each challenge accepted or rejected with a reason. A challenge not
    accepted keeps the comment and its team note says "checking engineer disagrees: <reason>" (never dropped silently, never in
-   the contractor's text: the note is the code note).
+   the contractor's text: the note is the code note). An accepted remove or merge keeps the comment on All points, not sent
+   (`aim_review.EDITED`: "edited: removed after the checking engineer's challenge" / "edited: merged into W00n").
 4. CODE, verification only (`steps._decide`, unchanged): the quote is looked for on its page (an unfound quote is kept as
    `quote_unverified`, flagged, never dropped); a value left to the vendor is a Question; the clause is checked against the
-   held book (`verify.keep_clause_if_found`); code's calculations are notes and flags (`calc_flags`). Labels: must fix / should
-   fix -> "AI opinion", clarification -> "Question"; the AI never sets Met or Not met.
+   held book (`verify.keep_clause_if_found`); code's calculations are notes and flags (`calc_flags`); the quote support reader
+   with its one correction retry (`support.s4d_support`, the connected app lane) runs as after the judge. Labels: must fix /
+   should fix -> "AI opinion", clarification -> "Question"; the AI never sets Met or Not met.
+
+AI words never become STATE: every AI reason put in a code note goes through `safe` (no ";", no underscore code, every state
+phrase a reader of code notes looks for broken up), and starts after one of this module's own fixed prefixes.
 
 Every request goes through the run's model object (`mdl.ask`) and so through its gates (the list shown, `claude_approved.refusal`,
 Local only, the MCP lane), declaring the paper and the listed books whose rules it carries: no new outbound path. A rule book not
-on the list shown is never in a request (its items are counted as unlisted, as the judge counts them). No document text is logged.
+on the list shown, and a company book the paper does not cite, are never in a request (the first counted as unlisted, as the judge
+counts it). A book marked "reference practice only" (`book_owner`) is sent with that mark on the book and on each of its rules.
+No document text is logged.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ import json
 import logging
 import re
 
+from . import EDITED
 from . import focused_prompts as FP
 from .engine import StepFailed
 
@@ -38,7 +46,7 @@ MUST, SHOULD, CLARIFY = "must fix", "should fix", "clarification"
 SEVERITIES = (MUST, SHOULD, CLARIFY)
 #: The team note of a comment the checking engineer challenged and the writer did not give up (or that was never resolved).
 DISAGREES = "checking engineer disagrees"
-#: The team note of every comment when the checking engineer's step failed: it was not checked (a failed step is disclosed).
+#: The team note of every comment the checking engineer did not check (its step failed, or the run stopped first).
 NOT_CHECKED = "not checked by the checking engineer"
 BASIS_FIXED = "basis fixed by the checking engineer"
 MERGED = "merged with"
@@ -46,6 +54,11 @@ ADDED = "added by the checking engineer"
 BASIS_NOT_FOUND = (
     "the basis named no rule of this review: read as engineering knowledge"
 )
+#: The not-sent notes of an accepted remove or merge (after `EDITED`: kept on All points, never sent).
+REMOVED = "removed after the checking engineer's challenge"
+MERGED_INTO = "merged into"
+#: The note of a remove that was not applied because the comment holds another one merged into it (nothing is lost).
+KEPT_HOLDS_MERGE = "removal not applied: it holds merged"
 REMOVE, FIX_BASIS, MERGE = "remove", "fix basis", "merge"
 
 
@@ -57,6 +70,55 @@ def on() -> bool:
 
 def _dumps(o) -> str:
     return json.dumps(o, ensure_ascii=False)
+
+
+# ------------------------------------------------------------------ AI words in a code note: never state
+
+
+def _state_phrases() -> list[str]:
+    """Every phrase a reader of code notes looks for (whole note, part, prefix or substring), longest first."""
+    from app import aim_review as A
+
+    from . import calc_flags, quote_checks
+    from .references import NOTE_CHECKED
+
+    words = {v for k, v in vars(A).items() if k.isupper() and isinstance(v, str)}
+    words |= {
+        *A.NOT_SENT_NOTES,
+        *A.HELD_MARKS,
+        *calc_flags.STATE_WORDS,
+        quote_checks.CONTRADICTS,
+        NOTE_CHECKED,
+    }
+    words |= {"same point as line", "readers differ", "two readers agree", "not judged", "edited"}  # fmt: skip
+    found = {
+        " ".join(w.replace("_", " ").split()).lower()
+        for w in words
+        if isinstance(w, str)
+    }
+    return sorted((w for w in found if len(w) >= 4), key=len, reverse=True)
+
+
+def safe(text) -> str:
+    """AI words as a code note may carry them: one line, no ";" (a reader splits parts on it), no underscore (state codes use
+    one), no ":" (a reader takes a part's prefix before it), and every state phrase broken with "-" so no reader matches it."""
+    s = (
+        " ".join(str(text or "").split())
+        .replace(";", ",")
+        .replace("_", " ")
+        .replace(":", " -")
+    )
+    for phrase in _state_phrases():
+        s = re.sub(
+            re.escape(phrase).replace(r"\ ", r"\s+"),
+            lambda m: "-".join(m.group(0).split()),
+            s,
+            flags=re.IGNORECASE,
+        )
+    return (
+        re.sub(r"\b(line)\s+(\d)", r"\1 no. \2", s, flags=re.IGNORECASE)
+        or "no reason given"
+    )
 
 
 # ------------------------------------------------------------------ the material (listed books only)
@@ -87,6 +149,12 @@ def material(state, checklist: dict, text, allowed_books, paper) -> dict:
     return {"items": items, "books": books, "shown": shown, "carries": carries}
 
 
+def _mark(book: dict | None) -> dict:
+    from .book_owner import REFERENCE_WORDS
+
+    return {"mark": REFERENCE_WORDS} if (book or {}).get("other_owner") else {}
+
+
 def _rules_text(m: dict) -> str:
     rows = []
     for it in m["items"].values():
@@ -94,17 +162,14 @@ def _rules_text(m: dict) -> str:
             "rule": it["id"], "book": it.get("book") or "", "clause": it.get("clause") or "", "page": it.get("page"),
             "words": it.get("rule_quote") or "", "applies_when": it.get("applies_when") or "",
             "source": _kind_of_item(it), "topic": it.get("topic") or "", "what_to_check": it.get("what_to_check") or "",
-        }))  # fmt: skip
+        } | _mark(m["books"].get(it.get("book") or ""))))  # fmt: skip
     return "\n".join(rows) or "(none held)"
 
 
 def _books_text(m: dict) -> str:
     """The listed books: alias, name, why chosen, and the "reference practice only" mark of a company book nobody cites (`book_owner`)."""
-    from .book_owner import REFERENCE_WORDS
-
     rows = [
-        _dumps({"alias": a, "name": b.get("identifier") or "", "why": b.get("why") or ""}
-               | ({"mark": REFERENCE_WORDS} if b.get("other_owner") else {}))
+        _dumps({"alias": a, "name": b.get("identifier") or "", "why": b.get("why") or ""} | _mark(b))
         for a, b in m["shown"].items()
     ]  # fmt: skip
     return "\n".join(rows) or "(none)"
@@ -134,8 +199,15 @@ def _identity(state) -> str:
 # ------------------------------------------------------------------ comments
 
 
+def _page(page) -> int | None:
+    if isinstance(page, str) and page.strip().isdigit():
+        return int(page.strip())
+    return page if isinstance(page, int) and not isinstance(page, bool) else None
+
+
 def comment_of(raw, cid: str) -> dict | None:
-    """One AI comment in the run's own shape, or None (no finding). Unknown severity: a clarification (never a firmer label)."""
+    """One AI comment in the run's own shape, or None (not readable: not an object, or no finding). Unknown severity: a
+    clarification (never a firmer label). A page given as a digit string is read as its number."""
     if not isinstance(raw, dict):
         return None
     finding = str(raw.get("finding") or raw.get("comment") or "").strip()
@@ -147,31 +219,43 @@ def comment_of(raw, cid: str) -> dict | None:
         if isinstance(raw.get("basis"), dict)
         else {"type": str(raw.get("basis") or "")}
     )
-    page = raw.get("page")
     return {
-        "id": cid,
-        "severity": sev if sev in SEVERITIES else CLARIFY,
-        "finding": finding,
-        "field": str(raw.get("field") or ""),
-        "page": page if isinstance(page, int) and not isinstance(page, bool) else None,
-        "quote": str(raw.get("quote") or ""),
-        "basis": {
-            k: str(basis.get(k) or "") for k in ("type", "rule", "book", "clause")
-        },
+        "id": cid, "severity": sev if sev in SEVERITIES else CLARIFY, "finding": finding, "field": str(raw.get("field") or ""),
+        "page": _page(raw.get("page")), "quote": str(raw.get("quote") or ""),
+        "basis": {k: str(basis.get(k) or "") for k in ("type", "rule", "book", "clause")},
         "action": str(raw.get("action") or "").strip(),
         "numbers": raw.get("numbers") if isinstance(raw.get("numbers"), dict) else None,
-        "notes": [],
-    }
+        "notes": [], "absorbed": [], "off": "",
+    }  # fmt: skip
 
 
-def _comments(out, prefix: str, start: int, key: str) -> list[dict]:
-    rows = (out or {}).get(key) if isinstance(out, dict) else None
+def _rows(out, key: str) -> tuple[list, int]:
+    """(the answer's rows under `key`, rows that could not be read as a list): a present non-list answer is one unread row."""
+    got = out.get(key) if isinstance(out, dict) else None
+    if got is None or got == "" or isinstance(got, list):
+        return list(got or []), 0
+    return [], 1
+
+
+def _comments(out, prefix: str, start: int, key: str) -> tuple[list[dict], int]:
+    """(the readable comments, how many rows could not be read)."""
+    rows, bad = _rows(out, key)
     got = []
-    for raw in rows if isinstance(rows, list) else []:
+    for raw in rows:
         c = comment_of(raw, f"{prefix}{start + len(got) + 1:03d}")
-        if c is not None:
+        if c is None:
+            bad += 1
+        else:
             got.append(c)
-    return got
+    return got, bad
+
+
+def _unread(step: str, what: str, n: int) -> None:
+    """Rows of an answer code could not read: a failed step in the run record, never a clean-looking paper."""
+    if n:
+        from . import faults
+
+        faults.record(step, what, f"{n} rows of the {what} could not be read")
 
 
 def _shown_comment(c: dict) -> dict:
@@ -230,16 +314,28 @@ def _cached(paper, parts, k: int) -> str:
     return paper_block(paper, parts[k] if len(parts) > 1 else None)
 
 
+def _stopped(state, cancelled) -> bool:
+    """True when the run is stopped, or its Stop was pressed now (then the run stops, "cancelled")."""
+    if not state.stop_reason and cancelled is not None and cancelled():
+        state.stop("cancelled")
+    return bool(state.stop_reason)
+
+
+def _not_checked(comments: list[dict], why: str) -> None:
+    for c in comments:
+        c["notes"].append(f"{NOT_CHECKED} ({why})")
+
+
 # ------------------------------------------------------------------ 1 the writer
 
 
 def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[dict]:
     """The writer's comments, part by part (each part sees the earlier parts' findings). A failed part stops the run and keeps the
-    comments already written (`state.stop`)."""
+    comments already written (`state.stop`); rows code could not read are a failed step in the run record."""
     found: list[dict] = []
+    bad = 0
     for k in range(len(parts)):
-        if cancelled is not None and cancelled():
-            state.stop("cancelled")
+        if _stopped(state, cancelled):
             break
         earlier = FP.EARLIER % {"found": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in found)} if found else ""  # fmt: skip
         prompt = FP.WRITE_TASK % {
@@ -259,7 +355,9 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
         except StepFailed as exc:
             state.stop(str(exc))
             break
-        found += _comments(out, "W", len(found), "comments")
+        new, n = _comments(out, "W", len(found), "comments")
+        found, bad = found + new, bad + n
+    _unread(STEP_WRITE, "writer", bad)
     return found
 
 
@@ -267,13 +365,17 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
 
 
 def check(
-    state, mdl, paper, m: dict, parts, comments: list[dict], lead: str
+    state, mdl, paper, m: dict, parts, comments: list[dict], lead: str, cancelled=None
 ) -> tuple[list[dict], list[dict]]:
-    """(additions, challenges), one call per part. A failed call: every comment says it was not checked (the run goes on, unless
-    the failure stops every later call)."""
+    """(additions, challenges), one call per part. A failed call or a Stop: every comment says it was not checked (the run goes
+    on after a failed call, unless the failure stops every later call)."""
     adds: list[dict] = []
     challenges: list[dict] = []
+    bad = 0
     for k in range(len(parts)):
+        if _stopped(state, cancelled):
+            _not_checked(comments + adds, "the review was stopped")
+            break
         prompt = FP.CHECK_TASK % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m), "rules": _rules_text(m),
             "coverage": _coverage_text(m), "generic": FP.GENERIC_CHECKS, "shape": FP.COMMENT_SHAPE,
@@ -292,29 +394,33 @@ def check(
         except StepFailed as exc:
             if exc.stops_run:
                 state.stop(str(exc))
-            for c in comments + adds:
-                c["notes"].append(f"{NOT_CHECKED} ({_code(exc)})")
-            return adds, challenges
-        new = _comments(out, "E", len(adds), "add")
+            _not_checked(comments + adds, _code(exc))
+            break
+        new, n = _comments(out, "E", len(adds), "add")
         for c in new:
             c["notes"].append(ADDED)
         adds += new
-        known = {c["id"] for c in comments + adds}
-        challenges += [
-            ch
-            for ch in (_challenge(x) for x in _list(out, "challenge"))
-            if ch and ch["id"] in known
-        ]
+        got, n2 = _challenges(out, {c["id"] for c in comments + adds})
+        challenges, bad = challenges + got, bad + n + n2
+    _unread(STEP_CHECK, "checking engineer", bad)
     return adds, challenges
 
 
 def _code(exc: StepFailed) -> str:
-    return str(exc).split(":", 1)[-1].strip().split(" (", 1)[0][:80]
+    return safe(str(exc).split(":", 1)[-1].strip().split(" (", 1)[0][:80])
 
 
-def _list(out, key: str) -> list:
-    got = out.get(key) if isinstance(out, dict) else None
-    return got if isinstance(got, list) else []
+def _challenges(out, known: set[str]) -> tuple[list[dict], int]:
+    """(the readable challenges of known comments, rows that could not be read)."""
+    rows, bad = _rows(out, "challenge")
+    got = []
+    for raw in rows:
+        ch = _challenge(raw)
+        if ch is None:
+            bad += 1
+        elif ch["id"] in known:
+            got.append(ch)
+    return got, bad
 
 
 def _challenge(raw) -> dict | None:
@@ -325,40 +431,24 @@ def _challenge(raw) -> dict | None:
         return None
     basis = raw.get("basis") if isinstance(raw.get("basis"), dict) else {}
     return {
-        "id": str(raw["id"]),
-        "action": action,
-        "basis": {
-            k: str(basis.get(k) or "") for k in ("type", "rule", "book", "clause")
-        },
-        "merge_with": str(raw.get("merge_with") or ""),
-        "reason": str(raw.get("reason") or "").strip() or "no reason given",
-    }
+        "id": str(raw["id"]), "action": action, "basis": {k: str(basis.get(k) or "") for k in ("type", "rule", "book", "clause")},
+        "merge_with": str(raw.get("merge_with") or ""), "reason": str(raw.get("reason") or "").strip() or "no reason given",
+    }  # fmt: skip
 
 
 # ------------------------------------------------------------------ 3 the resolution
 
 
-def resolve(
-    state, mdl, paper, m: dict, comments: list[dict], challenges: list[dict], lead: str
-) -> dict[int, dict]:
-    """{challenge number: decision}. No challenge: no call. A failed call: no decision (every challenge stays unresolved)."""
-    if not challenges:
+def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[dict], lead: str, cancelled=None) -> dict[int, dict]:  # fmt: skip
+    """{challenge number: decision}. No challenge, a Stop or a failed call: no decision (every challenge stays unresolved). The
+    paper is given only by the pages the challenged comments (and their merge targets) name."""
+    if not challenges or _stopped(state, cancelled):
         return {}
     from .steps import paper_block
 
-    by_id = {c["id"]: c for c in comments}
-    named = {
-        by_id[x]["page"]
-        for ch in challenges
-        for x in (ch["id"], ch["merge_with"])
-        if x in by_id and by_id[x]["page"]
-    }
-    pages = sorted(p for p in named if p in paper.pages)
-    shown = [
-        c
-        for c in comments
-        if c["id"] in {x for ch in challenges for x in (ch["id"], ch["merge_with"])}
-    ]
+    named_ids = {x for ch in challenges for x in (ch["id"], ch["merge_with"]) if x}
+    shown = [c for c in comments if c["id"] in named_ids]
+    pages = sorted({c["page"] for c in shown if c["page"] in paper.pages})
     prompt = FP.RESOLVE_TASK % {
         "identity": _identity(state),
         "comments": "\n".join(_dumps(_shown_comment(c)) for c in shown),
@@ -366,72 +456,78 @@ def resolve(
                                 for n, ch in enumerate(challenges, 1)),
     }  # fmt: skip
     try:
-        out = _ask(
-            mdl,
-            STEP_RESOLVE,
-            lead,
-            paper_block(paper, pages) if pages else None,
-            prompt,
-            m["carries"],
-            RESOLVE_MAX_TOKENS,
-        )
+        out = _ask(mdl, STEP_RESOLVE, lead, paper_block(paper, pages) if pages else None, prompt, m["carries"], RESOLVE_MAX_TOKENS)  # fmt: skip
     except StepFailed as exc:
         if exc.stops_run:
             state.stop(str(exc))
         return {}
     got: dict[int, dict] = {}
-    for d in _list(out, "decisions"):
-        if (
-            isinstance(d, dict)
-            and isinstance(d.get("n"), int)
-            and str(d.get("decision")).lower() in ("accept", "reject")
-        ):
-            got.setdefault(d["n"], {**d, "decision": str(d["decision"]).lower()})
+    rows, bad = _rows(out, "decisions")
+    for d in rows:
+        n = _page(d.get("n")) if isinstance(d, dict) else None
+        if n is None or str(d.get("decision")).lower() not in ("accept", "reject"):
+            bad += 1
+            continue
+        got.setdefault(n, {**d, "decision": str(d["decision"]).lower()})
+    _unread(STEP_RESOLVE, "resolution", bad)
     return got
 
 
 def apply(
     comments: list[dict], challenges: list[dict], decisions: dict[int, dict]
 ) -> list[dict]:
-    """The comments after the resolution, in order. An accepted challenge is applied (removed, basis fixed, merged); any other keeps
-    the comment and records the disagreement in its team note."""
+    """Every comment, in order, after the resolution. An accepted challenge is applied: a removed or merged comment stays, marked
+    `off` (kept on All points, never sent); a basis is fixed. Any other challenge keeps the comment and records the disagreement in
+    its team note. A remove of a comment that holds another one merged into it is not applied (nothing is lost)."""
     by_id = {c["id"]: c for c in comments}
-    gone: set[str] = set()
     for n, ch in enumerate(challenges, 1):
         c = by_id.get(ch["id"])
-        if c is None or c["id"] in gone:
+        if c is None or c["off"]:
             continue
         d = decisions.get(n)
         target = by_id.get(ch["merge_with"])
         bad_merge = ch["action"] == MERGE and (
-            target is None or target is c or target["id"] in gone
+            target is None or target is c or bool(target["off"])
         )
         if d is None or d["decision"] != "accept" or bad_merge:
-            why = f"{DISAGREES}: {ch['action']}: {ch['reason']}"
-            kept = str((d or {}).get("reason") or "").strip()
+            _disagree(c, ch, d)
+        elif ch["action"] == REMOVE and c["absorbed"]:
             c["notes"].append(
-                why
-                + (
-                    f" (writer kept it: {kept})"
-                    if d and kept
-                    else " (not resolved)"
-                    if d is None
-                    else ""
-                )
+                f"{KEPT_HOLDS_MERGE} {', '.join(c['absorbed'])} (checking engineer - {safe(ch['reason'])})"
             )
-            continue
-        if ch["action"] == REMOVE:
-            gone.add(c["id"])
+        elif ch["action"] == REMOVE:
+            c["off"] = f"{REMOVED} - {safe(ch['reason'])}"
         elif ch["action"] == FIX_BASIS:
             c["basis"] = {**c["basis"], **{k: v for k, v in ch["basis"].items() if v}}
             c["notes"].append(BASIS_FIXED)
         else:
-            gone.add(c["id"])
-            merged = str(d.get("comment") or "").strip()
-            if merged:
-                target["finding"], target["action"] = merged, ""
-            target["notes"].append(f"{MERGED} {c['id']}")
-    return [c for c in comments if c["id"] not in gone]
+            _merge(c, target, d)
+    return comments
+
+
+def _disagree(c: dict, ch: dict, d: dict | None) -> None:
+    kept = (
+        safe((d or {}).get("reason"))
+        if d and str(d.get("reason") or "").strip()
+        else ""
+    )
+    tail = (
+        " (not resolved)"
+        if d is None
+        else f" (writer kept it - {kept})"
+        if kept
+        else ""
+    )
+    c["notes"].append(f"{DISAGREES} - {ch['action']} - {safe(ch['reason'])}{tail}")
+
+
+def _merge(c: dict, target: dict, d: dict) -> None:
+    c["off"] = f"{MERGED_INTO} {target['id']}"
+    target["absorbed"] += [c["id"], *c["absorbed"]]
+    merged = str(d.get("comment") or "").strip()
+    if merged:
+        target["finding"], target["action"] = merged, ""
+    target["notes"].append(f"{MERGED} {c['id']}")
 
 
 # ------------------------------------------------------------------ 4 code: verification only
@@ -463,7 +559,8 @@ def _item_for(c: dict, m: dict) -> tuple[dict, list[str]]:
 
 def line_of(c: dict, m: dict, paper, text) -> dict:
     """The decided line of one comment, by `steps._decide` (the quote verified on its page, a value left open a Question, code's
-    calculations as notes) and the clause checked in its book. The AI's label is only AI opinion or Question."""
+    calculations as notes) and the clause checked in its book. The AI's label is only AI opinion or Question. A comment removed or
+    merged after the checking engineer's challenge is kept, its note `EDITED` (All points only, never sent)."""
     from . import calc_flags
     from . import contract_reqs as CR
     from . import steps as S
@@ -481,18 +578,16 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
         "quote": c["quote"], "page": c["page"], "field": c["field"], "comment": words, "numbers": c["numbers"],
     }  # fmt: skip
     line = S._decide(it, j, paper, m["books"], "")
-    calc_flags.code_read(
-        it, [j], paper, m["books"], S._decide
-    )  # what code read itself: a flag, never this line
+    if not c["off"]:
+        calc_flags.code_read(
+            it, [j], paper, m["books"], S._decide
+        )  # what code read itself: a flag, never this line
     line["book_document_id"] = S.item_book(it, m["books"])
     if contract:
         line["source"] = CR.SOURCE
     line["finding_no"] = 1
-    line["code"] = "; ".join(
-        x
-        for x in (f"severity: {c['severity']}", *c["notes"], *notes, line.get("code"))
-        if x
-    )
+    off = f"{EDITED}: {c['off']}" if c["off"] else ""
+    line["code"] = "; ".join(x for x in (off, f"severity: {c['severity']}", *c["notes"], *notes, line.get("code")) if x)  # fmt: skip
     V.keep_clause_if_found(line, text)
     return line
 
@@ -513,25 +608,34 @@ def review(
     cancelled=None,
 ) -> None:
     """Writer, checking engineer, resolution, then code's verification; the lines into `state.decided` (the store, the CRS files,
-    completeness and sign-off read them unchanged). Then the no-ask mark and the contract's code lines, as after the judge."""
+    completeness and sign-off read them unchanged). Then, as after the judge: the quote support reader with its one retry, the
+    no-ask mark and the contract's code lines."""
     from . import asks, contract_code
+    from . import support as SUP
 
     m = material(state, checklist, text, frozenset(allowed_books), paper)
     parts = parts_of(paper, (state.identity or {}).get("kind"))
     say(30, "write the comments")
     comments = write(state, mdl, paper, m, parts, lead, cancelled)
     adds, challenges, decisions = [], [], {}
-    if not state.stop_reason:
+    if state.stop_reason:
+        _not_checked(comments, "the review stopped before the check")
+    else:
         say(60, "checking engineer")
-        adds, challenges = check(state, mdl, paper, m, parts, comments, lead)
-    if challenges and not state.stop_reason:
+        adds, challenges = check(state, mdl, paper, m, parts, comments, lead, cancelled)
+    if challenges:
         say(80, "resolve the challenges")
-        decisions = resolve(state, mdl, paper, m, comments + adds, challenges, lead)
-    kept = apply(comments + adds, challenges, decisions)
+        decisions = resolve(
+            state, mdl, paper, m, comments + adds, challenges, lead, cancelled
+        )
+    every = apply(comments + adds, challenges, decisions)
     say(90, "verify quotes and clauses")
-    state.decided += [line_of(c, m, paper, text) for c in kept]
-    log.info("general review %s: focused review wrote %d, added %d, challenged %d, kept %d", state.run_id, len(comments),
-             len(adds), len(challenges), len(kept))  # fmt: skip
+    state.decided += [line_of(c, m, paper, text) for c in every]
+    log.info("general review %s: focused review wrote %d, added %d, challenged %d, taken off %d", state.run_id, len(comments),
+             len(adds), len(challenges), sum(1 for c in every if c["off"]))  # fmt: skip
     if not state.stop_reason:  # as after the judge: only a run that was not stopped
+        SUP.s4d_support(
+            mdl, paper, state.decided, lead
+        )  # app lane only: marks or holds, one correction retry
         asks.mark(state.decided)
         contract_code.add_lines(conn, state, paper, allowed_books)

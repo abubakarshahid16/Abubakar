@@ -255,12 +255,16 @@ def test_adds_challenges_and_the_resolution_are_applied_and_a_disagreement_is_ke
 ):
     r, model = _run(aim_db, _scripted(WRITER, CHECK, RESOLVE))
     by = {ln["item_id"]: ln for ln in _ai(r)}
-    assert list(by) == [
-        "W002",
-        "W004",
-        "W005",
-        "E001",
-    ]  # W001 removed, W003 merged into W004
+    # nothing is lost: W001 (removed) and W003 (merged into W004) stay on All points, never sent
+    assert list(by) == ["W001", "W002", "W003", "W004", "W005", "E001"]
+    sent = [i for i, ln in by.items() if aim_review.sendable(ln)]
+    assert sent == ["W002", "W004", "W005", "E001"]
+    assert by["W001"]["code_note"].startswith(
+        f"{aim_review.EDITED}: {FOC.REMOVED} - not a real problem"
+    )
+    assert by["W003"]["code_note"].startswith(
+        f"{aim_review.EDITED}: {FOC.MERGED_INTO} W004"
+    )
     assert by["W002"]["source"] == "held standard" and by["W002"]["clause"] == "4.2"
     assert (
         by["W002"]["book_document_id"] == BOOK_A
@@ -270,12 +274,12 @@ def test_adds_challenges_and_the_resolution_are_applied_and_a_disagreement_is_ke
     assert f"{FOC.MERGED} W003" in by["W004"]["code_note"]
     # a rejected challenge and one never resolved: the comment stays, the disagreement in the team note (never the comment)
     assert (
-        f"{FOC.DISAGREES}: remove: the grade is on another sheet"
+        f"{FOC.DISAGREES} - remove - the grade is on another sheet"
         in by["W004"]["code_note"]
     )
-    assert "writer kept it: no other sheet states it" in by["W004"]["code_note"]
+    assert "writer kept it - no other sheet states it" in by["W004"]["code_note"]
     assert (
-        f"{FOC.DISAGREES}: remove: the question is answered on the page (not resolved)"
+        f"{FOC.DISAGREES} - remove - the question is answered on the page (not resolved)"
         in by["W005"]["code_note"]
     )
     assert all(FOC.DISAGREES not in ln["comment"] for ln in r.lines)
@@ -496,3 +500,278 @@ def test_a_book_marked_reference_practice_only_is_said_so_to_the_writer():
     }
     rows = FOC._books_text(m).splitlines()
     assert REFERENCE_WORDS in rows[0] and REFERENCE_WORDS not in rows[1]
+
+
+# ------------------------------------------------------------------ round 1 of review: state words, chains, traces, disclosure
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "duplicate; edited: same as W001",
+        "same point as line 1",
+        "readers differ: first Met, second Not met",
+        "not_judged",
+        "quote_not_showing_claim",
+        "provisional_fails",
+        "two readers agree",
+        "cited_not_held; answered: yes",
+    ],
+)
+def test_an_ai_reason_never_becomes_a_state_word_of_the_code_note(
+    aim_db, focused, reason
+):
+    from app import aim_review_card as K
+    from app import aim_review_view as VW
+
+    check = {
+        "add": [],
+        "challenge": [{"id": "W001", "action": "remove", "reason": reason}],
+    }
+    resolve = {"decisions": [{"n": 1, "decision": "reject", "reason": reason}]}
+    writer = [_c("must fix", "The pressure is high.", 1, Q_PRESSURE)]
+    r, _m = _run(aim_db, _scripted(writer, check, resolve))
+    (w,) = _ai(r)
+    note = w["code_note"]
+    assert FOC.DISAGREES in note and aim_review.sendable(w)
+    assert not aim_review.held_for_engineer(w)
+    assert (
+        VW._group_of(note) is None
+        and VW._state_words(note) == ""
+        and VW._provisional_kind(note) == ""
+    )
+    assert K._NOTE.search(note) is None and not K._provisional(K._parts(note))
+    for word in (
+        aim_review.NOT_JUDGED,
+        aim_review.CITED_NOT_HELD,
+        aim_review.QUOTE_NOT_SHOWN,
+        aim_review.READERS_DIFFER,
+    ):
+        assert word not in note
+
+
+def test_the_quote_support_reader_runs_on_the_focused_path_and_holds_an_unshown_quote(
+    aim_db, focused, monkeypatch
+):
+    from app.aim_review import support as Q
+
+    monkeypatch.setattr(settings, "aim_quote_support_enabled", True)
+
+    def nots(_step, _cached, prompt):
+        return {
+            "supports": [
+                {"n": int(n), "answer": "not", "reason": "invented"}
+                for n in re.findall(r'"n": (\d+)', prompt)
+            ]
+        }
+
+    class _AppFake(E.FakeModel):
+        engine = "claude_mcp"
+
+        def names(self):
+            return []
+
+    answers = {FOC.STEP_WRITE: {"comments": [_c("must fix", "The pressure is high.", 1, Q_PRESSURE)]},
+               FOC.STEP_CHECK: {"add": [], "challenge": []}, Q.STEP: nots, Q.RETRY_STEP: {"quotes": []}}  # fmt: skip
+    r, model = _run(
+        aim_db, _AppFake(kind="datasheet", subject_key="test_item", answers=answers)
+    )
+    steps = [c["step"] for c in model.asked]
+    assert steps.index(FOC.STEP_CHECK) < steps.index(Q.STEP) < steps.index(Q.RETRY_STEP)
+    (w,) = _ai(r)
+    assert aim_review.QUOTE_NOT_SHOWN in w[
+        "code_note"
+    ] and aim_review.held_for_engineer(w)
+    assert w["label"] == "AI opinion"  # marks or holds, never a label
+
+
+def test_a_merge_then_a_remove_of_its_target_loses_nothing(aim_db, focused):
+    writer = [
+        _c("should fix", "First wording.", 2, Q_MATERIAL),
+        _c("should fix", "Second wording.", 2, Q_MATERIAL),
+    ]
+    check = {"add": [], "challenge": [{"id": "W001", "action": "merge", "merge_with": "W002", "reason": "same"},
+                                      {"id": "W002", "action": "remove", "reason": "not needed"}]}  # fmt: skip
+    resolve = {
+        "decisions": [
+            {"n": 1, "decision": "accept", "reason": "ok"},
+            {"n": 2, "decision": "accept", "reason": "ok"},
+        ]
+    }
+    r, _m = _run(aim_db, _scripted(writer, check, resolve))
+    w1, w2 = _ai(r)
+    assert not aim_review.sendable(w1) and f"{FOC.MERGED_INTO} W002" in w1["code_note"]
+    assert aim_review.sendable(w2) and f"{FOC.KEPT_HOLDS_MERGE} W001" in w2["code_note"]
+
+
+def test_unreadable_rows_are_a_failed_step_and_a_digit_page_is_read(aim_db, focused):
+    writer = [
+        "not an object",
+        {"other": "keys"},
+        _c("must fix", "The pressure is high.", "1", Q_PRESSURE),
+    ]
+    check = {"add": [42], "challenge": [{"id": "W001", "action": "rewrite everything"}]}
+    r, _m = _run(aim_db, _scripted(writer, check))
+    (w,) = _ai(r)
+    assert w["page"] == 1 and w["quote"] == Q_PRESSURE
+    codes = {c["step"]: c["code"] for c in r.calls if not c["ok"]}
+    assert "2 rows of the writer could not be read" in codes[FOC.STEP_WRITE]
+    assert "2 rows of the checking engineer could not be read" in codes[FOC.STEP_CHECK]
+
+
+def test_a_failed_later_part_or_a_stop_marks_the_written_comments_not_checked(
+    aim_db, focused, monkeypatch
+):
+    from app import kind_review_table
+
+    _long_paper(aim_db)
+    monkeypatch.setattr(kind_review_table, "window_settings", lambda _k: (270, 1))
+    seen = []
+
+    def writer(_step, cached, _prompt):
+        seen.append(1)
+        if len(seen) == 2:
+            raise E.StepFailed("aim_write: no_json")
+        page = int(re.findall(r"=== PAGE (\d+) ===", cached)[0])
+        return {
+            "comments": [
+                _c(
+                    "must fix",
+                    "Invented finding.",
+                    page,
+                    f"Invented requirement line {page}: value {page * 10} units",
+                )
+            ]
+        }
+
+    model = E.FakeModel(
+        kind="datasheet", subject_key="test_item", answers={FOC.STEP_WRITE: writer}
+    )
+    r, model = _run(
+        aim_db,
+        model,
+        paper="doc_focus_long",
+        allowed=frozenset({BOOK_A, BOOK_B, "doc_focus_long"}),
+    )
+    assert r.status == "stopped" and not _calls(model, FOC.STEP_CHECK)
+    (w,) = _ai(r)
+    assert FOC.NOT_CHECKED in w["code_note"]
+    # a Stop pressed after the writer: the check and the resolution are never asked
+    calls = []
+
+    def stop():
+        return any(c["step"] == FOC.STEP_WRITE for c in calls)
+
+    m2 = E.FakeModel(kind="datasheet", subject_key="test_item")
+    calls = m2.asked
+    r2 = aim_review.run(aim_db, run_id="run_foc_stop", paper_id=PAPER, allowed_books=LISTED, store=MemoryStore(),
+                        max_usd=5.0, model=m2, cancelled=stop)  # fmt: skip
+    assert r2.stop_reason == "cancelled" and not _calls(m2, FOC.STEP_CHECK)
+    assert all(FOC.NOT_CHECKED in ln["code_note"] for ln in _ai(r2)) and _ai(r2)
+
+
+@pytest.mark.parametrize("ai_first", [False, True])
+def test_must_fix_with_numbers_but_no_code_comparison_is_never_not_met(
+    aim_db, focused, monkeypatch, ai_first
+):
+    monkeypatch.setattr(
+        settings, "aim_ai_first_numbers_enabled", ai_first, raising=False
+    )
+    nums = {
+        "paper_value": "99",
+        "paper_unit": "bar",
+        "operator": "<=",
+        "rule_value": "20",
+        "rule_unit": "bar",
+    }
+    writer = [
+        _c(
+            "must fix",
+            "The value fails.",
+            2,
+            Q_MATERIAL,
+            basis={"type": "held rule", "rule": "C001"},
+            numbers=nums,
+        )
+    ]
+    r, _m = _run(aim_db, _scripted(writer, {"add": [], "challenge": []}))
+    (w,) = _ai(r)
+    assert w["label"] == "AI opinion" and w["code_compare_json"] is None
+
+
+def test_each_request_declares_exactly_the_paper_and_the_books_whose_rules_it_carries(
+    aim_db, focused
+):
+    """P7: a writer or checking-engineer request declares the paper and every book whose rule words it holds, and nothing else; the
+    resolution (no rule words, AI comments on the paper) declares no book that is not the run's."""
+    r, model = _run(aim_db, _scripted(WRITER, CHECK, RESOLVE))
+    asked = [c for c in model.asked if c["step"] in FOCUSED_STEPS]
+    assert {c["step"] for c in asked} == set(FOCUSED_STEPS)
+    for call in asked:
+        held = {
+            b
+            for b, rules in BOOK_RULES.items()
+            if any(t in call["prompt"] for _c, _p, t in rules)
+        }
+        if call["step"] == FOC.STEP_RESOLVE:
+            assert (
+                not held
+                and PAPER in call["carries"]
+                and call["carries"] <= {PAPER, BOOK_A, BOOK_B}
+            )
+        else:
+            assert held == {BOOK_A, BOOK_B} and call["carries"] == {PAPER} | held, call[
+                "step"
+            ]
+    assert set(r.books) == {BOOK_A, BOOK_B}
+
+
+def test_rules_of_a_company_book_the_paper_does_not_cite_are_never_sent(
+    aim_db, focused, monkeypatch
+):
+    """P8: such a book does not apply (as the judge): its rules are not in any request, and it is not declared."""
+    from app.aim_review import library as L
+
+    real = L.company_books_not_cited
+    monkeypatch.setattr(
+        L,
+        "company_books_not_cited",
+        lambda conn, pid, books: real(conn, pid, books) | {BOOK_B},
+    )
+    _r, model = _run(aim_db)
+    for call in [c for c in model.asked if c["step"] in FOCUSED_STEPS]:
+        assert BOOK_B not in call["carries"]
+        for _cl, _pg, text in BOOK_RULES[BOOK_B]:
+            assert text not in call["prompt"]
+
+
+def test_a_reference_practice_book_marks_each_of_its_rules(
+    aim_db, focused, monkeypatch
+):
+    from app.aim_review.book_owner import REFERENCE_WORDS
+
+    m = {"items": {"C001": {"id": "C001", "book": "B01", "source": "held standard"},
+                   "C002": {"id": "C002", "book": "B02", "source": "held standard"}},
+         "books": {"B01": {"other_owner": True}, "B02": {}}}  # fmt: skip
+    rows = FOC._rules_text(m).splitlines()
+    assert REFERENCE_WORDS in rows[0] and REFERENCE_WORDS not in rows[1]
+
+
+def test_the_resolution_is_sent_only_the_pages_the_challenged_comments_name(
+    aim_db, focused
+):
+    writer = [
+        _c("must fix", "On page one.", 1, Q_PRESSURE),
+        _c("must fix", "On page two.", 2, Q_MATERIAL),
+    ]
+    check = {
+        "add": [],
+        "challenge": [{"id": "W001", "action": "remove", "reason": "not real"}],
+    }
+    _r, model = _run(aim_db, _scripted(writer, check, {"decisions": []}))
+    (res,) = _calls(model, FOC.STEP_RESOLVE)
+    assert (
+        "=== PAGE 1 ===" in res["cached_text"]
+        and "=== PAGE 2 ===" not in res["cached_text"]
+    )
+    assert "On page two." not in res["prompt"]
