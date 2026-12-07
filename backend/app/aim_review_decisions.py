@@ -63,6 +63,25 @@ def check(state: str, text: str | None, reason: str | None) -> tuple[str, str]:
 
 #: `original` of a decision on a comment shown as one missing value (no text: the shape only).
 SHOWN_MISSING = "shape: one missing value"
+#: `original` (with "; " after `SHOWN_MISSING` when both) of a decision on a row the CRS editor pass made (rows joined, or points
+#: attached, by `aim_review_editor_pass`; its words are the rows' own, as code joined them): it keeps them whatever the switch says.
+SHOWN_EDITED = "shape: rows joined by the editor pass"
+
+
+def shown_as(comment: dict) -> str | None:
+    """What a decision records of how its comment was shown (`original`): `SHOWN_MISSING`, `SHOWN_EDITED`, both, or None."""
+    marks = [
+        SHOWN_MISSING if comment.get("one_finding") == "missing" else "",
+        SHOWN_EDITED
+        if (comment.get("editor") or {}).get("kind") in ("join", "move")
+        else "",
+    ]
+    return "; ".join(m for m in marks if m) or None
+
+
+def marked(original, mark: str) -> bool:
+    """The decision's recorded `original` holds `mark`."""
+    return mark in str(original or "").split("; ")
 
 
 def record(
@@ -81,7 +100,7 @@ def record(
     text, reason = check(state, text, reason)
     row = {
         "id": str(uuid.uuid4()), "run_id": run_id, "paper_document_id": paper_id, "comment_key": key_of(comment), "part": part,
-        "state": state, "text": text or None, "original": SHOWN_MISSING if comment.get("one_finding") == "missing" else None, "reason": reason or None, "decided_by": actor, "decided_at": _now(),
+        "state": state, "text": text or None, "original": shown_as(comment), "reason": reason or None, "decided_by": actor, "decided_at": _now(),
     }  # fmt: skip
     conn.execute(
         f"INSERT INTO {DECISIONS} (id, run_id, paper_document_id, comment_key, part, state, text, original, reason, decided_by, decided_at)"

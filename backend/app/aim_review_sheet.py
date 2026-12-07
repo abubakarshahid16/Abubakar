@@ -25,6 +25,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from . import (
+    aim_review_editor_pass,
     aim_review_gate,
     aim_review_to_confirm,
     aim_round2_sheet,
@@ -258,6 +259,7 @@ def team_note(p: dict) -> str | None:
         readers_words(p.get("readers")),
         PAIRED_TEAM_WORDS if p.get("paired") else None,
         *(cut_words(c) for c in p.get("cut") or []),
+        aim_review_editor_pass.team_words(p),
     ]
     return " ".join(x for x in parts if x) or None
 

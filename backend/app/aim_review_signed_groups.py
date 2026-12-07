@@ -18,7 +18,7 @@ import sqlite3
 from . import aim_review_merge as M
 from . import aim_review_one_finding as one_finding
 from .aim_review_card import RULE_BLANK_CARD, RULE_ONE_FIELD_PER_ROW, RULE_ONE_FINDING
-from .aim_review_decisions import SHOWN_MISSING
+from .aim_review_decisions import SHOWN_MISSING, marked
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ def _signed_groups(
             if (
                 shown is not None
                 and r["part"] == "comment"
-                and r["original"] == SHOWN_MISSING
+                and marked(r["original"], SHOWN_MISSING)
             ):
                 shown.add(frozenset(lines))
     return out
@@ -149,6 +149,19 @@ def groups(
         decided = _signed_groups(conn, run["run_id"], shown).get("comment", [])
         by_n = {p["n"]: p for p in points}
         comments = one_finding.apply(comments, by_n, rules, decided, shown)
+    # the CRS editor pass's joins and splits, after every other grouping (card rule `RULE_EDITOR_PASS`; a signed review: as signed)
+    from . import aim_review_editor_pass
+    from .aim_review_merge import clause_merge_for
+
+    comments, confirmations = aim_review_editor_pass.regroup(
+        conn,
+        run,
+        rules,
+        comments,
+        confirmations,
+        points,
+        lambda ms: _rebuilt(ms, clause_merge_for(run)),
+    )
     evidence_authority.label_groups(points, [*comments, *confirmations])
     return comments, confirmations
 

@@ -126,6 +126,11 @@ RULE_ISSUED_ONE_COUNT = "issued_one_count_client_v2"
 #: garbled is held for the engineer, and a held-clause finding that is not about its clause is read as engineering judgment
 #: (`aim_review_held_quality`, owner order of 7 Dec 2026). A review signed before it keeps its file byte for byte.
 RULE_HELD_QUALITY = "reading_quality_and_clause_subject"
+#: THE CRS EDITOR PASS (owner's acceptance targets, 7 Dec 2026; `aim_review_editor_pass`): the rows the review's own editor grouped at
+#: its end, as code accepted them, are joined (rows of the same fields) and points of a list of blank values attached to the row
+#: already asking them; code writes every word from the rows' own words. A review signed before it keeps its files
+#: byte for byte; an unsigned review takes it only while its way-back switch is on (CRS_EDITOR_PASS_ENABLED).
+RULE_EDITOR_PASS = "crs_editor_pass"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -140,14 +145,16 @@ CARD_RULES = (
     RULE_ONE_FIELD_PER_ROW,
     RULE_ISSUED_ONE_COUNT,
     RULE_HELD_QUALITY,
+    RULE_EDITOR_PASS,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
 
 def rules_in_force() -> tuple[str, ...]:
     """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
-    (CRS_CLASSES_V2_ENABLED), and the reading-quality and clause-subject rule only while its own is (AIM_HELD_QUALITY_ENABLED). A
-    signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
+    (CRS_CLASSES_V2_ENABLED), the reading-quality and clause-subject rule only while its own is (AIM_HELD_QUALITY_ENABLED), and the
+    editor pass only while its own is (CRS_EDITOR_PASS_ENABLED). A signed review takes what its sign-off recorded
+    (`aim_review_signoff.card_rules`)."""
     from .config import settings
 
     off = set()
@@ -155,6 +162,8 @@ def rules_in_force() -> tuple[str, ...]:
         off.add(RULE_CLASSES_V2)
     if not bool(getattr(settings, "aim_held_quality_enabled", True)):
         off.add(RULE_HELD_QUALITY)
+    if not bool(getattr(settings, "crs_editor_pass_enabled", True)):
+        off.add(RULE_EDITOR_PASS)
     return tuple(r for r in CARD_RULES if r not in off)
 
 
@@ -514,6 +523,15 @@ def joined_ask(lead: dict, members: list[dict], once: bool = False) -> str:
     return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
 
 
+def own_ask(comment: dict, members: list[dict], once: bool = False) -> str:
+    """A comment's own "We ask" before its class words (advice, a value not shown, a to-confirm or COMPANY heading): its own card
+    words, else its lead line's ask (one issue raised twice: every line's, `joined_ask`; `once` under the one count)."""
+    lead = comment.get("joined_lead")
+    first = next((m for m in members if m["n"] == lead), members[0])
+    own = (comment.get(OWN_WORDS) or {}).get("we_ask")
+    return own or (_ask_of(first) if lead is None else joined_ask(first, members, once))
+
+
 def _rules_said(first: dict, members: list[dict], lead) -> str:
     """The rule of a plain comment; a card of several rules names every one, the lead's first (each sub-point's rule kept)."""
     if lead is None:
@@ -633,11 +651,7 @@ def card(
     elif unshown:
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     own = comment.get(OWN_WORDS) or {}
-    ask = own.get("we_ask") or (
-        _ask_of(first)
-        if lead is None
-        else joined_ask(first, members, RULE_ISSUED_ONE_COUNT in rules)
-    )
+    ask = own_ask(comment, members, RULE_ISSUED_ONE_COUNT in rules)
     if severity == RECOMMEND:
         ask = as_advice(ask)
     ask = f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask

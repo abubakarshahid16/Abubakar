@@ -175,6 +175,8 @@ def _create(conn) -> None:
     add_column_if_missing(conn, RUNS, "answered_json", "TEXT")
     # how the run's comments are grouped, recorded when it STARTS (`aim_review_merge.SAME_ISSUE`); an older run reads null: as before
     add_column_if_missing(conn, RUNS, "grouping_version", "TEXT")
+    # the CRS editor pass's accepted changes and refusal counts (`aim_review_editor_pass`); an older run reads null: no pass
+    add_column_if_missing(conn, RUNS, "editor_json", "TEXT")
 
 
 def has_tables(conn) -> bool:
@@ -449,6 +451,7 @@ _RUN_JSON = {
     "completeness": "completeness_json",
     "references": "references_json",
     "answered": "answered_json",
+    "editor": "editor_json",
 }
 
 

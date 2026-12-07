@@ -115,7 +115,9 @@ def test_the_list_is_short_enough_to_be_honest():
     # raised to 80 on 18 Nov (order 14, live update 3, the lead's yes): five general-review modules that decide what an engineer
     # or the contractor sees: the comment merge (what is sent as one comment), the card (severity), the engineer's decisions,
     # the sign-off and the contractor copy (the release path)
-    assert len(vp.VERDICT_PATH) <= 80
+    # raised to 81 on 7 Dec (CRS editor pass): aim_review_editor_pass.py decides which client rows are joined, split or reworded
+    # and what it sends to the model; its checks (aim_review/crs_editor.py) are already on the list through the package
+    assert len(vp.VERDICT_PATH) <= 81
 
 
 def test_the_ratchet_the_lint_baseline_and_the_hook_read_the_one_list():

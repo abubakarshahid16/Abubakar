@@ -29,6 +29,8 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import json
+import logging
+import sqlite3
 import threading
 import time
 import uuid
@@ -46,6 +48,8 @@ from .host_queue import (  # noqa: F401 - the queue's two sides share one home; 
     write_images,
 )
 from .prompts import ANSWER_KEYS, parse_json
+
+log = logging.getLogger(__name__)
 
 ENGINE = "claude_mcp"
 #: The model name recorded when the Claude app did not say which model answered.
@@ -132,7 +136,7 @@ class HostModel:
     engine = ENGINE
 
     def __init__(self, meter: Meter | None = None, *, root: Path | None = None, timeout: float | None = None,
-                 run_id: str = "") -> None:  # fmt: skip
+                 run_id: str = "", lane: str = "", stop=None) -> None:  # fmt: skip
         self.meter = meter or Meter(cap=0.0)
         self.root = Path(root) if root is not None else queue_dir()
         if timeout is None:
@@ -143,6 +147,11 @@ class HostModel:
             )
         self.timeout = float(timeout)
         self.run_id = str(run_id or "")
+        #: "task" (`host_queue.TASK_LANE`): a step of a review that is no longer running (the CRS editor pass run on a stored review,
+        #: `scripts/run_crs_editor_pass.py`); the MCP server hands it over until its deadline instead of only while the run's job runs.
+        self.lane = str(lane or "")
+        #: The run's Stop, asked while waiting (the CRS editor pass, which runs after the run shows done); None: as before.
+        self.stop = stop
         self._seq = 0
         self._lock = threading.Lock()
 
@@ -194,13 +203,19 @@ class HostModel:
                 "id": rid, "run_id": self.run_id, "step": step, "instructions": system, "material": cached or "",
                 "question": prompt, "max_tokens": int(max_tokens), "answer_keys": sorted(ANSWER_KEYS.get(step) or ()),
                 "images": [p.name for p in pictures],
+                **({"lane": self.lane, "deadline": t0 + self.timeout} if self.lane else {}),
             })  # fmt: skip
             body = self._wait(answer, t0)
         finally:  # the step's material and its pictures never stay on disk after the call
             for f in (request, answer, *pictures):
                 f.unlink(missing_ok=True)
         if body is None:
-            self._fail(rec, step, "stop host_timeout", t0)
+            self._fail(
+                rec,
+                step,
+                "stop cancelled" if self._stopped() else "stop host_timeout",
+                t0,
+            )
         rec.model = str(body.get("host_model") or "").strip()[:80] or UNNAMED_HOST
         rec.seconds = round(time.time() - t0, 2)
         text = body.get("text")
@@ -222,8 +237,21 @@ class HostModel:
         self.meter.charge(rec)
         return out
 
+    def _stopped(self) -> bool:
+        try:
+            return bool(self.stop is not None and self.stop())
+        except (
+            sqlite3.Error,
+            OSError,
+            ValueError,
+            TypeError,
+            RuntimeError,
+        ) as exc:  # a Stop that cannot be read is not a Stop
+            log.debug("the Stop could not be read (%s)", type(exc).__name__)
+            return False
+
     def _wait(self, answer: Path, t0: float) -> dict | None:
-        while time.time() - t0 < self.timeout:
+        while time.time() - t0 < self.timeout and not self._stopped():
             if answer.exists():
                 try:
                     body = json.loads(answer.read_text(encoding="utf-8"))
