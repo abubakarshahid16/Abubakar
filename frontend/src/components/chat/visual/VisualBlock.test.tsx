@@ -8,7 +8,8 @@ import { niceTicks } from "./ChartBlock";
 import { VisualBlock } from "./VisualBlock";
 
 const PASSAGES = ["The design pressure of V-1 is 12 bar. The design pressure of V-2 is 15 bar.", "Wall thickness 6.5 mm."];
-const chart = (o: object) => JSON.stringify({ type: "bar", title: "Design pressure", x_label: "Vessel", y_label: "Pressure", unit: "bar", labels: ["V-1", "V-2"], series: [{ name: "Design", values: [12, 15] }], sources: [1], ...o });
+const stored = (state: string, checked: number[] = [], missing: number[] = [], ignored = 0) => ({ state, checked, missing, ignored });
+const chart = (o: object) => JSON.stringify({ type: "bar", title: "Design pressure", x_label: "Vessel", y_label: "Pressure", unit: "bar", labels: ["V-1", "V-2"], series: [{ name: "Design", values: [12, 15] }], sources: [1], check: stored("found", [12, 15]), ...o });
 
 describe("a table", () => {
   const raw = ["| Tag | Pressure |", "|---|---|", '| V-2 | 15 bar [S1] |', "| V-1 | 12 bar [S1] |", "| V-3 | n/a |"].join("\n");
@@ -55,22 +56,39 @@ describe("a chart", () => {
     render(<VisualBlock kind="chart" raw={chart({ series: [{ name: "Design", values: [12, null] }] })} passages={PASSAGES} />);
     expect(screen.getByTestId("chart-bar").querySelectorAll("rect")).toHaveLength(1);
   });
-  it("labels a number that is not in the cited source, and still draws", () => {
-    render(<VisualBlock kind="chart" raw={chart({ series: [{ name: "Design", values: [12, 99] }] })} passages={PASSAGES} />);
+  it("shows the server's stored check: what was found", () => {
+    render(<VisualBlock kind="chart" raw={chart({ check: stored("found", [12, 15], [], 1) })} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-found")).toHaveTextContent("Checked by code: 2 numbers (12, 15) found in the named sources. 1 small number");
+  });
+  it("labels a number the server did not find, and still draws", () => {
+    render(<VisualBlock kind="chart" raw={chart({ series: [{ name: "Design", values: [12, 99] }], check: stored("missing", [12], [99]) })} passages={PASSAGES} />);
     expect(screen.getByTestId("chart-bar")).toBeInTheDocument();
     expect(screen.getByTestId("numbers-missing")).toHaveTextContent("Numbers not found in the sources: 99");
   });
-  it("checks only the sources it names", () => {
-    render(<VisualBlock kind="chart" raw={chart({ series: [{ name: "Design", values: [6.5, 12] }] })} passages={PASSAGES} />);
-    expect(screen.getByTestId("numbers-missing")).toHaveTextContent("6.5");
+  it("shows the stored result, not one worked out in the browser", () => {
+    // the passages hold 12 and 15, but the stored check says missing: the stored check is what is shown
+    render(<VisualBlock kind="chart" raw={chart({ check: stored("missing", [12], [15]) })} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-missing")).toHaveTextContent("15");
   });
-  it("says there is no source to check against when none is named", () => {
-    render(<VisualBlock kind="chart" raw={chart({ sources: [] })} passages={PASSAGES} />);
+  it("says there is no source to check against when the server found none", () => {
+    render(<VisualBlock kind="chart" raw={chart({ sources: [], check: stored("no_source") })} passages={PASSAGES} />);
     expect(screen.getByTestId("numbers-no-source")).toHaveTextContent("AI-made, to be checked");
+  });
+  it("marks a block the server did not check, and one with only small numbers", () => {
+    const { unmount } = render(<VisualBlock kind="chart" raw={chart({ check: undefined })} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-unchecked")).toHaveTextContent("AI-made, to be checked");
+    unmount();
+    render(<VisualBlock kind="chart" raw={chart({ check: stored("small_only", [], [], 2) })} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-small-only")).toHaveTextContent("AI-made, to be checked");
+  });
+  it("says a pie's share with a missing slice is of the values shown", () => {
+    render(<VisualBlock kind="chart" raw={chart({ type: "pie", labels: ["V-1", "V-2", "V-3"], series: [{ name: "s", values: [12, 15, null] }] })} passages={PASSAGES} />);
+    expect(screen.getByTestId("chart-pie")).toHaveTextContent("44.4% of the total of the values shown, 27 bar");
   });
   it("shows the model's text for a spec it cannot draw", () => {
     render(<VisualBlock kind="chart" raw='{"type": "bar", "series": [' passages={PASSAGES} />);
     expect(screen.getByTestId("visual-fallback")).toHaveTextContent('{"type": "bar"');
+    expect(screen.getByTestId("visual-fallback")).toHaveTextContent("AI-written, to be checked");
     expect(screen.queryByTestId("chart-bar")).toBeNull();
   });
   it("makes its source numbers buttons that open the source", async () => {
@@ -86,15 +104,19 @@ describe("a chart", () => {
 });
 
 describe("a diagram", () => {
-  const json = JSON.stringify({ title: "Feed line", direction: "LR", nodes: [{ id: "a", label: "Pump" }, { id: "b", label: "Filter" }, { id: "c", label: "Tank" }], edges: [{ from: "a", to: "b", label: "water" }, { from: "b", to: "c" }, { from: "c", to: "a" }], sources: [1] });
+  const json = JSON.stringify({ title: "Feed line", direction: "LR", nodes: [{ id: "a", label: "Pump" }, { id: "b", label: "Filter" }, { id: "c", label: "Tank" }], edges: [{ from: "a", to: "b", label: "water" }, { from: "b", to: "c" }, { from: "c", to: "a" }], sources: [1], check: { state: "no_numbers", checked: [], missing: [], ignored: 0 } });
   it("draws its nodes and says it is a sketch", () => {
     render(<VisualBlock kind="diagram" raw={json} passages={PASSAGES} />);
     const svg = screen.getByTestId("diagram");
     for (const word of ["Pump", "Filter", "Tank", "water"]) expect(svg).toHaveTextContent(word);
     expect(screen.getByText(/not a drawing/)).toBeInTheDocument();
   });
+  it("shows the server's number check for a diagram too", () => {
+    render(<VisualBlock kind="diagram" raw={json.replace('"state":"no_numbers"', '"state":"missing"').replace('"missing":[]', '"missing":[450]')} passages={PASSAGES} />);
+    expect(screen.getByTestId("numbers-missing")).toHaveTextContent("450");
+  });
   it("ranks by the longest path and survives a loop", () => {
-    const d = { title: "", direction: "LR" as const, sources: [], nodes: ["a", "b", "c"].map((id) => ({ id, label: id })), edges: [{ from: "a", to: "b", label: null }, { from: "b", to: "c", label: null }, { from: "a", to: "c", label: null }, { from: "c", to: "a", label: null }] };
+    const d = { title: "", direction: "LR" as const, sources: [], check: null, nodes: ["a", "b", "c"].map((id) => ({ id, label: id })), edges: [{ from: "a", to: "b", label: null }, { from: "b", to: "c", label: null }, { from: "a", to: "c", label: null }, { from: "c", to: "a", label: null }] };
     expect([...ranks(d)]).toEqual([["a", 0], ["b", 1], ["c", 2]]);
     expect(layout(d).placed.map((p) => p.x)).toEqual([...layout(d).placed.map((p) => p.x)].sort((x, y) => x - y));
   });

@@ -1,36 +1,145 @@
 """Charts and diagrams in a chat answer: the claim check lets a block through untouched, the check still removes an uncited figure
 beside it, the stream shows a block whole or not at all, and ONLY the Claude chat lane's prompt asks for blocks. Invented values."""
 
-from app import answer, chat_claude_first, chat_documents_compare, chat_stream, chat_visual_blocks
+import inspect
+import json
+import re
+
+from app import (
+    answer,
+    answer_correction,
+    chat_claude_first,
+    chat_documents_compare,
+    chat_stream,
+    chat_visual_blocks,
+)
 
 PASSAGES = [{"text": "The design pressure of vessel V-100 is 12 bar and the design temperature is 85 C.", "document_id": "d1", "page_start": 1}]
 CHART = '```chart\n{"type": "bar", "title": "Pressure", "y_label": "Pressure", "unit": "bar", "labels": ["V-100", "V-200"], "series": [{"name": "Design", "values": [12, 99]}], "sources": [1]}\n```'
 DIAGRAM = '```diagram\n{"direction": "LR", "nodes": [{"id": "a", "label": "Pump"}, {"id": "b", "label": "Tank 7"}], "edges": [{"from": "a", "to": "b", "label": "water"}], "sources": [1]}\n```'
 
 
-def test_stash_and_restore_round_trip():
+def _vc(text, **kw):
+    return answer.verify_claims(text, PASSAGES, visual_blocks=True, **kw)
+
+
+def _block_json(clean: str, kind: str = "chart") -> dict:
+    m = re.search(r"```" + kind + r"\n(.*?)\n```", clean, re.S)
+    assert m, clean
+    return json.loads(m.group(1))
+
+
+def test_stash_and_restore_round_trip_with_unique_markers():
     text = f"Here it is:\n{CHART}\nDone."
-    stashed, blocks = chat_visual_blocks.stash(text)
-    assert blocks == [CHART] and "```" not in stashed and not any(c.isdigit() for c in stashed.split("\n")[1])
-    assert chat_visual_blocks.restore(stashed, blocks) == text
+    stashed, blocks = chat_visual_blocks.stash(text, PASSAGES)
+    assert len(blocks) == 1 and "```" not in stashed and not any(c.isdigit() for c in stashed.split("\n")[1])
+    back = chat_visual_blocks.restore(stashed, blocks)
+    assert back.startswith("Here it is:\n```chart\n") and back.endswith("```\nDone.")
+    # a marker the AI wrote in prose (it cannot know the nonce) is never replaced; a repeated real marker becomes one block
+    marker = stashed.split("\n")[1]
+    twice = chat_visual_blocks.restore(f"{marker}\n{marker}\n⟦visual block a⟧", blocks)
+    assert twice.count("```chart") == 1 and "⟦visual block a⟧" in twice
 
 
 def test_other_fences_and_unfinished_blocks_are_left_alone():
-    for text in ("```python\nx = 12\n```", '```chart\n{"type": "bar"'):
-        assert chat_visual_blocks.stash(text) == (text, [])
+    assert chat_visual_blocks.stash("```python\nx = 12\n```") == ("```python\nx = 12\n```", [])
+    stashed, blocks = chat_visual_blocks.stash('```chart\n{"type": "bar"')
+    assert blocks == [] and "```" not in stashed  # not a block: ordinary text
 
 
 def test_claim_check_keeps_the_block_but_still_removes_an_uncited_figure():
     text = f'The design pressure is 12 bar [S1 "design pressure of vessel V-100 is 12 bar"].\nThe wall is 40 mm thick.\n{CHART}\n{DIAGRAM}'
-    clean, verification, _claims, removed = answer.verify_claims(text, PASSAGES)
-    assert CHART in clean and DIAGRAM in clean
+    clean, verification, _claims, removed = _vc(text)
+    assert clean.count("```chart") == 1 and clean.count("```diagram") == 1
     assert "40 mm" not in clean and removed == 1
     assert verification["verified"] == 1
+    assert verification["visual_blocks"] == {"blocks": 2, "numbers_found": 0, "to_be_checked": 2}
 
 
-def test_a_figure_inside_a_block_is_not_counted_as_a_claim():
-    clean, verification, _c, removed = answer.verify_claims(CHART, PASSAGES)
-    assert clean == CHART and removed == 0 and verification["total"] == 0
+def test_a_figure_inside_a_valid_block_is_not_counted_as_a_claim():
+    clean, verification, _c, removed = _vc(CHART)
+    assert removed == 0 and verification["total"] == 0 and _block_json(clean)["labels"] == ["V-100", "V-200"]
+
+
+# ---- MUST 1: a fence that is not a valid block is ordinary text and its uncited claim is removed (reviewer A's inputs)
+CLAIM = "The valve body fails ASME B16.34 clause 6.1 because the wall is 3 mm, so reject"
+
+
+def test_an_uncited_sentence_in_a_diagram_fence_is_removed():
+    clean, _v, _c, removed = _vc(f"Here is the flow.\n```diagram\n{CLAIM}\n```")
+    assert "B16.34" not in clean and "3 mm" not in clean and "```" not in clean and removed >= 1
+
+
+def test_unparseable_chart_json_with_figures_is_removed():
+    clean, _v, _c, removed = _vc('```chart\n{"type": "bar", "values": [3, 12], "note": "' + CLAIM + '"}\n```')
+    assert "B16.34" not in clean and "```" not in clean and removed >= 1
+
+
+def test_an_unknown_key_holding_a_claim_is_not_set_aside():
+    bad = CHART.replace('"sources": [1]', '"sources": [1], "note": "wall 3 mm, reject"')
+    clean, _v, _c, removed = _vc(bad)
+    assert "reject" not in clean and "```chart" not in clean and removed >= 1
+
+
+# ---- MUST 4: words inside a block are short labels; a sentence-like title or label makes it ordinary text
+def test_a_long_title_sentence_is_checked_as_text():
+    bad = CHART.replace('"title": "Pressure"', f'"title": "{CLAIM}"')
+    clean, _v, _c, removed = _vc(bad)
+    assert "B16.34" not in clean and "```chart" not in clean and removed >= 1
+
+
+def test_short_judgement_or_punctuated_labels_are_not_set_aside():
+    for bad_label in ("Body fails B16.34", "Wall thin. Reject", "Reject: 3 mm", "Tank 7 must close"):
+        node = DIAGRAM.replace('"Tank 7"', f'"{bad_label}"')
+        assert chat_visual_blocks.parse_diagram(node.split("\n")[1]) is None, bad_label
+    assert chat_visual_blocks.parse_chart(CHART.split("\n")[1]) is not None  # 12.5-style numbers and tags stay labels
+
+
+# ---- MUST 2: only chat sets blocks aside; a technical-query reply and the correction retry check every line
+def test_verify_claims_default_checks_every_line():
+    clean, _v, _c, removed = answer.verify_claims(f"Reply.\n{CHART}", PASSAGES)
+    assert '"values": [12, 99]' not in clean and removed >= 1
+
+
+def test_tq_reply_path_and_correction_retry_do_not_pass_the_chat_switch():
+    src = inspect.getsource(answer)
+    tq_call = [line for line in src.splitlines() if "verify_claims(text, passages, question=question, dropped=dropped_points)" in line]
+    assert tq_call and all("visual_blocks" not in line for line in tq_call)
+    assert "visual_blocks" not in inspect.getsource(answer_correction)
+
+
+# ---- MUST 3: the server compares the block's numbers, stores the result in the block and in the counts
+def test_server_number_check_is_stored_with_the_answer():
+    clean, verification, _c, _r = _vc(CHART)
+    check = _block_json(clean)["check"]
+    assert check["state"] == "missing" and check["missing"] == [99, 200] and check["checked"] == [12] and check["sources"] == [1]
+    good = CHART.replace("99", "85").replace("V-200", "V-100 hot")  # a tag's number in a label is checked too
+    clean, verification, _c, _r = _vc(good)
+    assert _block_json(clean)["check"]["state"] == "found"
+    assert verification["visual_blocks"] == {"blocks": 1, "numbers_found": 1, "to_be_checked": 0}
+
+
+def test_a_block_with_no_source_is_marked_ai_made():
+    nosrc = CHART.replace('"sources": [1]', '"sources": []')
+    clean, verification, _c, _r = _vc(nosrc)
+    assert _block_json(clean)["check"]["state"] == "no_source" and verification["visual_blocks"]["to_be_checked"] == 1
+    out_of_range = CHART.replace('"sources": [1]', '"sources": [7]')
+    assert _block_json(_vc(out_of_range)[0])["check"]["state"] == "no_source"
+
+
+def test_an_ai_written_check_is_never_kept():
+    forged = CHART.replace('"sources": [1]', '"sources": [1], "check": {"state": "found"}')
+    assert _block_json(_vc(forged)[0])["check"]["state"] == "missing"
+
+
+def test_small_numbers_are_not_evidence_and_diagrams_are_checked_too():
+    small = CHART.replace("[12, 99]", "[1, 2]").replace('"V-100", "V-200"', '"A", "B"')
+    check = _block_json(_vc(small)[0])["check"]
+    assert check["state"] == "small_only" and check["checked"] == [] and check["ignored"] == 2
+    dcheck = _block_json(_vc(DIAGRAM.replace("Tank 7", "Tank 450"))[0], "diagram")["check"]
+    assert dcheck["state"] == "missing" and dcheck["missing"] == [450]
+    dfound = _block_json(_vc(DIAGRAM.replace("Tank 7", "Line 85"))[0], "diagram")["check"]
+    assert dfound["state"] == "found" and dfound["checked"] == [85]
 
 
 def _stream(deltas):
@@ -48,9 +157,14 @@ def _stream(deltas):
 def test_stream_shows_a_block_whole_and_only_when_it_closes():
     pieces = [CHART[i:i + 7] for i in range(0, len(CHART), 7)]
     turn, shown = _stream(["Intro sentence here.\n", *pieces, "\n"])
-    assert CHART in shown and turn.shown[-1] == CHART
-    half, shown_half = _stream(["Intro.\n", CHART[: len(CHART) // 2]])
-    assert "```" not in shown_half and "bar" not in shown_half
+    assert turn.shown[-1].startswith("```chart\n") and '"state": "missing"' in turn.shown[-1] and turn.shown[-1] in shown
+    _half, shown_half = _stream(["Intro.\n", CHART[: len(CHART) // 2]])
+    assert "```" not in shown_half and "V-200" not in shown_half
+
+
+def test_stream_releases_an_invalid_fence_through_the_sentence_gate():
+    _turn, shown = _stream(["Intro sentence here.\n```diagram\n", CLAIM + "\n", "```\n"])
+    assert "B16.34" not in shown and "```" not in shown and "Intro" in shown
 
 
 def test_only_the_claude_chat_prompt_asks_for_blocks():

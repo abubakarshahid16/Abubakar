@@ -111,6 +111,8 @@ function Cartesian({ spec }: { spec: ChartSpec }) {
 function Pie({ spec }: { spec: ChartSpec }) {
   const vals = spec.series[0].values;
   const total = vals.reduce<number>((a, v) => a + (v ?? 0), 0);
+  // a slice with no value (null) is not in the total: then the share is of the values shown, never of a whole the paper states
+  const gaps = vals.some((v) => v === null);
   if (!(total > 0)) return <text x={W / 2} y={H / 2} textAnchor="middle" fill="currentColor">No share to draw (the total is 0).</text>;
   const R = 100;
   const c = { x: 150, y: H / 2 };
@@ -132,7 +134,7 @@ function Pie({ spec }: { spec: ChartSpec }) {
           <g key={i} transform={`translate(290 ${30 + i * 20})`}>
             <rect width="11" height="11" y="-10" fill={COLOURS[i % COLOURS.length]} />
             {/* a percentage always names what it is a share of */}
-            <text x="18">{`${spec.labels[i]}: ${withUnit(v, spec.unit)} (${formatNumber(Math.round((v / total) * 1000) / 10)}% of the total ${withUnit(total, spec.unit)})`}</text>
+            <text x="18">{`${spec.labels[i]}: ${withUnit(v, spec.unit)} (${formatNumber(Math.round((v / total) * 1000) / 10)}% of the total${gaps ? " of the values shown," : ""} ${withUnit(total, spec.unit)})`}</text>
           </g>
         ))}
       </g>

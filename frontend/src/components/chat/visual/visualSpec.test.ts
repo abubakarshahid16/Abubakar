@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  cellNumber, chartNumbers, checkNumbers, citedIn, isTableStart, missingNumbers, numbersIn, parseChart, parseDiagram, parseTable, sortKey,
+  cellNumber, checkNumbers, citedIn, isTableStart, missingNumbers, numbersIn, parseChart, parseDiagram, parseTable, sortKey,
 } from "./visualSpec";
 
 // Invented values only.
@@ -82,22 +82,28 @@ describe("the number check", () => {
     expect(numbersIn("1,800 kPa, 6.5 mm, -3 C, 3-5 bar")).toEqual(expect.arrayContaining([1800, 6.5, -3, 3, 5]));
   });
   it("finds a number that is printed in a named source", () => {
-    expect(checkNumbers([12, 1800], [1], passages)).toEqual({ state: "found" });
+    expect(checkNumbers([12, 1800], [1], passages)).toEqual({ state: "found", checked: [12, 1800], missing: [], ignored: 0 });
   });
   it("names a number that is not in the named sources, even if another source has it", () => {
-    expect(checkNumbers([12, 85], [1], passages)).toEqual({ state: "missing", missing: [85] });
+    expect(checkNumbers([12, 85], [1], passages)).toEqual({ state: "missing", checked: [12], missing: [85], ignored: 0 });
     expect(missingNumbers([6.5, 99], passages)).toEqual([99]);
   });
   it("is no_source with no passage to look in, and never found", () => {
-    expect(checkNumbers([12], [], passages)).toEqual({ state: "no_source" });
-    expect(checkNumbers([12], [5], passages)).toEqual({ state: "no_source" });
-    expect(checkNumbers([12], [1], [])).toEqual({ state: "no_source" });
+    for (const [src, ps] of [[[], passages], [[5], passages], [[1], []]] as const) {
+      expect(checkNumbers([12], [...src], ps).state).toBe("no_source");
+    }
   });
   it("has nothing to check for no numbers", () => {
-    expect(checkNumbers([], [], [])).toEqual({ state: "found" });
+    expect(checkNumbers([], [1], passages).state).toBe("no_numbers");
   });
-  it("takes a chart's data, not its labels", () => {
-    expect(chartNumbers(parseChart(JSON.stringify({ type: "bar", labels: ["Class 300", "Class 600"], series: [{ name: "a", values: [12, null] }] }))!)).toEqual([12]);
+  it("never counts small numbers (0 to 10, 100) as evidence", () => {
+    expect(checkNumbers([1, 2, 100], [1], ["1 2 100"])).toEqual({ state: "small_only", checked: [], missing: [], ignored: 3 });
+    expect(checkNumbers([3, 12], [1], passages)).toEqual({ state: "found", checked: [12], missing: [], ignored: 1 });
+  });
+  it("reads the server's stored check and nothing else", () => {
+    expect(parseChart(JSON.stringify({ type: "bar", labels: ["A"], series: [{ name: "a", values: [12] }], sources: [1], check: { state: "found", checked: [12], missing: [], ignored: 0 } }))!.check?.state).toBe("found");
+    expect(parseChart(JSON.stringify({ type: "bar", labels: ["A"], series: [{ name: "a", values: [12] }], check: { state: "fine" } }))!.check).toBeNull();
+    expect(parseChart(JSON.stringify({ type: "bar", labels: ["A"], series: [{ name: "a", values: [12] }] }))!.check).toBeNull();
   });
   it("reads the source numbers of a text", () => {
     expect(citedIn('a [S1] b [S2, S3] c [S4 "words 5"]')).toEqual([1, 2, 3, 4]);

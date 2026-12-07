@@ -470,7 +470,7 @@ def _check(
 
     dropped: list[dict] = []
     clean, verification, claims, removed = answer_mod.verify_claims(text, passages, narration_from_line=0, dropped=dropped,
-                                                                    question=question)  # fmt: skip
+                                                                    question=question, visual_blocks=True)  # fmt: skip
     return clean, verification, claims, removed, dropped
 
 

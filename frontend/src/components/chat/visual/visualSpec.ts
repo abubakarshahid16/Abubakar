@@ -4,9 +4,11 @@
  * NOTHING HERE IS HTML. A block is plain data that React draws as text and SVG; a malformed one parses to `null` and the caller
  * shows the AI's own words instead (`fallback`), never a half-drawn picture.
  *
- * EVERY NUMBER STAYS TRACEABLE. A chart carries the source numbers it was made from (`sources`, the answer's [S1] numbers);
- * `numbersMissing` compares each number of the chart with the numbers printed in those sources' passages. A number that is
- * not there does not stop the chart: the block is labelled "AI-made, to be checked" instead.
+ * EVERY NUMBER STAYS TRACEABLE. A chart or diagram carries the source numbers it was made from (`sources`, the answer's [S1]
+ * numbers) and THE SERVER'S STORED NUMBER CHECK (`check`, written by backend/app/chat_visual_blocks.py when it set the block
+ * aside). The browser shows that stored result; a block without one says it was not checked. A table's numbers are checked here
+ * (`checkNumbers`), the same rule: small numbers (0 to 10, and 100) prove nothing and are not counted. A number that is not found
+ * does not stop the block: it is labelled "AI-made, to be checked" instead.
  */
 
 export type ChartKind = "bar" | "line" | "pie" | "scatter";
@@ -30,6 +32,8 @@ export interface ChartSpec {
   series: ChartSeries[];
   /** the answer's source numbers this chart was made from (1-based, the [S1] numbers) */
   sources: number[];
+  /** the server's number check, stored with the answer; null when the server did not check this block */
+  check: NumberCheck | null;
 }
 
 export interface DiagramNode { id: string; label: string }
@@ -40,6 +44,7 @@ export interface DiagramSpec {
   nodes: DiagramNode[];
   edges: DiagramEdge[];
   sources: number[];
+  check: NumberCheck | null;
 }
 
 const MAX_POINTS = 200;
@@ -114,6 +119,7 @@ export function parseChart(raw: string): ChartSpec | null {
     labels,
     series,
     sources: sourceNumbers(o.sources),
+    check: storedCheck(o.check),
   };
 }
 
@@ -140,7 +146,7 @@ export function parseDiagram(raw: string): DiagramSpec | null {
       if (!from || !to || !nodes.some((n) => n.id === from) || !nodes.some((n) => n.id === to)) return null;
       edges.push({ from, to, label: text(rec?.label, 40) });
     }
-    return { title: text(o.title) ?? "", direction: o.direction === "TB" ? "TB" : "LR", nodes, edges, sources: sourceNumbers(o.sources) };
+    return { title: text(o.title) ?? "", direction: o.direction === "TB" ? "TB" : "LR", nodes, edges, sources: sourceNumbers(o.sources), check: storedCheck(o.check) };
   }
   return parseMermaidLike(trimmed);
 }
@@ -174,7 +180,7 @@ function parseMermaidLike(raw: string): DiagramSpec | null {
     edges.push({ from: a, to: b, label: edgeLabel?.trim() || null });
   }
   if (nodes.size === 0 || nodes.size > MAX_NODES) return null;
-  return { title: "", direction, nodes: [...nodes].map(([id, label]) => ({ id, label })), edges, sources };
+  return { title: "", direction, nodes: [...nodes].map(([id, label]) => ({ id, label })), edges, sources, check: null };
 }
 
 // ---------------------------------------------------------------------------------------------------------- tables
@@ -249,24 +255,44 @@ export function missingNumbers(wanted: number[], passages: readonly string[]): n
   return [...new Set(wanted)].filter((w) => !printed.some((p) => same(p, w)));
 }
 
-/** The numbers a chart shows (its data, not its labels). A pie's shares are computed by the drawing, never stored here. */
-export function chartNumbers(spec: ChartSpec): number[] {
-  return spec.series.flatMap((s) => [...s.values.filter((v): v is number => v !== null), ...s.points.flat()]);
+
+export type CheckState = "found" | "missing" | "no_source" | "small_only" | "no_numbers";
+export const CHECK_STATES: readonly CheckState[] = ["found", "missing", "no_source", "small_only", "no_numbers"];
+
+/** A number check: the numbers found (only those that count), those not found, and how many small numbers were not counted. */
+export interface NumberCheck {
+  state: CheckState;
+  checked: number[];
+  missing: number[];
+  ignored: number;
 }
 
-export type NumberCheck =
-  | { state: "found" }
-  | { state: "missing"; missing: number[] }
-  | { state: "no_source" };
+/** Numbers that prove nothing when found: 0 to 10 (whole) and 100 are printed on almost every page. */
+export const trivial = (n: number) => n === 100 || (n >= 0 && n <= 10 && Number.isInteger(n));
 
-/** The check the block shows. `passages[i]` is source number i + 1. With no passage to look in (a general answer, a source number
- *  that does not exist) the state is "no_source": labelled, never "found". */
+/** The server's stored check from a block's JSON; null when it is absent or not of the stored shape. */
+export function storedCheck(v: unknown): NumberCheck | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const nums = (x: unknown) => (Array.isArray(x) ? x.filter((n): n is number => typeof n === "number" && Number.isFinite(n)) : null);
+  const checked = nums(o.checked);
+  const missing = nums(o.missing);
+  if (!CHECK_STATES.includes(o.state as CheckState) || !checked || !missing) return null;
+  return { state: o.state as CheckState, checked, missing, ignored: typeof o.ignored === "number" ? o.ignored : 0 };
+}
+
+/** The check of a table's numbers (the same rule as the server's). `passages[i]` is source number i + 1. With no passage to look
+ *  in the state is "no_source": labelled, never "found". Small numbers are neither evidence nor missing. */
 export function checkNumbers(wanted: number[], sourceNumbers: number[], passages: readonly string[]): NumberCheck {
-  if (wanted.length === 0) return { state: "found" };
+  const distinct = [...new Set(wanted)];
+  const counted = distinct.filter((n) => !trivial(Math.abs(n)));
+  const ignored = distinct.length - counted.length;
   const named = sourceNumbers.filter((n) => n >= 1 && n <= passages.length).map((n) => passages[n - 1]);
-  if (named.length === 0) return { state: "no_source" };
-  const missing = missingNumbers(wanted, named);
-  return missing.length ? { state: "missing", missing } : { state: "found" };
+  if (named.length === 0) return { state: "no_source", checked: [], missing: [], ignored };
+  if (distinct.length === 0) return { state: "no_numbers", checked: [], missing: [], ignored };
+  const missing = missingNumbers(counted, named);
+  const checked = counted.filter((n) => !missing.includes(n));
+  return { state: missing.length ? "missing" : checked.length ? "found" : "small_only", checked, missing, ignored };
 }
 
 /** The [S#] numbers written in a text ("[S1]", "[S1, S2]", "[S3 \"words\"]"). */

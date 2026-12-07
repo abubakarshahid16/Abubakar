@@ -92,10 +92,7 @@ class Turn:
             if self._fence is not None:
                 self._fence.append(self._buffer[start:match.end()])
                 if piece.rstrip().endswith("```"):
-                    block = "".join(self._fence).strip()
-                    self._fence = None
-                    self.shown.append(block)
-                    self.emit("delta", {"text": block + "\n"})
+                    self._close_fence()
             elif chat_visual_blocks.is_opening(piece):
                 self._fence = [self._buffer[start:match.end()]]
             else:
@@ -103,13 +100,31 @@ class Turn:
             start = match.end()
         self._buffer = self._buffer[start:]
 
+    def _close_fence(self) -> None:
+        """A closed block: shown whole with its number check when it is a valid chart or diagram (the same check the done answer
+        stores, `chat_visual_blocks.checked_block`); otherwise its lines are ordinary sentences and pass the gate one by one."""
+        lines = "".join(self._fence or []).strip().split("\n")
+        self._fence = None
+        kind = chat_visual_blocks.is_opening(lines[0]) and lines[0].strip().strip("`").strip().lower()
+        body = "\n".join(lines[1:-1])
+        got = chat_visual_blocks.checked_block(kind, body, self.passages or []) if kind else None
+        if got is None:
+            for line in lines[1:-1]:
+                self._release(line)
+            return
+        self.shown.append(got[0])
+        self.emit("delta", {"text": got[0] + "\n"})
+
     def discard(self) -> None:
         self._buffer = ""
         self._fence = None
 
     def flush(self) -> None:
-        unfinished, self._fence = self._fence is not None, None  # a block never closed is not shown
-        if self._buffer.strip() and not unfinished:
+        held, self._fence = self._fence, None
+        if held is not None:  # a block never closed is not a block: its lines are ordinary sentences
+            for line in "".join(held).split("\n")[1:]:
+                self._release(line)
+        if self._buffer.strip():
             self._release(self._buffer)
         self._buffer = ""
 

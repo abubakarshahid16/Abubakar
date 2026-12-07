@@ -2,6 +2,9 @@
  * One structured block of a chat answer (table, chart or diagram) in its frame: what it is, where its numbers come from, and
  * whether code found every number in those sources.
  *
+ * A CHART OR DIAGRAM SHOWS THE SERVER'S STORED CHECK (`spec.check`, written by backend/app/chat_visual_blocks.py); one without it
+ * says it was not checked. A table's numbers are checked here by the same rule (small numbers are not counted as evidence).
+ *
  * LABEL, NEVER BLOCK: a number that is not in the cited sources does not hide the block; it says "numbers not found in the
  * sources: AI-made, to be checked". A spec that cannot be drawn shows the AI's own words (never an error page, never nothing).
  */
@@ -12,14 +15,14 @@ import { ChartBlock } from "./ChartBlock";
 import { DiagramBlock } from "./DiagramBlock";
 import { SortableTable } from "./SortableTable";
 import {
-  cellNumber, chartNumbers, checkNumbers, citedIn, parseChart, parseDiagram, parseTable,
+  cellNumber, checkNumbers, citedIn, parseChart, parseDiagram, parseTable,
   type NumberCheck,
 } from "./visualSpec";
 
 export type VisualKind = "chart" | "diagram" | "table";
 
 function Frame({ label, title, sources, check, onCite, children }: {
-  label: string; title?: string; sources: number[]; check: NumberCheck | null; onCite?: (index: number) => void; children: ReactNode;
+  label: string; title?: string; sources: number[]; check: NumberCheck | "unchecked" | null; onCite?: (index: number) => void; children: ReactNode;
 }) {
   return (
     <figure className="kit-card" data-testid="visual-block" data-kind={label}>
@@ -46,14 +49,39 @@ function Frame({ label, title, sources, check, onCite, children }: {
   );
 }
 
-function NumberNote({ check }: { check: NumberCheck }) {
-  if (check.state === "found") return <span data-testid="numbers-found">Every number was found in the sources.</span>;
+const list = (ns: number[]) => `${ns.slice(0, 6).join(", ")}${ns.length > 6 ? ", …" : ""}`;
+const small = (n: number) => (n ? ` ${n} small number${n === 1 ? "" : "s"} (0 to 10, or 100) not counted: they prove nothing.` : "");
+
+/** The number check shown under a block: for a chart or diagram the server's stored result, for a table the same rule run here. */
+function NumberNote({ check }: { check: NumberCheck | "unchecked" }) {
+  if (check === "unchecked") {
+    return (
+      <span data-testid="numbers-unchecked" className="block basis-full">
+        <Notice tone="warn">These numbers were not checked against the sources. AI-made, to be checked.</Notice>
+      </span>
+    );
+  }
+  if (check.state === "no_numbers") return null;
+  if (check.state === "found") {
+    return (
+      <span data-testid="numbers-found">
+        Checked by code: {check.checked.length} number{check.checked.length === 1 ? "" : "s"} ({list(check.checked)}) found in the named sources.{small(check.ignored)}
+      </span>
+    );
+  }
   if (check.state === "missing") {
     return (
       <span data-testid="numbers-missing" className="block basis-full">
         <Notice tone="warn">
-          Numbers not found in the sources: {check.missing.slice(0, 6).join(", ")}{check.missing.length > 6 ? ", …" : ""}. AI-made, to be checked.
+          Numbers not found in the sources: {list(check.missing)}. AI-made, to be checked.{small(check.ignored)}
         </Notice>
+      </span>
+    );
+  }
+  if (check.state === "small_only") {
+    return (
+      <span data-testid="numbers-small-only" className="block basis-full">
+        <Notice tone="warn">Only small numbers (0 to 10, or 100), which prove nothing. AI-made, to be checked.</Notice>
       </span>
     );
   }
@@ -67,7 +95,7 @@ function NumberNote({ check }: { check: NumberCheck }) {
 function Fallback({ raw, what }: { raw: string; what: string }) {
   return (
     <figure className="kit-card" data-testid="visual-fallback">
-      <figcaption className="mb-1 text-xs text-slateish-400">This {what} could not be drawn. The AI's own words are shown instead.</figcaption>
+      <figcaption className="mb-1 text-xs text-slateish-400">This {what} could not be drawn. The AI's own words are shown instead: AI-written, to be checked.</figcaption>
       <pre className="whitespace-pre-wrap break-words text-xs text-slateish-300">{raw}</pre>
     </figure>
   );
@@ -84,7 +112,7 @@ export function VisualBlock({ kind, raw, passages, onCite }: {
     const spec = parseChart(raw);
     if (!spec) return <Fallback raw={raw} what="chart" />;
     return (
-      <Frame label="Chart" title={spec.title} sources={spec.sources} onCite={onCite} check={chartNumbers(spec).length ? checkNumbers(chartNumbers(spec), spec.sources, passages) : null}>
+      <Frame label="Chart" title={spec.title} sources={spec.sources} onCite={onCite} check={spec.check ?? "unchecked"}>
         <ChartBlock spec={spec} />
       </Frame>
     );
@@ -93,7 +121,7 @@ export function VisualBlock({ kind, raw, passages, onCite }: {
     const spec = parseDiagram(raw);
     if (!spec) return <Fallback raw={raw} what="diagram" />;
     return (
-      <Frame label="Diagram" title={spec.title} sources={spec.sources} onCite={onCite} check={null}>
+      <Frame label="Diagram" title={spec.title} sources={spec.sources} onCite={onCite} check={spec.check ?? "unchecked"}>
         <DiagramBlock spec={spec} />
         <p className="mt-1 text-xs text-slateish-500">A sketch of the flow the AI read from the sources, not a drawing. To be checked.</p>
       </Frame>
