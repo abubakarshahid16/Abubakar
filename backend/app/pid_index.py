@@ -18,6 +18,8 @@ The caller has already checked the document is readable (rule 5); this module ta
 
 from __future__ import annotations
 
+import sqlite3
+
 from . import pid_reading
 
 LABEL_TEXT_ONLY = "text layer only: the page is named, no valve or instrument list was read from it"
@@ -51,7 +53,7 @@ def _text_layer_pages(conn, document_id: str, line: str) -> list[int]:
 
     try:
         hits = drawing_tags.find(conn, line, {document_id}, limit=50)["hits"]
-    except Exception:  # noqa: BLE001 - the text-layer part is a help; its failure is never the answer's failure
+    except sqlite3.Error:  # the text-layer part is a help (its tables may not exist); its failure is never the answer's failure
         return []
     return sorted({int(h["page_no"]) for h in hits if h["document_id"] == document_id})
 
