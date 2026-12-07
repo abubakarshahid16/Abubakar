@@ -181,7 +181,7 @@ QUERY_DRAWING = {
 }
 
 #: Said when the drawing tool is called off the connected Claude app's lane (nothing is read or handed over).
-NO_DRAWING_TOOL = "the drawing's structured reading is not available on this lane"
+NO_DRAWING_TOOL = "drawing questions are answered when the turn goes to the connected Claude app: read the page instead"
 
 #: Said when a part of a page is asked for off the connected Claude app (nothing is drawn).
 NO_PARTS = "parts of a page are not available on this lane: look at the whole page (no grid)"
