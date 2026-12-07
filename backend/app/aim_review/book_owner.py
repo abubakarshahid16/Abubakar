@@ -66,11 +66,10 @@ def _related(a: str, b: str) -> bool:
 
 _NAME = re.compile(r"\s*([A-Za-z]{2,10})(?=[-\s])")
 # a citation is matched in any spelling: every kind of dash, slashes and case are folded first (a missed family would mark a book the
-# paper relies on); a number spelled with spaces counts only in the shape family + letter code + number ("XY MECH 102"), never after a
-# public body's code, so ordinary words before a number are not read as families
+# paper relies on). A number written with spaces ("XY MECH 102", "XY MECH-102") is looked for only by the families of the company books
+# actually held (`_held_in`), so an ordinary word before a number never becomes a family.
 _SEP = re.compile(r"[\u2010-\u2015\u2212/\\_]")
 _IN_TEXT = re.compile(r"\b([A-Z]{2,10})-(?:[A-Z0-9]{1,8}-)*[A-Z0-9]*\d")
-_SPACED = re.compile(r"\b(?=([A-Z]{2,10}) ([A-Z]{2,8}) ([A-Z0-9]{0,6}\d[A-Z0-9]*)\b)")
 
 
 def _spelled(text) -> str:
@@ -78,14 +77,26 @@ def _spelled(text) -> str:
     return _SEP.sub("-", str(text or "")).upper()
 
 
-def _spaced(text: str) -> set[str]:
-    from app import standards_web_search
+def _held_families(conn) -> frozenset[str]:
+    """The families of the held company-role books (the only families a mark can concern)."""
+    from . import library as L
 
-    pub = standards_web_search.FAMILIES
+    return frozenset(
+        f
+        for e in L.library(conn)
+        if L.is_own(e) and (f := family_of(L.identifier_of(e)))
+    )
+
+
+def _held_in(text: str, held) -> set[str]:
+    """The held families written in the folded text as a number in any spelling (spaces and hyphens, up to two letter codes)."""
     return {
-        m.group(1)
-        for m in _SPACED.finditer(text)
-        if m.group(1) not in pub and m.group(2) not in pub
+        f
+        for f in held
+        if re.search(
+            rf"(?<![A-Z0-9]){re.escape(f)}[- ]+(?:[A-Z]{{1,8}}[- ]+){{0,2}}[A-Z0-9]*\d",
+            text,
+        )
     }
 
 
@@ -105,6 +116,7 @@ def cited_families(
 
     fams: set[str] = set()
     cites = False
+    held = _held_families(conn)
     for c in (identity or {}).get("cited") or []:
         n = c.get("name") if isinstance(c, dict) else c
         if n and str(n).strip():
@@ -124,7 +136,7 @@ def cited_families(
             )
         )
         one = _spelled(text)
-        found = {m.group(1) for m in _IN_TEXT.finditer(one)} | _spaced(one)
+        found = {m.group(1) for m in _IN_TEXT.finditer(one)} | _held_in(one, held)
         fams |= found
         cites = cites or bool(found) or bool(standard_ids.find_citations(text))
     return frozenset(fams) if cites else None

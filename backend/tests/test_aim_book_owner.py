@@ -401,6 +401,8 @@ def test_only_company_role_books_are_marked_and_a_cited_books_family_counts(aim_
         "XW\N{NON-BREAKING HYPHEN}MECH\N{NON-BREAKING HYPHEN}012",
         "XW/MECH/012",
         "xw-mech-012",
+        "XW MECH-012",
+        "XW\N{EM DASH}MECH 012",
     ],
 )
 def test_a_book_cited_in_any_spelling_in_the_text_is_never_marked(
@@ -425,3 +427,24 @@ def test_a_book_cited_in_any_spelling_in_the_text_is_never_marked(
         BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == frozenset()
     )
     assert BO._name_family(spelling) == "XW"  # an S1 name in the same spelling
+
+
+def test_an_ordinary_word_before_a_number_is_not_read_as_a_family(aim_db, monkeypatch):
+    """Review of #2188 at 80f384d7: "Data sheet 12" or "see note 4" must not hide a held book of a similar family."""
+    from app import agent_review_standards as ARS
+    from app.aim_review import contract_reqs as CR
+
+    _their_book(aim_db)  # XW
+    real = ARS.read_book
+    part = SimpleNamespace(
+        pages={1: "XWA sheet 12, see note 4, shall be 5; per ISO 99101."}
+    )
+    monkeypatch.setattr(
+        CR, "ordered", lambda conn, pid, allowed, etype: ([("doc_contract", "x")], 0)
+    )
+    monkeypatch.setattr(
+        ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d)
+    )
+    fams = _fams(aim_db, [])
+    assert fams is not None and not {"XWA", "SEE", "SHALL"} & fams
+    assert BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == {THEIRS}
