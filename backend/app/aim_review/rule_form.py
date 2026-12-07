@@ -15,7 +15,7 @@ Code decides Pass / Fail on a held rule's limit only when its verified words are
 * THEN THE LIMIT (`absolute`: exactly one figure and its unit, the same figure in a second unit in brackets allowed when the two
   agree by the app's unit code, "10 barg (145 psig)"; "10 barg (200 psig)" is not this form) or the
   relative amount and its reference (`relative_limits.parse`), then the sentence's end. Another sentence may follow only when it
-  is a pure pointer ("Note 2.", "See Table 3."): a note that relaxes the limit or narrows its scope ("Higher values are acceptable
+  is a pure pointer to a table, figure, clause, annex ("See Table 3."; never to a note, which may hold the exception): a note that relaxes the limit or narrows its scope ("Higher values are acceptable
   with approval.", "Not applicable to vacuum vessels.") is not this form (review of #2176, sixth round); no figure that may be read two ways ("1,500", "1.000": a thousands mark or a decimal one,
   `TWO_WAY_FIGURE`); no condition word anywhere in the quote (`_CONDITION`: if, unless, except, when, where, provided,
   during, only, for / in ... service, ...).
@@ -46,11 +46,13 @@ _CONDITION = re.compile(
     re.IGNORECASE,
 )
 #: The one kind of sentence that may follow the limit's: a pure pointer to a note, table, figure or clause, nothing else.
+#: Never a note: a note may hold the exception (review of #2176, seventh round), so "Note 2." and "See Note 4." are not pointers.
 _POINTER = re.compile(
-    r"\(?\s*(?:notes?\s*\d+[a-z]?|see\s+(?:notes?|tables?|figures?|fig\.|clauses?|sections?|paragraphs?|annex|appendix)"
-    r"\s*[\w.\-]*)\s*\)?\s*[.;]?",
+    r"see\s+(?:tables?|figures?|fig\.|clauses?|sections?|paragraphs?|annex|appendix)\s*[\w.\-]*\s*[.;]?",
     re.IGNORECASE,
 )
+#: A note left in the limit's own words ("22 barg. (Note 2)", "22 barg, note 3"): the note may hold the exception.
+_NOTE_IN_REST = re.compile(r"[.;]\s*\(|\bnotes?\b", re.IGNORECASE)
 _MODAL = re.compile(
     r"\b(?:shall|must|should|may|might|can|could|will|would|need|needs)\b",
     re.IGNORECASE,
@@ -166,7 +168,12 @@ def read(rule_quote: str) -> Form | str:
     tail = re.sub(r"\s+", " ", m.group("tail")).strip()
     tail = re.sub(r"\s*[.;]\s*$", "", tail)
     op, rest = _comparison(tail)
-    if op is None or not rest or TWO_WAY_FIGURE.search(rest):
+    if (
+        op is None
+        or not rest
+        or TWO_WAY_FIGURE.search(rest)
+        or _NOTE_IN_REST.search(rest)
+    ):
         return NOT_PLAIN
     subject = " ".join(words)
     names = frozenset(
@@ -226,6 +233,9 @@ def _agree(fig: str, unit: str, fig2: str, unit2: str) -> bool:
 #: The words of a code comparison that is not a code verdict: the rule's words or the paper's row are not in the plain form
 #: (`whitelist_blocked`), so the AI's pairing of value and limit stands, to be checked.
 PAIRED_BY_AI = "calculation by code, pairing by AI, to be checked"
+#: The mark (`code_compare["plain"]`) of a Pass or a Fail decided under both whitelists, this version of them. Round 2 compares by
+#: code only against a limit so marked (`round2._limit_of`); a verdict stored before them, or under another version, is not.
+PLAIN_FORM = 1
 
 
 def whitelist_blocked(
@@ -281,6 +291,11 @@ def decide_plain(
     if blocked:
         return paired_by_ai(cmp_, blocked, notes)
     notes.extend(tried)
+    if on() and cmp_.get("result") in ("pass", "fail"):
+        cmp_ = {
+            **cmp_,
+            "plain": PLAIN_FORM,
+        }  # decided under both whitelists: Round 2 may reuse this limit (`round2._limit_of`)
     return label, cmp_
 
 

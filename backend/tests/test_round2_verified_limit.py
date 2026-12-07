@@ -23,9 +23,10 @@ JUDGE = {
 
 
 def _cmp(**over) -> dict:
-    """Code's own comparison as `code_numbers.decide_quoted` stores it: the limit read from the rule's verified words."""
+    """Code's own comparison as `rule_form.decide_plain` stores it: the limit read from the rule's verified words, decided under
+    both whitelists (`plain`, review of #2176 seventh round)."""
     base = {"result": "fail", "why": "10 bar >= 15 bar: false", "paper": [10.0, "bar"], "rule": [15.0, "bar"],
-            "read_from": "verified quotes", "op": ">="}  # fmt: skip
+            "read_from": "verified quotes", "op": ">=", "plain": 1}  # fmt: skip
     return {**base, **over}
 
 
@@ -111,6 +112,18 @@ def test_a_code_verified_limit_is_taken_from_codes_own_comparison():
         _cmp(rule=[float("nan"), "bar"]),
         # a limit code computed from ANOTHER value of the earlier revision (relative or formula): the new revision may change it
         _cmp(relative={"kind": "share", "reference": "invented reference"}),
+        # a verdict stored before the whitelists of #2176 (no mark), or under another version of them: never reused
+        {k: v for k, v in _cmp().items() if k != "plain"},
+        _cmp(plain=0),
+        _cmp(plain="1"),
+        # reviewer B's probe: a stored Fail, no mark
+        {
+            "read_from": "verified quotes",
+            "result": "fail",
+            "op": ">",
+            "rule": [22, "barg"],
+        },
+        _cmp(result="cannot"),  # X13
         "not a dict",
     ],
 )

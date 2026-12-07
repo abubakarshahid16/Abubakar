@@ -99,15 +99,20 @@ def _limit_of(line) -> tuple[str, str, str] | None:
     """(operator, limit, unit) when the earlier line's OWN code comparison read its limit from a rule's verified words and gave a
     pass or a fail; None otherwise: the judge's numbers alone (a limit the AI read or computed), a comparison of two paper values
     (the AI chose the limit), a calculation, a "cannot", a mismatch between papers, and a limit code computed from another value of
-    the earlier revision (a relative limit or a formula check: the new revision may change that value)."""
+    the earlier revision (a relative limit or a formula check: the new revision may change that value). And only a verdict code
+    reached under both whitelists of `rule_form` (`code_compare["plain"] == rule_form.PLAIN_FORM`): a Pass or a Fail stored before
+    them (an inverted direction, a "shall be" limit, a "(min)" read as a unit) is never reused as a limit."""
     import math
 
+    from .rule_form import PLAIN_FORM
     from .verify import OPS
 
     cmp_ = line.get("code_compare") if isinstance(line, dict) else None
     if (
         not isinstance(cmp_, dict)
         or cmp_.get("read_from") != VERIFIED
+        or cmp_.get("plain")
+        != PLAIN_FORM  # decided under both whitelists (#2176); an older stored verdict is not reused
         or cmp_.get("result") not in ("pass", "fail")
         or "relative" in cmp_
         or _formula(line)

@@ -182,6 +182,8 @@ def _plain(cs: list[str], found: list[list]) -> bool:
     it; the value cell exactly one figure and its unit (`_FIGURE_UNIT`); and after it nothing but note references."""
     from app import claims
 
+    # ONE row on the line. Removing this check alone changes no result: a second row's label and value stand after the first
+    # row's value, and only note references may stand there (the last check below); it stays as the rule's own words.
     if len(found) != 1:
         return False
     label, value, _numbered, start, vi, parts = found[0]
@@ -308,14 +310,40 @@ def _read_line(line: str) -> _Line:
 
 
 def _opens_row(cs: list[str], found: list[list]) -> bool:
-    """Does the line open with a complete simple row at its first cell (a row number before it allowed): its label one word cell, its
-    value a figure with a unit, and every row on the line simple (`_simple`)? Only such a line closes the label of the row above
-    (`_open_below`); "minimum (Note 1)", "minimum, see note 2" and "Minimum   Inlet size   2 in" do not."""
+    """Does the line open with a complete simple row at its first cell (a row number before it allowed): its label one word cell and
+    a fresh name (`_fresh`), its value a figure with a unit, and every row on the line simple (`_simple`)? Only such a line closes
+    the label of the row above (`_open_below`); "minimum (Note 1)", "minimum, see note 2", "Minimum   Inlet size   2 in",
+    "maximum   250 C", "(hot, corroded)   18 barg" and "Tube side   25 barg" do not."""
     if not found:
         return False
     start = found[0][3]
     at_start = start == 0 or (start == 1 and bool(_ROW_NO_CELL.fullmatch(cs[0])))
-    return at_start and _simple(cs, found) and _has_unit_figure(found[0][1])
+    complete = at_start and _simple(cs, found) and _has_unit_figure(found[0][1])
+    return complete and _fresh(cs[start], found[0][0])
+
+
+#: Words that qualify a field rather than name one ("maximum", "(hot, corroded)", "Tube side"): a row whose label is made of them
+#: may be a sub-row of the row above, never a fresh row that closes its label (review of #2176, seventh round).
+_QUALIFIER = frozenset({
+    "min", "max", "mini", "maxi", "minimum", "maximum", "normal", "rated", "hot", "cold", "shell", "tube", "side", "sides", "new",
+    "corroded", "design", "operating", "test", "inlet", "outlet", "upper", "lower", "case", "cases", "and", "or",
+})  # fmt: skip
+_SIDE_OR_CASE = frozenset({"side", "sides", "case", "cases"})
+
+
+def _fresh(cell: str, label: str) -> bool:
+    """Is a row's label a FRESH name, so its line closes the label of the row above: not a bracketed cell, not opening in lower
+    case, not made only of qualifier words, one letter or figure suffixes (`_QUALIFIER`), and no "side" or "case" in its first two
+    words ("Tube side", "Fire case": the other side or case of the field above)?"""
+    if str(cell or "").lstrip().startswith("("):
+        return False  # "(hot, corroded)   18 barg"
+    letter = re.search(r"[A-Za-z]", str(label or ""))  # first letter
+    if not letter or not letter.group().isupper():
+        return False  # "maximum   250 C"
+    words = [w for w in re.split(r"[\s,./\-()]+", str(label).lower()) if w]
+    if not words or all(w in _QUALIFIER or len(w) == 1 or w.isdigit() for w in words):
+        return False
+    return not any(w in _SIDE_OR_CASE for w in words[:2])
 
 
 def _open_below(line: str | None) -> bool:

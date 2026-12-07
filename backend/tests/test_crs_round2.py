@@ -42,9 +42,10 @@ OLD_PAGES = {
 NEW_PAGES = {1: "Invented pump sheet revision B\nDesign pressure: 16 bar\nMaterial: invented grade X1\n"
                 "Casing drain: provided with invented plug\n"}  # fmt: skip
 #: The earlier review's sent lines (one comment each): field, label, quote, comment, numbers, code's own comparison.
-#: The design pressure's limit was read by code from the rule's verified words (`code_numbers.decide_quoted`).
+#: The design pressure's limit was read by code from the rule's verified words (`code_numbers.decide_quoted`), under both whitelists
+#: (`rule_form.PLAIN_FORM`: a verdict stored before them is never reused, review of #2176 seventh round).
 CODE_READ = {"result": "fail", "why": "10 bar >= 15 bar: false", "paper": [10.0, "bar"], "rule": [15.0, "bar"],
-             "read_from": "verified quotes", "op": ">="}  # fmt: skip
+             "read_from": "verified quotes", "op": ">=", "plain": 1}  # fmt: skip
 EARLIER = [
     ("Design pressure", "Not met", "Design pressure: 10 bar", "The design pressure is below the invented minimum.",
      {"paper_value": "10", "paper_unit": "bar", "operator": ">=", "rule_value": "15", "rule_unit": "bar"}, CODE_READ),

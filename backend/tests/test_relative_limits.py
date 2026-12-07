@@ -1343,9 +1343,9 @@ def test_the_rule_sentence_whitelist_itself():
         == ">="
     )
     assert (
-        RF.read("The set pressure must be not greater than 22 barg. See note 3.").op
+        RF.read("The set pressure must be not greater than 22 barg. See Table 3.").op
         == "<="
-    )  # a note with no modal
+    )  # a pointer to a table
     assert RF.read("The set pressure shall exceed 22 barg.").op == ">"
 
 
@@ -1775,7 +1775,9 @@ def test_a_note_after_the_limit_that_is_not_a_pointer_is_not_the_plain_form(note
         assert not _verdict(_no_numbers(rule, "Set pressure   23 barg", _clean("23")))
 
 
-@pytest.mark.parametrize("pointer", ["See note 3.", "Note 2.", "See Table 4."])
+@pytest.mark.parametrize(
+    "pointer", ["See Table 4.", "See Annex B.", "See clause 5.3.2."]
+)
 def test_a_pure_pointer_after_the_limit_keeps_the_plain_form(pointer):
     rule = f"The set pressure shall not exceed 22 barg. {pointer}"
     assert isinstance(RF.read(rule), RF.Form)
@@ -1885,3 +1887,115 @@ def test_a_quote_held_by_two_rows_is_never_paired_with_one_of_them():
     paper = Paper(paper_id="doc_r", pages=page)
     assert CN.row_blocked(ABSOLUTE_RULE, "25 barg", paper, 1) is not None
     assert CN.row_blocked(ABSOLUTE_RULE, "Set pressure   25 barg", paper, 1) is None
+
+
+# ------------------------------------------------------------------ #2176 seventh round (reviewer B NO GO at 68fd5a66)
+
+
+@pytest.mark.parametrize(
+    "pointer",
+    [
+        "See Note 4.",
+        "Note 2.",
+        "(Note 2)",
+        "NOTE 2.",
+        "See note 2 and 3.",
+        "See clause 5 for exceptions.",  # X14
+        "See Table 4 for exceptions.",
+        "Note 2: higher values are acceptable.",
+    ],
+)
+def test_a_pointer_to_a_note_or_with_more_words_is_not_the_plain_form(pointer):
+    """S1 (reviewer B) and X14 (reviewer A): a note may hold the exception, and words after a pointer may narrow the rule."""
+    rule = f"The set pressure shall not exceed 22 barg. {pointer}"
+    assert not isinstance(RF.read(rule), RF.Form)
+    assert not _verdict(_no_numbers(rule, "Set pressure   23 barg", _clean("23")))
+    assert not _verdict(
+        _decide(
+            rule,
+            _judge("Set pressure   23 barg", "23", "barg", rule_value="22"),
+            _clean("23"),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "below",
+    [
+        "maximum   250 °C",
+        "Maximum   250 °C",
+        "(minimum)   -46 °C",
+        "(hot, corroded)   18 barg",
+        "Tube side   25 barg",
+        "Shell side   25 barg",
+        "Fire case   25 barg",
+        "Normal   21 barg",
+        "Design   21 barg",
+        "Max. 2   250 °C",
+        "(Cold differential)   25 barg",  # a bracketed cell, words not all qualifiers
+        "spring setting   25 barg",  # lower case, words not qualifiers
+    ],
+)
+def test_a_sub_row_below_never_closes_the_label_above(below):
+    """M1 (reviewer B, seventh round): a complete row below whose label is not a FRESH name (bracketed, lower case, qualifier
+    words only, a side or a case) may be a sub-row of the row above: the row above is never decided, on either path."""
+    quote = "Set pressure   23 barg"
+    page = _page("Size   4 in", "MAWP   20 barg", quote, below)
+    for rule in (ABSOLUTE_RULE, REL_RULE):
+        assert not _verdict(_no_numbers(rule, quote, page))
+        assert not _verdict(_decide(rule, _j(rule, quote, "23"), page))
+    # the reference row of a relative limit too: "MAWP 20 barg" over "(hot, corroded) 18 barg"
+    quote = "Set pressure   21 barg"
+    page = _page("Size   4 in", quote, "MAWP   20 barg", below)
+    assert not _verdict(_decide(REL_RULE, _j(REL_RULE, quote, "21"), page))
+    assert not _verdict(_no_numbers(REL_RULE, quote, page))
+
+
+@pytest.mark.parametrize(
+    "below",
+    [
+        "Outlet size   3 in",
+        "Inlet temperature   40 °C",
+        "1   Body thickness   12 mm",
+        "Design pressure   5 barg",
+    ],
+)
+def test_a_fresh_row_below_still_closes_the_label_above(below):
+    quote = "Set pressure   23 barg"
+    page = _page("Size   4 in", "MAWP   20 barg", quote, below)
+    assert _shown(_no_numbers(ABSOLUTE_RULE, quote, page)) == ST.FAIL_BY_CODE
+
+
+def test_a_verdict_under_both_whitelists_carries_the_mark_round_2_requires():
+    """M2 (reviewer B): Round 2 reuses a limit only from a verdict decided under both whitelists (`rule_form.PLAIN_FORM`)."""
+    from app.aim_review import round2 as R2
+
+    for d in (
+        _decide(
+            ABSOLUTE_RULE,
+            _j(ABSOLUTE_RULE, "Set pressure   23 barg", "23"),
+            _clean("23"),
+        ),
+        _no_numbers(ABSOLUTE_RULE, "Set pressure   23 barg", _clean("23")),
+    ):
+        assert _verdict(d) and d["code_compare"]["plain"] == RF.PLAIN_FORM
+        assert R2.code_limit([d]) == {"op": "<=", "value": "22", "unit": "barg"}
+        old = {
+            **d,
+            "code_compare": {
+                k: v for k, v in d["code_compare"].items() if k != "plain"
+            },
+        }
+        assert R2.code_limit([old]) is None  # a verdict stored before the whitelists
+
+
+def test_a_verdict_with_the_switch_off_carries_no_mark(monkeypatch):
+    """The mark says "decided under both whitelists": with A10 off they did not run, so Round 2 never reuses that verdict."""
+    from app.aim_review import round2 as R2
+
+    monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False, raising=False)
+    d = _decide(
+        ABSOLUTE_RULE, _j(ABSOLUTE_RULE, "Set pressure   23 barg", "23"), _clean("23")
+    )
+    assert _verdict(d) and "plain" not in d["code_compare"]
+    assert R2.code_limit([d]) is None
