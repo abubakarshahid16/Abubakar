@@ -207,7 +207,9 @@ class HostModel:
             })  # fmt: skip
             from app import aim_review_child
 
-            with aim_review_child.waiting_on_app():  # the step's time limit does not count this wait (it has its own)
+            with (
+                aim_review_child.waiting_on_app()
+            ):  # the step's time limit does not count this wait (it has its own)
                 body = self._wait(answer, t0)
         finally:  # the step's material and its pictures never stay on disk after the call
             for f in (request, answer, *pictures):

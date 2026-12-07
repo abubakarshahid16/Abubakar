@@ -199,12 +199,16 @@ def cancel(job_id: str, *, actor_user_id: str | None) -> tuple[bool, str | None]
     done, state = review_jobs.cancel(job_id, actor_user_id=actor_user_id)
     if done and state == job_queue.CANCELLED:
         conn = connect()
-        row = conn.execute("SELECT review_run_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        row = conn.execute(
+            "SELECT review_run_id FROM jobs WHERE id = ?", (job_id,)
+        ).fetchone()
         if row is not None:
             try:
                 _store_end(conn, row["review_run_id"], "cancelled", CANCELLED_WORDS)
             except Exception as exc:  # noqa: BLE001 - the job and the run row already say cancelled
-                log.warning("general review: run row not closed (%s)", type(exc).__name__)
+                log.warning(
+                    "general review: run row not closed (%s)", type(exc).__name__
+                )
     return done, state
 
 
