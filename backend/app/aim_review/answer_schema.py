@@ -163,6 +163,40 @@ SCHEMAS: dict[str, dict] = {
 }
 #: Role 5 of the nine roles (`missed.STEP`) asks the judge's own question again: the judge's answer shape.
 SCHEMAS["aim_checklist_missed"] = SCHEMAS["aim_judge"]
+#: The figures the paper derives (`derived.STEP`): each figure's inputs, expression and stated result (code checks every part).
+_STATED = {
+    "type": "object",
+    "properties": {"page": _PAGE, "quote": _text(400), "value": _text(40), "unit": _text(20)},
+    "required": ["page", "quote", "value", "unit"],
+}
+SCHEMAS["aim_derived"] = {
+    "type": "object",
+    "properties": {
+        "derived": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "what": _text(120),
+                    "inputs": {
+                        "type": "array",
+                        "maxItems": 12,
+                        "items": {
+                            "type": "object",
+                            "properties": {"id": _text(20), **_STATED["properties"]},
+                            "required": ["id", *_STATED["required"]],
+                        },
+                    },
+                    "expression": _text(200),
+                    "result": _STATED,
+                },
+                "required": ["what", "inputs", "expression", "result"],
+            },
+        }
+    },
+    "required": ["derived"],
+}
 
 
 #: The checklist call in force may hold at most this many items (`items_at_most`, set by the caller per batch); None: MAX_ITEMS.

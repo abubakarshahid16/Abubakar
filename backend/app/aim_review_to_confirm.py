@@ -42,6 +42,9 @@ KINDS = (NOT_APPLY, MET)
 #: main's MET sentence without "no value was compared" (not true for it); the calculation is said only in the team note and the team
 #: first sheet (`team_words`), never to the contractor. Counted only when a review has one (`counts`).
 MET_CALC = "met_calculated"
+#: A stated figure that code's calculation of the paper's own figures does not match (`aim_review.derived`; the AI paired, code
+#: calculated): it waits for the engineer like every calculation that disagrees, never sent by itself. Counted only when a review has one.
+DERIVED = "derived_figure"
 #: The first-sheet line of each standard the paper cites that is not held (team, contractor and client files).
 CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
 #: The ONE first-sheet line of the names the paper cites with no number (a bare family name such as a publisher's initials): no
@@ -71,6 +74,7 @@ ASKS = {
     NOT_APPLY: "Please confirm that this requirement does not apply to this paper.",
     MET: "Please confirm that the paper meets this requirement (no value was compared by calculation).",
     MET_CALC: "Please confirm that the paper meets this requirement.",
+    DERIVED: "Please check this figure: calculated from the figures the paper states, it does not match the stated figure.",
 }
 #: The same for an item from engineering knowledge (no held rule book is its rule, `knowledge`): it is advice, not a requirement,
 #: so it never asks whether the paper "meets this requirement".
@@ -78,6 +82,7 @@ ASKS_KNOWLEDGE = {
     NOT_APPLY: "Please confirm that this engineering advice does not apply to this paper (no held rule book).",
     MET: "Please confirm that engineering advice finds no problem here (no held rule book; nothing compared by calculation).",
     MET_CALC: "Please confirm that engineering advice finds no problem here (no held rule book).",
+    DERIVED: ASKS[DERIVED],
 }
 REASON = "The review's reason:"
 #: Said in place of the reason when the review gave none; such a point is listed after every other confirmation (`add`).
@@ -86,6 +91,8 @@ NO_REASON = "no reason given"
 REASON_WAITING = "waiting for the engineer to confirm (read as not applying, or as met with no value compared)"
 #: The same reason on a review whose points waiting include a comment held for a page reading that may be garbled
 #: (`aim_review_held_quality.hold`); `reason_waiting` picks it only for such a review.
+#: Added inside the reason above on a review whose points waiting include a stated figure code's calculation does not match.
+REASON_DERIVED = ", or a stated figure a calculation does not match"
 REASON_WAITING_READING = (
     "waiting for the engineer to confirm (read as not applying, read as met with no value compared, or quoted from a page "
     "reading that may be garbled)"
@@ -99,7 +106,10 @@ def reason_waiting(view: dict) -> str:
     from .aim_review_held_quality import READING
 
     held = any(c.get("to_confirm") == READING for c in waiting(view))
-    return REASON_WAITING_READING if held else REASON_WAITING
+    words = REASON_WAITING_READING if held else REASON_WAITING
+    if any(c.get("to_confirm") == DERIVED for c in waiting(view)):
+        words = words[:-1] + REASON_DERIVED + ")"
+    return words
 
 
 def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
@@ -254,9 +264,12 @@ def kind(p: dict) -> str | None:
     off the sheets with its own reason (not judged, edited, answered, no ask, ...)."""
     parts = _parts(p.get("code_note"))
     if p.get("deferred") or parts & (
-        set(aim_review.NOT_SENT_NOTES) - {aim_review.AI_MET_UNPROVEN}
+        set(aim_review.NOT_SENT_NOTES)
+        - {aim_review.AI_MET_UNPROVEN, aim_review.DERIVED_DISAGREES}
     ):
         return None
+    if p.get("label") == "Question" and aim_review.DERIVED_DISAGREES in parts:
+        return DERIVED
     label, shown = p.get("label"), p.get("shown_label")
     if label == "Met" and shown == _SHOWN["Met"]:
         return MET_CALC if CALCULATION in parts else MET
@@ -347,6 +360,7 @@ def counts(view: dict) -> dict:
         **(
             {MET_CALC: by[MET_CALC]} if by.get(MET_CALC) else {}
         ),  # AI-first: only a review that has one
+        **({DERIVED: by[DERIVED]} if by.get(DERIVED) else {}),  # only a review that has one
         **{s: state.get(s, 0) for s in ("accepted", "rejected", "waiting")},
     }
 
@@ -359,6 +373,11 @@ def team_words(view: dict) -> str | None:
     calc = (
         f" and {c[MET_CALC]} it read as met with a calculation by code in the team note"
         if c.get(MET_CALC)
+        else ""
+    )
+    calc += (
+        f" and {c[DERIVED]} stated figures code's calculation of the paper's own figures does not match (pairing by AI)"
+        if c.get(DERIVED)
         else ""
     )
     return (
@@ -376,6 +395,11 @@ def issued_words(view: dict) -> str | None:
     calc = (
         f" and {c[MET_CALC]} read as met" if c.get(MET_CALC) else ""
     )  # AI-first: no process words in this file
+    calc += (
+        f" and {c[DERIVED]} stated figures that do not match a calculation of the paper's own figures"
+        if c.get(DERIVED)
+        else ""
+    )
     return (
         f"{c[NOT_APPLY]} points read as not applying and {c[MET]} read as met with no value compared by calculation{calc}: "
         f"{c['accepted']} accepted by the engineer and in this file, {c['rejected']} rejected, {c['waiting']} waiting for the engineer."
@@ -399,6 +423,10 @@ def first_sheet(view: dict, *, team: bool) -> list[tuple[str, str]]:
     words = team_words(view) if team else issued_words(view)
     if words:
         out.append(("To confirm", words))
+    if team:  # the figures the paper derives: what code's calculation found (`aim_review.derived`; team file only, it names the AI)
+        derived = (view.get("derived") or {}).get("words") if isinstance(view.get("derived"), dict) else None
+        if derived:
+            out.append(("Derived figures", derived))
     if team:  # the comments held for a page reading that may be garbled (`aim_review_held_quality`; none without its rule)
         from .aim_review_held_quality import team_words as reading_words
 

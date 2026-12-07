@@ -155,6 +155,8 @@ TEST_PINS["aim_ai_first_numbers_enabled"] = False
 TEST_PINS["aim_focused_review_enabled"] = False
 # 7 Dec: the comment bar, ON in the app; OFF in a test session unless a test asks (`test_aim_comment_bar.py`): the suite proves the way back
 TEST_PINS["aim_comment_bar_enabled"] = False
+# 7 Dec: the figures a paper derives (one added AI step), ON in the app; OFF in a test session unless a test asks: the suite proves the way back
+TEST_PINS["aim_derived_figures_enabled"] = False
 # 7 Dec: the review's own process, ON in the app; OFF in a test session unless a test asks (`test_aim_review_child.py`)
 TEST_PINS["aim_review_child_process_enabled"] = False
 if not real_model_allowed():
@@ -307,6 +309,7 @@ EGRESS_SAFE: dict[str, object] = {
     "crs_classes_v2_enabled": True,  # 2 Dec: the six comment classes with their basis, ON as live, the way back
     "aim_held_quality_enabled": True,  # 7 Dec: garbled-reading holds and clause-subject check on held-rule points, ON as live, the way back
     "aim_ai_first_numbers_enabled": False,  # 7 Dec: AI-first numbers, ON in the app; OFF in tests unless a test asks (conftest `ai_first`), so the suite proves the way back; no model call, no egress
+    "aim_derived_figures_enabled": False,  # 7 Dec: the figures a paper derives (one added step through the run's own model and gates, the paper only), ON in the app; OFF in tests unless a test asks
     "aim_focused_review_enabled": False,  # 7 Dec: the focused review (writer, checking engineer, resolution), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; every request through the run's model and its gates
     "aim_comment_bar_enabled": False,  # 7 Dec: the comment bar (observations labelled, kept on All points), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; prompt words and labels only, no new request
     "aim_discipline_reviewers_enabled": False,  # discipline reviewers on Claude, off; the local route gives their examples

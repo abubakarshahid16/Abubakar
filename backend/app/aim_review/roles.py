@@ -70,6 +70,7 @@ ROLE_OF_STEP = {
     "aim_attack": 6,
     "aim_attack_items": 6,
     "aim_second_read": 6,
+    "aim_derived": 4,  # the reviewer lists the figures the paper derives; code calculates them (`derived`)
     "aim_answered": 6,
     "aim_quote_support": 6,
     "aim_quote_support_retry": 6,

@@ -271,9 +271,7 @@ def run(
     inner.meter = meter
     allowed_books = frozenset(str(b) for b in allowed_books or ()) - {str(paper_id)}
     state = _RunState(run_id=str(run_id), paper_id=str(paper_id))
-    state.cited = (
-        None if cited_books is None else frozenset(str(b) for b in cited_books)
-    )
+    state.cited = None if cited_books is None else frozenset(str(b) for b in cited_books)  # fmt: skip
     mdl = updates.nine_wrap(_Carried(inner, state.books, str(paper_id)), str(run_id), str(paper_id))  # off: the _Carried itself  # fmt: skip
 
     def say(pct: int, words: str) -> None:
@@ -320,6 +318,7 @@ def run(
         references=state.references,
         answered=state.answered,
         book_why=state.every_reason(),
+        derived=getattr(state, "derived", None),  # `derived`: the figures the paper derives (None: off)
         **BO.result_marks(conn, state, allowed_books),
     )
 
@@ -507,7 +506,7 @@ def _steps(
             from .updates import numeric_lines
 
             # last: calculations, quote labels, why not compared (own way-back switch)
-            numeric_lines(paper, state, checklist)
+            numeric_lines(paper, state, checklist, mdl, lead)  # then the figures the paper derives (`derived`)
     finally:
         flags = calc_flags.take(pending)  # stop keeping, even when a step raises
     # AI-first: each code-read flag a line of its own, after every other line (switch off: none)

@@ -106,6 +106,9 @@ class Result:
     other_owner_by: dict = field(default_factory=dict)
     #: CRS Round 2 (`round2.after_run`): {"rows": [each earlier comment's status]} or {"why": ...}; {} for a run that is no Round 2.
     round2: dict = field(default_factory=dict)
+    #: THE FIGURES THE PAPER DERIVES (`derived`): the run's record of each one the AI listed and what code's calculation found
+    #: ("checked by code", "disagrees", "not checked: <reason>"); server metadata, never AI text. None: the step is off.
+    derived: dict | None = None
 
 
 #: `code_note` of a line whose item was never answered (the run stopped, a batch failed, its book was not on the list).
@@ -171,6 +174,10 @@ QUOTE_NOT_SHOWN = "quote_not_showing_claim"
 #: `code_note` part ("own_place_answer: ...") of a line that only asked the contractor to state something, which the whole-paper
 #: check answered on the line's own page (`answered.request_only`, 2 Dec 2026): HELD FOR THE ENGINEER, never taken off.
 OWN_PLACE_ANSWER = "own_place_answer"
+#: `code_note` part of a Question whose stated figure code's calculation of the paper's own figures does not match (`derived`: the
+#: AI pairs, code calculates). Never sent by itself: it waits on the engineer's "Please confirm" list (`aim_review_to_confirm`).
+#: No ";" or ":" in it (the note's separators).
+DERIVED_DISAGREES = "calculation by code disagrees with the stated figure, pairing by AI, to be checked"
 #: The marks of a line held for the engineer (`held_for_engineer`): shown the same to every viewer.
 HELD_MARKS = (
     STATED_NOT_VERIFIED,
@@ -201,6 +208,7 @@ NOT_SENT_NOTES = (
     ENGINEER_QUESTION,
     CALC_FLAG,
     OBSERVATION,
+    DERIVED_DISAGREES,
 )
 
 
@@ -294,6 +302,7 @@ __all__ = [
     "CITED_NOT_HELD",
     "CONTRACTOR_FILLED",
     "CONTRACT_REQUIREMENT",
+    "DERIVED_DISAGREES",
     "DIFFERENT_ITEMS",
     "DIFFERENT_ITEMS_HELD",
     "EDITED",

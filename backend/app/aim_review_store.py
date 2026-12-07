@@ -177,6 +177,8 @@ def _create(conn) -> None:
     add_column_if_missing(conn, RUNS, "grouping_version", "TEXT")
     # the CRS editor pass's accepted changes and refusal counts (`aim_review_editor_pass`); an older run reads null: no pass
     add_column_if_missing(conn, RUNS, "editor_json", "TEXT")
+    # the figures the paper derives and what code's calculation found (`aim_review.derived`); null: the step was off or an older run
+    add_column_if_missing(conn, RUNS, "derived_json", "TEXT")
 
 
 def has_tables(conn) -> bool:
@@ -382,7 +384,7 @@ def finish_run(conn, run_id: str, result: dict, now: str) -> None:
         cur = conn.execute(
             f"UPDATE {RUNS} SET status = ?, method_version = ?, identity_json = ?, checklist_key = ?, checklist_sha256 = ?,"
             " checklist_reused = ?, books_json = ?, not_held_json = ?, unlisted_json = ?, usd = ?, seconds = ?, calls_json = ?,"
-            " stop_reason = ?, finished_at = ?, references_json = ?, answered_json = ? WHERE run_id = ?",
+            " stop_reason = ?, finished_at = ?, references_json = ?, answered_json = ?, derived_json = ? WHERE run_id = ?",
             (
                 status,
                 result.get("method_version") or _method_version(),
@@ -400,6 +402,7 @@ def finish_run(conn, run_id: str, result: dict, now: str) -> None:
                 now,
                 _dump(list(result.get("references") or [])),
                 _dump(list(result.get("answered") or [])),
+                _dump(result.get("derived")),  # None stays NULL (the step off)
                 run_id,
             ),
         )
@@ -467,6 +470,7 @@ _RUN_JSON = {
     "references": "references_json",
     "answered": "answered_json",
     "editor": "editor_json",
+    "derived": "derived_json",
 }
 
 
