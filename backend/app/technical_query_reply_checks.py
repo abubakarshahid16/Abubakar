@@ -317,6 +317,9 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
         if heading and not (raises_cost(heading.group(1)) or _COST_POSITION.search(heading.group(1)) or _POSITION.search(heading.group(1))):
             # a heading that opens the line and holds no cost or position words stays when the sentence after it goes
             pieces = [heading.group(1), pieces[0][heading.end() :], *pieces[1:]]
+        # a citation written after the full stop ("... not reimbursable. [S1]") belongs to the sentence before it: judged with it, so a
+        # sourced sentence is never moved out and its citation never left behind on its own (scorer, 8 Dec 2026)
+        pieces = _join_stranded(pieces)
         keep = []
         for piece in pieces:
             bare = _QUOTED.sub(" ", piece)
@@ -331,6 +334,46 @@ def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
         return answer, None
     reply = re.sub(r"\n{3,}", "\n\n", "\n".join(_close_bold(kept_lines))).strip()
     return reply, " ".join(m.replace("*", "") for m in moved).strip() or None
+
+
+#: A sentence that is nothing but citation marks and punctuation ("[S2].", "**[S1]**"): no words to show.
+_ONLY_CITATIONS = re.compile(r"^[\s*.,;:()\u2013\u2014-]*(?:\[S\d+[^\]\n]*\][\s*.,;:()\u2013\u2014-]*)+$")
+
+
+def _join_stranded(pieces: list[str]) -> list[str]:
+    """A piece that is only citation marks goes back on the sentence before it in the same line (as the answer lane does)."""
+    out: list[str] = []
+    for piece in pieces:
+        if out and out[-1].strip() and _ONLY_CITATIONS.match(piece):
+            out[-1] = f"{out[-1]} {piece.strip()}"
+        else:
+            out.append(piece)
+    return out
+
+
+def drop_hollow_citations(answer: str) -> str:
+    """The reply without sentences that hold only a citation mark (scorer, 8 Dec 2026: seen three times in query drafts). A mark written
+    after its sentence's full stop stays on that sentence; a mark with no sentence before it in its line (a line or a numbered item of
+    nothing but "[S2]") is dropped. The caller keeps the source in the reply's sources list: only the empty sentence goes."""
+    out: list[str] = []
+    changed = False
+    for line in (answer or "").split("\n"):
+        if not line.strip():
+            out.append(line)
+            continue
+        marker = _LINE_MARKER.match(line)
+        prefix = marker.group(0) if marker else ""
+        pieces = _join_stranded(_SENTENCE.split(line[len(prefix) :]))
+        keep = [p.strip() for p in pieces if p.strip() and not _ONLY_CITATIONS.match(p)]
+        if len(keep) == len([p for p in pieces if p.strip()]):
+            out.append(line)
+            continue
+        changed = True
+        if keep:
+            out.append(prefix + " ".join(keep))
+    if not changed:
+        return answer
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(_close_bold(out))).strip()
 
 
 def _close_bold(lines: list[str]) -> list[str]:

@@ -237,25 +237,61 @@ def _found_in(quote: str, source: str, *, exact: bool = True) -> bool:
     )
 
 
+def _line_quotes(line: str, sources: dict[int, str], question: str = "") -> list[bool]:
+    """For each quoted phrase of one line of a draft: is it in the passage it is credited to? A line that cites [Sn] is checked against
+    exactly those passages; a line that cites none may quote only the contractor's own question (or a cited passage)."""
+    quotes = [q.strip() for q in _QUOTED.findall(line) if q.strip()]
+    if not quotes:
+        return []
+    labels = [int(n) for n in _LABEL.findall(line)]
+    if labels:  # credited: exactly in the cited passages (the answer lane's own claim rule)
+        return [any(_found_in(q, sources.get(n, "")) for n in labels) for q in quotes]
+    # not credited: a cited passage, or the contractor's own words (any case: the model re-types them)
+    return [any(_found_in(q, t) for t in sources.values() if t) or (bool(question) and _found_in(q, question, exact=False))
+            for q in quotes]  # fmt: skip
+
+
 def unsupported_quotes(answer: str, sources: dict[int, str], question: str = "") -> int:
     """How many quoted phrases of a draft are NOT in the passage they are credited to (owner, 26 Nov 2026, on a live draft: "it must
-    check a quoted phrase against the cited SOURCE passage, not against anything on the page"). A line that cites [Sn] is checked
-    against exactly those passages; a line that cites none may quote only the contractor's own question (or a cited passage)."""
-    bad = 0
-    for line in (answer or "").splitlines():
-        quotes = [q.strip() for q in _QUOTED.findall(line) if q.strip()]
-        if not quotes:
-            continue
-        labels = [int(n) for n in _LABEL.findall(line)]
-        if (
-            labels
-        ):  # credited: exactly in the cited passages (the answer lane's own claim rule)
-            ok = [any(_found_in(q, sources.get(n, "")) for n in labels) for q in quotes]
-        else:  # not credited: a cited passage, or the contractor's own words (any case: the model re-types them)
-            ok = [any(_found_in(q, t) for t in sources.values() if t) or (bool(question) and _found_in(q, question, exact=False))
-                  for q in quotes]  # fmt: skip
-        bad += ok.count(False)
-    return bad
+    check a quoted phrase against the cited SOURCE passage, not against anything on the page")."""
+    return sum(_line_quotes(line, sources, question).count(False) for line in (answer or "").splitlines())
+
+
+#: Written at the end of each point of a kept draft whose quoted words are not in their source (owner, 6 Dec 2026, goals first: the
+#: quote check labels a point, never refuses the whole draft). No quotation mark in it (it is never a quote itself), and no "not found"
+#: (the conclusion check reads "not found" as a disclosure and would stop marking an unsourced conclusion on that point).
+QUOTE_LABEL = "(quote not in the source - to be checked)"
+QUOTE_CHECK_MARK_HEAD = "Quote check: "
+
+
+def label_false_quotes(answer: str, sources: dict[int, str], question: str = "") -> tuple[str, dict[str, int]]:
+    """The draft with QUOTE_LABEL at the end of each line holding a quote that is not in its source (every other line as written), and
+    the counts: points of the reply, quotes, found, not found."""
+    lines = (answer or "").split("\n")
+    found = not_found = 0
+    for i, line in enumerate(lines):
+        checks = _line_quotes(line, sources, question)
+        found += checks.count(True)
+        not_found += checks.count(False)
+        if False in checks and not line.rstrip().endswith(QUOTE_LABEL):
+            lines[i] = f"{line.rstrip()} {QUOTE_LABEL}"
+    labelled = "\n".join(lines)
+    return labelled, {"points": len(RC._points(labelled)), "quotes": found + not_found, "found": found, "not_found": not_found}
+
+
+def _n(count: int, word: str) -> str:
+    return f"{count} {word}" + ("" if count == 1 else "s")
+
+
+def quote_check_mark(counts: dict[str, int]) -> str:
+    """The plain mark beside a kept draft with quotes not in their source: the counts, what the label means, and that it is not approved
+    until an engineer fixes it (the approval refuses it: `technical_queries.decide`)."""
+    return (
+        f"{QUOTE_CHECK_MARK_HEAD}{_n(counts['points'], 'point')} in this reply, {_n(counts['quotes'], 'quote')}: "
+        f"{_n(counts['found'], 'quote')} found in its source, {counts['not_found']} not found. Each point with a quote that was not found "
+        f"ends with {QUOTE_LABEL}: it is an AI reading, not confirmed, and the reply cannot be approved until it is fixed. Press Write the "
+        "reply again (under Redo), or write the reply yourself."
+    )
 
 
 def false_quote_kinds(answer: str, sources: dict[int, str], question: str = "") -> list[dict[str, Any]]:
@@ -320,7 +356,7 @@ def stored_unsupported(
 
 
 def checked_reply(
-    result: dict[str, Any], passages: list[dict[str, Any]], question: str
+    result: dict[str, Any], passages: list[dict[str, Any]], question: str, *, label_quotes: bool = False
 ) -> tuple[dict[str, Any], list[dict[str, Any]] | None, str | None, str | None]:
     """A draft reply made fit to show, or the reason it may not be shown; ONE home for the system draft and the generate-draft route.
     Returns (the result with the reply's own text and sources, its citation rows or None when it cites outside `passages`, the
@@ -340,11 +376,14 @@ def checked_reply(
         result = {**result, "answer": kept, "cut_off": "truncated" if result.get("truncated") else "mid_sentence", "cut_line": dropped}
     reply, advice = RC.split_advice(result.get("answer") or "")
     reply, cost = RC.split_unsourced_cost(RC.drop_cost_standin(reply))
+    cited = RC.cited_in(reply, result.get("cited") or [])
+    # a sentence left holding only a citation mark goes; its source stays among the reply's sources (scorer, 8 Dec 2026)
+    reply = RC.drop_hollow_citations(reply)
     # a second cost / schedule message with no source goes beside the reply for the engineer (reply_marks), never in it
     result = {
         **result,
         "answer": reply,
-        "cited": RC.cited_in(reply, result.get("cited") or []),
+        "cited": cited,
         "cost_words": cost,
     }
     if not reply:  # the whole draft was advice
@@ -353,9 +392,14 @@ def checked_reply(
     if citations is None:
         return result, None, advice, None
     if unsupported_quotes(reply, seen_sources(result), question):
-        # the refused reply is never stored: its quotes' masked shapes and near-miss kinds are logged, no text (7 Dec 2026)
-        log.warning("draft refused for a false quote: %s", false_quote_kinds(reply, seen_sources(result), question))
-        return result, citations, advice, FALSE_QUOTE
+        # its quotes' masked shapes and near-miss kinds are logged, no text (7 Dec 2026)
+        log.warning("draft with a false quote (%s): %s", "labelled" if label_quotes else "written again",
+                    false_quote_kinds(reply, seen_sources(result), question))  # fmt: skip
+        if not label_quotes:  # the caller writes it again once (FALSE_QUOTE_RETRIES)
+            return result, citations, advice, FALSE_QUOTE
+        # kept, labelled point by point (owner, 6 Dec 2026, goals first; scorer, 8 Dec 2026: a whole draft was refused for it)
+        reply, counts = label_false_quotes(reply, seen_sources(result), question)
+        result = {**result, "answer": reply, "quote_check": counts}
     if RC.first_person(reply):
         return result, citations, advice, RC.FIRST_PERSON_NOTE
     if RC.unknown_sources(result):
@@ -363,6 +407,15 @@ def checked_reply(
     if RC.bare_answer(reply):
         return result, citations, advice, RC.BARE_NOTE
     return result, citations, advice, None
+
+
+def labelled_reply(
+    result: dict[str, Any], passages: list[dict[str, Any]], question: str
+) -> tuple[dict[str, Any], list[dict[str, Any]], str | None, None] | None:
+    """`checked_reply` of a reply whose only fault is a false quote, kept with each such point labelled; None when it has another fault
+    (first person, a source it was not given, a bare answer) or cites outside `passages`: those are not changed here."""
+    checked = checked_reply(result, passages, question, label_quotes=True)
+    return checked if checked[1] is not None and checked[3] is None else None  # type: ignore[return-value]
 
 
 def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> list[str]:
@@ -373,6 +426,8 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     from . import evidence_authority
 
     out = [RC.ADVICE_MARK + advice] if advice else []
+    if (result.get("quote_check") or {}).get("not_found"):  # points whose quote was not found: labelled in the reply, counted here
+        out.append(quote_check_mark(result["quote_check"]))
     if result.get("cut_off"):  # the reply stopped before its end: shown, and said
         out.append(RC.cut_off_mark(result.get("cut_line") or "") if result["cut_off"] == "truncated" else RC.MID_SENTENCE_MARK)
     if result.get("cost_words"):
@@ -462,7 +517,9 @@ def write_draft(
 
     # ONE retry when the only fault is a false quote (27 Nov 2026, measured on a live snapshot: redrafting the three queries stopped
     # for one, 8 of 9 attempts passed; 6 of the 7 rejected phrases were the contractor's own words credited to a source). The new
-    # draft faces the same check: the guard is never weakened, a second false quote still stops it.
+    # draft faces the same check; a draft whose quotes still fail is KEPT, each such point labelled and counted, and it is never
+    # approved while one stands (owner, 6 Dec 2026, goals first: a rule labels a result, never blocks it).
+    labelled = None
     for attempt in range(1 + FALSE_QUOTE_RETRIES):
         try:
             with query_reply():  # the query-reply prompt: each request answered, no "Yes." / "No." opening
@@ -480,15 +537,20 @@ def write_draft(
             )
             _note(query_id, reason)
             return reason
-        result, citations, advice, fault = checked_reply(result, passages, question)
+        raw = result
+        result, citations, advice, fault = checked_reply(raw, passages, question)
         if citations is None:
             _note(query_id, OUTSIDE)
             return OUTSIDE
         if fault is None:
             break
+        if fault == FALSE_QUOTE:
+            labelled = labelled_reply(raw, passages, question) or labelled
         if attempt == FALSE_QUOTE_RETRIES:
-            _note(query_id, fault)
-            return fault
+            if labelled is None:  # another fault (the first person, a source it was not given, a bare answer)
+                _note(query_id, fault)
+                return fault
+            result, citations, advice, fault = labelled
     unresolved = ([result["reason"]] if result.get("reason") else []) + marks(
         item, {c["evidence_id"] for c in citations}
     )
