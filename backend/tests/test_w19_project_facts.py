@@ -218,7 +218,7 @@ def test_facts_for_and_prompt_block(zq):
         entered_by="x",
     )
     scope = access.scope_for_user("u_sub")
-    txt = pf.prompt_block(pf.facts_for(conn, scope, "ZQ"))
+    txt = pf.prompt_block(pf.facts_for(conn, scope, "ZQ"), scope)
     assert (
         "effective date: 2031-03-01 (owner-provided provisional, not from the contract)"
         in txt
@@ -288,7 +288,7 @@ def test_working_days_weekend_sets():
 def test_weekend_must_be_stated_and_sane():
     with pytest.raises(TypeError):
         pf.add_working_days(D(2031, 3, 6), 1)  # no default weekend
-    for bad in (frozenset(), frozenset(range(7)), frozenset({7})):
+    for bad in (frozenset(), frozenset(range(7)), frozenset({7}), frozenset({True})):
         with pytest.raises(ValueError):
             pf.add_working_days(D(2031, 3, 6), 1, weekend=bad)
 
@@ -297,3 +297,73 @@ def test_days_between_signed_with_convention():
     r = pf.days_between(D(2031, 3, 1), D(2031, 3, 11))
     assert r.days == 10 and "second minus first" in r.convention
     assert pf.days_between(D(2032, 3, 1), D(2032, 2, 1)).days == -29
+
+
+def test_holiday_wording_counts_only_holidays_actually_skipped():
+    far = frozenset({D(2040, 1, 1)})
+    r = pf.add_working_days(D(2031, 3, 6), 1, weekend=pf.WEEKEND_SAT_SUN, holidays=far)
+    assert "1 listed" not in r.convention and "no listed holiday fell" in r.convention
+
+
+def test_a_cited_document_the_reader_may_not_open_is_never_named(zq, tmp_path):
+    add_document("ADMONLY", "A.pdf", tmp_path)
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO document_role_access (document_id, role_id, permission, granted_at) VALUES ('ADMONLY', 'r_admin', 'read', ?)",
+            (now(),),
+        )
+    r = zq.post(
+        "/api/project-facts",
+        json=body(basis="from document", basis_document_id="ADMONLY", basis_page=2),
+        headers=h("u_admin"),
+    )
+    assert (
+        r.status_code == 201 and r.json()["basis_document_id"] == "ADMONLY"
+    )  # the admin may open it
+    got = zq.get("/api/project-facts?scope_id=ZQ", headers=h("u_sub"))
+    assert "ADMONLY" not in got.text
+    item = got.json()["items"][0]
+    assert (
+        item["basis_label"] == "from a document you may not open"
+        and item["basis_page"] is None
+    )
+    conn = connect()
+    reader = access.scope_for_user("u_sub")
+    facts = pf.facts_for(conn, reader, "ZQ")
+    assert "ADMONLY" not in pf.prompt_block(facts, reader)
+    assert "ADMONLY" not in pf.prompt_block(facts)  # no reader named: nothing named
+    adm = access.scope_for_user("u_admin")
+    assert "ADMONLY" in pf.prompt_block(pf.facts_for(conn, adm, "ZQ"), adm)
+
+
+def test_the_entering_persons_address_is_for_administrators_only(zq):
+    zq.post("/api/project-facts", json=body(), headers=h("u_admin"))
+    got = zq.get("/api/project-facts?scope_id=ZQ", headers=h("u_sub"))
+    assert got.json()["items"][0]["entered_by"] == "an administrator"
+    assert "u_admin@example.com" not in got.text
+
+
+def test_supersede_cannot_cross_collections(zq, tmp_path):
+    add_document("ZR", "CONTRACT-ZR.pdf", tmp_path)
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO document_role_access (document_id, role_id, permission, granted_at) VALUES ('ZR', 'r_admin', 'read', ?)",
+            (now(),),
+        )
+    first = zq.post("/api/project-facts", json=body(), headers=h("u_admin")).json()
+    r = zq.post(
+        f"/api/project-facts/{first['id']}/supersede",
+        json=body(scope_id="ZR", value="2031-05-01"),
+        headers=h("u_admin"),
+    )
+    assert r.status_code == 422 and "not found in this collection" in r.json()["detail"]
+    assert (
+        connect()
+        .execute("SELECT superseded_by FROM project_facts WHERE id = ?", (first["id"],))
+        .fetchone()[0]
+        is None
+    )
+
+
+def test_an_unrestricted_scope_does_not_bypass_the_document_check(zq):
+    assert pf.may_read_scope(access.unrestricted_scope(), "NOPE") is False

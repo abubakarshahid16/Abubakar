@@ -75,15 +75,29 @@ class Fact:
     def current(self) -> bool:
         return self.superseded_by is None
 
-    @property
-    def label(self) -> str:
-        """Where this fact comes from, in words a model prompt or a screen can carry."""
+    def label_for(self, access_scope=None) -> str:
+        """Where this fact comes from. A cited document the reader may not open is never named (no id, no page)."""
         if self.basis == BASIS_DOCUMENT:
+            if (
+                access_scope is None
+                or not self.basis_document_id
+                or not access_scope.may_read(self.basis_document_id)
+            ):
+                return "from a document you may not open"
             page = f", page {self.basis_page}" if self.basis_page else ""
             return f"from document {self.basis_document_id}{page}"
         return f"{self.basis}, not from the contract"
 
-    def as_dict(self) -> dict:
+    def as_dict(self, access_scope=None) -> dict:
+        """The fact for ONE reader: the cited document and page only if they may open it; the entering person's address only
+        for an administrator (others see "an administrator")."""
+        shows_doc = (
+            self.basis == BASIS_DOCUMENT
+            and access_scope is not None
+            and bool(self.basis_document_id)
+            and access_scope.may_read(self.basis_document_id)
+        )
+        is_admin = access_scope is not None and access_scope.is_admin
         return {
             "id": self.id,
             "scope_id": self.scope_id,
@@ -91,11 +105,11 @@ class Fact:
             "kind_words": KIND_WORDS[self.kind],
             "value": self.value,
             "basis": self.basis,
-            "basis_label": self.label,
-            "basis_document_id": self.basis_document_id,
-            "basis_page": self.basis_page,
+            "basis_label": self.label_for(access_scope),
+            "basis_document_id": self.basis_document_id if shows_doc else None,
+            "basis_page": self.basis_page if shows_doc else None,
             "note": self.note,
-            "entered_by": self.entered_by,
+            "entered_by": self.entered_by if is_admin else "an administrator",
             "entered_at": self.entered_at,
             "superseded_by": self.superseded_by,
             "current": self.current,
@@ -110,12 +124,9 @@ def _fact(row) -> Fact:
 
 
 def may_read_scope(access_scope, scope_id: str) -> bool:
-    """True when this caller may read the scope's anchor document (an unrestricted development scope reads all)."""
-    if access_scope is None:
-        return False
-    return bool(getattr(access_scope, "unrestricted", False)) or access_scope.may_read(
-        scope_id
-    )
+    """True when this caller may read the scope's anchor document. Intersection only: no shortcut for an unrestricted scope,
+    which already leaves out held-out papers and unfiled query attachments."""
+    return access_scope is not None and access_scope.may_read(scope_id)
 
 
 def facts_for(
@@ -232,11 +243,14 @@ def add_fact(
     return _fact(row)
 
 
-def prompt_block(facts: list[Fact]) -> str:
+def prompt_block(facts: list[Fact], access_scope=None) -> str:
     """A short text block for a model prompt: each current fact with its basis, apart from the contract's own text.
+    `access_scope` is the reader the answer is for: a cited document they may not open is not named (without it, none is).
     Empty string when there is none (null renders as nothing)."""
     lines = [
-        f"- {KIND_WORDS[f.kind]}: {f.value} ({f.label})" for f in facts if f.current
+        f"- {KIND_WORDS[f.kind]}: {f.value} ({f.label_for(access_scope)})"
+        for f in facts
+        if f.current
     ]
     if not lines:
         return ""
@@ -290,21 +304,25 @@ def add_working_days(
     if (
         not weekend
         or len(weekend) >= 7
-        or any((not isinstance(d, int)) or d < 0 or d > 6 for d in weekend)
+        or any(type(d) is not int or d < 0 or d > 6 for d in weekend)
     ):
         raise ValueError(
             "weekend must be a non-empty set of weekday numbers 0-6, fewer than seven"
         )
     step = 1 if days >= 0 else -1
-    left, cur = abs(days), start
+    left, cur, skipped = abs(days), start, 0
     while left:
         cur += timedelta(days=step)
-        if cur.weekday() not in weekend and cur not in holidays:
-            left -= 1
+        if cur.weekday() in weekend:
+            continue
+        if cur in holidays:
+            skipped += 1
+            continue
+        left -= 1
     hol = (
-        f"{len(holidays)} listed holiday(s) skipped"
-        if holidays
-        else "no holidays skipped"
+        f"{skipped} listed holiday(s) skipped"
+        if skipped
+        else "no listed holiday fell in the range"
     )
     return DateResult(
         cur,
