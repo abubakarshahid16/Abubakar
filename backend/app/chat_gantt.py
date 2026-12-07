@@ -7,7 +7,10 @@ THE AI WRITES DATA, CODE COMPUTES. A block holds tasks (or events) with the date
     the latest finish date of what it follows, or on the date of an anchor it follows);
   * works out the critical path and the total and free float, ONLY when every task has a duration and at least one dependency is
     given; otherwise it says which durations are missing and draws no critical path;
-  * looks for every STATED date and duration in the passages the task (or the block) cites: found / not found. A date not found is
+  * looks for every date and duration the AI gives, WHATEVER its basis, in the passages the task (or the block) cites: found / not
+    found (working days never match a calendar duration; a numeric date whose day and month are both 12 or less says its order was
+    assumed). A value code works out from an input not found, or from such a result, is "worked out by code from an unchecked
+    input" (`from_unchecked`), never plain "by code"; only a date code itself works out is "calculated". A date not found is
     shown with a "not found in the source" mark, never hidden; a task with no date is listed as "date not stated", never invented.
 The results go to the message's `visual_checks` record of the block (keyed by its hash, `chat_visual_blocks.checked_block`), under
 `schedule`. THE SCREEN SHOWS "calculated by code" ONLY FROM THAT RECORD; the block's own text is never read for a check.
@@ -184,7 +187,7 @@ def _task(t: dict) -> dict | None:
         not isinstance(deps, list)
         or len(deps) > MAX_DEPENDS
         or any(_label(d) is None for d in deps)
-        or len(set(deps)) != len(deps)
+        or len({str(d).strip() for d in deps}) != len(deps)
     ):
         return None
     if deps:
@@ -363,6 +366,7 @@ def _from_dependencies(t: dict, done: dict, anchors: dict) -> tuple[date | None,
 
 def _dates_of(t: dict, done: dict, anchors: dict) -> dict:
     """One task's start, finish and duration, with which of them code worked out and how."""
+    from_deps = False
     s, f, dur = _known_inputs(t)
     how: list[str] = []
     calc: list[str] = []
@@ -389,6 +393,7 @@ def _dates_of(t: dict, done: dict, anchors: dict) -> dict:
         if s:
             f = s + timedelta(days=dur)
             calc += ["start", "finish"]
+            from_deps = True
             how.append(f"start = {why} ({s.isoformat()}); finish = start + {dur} days")
     return {
         "start_d": s,
@@ -397,6 +402,7 @@ def _dates_of(t: dict, done: dict, anchors: dict) -> dict:
         "calculated": calc,
         "how": how,
         "conflicts": conflicts,
+        "from_deps": from_deps,
     }
 
 
@@ -424,8 +430,10 @@ def _ai_differs(t: dict, got: dict) -> list[str]:
     return out
 
 
-def schedule_dates(spec: dict) -> dict:
-    """Every task's dates as code works them out (`CONVENTION`), in dependency order."""
+def schedule_dates(spec: dict, unchecked: frozenset[str] = frozenset()) -> dict:
+    """Every task's dates as code works them out (`CONVENTION`), in dependency order. `unchecked`: the tasks and anchors whose
+    own input (a date or duration) was not found in a cited source; a value code works out from one of them, or from a task
+    whose own result was, is marked `from_unchecked` ("worked out by code from an unchecked input"), never plain "by code"."""
     anchors = {a["id"]: _d(a["date"]) for a in spec.get("anchors", [])}
     by_id = {t["id"]: t for t in spec["tasks"]}
     done: dict[str, dict] = {}
@@ -434,6 +442,13 @@ def schedule_dates(spec: dict) -> dict:
         got = _dates_of(t, done, anchors)
         got["conflicts"] += _late_starts(t, got, done, anchors)
         got["ai_differs"] = _ai_differs(t, got)
+        upstream = any(
+            d in unchecked or (done.get(d) or {}).get("from_unchecked")
+            for d in t.get("depends", [])
+        )
+        got["from_unchecked"] = bool(got["calculated"]) and (
+            tid in unchecked or (got["from_deps"] and upstream)
+        )
         if (
             t["date_basis"] == "calculated"
             and not got["start_d"]
@@ -475,10 +490,18 @@ def critical_path(spec: dict, dates: dict) -> dict:
         if dates[i]["start_d"]
         and (not preds[i] or "start" not in dates[i]["calculated"])
     }
-    base = min(fixed.values()) if fixed else None
+    # an anchor a task follows is a "start no earlier than" date too, also for a task that follows other tasks
+    anchor_dates = {a["id"]: _d(a["date"]) for a in spec.get("anchors", [])}
+    cons = {i: [fixed[i]] if i in fixed else [] for i in ids}
+    for t in tasks:
+        cons[t["id"]] += [
+            anchor_dates[d] for d in t.get("depends", []) if d in anchor_dates
+        ]
+    every = [d for v in cons.values() for d in v]
+    base = min(every) if every else None
     es: dict[str, int] = {}
     for i in order:
-        own = (fixed[i] - base).days if base and i in fixed else 0
+        own = max([(d - base).days for d in cons[i]] or [0]) if base else 0
         es[i] = max([own] + [es[p] + dur[p] for p in preds[i]])
     end = max(es[i] + dur[i] for i in ids)
     succ = {i: [j for j in ids if i in preds[j]] for i in ids}
@@ -544,7 +567,7 @@ _DATE_FORMS = (
     ),
 )
 _DAYS = re.compile(
-    r"(?<![\d.])(\d{1,4})(?:\s*|-)(?:calendar\s+|working\s+|work\s+)?days?\b",
+    r"(?<![\d.])(\d{1,4})(?:\s*|-)(calendar\s+|working\s+|work\s+|business\s+)?days?\b",
     re.IGNORECASE,
 )
 
@@ -552,7 +575,13 @@ _DAYS = re.compile(
 def dates_in(text: str) -> set[str]:
     """Every calendar date printed in a passage, as ISO: 2031-03-01, 01.03.2031 / 01/03/2031 (day first), 1 March 2031,
     March 1, 2031, 01-Mar-2031."""
-    out: set[str] = set()
+    return set(dates_found(text))
+
+
+def dates_found(text: str) -> dict[str, bool]:
+    """`dates_in` with, for each date, whether it was read ONLY from a numeric form whose day and month are both 12 or less
+    (04/03/2031): the day-first order is then an assumption, and the check says so."""
+    out: dict[str, bool] = {}
     for rx, order in _DATE_FORMS:
         for m in rx.finditer(text or ""):
             parts = dict(zip(order, m.groups(), strict=True))
@@ -560,15 +589,35 @@ def dates_in(text: str) -> set[str]:
                 month = (
                     _MONTHS[parts["M"][:3].lower()] if "M" in parts else int(parts["m"])
                 )
-                out.add(date(int(parts["y"]), month, int(parts["d"])).isoformat())
+                iso = date(int(parts["y"]), month, int(parts["d"])).isoformat()
+                assumed = (
+                    order == ("d", "m", "y")
+                    and int(parts["d"]) <= 12
+                    and int(parts["m"]) <= 12
+                )
+                out[iso] = out.get(iso, True) and assumed
             except (ValueError, KeyError):
                 continue  # not a calendar date (31.02.2031): nothing found, never guessed
     return out
 
 
 def durations_in(text: str) -> set[int]:
-    """Every "N days" (calendar, working, or "N-day") printed in a passage."""
-    return {int(m.group(1)) for m in _DAYS.finditer(text or "")}
+    """Every CALENDAR "N days" (or "N calendar days", "N-day") printed in a passage. Working or business days are never a calendar
+    duration: they are `working_days_in`, and a match there is "not found" with that said."""
+    return {
+        int(m.group(1))
+        for m in _DAYS.finditer(text or "")
+        if not m.group(2) or m.group(2).lower().startswith("calendar")
+    }
+
+
+def working_days_in(text: str) -> set[int]:
+    """Every "N working / work / business days" printed in a passage."""
+    return {
+        int(m.group(1))
+        for m in _DAYS.finditer(text or "")
+        if m.group(2) and not m.group(2).lower().startswith("calendar")
+    }
 
 
 def _named(sources: list[int], passages: list[dict]) -> list[int]:
@@ -588,8 +637,9 @@ def date_status(
     block_sources: list[int],
     passages: list[dict],
 ) -> dict:
-    """The check of one task, event or anchor: stated-found / stated-not-found / calculated / owner assumption / no source /
-    no values, the stated values not found, and the sources looked in."""
+    """The check of the values one task, event or anchor gives (whatever its basis: a value the AI calls "calculated" is checked
+    like a stated one; only a value code itself works out is "calculated"): found / not found / owner assumption / no source /
+    no values, the values not found, and the sources looked in."""
     basis = item.get("date_basis") or item.get("basis") or "stated"
     if basis == "owner assumption":
         return {
@@ -598,8 +648,6 @@ def date_status(
             "found": [],
             "looked_in": [],
         }
-    if basis == "calculated":
-        return {"status": "calculated", "not_found": [], "found": [], "looked_in": []}
     looked = _named(item.get("sources") or block_sources, passages)
     values = _stated_values(item, date_keys)
     if not values:
@@ -617,13 +665,22 @@ def date_status(
             "looked_in": [],
         }
     text = "\n".join(str(passages[n - 1].get("text") or "") for n in looked)
-    seen_dates, seen_days = dates_in(text), durations_in(text)
+    seen_dates, seen_days, working = (
+        dates_found(text),
+        durations_in(text),
+        working_days_in(text),
+    )
     found, not_found = [], []
     for k, v in values:
-        hit = int(v) in seen_days if k == "duration_days" else v in seen_dates
-        (found if hit else not_found).append(
-            f"{'duration ' + v + ' days' if k == 'duration_days' else k + ' ' + v}"
-        )
+        if k == "duration_days":
+            hit, words = int(v) in seen_days, f"duration {v} days"
+            if not hit and int(v) in working:
+                words += f" (the source states {v} working days, not calendar days)"
+        else:
+            hit, words = v in seen_dates, f"{k} {v}"
+            if hit and seen_dates[v]:
+                words += " (day-first order assumed)"
+        (found if hit else not_found).append(words)
     return {
         "status": "stated_not_found" if not_found else "stated_found",
         "not_found": not_found,
@@ -646,6 +703,7 @@ def _overall(statuses: list[str], words: dict, any_source: bool) -> str:
     if (
         "stated_not_found" in statuses
         or "no_source" in statuses
+        or "calculated_unchecked" in statuses
         or words["state"] == "missing"
     ):
         return "missing" if any_source else "no_source"
@@ -666,11 +724,29 @@ def _task_record(t: dict, got: dict, status: dict, floats: dict) -> dict:
         "conflicts": got["conflicts"],
         "ai_differs": got["ai_differs"],
     }
+    rec["from_unchecked"] = got["from_unchecked"]
     if got.get("by_ai"):
         rec["status"] = "calculated_by_ai"
+    elif got["calculated"] and got["from_unchecked"]:
+        rec["status"] = "calculated_unchecked"
+    elif got["calculated"] and (
+        status["status"] == "no_values" or t["date_basis"] == "calculated"
+    ):
+        rec["status"] = "calculated"
     if t["id"] in floats:
         rec.update(floats[t["id"]], critical=floats[t["id"]]["total_float"] == 0)
     return rec
+
+
+_UNCHECKED = ("stated_not_found", "no_source")
+
+
+def _input_keys(t: dict) -> tuple[str, ...]:
+    """The dates of a task that are inputs to check: all of them, except the start and finish of a task the AI marked
+    "calculated" (code works those out itself; where the AI's own value differs it is labelled, `_ai_differs`)."""
+    if t["date_basis"] == "calculated":
+        return tuple(k for k in _TASK_DATES if k not in ("start", "finish"))
+    return _TASK_DATES
 
 
 def check(kind: str, spec: dict, passages: list[dict]) -> dict:
@@ -686,16 +762,23 @@ def check(kind: str, spec: dict, passages: list[dict]) -> dict:
     }
     sched: dict = {"convention": CONVENTION, "anchors": anchors}
     if kind == "gantt":
-        dates = schedule_dates(spec)
+        inputs = {
+            t["id"]: date_status(t, _input_keys(t), srcs, passages)
+            for t in spec["tasks"]
+        }
+        bad = {i for i, r in {**inputs, **anchors}.items() if r["status"] in _UNCHECKED}
+        dates = schedule_dates(spec, frozenset(bad))
         cp = critical_path(spec, dates)
         floats = cp.get("floats", {})
         sched["tasks"] = {
-            t["id"]: _task_record(
-                t, dates[t["id"]], date_status(t, _TASK_DATES, srcs, passages), floats
-            )
+            t["id"]: _task_record(t, dates[t["id"]], inputs[t["id"]], floats)
             for t in spec["tasks"]
         }
         sched["critical_path"] = {k: v for k, v in cp.items() if k != "floats"}
+        if (
+            cp["state"] == "computed"
+        ):  # a path from a duration or date not found in the source is never plain "by code"
+            sched["critical_path"]["from_unchecked"] = bool(bad)
         sched["undated"] = [
             i for i, r in sched["tasks"].items() if not r["start"] and not r["finish"]
         ]

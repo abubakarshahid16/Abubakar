@@ -132,10 +132,13 @@ function NumberNote({ check }: { check: NumberCheck | "unchecked" }) {
 function ScheduleNote({ schedule }: { schedule: ScheduleCheck }) {
   const items = Object.values({ ...(schedule.tasks ?? schedule.events ?? {}) });
   const n = (s: string) => items.filter((i) => i.status === s).length;
-  const notFound = items.flatMap((i) => (i.status === "stated_not_found" ? i.not_found : []));
+  const notFound = items.flatMap((i) => i.not_found);
+  // "worked out by code" only where code computed a date from checked inputs (an undated "calculated" task is not counted)
+  const byCode = items.filter((i) => (i.calculated?.length ?? 0) > 0 && !i.from_unchecked).length;
+  const unchecked = n("calculated_unchecked") + n("calculated_by_ai") + n("no_source");
   const parts = [
     `${n("stated_found")} found in the source`,
-    n("calculated") ? `${n("calculated")} worked out by code` : "",
+    byCode ? `${byCode} worked out by code` : "",
     n("owner_assumption") ? `${n("owner_assumption")} owner assumption` : "",
     schedule.undated.length ? `${schedule.undated.length} with no date stated` : "",
   ].filter(Boolean);
@@ -143,7 +146,8 @@ function ScheduleNote({ schedule }: { schedule: ScheduleCheck }) {
     <div className="mt-1 text-xs text-slateish-400" data-testid="schedule-check">
       <span>Dates checked by code: {parts.join(", ")}.</span>
       {notFound.length > 0 && <Notice tone="warn">Not found in the source: {notFound.slice(0, 6).join(", ")}{notFound.length > 6 ? ", …" : ""}. AI-made, to be checked.</Notice>}
-      {(n("calculated_by_ai") + n("no_source")) > 0 && <Notice tone="warn">{n("calculated_by_ai") + n("no_source")} date(s) not checked by code (no source, or worked out by the AI). To be checked.</Notice>}
+      {unchecked > 0 && <Notice tone="warn">{unchecked} task(s) with dates not checked by code (no source, worked out by the AI, or worked out by code from an input not found in the source). AI, not checked.</Notice>}
+      <span className="block">A date counts as found when it is printed in a cited source; a duration when its number of calendar days is (working days never count).</span>
     </div>
   );
 }

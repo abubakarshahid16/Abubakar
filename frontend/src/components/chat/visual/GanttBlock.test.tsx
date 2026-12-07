@@ -31,6 +31,10 @@ describe("parsing mirrors the server", () => {
   ])("rejects %s", (_name, change) => {
     expect(parseGantt(JSON.stringify(change(base())))).toBeNull();
   });
+  it("dedupes dependencies after trimming, as the server does", () => {
+    const o = base();
+    expect(parseGantt(JSON.stringify({ ...o, tasks: [o.tasks[0], { ...o.tasks[1], depends: [" ZQ-1", "ZQ-1"] }] }))).toBeNull();
+  });
   it("draws a malformed block as the AI's own words", () => {
     render(<VisualBlock kind="gantt" raw={'{"tasks": "ZQ-1 2031-03-03"}'} passages={[]} />);
     expect(screen.getByTestId("visual-fallback")).toHaveTextContent("This Gantt chart could not be drawn");
@@ -50,13 +54,18 @@ describe("a Gantt chart", () => {
 
   it("with the server's record: dates worked out by code, the critical path, floats, arrows and the not-found mark", () => {
     render(<VisualBlock kind="gantt" raw={computed.raw} passages={passages} checks={checks(computed)} onCite={() => {}} />);
-    expect(screen.getByTestId("critical-path")).toHaveTextContent("Critical path, worked out by code: ZQ-2 → ZQ-4 (32 days)");
+    expect(screen.getByTestId("critical-path")).toHaveTextContent("Critical path, worked out by code from inputs not all found in the source (AI, not checked): ZQ-2 → ZQ-4 (32 days)");
     expect(screen.getByTestId("gantt-bar-ZQ-2")).toHaveAttribute("data-critical", "true");
     expect(screen.getByTestId("gantt-bar-ZQ-1")).not.toHaveAttribute("data-critical");
     expect(screen.getByTestId("gantt-bar-ZQ-3")).toHaveAccessibleName(/2031-03-23 to 2031-03-28 \(5 days\).*worked out by code.*Total float 7 days/);
     expect(screen.getAllByTestId("gantt-arrow")).toHaveLength(4);
     expect(screen.getByTestId("not-found-mark")).toHaveTextContent("not found in the source");
-    expect(screen.getByTestId("schedule-check")).toHaveTextContent("Not found in the source: start 2031-03-25, duration 10 days");
+    expect(screen.getByTestId("schedule-check")).toHaveTextContent("Not found in the source: start 2031-03-25.");
+    // ZQ-2's finish and ZQ-4's date come from ZQ-2's unchecked start: never plain "worked out by code"
+    expect(screen.getByTestId("schedule-check")).toHaveTextContent("2 task(s) with dates not checked by code");
+    expect(screen.getByTestId("schedule-check")).toHaveTextContent("working days never count");
+    expect(screen.getByTestId("gantt-bar-ZQ-4")).toHaveAccessibleName(/worked out by code from an unchecked input: AI, not checked/);
+    expect(screen.getByTestId("gantt-bar-ZQ-3")).toHaveAccessibleName(/Basis: calculated; worked out by code\. Worked out by code: /);
     expect(screen.getByTestId("schedule-check")).toHaveTextContent("2 worked out by code");
     const table = screen.getByTestId("gantt-table");
     expect(within(table).getByText("ZQ-3 testing").closest("tr")).toHaveTextContent("calculated by code: start = the finish of ZQ-1");

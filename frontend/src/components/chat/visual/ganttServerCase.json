@@ -1,6 +1,6 @@
 {
  "passages": [
-  "Package ZQ-1 fabrication starts 2031-03-03 and takes 20 days. ZQ-2 starts on 24 March 2031.",
+  "Package ZQ-1 fabrication starts 2031-03-03 and takes 20 days. ZQ-2 starts on 24 March 2031 and takes 10 days. Testing of ZQ-3 takes 5 days.",
   "Delivery of ZQ-4 to site by 15.05.2031; the kick-off meeting was held on March 1, 2031."
  ],
  "computed": {
@@ -53,6 +53,7 @@
       ],
       "conflicts": [],
       "ai_differs": [],
+      "from_unchecked": false,
       "total_float": 2,
       "free_float": 0,
       "critical": false
@@ -62,12 +63,13 @@
       "finish": "2031-04-04",
       "duration_days": 10,
       "basis": "stated",
-      "status": "stated_not_found",
+      "status": "calculated_unchecked",
       "not_found": [
-       "start 2031-03-25",
+       "start 2031-03-25"
+      ],
+      "found": [
        "duration 10 days"
       ],
-      "found": [],
       "looked_in": [
        1
       ],
@@ -79,6 +81,7 @@
       ],
       "conflicts": [],
       "ai_differs": [],
+      "from_unchecked": true,
       "total_float": 0,
       "free_float": 0,
       "critical": true
@@ -90,8 +93,13 @@
       "basis": "calculated",
       "status": "calculated",
       "not_found": [],
-      "found": [],
-      "looked_in": [],
+      "found": [
+       "duration 5 days"
+      ],
+      "looked_in": [
+       1,
+       2
+      ],
       "calculated": [
        "start",
        "finish"
@@ -101,6 +109,7 @@
       ],
       "conflicts": [],
       "ai_differs": [],
+      "from_unchecked": false,
       "total_float": 7,
       "free_float": 7,
       "critical": false
@@ -110,10 +119,13 @@
       "finish": "2031-04-04",
       "duration_days": 0,
       "basis": "calculated",
-      "status": "calculated",
+      "status": "calculated_unchecked",
       "not_found": [],
       "found": [],
-      "looked_in": [],
+      "looked_in": [
+       1,
+       2
+      ],
       "calculated": [
        "start",
        "finish"
@@ -123,6 +135,7 @@
       ],
       "conflicts": [],
       "ai_differs": [],
+      "from_unchecked": true,
       "total_float": 0,
       "free_float": 0,
       "critical": true
@@ -135,7 +148,8 @@
       "ZQ-4"
      ],
      "project_days": 32,
-     "missing_duration": []
+     "missing_duration": [],
+     "from_unchecked": true
     },
     "undated": []
    }
@@ -190,19 +204,21 @@
        "finish = start + 20 days"
       ],
       "conflicts": [],
-      "ai_differs": []
+      "ai_differs": [],
+      "from_unchecked": false
      },
      "ZQ-2": {
       "start": "2031-03-25",
       "finish": "2031-04-04",
       "duration_days": 10,
       "basis": "stated",
-      "status": "stated_not_found",
+      "status": "calculated_unchecked",
       "not_found": [
-       "start 2031-03-25",
+       "start 2031-03-25"
+      ],
+      "found": [
        "duration 10 days"
       ],
-      "found": [],
       "looked_in": [
        1
       ],
@@ -213,7 +229,8 @@
        "finish = start + 10 days"
       ],
       "conflicts": [],
-      "ai_differs": []
+      "ai_differs": [],
+      "from_unchecked": true
      },
      "ZQ-3": {
       "start": "2031-03-23",
@@ -222,8 +239,13 @@
       "basis": "calculated",
       "status": "calculated",
       "not_found": [],
-      "found": [],
-      "looked_in": [],
+      "found": [
+       "duration 5 days"
+      ],
+      "looked_in": [
+       1,
+       2
+      ],
       "calculated": [
        "start",
        "finish"
@@ -232,17 +254,21 @@
        "start = the finish of ZQ-1 (2031-03-23); finish = start + 5 days"
       ],
       "conflicts": [],
-      "ai_differs": []
+      "ai_differs": [],
+      "from_unchecked": false
      },
      "ZQ-4": {
       "start": "2031-04-04",
       "finish": "2031-04-04",
       "duration_days": 0,
       "basis": "calculated",
-      "status": "calculated",
+      "status": "calculated_unchecked",
       "not_found": [],
       "found": [],
-      "looked_in": [],
+      "looked_in": [
+       1,
+       2
+      ],
       "calculated": [
        "start",
        "finish"
@@ -251,7 +277,8 @@
        "start = the finish of ZQ-2 (2031-04-04); finish = start + 0 days"
       ],
       "conflicts": [],
-      "ai_differs": []
+      "ai_differs": [],
+      "from_unchecked": true
      },
      "ZQ-5": {
       "start": null,
@@ -267,7 +294,8 @@
       "calculated": [],
       "how": [],
       "conflicts": [],
-      "ai_differs": []
+      "ai_differs": [],
+      "from_unchecked": false
      }
     },
     "critical_path": {

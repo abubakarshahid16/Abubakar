@@ -112,7 +112,7 @@ function task(o: Obj): GanttTask | null {
   if (dur !== undefined && dur !== null && (typeof dur !== "number" || !Number.isInteger(dur) || dur < 0 || dur > MAX_DURATION)) return null;
   if (o.milestone !== undefined && typeof o.milestone !== "boolean") return null;
   if (o.milestone && dur !== undefined && dur !== null && dur !== 0) return null;
-  if (!Array.isArray(deps) || deps.length > MAX_DEPENDS || deps.some((d) => !label(d)) || new Set(deps).size !== deps.length) return null;
+  if (!Array.isArray(deps) || deps.length > MAX_DEPENDS || deps.some((d) => !label(d)) || new Set(deps.map((d) => String(d).trim())).size !== deps.length) return null;
   const t: GanttTask = { id, label: name, date_basis: b, sources: src };
   if (o.group) t.group = String(o.group).trim();
   for (const k of TASK_DATES) if (typeof o[k] === "string") t[k] = o[k] as string;
@@ -246,6 +246,7 @@ export function checkWords(c: ScheduleItemCheck | undefined): { text: string; wa
     case "stated_found": return { text: "found in the source", warn: false };
     case "stated_not_found": return { text: `not found in the source: ${c.not_found.join(", ")}`, warn: true };
     case "calculated": return { text: "worked out by code", warn: false };
+    case "calculated_unchecked": return { text: `worked out by code from an unchecked input${c.not_found.length ? ` (not found in the source: ${c.not_found.join(", ")})` : ""}: AI, not checked`, warn: true };
     case "calculated_by_ai": return { text: "worked out by the AI, not by code: to be checked", warn: true };
     case "owner_assumption": return { text: "owner assumption", warn: false };
     case "no_source": return { text: "no source named: to be checked", warn: true };

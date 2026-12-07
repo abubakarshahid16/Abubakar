@@ -7,7 +7,8 @@ from app.config import settings
 
 P = [
     {
-        "text": "Package ZQ-1 fabrication starts 2031-03-03 and takes 20 days. ZQ-2 starts on 24 March 2031."
+        "text": "Package ZQ-1 fabrication starts 2031-03-03 and takes 20 days. ZQ-2 starts on 24 March 2031 and takes 10 days. "
+        "Testing of ZQ-3 takes 5 days."
     },
     {
         "text": "Delivery of ZQ-4 to site by 15.05.2031; the kick-off meeting was held on March 1, 2031."
@@ -285,7 +286,7 @@ def test_stated_dates_found_and_not_found():
         "duration 20 days",
     ]
     assert (
-        t["ZQ-2"]["status"] == "stated_not_found"
+        t["ZQ-2"]["status"] == "calculated_unchecked"
         and "start 2031-03-25" in t["ZQ-2"]["not_found"]
     )
     assert t["ZQ-3"]["status"] == "calculated"
@@ -316,7 +317,7 @@ def test_date_forms_in_passages():
         "on 15.05.2031, 1 March 2031, March 2, 2031, 03-Mar-2031 and 2031-03-04"
     ) == {"2031-05-15", "2031-03-01", "2031-03-02", "2031-03-03", "2031-03-04"}
     assert chat_gantt.dates_in("31.02.2031") == set()
-    assert chat_gantt.durations_in("a 20-day test, 5 working days") == {20, 5}
+    assert chat_gantt.durations_in("a 20-day test, 5 working days") == {20}
 
 
 def test_timeline():
@@ -442,3 +443,157 @@ def test_screen_fixture_is_the_servers_output():
     ):  # pragma: no cover - written once by the builder, then compared
         FIXTURE.write_text(json.dumps(want, indent=1, ensure_ascii=False) + "\n")
     assert json.loads(FIXTURE.read_text()) == want
+
+
+# ---- review A (#2224 at 8d720f3b): each planted input, re-checked
+
+
+def test_a_calculated_timeline_event_or_anchor_is_checked_like_a_stated_one():
+    raw = json.dumps(
+        {
+            "events": [
+                {
+                    "id": "E",
+                    "label": "ZQ-1 letter",
+                    "date": "2031-07-07",
+                    "date_basis": "calculated",
+                }
+            ],
+            "anchors": [
+                {
+                    "id": "X",
+                    "label": "Award",
+                    "date": "2031-09-09",
+                    "basis": "calculated",
+                }
+            ],
+            "sources": [1],
+        }
+    )
+    check = run(raw, kind="timeline")[1]
+    assert check["schedule"]["events"]["E"]["status"] == "stated_not_found"
+    assert check["schedule"]["anchors"]["X"]["status"] == "stated_not_found"
+    assert check["state"] == "missing"
+
+
+def test_a_duration_not_in_the_source_taints_what_code_works_out_from_it():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {
+                    "id": "A",
+                    "label": "ZQ-1 work",
+                    "start": "2031-03-03",
+                    "duration_days": 20,
+                },
+                {
+                    "id": "B",
+                    "label": "ZQ-2 work",
+                    "depends": ["A"],
+                    "duration_days": 77,
+                    "date_basis": "calculated",
+                },
+                {
+                    "id": "C",
+                    "label": "ZQ-3 work",
+                    "depends": ["B"],
+                    "duration_days": 5,
+                    "date_basis": "calculated",
+                },
+            ],
+            "sources": [1],
+        }
+    )
+    check = run(raw)[1]
+    t = check["schedule"]["tasks"]
+    assert t["A"]["status"] == "stated_found" and t["A"]["from_unchecked"] is False
+    assert t["B"]["status"] == "calculated_unchecked" and t["B"]["not_found"] == [
+        "duration 77 days"
+    ]
+    assert (
+        t["C"]["status"] == "calculated_unchecked" and t["C"]["from_unchecked"] is True
+    )  # from B's unchecked result
+    assert check["state"] == "missing"
+
+
+def test_an_anchor_is_a_start_no_earlier_than_date_in_the_critical_path():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {"id": "A", "label": "ZQ-1", "start": "2031-03-01", "duration_days": 5},
+                {
+                    "id": "B",
+                    "label": "ZQ-2",
+                    "depends": ["A", "X"],
+                    "duration_days": 10,
+                },
+                {"id": "C", "label": "ZQ-3", "depends": ["A"], "duration_days": 12},
+            ],
+            "anchors": [{"id": "X", "label": "Permit", "date": "2031-03-20"}],
+            "sources": [1],
+        }
+    )
+    check = run(raw)[1]
+    t, cp = check["schedule"]["tasks"], check["schedule"]["critical_path"]
+    assert (t["B"]["start"], t["B"]["finish"]) == ("2031-03-20", "2031-03-30")
+    assert cp["from_unchecked"] is True  # the anchor's date is not in the passage
+    assert (
+        cp["path"] == ["B"] and cp["project_days"] == 29
+    )  # 1 March + 29 days = 30 March, B's finish
+    assert t["C"]["total_float"] == 12 and t["A"]["total_float"] == 12
+
+
+def test_working_days_never_match_a_calendar_duration():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {"id": "A", "label": "ZQ-1", "start": "2031-03-03", "duration_days": 20}
+            ],
+            "sources": [1],
+        }
+    )
+    t = run(
+        raw, passages=[{"text": "ZQ-1 starts 2031-03-03 and takes 20 working days."}]
+    )[1]["schedule"]["tasks"]["A"]
+    assert t["status"] == "calculated_unchecked"
+    assert t["not_found"] == [
+        "duration 20 days (the source states 20 working days, not calendar days)"
+    ]
+    assert chat_gantt.working_days_in("20 working days, 3 business days") == {20, 3}
+
+
+def test_a_slash_date_with_both_parts_twelve_or_less_says_the_order_is_assumed():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {"id": "A", "label": "ZQ-1", "start": "2031-03-04"},
+                {"id": "B", "label": "ZQ-2", "start": "2031-03-24"},
+            ],
+            "sources": [1],
+        }
+    )
+    t = run(raw, passages=[{"text": "ZQ-1 on 04/03/2031, ZQ-2 on 24/03/2031."}])[1][
+        "schedule"
+    ]["tasks"]
+    assert t["A"]["found"] == ["start 2031-03-04 (day-first order assumed)"] and t["B"][
+        "found"
+    ] == ["start 2031-03-24"]
+
+
+def test_depends_are_deduplicated_after_trimming():
+    raw = json.dumps(
+        {
+            "tasks": [
+                {"id": "A", "label": "ZQ-1"},
+                {"id": "B", "label": "ZQ-2", "depends": [" A", "A"]},
+            ]
+        }
+    )
+    assert chat_gantt.parse_gantt(raw) is None
+
+
+def test_a_critical_path_from_checked_inputs_is_plain_by_code():
+    o = json.loads(gantt())
+    del o["tasks"][1]["start"]
+    cp = run(json.dumps(o))[1]["schedule"]["critical_path"]
+    assert cp["state"] == "computed" and cp["from_unchecked"] is False
