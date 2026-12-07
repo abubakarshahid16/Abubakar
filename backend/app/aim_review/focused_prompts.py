@@ -243,12 +243,13 @@ def check_task() -> str:
 
 #: The checking engineer's fourth task under the checker's bar challenge (`comment_bar.check_on`): the writer's bar is checked, both
 #: ways. Code only labels what it names ("Checker disagrees: may be a real defect" / "Checker: no defect stated"); nothing moves.
-BAR_CHECK = """4. BAR: check the "bar" the writer gave EVERY comment above, both ways:
+BAR_CHECK = """4. BAR: check the "bar" the writer gave EVERY writer's comment above (an id starting with W; never your own additions,
+   E ids), both ways:
    - a comment classed as an observation ("checklist item, no defect found", "owner's own setting", "editorial", "not raised")
      that is in fact a real defect the paper states, or a needed question;
    - a comment classed "defect" or "needed question" that states no defect: a generic ask ("add a provision for ...", "consider
      specifying ...", "please confirm ..." with nothing wrong on the page), or a value the paper does not need at its stage.
-   For each one you disagree with give {"id": "<comment id>", "bar": "<the class you hold>", "reason": "<why, one sentence>"}.
+   For each one you disagree with give {"id": "<the writer's comment id, W...>", "bar": "<the class you hold>", "reason": "<why, one sentence>"}.
    List only disagreements. The writer's class is kept; the engineer sees yours beside it.
 """
 _THREE, _FOUR = "Then do three things:", "Then do four things:"

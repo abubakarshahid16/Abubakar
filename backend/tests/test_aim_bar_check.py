@@ -127,6 +127,9 @@ def test_the_checker_is_asked_in_its_existing_request_and_no_call_is_added(
     assert (
         '"bar": "editorial"' in p.split("THE COMMENTS:")[1]
     )  # it sees the writer's class
+    assert "an id starting with W, never your own additions" in " ".join(
+        p.split()
+    ).replace(";", ",")
     steps_on = [c["step"] for c in model.asked]
     settings.aim_ai_bar_check_enabled = False
     try:
@@ -246,3 +249,75 @@ def test_completeness_holds_with_the_checker_labels(aim_db, focused, bar, bar_ch
         f"SELECT COUNT(*) FROM {aim_review_store.LINES} WHERE run_id = ?", (run_id,)
     ).fetchone()[0]
     assert n == len(r.lines) and set(_ai(r)) == {"W001", "W002", "W003", "W004"}
+
+
+# ------------------------------------------------------------------ the page under AI-first output (the real view build)
+
+
+def _view(conn, run_id, check_rows):
+    from app import access, aim_review_view
+
+    r, _m = _run(conn, WRITER, _check(check_rows), run_id=run_id)
+    now = "2026-12-07T10:00:00Z"
+    conn.execute("INSERT INTO review_runs (id, submittal_document_id, status, created_at, updated_at, started_at) VALUES (?,?,?,?,?,?)",
+                 (run_id, ZQ_PAPER, "completed", now, now, now))  # fmt: skip
+    aim_review_store.start_run(conn, run_id, ZQ_PAPER, now)
+    aim_review_store.finish_run(conn, run_id, dataclasses.asdict(r), now)
+    run = aim_review_store.run(conn, run_id)
+    return aim_review_view.build(conn, run, access.unrestricted_scope())
+
+
+def _without_checker(note):
+    """The team note without the checker's part (the only words it adds)."""
+    return "; ".join(x for x in str(note or "").split("; ") if not CB.checker_flags(x))
+
+
+def _rows_without_flags(view):
+    return {
+        k: [
+            {
+                x: _without_checker(v) if x == "code_note" else v
+                for x, v in c.items()
+                if x != "flags"
+            }
+            for c in view[k]
+        ]
+        for k in ("comments", "confirmations")
+    }
+
+
+def test_the_page_flags_only_the_disagreed_points_and_rows_and_moves_nothing(
+    aim_db, focused, bar, monkeypatch
+):
+    """The real view build, AI-first output on: only the W001 point (held) and the W002 point and its Please-confirm row carry the
+    checker's flag; every comment and confirmation row is otherwise the same as with the switch off."""
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", True, raising=False)
+    off = _view(aim_db, "run_bc_view_off", DISAGREE)  # the switch off: rows ignored
+    monkeypatch.setattr(settings, "aim_ai_bar_check_enabled", True, raising=False)
+    on = _view(aim_db, "run_bc_view_on", DISAGREE)
+    by_item = {p["item_id"]: p for p in on["points"]}
+    assert set(by_item) >= {"W001", "W002", "W003", "W004"}
+    flagged = {
+        i: [f for f in p.get("flags") or [] if f in CB.CHECKER_LABELS]
+        for i, p in by_item.items()
+    }
+    assert flagged == {
+        **{i: [] for i in by_item},
+        "W001": [CB.CHECKER_MAY_BE_DEFECT],
+        "W002": [CB.CHECKER_NO_DEFECT],
+    }
+    assert not any(
+        f in CB.CHECKER_LABELS for p in off["points"] for f in p.get("flags") or []
+    )
+    rows = [
+        (k, c["lines"], [f for f in c.get("flags") or [] if f in CB.CHECKER_LABELS])
+        for k in ("comments", "confirmations")
+        for c in on[k]
+    ]
+    w2 = by_item["W002"]["n"]
+    assert [r for r in rows if r[2]] == [
+        ("confirmations", [w2], [CB.CHECKER_NO_DEFECT])
+    ]
+    assert _rows_without_flags(on) == _rows_without_flags(off)
+    assert [p["n"] for p in on["points"]] == [p["n"] for p in off["points"]]
+    assert on["counts"]["comments"] == off["counts"]["comments"]
