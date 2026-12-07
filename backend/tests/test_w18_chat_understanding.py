@@ -181,3 +181,89 @@ def test_f_unit_references():
     assert "not open to you" in chat_reference.resolve("that drawing", prev, allowed=frozenset())["clarify"]
     chips = {"sources": [{"document_id": "a", "display_name": "A", "page": 1}, {"document_id": "a", "display_name": "A", "page": 1}]}
     assert chat_reference.resolve("this standard", chips, allowed=frozenset({"a"}))["item"]["page"] == 1  # one item once de-duplicated
+
+
+# ------------------------------------------------------------------------------------------- review round: Claude mode, grants
+
+
+@pytest.fixture
+def claude_lane(monkeypatch):
+    """Claude-mode turns with the model lane stubbed: records what each lane was given (no model, no network)."""
+    from app import chat_agentic, chat_claude_first, claude_approved
+
+    seen = {"first": [], "turn": []}
+
+    def first(question, **kw):
+        seen["first"].append({"allowed": kw["allowed_document_ids"], "carried": claude_approved.carried()})
+        return {"retrieval_mode": "claude_tools", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "general",
+                "answer": "An invented answer.", "reason": None, "passages": [], "provider": "claude"}
+
+    def for_turn(question, **kw):
+        seen["turn"].append({"selected": kw["selected"], "carried": claude_approved.carried()})
+        return chat_agentic.Turn()
+
+    monkeypatch.setattr(chat_claude_first, "answer", first)
+    monkeypatch.setattr(chat_agentic, "for_turn", for_turn)
+    return seen
+
+
+def test_must1_a_claude_mode_follow_up_carries_its_document_and_a_revoked_grant_withholds_it(library, claude_lane):
+    convo = chat.create_conversation()["id"]
+    ask(convo, "Show me the drawing in the contract")  # the local turn that shows pages of "ctr"
+    out = chat.ask(convo, "that drawing", allowed_document_ids=ALLOWED, model="claude")
+    assert out["reference"]["document_id"] == "ctr"
+    stored = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]
+    assert stored["reference"]["document_id"] == "ctr"  # kept with the turn, whichever lane answered it
+    gone = chat.get_messages(convo, allowed_document_ids=frozenset({"std"}))[-1]
+    assert gone["text"] == chat.WITHHELD_TEXT and "reference" not in gone and "ctr" not in json.dumps(gone)
+
+
+def test_must1_the_reference_is_in_the_persisted_and_lifted_keys():
+    assert "reference" in chat._PAYLOAD_KEYS and "reference" in chat._LIFTED
+
+
+def test_must2_a_resolved_reference_is_never_a_claude_selection(library, claude_lane):
+    convo = chat.create_conversation()["id"]
+    ask(convo, "Show me the drawing in the contract")
+    claude_lane["first"].clear()
+    claude_lane["turn"].clear()
+    out = chat.ask(convo, "explain that drawing", allowed_document_ids=ALLOWED, model="claude")
+    assert out["reference"]["document_id"] == "ctr"
+    assert claude_lane["turn"] or claude_lane["first"], "a Claude lane was reached, so the checks below are not vacuous"
+    for t in claude_lane["turn"]:
+        assert not t["selected"] and not t["carried"]  # nothing selected for Claude, nothing carried as consent
+    for f in claude_lane["first"]:
+        assert f["allowed"] == frozenset() and not f["carried"]  # no document goes to the Claude lane by a pointing word
+
+
+def test_must2_the_same_pointing_word_with_a_real_pick_is_the_picks_consent_only(library, claude_lane):
+    convo = chat.create_conversation()["id"]
+    ask(convo, "Show me the drawing in the contract")
+    claude_lane["first"].clear()
+    claude_lane["turn"].clear()
+    chat.ask(convo, "explain that drawing", allowed_document_ids=ALLOWED, model="claude", document_ids=frozenset({"std"}))
+    consent = [t["carried"] for t in claude_lane["turn"]] + [f["carried"] for f in claude_lane["first"]]
+    assert consent and all(c == frozenset({"std"}) for c in consent)  # the person's pick, never the resolved "ctr"
+
+
+def test_d_a_document_outside_the_grants_is_never_searched_for_a_page(library):
+    out = ask(chat.create_conversation()["id"], "Show me the drawing in the contract")
+    assert library["search"] and all(q_allowed <= ALLOWED for _q, q_allowed in library["search"])
+    assert "outside" not in json.dumps(out)
+
+
+def test_e_a_page_of_a_document_still_being_read_is_never_shown(library):
+    with db.connect() as conn:
+        conn.execute("UPDATE documents SET status = 'processing' WHERE id = 'ctr'")
+    out = ask(chat.create_conversation()["id"], "Show me the drawing in the contract")
+    assert not out.get("page_pictures") and chat_original_pages.NOT_FOUND in out["notices"]
+
+
+def test_e_the_claude_prompt_carries_the_drawing_line_only_while_its_switch_is_on(monkeypatch):
+    from app import chat_claude_first, chat_visual_blocks
+
+    on = chat_visual_blocks.prompt_for_now(chat_claude_first.SYSTEM_PROMPT)
+    assert chat_visual_blocks.DRAWING_LINE in on and "{DRAWING_LINE}" not in on
+    monkeypatch.setattr(settings, "chat_original_pages_enabled", False)
+    off = chat_visual_blocks.prompt_for_now(chat_claude_first.SYSTEM_PROMPT)
+    assert chat_visual_blocks.DRAWING_LINE not in off and "{DRAWING_LINE}" not in off and "```diagram" in off

@@ -716,6 +716,8 @@ _PAYLOAD_KEYS = (
     "unverified_points", "unverified_more",
     # W18 (e): the original page pictures an answer shows ({document_id, page, name, why}); the person's access decides each
     "page_pictures",
+    # W18 (f): the document a "that drawing / the second one" resolved to ({document_id, page}); the turn is withheld with it
+    "reference",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -723,7 +725,7 @@ _PAYLOAD_KEYS = (
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
-    "visual_checks", "unverified_points", "unverified_more", "page_pictures")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -1367,6 +1369,9 @@ def ask(
         result["picked"] = picked_papers(conn, document_ids, allowed_document_ids)
     if reference and reference.get("item") and explain_of is None:
         result["notices"] = [*(result.get("notices") or []), reference["assumption"]]  # an assumption is always said
+        # the notice names a file and a page: the turn carries the document id as DATA, whichever path answered (Claude-first, the
+        # investigation, the local pipeline), so a revoked grant withholds the whole turn (`referenced_document_ids`)
+        result["reference"] = {"document_id": reference["item"]["document_id"], "page": reference["item"].get("page")}
     if (explain_of is None and chat_original_pages.on() and not (reference and reference.get("clarify"))
             and result.get("answer_type") not in ("guidance", "web", "web_consent")):
         # W18 (e): a request to SEE a drawing gets the document's own page picture (the page-image route), never an AI sketch

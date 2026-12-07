@@ -84,7 +84,7 @@ def find(conn, question: str, *, allowed: frozenset[str], passages: list[dict] |
 
     candidates: list[tuple[str, int]] = []
     for p in passages or []:
-        if isinstance(p, dict) and str(p.get("document_id") or "") in allowed and p.get("page_start"):
+        if isinstance(p, dict) and str(p.get("document_id") or "") in allowed and p.get("page_start"):  # only what the person may read
             candidates.append((str(p["document_id"]), int(p["page_start"])))
     topic = " ".join(w for w in re.findall(r"[\w&./-]+", question or "") if w.lower() not in _STOP)
     try:
@@ -108,6 +108,9 @@ def find(conn, question: str, *, allowed: frozenset[str], passages: list[dict] |
                                  if x.get("kind") == "page_picture" and x.get("state") == document_parts.READ and x.get("page_no")}
             row = conn.execute("SELECT doc_class, document_role FROM document_classification WHERE document_id = ?", (doc,)).fetchone()
             classes[doc] = (row[0], row[1]) if row else (None, None)
+        ready = conn.execute("SELECT 1 FROM documents WHERE id = ? AND status = 'ready'", (doc,)).fetchone()
+        if ready is None:  # a page of a document still being read, or one that failed, is never shown as "the drawing"
+            continue
         row = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_no = ?", (doc, page)).fetchone()
         why = _drawing_page(conn, classes[doc][0], doc, page, str(row[0] or "") if row else "", parts_by_doc[doc])
         if why:
