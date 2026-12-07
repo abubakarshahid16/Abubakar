@@ -30,6 +30,7 @@ corr-5 at the next start-up (`demote_all`), and nothing is read.
 
 from __future__ import annotations
 
+import calendar
 import json
 import logging
 import re
@@ -169,10 +170,8 @@ def _readings(token: str) -> list[tuple[str, date]]:
     out: list[tuple[str, date]] = []
 
     def add(kind: str, year: int, month: int, day: int) -> None:
-        try:
+        if 1 <= year <= 9999 and 1 <= month <= 12 and 1 <= day <= calendar.monthrange(year, month)[1]:
             out.append((kind, date(year, month, day)))
-        except ValueError:
-            pass
 
     if len(parts[0]) == 4:
         add("ymd", a, b, c)
