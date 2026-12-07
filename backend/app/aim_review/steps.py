@@ -84,7 +84,11 @@ def paper_block(paper, only: list[int] | None = None) -> str:
 # ------------------------------------------------------------------ S1 identify
 
 
-def s1_identify(model, paper, known: list[str], lead: str) -> dict:
+def s1_identify(model, paper, known: list[str], lead: str, books=()) -> dict:
+    """S1. `books`: the held company standards the AI judges in the same request (`book_judgement.candidates`; their numbers and
+    titles only, declared as carried); none: the request exactly as before and no "book_judgements" in the answer."""
+    from . import book_judgement as BJ
+
     types = "\n".join(f"{t['id']}: {t['name']}" for t in L.taxonomy())
     out = model.ask(
         step="aim_identify",
@@ -96,8 +100,9 @@ def s1_identify(model, paper, known: list[str], lead: str) -> dict:
             "kinds": _dumps(list(L.KINDS)),
             "types": types,
             "known": _dumps(known or []),
-        },
-        carries={paper.paper_id},
+        }
+        + BJ.prompt_block(list(books or ())),
+        carries={paper.paper_id} | {str(c["book"]) for c in books or ()},
         max_tokens=6000,
         effort="low",
     )
@@ -129,7 +134,12 @@ def s1_identify(model, paper, known: list[str], lead: str) -> dict:
         if isinstance(out.get("scope"), dict)
         else None
     )
-    return {
+    judged = (
+        {"book_judgements": BJ.read(out.get("books"), list(books), paper.pages)}
+        if books
+        else {}
+    )
+    return judged | {
         "kind": kind,
         "equipment_type": etype,
         # the paper's stated scope: kept ONLY as a quote code found on its page (K1; no free text beyond it)

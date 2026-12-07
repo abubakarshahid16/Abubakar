@@ -422,6 +422,8 @@ def _books_with_why(result: dict) -> list:
     other = {
         str(b) for b in result.get("other_owner_books") or []
     }  # another owner's company standards (`aim_review.book_owner`)
+    by = result.get("other_owner_by") or {}  # which marks are the AI judgement's (`aim_review.book_judgement`)
+    by = by if isinstance(by, dict) else {}
     if (not isinstance(why, dict) or not why) and not other:
         return ids
     why = why if isinstance(why, dict) else {}
@@ -430,6 +432,7 @@ def _books_with_why(result: dict) -> list:
             "id": b,
             "why": str(why.get(b) or ""),
             **({"other_owner": True} if b in other else {}),
+            **({"other_owner_by": str(by[b])} if b in other and by.get(b) else {}),
         }
         if isinstance(b, str)
         else b

@@ -102,6 +102,8 @@ class Result:
     book_why: dict = field(default_factory=dict)
     #: The ids in `books` that are another owner's company standards for this paper (`book_owner`): reference practice, not governing.
     other_owner_books: list = field(default_factory=list)
+    #: {id: `book_judgement.REFERENCE` / `TO_CONFIRM`} for the ids in `other_owner_books` marked by the AI's judgement (not by code).
+    other_owner_by: dict = field(default_factory=dict)
     #: CRS Round 2 (`round2.after_run`): {"rows": [each earlier comment's status]} or {"why": ...}; {} for a run that is no Round 2.
     round2: dict = field(default_factory=dict)
 

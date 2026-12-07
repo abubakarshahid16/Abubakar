@@ -1,0 +1,176 @@
+"""DOES A HELD COMPANY STANDARD GOVERN THIS PAPER? THE AI JUDGES, CODE VERIFIES (8 Dec 2026, regression run 3 on live: on datasheets of one
+owner, held company standards of another owner's family were still placed as governing, and 12 issued rows rested only on them).
+
+Why the AI: `book_owner`'s code rule marks a book only when the paper cites a HELD company book of another family. On real papers the
+owner's own books are cited but not held, so there is no evidence and nothing is marked; six review rounds showed that rules on the
+shape or prefix of names give false demotions (REVIEW.md: who owns a paper is proven only by a citation, never by a name's shape).
+
+THE JUDGEMENT (in the request that already names the paper, S1 `aim_identify`: no extra call): the held company-role books on this run's
+list (`candidates`: the client's own by recorded role, not a public code, not cited by the paper) are listed by number and title; for
+each the AI says whether it GOVERNS this paper or is REFERENCE PRACTICE ONLY, with a one-line reason and a quote of the paper that shows
+it (the standards the paper calls up, its owner, its project).
+
+CODE VERIFIES ONLY (`read`): the book is one of the listed (held) books, and the quote stands on the paper (`verify.find_page`, the
+quote check every S1 quote goes through). Then, per book:
+  * reference practice, quote verified       -> REFERENCE   (marked: reference practice only, AI judgement, to be checked)
+  * governs, quote verified                  -> GOVERNS     (nothing changes)
+  * a quote that is not found on the paper, or reference practice with no quote
+                                             -> TO_CONFIRM  (marked: applicability to be confirmed, a question for the engineer)
+  * governs with no quote, no answer, a fault -> not judged  (nothing changes: as before this module)
+A mark is never removed, never a deletion: the book stays on the list, not required, with words the writer, the checking engineer, the
+plan, the run record and the sheet's basis line read (`book_owner.words`). Each run judges again; nothing is saved with the type's
+checklist (`book_owner.mark_checklist` applies the marks on a copy). `book_owner`'s code mark stays a second, stricter source: the AI
+judgement adds marks, never removes one.
+
+Way back: AIM_AI_GOVERNING_JUDGEMENT_ENABLED=false (S1's request, the record and every mark exactly as before). No network of its own
+(the request goes through the run's model and its gates), no write, no document text logged.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+log = logging.getLogger(__name__)
+
+GOVERNS, REFERENCE, TO_CONFIRM = "governs", "reference practice", "to be confirmed"
+#: At most this many books are listed in the request (the run's list is capped well below it).
+MAX_BOOKS = 40
+#: The reason kept in the run record, at most this many characters.
+REASON_CHARS = 200
+
+#: Said beside a book the AI judged reference practice only (with a quote code found on the paper).
+REFERENCE_WORDS = "reference practice only, applicability to be confirmed (AI judgement, to be checked)"
+#: Said beside a book whose judgement code could not verify on the paper.
+CONFIRM_WORDS = (
+    "applicability to be confirmed: the evidence the AI gave on whether this company standard governs this paper was not found"
+    " on the paper; reference practice only until an engineer confirms (AI judgement, to be checked)"
+)
+#: The reason on the run's list in place of "governs ..." (the writer, the checking engineer and the run record read it).
+REFERENCE_WHY = "see also: " + REFERENCE_WORDS + "; not governing for this paper"
+CONFIRM_WHY = CONFIRM_WORDS
+
+
+def on() -> bool:
+    from app.config import settings
+
+    return bool(getattr(settings, "aim_ai_governing_judgement_enabled", True))
+
+
+def words(by) -> str | None:
+    """The words of an AI mark (`REFERENCE` / `TO_CONFIRM`); None for anything else (the code mark's own words then apply)."""
+    return {REFERENCE: REFERENCE_WORDS, TO_CONFIRM: CONFIRM_WORDS}.get(str(by or ""))
+
+
+def why(by) -> str | None:
+    return {REFERENCE: REFERENCE_WHY, TO_CONFIRM: CONFIRM_WHY}.get(str(by or ""))
+
+
+def candidates(conn, paper_id, allowed_books, cited=None, gate_ok=None) -> list[dict]:
+    """The held company-role books on this run's list that the AI judges: recorded role company standard (`library.is_own`), a rule
+    book, not a public code by its number, not cited by the paper (`book_owner.cited_ids`: a cited book governs), and one the send
+    gate allows (`gate_ok(id)` None: a refused book is never named, so S1 is never refused for it). Each
+    `{"alias": "C01", "book": id, "number": identifier, "title": title}`, by number. [] when the switch is off, the list holds none,
+    or on any fault (S1 is then asked exactly as before)."""
+    if not on() or not allowed_books:
+        return []
+    from . import book_owner as BO
+    from . import library as L
+
+    try:
+        lib = L.library(conn, exclude=frozenset({str(paper_id)}), within=frozenset(allowed_books))
+        by_id = {e["id"]: e for e in lib}
+        if cited is None:
+            cited = L.cited_company(conn, str(paper_id))
+        cited_ids = BO.cited_ids(conn, paper_id, by_id, cited)
+        own = sorted(
+            (
+                e
+                for e in lib
+                if L.is_own(e)
+                and L.is_rule_book(e)
+                and not L.is_public(e)
+                and e["id"] not in cited_ids
+                and (gate_ok is None or gate_ok(e["id"]) is None)
+            ),
+            key=lambda e: (L.identifier_of(e), e["id"]),
+        )[:MAX_BOOKS]
+    except Exception as exc:  # noqa: BLE001 - nothing is judged; S1 as before
+        log.info("governing judgement: books not listed (%s)", type(exc).__name__)
+        return []
+    return [
+        {"alias": f"C{i:02d}", "book": e["id"], "number": L.identifier_of(e), "title": str(e.get("title") or "")}
+        for i, e in enumerate(own, start=1)
+    ]
+
+
+def prompt_block(cands: list[dict]) -> str:
+    """The lines S1's request adds for the listed books ("" when there are none: the request is then as before)."""
+    from . import prompts as P
+
+    if not cands:
+        return ""
+    lines = "\n".join(
+        json.dumps({"alias": c["alias"], "number": c["number"], "title": c["title"]}, ensure_ascii=False) for c in cands
+    )
+    return P.S1_BOOKS % {"books": lines}
+
+
+def read(answer, cands: list[dict], pages: dict[int, str]) -> list[dict]:
+    """The AI's judgements as code verified them, one per listed book it answered (first answer wins): `{"book", "said", "verdict",
+    "reason", "page", "verified"}` (no quote is kept). Unknown aliases and malformed rows are left out (not judged)."""
+    from .verify import find_page
+
+    by_alias = {c["alias"]: c for c in cands}
+    out, seen = [], set()
+    for row in answer if isinstance(answer, list) else []:
+        if not isinstance(row, dict) or not isinstance(row.get("governs"), bool):
+            continue
+        c = by_alias.get(str(row.get("alias") or "").strip())
+        if c is None or c["book"] in seen:
+            continue
+        seen.add(c["book"])
+        quote = str(row.get("quote") or "").strip()
+        hint = row.get("page") if isinstance(row.get("page"), int) else None
+        found = find_page(quote, pages, hint) if quote else None
+        said = GOVERNS if row["governs"] else REFERENCE
+        if found is not None:
+            verdict = said
+        elif quote or said == REFERENCE:
+            verdict = TO_CONFIRM  # a quote not on the paper, or a demotion with no evidence: a question for the engineer
+        else:
+            verdict = ""  # governs, no evidence given: not judged (as before)
+        out.append({
+            "book": c["book"], "said": said, "verdict": verdict, "reason": str(row.get("reason") or "")[:REASON_CHARS],
+            "page": found if found is not None else hint, "verified": found is not None,
+        })  # fmt: skip
+    return out
+
+
+def marks(identity) -> dict[str, str]:
+    """{book id: REFERENCE or TO_CONFIRM} from a run's recorded judgements (`identity["book_judgements"]`); {} when the switch is off
+    or nothing was judged so."""
+    if not on():
+        return {}
+    rows = (identity or {}).get("book_judgements") if isinstance(identity, dict) else None
+    return {
+        str(r["book"]): r["verdict"]
+        for r in rows or []
+        if isinstance(r, dict) and r.get("book") and r.get("verdict") in (REFERENCE, TO_CONFIRM)
+    }
+
+
+def applicable(ai: dict[str, str], by_id: dict, cited_ids, code_marked) -> dict[str, str]:
+    """The AI marks that apply: the book is held (`by_id`), the client's own by role and not a public code, not cited by the paper,
+    and not already marked by code (the code's mark and words stay)."""
+    from . import library as L
+
+    return {
+        b: v
+        for b, v in ai.items()
+        if b in by_id
+        and L.is_own(by_id[b])
+        and not L.is_public(by_id[b])
+        and b not in cited_ids
+        and b not in code_marked
+    }

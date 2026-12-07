@@ -20,6 +20,11 @@ them (`mark_plan`) and the sheet's basis line says `BASIS_WORDS` (`mark_points`)
 still read (`book_names._reference_only`). Every fault marks nothing. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false (a checklist
 saved with marks then reads as on main: `mark_checklist` strips them).
 No model, no network, no write.
+
+THE AI JUDGEMENT (8 Dec 2026, `book_judgement`, its own switch): on real papers the owner's own books are cited but not held, so the
+rule above has no evidence and marks nothing. S1 now also judges each held company standard on the run's list (governs / reference
+practice, with a quote code verifies on the paper). Its marks are applied by the same functions (`mark_checklist`, `run_marks`,
+`mark_plan`, `mark_points`) with `BY` saying they are the AI's and their own words (`words`); they only ADD to this module's marks.
 """
 
 from __future__ import annotations
@@ -256,45 +261,92 @@ def other_owner_ids(
     return frozenset(out)
 
 
+#: The key beside `other_owner` saying the mark is the AI judgement's (`book_judgement.REFERENCE` / `TO_CONFIRM`); absent: the code's.
+BY = "other_owner_by"
+
+
+def words(by=None) -> str:
+    """The words said beside a marked book or a point resting on one: the AI judgement's (`book_judgement.words`) for an AI mark,
+    else the code's `REFERENCE_WORDS`."""
+    from . import book_judgement as BJ
+
+    return BJ.words(by) or REFERENCE_WORDS
+
+
 def mark_checklist(conn, state, checklist, allowed=()):
     """THE RUN'S OWN MARK ON ITS CHECKLIST'S BOOKS (8 Dec 2026): a SAVED checklist is reused by every paper of its type, so a mark
     (or a "governs" reason) saved with it belongs to the paper it was built for. Each run marks again, from THIS paper's and its
     contract's citations: a marked book gets `other_owner` and the reason `SEE_ALSO_WHY` (never "governs"), an unmarked one loses a
     saved mark. A copy; the saved checklist and its sha are untouched. Switch off: the checklist as main (a saved `other_owner` mark dropped; the saved why and required are the build's own); a fault: no book
-    is marked."""
+    is marked.
+    THE AI JUDGEMENT (`book_judgement`, its own switch): a book this run's S1 judged reference practice (or whose judgement code could
+    not verify) and that code did not mark gets `other_owner`, `BY` and the judgement's reason (`book_judgement.why`), never "governs".
+    It only adds: a code mark is never removed or reworded by it, a book the paper cites is never marked by it."""
+    from . import book_judgement as BJ
+
     if not isinstance(checklist, dict):
         return checklist
     books = [b for b in checklist.get("books") or [] if isinstance(b, dict)]
     if not books:
         return checklist
-    if not on():  # the way back: a mark saved while the switch was on is dropped, so every reader sees main's checklist
+    ai = BJ.marks(getattr(state, "identity", None))  # {} when its switch is off or nothing was judged so
+    if not on() and not ai:  # the way back: a mark saved while the switch was on is dropped, so every reader sees main's checklist
         if not any(b.get("other_owner") for b in books):
             return checklist
-        return {**checklist, "books": [{k: v for k, v in b.items() if k != "other_owner"} for b in books]}  # fmt: skip
+        return {**checklist, "books": [{k: v for k, v in b.items() if k not in ("other_owner", BY)} for b in books]}  # fmt: skip
     from . import library as L
 
+    other, by_ai = frozenset(), {}
     try:
         by_id = {
             e["id"]: e
             for e in L.library(conn, exclude=frozenset({str(state.paper_id)}))
         }
-        fams = catalog_families(conn, state.paper_id, state.identity, allowed)
-        other = other_owner_ids(
-            by_id,
-            [str(b.get("book") or "") for b in books],
-            cited_ids(conn, state.paper_id, by_id, state.cited),
-            fams,
-        )
+        cited = cited_ids(conn, state.paper_id, by_id, state.cited)
+        if on():
+            fams = catalog_families(conn, state.paper_id, state.identity, allowed)
+            other = other_owner_ids(
+                by_id, [str(b.get("book") or "") for b in books], cited, fams
+            )
+        by_ai = BJ.applicable(ai, by_id, cited, other)
     except Exception as exc:  # noqa: BLE001 - no book is marked
         log.info("book owner not read for the checklist (%s)", type(exc).__name__)
-        other = frozenset()
+        other, by_ai = frozenset(), {}
     out = []
     for b in books:
-        b = {k: v for k, v in b.items() if k != "other_owner"}
-        if str(b.get("book") or "") in other:
+        b = {k: v for k, v in b.items() if k not in ("other_owner", BY)}
+        bid = str(b.get("book") or "")
+        if bid in other:
             b |= {"other_owner": True, "why": SEE_ALSO_WHY, "required": False}
+        elif bid in by_ai:
+            b |= {"other_owner": True, BY: by_ai[bid], "why": BJ.why(by_ai[bid]), "required": False}  # fmt: skip
         out.append(b)
     return {**checklist, "books": out}
+
+
+def run_marks(conn, state, allowed=()) -> dict[str, str]:
+    """{id: "" (the code's mark) or the AI judgement's verdict} for the run's books (`of_run` and `book_judgement.applicable`). Only
+    the code's marks when the judgement's switch is off or it judged none; a fault in the AI part keeps the code's marks."""
+    from . import book_judgement as BJ
+    from . import library as L
+
+    code = of_run(conn, state, allowed)
+    out = {b: "" for b in code}
+    ai = BJ.marks(getattr(state, "identity", None))
+    if not ai:
+        return out
+    try:
+        by_id = {
+            e["id"]: e
+            for e in L.library(conn, exclude=frozenset({str(state.paper_id)}))
+        }
+        books = state.books - state.reference_ids
+        cited = cited_ids(conn, state.paper_id, by_id, state.cited)
+        extra = BJ.applicable({b: v for b, v in ai.items() if b in books}, by_id, cited, set(code))  # fmt: skip
+    except Exception as exc:  # noqa: BLE001 - the code's marks only
+        log.info("governing judgement not read for the run (%s)", type(exc).__name__)
+        extra = {}
+    return out | extra
 
 
 def of_run(conn, state, allowed=()) -> list[str]:
@@ -321,7 +373,9 @@ def of_run(conn, state, allowed=()) -> list[str]:
 def mark_plan(conn, paper_id, books: list[dict], by_id, allowed=()) -> list[dict]:
     """PLAN TIME: the listed books (`{"id", "why"}`), each one marked (`other_owner_ids`) given `other_owner` True, from the paper's and its
     contract parts' citations read by code (the last ended review's S1 names too). Reads only."""
-    if not on() or not books:
+    from . import book_judgement as BJ
+
+    if not (on() or BJ.on()) or not books:
         return books
     from app import aim_review_store
 
@@ -330,17 +384,29 @@ def mark_plan(conn, paper_id, books: list[dict], by_id, allowed=()) -> list[dict
     try:
         run = aim_review_store.latest_run(conn, str(paper_id), ended=True)
         ident = json.loads((run or {}).get("identity_json") or "{}") or {}
-        fams = cited_families(
-            conn, paper_id, ident, allowed, ident.get("equipment_type")
-        )
         cited = frozenset(
             e["id"] for e, _n in L.cited_rule_books(conn, str(paper_id)) if e
         )
-        other = other_owner_ids(by_id, [b["id"] for b in books], cited, fams)
+        other = frozenset()
+        if on():
+            fams = cited_families(
+                conn, paper_id, ident, allowed, ident.get("equipment_type")
+            )
+            other = other_owner_ids(by_id, [b["id"] for b in books], cited, fams)
+        # the last ended review's AI judgement (`book_judgement`), on top of the code's mark, never in place of it
+        ai = BJ.marks(ident)
+        by_ai = BJ.applicable(ai, by_id, cited | cited_ids(conn, paper_id, by_id), other) if ai else {}  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - nothing is marked on the plan
         log.info("book owner not read for the plan (%s)", type(exc).__name__)
         return books
-    return [{**b, "other_owner": True} if b["id"] in other else b for b in books]
+    return [
+        {**b, "other_owner": True}
+        if b["id"] in other
+        else {**b, "other_owner": True, BY: by_ai[b["id"]]}
+        if b["id"] in by_ai
+        else b
+        for b in books
+    ]
 
 
 def mark_points(conn, points: list[dict], run_id) -> None:
@@ -357,10 +423,15 @@ def mark_points(conn, points: list[dict], run_id) -> None:
         log.info("book owner record not read (%s)", type(exc).__name__)
         return
     marked = {
-        str(b.get("id")) for b in books if isinstance(b, dict) and b.get("other_owner")
+        str(b.get("id")): b.get(BY)
+        for b in books
+        if isinstance(b, dict) and b.get("other_owner")
     }
     if not marked:
         return
     for p in points:
-        if str(p.get("book_document_id") or "") in marked:
+        bid = str(p.get("book_document_id") or "")
+        if bid in marked:
             p["other_owner"] = True
+            if marked[bid]:  # the AI judgement's mark: its own words on the basis line (`words`)
+                p[BY] = marked[bid]

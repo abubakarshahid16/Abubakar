@@ -320,8 +320,14 @@ def run(
         references=state.references,
         answered=state.answered,
         book_why=state.every_reason(),
-        other_owner_books=BO.of_run(conn, state, allowed_books),
+        **_owner_marks(conn, state, allowed_books),
     )
+
+
+def _owner_marks(conn, state, allowed_books) -> dict:
+    """The run's marked books (`book_owner.run_marks`): the code's and the AI judgement's, and which the AI's are."""
+    marks = BO.run_marks(conn, state, allowed_books)
+    return {"other_owner_books": sorted(marks), "other_owner_by": {b: v for b, v in marks.items() if v}}
 
 
 #: Failures raised BEFORE anything was sent (read by `roles.not_sent`, on the whole code): their documents were not carried.
@@ -455,7 +461,19 @@ def _steps(
     if not paper.pages:
         raise StepFailed("no_pages: the paper has no stored page text")
     say(5, "name the paper")
-    ident = DG.route(conn, state, S.s1_identify(mdl, paper, _known_keys(store), lead), _identity_record)  # fmt: skip
+    from . import book_judgement as BJ
+
+    # the held company standards on the list, judged governing or reference practice in S1's own request (switch off / none: as before)
+    judged_books = BJ.candidates(conn, state.paper_id, allowed_books, state.cited, gate_checker()) if BJ.on() else []  # fmt: skip
+    before = set(state.books)
+    try:
+        named = S.s1_identify(mdl, paper, _known_keys(store), lead, judged_books)
+    finally:  # S1 names these books, it carries none of their text: they are on the run's books only if a later step carries them
+        state.books -= {c["book"] for c in judged_books} - before
+    judgements = named.pop("book_judgements", None)
+    ident = DG.route(conn, state, named, _identity_record)
+    if judgements is not None:
+        state.identity["book_judgements"] = judgements
     from app import aim_review_store
 
     aim_review_store.keep_identity(conn, state.run_id, state.identity)

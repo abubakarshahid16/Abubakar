@@ -441,7 +441,10 @@ def book_why(book: dict) -> str:
     """The plan's reason for a listed book. A book marked as another owner's (`aim_review.book_owner`) is never said to govern
     (review of #2198): reference practice in place of "governs the equipment type". Wording only; what is sent is unchanged."""
     if book.get("other_owner"):
-        return f"see also: {BASIS_WORDS_PLAN}; not governing for this paper"
+        from .aim_review import book_judgement
+
+        # the AI judgement's own words for a book it judged (`book_judgement`), else the code's
+        return book_judgement.why(book.get("other_owner_by")) or f"see also: {BASIS_WORDS_PLAN}; not governing for this paper"
     return str(book.get("why") or "")
 
 
