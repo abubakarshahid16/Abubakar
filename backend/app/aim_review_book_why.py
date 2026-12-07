@@ -170,7 +170,17 @@ def listed_and_used(
         for r in (record if isinstance(record, list) else [])
         if isinstance(r, dict) and r.get("id")
     }
-    listed -= apart
+    other = 0
+    if apart:  # a run with the record: count only what `library.is_rule_book` says is a rule book
+        from .aim_review import library as L
+        from .aim_review.listed_papers import _entries
+
+        found = _entries(conn, sorted(listed - apart))
+        books = {d for d, e in found.items() if L.is_rule_book(e)}
+        other = len(
+            listed - apart - books
+        )  # an earlier revision, or a paper outside what the starter may open
+        listed = books
     used = {i for i in [*ids, *used_ids(record)] if i in listed}
     n, m = len(used), len(listed)
     out = {
@@ -178,15 +188,18 @@ def listed_and_used(
         "used": n,
         "sentence": f"Of the {m} other document{'' if m == 1 else 's'} listed before the start, {n} {'was' if n == 1 else 'were'} used.",
     }
-    tail = (
-        f" (the {len(apart)} other paper{'' if len(apart) == 1 else 's'} listed are counted apart)."
-        if apart
-        else "."
-    )
-    if apart:  # the boundary: rule books only
+    tail = "."
+    if (
+        apart
+    ):  # the boundary: rule books only; the rest is named apart so the counts add up
         out["sentence"] = (
             f"Of the {m} rule book{'' if m == 1 else 's'} listed before the start, {n} {'was' if n == 1 else 'were'} used."
         )
+        tail = f" (the {len(apart)} other paper{'' if len(apart) == 1 else 's'} listed are counted apart"
+        if other:
+            tail += f"; {other} more listed document{'' if other == 1 else 's'} (an earlier revision of the paper, or one outside what the starter may open) {'is' if other == 1 else 'are'} in neither count"
+        tail += ")."
+        out["other"] = other
     if rows is None or not n:
         out["sentence"] = out["sentence"][:-1] + tail
         return out

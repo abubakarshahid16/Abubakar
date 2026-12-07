@@ -515,7 +515,7 @@ def summary(record) -> dict | None:
     m, n = len(rows), len(used)
     sentence = (
         f"Other papers listed before the start (not counting rule books, which are counted apart): {n} of {m} {'was' if n == 1 else 'were'} given to the reviewer"
-        f"; {cited} comment{'' if cited == 1 else 's'} cite{'s' if cited == 1 else ''} one with a quote code found."
+        f"; {cited} comment{'' if cited == 1 else 's'} cite{'s' if cited == 1 else ''} one of them, with the quote found word for word by code."
     )
     calls = max((int(r.get("requests") or 0) for r in used), default=0)
     if calls:  # what was really sent: the papers go again with every writer and checking-engineer request
@@ -563,61 +563,12 @@ def view_of(conn, run: dict, scope) -> dict | None:
     return {**out, "papers": papers}
 
 
-_QUOTE_MARKS = ('"', "\u201c", "\u201d", "\u2018", "\u2019", "'", "`")
-
-
-def _own_words(row: dict) -> str | None:
-    """The AI's own finding sentence of a line that cites a listed paper, without the cited tail (` Compared with <name>, page N:
-    "<quote>".`), or None when it cannot be told safely. Conservative (rule 5: when unsure, hide): None when the tail's marker is
-    not found, when the sentence that is left names the paper (or any book the line names), holds a quotation mark (it may quote
-    a paper), or is empty."""
-    from . import calc_flags
-
-    comment = calc_flags.masked(
-        row
-    )  # a flag's own figures are masked, as for every hidden line
-    named = row.get("named_books")
-    if named is None:
-        import json
-
-        try:
-            named = json.loads(row.get("named_books_json") or "[]")
-        except (TypeError, ValueError):
-            named = []
-    names = [str(b.get("name") or "") for b in named or [] if isinstance(b, dict)]
-    cut = [comment.find(f" Compared with {n}, page") for n in names if n]
-    cut = [i for i in cut if i >= 0]
-    if not cut:
-        return None
-    head = comment[: min(cut)].strip()
-    low = head.lower()
-    if not head or any(q in head for q in _QUOTE_MARKS):
-        return None
-    if any(n.lower() in low for n in [*names, str(row.get("standard") or "")] if n):
-        return None
-    return head
-
-
-def own_book_hidden(conn, row: dict, scope) -> bool:
-    """True when the line's OWN rule book (not a book its words name) is one the viewer cannot open or is no longer held. With no
-    viewer (`scope` None): False."""
-    doc_id = str(row.get("book_document_id") or "")
-    if scope is None or not doc_id:
-        return False
-    held = conn.execute("SELECT 1 FROM documents WHERE id = ?", (doc_id,)).fetchone()
-    return held is None or not scope.may_read(doc_id)
-
-
-def hidden_comment(row: dict, own_book_hidden: bool = True) -> str:
-    """The comment a viewer who may not open the other paper sees on a cross-document line (rule 5). For a line citing a listed
-    paper: the AI's own finding sentence, with only the paper's name, page and quote taken out (`_own_words`), and only when the
-    line's own book is readable (`own_book_hidden` False) and the sentence neither names nor quotes a paper; else the fixed words.
-    A check-by-tag line keeps `tag_cross.HIDDEN_COMMENT`, unchanged."""
+def hidden_comment(row: dict) -> str:
+    """The comment a viewer who may not open the other paper sees on a cross-document line (rule 5): a listed paper's own fixed
+    words for a line citing one (the WHOLE comment is hidden: the AI's sentence can carry the paper's values, clauses, tags or
+    title, and no word check can prove it clear), else the check by tag's, unchanged (`tag_cross.HIDDEN_COMMENT`)."""
     note = str(row.get("code_note") or "")
-    if not note.startswith(NOTE):
-        return tag_cross.HIDDEN_COMMENT
-    head = None if own_book_hidden else _own_words(row)
-    return f"{head} {HIDDEN_COMMENT}" if head else HIDDEN_COMMENT
+    return HIDDEN_COMMENT if note.startswith(NOTE) else tag_cross.HIDDEN_COMMENT
 
 
 def view_entry(conn, run: dict, scope) -> dict:

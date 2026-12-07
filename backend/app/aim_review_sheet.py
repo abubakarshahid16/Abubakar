@@ -542,6 +542,10 @@ def _listed_papers_part(ws: Worksheet, model: dict, row: int) -> int:
     row += 1
     _put(ws, row, 1, got["sentence"])
     row += 1
+    if got.get("papers"):
+        for c, h in enumerate(("Paper", "What became of it", "Team note"), 1):
+            _put(ws, row, c, h).font = Font(bold=True)
+        row += 1
     for p in got.get("papers") or []:
         _put(ws, row, 1, p.get("name"))
         if p.get("status") == "used":

@@ -95,7 +95,7 @@ def _named_books(row: dict) -> list[dict]:
     return [b for b in named or [] if isinstance(b, dict)]
 
 
-def line_view(row: dict, n: int, hidden: bool = False, own_hidden: bool = True) -> dict:
+def line_view(row: dict, n: int, hidden: bool = False) -> dict:
     """One stored line as the page and the file show it. `n` is the 1-based position in line order. `hidden` (from `book_hidden`):
     the book's name, clause and id are not served, and the name is not left in the comment either; the line is still counted."""
     group = _group_of(row.get("code_note"))  # the STORED note: same for every viewer
@@ -117,7 +117,7 @@ def line_view(row: dict, n: int, hidden: bool = False, own_hidden: bool = True) 
             "book_document_id": None,
             "comment": aim_review_references.HIDDEN_COMMENT
             if aim_review_references.NOTE_CHECKED in str(row.get("code_note") or "")
-            else listed_papers.hidden_comment(row, own_hidden)
+            else listed_papers.hidden_comment(row)
             if str(row.get("code_note") or "").startswith(tag_cross.NOTE)
             else comment,
             # code's note may hold the rule's words or numbers: only its state words stay (they decide whether the line is sent
@@ -681,7 +681,7 @@ def build(conn, run: dict, scope=None) -> dict:
     rules = aim_review_signoff.card_rules(conn, run["run_id"])
     # a cited book not held is listed, not a point (a signed review: as signed); a garbled reading or an unrelated held clause is
     # labelled (`aim_review_held_quality`); a "not judged" Question stays a point; one point's lines make ONE comment, with its card
-    points, cited, decided = to_confirm.split_lines(conn, run, rows, [line_view(r, i, book_hidden(conn, r, scope), listed_papers.own_book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)], rules)  # fmt: skip
+    points, cited, decided = to_confirm.split_lines(conn, run, rows, [line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)], rules)  # fmt: skip
     comments, confirmations = signed_groups(conn, run, points, rules)
     by_severity = aim_review_card.add(comments, confirmations, points, rules)
     to_confirm.attach_decisions(conn, run, comments, confirmations, points, rules)
