@@ -791,6 +791,13 @@ class SettingsExt(BaseModel):
     #: by code (`chat_reference`), local, no AI step. The way-back switch: off, such a message is routed exactly as before.
     #: Env: CHAT_FOLLOWUP_REFERENCES_ENABLED.
     chat_followup_references_enabled: bool = True
+    #: W19: a chat keeps its conversation. Through the connected Claude app (MCP), Claude mode with nothing picked gives the model the
+    #: earlier turns over the person's whole current read access (re-checked each turn; blocked files and withdrawn grants hide a turn),
+    #: each document they carry declared to the send gate; and ONE small intent step on the turn's own engine (the app, the Claude API
+    #: only when Claude is chosen, else the local model) reads whether a message works on the previous answer (a chart, a Gantt chart,
+    #: a table, simpler, the original drawing) so it reuses that answer and its sources instead of asking for @ (`chat_continuation`).
+    #: The way-back switch: off, chat is exactly as before. Env: CHAT_CONTINUATION_ENABLED.
+    chat_continuation_enabled: bool = True
     #: The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "The register
     #: block is lifted"); never to the Claude API; owner-marked files stay blocked. The way-back switch. Env: CLAUDE_APP_REGISTER_ALLOWED.
     claude_app_register_allowed: bool = True

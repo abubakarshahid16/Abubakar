@@ -34,6 +34,7 @@ NAMED_SWITCHES = frozenset(
         "aim_focused_review_enabled",  # writer, checking engineer, resolution (7 Dec 2026)
         "aim_derived_figures_enabled",  # the figures a paper derives: one added AI step
         "aim_listed_papers_enabled",  # the other listed papers given to the focused review's writer and checking engineer (7 Dec 2026)
+        "chat_continuation_enabled",  # W19: chat's intent step (continuation or new question, which form) (7 Dec 2026)
     }
 )
 

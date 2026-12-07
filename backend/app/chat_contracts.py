@@ -225,7 +225,9 @@ for, from these findings only: how the contract is divided (its parts, schedules
 of each schedule and attachment named in the findings, the major obligations, the milestones and dates, the interdependencies between
 documents, and any contradictions between documents. Every fact carries [Sn "the exact words of that source"] with the source's own
 number as given in the findings (and in SOURCES). Do not state a fact no finding supports; say plainly which part the findings do not
-cover. Do not write a coverage count (code writes it), and do not call a tool.
+cover. Do not write a coverage count (code writes it), and do not call a tool. When the person asked for a table, a chart, a Gantt chart
+or a timeline, give it in the format the TABLES, CHARTS AND DIAGRAMS rules of your instructions set (a fenced block, or a markdown
+table of the values with their sources), never bars or timelines drawn with characters.
 
 FINDINGS:
 {findings}"""

@@ -47,7 +47,17 @@ STYLE_WORDS = {
     "simpler": "simply, for someone who is not an engineer, with an everyday comparison",
     "engineer": "for an engineer - precise, technical, with units",
     "manager": "as a short summary for a manager - the decision, the risk, the next step",
+    # W19: the previous answer in another form, drawn by the screen from a checked block (`chat_visual_blocks`), never characters
+    "chart": "as a chart: a fenced ```chart block of the numbers the sources give, with the sentences outside it",
+    "gantt": ("as a Gantt chart: each task or package with its start and finish, in a fenced block the chart rules below give for "
+              "dates when they give one, else a markdown table (task, start, finish, source)"),
+    "timeline": ("as a timeline: the dated events in order, in a fenced block the chart rules below give for dates when they give "
+                 "one, else a markdown table (date, event, source)"),
+    "table": "as a markdown table, every row ending with its own citation",
+    "diagram": "as a diagram: a fenced ```diagram block of only what the sources say is connected to what",
 }
+#: The styles drawn as a block or a table: their rewrite carries chat's chart grammar (`chat_visual_blocks.INSTRUCTIONS`).
+VISUAL = frozenset({"chart", "gantt", "timeline", "table", "diagram"})
 
 
 def instruction(styles: list[str]) -> str:
@@ -191,9 +201,15 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
     # rewrite goes through the document answer's own citation checks.
     instruction_text = (f"Rewrite the previous answer {how}. Use only the numbered sources; "
                         f"keep every claim cited.\n\nPrevious answer:\n{previous['text']}")
+    visual = bool(VISUAL & set(styles))
+    if visual:  # W19: the chart grammar, so the form is a checked block and never bars drawn with characters
+        from . import chat_visual_blocks
+
+        instruction_text += "\n" + chat_visual_blocks.prompt_for_now(chat_visual_blocks.INSTRUCTIONS) + (
+            "\nNever draw bars or a timeline with characters.")
     result = answer_mod.generate_from_passages(
         instruction_text, passages, history=history, preference=preference, timer=timer,
-        base={**base, "retrieval_mode": "reused", "rewrite_of": previous["id"]})
+        base={**base, "retrieval_mode": "reused", "rewrite_of": previous["id"]}, visual_blocks=visual)
     return result
 
 

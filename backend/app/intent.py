@@ -515,6 +515,30 @@ STYLES = {
 }
 _STYLE_RES = {name: re.compile(p) for name, p in STYLES.items()}
 
+#: W19: the previous answer in another FORM (a chart, a Gantt chart, a timeline, a table), behind CHAT_CONTINUATION_ENABLED. The
+#: intent step (`chat_continuation`) decides first; these words answer only when it could not. No "plot" ("the plot plan" is a
+#: drawing) and no bare "table" ("table 3 of the spec" is content).
+VISUAL_STYLES = {
+    "chart": r"\b(?:(?:bar|line|pie|column)\s+)?(?:chart|graph)s?\b",
+    "gantt": r"\bgantt?\b(?:\s+charts?)?",
+    "timeline": r"\btime\s?lines?\b",
+    "table": r"\b(?:in|as|into)\s+(?:a\s+)?table\b|\btabulate\b|\btabular\b",
+}
+_VISUAL_RES = {name: re.compile(p) for name, p in VISUAL_STYLES.items()}
+#: Words that carry no subject in a request for another form ("show me a bar chart or a gantt chart").
+_VISUAL_FILLER = {"show", "or", "draw", "create", "convert", "turn", "display", "see", "want", "need", "like", "would", "chart",
+                  "graph", "into", "form"}
+
+
+def _continuation_on() -> bool:
+    from .config import settings
+
+    return bool(getattr(settings, "chat_continuation_enabled", True))
+
+
+def _style_res() -> dict:
+    return {**_STYLE_RES, **_VISUAL_RES} if _continuation_on() else _STYLE_RES
+
 #: Words that carry no subject of their own in a rewrite request.
 _REWRITE_FILLER = {
     "give", "me", "that", "this", "it", "now", "please", "can", "could", "you", "make",
@@ -566,14 +590,16 @@ ENGINEER_NOTICE = "This needs an engineer's judgement - the passages are evidenc
 def styles_in(text: str) -> list[str]:
     """Every rewrite style the text asks for, in a stable order."""
     lowered = (text or "").lower()
-    return [name for name, rx in _STYLE_RES.items() if rx.search(lowered)]
+    return [name for name, rx in _style_res().items() if rx.search(lowered)]
 
 
 def _subject_words(text: str) -> list[str]:
     lowered = (text or "").lower()
-    for rx in _STYLE_RES.values():
+    visual = _continuation_on() and any(rx.search(lowered) for rx in _VISUAL_RES.values())
+    for rx in _style_res().values():
         lowered = rx.sub(" ", lowered)
-    return [w for w in re.findall(r"[a-z0-9][a-z0-9'\-]*", lowered) if w not in _REWRITE_FILLER]
+    filler = _REWRITE_FILLER | _VISUAL_FILLER if visual else _REWRITE_FILLER
+    return [w for w in re.findall(r"[a-z0-9][a-z0-9'\-]*", lowered) if w not in filler]
 
 
 #: Words that ask about the public web rather than the reader's documents.

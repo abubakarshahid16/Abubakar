@@ -121,6 +121,9 @@ TEST_PINS: dict[str, object] = {
     # 2 Dec 2026: agentic chat (ON in production, behind chat's app lane) would be rounds of app requests before a chat answer a
     # test plays; its own tests (`test_agentic_rag_chat.py`) turn it on.
     "chat_agentic_enabled": False,
+    # 7 Dec 2026 (W19): chat's continuation (ON in production) would add an intent-step model call to every follow-up of a document
+    # answer a test plays; its own tests (`test_w19_conversation_continuation.py`) turn it on.
+    "chat_continuation_enabled": False,
 }
 
 #: Lock 3 (#1626): on by default. The suite stays on the off path these tests were written for
@@ -213,6 +216,7 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_agentic_enabled": False,
     "chat_contract_sweep_enabled": True,  # W18 PR 3: through the connected app only; off, the old single investigation
     "chat_followup_references_enabled": True,  # W18 (f): local code only, no AI step
+    "chat_continuation_enabled": False,  # W19: an intent step on the turn's own engine + app-lane history; its own tests turn it on
     "chat_original_pages_enabled": True,  # W18 (e): local only, no AI step; the original page of a drawing instead of a sketch
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
     "drawing_tags_enabled": True,  # local only: tags on drawings read by code from the text layer; sends nothing out
