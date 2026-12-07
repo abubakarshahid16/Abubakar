@@ -574,6 +574,45 @@ def test_a_paper_with_no_request_lines_is_never_asked_and_is_reviewed_exactly_as
     ]
 
 
+#: Invented query forms whose requests are written as "Company to confirm / to advise": they must reach the question step.
+DUTY_FORMS = {
+    "doc_tq90014": {1: "TQ-90014\n1. Contractor proposes duplex casing; Company to confirm acceptance.\n"
+                       "2. Company to advise the paint colour.\n"},
+    "doc_tq90015": {1: "TECHNICAL QUERY\nThe contractor proposes a double seal for the ZQ-100 pump. COMPANY to confirm.\n"},
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("paper", sorted(DUTY_FORMS))
+def test_a_query_form_written_as_company_to_confirm_reaches_the_question_step(
+    aim_db, on, searched, paper
+):
+    with aim_db:
+        _doc(aim_db, paper, f"{paper}.pdf", "CONTRACTOR_SUBMITTAL", DUTY_FORMS[paper])
+    assert QS.candidate(DUTY_FORMS[paper])
+    model = _model({"aim_question_list": {"question_set": False, "questions": []}})
+    _run(aim_db, model, paper=paper, run_id=f"run_{paper}")
+    assert any(c["step"] == QS.STEP_LIST for c in model.asked)
+
+
+def test_vendor_notes_on_a_datasheet_may_ask_once_but_give_no_row_when_the_ai_says_no(
+    aim_db, on, searched, monkeypatch
+):
+    pages = {
+        1: "PUMP DATASHEET\n1) Vendor to confirm the weight.\n2) Vendor to confirm the rating.\n"
+    }
+    with aim_db:
+        _doc(aim_db, "doc_ds_notes", "ds.pdf", "CONTRACTOR_SUBMITTAL", pages)
+    assert QS.candidate(pages)  # a false look: one call
+    model = _model({"aim_question_list": {"question_set": False, "questions": []}})
+    r = _run(aim_db, model, paper="doc_ds_notes", run_id="run_ds_on")
+    assert not _qs(r) and "question_set" not in (r.identity or {})
+    assert [c["step"] for c in model.asked].count(QS.STEP_LIST) == 1
+    assert not any(c["step"] == QS.STEP_ANSWER for c in model.asked) and not searched
+    monkeypatch.setattr(settings, "aim_question_set_answers_enabled", False)
+    off = _run(aim_db, _model(), paper="doc_ds_notes", run_id="run_ds_off")
+    assert [ln["comment"] for ln in r.lines] == [ln["comment"] for ln in off.lines]
+
+
 def test_a_paper_the_ai_says_is_not_a_question_set_gets_no_row(aim_db, on, searched):
     model = _model({"aim_question_list": {"question_set": False, "questions": []}})
     r = _run(aim_db, model)
@@ -597,9 +636,6 @@ def test_code_sees_request_lines_on_a_query_form():
     assert not QS.candidate(
         {1: "1. Please confirm the casing material.\n"}
     )  # one request, no form word
-    # a stated duty is not a request: vendor notes and "shall" clauses alone never call the AI
-    assert not QS.candidate({1: "1) Vendor to confirm the weight.\n2) Vendor to confirm the rating.\n"
-                                "3) The Company shall approve the drawing.\n4) Supplier shall be requested to advise.\n"})  # fmt: skip
     assert QS.candidate(
         {
             1: "1) Vendor requests COMPANY to approve the alternative seal.\n2) Kindly advise the rating.\n"

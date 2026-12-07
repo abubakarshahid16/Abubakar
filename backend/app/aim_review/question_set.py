@@ -81,11 +81,6 @@ _ASKS = re.compile(
     r"\b(please|kindly|confirm|clarify|clarification|advise|approve|accept|agree|request|requests|requested)\b",
     re.IGNORECASE,
 )
-#: A word of asking that only states a duty ("Vendor to confirm", "The Company shall approve"): not a request to answer.
-_DUTY = re.compile(
-    r"\b(to|shall|will|must|should|may)\s+(be\s+)?(confirm|clarify|advise|approve|accept|agree|request)\w*\b",
-    re.IGNORECASE,
-)
 _FORM = re.compile(
     r"\b(technical query|query|clarification|request for information|questions?|TQ|RFI)\b",
     re.IGNORECASE,
@@ -125,21 +120,21 @@ def on() -> bool:
 
 def candidate(pages: dict[int, str]) -> bool:
     """Code's look for request lines (no model, nothing sent): two lines that ask (a "?" at the end, or a numbered line with a word
-    of asking that is not a stated duty such as "Vendor to confirm"), or one on a paper whose text calls itself a query,
-    clarification or questions. Only such a paper is asked step 1 (a false look costs one call; a miss loses the answers)."""
+    of asking), or, on a paper whose text calls itself a query, clarification or questions, one line with a word of asking
+    (numbered or not). Only such a paper is asked step 1. Kept wide on purpose: a false look costs one call and the AI then
+    says no; a miss would lose every answer without a word on the run."""
     from app.technical_query_items import ITEM_MARK
 
     numbered = re.compile(rf"^\s*{ITEM_MARK}\s+\S")
-    asks = 0
+    asks = worded = 0
     for text in (pages or {}).values():
         for line in str(text or "").splitlines():
             s = line.strip()
-            if s.endswith("?") or (
-                numbered.match(s) and _ASKS.search(_DUTY.sub(" ", s))
-            ):
-                asks += 1
+            asking = bool(_ASKS.search(s))
+            asks += s.endswith("?") or (bool(numbered.match(s)) and asking)
+            worded += asking
     form = any(_FORM.search(str(t or "")) for t in (pages or {}).values())
-    return asks >= 2 or (asks >= 1 and form)
+    return asks >= 2 or (form and (asks >= 1 or worded >= 1))
 
 
 # ------------------------------------------------------------------ the run
