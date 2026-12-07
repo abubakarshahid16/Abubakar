@@ -161,14 +161,47 @@ def listed_and_used(
         used_ids,
     )  # a listed paper given to the reviewer is used too
 
-    used = {i for i in [*ids, *used_ids(run.get("listed_papers"))] if i in listed}
+    record = run.get("listed_papers")
+    # one document is counted ONCE, as a rule book or as an other paper: the run's record of listed papers (`listed_papers`) holds
+    # the other papers and has its own count; a run with that record counts here only the rule books (the old sentence, byte for
+    # byte, for a run without it)
+    apart = {
+        str(r.get("id"))
+        for r in (record if isinstance(record, list) else [])
+        if isinstance(r, dict) and r.get("id")
+    }
+    other = 0
+    if apart:  # a run with the record: count only what `library.is_rule_book` says is a rule book
+        from .aim_review import library as L
+        from .aim_review.listed_papers import _entries
+
+        found = _entries(conn, sorted(listed - apart))
+        books = {d for d, e in found.items() if L.is_rule_book(e)}
+        other = len(
+            listed - apart - books
+        )  # an earlier revision, or a paper outside what the starter may open
+        listed = books
+    used = {i for i in [*ids, *used_ids(record)] if i in listed}
     n, m = len(used), len(listed)
     out = {
         "listed": m,
         "used": n,
         "sentence": f"Of the {m} other document{'' if m == 1 else 's'} listed before the start, {n} {'was' if n == 1 else 'were'} used.",
     }
+    tail = "."
+    if (
+        apart
+    ):  # the boundary: rule books only; the rest is named apart so the counts add up
+        out["sentence"] = (
+            f"Of the {m} rule book{'' if m == 1 else 's'} listed before the start, {n} {'was' if n == 1 else 'were'} used."
+        )
+        tail = f" (the {len(apart)} other paper{'' if len(apart) == 1 else 's'} listed are counted apart"
+        if other:
+            tail += f"; {other} more listed document{'' if other == 1 else 's'} (an earlier revision of the paper, or one outside what the starter may open) {'is' if other == 1 else 'are'} in neither count"
+        tail += ")."
+        out["other"] = other
     if rows is None or not n:
+        out["sentence"] = out["sentence"][:-1] + tail
         return out
     gave = len(
         used
@@ -183,6 +216,6 @@ def listed_and_used(
     )
     out["gave"] = gave
     out["sentence"] = (
-        out["sentence"][:-1] + f"; {some} gave at least one point of this review."
+        out["sentence"][:-1] + f"; {some} gave at least one point of this review" + tail
     )
     return out

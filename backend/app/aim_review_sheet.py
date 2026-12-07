@@ -518,12 +518,51 @@ def _summary(ws: Worksheet, model: dict) -> None:
         _put(ws, row, 2, n)
         row += 1
     row = _books_part(ws, model, row)
+    row = _listed_papers_part(ws, model, row)
     row += 1
     usd = model["cost"]["usd"]
     _put(ws, row, 1, "Cost of this review (USD)").font = Font(bold=True)
     _put(ws, row, 2, None if usd is None else round(usd, 4))
     ws.column_dimensions["A"].width = 44
     ws.column_dimensions["B"].width = 80
+
+
+def _listed_papers_part(ws: Worksheet, model: dict, row: int) -> int:
+    """The other papers on the list shown before the start (not rule books): the page's own words (`listed_papers.view_of`, the one
+    source): "Other papers listed: N of M used", the requests and characters sent, and each paper used or "listed, not used:
+    <reason>" in plain words, the technical code only in the team note column. A paper the reader may not open is counted, never
+    named. A run without the record (older, or the switch off) says nothing. Returns the next row."""
+    got = model.get("listed_papers")
+    if not got:
+        return row
+    row += 1
+    _put(
+        ws, row, 1, f"Other papers listed: {got['used']} of {got['listed']} used"
+    ).font = Font(bold=True)
+    row += 1
+    _put(ws, row, 1, got["sentence"])
+    row += 1
+    if got.get("papers"):
+        for c, h in enumerate(("Paper", "What became of it", "Team note"), 1):
+            _put(ws, row, c, h).font = Font(bold=True)
+        row += 1
+    for p in got.get("papers") or []:
+        _put(ws, row, 1, p.get("name"))
+        if p.get("status") == "used":
+            words = (
+                f"used: pages given {p.get('pages_given') or 0} of {p.get('pages_held') or 0}; "
+                f"{p.get('comments') or 0} comment{'' if p.get('comments') == 1 else 's'} cite{'s' if p.get('comments') == 1 else ''} it"
+            )
+            if p.get("quotes_not_found"):
+                words += f"; {p['quotes_not_found']} quote{'' if p['quotes_not_found'] == 1 else 's'} not found by code"
+        else:
+            words = f"{p.get('status')}: {p.get('reason')}"
+        _put(ws, row, 2, words)
+        _put(
+            ws, row, 3, p.get("code") or None
+        )  # team note: the technical code behind the reason
+        row += 1
+    return row
 
 
 def _books_part(ws: Worksheet, model: dict, row: int) -> int:
@@ -656,6 +695,7 @@ def _how(ws: Worksheet, model: dict) -> None:
              call.get("output_tokens"), None if ok is None else ("yes" if ok else "no"), call.get("code")), 1,
         ):  # fmt: skip
             _put(ws, row, c, v)
+    _listed_papers_part(ws, model, row + 1)
     ws.column_dimensions["A"].width = 30
     ws.column_dimensions["B"].width = 50
 

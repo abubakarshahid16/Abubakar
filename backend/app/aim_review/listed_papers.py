@@ -63,11 +63,16 @@ HIDDEN_COMMENT = (
 )
 USED, NOT_USED = "used", "listed, not used"
 NO_TEXT = "no page text is stored for it, so it could not be read"
-NOT_READ = "its pages could not be read ({why})"
-REFUSED = "the send gate refused it ({code}); nothing of it was sent"
-GATE_FAULT = "the send gate could not be asked ({why}); nothing of it was sent"
-SIZE_USED = "the size this review gives other papers ({chars:,} characters) was used up by the papers before it"
-JUDGE_PATH = "the older judge path (AIM_FOCUSED_REVIEW_ENABLED off) gives other papers to no AI step"
+#: The reasons are plain words for a manager; the technical code of each goes in the row's own `code` (team note), never in
+#: the reason.
+NOT_READ = "its pages could not be read"
+REFUSED = "the privacy check did not allow it to be sent; nothing of it was sent"
+GATE_FAULT = "the privacy check could not be run, so nothing of it was sent"
+SIZE_USED = (
+    "the space this review gives other papers was used up by the papers before it"
+)
+JUDGE_PATH = "this review used the older method, which does not read other papers"
+JUDGE_PATH_CODE = "AIM_FOCUSED_REVIEW_ENABLED off"
 STOPPED = "the review stopped before the other papers were read"
 #: The sizes in characters: one paper, and all listed papers together, in ONE request. The block is sent again with every writer
 #: and checking-engineer request (in the cached part of the request); the run's record counts every request and every character
@@ -230,6 +235,7 @@ def _row(
     reason: str = "",
     given: int | None = None,
     held: int | None = None,
+    code: str = "",
 ) -> dict:
     return {
         "id": doc_id,
@@ -238,20 +244,35 @@ def _row(
         "reason": reason,
         "pages_given": given,
         "pages_held": held,
+        "code": code,  # team only: the technical word behind the reason (a gate code, an error name, a switch)
     }
 
 
-def not_used(conn, paper_id: str, allowed_books, why: str) -> Listed | None:
+def not_used(
+    conn, paper_id: str, allowed_books, why: str, code: str = ""
+) -> Listed | None:
     """Every listed paper said as not used, with `why` (the judge path; a run that stopped first). Switch off: None."""
     if not on():
         return None
     return Listed(
         [],
         [
-            _row(d, _name(e), NOT_USED, why)
+            _row(d, _name(e), NOT_USED, why, code=code)
             for d, e in listed_ids(conn, paper_id, allowed_books)
         ],
     )
+
+
+def _gate_row(gate_ok, doc_id: str, name: str, held: int) -> dict | None:
+    """The "not used" row of a paper the send gate refuses (or cannot be asked about: it sends nothing), else None."""
+    try:
+        code = gate_ok(doc_id)
+    except Exception as exc:  # noqa: BLE001 - a gate that cannot answer sends nothing
+        log.warning(
+            "listed papers: the send gate could not be asked (%s)", type(exc).__name__
+        )
+        return _row(doc_id, name, NOT_USED, GATE_FAULT, 0, held, type(exc).__name__)
+    return _row(doc_id, name, NOT_USED, REFUSED, 0, held, str(code)) if code else None
 
 
 def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | None:
@@ -282,30 +303,14 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
             }
         except Exception as exc:  # noqa: BLE001 - one paper's fault is its own row, never the review's stop
             out.record.append(
-                _row(d, name, NOT_USED, NOT_READ.format(why=type(exc).__name__))
+                _row(d, name, NOT_USED, NOT_READ, code=type(exc).__name__)
             )
             continue
         if not pages:
             out.record.append(_row(d, name, NOT_USED, NO_TEXT, 0, 0))
             continue
-        try:
-            code = gate_ok(d)
-        except Exception as exc:  # noqa: BLE001 - a gate that cannot answer sends nothing
-            out.record.append(
-                _row(
-                    d,
-                    name,
-                    NOT_USED,
-                    GATE_FAULT.format(why=type(exc).__name__),
-                    0,
-                    len(pages),
-                )
-            )
-            continue
-        if code:
-            out.record.append(
-                _row(d, name, NOT_USED, REFUSED.format(code=code), 0, len(pages))
-            )
+        if row := _gate_row(gate_ok, d, name, len(pages)):
+            out.record.append(row)
             continue
         about = any(_names_item(t, tags, types) for t in pages.values())
         readable.append((d, name, pages, about))
@@ -314,7 +319,15 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
         given = pick(pages, tags, types, min(per, left)) if left >= MIN_CHARS else {}
         if not given:
             out.record.append(
-                _row(d, name, NOT_USED, SIZE_USED.format(chars=total), 0, len(pages))
+                _row(
+                    d,
+                    name,
+                    NOT_USED,
+                    SIZE_USED,
+                    0,
+                    len(pages),
+                    f"{total:,} characters for all other papers",
+                )
             )
             continue
         left -= sum(len(t) for t in given.values())
@@ -330,9 +343,7 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
         out.record.append(_row(d, name, USED, "", len(given), len(pages)))
     order = {d: i for i, (d, _e) in enumerate(found)}
     out.record.sort(key=lambda r: order.get(r["id"], len(order)))
-    log.info(
-        "listed papers: %d listed, %d given to the AI", len(found), len(out.papers)
-    )
+    log.info("listed papers: %d listed, %d given", len(found), len(out.papers))
     return out
 
 
@@ -343,9 +354,16 @@ def rows_of(conn, state, allowed_books) -> list[dict]:
     if listed is None and on():
         from . import focused
 
-        why = JUDGE_PATH if not focused.on() and not state.stop_reason else STOPPED
+        judge = not focused.on() and not state.stop_reason
+        why = JUDGE_PATH if judge else STOPPED
         try:
-            listed = not_used(conn, state.paper_id, allowed_books, why)
+            listed = not_used(
+                conn,
+                state.paper_id,
+                allowed_books,
+                why,
+                JUDGE_PATH_CODE if judge else "",
+            )
         except Exception:  # noqa: BLE001 - the record of a run never turns it into a fault
             log.warning(
                 "general review: the listed papers of run %s were not recorded",
@@ -496,8 +514,8 @@ def summary(record) -> dict | None:
     cited = sum(int(r.get("comments") or 0) for r in used)
     m, n = len(rows), len(used)
     sentence = (
-        f"Other papers listed before the start: {n} of {m} {'was' if n == 1 else 'were'} given to the reviewer"
-        f"; {cited} comment{'' if cited == 1 else 's'} cite{'s' if cited == 1 else ''} one with a quote code found."
+        f"Other papers listed before the start (not counting rule books, which are counted apart): {n} of {m} {'was' if n == 1 else 'were'} given to the reviewer"
+        f"; {cited} comment{'' if cited == 1 else 's'} cite{'s' if cited == 1 else ''} one of them, with the quote found word for word by code."
     )
     calls = max((int(r.get("requests") or 0) for r in used), default=0)
     if calls:  # what was really sent: the papers go again with every writer and checking-engineer request
@@ -540,13 +558,15 @@ def view_of(conn, run: dict, scope) -> dict | None:
             "status": str(r.get("status") or ""), "reason": str(r.get("reason") or ""),
             "pages_given": r.get("pages_given"), "pages_held": r.get("pages_held"),
             "comments": r.get("comments"), "quotes_not_found": r.get("quotes_not_found"),
+            "code": str(r.get("code") or ""),  # team only, for the team file's note
         })  # fmt: skip
     return {**out, "papers": papers}
 
 
 def hidden_comment(row: dict) -> str:
-    """The comment a viewer who may not open the other paper sees on a cross-document line (rule 5): a listed paper's own words
-    for a line citing one, else the check by tag's, unchanged (`tag_cross.HIDDEN_COMMENT`)."""
+    """The comment a viewer who may not open the other paper sees on a cross-document line (rule 5): a listed paper's own fixed
+    words for a line citing one (the WHOLE comment is hidden: the AI's sentence can carry the paper's values, clauses, tags or
+    title, and no word check can prove it clear), else the check by tag's, unchanged (`tag_cross.HIDDEN_COMMENT`)."""
     note = str(row.get("code_note") or "")
     return HIDDEN_COMMENT if note.startswith(NOTE) else tag_cross.HIDDEN_COMMENT
 
