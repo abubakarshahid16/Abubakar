@@ -380,6 +380,77 @@ def page_pid_reading(
             "answer": answer}
 
 
+class PidLinePageOut(BaseModel):
+    page: int
+    valves: list[dict] = Field(default_factory=list)
+    instruments: list[dict] = Field(default_factory=list)
+    equipment: list[dict] = Field(default_factory=list)
+    lines: list[dict] = Field(default_factory=list)
+    connections: list[dict] = Field(default_factory=list)
+    line_item: dict | None = None
+
+
+class PidTextOnlyOut(BaseModel):
+    pages: list[int]
+    words: str
+
+
+class PidLineOut(BaseModel):
+    document_id: str
+    line: str
+    label: str
+    pages_with_a_structured_reading: list[int]
+    pages: list[PidLinePageOut]
+    valves: int
+    instruments: int
+    text_layer_only_pages: PidTextOnlyOut | None = None
+    p_and_id_pages_not_read: list[int]
+    words: str
+
+
+class PidSummaryOut(BaseModel):
+    document_id: str
+    label: str
+    pages: dict[str, dict]
+    totals: dict[str, int]
+    p_and_id_pages_not_read: list[int]
+    words: str
+
+
+@router.get("/api/documents/{document_id}/pid/line", response_model=PidLineOut, responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
+def document_pid_line(
+    document_id: str,
+    request: Request,
+    line: str = Query(..., min_length=1, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+) -> dict:
+    """Which valves, instruments and equipment stand on line `line` anywhere in one document (its stored structured P&ID readings,
+    page by page), with the P&ID pages that are not read yet said apart. Read-only; a document the caller may not read is a 404."""
+    from .. import pid_index, pid_reading
+
+    reject_unknown_params(request, {"line"})
+    require_document(document_id, scope)
+    if not pid_reading.on():
+        raise HTTPException(status_code=404, detail=errors.safe_error(
+            errors.NOT_FOUND, "the structured drawing reading is switched off on this server", document_id=document_id))
+    with connect() as conn:
+        return {"document_id": document_id, **pid_index.document_line(conn, document_id, line)}
+
+
+@router.get("/api/documents/{document_id}/pid/summary", response_model=PidSummaryOut, responses={**schemas.ERRORS_404})
+def document_pid_summary(document_id: str, scope: access.AccessScope = Depends(access.current_scope)) -> dict:
+    """What instruments and valves the stored structured P&ID readings of one document hold, by page and in all (instruments grouped
+    by function). Read-only; pages not read yet are listed, never counted as empty."""
+    from .. import pid_index, pid_reading
+
+    require_document(document_id, scope)
+    if not pid_reading.on():
+        raise HTTPException(status_code=404, detail=errors.safe_error(
+            errors.NOT_FOUND, "the structured drawing reading is switched off on this server", document_id=document_id))
+    with connect() as conn:
+        return {"document_id": document_id, **pid_index.document_summary(conn, document_id)}
+
+
 class PidReadNowOut(BaseModel):
     document_id: str
     page: int
