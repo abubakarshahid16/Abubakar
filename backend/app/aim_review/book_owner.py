@@ -201,7 +201,9 @@ def cited_ids(conn, paper_id, by_id, cited=()) -> frozenset[str]:
     One home for every caller (`not_governing`, `mark_checklist`, `of_run`), so the selection and the run's mark never disagree."""
     from . import book_names as BN
 
-    return frozenset(cited or ()) | BN.paper_cited(conn, str(paper_id), frozenset(by_id))
+    return frozenset(cited or ()) | BN.paper_cited(
+        conn, str(paper_id), frozenset(by_id)
+    )
 
 
 def other_owner_ids(

@@ -110,8 +110,7 @@ def test_a_paper_citing_only_families_of_no_held_company_book_marks_nothing(
     by = _by_id(aim_db)
     fams = _fams(aim_db, ["DIN-4102", "VND-77-1", "10-20-3004", "ISO 99101"])
     assert (
-        BO.other_owner_ids(by, [MINE, THEIRS, BOOK_A], frozenset(), fams)
-        == frozenset()
+        BO.other_owner_ids(by, [MINE, THEIRS, BOOK_A], frozenset(), fams) == frozenset()
     )
     fams = _fams(aim_db, ["DIN-4102", "ZQ-ENG-900", "ISO 99101"])  # evidence: ZQ
     assert BO.other_owner_ids(by, [MINE, THEIRS, BOOK_A], frozenset(), fams) == {
