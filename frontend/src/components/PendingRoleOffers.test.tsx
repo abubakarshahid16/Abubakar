@@ -34,7 +34,7 @@ describe("PendingRoleOffers", () => {
     const done = vi.fn();
     render(<PendingRoleOffers onDone={done} />);
     expect(await screen.findByTestId("pending-role-offer")).toHaveTextContent(
-      "3 parts of one split file (read as contract documents); 1 is a guess from the opening words. Suggested role: contract document. Parts of a contract are suggested as contract documents.",
+      "3 parts of one split file (read as contract documents); 1 is a guess from the opening words. Suggested role: contract document.",
     );
     expect(setRoleBulk).not.toHaveBeenCalled();
     offers = { can_confirm: true, total: 0, groups: [] };
@@ -44,13 +44,13 @@ describe("PendingRoleOffers", () => {
   });
 
   it("never claims two roles for the same look: each group names its own description and its one role", async () => {
-    const loose = { ...group, scope: "loose" as const, role: "CONTRACTOR_SUBMITTAL", kind: "procedure", count: 4, guesses: 0, parent_id: null };
-    const parts = { ...group, scope: "package" as const, role: "CONTRACT_DOCUMENT", kind: "procedure", count: 4, guesses: 0 };
+    const loose = { ...group, scope: "package" as const, role: "CONTRACTOR_SUBMITTAL", kind: "procedure", count: 4, guesses: 0 };
+    const parts = { ...group, scope: "loose" as const, role: "CONTRACT_DOCUMENT", kind: "procedure", count: 4, guesses: 0, parent_id: null, contract_part: true };
     offers = { can_confirm: true, total: 8, groups: [parts, loose] };
     render(<PendingRoleOffers />);
     const rows = await screen.findAllByTestId("pending-role-offer");
-    expect(rows[0]).toHaveTextContent("4 parts of one split file (read as procedures). Suggested role: contract document.");
-    expect(rows[1]).toHaveTextContent("4 papers with no role (read as procedures). Suggested role: contractor submittal.");
+    expect(rows[0]).toHaveTextContent("4 papers with no role (read as procedures that are parts of a contract). Suggested role: contract document.");
+    expect(rows[1]).toHaveTextContent("4 parts of one split file (read as procedures). Suggested role: contractor submittal.");
     expect(rows[1]).not.toHaveTextContent("Set the role");
   });
 

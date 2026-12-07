@@ -77,6 +77,8 @@ class PendingGroup(BaseModel):
     #: How many of them are a guess from the opening words or from a title-number disagreement (said, never hidden).
     guesses: int
     parent_id: str | None = None
+    #: True when the code read these papers as parts of a contract (so the role is contract document though the kind alone says submittal).
+    contract_part: bool = False
     document_ids: list[str]
 
 
@@ -112,7 +114,8 @@ def pending_groups(conn, scope: access.AccessScope) -> list[dict]:
     for r in rows:
         doc = r["document_id"]
         role = document_kind.ROLE_FOR_KIND.get(r["kind"] or "")
-        role = G.CONTRACT_DOC if role == G.SUBMITTAL and doc in parts else role
+        as_part = role == G.SUBMITTAL and doc in parts
+        role = G.CONTRACT_DOC if as_part else role
         if role is None:
             continue
         try:
@@ -134,6 +137,7 @@ def pending_groups(conn, scope: access.AccessScope) -> list[dict]:
                 "count": 0,
                 "guesses": 0,
                 "parent_id": parent,
+                "contract_part": as_part,
                 "document_ids": [],
             },
         )

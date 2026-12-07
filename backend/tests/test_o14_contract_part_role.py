@@ -69,6 +69,9 @@ def test_the_one_click_offer_never_groups_a_contract_part_as_a_submittal(loose):
         "doc_ca_sched": "CONTRACT_DOCUMENT",
         "doc_ca_proc": "CONTRACTOR_SUBMITTAL",
     }
+    # the group says WHY its role differs from a loose paper of the same kind, so the screen never claims two roles for one look
+    flags = {g["role"]: g["contract_part"] for g in U.pending_groups(loose, All())}
+    assert flags == {"CONTRACT_DOCUMENT": True, "CONTRACTOR_SUBMITTAL": False}
 
 
 def test_the_one_click_offer_reads_nothing_of_a_paper_the_caller_may_not_read(
