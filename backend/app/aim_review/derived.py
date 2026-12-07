@@ -11,9 +11,13 @@ figures it is made from (each with its exact quote, page, value and unit as prin
      trimmed); a figure that may be a thousand or a decimal is not read (`fail_words.ambiguous`);
   2. computes the expression with units (`derived_calc`: the app's unit table, interval arithmetic with the rounding of the printed
      figures, never eval);
-  3. AGREES within the rounding of the printed figures: nothing is written on the paper's points; the run's own record (server
-     metadata, `Result.derived`, stored as `derived_json`) says "checked by code" for that figure. Never AI text.
-     DISAGREES: one Question line (`DISAGREES_MARK` in its code note, `aim_review.DERIVED_DISAGREES`) with both figures. It is never
+  3. AGREES only when the value computed from the PRINTED inputs falls inside the stated figure's own rounding (a whole number
+     with no unit is an exact count; a percentage is read times 100 only when the expression multiplies by a literal 100; each
+     input must be its own printing of a figure; unit letter case as printed): nothing is written on the paper's points; the
+     run's own record (server metadata, `Result.derived`, stored as `derived_json`) says "checked by code". Never AI text.
+     WITHIN ROUNDING (the printed inputs miss, their rounding could reach): "not checked" (`ROUNDING`), neither agreement nor
+     a question (REVIEW.md: a false agreement is WRONG, a missed one WEAK).
+     DISAGREES (not even the inputs' rounding reaches the stated figure): one Question line (`DISAGREES_MARK` in its code note, `aim_review.DERIVED_DISAGREES`) with both figures. It is never
      sent by itself: it waits on the engineer's "Please confirm" list (`aim_review_to_confirm.DERIVED`), like every calculation
      that disagrees (REVIEW.md: code never sends its own verdict). Never Pass, never Fail.
      CANNOT (a quote not on its page, a value not in its quote, an expression outside the form, units code cannot convert):
@@ -49,6 +53,8 @@ SOURCE = "the paper's own figures, calculated by code"
 TOPIC = "derived figure"
 #: What a percentage written as share / base * 100 is read as when the stated figure is a percentage (said in the record).
 HUNDREDFOLD = "the expression gives the percentage itself (x 100)"
+#: The reason of a figure the printed inputs miss but their rounding could reach: not an agreement and not a disagreement.
+ROUNDING = "agrees only within the rounding of the inputs (the printed inputs give another figure)"
 _ID = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,19}$")
 _WORKING = re.compile(r"\b(?:working|business|work)\s+days?\b", re.IGNORECASE)
 _TEXT_MAX = 120
@@ -141,7 +147,11 @@ def _text(raw, most: int = _TEXT_MAX) -> str:
 
 
 def check(fig, pages: dict[int, str], comma: bool) -> dict:
-    """One figure's record: {"what", "page", "status", ...}; `NOT_CHECKED` with the reason when code cannot compute it."""
+    """One figure's record: {"what", "page", "status", ...}; `NOT_CHECKED` with the reason when code cannot compute it.
+
+    Three outcomes, the same interval rule both ways (REVIEW.md: a false agreement is WRONG, a missed one WEAK):
+    `CHECKED` only when the value computed from the PRINTED inputs falls inside the stated figure's own rounding; `DISAGREES`
+    only when not even the inputs' rounding can reach the stated figure; anything between is `NOT_CHECKED` (`ROUNDING`)."""
     fig = fig if isinstance(fig, dict) else {}
     result = fig.get("result") if isinstance(fig.get("result"), dict) else {}
     page = result.get("page") if isinstance(result.get("page"), int) else None
@@ -151,31 +161,7 @@ def check(fig, pages: dict[int, str], comma: bool) -> dict:
         "expression": _text(fig.get("expression"), C.MAX_CHARS),
     }
     try:
-        inputs = _inputs(fig.get("inputs"))
-        tree = C.parse(str(fig.get("expression") or ""), inputs)
-        used = C.inputs_of(tree)
-        exact = C.only_sums(tree)
-        values = {i: stated(inputs[i], pages, comma, exact=exact) for i in sorted(used)}
-        computed = C.evaluate(tree, values)
-        printed = {i: stated(inputs[i], pages, comma, exact=True) for i in sorted(used)}
-        point = C.evaluate(tree, printed)
-        said = stated(result, pages, comma, exact=False)
-        if said.date:
-            raise C.Refused("the stated figure is a date")
-        if "days" in _heads(tree) and _WORKING.search(
-            f"{result.get('unit') or ''} {result.get('quote') or ''}"
-        ):
-            raise C.Refused(
-                "working days are not counted by code (the calendar is not known)"
-            )
-        if computed.unit.dims != said.unit.dims:
-            raise C.Refused(
-                "the calculation gives another quantity than the stated figure's unit"
-            )
-        if computed.unit.reference != said.unit.reference:
-            raise C.Refused(
-                "a gauge and an absolute (or unmarked) pressure are not compared by code"
-            )
+        tree, inputs, used, computed, point, said = _computed(fig, result, pages, comma)
     except C.Refused as exc:
         return {**rec, "status": NOT_CHECKED, "why": str(exc)}
     unit = str(result.get("unit") or "").strip()
@@ -183,24 +169,12 @@ def check(fig, pages: dict[int, str], comma: bool) -> dict:
         stated=f"{_text(result.get('value'), 40)} {unit}".strip(),
         inputs=[_input_record(i, inputs[i]) for i in sorted(used)],
     )
-    note = ""
-    ok = C.agrees(computed, said)
-    if (
-        not ok
-        and said.unit.factor == 0.01
-        and not said.unit.dims
-        and not computed.unit.dims
-    ):
-        # a percentage written as share / base * 100: read as the percentage itself when that reading agrees or is the nearer one
-        hundred = C.Q(computed.lo / 100, computed.hi / 100, computed.unit)
-        near = abs(point.lo / 100 - said.lo) < abs(point.lo - said.lo)
-        if C.agrees(hundred, said) or near:
-            ok, note, computed, point = (
-                C.agrees(hundred, said),
-                HUNDREDFOLD,
-                hundred,
-                C.Q(point.lo / 100, point.hi / 100, point.unit),
-            )
+    if said.unit.factor == 0.01 and not said.unit.dims and C.hundredfold(tree):
+        # written as share / base * 100 (decided by the expression's structure): the expression gives the percentage number itself
+        rec["note"] = HUNDREDFOLD
+        computed, point = (
+            C.Q(q.lo / 100, q.hi / 100, q.unit) for q in (computed, point)
+        )
     factor = said.unit.factor
     rec.update(
         computed=f"{C.shown(point.lo, factor)} {unit}".strip(),
@@ -209,11 +183,87 @@ def check(fig, pages: dict[int, str], comma: bool) -> dict:
     )
     if "days" in _heads(tree):
         rec["counting_both_days"] = f"{C.shown(point.hi, factor)} {unit}".strip()
-    if note:
-        rec["note"] = note
-    if ok:
+    if C.agrees(point, said):
         return {**rec, "status": CHECKED}
+    if C.agrees(computed, said):
+        return {**rec, "status": NOT_CHECKED, "why": ROUNDING}
     return {**rec, "status": DISAGREES, "quote": _text(result.get("quote"), 300)}
+
+
+def _computed(fig: dict, result: dict, pages: dict[int, str], comma: bool):
+    """(tree, inputs, used ids, the interval with the inputs' rounding, the value from the printed inputs, the stated figure with
+    its own rounding); raises `derived_calc.Refused` with the reason code does not compute it."""
+    inputs = _inputs(fig.get("inputs"))
+    tree = C.parse(str(fig.get("expression") or ""), inputs)
+    used = C.inputs_of(tree)
+    _distinct([inputs[i] for i in sorted(used)], pages)
+    values = {i: stated(inputs[i], pages, comma, exact=False) for i in sorted(used)}
+    computed = C.evaluate(tree, values)
+    printed = {i: stated(inputs[i], pages, comma, exact=True) for i in sorted(used)}
+    point = C.evaluate(tree, printed)
+    said = stated(result, pages, comma, exact=False)
+    if said.date:
+        raise C.Refused("the stated figure is a date")
+    if "days" in _heads(tree) and _WORKING.search(
+        f"{result.get('unit') or ''} {result.get('quote') or ''}"
+    ):
+        raise C.Refused(
+            "working days are not counted by code (the calendar is not known)"
+        )
+    if computed.unit.dims != said.unit.dims:
+        raise C.Refused(
+            "the calculation gives another quantity than the stated figure's unit"
+        )
+    if computed.unit.reference != said.unit.reference:
+        raise C.Refused(
+            "a gauge and an absolute (or unmarked) pressure are not compared by code"
+        )
+    return tree, inputs, used, computed, point, said
+
+
+def _distinct(items: list, pages: dict[int, str]) -> None:
+    """Each input is its own printed figure: inputs that read the same figure on one page must point (by their quotes' places) to
+    as many different printings of it; when that cannot be shown, code does not compute the figure."""
+    from .verify import norm
+
+    groups: dict = {}
+    for item in items:
+        if isinstance(item, dict) and isinstance(item.get("page"), int):
+            key = (item["page"], norm(str(item.get("value") or "")))
+            groups.setdefault(key, []).append(str(item.get("quote") or ""))
+    for (page, value), quotes in groups.items():
+        if len(quotes) > 1 and not _matched(
+            [_places(value, q, norm(pages.get(page) or "")) for q in quotes]
+        ):
+            raise C.Refused("one printed figure is used as two inputs")
+
+
+def _places(value: str, quote: str, page: str) -> set[int]:
+    """The places on the (folded) page of each printing of `value` inside each place of `quote` there."""
+    from .verify import norm
+
+    q = norm(quote)
+    out: set[int] = set()
+    start = page.find(q) if q else -1
+    while start >= 0:
+        out |= {start + m.start() for m in _number(value).finditer(q)}
+        start = page.find(q, start + 1)
+    return out
+
+
+def _matched(candidates: list[set[int]]) -> bool:
+    """Every input gets a printing of its own (a matching; a dozen inputs at most)."""
+    owner: dict[int, int] = {}
+
+    def take(i: int, seen: set[int]) -> bool:
+        for place in candidates[i] - seen:
+            seen.add(place)
+            if place not in owner or take(owner[place], seen):
+                owner[place] = i
+                return True
+        return False
+
+    return all(take(i, set()) for i in range(len(candidates)))
 
 
 def _heads(tree) -> set[str]:
@@ -280,8 +330,11 @@ def stated(item, pages: dict[int, str], comma: bool, *, exact: bool) -> C.Q:
         raise C.Refused("a figure is not read as one number")
     if unit and not _in_quote(unit, quote, digits=False):
         raise C.Refused("a figure's unit is not in its quote as printed")
+    count = (
+        not unit and re.fullmatch(r"[+-]?\d+", value) is not None
+    )  # a whole number, no unit: exact
     return C.quantity(
-        float(number), value, C.unit_of(unit), exact=exact, comma_decimal=comma
+        float(number), value, C.unit_of(unit), exact=exact or count, comma_decimal=comma
     )
 
 
@@ -290,13 +343,36 @@ def _in_quote(part: str, quote: str, *, digits: bool) -> bool:
     longer figure, a unit not inside a longer word."""
     from .verify import norm
 
-    p, q = norm(part), norm(quote)
+    p = norm(part)
     if not p:
         return False
-    inner = r"[\w]" if not digits else r"[\d]"
-    before = r"(?<![\d.,])" if digits else r"(?<![A-Za-z])"
-    after = r"(?![\d]|[.,]\d)" if digits else rf"(?!{inner})"
-    return re.search(before + re.escape(p) + after, q) is not None
+    if digits:
+        return _printed(p, quote) > 0
+    return (
+        re.search(r"(?<![A-Za-z])" + re.escape(p) + r"(?![\w])", norm(quote))
+        is not None
+    )
+
+
+#: A number token's edges: not inside a longer figure, not after a minus sign or a letter (a unit's "2" in "m2"); "x"
+#: (a multiplier, "4x25") may stand before it.
+_NUM_BEFORE = r"(?<![0-9A-WYZa-wyz_.,\-\u2212\u2013])"
+_NUM_AFTER = r"(?![\d]|[.,]\d)"
+
+
+def _printed(value: str, text: str) -> int:
+    """How often `value` stands in `text` as a whole number token (both folded as the quote check folds them)."""
+    from .verify import norm
+
+    if not norm(value):
+        return 0
+    return len(_number(value).findall(norm(text)))
+
+
+def _number(value: str) -> re.Pattern:
+    from .verify import norm
+
+    return re.compile(_NUM_BEFORE + re.escape(norm(value)) + _NUM_AFTER)
 
 
 def line_of(rec: dict, k: int) -> dict:
@@ -380,8 +456,8 @@ def words(record) -> str | None:
 
 
 def recorded(build):
-    """`aim_review_view.build` as `calc_flags.recorded` gives it, with `view["derived"]` (`view_of` of the run's stored record; None: the
-    step off or an older run): the team file's first sheet (`aim_review_to_confirm.first_sheet`) and the completeness check read it."""
+    """`aim_review_view.build` as `calc_flags.recorded` gives it, with `view["derived"]` (`view_of` of the run's stored record; no key
+    when the step was off or the run is older): the team file's first sheet (`aim_review_to_confirm.first_sheet`) and the completeness check read it."""
     import functools
     import json
 
@@ -396,7 +472,11 @@ def recorded(build):
             stored = json.loads(run.get("derived_json") or "null")
         except ValueError:
             stored = None
-        view["derived"] = view_of(stored)
+        derived = view_of(stored)
+        if (
+            derived is not None
+        ):  # the step off (or an older run): no key at all, the page's JSON as before
+            view["derived"] = derived
         return view
 
     return viewed

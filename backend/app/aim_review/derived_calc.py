@@ -10,10 +10,13 @@ The AI pairs (which stated figures a derived figure is made from, and how); code
     a unit the table does not hold is read as a product of units it does ("m2" = m x m), else as an opaque unit that only meets
     the very same unit (a currency, "pcs"): never a guessed conversion.
   * `evaluate(tree, values)`: interval arithmetic in SI with dimensions. Each input carries the rounding of its printed figure
-    (half a unit of its last printed digit) unless the expression only adds and subtracts (then the printed parts are taken as
-    exact: a total must equal the sum of the parts as printed). `days(end, start)` gives the calendar days between two dates,
-    counted both ways (end - start, and one more counting both days).
-  * `agrees(computed, stated)`: the stated figure (with the rounding of its own last digit) falls inside the computed interval.
+    (half a unit of its last printed digit; a whole number with no unit is a count, exact). `days(end, start)` gives the calendar
+    days between two dates, counted both ways (end - start, and one more counting both days).
+  * `agrees(a, b)`: two intervals meet. The caller (`derived.check`) says "agrees" only when the value computed from the PRINTED
+    inputs falls inside the stated figure's own rounding; a match that needs the inputs' rounding is not an agreement.
+  * `hundredfold(tree)`: the expression multiplies by a literal 100 (a percentage written as share / base * 100), decided from
+    the expression's structure, never from which reading agrees.
+  * Unit letter case is read case-sensitively (`case_unsure`): "Mm3", "Nm3" or "Ms" are never read as mm3, nm3 or ms.
 
 Numbers are read only by `numparse` (CLAUDE.md: no second number reader); units only through `claims`. No model, no network, no
 write, no document text logged.
@@ -52,6 +55,44 @@ CANONICAL = {
 DAY_SECONDS = 86400.0
 DATE = "date"
 _SUPERSCRIPT = {"²": "2", "³": "3"}
+#: Unit symbols with a capital letter that code reads as printed; any other capital, or a lower-case spelling whose capital is a
+#: different unit (mega against milli), is not read: the step's units are case-sensitive.
+UPPER_OK = frozenset(
+    {
+        "W",
+        "kW",
+        "MW",
+        "GW",
+        "Wh",
+        "kWh",
+        "MWh",
+        "Pa",
+        "kPa",
+        "MPa",
+        "GPa",
+        "N",
+        "kN",
+        "Hz",
+        "kHz",
+        "V",
+        "kV",
+        "A",
+        "kA",
+        "mA",
+        "C",
+        "F",
+        "K",
+        "L",
+        "J",
+        "kJ",
+        "MJ",
+        "BTU",
+        "Btu",
+    }
+)
+LOWER_UNSURE = frozenset(
+    {"mw", "gw", "mwh", "gwh", "mpa", "gpa", "mj", "mhz", "mn", "mv"}
+)
 _ATOM = re.compile(r"^([A-Za-zµμ]+)\^?([1-4])?$")
 _TOKEN = re.compile(
     r"\s*(?:(?P<num>\d+(?:\.\d+)?)|(?P<name>[A-Za-z_][A-Za-z0-9_]{0,19})|(?P<op>[-+*/^(),]))"
@@ -92,10 +133,18 @@ def _from_table(raw: str) -> Unit | None:
     )
 
 
+def case_unsure(raw: str) -> bool:
+    """A run of letters in the unit is not one code reads safely by its case (`UPPER_OK`, `LOWER_UNSURE`)."""
+    for run in re.findall(r"[A-Za-zµμ]+", str(raw or "")):
+        if run in UPPER_OK:
+            continue
+        if run != run.lower() or run in LOWER_UNSURE:
+            return True
+    return False
+
+
 def unit_of(raw: str) -> Unit:
     """The unit as printed: "" a plain number; else the app's unit table, a product of its units, or an opaque unit (see module)."""
-    from .verify import norm
-
     s = str(raw or "").strip()
     for a, b in _SUPERSCRIPT.items():
         s = s.replace(a, b)
@@ -104,12 +153,17 @@ def unit_of(raw: str) -> Unit:
     if s.casefold() == DATE:
         raise Refused("a date is used only inside days(end, start)")
     found = _from_table(s)
+    if found is None:
+        found = _composed(s)
     if found is not None:
+        if case_unsure(s):
+            raise Refused(
+                "a unit's letter case may change its meaning (for example Mm3, Nm3 or Ms): not read"
+            )
         return found
-    composed = _composed(s)
-    if composed is not None:
-        return composed
-    return Unit(((f"u:{norm(s)}", 1),), 1.0)
+    return Unit(
+        ((f"u:{''.join(s.split())}", 1),), 1.0
+    )  # letter case kept: "MW" never meets "mw"
 
 
 def _composed(s: str) -> Unit | None:
@@ -388,15 +442,14 @@ class _Parser:
         return ("in", raw)
 
 
-def only_sums(tree) -> bool:
-    """The expression only adds and subtracts inputs and numbers (the printed parts are then taken as exact)."""
+def hundredfold(tree) -> bool:
+    """The expression multiplies by a literal 100 in its top product (``a / b * 100``, ``100 * a / b``, not a divisor): decided
+    from the structure alone."""
     head = tree[0]
-    if head in ("num", "in"):
-        return True
-    if head == "neg":
-        return only_sums(tree[1])
-    if head in ("+", "-"):
-        return only_sums(tree[1]) and only_sums(tree[2])
+    if head == "*":
+        return any(t == ("num", 100.0) or hundredfold(t) for t in tree[1:3])
+    if head == "/":
+        return hundredfold(tree[1])
     return False
 
 

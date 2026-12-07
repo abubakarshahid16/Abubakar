@@ -175,14 +175,16 @@ def test_a_percentage_written_times_a_hundred_is_read_as_the_percentage():
     assert wrong["status"] == D.DISAGREES and wrong["computed"] == "12 %"
 
 
-def test_a_sum_takes_its_printed_parts_as_exact_but_a_product_their_rounding():
-    # the parts add to 250.0 exactly; the rounding of three printed parts (0.05 each) would have hidden 250.1: a sum gets no such room
+def test_a_gap_the_inputs_rounding_could_explain_is_not_checked_never_an_agreement_or_a_question():
+    # the printed parts add to 250.0; 250.1 is reachable only through the parts' rounding (0.05 each): neither agrees nor disagrees
     off_by_a_tenth = {
         **SUM_OK,
         "result": _res("Total flow to the flare header: 250.1 m3/h", "250.1", "m3/h"),
     }
-    assert _one(off_by_a_tenth)["status"] == D.DISAGREES
-    # a product carries the rounding of 0.150 m and 2.0 m/s: an interval, which 127.2 m3/h falls in
+    recs, lines = D.check_all([off_by_a_tenth], PAGES)
+    assert recs[0]["status"] == D.NOT_CHECKED and recs[0]["why"] == D.ROUNDING
+    assert lines == []
+    # the printed 0.150 m and 2.0 m/s give 127.23 m3/h, inside 127.2's own rounding: checked by code
     flow = _one(FLOW_OK)
     assert flow["status"] == D.CHECKED and flow["low"] != flow["high"]
 
@@ -352,7 +354,7 @@ def test_units_are_the_app_tables_products_or_opaque():
     assert C.unit_of("m3/h").dims == C.unit_of("L/s").dims
     usd = C.unit_of("USD")
     assert (
-        usd.dims == (("u:usd", 1),) and C.unit_of("EUR").dims != usd.dims
+        usd.dims == (("u:USD", 1),) and C.unit_of("EUR").dims != usd.dims
     )  # never converted
     with pytest.raises(C.Refused):
         C.unit_of("date")
@@ -569,3 +571,149 @@ def test_a_difference_is_end_minus_start(stated, status):
                                                             _in("i", "inlet head 12.5 m, differential", "12.5", "m")],
            "result": _res(words, stated, "m")}  # fmt: skip
     assert _one(fig)["status"] == status
+
+
+# ------------------------------------------------------------------------------------------------ review round 1 (#2214, reviewer A)
+
+SHEET3 = (
+    "ZQ-CALC-7 SHEET 3, INVENTED FIGURES\n"
+    "Base flow 200 m3/h, bypass flow 20 m3/h, bypass share 0.1 %\n"
+    "Pump efficiency 80 %, motor efficiency 90 %, overall 0.72 %\n"
+    "Bypass power 5 kW of input power 50 kW, ratio 1000 %\n"
+    "Bypass power 5 kW of input power 50 kW, share 10 %\n"
+    "4 motors of 25 kW each, connected load 110 kW\n"
+    "4 motors of 25 kW each, running load 100 kW\n"
+    "Pit 10 m x 5 m x 4 m, volume 230 m3\n"
+    "Slab 2 m by 3 m, area 8 m2\n"
+    "Fill rate 12 m3/h for 8 h, volume 100 m3\n"
+    "Pump A 10 kW and pump B 15 kW, total 20 kW\n"
+    "Pump C 10 kW and pump D 10 kW, total 20 kW\n"
+    "3 equal parts of 33.3 % each, together 100.0 %\n"
+    "Two bags of 1.4 kg and 1.4 kg, together 2.9 kg\n"
+    "Clearance 1.2 m (4.00 ft)\n"
+    "Gas 2 Nm3 per day, 2 m3 per day\n"
+    "Ambient minimum -10 C, design minimum 10 C\n"
+    "Area 4 m2, area again 4 m2\n"
+)
+P3 = {**PAGES, 3: SHEET3}
+
+
+def _fig(expr, inputs, result):
+    return {"what": "an invented figure", "expression": expr, "inputs": [_in(*i, page=3) for i in inputs],
+            "result": _res(*result, page=3)}  # fmt: skip
+
+
+def _on3(fig) -> dict:
+    recs, _ = D.check_all([fig], P3)
+    return recs[0]
+
+
+@pytest.mark.parametrize(
+    "fig",
+    [
+        _fig("b / f", [("f", "Base flow 200 m3/h,", "200", "m3/h"), ("b", "bypass flow 20 m3/h,", "20", "m3/h")],
+             ("bypass share 0.1 %", "0.1", "%")),
+        _fig("p * m", [("p", "Pump efficiency 80 %,", "80", "%"), ("m", "motor efficiency 90 %,", "90", "%")],
+             ("overall 0.72 %", "0.72", "%")),
+        _fig("b / i * 100", [("b", "Bypass power 5 kW of input power 50 kW, ratio", "5", "kW"),
+                             ("i", "input power 50 kW, ratio 1000 %", "50", "kW")], ("ratio 1000 %", "1000", "%")),
+        _fig("100 * b / i", [("b", "Bypass power 5 kW of input power 50 kW, ratio", "5", "kW"),
+                             ("i", "input power 50 kW, ratio 1000 %", "50", "kW")], ("ratio 1000 %", "1000", "%")),
+    ],
+    ids=["share read as a fraction", "percent inputs", "times a hundred", "a hundred times"],
+)
+def test_must1_the_percentage_reading_comes_from_the_expression_never_from_which_reading_agrees(fig):
+    rec = _on3(fig)
+    assert rec["status"] == D.DISAGREES, rec
+
+
+def test_must1_a_right_percentage_agrees_in_both_written_forms():
+    inputs = [("b", "Bypass power 5 kW of input power 50 kW, share", "5", "kW"), ("i", "input power 50 kW, share 10 %", "50", "kW")]
+    assert _on3(_fig("b / i", inputs, ("share 10 %", "10", "%")))["status"] == D.CHECKED
+    hundred = _on3(_fig("b / i * 100", inputs, ("share 10 %", "10", "%")))
+    assert hundred["status"] == D.CHECKED and hundred["note"] == D.HUNDREDFOLD
+    assert C.hundredfold(C.parse("b / i * 100", ["b", "i"])) and not C.hundredfold(C.parse("b / (i * 100)", ["b", "i"]))
+
+
+@pytest.mark.parametrize(
+    ("fig", "status"),
+    [
+        (_fig("n * p", [("n", "4 motors of 25 kW each, connected", "4", ""), ("p", "4 motors of 25 kW each, connected", "25", "kW")],
+              ("connected load 110 kW", "110", "kW")), D.DISAGREES),
+        (_fig("n * p", [("n", "4 motors of 25 kW each, running", "4", ""), ("p", "4 motors of 25 kW each, running", "25", "kW")],
+              ("running load 100 kW", "100", "kW")), D.CHECKED),
+        (_fig("a * b * c", [("a", "Pit 10 m x 5 m x 4 m,", "10", "m"), ("b", "Pit 10 m x 5 m x 4 m,", "5", "m"),
+                            ("c", "Pit 10 m x 5 m x 4 m,", "4", "m")], ("volume 230 m3", "230", "m3")), D.NOT_CHECKED),
+        (_fig("a * b", [("a", "Slab 2 m by 3 m,", "2", "m"), ("b", "Slab 2 m by 3 m,", "3", "m")], ("area 8 m2", "8", "m2")),
+         D.NOT_CHECKED),
+        (_fig("q * t", [("q", "Fill rate 12 m3/h for 8 h,", "12", "m3/h"), ("t", "Fill rate 12 m3/h for 8 h,", "8", "h")],
+              ("volume 100 m3", "100", "m3")), D.NOT_CHECKED),
+    ],
+    ids=["count exact, wrong", "count exact, right", "volume", "area", "flow times time"],
+)
+def test_must2_agreement_only_inside_the_stated_figures_own_rounding(fig, status):
+    rec = _on3(fig)
+    assert rec["status"] == status, rec
+    if status == D.NOT_CHECKED:
+        assert rec["why"] == D.ROUNDING  # never counted as agreeing
+        assert D.counts({"status": "done", "figures": [rec]})["checked"] == 0
+
+
+def test_must3_one_printed_figure_is_never_two_inputs_unless_printed_twice():
+    reused = _fig("a + b", [("a", "Pump A 10 kW and pump B 15 kW,", "10", "kW"), ("b", "Pump A 10 kW and pump B 15 kW,", "10", "kW")],
+                  ("total 20 kW", "20", "kW"))  # fmt: skip
+    rec = _on3(reused)
+    assert rec["status"] == D.NOT_CHECKED and rec["why"] == "one printed figure is used as two inputs"
+    twice = _fig("a + b", [("a", "Pump C 10 kW and pump D 10 kW,", "10", "kW"), ("b", "Pump C 10 kW and pump D 10 kW,", "10", "kW")],
+                 ("total 20 kW", "20", "kW"))  # fmt: skip
+    assert _on3(twice)["status"] == D.CHECKED
+
+
+@pytest.mark.parametrize(
+    "fig",
+    [
+        _fig("n * a", [("n", "3 equal parts of 33.3 % each,", "3", ""), ("a", "3 equal parts of 33.3 % each,", "33.3", "%")],
+             ("together 100.0 %", "100.0", "%")),
+        _fig("a + b", [("a", "Two bags of 1.4 kg and 1.4 kg,", "1.4", "kg"), ("b", "Two bags of 1.4 kg and 1.4 kg,", "1.4", "kg")],
+             ("together 2.9 kg", "2.9", "kg")),
+        _fig("c", [("c", "Clearance 1.2 m (4.00 ft)", "1.2", "m")], ("Clearance 1.2 m (4.00 ft)", "4.00", "ft")),
+    ],
+    ids=["thirds", "two bags", "metres in feet"],
+)
+def test_should_a_right_paper_whose_gap_is_rounding_is_not_checked_never_a_question(fig):
+    recs, lines = D.check_all([fig], P3)
+    assert recs[0]["status"] == D.NOT_CHECKED and recs[0]["why"] == D.ROUNDING, recs[0]
+    assert lines == []
+
+
+def test_should_unit_letter_case_is_read_as_printed():
+    for unsure in ("Mm3", "Nm3", "Ms", "Nm3/h", "mpa"):
+        with pytest.raises(C.Refused, match="letter case"):
+            C.unit_of(unsure)
+    assert C.unit_of("mw").dims != C.unit_of("MW").dims  # an opaque unit keeps its case
+    for sure in ("mm3", "ms", "kW", "MPa", "m3/h", "L/min", "barg", "kPa"):
+        C.unit_of(sure)
+    rec = _on3(_fig("g", [("g", "Gas 2 Nm3 per day,", "2", "Nm3")], ("2 m3 per day", "2", "m3")))
+    assert rec["status"] == D.NOT_CHECKED and "letter case" in rec["why"]
+
+
+@pytest.mark.parametrize(
+    ("fig", "why"),
+    [
+        (_fig("t", [("t", "Ambient minimum -10 C, design", "10", "C")], ("design minimum 10 C", "10", "C")),
+         "a figure's value is not in its quote as printed"),
+        (_fig("a", [("a", "Area 4 m2, area again", "2", "m2")], ("area again 4 m2", "4", "m2")),
+         "a figure's value is not in its quote as printed"),
+    ],
+    ids=["minus sign dropped", "digit of a unit"],
+)
+def test_should_a_value_is_a_whole_number_token_of_its_quote(fig, why):
+    assert _on3(fig)["why"] == why
+
+
+def test_should_switch_off_leaves_the_page_json_as_before(temp_db):
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run(RUN, list(LINES))  # derived_json NULL: the step was off
+    assert "derived" not in _view()
+
