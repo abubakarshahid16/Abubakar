@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from app import chat_gantt, chat_visual_blocks
 from app.config import settings
 
@@ -797,3 +799,20 @@ def test_one_function_checks_every_visual_date():
             assert "_DATE_FORMS" not in text and "dates_found(" not in text and "dates_in(" not in text, name
             # no second month-name date matcher anywhere else in the app
             assert not re.search(r"\(jan\(\?:uary\)\?", text), name
+
+
+@pytest.mark.parametrize("text", ["Page 4\nMarch 2031 issue", "Rev 3\nMarch 2031", "Item 12\nMay 2031 review", "Milestone 4\r\nMarch 2031",
+                                  "Section March\n4, 2031", "Week March 4\n2031"])
+def test_a_line_break_never_joins_a_number_to_a_month_heading(text):
+    # review B of #2234: a number ending one line above a "March 2031" heading is not the date
+    assert chat_gantt.dates_in(text) == set()
+
+
+@pytest.mark.parametrize("text", ["Table 4.12.2031 shows", "Clause 4.1.2031", "See 1.2.2031 for", "per 13.2.31 of the code"])
+def test_a_clause_number_with_a_year_like_tail_is_never_a_date(text):
+    assert chat_gantt.dates_in(text) == set()
+
+
+def test_a_dotted_date_with_two_digit_day_and_month_is_still_read():
+    assert chat_gantt.dates_in("issued 24.03.2031") == {"2031-03-24"}
+    assert chat_gantt.dates_in("4 March 2031 and March 5, 2031") == {"2031-03-04", "2031-03-05"}

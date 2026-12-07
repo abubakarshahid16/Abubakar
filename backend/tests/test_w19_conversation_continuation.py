@@ -736,3 +736,25 @@ def test_n_a_document_turn_with_no_text_is_skipped_by_the_walk(library):
     chat._insert_message(conn, convo, role="assistant", text="  ", answer_type="generated", reason=None, explains_id=None,
                          payload={"route": "document", "passages": [_passage("zq1", P1)]})
     assert chat.last_document_answer(convo, allowed_document_ids=ALL)["id"] == older["id"]
+
+
+def test_n_the_walked_back_turns_documents_are_declared_before_the_step_reads_them(library, app_lane, seen, monkeypatch):
+    # review A of #2234 (L1): with a small history budget the document turn falls outside the main history; its documents must
+    # still be declared to the send gate before the intent step's request carries its text to the app
+    monkeypatch.setattr(settings, "chat_history_token_budget", 30)
+    at_step = []
+
+    class Recording(FakeEngine):
+        def reason(self, packet, cancel=None):
+            at_step.append((claude_approved.carried(), claude_app_lane._CHAT.get()))
+            return super().reason(packet, cancel)
+
+    engine = Recording(_decision())
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: engine)
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    _general_turn(convo)
+    chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    assert engine.packets and A1[:40] in engine.packets[0].prompt  # the step did read the document turn
+    carried, app = at_step[0]
+    assert {"zq1", "zq2"} <= carried and {"zq1", "zq2"} <= (app or frozenset())

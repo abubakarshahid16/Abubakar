@@ -578,18 +578,23 @@ _MONTHS = {
 _MONTH = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 _NOT_AFTER = r"(?<![\d/-])(?<!\d\.)"  # a date is not the tail of a longer number, a slash/dash chain or a version like 1.04/03/2031
 _NOT_BEFORE = r"(?![\d/-])(?!\.\d)"
+#: day, month and year of one printed date stay on ONE line: page text and the "\n"-joined passages put a number at a line's end
+#: above a "March 2031" heading ("Page 4\nMarch 2031"), which is never the date 4 March 2031 (review B of #2234)
+_SAME_LINE = r"[ \t\u00a0-]"
 #: ONE matcher for every printed form (owner order W19: format-equivalent; one function for every visual path that checks a date):
 #: 2031-03-04, 04/03/2031 (also . and -), 4 March 2031, March 4, 2031, 04-Mar-2031, and 04-Mar-31 (a two-digit year).
 _DATE_FORMS = (
     (re.compile(_NOT_AFTER + r"(\d{4})-(\d{1,2})-(\d{1,2})" + _NOT_BEFORE), ("y", "m", "d")),
-    (re.compile(_NOT_AFTER + r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})" + _NOT_BEFORE), ("d", "m", "y")),
-    (re.compile(_NOT_AFTER + r"(\d{1,2})[./-](\d{1,2})[./-](\d{2})" + _NOT_BEFORE), ("d", "m", "yy")),
+    (re.compile(_NOT_AFTER + r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})" + _NOT_BEFORE), ("d", "m", "y")),
+    # dotted only with two-digit day and month: "Clause 4.1.2031" / "Table 4.12.2031" are clause numbers, never dates (review B of #2234)
+    (re.compile(_NOT_AFTER + r"(\d{2})\.(\d{2})\.(\d{4})" + _NOT_BEFORE), ("d", "m", "y")),
+    (re.compile(_NOT_AFTER + r"(\d{1,2})[/-](\d{1,2})[/-](\d{2})" + _NOT_BEFORE), ("d", "m", "yy")),
     (
         re.compile(
             _NOT_AFTER
-            + r"(\d{1,2})(?:st|nd|rd|th)?[\s-]+"
+            + r"(\d{1,2})(?:st|nd|rd|th)?" + _SAME_LINE + r"+"
             + _MONTH
-            + r"\.?[\s,-]+(\d{4})(?!\d)",
+            + r"\.?[ \t\u00a0,-]+(\d{4})(?!\d)",
             re.IGNORECASE,
         ),
         ("d", "M", "y"),
@@ -604,7 +609,7 @@ _DATE_FORMS = (
     ),
     (
         re.compile(
-            _MONTH + r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)", re.IGNORECASE
+            _MONTH + r"\.?[ \t\u00a0]+(\d{1,2})(?:st|nd|rd|th)?,?[ \t\u00a0]+(\d{4})(?!\d)", re.IGNORECASE
         ),
         ("M", "d", "y"),
     ),
