@@ -479,8 +479,9 @@ def _derived_line(i: int) -> dict:
                  clause="")  # fmt: skip
 
 
-@pytest.fixture
-def world(temp_db):
+@pytest.fixture(params=[True, False], ids=["ai-first output", "ai-first output off"])
+def world(temp_db, request, monkeypatch):
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", request.param)
     _doc(PAPER, "invented-paper.pdf")
     _doc(BOOK, "invented-book.pdf")
     make_run(RUN, [*LINES, _derived_line(7)])
@@ -513,6 +514,9 @@ def test_the_page_lists_the_record_and_the_disagreement_waits_on_please_confirm(
     assert not any(7 in c["lines"] for c in v["comments"])  # never sent by itself
     assert TC.counts(v)[TC.DERIVED] == 1
     assert TC.REASON_DERIVED in TC.reason_waiting(v)
+    page = world.get(f"{BASE}?run_id={RUN}")
+    assert page.status_code == 200, page.text
+    assert page.json()["derived"]["counts"] == v["derived"]["counts"]
 
 
 def test_completeness_still_agrees_and_the_team_first_sheet_says_what_code_found(world):
