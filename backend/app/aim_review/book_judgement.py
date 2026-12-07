@@ -58,6 +58,10 @@ CONFIRM_WORDS = (
 #: The reason on the run's list in place of "governs ..." (the writer, the checking engineer and the run record read it).
 REFERENCE_WHY = "see also: " + REFERENCE_WORDS
 CONFIRM_WHY = CONFIRM_WORDS
+#: How the AI's own reason starts after the fixed words (`said`), and what stands in its place for a viewer who may not open every
+#: book the AI was asked about (review of #2206, round 4: by SETS of readable books, never by matching names in the AI's text).
+SAID_PREFIX = "; AI reason: "
+REASON_HIDDEN = "; AI reason not shown: it was written with books you may not open"
 
 
 def on() -> bool:
@@ -89,7 +93,26 @@ def said(row) -> str:
         else "quote not found on the paper"
     )
     where = f"paper page {page}, {found}" if page is not None else found
-    return f"; AI reason: {reason or 'none given'} ({where})"
+    return f"{SAID_PREFIX}{reason or 'none given'} ({where})"
+
+
+def reason_readable(identity, may_read, also=()) -> bool:
+    """May this viewer see the AI's free-text reasons of this run: it may read EVERY book the AI was asked about (`books_asked`) and
+    every book in `also` (the plan's, the run's). No record of the books asked: no."""
+    asked = (identity or {}).get("books_asked") if isinstance(identity, dict) else None
+    if not isinstance(asked, list):
+        return False
+    return all(may_read(str(b)) for b in [*asked, *(also or ())])
+
+
+def without_reason(text) -> str | None:
+    """A stored book reason written by `why` with the AI's reason, given back with `REASON_HIDDEN` in place of that reason (the
+    verdict's fixed words stay); None for any other text. By the code's own fixed words only."""
+    text = str(text or "")
+    for base in (REFERENCE_WHY, CONFIRM_WHY):
+        if text.startswith(base + SAID_PREFIX):
+            return base + REASON_HIDDEN
+    return None
 
 
 class _Readable:
@@ -104,8 +127,8 @@ class _Readable:
 
 def said_for(conn, run, identity, allowed, books, marked) -> dict[str, str]:
     """{book id: `said` text} for the `marked` plan books, as the CALLER may see it (`allowed`: the documents the caller may read;
-    rule 5): a reason that names a book the caller may not read (one the AI was asked about, one on that run's lists, one on this
-    plan) is replaced by `aim_review_book_why.WHY_HIDDEN`, the run view's own check. The run may be another user's."""
+    rule 5; the run may be another user's). The AI's reason is shown only when the caller may read EVERY book the AI was asked
+    about and every book of this plan (`reason_readable`); otherwise `REASON_HIDDEN`. Second lock: `aim_review_book_why.served`."""
     from app import aim_review_book_why as W
 
     got = rows(identity)
@@ -117,6 +140,8 @@ def said_for(conn, run, identity, allowed, books, marked) -> dict[str, str]:
         {str(x) for x in (identity or {}).get("books_asked") or []}
         | {str(b["id"]) for b in books or []}
     )
+    if not reason_readable(identity, _Readable(allowed).may_read, ids):
+        return dict.fromkeys(text, REASON_HIDDEN)
     shown = W.served(conn, dict(run or {}), _Readable(allowed), ids, text)
     return {
         b: (f"; AI reason: {W.WHY_HIDDEN}" if shown.get(b) == W.WHY_HIDDEN else t)
