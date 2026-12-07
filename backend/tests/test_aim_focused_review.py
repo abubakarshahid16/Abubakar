@@ -460,11 +460,15 @@ def test_completeness_agrees_and_the_client_sheet_has_seven_columns(aim_db, focu
         ("run_foc_crs",),
     ).fetchone()[0]
     assert n == len(r.lines) and n >= len(_ai(r)) > 0
-    c = client(PAPER, BOOK_A, BOOK_B)
-    got = c.get(
-        f"/api/reviews/papers/{PAPER}/general/sheet",
-        params={"run_id": "run_foc_crs", "copy": "crs"},
-    )
+    from app.main import app
+
+    try:
+        got = client(PAPER, BOOK_A, BOOK_B).get(
+            f"/api/reviews/papers/{PAPER}/general/sheet",
+            params={"run_id": "run_foc_crs", "copy": "crs"},
+        )
+    finally:  # the signed-in test user never outlives this test
+        app.dependency_overrides.clear()
     assert got.status_code == 200, got.text
     from app import aim_review_client_crs as X
 
