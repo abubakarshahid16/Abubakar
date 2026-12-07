@@ -436,3 +436,16 @@ def test_logs_carry_no_document_text(storage, app, caplog):  # noqa: F811
     with caplog.at_level("INFO"):
         S.read("d1")
     assert "jon doe" not in caplog.text and "seal plan" not in caplog.text
+
+
+def test_company_roles_come_from_a_local_file_and_reach_the_prompt_only_when_listed(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    assert S.company_roles() == [] and S.prompt_system() == S.SYSTEM  # no file: empty default
+    (tmp_path / S.ROLES_FILE).write_text("not json")
+    assert S.company_roles() == [] and S.prompt_system() == S.SYSTEM
+    (tmp_path / S.ROLES_FILE).write_text(json.dumps(["invented role alpha", " ", "invented role beta"]))
+    assert S.company_roles() == ["invented role alpha", "invented role beta"]
+    assert "Roles known to be COMPANY's" in S.prompt_system() and "invented role beta" in S.prompt_system()
+    text = correspondence.reply_section(PAGES)[2]
+    out = S.judge(_says("yes", [_row(role="invented role alpha", basis=S.ROLE_BASIS)]), text)
+    assert out["decision"] == "yes" and out["decided_row"]["party_basis"] == S.ROLE_BASIS.casefold() and "role an admin listed" in out["reason"]
