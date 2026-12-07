@@ -34,7 +34,7 @@ def test_paper_pair_uses_its_own_relationship_not_a_different_clause_limit(
     )
     assert label == "AI opinion"
     assert result["op"] == ">="
-    assert result["result"] == expected
+    assert _computed(result) == expected
     assert result["read_from"] == "verified paper quotes"
 
 
@@ -65,12 +65,32 @@ def test_an_unregistered_company_standard_is_read_from_the_paper(identifier):
     """Update 7 (review of update 6a, B1): the shared grammar reads no name shape; a company number is read for a family the
     library holds (`company_citations`), never for an unknown family."""
     assert standard_ids.cited_standards(f"Relief design per {identifier}.") == []
-    assert [c[0] for c in standard_ids.company_citations(f"Relief design per {identifier}.", frozenset({"XY"}))] == [
-        identifier
-    ]
-    assert standard_ids.company_citations(f"Relief design per {identifier}.", frozenset({"QQ"})) == []
+    assert [
+        c[0]
+        for c in standard_ids.company_citations(
+            f"Relief design per {identifier}.", frozenset({"XY"})
+        )
+    ] == [identifier]
+    assert (
+        standard_ids.company_citations(
+            f"Relief design per {identifier}.", frozenset({"QQ"})
+        )
+        == []
+    )
 
 
 def test_company_standard_shape_does_not_accept_equipment_tags():
     assert standard_ids.cited_standards("Tags 21-PV-1234 and 21-XY-STD-104-X.") == []
-    assert standard_ids.company_citations("Tags 21-PV-1234 and 21-XY-STD-104-X.", frozenset({"XY"})) == []
+    assert (
+        standard_ids.company_citations(
+            "Tags 21-PV-1234 and 21-XY-STD-104-X.", frozenset({"XY"})
+        )
+        == []
+    )
+
+
+def _computed(cmp_):
+    """A pairing of two paper values is a calculation by code, never a stored Pass or Fail (#2176, twelfth round, A10 on): what
+    code computed."""
+    assert cmp_["result"] == "calculated", cmp_
+    return cmp_["compared"]

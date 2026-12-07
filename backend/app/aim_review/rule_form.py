@@ -1,10 +1,11 @@
-"""THE RULE SENTENCE WHITELIST: the one strict, small form of a held rule's words that a code verdict may rest on (review of #2176,
-fifth round of "code guesses what free text means": a negation before the modal, a condition with no condition word, a leading
-phrase, a permission word each turned a rule's direction or scope, and code gave a wrong Pass or Fail).
+"""THE RULE SENTENCE FORM code reads a RELATIVE limit from (`relative_limits.parse`), and the gate on a code comparison of an
+absolute limit (`decide_plain`).
 
-Code decides Pass / Fail on a held rule's limit only when its verified words are exactly:
+THE FORM (review of #2176, fifth round of "code guesses what free text means": a negation before the modal, a condition with no
+condition word, a leading phrase, a permission word each turned a rule's direction or scope). Code reads a held rule's relative
+limit only when its verified words are exactly:
 
-    [clause number] [The] <subject> shall|must <comparison> <limit or relative amount and reference>.  [a note without a modal.]
+    [clause number] [The] <subject> shall|must <comparison> <relative amount and reference>.  [a pointer sentence.]
 
 * THE SUBJECT comes first: one to six plain words (letters, dots, hyphens, slashes), after at most "The"; no comma, no bracket,
   no figure, no preposition, no negation ("Under no circumstances shall ...", "For cyclic service, the ..." are not this form).
@@ -12,16 +13,15 @@ Code decides Pass / Fail on a held rule's limit only when its verified words are
 * ONE COMPARISON from a closed list (`_PHRASES`: "not exceed", "be at least", "be not less than", ...). "Shall be <figure>" is
   never this form, even when a limit word opens the subject ("The minimum design metal temperature shall be -46 C"): in an
   engineering name that word belongs to the quantity, not to a direction (review of #2176, sixth round).
-* THEN THE LIMIT (`absolute`: exactly one figure and its unit, the same figure in a second unit in brackets allowed when the two
-  agree by the app's unit code, "10 barg (145 psig)"; "10 barg (200 psig)" is not this form) or the
-  relative amount and its reference (`relative_limits.parse`), then the sentence's end. Another sentence may follow only when it
-  is a pure pointer to a table, figure, clause, annex ("See Table 3."; never to a note, which may hold the exception): a note that relaxes the limit or narrows its scope ("Higher values are acceptable
-  with approval.", "Not applicable to vacuum vessels.") is not this form (review of #2176, sixth round); no figure that may be read two ways ("1,500", "1.000": a thousands mark or a decimal one,
-  `TWO_WAY_FIGURE`); no condition word anywhere in the quote (`_CONDITION`: if, unless, except, when, where, provided,
-  during, only, for / in ... service, ...).
+* THEN the relative amount and its reference, then the sentence's end. Another sentence may follow only when it is a pure pointer
+  to a table, figure, clause, annex ("See Table 3."; never to a note, which may hold the exception); no figure that may be read two
+  ways ("1,500", "1.000", `TWO_WAY_FIGURE`); no condition word anywhere in the quote (`_CONDITION`: if, unless, except, when,
+  where, provided, during, only, for / in ... service, ...).
 
-Everything else is not this form: code still calculates, but the result is "calculation by code, pairing by AI, to be checked",
-never a Pass or a Fail (`code_numbers.whitelist_blocked`, `relative_limits.attempt`). A missed verdict is WEAK, a wrong one is WRONG.
+THE GATE (review of #2176, twelfth round, lead decision). With A10 on, a comparison code makes on a paper value is never a Pass or a
+Fail: the paper value comes from the page's text, and page text does not prove which field a value belongs to. It is "calculation
+by code, pairing by AI, to be checked" (`paired_by_ai`). A missed verdict is WEAK, a wrong one is WRONG. Proven verdicts will come
+from stored table cells, in a later change; nothing writes the proven mark (`PLAIN_FORM`) until then.
 Pure: no model, no database, no network. General: nothing here names a paper, an equipment type, a standard or a field."""
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ from dataclasses import dataclass
 #: The code-note words (`not_compared._FROM_NOTES` reads their starts back). Code's own fixed words: never the rule's.
 CONDITION = "the rule's words hold a condition word; code does not decide whether the limit applies"
 NOT_PLAIN = (
-    "the rule's words are not in the plain form code decides on (the subject, shall or must, one comparison, the limit, the "
-    "sentence's end)"
+    "the rule's words are not in the plain form code reads a limit from (the subject, shall or must, one comparison, the limit, "
+    "the sentence's end)"
 )
 
 _CLAUSE_NUMBER = re.compile(r"^\s*\d+(?:\.\d+)+\s+")
@@ -65,7 +65,7 @@ _NOT_SUBJECT = frozenset({
 })  # fmt: skip
 _SUBJECT_WORD = re.compile(r"[A-Za-z][A-Za-z.\-/]*")
 #: A figure that may be read two ways: one to three digits, a comma or a dot, then exactly three digits ("1,500" is fifteen hundred
-#: or one and a half; "1.000" one or a thousand). Never in the plain form, on either side (`page_rows._plain` too).
+#: or one and a half; "1.000" one or a thousand). Never in the plain form.
 TWO_WAY_FIGURE = re.compile(r"(?<![\d.,])[-+]?[1-9]\d{0,2}[.,]\d{3}(?![\d.,])")
 #: The closed list of comparison words after the modal, longest first (op, words).
 _PHRASES = tuple(
@@ -108,23 +108,6 @@ _PHRASES = tuple(
         key=lambda p: -len(p[1]),
     )
 )
-_UNIT = (
-    "%|[A-Za-z" + chr(0xB0) + chr(0xB5) + r"][\w/" + chr(0xB0) + r"]*(?:\s?\([ga]\))?"
-)
-_FIG = r"[-+]?\d+(?:[.,]\d+)?"
-_ABSOLUTE = re.compile(
-    r"(?P<fig>"
-    + _FIG
-    + r")\s?(?P<unit>"
-    + _UNIT
-    + r")(?:\s*\(\s*(?P<fig2>"
-    + _FIG
-    + r")\s?(?P<unit2>"
-    + _UNIT
-    + r")\s*\))?"
-)
-#: How far the limit and its own conversion in brackets may differ (rounding of a printed conversion): 2 %.
-_SAME_LIMIT = 0.02
 
 
 @dataclass(frozen=True)
@@ -132,15 +115,12 @@ class Form:
     """A rule sentence in the plain form."""
 
     subject: str  # the subject's words, as printed
-    names: frozenset  # its folded name (`page_rows.fold`): the whole subject, its limit word kept
     op: str  # "<=", ">=", "<", ">"
     rest: str  # the words after the comparison, up to the sentence's end (its full stop dropped)
 
 
 def read(rule_quote: str) -> Form | str:
     """The rule's verified words in the plain form (`Form`), or the reason they are not (`CONDITION`, `NOT_PLAIN`)."""
-    from .page_rows import fold
-
     text = _CLAUSE_NUMBER.sub("", str(rule_quote or "")).strip()
     if _CONDITION.search(text):
         return CONDITION
@@ -175,11 +155,7 @@ def read(rule_quote: str) -> Form | str:
         or _NOTE_IN_REST.search(rest)
     ):
         return NOT_PLAIN
-    subject = " ".join(words)
-    names = frozenset(
-        n for n in {fold(subject)} if n
-    )  # the WHOLE subject only: never the name without its limit word
-    return Form(subject=subject, names=names, op=op, rest=rest)
+    return Form(subject=" ".join(words), op=op, rest=rest)
 
 
 def _comparison(tail: str) -> tuple[str | None, str]:
@@ -192,120 +168,42 @@ def _comparison(tail: str) -> tuple[str | None, str]:
     return None, ""
 
 
-def absolute(form: Form | str) -> tuple[str, str] | None:
-    """(the limit's printed figure, its unit) when the plain form's rest is exactly ONE figure and its unit (the same figure in a
-    second unit in brackets allowed, "22 barg (319 psig)"), the unit one the app's unit code knows; else None."""
-    from app import claims
+# ------------------------------------------------------------------ the gate on a code comparison
 
-    if not isinstance(form, Form):
-        return None
-    m = _ABSOLUTE.fullmatch(form.rest)
-    if not m or not (m.group("unit") == "%" or claims.is_unit(m.group("unit"))):
-        return None
-    if m.group("fig2") is not None and not _agree(
-        m.group("fig"), m.group("unit"), m.group("fig2"), m.group("unit2")
-    ):
-        return None  # "10 barg (200 psig)": the rule's two figures disagree, code does not choose one
-    return m.group("fig"), m.group("unit")
-
-
-def _agree(fig: str, unit: str, fig2: str, unit2: str) -> bool:
-    """Do a limit and its conversion in brackets state the same limit: the same reference (gauge or absolute) and, by the app's
-    unit code, the same base unit and values within `_SAME_LIMIT`? False when code cannot tell."""
-    from app import claims
-
-    a, b = claims.normalise(fig, unit), claims.normalise(fig2, unit2)
-    if (
-        a.normalized_value is None
-        or b.normalized_value is None
-        or a.normalized_unit != b.normalized_unit
-    ):
-        return False
-    if claims.split_reference(unit)[1] != claims.split_reference(unit2)[1]:
-        return False
-    return abs(a.normalized_value - b.normalized_value) <= _SAME_LIMIT * max(
-        abs(a.normalized_value), 1e-12
-    )
-
-
-# ------------------------------------------------------------------ the gate on a code comparison (both whitelists)
-
-#: The words of a code comparison that is not a code verdict: the rule's words or the paper's row are not in the plain form
-#: (`whitelist_blocked`), so the AI's pairing of value and limit stands, to be checked.
+#: The words of a code comparison that is not a code verdict (`decide_plain`): the AI's pairing of value and limit stands, to be
+#: checked.
 PAIRED_BY_AI = "calculation by code, pairing by AI, to be checked"
-#: The mark (`code_compare["plain"]`) of a Pass or a Fail decided under both whitelists, this version of them. Round 2 compares by
-#: code only against a limit so marked (`round2._limit_of`); a verdict stored before them, or under another version, is not. RAISE IT
-#: whenever either whitelist changes (this module's rule sentence form, `page_rows`' row form): a test pins both modules' source
-#: beside this number (`test_relative_limits`, the whitelist hash). 2: the eighth round of #2176 (a row closes only by positive
-#: evidence; the rule's subject names stored beside the mark). 3: the ninth round (a limit of the same noun below never closes a row).
-#: 4: the tenth round (no verdict while another row of the page names a qualified form of the quantity).
-#: 5: the eleventh round (the one-mention rule over the whole paper, `page_rows.mentions`).
-PLAIN_FORM = 5
-
-
-def whitelist_blocked(
-    rule_quote: str, quote: str, paper, page: int | None, rule: dict | None = None
-) -> str | None:
-    """None when code may give a Pass or a Fail on an ABSOLUTE limit: the rule's words are the plain form with exactly one figure
-    and its unit as the limit (`rule_form.absolute`); the rule figure code read (`rule`, when given) is that figure with the
-    form's own comparison; and the paper value's row passes `row_blocked`. Else the code note why not."""
-    from app import numparse
-
-    form = read(rule_quote)
-    if not isinstance(form, Form):
-        return form
-    limit = absolute(form)
-    if limit is None:
-        return NOT_PLAIN
-    if rule is not None and (
-        rule.get("op") != form.op
-        or numparse.parse_value(str(rule.get("value")))
-        != numparse.parse_value(limit[0])
-    ):
-        return NOT_PLAIN
-    from .code_numbers import row_blocked
-
-    return row_blocked(rule_quote, quote, paper, page)
+#: The mark (`code_compare["plain"]`) of a PROVEN Pass or Fail. Round 2 compares by code only against a limit so marked
+#: (`round2._limit_of`). NOTHING WRITES IT NOW (review of #2176, twelfth round: page text never gives a verdict); proven verdicts
+#: from stored table cells will, in a later change. 1 to 5 were the page-text verdicts of #2176's earlier review rounds, never
+#: installed: never reused.
+PLAIN_FORM = 6
 
 
 def decide_plain(
-    nums: dict,
-    paper: dict,
-    rule: dict,
-    rule_quote: str,
-    notes: list[str],
-    quote: str,
-    paper_doc,
-    page,
+    nums: dict, paper: dict, rule: dict, rule_quote: str, notes: list[str]
 ) -> tuple:
     """`decide_quoted`, and a Pass or a Fail only when the rule's own words give the direction: a limit that takes its direction
     from a limit word opening the subject ("The minimum X shall be 3 mm", `code_numbers.HEAD_WORD`) is never one, on any setting.
-    With A10 on (`figure_words.on`) also only when both whitelists hold (`whitelist_blocked`). Else the comparison is a calculation
-    by code whose pairing is the AI's (`paired_by_ai`), never a Pass or a Fail."""
+    With A10 on (`figure_words.on`) never a Pass or a Fail: the paper value is read from the page's text (`code_numbers.PAGE_TEXT`),
+    so the comparison is a calculation by code whose pairing is the AI's (`paired_by_ai`). A10 off: as before."""
     from . import code_numbers as CN
     from .figure_words import on
 
     tried: list[str] = []
     label, cmp_ = CN.decide_quoted(nums, paper, rule, rule_quote, tried)
-    blocked = None
     if cmp_.get("result") in ("pass", "fail"):
         if rule.get("head_word"):
-            blocked = CN.HEAD_WORD
-        elif on():
-            blocked = whitelist_blocked(rule_quote, quote, paper_doc, page, rule)
-    if blocked:
-        return paired_by_ai(cmp_, blocked, notes)
+            return paired_by_ai(cmp_, CN.HEAD_WORD, notes)
+        if on():
+            return paired_by_ai(cmp_, CN.PAGE_TEXT, notes)
     notes.extend(tried)
-    if on() and cmp_.get("result") in ("pass", "fail"):
-        # decided under both whitelists: Round 2 may reuse this limit (`round2._limit_of`), and only on a new row whose whole label
-        # folds to one of the rule's subject names, read by the same row whitelist (`round2._code_compare`)
-        cmp_ = {**cmp_, "plain": PLAIN_FORM, "names": sorted(read(rule_quote).names)}
     return label, cmp_
 
 
 def paired_by_ai(cmp_: dict, blocked: str, notes: list[str]) -> tuple[str, dict]:
-    """A code comparison that is not a code verdict (`whitelist_blocked` said why): ("Question", a calculation by code whose
-    pairing is the AI's), the comparison and the reason in the notes. Never a Pass or a Fail."""
+    """A code comparison that is not a code verdict (`blocked` says why): ("Question", a calculation by code whose pairing is the
+    AI's), the comparison and the reason in the notes. Never a Pass or a Fail."""
     notes.append(
         f"{PAIRED_BY_AI}: {str(cmp_.get('why') or '').replace(';', ',')}, not a Pass or a Fail"
     )

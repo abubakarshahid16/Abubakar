@@ -4,6 +4,8 @@ on the local model, and code reading the numbers when unambiguous. Invented rule
 
 from __future__ import annotations
 
+import pytest
+
 from app.aim_review import budget
 from app.aim_review import checklist as CL
 from app.aim_review import code_numbers as CN
@@ -170,52 +172,54 @@ ITEM = {"id": "C001", "book": "B1", "book_id": "b1", "clause": "6.4", "source": 
 ANSWER = {"id": "C001", "label": "Question", "field": "Corrosion allowance", "page": 2,
           "quote": "Corrosion allowance (pressure parts): 1.5 mm", "comment": "Please confirm the allowance."}  # fmt: skip
 
-#: The row as a page states it whole: its label names the rule's subject exactly and nothing above it may hold the label's start
-#: (`page_rows`). On PAPER the row sits under the sheet's title line (code cannot tell it from the first half of a wrapped label)
-#: and its label carries a qualifier, "(pressure parts)": never decided by code (review of #2176, third round).
-WHOLE = Paper(paper_id="doc_inv_sheet3", pages={2: "Corrosion allowance: 1.5 mm\n"})
-WHOLE_ANSWER = {**ANSWER, "quote": "Corrosion allowance: 1.5 mm"}
 
-
-#: The rule in the plain form (`rule_form`): its subject without the qualifier "of pressure parts". RULE itself names a narrower
-#: subject than the row "Corrosion allowance", so code never decides it (round 4 of #2176, lead: whitelist both sides).
-PLAIN_ITEM = {
-    **ITEM,
-    "rule_quote": "The corrosion allowance shall be not less than 3 mm.",
-}
-
-
+@pytest.mark.usefixtures("comparison_only")
 def test_on_the_local_model_a_question_on_a_stated_value_that_breaks_the_rule_is_a_fail_by_code():
     with budget.using(budget.LOCAL):
-        held = S._decide(ITEM, dict(WHOLE_ANSWER), WHOLE, {}, "")
-    assert (
-        held["label"] == "Question" and CN.NOTE not in held["code"]
-    )  # RULE: not the plain form
-    with budget.using(budget.LOCAL):
-        line = S._decide(PLAIN_ITEM, dict(WHOLE_ANSWER), WHOLE, {}, "")
+        line = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
     assert line["label"] == "Not met" and CN.NOTE in line["code"]
     # every engine since 2 Dec 2026 (owner: datasheet numbers must be compared by code where the rule has a limit)
-    on_claude = S._decide(PLAIN_ITEM, dict(WHOLE_ANSWER), WHOLE, {}, "")
+    on_claude = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
     assert on_claude["label"] == "Not met" and CN.NOTE in on_claude["code"]
-    # under a title line, with a qualified label: the AI's label stands
-    with budget.using(budget.LOCAL):
-        under = S._decide(PLAIN_ITEM, dict(ANSWER), PAPER, {}, "")
-    assert under["label"] == "Question" and CN.NOTE not in under["code"]
 
 
+def test_with_numeric_checks_on_code_reads_the_numbers_but_gives_no_verdict_from_page_text():
+    """Review of #2176, twelfth round (lead decision): with A10 on (live) a value code read from the page's text is never a Pass or
+    a Fail, even on a clean single row; without the judge's pairing nothing is recorded, the AI's label stands and the line says
+    why."""
+    whole = Paper(paper_id="doc_inv_sheet3", pages={2: "Corrosion allowance: 1.5 mm\n"})
+    plain = {
+        **ITEM,
+        "rule_quote": "The corrosion allowance shall be not less than 3 mm.",
+    }
+    for engine in (budget.LOCAL, None):
+        for item, answer, paper in (
+            (ITEM, ANSWER, PAPER),
+            (plain, {**ANSWER, "quote": "Corrosion allowance: 1.5 mm"}, whole),
+        ):
+            if engine:
+                with budget.using(engine):
+                    line = S._decide(item, dict(answer), paper, {}, "")
+            else:
+                line = S._decide(item, dict(answer), paper, {}, "")
+            assert (
+                line["label"] == "Question"
+                and CN.NOTE not in line["code"]
+                and CN.PAGE_TEXT in line["code"]
+            )
+
+
+@pytest.mark.usefixtures("comparison_only")
 def test_with_the_way_back_switch_off_claude_reads_no_numbers_itself(monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "aim_code_reads_numbers_enabled", False)
-    on_claude = S._decide(PLAIN_ITEM, dict(WHOLE_ANSWER), WHOLE, {}, "")
+    on_claude = S._decide(ITEM, dict(ANSWER), PAPER, {}, "")
     assert on_claude["label"] == "Question" and CN.NOTE not in (
         on_claude.get("code") or ""
     )  # as before the switch
     with budget.using(budget.LOCAL):
-        assert (
-            S._decide(PLAIN_ITEM, dict(WHOLE_ANSWER), WHOLE, {}, "")["label"]
-            == "Not met"
-        )
+        assert S._decide(ITEM, dict(ANSWER), PAPER, {}, "")["label"] == "Not met"
 
 
 def test_a_value_left_open_or_an_unverified_quote_is_never_compared_by_code():
@@ -282,8 +286,8 @@ def test_on_the_local_model_a_label_and_its_value_on_two_lines_are_one_quote_and
         claude["label"] == "Question"
         and "paper quote not found by code" in claude["code"]
     )  # Claude: word for word, unchanged
-    # round 4 of #2176 (lead: whitelist both sides): the quote is still found (the loose note), but a label and its value on two
-    # lines are not the plain row form, and RULE's subject is qualified: code calculates, the AI's pairing to be checked
+    # the quote is still found (the loose note), but a value read from page text is never a Pass or a Fail by code (#2176, twelfth
+    # round): code calculates, the AI's pairing to be checked
     assert local["label"] == "Question" and V.LOOSE_NOTE in local["code"]
     assert (
         local["code_compare"]["result"] == "calculated"
@@ -291,7 +295,7 @@ def test_on_the_local_model_a_label_and_its_value_on_two_lines_are_one_quote_and
     )
     assert (
         asked["label"] == "Question" and CN.NOTE not in asked["code"]
-    )  # no verdict by code: no row of the page holds the label and its value (`page_rows`, review of #2176)
+    )  # no verdict by code from page text (review of #2176, twelfth round)
 
 
 class _Retry:

@@ -25,18 +25,15 @@ PAGE = (
     "Noise level : TBA\n"
 )
 PAPER = Paper(paper_id="doc_inv_ds", pages={1: PAGE})
-#: The orifice row closed below by a complete simple row. On PAGE the line below it ("Body rating 300 class RF") is not one, so the
-#: orifice row's label may go on there: never decided by code (review of #2176, sixth round, reviewer B M1: "minimum (Note 1)",
-#: "minimum, see note 2" under a row also hold a digit; a missed compare is WEAK, a false join WRONG).
+#: The orifice row closed below by a complete simple row: the layouts the earlier review rounds of #2176 still decided. With A10 on
+#: no layout gives a Pass or a Fail by code (twelfth round); with it off, every one compares as main.
 CLOSED_BELOW = Paper(
     paper_id="doc_inv_ds3",
     pages={
         1: "Inlet nozzle size :     40      mm\nOrifice diameter : 2.5 mm\nOutlet nozzle size : 50 mm\n"
     },
 )
-#: The same rows with the set pressure row under a value row: its start is proven (`page_rows`). On PAGE it sits right under the
-#: sheet's title line, which code cannot tell from the first half of a label wrapped over two lines ("Maximum" / "Set pressure"):
-#: there it is never decided by code (review of #2176, third round; a missed join is WEAK, a false join WRONG).
+#: The same rows with the set pressure row under a value row (on PAGE it sits right under the sheet's title line).
 UNDER_A_VALUE = Paper(
     paper_id="doc_inv_ds2",
     pages={1: "Inlet nozzle size :     40      mm\nSet pressure (barg) : 12\n"},
@@ -70,52 +67,88 @@ BY_CODE = (ST.PASS_BY_CODE, ST.FAIL_BY_CODE)
 # ---------------------------------------------------------------------------------------------------- units
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_code_reads_and_compares_when_the_judge_gave_no_numbers():
-    got = _decide(
-        "The set pressure shall not exceed 10 barg.",
-        "Set pressure (barg) : 12",
-        paper=UNDER_A_VALUE,
-    )
-    assert got["shown"] == ST.FAIL_BY_CODE and CN.NOTE in got["code"]
-    got = _decide(
-        "The set pressure shall not exceed 15 barg.",
-        "Set pressure (barg) : 12",
-        paper=UNDER_A_VALUE,
-    )
-    assert got["shown"] == ST.PASS_BY_CODE
-    # lead accepted 7 Dec 2026: title-line layout is a missed compare by design (two-column/wrap false joins); see REVIEW.md
-    got = _decide(
-        "The set pressure shall not exceed 10 barg.", "Set pressure (barg) : 12"
-    )
-    assert got["shown"] not in BY_CODE and CN.ROW_UNREAD in got["code"]
-    assert (
-        NC.reason(got, _item("The set pressure shall not exceed 10 barg."))
-        == "row_unread"
-    )
-    assert (
-        NC.REASONS["row_unread"][0] == NC.PAIRING
-    )  # the line says why: value and limit not paired by code
-    # rows under a value row and over a complete simple row are decided
-    got = _decide(
-        "The orifice diameter shall be at least 3 mm.",
-        "Orifice diameter : 2.5 mm",
-        paper=CLOSED_BELOW,
-    )
-    assert got["shown"] == ST.FAIL_BY_CODE and CN.NOTE in got["code"]
-    # the sheet's own layout, unchanged: the line below is not a complete simple row, so no code verdict (lead order, 7 Dec 2026)
-    got = _decide(
-        "The orifice diameter shall be at least 3 mm.", "Orifice diameter : 2.5 mm"
-    )
-    assert got["shown"] not in BY_CODE and CN.ROW_UNREAD in got["code"]
+    """The switch-off path (as main): code reads the numbers itself and compares them."""
+    for paper in (PAPER, UNDER_A_VALUE):
+        got = _decide(
+            "The set pressure shall not exceed 10 barg.",
+            "Set pressure (barg) : 12",
+            paper=paper,
+        )
+        assert got["shown"] == ST.FAIL_BY_CODE and CN.NOTE in got["code"]
+        got = _decide(
+            "The set pressure shall not exceed 15 barg.",
+            "Set pressure (barg) : 12",
+            paper=paper,
+        )
+        assert got["shown"] == ST.PASS_BY_CODE
+    for paper in (PAPER, CLOSED_BELOW):
+        got = _decide(
+            "The orifice diameter shall be at least 3 mm.",
+            "Orifice diameter : 2.5 mm",
+            paper=paper,
+        )
+        assert got["shown"] == ST.FAIL_BY_CODE and CN.NOTE in got["code"]
     # sixth review round of #2176 (lead order, 7 Dec 2026): "The minimum X shall be 3 mm" gives no direction in the rule's own
     # words (a limit word opening an engineering name is part of the name: the minimum design metal temperature is a value), so
-    # it is never a Pass or a Fail by code; the same layout as before, the AI's label stands
+    # it is never a Pass or a Fail by code, on any setting; the AI's label stands
     got = _decide(
         "The minimum orifice diameter shall be 3 mm.", "Orifice diameter : 2.5 mm"
     )
     assert got["shown"] not in BY_CODE and CN.HEAD_WORD in got["code"]
 
 
+def test_with_the_switch_on_a_value_read_from_page_text_is_never_a_pass_or_fail_by_code():
+    """Review of #2176, twelfth round (lead decision): with A10 on (live) no layout of the page gives a Pass or a Fail by code, not
+    even a clean row under a value row or over a complete one; the line says why (`CN.PAGE_TEXT`, a pairing reason)."""
+    cases = [
+        (
+            "The set pressure shall not exceed 10 barg.",
+            "Set pressure (barg) : 12",
+            PAPER,
+        ),
+        (
+            "The set pressure shall not exceed 15 barg.",
+            "Set pressure (barg) : 12",
+            UNDER_A_VALUE,
+        ),
+        (
+            "The set pressure shall not exceed 150 psig.",
+            "Set pressure (barg) : 12",
+            UNDER_A_VALUE,
+        ),
+        (
+            "The orifice diameter shall be at least 3 mm.",
+            "Orifice diameter : 2.5 mm",
+            CLOSED_BELOW,
+        ),
+        (
+            "The orifice diameter shall be at least 3 mm.",
+            "Orifice diameter : 2.5 mm",
+            PAPER,
+        ),
+    ]
+    for rule, quote, paper in cases:
+        got = _decide(rule, quote, paper=paper)
+        assert (
+            got["shown"] not in BY_CODE
+            and CN.PAGE_TEXT in got["code"]
+            and CN.NOTE not in got["code"]
+        )
+        assert (
+            NC.reason(got, _item(rule)) == "page_text"
+            and NC.REASONS["page_text"][0] == NC.PAIRING
+        )
+    got = _decide(
+        "The minimum orifice diameter shall be 3 mm.",
+        "Orifice diameter : 2.5 mm",
+        paper=CLOSED_BELOW,
+    )
+    assert got["shown"] not in BY_CODE and CN.HEAD_WORD in got["code"]
+
+
+@pytest.mark.usefixtures("comparison_only")
 def test_two_units_of_one_quantity_are_converted_by_the_apps_unit_code():
     # 12 barg is 174 psig: over a 150 psig limit, within a 200 psig one
     assert (
@@ -195,6 +228,7 @@ def test_no_operator_is_read_from_other_wording(rule):
     assert not got or not got.get("op")
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_not_less_than_and_a_range_and_a_bound():
     assert (
         _decide(
@@ -217,11 +251,9 @@ def test_not_less_than_and_a_range_and_a_bound():
         "rule_value": "20",
         "rule_unit": "barg",
     }
-    # round 4 of #2176 (lead: whitelist both sides): a range is not the plain row form (one figure and its unit), so even both
-    # ends within the limit give no code verdict (a missed compare is WEAK)
     assert (
         _decide("The allowed pressure shall not exceed 20 barg.", rng, nums)["shown"]
-        not in BY_CODE
+        == ST.PASS_BY_CODE
     )
     nums = {**nums, "rule_value": "12"}
     assert (
@@ -239,6 +271,7 @@ def test_not_less_than_and_a_range_and_a_bound():
 # ---------------------------------------------------------------------------------------------------- table cells
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_the_value_printed_right_after_a_quoted_label_is_read_as_its_cell():
     got = _decide(
         "The external design temperature shall not exceed 120 °C.",
@@ -379,6 +412,9 @@ def test_a_label_is_read_as_a_whole_word_and_two_places_must_agree():
     assert CN.beside_label("Set pressure", pages) == "Set pressure : 12 barg"
 
 
+@pytest.mark.usefixtures(
+    "comparison_only"
+)  # the field-name check of the switch-off path (switch on: never a verdict at all)
 @pytest.mark.parametrize(
     ("rule", "quote"),
     [
@@ -418,6 +454,7 @@ def test_the_subject_words_of_a_rule():
     assert CN.subject_words("No requirement here.") == set()
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_an_unmarked_pressure_against_a_marked_one_is_compared_only_when_the_reading_does_not_matter():
     """Review A, item 4: "bar" against "barg" is read both ways; a verdict stands only when both readings agree."""
     paper = Paper(

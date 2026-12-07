@@ -20,6 +20,7 @@ from . import (
 )
 from . import code_numbers as CN
 from . import disciplines as D
+from . import fail_words as FW
 from . import items as I
 from . import library as L
 from . import places as PL
@@ -168,7 +169,7 @@ def _ask(j: dict, label: str, deferred: bool, code_cmp, nums, note: str = "") ->
     (missing, unknown) is "concern" (the safe side)."""
     if label != "Question":
         return ""
-    failed = isinstance(code_cmp, dict) and code_cmp.get("result") == "fail"
+    failed = FW.outcome(code_cmp) == "fail"
     provisional = any(
         x.strip().startswith(PROVISIONAL) for x in str(note or "").split(";")
     )
@@ -189,10 +190,8 @@ def _compare(it: dict, label: str, nums, quote: str, notes: list[str], paper, de
     held = it["source"] == HELD
     rule_quote = str(it.get("rule_quote") or "")
     again = partial(_compare, page=page)  # code's own read, on this line's page
-    if got := CN.decided(it, label, quote, notes, paper, deferred, again, nums, page):
+    if got := CN.decided(it, label, quote, notes, paper, deferred, again, nums):
         return got  # the local model gives few numbers: code reads them
-    if got := RLIM.code_read(it, nums, quote, notes, paper, deferred, page):
-        return got  # a limit relative to another value of the paper, read by code (`relative_limits`)
     check = it.get("what_to_check") or ""
     if nums and quote and label in ("Met", "Not met") and (held or it.get("always_on")):
         return _numbers(nums, quote, rule_quote, notes, paper, check, page)
@@ -202,7 +201,7 @@ def _compare(it: dict, label: str, nums, quote: str, notes: list[str], paper, de
         if isinstance(cmp_, dict) and cmp_.get("read_from") == "verified quotes" and cmp_.get("result") in ("pass", "fail"):  # fmt: skip
             notes.extend(tried)
             return new, cmp_
-        if (cmp_ or {}).get("result") == RLIM.CALCULATED:  # the AI's pairing, shown
+        if (cmp_ or {}).get("result") == RLIM.CALCULATED and cmp_.get("read_from") != "verified paper quotes":  # fmt: skip
             notes.extend(tried)
             return label, cmp_
         if not isinstance(cmp_, dict) or cmp_.get("result") == "cannot":
@@ -263,7 +262,7 @@ def _paper_numbers(
     when they relate these two quoted fields (`paper_relation`), else the checklist relationship, else the AI's. It is NEVER a code verdict: the model chose which paper number is the limit, so code did
     not prove the pairing. The line is an AI opinion (a Question when provisional), the comparison in its code note; a failed
     compare is sent with both numbers, a passed one is held back (`_code_note`). "Compared by code" stays for a paper value
-    against a number of the VERIFIED RULE quote only (review R1, B1)."""
+    against a number of the VERIFIED RULE quote only (review R1, B1). A10 on: a calculation (`fail_words.as_calculation`)."""
     limit, limit_page = _paper_limit(nums, paper, quote, paper_doc)
     if limit is None:
         notes.append(
@@ -308,7 +307,9 @@ def _paper_numbers(
     notes.append(
         "the AI chose which paper value is the limit: an AI opinion, never a code verdict"
     )
-    return "AI opinion", code_cmp
+    return "AI opinion", FW.as_calculation(
+        code_cmp
+    )  # A10 on: never a stored Pass or Fail (`fail_words.as_calculation`)
 
 
 def _paper_compare(code_cmp, page: int | None) -> bool:
@@ -733,7 +734,7 @@ def _comment(
         return _fails_comment(
             code_cmp, quote, base, firm=True
         )  # whole: never cut without a mark
-    if _paper_compare(code_cmp, page) and code_cmp.get("result") == "fail":
+    if _paper_compare(code_cmp, page) and FW.outcome(code_cmp) == "fail":
         said = _fails_comment(code_cmp, quote, base) + (" " + said if said else "")
     return said  # whole: the sheet cuts with its own mark and keeps the full text on All points
 
@@ -745,7 +746,7 @@ def _code_note(notes: list[str], code_cmp: dict | None, said: str | None = None)
     held = (
         isinstance(code_cmp, dict)
         and code_cmp.get("read_from") == "verified paper quotes"
-        and code_cmp.get("result") == "pass"
+        and FW.outcome(code_cmp) == "pass"
         and (
             # an operator NOT taken from the AI (the rule's words or the checklist relationship of the two quoted fields) outranks
             # the AI's own "Not met" (3 Dec 2026: a design temperature above its operating temperature was sent as a gap)
@@ -796,4 +797,4 @@ def _numbers(
     if not rule["op"]:
         notes.append("the rule's verified words give no comparison code can read")
         return "Question", None
-    return RF.decide_plain(nums, paper, rule, rule_quote, notes, quote, paper_doc, page)
+    return RF.decide_plain(nums, paper, rule, rule_quote, notes)

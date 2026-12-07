@@ -8,6 +8,11 @@ book THIS review carried (the clause is in a held book), and (4) the units are c
 unmarked one). The line it makes goes through the ordinary path: label Met / Not met with a comparison of `read_from` "verified
 quotes", so the existing firm-finding rule (`fail_words.proven_fail`) says "Not met, proven by code" and nothing new is shown.
 
+WITH A10 ON (`updates.numeric_checks`, the live setting) A FORMULA CHECK IS NEVER A PASS OR A FAIL (#2176, twelfth round, 7 Dec 2026):
+its two values are read from the page's TEXT, which cannot prove which printed value belongs to a field, and its limit is a value of
+the paper itself times the clause's factor, not a held rule book's own figure. Each line is then a calculation by code, a Question for
+the engineer (`calculated`, `calculations_into`). A10 off: Met / Not met as below, as main.
+
 Each check names its clause. A check proves only what the clause proves: the hydrotest check can show a test pressure BELOW the clause's
 minimum, never that a test pressure is enough (the clause multiplies by a stress ratio the paper does not state).
 No model, no network, no write.
@@ -571,11 +576,73 @@ def join_into(decided: list[dict], new: list[dict]) -> list[dict]:
     return appended
 
 
+#: The words of a formula check made a CALCULATION (A10 on, `calculated`).
+CALC_WORDS = (
+    "calculation by code, values read from the paper's page text, to be checked"
+)
+
+
+def calculated(line: dict) -> dict:
+    """A formula line as a CALCULATION BY CODE, never a Pass or a Fail (A10 on; lead rule of #2176's twelfth round, 7 Dec 2026): both
+    values are read from the paper's page TEXT, which does not prove which printed value belongs to which field, and the limit is a
+    value of the paper itself times the clause's factor, not a held rule book's own figure. A Question for the engineer
+    (`ENGINEER_QUESTION`: on All points, never sent by itself) with the computation in its comment and code note
+    ("calculation by code [<key>]: ...", as `relations`) and in `code_compare` (result "calculated", what code computed in
+    `compared`). The clause and the book stay: they name where the relation comes from."""
+    from . import ENGINEER_QUESTION
+    from .relations import NOTE
+
+    cmp_ = dict(line["code_compare"])
+    why = f"{CALC_WORDS}: {cmp_.get('why')}"
+    key = f"{line['item_id']}-p{line['page']}"
+    said = (
+        f"{line['field']}: {cmp_.get('why')} ({line['standard']} clause {line['clause']}). The values are read from the paper's page "
+        "text on this page; code does not prove which value belongs to which field, so this is a calculation to be checked, not a "
+        "Pass or a Fail."
+    )
+    return {
+        **line,
+        "label": "Question",
+        "comment": said,
+        "code": f"{ENGINEER_QUESTION}; {NOTE} [{key}]: {_plain(why)}",
+        "code_compare": {**cmp_, "result": "calculated", "compared": cmp_.get("result"), "why": why},
+        "ask": "",
+    }  # fmt: skip
+
+
+def _plain(text: str) -> str:
+    return str(text or "").replace(";", ",")
+
+
+def calculations_into(decided: list[dict], new: list[dict]) -> list[dict]:
+    """The formula lines to APPEND as calculations (A10 on, `calculated`). A computed Not met whose finding is already a comment on
+    this paper (`_existing`) is not a second comment: that line gets the calculation in its code note and keeps its own label (it
+    stays the AI's); every other line is appended as the engineer's Question. Pure."""
+    appended = []
+    for line in new:
+        calc = calculated(line)
+        target = _existing(decided, line) if line.get("label") == "Not met" else None
+        if target is None:
+            appended.append(calc)
+            continue
+        key = "code" if "code" in target or "code_note" not in target else "code_note"
+        part = calc["code"].split("; ", 1)[
+            1
+        ]  # "calculation by code [<key>]: ..." without the engineer mark
+        if part not in str(target.get(key) or ""):
+            target[key] = "; ".join(x for x in (str(target.get(key) or ""), part) if x)
+    return appended
+
+
 def add_lines(conn, paper, state) -> None:
     """Add the formula lines to the run (`state.decided`), from the rule books the run carried (`join_into`: a finding already commented on is upgraded, not repeated).
+    With A10 on (`updates.numeric_checks`) every formula line is a calculation by code (`calculations_into`), never a Pass or a Fail.
     A fault anywhere in this stage is a step that did not run: recorded on the run and shown on the sheet, and the review goes on."""
+    from .updates import numeric_checks
+
     try:
         new = lines(conn, paper, sorted(state.books - state.reference_ids))
-        state.decided += join_into(state.decided, new)
+        into = calculations_into if numeric_checks() else join_into
+        state.decided += into(state.decided, new)
     except Exception as exc:  # noqa: BLE001 - never stops a finished review: recorded as a step that did not run
         _fault(exc)

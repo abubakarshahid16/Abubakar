@@ -27,6 +27,38 @@ _FAILS_AS = {
 }
 
 
+#: The words of a comparison code computed whose operator or limit is NOT a held rule book's verified words (an operator the AI
+#: or the checklist gave, "==", or a limit read from the paper itself): a calculation, never a Pass or a Fail (lead rule, #2176
+#: twelfth round, 7 Dec 2026).
+AI_PAIRED_OPERATOR = "calculated by code, AI pairing/operator, to be checked"
+
+
+def outcome(code_cmp) -> str:
+    """What code's arithmetic gave ("pass", "fail", "cannot", ...); for a calculation (result "calculated") the comparison it
+    computed (`compared`). Only for the WORDING of a sentence and for holding back a passed pairing: never a verdict."""
+    if not isinstance(code_cmp, dict):
+        return ""
+    result = str(code_cmp.get("result") or "")
+    return str(code_cmp.get("compared") or "") if result == "calculated" else result
+
+
+def as_calculation(code_cmp: dict) -> dict:
+    """A pairing of two PAPER values (`steps._paper_numbers`) as code stores it. With A10 on (`updates.numeric_checks`) a
+    CALCULATION, never a Pass or a Fail: its limit is a value of the paper itself and its operator is not a held rule book's
+    verified words (lead rule, #2176 twelfth round); code's result is kept in `compared`, so `outcome` still words the sent
+    sentence of a computed fail and holds back a computed pass, as before. A10 off: unchanged, as main."""
+    from .updates import numeric_checks
+
+    if not numeric_checks():
+        return code_cmp
+    return {
+        **code_cmp,
+        "result": "calculated",
+        "compared": code_cmp["result"],
+        "why": f"{AI_PAIRED_OPERATOR}: {code_cmp['why']}",
+    }
+
+
 def _num(v) -> str:
     return f"{float(v):f}".rstrip("0").rstrip(".")
 

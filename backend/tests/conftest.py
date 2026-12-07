@@ -476,9 +476,8 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 
 @pytest.fixture
 def comparison_only(monkeypatch):
-    """A test of code's comparison of two quoted figures itself (units, bounds, gauge notes, the label it gives), on a fixture that is
-    not in the plain forms of the two whitelists (`aim_review.rule_form`, `aim_review.page_rows`): run with A10 off
-    (AIM_NUMERIC_CHECKS_ENABLED), the path the whitelists leave unchanged. With A10 on, the same fixture is a calculation by code
-    whose pairing is the AI's, never a Pass or a Fail; that, and the plain forms that are still decided, are tested in
-    test_relative_limits.py (review of #2176, fifth round)."""
+    """A test of code's comparison of two quoted figures itself (units, bounds, gauge notes, the label it gives): run with A10 off
+    (AIM_NUMERIC_CHECKS_ENABLED), where code still gives a Pass or a Fail as before. With A10 on (live), a value read from page text
+    is never a Pass or a Fail by code: the same fixture is a calculation by code whose pairing is the AI's, tested in
+    test_relative_limits.py (review of #2176, twelfth round)."""
     monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False, raising=False)

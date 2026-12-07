@@ -138,3 +138,88 @@ def test_a_stored_line_with_a_code_note_key_is_read_and_written_the_same_way():
     stored = ai(1)
     stored["code"] = stored.pop("code_note")  # an engine line names its note `code`
     assert F.join_into([stored], [firm()]) == [] and F.JOINED in stored["code"]
+
+
+# ------------------------------------------------------------------ A10 on: a formula check is a calculation (#2176, twelfth round)
+
+
+def _met():
+    m = firm()
+    m.update(
+        label="Met",
+        comment="",
+        code_compare={
+            "result": "pass",
+            "read_from": "verified quotes",
+            "why": "200 psig <= 300 psig: true",
+        },
+    )
+    return m  # fmt: skip
+
+
+def test_with_a10_on_a_formula_line_is_a_calculation_for_the_engineer_never_a_pass_or_a_fail():
+    """Lead rule of #2176's twelfth round: the two values come from the page's text and the limit is a value of the paper times the
+    clause's factor, so code's result is a calculation by code (a Question for the engineer, never sent by itself), never Met or
+    Not met; what code computed is kept in `compared`. Invented lines."""
+    from app.aim_review import ENGINEER_QUESTION
+    from app.aim_review_store import shown_label
+
+    for line, computed in ((firm(), "fail"), (_met(), "pass")):
+        out = F.calculations_into([], [line])
+        assert len(out) == 1
+        calc = out[0]
+        assert (
+            calc["label"] == "Question"
+            and calc["code_compare"]["result"] == "calculated"
+        )
+        assert calc["code_compare"]["compared"] == computed
+        assert calc["code_compare"]["why"].startswith(F.CALC_WORDS)
+        assert calc["code"].startswith(
+            ENGINEER_QUESTION + "; calculation by code [F-set_pressure-p1]: "
+        )
+        assert (
+            "proven by code" not in calc["comment"]
+            and "not a Pass or a Fail" in calc["comment"]
+        )
+        assert shown_label(calc["label"], calc["code_compare"]) == "Question"
+        assert line["label"] in ("Met", "Not met")  # the input line is not changed
+
+
+def test_with_a10_on_a_computed_fail_on_a_finding_already_commented_adds_its_calculation_to_that_line_and_no_new_line():
+    decided = [
+        ai(
+            1,
+            nums={
+                "paper_value": "200",
+                "paper_unit": "psig",
+                "rule_value": "10",
+                "rule_unit": "barg",
+            },
+        )
+    ]
+    assert F.calculations_into(decided, [firm()]) == []
+    kept = decided[0]
+    assert (
+        kept["label"] == "AI opinion" and kept["comment"] == "The AI's words."
+    )  # its own label and words stay
+    assert (
+        "calculation by code [F-set_pressure-p1]" in kept["code_note"]
+        and "code_compare" not in kept
+    )
+    F.calculations_into(decided, [firm()])
+    assert (
+        kept["code_note"].count("calculation by code [F-set_pressure-p1]") == 1
+    )  # once
+
+
+def test_add_lines_follows_the_a10_switch(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.config import settings
+
+    monkeypatch.setattr(F, "lines", lambda conn, paper, books: [firm(page=7)])
+    for flag, label in ((True, "Question"), (False, "Not met")):
+        monkeypatch.setattr(settings, "aim_numeric_checks_enabled", flag)
+        state = SimpleNamespace(decided=[], books=set(), reference_ids=set())
+        F.add_lines(None, None, state)
+        assert [d["label"] for d in state.decided] == [label]

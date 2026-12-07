@@ -107,7 +107,7 @@ def _g2(label, op="<="):
 
 def test_g2_two_paper_values_that_disagree_are_a_sent_ai_opinion_compared_as_paper_values():
     d = S._decide(_g("G2"), _g2("Not met"), Paper("doc_g2", G2_PAGES), {}, "")
-    assert d["label"] == "AI opinion" and d["code_compare"]["result"] == "fail"
+    assert d["label"] == "AI opinion" and _computed(d["code_compare"]) == "fail"
     assert d["code_compare"][
         "read_from"
     ] == "verified paper quotes" and aim_review.sendable(E.to_line(1, d))
@@ -122,7 +122,7 @@ def test_g2_two_paper_values_that_disagree_are_a_sent_ai_opinion_compared_as_pap
 
 def test_g2_values_that_agree_are_held_back():
     d = S._decide(_g("G2"), _g2("Met", op=">="), Paper("doc_g2", G2_PAGES), {}, "")
-    assert d["code_compare"]["result"] == "pass" and not aim_review.sendable(
+    assert _computed(d["code_compare"]) == "pass" and not aim_review.sendable(
         E.to_line(1, d)
     )
 
@@ -308,3 +308,10 @@ def test_g3_lists_only_usable_rule_books_items_and_a_citation_never_adds_one():
     shown = frozenset({"doc_public", "doc_company"})
     g3 = next(it for it in A.items(None, {}, checklist, shown, {}) if it["id"] == "G3")
     assert "company topic" not in g3["context"] and g3["carries"] == ["doc_public"]
+
+
+def _computed(cmp_):
+    """A pairing of two paper values is a calculation by code, never a stored Pass or Fail (#2176, twelfth round, A10 on): what
+    code computed."""
+    assert cmp_["result"] == "calculated", cmp_
+    return cmp_["compared"]

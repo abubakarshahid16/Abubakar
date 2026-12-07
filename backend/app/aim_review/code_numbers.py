@@ -273,7 +273,6 @@ def decided(
     deferred: bool,
     compare,
     nums=None,
-    page: int | None = None,
 ) -> tuple | None:
     """(label, code's comparison) when code read the numbers itself and the method's comparison (`compare`, `steps._compare`)
     reached Pass or Fail on them; None otherwise (the AI's label stands, as before). The local model, or every engine with
@@ -304,26 +303,15 @@ def decided(
 
     rule_quote = str(it.get("rule_quote") or "")
     result = cmp_.get("result") if isinstance(cmp_, dict) else None
-    if on() and result == "calculated":
-        # A10: both whitelists (`whitelist_blocked`); without the judge's pairing a calculation is not recorded, the AI's label stands
-        from . import rule_form as RF
-
-        notes.append(
-            RF.whitelist_blocked(rule_quote, quote, paper, page) or RF.NOT_PLAIN
-        )
+    if on():
+        # A10: a value read from the page's text is never a Pass or a Fail by code (`PAGE_TEXT`, review of #2176, twelfth round);
+        # without the judge's pairing a calculation is not recorded either: the AI's label stands
+        if result in ("calculated", "pass", "fail"):
+            notes.append(PAGE_TEXT)
         return None
     if result not in ("pass", "fail"):
         return None
-    if on():  # A10: the label is the page row's own, read whole, its start proven (`page_rows`)
-        from . import rule_form as RF
-
-        blocked = RF.whitelist_blocked(rule_quote, quote, paper, page)
-        if blocked:
-            notes.append(
-                blocked
-            )  # the AI's label stands (the team note says why code did not decide)
-            return None
-    elif not names_subject(rule_quote, quote, found["paper_value"]):
+    if not names_subject(rule_quote, quote, found["paper_value"]):
         notes.append(
             OTHER_FIELD
         )  # the AI's label stands (the team note says why code did not decide)
@@ -337,11 +325,10 @@ OTHER_FIELD = (
     "code read a value of the rule's quantity, but the paper's field label does not name what the rule limits; "
     "not compared by code"
 )
-#: Why code read a value but gave no verdict: its row's label is not read whole, or the name is printed on more than one row.
-ROW_UNREAD = (
-    "code read a value of the rule's quantity, but its row on the page does not show the whole field label (it may go on from "
-    "the line above) or the label is printed on more than one row; not compared by code"
-)
+#: Why code gave no Pass or Fail on a value it read (A10, review of #2176, twelfth round, lead decision): page text does not prove
+#: which field a value belongs to (a label wrapped over two lines, an abbreviation, a second mention elsewhere), so a comparison on it
+#: is a calculation by code, pairing by AI, to be checked. Proven verdicts will come from stored table cells, in a later change.
+PAGE_TEXT = "the paper value is read from the page's text, which does not prove which field it belongs to: not a Pass or a Fail by code"
 #: Grammar words, never a subject: articles and quantifiers. A limit word opening the subject is part of the quantity's name
 #: ("minimum design metal temperature" is not "design metal temperature"), so it is a subject word (review of #2176, sixth round).
 _NOT_SUBJECT = frozenset({"a", "an", "the", "any", "each", "every", "all", "its", "their", "this", "that", "these", "those"})  # fmt: skip
@@ -360,35 +347,6 @@ def subject_words(rule_quote: str) -> set[str]:
         return set()
     subject = _CUT_AT.split(m.group(1), maxsplit=1)[0]
     return {w for w in re.findall(r"[a-z]+", subject.lower()) if w not in _NOT_SUBJECT}
-
-
-def row_blocked(rule_quote: str, quote: str, paper, page: int | None) -> str | None:
-    """None when code may decide on the paper value of a verified quote against what the rule limits: the rule's words are in the
-    plain form (`rule_form.read`, else its reason), and the page's ONE row that holds the whole quote (`page_rows.quote_rows`)
-    is in the plain row form with a proven start (`page_rows.rows`), its whole label folding EXACTLY to the rule's subject
-    (`rule_form.Form.names`), and no other row of the page carries that label (`page_rows.decidable`). Else the code note why
-    not: `ROW_UNREAD` when the row names the subject but is not proven or not alone, `OTHER_FIELD` otherwise. The label is always
-    the page row's own, never the quote's words."""
-    from . import page_rows as PR
-    from . import rule_form as RF
-    from .verify import find_page
-
-    form = RF.read(rule_quote)
-    if not isinstance(form, RF.Form):
-        return form  # the rule sentence whitelist: its reason
-    pages = getattr(paper, "pages", None) or {}
-    if page not in pages:
-        page = find_page(quote, pages) if quote and pages else None
-    names = set(form.names)
-    if page is None or not names:
-        return OTHER_FIELD
-    text = pages.get(page) or ""
-    found = PR.quote_rows(text, quote, **PR.around(pages, page))
-    if len(found) == 1 and PR.decidable(text, found[0], names, pages):
-        return None
-    if any(PR.names(r.label, names) for r in found):
-        return ROW_UNREAD
-    return OTHER_FIELD
 
 
 def names_subject(rule_quote: str, quote: str, value) -> bool:

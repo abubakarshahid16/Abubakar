@@ -355,17 +355,21 @@ def test_sound_comparisons_keep_their_verdict(line, rule, pv, pu, rv, ru, op, la
 
 
 @pytest.mark.parametrize("value, label", [("12", "Met"), ("25", "Not met")])
-def test_with_a10_on_the_same_comparison_is_a_verdict_only_in_the_plain_forms(monkeypatch, value, label):
-    """Review of #2176, fifth round: the comparison above stays code's, but with A10 on (live) it is a Pass or a Fail only when the
-    rule sentence and the page row are in the plain forms; on this file's fixtures it is a calculation, the AI's pairing."""
+def test_with_a10_on_the_same_comparison_is_never_a_verdict(monkeypatch, value, label):
+    """Review of #2176, twelfth round (lead decision): the comparison above stays code's arithmetic, but with A10 on (live) it is
+    never a Pass or a Fail, on any row: a calculation by code, the AI's pairing, to be checked (`compared` keeps the result)."""
     from app.config import settings
 
     monkeypatch.setattr(settings, "aim_numeric_checks_enabled", True, raising=False)
-    d = _decide(f"Working pressure of the invented item: {value} bar", P_MAX, value, "bar", "20", "bar")
-    assert d["label"] == "Question" and _result(d) == "calculated"
-    assert d["code_compare"]["compared"] == {"Met": "pass", "Not met": "fail"}[label]
-    plain = _decide(f"Invented pressure: {value} bar", P_MAX, value, "bar", "20", "bar")
-    assert plain["label"] == label and _result(plain) == {"Met": "pass", "Not met": "fail"}[label]
+    for line in (
+        f"Working pressure of the invented item: {value} bar",
+        f"Invented pressure: {value} bar",
+    ):
+        d = _decide(line, P_MAX, value, "bar", "20", "bar")
+        assert d["label"] == "Question" and _result(d) == "calculated"
+        assert (
+            d["code_compare"]["compared"] == {"Met": "pass", "Not met": "fail"}[label]
+        )
 
 
 def test_a_missing_value_stays_a_question():
@@ -596,7 +600,9 @@ def test_r5_different_unknown_words_on_a_paper_pair_are_not_compared():
 @pytest.mark.parametrize("written, value, result", [("12", "12", "pass"), ("25", "25", "fail")])  # fmt: skip
 def test_r5_a_sound_paper_pair_is_unchanged(written, value, result):
     d = _paper_pair(written, value)
-    assert d["label"] == "AI opinion" and _result(d) == result
+    # a pairing of two paper values is a calculation by code (#2176, twelfth round): what code computed is kept in `compared`
+    assert d["label"] == "AI opinion" and _result(d) == "calculated"
+    assert d["code_compare"]["compared"] == result
     assert ("paper_compare_passed" in d["code"]) == (result == "pass")
 
 
@@ -773,11 +779,15 @@ P20 = "The invented pressure shall not exceed 20 bar."
     ("Pressure of the invented part 25 bar, not more", "25", "bar"),
     ("Pressure of the invented part 15 bar or not less", "15", "bar"),
 ])  # fmt: skip
-def test_r4_a_range_in_two_units_or_a_negation_code_does_not_read_is_a_question(line, pv, pu):
+def test_r4_a_range_in_two_units_or_a_negation_code_does_not_read_is_a_question(
+    line, pv, pu
+):
     d = _decide(line, P20, pv, pu, "20", "bar")
     assert _q(d), (line, d["label"], _result(d))
     why = str((d.get("code_compare") or {}).get("why") or "")
-    assert "range (" not in why and "(>" not in why and "(<" not in why  # no bound or range the paper does not state
+    assert (
+        "range (" not in why and "(>" not in why and "(<" not in why
+    )  # no bound or range the paper does not state
 
 
 def test_r4_a_spelt_minus_is_never_read_as_a_positive_figure():
@@ -788,6 +798,36 @@ def test_r4_a_spelt_minus_is_never_read_as_a_positive_figure():
 
 @pytest.mark.usefixtures("comparison_only")
 def test_r4_the_sound_readings_next_to_them_keep_their_verdicts():
-    assert _decide("Pressure of the invented part 10 bar to 15 bar", P20, "10", "bar", "20", "bar")["label"] == "Met"
-    assert _decide("Pressure of the invented part not above 15 bar", P20, "15", "bar", "20", "bar")["label"] == "Met"
-    assert _decide("Pressure of the invented part 25 bar at the inlet", P20, "25", "bar", "20", "bar")["label"] == "Not met"
+    assert (
+        _decide(
+            "Pressure of the invented part 10 bar to 15 bar",
+            P20,
+            "10",
+            "bar",
+            "20",
+            "bar",
+        )["label"]
+        == "Met"
+    )
+    assert (
+        _decide(
+            "Pressure of the invented part not above 15 bar",
+            P20,
+            "15",
+            "bar",
+            "20",
+            "bar",
+        )["label"]
+        == "Met"
+    )
+    assert (
+        _decide(
+            "Pressure of the invented part 25 bar at the inlet",
+            P20,
+            "25",
+            "bar",
+            "20",
+            "bar",
+        )["label"]
+        == "Not met"
+    )

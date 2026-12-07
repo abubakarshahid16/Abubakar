@@ -3,9 +3,10 @@ sheet is asked, in batches, whether this revision addresses it. Code decides eve
   closed      the AI names the page and a quote of this revision that shows it, and code finds that quote on the page (else on
               any page): "Closed (AI, to be checked)". When the earlier comment carries a limit CODE read from a rule's
               verified words (its line's own code comparison, `code_limit`; never the judge's numbers, which may be a limit
-              the AI read or computed) and the AI gives the new value that code finds in the quote, code compares the figure of
-              the quote's ONE row read by round 1's row whitelist against the rule's stored subject names (`_whitelisted`): pass ->
-              "Closed, compared by code"; fail -> "Still open, compared by code". Otherwise the new value is shown as the AI's
+              the AI read or computed) and the AI gives the new value that code finds in the quote, code compares it: pass ->
+              "Closed, compared by code"; fail -> "Still open, compared by code". With numeric checks on, only a limit carrying
+              the proven mark (`rule_form.PLAIN_FORM`) is compared, and nothing writes that mark now (review of #2176, twelfth
+              round: page text never gives a Pass or a Fail by code), so none is. Otherwise the new value is shown as the AI's
               reading, to be checked. A quote code cannot find: "not checked", with that reason.
   still open  the AI says the revision does not address it: "Still open (AI, to be checked)", with the quote of what it still
               says when code finds it, else said as not found.
@@ -100,9 +101,10 @@ def _limit_of(line) -> tuple[str, str, str] | None:
     """(operator, limit, unit) when the earlier line's OWN code comparison read its limit from a rule's verified words and gave a
     pass or a fail; None otherwise: the judge's numbers alone (a limit the AI read or computed), a comparison of two paper values
     (the AI chose the limit), a calculation, a "cannot", a mismatch between papers, and a limit code computed from another value of
-    the earlier revision (a relative limit or a formula check: the new revision may change that value). And only a verdict code
-    reached under both whitelists of `rule_form` (`code_compare["plain"] == rule_form.PLAIN_FORM`): a Pass or a Fail stored before
-    them (an inverted direction, a "shall be" limit, a "(min)" read as a unit) is never reused as a limit."""
+    the earlier revision (a relative limit or a formula check: the new revision may change that value). And only a PROVEN verdict
+    (`code_compare["plain"] == rule_form.PLAIN_FORM`, with the rule's subject names): a Pass or a Fail stored without that mark (an
+    inverted direction, a "shall be" limit, a "(min)" read as a unit, a value read from page text) is never reused as a limit.
+    Nothing writes the mark now (review of #2176, twelfth round), so this is None for every line."""
     import math
 
     from .rule_form import PLAIN_FORM
@@ -113,7 +115,7 @@ def _limit_of(line) -> tuple[str, str, str] | None:
         not isinstance(cmp_, dict)
         or cmp_.get("read_from") != VERIFIED
         or cmp_.get("plain")
-        != PLAIN_FORM  # decided under both whitelists (#2176); an older stored verdict is not reused
+        != PLAIN_FORM  # a proven verdict only (#2176); nothing writes the mark now
         or cmp_.get("result") not in ("pass", "fail")
         or "relative" in cmp_
         or _formula(line)
@@ -139,8 +141,8 @@ def _limit_of(line) -> tuple[str, str, str] | None:
 
 
 def _names(got) -> tuple[str, ...]:
-    """The rule's plain-form subject names stored with the limit (`rule_form.decide_plain`): a non-empty list of non-empty folded
-    names, else ()."""
+    """The rule's subject names stored with a proven limit (beside `rule_form.PLAIN_FORM`; nothing writes them now): a non-empty
+    list of non-empty folded names, else ()."""
     if not isinstance(got, (list, tuple)) or not got:
         return ()
     if not all(isinstance(x, str) and x.strip() for x in got):
@@ -181,22 +183,20 @@ def _stored_limit(r: dict) -> tuple[str, str, str, tuple[str, ...]] | None:
 
 
 def _code_compare(r: dict, a: dict, quote: str, paper, page) -> dict | None:
-    """Code's comparison of the new value against the earlier comment's limit, or None when there is nothing code can compare. The
-    limit is the one CODE read from verified words under both whitelists (`code_limit`, stored at the start with the rule's subject
-    names), never the judge's numbers; and code compares only the new revision's ONE row that holds the quote, read by the same row
-    whitelist as round 1 (`page_rows.quoted_row`: the plain row form, a proven start, a closed label, its whole label folding to one
-    of those names, printed on one row only), its own printed figure (review of #2176, eighth round: containment matched "Minimum
-    design temperature", "Design temperature (min)" and one of two rows). Numeric checks off (`updates.numeric_checks`): the judge's
-    numbers and the quote's words, as before."""
+    """Code's comparison of the new value against the earlier comment's limit, or None when there is nothing code can compare.
+    Numeric checks on: None. The new value would be read from the page's text, which never gives a Pass or a Fail by code (review of
+    #2176, twelfth round: it does not prove which field the value belongs to); and no stored limit carries the proven mark
+    (`_limit_of`). The AI's new value is shown as its reading, to be checked (`_ai_value`). Numeric checks off
+    (`updates.numeric_checks`): the judge's numbers and the quote's words, as before."""
     from .updates import numeric_checks
     from .verify import compare, value_in
 
+    if numeric_checks():
+        return None
     value, unit = (
         str(a.get("new_value") or "").strip(),
         str(a.get("new_unit") or "").strip(),
     )
-    if numeric_checks():
-        return _whitelisted(_stored_limit(r), value, unit, quote, paper, page)
     nums = r.get("numbers") if isinstance(r.get("numbers"), dict) else None
     if not (nums and nums.get("operator") and nums.get("rule_value") not in (None, "")):
         return None
@@ -213,25 +213,6 @@ def _code_compare(r: dict, a: dict, quote: str, paper, page) -> dict | None:
     if found.get("converted"):
         value, unit = str(found["value"]), str(found.get("unit") or "")
     got = compare(value, unit, *limit)
-    return got if got.get("result") in ("pass", "fail") else None
-
-
-def _whitelisted(limit, value: str, unit: str, quote: str, paper, page) -> dict | None:
-    """Numeric checks on: compare the figure of the ONE whitelisted row holding the quote (`_code_compare`) with the stored limit."""
-    from . import page_rows as PR
-    from .verify import compare, value_in
-
-    if limit is None or not value or value_in(value, unit, quote) is None:
-        return None
-    op, lim, lim_unit, names = limit
-    pages = getattr(paper, "pages", None) or {}
-    row = PR.quoted_row(
-        pages.get(page) or "", quote, set(names), pages, **PR.around(pages, page)
-    )
-    printed = PR.figure_unit(row.value) if row is not None else None
-    if printed is None:
-        return None
-    got = compare(printed[0], printed[1], op, lim, lim_unit)
     return got if got.get("result") in ("pass", "fail") else None
 
 

@@ -10,6 +10,7 @@ from app.aim_review import code_numbers as CN
 from app.aim_review import editor as ED
 from app.aim_review import engine as E
 from app.aim_review import steps as S
+from app.aim_review.fail_words import AI_PAIRED_OPERATOR
 from app.aim_review.paper import Paper
 
 PAGES = {
@@ -531,7 +532,7 @@ def test_a_filled_figure_over_a_limit_the_paper_states_is_a_sent_ai_opinion_with
             "Allowed pressure of the protected item 22.2 barg", SET_ABOVE)  # fmt: skip
     assert (
         d["code_compare"]["read_from"] == "verified paper quotes"
-        and d["code_compare"]["result"] == "fail"
+        and _computed(d["code_compare"]) == "fail"
     )
     assert _sent(d) and _shown(d) not in (
         aim_review_store.PASS_BY_CODE,
@@ -563,7 +564,7 @@ def test_a_verified_rule_operator_with_a_paper_limit_never_yields_pass_or_fail(
     d = S._decide(
         _item(kind="limit", rule_quote=RULE_OP), j, Paper("doc_pp3", pages), BOOKS, ""
     )
-    assert d["label"] == "AI opinion" and d["code_compare"]["result"] == result
+    assert d["label"] == "AI opinion" and _computed(d["code_compare"]) == result
     assert d["code_compare"]["op_from"] == "the rule's verified words"
     line = to_line(1, d)
     shown = aim_review_store.shown_label(
@@ -594,7 +595,7 @@ def test_a_limit_in_the_judged_quote_itself_names_the_judged_page():
     )
     assert (
         d["label"] == "AI opinion"
-        and d["code_compare"]["result"] == "fail"
+        and _computed(d["code_compare"]) == "fail"
         and _sent(d)
     )
     assert d["comment"].startswith(
@@ -616,7 +617,7 @@ def test_a_paper_limit_with_no_operator_in_any_rule_is_an_ai_opinion_never_a_cod
     assert d["code"].endswith("; paper_compare_passed") and not _sent(
         d
     )  # notes kept, the hold-back appended
-    assert d["code_compare"]["why"] == "12 bar <= 20 bar: true"
+    assert d["code_compare"]["why"] == f"{AI_PAIRED_OPERATOR}: 12 bar <= 20 bar: true"
     line = to_line(1, d)
     shown = aim_review_store.shown_label(
         line["label"], line["code_compare_json"], line["deferred"]
@@ -628,7 +629,7 @@ def test_a_paper_compare_with_no_rule_operator_that_fails_is_a_sent_ai_opinion()
     d = _pp("Design pressure 12 bar gauge at the inlet", "12", "bar", "20", "bar",
             "Maximum working pressure of the item 20 bar gauge", "The design pressure is compared with the working pressure.",
             label="Not met", op=">=")  # fmt: skip
-    assert d["label"] == "AI opinion" and d["code_compare"]["result"] == "fail"
+    assert d["label"] == "AI opinion" and _computed(d["code_compare"]) == "fail"
     assert "code compared two values of the paper: 12 bar >= 20 bar: false" in d[
         "code"
     ] and _sent(d)
@@ -720,7 +721,7 @@ def test_a_passed_paper_compare_on_the_ais_operator_is_sent_when_the_ai_said_not
     d = _pp("Design pressure 12 bar gauge at the inlet", "12", "bar", "20", "bar",
             "Maximum working pressure of the item 20 bar gauge", "The design pressure is compared with the working pressure.",
             label="Not met")  # fmt: skip
-    assert d["label"] == "AI opinion" and d["code_compare"]["result"] == "pass"
+    assert d["label"] == "AI opinion" and _computed(d["code_compare"]) == "pass"
     assert "paper_compare_passed" not in d["code"] and _sent(d)
     assert "code compared two values of the paper: 12 bar <= 20 bar: true" in d["code"]
 
@@ -1869,7 +1870,7 @@ def test_a_pairing_of_two_paper_values_in_two_units_is_converted_and_stays_an_ai
                      "limit_quote": "MAWP of the invented vessel: 22.2 barg at 120 degC", "limit_page": 1}}  # fmt: skip
     d = S._decide(_item(kind="limit", rule_quote="The set pressure shall not exceed the MAWP of the protected vessel."), j, paper,
                   BOOKS, "")  # fmt: skip
-    assert d["label"] == "AI opinion" and d["code_compare"]["result"] == "fail"
+    assert d["label"] == "AI opinion" and _computed(d["code_compare"]) == "fail"
     assert "22.2 barg is 322 psig" in d["comment"] and not d["comment"].startswith(
         S.PROVEN_FAIL
     )
@@ -2006,7 +2007,7 @@ def test_a_rule_comparator_about_another_limit_never_orients_a_paper_pair():
         "Design temperature is not below the maximum operating temperature.", "<="
     )
     cmp_ = d["code_compare"]
-    assert cmp_["op"] == ">=" and cmp_["result"] == "pass", cmp_
+    assert cmp_["op"] == ">=" and _computed(cmp_) == "pass", cmp_
     assert (
         cmp_["op_from"] == "the checklist relationship between the quoted paper fields"
     )
@@ -2114,8 +2115,102 @@ def test_a_loose_rule_comparator_that_agrees_with_the_ai_still_orients_the_pair(
     d = _mawp("10", "Not met", "<=")
     assert (
         d["code_compare"]["op_from"] == "the rule's verified words"
-        and d["code_compare"]["result"] == "pass"
+        and _computed(d["code_compare"]) == "pass"
     )
     assert d["code"].endswith("; paper_compare_passed") and not _sent(d)
     sent = _mawp("14", "Met", "<=")
-    assert sent["code_compare"]["result"] == "fail" and _sent(sent)
+    assert _computed(sent["code_compare"]) == "fail" and _sent(sent)
+
+
+def _computed(cmp_):
+    """A pairing of two paper values is a calculation by code, never a stored Pass or Fail (#2176, twelfth round, A10 on): what
+    code computed."""
+    assert cmp_["result"] == "calculated", cmp_
+    return cmp_["compared"]
+
+
+# ------------------------------------------------------------------ #2176 twelfth round: the lead rule on operator and limit
+# Pass or Fail by code only when the operator comes from a held rule book's verified words (never the AI, never "==") and the
+# limit from such a rule's verified sentence (never the paper itself). With A10 on nothing that reaches `_decide` is either, so
+# no line it makes carries a stored Pass or Fail. Invented values in the shape of three stored lines a measurement found WRONG.
+
+WRONG_SHAPES = {
+    # the operator backwards: a loose "shall not exceed" of another clause against a design temperature above its operating one
+    "operator_backwards": (
+        {1: "Internal maximum design temperature : 95 degC\n", 2: "Maximum operating temperature : 60 degC\n"},
+        "Internal maximum design temperature : 95 degC", "95", "degC", "60", "degC", "Maximum operating temperature : 60 degC",
+        "Design temperatures shall not exceed the maximum temperatures given on the charts.",
+    ),
+    # the AI's "==" across units, on a limit quote holding two figures
+    "ai_equals": (
+        {1: "Relief set pressure 130 psig\n", 2: "Allowed pressure 14 / 4 barg\n"},
+        "Relief set pressure 130 psig", "130", "psig", "14", "barg", "Allowed pressure 14 / 4 barg",
+        "The set pressure shall be equal to the allowed pressure.",
+    ),
+    # the "limit" is the paper's own figure
+    "paper_figure_as_limit": (
+        {1: "Corrosion allowance 3.2 mm\n", 2: "Corrosion allowance 3.2 mm\n"},
+        "Corrosion allowance 3.2 mm", "3.2", "mm", "3.2", "mm", "Corrosion allowance 3.2 mm",
+        "The corrosion allowance shall be 3.2 mm.",
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("shape", sorted(WRONG_SHAPES))
+@pytest.mark.parametrize("op", ["<=", ">=", "==", "<", ">", ""])
+@pytest.mark.parametrize("label", ["Met", "Not met", "Question", "AI opinion"])
+@pytest.mark.parametrize("with_limit_quote", [True, False])
+def test_no_line_of_the_three_wrong_shapes_is_a_pass_or_a_fail_by_code(
+    shape, op, label, with_limit_quote
+):
+    from app import aim_review_store
+    from app.aim_review.engine import to_line
+
+    pages, quote, pv, pu, rv, ru, limit_quote, rule_quote = WRONG_SHAPES[shape]
+    nums = {
+        "paper_value": pv,
+        "paper_unit": pu,
+        "operator": op,
+        "rule_value": rv,
+        "rule_unit": ru,
+    }
+    if with_limit_quote:
+        nums.update(limit_quote=limit_quote, limit_page=2)
+    j = {
+        "label": label,
+        "quote": quote,
+        "page": 1,
+        "comment": "the model's words",
+        "numbers": nums,
+    }
+    for kind in ("limit", "consistency", "value"):
+        d = S._decide(
+            _item(kind=kind, rule_quote=rule_quote),
+            j,
+            Paper("doc_wrong", pages),
+            BOOKS,
+            "",
+        )
+        cmp_ = d.get("code_compare") or {}
+        assert cmp_.get("result") not in ("pass", "fail"), (kind, cmp_)
+        line = to_line(1, d)
+        shown = aim_review_store.shown_label(
+            line["label"], line["code_compare_json"], line["deferred"]
+        )
+        assert shown not in (
+            aim_review_store.PASS_BY_CODE,
+            aim_review_store.FAIL_BY_CODE,
+        )
+        assert not d["comment"].startswith(S.PROVEN_FAIL)
+
+
+@pytest.mark.parametrize("label", ["Question", "AI opinion"])
+def test_a_pairing_of_two_paper_values_on_a_question_is_not_recorded_as_main(label):
+    """A Question or an AI opinion whose numbers pair two values of the PAPER gets no comparison, as main: the calculation code
+    makes of it (#2176, twelfth round) is not recorded, so it neither holds the point back nor changes what is sent. Invented."""
+    for value, limit in (("12", "20"), ("25", "20")):
+        d = _pp(f"Design pressure {value} bar gauge at the inlet", value, "bar", limit, "bar",
+                f"Maximum working pressure of the item {limit} bar gauge", SET_ABOVE, label=label)  # fmt: skip
+        assert (
+            d.get("code_compare") is None and "paper_compare_passed" not in d["code"]
+        ), d

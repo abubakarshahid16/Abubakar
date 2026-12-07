@@ -1,7 +1,9 @@
-"""CRS Round 2 compares by code ONLY against a limit code itself read from a rule's verified words (`aim_review.round2.code_limit`):
-the earlier comment's line must carry code's own comparison (`code_compare`: read from "verified quotes", a pass or a fail, code's
-operator and limit), never the judge's numbers alone (a limit the AI read or computed). Otherwise the new value is shown as the AI's
-reading and the status is the AI's, to be checked. Invented papers, numbers and words only; no model, nothing sent."""
+"""CRS Round 2 takes a limit ONLY from code's own reading of a rule's verified words (`aim_review.round2.code_limit`): the earlier
+comment's line must carry code's own comparison (`code_compare`: read from "verified quotes", a pass or a fail, code's operator and
+limit, the proven mark `rule_form.PLAIN_FORM` with the rule's subject names), never the judge's numbers alone (a limit the AI read or
+computed). With numeric checks on (live), Round 2 then never compares the new value by code: it is read from the page's text, which
+does not prove which field it belongs to (review of #2176, twelfth round); the new value is shown as the AI's reading and the status
+is the AI's, to be checked. Invented papers, numbers and words only; no model, nothing sent."""
 
 from __future__ import annotations
 
@@ -24,8 +26,9 @@ JUDGE = {
 
 
 def _cmp(**over) -> dict:
-    """Code's own comparison as `rule_form.decide_plain` stores it: the limit read from the rule's verified words, decided under
-    both whitelists (`plain`, review of #2176 seventh round) with the rule's subject names beside it (eighth round)."""
+    """Code's own comparison of a PROVEN verdict: the limit read from the rule's verified words, the proven mark (`plain`, review of
+    #2176 seventh round) and the rule's subject names beside it (eighth round). Nothing writes the mark now (twelfth round); the
+    table-cell change will."""
     base = {"result": "fail", "why": "10 bar >= 15 bar: false", "paper": [10.0, "bar"], "rule": [15.0, "bar"],
             "read_from": "verified quotes", "op": ">=", "plain": PLAIN_FORM, "names": ["design pressure"]}  # fmt: skip
     return {**base, **over}
@@ -115,6 +118,8 @@ def test_a_code_verified_limit_is_taken_from_codes_own_comparison():
         # the ninth and tenth rounds' marks: a second value of the quantity on the paper was not refused (#2176 tenth, eleventh)
         _cmp(plain=3),
         _cmp(plain=4),
+        # the eleventh round's mark: page text never proves a field (#2176 twelfth round)
+        _cmp(plain=5),
         # no subject names stored beside the mark: round 2 could not tie a new row to the rule
         {k: v for k, v in _cmp().items() if k != "names"},
         _cmp(names=[]),
@@ -157,16 +162,21 @@ def test_a_comment_whose_lines_differ_or_not_all_verified_has_no_limit():
 # ------------------------------------------------------------------ the status round 2 gives
 
 
-def test_a_code_verified_limit_gives_a_code_verdict_with_codes_own_limit(on):
-    text = "Design pressure: 16 bar"
-    got = step.decide(_row(JUDGE, CODE_15), _closed("16", "bar", text), _paper(text))
-    # code's 15 bar decides, never the judge's 22 bar (which would have failed it)
-    assert (
-        got["status"] == S.CLOSED_CODE and "16 bar >= 15 bar: true" in got["compared"]
-    )
-    text = "Design pressure: 12 bar"
-    got = step.decide(_row(JUDGE, CODE_15), _closed("12", "bar", text), _paper(text))
-    assert got["status"] == S.OPEN_CODE and "12 bar >= 15 bar: false" in got["compared"]
+def test_even_a_code_verified_limit_gives_no_code_status_on_a_value_read_from_page_text(
+    on,
+):
+    """Review of #2176, twelfth round: with numeric checks on, the earlier comment's code-read limit is never compared with the new
+    revision's value by code (the value comes from page text); the new value is the AI's reading, to be checked."""
+    for value in ("16", "12"):
+        text = f"Design pressure: {value} bar"
+        got = step.decide(
+            _row(JUDGE, CODE_15), _closed(value, "bar", text), _paper(text)
+        )
+        assert got["status"] == S.CLOSED_AI and got["compared"] == ""
+        assert step.NEW_VALUE.format(value=f"{value} bar") in got["reason"]
+        assert (
+            step.NOT_CODE_LIMIT not in got["reason"]
+        )  # the limit is code's: the value's source is why
 
 
 @pytest.mark.parametrize(
@@ -206,25 +216,12 @@ def test_no_new_value_and_no_limit_says_nothing_new(on):
     }
 
 
-def test_units_and_gauge_against_absolute_are_unchanged(on):
+def test_no_unit_or_gauge_reading_gives_a_code_status_from_page_text(on):
     limit = {"op": "<=", "value": "10", "unit": "barg", "names": ["design pressure"]}
-    text = "Design pressure: 140 psig"  # 140 psig is about 9.65 barg
-    got = step.decide(_row(None, limit), _closed("140", "psig", text), _paper(text))
-    assert (
-        got["status"] == S.CLOSED_CODE
-        and "140 psig <= 10 barg: true" in got["compared"]
-    )
-    # gauge against absolute: decided by the unit code only when every atmospheric pressure gives the same answer (as before)
-    text = "Design pressure: 9 bara"
-    got = step.decide(_row(None, limit), _closed("9", "bara", text), _paper(text))
-    assert got["status"] == S.CLOSED_CODE and "gauge and absolute" in got["compared"]
-    text = "Design pressure: 10.5 bara"  # the answer depends on the site's atmospheric pressure: never by code
-    got = step.decide(_row(None, limit), _closed("10.5", "bara", text), _paper(text))
-    assert (
-        got["status"] == S.CLOSED_AI
-        and got["compared"] == ""
-        and step.NOT_CODE_LIMIT not in got["reason"]
-    )
+    for value, unit in (("140", "psig"), ("9", "bara"), ("10.5", "bara")):
+        text = f"Design pressure: {value} {unit}"
+        got = step.decide(_row(None, limit), _closed(value, unit, text), _paper(text))
+        assert got["status"] == S.CLOSED_AI and got["compared"] == ""
 
 
 def test_switch_off_is_main_the_judges_numbers(monkeypatch):
@@ -318,8 +315,8 @@ def test_starting_round_2_on_an_older_rows_table_adds_the_column_and_older_rows_
     assert got["status"] == S.CLOSED_AI and got["compared"] == ""
     assert (
         step.decide(new, _closed("16", "bar", text), _paper(text))["status"]
-        == S.CLOSED_CODE
-    )
+        == S.CLOSED_AI
+    )  # its limit is stored, but a value read from page text is never compared by code (#2176, twelfth round)
 
 
 def test_with_numeric_checks_off_no_comment_carries_a_code_limit_and_the_stored_column_stays_null(
@@ -359,7 +356,7 @@ def test_with_numeric_checks_off_no_comment_carries_a_code_limit_and_the_stored_
     assert conn.execute(f"SELECT code_limit_json FROM {S.ROWS}").fetchone()[0] is None
 
 
-# ------------------------------------------------------------------ #2176 eighth round (reviewer B): the new row, same whitelist
+# ------------------------------------------------------------------ #2176 twelfth round: no page-text row is ever compared
 
 
 TEMP_LIMIT = {"op": "<=", "value": "200", "unit": "°C", "names": ["design temperature"]}
@@ -374,38 +371,25 @@ def _temp_row() -> dict:
     }
 
 
-@pytest.mark.parametrize(
-    "page, quote",
-    [
-        (
-            "Size   4 in\nMinimum design temperature   -46 °C\nOutlet size   3 in",
-            "Minimum design temperature   -46 °C",
-        ),
-        (
-            "Size   4 in\nDesign temperature (min)   -46 °C\nOutlet size   3 in",
-            "Design temperature (min)   -46 °C",
-        ),
-        (
-            "Size   4 in\nDesign temperature   -46 °C\nminimum (Note 1)\nOutlet size   3 in",
-            "Design temperature   -46 °C",
-        ),
-        (
-            "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nDesign temperature   250 °C",
-            "Design temperature   -46 °C",
-        ),
-        (
-            "Size   4 in\nDesign temperature   1,500 °C\nOutlet size   3 in",
-            "Design temperature   1,500 °C",
-        ),
-        (
-            "Size   4 in\nDesign temperature   -46 °C\nUpset   250 °C",
-            "Design temperature   -46 °C",
-        ),
-    ],
-)
-def test_round2_compares_only_a_new_row_the_row_whitelist_reads(on, page, quote):
-    """M2 (reviewer B, eighth round): the earlier marked limit is applied to the new revision's value only on its ONE row read by
-    round 1's row whitelist against the rule's stored subject names; else the new value as the AI read it, to be checked."""
+#: Every page layout of the earlier review rounds (rounds 8 to 11: qualified labels, a note below, a second row, a two-way figure,
+#: an "Upset" row, sibling rows and second mentions) and, the simplest pin, the CLEAN page with one row and one mention.
+PAGES = [
+    ("Size   4 in\nMinimum design temperature   -46 °C\nOutlet size   3 in", "Minimum design temperature   -46 °C"),
+    ("Size   4 in\nDesign temperature (min)   -46 °C\nOutlet size   3 in", "Design temperature (min)   -46 °C"),
+    ("Size   4 in\nDesign temperature   -46 °C\nminimum (Note 1)\nOutlet size   3 in", "Design temperature   -46 °C"),
+    ("Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nDesign temperature   250 °C", "Design temperature   -46 °C"),
+    ("Size   4 in\nDesign temperature   1,500 °C\nOutlet size   3 in", "Design temperature   1,500 °C"),
+    ("Size   4 in\nDesign temperature   -46 °C\nUpset   250 °C", "Design temperature   -46 °C"),
+    ("Size   4 in\nDesign temp.   180 °C\nOutlet size   3 in\nMax. design temp.   250 °C", "Design temp.   180 °C"),
+    ("Size   4 in\nDesign temp.   180 °C\nOutlet size   3 in\nDesign temperature, maximum   250 °C", "Design temp.   180 °C"),
+    ("Size   4 in\nDesign temp.   180 °C\nOutlet size   3 in\nNote 2: the maximum design temperature is 250 °C.", "Design temp.   180 °C"),
+    ("Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in", "Design temperature   -46 °C"),  # clean
+    ("Size   4 in\nDesign temperature   250 °C\nOutlet size   3 in", "Design temperature   250 °C"),  # clean, over the limit
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("page, quote", PAGES)
+def test_round2_never_gives_a_code_status_on_a_page_text_row(on, page, quote):
     value = quote.split("   ")[-1].split()[0]
     got = step.decide(
         _temp_row(),
@@ -415,77 +399,3 @@ def test_round2_compares_only_a_new_row_the_row_whitelist_reads(on, page, quote)
     assert got["status"] == S.CLOSED_AI and got["compared"] == ""
     assert "by code" not in S.WORDS[got["status"]]
     assert step.NEW_VALUE.format(value=f"{value} °C") in got["reason"]
-
-
-@pytest.mark.parametrize(
-    "value, status", [("-46", S.CLOSED_CODE), ("250", S.OPEN_CODE)]
-)
-def test_round2_compares_a_clean_whitelisted_new_row(on, value, status):
-    quote = f"Design temperature   {value} °C"
-    page = f"Size   4 in\n{quote}\nOutlet size   3 in\n"
-    got = step.decide(
-        _temp_row(),
-        _closed(value, "°C", quote),
-        Paper(paper_id="doc_inv_new", pages={1: page}),
-    )
-    assert got["status"] == status and f"{value} °C <= 200 °C" in got["compared"]
-
-
-def test_round2_compares_the_rows_printed_figure_never_the_ais():
-    """The AI's value must stand in the quote, but code compares the row's own printed figure."""
-    from app.aim_review import page_rows as PR
-
-    assert PR.figure_unit("-46 °C") == ("-46", "°C")
-    assert PR.figure_unit("40 mm (Note 2)") == ("40", "mm")
-    assert PR.figure_unit("40 to 50 mm") is None
-
-
-def test_round2_gives_no_code_status_while_a_sibling_row_names_a_qualified_form(on):
-    """Reviewer B, tenth round: "Design temp. 180 °C" with "Max. design temp. 250 °C" on the same page: the new value is the AI's
-    reading, never Closed by code."""
-    quote = "Design temp.   180 °C"
-    page = f"Size   4 in\n{quote}\nOutlet size   3 in\nMax. design temp.   250 °C\n"
-    got = step.decide(
-        _temp_row(),
-        _closed("180", "°C", quote),
-        Paper(paper_id="doc_inv_new", pages={1: page}),
-    )
-    assert got["status"] == S.CLOSED_AI and got["compared"] == ""
-    clean = f"Size   4 in\n{quote}\nOutlet size   3 in\n"
-    got = step.decide(
-        _temp_row(),
-        _closed("180", "°C", quote),
-        Paper(paper_id="doc_inv_new", pages={1: clean}),
-    )
-    assert got["status"] == S.CLOSED_CODE
-
-
-@pytest.mark.parametrize(
-    "second",
-    [
-        "Design temperature, maximum   250 °C",
-        "Max. temp. (design)   250 °C",
-        "Note 2: the maximum design temperature is 250 °C.",
-    ],
-)
-def test_round2_gives_no_code_status_on_a_second_mention(on, second):
-    quote = "Design temp.   180 °C"
-    page = f"Size   4 in\n{quote}\nOutlet size   3 in\n{second}\n"
-    got = step.decide(
-        _temp_row(),
-        _closed("180", "°C", quote),
-        Paper(paper_id="doc_inv_new", pages={1: page}),
-    )
-    assert got["status"] == S.CLOSED_AI and got["compared"] == ""
-    lim = ("<=", "200", "°C", ("design temperature",))
-    assert (
-        step._whitelisted(
-            lim, "180", "°C", quote, Paper(paper_id="doc_inv_new", pages={1: page}), 1
-        )
-        is None
-    )
-    other_page = Paper(
-        paper_id="doc_inv_new",
-        pages={1: f"Size   4 in\n{quote}\nOutlet size   3 in\n", 2: second + "\n"},
-    )
-    assert step._whitelisted(lim, "180", "°C", quote, other_page, 1) is None

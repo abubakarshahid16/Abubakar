@@ -12,6 +12,7 @@ from . import EDITED, PROVISIONAL, PROVISIONAL_FAILS
 from . import prompts as P
 from .budget import cap
 from .engine import StepFailed
+from .fail_words import outcome
 from .steps import NOT_ON_ANY_PAGE, _dumps, paper_block
 from .verify import norm, quote_in
 
@@ -189,7 +190,15 @@ def _code_failed(d: dict) -> bool:
     cmp_ = d.get("code_compare")
     parts = {x.strip() for x in str(d.get("code") or "").split(";")}
     return (
-        isinstance(cmp_, dict) and cmp_.get("result") == "fail"
+        isinstance(cmp_, dict)
+        and (
+            cmp_.get("result") == "fail"
+            # a pairing of two paper values is a calculation now (#2176, twelfth round); its computed fail still counts here
+            or (
+                cmp_.get("read_from") == "verified paper quotes"
+                and outcome(cmp_) == "fail"
+            )
+        )
     ) or PROVISIONAL_FAILS in parts
 
 

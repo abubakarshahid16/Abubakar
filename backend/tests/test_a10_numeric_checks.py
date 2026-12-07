@@ -269,41 +269,58 @@ def _item(rule=RULE, kind="limit", source=S.HELD, **kw):
     return it
 
 
-#: The page row in the plain form (`page_rows._plain`): one label, one figure and its unit, nothing after it on the line.
-PLAIN = Paper(
-    paper_id="doc_x2",
-    pages={1: "Design pressure: 150 psi\nSet pressure: 120 psig\n", 2: PAGES[2]},
-)
-
-
-def test_a_held_limit_and_a_read_value_in_a_convertible_unit_are_compared_pass_or_fail_by_code():
-    passed = S._decide(
-        _item(),
-        {"label": "Question", "quote": "Design pressure: 150 psi", "page": 1},
-        PLAIN,
-        {},
-        "",
+def test_a_held_limit_and_a_read_value_are_a_calculation_by_code_never_a_pass_or_fail_with_the_switch_on(
+    monkeypatch,
+):
+    """Review of #2176, twelfth round (lead decision): a value read from the page's text never gives a Pass or a Fail by code. With
+    the judge's numbers the comparison is a calculation by code, pairing by AI, to be checked, its arithmetic unchanged (`compared`);
+    without them code records nothing (the AI's label stands) and says why. Switch off: as main, Pass / Fail by code."""
+    plain = Paper(
+        paper_id="doc_x2", pages={1: "Design pressure: 150 psi\n", 2: PAGES[2]}
     )
-    assert (
-        ST.shown_label(passed["label"], passed["code_compare"]) == ST.PASS_BY_CODE
-    )  # 150 psi is 10.3 bar
-    failed = S._decide(_item(rule="The design pressure shall not be less than 11 bar."),
-                       {"label": "Question", "quote": "Design pressure: 150 psi", "page": 1}, PLAIN, {}, "")  # fmt: skip
+    low = _item(rule="The design pressure shall not be less than 11 bar.")
+    bare = {"label": "Question", "quote": "Design pressure: 150 psi", "page": 1}
+
+    def judged(limit):
+        nums = {
+            "paper_value": "150",
+            "paper_unit": "psi",
+            "operator": ">=",
+            "rule_value": limit,
+            "rule_unit": "bar",
+        }
+        return {**bare, "label": "Met", "numbers": nums}
+
+    for paper in (
+        plain,
+        PAPER,
+    ):  # one clean row, and the row with words after the value
+        for it, limit, compared in (
+            (_item(), "10", "pass"),
+            (low, "11", "fail"),
+        ):  # 150 psi is 10.3 bar
+            got = S._decide(it, judged(limit), paper, {}, "")
+            assert ST.shown_label(got["label"], got["code_compare"]) not in (
+                ST.PASS_BY_CODE,
+                ST.FAIL_BY_CODE,
+            )
+            assert (
+                got["code_compare"]["result"] == "calculated"
+                and got["code_compare"]["compared"] == compared
+            )
+            assert CN.PAGE_TEXT in got["code"]
+            got = S._decide(it, dict(bare), paper, {}, "")
+            assert (
+                got["code_compare"] is None
+                and got["label"] == "Question"
+                and CN.PAGE_TEXT in got["code"]
+            )
+    monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False, raising=False)
+    passed = S._decide(_item(), dict(bare), PAPER, {}, "")
+    failed = S._decide(low, dict(bare), PAPER, {}, "")
+    assert ST.shown_label(passed["label"], passed["code_compare"]) == ST.PASS_BY_CODE
     assert ST.shown_label(failed["label"], failed["code_compare"]) == ST.FAIL_BY_CODE
     assert NC.reason(passed, _item()) is None and NC.reason(failed, _item()) is None
-    # round 4 of #2176 (lead: whitelist both sides): words after the value on the page ("150 psi at the inlet") may qualify it,
-    # so the row is not the plain form and code gives no verdict (a missed compare is WEAK, a wrong one WRONG)
-    loose = S._decide(
-        _item(),
-        {"label": "Question", "quote": "Design pressure: 150 psi", "page": 1},
-        PAPER,
-        {},
-        "",
-    )
-    assert ST.shown_label(loose["label"], loose["code_compare"]) not in (
-        ST.PASS_BY_CODE,
-        ST.FAIL_BY_CODE,
-    )
 
 
 def test_judge_numbers_that_do_not_stand_on_the_quote_are_never_replaced_by_code_s_own_reading():
@@ -401,7 +418,7 @@ CASES = {
         ),
         _item(),
     ),  # fmt: skip
-    "row_unread": (_line(code=CN.ROW_UNREAD), _item()),
+    "page_text": (_line(code=CN.PAGE_TEXT), _item()),
     "rule_condition": (_line(code=RF.CONDITION), _item()),
     "rule_not_plain": (_line(code=RF.NOT_PLAIN), _item()),
     "rule_head_word": (_line(code=CN.HEAD_WORD), _item()),
@@ -423,13 +440,7 @@ CASES = {
     "undecided": (_line(), _item()),
     "relative_no_reference": (
         _line(
-            code="the rule's limit is relative to another value of the paper, and code read no value of it on the page"
-        ),
-        _item(),
-    ),
-    "relative_several": (
-        _line(
-            code="the rule's limit is relative to another value of the paper, and the page states it twice"
+            code="the rule's limit is relative to another value of the paper, and the AI quoted no value of it"
         ),
         _item(),
     ),
@@ -690,17 +701,18 @@ def test_with_the_switch_on_every_main_line_keeps_its_label_comment_and_quote(
 # ------------------------------------------------------------------ round 2 compares the printed figure (reviewer A, 7 Dec 2026)
 
 
-def test_round_two_compares_the_figure_the_quote_prints_never_the_ai_s_converted_one():
-    """Rule >= 10 bar, the quote prints 145 psi (9.997 bar), the AI says "10 bar": code compares 145 psi, so never "closed, compared by
-    code" on a value the paper does not print."""
+def test_round_two_never_compares_a_figure_read_from_page_text_by_code():
+    """Rule >= 10 bar; the quote prints 145, 140 or 150 psi; the AI gives its own converted figure. Review of #2176, twelfth round:
+    with the switch on Round 2 never compares a figure read from the page's text, whatever the stored limit holds (not even a limit
+    stored with a mark and names, which nothing writes now): never "closed, compared by code"."""
     from app import aim_round2_store
     from app.aim_review import round2
+    from app.aim_review.rule_form import PLAIN_FORM
 
     r = {
         "n": 1,
         "field": "Design pressure",
         "numbers": {"operator": ">=", "rule_value": "10", "rule_unit": "bar"},
-        # the limit code read from the rule's verified words (its own column): round 2 compares by code only against it
         "code_limit": {
             "op": ">=",
             "value": "10",
@@ -708,9 +720,6 @@ def test_round_two_compares_the_figure_the_quote_prints_never_the_ai_s_converted
             "names": ["design pressure"],
         },
     }
-    paper = Paper(
-        paper_id="doc_r2", pages={1: "Design pressure: 145 psi at the inlet\n"}
-    )
     a = {
         "status": "closed",
         "page": 1,
@@ -718,38 +727,22 @@ def test_round_two_compares_the_figure_the_quote_prints_never_the_ai_s_converted
         "new_value": "10",
         "new_unit": "bar",
     }
-    got = round2.decide(r, a, paper)
-    assert got["status"] != aim_round2_store.CLOSED_CODE
-    # 145 psi is the 10 bar limit only to the precision printed: code does not decide (before: "10 bar >= 10 bar", a Pass)
-    assert round2._code_compare(r, a, "Design pressure: 145 psi", paper, 1) is None
-    one_row = Paper(paper_id="doc_r2", pages={1: "Design pressure: 145 psi\n"})
-    assert round2._code_compare(r, a, "Design pressure: 145 psi", one_row, 1) is None
-    low = {
-        **a,
-        "quote": "Design pressure: 140 psi",
-        "new_value": "10",
-    }  # the AI says 10 bar; the paper prints 9.65 bar
-    assert (
-        round2._code_compare(
-            r,
-            low,
-            "Design pressure: 140 psi",
-            Paper(paper_id="doc_r2", pages={1: "Design pressure: 140 psi\n"}),
-            1,
-        )
-        is None
-    )  # 10 is not 140 psi
-    printed = {**a, "quote": "Design pressure: 150 psi", "new_value": "10.34"}
-    assert (
-        round2._code_compare(
-            r,
-            printed,
-            "Design pressure: 150 psi",
-            Paper(paper_id="doc_r2", pages={1: "Design pressure: 150 psi\n"}),
-            1,
-        )["result"]
-        == "pass"
-    )
+    for line, new in (
+        ("Design pressure: 145 psi", "10"),
+        ("Design pressure: 140 psi", "10"),
+        ("Design pressure: 150 psi", "10.34"),
+    ):
+        for text in (line + "\n", line + " at the inlet\n"):
+            paper = Paper(paper_id="doc_r2", pages={1: text})
+            got = {**a, "quote": line, "new_value": new}
+            assert round2._code_compare(r, got, line, paper, 1) is None
+            assert (
+                round2.decide(r, got, paper)["status"] != aim_round2_store.CLOSED_CODE
+            )
+    # the mark logic stays: a stored line without the proven mark is never a Round 2 limit
+    stored = {"code_compare": {"read_from": "verified quotes", "result": "pass", "op": ">=", "rule": [10, "bar"],
+                               "plain": PLAIN_FORM - 1, "names": ["design pressure"]}}  # fmt: skip
+    assert round2.code_limit([stored]) is None
 
 
 def test_value_in_reads_a_converted_figure_only_with_a_switch_on():

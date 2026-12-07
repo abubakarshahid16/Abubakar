@@ -40,14 +40,12 @@ NUMBER = "INV-R2-0100"
 OLD_PAGES = {
     1: "Invented pump sheet\nDesign pressure: 10 bar\nMaterial: invented grade X1\nNozzle loads: not stated\n"
 }
-#: The design pressure row is in the plain row form with a proven start and a closed label (`page_rows`): the paper's first line,
-#: a row of another dimension below it. Round 2 compares by code only on such a row (review of #2176, eighth round).
-NEW_PAGES = {1: "Design pressure: 16 bar\nNozzle size: 3 in\nMaterial: invented grade X1\n"
-                "Casing drain: provided with invented plug\nInvented pump sheet revision B\n"}  # fmt: skip
+NEW_PAGES = {1: "Invented pump sheet revision B\nDesign pressure: 16 bar\nMaterial: invented grade X1\n"
+                "Casing drain: provided with invented plug\n"}  # fmt: skip
 #: The earlier review's sent lines (one comment each): field, label, quote, comment, numbers, code's own comparison.
-#: The design pressure's limit was read by code from the rule's verified words (`code_numbers.decide_quoted`), under both whitelists
-#: (`rule_form.PLAIN_FORM`: a verdict stored before them is never reused, review of #2176 seventh round), with the rule's subject
-#: names beside the mark (eighth round).
+#: The design pressure's limit was read by code from the rule's verified words (`code_numbers.decide_quoted`), with the proven mark
+#: (`rule_form.PLAIN_FORM`: a verdict stored without it is never reused, review of #2176 seventh round) and the rule's subject names
+#: beside it (eighth round). Nothing writes the mark now (twelfth round); this stored line tests that the mark is carried.
 CODE_READ = {"result": "fail", "why": "10 bar >= 15 bar: false", "paper": [10.0, "bar"], "rule": [15.0, "bar"],
              "read_from": "verified quotes", "op": ">=", "plain": PLAIN_FORM, "names": ["design pressure"]}  # fmt: skip
 EARLIER = [
@@ -294,10 +292,9 @@ def test_round2_review_gives_every_earlier_comment_a_status_and_its_sheet(r2):
     )  # never a rule book of the run
     page = got["page"].json()
     rows = {r["field"]: r for r in page["round2"]["rows"]}
-    assert (
-        rows["Design pressure"]["status_words"] == "Closed, compared by code"
-        and "16 bar >= 15 bar" in rows["Design pressure"]["compared"]
-    )
+    # review of #2176, twelfth round: with numeric checks on, Round 2 never compares a figure read from page text by code
+    assert rows["Design pressure"]["status_words"] == "Closed (AI, to be checked)"
+    assert "16 bar >= 15 bar" not in (rows["Design pressure"]["compared"] or "")
     assert (
         rows["Casing drain"]["status_words"] == "Closed (AI, to be checked)"
         and rows["Casing drain"]["page"] == 1
@@ -452,7 +449,7 @@ def test_a_finding_that_repeats_an_earlier_comment_is_marked_a_repeat():
     assert aim_round2_sheet._repeats(loose, points) == ([], [1, 2])
 
 
-def test_status_by_code_never_closes_on_an_unfound_quote():
+def test_status_by_code_never_closes_on_an_unfound_quote(monkeypatch):
     from app.aim_review.paper import Paper
 
     paper = Paper(paper_id=NEW, pages=NEW_PAGES)
@@ -469,8 +466,20 @@ def test_status_by_code_never_closes_on_an_unfound_quote():
         },
     }
     assert step.decide(r, {"status": "closed", "page": 1, "quote": "Design pressure: 12 bar", "new_value": "12", "new_unit": "bar"}, paper)["status"] == aim_round2_store.NOT_CHECKED  # fmt: skip
-    low = Paper(paper_id=NEW, pages={1: "Design pressure: 12 bar\n"})
-    assert step.decide(r, {"status": "closed", "page": 1, "quote": "Design pressure: 12 bar", "new_value": "12", "new_unit": "bar"}, low)["status"] == aim_round2_store.OPEN_CODE  # fmt: skip
+    low = Paper(paper_id=NEW, pages={1: "Design pressure: 12 bar now stated\n"})
+    closed = {
+        "status": "closed",
+        "page": 1,
+        "quote": "Design pressure: 12 bar",
+        "new_value": "12",
+        "new_unit": "bar",
+    }
+    # numeric checks on (live): a figure read from page text is never compared by code in Round 2 (#2176, twelfth round)
+    assert step.decide(r, dict(closed), low)["status"] == aim_round2_store.CLOSED_AI
+    monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False, raising=False)
+    assert (
+        step.decide(r, dict(closed), low)["status"] == aim_round2_store.OPEN_CODE
+    )  # as main
     assert (
         step.decide(r, {"status": "cannot tell"}, paper)["status"]
         == aim_round2_store.NOT_CHECKED
@@ -500,7 +509,7 @@ def test_code_compares_only_a_quote_about_the_same_quantity(monkeypatch):
     )  # the AI's word, to be checked
     label_above = Paper(paper_id=NEW, pages={1: "Design pressure: 16 bar (invented)\n"})
     got = step.decide(r, {"status": "closed", "page": 1, "quote": "16 bar (invented)", "new_value": "16", "new_unit": "bar"}, label_above)  # fmt: skip
-    # the field stands on the quote's own line, but words follow the value: not the plain row form, the AI's word stands
+    # numeric checks on (live): never compared by code from page text (#2176, twelfth round), the AI's word stands
     assert got["status"] == aim_round2_store.CLOSED_AI and not got["compared"]
     # numeric checks off: the field words on the quote's line, as before
     monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False, raising=False)
@@ -550,8 +559,8 @@ def test_a_comment_whose_rule_book_is_not_on_the_list_is_never_sent(r2):
         "not checked: its rule book is not on the list of documents sent"
     )
     assert (
-        rows["Design pressure"]["status_words"] == "Closed, compared by code"
-    )  # the others are still checked
+        rows["Design pressure"]["status_words"] == "Closed (AI, to be checked)"
+    )  # the others are still checked (never by code from page text, #2176 twelfth round)
 
 
 def test_earlier_comments_past_the_limit_are_not_checked_and_the_plan_says_so(

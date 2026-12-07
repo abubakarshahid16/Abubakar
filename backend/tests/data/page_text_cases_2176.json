@@ -1,0 +1,2767 @@
+[
+ {
+  "case": "r2 words-only line above",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Maximum\nOperating pressure   10 barg\nSet pressure   10.5 barg\n"
+  },
+  "quote": "Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r2 words-only line above",
+  "rule": "The hydrotest pressure shall be at least 1.3 times the design pressure.",
+  "pages": {
+   "1": "Minimum\nDesign pressure   5 barg\nHydrotest pressure   6 barg\n"
+  },
+  "quote": "Hydrotest pressure   6 barg",
+  "op": ">=",
+  "value": "6",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r2 words-only line above",
+  "rule": "The hydrotest pressure shall be at least 1.3 times the design pressure.",
+  "pages": {
+   "1": "Minimum\nAllowable\nDesign pressure   5 barg\nHydrotest pressure   6 barg\n"
+  },
+  "quote": "Hydrotest pressure   6 barg",
+  "op": ">=",
+  "value": "6",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r2 words-only line above",
+  "rule": "The hydrotest pressure shall be at least 1.3 times the design pressure.",
+  "pages": {
+   "1": "Upset case:\nDesign pressure   5 barg\nHydrotest pressure   6 barg\n"
+  },
+  "quote": "Hydrotest pressure   6 barg",
+  "op": ">=",
+  "value": "6",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r2 words-only line above",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "3   Maximum\nOperating pressure   10 barg\n4   Set pressure   10.5 barg\n"
+  },
+  "quote": "4   Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r2 words-only line above",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Stage 2\nOperating pressure   10 barg\nSet pressure   10.5 barg\n"
+  },
+  "quote": "Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r2 words-only line above",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Maximum\nSet pressure   10.5 barg   Operating pressure   10 barg\n"
+  },
+  "quote": "Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 reference start not proven",
+  "rule": "The hydrotest pressure shall be at least 1.3 times the design pressure.",
+  "pages": {
+   "1": "Set pressure   10 barg   Maximum\nDesign pressure   5 barg\nHydrotest pressure   6 barg\n"
+  },
+  "quote": "Hydrotest pressure   6 barg",
+  "op": ">=",
+  "value": "6",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 reference start not proven",
+  "rule": "The hydrotest pressure shall be at least 1.3 times the design pressure.",
+  "pages": {
+   "1": "1   Set pressure   10 barg   41   Maximum\nDesign pressure   5 barg\n2   Hydrotest pressure   6 barg\n"
+  },
+  "quote": "2   Hydrotest pressure   6 barg",
+  "op": ">=",
+  "value": "6",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 reference start not proven",
+  "rule": "The hydrotest pressure shall be at least 1.3 times the design pressure.",
+  "pages": {
+   "1": "1   Set pressure   10 barg   41   Maximum\n                    Design pressure   5 barg\n2   Hydrotest pressure   6 barg\n"
+  },
+  "quote": "2   Hydrotest pressure   6 barg",
+  "op": ">=",
+  "value": "6",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 reference start not proven",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "     Maximum\n5    Operating pressure   10 barg\n6    Set pressure   10.5 barg\n"
+  },
+  "quote": "6    Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 reference start not proven",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Maximum\n4   Operating pressure   10 barg\n5   Set pressure   10.5 barg\n"
+  },
+  "quote": "5   Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 reference start not proven",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Set pressure   10.5 barg   Maximum\noperating pressure   10 barg\n"
+  },
+  "quote": "Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 reference start not proven",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Maximum\n\nOperating pressure   10 barg\nSet pressure   10.5 barg\n"
+  },
+  "quote": "Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 110 % of the maximum allowable working pressure.",
+  "pages": {
+   "1": "MAWP   20 barg\nSet pressure tolerance   3 barg\n"
+  },
+  "quote": "Set pressure tolerance   3 barg",
+  "op": "<=",
+  "value": "3",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 110 % of the maximum allowable working pressure.",
+  "pages": {
+   "1": "MAWP   20 barg\nCold differential test set pressure   23 barg\n"
+  },
+  "quote": "Cold differential test set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 110 % of the maximum allowable working pressure.",
+  "pages": {
+   "1": "MAWP   20 barg\nCold differential\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 110 % of the maximum allowable working pressure.",
+  "pages": {
+   "1": "MAWP   20 barg\nCold differential   Set pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Set pressure tolerance   3 barg\n"
+  },
+  "quote": "Set pressure tolerance   3 barg",
+  "op": "<=",
+  "value": "3",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Cold differential test set pressure   23 barg\n"
+  },
+  "quote": "Cold differential test set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "MAWP   20 barg\nCold differential\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "MAWP   20 barg\nCold differential   Set pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Set pressure   10 barg   Maximum\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 row not named exactly",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Set pressure   23 barg\nSet pressure   12 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 well-formed table (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "MAWP   20 barg\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 well-formed table (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Set pressure   21 barg\nMAWP   20 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 well-formed table (clean)",
+  "rule": "The set pressure shall not exceed 110 % of the maximum allowable working pressure.",
+  "pages": {
+   "1": "MAWP   20 barg\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 well-formed table (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "MAWP   20 barg\nSet pressure (barg) :   21\n"
+  },
+  "quote": "Set pressure (barg) :   21",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 well-formed table (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "1   Size   4 in\n2   Set pressure   23 barg\n3   MAWP   20 barg\n"
+  },
+  "quote": "2   Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 well-formed table (clean)",
+  "rule": "The set pressure shall not exceed 110 % of the maximum allowable working pressure.",
+  "pages": {
+   "1": "1   Size   4 in\n2   MAWP   20 barg\n3   Set pressure   21 barg\n"
+  },
+  "quote": "3   Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r3 well-formed table (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "1   Service\n2   Set pressure   23 barg\n3   MAWP   20 barg\n"
+  },
+  "quote": "2   Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r4 line above not simple",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Line size   4 in\nMaximum                 Design temp   200 degC\nOperating pressure   10 barg\nSet pressure   10.5 barg\n"
+  },
+  "quote": "Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r4 line above not simple",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "4   Line size   4 in   44   Cap   Bolted\n5   Maximum   45   Design temp   200 degC\n    Operating pressure   10 barg\n6   Set pressure   10.5 barg\n"
+  },
+  "quote": "6   Set pressure   10.5 barg",
+  "op": ">=",
+  "value": "10.5",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r4 line above not simple",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nCold differential test   Rating   300 lb\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": ">=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r4 line above not simple",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nCold differential test      Inlet size   4 in\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": ">=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r4 line above not simple",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nCold differential   (Note 2)   Inlet size   4 in\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": ">=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r4 end of a longer name",
+  "rule": "The hydrotest pressure shall be at least 1.3 times the design pressure.",
+  "pages": {
+   "1": "Minimum   Design pressure   5 barg\nHydrotest pressure   6 barg\n"
+  },
+  "quote": "Hydrotest pressure   6 barg",
+  "op": ">=",
+  "value": "6",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r4 end of a longer name",
+  "rule": "The hydrotest pressure shall be at least 1.3 times the design pressure.",
+  "pages": {
+   "1": "Minimum   Design pressure 5 barg\nHydrotest pressure   6 barg\n"
+  },
+  "quote": "Hydrotest pressure   6 barg",
+  "op": ">=",
+  "value": "6",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r4 end of a longer name",
+  "rule": "The hydrotest pressure shall be at least 1.3 times the design pressure.",
+  "pages": {
+   "1": "Minimum\ndesign pressure   5 barg\nHydrotest pressure   6 barg\n"
+  },
+  "quote": "Hydrotest pressure   6 barg",
+  "op": ">=",
+  "value": "6",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   23 barg\n(cold differential)\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   23 barg\ncold differential\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   23 barg   (cold)\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   23 barg   approx\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   23 barg   21 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   23 barg   Tube side   21 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   23 barg at the inlet\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   Cold   23 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   Cold   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure (g)   23 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure (g)   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure (mm)   23\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure (mm)   23",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure (mm)   23 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure (mm)   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 row outside the plain form",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "1   Size   4 in\n2   Cold differential\n3   Set pressure   23 barg\n4   Outlet size   3 in\n"
+  },
+  "quote": "3   Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 reference row outside the plain form",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\n(minimum)\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 reference row outside the plain form",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg   (shell)   25 barg   (tube)\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 reference row outside the plain form",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg   cold\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 reference row outside the plain form",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "1   Size   4 in\n2   Minimum\n3   MAWP   20 barg\n4   Set pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r5 reference row outside the plain form",
+  "rule": "The set pressure shall not exceed 110 % of the operating pressure.",
+  "pages": {
+   "1": "Size   4 in\nOp. press.   20 barg\nSet pressure   23 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 two-way figure",
+  "rule": "The weight shall not exceed 1.000 kg.",
+  "pages": {
+   "1": "Line size   2 in\nWeight   2 kg\nOutlet size   3 in\n"
+  },
+  "quote": "Weight   2 kg",
+  "op": "<=",
+  "value": "2",
+  "unit": "kg",
+  "limit": null
+ },
+ {
+  "case": "r6 two-way figure",
+  "rule": "The weight shall not exceed 1,500 kg.",
+  "pages": {
+   "1": "Line size   2 in\nWeight   2000 kg\nOutlet size   3 in\n"
+  },
+  "quote": "Weight   2000 kg",
+  "op": "<=",
+  "value": "2000",
+  "unit": "kg",
+  "limit": null
+ },
+ {
+  "case": "r6 two-way figure",
+  "rule": "The design pressure shall not exceed 2 MPa.",
+  "pages": {
+   "1": "Line size   2 in\nDesign pressure   1,250 MPa\nOutlet size   3 in\n"
+  },
+  "quote": "Design pressure   1,250 MPa",
+  "op": "<=",
+  "value": "1,250",
+  "unit": "MPa",
+  "limit": null
+ },
+ {
+  "case": "r6 two-way figure",
+  "rule": "The weight shall not exceed 2 kg.",
+  "pages": {
+   "1": "Line size   2 in\nWeight   1.500 kg\nOutlet size   3 in\n"
+  },
+  "quote": "Weight   1.500 kg",
+  "op": "<=",
+  "value": "1.500",
+  "unit": "kg",
+  "limit": null
+ },
+ {
+  "case": "r6 units disagree",
+  "rule": "The design temperature shall not exceed 95 °C.",
+  "pages": {
+   "1": "Line size   2 in\nDesign temperature (°F)   90 °C\nOutlet size   3 in\n"
+  },
+  "quote": "Design temperature (°F)   90 °C",
+  "op": "<=",
+  "value": "90",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r6 units disagree",
+  "rule": "The design pressure shall not exceed 12 barg.",
+  "pages": {
+   "1": "Line size   2 in\nDesign pressure (psig)   11 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Design pressure (psig)   11 barg",
+  "op": "<=",
+  "value": "11",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 units disagree (clean)",
+  "rule": "The design pressure shall not exceed 12 barg.",
+  "pages": {
+   "1": "Line size   2 in\nDesign pressure (barg)   11\nOutlet size   3 in\n"
+  },
+  "quote": "Design pressure (barg)   11",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 units disagree",
+  "rule": "The set pressure shall not exceed 10 barg (200 psig).",
+  "pages": {
+   "1": "Line size   2 in\nSet pressure   12 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   12 barg",
+  "op": "<=",
+  "value": "12",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 units disagree (clean)",
+  "rule": "The set pressure shall not exceed 10 barg (145 psig).",
+  "pages": {
+   "1": "Line size   2 in\nSet pressure   12 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   12 barg",
+  "op": "<=",
+  "value": "12",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nminimum (Note 1)\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nminimum (Note 1)\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nminimum, see note 2\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nminimum, see note 2\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMinimum   Inlet size   2 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMinimum   Inlet size   2 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nBody   Alloy X 7\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nBody   Alloy X 7\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(cold differential)\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(cold differential)\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMaximum\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 label may go on below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMaximum\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 reference may go on below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nminimum (Note 1)\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 reference may go on below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nminimum, see note 2\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r6 reference may go on below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nMinimum   Inlet size   2 in\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nmaximum   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nmaximum   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nmaximum   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMaximum   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMaximum   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nMaximum   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(minimum)   18 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(minimum)   18 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\n(minimum)   18 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(hot, corroded)   18 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(hot, corroded)   18 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\n(hot, corroded)   18 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nTube side   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nTube side   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nTube side   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nShell side   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nShell side   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nShell side   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nFire case   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nFire case   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nFire case   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nNormal   21 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nNormal   21 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nNormal   21 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nDesign   21 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nDesign   21 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nDesign   21 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMax. 2   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMax. 2   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nMax. 2   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(Cold differential)   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(Cold differential)   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\n(Cold differential)   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nspring setting   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nspring setting   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nspring setting   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nUpset   30 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nUpset   30 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nUpset   30 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nPeak   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nPeak   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nPeak   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nStartup   18 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nStartup   18 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nStartup   18 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nEmergency   40 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nEmergency   40 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nEmergency   40 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nFull vacuum   -1 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nFull vacuum   -1 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nFull vacuum   -1 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMax. allowable   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMax. allowable   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nMax. allowable   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nSettle-out   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nSettle-out   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nSettle-out   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nHydrotest   30 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nHydrotest   30 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nHydrotest   30 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nPressure peak   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nPressure peak   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nPressure peak   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nTest temperature   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nTest temperature   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nTest temperature   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nPressure   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nPressure   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nPressure   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nmaximum   250 °C\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nmaximum   250 °C\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nmaximum   250 °C\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(Minimum)   -46 °C\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n(Minimum)   -46 °C\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\n(Minimum)   -46 °C\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nTube side pressure   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nTube side pressure   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nTube side pressure   25 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nFire case   250 °C\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nFire case   250 °C\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 sub-row below the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nFire case   250 °C\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nInlet temperature   40 °C\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\n1   Body thickness   12 mm\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nDesign pressure   5 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nInlet   2 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nOutlet   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMaximum   250 °C\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nOperating pressure   15 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nTest pressure   30 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nMAWP   22 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nHydrotest pressure   30 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r7 fresh row below (clean)",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nPeak pressure   25 barg\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nShort-term   260 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nAmbient   45 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nUpset   250 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nPeak   240 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nStart-up   250 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nDecoking   400 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nMaximum   250 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nmaximum   250 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\n(minimum)   -46 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 temperature case below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nMax. 2   250 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 field of its own below (clean)",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nOperating temperature   150 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 field of its own below (clean)",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nDesign pressure   20 barg\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r8 field of its own below (clean)",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nOutlet size   3 in\nDesign temperature   200 °C\nUpset   30 barg\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": null
+ },
+ {
+  "case": "r9 limit of the same noun below",
+  "rule": "The operating pressure shall not exceed 16 barg.",
+  "pages": {
+   "1": "Size   4 in\nOperating pressure   15 barg\nMax. pressure   18 barg\n"
+  },
+  "quote": "Operating pressure   15 barg",
+  "op": "<=",
+  "value": "15",
+  "unit": "barg",
+  "limit": "16"
+ },
+ {
+  "case": "r9 limit of the same noun below",
+  "rule": "The operating pressure shall not exceed 16 barg.",
+  "pages": {
+   "1": "Size   4 in\nOperating pressure   15 barg\nMaximum pressure   18 barg\n"
+  },
+  "quote": "Operating pressure   15 barg",
+  "op": "<=",
+  "value": "15",
+  "unit": "barg",
+  "limit": "16"
+ },
+ {
+  "case": "r9 limit of the same noun below",
+  "rule": "The operating pressure shall not exceed 16 barg.",
+  "pages": {
+   "1": "Size   4 in\nOperating pressure   15 barg\nMin. pressure   5 barg\n"
+  },
+  "quote": "Operating pressure   15 barg",
+  "op": "<=",
+  "value": "15",
+  "unit": "barg",
+  "limit": "16"
+ },
+ {
+  "case": "r9 limit of the same noun below",
+  "rule": "The design temperature shall not exceed 220 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   200 °C\nMax. temperature   250 °C\n"
+  },
+  "quote": "Design temperature   200 °C",
+  "op": "<=",
+  "value": "200",
+  "unit": "°C",
+  "limit": "220"
+ },
+ {
+  "case": "r9 limit of the same noun below",
+  "rule": "The wall thickness shall be at least 9 mm.",
+  "pages": {
+   "1": "Size   4 in\nWall thickness   10 mm\nMinimum thickness   8.75 mm\n"
+  },
+  "quote": "Wall thickness   10 mm",
+  "op": ">=",
+  "value": "10",
+  "unit": "mm",
+  "limit": "9"
+ },
+ {
+  "case": "r9 limit of the same noun below",
+  "rule": "The wall thickness shall be at least 9 mm.",
+  "pages": {
+   "1": "Size   4 in\nWall thickness   10 mm\nMin. thickness   8.75 mm\n"
+  },
+  "quote": "Wall thickness   10 mm",
+  "op": ">=",
+  "value": "10",
+  "unit": "mm",
+  "limit": "9"
+ },
+ {
+  "case": "r10 sibling row",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nMax. design temp.   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r10 sibling row",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nMaximum design temperature   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r10 sibling row",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nUpset design temperature   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r10 sibling row",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nDesign temperature (min)   -46 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r10 sibling row",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\n1   Max. design temp.   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r10 sibling of the reference",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   10 barg\nOperating pressure   8 barg\nOutlet size   3 in\nMaximum operating pressure   12 barg\n"
+  },
+  "quote": "Set pressure   10 barg",
+  "op": ">=",
+  "value": "10",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r10 reference without its sibling (clean)",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   10 barg\nOperating pressure   8 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   10 barg",
+  "op": ">=",
+  "value": "10",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r10 sibling of the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   21 barg\nMAWP   20 barg\nOutlet size   3 in\nHot corroded MAWP   18 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r10 reference without its sibling (clean)",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   21 barg\nMAWP   20 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nDesign temperature, max.   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nDesign temperature: max   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nDesign temperature;max   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nDesign temperature(max)   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nNote 2: maximum design temperature 250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nCase 2 design temperature   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\n250 °C maximum design temperature\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nUpset   Design temperature   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nMax. design temperatures   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nTemperature, design (max)   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nDesign temperature, maximum   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nDesign temperature–max   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nDesign max. temperature   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nMax. temp. (design)   250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nNote 2: 250 °C is the maximum design temperature.\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nUpset   250 °C max. design temperature\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nInlet size 2 in Max. design temp. 250 °C\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\nThe design temperature at the maximum case is 250 °C.\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 mention on another page",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\n",
+   "2": "Size   4 in\nMax. design temp.   250 °C\nOutlet size   3 in\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 mention on another page",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\n",
+   "2": "Size   4 in\nDesign temperature   250 °C\nOutlet size   3 in\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "r11 second mention of the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   21 barg\nMAWP   20 barg\nOutlet size   3 in\nMAWP, hot corroded   18 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r11 reference on one page, its mention on another",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   21 barg\nMAWP   20 barg\nOutlet size   3 in\n",
+   "2": "Size   4 in\nMAWP, hot corroded   18 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r11 second mention of the reference",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   21 barg\nMAWP   20 barg\nOutlet size   3 in\nMAWP: corroded   18 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r11 reference on one page, its mention on another",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   21 barg\nMAWP   20 barg\nOutlet size   3 in\n",
+   "2": "Size   4 in\nMAWP: corroded   18 barg\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r11 second mention of the reference",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   10 barg\nOperating pressure   8 barg\nOutlet size   3 in\nOperating pressure, max.   12 barg\n"
+  },
+  "quote": "Set pressure   10 barg",
+  "op": ">=",
+  "value": "10",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "r11 reference on one page, its mention on another",
+  "rule": "The set pressure shall be at least 10 % above the operating pressure.",
+  "pages": {
+   "1": "Inlet size   2 in\nSet pressure   10 barg\nOperating pressure   8 barg\nOutlet size   3 in\n",
+   "2": "Size   4 in\nOperating pressure, max.   12 barg\n"
+  },
+  "quote": "Set pressure   10 barg",
+  "op": ">=",
+  "value": "10",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "clean single mention",
+  "rule": "The design temperature shall not exceed 200 °C.",
+  "pages": {
+   "1": "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nBody thickness   12 mm\n"
+  },
+  "quote": "Design temperature   -46 °C",
+  "op": "<=",
+  "value": "-46",
+  "unit": "°C",
+  "limit": "200"
+ },
+ {
+  "case": "clean single mention",
+  "rule": "The set pressure shall not exceed 22 barg.",
+  "pages": {
+   "1": "Size   4 in\nMAWP   20 barg\nSet pressure   23 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   23 barg",
+  "op": "<=",
+  "value": "23",
+  "unit": "barg",
+  "limit": null
+ },
+ {
+  "case": "clean single mention",
+  "rule": "The set pressure shall not exceed 110 % of the MAWP.",
+  "pages": {
+   "1": "Size   4 in\nSet pressure   21 barg\nMAWP   20 barg\nOutlet size   3 in\n"
+  },
+  "quote": "Set pressure   21 barg",
+  "op": "<=",
+  "value": "21",
+  "unit": "barg",
+  "limit": null
+ }
+]

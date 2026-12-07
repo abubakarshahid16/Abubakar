@@ -87,9 +87,9 @@ REASONS = {
         "the quote holds more than one value of the rule's quantity, so code does not choose one",
     ),
     "other_field": (PAIRING, "the paper's field does not name what the rule limits"),
-    "row_unread": (
+    "page_text": (
         PAIRING,
-        "the paper's field label is not read whole from its own row on the page, or is printed on more than one row",
+        "the paper value is read from the page's text, which does not prove which field it belongs to",
     ),
     "paper_pair": (
         PAIRING,
@@ -98,11 +98,7 @@ REASONS = {
     "direction": (PAIRING, "the direction of the comparison is not settled"),
     "relative_no_reference": (
         PAIRING,
-        "the rule's limit is relative to another value of the paper, and code read no value of it on the paper value's page",
-    ),
-    "relative_several": (
-        PAIRING,
-        "the rule's limit is relative to another value the page states on more than one row",
+        "the rule's limit is relative to another value of the paper, and the AI quoted no value of it that code could read",
     ),
     "relative_same_value": (
         PAIRING,
@@ -130,8 +126,8 @@ REASONS = {
     ),
     "rule_not_plain": (
         OTHER,
-        "the held rule's words are not in the plain form code decides on (the subject, shall or must, one comparison, the "
-        "limit, the sentence's end)",
+        "the held rule's words are not in the plain form code reads a limit from (the subject, shall or must, one comparison, "
+        "the limit, the sentence's end)",
     ),
     "rule_head_word": (
         NO_LIMIT,
@@ -153,12 +149,8 @@ REASONS = {
 _FROM_NOTES = (
     ("not_judged", "not_judged"),
     (
-        "the rule's limit is relative to another value of the paper, and code read no value",
+        "the rule's limit is relative to another value of the paper, and the AI quoted no value",
         "relative_no_reference",
-    ),
-    (
-        "the rule's limit is relative to another value of the paper, and the page states",
-        "relative_several",
     ),
     ("the paper value is the rule's reference value itself", "relative_same_value"),
     ("the rule's relative limit holds a condition", "relative_condition"),
@@ -176,7 +168,7 @@ _FROM_NOTES = (
     ("the rule's verified words give no comparison", "no_comparison_words"),
     ("the direction of this comparison is not settled", "direction"),
     ("the AI chose which paper value is the limit", "paper_pair"),
-    ("code read a value of the rule's quantity, but its row on the page", "row_unread"),
+    ("the paper value is read from the page's text", "page_text"),
     (
         "code read a value of the rule's quantity, but the paper's field label",
         "other_field",
