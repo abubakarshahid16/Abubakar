@@ -111,7 +111,7 @@ _PAIR = re.compile(
 )
 
 
-_RUNS = re.compile(" {%d,}" % (MAX_RUN + 1))
+_RUNS = re.compile(f" {{{MAX_RUN + 1},}}")
 
 
 def pairs(line: str) -> str:
