@@ -1,10 +1,10 @@
 """THE FACE OF A FILE ON THE REVIEWS LIST (lead-4's walk of the live app, 26 Nov 2026): which of a paper's general reviews its row
 shows and opens, in ONE place, for the Reviews list and the dashboard alike.
 
-THE RULE (owner, 7 Dec 2026: "a file's card shows its NEWEST review"): the newest FINISHED review, whoever signed or made it. An
-older signed review is listed folded and named on the card as "last signed" (`last_signed`). A review made on the local model (a
-rough draft: `aim_review_gate.LOCAL_ROUGH_DRAFT`) may be the face when it is the newest; its row says so by its engine words.
-(Before 7 Dec the rule was newest signed, else newest on Claude, else newest: an old signed review hid a newer one.) Whatever is the face, its row names the
+THE RULE (owner 26 Nov: a local result never sits above a Claude review; lead decision 7 Dec 2026): the newest FINISHED review made
+by Claude, signed or not; only when the paper has no finished Claude review, the newest finished review of any engine. A newer local
+rough draft (`aim_review_gate.LOCAL_ROUGH_DRAFT`) is folded below and the card says "A newer local rough draft exists". An older signed
+review is named on the card as "last signed" (`last_signed_at`). (Before 7 Dec an old signed review hid a newer Claude one.) Whatever is the face, its row names the
 engine (`engine_words`: "Claude", or the local model's rough-draft label from `aim_review_gate`). Reads only.
 """
 
@@ -19,6 +19,8 @@ CLAUDE, LOCAL, UNKNOWN = "claude", "local", "unknown"
 FINISHED = "done"
 #: The face row's note when a newer review of the paper exists (lead-4, 26 Nov 2026: so the signed-first face never hides it).
 NEWER_UNSIGNED = "A newer review exists, not signed"
+#: The face row's note when the newer review is a local rough draft (lead decision, 7 Dec 2026).
+NEWER_LOCAL = "A newer local rough draft exists"
 
 
 def engine_words(engine: str) -> str:
@@ -59,7 +61,7 @@ def signoff_state(conn, run_id: str) -> str:
 
 def face_ids(rows: list[dict]) -> set[str]:
     """The face run id of each paper among `rows` (dicts with review_run_id, submittal_document_id, created_at, status, engine
-    and general_signoff), by THE RULE, among FINISHED runs first: the newest finished run. A paper with no finished run shows its
+    and general_signoff), by THE RULE, among FINISHED runs first: the newest finished Claude run, else the newest finished run. A paper with no finished run shows its
     newest run still going, else its newest run (a failure is shown, never hidden)."""
 
     def newest(xs: list[dict]) -> dict | None:
@@ -76,7 +78,8 @@ def face_ids(rows: list[dict]) -> set[str]:
     for runs in by_paper.values():
         done = [r for r in runs if r.get("status") == FINISHED]
         face = (
-            newest(done)
+            newest([r for r in done if r.get("engine") == CLAUDE])
+            or newest(done)
             or newest([r for r in runs if r.get("status") in ("queued", "running")])
             or newest(runs)
         )
@@ -100,7 +103,10 @@ def newer_words(rows: list[dict], face_id: str) -> str | None:
     ]
     if not newer:
         return None
-    return f"{NEWER_UNSIGNED} ({engine_words(max(newer, key=key).get('engine') or UNKNOWN)})"
+    top = max(newer, key=key)
+    if top.get("engine") == LOCAL:
+        return NEWER_LOCAL
+    return f"{NEWER_UNSIGNED} ({engine_words(top.get('engine') or UNKNOWN)})"
 
 
 def last_signed_at(rows: list[dict], face_id: str) -> str | None:

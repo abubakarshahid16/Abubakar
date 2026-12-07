@@ -80,7 +80,7 @@ export interface ReviewRunSummary {
   engine?: string | null;
   /** The row's engine words: "Claude", or the local model's rough-draft label (`aim_review_gate.LOCAL_TEAM_NOTE` words). Null for an earlier review. */
   engine_words?: string | null;
-  /** True for the run the paper's row shows and opens (`aim_review_face`: the newest finished review). */
+  /** True for the run the paper's row shows and opens (`aim_review_face`: the newest finished Claude review, else the newest finished). */
   face?: boolean | null;
   /** On the face row: when the paper's newest still-signed OLDER review started (ISO), for the card's "last signed" line; else null. */
   last_signed_at?: string | null;

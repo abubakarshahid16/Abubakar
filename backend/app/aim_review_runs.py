@@ -118,7 +118,7 @@ def entries(
     newest_only: bool = False,
 ) -> list[dict]:
     """The general runs the caller may read, as rows of the runs list (`ReviewRunSummary`), newest first, each with its engine and
-    whether it is its paper's FACE (`aim_review_face`: the newest finished review); `newest_only` keeps the
+    whether it is its paper's FACE (`aim_review_face`: the newest finished Claude review, else the newest finished); `newest_only` keeps the
     face of each paper (the others are not even counted: reading a run's counts builds its whole page)."""
     from . import aim_review_face, review_jobs
 
