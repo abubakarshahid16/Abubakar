@@ -271,7 +271,7 @@ def _paper_text(monkeypatch, text):
     "text",
     [
         "Pump PT-1001 per API 610.",
-        "Relief valve PSV-2001 per API 610.",
+        "Relief valve PSV-9001 per API 610.",
         "Data sheet XW-DS-0001 rev 2 per API 610.",
         "Spec ZQENG123 and XWMECH999 per API 610.",
     ],
