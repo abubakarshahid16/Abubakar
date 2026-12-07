@@ -54,6 +54,16 @@ function text(v: unknown, max = 120): string | null {
   return typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
 }
 
+/** The server's label rule (backend/app/chat_visual_blocks.py): a title, label or name is a short name - at most 40 characters
+ *  and 6 words. A block with a longer one is not drawn (its words are shown as the AI's own, to be checked). */
+export const LABEL_MAX = 40;
+export const LABEL_WORDS = 6;
+export function tooLong(v: unknown): boolean {
+  if (v === null || v === undefined) return false;
+  const s = String(v).trim();
+  return s.length > LABEL_MAX || s.split(/\s+/).length > LABEL_WORDS;
+}
+
 function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
@@ -79,6 +89,8 @@ export function parseChart(raw: string): ChartSpec | null {
   if (!o) return null;
   const type = o.type as ChartKind;
   if (!CHART_KINDS.includes(type)) return null;
+  if ([o.title, o.x_label, o.y_label, ...(Array.isArray(o.labels) ? o.labels : [])].some(tooLong)) return null;
+  if (Array.isArray(o.series) && o.series.some((s) => s && typeof s === "object" && tooLong((s as Record<string, unknown>).name))) return null;
   if (!Array.isArray(o.series) || o.series.length === 0 || o.series.length > 8) return null;
   const labels = Array.isArray(o.labels) ? o.labels.map((l) => String(l).slice(0, 60)) : [];
   const series: ChartSeries[] = [];
@@ -130,6 +142,9 @@ export function parseDiagram(raw: string): DiagramSpec | null {
   const o = trimmed.startsWith("{") ? json(trimmed) : null;
   if (o) {
     if (!Array.isArray(o.nodes) || !Array.isArray(o.edges) || o.nodes.length === 0 || o.nodes.length > MAX_NODES) return null;
+    const words = [o.title, ...(o.nodes as unknown[]).map((n) => (n as Record<string, unknown> | null)?.label),
+      ...(o.edges as unknown[]).map((e) => (e as Record<string, unknown> | null)?.label)];
+    if (words.some(tooLong)) return null;
     const nodes: DiagramNode[] = [];
     for (const n of o.nodes as unknown[]) {
       const rec = n as Record<string, unknown> | null;

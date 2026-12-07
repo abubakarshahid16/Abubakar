@@ -40,7 +40,7 @@ from . import chat_db_tools, chat_records
 from . import chat_agentic, chat_comparison, chat_counts, chat_documents_compare
 from . import family_search
 from . import chat_model
-from . import chat_presentation
+from . import chat_presentation, chat_visual_blocks
 from . import chat_tools
 from . import corpus as corpus_mod
 from . import intent as intent_mod
@@ -1334,6 +1334,8 @@ def ask(
             result["notices"] = [*(result.get("notices") or []), *marks]
     if document_ids:
         result["picked"] = picked_papers(conn, document_ids, allowed_document_ids)
+    # every path's answer ends here: each chart/diagram block rebuilt with the server's number check, or made ordinary text
+    chat_visual_blocks.finalize_result(result, chat_presentation.used_passages(result))
     result.update(chat_presentation.present(result))
     thought_seconds = result.pop("thought_seconds", None)
     if thought_seconds is not None:

@@ -2357,6 +2357,7 @@ def chat_web_search(conversation_id: str, message_id: str,
             errors.INVALID_PARAMETER, str(exc))) from exc
     _record_market_audit(audit, scope)
     result["route"] = "web"
+    chat_mod.chat_visual_blocks.finalize_result(result, [])  # the web cites no document: a block is "no source", AI-made
     result.update(chat_mod.chat_presentation.present(result))
     conn = connect()
     return chat_mod._insert_message(

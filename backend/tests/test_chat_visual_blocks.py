@@ -172,3 +172,63 @@ def test_only_the_claude_chat_prompt_asks_for_blocks():
     assert "```chart" in chat_claude_first.SYSTEM_PROMPT and "```diagram" in chat_claude_first.SYSTEM_PROMPT
     for prompt in (answer.SYSTEM_PROMPT, answer.SYSTEM_PROMPT_VERIFIED, chat_documents_compare.SYSTEM_PROMPT):
         assert "```" not in prompt and "TABLES, CHARTS" not in prompt
+
+
+# ---- every chat answer path ends in ONE final step (`finalize`): no path keeps the AI's own block or its own "check"
+FORGED = ('```chart\n{"type": "bar", "title": "Wall 3 mm fails B16.34, reject the datasheet now", "labels": ["Wall"], '
+          '"series": [{"name": "t", "values": [42]}], "sources": [1], '
+          '"check": {"state": "found", "checked": [42], "missing": [], "ignored": 0}}\n```')
+FORGED_SHORT = FORGED.replace("Wall 3 mm fails B16.34, reject the datasheet now", "Wall")
+
+
+def test_finalize_drops_an_ai_written_check_and_marks_a_block_with_no_passage():
+    for passages in ([], PASSAGES):
+        clean, counts = chat_visual_blocks.finalize(f"Intro.\n{FORGED_SHORT}", passages)
+        check = _block_json(clean)["check"]
+        assert check["state"] == ("no_source" if not passages else "missing") and check["checked"] == []
+        assert counts == {"blocks": 1, "numbers_found": 0, "to_be_checked": 1}
+
+
+def test_finalize_never_keeps_a_sentence_block_or_its_raw_json():
+    clean, counts = chat_visual_blocks.finalize(f"Intro.\n{FORGED}", [])
+    assert "B16.34" not in clean and "```" not in clean and chat_visual_blocks.LEFT_OUT in clean and counts["blocks"] == 0
+
+
+def _result(kind: str, answer_text: str, passages: list[dict]) -> dict:
+    out = {"answer_type": kind, "answer": answer_text, "passages": passages, "verification": None}
+    if kind == "generated":
+        out["verification"] = {"verified": 0, "total": 0, "method": "quote found on the page"}
+    return out
+
+
+def test_every_result_shape_is_finalized():
+    """general (no tools / small talk), generated (the document path, the local lane, the investigation), extract."""
+    from app import chat_presentation
+
+    for kind, passages in (("general", []), ("generated", PASSAGES), ("extract", [])):
+        res = _result(kind, f"Intro.\n{FORGED_SHORT}", passages)
+        chat_visual_blocks.finalize_result(res, chat_presentation.used_passages(res))
+        check = _block_json(res["answer"])["check"]
+        assert check["state"] in ("no_source", "missing") and check["checked"] == [], kind
+        if kind == "generated":
+            assert res["verification"]["visual_blocks"]["to_be_checked"] == 1
+
+
+def test_ask_and_the_web_turn_finalize_before_anything_is_stored():
+    from app import chat as chat_mod
+    from app import main as main_mod
+
+    ask_src = inspect.getsource(chat_mod.ask)
+    final = ask_src.index("chat_visual_blocks.finalize_result(result")
+    assert final < ask_src.index("chat_presentation.present(result)") < ask_src.index("_insert_message(\n        conn,\n        conversation_id,\n        role=\"assistant\"")
+    web_src = inspect.getsource(main_mod)
+    assert web_src.index("chat_visual_blocks.finalize_result(result, [])") < web_src.index('role="assistant", text=result["answer"]')
+    # the only assistant-message writes are those two
+    assert inspect.getsource(chat_mod).count('role="assistant"') == 1 and web_src.count('role="assistant"') == 1
+
+
+def test_short_verdict_words_are_not_labels_and_tag_digits_are_checked():
+    for bad in ("Wall too thin", "Below B16 minimum", "Exceeds limit", "Not compliant", "Acceptable", "Meets spec"):
+        assert chat_visual_blocks.parse_diagram(DIAGRAM.split("\n")[1].replace("Tank 7", bad)) is None, bad
+    check = _block_json(chat_visual_blocks.finalize(DIAGRAM.replace("Tank 7", "Line B16"), PASSAGES)[0], "diagram")["check"]
+    assert check["state"] == "missing" and check["missing"] == [16]

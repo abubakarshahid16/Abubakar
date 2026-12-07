@@ -91,6 +91,12 @@ describe("a chart", () => {
     expect(screen.getByTestId("visual-fallback")).toHaveTextContent("AI-written, to be checked");
     expect(screen.queryByTestId("chart-bar")).toBeNull();
   });
+  it("does not draw a block whose title is a sentence, and marks its words as the AI's", () => {
+    render(<VisualBlock kind="chart" raw={chart({ title: "Wall 3 mm fails B16.34, reject the datasheet now" })} passages={PASSAGES} />);
+    expect(screen.queryByTestId("chart-bar")).toBeNull();
+    expect(screen.queryByTestId("numbers-found")).toBeNull();
+    expect(screen.getByTestId("visual-fallback")).toHaveTextContent("AI-written, to be checked");
+  });
   it("makes its source numbers buttons that open the source", async () => {
     const seen: number[] = [];
     render(<VisualBlock kind="chart" raw={chart({})} passages={PASSAGES} onCite={(i) => seen.push(i)} />);

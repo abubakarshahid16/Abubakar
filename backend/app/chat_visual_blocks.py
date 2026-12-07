@@ -10,6 +10,9 @@ inside a fence is removed exactly as one written outside it.
 ONLY CHAT SETS BLOCKS ASIDE: `verify_claims(..., visual_blocks=True)` is passed by the chat callers alone; a technical-query reply
 and its correction retry check every line as before.
 
+EVERY CHAT ANSWER PATH ENDS IN `finalize` (`chat.ask`, the web turn): whatever wrote the answer, a block is rebuilt there or
+becomes text, so an AI-written "check" never reaches the stored answer.
+
 THE NUMBER CHECK IS THE SERVER'S AND IS STORED WITH THE ANSWER (`check_numbers`): every number of a set-aside block (a chart's
 values and points, and any number written in its labels; a diagram's labels) is looked for in the passages the block names
 (`sources`, the answer's [S1] numbers). The result is written into the block itself (`"check"`, rebuilt from the validated fields
@@ -50,7 +53,8 @@ _SENTENCE_MARK = re.compile(r"[!?;:]|\.(?!\d)|(?<!\d)\.")
 #: Words that make a label a judgement or a reasoned sentence, not a name.
 _JUDGEMENT = re.compile(
     r"\b(fail(s|ed|ing|ure)?|pass(es|ed)?|reject(s|ed)?|accept(s|ed|able)?|unacceptable|compl(y|ies|iant|iance)|non-?compliant|"
-    r"violat(e|es|ed|ion)|shall|must|should|because|therefore|so|since|ok|nok|not|wrong|correct|clause)\b", re.IGNORECASE)
+    r"violat(e|es|ed|ion)|shall|must|should|because|therefore|so|since|ok|nok|not|wrong|correct|clause|"
+    r"too|below|above|exceed(s|ed|ing)?|under|insufficient|inadequate|adequate|than|meets?|met|deficien(t|cy))\b", re.IGNORECASE)
 
 #: Numbers that prove nothing when found (they are printed on almost every page).
 def trivial(n: float) -> bool:
@@ -222,10 +226,15 @@ def _to_number(raw: str) -> float | None:
     return n if math.isfinite(n) else None
 
 
-def numbers_in(text: str) -> list[float]:
-    """Every number printed in a text, as the browser's `numbersIn` reads it ("1,200" is 1200, "-3" also gives 3)."""
+#: Also the digits inside a letter+digit token ("B16.34" gives 16.34, "6D" gives 6): a block's words and the passages are read so.
+_NUMBER_IN_TOKEN = re.compile(r"(?<![\d.,])(?:(?<!\w)[-+])?\d[\d,]*(?:\.\d+)?")
+
+
+def numbers_in(text: str, *, in_tokens: bool = False) -> list[float]:
+    """Every number printed in a text, as the browser's `numbersIn` reads it ("1,200" is 1200, "-3" also gives 3); with
+    `in_tokens` also the digits inside a tag or a standard's number, so "B16" is a number to find, not a word that hides one."""
     out: list[float] = []
-    for m in _NUMBER.finditer(text or ""):
+    for m in (_NUMBER_IN_TOKEN if in_tokens else _NUMBER).finditer(text or ""):
         n = _to_number(m.group(0))
         if n is not None:
             out.append(n)
@@ -250,7 +259,7 @@ def block_numbers(kind: str, spec: dict) -> list[float]:
             nums += [c for p in s.get("points", []) for c in p]
     else:
         words += [n["label"] for n in spec["nodes"]] + [e["label"] or "" for e in spec["edges"]]
-    return nums + [n for w in words for n in numbers_in(w)]
+    return nums + [n for w in words for n in numbers_in(w, in_tokens=True)]
 
 
 def check_numbers(numbers: list[float], sources: list[int], passages: list[dict]) -> dict:
@@ -267,7 +276,7 @@ def check_numbers(numbers: list[float], sources: list[int], passages: list[dict]
         return {"state": "no_source", "checked": [], "missing": [], **base}
     if not distinct:
         return {"state": "no_numbers", "checked": [], "missing": [], **base}
-    printed = [p for i in named for p in numbers_in(str(passages[i - 1].get("text") or ""))]
+    printed = [p for i in named for p in numbers_in(str(passages[i - 1].get("text") or ""), in_tokens=True)]
     missing = [n for n in counted if not any(_same(n, p) for p in printed)]
     found = [n for n in counted if n not in missing]
     state = "missing" if missing else ("found" if found else "small_only")
@@ -286,6 +295,56 @@ def checked_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict
     check = check_numbers(block_numbers(kind, spec), spec["sources"], passages)
     spec["check"] = {**check, "checked": [_clean(x) for x in check["checked"]], "missing": [_clean(x) for x in check["missing"]]}
     return f"```{kind}\n{json.dumps(spec, ensure_ascii=False)}\n```", check
+
+
+#: What stands in for a block of data that could not be drawn (its raw JSON is never shown as checked or unchecked prose).
+LEFT_OUT = "(A chart or diagram the AI wrote could not be drawn, so it was left out. AI-made, to be checked.)"
+
+
+def finalize(text: str, passages: list[dict]) -> tuple[str, dict]:
+    """THE ONE FINAL STEP OF EVERY CHAT ANSWER (`chat.ask` and the web turn, before the answer is stored or sent as done),
+    whatever path wrote it - no tools, the local lane, the investigation, the document path. Every chart/diagram block is
+    rebuilt by `checked_block` (any "check" the AI wrote is dropped and the server's is written; a block whose sources name no
+    passage is "no_source": AI-made, to be checked); a block that is not valid loses its fences and is ordinary text (its
+    figures checked against the passages when there are any, `answer.ground_numbers`), except raw JSON, which is left out
+    with a plain note (`LEFT_OUT`). Returns the text and the counts."""
+    counts = {"blocks": 0, "numbers_found": 0, "to_be_checked": 0}
+    if not text or "```" not in text:
+        return text, counts
+
+    def take(m: re.Match) -> str:
+        got = checked_block(m.group(1).lower(), m.group(2), passages)
+        if got is None:
+            body = m.group(2).rstrip("\n")
+            if body.lstrip().startswith(("{", "[")):  # data the AI wrote, not sentences for a reader: never shown raw, unchecked
+                return LEFT_OUT
+            if passages:
+                from . import answer as answer_mod
+
+                body, _removed = answer_mod.ground_numbers(body, passages)
+            return body
+        block, check = got
+        counts["blocks"] += 1
+        if check["state"] == "found":
+            counts["numbers_found"] += 1
+        elif check["state"] != "no_numbers":
+            counts["to_be_checked"] += 1
+        kept.append(block)
+        return _marker(kept.nonce, len(kept) - 1)
+
+    kept = Stash()
+    out = _OPENING_LINE.sub("", _BLOCK.sub(take, text))  # an opening line never closed is not a block
+    return restore(re.sub(r"\n{3,}", "\n\n", out).strip(), kept), counts
+
+
+def finalize_result(result: dict, passages: list[dict]) -> dict:
+    """`finalize` on a chat result's answer; the counts go to its verification when it has one."""
+    answer_text = result.get("answer")
+    if isinstance(answer_text, str):
+        result["answer"], counts = finalize(answer_text, passages)
+        if counts["blocks"] and isinstance(result.get("verification"), dict):
+            result["verification"] = {**result["verification"], "visual_blocks": counts}
+    return result
 
 
 def is_opening(piece: str) -> bool:
