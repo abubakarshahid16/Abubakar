@@ -515,7 +515,8 @@ class Settings(SettingsExt, BaseSettings):
     #: AI-FIRST NUMBERS (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review.updates.ai_first`): no number
     #: sets, changes or overrides a verdict, label or comment the AI wrote. Code still COMPUTES a value the AI supplied with its
     #: verified quote, recorded as a calculation and, when it disagrees with the AI, flagged as an unresolved discrepancy for human
-    #: review (team note and All points; never moved, held or rewritten); values code reads itself give nothing. ON; this is the
+    #: review (team note and All points; never moved, held or rewritten); values code reads itself are calculation flags (stored
+    #: lines of their own for the checking engineer, never sent: `aim_review/calc_flags.py`). ON; this is the
     #: way back (off: as before). Env: AIM_AI_FIRST_NUMBERS_ENABLED.
     aim_ai_first_numbers_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a

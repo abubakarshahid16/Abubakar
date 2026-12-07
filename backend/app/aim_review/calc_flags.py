@@ -20,7 +20,7 @@ checking-engineer step. With the switch off nothing here runs. No model, no netw
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+import functools
 from contextvars import ContextVar
 
 from . import CALC_FLAG
@@ -101,7 +101,8 @@ def masked(row: dict) -> str:
 
 
 def of(lines: list[dict]) -> list[dict]:
-    """The flags among `lines` (stored rows or the run's own), in line order: what the checking-engineer step reads."""
+    """The flags among `lines` (stored rows or the run's own), in line order. No checking-engineer step reads them yet; the sign bar
+    lists them (`aim_review_signoff.status`) and the team file shows them on All points."""
     return [x for x in lines if is_flag(x)]
 
 
@@ -176,13 +177,31 @@ def calculated(row: dict) -> bool:
     return isinstance(cmp_, dict) and cmp_.get("result") == CALCULATED
 
 
-def viewed(conn, run: dict, rows: list[dict], view) -> list[dict]:
-    """`view(row, n)` for each stored line; a SIGNED review's with AI-first numbers off (`updates.forced`), so it keeps the classes it
-    was signed with."""
-    from app import aim_review_signoff
+def recorded(build):
+    """`aim_review_view.build` with AI-first numbers as the review's card rules say (`aim_review_signoff.card_rules`,
+    `aim_review_card.RULE_AI_FIRST_NUMBERS`): an unsigned review as the switch is now, a signed one as its sign-off recorded (nothing
+    recorded: off), so a signed review keeps the classes, asks and words it was signed with."""
 
-    from .updates import forced
+    @functools.wraps(build)
+    def viewed(conn, run: dict, *args, **kw):
+        from app import aim_review_signoff
+        from app.aim_review_card import RULE_AI_FIRST_NUMBERS
 
-    signed = aim_review_signoff.latest(conn, run["run_id"]) is not None
-    with forced(False) if signed else nullcontext():
-        return [view(r, i) for i, r in enumerate(rows, 1)]
+        from .updates import forced
+
+        rules = aim_review_signoff.card_rules(conn, run["run_id"])
+        with forced(RULE_AI_FIRST_NUMBERS in rules):
+            return build(conn, run, *args, **kw)
+
+    return viewed
+
+
+def readable(p: dict) -> bool:
+    """A point (`aim_review_view.line_view`) whose comparison is a calculation the viewer may read: AI-first blanks its `compared`
+    words, but Round 2's limit (`aim_round2._code_limit`) and the joins that never take a compared value
+    (`aim_review_one_finding._plain`) still know code compared it. A rule book the viewer may not open: False."""
+    from app.aim_review_view import HIDDEN_BOOK_WORDS
+
+    return (
+        p.get("compare_result") == CALCULATED and p.get("standard") != HIDDEN_BOOK_WORDS
+    )

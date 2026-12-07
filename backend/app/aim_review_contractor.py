@@ -62,6 +62,8 @@ REASON_REJECTED_BEFORE = "rejected before by an engineer on the same rule"
 #: AI-first numbers: a calculation code made from values it read itself is a line of its own for the checking engineer, never issued
 #: (`aim_review.calc_flags`): counted under this reason, so M + K = N.
 REASON_CALC_FLAG = "calculation flag for the checking engineer"
+#: The same points as a file for the contractor or the client counts them (`outward`): the team's wording stays in the team file.
+REASON_INTERNAL_CHECKS = "internal checks"
 #: What a contractor file must never carry: ids, the AI mark, model names, recorded code notes. A hit names the comment.
 INTERNAL = (
     (r"\bdoc_[0-9a-f]{6,}\b", "a document id"),
@@ -135,11 +137,10 @@ def internal(view: dict) -> tuple:
     else `INTERNAL`."""
     if not issued_on(view):
         return INTERNAL
-    from .aim_review import calc_flags
+    from .aim_review_card import RULE_AI_FIRST_NUMBERS
 
-    # a signed review keeps the guard it was signed with
-    signed = bool((view.get("signoff") or {}).get("signed"))
-    on = calc_flags.on() and not signed
+    # as the review is viewed: its card rules (a signed review's as its sign-off recorded them, `aim_review_signoff.card_rules`)
+    on = RULE_AI_FIRST_NUMBERS in tuple(view.get("card_rules") or ())
     return (*INTERNAL_V2, *CALC_WORDS) if on else INTERNAL_V2
 
 
@@ -330,8 +331,20 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
     return dict(out) if sum(out.values()) == total else {REASON_NOT_COMMENT: total}
 
 
+def outward(reasons: dict) -> dict:
+    """The reasons as a file for the contractor or the client says them: the calculation flags (`REASON_CALC_FLAG`) are "internal
+    checks"; the counts are the same, so M + K = N still holds."""
+    out = Counter()
+    for k, v in reasons.items():
+        out[REASON_INTERNAL_CHECKS if k == REASON_CALC_FLAG else k] += v
+    return dict(out)
+
+
 def statement(counts: dict) -> str:
-    why = "; ".join(f"{v} {k}" for k, v in sorted(counts["reasons"].items())) or "none"
+    why = (
+        "; ".join(f"{v} {k}" for k, v in sorted(outward(counts["reasons"]).items()))
+        or "none"
+    )
     return f"{counts['points']} points reviewed, {counts['in_file']} in this file, {counts['not_issued']} not issued: {why}"
 
 
@@ -367,7 +380,10 @@ def issued_statement(counts: dict, where: str = THIS_FILE) -> str:
         raise ValueError(where)
     head = f"{counts['points']} points reviewed, {counts['in_file']} in {where}"
     if counts["not_issued"]:
-        why = "; ".join(f"{v} {k}" for k, v in sorted(counts["reasons"].items()))
+        reasons = (
+            outward(counts["reasons"]) if where == THIS_FILE else counts["reasons"]
+        )
+        why = "; ".join(f"{v} {k}" for k, v in sorted(reasons.items()))
         head += f", {counts['not_issued']} not issued: {why}"
     return f"{head}. {rows_words(counts, where)}."
 

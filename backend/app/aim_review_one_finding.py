@@ -97,7 +97,7 @@ def _plain(p: dict) -> bool:
         and p.get("shown_label") in _LABELS
         and not p.get("compare_kind")
         and not p.get("compared")
-        and p.get("compare_result") not in ("pass", "fail")
+        and p.get("compare_result") not in ("pass", "fail", "calculated")  # AI-first
         and not _provisional_kind(p.get("code_note"))
     )
 

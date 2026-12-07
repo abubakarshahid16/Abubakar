@@ -18,6 +18,7 @@ from app.aim_review import fail_words as FW
 from app.aim_review import steps as S
 from app.aim_review.engine import to_line
 from app.aim_review.paper import Paper
+from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 
 RULE = "The set pressure shall not exceed 20 barg."
 ROW = "Set pressure (barg) : 21"
@@ -364,31 +365,6 @@ def test_the_class_of_a_number_at_stake_is_as_before_with_the_switch_off():
     assert CARD.point_class(_point(d))[0] == CARD.MUST_FIX  # main: code's own Fail
     d = _value("Question", "19", comment="Please confirm.")
     assert CARD.point_class(_point(d))[0] == CARD.CHECK
-
-
-def test_a_signed_review_keeps_the_classes_it_was_signed_with(ai_first, monkeypatch):
-    from app import aim_review_card, aim_review_signoff
-    from app.aim_review import calc_flags
-
-    row = {**_value("Question", "19", comment="Please confirm."), "code_note": ""}
-
-    def view(r: dict, n: int) -> dict:
-        return {
-            "number_at_stake": aim_review_card.class_facts(r, r["numbers"], "")[
-                "number_at_stake"
-            ]
-        }
-
-    monkeypatch.setattr(
-        aim_review_signoff, "latest", lambda conn, run_id: {"run_id": run_id}
-    )
-    assert calc_flags.viewed(None, {"run_id": "r1"}, [row], view) == [
-        {"number_at_stake": True}
-    ]
-    monkeypatch.setattr(aim_review_signoff, "latest", lambda conn, run_id: None)
-    assert calc_flags.viewed(None, {"run_id": "r1"}, [row], view) == [
-        {"number_at_stake": False}
-    ]
 
 
 def test_no_calculation_words_in_any_comment_place_or_member_text(ai_first):
@@ -991,22 +967,20 @@ def test_the_contractor_copy_refuses_calculation_words_as_a_second_lock(ai_first
     a signed review keeps the guard it was signed with, and with the switch off main's guard stands."""
     from app import aim_review_contractor as C
     from app.aim_review.updates import forced
-    from app.aim_review_card import RULE_ISSUED_ONE_COUNT
+    from app.aim_review_card import RULE_AI_FIRST_NUMBERS, RULE_ISSUED_ONE_COUNT
 
-    view = {"card_rules": [RULE_ISSUED_ONE_COUNT]}
+    on = {"card_rules": [RULE_ISSUED_ONE_COUNT, RULE_AI_FIRST_NUMBERS]}
+    off = {
+        "card_rules": [RULE_ISSUED_ONE_COUNT]
+    }  # unsigned with the switch off, or signed with it off (nothing recorded)
     for text in (
         "Please check (a calculation by code is shown).",
         "See the team note.",
     ):
-        assert C._problems("c", {"n": 1}, {"We ask": text}, C.internal(view))
-        assert not C._problems(
-            "c",
-            {"n": 1},
-            {"We ask": text},
-            C.internal({**view, "signoff": {"signed": {"by": "x"}}}),
-        )
-        with forced(False):
-            assert not C._problems("c", {"n": 1}, {"We ask": text}, C.internal(view))
+        assert C._problems("c", {"n": 1}, {"We ask": text}, C.internal(on))
+        with forced(False):  # the guard follows the review's rules, not the switch now
+            assert C._problems("c", {"n": 1}, {"We ask": text}, C.internal(on))
+        assert not C._problems("c", {"n": 1}, {"We ask": text}, C.internal(off))
 
 
 RELATION_ROW = {"label": "Question", "shown_label": "Question", "comment": "Relation: 2 x 3 = 6, the sheet says 7.",
@@ -1143,3 +1117,113 @@ def test_by_number_never_makes_a_concern_with_the_switch_on(ai_first):
     )
     with forced(False):
         assert FW.by_number(True, None) and FW.by_number(False, {"paper_value": "21"})
+
+
+# --- a signed review is viewed as it was signed (final review of #2183, S5): the switch state is recorded with the sign-off ---
+
+
+def _signed_world(monkeypatch, on: bool):
+    """An invented finished run with a Met code calculated on, a Question with numbers and an AI Not met with numbers."""
+    import json
+
+    from app.config import settings
+    from tests.test_aim_sheet_rule import BOOK, PAPER, RUN, _doc, _line, make_run
+    from tests.test_g_signoff import CODE, client
+
+    monkeypatch.setattr(settings, "aim_ai_first_numbers_enabled", on, raising=False)
+    calc = {"result": "calculated", "why": "21 barg <= 20 barg: false", "read_from": "verified quotes", "op": "<=",
+            "rule": [20.0, "barg"], "paper": [21.0, "barg"], "compared": "fail"}  # fmt: skip
+    nums = json.dumps(dict(NUMS))
+    rows = [
+        _line(1, "Met", "AI opinion: met", quote="Set pressure (barg) : 21", numbers_json=nums, code_compare_json=json.dumps(calc),
+              code_note=f"{FW.CALCULATION}: 21 barg <= 20 barg: false (operator <= from the rule's verified words)"),
+        _line(2, "Question", "Question", quote="Set pressure (barg) : 19", numbers_json=nums, ask="confirm",
+              comment="Please confirm the invented value."),
+        _line(3, "Not met", "AI opinion: not met", quote="Set pressure (barg) : 21", numbers_json=nums),
+    ]  # fmt: skip
+    _doc(PAPER, "invented-paper.pdf")
+    _doc(BOOK, "invented-book.pdf")
+    make_run(RUN, rows)
+    return client(PAPER, BOOK), f"/api/reviews/papers/{PAPER}/general", RUN, CODE
+
+
+def _shape(page: dict) -> list:
+    """What the switch decides on a page: classes, asks, compared words and the number facts."""
+    return [
+        [(p["n"], p.get("compared"), p.get("compare_kind"), p.get("number_at_stake"), p.get("to_confirm")) for p in page["points"]],
+        [(c["n"], c.get("severity"), c.get("basis"), c.get("we_ask")) for c in page["comments"]],
+        [(c["n"], c.get("to_confirm"), c.get("we_ask")) for c in page["confirmations"]],
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("signed_on", [True, False])
+def test_a_signed_review_is_viewed_with_the_switch_it_was_signed_with(
+    temp_db,  # noqa: F811
+    monkeypatch,
+    signed_on,
+):
+    from app.config import settings
+
+    c, base, run, code = _signed_world(monkeypatch, signed_on)
+    before = _shape(c.get(f"{base}?run_id={run}").json())
+    assert c.post(f"{base}/accept-rest", json={"run_id": run}).status_code == 200
+    assert (
+        c.post(f"{base}/signoff", json={"run_id": run, "review_code": code}).status_code
+        == 200
+    )
+    from app import aim_review_card, aim_review_signoff, db
+
+    # a sign-off with the switch off records nothing for it (an older sign-off is the same): viewed with the switch off
+    recorded = aim_review_signoff.card_rules(db.connect(), run)
+    assert (aim_review_card.RULE_AI_FIRST_NUMBERS in recorded) is signed_on
+    for now in (True, False):
+        monkeypatch.setattr(
+            settings, "aim_ai_first_numbers_enabled", now, raising=False
+        )
+        page = c.get(f"{base}?run_id={run}").json()
+        assert page["signoff"]["signed"] and _shape(page) == before, (signed_on, now)
+
+
+def test_the_switch_changes_the_unsigned_view(temp_db, monkeypatch):  # noqa: F811
+    """The test above compares something the switch decides: unsigned, the two views differ."""
+    from app.config import settings
+
+    c, base, run, _code = _signed_world(monkeypatch, True)
+    on = _shape(c.get(f"{base}?run_id={run}").json())
+    monkeypatch.setattr(settings, "aim_ai_first_numbers_enabled", False, raising=False)
+    assert _shape(c.get(f"{base}?run_id={run}").json()) != on
+
+
+def test_the_contractor_and_client_files_count_the_flags_as_internal_checks():
+    """Final review of #2183 (SHOULD 1): the team's wording stays in the team file; the counts are the same (M + K = N)."""
+    from app import aim_review_contractor as C
+
+    counts = {"points": 10, "in_file": 5, "not_issued": 5, "rows": 5, "comments": 3, "confirmations": 2,
+              "reasons": {C.REASON_CALC_FLAG: 3, C.REASON_NO_COMMENT_RAISED: 2}}  # fmt: skip
+    for outward in (C.issued_statement(counts, C.THIS_FILE), C.statement(counts)):
+        assert "3 internal checks" in outward and C.REASON_CALC_FLAG not in outward
+    team = C.issued_statement(counts, C.CONTRACTOR_FILE)
+    assert f"3 {C.REASON_CALC_FLAG}" in team and "internal checks" not in team
+    said = C.parse_issued(C.issued_statement(counts, C.THIS_FILE))
+    assert said["reasons_sum"] == said["not_issued"] == 5
+
+
+def test_round_two_and_the_joins_still_know_a_calculated_line(ai_first):
+    """Final review of #2183 (SHOULD 2): AI-first blanks a calculated line's compared words, but Round 2's limit and the
+    one-finding join still see that code compared it; a book the viewer may not open gives no limit."""
+    from app import aim_review_one_finding as OF
+    from app import aim_review_view as V
+    from app.aim_round2 import _code_limit
+
+    d = _value("Met", "21")
+    stored = [_line(d)]
+    p = _point(d)
+    assert p["compared"] == "" and p["compare_result"] == "calculated"
+    assert _code_limit({"n": 1}, {1: p}, stored) == {
+        "op": "<=",
+        "value": "20",
+        "unit": "barg",
+    }
+    hidden = {**p, "standard": V.HIDDEN_BOOK_WORDS}
+    assert _code_limit({"n": 1}, {1: hidden}, stored) is None
+    assert not OF._plain({**p, "label": "Question", "shown_label": "Question"})

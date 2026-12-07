@@ -147,7 +147,11 @@ CARD_RULES = (
     RULE_HELD_QUALITY,
     RULE_EDITOR_PASS,
 )
-RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
+#: AI-FIRST NUMBERS (owner decision of 7 Dec 2026; `aim_review.updates.ai_first`): a review is viewed with the switch state its
+#: sign-off recorded (`aim_review.calc_flags.recorded`); in force for an unsigned review while the switch is on. A sign-off that
+#: recorded nothing was made with it off.
+RULE_AI_FIRST_NUMBERS = "ai_first_numbers"
+RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS, RULE_AI_FIRST_NUMBERS)
 
 
 def rules_in_force() -> tuple[str, ...]:
@@ -164,7 +168,10 @@ def rules_in_force() -> tuple[str, ...]:
         off.add(RULE_HELD_QUALITY)
     if not bool(getattr(settings, "crs_editor_pass_enabled", True)):
         off.add(RULE_EDITOR_PASS)
-    return tuple(r for r in CARD_RULES if r not in off)
+    from .aim_review.updates import ai_first
+
+    numbers = (RULE_AI_FIRST_NUMBERS,) if ai_first() else ()
+    return tuple(r for r in CARD_RULES if r not in off) + numbers
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
