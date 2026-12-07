@@ -58,7 +58,7 @@ def test_code_tells_a_misread_word_from_a_clean_one():
     assert M.odd_tokens(GARBLED) == ["VaIve", "5O0"]
     assert M.odd_tokens(CLEAN) == [] and M.odd_tokens(OTHER) == []
     assert (
-        M.odd_tokens("tag PSV-101A, CO2 line, O2 at 10 ppm, 3/4 in NPT, ISO 15156")
+        M.odd_tokens("tag PSV-901A, CO2 line, O2 at 10 ppm, 3/4 in NPT, ISO 15156")
         == []
     )
     assert M.disagrees(GARBLED, CLEAN) == ["VaIve", "5O0", "psl"]
