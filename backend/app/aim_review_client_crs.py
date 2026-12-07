@@ -130,6 +130,8 @@ def honest_class(
     "Missing information" (the card's G2 rule); otherwise the most severe of its points' honest classes. Never more severe than the
     page's own class: `rows_of` checks it and refuses the sheet otherwise."""
     first = members[0] if members else comment
+    if comment.get(K.RULE_AI_FIRST):  # the AI's own class (`aim_review_ai_first`)
+        return comment["severity"], comment.get("basis") or ""
     if confirmation or comment.get("severity") == K.CONFIRM:
         return K.CONFIRM, comment.get("basis") or K.basis_of(first)
     if comment.get("ask") == "open" and comment.get("severity") == K.MISSING:

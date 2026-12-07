@@ -131,6 +131,11 @@ RULE_HELD_QUALITY = "reading_quality_and_clause_subject"
 #: already asking them; code writes every word from the rows' own words. A review signed before it keeps its files
 #: byte for byte; an unsigned review takes it only while its way-back switch is on (CRS_EDITOR_PASS_ENABLED).
 RULE_EDITOR_PASS = "crs_editor_pass"
+#: AI-FIRST OUTPUT (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review_ai_first`): the AI's own label, words and
+#: grouping reach the sheets unchanged; code's checks are FLAGS, never edits or removals. Under it the card rules that rewrite, regroup
+#: or hold the AI's content (`AI_FIRST_BYPASSES`) are not in force. Only while its way-back switch is on (CRS_AI_FIRST_ENABLED); a
+#: review signed before it keeps its files byte for byte.
+RULE_AI_FIRST = "ai_first_output"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -147,13 +152,22 @@ CARD_RULES = (
     RULE_HELD_QUALITY,
     RULE_EDITOR_PASS,
 )
-RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
+#: The card rules whose effect is code rewriting, regrouping or holding the AI's content: never in force with `RULE_AI_FIRST`.
+AI_FIRST_BYPASSES = (
+    RULE_VALUE_NOT_SHOWN,
+    RULE_ONE_FINDING,
+    RULE_BLANK_CARD,
+    RULE_ONE_FIELD_PER_ROW,
+    RULE_HELD_QUALITY,
+)
+RECORDED_RULES = (*CARD_RULES, RULE_AI_FIRST, RULE_COMPANY_WORDS)
 
 
 def rules_in_force() -> tuple[str, ...]:
     """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
     (CRS_CLASSES_V2_ENABLED), the reading-quality and clause-subject rule only while its own is (AIM_HELD_QUALITY_ENABLED), and the
-    editor pass only while its own is (CRS_EDITOR_PASS_ENABLED). A signed review takes what its sign-off recorded
+    editor pass only while its own is (CRS_EDITOR_PASS_ENABLED); AI-first output only while its own is (CRS_AI_FIRST_ENABLED), and then
+    without `AI_FIRST_BYPASSES`. A signed review takes what its sign-off recorded
     (`aim_review_signoff.card_rules`)."""
     from .config import settings
 
@@ -164,7 +178,10 @@ def rules_in_force() -> tuple[str, ...]:
         off.add(RULE_HELD_QUALITY)
     if not bool(getattr(settings, "crs_editor_pass_enabled", True)):
         off.add(RULE_EDITOR_PASS)
-    return tuple(r for r in CARD_RULES if r not in off)
+    first = bool(getattr(settings, "crs_ai_first_enabled", False))
+    if first:
+        off.update(AI_FIRST_BYPASSES)  # code's checks are flags (`aim_review_ai_first`)
+    return tuple(r for r in CARD_RULES if r not in off) + ((RULE_AI_FIRST,) if first else ())
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
@@ -704,6 +721,10 @@ def add(
     first (`paper_issuer.address`: the page, All points and the Comments sheet say the same). Returns the count per class (the
     summary tiles): the six classes, or a signed review's four."""
     rules = rules_in_force() if rules is None else rules
+    if RULE_AI_FIRST in rules:  # the AI's own words and class (`aim_review_ai_first`)
+        from . import aim_review_ai_first
+
+        return aim_review_ai_first.add(comments, confirmations, points, rules)
     if RULE_COMPANY_WORDS in rules:
         from . import paper_issuer
 

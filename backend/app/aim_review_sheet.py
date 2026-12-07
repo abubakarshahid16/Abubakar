@@ -260,8 +260,14 @@ def team_note(p: dict) -> str | None:
         PAIRED_TEAM_WORDS if p.get("paired") else None,
         *(cut_words(c) for c in p.get("cut") or []),
         aim_review_editor_pass.team_words(p),
+        flags_words(p.get("flags")),  # AI-first output: code's checks
     ]
     return " ".join(x for x in parts if x) or None
+
+
+def flags_words(flags) -> str | None:
+    """The team note's words for code's checks on an AI-first row (`aim_review_ai_first`); None when it has none."""
+    return ("Flags: " + "; ".join(flags) + ".") if flags else None
 
 
 def local_team_note(model: dict, note: str | None) -> str | None:

@@ -30,6 +30,7 @@ import sqlite3
 from datetime import UTC, datetime
 
 from .aim_review import crs_editor as E
+from .aim_review_card import RULE_AI_FIRST
 
 log = logging.getLogger(__name__)
 
@@ -320,6 +321,8 @@ def _apply(
 ) -> dict:
     if ch.get("kind") not in ("join", "move"):
         return out
+    if ch["kind"] == "move" and RULE_AI_FIRST in tuple(rules or ()):
+        return out  # AI-first output: no point is moved into a code-composed list (`aim_review_ai_first`)
     froms = _froms(ch)
     present = {(part, _key(r)): r for part, rows in out.items() for r in rows}
     if not all(f in present for f in froms) or any(

@@ -1,0 +1,294 @@
+"""AI-FIRST OUTPUT (owner decision of 7 Dec 2026, "AI-first engineering review"): the AI does the interpretation, the verdicts, the
+wording and the grouping; code never rewrites, suppresses, splits, merges, reclassifies or overrides an AI conclusion after the AI
+wrote it. Code's checks stay, as FLAGS: words in the team note and the team file, never an edit, a hold or a removal. Card rule
+`aim_review_card.RULE_AI_FIRST`, in force only while its way-back switch is on (CRS_AI_FIRST_ENABLED); under it the card rules that
+rewrite, regroup or hold (`aim_review_card.AI_FIRST_BYPASSES`) are not in force. A review signed before it keeps its files byte for
+byte (its sign-off recorded the rules it was signed under). Applied at read time to the stored lines: nothing is written.
+
+  * THE LINE AS THE AI WROTE IT (`points`): a code check that kept a line off the sheet or held it for the engineer (`FLAGGED`: asks
+    nothing by code's word list, the quote support reader's doubt, a stated value whose quote code did not find, an answer that may be
+    in a part not read, two items code set apart, an answer on the line's own page) is a flag: the line is sent as the AI wrote it.
+    The second reader's disagreement never relabels: the FIRST reader's label stands and the line carries the UNRESOLVED DISCREPANCY
+    flag (read from the stored note, the same for every viewer). A comment the whole-paper check cut keeps its full text, flagged. A
+    page reading in doubt, or a held clause about something else (`aim_review_held_quality.decide`), is a flag, never a hold or a new
+    source. Kept as they were: what the AI itself concluded (its editor's "repeats" or "paper states otherwise", the whole-paper
+    check's answer, its own Met or Does not apply, which wait for the engineer as before), code's own number comparisons (another
+    lane), a line never judged, and the placeholder of a cited book not held (a code line, listed on the first sheet).
+  * GROUPING ONLY WHERE THE AI GROUPED (`groups`): one row per sent line, except the lines the review's editor (S5) marked as one point
+    and the rows the CRS editor pass joined (never its moves into a code-composed list). A joined row keeps every line's own words.
+  * THE AI'S OWN WORDS AND CLASS (`add`): "We ask" is the line's own comment (a joined row: every line's own words, each once); no
+    template, no "shall" made "should", no sentence put before it, no COMPANY rewording (the row still says who answers it). The class
+    is the AI's own label as it stands, one for one (`severity_of`): never raised or lowered by code's reading of the content.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from . import aim_review
+from . import aim_review_card as K
+from .aim_review.clause_flag import TABLE_ONLY, table_only
+from .aim_review.verify import CLAUSE_NOT_FOUND
+
+RULE = K.RULE_AI_FIRST
+#: The part a code check's mark becomes: "flag: <the mark as stored>" (no longer a hold or a not-sent note).
+FLAG = "flag"
+#: The marks of code's checks that held a line or kept it off the sheet, with the flag's plain words.
+FLAGGED = {
+    aim_review.NO_ASK: "asks nothing by code's word list",
+    aim_review.QUOTE_NOT_SHOWN: "the quote may not show the claim (support reader)",
+    aim_review.STATED_NOT_VERIFIED: "the stated value's quote was not found by code",
+    aim_review.MAY_BE_UNREAD: "the answer may be in a part of the paper not read",
+    aim_review.DIFFERENT_ITEMS_HELD: "two different equipment items (code)",
+    aim_review.DIFFERENT_ITEMS: "two different equipment items (code)",
+    aim_review.OWN_PLACE_ANSWER: "the paper may state it on its own page (whole-paper check)",
+    CLAUSE_NOT_FOUND: CLAUSE_NOT_FOUND,
+}
+DISCREPANCY = "UNRESOLVED DISCREPANCY: the two readers differ (first reader's label kept; for human review)"
+CUT_KEPT = "the whole-paper check found part of it answered; the AI's full text is kept"
+READING = "the page reading may be garbled"
+JUDGMENT = "the cited clause may be about something else"
+VALUE_NOT_SHOWN = "no code-verified quote shows the stated value"
+NO_WORDS = "the AI wrote no request for this row"
+
+
+def on(rules) -> bool:
+    return RULE in tuple(rules or ())
+
+
+def _flag(p: dict, words: str) -> None:
+    if words not in p.setdefault("flags", []):
+        p["flags"].append(words)
+
+
+# ------------------------------------------------------------------ the line as the AI wrote it
+
+
+def _reflag(p: dict) -> None:
+    """Each part of the point's note that is a code check's hold or not-sent mark (`FLAGGED`) becomes "flag: <part>" and a flag."""
+    parts = [x.strip() for x in str(p.get("code_note") or "").split(";") if x.strip()]
+    out = []
+    for x in parts:
+        head = x.split(":", 1)[0].strip()
+        if head in FLAGGED or x in FLAGGED:
+            _flag(p, FLAGGED.get(head) or FLAGGED[x])
+            x = f"{FLAG}: {x}"
+        out.append(x)
+    p["code_note"] = "; ".join(out)
+
+
+def _first_reader(p: dict, row: dict) -> None:
+    """The second reader never relabels: the first reader's label (from the STORED note) stands, flagged as a discrepancy."""
+    from .aim_review_store import shown_label
+
+    found = K._NOTE.search(str(row.get("code_note") or ""))
+    if not found:
+        return
+    first = found.group("first").strip()
+    if first in aim_review.LABELS and first != p.get("label"):
+        p["label"] = first
+        p["shown_label"] = shown_label(
+            first,
+            row.get("code_compare_json"),
+            bool(row.get("deferred")),
+            row.get("code_note") or "",
+        )
+    _flag(p, DISCREPANCY)
+
+
+def _uncut(p: dict, row: dict) -> None:
+    """A comment the whole-paper check cut keeps the AI's full text (never for a book the viewer may not open: its words are masked)."""
+    from .aim_review.answered import cuts_of
+
+    cuts = cuts_of(row.get("code_note"))
+    if cuts and p.get("standard") != _hidden_words():
+        p["comment"] = cuts[0]["before"]
+        _flag(p, CUT_KEPT)
+
+
+def _hidden_words() -> str:
+    from .aim_review_view import HIDDEN_BOOK_WORDS
+
+    return HIDDEN_BOOK_WORDS
+
+
+def _table_clauses(conn, rows: list[dict], points: list[dict]) -> None:
+    """A STORED line whose clause number the book prints only as a figure in a table is flagged (`clause_flag.table_only`), never
+    changed; a line whose note is its whole content (never judged) is left as it is."""
+    from .aim_review.verify import _whole_notes
+
+    seen: dict[tuple[str, str], bool] = {}
+    for p in points:
+        row = rows[p["n"] - 1] if 0 < p["n"] <= len(rows) else {}
+        key = (
+            str(row.get("book_document_id") or ""),
+            " ".join(str(row.get("clause") or "").split()),
+        )
+        if not all(key) or row.get("code_note") in _whole_notes():
+            continue
+        if key not in seen:
+            seen[key] = table_only(conn, *key)
+        if seen[key]:
+            _flag(p, TABLE_ONLY)
+
+
+def points(conn, run: dict, rows: list[dict], points: list[dict], rules):
+    """(the points as the AI wrote them, the cited-not-held list, the reading-quality decisions): see the module."""
+    from . import aim_review_held_quality as HQ
+    from . import aim_review_to_confirm as TC
+
+    for p in points:
+        row = rows[p["n"] - 1] if 0 < p["n"] <= len(rows) else {}
+        _first_reader(p, row)
+        _uncut(p, row)
+        _reflag(p)
+    _table_clauses(conn, rows, points)
+    decided = HQ.decide(conn, run, rows)
+    for p in points:
+        if p["n"] in decided["reading"] or p["n"] in decided.get("noted", ()):
+            _flag(p, READING)
+        if p["n"] in decided["judgment"]:
+            _flag(p, JUDGMENT)
+    points, cited = TC.split(points, rules)
+    return (
+        points,
+        (HQ.rename_cited(cited, rows, decided) if cited is not None else None),
+        decided,
+    )
+
+
+# ------------------------------------------------------------------ grouping only where the AI grouped
+
+
+def _ai_groups(members: list[dict]) -> list[dict]:
+    """One row per line, but the lines the review's editor (S5) marked as one point make one row, each line's own words kept."""
+    from .aim_review_view import _same_point
+
+    groups: dict[object, list[dict]] = {}
+    for p in sorted(members, key=lambda m: m["n"]):
+        mark = p.get("same_point_as")
+        groups.setdefault(
+            ("s5", mark) if isinstance(mark, int) else ("line", p["n"]), []
+        ).append(p)
+    out = []
+    for ms in groups.values():
+        if len(ms) == 1:
+            out.append(
+                {
+                    **ms[0],
+                    "lines": [ms[0]["n"]],
+                    "pages": [ms[0]["page"]] if ms[0]["page"] is not None else [],
+                }
+            )
+        else:
+            out.append(_same_point(ms))
+    return sorted(out, key=lambda g: g["n"])
+
+
+def groups(conn, run: dict, points: list[dict], rules) -> tuple[list[dict], list[dict]]:
+    """(comments, confirmations): the sent lines, a line that only asks to confirm a stated value (or that the AI alone read as met or
+    not applying) a confirmation as before, grouped only where the AI grouped (`_ai_groups`, then the CRS editor pass's JOINS)."""
+    from . import aim_review_editor_pass, aim_review_to_confirm, evidence_authority
+    from .aim_review_view import _confirm_only, _same_point
+
+    evidence_authority.label_points(conn, points, run.get("paper_document_id"))
+    sent = [p for p in points if aim_review.sendable(p)]
+    comments = _ai_groups([p for p in sent if not _confirm_only(p)])
+    confirmations = _ai_groups([p for p in sent if _confirm_only(p)])
+    confirmations = aim_review_to_confirm.add(points, confirmations, rules)
+    comments, confirmations = aim_review_editor_pass.regroup(
+        conn, run, rules, comments, confirmations, points, _same_point
+    )
+    evidence_authority.label_groups(points, [*comments, *confirmations])
+    return comments, confirmations
+
+
+# ------------------------------------------------------------------ the AI's own words and class
+
+
+def severity_of(p: dict) -> str:
+    """The class of ONE point from the AI's own label, one for one: a value code compared and found failing (code's own verdict),
+    "Must fix"; a value the AI marked left open, "Missing information"; the AI's "Not met", "Must fix"; its opinion, "Recommendation";
+    any other (a Question), "Clarification question". Never from the content's words, never from code's reading of it."""
+    if p.get("shown_label") == K.FAIL_BY_CODE:
+        return K.MUST_FIX
+    if p.get("deferred") or p.get("ask") == "open":
+        return K.MISSING
+    return {"Not met": K.MUST_FIX, "AI opinion": K.RECOMMEND}.get(
+        str(p.get("label") or ""), K.CLARIFY
+    )
+
+
+def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
+    """The card fields of one row with the AI's own words (see the module); the flags of its lines, each once."""
+    lead = c.get("joined_lead")
+    first = next((m for m in members if m["n"] == lead), members[0])
+    severity = (
+        K.CONFIRM
+        if confirmation
+        else min((severity_of(m) for m in members), key=K.SEVERITIES.index)
+    )
+    own = c.get(K.OWN_WORDS) or {}
+    ask = own.get("we_ask") or (
+        K._ask_of(first)
+        if len(members) == 1
+        else K.joined_ask(first, members, once=True)
+    )
+    flags = list(dict.fromkeys(f for m in members for f in m.get("flags") or []))
+    if not confirmation and K.value_not_shown(members):
+        flags.append(VALUE_NOT_SHOWN)
+    if not str(ask or "").strip():
+        flags.append(NO_WORDS)
+    return {
+        "severity": severity,
+        "basis": K.basis_of(first),
+        "title": own.get("title") or K.title(first),
+        "paper_says": K.paper_says(members),
+        "rule_says": K._rules_said(first, members, lead),
+        "we_ask": ask,
+        **({"audience": "company"} if K.RULE_COMPANY_WORDS in rules else {}),
+        "applies_to": K._places(members),
+        "proven": K.proven(members),
+        "readers": K.readers_of(members),
+        "paired": any(K.PAIRED_MARK in str(m.get("code_note") or "") for m in members),
+        "cut": [
+            x for m in members for x in K._formulas.replaced_of(m.get("code_note"))
+        ],
+        "flags": flags,
+        RULE: True,
+    }
+
+
+def add(
+    comments: list[dict], confirmations: list[dict], points: list[dict], rules
+) -> dict[str, int]:
+    """Every comment and confirmation gets its card fields (in place); the count per class."""
+    by_n = {p["n"]: p for p in points}
+    counts = dict.fromkeys(K.SEVERITIES, 0)
+    for group, confirm in ((comments, False), (confirmations, True)):
+        for c in group:
+            members = [by_n[n] for n in sorted(c.get("lines") or [c["n"]]) if n in by_n]
+            c.update(card(c, members or [c], confirm, rules))
+            counts[c["severity"]] += 1
+    return counts
+
+
+def flag_counts(view: dict) -> dict[str, int]:
+    """{flag: rows} over the comments and confirmations of a view (the measure and the team file's first sheet)."""
+    return dict(
+        Counter(
+            f
+            for c in [*view.get("comments", []), *view.get("confirmations", [])]
+            for f in c.get("flags") or []
+        )
+    )
+
+
+def discrepancies(view: dict) -> list[dict]:
+    """[{"part", "n"}] of each row carrying the readers' UNRESOLVED DISCREPANCY (`DISCREPANCY`), shown at sign-off; [] otherwise."""
+    return [
+        {"part": part, "n": c["n"]}
+        for part, key in (("comment", "comments"), ("confirmation", "confirmations"))
+        for c in view.get(key) or []
+        if DISCREPANCY in (c.get("flags") or [])
+    ]

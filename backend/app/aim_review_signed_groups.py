@@ -116,12 +116,14 @@ def groups(
     worded as a requirement in any group; then each group's class from its own lines). Under the card `rules` that apply (the
     review's own, `aim_review_signoff.card_rules`, when none is given), each point the AI alone read as not applying or as met is
     one more confirmation for the engineer (`aim_review_to_confirm.add`; a review signed before that rule: unchanged)."""
-    from . import aim_review_to_confirm, evidence_authority
+    from . import aim_review_ai_first, aim_review_to_confirm, evidence_authority
 
     if rules is None:
         from .aim_review_signoff import card_rules
 
         rules = card_rules(conn, run["run_id"])
+    if aim_review_ai_first.on(rules):  # grouped only where the AI grouped
+        return aim_review_ai_first.groups(conn, run, points, rules)
     evidence_authority.label_points(conn, points, run.get("paper_document_id"))
     comments, confirmations = _groups(conn, run, points)
     confirmations = aim_review_to_confirm.add(points, confirmations, rules)
