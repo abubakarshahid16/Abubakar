@@ -42,6 +42,9 @@ log = logging.getLogger(__name__)
 FORMATS = ("text", "table", "chart", "gantt", "timeline", "diagram", "drawing")
 #: The forms drawn as a block or a table (a rewrite style each, `intent.VISUAL_STYLES`).
 VISUAL_FORMATS = ("table", "chart", "gantt", "timeline", "diagram")
+#: Small-talk kinds that, after a document answer, may be a short follow-up of it ("why?", "and?", "ok and the dates?"): the intent
+#: step decides. A greeting, thanks or a farewell stays small talk.
+SHORT_FOLLOW_UPS = ("not_a_question", "acknowledgement")
 #: How many earlier turns the intent step reads, and at most how many characters of them.
 TURNS = 6
 TRANSCRIPT_CHARS = 6000

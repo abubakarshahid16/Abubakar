@@ -982,17 +982,32 @@ def ask(
         # W19 CONTINUATION: the previous answer was a document turn the person may still read -> ONE intent step on this turn's own
         # engine reads whether this message works on it (`chat_continuation.decide`); code validates the answer and keeps access.
         # Slash commands, small talk, the web, records, an action on the answer and the whole-contract sweep keep their own routes.
-        if (chat_continuation.enabled() and chat_continuation.is_document_turn(previous) and not routed.get("small_talk")
+        # A SHORT follow-up of a document answer ("why?", "and?", "ok and the dates?") is not small talk until the step says so
+        # (review B of #2223: "why" was answered as small talk with the @ notice). Greetings, thanks and farewells stay small talk.
+        # With documents picked (or the chat's own document) the word routes already keep the scope: the step runs there only for
+        # another FORM of the answer (a chart, Gantt chart, timeline, table, diagram), to tell a rework from a new question.
+        short = routed.get("small_talk") in chat_continuation.SHORT_FOLLOW_UPS
+        if (chat_continuation.enabled() and chat_continuation.is_document_turn(previous) and (not routed.get("small_talk") or short)
                 and not routed.get("command") and route_kind not in (intent_mod.WEB, intent_mod.RECORDS, intent_mod.ACTION)
+                and (not in_scope or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not (reference and reference.get("clarify")) and not _sweep_asked(original, model, claude_document_selection,
                                                                                          document_id)):  # fmt: skip
             continuation = chat_continuation.decide(original, app_turn.transcript if app_turn is not None else chat_model.transcript(
                 chat_model.history(conversation_id, allowed_document_ids=history_allowed, max_turns=chat_continuation.TURNS)),
                 model=model)  # fmt: skip
             if continuation is None:
-                continuation_notices.append(chat_continuation.FALLBACK_NOTICE)  # the word-matching routes above stand
+                continuation_notices.append(chat_continuation.FALLBACK_NOTICE)
+                if route_kind in (intent_mod.EITHER, intent_mod.DOCUMENT) or (short and routed.get("small_talk") == "not_a_question"):
+                    # the step failed after a document answer: never the general lane that asks for @; the question is
+                    # investigated with the history (the previous answer in it); a word route (a rework, a document question) stands
+                    routed, route_kind = {**routed, "small_talk": None}, intent_mod.DOCUMENT
+                    tier = "generated"  # it leans on the previous answer: written with the history, never a bare quotation
             elif not continuation.uses_previous_answer:
-                continuation = None  # a new question: routed as it always was
+                continuation = None  # a new question (or small talk after all): routed as it always was
+            else:
+                routed = {**routed, "small_talk": None}  # it works on the previous answer: never small talk
+            if continuation is None:
+                pass
             elif continuation.format == "drawing" and not continuation.needs_more_documents and (pages := chat_continuation.previous_pages(
                     previous, conn, allowed=history_allowed)):  # fmt: skip
                 # the original pages the previous answer cites, through the access-checked page-image route; nothing is sent

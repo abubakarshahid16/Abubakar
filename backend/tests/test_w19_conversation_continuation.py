@@ -118,6 +118,8 @@ def seen(monkeypatch):
                              '"sources": [1, 2]}\n```'), "model": "claude (through MCP)", "provider": "claude"}
 
     def claude_first(question, **kw):
+        if kw.get("preference") == "local":
+            return None  # as the real lane does: narrowed to local by the caller
         got["claude_first"].append({"history": kw.get("history"), "allowed": kw.get("allowed_document_ids"),
                                     "carried": claude_approved.carried()})
         return {"retrieval_mode": "claude_tools", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "general",
@@ -496,7 +498,9 @@ def test_l_a_huge_previous_answer_is_cut_and_said(monkeypatch):
 
     monkeypatch.setattr(settings, "chat_continuation_enabled", True)
     kept, said = chat_answers._within_budget({"id": "m", "text": "x" * (chat_answers.PREVIOUS_CHARS + 50)})
-    assert len(kept["text"]) <= chat_answers.PREVIOUS_CHARS + 4 and said and str(chat_answers.PREVIOUS_CHARS + 50) in said.replace(",", "")
+    assert len(kept["text"]) <= chat_answers.PREVIOUS_CHARS + 4
+    assert said == "The previous answer is long, so its first 20,000 of 20,050 characters were reworked."
+    assert chat_answers._within_budget({"id": "m", "text": "short"}) == ({"id": "m", "text": "short"}, None)
 
 
 def test_l_a_turn_bound_to_the_app_never_counts_on_the_api(monkeypatch):
@@ -509,3 +513,98 @@ def test_l_a_turn_bound_to_the_app_never_counts_on_the_api(monkeypatch):
     assert chat_model.claude_will_answer("claude") is True  # the API would answer an unbound turn
     with chat_continuation.app_turn(frozenset(), 0):
         assert chat_model.claude_will_answer("claude") is False
+
+
+# ---------------------------------------------------------------------------------------------------------------- M (review B of 893ce0a8)
+
+
+def _investigation(monkeypatch):
+    got = []
+
+    def for_turn(question, **kw):
+        got.append({**kw, "history_text": kw["history"]()})
+        return chat_agentic.Turn(result={"retrieval_mode": "agentic", "reranked": False, "timings": {}, "answer_type": "generated",
+                                         "answer": "Investigated.", "reason": None, "passages": [], "candidates_considered": 0})
+
+    monkeypatch.setattr(chat.chat_agentic, "for_turn", for_turn)
+    return got
+
+
+@pytest.mark.parametrize("message", ["why", "why?", "and?", "ok and the dates?"])
+def test_m_a_short_follow_up_is_read_by_the_step_never_small_talk(library, app_lane, seen, monkeypatch, message):
+    engine = FakeEngine(_decision(more=True, fmt="text"))
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: engine)
+    got = _investigation(monkeypatch)
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    out = chat.ask(convo, message, allowed_document_ids=ALL, model="claude")
+    assert engine.packets and got and A1[:40] in got[0]["history_text"]
+    assert out["answer"] == "Investigated." and not seen["claude_first"]
+    _no_ask_for_documents(out)
+
+
+def test_m_a_plain_ok_stays_small_talk_when_the_step_says_so(library, app_lane, seen, monkeypatch):
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: FakeEngine(_decision(uses=False, fmt="text")))
+    got = _investigation(monkeypatch)
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    chat.ask(convo, "ok", allowed_document_ids=ALL, model="claude")
+    assert not got and not seen["generate"]
+
+
+@pytest.mark.parametrize("agentic_on", [False, True])
+@pytest.mark.parametrize("message", ["now only the mechanical ones", "why?"])
+def test_m_a_failed_step_after_a_document_answer_never_asks_for_documents(library, app_lane, seen, monkeypatch, agentic_on, message):
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: FakeEngine(error=TimeoutError("app slow")))
+    got = _investigation(monkeypatch) if agentic_on else []
+    local = []
+
+    def document_answer(conversation_id, resolved, understood, **kw):
+        local.append(kw)
+        return {"retrieval_mode": "hybrid", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "generated",
+                "answer": "Searched.", "reason": None, "passages": [], "provider": "ollama"}, resolved
+
+    monkeypatch.setattr(chat, "_document_answer", document_answer)
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    out = chat.ask(convo, message, allowed_document_ids=ALL, model="claude")
+    assert chat_continuation.FALLBACK_NOTICE in out["notices"] and not seen["claude_first"]
+    if agentic_on:
+        assert got and got[0]["document_question"] is True and A1[:40] in got[0]["history_text"]
+    else:
+        assert local and A1[:40] in local[0]["history"]  # searched with the history (the previous answer in it)
+    _no_ask_for_documents(out)
+
+
+def test_m_with_documents_picked_the_step_runs_only_for_another_form(library, seen, monkeypatch):
+    monkeypatch.setattr(settings, "chat_continuation_enabled", True)
+    asked = []
+    monkeypatch.setattr(chat_continuation, "decide", lambda *a, **k: asked.append(a[0]) or None)
+    picked = frozenset({"zq1", "zq2"})
+    for message in ("what does it say about the foundations?", GANTT):
+        convo = chat.create_conversation()["id"]
+        _document_turn(convo)
+        chat.ask(convo, message, allowed_document_ids=ALL, model="local", document_ids=picked)
+    assert asked == [GANTT]  # the plain question kept the picked scope with no step; the other form asked it
+
+
+def test_m_a_later_declaration_adds_to_the_earlier_one():
+    with chat_continuation.app_turn(frozenset({"zq1", "zq2", "zq3"}), 0) as turn:
+        turn.declare({"zq1"})
+        turn.declare({"zq2"})
+        assert turn.ids == frozenset({"zq1", "zq2"})
+        assert claude_approved.carried() == frozenset({"zq1", "zq2"})
+        assert claude_app_lane._CHAT.get() == frozenset({"zq1", "zq2"})  # the history's documents are not lost
+    assert claude_app_lane._CHAT.get() == frozenset() and chat_continuation.current_app_turn() is None
+
+
+def test_m_the_cut_is_said_on_the_turn(library, app_lane, seen, monkeypatch):
+    from app import chat_answers
+
+    monkeypatch.setattr(chat_answers, "PREVIOUS_CHARS", 100)
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: FakeEngine(_decision()))
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    out = chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    assert f"The previous answer is long, so its first 100 of {len(A1)} characters were reworked." in out["notices"]
+    assert "Previous answer:\n" + A1[:100].rstrip() + " ..." in seen["generate"][0]["prompt"]  # the object of the rework, cut
