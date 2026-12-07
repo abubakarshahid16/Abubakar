@@ -126,3 +126,21 @@ def test_a_non_admin_cannot_delete_and_nothing_is_recorded(world):
     n = connect().execute(
         "SELECT COUNT(*) FROM audit_events WHERE action = 'document.deleted'").fetchone()[0]
     assert n == 0
+
+
+def test_a_delete_removes_the_section_readers_notes(world):
+    """W19: the reader's stored notes quote the document and have no foreign key; the delete route removes them."""
+    conn = connect()
+    with conn:
+        for doc in ("doc_sub", "doc_keep"):
+            conn.execute(
+                "INSERT INTO contract_reading_notes (document_id, content_hash, plan_key, window_index, window_count,"
+                " page_from, page_to, pages_json, state, items_json, verified, unverified, lane, created_at, updated_at)"
+                " VALUES (?, 'h', 'p', 0, 1, 1, 2, '[1, 2]', 'done', '[{\"quote\": \"INVENTED-ZQ\"}]', 1, 0, 'app', '2031-01-01', '2031-01-01')",
+                (doc,))
+    r = world.delete("/api/documents/doc_sub?confirm=true", headers=h("u_admin"))
+    assert r.status_code == 200, r.text
+    left = [row[0] for row in connect().execute("SELECT document_id FROM contract_reading_notes")]
+    assert left == ["doc_keep"]
+    detail = connect().execute("SELECT detail FROM audit_events WHERE action = 'document.deleted'").fetchone()[0]
+    assert "contract_reading_notes=1" in detail

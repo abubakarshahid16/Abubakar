@@ -1,6 +1,6 @@
 /**
  * A whole-contract investigation running in the BACKGROUND (`chat_contract_jobs`): its stored progress ("Contract documents: batch 3 of
- * 16; documents investigated 18 of 91") read from the job, not from the page, so a refresh or a return later finds it where it is. Stop
+ * 16; documents opened 18 of 91") read from the job, not from the page, so a refresh or a return later finds it where it is. Stop
  * ends the job (what it had done is kept and said in the answer). When the job ends, the chat reloads and the finished answer takes
  * this message's place. A message whose job belongs to an earlier request ("already") only shows that job's progress.
  */
@@ -66,7 +66,7 @@ export function ContractJobCard({ jobId, mirror, onFinished }: { jobId: string; 
         <span data-testid="contract-job-label">{ended ? endedWords : label}</span>
         {reconnecting && !ended && <span data-testid="contract-job-reconnecting"> · reconnecting to the app's server...</span>}
         {!ended && job && job.documents_total > 0 && (
-          <span data-testid="contract-job-count"> · {job.documents_investigated} of {job.documents_total} contract documents investigated</span>
+          <span data-testid="contract-job-count"> · {job.documents_investigated} of {job.documents_total} contract documents opened</span>
         )}
       </Notice>
       {!ended && (
