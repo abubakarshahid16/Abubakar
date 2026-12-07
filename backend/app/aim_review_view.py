@@ -28,8 +28,8 @@ from . import (
 )
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
-from .aim_review import calc_flags, focused_basis, unread
-from .aim_review import listed_papers, references as aim_review_references
+from .aim_review import calc_flags, focused_basis, listed_papers, unread
+from .aim_review import references as aim_review_references
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
 from .aim_review.updates import always_by_field as by_field
 from .aim_review_learner import split as learner_split

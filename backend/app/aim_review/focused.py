@@ -679,7 +679,6 @@ def review(
     no-ask mark and the contract's code lines."""
     from . import asks, contract_code
     from . import support as SUP
-
     from .listed_papers import gather
 
     # the other papers on the list shown (not rule books): read, gate-checked, given to the writer and checking engineer (switch off: None)
