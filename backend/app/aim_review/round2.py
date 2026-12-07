@@ -232,8 +232,13 @@ def _same_quantity(r: dict, quote: str, page_text: str = "") -> bool:
 
 
 def decide(r: dict, a: dict | None, paper) -> dict:
-    """One earlier comment's status, decided by code from the AI's answer `a` (None: no answer)."""
+    """One earlier comment's status, decided by code from the AI's answer `a` (None: no answer). AI-first (`updates.ai_first`): the
+    AI's status stands; code's comparison is a calculation, never "closed / open by code", and one that fails under the AI's
+    "closed" is flagged as an unresolved discrepancy in the reason (the row is not moved or held)."""
     from app import aim_round2_store as S
+
+    from .fail_words import CALCULATION, DISCREPANCY
+    from .updates import ai_first
 
     if not isinstance(a, dict):
         return {"n": r["n"], "status": S.NOT_CHECKED, "reason": NO_ANSWER}
@@ -252,6 +257,18 @@ def decide(r: dict, a: dict | None, paper) -> dict:
         )
         if cmp is None:
             why = "; ".join(x for x in (why, *_ai_value(r, a)) if x)
+        elif ai_first():
+            cmp = {**cmp, "why": f"{CALCULATION}: {cmp['why']}"}
+            status = S.CLOSED_AI
+            if cmp["result"] == "fail":
+                why = "; ".join(
+                    x
+                    for x in (
+                        why,
+                        f"{DISCREPANCY}: the AI said closed, code's calculation fails",
+                    )
+                    if x
+                )
         return {"n": r["n"], "status": status, "page": page, "quote": quote, "reason": why,
                 "compared": cmp["why"] if cmp else ""}  # fmt: skip
     if said == "open":

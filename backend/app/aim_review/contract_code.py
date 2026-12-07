@@ -448,14 +448,13 @@ def lines(
     from . import (
         contract_numbers as N,  # the number checks (their own module: size limit)
     )
+    from .updates import ai_first
 
     out: list[dict] = []
+    numbers = (N.check_amount_words, N.check_dates, N.check_splits, N.check_percent_values, N.check_delay_cap)  # fmt: skip
     for fn in (
-        N.check_amount_words,
-        N.check_dates,
-        N.check_splits,
-        N.check_percent_values,
-        N.check_delay_cap,
+        # AI-first: code's own reading of the contract's figures gives no line
+        *(() if ai_first() else numbers),
         check_terms,
         lambda p: check_schedules(p, held),
     ):

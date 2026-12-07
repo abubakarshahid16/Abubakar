@@ -33,6 +33,7 @@ from .fail_words import (  # noqa: F401 - one home: fail_words
     PROVEN_FAIL,
     _fails_comment,
     _num,
+    by_ai,
     proven_fail,
 )
 from .verify import (
@@ -688,10 +689,9 @@ def _decide(it: dict, j: dict | None, paper, books: dict, err: str) -> dict:
         notes.append(LEFT_OPEN)
     nums = judge_numbers(j)
     quote = CN.cell_quote(it, nums, quote, paper.pages.get(page), deferred, notes)
-    # code compares ONLY a quote it found on the paper (review of update 5, B1): an unfound quote is never compared, never firm
-    label, code_cmp = _compare(
-        it, label, nums, quote if page is not None else "", notes, paper, deferred
-    )
+    # code compares ONLY a quote it found on the paper (review of update 5, B1): an unfound quote is never compared, never firm;
+    # AI-first: code computes, the AI's label stands (`fail_words.by_ai`)
+    label, code_cmp = by_ai(label, *_compare(it, label, nums, quote if page is not None else "", notes, paper, deferred), notes)  # fmt: skip
     if it["source"] != HELD and label in (
         "Met",
         "Not met",

@@ -573,7 +573,13 @@ def join_into(decided: list[dict], new: list[dict]) -> list[dict]:
 
 def add_lines(conn, paper, state) -> None:
     """Add the formula lines to the run (`state.decided`), from the rule books the run carried (`join_into`: a finding already commented on is upgraded, not repeated).
-    A fault anywhere in this stage is a step that did not run: recorded on the run and shown on the sheet, and the review goes on."""
+    A fault anywhere in this stage is a step that did not run: recorded on the run and shown on the sheet, and the review goes on.
+    AI-first (`updates.ai_first`): no line (code reads both values from the paper's rows by label: no Pass, no Fail, no
+    calculation)."""
+    from .updates import ai_first
+
+    if ai_first():
+        return
     try:
         new = lines(conn, paper, sorted(state.books - state.reference_ids))
         state.decided += join_into(state.decided, new)

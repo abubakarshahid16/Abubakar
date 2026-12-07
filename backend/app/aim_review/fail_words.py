@@ -106,3 +106,43 @@ def proven_fail(label: str, code_cmp, deferred: bool, notes: list[str]) -> bool:
         and code_cmp.get("result") == "fail"
         and not any(str(n).startswith(PROVISIONAL) for n in notes)
     )
+
+
+#: The words of a comparison code COMPUTED but does not decide (AI-first, `by_ai`): team note and All points only.
+CALCULATION = "calculation by code, to be checked"
+#: The flag of a calculation that disagrees with the AI's verdict (AI-first, `by_ai`): for human review, shown in the team note and on
+#: All points; the line is never moved, held or rewritten for it.
+DISCREPANCY = "unresolved discrepancy, for human review"
+
+
+def by_ai(
+    before: str, label: str, code_cmp, notes: list[str]
+) -> tuple[str, dict | None]:
+    """AI-FIRST NUMBERS (owner decision of 7 Dec 2026; way back `updates.ai_first`): the AI's label `before` stands, whatever code
+    found (`label` is what code would have set). A comparison code reached on the value and verified quote the AI supplied
+    (`code_cmp` pass or fail) is kept as a CALCULATION (result "calculated", what code computed in `compared`, both figures, the
+    operator and where it came from in the team note), never a Pass, a Fail or "proven by code"; when it disagrees with the AI's
+    verdict (a computed fail under Met, a computed pass under Not met) the team note carries `DISCREPANCY` for human review. The
+    line is not moved, held or rewritten. Switch off: (`label`, `code_cmp`) unchanged."""
+    from .updates import ai_first
+
+    if not ai_first():
+        return label, code_cmp
+    computed = code_cmp.get("result") if isinstance(code_cmp, dict) else None
+    if computed not in ("pass", "fail"):
+        return before, code_cmp
+    op = code_cmp.get("op") or code_cmp.get("operator") or "?"
+    source = code_cmp.get("op_from") or "the rule's verified words"
+    why = f"{CALCULATION}: {code_cmp.get('why')} (operator {op} from {source})"
+    notes[:] = [n for n in notes if not str(n).startswith("code compared")]
+    notes.append(why.replace(";", ","))
+    if {"fail": "Met", "pass": "Not met"}[computed] == before:
+        notes.append(
+            f"{DISCREPANCY}: the AI said {before}, code's calculation gives {computed}"
+        )
+    return before, {
+        **code_cmp,
+        "result": "calculated",
+        "compared": computed,
+        "why": why,
+    }

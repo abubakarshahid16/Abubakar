@@ -512,6 +512,12 @@ class Settings(SettingsExt, BaseSettings):
     #: point code did not decide says why ("not compared by code (<group>): <reason>"). ON; this is the way back. Env:
     #: AIM_NUMERIC_CHECKS_ENABLED.
     aim_numeric_checks_enabled: bool = True
+    #: AI-FIRST NUMBERS (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review.updates.ai_first`): no number
+    #: sets, changes or overrides a verdict, label or comment the AI wrote. Code still COMPUTES a value the AI supplied with its
+    #: verified quote, recorded as a calculation and, when it disagrees with the AI, flagged as an unresolved discrepancy for human
+    #: review (team note and All points; never moved, held or rewritten); values code reads itself give nothing. ON; this is the
+    #: way back (off: as before). Env: AIM_AI_FIRST_NUMBERS_ENABLED.
+    aim_ai_first_numbers_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).

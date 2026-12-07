@@ -98,6 +98,12 @@ def formula_lines(conn, paper, state) -> None:
         division_lines(paper, state)
 
 
+def ai_first() -> bool:
+    """The AI-first numbers' way-back switch (owner, 7 Dec 2026; `fail_words.by_ai`): on, no number changes what the AI wrote and
+    code's own value readings give nothing; off: as before."""
+    return bool(getattr(settings, "aim_ai_first_numbers_enabled", True))
+
+
 def numeric_checks() -> bool:
     """A10/A4/A5's way-back switch (`numeric_lines`; `steps._compare`'s own read when the judge's numbers do not stand; `verify.value_in`'s
     converted figure). Off: as before."""
@@ -116,7 +122,8 @@ def numeric_lines(paper, state, checklist: dict) -> None:
         (
             "aim_value_relations",
             "the calculations by code",
-            lambda: relations.apply(state.decided, paper.pages),
+            # AI-first: values code reads itself from the paper's rows give nothing (`ai_first`)
+            lambda: None if ai_first() else relations.apply(state.decided, paper.pages),
         ),
         (
             "aim_quote_checks",

@@ -248,6 +248,26 @@ def _fresh_login_limiter():
 
 
 @pytest.fixture(autouse=True)
+def _ai_first_numbers_are_off_unless_a_test_asks_for_them(monkeypatch, request):
+    """AI-first numbers (`aim_review.updates.ai_first`, ON in the app) are OFF in a
+    test that does not ask for them, so the whole suite keeps proving that the way
+    back (switch off) is the code as before. A test that asks (the `ai_first`
+    fixture) runs with it on."""
+    from app.config import settings
+
+    on = "ai_first" in request.fixturenames
+    monkeypatch.setattr(settings, "aim_ai_first_numbers_enabled", on, raising=False)
+
+
+@pytest.fixture
+def ai_first(monkeypatch):
+    """AI-first numbers on (`aim_review.updates.ai_first`)."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "aim_ai_first_numbers_enabled", True, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _the_local_answer_cache_is_off_unless_a_test_asks_for_it(monkeypatch):
     """No stored model answer is reused (or written) by a test that did not
     ask: with a model server running, `model_identity` would answer and a
