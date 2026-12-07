@@ -22,7 +22,7 @@ from app import aim_review_decisions as D
 from app import aim_review_editor_pass as EP
 from app import aim_review_one_finding as F
 from app import aim_review_sheet as S
-from app import aim_review_signoff, aim_review_store, db
+from app import aim_review_signoff, aim_review_store, aim_review_view, db
 from app.aim_review import crs_editor as E
 from app.aim_review import host_model
 from app.aim_review.fake import FakeModel
@@ -877,3 +877,58 @@ def test_a_signed_review_is_never_edited_and_a_record_of_the_same_second_or_late
     ):  # S4: the same second counts as after the sign-off
         _store_record(at, changes)
         assert {copy: _parts(_file(copy)) for copy in ("", "crs", "contractor")} == then
+
+
+def test_a_record_of_the_sign_off_second_or_later_is_never_applied_and_an_earlier_one_is(
+    world,
+):
+    """S4 at the record itself (the files test above also has every row decided, which keeps a stored grouping off anyway)."""
+    _sign()
+    with db.connect() as conn:
+        run = aim_review_store.run(conn, RUN)
+        signed_at = aim_review_signoff.latest(conn, RUN)["signed_at"]
+        rec = {
+            "version": EP.VERSION,
+            "status": EP.APPLIED,
+            "changes": [],
+            "refused": {},
+        }
+        for at, applies in (
+            (signed_at, False),
+            ("2999-01-01T00:00:00+00:00", False),
+            ("2000-01-01T00:00:00+00:00", True),
+        ):
+            got = EP.record_of(conn, {**run, "editor": {**rec, "at": at}}, K.CARD_RULES)
+            assert (got is not None) is applies, at
+
+
+def test_a_stored_grouping_naming_a_row_decided_in_its_own_shape_is_not_applied(world):
+    changes = _changes()
+    _decide(
+        _rows(_view())[(1,)]
+    )  # decided as drafted, in the very shape the stored join takes
+    _store_record("2000-01-01T00:00:00+00:00", changes)
+    shape = _shape(_view())
+    assert (1,) in shape["c"] and (2,) in shape["f"] and (1, 2) not in shape["c"]
+    assert (6, 8) in shape["c"]  # the other grouping still applies
+
+
+def test_a_decided_row_is_never_offered_even_when_no_decided_groups_are_given(world):
+    _decide(_rows(_view())[(1,)])
+    with db.connect() as conn:
+        view = aim_review_view.build(conn, aim_review_store.run(conn, RUN), None)
+        rows, _hidden = EP.rows_for(view, None, EP._named(conn, RUN))
+    assert [1] not in [r["key"] for r in rows] and [8] in [r["key"] for r in rows]
+
+
+def test_a_document_the_starter_may_not_read_is_not_sent_even_if_the_page_shows_the_row():
+    from app.access import AccessScope
+
+    rows = [
+        {"id": "R1", "docs": {PAPER, "doc-invented-other"}},
+        {"id": "R2", "docs": {PAPER}},
+        {"id": "R3", "docs": None},
+    ]
+    scope = AccessScope(user_id=None, allowed_document_ids=frozenset({PAPER}))
+    kept, left = EP._sendable(rows, PAPER, scope)
+    assert [r["id"] for r in kept] == ["R2"] and left == 2
