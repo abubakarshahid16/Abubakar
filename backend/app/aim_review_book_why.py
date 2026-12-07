@@ -157,7 +157,11 @@ def listed_and_used(
         return None
     paper = str(run.get("paper_document_id") or "")
     listed = {d for d in shown if d != paper}
-    used = {i for i in ids if i in listed}
+    from .aim_review.listed_papers import (
+        used_ids,
+    )  # a listed paper given to the reviewer is used too
+
+    used = {i for i in [*ids, *used_ids(run.get("listed_papers"))] if i in listed}
     n, m = len(used), len(listed)
     out = {
         "listed": m,

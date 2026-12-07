@@ -109,6 +109,9 @@ class Result:
     #: THE FIGURES THE PAPER DERIVES (`derived`): the run's record of each one the AI listed and what code's calculation found
     #: ("checked by code", "disagrees", "not checked: <reason>"); server metadata, never AI text. None: the step is off.
     derived: dict | None = None
+    #: The other papers on the list shown before the start and what became of each (`listed_papers`): used, or "listed, not used"
+    #: with the reason. Ids, names, counts and fixed words only. [] when the switch is off (or a run made before it).
+    listed_papers: list = field(default_factory=list)
 
 
 #: `code_note` of a line whose item was never answered (the run stopped, a batch failed, its book was not on the list).

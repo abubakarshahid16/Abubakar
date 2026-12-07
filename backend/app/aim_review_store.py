@@ -179,6 +179,8 @@ def _create(conn) -> None:
     add_column_if_missing(conn, RUNS, "editor_json", "TEXT")
     # the figures the paper derives and what code's calculation found (`aim_review.derived`); null: the step was off or an older run
     add_column_if_missing(conn, RUNS, "derived_json", "TEXT")
+    # the other papers on the list shown and what became of each (`aim_review.listed_papers`); null: an older run or the switch off
+    add_column_if_missing(conn, RUNS, "listed_papers_json", "TEXT")
 
 
 def has_tables(conn) -> bool:
@@ -408,6 +410,13 @@ def finish_run(conn, run_id: str, result: dict, now: str) -> None:
         )
         if cur.rowcount != 1:
             raise LookupError("no such general run")
+        if result.get(
+            "listed_papers"
+        ):  # none (the switch off, an older run): the column stays null, the row as before
+            conn.execute(
+                f"UPDATE {RUNS} SET listed_papers_json = ? WHERE run_id = ?",
+                (_dump(list(result["listed_papers"])), run_id),
+            )
         conn.execute("RELEASE SAVEPOINT aim_finish_run")
     except BaseException:
         conn.execute("ROLLBACK TO SAVEPOINT aim_finish_run")
@@ -471,6 +480,7 @@ _RUN_JSON = {
     "answered": "answered_json",
     "editor": "editor_json",
     "derived": "derived_json",
+    "listed_papers": "listed_papers_json",
 }
 
 

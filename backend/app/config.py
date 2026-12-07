@@ -526,6 +526,13 @@ class Settings(SettingsExt, BaseSettings):
     #: labels AI opinion / Question, never Met or Not met from the AI). Every request through the run's model and its gates. ON;
     #: this is the way back (off: the judge and the passes after it, exactly as before). Env: AIM_FOCUSED_REVIEW_ENABLED.
     aim_focused_review_enabled: bool = True
+    #: THE OTHER PAPERS ON THE LIST SHOWN, GIVEN TO THE AI (7 Dec 2026; `aim_review/listed_papers.py`): every document on the run's
+    #: list that is not a rule book (a specification, a datasheet, a calculation, a contract part) is read, asked of the send gate
+    #: (unchanged) and its pages about the paper's recorded tag or equipment type given to the focused review's writer and checking
+    #: engineer; a comment that rests on one cites it with a page and a quote code finds; each listed paper is said as used or
+    #: "listed, not used: <reason>". ON; this is the way back (off: nothing read or said, every request as before).
+    #: Env: AIM_LISTED_PAPERS_ENABLED.
+    aim_listed_papers_enabled: bool = True
     #: THE COMMENT BAR (7 Dec 2026, independent benchmark: 95% of points acceptable but 45% firm; `aim_review/comment_bar.py`): the
     #: focused review's writer and checking engineer class every comment ("defect", "needed question", or an observation: "checklist
     #: item, no defect found", "owner's own setting", "editorial", "not raised" with a list of patterns a senior reviewer does not

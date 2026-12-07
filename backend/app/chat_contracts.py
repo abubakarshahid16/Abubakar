@@ -82,6 +82,12 @@ _OVERVIEW = re.compile(r"\b(?:overview|divided|structure[sd]?|organi[sz]ed|broke
                        r"contradiction\w*|comprehensive\w*|every\s+part)\b", re.IGNORECASE)
 
 
+#: "tell me about the whole contract" with NOTHING after it names no topic: it is the sweep. Any topic word after it ("... regarding
+#: insurance", "... and the payment terms") keeps the ordinary path.
+_BARE_WHOLE = re.compile(rf"^\W*(?:(?:please|kindly)\s+)?(?:(?:can|could)\s+you\s+)?(?:please\s+)?tell\s+me\s+about\s+(?:the\s+)?"
+                         rf"(?:entire|whole|complete|full)\s+{_C}\s*(?:\W*|please\W*)$", re.IGNORECASE)
+
+
 def enabled() -> bool:
     from .config import settings
 
@@ -91,6 +97,8 @@ def enabled() -> bool:
 def asks(question: str) -> bool:
     """The question asks of the whole contract collection (one of `_RULES`). A count ("how many ...") is the records'."""
     q = question or ""
+    if _BARE_WHOLE.match(q):
+        return True
     if _TOPIC.search(q) and not _OVERVIEW.search(q):
         return False  # one topic: the ordinary agentic path
     return any(r.search(q) for r in _RULES) and not _HOW_MANY.search(q)
