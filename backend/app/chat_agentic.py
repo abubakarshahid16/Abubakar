@@ -7,7 +7,9 @@ question over two or more picked papers) is answered by the shared loop: Claude 
 opens documents by their number, challenges its own conclusions, then writes the answer with every fact cited as
 [Sn "the exact words"]. Code then checks every quote against the source text (`answer.verify_claims`, the check every chat answer
 already passes); when it removes a point, Claude is asked ONCE to correct the answer, and the check runs again. A quote that does not
-verify is never shown: the point is removed and counted (`removed_points`).
+verify is never shown: the point is removed and counted (`removed_points`). W19 P9-3 (CHAT_EVIDENCE_LABELS_ENABLED, owner decision of
+8 Dec 2026): the answer is labelled per section instead (`answer_sections`); such a point keeps its words WITHOUT its citation and
+quote, its section is labelled "unverified, needs confirmation", and the one correction is asked for it the same way.
 
 THE GATES, in code (CLAUDE.md rules 1 and 5):
   * `enabled`: the way-back switch CHAT_AGENTIC_ENABLED AND chat's MCP lane ready (`claude_host.ready(CHAT)`). The loop runs only
@@ -219,6 +221,9 @@ VISUAL_NOTICE = ("{n} point(s) of this answer come from the Claude app's own loo
 PICTURES_REFUSED_NOTICE = "{n} page picture(s) were not handed to the Claude app: not allowed for it (not named)."
 #: Said beside an answer that quotes no document (it makes no document claim, so nothing was removed from it).
 NO_QUOTE = "This answer quotes no document; it is the Claude app's own wording, not checked against the pages."
+#: W19 P9-3 (evidence labels on): points kept without their citations because their quote was not confirmed (a count, no text).
+UNCONFIRMED_NOTICE = ("{n} point(s) could not be confirmed on the pages they cited: shown without their citations, under the label "
+                      "\"unverified, needs confirmation\".")
 #: The rest of a chat result's fields that `schemas.AnswerResult` requires.
 _REQUIRED = {"retrieval_mode": "agentic", "reranked": False, "timings": {}}
 
@@ -387,14 +392,14 @@ class ChatInvestigation(agentic_rag.Loop):
         if _shape_on():  # W19 P9-2: the one visual instruction, told once; visuals travel as data in finish
             from . import chat_visual_blocks
 
-            return self.SYSTEM + chat_visual_blocks.visual_instructions() + FINISH_VISUALS_LINE.rstrip("\n") + pictures
+            return _labelled_system(self.SYSTEM) + chat_visual_blocks.visual_instructions() + FINISH_VISUALS_LINE.rstrip("\n") + pictures
         if not _charts_on():
-            return self.SYSTEM + pictures  # the switch off: exactly the prompt before W19
+            return _labelled_system(self.SYSTEM) + pictures  # the switch off: exactly the prompt before W19
         from . import chat_visual_blocks
 
         # chat's chart grammar, read at call time (the drawing line only while its switch is on: `prompt_for_now`)
         charts = chat_visual_blocks.prompt_for_now(VISUAL_RULES + chat_visual_blocks.INSTRUCTIONS)
-        return self.SYSTEM + charts + pictures
+        return _labelled_system(self.SYSTEM) + charts + pictures
 
     def label(self, conn, document_id: str) -> str:
         from . import technical_query_contracts as C
@@ -498,7 +503,8 @@ class ChatInvestigation(agentic_rag.Loop):
         answered = [{"type": "tool_result", "tool_use_id": b.get("id"), "content": [{"type": "text", "text": "Finished."}]}
                     for b in (last or {}).get("content") or [] if isinstance(b, dict) and b.get("type") == "tool_use"]  # fmt: skip
         listed = "\n".join(f"- {d.get('text')} ({d.get('why')})" for d in dropped)
-        words = (CORRECTION_SHAPE if _shape_on() else CORRECTION_CHARTS if _charts_on() else CORRECTION).format(n=len(dropped), points=listed)
+        words = (CORRECTION_SHAPE if _shape_on() else CORRECTION_CHARTS if _charts_on() else CORRECTION)
+        words = _labelled_correction(words).format(n=len(dropped), points=listed)
         messages = [
             *self.messages,
             {"role": "user", "content": [*answered, {"type": "text", "text": words}]},
@@ -514,6 +520,36 @@ class ChatInvestigation(agentic_rag.Loop):
         if getattr(response, "finish_reason", "") == "cancelled":
             return None
         return str(getattr(response, "text", "") or "").strip() or None
+
+
+#: W19 P9-3 (evidence labels on): the correction never asks to leave reasoning out; a point that cannot be quoted gets its label.
+_REMOVED_WORDS = "and removed {n} point(s):"
+_CONFIRM_WORDS = "and could not confirm {n} point(s) (shown without their citations, under an unverified label):"
+_LEAVE_OUT_WORDS = "Quote each source's exact words inside the quotation marks, or leave the point out."
+_LABEL_WORDS = ("Quote each source's exact words inside the quotation marks; a point you cannot quote goes in its own section "
+                "with its honest label (general engineering knowledge, AI recommendation/opinion, or unverified, needs "
+                "confirmation), never left out.")
+#: The investigation's own words about a failed quote, as they read with the labels on.
+_SYSTEM_REMOVED = "a point whose quote is not there is removed before the person sees it."
+_SYSTEM_LABELLED = ("a point whose quote is not there loses its citation and its section is labelled \"unverified, needs "
+                    "confirmation\".")
+
+
+def _labelled_correction(words: str) -> str:
+    from . import answer_sections
+
+    if not answer_sections.enabled():
+        return words
+    return words.replace(_REMOVED_WORDS, _CONFIRM_WORDS).replace(_LEAVE_OUT_WORDS, _LABEL_WORDS)
+
+
+def _labelled_system(system: str) -> str:
+    """The investigation's system prompt with the evidence labels (W19 P9-3); off, exactly as given."""
+    from . import answer_sections
+
+    if not answer_sections.enabled():
+        return system
+    return system.replace(_SYSTEM_REMOVED, _SYSTEM_LABELLED) + answer_sections.PROMPT
 
 
 def _charts_on() -> bool:
@@ -543,11 +579,19 @@ def _shown_name(conn, document_id: str) -> str:
 
 
 def _check(
-    text: str, passages: list[dict], question: str
+    text: str, passages: list[dict], question: str, unconfirmed: list[dict] | None = None
 ) -> tuple[str, dict, list[dict], int, list[dict]]:
+    """The quote check of the answer. With `unconfirmed` (W19 P9-3, evidence labels on) nothing is removed for being unchecked:
+    each section is labelled, and every point whose quote, source number, figure or meaning failed is kept without its citation and
+    appended to `unconfirmed` (what the one correction is told). Without it: exactly as before."""
     from . import answer as answer_mod
 
     dropped: list[dict] = []
+    if unconfirmed is not None:
+        clean, verification, claims, removed = answer_mod.verify_claims(
+            text, passages, narration_from_line=0, dropped=dropped, question=question, visual_blocks=True,
+            evidence_labels=True, unconfirmed=unconfirmed)
+        return clean, verification, claims, removed, dropped
     clean, verification, claims, removed = answer_mod.verify_claims(text, passages, narration_from_line=0, dropped=dropped,
                                                                     question=question, visual_blocks=True)  # fmt: skip
     return clean, verification, claims, removed, dropped
@@ -704,14 +748,16 @@ def _investigate(
         return None
     passages = run.shown_passages()
     run.on_step("Checking every quote against its page")
-    checked = _check(text, passages, question)
+    from . import answer_sections
+
+    labels = answer_sections.enabled()  # W19 P9-3: sections labelled, nothing removed for being unchecked (way back: off)
+    unconfirmed: list[dict] | None = [] if labels else None
+    checked = _check(text, passages, question, unconfirmed)
     corrected = False
-    if checked[
-        3
-    ]:  # the quote check removed a point: ONE correction, then the same check again
-        again = run.correct(text, checked[4])
+    if checked[3] or unconfirmed:  # the quote check removed (or, labelled, could not confirm) a point: ONE correction, then again
+        again = run.correct(text, checked[4] + (unconfirmed or []))
         if again:
-            second = _check(again, passages, question)
+            second = _check(again, passages, question, [] if labels else None)
             if second[1].get("verified", 0) >= checked[1].get("verified", 0):
                 checked, corrected = second, True
     clean, verification, claims, removed, dropped = checked
@@ -729,6 +775,9 @@ def _investigate(
         notices.append(PICTURES_REFUSED_NOTICE.format(n=result.pictures_refused))
     if not claims and not visual:  # an honest answer with no document claim ("the documents do not say X"): shown as it is, said so
         notices.append(NO_QUOTE)
+    labelled = (verification or {}).get("evidence_labels") or {}
+    if labelled.get("unconfirmed"):
+        notices.append(UNCONFIRMED_NOTICE.format(n=labelled["unconfirmed"]))
     if not_readable:
         notices.append(
             f"{not_readable} picked document(s) you may not read were left out (not named)."

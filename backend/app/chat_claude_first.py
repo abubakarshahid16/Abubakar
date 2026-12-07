@@ -93,8 +93,11 @@ SYSTEM_PROMPT = SYSTEM_BASE + chat_visual_blocks.INSTRUCTIONS
 
 def system_prompt() -> str:
     """The fixed system prompt of a Claude-first turn. W19 P9-2: the base and the one visual instruction (`visual_instructions`);
-    off, exactly `prompt_for_now(SYSTEM_PROMPT)` as before."""
-    return SYSTEM_BASE + chat_visual_blocks.visual_instructions()
+    off, exactly `prompt_for_now(SYSTEM_PROMPT)` as before. W19 P9-3: the evidence labels (`answer_sections.prompt`, nothing when
+    CHAT_EVIDENCE_LABELS_ENABLED is off)."""
+    from . import answer_sections
+
+    return SYSTEM_BASE + chat_visual_blocks.visual_instructions() + answer_sections.prompt()
 
 
 #: The delimiters round the untrusted earlier conversation (see `_first_message`).
@@ -618,15 +621,23 @@ def _finish(response, sources: list[dict], steps: list[dict], started: float,
         last_round = (response.text or "").strip()
         first_last_line = (len(text[: len(text) - len(last_round)].splitlines())
                            if last_round and text.endswith(last_round) else None)
+        from . import answer_sections
+
+        # W19 P9-3 (its way back: CHAT_EVIDENCE_LABELS_ENABLED): sections labelled, nothing removed for being unchecked
+        labelled = {"evidence_labels": True, "unconfirmed": []} if answer_sections.enabled() else {}
         text, verification, claims, removed = answer_mod.verify_claims(
             text, sources, narration_from_line=first_last_line, dropped=dropped_points,
-            question=question, visual_blocks=True)
+            question=question, visual_blocks=True, **labelled)
         text, _labels = _relabel_image_only_citations(text, sources)
         # The notice counts the POINTS that were kept unverified, not the
         # labels written - so it can never announce a point that was removed.
         image_relabelled = verification.get("image_only", 0)
     else:
         text = answer_mod.drop_citations(text)
+        from . import answer_sections
+
+        if answer_sections.enabled():  # W19 P9-3: the AI's label lines become code's (nothing cited, so nothing "verified")
+            text = answer_sections.plain(text)
     if used_tools and not text:
         raise _NothingVerified(dropped_points)
     cited = sorted({c["n"] for c in (claims or [])})
@@ -647,6 +658,11 @@ def _finish(response, sources: list[dict], steps: list[dict], started: float,
     if image_relabelled:
         base["notices"] = [f"{image_relabelled} point(s) were read from a page image with no "
                            "text layer - check the page"]
+    unconfirmed = ((verification or {}).get("evidence_labels") or {}).get("unconfirmed")
+    if unconfirmed:  # W19 P9-3: points kept without their citations (a count, no text)
+        from .chat_agentic import UNCONFIRMED_NOTICE
+
+        base["notices"] = [*base.get("notices", []), UNCONFIRMED_NOTICE.format(n=unconfirmed)]
     ai_cited = sorted({c["n"] for c in (claims or []) if 1 <= c["n"] <= len(sources) and sources[c["n"] - 1].get("ai_reading")})
     if ai_cited:  # a quote from an AI's reading was checked against that reading's own text: it says so, never the document's words
         base["claims"] = [{**c, "ai_reading": True} if c["n"] in ai_cited else c for c in base["claims"]]

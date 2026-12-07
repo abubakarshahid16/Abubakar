@@ -20,11 +20,13 @@ import { WideBlock } from "./WideBlock";
 import { blockTitle } from "./blockTitle";
 import { FENCE_CLOSE, FENCE_OPEN, isRuleLine, isSeparatorLine, isTableStart, normaliseText } from "./visual/visualSpec";
 import type { VisualCheck } from "../../types/api";
+import { EvidenceLabel, type EvidenceClass, evidenceLine } from "./evidenceLabel";
 
 type Block =
   | { kind: "visual"; visual: "chart" | "diagram" | "gantt" | "timeline" | "table" | "visual"; raw: string }
   | { kind: "code"; text: string }
   | { kind: "rule" }
+  | { kind: "evidence"; label: EvidenceClass; why: string | null }
   | { kind: "heading"; level: number; text: string }
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "paragraph"; lines: string[] };
@@ -97,6 +99,13 @@ export function blocksOf(text: string): Block[] {
     }
     if (!line.trim()) {
       flush();
+      continue;
+    }
+    // W19 P9-3: a section's evidence label, written by the server after its checks (evidenceLabel.tsx)
+    const evidence = evidenceLine(line);
+    if (evidence) {
+      flush();
+      blocks.push({ kind: "evidence", ...evidence });
       continue;
     }
     const heading = HEADING.exec(line);
@@ -258,6 +267,7 @@ export function Markdown({
       {blocks.map((b, i) => {
         if (b.kind === "visual") return <WideBlock key={i} label={blockTitle(b.visual, b.raw)} render={() => <VisualBlock kind={b.visual} raw={b.raw} passages={passages} checks={visualChecks} onCite={onCite} />} />;
         if (b.kind === "rule") return <hr key={i} />;
+        if (b.kind === "evidence") return <EvidenceLabel key={i} label={b.label} why={b.why} />;
         if (b.kind === "code") return <pre key={i} className="overflow-x-auto whitespace-pre-wrap rounded bg-ink-800 p-2 text-xs">{b.text}</pre>;
         if (b.kind === "heading") {
           return (
