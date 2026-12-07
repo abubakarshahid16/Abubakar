@@ -35,15 +35,15 @@ interface NavItem {
 }
 
 export const NAV: NavItem[] = [
-  { id: "dashboard", label: "Dashboard", hint: "Metrics, models, readiness", built: true },
-  { id: "review", label: "AI Submittal Review", hint: "Upload, AI review, findings, CRS", built: true },
-  { id: "documents", label: "Documents", hint: "Upload, inspect, verify", built: true },
-  { id: "standards", label: "Standards Library", hint: "Clauses, requirements, revisions", built: true },
-  { id: "analysis", label: "Analysis Hub", hint: "Summary, gaps, advice", built: true },
+  { id: "dashboard", label: "Dashboard", hint: "Overview of your work", built: true },
+  { id: "review", label: "AI Submittal Review", hint: "Review a contractor document", built: true },
+  { id: "documents", label: "Documents", hint: "Add and open documents", built: true },
+  { id: "standards", label: "Standards Library", hint: "The standards we hold", built: true },
+  { id: "analysis", label: "Analysis Hub", hint: "Compare and summarise documents", built: true },
   { id: "chat", label: "Chat", hint: "Ask anything, with sources", built: true },
-  { id: "reports", label: "CRS & Reports", hint: "Frozen evidence, as PDF", built: true },
-  { id: "deliverables", label: "Deliverables", hint: "WBS, revisions, due dates", built: true },
-  { id: "ingestion", label: "Ingestion", hint: "Queue and throughput", built: true },
+  { id: "reports", label: "CRS & Reports", hint: "Saved reports as PDF", built: true },
+  { id: "deliverables", label: "Deliverables", hint: "Items due from contractors", built: true },
+  { id: "ingestion", label: "Ingestion", hint: "Files being read", built: true },
   { id: "technicalQueries", label: "Technical Queries and CFCs", hint: "Email questions and approvals", built: true },
 ];
 
@@ -338,9 +338,10 @@ export function Shell({
   useEffect(() => {
     if (!online) return;
     let live = true;
+    if (!hasAdminCapability(auth)) return () => { live = false; };  // the model's name is for administrators only (owner, 7 Dec 2026)
     void systemApi.metrics().then((r) => { if (live && r.ok) setAnswerModel(r.data.models?.answer_model || null); });
     return () => { live = false; };
-  }, [online]);
+  }, [online, auth]);
   const [density, setDensity] = useState<DensityMode>(() => {
     try { return localStorage.getItem("rag-intelligence-density") === "compact" ? "compact" : "comfortable"; }
     catch { return "comfortable"; }
@@ -489,10 +490,9 @@ export function Shell({
           {connection.state === "online" && (
             <p className="mt-1.5 text-xs text-slateish-500" title={answerModel || undefined}>
               {connection.health.answer_model_configured
-                // plain words in the menu (owner's 03:30 list, H: the model's file name is a system word); its exact name is on the
-                // Dashboard, where the owner asked for it by name, and here on hover
-                ? "The AI that answers is ready, on this computer"
-                : "The AI that answers is not set up"}
+                // plain words in the menu: "AI ready" for everyone; the model's exact name only for an administrator, on hover
+                ? "AI ready"
+                : "AI not set up"}
             </p>
           )}
           <div className="mt-4">

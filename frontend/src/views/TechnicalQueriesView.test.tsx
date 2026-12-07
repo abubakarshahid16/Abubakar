@@ -401,7 +401,7 @@ describe("Technical Queries screen", () => {
   it("offers the contractor code in the number first and says 'contractor not set' instead of 'Unknown'", async () => {
     api.routingRules.mockResolvedValue({ ok: true, data: { items: [] } });
     api.list.mockResolvedValue({ ok: true, data: { items: [{ ...query, id: "q1", subject: "Unmapped", contractor_name: null }] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView isAdmin />);
     // a short chip on the row, the full sentence on hover (owner, 27 Nov 2026)
     // said once above the list (H's audit, 27 Nov 2026 (d)), not as a chip on every row
     expect((await screen.findByTestId("no-contractor-note")).textContent).toMatch(/Add the contractor.s code once, under More, .Rules for who it goes to.\. Every query with that code then gets its contractor\./);

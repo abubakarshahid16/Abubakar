@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { technicalQueriesApi } from "../api/client";
 import { reopenHappened, type ReopenOffer } from "../api/technicalQueries";
-import { Button, Notice } from "../components/kit/Kit";
+import { Button, Fold, Notice } from "../components/kit/Kit";
 
 /**
  * "Reopen for review" (owner, 7 Dec 2026): queries (one entry per query number) the library treated as answered under an earlier rule (a contractor's approval was read as
@@ -35,7 +35,7 @@ export function TechnicalQueryReopenNotice({ canReview, onReopened }: { canRevie
   };
   return (
     <div className="mt-4" data-testid="reopen-notice">
-      {offers.length > 0 && <Notice tone="warn" title="Treated as answered under an earlier rule">
+      {offers.length > 0 && <Fold title={`Treated as answered under an earlier rule (${offers.length})`} testId="reopen-fold"><Notice tone="warn" title="Treated as answered under an earlier rule">
         <p>{offers.length} {offers.length === 1 ? "query was" : "queries were"} treated as answered under an earlier rule (a contractor approval was read as COMPANY's signed reply). An engineer can reopen each.</p>
         <ul className="mt-2 space-y-2">
           {offers.map((offer) => <li key={offer.document_id} className="flex items-center justify-between gap-2" data-testid="reopen-row">
@@ -43,7 +43,7 @@ export function TechnicalQueryReopenNotice({ canReview, onReopened }: { canRevie
             <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => reopen(offer)}>Reopen for review</Button>
           </li>)}
         </ul>
-      </Notice>}
+      </Notice></Fold>}
       {error && <Notice tone="problem">{error}</Notice>}
     </div>
   );

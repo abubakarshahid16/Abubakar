@@ -344,11 +344,25 @@ def list_disciplines() -> dict:
 # ------------------------------------------------------------------ users
 
 
+_TEST_HOST = re.compile(r"(^|\.)(example\.(com|org|net)|test|invalid|localhost)$", re.IGNORECASE)
+_TEST_NAME = re.compile(
+    r"^\s*[\[(]?\s*(test|e2e)|^\s*[\[(]?\s*(dummy|demo)\b|\b(test|e2e)\s+(user|account)\b|[\[(]\s*test\s*[\])]",
+    re.IGNORECASE)
+
+
+def is_test_account(email: str | None, display_name: str | None) -> bool:
+    """A test account is known by what it is, never by one fixed name: an e-mail on a reserved test domain (RFC 2606) or a display name
+    that starts with test or e2e ("Test user", "testuser1", "[test] ..."). Normal views hide such accounts; an admin can show them. Nothing is
+    deleted or changed by this."""
+    host = (email or "").rpartition("@")[2]
+    return bool(host and _TEST_HOST.search(host)) or bool(display_name and _TEST_NAME.search(display_name))
+
+
 def list_users() -> dict:
     conn = connect()
     users = []
     for row in conn.execute(
-            "SELECT id, email, is_active, created_at, last_login_at "
+            "SELECT id, email, display_name, is_active, created_at, last_login_at "
             "FROM users ORDER BY email"):
         roles = _roles_of(row["id"])
         # Third home of the same claim. A user holding a second capability
@@ -357,6 +371,7 @@ def list_users() -> dict:
         users.append({
             "user_id": row["id"],
             "email": row["email"],
+            "is_test": is_test_account(row["email"], row["display_name"]),
             "disciplines": disciplines,
             # THE SAME PREDICATE `is_admin` USES. Reading the name here
             # made this screen report "is_admin": true for a holder of a role

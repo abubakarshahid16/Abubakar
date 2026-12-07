@@ -6,6 +6,7 @@ import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { formatWhen } from "../format/when";
+import { subjectView } from "../format/plainWords";
 import { REFS_MARK, TechnicalQueryCrossRefs } from "./TechnicalQueryCrossRefs";
 import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPosition";
 
@@ -497,7 +498,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
     <div ref={topRef} className="mx-auto grid w-full min-w-0 gap-5 px-4 py-6 xl:grid-cols-[20rem_minmax(0,1fr)]" aria-labelledby="technical-queries-title" role="region">
       <section className="min-w-0 [overflow-wrap:anywhere]">
         {/* THE LIST COLUMN, built only from the shared kit (TechnicalQueriesList.tsx, R1); the page's own panels come in as they were */}
-        <TechnicalQueriesList chip={mailboxChip(mailboxes, canManageGmail)} mailboxOpen={mailboxOpen} onToggleMailbox={() => setMailboxOpen((open) => !open)}
+        <TechnicalQueriesList isAdmin={isAdmin} chip={mailboxChip(mailboxes, canManageGmail)} mailboxOpen={mailboxOpen} onToggleMailbox={() => setMailboxOpen((open) => !open)}
           loading={visibleTotal === null} items={items} activeFilters={activeFilters} quick={quick} onQuick={setQuick}
           handOpen={handOpen} onHand={() => setHandOpen((open) => !open)} filtersOpen={filtersOpen} onFilters={() => setFiltersOpen((open) => !open)}
           importing={importing} selectedId={selected?.id ?? null} assignees={assignees}
@@ -618,7 +619,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         {!selected ? <p className="text-sm text-slateish-500">Choose a query to see its email and history.</p> : <>
           {/* READ IN TEN SECONDS (owner, 26 Nov 2026 22:41): one plain sentence first, then where it stands as four marks */}
           <p data-testid="query-headline" className="text-xl font-semibold leading-snug text-slateish-100">{queryHeadline(selected, questionDraft)}</p>
-          <h2 className="mt-1 text-sm font-medium text-slateish-400">{selected.subject}</h2>
+          <h2 className="mt-1 text-sm font-medium text-slateish-400">{subjectView(selected.subject).text || selected.subject}</h2>
           <p data-testid="query-status" className="mt-1 text-sm text-slateish-300">{plainStatus(selected.status, selected.priority, selected.waiting_on_person)}</p>
           {statusNote(selected) && <p data-testid="status-note" className="mt-1 text-sm text-warn-500">{statusNote(selected)}</p>}
           <ol data-testid="query-summary" aria-label="Where this query stands" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">

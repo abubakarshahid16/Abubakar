@@ -11,6 +11,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import type { ApiError, ConversationSummary } from "../../types/api";
+import { formatDay } from "../../format/when";
+import { shortTitle, tidyChats } from "../../format/plainWords";
 
 export const UNDO_SECONDS = 6;
 
@@ -105,8 +107,9 @@ export function RecentChats({
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return list.filter((c) => c.id !== pending?.id && (!q || c.title.toLowerCase().includes(q)));
-  }, [list, pending, query]);
+    // test chats and repeats of one title are left out of the list (the open chat always stays); search looks in what is left
+    return tidyChats(list.filter((c) => c.id !== pending?.id), { keepId: currentId }).filter((c) => !q || c.title.toLowerCase().includes(q));
+  }, [list, pending, query, currentId]);
 
   return (
     <section aria-label="Recent chats" className="border-t border-ink-700 px-3 pb-3 pt-3">
@@ -173,7 +176,8 @@ export function RecentChats({
                     c.id === currentId ? "bg-ink-700 text-slateish-100" : "text-slateish-300 hover:bg-ink-800",
                   ].join(" ")}
                 >
-                  {c.title}
+                  <span className="block truncate" title={c.title}>{shortTitle(c.title, 40)}</span>
+                  {formatDay(c.updated_at) && <span aria-hidden="true" className="block text-xs text-slateish-500">{formatDay(c.updated_at)}</span>}
                 </button>
                 <button
                   type="button"

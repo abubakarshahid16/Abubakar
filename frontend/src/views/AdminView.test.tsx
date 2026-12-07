@@ -351,3 +351,19 @@ describe("a file attached to a query, kept out of the library (F, 27 Nov 2026: a
     expect(screen.queryByRole("status", { name: "Access problems" })).toBeNull();
   });
 });
+
+describe("test accounts are hidden from the list unless asked for (owner, 7 Dec 2026)", () => {
+  const testUser: AdminUser = { ...neverSignedIn, user_id: "usr_t1", email: "runner@example.invalid", is_test: true };
+
+  it("leaves a test account out, says how many are hidden, and shows them on request; nothing is deleted", async () => {
+    const user = userEvent.setup();
+    render(<AdminView {...props({ users: [neverSignedIn, testUser] })} />);
+    expect(screen.getByText("ali@example.com")).toBeInTheDocument();
+    expect(screen.queryByText("runner@example.invalid")).toBeNull();
+    expect(screen.getByTestId("test-users-line")).toHaveTextContent("1 test account is hidden");
+    await user.click(screen.getByRole("button", { name: "Show test accounts" }));
+    expect(screen.getByText("runner@example.invalid")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Hide test accounts" }));
+    expect(screen.queryByText("runner@example.invalid")).toBeNull();
+  });
+});

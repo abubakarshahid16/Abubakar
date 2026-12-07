@@ -309,7 +309,8 @@ describe("chat navigation", () => {
     }));
     // and the footer says honestly where the question goes - and makes no
     // machine-wide promise: other lanes (market, email) may be on (#482)
-    expect(screen.getByText(/AI on this computer writes these answers; your question is not sent to Claude/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Who answers and what is sent" }));
+    expect(screen.getByText(/AI on this computer writes these answers\. Your question is not sent to Claude/i)).toBeInTheDocument();
     expect(screen.queryByText(/nothing you type leaves this machine/i)).toBeNull();
   });
 

@@ -109,7 +109,7 @@ describe("the Web switch", () => {
   it("is not offered when the system does not allow it, and says why", async () => {
     mockApi({ webAvailable: false });
     await openConversation();
-    const web = await screen.findByRole("button", { name: "Web off" });
+    const web = await screen.findByRole("button", { name: "Web search: off" });
     expect(web).toBeDisabled();
     expect(web).toHaveAttribute("title", "web search is switched off for chat on this system");
   });
@@ -117,7 +117,7 @@ describe("the Web switch", () => {
   it("sends web: true only while it is on", async () => {
     const calls = mockApi();
     await openConversation();
-    await userEvent.click(await screen.findByRole("button", { name: "Web off" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Web search: off" }));
     await userEvent.type(screen.getByLabelText("Your question"), "any newer edition online?");
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith("/ask/stream"))).toBe(true));

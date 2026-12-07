@@ -129,6 +129,7 @@ export function StandardsView({ isAdmin = false }: { isAdmin?: boolean }) {
               className={NEW_LOOK ? "kit-input w-full max-w-md" : "w-full max-w-md rounded border border-white/10 bg-white/[0.02] px-3 py-1.5 text-sm"}
             />
             {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-in-force">Every standard here is in force unless it is marked Superseded.</p>}
+            {NEW_LOOK && <p className="text-xs text-slateish-400" data-testid="standards-to-confirm-note">To confirm: not yet confirmed by an engineer.</p>}
             {/* the kit's toggle (H's audit 24) sits with the search it narrows, not at the top of the page where it read as the page's
                 main action (C's walk, 27 Nov 2026); pressed while superseded standards are listed */}
             {NEW_LOOK && <Button size="sm" aria-pressed={includeSuperseded} onClick={() => setIncludeSuperseded((v) => !v)}>Show superseded</Button>}
@@ -257,9 +258,10 @@ function StandardRow({
         {standard.requirement_count === 0
           ? "No requirements read yet"
           : `${standard.requirement_count} requirement${standard.requirement_count === 1 ? "" : "s"}`}
+        {/* the sentence is said ONCE at the top of the list (owner, 7 Dec 2026); each standard carries only a small badge */}
         {standard.awaiting_verification > 0 && (
-          <span className="text-warn-500">
-            {" "}· {standard.awaiting_verification} not yet confirmed by an engineer
+          <span className="kit-chip kit-chip--check ms-2" title="Not yet confirmed by an engineer" data-testid="to-confirm-badge">
+            {standard.awaiting_verification.toLocaleString("en-US")} to confirm
           </span>
         )}
       </p>
@@ -418,8 +420,8 @@ function RequirementsTab({
                 </span>
                 {row.page != null && <span className="opacity-70">page {row.page}</span>}
                 {row.needs_verification && (
-                  <span className="rounded bg-warn-500/20 px-2 py-0.5 text-warn-500">
-                    Waiting for an engineer to check
+                  <span className="kit-chip kit-chip--check" title="Waiting for an engineer to check">
+                    To confirm
                   </span>
                 )}
                 {/* #597: WHY, when it is not simply a low confidence. The row
@@ -435,9 +437,9 @@ function RequirementsTab({
                     Definition, not a requirement
                   </span>
                 )}
-                {row.extraction_method === "extracted" && !row.confirmed_by && (
-                  <span className="rounded bg-white/10 px-2 py-0.5 opacity-80">
-                    Read by the app, not confirmed
+                {row.extraction_method === "extracted" && !row.confirmed_by && !row.needs_verification && (
+                  <span className="kit-chip kit-chip--check" title="Read by the app, not yet confirmed by an engineer">
+                    To confirm
                   </span>
                 )}
                 {!row.citation_resolves && (

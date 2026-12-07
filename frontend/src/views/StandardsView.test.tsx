@@ -144,7 +144,10 @@ describe("the library list", () => {
     mockApi({ standards: [{ ...base, requirement_count: 12, awaiting_verification: 3 }] });
     render(<StandardsView />);
     expect(await screen.findByText(/12 requirements/)).toBeTruthy();
-    expect(screen.getByText(/3 not yet confirmed by an engineer/)).toBeTruthy(); // everyday words (owner, 26 Nov 2026)
+    // said once at the top, a small badge per standard (owner, 7 Dec 2026)
+    expect(screen.getByTestId("to-confirm-badge").textContent).toBe("3 to confirm");
+    expect(screen.getByTestId("to-confirm-badge")).toHaveAttribute("title", "Not yet confirmed by an engineer");
+    expect(screen.queryByText(/not yet confirmed by an engineer\b/)).toBeNull();
   });
 
   it("labels a superseded standard and still lets it be opened", async () => {
@@ -188,7 +191,7 @@ describe("the requirements tab", () => {
     render(<StandardsView />);
     fireEvent.click(await screen.findByRole("button", { name: /SAES-A-105/ }));
     expect(await screen.findByText("Clause number not found")).toBeTruthy();
-    expect(screen.getByText("Waiting for an engineer to check")).toBeTruthy();
+    expect(screen.getByText("To confirm")).toHaveAttribute("title", "Waiting for an engineer to check");
   });
 
   it("shows text_quality as the reason a row awaits verification, and labels a definition", async () => {
@@ -209,7 +212,7 @@ describe("the requirements tab", () => {
     mockApi({ requirements: [requirement] });
     render(<StandardsView />);
     fireEvent.click(await screen.findByRole("button", { name: /SAES-A-105/ }));
-    expect(await screen.findByText("Read by the app, not confirmed")).toBeTruthy();
+    expect(await screen.findByText("To confirm")).toHaveAttribute("title", "Read by the app, not yet confirmed by an engineer");
     expect(screen.getByText("5.3.3")).toBeTruthy();
     expect(screen.getByText(/page 9/)).toBeTruthy();
   });

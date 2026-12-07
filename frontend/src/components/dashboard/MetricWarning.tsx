@@ -14,7 +14,7 @@ export function plainWarning(message: string): string {
 /** A warning in everyday words for the new look, by its code (owner's picture, 27 Nov 2026, relayed by A: "Recognition has not run",
  *  "equation-heavy", "mitigation" and the AI model file names were on the main screen). The model names stay only in the folded
  *  technical area (its Models section). A message whose shape is not known keeps plainWarning's words. */
-export function plainWarningFor(warning: Pick<MetricWarning, "code" | "message">): string {
+export function plainWarningFor(warning: Pick<MetricWarning, "code" | "message">, isAdmin = false): string {
   const n = warning.message.match(/^(\d[\d,]*)\b/)?.[1];
   const one = n === "1";
   switch (warning.code) {
@@ -26,10 +26,16 @@ export function plainWarningFor(warning: Pick<MetricWarning, "code" | "message">
       if (n && /read by OCR/.test(warning.message)) return `${n} scanned page${one ? " was" : "s were"} read as ${one ? "a picture" : "pictures"} and can be searched. Text read this way is marked as such wherever it is quoted.`;
       break;
     case "equation_pages":
-      if (n && /equation-heavy/.test(warning.message)) return `${n} page${one ? " is" : "s are"} mostly equations, which do not come through as text. Open the page picture to read ${one ? "it" : "them"}.`;
+      if (n && /equation-heavy/.test(warning.message)) return `${n} page${one ? " is" : "s are"} mostly equations. Open the page picture to read ${one ? "it" : "them"}.`;
       break;
     case "ai_steps_model":
       if (!/^The AI review steps: /.test(warning.message)) break;
+      // a manager reads what it means; the AI names and where to look are for an administrator (owner, 7 Dec 2026)
+      if (!isAdmin) {
+        return /They run on /.test(warning.message)
+          ? "Some review steps use a different AI than planned. An administrator can check this."
+          : "Some review steps cannot run yet. An administrator can check this.";
+      }
       return /They run on /.test(warning.message)
         ? "Some review steps run on a different AI on this computer than the one that was set. Which one is under Technical detail."
         : "Some review steps cannot run, because their AI is not on this computer. The details are under Technical detail.";
@@ -37,7 +43,7 @@ export function plainWarningFor(warning: Pick<MetricWarning, "code" | "message">
   return plainWarning(warning.message);
 }
 
-export function MetricWarningRow({ warning }: { warning: MetricWarning }) {
+export function MetricWarningRow({ warning, isAdmin = false }: { warning: MetricWarning; isAdmin?: boolean }) {
   const style = warning.severity === "error"
     ? "border-danger-500/50 bg-danger-500/10 text-danger-500"
     : warning.severity === "warning"
@@ -51,8 +57,8 @@ export function MetricWarningRow({ warning }: { warning: MetricWarning }) {
       {/* The app's own navigation, not a page load: the token is memory-only
           and a reload signed the reader out. */}
       {warning.document_id
-        ? <NavLink view="documents" recordId={warning.document_id} className={NEW_LOOK ? "underline-offset-2 hover:underline" : "text-slateish-300 underline-offset-2 hover:underline"}>{NEW_LOOK ? plainWarningFor(warning) : warning.message}</NavLink>
-        : <NavLink view="deliverables" className={NEW_LOOK ? "underline-offset-2 hover:underline" : "text-slateish-300 underline-offset-2 hover:underline"}>{NEW_LOOK ? plainWarningFor(warning) : warning.message}</NavLink>}
+        ? <NavLink view="documents" recordId={warning.document_id} className={NEW_LOOK ? "underline-offset-2 hover:underline" : "text-slateish-300 underline-offset-2 hover:underline"}>{NEW_LOOK ? plainWarningFor(warning, isAdmin) : warning.message}</NavLink>
+        : <NavLink view="deliverables" className={NEW_LOOK ? "underline-offset-2 hover:underline" : "text-slateish-300 underline-offset-2 hover:underline"}>{NEW_LOOK ? plainWarningFor(warning, isAdmin) : warning.message}</NavLink>}
       {/* The code on its own line, named for a screen reader: a margin alone
           kept it apart on screen, but the text ran "...on thisINTERNAL" when
           read aloud or copied (order 88c, #1097). */}

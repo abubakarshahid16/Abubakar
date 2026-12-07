@@ -87,14 +87,14 @@ function panel(
 describe("four cards, each with its population", () => {
   it("order 132: the recent table names the computer's code as a suggestion", async () => {
     panel();
-    expect(await screen.findByRole("columnheader", { name: "Suggested code" })).toBeInTheDocument();
+    expect(await screen.findByRole("columnheader", { name: "Suggested outcome" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Recommended" })).toBeNull();
   });
 
   it("states the denominator on every count rule 4 covers", async () => {
     panel();
 
-    expect(await screen.findByText("1 of 2 not reviewed yet")).toBeInTheDocument();
+    expect(await screen.findByText("1 of 2 waiting for review")).toBeInTheDocument();
     expect(screen.getByText(
       "21 of 21 cited standards are not in the library")).toBeInTheDocument();
     expect(screen.getByText(
@@ -322,7 +322,8 @@ describe("order 14: the general reviews are in the recent table and the in-progr
     panel();
     const row = (await screen.findByText("invented-valve.pdf")).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
-    expect(cells[2]).toHaveTextContent("73 comments for the contractor, 6 confirmations not included");
+    expect(cells[2]).toHaveTextContent("73 comments · 6 to confirm"); // one definition on every page (reviewChips)
+    expect(cells[2]).not.toHaveTextContent(/contractor|company/);
     expect(cells[4]).toHaveTextContent("Signed off");
     expect(row).not.toHaveTextContent("earlier version");
   });

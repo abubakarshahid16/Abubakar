@@ -69,6 +69,14 @@ describe("the query list page", () => {
     expect(within(list).getAllByRole("button").length).toBe(3);
   });
 
+  it("the contractor setup hint is for an administrator only; a manager reads the list without it, and the subjects read as words", async () => {
+    api.list.mockResolvedValue({ ok: true, data: { items: [{ ...rows[2], subject: "PRO_GEN_ Hot Oil Pump_Datasheet", title_short: null }] } });
+    render(<TechnicalQueriesView />);
+    await screen.findByText("PRO GEN Hot Oil Pump Datasheet");
+    expect(screen.queryByTestId("no-contractor-note")).toBeNull();
+    expect(screen.queryByText(/no label/)).toBeNull();
+  });
+
   it("puts New query, Filters and More in one toolbar, with finding the sources for all inside More", async () => {
     render(<TechnicalQueriesView />);
     const bar = await screen.findByRole("toolbar", { name: "Query actions" });
@@ -81,7 +89,7 @@ describe("the query list page", () => {
   });
 
   it("gives each query one or two lines: tag, discipline, short title, a status chip, who has it, the due date and short problem chips", async () => {
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView isAdmin />);
     const list = screen.getByLabelText("Technical query list");
     await waitFor(() => expect(within(list).getAllByRole("button").length).toBe(3));
     const [first, second, third] = within(list).getAllByRole("button");
@@ -123,7 +131,7 @@ describe("the query list page", () => {
   it("does not repeat 'No contractor' inside the query when the list's notice already says none has one (Part 3 picture review)", async () => {
     api.get.mockResolvedValue({ ok: true, data: rows[2] });
     api.list.mockResolvedValue({ ok: true, data: { items: [rows[2]] } });
-    render(<TechnicalQueriesView />);
+    render(<TechnicalQueriesView isAdmin />);
     const problems = await screen.findAllByTestId("query-problem");
     expect(problems.map((p) => p.textContent)).toEqual([
       "No query number. Check which query this is. The subject has no full TQ or CFC number.",

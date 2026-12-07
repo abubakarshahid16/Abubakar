@@ -47,6 +47,7 @@ import { StartReviewBar } from "./StartReviewBar";
 import { allRunsOf, landingRowsOf, matchesName } from "./landingRows";
 import { loadReadyCounts as defaultLoadReadyCounts } from "./readyCounts";
 import { NEW_LOOK } from "../../../../look";
+import { InfoTip } from "../../../look/LookParts";
 import { Button, ShowMore } from "../../../kit/Kit";
 
 /** Rows drawn at first, and added per press of "Show more" (H's audit #10). */
@@ -76,8 +77,10 @@ function writeHelpHidden(): void {
  *  Simple view folds the rows' count line, so the note folds with it; the
  *  "All reviews" list shows its counts in either view, so it keeps the note. */
 export const LANDING_COUNTS_NOTE =
-  '"Found by the review" counts what each review still holds: its comments, and the points waiting for your decision. '
+  "The counts show what each review still holds: its comments, and the points waiting for your decision. "
   + "Comments an engineer removed are not counted. The comment sheet groups some comments into one line.";
+/** The one short line near the list; the full note is behind its info icon (owner, 7 Dec 2026: no count removed, only moved). */
+export const LANDING_COUNTS_SHORT = "Counts show what each review still holds.";
 
 /** The general review reviews one paper at a time; there is no review-everything button. */
 export const REVIEW_EACH_LINE = "Each document is reviewed on its own with the Review button.";
@@ -328,7 +331,7 @@ export function WorkspaceLanding({
               </Button>
             </div>
             {anyCountShown && (
-              <p className="text-xs text-slateish-400" data-testid="landing-counts-note">{LANDING_COUNTS_NOTE}</p>
+              <p className="text-xs text-slateish-400" data-testid="landing-counts-note">{LANDING_COUNTS_SHORT}<InfoTip label="What the counts show">{LANDING_COUNTS_NOTE}</InfoTip></p>
             )}
             {showAll ? (
               <><AllReviewsList items={pageItems} counts={counts} onOpenRun={onOpenRun} /><ShowMore testId="landing-more" shown={pageItems.length} total={shownItems.length} step={LANDING_PAGE} onMore={() => setLimit((n) => n + LANDING_PAGE)} /></>

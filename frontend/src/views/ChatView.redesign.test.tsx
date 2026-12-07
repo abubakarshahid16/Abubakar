@@ -230,7 +230,7 @@ describe("the first screen", () => {
     // the new look names the menu entry by its label alone and gives the hint as its tooltip; the classic look shows both
     const chatEntry = within(nav).getByRole("button", { name: NEW_LOOK ? /^Chat$/ : /^Chat\s*Ask anything, with sources/ });
     if (NEW_LOOK) expect(chatEntry).toHaveAttribute("title", "Ask anything, with sources");
-    expect(screen.getByText(/AI can be wrong\. Open a source to check the page it came from\./)).toBeInTheDocument();
+    expect(screen.getByTestId("chat-footer")).toHaveTextContent("AI answer, check the source pages"); // one line; the details are behind the info icon
     // the conversation column is gone from the chat itself
     expect(screen.queryByRole("complementary", { name: "Recent conversations" })).toBeNull();
   });
@@ -238,9 +238,10 @@ describe("the first screen", () => {
   it("says honestly that Claude receives the question when Claude answers", async () => {
     mockApi();
     await openChat();
-    expect(await screen.findByText(/Claude sends this question and only the documents you selected/i)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Who answers and what is sent" }));
+    expect(await screen.findByText(/Claude receives this question and only the documents you selected/i)).toBeInTheDocument();
     expect(screen.getByText(/only the documents you selected for this request/i)).toBeInTheDocument();
-    expect(screen.getByText(/Standard API retention is up to 30 days, with exceptions/i)).toBeInTheDocument();
+    expect(screen.getByText(/Anthropic may keep requests for up to 30 days, with some exceptions/i)).toBeInTheDocument();
     expect(screen.queryByText(/nothing you type leaves this machine/i)).toBeNull();
   });
 
@@ -255,8 +256,9 @@ describe("the first screen", () => {
       },
     });
     await openChat();
-    expect(await screen.findByText(/Answered by the Claude app on this computer through your subscription/i)).toBeInTheDocument();
-    expect(screen.getByText(/documents you may open can be read; no paid API/i)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Who answers and what is sent" }));
+    expect(await screen.findByText(/Answered by the Claude app on this computer\. It can read the documents you may open/i)).toBeInTheDocument();
+    expect(screen.queryByText(/subscription|paid API/i)).toBeNull();
     // never the Claude API's words when the request goes to the app
     expect(screen.queryByText(/to Anthropic/i)).toBeNull();
     expect(screen.queryByText(/Standard API retention/i)).toBeNull();
@@ -546,7 +548,7 @@ describe("a draft comment", () => {
     expect((box as HTMLTextAreaElement).value).toMatch(/limit\. Thanks\.$/);
     // no rewrite chips on a draft, and no write anywhere
     expect(screen.queryByText("Rewrite as:")).toBeNull();
-    expect(calls.some((c) => /\/reviews|\/findings/.test(c.url))).toBe(false);
+    expect(calls.some((c) => c.method !== "GET" && /\/reviews|\/findings/.test(c.url))).toBe(false); // reading the recent reviews for suggestions is not a write
   });
 });
 

@@ -1,6 +1,6 @@
 /**
- * ONE date format for everything the reader sees: "12 Nov 2026, 14:35 GMT+3", in the reader's own time zone, WITH the zone named
- * (a clock time without its zone is a guess: the planner read a Mac's 23:20 as the time where it was 01:20 PKT).
+ * ONE date format for everything the reader sees: "12 Nov 2026, 14:35", in the reader's own time zone. The zone is not written
+ * (owner, 7 Dec 2026: one local format, "7 Dec 2026, 07:09"); the clock is always the reader's own.
  *
  * The server writes times in several shapes ("2026-09-30T18:48:03Z", "2026-09-30 18:48:03+00:00", "2026-09-30T18:48:03"
  * with no zone). All of them are UTC. A value with no zone is read as UTC, never as local time. A value that is not a
@@ -34,7 +34,7 @@ export function zoneLabel(date: Date): string {
   }
 }
 
-/** "12 Nov 2026, 14:35 GMT+3" (or "12 Nov 2026" for a bare calendar day). */
+/** "12 Nov 2026, 14:35" (or "12 Nov 2026" for a bare calendar day). */
 export function formatWhen(value: string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "";
   const date = parseWhen(value);
@@ -43,8 +43,7 @@ export function formatWhen(value: string | null | undefined): string {
   if (DATE_ONLY.test(value.trim())) return day;
   const hh = String(date.getHours()).padStart(2, "0");
   const mm = String(date.getMinutes()).padStart(2, "0");
-  const zone = zoneLabel(date);
-  return `${day}, ${hh}:${mm}${zone ? ` ${zone}` : ""}`;
+  return `${day}, ${hh}:${mm}`;
 }
 
 /** The same for a Date or epoch milliseconds (the page's own "refreshed" stamp). */

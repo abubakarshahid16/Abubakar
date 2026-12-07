@@ -112,3 +112,12 @@ def test_the_counts_route_says_the_earlier_ai_reviewers_lines_apart_from_the_fin
 def test_a_run_with_no_ai_line_is_absent_from_the_ai_lines_never_zero(world):
     body = client(PAPER, BOOK).get("/api/reviews/runs/counts", params={"ids": ["rr_between"]}).json()
     assert body["ai_lines"] == {}
+
+
+def test_the_counts_route_and_the_runs_list_say_the_same_numbers_for_one_review(world):
+    """7 Dec 2026: the counts route dropped `issued`, so the Review page showed all confirmations (39) while the Dashboard showed the
+    file's rows (35) for the same review. One review, one set of numbers, whichever page asks."""
+    listed = {r["review_run_id"]: r for r in _runs(PAPER, BOOK)["runs"]}["gen_new"]["general_counts"]
+    batch = client(PAPER, BOOK).get("/api/reviews/runs/counts", params={"ids": ["gen_new"]}).json()["general"]["gen_new"]
+    assert batch.get("issued") == listed.get("issued")
+    assert {k: batch.get(k) for k in ("points", "comments", "confirmations")} == {k: listed.get(k) for k in ("points", "comments", "confirmations")}
