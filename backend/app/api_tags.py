@@ -39,7 +39,7 @@ AREAS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("analysis", "Analysis Hub: summaries, gaps, recommendations, reports, market search",
      ("/api/analysis", "/api/reports", "/api/market")),
     ("management", "Project register: deliverables, risks, reminders, summaries",
-     ("/api/deliverables", "/api/risks", "/api/management")),
+     ("/api/deliverables", "/api/risks", "/api/management", "/api/project-facts")),
     ("auth", "Sign-in, tokens and the current user", ("/api/auth",)),
     ("admin", "Administration and system: users, health, metrics, jobs, progress",
      ("/api/admin", "/api/health", "/api/metrics", "/api/jobs", "/api/progress")),

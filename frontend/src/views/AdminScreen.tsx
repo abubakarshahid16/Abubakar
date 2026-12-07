@@ -35,6 +35,7 @@ import { DatabaseSection } from "./admin/DatabaseSection";
 import { ReviewModelSection } from "./admin/ReviewModelSection";
 import { QualitySection } from "./admin/QualitySection";
 import { TechnicalQueryReviewersSection } from "./admin/TechnicalQueryReviewersSection";
+import { ProjectFactsSection } from "./admin/ProjectFactsSection";
 
 const BASE = "/api";
 const GATEWAY_STATUSES = new Set([502, 503, 504]);
@@ -312,6 +313,7 @@ export function AdminScreen({
       reviewModelSection={<ReviewModelSection />}
       qualitySection={<QualitySection />}
       technicalQueryReviewersSection={<TechnicalQueryReviewersSection users={users} />}
+      projectFactsSection={<ProjectFactsSection />}
     />
   );
 }
