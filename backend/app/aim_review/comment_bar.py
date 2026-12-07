@@ -33,6 +33,8 @@ REASONS = {
 }
 #: The reason of code's quote check (a label, never a hold).
 NO_QUOTE_REASON = "code did not find the quote on the page"
+#: The same label in the words a person reads (the stored note keeps the key `aim_review.QUOTE_NOT_FOUND` for code).
+NO_QUOTE_PLAIN = "quote not found on the page by code, for the engineer to check"
 
 
 def on() -> bool:
@@ -86,6 +88,23 @@ def mark(decided: list[dict]) -> int:
             d["code"] = "; ".join(x for x in (d.get("code"), f"{note}: {why}") if x)
             marked += 1
     return marked
+
+
+def plain_note(code_note):
+    """A code note for a person to read: the part led by the raw key `QUOTE_NOT_FOUND` ("no_verified_quote: ...") becomes plain words.
+    The stored note is unchanged (code reads its key)."""
+    from . import QUOTE_NOT_FOUND
+
+    if QUOTE_NOT_FOUND not in str(code_note or ""):
+        return code_note
+    out = []
+    for x in str(code_note or "").split(";"):
+        x = x.strip()
+        if x and x.split(":", 1)[0].strip() == QUOTE_NOT_FOUND:
+            x = NO_QUOTE_PLAIN
+        if x:
+            out.append(x)
+    return "; ".join(out)
 
 
 def is_observation(code_note) -> bool:

@@ -515,7 +515,7 @@ def summary(record) -> dict | None:
     m, n = len(rows), len(used)
     sentence = (
         f"Other papers listed before the start (not counting rule books, which are counted apart): {n} of {m} {'was' if n == 1 else 'were'} given to the reviewer"
-        f"; {cited} comment{'' if cited == 1 else 's'} cite{'s' if cited == 1 else ''} one of them, with the quote found word for word by code."
+        f"; {cited} comment{'' if cited == 1 else 's'} cite{'s' if cited == 1 else ''} one of them, each with a quote code found word for word on the page (a quote code did not find was not cited)."
     )
     calls = max((int(r.get("requests") or 0) for r in used), default=0)
     if calls:  # what was really sent: the papers go again with every writer and checking-engineer request
