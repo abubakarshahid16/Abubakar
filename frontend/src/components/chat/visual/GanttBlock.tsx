@@ -12,6 +12,7 @@ import { useId, useMemo, useState } from "react";
 
 import type { ScheduleCheck, ScheduleItemCheck } from "../../../types/api";
 import { Table as KitTable } from "../../kit/Kit";
+import { useVisualFit } from "./fit";
 import { autoZoom, basisWords, checkWords, howWords, dayOf, isoOf, PX_PER_DAY, showDate, ticks, ZOOMS, type GanttSpec, type GanttTask, type Zoom } from "./ganttSpec";
 
 const ROW = 30;
@@ -149,6 +150,7 @@ export function GanttBlock({ spec, schedule, onCite }: { spec: GanttSpec; schedu
     ...spec.anchors.map((a) => dayOf(a.date))].filter((v): v is number => v !== null);
   const [lo, hi] = days.length ? [Math.min(...days), Math.max(...days)] : [0, 0];
   const [zoom, setZoom] = useState<Zoom>(autoZoom(hi - lo));
+  const fit = useVisualFit();   // only a full-screen host offers room: inline keeps the ordinary size
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -156,12 +158,14 @@ export function GanttBlock({ spec, schedule, onCite }: { spec: GanttSpec; schedu
   const d1 = (dayOf(to) ?? hi) + 1;
   const visible = dated.filter((d) => (d.finish ?? d.start ?? 0) >= d0 && (d.start ?? d.finish ?? 0) <= d1);
   const rows = rowsOf(spec, visible, closed);
-  const px = PX_PER_DAY[zoom];
+  // given room: a day scale that fills the width (beside the 12 rem task list) and rows tall enough to fill the height (less the toolbar and notes)
+  const px = fit ? Math.min(60, Math.max(PX_PER_DAY[zoom], (fit.width - 192 - PAD * 2) / Math.max(1, d1 - d0))) : PX_PER_DAY[zoom];
+  const row = fit ? Math.min(64, Math.max(ROW, Math.floor((fit.height - 330 - HEAD) / Math.max(1, rows.length)))) : ROW;
   const x = (day: number) => PAD + (day - d0) * px;
   const width = Math.max(320, (d1 - d0) * px + PAD * 2);
-  const height = HEAD + rows.length * ROW + 4;
+  const height = HEAD + rows.length * row + 4;
   const rowOf = new Map(rows.flatMap((r, i) => (r.kind === "task" ? [[r.d.task.id, i] as const] : [])));
-  const yOf = (i: number) => HEAD + i * ROW;
+  const yOf = (i: number) => HEAD + i * row;
   const computed = schedule?.critical_path?.state === "computed";
   const isCritical = (d: Drawn) => computed && Boolean(d.check?.critical);
   const toggle = (id: string) => setClosed((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -185,13 +189,13 @@ export function GanttBlock({ spec, schedule, onCite }: { spec: GanttSpec; schedu
       <div className="flex">
         <ul className="w-48 shrink-0 text-xs" aria-label="Tasks and groups" style={{ paddingTop: HEAD }}>
           {rows.map((r) => r.kind === "group" ? (
-            <li key={`g-${r.id}`} style={{ height: ROW, paddingLeft: r.depth * 12 }} className="flex items-center">
+            <li key={`g-${r.id}`} style={{ height: row, paddingLeft: r.depth * 12 }} className="flex items-center">
               <button type="button" aria-expanded={r.open} onClick={() => toggle(r.id)} className="truncate text-left font-semibold text-slateish-200">
                 <span aria-hidden="true">{r.open ? "▾" : "▸"} </span>{r.label} <span className="font-normal text-slateish-400">({r.count})</span>
               </button>
             </li>
           ) : (
-            <li key={`t-${r.d.task.id}`} style={{ height: ROW, paddingLeft: r.depth * 12 }} className="flex flex-col justify-center leading-tight" title={r.d.task.label}>
+            <li key={`t-${r.d.task.id}`} style={{ height: row, paddingLeft: r.depth * 12 }} className="flex flex-col justify-center leading-tight" title={r.d.task.label}>
               <span className="truncate">{r.d.task.label}</span>
               {(r.d.check?.not_found.length ?? 0) > 0 && <span className="truncate text-[10px] text-[var(--color-warn-500)]" data-testid="not-found-mark">not found in the source</span>}
             </li>
@@ -217,11 +221,11 @@ export function GanttBlock({ spec, schedule, onCite }: { spec: GanttSpec; schedu
               const sx = pred?.finish ?? pred?.start;
               if (i === undefined || j === undefined || sx === null || sx === undefined || d.start === null) return null;
               const crit = isCritical(d) && pred !== undefined && isCritical(pred);
-              const [x1, y1, x2, y2] = [x(sx), yOf(i) + ROW / 2, x(d.start), yOf(j) + ROW / 2];
+              const [x1, y1, x2, y2] = [x(sx), yOf(i) + row / 2, x(d.start), yOf(j) + row / 2];
               return <path key={`${p}-${d.task.id}`} d={`M${x1},${y1} H${x1 + 6} V${y2} H${Math.max(x1 + 6, x2 - 2)}`} fill="none" stroke={crit ? C.critical : C.grid} strokeOpacity={crit ? 1 : 0.8}
                 markerEnd={`url(#${crit ? "c" : "a"}${arrowId})`} data-testid="gantt-arrow" />;
             }))}
-            {rows.map((r, i) => r.kind === "task" ? <Bar key={r.d.task.id} d={r.d} y={yOf(i)} x={x} critical={isCritical(r.d)} onFocus={setFocused} /> : null)}
+            {rows.map((r, i) => r.kind === "task" ? <Bar key={r.d.task.id} d={r.d} y={yOf(i) + (row - ROW) / 2} x={x} critical={isCritical(r.d)} onFocus={setFocused} /> : null)}
           </svg>
         </div>
       </div>

@@ -16,6 +16,8 @@
 import type { ReactNode } from "react";
 
 import { VisualBlock } from "./visual/VisualBlock";
+import { WideBlock } from "./WideBlock";
+import { blockTitle } from "./blockTitle";
 import { FENCE_CLOSE, FENCE_OPEN, isRuleLine, isSeparatorLine, isTableStart, normaliseText } from "./visual/visualSpec";
 import type { VisualCheck } from "../../types/api";
 
@@ -254,7 +256,7 @@ export function Markdown({
   return (
     <div className={`chat-markdown space-y-3 text-[15px] leading-7 text-slateish-200 ${className}`}>
       {blocks.map((b, i) => {
-        if (b.kind === "visual") return <VisualBlock key={i} kind={b.visual} raw={b.raw} passages={passages} checks={visualChecks} onCite={onCite} />;
+        if (b.kind === "visual") return <WideBlock key={i} label={blockTitle(b.visual, b.raw)} render={() => <VisualBlock kind={b.visual} raw={b.raw} passages={passages} checks={visualChecks} onCite={onCite} />} />;
         if (b.kind === "rule") return <hr key={i} />;
         if (b.kind === "code") return <pre key={i} className="overflow-x-auto whitespace-pre-wrap rounded bg-ink-800 p-2 text-xs">{b.text}</pre>;
         if (b.kind === "heading") {

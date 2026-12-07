@@ -16,6 +16,8 @@
  *  - A response belongs to the request that asked for it: a late answer is
  *    never painted under a conversation the reader has moved to.
  */
+import { useFollowScroll } from "../layout/useFollowScroll";
+import { Button } from "../components/kit/Kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, askStream, reports as reportsApi, reviews as reviewsApi, structuredSearch, type StreamOutcome } from "../api/client";
@@ -146,7 +148,6 @@ export function ChatView({
   const [recordsFailure, setRecordsFailure] = useState<ApiError | null>(null);
   const [recordsSearched, setRecordsSearched] = useState(false);
 
-  const threadScroller = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   pendingRef.current = pending;
@@ -290,13 +291,8 @@ export function ChatView({
     };
   }, [progressId]);
 
-  useEffect(() => {
-    // Scroll only the transcript pane. scrollIntoView can also move the page
-    // itself; with a large selected-document list that made the new question
-    // jump to the top and pushed the composer off-screen.
-    const el = threadScroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, pending?.text, waitingHere]);
+  // Scroll only the transcript pane (never the page), and only while the reader is near the bottom: see useFollowScroll.
+  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere, current);
 
   // --------------------------------------------------------------- asking
   const send = useCallback(
@@ -584,7 +580,7 @@ export function ChatView({
         ? "The AI on this computer writes these answers. Your question is not sent to Claude."
         : null;
   const footer = (
-    <p className="mt-2 text-center text-xs text-slateish-500" data-testid="chat-footer">
+    <p className="tight-targets-xs mt-0.5 text-center text-xs leading-4 text-slateish-500" data-testid="chat-footer">
       AI answer, check the source pages
       {footerDetail && <InfoTip label="Who answers and what is sent">{footerDetail}</InfoTip>}
     </p>
@@ -817,36 +813,37 @@ export function ChatView({
     // short window, the page grew past the app's frame, and the menu, which only sticks inside that frame, slid up and left a strip
     // under it (H's gate, 27 Nov 2026). A conversation keeps a fixed height its thread scrolls inside, but never under 40rem: on a short
     // window the title, the "Talking about" line and the composer left the thread a 25px slit (800x600); the page scrolls instead.
-    <div className={`flex flex-col gap-4 lg:flex-row ${empty ? "min-h-[calc(100vh-9rem)] lg:min-h-[calc(100vh-3rem)]" : "h-[max(calc(100vh-9rem),40rem)] min-h-0 lg:h-[max(calc(100vh-3rem),40rem)]"}`}>
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+    // W19: on a wide window the app shell is exactly one window tall (Shell, fill) and this fills what is left, so the page never scrolls and the
+    // thread below is the ONE conversation scroller (an empty Chat scrolls its own section instead).
+    <div className={`flex flex-col gap-4 lg:flex-row md:min-h-0 md:flex-1 ${empty ? "min-h-[calc(100dvh-9rem)]" : "h-[max(calc(100dvh-7rem),32rem)] min-h-0 md:h-auto"}`} data-testid="chat-root">
+      <section className={`flex min-h-0 min-w-0 flex-1 flex-col ${empty ? "overflow-y-auto" : ""}`}>
         {!empty && (
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-700 pb-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-3">
-              <h1 className="truncate text-sm font-semibold text-slateish-100">{title ?? "New chat"}</h1>
-              {(picked.length > 0 || talkingAbout.length > 0) && (
-                <span className="inline-flex items-center gap-1 rounded-[var(--radius-full)] border border-ink-600 px-2.5 py-0.5 text-xs text-slateish-400">
-                  {/* What the reader CHOSE wins; otherwise what the latest
-                      answer actually drew on. Never a guess. */}
-                  {picked.length > 0 ? "Answering from:" : "Talking about:"}{" "}
-                  <span className="text-slateish-200">
-                    {picked.length > 0 ? picked[0].name : talkingAbout[0]}
-                  </span>
-                  {(picked.length > 0 ? picked.length : talkingAbout.length) > 1 &&
-                    ` + ${(picked.length > 0 ? picked.length : talkingAbout.length) - 1} more`}
-                  <button
-                    type="button"
-                    onClick={() => setPickerOpen(true)}
-                    className="ms-1 min-h-0 text-signal-400 underline decoration-signal-500/40 underline-offset-2"
-                  >
-                    Change
-                  </button>
+          <header className="tight-targets flex shrink-0 items-center gap-3 border-b border-ink-700 pb-1.5" data-testid="chat-header">
+            <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-slateish-100" title={title ?? "New chat"}>{title ?? "New chat"}</h1>
+            {(picked.length > 0 || talkingAbout.length > 0) && (
+              <span className="inline-flex min-w-0 max-w-[45%] items-center gap-1 rounded-[var(--radius-full)] border border-ink-600 px-2.5 py-0.5 text-xs text-slateish-400">
+                {/* What the reader CHOSE wins; otherwise what the latest
+                    answer actually drew on. Never a guess. */}
+                <span className="shrink-0">{picked.length > 0 ? "Answering from:" : "Talking about:"}</span>
+                <span className="min-w-0 truncate text-slateish-200" title={picked.length > 0 ? picked[0].name : talkingAbout[0]}>
+                  {picked.length > 0 ? picked[0].name : talkingAbout[0]}
                 </span>
-              )}
-            </div>
+                {(picked.length > 0 ? picked.length : talkingAbout.length) > 1 && (
+                  <span className="shrink-0">{` + ${(picked.length > 0 ? picked.length : talkingAbout.length) - 1} more`}</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(true)}
+                  className="ms-1 min-h-0 shrink-0 text-signal-400 underline decoration-signal-500/40 underline-offset-2"
+                >
+                  Change
+                </button>
+              </span>
+            )}
             <button
               type="button"
               onClick={startNew}
-              className="rounded-[var(--radius-sm)] border border-ink-600 px-2.5 py-1.5 text-xs text-slateish-300 hover:border-signal-500/50 hover:bg-ink-700"
+              className="shrink-0 rounded-[var(--radius-sm)] border border-ink-600 px-2.5 py-1 text-xs text-slateish-300 hover:border-signal-500/50 hover:bg-ink-700"
             >
               New chat
             </button>
@@ -858,19 +855,24 @@ export function ChatView({
             rendered at the same position both times, it is the same element,
             so the reader's focus and a failed question's text survive the
             move instead of landing in a box that was just replaced. */}
+        <div className={empty ? "contents" : "relative flex min-h-0 flex-1 flex-col"}>
         <div
-          ref={threadScroller}
+          ref={follow.scroller}
           data-testid="chat-thread-scroller"
+          onScroll={empty ? undefined : follow.onScroll}
+          onWheel={empty ? undefined : follow.onWheel}
+          onTouchStart={empty ? undefined : follow.onTouchStart}
+          onTouchMove={empty ? undefined : follow.onTouchMove}
           className={
             empty
               ? "mx-auto flex w-full max-w-[820px] flex-col justify-end px-2 pt-10 sm:flex-1"
-              : "min-h-0 flex-1 overflow-y-auto"
+              : "min-h-0 flex-1 overflow-y-auto overscroll-contain"
           }
         >
           {empty ? (
             <ChatEmptyHeading />
           ) : (
-            <div className="mx-auto w-full max-w-[780px] space-y-6 px-1 py-6">
+            <div ref={follow.content} className="mx-auto w-full max-w-[1100px] space-y-6 px-1 py-4">
               {messages.length === 0 && !waitingHere && (
                 <p className="text-center text-sm text-slateish-500">Ask your first question below.</p>
               )}
@@ -879,11 +881,17 @@ export function ChatView({
             </div>
           )}
         </div>
+        {!empty && (
+          <div aria-live="polite" data-testid="jump-live" className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2">
+            {follow.away && <Button size="sm" onClick={follow.jump} data-testid="jump-to-latest">Jump to latest ↓</Button>}
+          </div>
+        )}
+        </div>
         <div
           className={
             empty
               ? "mx-auto w-full max-w-[820px] shrink-0 px-2"
-              : "mx-auto w-full max-w-[780px] shrink-0 pb-2 pt-2"
+              : "mx-auto w-full max-w-[1100px] shrink-0 pt-1"
           }
         >
           {composer(empty)}
