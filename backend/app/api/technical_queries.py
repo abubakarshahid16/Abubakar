@@ -729,7 +729,7 @@ class SignatureReadingOut(BaseModel):
     confirmed: bool = False
 
 
-@router.get("/api/technical-queries/signature-reading/{document_id}", response_model=SignatureReadingOut)
+@router.get("/api/technical-queries/signature-reading/{document_id}", response_model=SignatureReadingOut, responses={404: {"description": "No reading of this form is stored"}})
 def signature_reading(document_id: str, scope: access.AccessScope = Depends(access.current_scope)):
     """The AI's reading of one form's signature table, labelled (documents the caller may read only)."""
     from .. import correspondence_signature
@@ -744,7 +744,7 @@ def signature_reading(document_id: str, scope: access.AccessScope = Depends(acce
     return {**{k: got[k] for k in ("document_id", "decision", "reason", "label", "reply_date")}, "read_at": got["read_at"], "confirmed": bool(got["confirmed_by"])}
 
 
-@router.post("/api/technical-queries/signature-reading/{document_id}/confirm", response_model=SignatureReadingOut)
+@router.post("/api/technical-queries/signature-reading/{document_id}/confirm", response_model=SignatureReadingOut, responses={404: {"description": "No current signed reading of this form to confirm"}})
 def confirm_signature_reading(document_id: str, scope: access.AccessScope = Depends(access.current_scope)):
     """An engineer confirms ONE form's AI reading of its signature table (the per-form mark)."""
     _require_identity_to_write(scope)

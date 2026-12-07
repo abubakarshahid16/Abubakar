@@ -187,6 +187,7 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_mcp_enabled": True,
     "chat_mcp_enabled": True,
     "technical_query_pictures_enabled": True,
+    "correspondence_signature_ai_enabled": True,  # needs the MCP host switch (off here); its own tests turn it on with a thread playing the app
     "library_pictures_enabled": True,
     "library_pictures_auto_enabled": False,  # the automatic lines: off by default (owner, 2 Dec 2026)  # needs the MCP host switch (off here); its own tests turn it on with a thread playing the app  # needs the query lane, so the host switch above, off here
     # the investigation (ON in code) needs the query lane, so the host switch above; off here too, so a test that plays the app

@@ -79,9 +79,9 @@ def test_health_answers_while_slow_dashboard_reads_hold_every_shared_thread(monk
                 r.start()
             for _ in range(3):  # three readers inside the held read: the shrunk pool is full
                 assert started.acquire(timeout=5)
-            started = time.perf_counter()
+            t0 = time.perf_counter()
             assert client.get("/api/health").status_code == 200
-            assert time.perf_counter() - started < 2.0
+            assert time.perf_counter() - t0 < 2.0
         finally:
             release.set()
             for r in readers:
