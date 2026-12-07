@@ -701,7 +701,12 @@ def test_round_two_compares_the_figure_the_quote_prints_never_the_ai_s_converted
         "field": "Design pressure",
         "numbers": {"operator": ">=", "rule_value": "10", "rule_unit": "bar"},
         # the limit code read from the rule's verified words (its own column): round 2 compares by code only against it
-        "code_limit": {"op": ">=", "value": "10", "unit": "bar"},
+        "code_limit": {
+            "op": ">=",
+            "value": "10",
+            "unit": "bar",
+            "names": ["design pressure"],
+        },
     }
     paper = Paper(
         paper_id="doc_r2", pages={1: "Design pressure: 145 psi at the inlet\n"}
@@ -716,9 +721,9 @@ def test_round_two_compares_the_figure_the_quote_prints_never_the_ai_s_converted
     got = round2.decide(r, a, paper)
     assert got["status"] != aim_round2_store.CLOSED_CODE
     # 145 psi is the 10 bar limit only to the precision printed: code does not decide (before: "10 bar >= 10 bar", a Pass)
-    assert (
-        round2._code_compare(r, a, "Design pressure: 145 psi", paper.pages[1]) is None
-    )
+    assert round2._code_compare(r, a, "Design pressure: 145 psi", paper, 1) is None
+    one_row = Paper(paper_id="doc_r2", pages={1: "Design pressure: 145 psi\n"})
+    assert round2._code_compare(r, a, "Design pressure: 145 psi", one_row, 1) is None
     low = {
         **a,
         "quote": "Design pressure: 140 psi",
@@ -726,14 +731,22 @@ def test_round_two_compares_the_figure_the_quote_prints_never_the_ai_s_converted
     }  # the AI says 10 bar; the paper prints 9.65 bar
     assert (
         round2._code_compare(
-            r, low, "Design pressure: 140 psi", "Design pressure: 140 psi\n"
+            r,
+            low,
+            "Design pressure: 140 psi",
+            Paper(paper_id="doc_r2", pages={1: "Design pressure: 140 psi\n"}),
+            1,
         )
         is None
     )  # 10 is not 140 psi
     printed = {**a, "quote": "Design pressure: 150 psi", "new_value": "10.34"}
     assert (
         round2._code_compare(
-            r, printed, "Design pressure: 150 psi", "Design pressure: 150 psi\n"
+            r,
+            printed,
+            "Design pressure: 150 psi",
+            Paper(paper_id="doc_r2", pages={1: "Design pressure: 150 psi\n"}),
+            1,
         )["result"]
         == "pass"
     )

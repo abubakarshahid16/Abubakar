@@ -1614,7 +1614,12 @@ def test_a_head_word_limit_is_never_a_round_2_limit():
     plain = _decide(
         ABSOLUTE_RULE, _j(ABSOLUTE_RULE, "Set pressure   23 barg", "23"), _clean("23")
     )
-    assert R2.code_limit([plain]) == {"op": "<=", "value": "22", "unit": "barg"}
+    assert R2.code_limit([plain]) == {
+        "op": "<=",
+        "value": "22",
+        "unit": "barg",
+        "names": ["set pressure"],
+    }
     page = _page("Size   4 in", "Set pressure   23 barg   approx", "Outlet size   3 in")
     off_row = _decide(
         ABSOLUTE_RULE, _j(ABSOLUTE_RULE, "Set pressure   23 barg", "23"), page
@@ -1922,18 +1927,35 @@ def test_a_pointer_to_a_note_or_with_more_words_is_not_the_plain_form(pointer):
 @pytest.mark.parametrize(
     "below",
     [
-        "maximum   250 °C",
-        "Maximum   250 °C",
-        "(minimum)   -46 °C",
+        "maximum   25 barg",
+        "Maximum   25 barg",
+        "(minimum)   18 barg",
         "(hot, corroded)   18 barg",
         "Tube side   25 barg",
         "Shell side   25 barg",
         "Fire case   25 barg",
         "Normal   21 barg",
         "Design   21 barg",
-        "Max. 2   250 °C",
-        "(Cold differential)   25 barg",  # a bracketed cell, words not all qualifiers
-        "spring setting   25 barg",  # lower case, words not qualifiers
+        "Max. 2   25 barg",
+        "(Cold differential)   25 barg",  # a bracketed cell
+        "spring setting   25 barg",  # lower case
+        # eighth round (reviewer A): a case of the field, same dimension, no noun naming a quantity whole
+        "Upset   30 barg",
+        "Peak   25 barg",
+        "Startup   18 barg",
+        "Emergency   40 barg",
+        "Full vacuum   -1 barg",
+        "Max. allowable   25 barg",
+        "Settle-out   25 barg",
+        "Hydrotest   30 barg",
+        "Pressure peak   25 barg",  # the noun not last
+        "Test temperature   25 barg",  # a noun of another dimension
+        "Pressure   25 barg",  # one word: no evidence (reviewer B)
+        # the clean-start checks still hold where (1) or (2) would close
+        "maximum   250 °C",  # lower case
+        "(Minimum)   -46 °C",  # a bracketed cell
+        "Tube side pressure   25 barg",  # a side
+        "Fire case   250 °C",  # a case
     ],
 )
 def test_a_sub_row_below_never_closes_the_label_above(below):
@@ -1958,6 +1980,16 @@ def test_a_sub_row_below_never_closes_the_label_above(below):
         "Inlet temperature   40 °C",
         "1   Body thickness   12 mm",
         "Design pressure   5 barg",
+        # eighth round: (1) a value of another dimension, no noun needed
+        "Inlet   2 in",
+        "Outlet   3 in",
+        "Maximum   250 °C",
+        # (2) the same dimension, a label ending in a noun naming the quantity whole (after expansion)
+        "Operating pressure   15 barg",
+        "Test pressure   30 barg",
+        "MAWP   22 barg",
+        "Hydrotest pressure   30 barg",
+        "Peak pressure   25 barg",
     ],
 )
 def test_a_fresh_row_below_still_closes_the_label_above(below):
@@ -1979,7 +2011,12 @@ def test_a_verdict_under_both_whitelists_carries_the_mark_round_2_requires():
         _no_numbers(ABSOLUTE_RULE, "Set pressure   23 barg", _clean("23")),
     ):
         assert _verdict(d) and d["code_compare"]["plain"] == RF.PLAIN_FORM
-        assert R2.code_limit([d]) == {"op": "<=", "value": "22", "unit": "barg"}
+        assert R2.code_limit([d]) == {
+            "op": "<=",
+            "value": "22",
+            "unit": "barg",
+            "names": ["set pressure"],
+        }
         old = {
             **d,
             "code_compare": {
@@ -1999,3 +2036,111 @@ def test_a_verdict_with_the_switch_off_carries_no_mark(monkeypatch):
     )
     assert _verdict(d) and "plain" not in d["code_compare"]
     assert R2.code_limit([d]) is None
+
+
+# ------------------------------------------------------------------ #2176 eighth round (reviewer A NO GO at cbb75d74)
+
+TEMP_RULE = "The design temperature shall not exceed 220 °C."
+
+
+@pytest.mark.parametrize(
+    "below",
+    [
+        "Short-term   260 °C",
+        "Ambient   45 °C",
+        "Upset   250 °C",
+        "Peak   240 °C",
+        "Start-up   250 °C",
+        "Decoking   400 °C",
+        "Maximum   250 °C",
+        "maximum   250 °C",
+        "(minimum)   -46 °C",
+        "Max. 2   250 °C",
+    ],
+)
+def test_a_case_of_a_temperature_below_never_closes_its_label(below):
+    """M1 (reviewer A, eighth round): the qualifier-word list leaked; a row below closes the row above only by positive evidence
+    (`page_rows._closes`). A temperature case under a temperature row is no evidence: no verdict, on either path."""
+    quote = "Design temperature   200 °C"
+    page = _page("Size   4 in", "Outlet size   3 in", quote, below)
+    assert not _verdict(_no_numbers(TEMP_RULE, quote, page))
+    assert not _verdict(
+        _decide(TEMP_RULE, _judge(quote, "200", "°C", rule_value="220"), page)
+    )
+
+
+@pytest.mark.parametrize(
+    "below, shown",
+    [
+        ("Operating temperature   150 °C", ST.PASS_BY_CODE),  # (2)
+        ("Design pressure   20 barg", ST.PASS_BY_CODE),  # (1) another dimension
+        (
+            "Upset   30 barg",
+            ST.PASS_BY_CODE,
+        ),  # (1): a pressure is no case of a temperature
+    ],
+)
+def test_a_field_of_its_own_below_a_temperature_closes_its_label(below, shown):
+    quote = "Design temperature   200 °C"
+    page = _page("Size   4 in", "Outlet size   3 in", quote, below)
+    assert _shown(_no_numbers(TEMP_RULE, quote, page)) == shown
+
+
+def test_positive_evidence_needs_both_dimensions_and_the_last_noun():
+    """(1) needs BOTH dimensions known by the unit code; (2) needs the LAST folded word to be a noun of the value's OWN dimension."""
+    assert not PR._closes(
+        "Peak", "120 kW", "20 barg"
+    )  # kW: no dimension in the unit code
+    assert not PR._closes("Peak", "25 barg", "20 kW")
+    assert not PR._closes("Test temperature", "25 barg", "20 barg")
+    assert not PR._closes("Pressure peak", "25 barg", "20 barg")
+    assert not PR._closes("Max. allowable", "25 barg", "20 barg")
+    assert PR._closes(
+        "MAWP", "25 barg", "20 barg"
+    )  # expanded: maximum allowable working pressure
+    assert PR._closes("Inlet", "2 in", "20 barg")
+    assert PR._closes("Corrosion allowance", "3 mm", "6 mm")
+    # (2) needs two printed words or a known acronym (reviewer B): one noun or one abbreviation alone is no evidence
+    assert not PR._closes("Pressure", "25 barg", "20 barg")
+    assert not PR._closes("Temp.", "250 °C", "200 °C")
+    assert PR._closes("Op. press.", "15 barg", "20 barg")
+
+
+@pytest.mark.parametrize(
+    "after, proven",
+    [
+        ("Upset   30 barg", False),
+        ("Peak   25 barg", False),
+        ("Operating pressure   15 barg", True),
+        ("Inlet   2 in", True),
+    ],
+)
+def test_the_next_pages_first_line_closes_by_the_same_rule(after, proven):
+    got = PR.rows("Size   4 in\nDesign pressure   20 barg\n", first=True, after=after)
+    assert [r.proven for r in got] == [True, proven]
+
+
+#: The two whitelist modules' source, as of the mark `rule_form.PLAIN_FORM` below. A change to either whitelist must raise the mark
+#: (a verdict stored under the older whitelists is then never reused by Round 2): change the source, raise PLAIN_FORM, then update
+#: both lines here (reviewer B, eighth round of #2176).
+WHITELIST_SOURCE = {
+    "rule_form.py": "4180e54370ad39281d2a96e52ce8615a1e5e59605c2796c1e0ae4d5590789fc9",
+    "page_rows.py": "afb91f8e0aa72aa1ef516efd15c03aaddd3de729350abc4da7f02be742e245c6",
+}
+WHITELIST_MARK = 2
+
+
+def test_a_whitelist_change_raises_the_plain_mark():
+    import hashlib
+
+    folder = Path(RF.__file__).parent
+    got = {
+        name: hashlib.sha256(
+            (folder / name).read_bytes().replace(b"\r\n", b"\n")
+        ).hexdigest()
+        for name in WHITELIST_SOURCE
+    }
+    assert (RF.PLAIN_FORM, got) == (WHITELIST_MARK, WHITELIST_SOURCE), (
+        "a whitelist module changed: raise rule_form.PLAIN_FORM if the change alters what code decides, then update "
+        "WHITELIST_SOURCE and WHITELIST_MARK here"
+    )

@@ -29,6 +29,7 @@ from app import (
 )
 from app.aim_review import engine as method_engine
 from app.aim_review import round2 as step
+from app.aim_review.rule_form import PLAIN_FORM
 from app.config import settings
 from app.main import app
 from tests.test_aim_dry_run import PAPERS, _doc, _library
@@ -39,13 +40,16 @@ NUMBER = "INV-R2-0100"
 OLD_PAGES = {
     1: "Invented pump sheet\nDesign pressure: 10 bar\nMaterial: invented grade X1\nNozzle loads: not stated\n"
 }
-NEW_PAGES = {1: "Invented pump sheet revision B\nDesign pressure: 16 bar\nMaterial: invented grade X1\n"
-                "Casing drain: provided with invented plug\n"}  # fmt: skip
+#: The design pressure row is in the plain row form with a proven start and a closed label (`page_rows`): the paper's first line,
+#: a row of another dimension below it. Round 2 compares by code only on such a row (review of #2176, eighth round).
+NEW_PAGES = {1: "Design pressure: 16 bar\nNozzle size: 3 in\nMaterial: invented grade X1\n"
+                "Casing drain: provided with invented plug\nInvented pump sheet revision B\n"}  # fmt: skip
 #: The earlier review's sent lines (one comment each): field, label, quote, comment, numbers, code's own comparison.
 #: The design pressure's limit was read by code from the rule's verified words (`code_numbers.decide_quoted`), under both whitelists
-#: (`rule_form.PLAIN_FORM`: a verdict stored before them is never reused, review of #2176 seventh round).
+#: (`rule_form.PLAIN_FORM`: a verdict stored before them is never reused, review of #2176 seventh round), with the rule's subject
+#: names beside the mark (eighth round).
 CODE_READ = {"result": "fail", "why": "10 bar >= 15 bar: false", "paper": [10.0, "bar"], "rule": [15.0, "bar"],
-             "read_from": "verified quotes", "op": ">=", "plain": 1}  # fmt: skip
+             "read_from": "verified quotes", "op": ">=", "plain": PLAIN_FORM, "names": ["design pressure"]}  # fmt: skip
 EARLIER = [
     ("Design pressure", "Not met", "Design pressure: 10 bar", "The design pressure is below the invented minimum.",
      {"paper_value": "10", "paper_unit": "bar", "operator": ">=", "rule_value": "15", "rule_unit": "bar"}, CODE_READ),
@@ -456,14 +460,16 @@ def test_status_by_code_never_closes_on_an_unfound_quote():
         "n": 1,
         "field": "Design pressure",
         "numbers": {"operator": ">=", "rule_value": "15", "rule_unit": "bar"},
+        # read by code from the rule's verified words, with the rule's subject names
         "code_limit": {
             "op": ">=",
             "value": "15",
             "unit": "bar",
-        },  # read by code from the rule's verified words
+            "names": ["design pressure"],
+        },
     }
     assert step.decide(r, {"status": "closed", "page": 1, "quote": "Design pressure: 12 bar", "new_value": "12", "new_unit": "bar"}, paper)["status"] == aim_round2_store.NOT_CHECKED  # fmt: skip
-    low = Paper(paper_id=NEW, pages={1: "Design pressure: 12 bar now stated\n"})
+    low = Paper(paper_id=NEW, pages={1: "Design pressure: 12 bar\n"})
     assert step.decide(r, {"status": "closed", "page": 1, "quote": "Design pressure: 12 bar", "new_value": "12", "new_unit": "bar"}, low)["status"] == aim_round2_store.OPEN_CODE  # fmt: skip
     assert (
         step.decide(r, {"status": "cannot tell"}, paper)["status"]
@@ -472,18 +478,20 @@ def test_status_by_code_never_closes_on_an_unfound_quote():
     assert step.decide(r, None, paper)["reason"] == step.NO_ANSWER
 
 
-def test_code_compares_only_a_quote_about_the_same_quantity():
+def test_code_compares_only_a_quote_about_the_same_quantity(monkeypatch):
     from app.aim_review.paper import Paper
 
     r = {
         "n": 1,
         "field": "Design pressure",
         "numbers": {"operator": ">=", "rule_value": "15", "rule_unit": "bar"},
+        # read by code from the rule's verified words, with the rule's subject names
         "code_limit": {
             "op": ">=",
             "value": "15",
             "unit": "bar",
-        },  # read by code from the rule's verified words
+            "names": ["design pressure"],
+        },
     }
     other = Paper(paper_id=NEW, pages={1: "Test pressure: 16 bar invented\n"})
     got = step.decide(r, {"status": "closed", "page": 1, "quote": "Test pressure: 16 bar", "new_value": "16", "new_unit": "bar"}, other)  # fmt: skip
@@ -492,9 +500,12 @@ def test_code_compares_only_a_quote_about_the_same_quantity():
     )  # the AI's word, to be checked
     label_above = Paper(paper_id=NEW, pages={1: "Design pressure: 16 bar (invented)\n"})
     got = step.decide(r, {"status": "closed", "page": 1, "quote": "16 bar (invented)", "new_value": "16", "new_unit": "bar"}, label_above)  # fmt: skip
-    assert (
-        got["status"] == aim_round2_store.CLOSED_CODE
-    )  # the field stands on the quote's own line
+    # the field stands on the quote's own line, but words follow the value: not the plain row form, the AI's word stands
+    assert got["status"] == aim_round2_store.CLOSED_AI and not got["compared"]
+    # numeric checks off: the field words on the quote's line, as before
+    monkeypatch.setattr(settings, "aim_numeric_checks_enabled", False, raising=False)
+    got = step.decide(r, {"status": "closed", "page": 1, "quote": "16 bar (invented)", "new_value": "16", "new_unit": "bar"}, label_above)  # fmt: skip
+    assert got["status"] == aim_round2_store.CLOSED_CODE
 
 
 def test_issue_codes_and_three_letter_marks_are_never_ordered(r2):
@@ -625,7 +636,12 @@ def test_the_code_read_limit_is_stored_with_the_earlier_comment(r2):
     got = _start_and_run(r2)
     stored = aim_round2_store.rows(db.connect(), got["run_id"])
     # in its own column, never inside the judge's numbers
-    assert stored[0]["code_limit"] == {"op": ">=", "value": "15", "unit": "bar"}
+    assert stored[0]["code_limit"] == {
+        "op": ">=",
+        "value": "15",
+        "unit": "bar",
+        "names": ["design pressure"],
+    }
     assert "code_limit" not in stored[0]["numbers"]
     assert all(r["code_limit"] is None for r in stored[1:])
 
@@ -685,4 +701,9 @@ def test_a_line_whose_rule_book_the_starter_may_not_open_gives_no_limit(r2):
     seen, _ = aim_round2.earlier_comments(conn, run, viewer)
     assert seen[0]["field"] == "Design pressure" and seen[0]["code_limit"] is None
     counted, _ = aim_round2.earlier_comments(conn, run, None)
-    assert counted[0]["code_limit"] == {"op": ">=", "value": "15", "unit": "bar"}
+    assert counted[0]["code_limit"] == {
+        "op": ">=",
+        "value": "15",
+        "unit": "bar",
+        "names": ["design pressure"],
+    }

@@ -19,8 +19,11 @@ row of the PAGE (never from a quote's words) whose label is read whole and whose
 * ONE ROW: a name printed on more than one row of the page (`count`) gives no verdict.
 * THE PLAIN ROW FORM (review of #2176, fifth round: WHITELIST, `_plain`): one row on its line, one label cell, a bracket only as a
   unit of the value's own dimension (never "(min)", "(max)" or one letter), exactly one figure and its unit, nothing after it but
-  a note reference; the line below holds no words-only or bracket-only line that may go on with the label; a page's first line
-  is proven only on the paper's first page (`around`), and two numbered lines only when the line above holds a value with a unit.
+  a note reference; a page's first line is proven only on the paper's first page (`around`), and two numbered lines only when
+  the line above holds a value with a unit.
+* A CLOSED ROW (`_open_below`): the line below (or the next page's first line) closes the row only when it opens with a complete
+  simple row that is a field of its own by positive evidence (`_closes`): a value of a different dimension, or a label ending in
+  a noun naming its quantity whole. "Upset   30 barg" under "Design pressure   20 barg" may be a case of that field: no verdict.
 
 A missed join is WEAK, a false join is WRONG: a row under a heading stays undecided by design (the line keeps the AI's label, or
 a calculation by code with the AI's pairing, to be checked). Pure: no model, no database, no network."""
@@ -105,12 +108,17 @@ def bracket_unit(text: str) -> str:
     return u
 
 
-def fold(text: str) -> str:
-    """A name's folded words (module docstring, EXACT NAMES): two printed names of one quantity fold to the same words."""
+def printed_words(text: str) -> list[str]:
+    """A name's printed words, lower case, before any expansion: a trailing ":", "=" or "." and a trailing bracketed unit dropped."""
     t = re.sub(r"\s*[:=.]\s*$", "", str(text or "").strip(), count=1)
     if bracket_unit(t):
         t = t[: _UNIT_BRACKET.search(t).start()]
-    words = [w for w in re.split(r"[\s.\-/]+", t.lower()) if w]
+    return [w for w in re.split(r"[\s.\-/]+", t.lower()) if w]
+
+
+def fold(text: str) -> str:
+    """A name's folded words (module docstring, EXACT NAMES): two printed names of one quantity fold to the same words."""
+    words = printed_words(text)
     out: list[str] = []
     for w in words:
         out.extend((_ACRONYM.get(w) or _WORD.get(w) or w).split())
@@ -310,47 +318,97 @@ def _read_line(line: str) -> _Line:
 
 
 def _opens_row(cs: list[str], found: list[list]) -> bool:
-    """Does the line open with a complete simple row at its first cell (a row number before it allowed): its label one word cell and
-    a fresh name (`_fresh`), its value a figure with a unit, and every row on the line simple (`_simple`)? Only such a line closes
-    the label of the row above (`_open_below`); "minimum (Note 1)", "minimum, see note 2", "Minimum   Inlet size   2 in",
-    "maximum   250 C", "(hot, corroded)   18 barg" and "Tube side   25 barg" do not."""
+    """Does the line open with a complete simple row at its first cell (a row number before it allowed): its value a figure with a
+    unit, every row on the line simple (`_simple`), and its label starting clean (`_starts_clean`)? Only such a line MAY close the
+    label of the row above, and only with positive evidence (`_closes`); "minimum (Note 1)", "minimum, see note 2", "Minimum
+    Inlet size   2 in", "maximum   250 C", "(hot, corroded)   18 barg" and "Tube side   25 barg" never do."""
     if not found:
         return False
     start = found[0][3]
     at_start = start == 0 or (start == 1 and bool(_ROW_NO_CELL.fullmatch(cs[0])))
     complete = at_start and _simple(cs, found) and _has_unit_figure(found[0][1])
-    return complete and _fresh(cs[start], found[0][0])
+    return complete and _starts_clean(cs[start], found[0][0])
 
 
-#: Words that qualify a field rather than name one ("maximum", "(hot, corroded)", "Tube side"): a row whose label is made of them
-#: may be a sub-row of the row above, never a fresh row that closes its label (review of #2176, seventh round).
-_QUALIFIER = frozenset({
-    "min", "max", "mini", "maxi", "minimum", "maximum", "normal", "rated", "hot", "cold", "shell", "tube", "side", "sides", "new",
-    "corroded", "design", "operating", "test", "inlet", "outlet", "upper", "lower", "case", "cases", "and", "or",
-})  # fmt: skip
 _SIDE_OR_CASE = frozenset({"side", "sides", "case", "cases"})
 
 
-def _fresh(cell: str, label: str) -> bool:
-    """Is a row's label a FRESH name, so its line closes the label of the row above: not a bracketed cell, not opening in lower
-    case, not made only of qualifier words, one letter or figure suffixes (`_QUALIFIER`), and no "side" or "case" in its first two
-    words ("Tube side", "Fire case": the other side or case of the field above)?"""
+def _starts_clean(cell: str, label: str) -> bool:
+    """Not a bracketed cell, not opening in lower case, and no "side" or "case" in its first two words ("Tube side", "Fire case":
+    the other side or case of the field above)."""
     if str(cell or "").lstrip().startswith("("):
         return False  # "(hot, corroded)   18 barg"
     letter = re.search(r"[A-Za-z]", str(label or ""))  # first letter
     if not letter or not letter.group().isupper():
         return False  # "maximum   250 C"
     words = [w for w in re.split(r"[\s,./\-()]+", str(label).lower()) if w]
-    if not words or all(w in _QUALIFIER or len(w) == 1 or w.isdigit() for w in words):
+    return bool(words) and not any(w in _SIDE_OR_CASE for w in words[:2])
+
+
+#: The nouns that name a quantity WHOLE, by the value's dimension (the app's unit code, `claims.unit_dimension`): a folded label
+#: ending in one of them names a field of its own ("Operating pressure", "MAWP", "Hydrotest pressure"); "Upset", "Peak",
+#: "Short-term", "Full vacuum" and "Max. allowable" name no quantity and may be a case of the field above (review of #2176, eighth
+#: round). A noun missing here is a missed verdict (WEAK), never a wrong one. Power units carry no dimension in the unit code yet,
+#: so their nouns never apply.
+_WHOLE_NOUN = {
+    "pressure": frozenset({"pressure"}),
+    "temperature": frozenset({"temperature"}),
+    "length": frozenset(
+        {
+            "size",
+            "diameter",
+            "thickness",
+            "allowance",
+            "length",
+            "width",
+            "height",
+            "bore",
+        }
+    ),
+    "volumetric_flow": frozenset({"flow", "capacity", "rate"}),
+    "mass_flow": frozenset({"flow", "capacity", "rate"}),
+    "power": frozenset({"power", "rating"}),
+    "speed": frozenset({"speed"}),
+}
+
+
+def dimension(value: str) -> str | None:
+    """The dimension of a value cell's unit by the app's unit code ("20 barg" -> pressure), None when it has no figure and unit or
+    the unit code gives no dimension."""
+    from app import claims
+
+    m = _FIGURE_UNIT.search(NOTE_REF.sub(" ", str(value or "")))
+    unit = m.group("u").strip() if m else ""
+    if not unit:
+        return None
+    return claims.unit_dimension(unit) or claims.unit_dimension(
+        re.sub(r"\s?\([ga]\)$", "", unit)
+    )
+
+
+def _closes(label: str, value: str, above: str) -> bool:
+    """POSITIVE EVIDENCE that a row below is a field of its own, so it closes the label of the row above (review of #2176, eighth
+    round: a negative list of qualifier words over an open set of words leaked "Upset", "Peak", "Startup"): (1) its value has a
+    DIFFERENT dimension from the value above, both known (a case of a field shares the field's dimension); or (2) its label is two
+    printed words or more, or one known acronym ("MAWP"), and folded (abbreviations and acronyms expanded, `fold`) ENDS in a noun that
+    names a quantity whole of its value's dimension (`_WHOLE_NOUN`; "Pressure" or "Temp." alone may be a case of the field above)."""
+    below, top = dimension(value), dimension(above)
+    if below and top and below != top:
+        return True
+    printed, words = printed_words(label), fold(label).split()
+    named = len(printed) >= 2 or (len(printed) == 1 and printed[0] in _ACRONYM)
+    return named and bool(below) and words[-1] in _WHOLE_NOUN.get(below, ())
+
+
+def _open_below(line: str | None, above: str = "") -> bool:
+    """May the line below a row (its value `above`) go on with that row's label or field? Every line may, except none at all and a
+    line that opens with a complete simple row at its first cell (`_Line.opens_row`) which is a field of its own by positive
+    evidence (`_closes`). Review of #2176, sixth round: "minimum (Note 1)", "minimum, see note 2" and "Minimum   Inlet size   2 in"
+    hold a digit and still go on with the label above; eighth round: "Upset   30 barg" under "Design pressure   20 barg"."""
+    if line is None:
         return False
-    return not any(w in _SIDE_OR_CASE for w in words[:2])
-
-
-def _open_below(line: str | None) -> bool:
-    """May the line below a row go on with its label? Every line may, except none at all and a line that opens with a complete
-    simple row at its first cell (`_Line.opens_row`; review of #2176, sixth round: "minimum (Note 1)", "minimum, see note 2" and
-    "Minimum   Inlet size   2 in" hold a digit and still go on with the label above)."""
-    return line is not None and not _read_line(line).opens_row
+    got = _read_line(line)
+    return not (got.opens_row and _closes(got.rows[0].label, got.rows[0].value, above))
 
 
 def around(pages: dict, page) -> dict:
@@ -390,7 +448,7 @@ def rows(text: str, first: bool = False, after: str = "") -> list[Row]:
                     )
                 )
             )
-            proven = got.plain and not _open_below(below) and start_ok
+            proven = got.plain and not _open_below(below, row.value) and start_ok
             out.append(Row(row.label, row.value, line, proven))
         above = got
     return out
@@ -449,6 +507,15 @@ def decidable(text: str, row: Row, wanted: set[str]) -> bool:
         and names(row.label, wanted)
         and count(text, fold(row.label)) == 1
     )
+
+
+def figure_unit(value: str) -> tuple[str, str] | None:
+    """(figure, unit) of a value cell that is exactly ONE figure and its unit, a note reference after it allowed (`_FIGURE_UNIT`);
+    None otherwise."""
+    m = _FIGURE_UNIT.fullmatch(NOTE_REF.sub(" ", str(value or "")).strip())
+    if not m:
+        return None
+    return m.group(0)[: m.start("u") - m.start()].strip(), m.group("u").strip()
 
 
 def quoted_row(

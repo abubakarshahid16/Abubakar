@@ -234,8 +234,11 @@ def _agree(fig: str, unit: str, fig2: str, unit2: str) -> bool:
 #: (`whitelist_blocked`), so the AI's pairing of value and limit stands, to be checked.
 PAIRED_BY_AI = "calculation by code, pairing by AI, to be checked"
 #: The mark (`code_compare["plain"]`) of a Pass or a Fail decided under both whitelists, this version of them. Round 2 compares by
-#: code only against a limit so marked (`round2._limit_of`); a verdict stored before them, or under another version, is not.
-PLAIN_FORM = 1
+#: code only against a limit so marked (`round2._limit_of`); a verdict stored before them, or under another version, is not. RAISE IT
+#: whenever either whitelist changes (this module's rule sentence form, `page_rows`' row form): a test pins both modules' source
+#: beside this number (`test_relative_limits`, the whitelist hash). 2: the eighth round of #2176 (a row closes only by positive
+#: evidence; the rule's subject names stored beside the mark).
+PLAIN_FORM = 2
 
 
 def whitelist_blocked(
@@ -292,10 +295,9 @@ def decide_plain(
         return paired_by_ai(cmp_, blocked, notes)
     notes.extend(tried)
     if on() and cmp_.get("result") in ("pass", "fail"):
-        cmp_ = {
-            **cmp_,
-            "plain": PLAIN_FORM,
-        }  # decided under both whitelists: Round 2 may reuse this limit (`round2._limit_of`)
+        # decided under both whitelists: Round 2 may reuse this limit (`round2._limit_of`), and only on a new row whose whole label
+        # folds to one of the rule's subject names, read by the same row whitelist (`round2._code_compare`)
+        cmp_ = {**cmp_, "plain": PLAIN_FORM, "names": sorted(read(rule_quote).names)}
     return label, cmp_
 
 

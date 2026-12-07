@@ -10,6 +10,7 @@ import pytest
 from app import aim_round2_store as S
 from app.aim_review import round2 as step
 from app.aim_review.paper import Paper
+from app.aim_review.rule_form import PLAIN_FORM
 from app.config import settings
 
 #: The judge's numbers of an earlier comment: an AI-computed limit (an invented 110 % of a pressure it picked).
@@ -24,9 +25,9 @@ JUDGE = {
 
 def _cmp(**over) -> dict:
     """Code's own comparison as `rule_form.decide_plain` stores it: the limit read from the rule's verified words, decided under
-    both whitelists (`plain`, review of #2176 seventh round)."""
+    both whitelists (`plain`, review of #2176 seventh round) with the rule's subject names beside it (eighth round)."""
     base = {"result": "fail", "why": "10 bar >= 15 bar: false", "paper": [10.0, "bar"], "rule": [15.0, "bar"],
-            "read_from": "verified quotes", "op": ">=", "plain": 1}  # fmt: skip
+            "read_from": "verified quotes", "op": ">=", "plain": PLAIN_FORM, "names": ["design pressure"]}  # fmt: skip
     return {**base, **over}
 
 
@@ -49,7 +50,7 @@ def _row(numbers, code_limit=None) -> dict:
     }
 
 
-CODE_15 = {"op": ">=", "value": "15", "unit": "bar"}
+CODE_15 = {"op": ">=", "value": "15", "unit": "bar", "names": ["design pressure"]}
 
 
 def _closed(value: str, unit: str, text: str) -> dict:
@@ -75,19 +76,11 @@ def on(monkeypatch):
 
 
 def test_a_code_verified_limit_is_taken_from_codes_own_comparison():
-    assert step.code_limit([_line(_cmp())]) == {
-        "op": ">=",
-        "value": "15",
-        "unit": "bar",
-    }
+    assert step.code_limit([_line(_cmp())]) == CODE_15
     assert step.code_limit([_line(_cmp(result="pass", rule=[0.75, "barg"], op="<="))]) == {
-        "op": "<=", "value": "0.75", "unit": "barg"}  # fmt: skip
+        "op": "<=", "value": "0.75", "unit": "barg", "names": ["design pressure"]}  # fmt: skip
     # two lines of one comment with the same limit: one limit
-    assert step.code_limit([_line(_cmp()), _line(_cmp(paper=[11.0, "bar"]))]) == {
-        "op": ">=",
-        "value": "15",
-        "unit": "bar",
-    }
+    assert step.code_limit([_line(_cmp()), _line(_cmp(paper=[11.0, "bar"]))]) == CODE_15
 
 
 @pytest.mark.parametrize(
@@ -116,6 +109,15 @@ def test_a_code_verified_limit_is_taken_from_codes_own_comparison():
         {k: v for k, v in _cmp().items() if k != "plain"},
         _cmp(plain=0),
         _cmp(plain="1"),
+        _cmp(
+            plain=1
+        ),  # the seventh round's mark: its row whitelist leaked (#2176 eighth round)
+        # no subject names stored beside the mark: round 2 could not tie a new row to the rule
+        {k: v for k, v in _cmp().items() if k != "names"},
+        _cmp(names=[]),
+        _cmp(names=[""]),
+        _cmp(names="design pressure"),
+        _cmp(names=[7]),
         # reviewer B's probe: a stored Fail, no mark
         {
             "read_from": "verified quotes",
@@ -145,6 +147,7 @@ def test_a_comment_whose_lines_differ_or_not_all_verified_has_no_limit():
     assert step.code_limit([_line(_cmp()), _line(None)]) is None
     assert step.code_limit([_line(_cmp()), _line(_cmp(rule=[16.0, "bar"]))]) is None
     assert step.code_limit([_line(_cmp()), _line(_cmp(op=">"))]) is None
+    assert step.code_limit([_line(_cmp()), _line(_cmp(names=["set pressure"]))]) is None
     assert step.code_limit([]) is None
 
 
@@ -168,6 +171,8 @@ def test_a_code_verified_limit_gives_a_code_verdict_with_codes_own_limit(on):
     [
         (JUDGE, None),
         (JUDGE, {"op": ">="}),
+        # a limit stored before the subject names (#2176 seventh round): never compared by code
+        (JUDGE, {"op": ">=", "value": "15", "unit": "bar"}),
         # the judge's own dict carrying the key (reviewer A's probe of #2177): never read as code's limit
         ({**JUDGE, "code_limit": {"op": "<=", "value": "999", "unit": "bar"}}, None),
     ],
@@ -199,7 +204,7 @@ def test_no_new_value_and_no_limit_says_nothing_new(on):
 
 
 def test_units_and_gauge_against_absolute_are_unchanged(on):
-    limit = {"op": "<=", "value": "10", "unit": "barg"}
+    limit = {"op": "<=", "value": "10", "unit": "barg", "names": ["design pressure"]}
     text = "Design pressure: 140 psig"  # 140 psig is about 9.65 barg
     got = step.decide(_row(None, limit), _closed("140", "psig", text), _paper(text))
     assert (
@@ -349,3 +354,84 @@ def test_with_numeric_checks_off_no_comment_carries_a_code_limit_and_the_stored_
         0,
     )
     assert conn.execute(f"SELECT code_limit_json FROM {S.ROWS}").fetchone()[0] is None
+
+
+# ------------------------------------------------------------------ #2176 eighth round (reviewer B): the new row, same whitelist
+
+
+TEMP_LIMIT = {"op": "<=", "value": "200", "unit": "°C", "names": ["design temperature"]}
+
+
+def _temp_row() -> dict:
+    return {
+        "n": 1,
+        "field": "Design temperature",
+        "numbers": None,
+        "code_limit": TEMP_LIMIT,
+    }
+
+
+@pytest.mark.parametrize(
+    "page, quote",
+    [
+        (
+            "Size   4 in\nMinimum design temperature   -46 °C\nOutlet size   3 in",
+            "Minimum design temperature   -46 °C",
+        ),
+        (
+            "Size   4 in\nDesign temperature (min)   -46 °C\nOutlet size   3 in",
+            "Design temperature (min)   -46 °C",
+        ),
+        (
+            "Size   4 in\nDesign temperature   -46 °C\nminimum (Note 1)\nOutlet size   3 in",
+            "Design temperature   -46 °C",
+        ),
+        (
+            "Size   4 in\nDesign temperature   -46 °C\nOutlet size   3 in\nDesign temperature   250 °C",
+            "Design temperature   -46 °C",
+        ),
+        (
+            "Size   4 in\nDesign temperature   1,500 °C\nOutlet size   3 in",
+            "Design temperature   1,500 °C",
+        ),
+        (
+            "Size   4 in\nDesign temperature   -46 °C\nUpset   250 °C",
+            "Design temperature   -46 °C",
+        ),
+    ],
+)
+def test_round2_compares_only_a_new_row_the_row_whitelist_reads(on, page, quote):
+    """M2 (reviewer B, eighth round): the earlier marked limit is applied to the new revision's value only on its ONE row read by
+    round 1's row whitelist against the rule's stored subject names; else the new value as the AI read it, to be checked."""
+    value = quote.split("   ")[-1].split()[0]
+    got = step.decide(
+        _temp_row(),
+        _closed(value, "°C", quote),
+        Paper(paper_id="doc_inv_new", pages={1: page + "\n"}),
+    )
+    assert got["status"] == S.CLOSED_AI and got["compared"] == ""
+    assert "by code" not in S.WORDS[got["status"]]
+    assert step.NEW_VALUE.format(value=f"{value} °C") in got["reason"]
+
+
+@pytest.mark.parametrize(
+    "value, status", [("-46", S.CLOSED_CODE), ("250", S.OPEN_CODE)]
+)
+def test_round2_compares_a_clean_whitelisted_new_row(on, value, status):
+    quote = f"Design temperature   {value} °C"
+    page = f"Size   4 in\n{quote}\nOutlet size   3 in\n"
+    got = step.decide(
+        _temp_row(),
+        _closed(value, "°C", quote),
+        Paper(paper_id="doc_inv_new", pages={1: page}),
+    )
+    assert got["status"] == status and f"{value} °C <= 200 °C" in got["compared"]
+
+
+def test_round2_compares_the_rows_printed_figure_never_the_ais():
+    """The AI's value must stand in the quote, but code compares the row's own printed figure."""
+    from app.aim_review import page_rows as PR
+
+    assert PR.figure_unit("-46 °C") == ("-46", "°C")
+    assert PR.figure_unit("40 mm (Note 2)") == ("40", "mm")
+    assert PR.figure_unit("40 to 50 mm") is None
