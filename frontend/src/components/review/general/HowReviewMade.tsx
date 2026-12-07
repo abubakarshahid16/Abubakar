@@ -406,7 +406,7 @@ function PanelChecks({ review, group, onGroup }: { review: GeneralReview; group:
               <div className="flex flex-wrap gap-2">
                 <Fact label="List name" value={k.key} />
                 <Fact label="Items" value={k.items} />
-                <Fact label="Items every review checks" value={k.always_items || null} />
+                <Fact label="Items every review checks" value={k.always_of ? `${k.always_items ?? 0} of ${k.always_of} reported` : k.always_items || null} />
                 <Fact label="Reused or new" value={k.reused == null ? null : k.reused ? "reused from an earlier review" : "built for this review"} />
                 <Fact label="Built from" value={k.built_from} />
               </div>

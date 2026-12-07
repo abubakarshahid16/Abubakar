@@ -437,6 +437,14 @@ def general_leaving(
     return _finish(out)
 
 
+def book_why(book: dict) -> str:
+    """The plan's reason for a listed book. A book marked as another owner's (`aim_review.book_owner`) is never said to govern
+    (review of #2198): reference practice in place of "governs the equipment type". Wording only; what is sent is unchanged."""
+    if book.get("other_owner"):
+        return f"see also: {BASIS_WORDS_PLAN}; not governing for this paper"
+    return str(book.get("why") or "")
+
+
 def _general_fill(
     conn, document_id, allowed, facts, out, explicit, project_ids=(), on_app=False
 ) -> None:
@@ -478,8 +486,7 @@ def _general_fill(
             "id": row["id"],
             "title": _title(row),
             "kind": kind,
-            "why": str(book.get("why") or "")
-            + (f"; {BASIS_WORDS_PLAN}" if book.get("other_owner") else ""),
+            "why": book_why(book),
         }
         reason = gate.why_not(row, kind)
         if reason:

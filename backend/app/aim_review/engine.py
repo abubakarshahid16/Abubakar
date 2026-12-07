@@ -479,6 +479,8 @@ def _steps(
     say_read_in_part(checklist)
     # the contract parts and specifications on the list shown: this run's requirement source (never saved with the type's checklist)
     checklist = CR.with_items(conn, state, mdl, ident, checklist, allowed_books, text, lead)  # fmt: skip
+    # this paper's own mark on the books (a saved checklist is shared by its type): another owner's book is reference practice only
+    checklist = BO.mark_checklist(conn, state, checklist, allowed_books)
     state.book_why = _book_reasons(checklist)
     state.book_fallback = BN.fallback_reasons(conn, state.paper_id, ident, allowed_books, state.cited)  # fmt: skip
     # the standards the paper itself cites (S1, each verified in its quote) that no held document answers: said as not held
@@ -659,7 +661,8 @@ def _checklist(
         # the saved AI "needed" names sorted again: a held book now on the list means build again; held, not listed: unlisted
         use, unlisted, still = BN.resort_saved(conn, state.paper_id, saved.get("not_held"), allowed_books, ident.get("kind"), gate_checker())  # fmt: skip
         # a book this run requires (governing, method, cited by the paper) that the saved checklist does not rest on: build again
-        use += BN.new_required(conn, state.paper_id, saved, want["listed"], state.cited, allowed_books, ident.get("kind"), gate_checker())  # fmt: skip
+        use += BN.new_required(conn, state.paper_id, saved, want["listed"], state.cited, allowed_books, ident.get("kind"), gate_checker(),
+                               CL.type_identity(ident))  # fmt: skip
         if (
             L.wanted_not_held(saved.get("not_held"))
             == L.wanted_not_held(want["not_held"])
