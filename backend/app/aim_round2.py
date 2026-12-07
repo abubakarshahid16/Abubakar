@@ -221,6 +221,7 @@ def earlier_comments(conn, run: dict, scope) -> tuple[list[dict], int]:
 
     view = aim_review_view.build(conn, run, scope)
     by_n = {p["n"]: p for p in view["points"]}
+    stored = _stored_lines(conn, run)
     out, removed = [], 0
     for c in view["comments"]:
         decision = c.get("decision") or {}
@@ -245,9 +246,8 @@ def earlier_comments(conn, run: dict, scope) -> tuple[list[dict], int]:
                 "standard": c.get("standard") or "",
                 "clause": c.get("clause") or "",
                 "books": books,
-                "numbers": c.get("numbers")
-                if isinstance(c.get("numbers"), dict)
-                else None,
+                "numbers": _numbers(c),
+                "code_limit": _code_limit(c, by_n, stored),
                 "status": "; ".join(
                     x
                     for x in (
@@ -259,6 +259,41 @@ def earlier_comments(conn, run: dict, scope) -> tuple[list[dict], int]:
             }
         )
     return out, removed
+
+
+def _stored_lines(conn, run: dict) -> list[dict] | None:
+    """The earlier run's stored lines in line order (point n is line n), read for the limit code read itself; None with numeric
+    checks off (`aim_review.updates.numeric_checks`): the comment's numbers as before."""
+    from . import aim_review_store
+    from .aim_review.updates import numeric_checks
+
+    return aim_review_store.lines(conn, run["run_id"]) if numeric_checks() else None
+
+
+def _numbers(c: dict) -> dict | None:
+    """The judge's numbers of the comment, as stored with its Round 2 row (never compared by code), without any key only code
+    writes (`steps.CODE_RESERVED`): a judge's dict can never pass for code's limit."""
+    from .aim_review.steps import CODE_RESERVED
+
+    nums = c.get("numbers")
+    if not isinstance(nums, dict):
+        return None
+    return {k: v for k, v in nums.items() if k not in CODE_RESERVED} or None
+
+
+def _code_limit(c: dict, by_n: dict, stored: list[dict] | None) -> dict | None:
+    """The limit Round 2 may compare by code for the comment (`code_limit`, stored in its own column): only when every line of the
+    comment carries code's own comparison with a limit read from a rule's verified words. A line whose rule book the starter may
+    not open gives no limit (its comparison is not shown to them: `compared` empty). Numeric checks off: None."""
+    from .aim_review.round2 import code_limit
+
+    if stored is None:
+        return None
+    members = c.get("lines") or [c["n"]]
+    shown = all(
+        n in by_n and by_n[n].get("compared") and 1 <= n <= len(stored) for n in members
+    )
+    return code_limit([stored[n - 1] for n in members]) if shown else None
 
 
 def _scope(allowed: frozenset[str], user_id: str | None = None):

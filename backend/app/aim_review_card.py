@@ -65,11 +65,17 @@ CLAUSE_SOURCES = frozenset({HELD, aim_review.CONTRACT_REQUIREMENT})
 #: The stored sources of an item from engineering knowledge, where no held rule book is its rule (`aim_review.checklist.KNOWLEDGE`,
 #: `KNOWLEDGE_NOT_HELD`, and `book_names`' cited-not-held line). Another source (a held contract paper of the same package, an
 #: older line with none) is not advice: its AI finding is a clarification question.
+#: The source a HELD-clause finding is read with when it is not about its cited clause (`aim_review_held_quality`, card rule
+#: `RULE_HELD_QUALITY`): engineering judgment, never the clause's verdict. Read time only; never a stored source.
+JUDGMENT_SOURCE = "engineering judgment, not from a held standard (the cited clause is about something else)"
+#: Its RULE SAYS: the card never shows the held clause as the basis of a finding that is not about it.
+JUDGMENT_RULE_SAYS = "Engineering judgment, not from the cited clause"
 ADVICE_SOURCES = frozenset(
     {
         "not from a held standard",
         "engineering knowledge (book not held)",
         "cited by the paper (book not held)",
+        JUDGMENT_SOURCE,
     }
 )
 #: G2 (lead-4, 26 Nov 2026): a Question that asks to confirm, or raises a concern about, a value the paper is said to state, with
@@ -116,6 +122,10 @@ RULE_ONE_FIELD_PER_ROW = "one_field_per_row"
 #: `aim_review_contractor.issued_statement`); the client sheet has a compact header, print setup and a concise COMPANY comment with
 #: one basis line. A review signed before it keeps its files and statements byte for byte.
 RULE_ISSUED_ONE_COUNT = "issued_one_count_client_v2"
+#: A finding about wording, a citation, a number's or a tag's format or a spelling whose quote stands on a page reading that may be
+#: garbled is held for the engineer, and a held-clause finding that is not about its clause is read as engineering judgment
+#: (`aim_review_held_quality`, owner order of 7 Dec 2026). A review signed before it keeps its file byte for byte.
+RULE_HELD_QUALITY = "reading_quality_and_clause_subject"
 #: THE CRS EDITOR PASS (owner's acceptance targets, 7 Dec 2026; `aim_review_editor_pass`): the rows the review's own editor grouped at
 #: its end, as code accepted them, are joined (rows of the same fields) and points of a list of blank values attached to the row
 #: already asking them; code writes every word from the rows' own words. A review signed before it keeps its files
@@ -134,6 +144,7 @@ CARD_RULES = (
     RULE_BLANK_CARD,
     RULE_ONE_FIELD_PER_ROW,
     RULE_ISSUED_ONE_COUNT,
+    RULE_HELD_QUALITY,
     RULE_EDITOR_PASS,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
@@ -141,17 +152,19 @@ RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
 def rules_in_force() -> tuple[str, ...]:
     """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
-    (CRS_CLASSES_V2_ENABLED) and the editor pass only while its own is (CRS_EDITOR_PASS_ENABLED). A signed review takes what its
-    sign-off recorded (`aim_review_signoff.card_rules`)."""
+    (CRS_CLASSES_V2_ENABLED), the reading-quality and clause-subject rule only while its own is (AIM_HELD_QUALITY_ENABLED), and the
+    editor pass only while its own is (CRS_EDITOR_PASS_ENABLED). A signed review takes what its sign-off recorded
+    (`aim_review_signoff.card_rules`)."""
     from .config import settings
 
-    on = bool(getattr(settings, "crs_classes_v2_enabled", True))
-    edit = bool(getattr(settings, "crs_editor_pass_enabled", True))
-    return tuple(
-        r
-        for r in CARD_RULES
-        if (on or r != RULE_CLASSES_V2) and (edit or r != RULE_EDITOR_PASS)
-    )
+    off = set()
+    if not bool(getattr(settings, "crs_classes_v2_enabled", True)):
+        off.add(RULE_CLASSES_V2)
+    if not bool(getattr(settings, "aim_held_quality_enabled", True)):
+        off.add(RULE_HELD_QUALITY)
+    if not bool(getattr(settings, "crs_editor_pass_enabled", True)):
+        off.add(RULE_EDITOR_PASS)
+    return tuple(r for r in CARD_RULES if r not in off)
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
@@ -335,6 +348,10 @@ def title(p: dict) -> str:
         topic.strip().lower() == ALWAYS_TOPIC
     ):  # an always-checked item has no subject of its own: the field is the subject
         topic = ""
+    if (
+        p.get("source") == JUDGMENT_SOURCE
+    ):  # the item's topic is the unrelated clause's: the field is the subject
+        topic = ""
     words = str(topic or p.get("field") or "Comment").replace("\n", " ").split()
     short = " ".join(words[: TITLE_WORDS - 1]).strip(" .;:,")
     return short + (" ..." if len(words) >= TITLE_WORDS else "")
@@ -342,7 +359,10 @@ def title(p: dict) -> str:
 
 def rule_says(p: dict) -> str:
     """The rule a point rests on as the viewer may see it (a hidden book is already masked): the checklist item's own few words (its
-    topic), then the book and clause, with code's comparison when made."""
+    topic), then the book and clause, with code's comparison when made. A finding read as engineering judgment because it is not
+    about its cited clause (`JUDGMENT_SOURCE`) says so, never the clause."""
+    if p.get("source") == JUDGMENT_SOURCE:
+        return JUDGMENT_RULE_SAYS
     if p.get("source") not in CLAUSE_SOURCES:
         return KNOWLEDGE
     rule = " ".join(
@@ -479,24 +499,37 @@ def _ask_of(m: dict) -> str:
     return (m.get("comment") or "").replace(_steps.PAIRED_NOTE, "")
 
 
-def joined_ask(lead: dict, members: list[dict]) -> str:
+def _whole(text: str) -> str:
+    """A part's whole text for the comparison: spacing made single, one trailing full stop ignored, the case kept ("10 MW" is not
+    "10 mW"). Never cut into sentences: a short form's stop ("dia.", "thk.", "U.S.") is not a sentence end (REVIEW.md)."""
+    t = " ".join(text.split())
+    return t[:-1] if t.endswith(".") else t
+
+
+def joined_ask(lead: dict, members: list[dict], once: bool = False) -> str:
     """The "We ask" of one issue raised as a Question and an AI opinion: the lead finding's words, then each other line's own ask that
-    says something else (line order), so the contractor copy loses neither."""
+    says something else (line order), so the contractor copy loses neither. Under the one count (`once`; a review signed before it
+    keeps its bytes) a part is not said again after "Also:" only when its WHOLE text equals an earlier part's (or the lead's) exactly
+    (`_whole`); a missed repeat is weak, a dropped distinct ask is wrong."""
     asks = [_ask_of(lead)]
+    said = {_whole(asks[0])}
     for m in members:
         own = _ask_of(m).strip()
         if m is not lead and own and all(own != a.strip() for a in asks):
+            if once and _whole(own) in said:
+                continue
             asks.append(own)
+            said.add(_whole(own))
     return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
 
 
-def own_ask(comment: dict, members: list[dict]) -> str:
+def own_ask(comment: dict, members: list[dict], once: bool = False) -> str:
     """A comment's own "We ask" before its class words (advice, a value not shown, a to-confirm or COMPANY heading): its own card
-    words, else its lead line's ask (one issue raised twice: every line's, `joined_ask`)."""
+    words, else its lead line's ask (one issue raised twice: every line's, `joined_ask`; `once` under the one count)."""
     lead = comment.get("joined_lead")
     first = next((m for m in members if m["n"] == lead), members[0])
     own = (comment.get(OWN_WORDS) or {}).get("we_ask")
-    return own or (_ask_of(first) if lead is None else joined_ask(first, members))
+    return own or (_ask_of(first) if lead is None else joined_ask(first, members, once))
 
 
 def _rules_said(first: dict, members: list[dict], lead) -> str:
@@ -618,7 +651,7 @@ def card(
     elif unshown:
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     own = comment.get(OWN_WORDS) or {}
-    ask = own_ask(comment, members)
+    ask = own_ask(comment, members, RULE_ISSUED_ONE_COUNT in rules)
     if severity == RECOMMEND:
         ask = as_advice(ask)
     ask = f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask

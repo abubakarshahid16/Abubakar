@@ -485,6 +485,13 @@ class Settings(SettingsExt, BaseSettings):
     #: stake), Missing information, Clarification question, Recommendation, Please confirm. A signed review keeps the classes it was
     #: signed with. ON; this is the way back (off: the four classes as before). Env: CRS_CLASSES_V2_ENABLED.
     crs_classes_v2_enabled: bool = True
+    #: THE CRS ON HELD-RULE POINTS (owner order of 7 Dec 2026; `aim_review_held_quality`, card rule
+    #: `aim_review_card.RULE_HELD_QUALITY`): a finding about wording, a citation, a standard's number, a tag's or number's format
+    #: or a spelling whose quote stands on a page reading that may be garbled is labelled and held for the engineer (never issued
+    #: as the paper's error until an engineer decides it); a garbled standard name is never listed by name; a held-clause finding
+    #: that is not about its clause is read as engineering judgment (the clause only in the team note). Code only, read time; a
+    #: signed review keeps its file. ON; this is the way back (off: as before). Env: AIM_HELD_QUALITY_ENABLED.
+    aim_held_quality_enabled: bool = True
     #: THE SECOND READER CHALLENGES THE CHECKLIST (work package 004, 1 Dec 2026): besides wrong and foreign items it must name
     #: every requirement of the clauses that no item covers, the relations between the paper's own values that an engineer
     #: always checks, and the exceptions a clause states; it may not agree by silence. Off: the attack prompt is main's.
@@ -498,6 +505,13 @@ class Settings(SettingsExt, BaseSettings):
     #: takes the operator of the requirement it completes ("The minimum X shall be 3 mm"). Pass or Fail only from verified quotes
     #: in compatible units, as before. ON; this is the way back. Env: AIM_CODE_READS_NUMBERS_ENABLED.
     aim_code_reads_numbers_enabled: bool = True
+    #: Code compares and computes every value it can (A10/A4/A5, 6 Dec 2026; `aim_review.updates.numeric_lines`): when the judge's
+    #: numbers do not stand on the verified quotes, code reads the paper's figure and the rule's single limit itself; the physical
+    #: relations between values one paper states are computed (`aim_review/relations.py`: a calculation by code, never a Pass or a
+    #: Fail without a held tolerance); a point whose own quote contradicts it, or does not show its field, is labelled; and every
+    #: point code did not decide says why ("not compared by code (<group>): <reason>"). ON; this is the way back. Env:
+    #: AIM_NUMERIC_CHECKS_ENABLED.
+    aim_numeric_checks_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).

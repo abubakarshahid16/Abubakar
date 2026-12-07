@@ -67,19 +67,24 @@ _SCHEMA = (
         quote           TEXT,
         reason          TEXT,
         compared        TEXT,
+        code_limit_json TEXT,
         PRIMARY KEY (run_id, n)
     )""",
 )
 _ROW_COLUMNS = (
     "run_id", "n", "earlier_n", "field", "title", "comment", "we_ask", "paper_says", "earlier_page", "standard", "clause",
-    "books_json", "numbers_json", "earlier_status", "status",
+    "books_json", "numbers_json", "earlier_status", "status", "code_limit_json",
 )  # fmt: skip
 
 
 def ensure(conn) -> None:
-    """The two tables, WITHOUT committing (the start's transaction commits them)."""
+    """The two tables, WITHOUT committing (the start's transaction commits them). A table made before the code-read limit had its
+    own column gets it (empty on its older rows: no limit, so Round 2 gives the AI's status there)."""
     for statement in _SCHEMA:
         conn.execute(statement)
+    have = {r[1] for r in conn.execute(f"PRAGMA table_info({ROWS})")}
+    if "code_limit_json" not in have:
+        conn.execute(f"ALTER TABLE {ROWS} ADD COLUMN code_limit_json TEXT")
 
 
 def has_tables(conn) -> bool:
@@ -108,7 +113,7 @@ def record(conn, run_id: str, block: dict, comments: list[dict], removed: int) -
         (run_id, n, c.get("earlier_n"), c.get("field") or "", c.get("title") or "", c.get("comment") or "", c.get("we_ask") or "",
          c.get("paper_says") or "", _page(c.get("page")), c.get("standard") or "", c.get("clause") or "",
          json.dumps(list(c.get("books") or [])), json.dumps(c["numbers"]) if c.get("numbers") else None,
-         c.get("status") or "", PENDING)
+         c.get("status") or "", PENDING, json.dumps(c["code_limit"]) if c.get("code_limit") else None)
         for n, c in enumerate(comments, 1)
     ]  # fmt: skip
     conn.executemany(
@@ -131,7 +136,7 @@ def earlier_ids(conn, run_id: str) -> frozenset[str]:
 
 
 def rows(conn, run_id: str) -> list[dict]:
-    """Every earlier comment's row of the run, in order; `books` and `numbers` read back."""
+    """Every earlier comment's row of the run, in order; `books`, `numbers` (the judge's) and `code_limit` (code's) read back."""
     if not has_tables(conn):
         return []
     out = []
@@ -141,6 +146,8 @@ def rows(conn, run_id: str) -> list[dict]:
         d = dict(r)
         d["books"] = _json(d.get("books_json"), [])
         d["numbers"] = _json(d.get("numbers_json"), None)
+        # code's own limit (`aim_review.round2.code_limit`): its own column, never a key of the judge's numbers
+        d["code_limit"] = _json(d.get("code_limit_json"), None)
         out.append(d)
     return out
 

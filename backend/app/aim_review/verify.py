@@ -791,10 +791,10 @@ def met_unproven(said, label: str, nums, deferred: bool, code_cmp) -> list[str]:
 
 def value_in(value, unit, quote: str) -> dict | None:
     """The figure as the quote prints it (`quoted_value`), else the one printed figure the judge's converted `value unit` matches
-    (`converted_value`). 7b switched off (`updates.u7b`): the printed figure only, as main."""
-    from .updates import u7b
+    (`converted_value`). 7b and A10's switch (`updates.numeric_checks`) both off: the printed figure only, as main."""
+    from .updates import numeric_checks, u7b
 
     found = quoted_value(value, quote)
-    return (
-        found if found is not None or not u7b() else converted_value(value, unit, quote)
-    )
+    if found is not None or not (u7b() or numeric_checks()):
+        return found
+    return converted_value(value, unit, quote)

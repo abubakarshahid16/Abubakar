@@ -52,9 +52,7 @@ CUT_OFF_WORDS = (
 )
 #: A paper that names a document only by what it is ("approved QA/QC Plan", "vendor standard"): no standard's number, so not a rule
 #: book not held; the document is to be asked for.
-DESCRIBED_WORDS = (
-    "Documents cited by description, not held: ask for them: {n}: {names}"
-)
+DESCRIBED_WORDS = "Documents cited by description, not held: ask for them: {n}: {names}"
 #: How a point from engineering knowledge is labelled where the first sheet counts them (team file only: it names the AI).
 KNOWLEDGE_LABEL = "Engineering knowledge, no held rule book, AI opinion"
 #: The judge's code note when an engineering-knowledge item was read as Met (`aim_review.steps._decide`: shown "Does not apply").
@@ -79,13 +77,67 @@ REASON = "The review's reason:"
 NO_REASON = "no reason given"
 #: A to-confirm point no engineer accepted yet: never in a file for the contractor or the client (counted, with this reason).
 REASON_WAITING = "waiting for the engineer to confirm (read as not applying, or as met with no value compared)"
+#: The same reason on a review whose points waiting include a comment held for a page reading that may be garbled
+#: (`aim_review_held_quality.hold`); `reason_waiting` picks it only for such a review.
+REASON_WAITING_READING = (
+    "waiting for the engineer to confirm (read as not applying, read as met with no value compared, or quoted from a page "
+    "reading that may be garbled)"
+)
 
 
-def not_held_of(run: dict) -> list[dict]:
+def reason_waiting(view: dict) -> str:
+    """The reason of the points waiting for the engineer, true for THIS review: it speaks of a garbled page reading only when one
+    of its waiting comments is held for one. A signed review never has one waiting (every comment and confirmation is decided
+    before a sign-off), so its files never carry it."""
+    from .aim_review_held_quality import READING
+
+    held = any(c.get("to_confirm") == READING for c in waiting(view))
+    return REASON_WAITING_READING if held else REASON_WAITING
+
+
+def not_held_of(run: dict, decided: dict | None = None) -> list[dict]:
     """The rule books not held, each standard said ONCE (the page and the team file read this one list; a run stored before the
     engine de-duplicated them is read the same way: `book_names.unique_not_held`, the first of each key stays). Moved here from
-    `aim_review_view` unchanged."""
-    return [_plain(d) for d in _split_run(run)[0]]
+    `aim_review_view` unchanged. With the reading-quality rule's decisions (`split_lines`), a name read off a page reading that may
+    be garbled is said as not readable (`aim_review_held_quality.rename_not_held`); None: as stored."""
+    from .aim_review_held_quality import rename_not_held
+
+    books = _split_run(run)[0]
+    return [
+        _plain(d)
+        for d in (books if decided is None else rename_not_held(books, decided))
+    ]
+
+
+def split_lines(conn, run: dict, rows: list[dict], points: list[dict], rules):
+    """(the review's points, the cited-not-held list, the reading-quality rule's decisions or None): `split`, then, under
+    `aim_review_held_quality.RULE`, each point's reading and clause subject decided on the STORED lines `rows` and labelled, and
+    each cited name read off a garbled reading said as not readable."""
+    from . import aim_review_held_quality as HQ
+
+    points, cited = split(points, rules)
+    if not HQ.on(rules):
+        return points, cited, None
+    decided = HQ.decide(conn, run, rows)
+    HQ.apply_points(points, decided)
+    return points, HQ.rename_cited(cited, rows, decided), decided
+
+
+def attach_decisions(
+    conn,
+    run: dict,
+    comments: list[dict],
+    confirmations: list[dict],
+    points: list[dict],
+    rules,
+) -> None:
+    """The engineer's decisions attached to the comments and confirmations (`aim_review_decisions.attach`), then, under
+    `aim_review_held_quality.RULE`, each comment resting on a page reading that may be garbled held until an engineer decides it."""
+    from . import aim_review_decisions
+    from .aim_review_held_quality import hold
+
+    aim_review_decisions.attach(conn, run["run_id"], comments, confirmations)
+    hold(comments, points, rules)
 
 
 def _plain(d: dict) -> dict:
@@ -255,10 +307,11 @@ def ask(k: str, reason: str, *, advice: bool = False) -> str:
 
 
 def waiting(view: dict) -> list[dict]:
-    """The to-confirm confirmations no engineer has decided yet (never in a contractor's or client's file)."""
+    """The to-confirm confirmations no engineer has decided yet (never in a contractor's or client's file), and the comments held
+    for a page reading that may be garbled that no engineer has decided yet (`aim_review_held_quality.hold`: only under its rule)."""
     return [
         c
-        for c in view.get("confirmations") or []
+        for c in [*(view.get("confirmations") or []), *(view.get("comments") or [])]
         if c.get("to_confirm") and not c.get("decision")
     ]
 
@@ -325,6 +378,12 @@ def first_sheet(view: dict, *, team: bool) -> list[tuple[str, str]]:
     words = team_words(view) if team else issued_words(view)
     if words:
         out.append(("To confirm", words))
+    if team:  # the comments held for a page reading that may be garbled (`aim_review_held_quality`; none without its rule)
+        from .aim_review_held_quality import team_words as reading_words
+
+        reading = reading_words(view)
+        if reading:
+            out.append(("Page reading", reading))
     k = knowledge_points(view)
     if (
         team and k and view.get("cited_not_held") is not None

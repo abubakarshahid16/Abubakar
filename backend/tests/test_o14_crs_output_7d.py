@@ -319,6 +319,51 @@ def test_a_blank_row_and_a_request_for_the_same_missing_value_are_one_row_with_b
     assert [1, 2] not in [c["lines"] for c in old]
 
 
+def _missing_pair() -> tuple[list[dict], dict]:
+    """Two plain lines of one missing value (one field, one page): joined into ONE missing-value row unless an engineer decided them."""
+    pts = [
+        _bl(1, "Invented min flow"),
+        _bl(2, "invented MIN flow", deferred=False, quote="", comment="The invented flows are not given; provide them."),
+    ]  # fmt: skip
+    return pts, {p["n"]: p for p in pts}
+
+
+_RULES = (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD, K.RULE_ONE_FIELD_PER_ROW)
+
+
+def test_a_decided_pair_cut_in_two_is_never_made_into_one_missing_value_unless_it_was_shown_so():
+    """`_decided` path: the decided group's two comments stay two when it was not decided as one missing value; they are made one row
+    only when it was SHOWN so (`shown`). Fails alone when `_decided` passes `decided=False` to `recompose`."""
+    pts, by_n = _missing_pair()
+    cut = [{**p, "lines": [p["n"]], "pages": [p["page"]]} for p in pts]
+    out = OF.apply(cut, by_n, _RULES, decided=[[1, 2]])
+    assert sorted(c["lines"] for c in out) == [[1], [2]]
+    shown = OF.apply(
+        cut, by_n, _RULES, decided=[[1, 2]], shown=frozenset({frozenset({1, 2})})
+    )
+    assert [c["lines"] for c in shown] == [[1, 2]] and shown[0][
+        OF.MARK
+    ] == OF.MISSING_MARK
+
+
+def test_a_decided_row_of_two_lines_keeps_its_words_unless_it_was_shown_as_one_missing_value():
+    """Fixed-group `_composed` path: a decided comment that already holds both lines keeps its own words when it was not decided as one
+    missing value. Fails alone when `apply` passes `decided=False` for a fixed comment."""
+    pts, by_n = _missing_pair()
+    row = {
+        **pts[1],
+        "lines": [1, 2],
+        "pages": [2],
+        "comment": "Words it was decided with.",
+    }
+    out = OF.apply([row], by_n, _RULES, decided=[[1, 2]])
+    assert out == [row] and OF.MARK not in out[0]
+    shown = OF.apply(
+        [row], by_n, _RULES, decided=[[1, 2]], shown=frozenset({frozenset({1, 2})})
+    )
+    assert shown[0][OF.MARK] == OF.MISSING_MARK
+
+
 # ------------------------------------------------------------------------------------------------ A6: the professional layout
 
 
@@ -616,10 +661,131 @@ def test_the_review_s_own_process_words_are_caught_before_issue_and_our_own_temp
     lib = {"n": 2, "we_ask": "STD-Q is not held in the review library; state its edition."}
     for text in (X.company_cell(lib, K.CLARIFY, [_pt()]), C._row(lib, 1, True)["We ask"]):
         assert "library" not in text and f"STD-Q is {C.AVAILABLE}; state its edition." in text
-        assert not any(re.search(p, text) for p, _w in patterns)
+        assert not any(re.search(p, text) for p, _w, *_o in patterns)
     edited = {**lib, "decision": {"state": "edit", "text": "STD-Q is not in the review library."}}
     assert C._row(edited, 1, True)["We ask"] == "STD-Q is not in the review library."
     assert C._problems("comment", edited, C._row(edited, 1, True), patterns)  # stopped at issue
+
+
+LIBRARY_ASKS = (
+    "STD-Q, the governing invented standard, is cited and is not held in this review's library. State the applicable edition.",
+    "The review's library does not hold STD-Q. State the applicable edition.",
+    "The library does not contain STD-Q; state the edition.",
+    "STD-Q is not in the library: state the edition.",
+    "STD-Q is held in the library, but its edition is not stated.",
+    "Check STD-Q in the libraries and state the edition.",
+)
+
+
+def test_every_phrasing_with_the_word_library_is_reworded_for_the_client_and_the_contractor_and_the_guard_stops_an_edit():
+    view = {"card_rules": [K.RULE_ISSUED_ONE_COUNT]}
+    patterns = C.internal(view)
+    for ask in LIBRARY_ASKS:
+        c = {"n": 3, "we_ask": ask}
+        for text in (
+            X.company_cell(c, K.CLARIFY, [_pt()]),
+            C._row(c, 1, True)["We ask"],
+            C.contractor_ask(c),
+        ):
+            assert not re.search(r"(?i)librar", text), (ask, text)
+            assert "STD-Q" in text and not C._problems(
+                "comment", c, {"We ask": text}, patterns
+            )
+        edited = {**c, "decision": {"state": "edit", "text": ask}}
+        assert (
+            C.contractor_ask(edited) == ask
+        )  # an engineer's own edit is never rewritten ...
+        assert C._problems("comment", edited, C._row(edited, 1, True), patterns), (
+            ask
+        )  # ... the guard stops it at issue
+        assert not C._problems(
+            "comment", edited, {"We ask": ask}, C.internal({"card_rules": []})
+        )  # a review signed before: as it was
+    assert C.for_contractor(LIBRARY_ASKS[0]).startswith(
+        "STD-Q, the governing invented standard, is cited and is not available to the reviewer."
+    )
+    assert C.for_contractor(LIBRARY_ASKS[1]).startswith(
+        "The reviewer does not have STD-Q."
+    )
+
+
+def _join(lead: str, *others: str, once: bool = True) -> str:
+    ms = [{"n": i, "comment": t} for i, t in enumerate((lead, *others), 1)]
+    return K.joined_ask(ms[0], ms, once)
+
+
+def test_a_joined_part_is_dropped_only_when_its_whole_text_equals_an_earlier_part():
+    """Under the one count a part is not said again after "Also:" only when its WHOLE text (spacing folded, case kept, one trailing full
+    stop ignored) equals the lead's or an earlier part's; nothing is cut into sentences, so no short form can lose a distinct ask."""
+    one = "Invented rating is left to the vendor. State it."
+    assert (
+        _join(one, "Invented rating is  left to the vendor.   State it.") == one
+    )  # an exact repeat: dropped
+    assert (
+        _join(one, "Invented rating is left to the vendor. State it") == one
+    )  # one trailing stop ignored
+    assert (
+        _join(one, "Say why.", "Say why.") == one + "\nAlso: Say why."
+    )  # a repeat of an earlier part
+    # a part that holds an earlier one (containment), or is part of it, is another ask: kept
+    assert _join(one, "State it.") == one + "\nAlso: State it."
+    assert (
+        _join(one, "State it, and its unit.") == one + "\nAlso: State it, and its unit."
+    )
+    assert _join(one, one + " Say why.") == one + "\nAlso: " + one + " Say why."
+    # a review signed before keeps the words it was signed with
+    assert _join(one, "State it.", once=False) == one + "\nAlso: State it."
+    # a short form's stop never ends a sentence: the second ask is never lost
+    for lead, other in (
+        ("Bolt dia. 20 mm. Nut dia. 30 mm.", "Bolt dia. 30 mm."),
+        ("Plate thk. 10 mm. Gasket thk. 3 mm.", "Plate thk. 3 mm."),
+        ("Design temp. 40 C. Test temp. 20 C.", "Design temp. 20 C."),
+        ("Made in the U.S. Confirm the origin.", "Confirm the origin."),
+        ("Thickness min. 10 mm. Gasket min. 3 mm.", "Thickness min. 3 mm."),
+        ("Confirm the item per cl. 4. Confirm the size per cl. 5.", "Confirm the item per cl. 5."),
+        ("Use flange No. 2. State the bolt No. 4.", "Use flange No. 4."),
+        ("Confirm the item, e.g. the valve.", "e.g. the valve."),
+        ("See cl. 4.2. Confirm the class.", "See cl. 4.3. Confirm the class."),
+    ):  # fmt: skip
+        assert _join(lead, other) == f"{lead}\nAlso: {other}", (lead, other)
+    # case and a number are meanings: a repeat that differs in either is kept
+    for lead, other in (("Confirm 10 MW.", "Confirm 10 mW."), ("State 5 MPa.", "State 5 mPa."),
+                        ("Confirm the design pressure is 10 barg.", "Confirm the design pressure is 12 barg."),
+                        ("State the edition.", "state the edition.")):  # fmt: skip
+        assert _join(lead, other) == f"{lead}\nAlso: {other}", (lead, other)
+
+
+def test_the_review_s_library_words_are_reworded_and_the_papers_own_library_is_left_alone():
+    for kept in ("Confirm the software library version 3.2 used by the PLC.", "The cable library on sheet 4 lists 12 cables.",
+                 "State the symbol library used for the P&ID legend.", "The libraries of the vendor are not listed.",
+                 "See the library of the vendor.", "Library: confirm."):  # fmt: skip
+        assert C.for_contractor(kept) == kept, kept
+        assert not C._problems(
+            "comment",
+            {"n": 1},
+            {"We ask": kept},
+            C.internal({"card_rules": [K.RULE_ISSUED_ONE_COUNT]}),
+        ), kept
+    assert C.for_contractor("Check the library.") == "Check the reviewer's documents."
+    assert (
+        C.for_contractor("The library's edition is not stated.")
+        == "The reviewer's edition is not stated."
+    )
+    # a possessive "Its library" is the paper's own subject (a product's), never the review's
+    assert (
+        C.for_contractor("Its library holds 3 types.") == "Its library holds 3 types."
+    )
+    assert not C._problems(
+        "comment", {"n": 1}, {"We ask": "Its library holds 3 types."}, C.INTERNAL_V2
+    )
+    # no determiner at the start of a sentence is neither reworded nor guarded (the trade-off for leaving the paper's words alone)
+    assert C.for_contractor("Library does not hold X.") == "Library does not hold X."
+    # the guard reads the We ask cell only: a paper's quote or a rule's words never block the issue
+    c = {"n": 1, "title": "Cable schedule", "paper_says": "Cable library rev 2 lists 12 cables", "rule_says": "The library does not hold it",
+         "we_ask": "State the rating."}  # fmt: skip
+    row = C._row(c, 1, True)
+    assert not C._problems("comment", c, row, C.INTERNAL_V2)
+    assert C._problems("comment", c, {"We ask": "The library does not hold it."}, C.INTERNAL_V2)
 
 
 def test_a_company_issued_paper_s_team_file_and_page_never_say_rows_for_the_contractor(temp_db):

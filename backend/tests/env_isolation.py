@@ -264,6 +264,7 @@ EGRESS_SAFE: dict[str, object] = {
     "aim_u7b_enabled": False,
     "aim_u8_enabled": False,
     "aim_u13_enabled": False,  # update 13's method part (G2/G3 read the app's form and pair data), off until a quick score
+    "aim_numeric_checks_enabled": True,  # 7 Dec (A10/A4/A5): code-only notes, calculations and quote labels; no model call, no egress; ON as live, the way back
     "aim_contract_precedence_enabled": True,  # 2 Dec: the contract's order of precedence decides a conflict; ON as live, the way back
     # 6 Dec: the contract parts on the run's list are a requirement source of a contractor paper's general review; ON, the way
     # back; it sends nothing of its own: a part goes only through the review's gate and lane (closed in tests)
@@ -280,6 +281,7 @@ EGRESS_SAFE: dict[str, object] = {
     "crs_round2_enabled": True,  # 2 Dec: CRS Round 2 (earlier comments' statuses on a new revision), ON, the way back
     "document_register_enabled": True,  # 2 Dec: the document register (read from file name and first page; buttons = lists), ON, the way back
     "crs_classes_v2_enabled": True,  # 2 Dec: the six comment classes with their basis, ON as live, the way back
+    "aim_held_quality_enabled": True,  # 7 Dec: garbled-reading holds and clause-subject check on held-rule points, ON as live, the way back
     "aim_discipline_reviewers_enabled": False,  # discipline reviewers on Claude, off; the local route gives their examples
     "ai_review_calculator_enabled": False,  # 12 Nov: the calculator step of the AI review, off
     "agent_review_two_reader_absence_enabled": False,  # its absence word, off
