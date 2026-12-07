@@ -63,16 +63,18 @@ def check(state: str, text: str | None, reason: str | None) -> tuple[str, str]:
 
 #: `original` of a decision on a comment shown as one missing value (no text: the shape only).
 SHOWN_MISSING = "shape: one missing value"
-#: `original` (with "; " after `SHOWN_MISSING` when both) of a decision on a comment shown with the CRS editor pass's words
-#: (`aim_review_editor_pass.reword`): it keeps those words whatever the pass's switch says later.
-SHOWN_EDITED = "words: the editor pass's"
+#: `original` (with "; " after `SHOWN_MISSING` when both) of a decision on a row the CRS editor pass made (rows joined, or points
+#: attached, by `aim_review_editor_pass`; its words are the rows' own, as code joined them): it keeps them whatever the switch says.
+SHOWN_EDITED = "shape: rows joined by the editor pass"
 
 
 def shown_as(comment: dict) -> str | None:
     """What a decision records of how its comment was shown (`original`): `SHOWN_MISSING`, `SHOWN_EDITED`, both, or None."""
     marks = [
         SHOWN_MISSING if comment.get("one_finding") == "missing" else "",
-        SHOWN_EDITED if "we_ask_drafted" in comment else "",
+        SHOWN_EDITED
+        if (comment.get("editor") or {}).get("kind") in ("join", "move")
+        else "",
     ]
     return "; ".join(m for m in marks if m) or None
 

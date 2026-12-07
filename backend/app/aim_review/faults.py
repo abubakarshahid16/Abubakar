@@ -128,7 +128,7 @@ NOT_APPLIED_WORDS = {
     "contradicts.",
     "aim_edit": "The editor did not run on this sheet ({why}): repeated comments are not grouped or taken off.",
     "aim_crs_editor": "The editor pass of the client comment sheet did not run ({why}): every row is as the review drafted it "
-    "(rows asking the same thing are not joined, requests are not shortened).",
+    "(rows asking the same thing are not joined).",
     "aim_quote_support": "The check that each comment's quote shows its claim did not run on this sheet ({why}): a quote only "
     "shows where the point is on the paper; an engineer checks that it supports the comment.",
     "aim_quote_support_retry": "The second ask for words that show a comment's claim did not run ({why}): each comment whose "

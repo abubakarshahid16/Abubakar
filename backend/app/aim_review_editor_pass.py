@@ -1,23 +1,24 @@
 """THE CRS EDITOR PASS, the app's side (owner's acceptance targets for the client comment sheet, 7 Dec 2026). The model's side and
-every check of a proposal are `aim_review.crs_editor`.
+every check of a grouping are `aim_review.crs_editor`. The model only GROUPS rows; code writes every word (REVIEW.md, 7 Dec 2026).
 
-  * WHEN: at the end of a general review that finished (`aim_review_jobs._done`), on the review's OWN engine: the connected Claude
-    app (MCP, under the run's API bar and its own send gate) or the Claude API (the run's lane, its consent and what is left of its
-    meter). A Local only run does not run it and says so; a review that stopped early, or with the way-back switch off
-    (CRS_EDITOR_PASS_ENABLED), neither. A failed or refused call changes nothing, is shown in the run's calls ("not applied") and
-    never makes a row more confident.
-  * WHAT IT SEES: the draft client rows only (the rows the contractor would get, `aim_review_contractor._issued`), never a row an
-    engineer has decided; their ids, part, class, fields, pages, request and basis, and for a row of several points each point's
-    own words. The documents those words come from are declared (`carries`), so the send gate decides as for every step.
-  * WHAT IS STORED: the accepted changes with the run (`aim_runs.editor_json`): joins and splits as the points they cover, and the
-    new request of each row; counts of what code refused (reasons only, no text). The run's calls get one line with the counts.
-  * HOW IT IS SHOWN (card rule `aim_review_card.RULE_EDITOR_PASS`; a review signed before it keeps its files byte for byte): the
-    joins and splits are applied to the comments after every other grouping (`regroup`, each row rebuilt from its points exactly as
-    a signed group is), then each row's request replaces the drafted one (`reword`), checked again for its form (the contractor
-    copy's internal-word guard of now). A group an engineer decided is never regrouped, and one decided before the pass never reworded. A row resting on
-    a rule book the viewer may not open keeps the drafted (masked) words. The team file says on each changed row what the pass did
-    and keeps the drafted request (`team_words`); "How it was reviewed" lists the pass's line of the run's calls.
-  * COUNTS: every point stays in exactly one row (a join is a union, a split a partition), so N, M and K are unchanged and the rows
+  * WHEN: at the end of a general review that finished (`aim_review_jobs._done`), only on the connected Claude app (MCP, USD 0;
+    under the run's API bar and its own send gate). A review on the Claude API does not run it (no paid call for it) and its calls
+    say so; a Local only run, a review that stopped early, or the way-back switch off (CRS_EDITOR_PASS_ENABLED): nothing is written.
+    A failed or refused call changes nothing, is shown in the run's calls ("not applied") and never makes a row more confident.
+  * WHAT IT SEES: the draft client rows only (`aim_review_contractor._issued`), never a row an engineer has decided and never a row
+    resting on a rule book the starter may not open (counted); their ids, part, class, fields, pages and request, and for a row of
+    several points each point's own words. Every document a row's words come from (its rule book by the stored id, the other papers
+    its stored line names) is declared to the send gate, and a row with one the gate or the starter's access does not let go is
+    not offered (counted).
+  * WHAT IS STORED: the accepted groupings with the run (`aim_runs.editor_json`) as the points they take and make, with the words
+    code wrote for each row made (so a row an engineer decided keeps them); counts of what code refused (reasons only).
+  * HOW IT IS SHOWN (card rule `aim_review_card.RULE_EDITOR_PASS`; a review signed before it keeps its files byte for byte), after
+    every other grouping (`regroup`): a JOIN is one row of the kept row's own words, then each other row's own words, whole, unless
+    they are already there word for word (`joined_words`); a MOVE attaches points of a code-composed list of blank values to the
+    row already asking their field (its words unchanged) and the list is composed again by the same code from what is left
+    (`aim_review_one_finding._blank_card`). A group an engineer decided is never regrouped; a row decided as the pass showed it
+    keeps those words whatever the switch says later. The team file says on each changed row what the pass did (`team_words`).
+  * COUNTS: every point stays in exactly one row (a join is a union, a move a partition), so N, M and K are unchanged and the rows
     are the decisions; the completeness check and the client sheet's read-back run on the edited rows as on any other.
 """
 
@@ -26,7 +27,6 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from contextlib import nullcontext
 from datetime import UTC, datetime
 
 from .aim_review import crs_editor as E
@@ -34,21 +34,25 @@ from .aim_review import crs_editor as E
 log = logging.getLogger(__name__)
 
 STEP = E.STEP
-VERSION = 1
+VERSION = 2
 APPLIED, FAILED, SKIPPED = "applied", "failed", "skipped"
 DECIDED = "decided by an engineer while the editor was asked"
+SIGNED_WORDS = "the review was signed while the editor was asked"
 LOCAL_WORDS = "a Local only review: the editor pass needs Claude"
+API_WORDS = "the editor pass runs only on the connected Claude app (no paid call), and this review was not answered by it"
 STOPPED_WORDS = "the review stopped before its end"
 OFF_WORDS = "switched off"
 COMPANY_WORDS = "a paper the COMPANY issued has no client sheet"
 NOT_SENT = (
     "not offered: a document the send gate or the starter's access does not let go"
 )
+HIDDEN = "not offered: it rests on a rule book the starter may not open"
 PAPER_REFUSED = "gate_closed"
 #: The longest the editor call may wait for the connected app (seconds): the run already shows done, so a slow app must not hold
 #: the review lane for the whole step limit of a review (`aim_mcp_host_timeout_seconds`).
 EDITOR_SECONDS = 300.0
 EDITED = "Edited by the review's editor pass"
+KEPT_HIDDEN = "it names a rule book you may not open"
 
 
 def on() -> bool:
@@ -63,6 +67,113 @@ def _now() -> str:
 
 def _key(c: dict) -> tuple[int, ...]:
     return tuple(sorted(c.get("lines") or [c["n"]]))
+
+
+def _fold(text) -> str:
+    """Spaces folded, nothing else (case and every character kept): two texts are the same only word for word."""
+    return " ".join(str(text or "").split())
+
+
+# ------------------------------------------------------------------ the words code writes
+
+
+def own_words(c: dict, by_n: dict) -> dict:
+    """{"title", "we_ask", "lead"}: a row's own words as its card takes them before its class words (`aim_review_card.own_ask`)."""
+    from .aim_review_card import OWN_WORDS, own_ask, title
+
+    members = [by_n[n] for n in _key(c) if n in by_n] or [c]
+    lead = c.get("joined_lead")
+    first = next((m for m in members if m["n"] == lead), members[0])
+    return {
+        "title": (c.get(OWN_WORDS) or {}).get("title") or title(first),
+        "we_ask": own_ask(c, members),
+        "lead": first["n"],
+    }
+
+
+def joined_words(rows: list[dict], by_n: dict) -> dict:
+    """The words of rows joined into one (the kept row first): the kept row's own words, then each other row's own words WHOLE after
+    "Also:", unless they are already in the row word for word (spaces folded; the whole text or one of its lines). The kept row's
+    title and lead. No word is written that a row did not hold."""
+    from .aim_review_card import ALSO_ASKED
+
+    kept = own_words(rows[0], by_n)
+    texts = [kept["we_ask"]]
+    present = {_fold(kept["we_ask"])} | _lines_of(kept["we_ask"])
+    for r in rows[1:]:
+        text = own_words(r, by_n)["we_ask"]
+        if text.strip() and _fold(text) not in present:
+            texts.append(text)
+            present |= {_fold(text)} | _lines_of(text)
+    ask = "\n".join([texts[0], *(f"{ALSO_ASKED} {t}" for t in texts[1:])])
+    return {"title": kept["title"], "we_ask": ask, "lead": kept["lead"]}
+
+
+def _lines_of(text: str) -> set[str]:
+    from .aim_review_card import ALSO_ASKED
+
+    out = set()
+    for line in str(text or "").splitlines():
+        line = _fold(line)
+        out.add(
+            line[len(ALSO_ASKED) :].strip() if line.startswith(ALSO_ASKED) else line
+        )
+    return {x for x in out if x}
+
+
+def _froms(ch: dict) -> list[tuple[str, tuple[int, ...]]]:
+    return [(p, tuple(k)) for p, k in zip(ch["from_parts"], ch["from"], strict=True)]
+
+
+def made(ch: dict, present: dict, by_n: dict, rules) -> list[dict]:
+    """The rows a grouping makes, each {"part", "lines", "words", "mark", "rest" (what is left of a list)}, from the rows it takes as
+    they stand (`present`: {(part, points): row}): a join, one row (`joined_words`); a move, each target with its OWN words and the
+    moved points attached, then what is left of the list composed again by the same code (`aim_review_one_finding._blank_card`)."""
+    from . import aim_review_one_finding as one_finding
+
+    rows = [present[f] for f in _froms(ch)]
+    if ch["kind"] == "join":
+        return [
+            {
+                "part": ch["part"],
+                "lines": list(ch["lines"]),
+                "words": joined_words(rows, by_n),
+                "mark": None,
+            }
+        ]
+    out = []
+    for p in ch["parts"]:
+        if p.get("rest"):
+            card = one_finding._blank_card([by_n[n] for n in p["lines"]], tuple(rules))
+            words = {**card[one_finding.OWN_WORDS], "lead": card["joined_lead"]}
+            out.append(
+                {
+                    "part": p["part"],
+                    "lines": list(p["lines"]),
+                    "words": words,
+                    "mark": one_finding.BLANKS,
+                    "rest": True,
+                }
+            )
+        else:
+            target = present[(p["part"], tuple(p["keep"]))]
+            out.append({"part": p["part"], "lines": list(p["lines"]), "words": own_words(target, by_n),
+                        "mark": target.get(one_finding.MARK)})  # fmt: skip
+    return out
+
+
+def _dress(r: dict, m: dict, facts: dict) -> dict:
+    """A rebuilt row given the words code wrote for it, its lead and its shape mark."""
+    from .aim_review_card import OWN_WORDS
+    from .aim_review_one_finding import MARK
+
+    r[OWN_WORDS] = {"title": m["words"]["title"], "we_ask": m["words"]["we_ask"]}
+    r["joined_lead"] = m["words"]["lead"]
+    r.pop(MARK, None)
+    if m.get("mark"):
+        r[MARK] = m["mark"]
+    r["editor"] = facts
+    return r
 
 
 # ------------------------------------------------------------------ the stored record and what it may change
@@ -81,27 +192,30 @@ def _applied(run: dict) -> dict | None:
 
 def record_of(conn, run: dict, rules) -> dict | None:
     """The run's applied record when the card rule applies to this review (a signed review: only one it recorded, and only a record
-    made before that sign-off); else None. (A row decided on the editor's words keeps them anyway: `reword`.)"""
+    made BEFORE that sign-off, never in the same second); else None."""
     from .aim_review_card import RULE_EDITOR_PASS
 
     rec = _applied(run)
     if RULE_EDITOR_PASS not in (rules or ()) or rec is None:
         return None
-    from . import aim_review_signoff
-
-    signed = (
-        aim_review_signoff.latest(conn, run["run_id"])
-        if aim_review_signoff._has(conn)
-        else None
-    )
-    if signed is not None and str(rec.get("at") or "") > str(signed["signed_at"]):
+    signed = _signed(conn, run["run_id"])
+    if signed is not None and str(rec.get("at") or "") >= str(signed["signed_at"]):
         return None
     return rec
 
 
+def _signed(conn, run_id: str):
+    from . import aim_review_signoff
+
+    return (
+        aim_review_signoff.latest(conn, run_id)
+        if aim_review_signoff._has(conn)
+        else None
+    )
+
+
 def _decided(conn, run_id: str) -> dict[str, list[set[int]]]:
-    """{part: [the points of each group an engineer decided]}, whatever shape it was decided in. A decided group is never regrouped,
-    and reworded only when it was decided on the editor's words (`_on_editor_words`)."""
+    """{part: [the points of each group an engineer decided]}, whatever shape it was decided in: never regrouped."""
     from .aim_review_store import DECISIONS
 
     out: dict[str, list[set[int]]] = {}
@@ -118,19 +232,14 @@ def _decided(conn, run_id: str) -> dict[str, list[set[int]]]:
     return out
 
 
-def _on_editor_words(conn, run_id: str) -> dict[str, set[tuple[int, ...]]]:
-    """{part: {the points of each group whose latest decision (up to the sign-off, if signed) was made on the editor's words}}
-    (`aim_review_decisions.SHOWN_EDITED`): such a row keeps those words whatever the switch or the card rule says later."""
-    from . import aim_review_signoff
+def _on_editor_rows(conn, run_id: str) -> dict[str, set[tuple[int, ...]]]:
+    """{part: {the points of each group whose latest decision (up to the sign-off, if signed) was made on a row the pass made}}
+    (`aim_review_decisions.SHOWN_EDITED`): such a row keeps the pass's words whatever the switch or the card rule says later."""
     from .aim_review_decisions import SHOWN_EDITED, marked
     from .aim_review_store import DECISIONS
 
     try:
-        signed = (
-            aim_review_signoff.latest(conn, run_id)
-            if aim_review_signoff._has(conn)
-            else None
-        )
+        signed = _signed(conn, run_id)
         until = signed["signed_at"] if signed is not None else None
         rows = conn.execute(
             f"SELECT part, comment_key, original FROM {DECISIONS} WHERE run_id = ?"
@@ -161,189 +270,105 @@ def regroup(
     points: list[dict],
     build,
 ):
-    """The record's joins, moves and splits applied after every other grouping. A change applies only when every row it names is still
-    a row of exactly those points (in its part) and none of them is in a group an engineer decided; each new row is `build(members)`
-    (the signed groups' own rebuild), in the part the change gives it (a please-confirm row joined into a comment is in the comment).
-    Returns (comments, confirmations)."""
-    rec = record_of(conn, run, rules)
-    if rec is None:
-        return comments, confirmations
-    frozen = _decided(conn, run["run_id"])
-    by_n = {p["n"]: p for p in points}
-    out = {"comment": list(comments), "confirmation": list(confirmations)}
-    for ch in rec.get("changes") or []:
-        if ch.get("kind") not in ("join", "split", "move"):
-            continue
-        froms, made = shape(ch)
-        index = {
-            part: {_key(r): i for i, r in enumerate(rows)} for part, rows in out.items()
-        }
-        if not all(k in index.get(part, {}) for part, k in froms) or not all(
-            n in by_n for _part, g, _t in made for n in g
-        ):
-            continue
-        if any(set(k) & d for part, k in froms for d in frozen.get(part, [])):
-            continue
-        drop = {(part, index[part][k]) for part, k in froms}
-        new = {
-            part: [r for i, r in enumerate(rows) if (part, i) not in drop]
-            for part, rows in out.items()
-        }
-        for part, g, _text in made:
-            r = build([by_n[n] for n in g])
-            r["editor"] = {"kind": ch["kind"], "from": [list(k) for _p, k in froms]}
-            new[part].append(r)
-        out = {part: sorted(rows, key=lambda g: g["n"]) for part, rows in new.items()}
-    return out["comment"], out["confirmation"]
-
-
-def shape(
-    ch: dict,
-) -> tuple[list[tuple[str, tuple[int, ...]]], list[tuple[str, list[int], str]]]:
-    """(the rows a change takes: (part, points), the rows it makes: (part, points, request)), for every kind of change."""
-    kind, part = ch.get("kind"), ch.get("part")
-    if kind == "split":
-        return [(part, tuple(ch["from"]))], [
-            (part, p["lines"], p["request"]) for p in ch["parts"]
-        ]
-    if kind == "rewrite":
-        return [(part, tuple(ch["lines"]))], [(part, ch["lines"], ch["request"])]
-    parts = ch.get("from_parts") or [part] * len(ch["from"])
-    froms = [(fp, tuple(k)) for fp, k in zip(parts, ch["from"], strict=True)]
-    if kind == "move":
-        return froms, [(p["part"], p["lines"], p["request"]) for p in ch["parts"]]
-    return froms, [(part, ch["lines"], ch["request"])]
-
-
-def _requests(rec: dict) -> dict[tuple[str, tuple[int, ...]], str]:
-    out = {}
-    for ch in rec.get("changes") or []:
-        if ch.get("kind") in ("join", "split", "move", "rewrite"):
-            for part, g, text in shape(ch)[1]:
-                out[(part, tuple(g))] = text
-    return out
-
-
-def reword(
-    conn,
-    run: dict,
-    rules,
-    comments: list[dict],
-    confirmations: list[dict],
-    points: list[dict],
-) -> None:
-    """Each row's request from the record in place of the drafted one (`we_ask`; the draft kept as `we_ask_drafted`), after the
-    request's form is checked again (`crs_editor.form_refusal`: the internal-word guard of now). A row decided ON the editor's words
-    keeps them whatever the switch or the card rule says (`_on_editor_words`); any other row sharing a point with a decided group,
-    whatever its shape, keeps its drafted words; an undecided row gets them only while the card rule applies (`record_of`). A row
-    resting on a rule book this viewer may not open keeps the drafted (masked) words."""
-    from .aim_review_decisions import key_of
-    from .aim_review_view import HIDDEN_BOOK_WORDS
+    """The record's groupings applied after every other grouping (while the card rule applies, `record_of`). A grouping applies only
+    when every row it takes is still a row of exactly those points (in its part) and none shares a point with a group an engineer
+    decided; each row it makes is `build(members)` (the signed groups' own rebuild; what is left of a list: the list's own composer)
+    with the words code writes (`made`). Then a row decided as the pass made it keeps the words stored for it, whatever the switch
+    says, unless it rests on a rule book this viewer may not open (its masked words stay). Returns (comments, confirmations)."""
+    from . import aim_review_one_finding as one_finding
 
     stored = _applied(run)
     if stored is None:
+        return comments, confirmations
+    frozen, by_n = _decided(conn, run["run_id"]), {p["n"]: p for p in points}
+    out = {"comment": list(comments), "confirmation": list(confirmations)}
+    if record_of(conn, run, rules) is not None:
+        for ch in stored.get("changes") or []:
+            out = _apply(ch, out, frozen, by_n, rules, build, one_finding)
+    _keep_decided_words(conn, run, stored, out, by_n)
+    return out["comment"], out["confirmation"]
+
+
+def _apply(
+    ch: dict, out: dict, frozen: dict, by_n: dict, rules, build, one_finding
+) -> dict:
+    if ch.get("kind") not in ("join", "move"):
+        return out
+    froms = _froms(ch)
+    present = {(part, _key(r)): r for part, rows in out.items() for r in rows}
+    if not all(f in present for f in froms) or any(
+        set(k) & d for part, k in froms for d in frozen.get(part, [])
+    ):
+        return out
+    rows = made(ch, present, by_n, rules)
+    if not all(n in by_n for m in rows for n in m["lines"]):
+        return out
+    taken = {id(present[f]) for f in froms}
+    new = {part: [r for r in rs if id(r) not in taken] for part, rs in out.items()}
+    facts = {"kind": ch["kind"], "from": [list(k) for _p, k in froms]}
+    for m in rows:
+        members = [by_n[n] for n in m["lines"]]
+        r = (
+            one_finding._blank_card(members, tuple(rules))
+            if m.get("rest")
+            else build(members)
+        )
+        new[m["part"]].append(_dress(r, m, dict(facts)))
+    return {part: sorted(rs, key=lambda g: g["n"]) for part, rs in new.items()}
+
+
+def _keep_decided_words(conn, run: dict, stored: dict, out: dict, by_n: dict) -> None:
+    from .aim_review_view import HIDDEN_BOOK_WORDS
+
+    edited = _on_editor_rows(conn, run["run_id"])
+    if not edited:
         return
-    live, asked = record_of(conn, run, rules) is not None, _requests(stored)
-    decided, edited = (
-        _decided(conn, run["run_id"]),
-        _on_editor_words(conn, run["run_id"]),
-    )
-    by_n = {p["n"]: p for p in points}
-    for part, rows in (("comment", comments), ("confirmation", confirmations)):
-        for c in rows:
-            k = _key(c)
-            text = asked.get((part, k))
-            if text is None or (
-                k not in edited.get(part, set())
-                and (
-                    not live
-                    or c.get("decision")
-                    or any(set(k) & d for d in decided.get(part, []))
-                )
-            ):
+    for ch in stored.get("changes") or []:
+        facts = {"kind": ch.get("kind"), "from": [list(k) for _p, k in _froms(ch)]}
+        for m in ch.get("made") or []:
+            key = tuple(sorted(m["lines"]))
+            if key not in edited.get(m["part"], set()):
                 continue
-            members = [by_n[n] for n in _key(c) if n in by_n] or [c]
-            facts = c.setdefault("editor", {"kind": "rewrite"})
-            if any(m.get("standard") == HIDDEN_BOOK_WORDS for m in members):
-                facts["kept"] = "it names a rule book you may not open"
-                continue
-            from .aim_review_client_crs import contract_established
-
-            own = [m.get("field") or "" for m in members]
-            contract = _contract(members, contract_established)
-            why = E.form_refusal(" ".join(text.split()), contract, own)
-            if why:
-                facts["kept"] = why
-                continue
-            c["we_ask_drafted"] = c.get("we_ask") or c.get("title") or ""
-            c["we_ask"] = text
-            facts["key"] = key_of(c)
-
-
-def _contract(members: list[dict], established) -> bool:
-    """Every basis of the row is a contract requirement (a point with a standard that is not engineering advice)."""
-    from .aim_review_card import ADVICE_SOURCES
-
-    cited = [
-        m
-        for m in members
-        if str(m.get("standard") or "").strip()
-        and m.get("source") not in ADVICE_SOURCES
-    ]
-    return bool(cited) and all(established(m) for m in cited)
-
-
-def edit_marks(
-    comments: list[dict], conn=None, run=None, rules=(), confirmations=(), points=()
-) -> None:
-    """`aim_review_one_finding.edit_marks`, then the record's requests (`reword`) when the page's run is given."""
-    from .aim_review_one_finding import edit_marks as blank_marks
-
-    blank_marks(comments)
-    if conn is not None and run is not None:
-        reword(conn, run, rules, comments, list(confirmations), list(points))
+            for r in out.get(m["part"], []):
+                if _key(r) != key or "editor" in r:
+                    continue
+                if any(
+                    by_n.get(n, {}).get("standard") == HIDDEN_BOOK_WORDS for n in key
+                ):
+                    r["editor"] = {**facts, "kept": KEPT_HIDDEN}
+                else:
+                    _dress(r, m, dict(facts))
 
 
 def team_words(p: dict) -> str | None:
-    """The team file's note on a row the pass changed: what it did and the drafted request, or why its wording was not used."""
+    """The team file's note on a row the pass made: what it did (its words are the rows' own, as code joined them)."""
     facts = p.get("editor")
     if not isinstance(facts, dict):
         return None
+    froms = "; ".join(", ".join(map(str, k)) for k in facts.get("from") or [])
     did = {
-        "join": "rows covering points {f} were joined into this one decision",
-        "split": "split out of the row covering points {f}",
-        "move": "points of one row were moved into the row asking the same thing (rows covering points {f})",
-        "rewrite": "the request was rewritten",
-    }.get(str(facts.get("kind")), "the request was rewritten")
-    froms = facts.get("from") or []
-    did = did.format(f="; ".join(", ".join(map(str, k)) for k in froms))
+        "join": f"rows covering points {froms} were joined into this one decision; their own words are kept, each once",
+        "move": f"points of a list of blank values were attached to the row already asking them (rows covering points {froms}); "
+        "the row's own words are unchanged",
+    }.get(str(facts.get("kind")), "rows were grouped")
     if facts.get("kept"):
-        return f"{EDITED}: {did}; its wording was not used ({facts['kept']}), the request is as drafted."
-    before = p.get("we_ask_drafted")
-    tail = f' Request before: "{before}"' if before is not None else ""
-    return (
-        f"{EDITED}: {did}"
-        + (
-            "; request rewritten."
-            if facts.get("kind") != "rewrite" and before is not None
-            else "."
-        )
-        + tail
-    )
+        return f"{EDITED}: {did}; its words are as drafted ({facts['kept']})."
+    return f"{EDITED}: {did}."
 
 
 # ------------------------------------------------------------------ the rows the editor sees
 
 
 def _named(conn, run_id: str) -> dict[int, list[str] | None]:
-    """{point n: the ids of the other papers and books its STORED line names (`named_books`; the page's points do not carry them)};
-    None for a line that compares this paper with another (`tag_cross`, `cross_doc`, `cross_doc_meaning`) but stores no id."""
+    """{point n: the ids of the books and other papers its STORED line names: its rule book (`book_document_id`) and `named_books`
+    (the page's points of a viewer who may not open the book do not carry them)}; None for a line that compares this paper with
+    another (`tag_cross`, `cross_doc`, `cross_doc_meaning`) but stores no id of it."""
     from . import aim_review_store, cross_doc, cross_doc_meaning, tag_cross
 
     cross = {tag_cross.SOURCE, cross_doc.SOURCE, cross_doc_meaning.SOURCE}
     out: dict[int, list[str] | None] = {}
     for n, d in enumerate(aim_review_store.lines(conn, run_id), start=1):
-        ids = [
+        named = [
             str(b.get("id"))
             for b in d.get("named_books") or []
             if isinstance(b, dict) and b.get("id")
@@ -351,44 +376,40 @@ def _named(conn, run_id: str) -> dict[int, list[str] | None]:
         other = d.get("source") in cross or str(d.get("code_note") or "").startswith(
             tag_cross.NOTE
         )
-        out[n] = None if other and not ids else ids
+        book = [str(d["book_document_id"])] if d.get("book_document_id") else []
+        out[n] = None if other and not named else book + named
     return out
 
 
 def rows_for(
     view: dict, decided: dict | None = None, named: dict | None = None
-) -> tuple[list[dict], dict, set[str]]:
-    """(the draft client rows, the run's universe of field and standard names, the documents their words come from). Only rows the
+) -> tuple[list[dict], int]:
+    """(the draft client rows, how many were not offered because they rest on a rule book the viewer may not open). Only rows the
     contractor would get that no engineer has decided: a row with a decision, or sharing a point with any group an engineer decided
-    (`decided`, `_decided`: whatever shape it was decided in), is never offered. Each row's `docs`: the books and other papers its
-    words come from (`named`, from the stored lines: `_named`), None when it names another paper whose id is not stored."""
+    (`decided`, `_decided`), is never offered. Each row's `docs`: the books and other papers its words come from (`named`, the
+    stored lines: `_named`), None when it names another paper whose id is not stored. `blank_list`: a code-composed list of blank
+    values (`aim_review_one_finding.BLANKS`), the only row a move may take points from."""
     from . import aim_review_client_crs as X
     from . import aim_review_contractor as C
+    from . import aim_review_one_finding as one_finding
     from .aim_review_view import HIDDEN_BOOK_WORDS
 
     by_n = {p["n"]: p for p in view.get("points") or []}
-    rows, carries = [], {str(view["paper_document_id"])}
+    rows, hidden = [], 0
     for part, c in C._issued(view)[0]:
-        if c.get("decision") or any(
-            set(_key(c)) & d for d in (decided or {}).get(part, [])
+        if (
+            c.get("decision")
+            or c.get("to_confirm")
+            or any(set(_key(c)) & d for d in (decided or {}).get(part, []))
         ):
             continue
         members = [by_n[n] for n in _key(c) if n in by_n] or [c]
+        if any(m.get("standard") == HIDDEN_BOOK_WORDS for m in members):
+            hidden += 1
+            continue
         request = "\n".join(
-            x
-            for x in (" ".join(ln.split()) for ln in str(C._ask(c) or "").splitlines())
-            if x
+            x for x in (_fold(ln) for ln in str(C._ask(c) or "").splitlines()) if x
         )
-        rows.append({
-            "id": f"R{len(rows) + 1}", "part": part, "key": list(_key(c)),
-            "class": X.honest_class(c, members, part == "confirmation")[0], "compared": any(X.compared(m) for m in members),
-            "contract": _contract(members, X.contract_established), "basis": X.basis_line(members),
-            "fields": list(dict.fromkeys(m.get("field") or "" for m in members if m.get("field"))),
-            "pages": sorted({m["page"] for m in members if m.get("page") is not None}),
-            "cites": sorted({(E.fold(m.get("standard")), E.fold(m.get("clause"))) for m in members if m.get("standard") and m.get("clause")}),
-            "request": request or " ".join(str(c.get("title") or "").split()),
-            "lines": [{"n": m["n"], "field": m.get("field") or "", "page": m.get("page"), "ask": m.get("comment") or ""} for m in members],
-        })  # fmt: skip
         docs: set[str] | None = set()
         for m in members:
             other = (named or {}).get(m.get("n"), [])
@@ -401,32 +422,29 @@ def rows_for(
                 for b in m.get("named_books") or []
                 if isinstance(b, dict) and b.get("id")
             }
-        rows[-1]["docs"] = docs
-        carries |= docs or set()
-    points = view.get("points") or []
-    universe = {
-        "fields": {E.fold(p.get("field")) for p in points if p.get("field")},
-        "standards": {
-            E.fold(p.get("standard"))
-            for p in points
-            if p.get("standard") and p.get("standard") != HIDDEN_BOOK_WORDS
-        },
-    }
-    return rows, universe, carries
+        rows.append({
+            "id": f"R{len(rows) + 1}", "part": part, "key": list(_key(c)), "row": c, "docs": docs,
+            "class": X.honest_class(c, members, part == "confirmation")[0], "compared": any(X.compared(m) for m in members),
+            "fields": list(dict.fromkeys(m.get("field") or "" for m in members if m.get("field"))),
+            "pages": sorted({m["page"] for m in members if m.get("page") is not None}),
+            "request": request or _fold(c.get("title")), "blank_list": c.get(one_finding.MARK) == one_finding.BLANKS,
+            "lines": [{"n": m["n"], "field": m.get("field") or "", "page": m.get("page"), "ask": m.get("comment") or ""} for m in members],
+        })  # fmt: skip
+    return rows, hidden
 
 
 def rows_after(rows_before: int, changes: list[dict]) -> int:
-    return rows_before + sum(len(shape(ch)[1]) - len(shape(ch)[0]) for ch in changes)
+    return rows_before + sum(
+        len(ch.get("made") or []) - len(ch["from"]) for ch in changes
+    )
 
 
 # ------------------------------------------------------------------ the pass
 
 
-def _store(
-    conn, run_id: str, rec: dict, calls: list[dict], usd=None, settle=None
-) -> None:
+def _store(conn, run_id: str, rec: dict, calls: list[dict], settle=None) -> None:
     """The record and the run's call lines, in ONE write that holds the database's write lock from its first read (`settle`, given
-    the record, runs inside it and returns more call lines: no decision can land between its check and the write)."""
+    the record, runs inside it and returns more call lines: no decision or sign-off can land between its check and the write)."""
     from .aim_review_store import RUNS
 
     with conn:
@@ -441,17 +459,10 @@ def _store(
             before = json.loads(row["calls_json"] or "[]") if row else []
         except (TypeError, ValueError):
             before = []
-        sql = (
-            f"UPDATE {RUNS} SET editor_json = ?, calls_json = ?"
-            + (", usd = ?" if usd is not None else "")
-            + " WHERE run_id = ?"
+        conn.execute(
+            f"UPDATE {RUNS} SET editor_json = ?, calls_json = ? WHERE run_id = ?",
+            (json.dumps(rec), json.dumps([*before, *calls]), run_id),
         )
-        args = (
-            [json.dumps(rec), json.dumps([*before, *calls])]
-            + ([usd] if usd is not None else [])
-            + [run_id]
-        )
-        conn.execute(sql, args)
 
 
 def _note(words: str, ok: bool) -> dict:
@@ -470,23 +481,18 @@ def _skip(conn, run_id: str, why: str) -> dict:
     return rec
 
 
-def _model(model, run: dict, cancelled=None):
-    """(the model, its engine's name, whether it is the connected app). None: the Claude API with what is left of the run's meter.
-    The connected app: its own instance for this one call, on the run's meter, waiting at most `EDITOR_SECONDS` and ending on Stop."""
-    from . import aim_review_gate
-    from .aim_review import engine, host_model
+def _model(model, cancelled=None):
+    """The connected Claude app's own instance for this one call (on the run's meter, waiting at most `EDITOR_SECONDS`, ending on
+    Stop), or None when the review's model is not the connected app (the Claude API: the pass makes no paid call)."""
+    from .aim_review import host_model
 
-    if model is None:
-        left = max(0.0, aim_review_gate.max_usd() - float(run.get("usd") or 0.0))
-        model = engine.ClaudeModel(engine.Meter(cap=left))
-    host = host_model.host_of(model)
-    if host is not None:
-        model = host_model.HostModel(
-            host.meter, root=host.root, timeout=min(float(host.timeout), EDITOR_SECONDS), run_id=host.run_id, lane=host.lane,
-            stop=cancelled,
-        )  # fmt: skip
-    name = str(getattr(model, "engine", "") or "claude_api")
-    return model, name, name == "claude_mcp"
+    host = host_model.host_of(model) if model is not None else None
+    if host is None:
+        return None
+    return host_model.HostModel(
+        host.meter, root=host.root, timeout=min(float(host.timeout), EDITOR_SECONDS), run_id=host.run_id, lane=host.lane,
+        stop=cancelled,
+    )  # fmt: skip
 
 
 def viewer(scope):
@@ -502,14 +508,14 @@ def run_pass(
     conn, run_id: str, model=None, scope=None, *, local: bool = False, cancelled=None
 ) -> dict:
     """The pass on one finished run; returns its record (stored with the run). Never raises for a model failure. Writes NOTHING for
-    a signed review, the way-back switch off, a Local only review or a paper the COMPANY issued (no client sheet): as main."""
+    a signed review, the way-back switch off, a Local only review or a paper the COMPANY issued (no client sheet)."""
     from . import aim_review_store, aim_review_view
-    from .aim_review_signoff import _has, latest
+    from .aim_review_signoff import card_rules
 
     run = aim_review_store.run(conn, run_id)
     if run is None:
         raise LookupError("no such general run")
-    if _has(conn) and latest(conn, run_id) is not None:
+    if _signed(conn, run_id) is not None:
         return {"version": VERSION, "status": SKIPPED, "why": "the review is signed"}
     if not on() or local:
         return {
@@ -519,23 +525,16 @@ def run_pass(
         }
     if run.get("status") != "done":
         return _skip(conn, run_id, STOPPED_WORDS)
+    host = _model(model, cancelled)
+    if host is None:
+        return _skip(conn, run_id, API_WORDS)
     view = aim_review_view.build(conn, run, viewer(scope))
     if view.get("company_issued"):
         return {"version": VERSION, "status": SKIPPED, "why": COMPANY_WORDS}
-    rows, universe, _carries = rows_for(
-        view, _decided(conn, run_id), _named(conn, run_id)
-    )
-    rec = {
-        "version": VERSION,
-        "at": _now(),
-        "status": APPLIED,
-        "rows_before": len(rows),
-        "changes": [],
-        "refused": {},
-    }
-    model, rec["engine"], host = _model(model, run, cancelled)
-    answer, why, made, offered = _asked(
-        model,
+    rows, hidden = rows_for(view, _decided(conn, run_id), _named(conn, run_id))
+    rec = {"version": VERSION, "at": _now(), "status": APPLIED, "engine": "claude_mcp", "rows_before": len(rows),
+           "changes": [], "refused": {HIDDEN: hidden} if hidden else {}}  # fmt: skip
+    answer, why, calls, offered = _asked(
         host,
         run_id,
         str(view["paper_document_id"]),
@@ -546,45 +545,39 @@ def run_pass(
     )
     if why is not None:
         rec.update(status=FAILED, why=why[:120])
-        _store(conn, run_id, rec, [*made, _note(why[:120], False)])
+        _store(conn, run_id, rec, [*calls, _note(why[:120], False)])
         return rec
-    rec["changes"], refused = E.checked(answer or {}, offered, universe)
+    changes, refused = E.checked(answer or {}, offered)
+    by_n = {p["n"]: p for p in view.get("points") or []}
+    present = {(r["part"], tuple(r["key"])): r["row"] for r in offered}
+    rules = card_rules(conn, run_id)
+    for ch in changes:
+        ch["made"] = made(ch, present, by_n, rules)
+    rec["changes"] = changes
     for k, n in refused.items():
         rec["refused"][k] = rec["refused"].get(k, 0) + n
-    usd = None
-    if any(float(c.get("usd") or 0) > 0 for c in made) and run.get("usd") is not None:
-        from .aim_review import engine
-
-        usd = engine._ledger_cost(run_id, [*(run.get("calls") or []), *made])
-    _store(conn, run_id, rec, made, usd, settle=lambda r: _settle(conn, run_id, r))
+    _store(conn, run_id, rec, calls, settle=lambda r: _settle(conn, run_id, r))
     return rec
 
 
 def _asked(
-    model,
-    host: bool,
-    run_id: str,
-    paper: str,
-    rows: list[dict],
-    scope,
-    rec: dict,
-    cancelled,
+    host, run_id: str, paper: str, rows: list[dict], scope, rec: dict, cancelled
 ):
-    """(the answer, why it failed or None, the run's call lines) of the ONE editor call, made under the run's own lane (the app: its
-    API bar and host run; both: the run's ledger, its stored list and its Stop). Only the rows every document of which the send gate
-    and the starter's access let go are offered (`_sendable`; the others are counted in `rec`), and returned last."""
+    """(the answer, why it failed or None, the run's call lines, the rows offered) of the ONE editor call, made under the run's own
+    lane (the app's API bar and host run, the run's stored list and its Stop). Only the rows every document of which the send gate
+    and the starter's access let go are offered (`_sendable`; the others are counted in `rec`)."""
     from . import review_engine
     from .aim_review import engine, faults, host_model
 
-    meter = getattr(model, "meter", None)
+    meter = getattr(host, "meter", None)
     start, calls = len(getattr(meter, "calls", []) or []), []
     answer, why = None, None
     with (
-        review_engine.barring() if host else nullcontext(),
-        host_model.host_run() if host else nullcontext(),
+        review_engine.barring(),
+        host_model.host_run(),
         faults.during_run(run_id, calls, cancelled),
     ):
-        offered, left = _sendable(rows, paper, host, scope)
+        offered, left = _sendable(rows, paper, scope)
         if offered is None:
             why = PAPER_REFUSED
         elif left:
@@ -592,41 +585,29 @@ def _asked(
         if offered:
             carries = {paper} | {d for r in offered for d in r["docs"]}
             try:
-                answer = E.ask(model, offered, carries, engine._models()[1])
+                answer = E.ask(host, offered, carries, engine._models()[1])
             except E.StepFailed as exc:
                 why = str(exc).split(":", 1)[-1].strip() or "failed"
-    made = [c.as_dict() for c in (getattr(meter, "calls", []) or [])[start:]]
-    made += [c.as_dict() if hasattr(c, "as_dict") else c for c in calls]
-    return answer, why, made, offered or []
+    made_calls = [c.as_dict() for c in (getattr(meter, "calls", []) or [])[start:]]
+    made_calls += [c.as_dict() if hasattr(c, "as_dict") else c for c in calls]
+    return answer, why, made_calls, offered or []
 
 
-def _sendable(
-    rows: list[dict], paper: str, host: bool, scope
-) -> tuple[list[dict] | None, int]:
-    """(the rows whose every document may go, how many may not); (None, all) when the gate does not let the paper itself go. A document goes when the starter may read it and the run's own
-    send gate lets it go WITH the paper (the connected app: `host_model.gate_refusal`; the API: `claude_approved.refusal`). A row
-    naming another paper whose id is not stored (`docs` None) never goes."""
-    from . import claude_approved
+def _sendable(rows: list[dict], paper: str, scope) -> tuple[list[dict] | None, int]:
+    """(the rows whose every document may go, how many may not); (None, all) when the gate does not let the paper itself go. A
+    document goes when the starter may read it and the connected app's send gate lets it go WITH the paper
+    (`host_model.gate_refusal`). A row naming another paper whose id is not stored (`docs` None) never goes."""
     from .aim_review import host_model
 
-    seen: dict[str, bool] = {}
-    if host:
-        paper_goes = host_model.gate_refusal({paper}) is None
-    else:
-        with claude_approved.carrying([paper]):
-            paper_goes = claude_approved.refusal() is None
-    if not paper_goes:
+    if host_model.gate_refusal({paper}) is not None:
         return None, len(rows)
+    seen: dict[str, bool] = {}
 
     def goes(doc: str) -> bool:
         if doc not in seen:
-            if scope is not None and not scope.may_read(doc):
-                seen[doc] = False
-            elif host:
-                seen[doc] = host_model.gate_refusal({paper, doc}) is None
-            else:
-                with claude_approved.carrying(sorted({paper, doc})):
-                    seen[doc] = claude_approved.refusal() is None
+            seen[doc] = (
+                scope is None or scope.may_read(doc)
+            ) and host_model.gate_refusal({paper, doc}) is None
         return seen[doc]
 
     kept = [
@@ -638,22 +619,24 @@ def _sendable(
 
 
 def _settle(conn, run_id: str, rec: dict) -> list[dict]:
-    """Inside the record's write: the changes touching a group an engineer decided while the editor was asked (on the drafted rows)
-    are dropped and counted; the record's time becomes now (a decision after it was made on the editor's rows and words); the run's
-    calls get the pass's line of counts."""
+    """Inside the record's write: a review signed while the editor was asked takes nothing (its record says so); the groupings
+    touching a group an engineer decided meanwhile are dropped and counted; the record's time becomes now; the run's calls get the
+    pass's line of counts."""
+    if _signed(conn, run_id) is not None:
+        rec.update(status=SKIPPED, why=SIGNED_WORDS, changes=[])
+        return [_note(SIGNED_WORDS, False)]
     decided = _decided(conn, run_id)
     kept = []
     for ch in rec["changes"]:
-        froms = shape(ch)[0]
-        if any(set(k) & d for part, k in froms for d in decided.get(part, [])):
+        if any(set(k) & d for part, k in _froms(ch) for d in decided.get(part, [])):
             rec["refused"][DECIDED] = rec["refused"].get(DECIDED, 0) + 1
         else:
             kept.append(ch)
     rec["changes"], rec["at"] = kept, _now()
     rec["rows_after"] = rows_after(rec["rows_before"], kept)
     kinds = [ch["kind"] for ch in kept]
-    said = (f"editor pass applied: {kinds.count('join')} joins, {kinds.count('split')} splits, {kinds.count('rewrite')} rewrites; "
-            f"{sum(rec['refused'].values())} proposals refused by code; rows {rec['rows_before']} -> {rec['rows_after']}")  # fmt: skip
+    said = (f"editor pass applied: {kinds.count('join')} joins, {kinds.count('move')} moves; "
+            f"{sum(rec['refused'].values())} rows or proposals refused by code; rows {rec['rows_before']} -> {rec['rows_after']}")  # fmt: skip
     return [_note(said, True)]
 
 

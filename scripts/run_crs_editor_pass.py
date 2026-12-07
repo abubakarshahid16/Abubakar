@@ -5,7 +5,7 @@
 A review made before the editor pass (`app/aim_review_editor_pass.py`) cannot be edited without a model; this script asks the Claude
 app connected to this computer, exactly as the review's own job would at its end: the same rows (the draft client rows no engineer
 has decided), the same send gate (the run's stored list and consent, `claude_approved.reviewing`, the API bar raised), the same checks
-of every proposal, the same stored record. The step goes into the MCP queue of the app's data folder on the TASK lane (a review that
+of every grouping (the model only groups rows; code writes every word), the same stored record. The step goes into the MCP queue of the app's data folder on the TASK lane (a review that
 is no longer running is otherwise never handed over), so the app hands it over until its deadline. No Claude API call (USD 0).
 
 Refused (exit 2, nothing written): a run that is not a finished general review, a signed review, a review already edited, a Local
@@ -16,7 +16,7 @@ own data folder (never the live queue): a Claude app must watch that folder, or 
 nothing and edits nothing: it prints the counts before and the rows that would be offered.
 
 Prints counts only (no document text, no field name): the client rows before and after, the points, the points in the file and not
-issued, the joins, splits and rewrites applied, the proposals code refused by reason, and the completeness and read-back result.
+issued, the joins and moves applied, the rows and proposals code refused by reason, and the completeness and read-back result.
 Exit 0 when the pass ran (or the dry run) and every count agrees; 1 when the call failed or a count differs.
 """
 
@@ -188,12 +188,10 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"pass     {rec.get('status')}" + (f" ({rec['why']})" if rec.get("why") else "")
     )
-    print(
-        f"applied  {kinds.count('join')} joins, {kinds.count('split')} splits, {kinds.count('rewrite')} rewrites"
-    )
+    print(f"applied  {kinds.count('join')} joins, {kinds.count('move')} moves")
     refused = rec.get("refused") or {}
     print(
-        f"refused  {sum(refused.values())} proposals"
+        f"refused  {sum(refused.values())} rows or proposals"
         + "".join(f"; {n} {why}" for why, n in sorted(refused.items()))
     )
     same = (before["points"], before["in_file"], before["not_issued"]) == (

@@ -116,8 +116,9 @@ RULE_ONE_FIELD_PER_ROW = "one_field_per_row"
 #: `aim_review_contractor.issued_statement`); the client sheet has a compact header, print setup and a concise COMPANY comment with
 #: one basis line. A review signed before it keeps its files and statements byte for byte.
 RULE_ISSUED_ONE_COUNT = "issued_one_count_client_v2"
-#: THE CRS EDITOR PASS (owner's acceptance targets, 7 Dec 2026; `aim_review_editor_pass`): the joins, splits and rewritten requests the
-#: review's own editor proposed at its end and code accepted are applied to the comments. A review signed before it keeps its files
+#: THE CRS EDITOR PASS (owner's acceptance targets, 7 Dec 2026; `aim_review_editor_pass`): the rows the review's own editor grouped at
+#: its end, as code accepted them, are joined (rows of the same fields) and points of a list of blank values attached to the row
+#: already asking them; code writes every word from the rows' own words. A review signed before it keeps its files
 #: byte for byte; an unsigned review takes it only while its way-back switch is on (CRS_EDITOR_PASS_ENABLED).
 RULE_EDITOR_PASS = "crs_editor_pass"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
@@ -489,6 +490,15 @@ def joined_ask(lead: dict, members: list[dict]) -> str:
     return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
 
 
+def own_ask(comment: dict, members: list[dict]) -> str:
+    """A comment's own "We ask" before its class words (advice, a value not shown, a to-confirm or COMPANY heading): its own card
+    words, else its lead line's ask (one issue raised twice: every line's, `joined_ask`)."""
+    lead = comment.get("joined_lead")
+    first = next((m for m in members if m["n"] == lead), members[0])
+    own = (comment.get(OWN_WORDS) or {}).get("we_ask")
+    return own or (_ask_of(first) if lead is None else joined_ask(first, members))
+
+
 def _rules_said(first: dict, members: list[dict], lead) -> str:
     """The rule of a plain comment; a card of several rules names every one, the lead's first (each sub-point's rule kept)."""
     if lead is None:
@@ -608,9 +618,7 @@ def card(
     elif unshown:
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     own = comment.get(OWN_WORDS) or {}
-    ask = own.get("we_ask") or (
-        _ask_of(first) if lead is None else joined_ask(first, members)
-    )
+    ask = own_ask(comment, members)
     if severity == RECOMMEND:
         ask = as_advice(ask)
     ask = f"{VALUE_NOT_SHOWN} {ask}".strip() if unshown else ask
