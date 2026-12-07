@@ -1575,12 +1575,14 @@ def ask(
             computed, refused = chat_project_facts.calculate(chat_presentation.used_passages(result), facts_turn.facts)
             chat_project_facts.merge(facts_turn, computed, refused)
             owner_dates = facts_turn.dates()
-            # the answer may carry a fact of these documents: a revoked grant withholds the turn (`referenced_document_ids`)
-            result["context_document_ids"] = sorted(set(result.get("context_document_ids") or ()) | facts_turn.document_ids())
         told_facts = chat_project_facts.notices(facts_turn, result.get("answer") if isinstance(result.get("answer"), str) else "")
         if told_facts:
             result["notices"] = [*(result.get("notices") or []), *told_facts]
         result["project_facts"] = chat_project_facts.record(facts_turn)
+        if told_facts or owner_dates or chat_project_facts.holds_fact(result["project_facts"]):
+            # the turn carries something of a fact (its value, a date from it, its id): a revoked grant withholds the whole turn
+            # (`referenced_document_ids`), whichever path answered
+            result["context_document_ids"] = sorted(set(result.get("context_document_ids") or ()) | facts_turn.document_ids())
     # every path's answer ends here: each chart/diagram block rebuilt with the server's number check, or made ordinary text; a date
     # of a project fact (or calculated by code from one) the sources do not print is an owner assumption (W19 F2)
     chat_visual_blocks.finalize_result(result, chat_presentation.used_passages(result), owner_dates)

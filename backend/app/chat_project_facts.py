@@ -6,8 +6,8 @@ not stated" while the owner had entered it.
 
 WHAT A TURN GETS. The current (never superseded) DATE facts of every collection whose anchor document the person may read
 (`project_facts.may_read_scope`: intersection, never union; classification is not access control). The scope document does not need
-to be in the turn. A fact of a scope the person may not read gives nothing: it is counted in one notice, never named (no value, no
-kind, no id). The facts go to the model as ONE labelled block (`project_facts.prompt_block` plus how to use them) beside the
+to be in the turn. A fact of a scope the person may not read gives nothing: no value, no kind, no id, not even a count (the
+docstring of `project_facts.facts_for`: no hint that anything exists). The facts go to the model as ONE labelled block (`project_facts.prompt_block` plus how to use them) beside the
 conversation, never merged into a passage or a document's text.
 
 WHICH LANE. Facts are owner-entered dates, but each is scoped to a contract document, so this module treats them as content of that
@@ -76,6 +76,20 @@ WORKING_DAYS_REFUSED = (
     "counts working days, and no weekend days are set for this contract, so code does not work out the date"
 )
 AMBIGUOUS_REFUSED = "two project facts of this kind give different dates, so code does not choose one"
+OTHER_DATE_REFUSED = (
+    "the passage may count from the date of something other than the contract or the works, so code does not use the project fact"
+)
+RANGE_REFUSED = "the passage gives a range of days, so code does not choose a date in it"
+#: What may follow the kind phrase for code to count from the project fact (an ALLOW-LIST: a further qualifier, "of Termination",
+#: "of the Amendment", "for Phase 2", "Amendment", is a different date): "of the Contract / Agreement / Works" at most once, then
+#: the end of the sentence or clause, or a word that only joins or ends the phrase.
+_OF_OURS = re.compile(r"\s+of\s+the\s+(?:contract|agreement|works)\b", re.IGNORECASE)
+_ENDS = re.compile(
+    r"\s*(?:$|[.,;:)\]]|\s(?:and|or|shall|will|is|are|whichever|unless|but|subject|provided|plus|at\s+the\s+latest)\b)",
+    re.IGNORECASE,
+)
+#: A number just before "N days" that makes it the end of a range: "30-45 days", "30 to 45 days", "30 or 45 days".
+_RANGE_BEFORE = re.compile(r"\d\s*\)?\s*(?:-|\u2013|\u2014|to|and|or)\s*\(?$", re.IGNORECASE)
 
 #: The instructions that travel with the facts (beside the conversation, never in a passage).
 HOW_TO_USE = (
@@ -109,18 +123,17 @@ def local_lane(model: str | None) -> bool:
 
 @dataclass
 class TurnFacts:
-    """The project facts ONE chat turn may use: the facts (current date facts of readable scopes), how many were left out because
-    their scope is not readable (counted, never named), the lane, and what code calculated from them."""
+    """The project facts ONE chat turn may use: the facts (current date facts of readable scopes), the lane, and what code
+    calculated from them. Facts of scopes the person may not read are not in it at all."""
 
     lane: str
     facts: list[project_facts.Fact] = field(default_factory=list)
-    hidden: int = 0
     access: object | None = None
     computed: list[dict] = field(default_factory=list)
     refused: list[dict] = field(default_factory=list)
     #: the block really went into a prompt this turn (`chat.ask`'s history); set by the caller
     sent: bool = False
-    #: the intent step itself read the message as about dates (the hidden count is said then, or when facts were sent)
+    #: the intent step itself read the message as about dates
     asked_dates: bool = False
 
     @property
@@ -154,8 +167,8 @@ class TurnFacts:
 
 
 def gather(conn, readable: frozenset[str], *, lane: str, user_id: str | None = None) -> TurnFacts:
-    """The current date facts of every scope in `readable` (through `project_facts.facts_for`, which itself asks `may_read_scope`),
-    and the count of current date facts of every other scope. Counts only are logged."""
+    """The current date facts of every scope in `readable` (through `project_facts.facts_for`, which itself asks `may_read_scope`).
+    Of any other scope: nothing, not even a count (`project_facts.facts_for`: no count, no name, no hint)."""
     from . import access
 
     scope = access.AccessScope(user_id=user_id, allowed_document_ids=frozenset(readable))
@@ -164,16 +177,15 @@ def gather(conn, readable: frozenset[str], *, lane: str, user_id: str | None = N
     marks = ",".join("?" for _ in kinds)
     try:
         rows = conn.execute(
-            f"SELECT scope_id, COUNT(*) FROM project_facts WHERE superseded_by IS NULL AND kind IN ({marks}) GROUP BY scope_id",
+            f"SELECT DISTINCT scope_id FROM project_facts WHERE superseded_by IS NULL AND kind IN ({marks})",
             kinds,
         ).fetchall()
     except Exception as exc:  # noqa: BLE001 - no facts table (an old copy): no facts, said nowhere, nothing widened
         log.info("chat project facts: not read (%s)", type(exc).__name__)
         return got
-    for scope_id, count in rows:
+    for (scope_id,) in rows:
         if not project_facts.may_read_scope(scope, scope_id):
-            got.hidden += int(count)
-            continue
+            continue  # not this person's: nothing of it, not even a count
         got.facts.extend(f for f in project_facts.facts_for(conn, scope, scope_id) if f.kind in project_facts.DATE_KINDS)
     return got
 
@@ -233,11 +245,21 @@ def calculate(passages: list[dict], facts: list[project_facts.Fact], *, weekend:
             fact, why = _fact_for(kind, facts, passage.get("document_id"))
             if fact is None and why is None:
                 continue  # no fact of that kind: nothing to work out from
-            key = (n, days, qualifier, kind)
+            key = (n, days, qualifier, kind)  # the qualifier is part of it: "30 calendar" and "30 working" days are two counts
             if key in seen:
                 continue
             seen.add(key)
             words = project_facts.KIND_WORDS[kind]
+            rest = text[m.end():]
+            ours = _OF_OURS.match(rest)
+            if not _ENDS.match(rest[ours.end():] if ours else rest):
+                refused.append({"source": n, "days": days, "kind": kind,
+                                "reason": f"{source_words} {n}: {days} days from a {words}: {OTHER_DATE_REFUSED}"})
+                continue
+            if _RANGE_BEFORE.search(text[:m.start()]):
+                refused.append({"source": n, "days": days, "kind": kind,
+                                "reason": f"{source_words} {n}: a range of days ending at {days} from the {words}: {RANGE_REFUSED}"})
+                continue
             if why is not None:
                 refused.append({"source": n, "days": days, "kind": kind,
                                 "reason": f"{source_words} {n}: {days} days from the {words}: {why}"})
@@ -266,19 +288,14 @@ def _used(text: str, value: str) -> bool:
 
 def notices(turn: TurnFacts, answer_text: str | None) -> list[str]:
     """Plain words for the turn: which facts the answer used and their basis; what code calculated; what it refused and why; facts
-    of scopes the person may not read (counted, never named); facts not sent to the Claude API (counted)."""
+    the person may read that were not sent to the Claude API (counted). Facts of scopes the person may not read: nothing at all."""
     out: list[str] = []
     if turn.lane == LANE_API and turn.facts:
         out.append(f"{len(turn.facts)} project fact(s) entered by people were not given to Claude for this answer: on Claude they are "
                    "used only through the Claude app on this computer with no document picked; the local model always uses them.")
         return out
-    if turn.hidden and (turn.sent or turn.asked_dates) and turn.lane in (LANE_APP, LANE_LOCAL):
-        hidden = (f"{turn.hidden} project fact(s) were not used: they belong to a contract you may not open, or one blocked for "
-                  "the Claude app (not named).")
-    else:
-        hidden = ""
     if not (turn.given and turn.sent):
-        return [hidden] if hidden else out
+        return out  # nothing went into a prompt: nothing is said (and nothing about facts the person may not read, ever)
     text = answer_text or ""
     used = [f for f in turn.facts if _used(text, f.value) or any(c["fact_id"] == f.id and _used(text, c["date"]) for c in turn.computed)]
     if used:
@@ -290,8 +307,6 @@ def notices(turn: TurnFacts, answer_text: str | None) -> list[str]:
         out.append("Dates calculated by code: " + "; ".join(f"{c['date']} = {c['how']}" for c in turn.computed) + ".")
     for r in turn.refused:
         out.append(f"Not calculated: {r['reason']}.")
-    if hidden:
-        out.append(hidden)
     return out
 
 
@@ -305,11 +320,19 @@ def merge(turn: TurnFacts, computed: list[dict], refused: list[dict]) -> None:
 
 
 def record(turn: TurnFacts) -> dict:
-    """What the turn stores: ids, dates and counts (the fact ids and the calculated dates; never a note or a passage's words)."""
+    """What the turn stores: ids, dates and counts (the fact ids and the calculated dates; never a note or a passage's words). Only
+    when the facts went into a prompt; otherwise nothing derived from a fact is kept (a calculated date and its convention carry the
+    fact's value). The caller adds `turn.document_ids()` to the turn's context documents whenever `holds_fact` says so."""
+    sent = turn.given and turn.sent
     return {
         "lane": turn.lane,
-        "fact_ids": [f.id for f in turn.facts] if turn.given and turn.sent else [],
-        "computed": [{k: c[k] for k in ("date", "source", "days", "kind", "fact_id", "label", "convention")} for c in turn.computed],
-        "refused": len(turn.refused),
-        "hidden": turn.hidden,
+        "fact_ids": [f.id for f in turn.facts] if sent else [],
+        "computed": [{k: c[k] for k in ("date", "source", "days", "kind", "fact_id", "label", "convention")} for c in turn.computed]
+        if sent else [],
+        "refused": len(turn.refused) if sent else 0,
     }
+
+
+def holds_fact(stored: dict) -> bool:
+    """A stored record carries something derived from a fact (an id or a calculated date): the turn must be withheld with the scope."""
+    return bool(stored.get("fact_ids") or stored.get("computed"))

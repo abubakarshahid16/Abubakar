@@ -145,13 +145,13 @@ def test_a_superseded_fact_and_a_note_fact_are_never_used(library, seen, monkeyp
 
 
 @pytest.mark.usefixtures("app_lane")
-def test_a_caller_who_may_not_read_the_scope_gets_nothing_counted_never_named(library, seen, monkeypatch):
+def test_a_caller_who_may_not_read_the_scope_gets_nothing_not_even_a_count(library, seen, monkeypatch):
     out = _app_gantt(monkeypatch)  # the continuation path: the intent step read a Gantt follow-up
     sent = seen["generate"][0]
     assert "2031-07-07" not in sent["prompt"] and "effective date" not in sent["prompt"]
     assert "zqx" not in sent["carried"] and "zqx" not in sent["app"] and "zqx" not in out["context_document_ids"]
     told = " ".join(out["notices"])
-    assert "1 project fact(s) were not used" in told
+    assert "not used" not in told and "may not open" not in told  # no hint that a fact exists elsewhere (review A of #2236)
     assert "2031-07-07" not in json.dumps(out) and "INV-ZQX" not in json.dumps(out) and "zqx" not in json.dumps(out["notices"])
 
 
@@ -367,3 +367,124 @@ def test_chat_reads_the_project_facts_through_the_one_module():
     for used in ("project_facts.facts_for(", "project_facts.may_read_scope(", "project_facts.prompt_block(", "project_facts.add_days("):
         assert used in mod, used
     assert "log.info(" in mod and "f.value" not in "".join(line for line in mod.splitlines() if "log." in line)
+
+
+# ------------------------------------------------------------------------------------------------------------ review round 1 (#2236)
+
+
+@pytest.mark.parametrize("text", ["within 30 days after the Effective Date of Termination.",
+                                  "within 30 days after the Effective Date of the Amendment.",
+                                  "within 30 days from the Commencement Date of Phase 2.",
+                                  "within 30 days from the Work Commencement Date of the Contract Amendment.",
+                                  "within 30 days from the Work Commencement Date for Phase 2."])
+def test_a_date_of_something_else_is_refused(library, text):
+    with db.connect() as conn:
+        pf.add_fact(conn, scope_id="zqc", kind="effective_date", value="2031-09-01", basis=pf.BASIS_PROVISIONAL,
+                    entered_by="admin@invented.test")
+        facts = pf.facts_for(conn, pf_scope(READABLE), "zqc")
+    computed, refused = chat_project_facts.calculate([_passage("zq1", text)], facts)
+    assert computed == [] and len(refused) == 1 and chat_project_facts.OTHER_DATE_REFUSED in refused[0]["reason"]
+
+
+@pytest.mark.parametrize("text", ["within 30 days from the Work Commencement Date of the Contract.",
+                                  "within 30 days from the Work Commencement Date of the Works, and",
+                                  "within 30 days from the Work Commencement Date of the Agreement",
+                                  "within 30 days from the Work Commencement Date shall be"])
+def test_the_contract_s_own_date_is_computed(library, text):
+    computed, refused = chat_project_facts.calculate([_passage("zq1", text)], _facts())
+    assert refused == [] and [c["date"] for c in computed] == ["2031-12-01"]
+
+
+@pytest.mark.parametrize("text", ["within 30-45 days from the Work Commencement Date.",
+                                  "within 30 to 45 days from the Work Commencement Date.",
+                                  "within 30 \u2013 45 calendar days from the Work Commencement Date."])
+def test_a_range_computes_nothing_and_says_so(library, text):
+    computed, refused = chat_project_facts.calculate([_passage("zq1", text)], _facts())
+    assert computed == [] and len(refused) == 1 and chat_project_facts.RANGE_REFUSED in refused[0]["reason"]
+
+
+def test_two_facts_of_one_kind_with_different_dates_are_never_chosen_between(library):
+    with db.connect() as conn:
+        pf.add_fact(conn, scope_id="zq2", kind="work_commencement_date", value="2031-11-20", basis=pf.BASIS_PROVISIONAL,
+                    entered_by="admin@invented.test")
+        both = chat_project_facts.gather(conn, READABLE, lane=chat_project_facts.LANE_LOCAL).facts
+    computed, refused = chat_project_facts.calculate([_passage("zq1", P1)], both)
+    assert computed == [] and len(refused) == 1 and chat_project_facts.AMBIGUOUS_REFUSED in refused[0]["reason"]
+    own, none = chat_project_facts.calculate([_passage("zq2", P1)], both)  # the passage's own collection decides
+    assert none == [] and [c["date"] for c in own] == ["2031-12-20"]
+
+
+def test_calendar_and_working_days_of_the_same_number_are_two_counts(library):
+    text = "30 calendar days from the Work Commencement Date; 30 working days from the Work Commencement Date."
+    computed, refused = chat_project_facts.calculate([_passage("zq1", text)], _facts())
+    assert [c["date"] for c in computed] == ["2031-12-01"] and len(refused) == 1 and "30 working days" in refused[0]["reason"]
+
+
+def test_given_to_the_ai_is_never_said_when_no_prompt_carried_the_facts(library):
+    with db.connect() as conn:
+        turn = chat_project_facts.gather(conn, READABLE, lane=chat_project_facts.LANE_APP)
+    turn.computed, turn.refused = chat_project_facts.calculate([_passage("zq1", P1), _passage("zq2", P2)], turn.facts)
+    assert turn.given and not turn.sent
+    assert chat_project_facts.notices(turn, "2031-12-01") == []
+    stored = chat_project_facts.record(turn)
+    assert not chat_project_facts.holds_fact(stored) and "2031" not in json.dumps(stored)
+    turn.sent = True
+    told = " ".join(chat_project_facts.notices(turn, "no date here"))
+    assert "were given to the AI" in told and chat_project_facts.holds_fact(chat_project_facts.record(turn))
+
+
+def _revoked(convo):
+    return chat.get_messages(convo, allowed_document_ids=READABLE - {"zqc"})[-1]
+
+
+def _local(monkeypatch, decision):
+    monkeypatch.setattr(settings, "chat_continuation_enabled", True)
+    monkeypatch.setattr(rp.OllamaProvider, "reason", lambda self, packet: FakeEngine(decision).reason(packet))
+
+
+@pytest.mark.parametrize("lane", ["app", "local"])
+def test_a_turn_carrying_a_fact_is_withheld_when_the_scope_is_revoked(library, seen, monkeypatch, request, lane):
+    if lane == "app":
+        request.getfixturevalue("app_lane")
+        monkeypatch.setattr(chat_continuation, "_provider", lambda model: FakeEngine(_decision()))
+    else:
+        _local(monkeypatch, _decision())
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    out = chat.ask(convo, "show me a Gantt chart", allowed_document_ids=READABLE, model="claude" if lane == "app" else "local")
+    assert "zqc" in out["context_document_ids"] and out["project_facts"]["computed"]
+    assert _revoked(convo)["text"] == chat.WITHHELD_TEXT
+
+
+@pytest.mark.parametrize("lane", ["app", "local"])
+def test_the_original_page_path_keeps_nothing_of_a_fact(library, seen, monkeypatch, request, lane):
+    # review A of #2236: "show me the original page" never builds a prompt, so nothing calculated from a fact may be stored with it;
+    # after the scope is revoked the turn shows nothing of the fact
+    if lane == "app":
+        request.getfixturevalue("app_lane")
+        monkeypatch.setattr(chat_continuation, "_provider", lambda model: FakeEngine(_decision(fmt="drawing")))
+    else:
+        _local(monkeypatch, _decision(fmt="drawing"))
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    out = chat.ask(convo, "show me the original page", allowed_document_ids=READABLE, model="claude" if lane == "app" else "local")
+    assert out["page_pictures"] and not seen["generate"]
+    stored = out["project_facts"]
+    assert stored["computed"] == [] and stored["fact_ids"] == [] and not chat_project_facts.holds_fact(stored)
+    shown = _revoked(convo)
+    assert "2031-11-01" not in json.dumps(shown) and "2031-12-01" not in json.dumps(shown)
+
+
+def test_switched_off_the_intent_step_is_exactly_main_s(library, monkeypatch):
+    import hashlib
+
+    monkeypatch.setattr(settings, "chat_project_facts_enabled", False)
+    engine = FakeEngine(_decision())
+    chat_continuation.decide("show me a Gantt chart", "earlier", model="local", provider=engine)
+    asked = engine.packets[0]
+    # sha256 of main's SYSTEM text (chat-intent-v1), taken from origin/main before this PR
+    assert hashlib.sha256(asked.system.encode()).hexdigest() == "312fd82c74d6f17a2727e903ebd6050a32dbbf624380a07768a6f035e70909b4"
+    assert asked.prompt_version == "chat-intent-v1" and "about_dates" not in json.dumps(asked.json_schema)
+    assert chat_continuation.validate(_decision(about_dates=True)) is None  # main's strict key set
+    monkeypatch.setattr(settings, "chat_project_facts_enabled", True)
+    assert chat_continuation.step_prompt()[2] == "chat-intent-v2" and "about_dates" in chat_continuation.step_prompt()[0]
