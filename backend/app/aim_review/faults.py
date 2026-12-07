@@ -136,7 +136,8 @@ NOT_APPLIED_WORDS = {
     "aim_quote_support_retry": "The second ask for words that show a comment's claim did not run ({why}): each comment whose "
     "quote did not show its claim is held for the engineer.",
     # a question set's answers (`question_set`): each question it did not answer is a line that says so
-    "aim_question_list": "The questions of this question set could not be listed ({why}): an engineer answers each question.",
+    "aim_question_list": "The check for numbered questions could not run ({why}): if this paper is a question set, an engineer "
+    "answers its questions; the other comments of the review stand.",
     "aim_question_answers": "Part of the answers to this question set did not run ({why}): each question it left is said on its "
     "own line, for an engineer to answer.",
     "aim_question_evidence": "The search of the documents held for this question set's answers was not complete ({why}): a "

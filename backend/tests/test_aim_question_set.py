@@ -242,7 +242,7 @@ def test_each_question_is_one_row_answered_from_the_held_spec_with_a_checked_quo
         )
     assert "page 1:" in rows[0]["comment"] and "page 2:" in rows[1]["comment"]
     assert all(
-        ln["comment"].startswith(QS.LABEL + " Question ") for ln in rows
+        ln["comment"].startswith("AI, to be checked. Question ") for ln in rows
     )  # every row carries the AI mark and the question
     assert all(QS.NOTE in ln["code_note"] for ln in rows)
     assert r.identity["question_set"] == {
@@ -491,6 +491,25 @@ def test_a_failed_list_writes_no_invented_row_and_is_said_in_the_run(
     )
 
 
+def test_a_failed_check_for_numbered_questions_never_stops_an_ordinary_review(
+    aim_db, on, searched
+):
+    from app.aim_review_view import steps_not_applied
+
+    plain = _run(
+        aim_db, _model(answers={QS.STEP_LIST: {"question_set": False, "questions": []}})
+    )
+    for code in ("run_cap reached", "gate_closed", "stop not_approved", "bad_answer"):
+        r = _run(aim_db, _model(fail={QS.STEP_LIST: code}))
+        assert r.status == "done" and not r.stop_reason and not _qs(r), code
+        assert [ln["comment"] for ln in r.lines] == [
+            ln["comment"] for ln in plain.lines
+        ], code
+        said = [s["sentence"] for s in steps_not_applied(r.calls)
+                if s["sentence"].startswith("The check for numbered questions could not run")]  # fmt: skip
+        assert said and "question set" not in said[0].split("could not run")[0], code
+
+
 def test_the_steps_own_time_limit_marks_only_its_rows_and_keeps_the_run(
     aim_db, on, searched, monkeypatch
 ):
@@ -578,6 +597,31 @@ def test_code_sees_request_lines_on_a_query_form():
     assert not QS.candidate(
         {1: "1. Please confirm the casing material.\n"}
     )  # one request, no form word
+    # a stated duty is not a request: vendor notes and "shall" clauses alone never call the AI
+    assert not QS.candidate({1: "1) Vendor to confirm the weight.\n2) Vendor to confirm the rating.\n"
+                                "3) The Company shall approve the drawing.\n4) Supplier shall be requested to advise.\n"})  # fmt: skip
+    assert QS.candidate(
+        {
+            1: "1) Vendor requests COMPANY to approve the alternative seal.\n2) Kindly advise the rating.\n"
+        }
+    )
+    assert QS.candidate({1: "TQ\n1) Confirm the casing material is acceptable.\n"})
+
+
+def test_the_question_step_is_shown_at_the_judgings_place_on_the_job_row_and_the_live_page():
+    from app import aim_review_child, aim_review_jobs, aim_review_live
+
+    assert (
+        aim_review_jobs.SUB_STEPS
+        == aim_review_live.SUB_STEPS
+        == {QS.LABEL_STEP: "judge"}
+    )
+    assert (
+        QS.LABEL_STEP in aim_review_child.LIMIT_FIELDS
+        and QS.LABEL_STEP not in aim_review_jobs.STEPS
+    )
+    steps = aim_review_live._steps({"label": QS.LABEL_STEP}, "running")
+    assert [s["state"] for s in steps] == ["completed"] * 3 + ["active", "pending"]
 
 
 # ------------------------------------------------------------------ the store, the CRS files and completeness

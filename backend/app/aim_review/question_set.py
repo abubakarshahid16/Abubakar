@@ -78,11 +78,16 @@ BATCH_CHARS = 24_000
 _CLAUSE = re.compile(r"^\s*(\d+(?:\.\d+)*[A-Za-z]?)\b")
 #: A request line: a question mark at its end, or a numbered line that asks something of the reader.
 _ASKS = re.compile(
-    r"\b(please|kindly|confirm|clarify|clarification|advise|approve|accept|agree|request)\b",
+    r"\b(please|kindly|confirm|clarify|clarification|advise|approve|accept|agree|request|requests|requested)\b",
+    re.IGNORECASE,
+)
+#: A word of asking that only states a duty ("Vendor to confirm", "The Company shall approve"): not a request to answer.
+_DUTY = re.compile(
+    r"\b(to|shall|will|must|should|may)\s+(be\s+)?(confirm|clarify|advise|approve|accept|agree|request)\w*\b",
     re.IGNORECASE,
 )
 _FORM = re.compile(
-    r"\b(technical query|query|clarification|request for information|questions?)\b",
+    r"\b(technical query|query|clarification|request for information|questions?|TQ|RFI)\b",
     re.IGNORECASE,
 )
 
@@ -120,7 +125,8 @@ def on() -> bool:
 
 def candidate(pages: dict[int, str]) -> bool:
     """Code's look for request lines (no model, nothing sent): two lines that ask (a "?" at the end, or a numbered line with a word
-    of asking), or one on a paper whose text calls itself a query, clarification or questions. Only such a paper is asked step 1."""
+    of asking that is not a stated duty such as "Vendor to confirm"), or one on a paper whose text calls itself a query,
+    clarification or questions. Only such a paper is asked step 1 (a false look costs one call; a miss loses the answers)."""
     from app.technical_query_items import ITEM_MARK
 
     numbered = re.compile(rf"^\s*{ITEM_MARK}\s+\S")
@@ -128,7 +134,9 @@ def candidate(pages: dict[int, str]) -> bool:
     for text in (pages or {}).values():
         for line in str(text or "").splitlines():
             s = line.strip()
-            if s.endswith("?") or (numbered.match(s) and _ASKS.search(s)):
+            if s.endswith("?") or (
+                numbered.match(s) and _ASKS.search(_DUTY.sub(" ", s))
+            ):
                 asks += 1
     form = any(_FORM.search(str(t or "")) for t in (pages or {}).values())
     return asks >= 2 or (asks >= 1 and form)
@@ -141,8 +149,9 @@ def answer(
     conn, state, mdl, paper, allowed_books: frozenset[str], lead: str, say
 ) -> None:
     """Append one line per question to `state.decided` when the AI names the paper a question set (switch on); otherwise nothing.
-    Never raises for a model failure: a failed step is said on its rows (and the run's calls record it); a step that stops the run
-    writes the questions not yet answered as not answered and stops the run."""
+    Never raises for a model failure: a failed step is said on its rows (and the run's calls record it). A failed check for
+    numbered questions never stops the review (the paper may be an ordinary one); a stopping failure while answering writes the
+    questions not yet answered as not answered and stops the run."""
     if not (on() and candidate(paper.pages)):
         return
     from .engine import StepFailed
@@ -151,10 +160,8 @@ def answer(
     deadline = _deadline()
     try:
         named, questions = _list(mdl, paper, lead)
-    except StepFailed as exc:  # not known to be a question set: the failed step is said in the run, no row is invented
-        _failed(STEP_LIST, "the check for a question set and its questions", exc)
-        if exc.stops_run:
-            state.stop(str(exc))
+    except StepFailed as exc:  # not known to be a question set: said in the run, no row invented, the review goes on (never stops)
+        _failed(STEP_LIST, "the check for numbered questions", exc)
         return
     if not named:
         return
