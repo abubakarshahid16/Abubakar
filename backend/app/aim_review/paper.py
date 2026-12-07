@@ -136,7 +136,7 @@ def _visual_pages(conn, paper_id: str, data_dir) -> tuple[dict[int, str], str]:
             st.st_size,
             st.st_mtime_ns,
         )
-    except Exception:  # noqa: BLE001 - anything unusual: no cache, the full path below answers (and reports) as before
+    except (OSError, KeyError, TypeError, ValueError, agent_review_pages.PageImageUnavailable):  # no file identity: no cache, the full path below answers as before
         return _visual_pages_read(conn, paper_id, data_dir)
     if key in _VISUAL:
         return _VISUAL[key]

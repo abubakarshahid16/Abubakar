@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import sqlite3
 
 from app import document_parts as DP
 from app import part_reading as PR
@@ -115,7 +116,7 @@ def candidates(
             frozenset(skip),
         )  # fmt: skip
         hash(key)
-    except Exception:  # noqa: BLE001 - nothing to key on: measure as before
+    except (OSError, sqlite3.Error, TypeError, ValueError):  # nothing to key on: measure as before
         return _candidates_read(conn, paper_id, path, pages, extra, only, skip)
     if key not in _ANSWERS:
         got = _candidates_read(conn, paper_id, path, pages, extra, only, skip)

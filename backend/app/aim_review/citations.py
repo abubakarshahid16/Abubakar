@@ -24,7 +24,13 @@ def _folded(text: str) -> str:
     last, low = _FOLDED
     if last is text:
         return low
-    low = _SEPARATORS.sub("", text.lower().replace("\u0131", "i").replace("\u017f", "s").replace("\u0307", ""))
+    low = _SEPARATORS.sub(
+        "",
+        text.lower()
+        .replace("\u0131", "i")
+        .replace("\u017f", "s")
+        .replace("\u0307", ""),
+    )
     _FOLDED = (text, low)
     return low
 
