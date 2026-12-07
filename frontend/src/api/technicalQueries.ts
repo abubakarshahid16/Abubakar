@@ -173,7 +173,7 @@ function queryPath(filters: TechnicalQueryFilters): string {
 }
 
 export const technicalQueriesApi = {
-  list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[] }>> =>
+  list: (filters: TechnicalQueryFilters = {}): Promise<Result<{ items: TechnicalQuery[]; can_review?: boolean | null }>> =>
     request(queryPath(filters), undefined, hasArrayField("items")),
   metrics: (filters: Omit<TechnicalQueryFilters, "status"> = {}): Promise<Result<Record<string, number>>> =>
     request(queryPath(filters).replace("/technical-queries", "/technical-queries/metrics")),
@@ -189,6 +189,11 @@ export const technicalQueriesApi = {
   /** "Check now": queues one poll; answers at once. */
   prepareAllPlan: (): Promise<Result<PrepareAll>> => request(`/technical-queries/prepare-all`),
   prepareAllStart: (): Promise<Result<PrepareAll>> => request(`/technical-queries/prepare-all`, { method: "POST" }),
+  /** Items the library treated as answered under an earlier rule, which an engineer may put back (counts nothing: only what the person may read). */
+  reopenOffers: (): Promise<Result<{ items: ReopenOffer[]; boundary: string }>> => request(`/technical-queries/reopen-offers`, undefined, hasArrayField("items")),
+  /** One click by an engineer: puts one such item back for review. A second click answers "nothing_to_do". */
+  reopenForReview: (documentId: string): Promise<Result<{ result: "reopened" | "linked" | "nothing_to_do"; query_id: string | null }>> =>
+    request(`/technical-queries/reopen/${encodeURIComponent(documentId)}`, { method: "POST" }),
   importAgain: (mailboxId: string): Promise<Result<{ import_job: string }>> =>
     request(`/technical-queries/providers/gmail/mailboxes/${encodeURIComponent(mailboxId)}/import-again`, { method: "POST" }),
   checkNow: (mailboxId: string): Promise<Result<{ import_job: string }>> =>
@@ -293,6 +298,14 @@ export function proposalNoteWords(note: string | null | undefined, hasProposal: 
   if (note === "none_found") return `The AI found no separate question in the attached file. ${then}`;
   if (note === "not_on_page") return `The AI's questions were not word for word on the page, so none was kept. ${then}`;
   return null;
+}
+
+/** One QUERY offered for "Reopen for review" (all its items; `document_id` is the one sent back). */
+export interface ReopenOffer { document_id: string; document_ids?: string[]; reference: string; subject: string | null; what_happened: "no_query_opened" | "query_closed" }
+
+/** What the engineer is told happened to the item under the earlier rule. */
+export function reopenHappened(offer: ReopenOffer): string {
+  return offer.what_happened === "query_closed" ? "Its query was closed as answered." : "No query was opened for it.";
 }
 
 /** "Prepare evidence for all unprepared queries": counts only. */

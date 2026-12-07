@@ -120,8 +120,11 @@ def split_lines(conn, run: dict, rows: list[dict], points: list[dict], rules):
     """(the review's points, the cited-not-held list, the reading-quality rule's decisions or None): `split`, then, under
     `aim_review_held_quality.RULE`, each point's reading and clause subject decided on the STORED lines `rows` and labelled, and
     each cited name read off a garbled reading said as not readable."""
+    from . import aim_review_ai_first as AF
     from . import aim_review_held_quality as HQ
 
+    if AF.on(rules):  # the AI's lines as written, code's checks as flags
+        return AF.points(conn, run, rows, points, rules)
     points, cited = split(points, rules)
     if not HQ.on(rules):
         return points, cited, None

@@ -113,9 +113,11 @@ You do not write the reply. You find, in the project's documents on this compute
 2. For each point find the governing text: search the library; read the COMPLETE clause and the clauses next to it (a requirement
    often continues, or is qualified, in the next clause); when a passage or the question names another document by its number (a
    specification, a standard, a schedule, a drawing), open that document; look at earlier approved COMPANY replies on the same subject
-   as precedents.
-3. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
-4. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
+   as precedents (call earlier_replies for every subject of the query: COMPANY's reply is expected to agree with its earlier rulings).
+3. When the contractor proposes a change or a deviation, also find the contract text that decides it: whether COMPANY's approval is
+   needed, and who bears its cost and schedule (clauses on deviations, design development, the verification of the earlier design).
+4. When the evidence for a point is thin, search again with other words, the clause number, the equipment tag or the document number.
+5. Call finish when every point has its governing text or nothing more can be found. Cite sources by their S numbers.
 The contractor's own attachments are context, never an authority. Never invent a source, a clause or a number."""
 
 CHALLENGE = (
@@ -224,7 +226,9 @@ class Investigation(agentic_rag.Loop):
     SYSTEM = SYSTEM
     TOOLS = TOOLS
     CHALLENGE = CHALLENGE
-    PROMPT_VERSION = "tq-investigation-v3"  # v3: each source says its authority, and the rule on what each kind may carry
+    # v3: each source says its authority, and the rule on what each kind may carry; v4: earlier rulings for every subject, and the
+    # contract text deciding a proposed change's approval, cost and schedule
+    PROMPT_VERSION = "tq-investigation-v4"
     STOPS, PROGRESS, LOCK = _STOPS, _PROGRESS, _STOPS_LOCK
 
     def __init__(self, query_id: str, question: str, *, allowed, attachment_documents, own=frozenset(), material: str = "",

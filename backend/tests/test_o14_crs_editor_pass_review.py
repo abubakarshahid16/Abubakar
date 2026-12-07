@@ -314,6 +314,7 @@ def _dedupe(step, cached, prompt):
             "moves": [{"row": blanks[0], "into": [{"row": coupling[0], "lines": [5, 6]}]}]}  # fmt: skip
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_duplicate_kinds_that_share_their_exact_fields_are_joined_with_every_count_kept(
     papers,
 ):

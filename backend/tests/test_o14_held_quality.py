@@ -252,6 +252,7 @@ def test_the_clause_subject_is_compared_by_whole_words_never_by_containment():
 # ------------------------------------------------------------------------------------------------ U7 on the page and the files
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_garbled_quote_citation_finding_is_labelled_and_held(world):
     v = _view()
     p1 = _point(v, 1)
@@ -277,6 +278,7 @@ def test_a_clean_quote_typo_finding_is_not_labelled(world):
         )
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_low_confidence_recognised_page_labels_a_wording_finding(temp_db):  # noqa: F811
     _doc(PAPER, "invented-paper.pdf")
     _doc(BOOK, "invented-book.pdf")
@@ -318,6 +320,7 @@ def test_a_low_confidence_recognised_page_labels_a_wording_finding(temp_db):  # 
     assert TC.reason_waiting(v) == TC.REASON_WAITING_READING
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_held_comment_is_not_issued_until_an_engineer_decides_and_counts_still_agree(
     world,
 ):
@@ -351,6 +354,7 @@ def test_a_held_comment_is_not_issued_until_an_engineer_decides_and_counts_still
     )
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_team_file_says_how_many_comments_are_held_and_the_client_file_holds_none(
     world,
 ):
@@ -573,6 +577,7 @@ def test_the_waiting_reason_speaks_of_a_garbled_reading_only_where_one_is_held()
 # ------------------------------------------------------------------------------------------------ U8
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_an_unrelated_held_clause_is_resourced_as_engineering_judgment(world):
     v = _view()
     p5 = _point(v, 5)
@@ -625,10 +630,12 @@ def _main_view(monkeypatch) -> dict:
     old = tuple(r for r in K.CARD_RULES if r != K.RULE_HELD_QUALITY)
     with monkeypatch.context() as m:
         m.setattr(K, "CARD_RULES", old)
+        m.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
         m.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
         return _view()
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_switch_off_is_main(world, monkeypatch):
     main = _main_view(monkeypatch)
     monkeypatch.setattr(settings, "aim_held_quality_enabled", False)
@@ -661,6 +668,7 @@ def test_a_review_signed_before_this_rule_gives_the_same_bytes(world, monkeypatc
         monkeypatch.context() as before
     ):  # signed, and downloaded, while this rule did not exist
         before.setattr(K, "CARD_RULES", old)
+        before.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
         before.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
         assert (
             world.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
@@ -680,6 +688,7 @@ def test_a_review_signed_before_this_rule_gives_the_same_bytes(world, monkeypatc
     )  # the team file and the contractor copy, byte for byte
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_review_signed_under_this_rule_gives_the_same_bytes_at_every_download(world):
     assert world.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
     r = world.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})

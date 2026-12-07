@@ -39,6 +39,21 @@ def _form(reply: str = "write here", block: str = LABELS) -> list[str]:
 
 
 NAME = "TQ TQ-00042 - PRJ-CTR-CMP-TQ-00042.pdf"
+#: page text never signs a reply (7 Dec 2026); the signed state comes only from the AI reading of the signature table, stood in for
+#: here by this invented marker so the queue's handling of a signed reply stays tested
+AI_SIGNED = "invented ai-read company signature\n"
+
+
+def _ai_reads_signed(monkeypatch):
+    real = correspondence._reading
+
+    def reading(pages):
+        state, chars, signed = real(pages)
+        if state == "reply_unsigned" and any(AI_SIGNED.strip() in p for p in pages):
+            return "approved", chars, "11/30/26"
+        return state, chars, signed
+
+    monkeypatch.setattr(correspondence, "_reading", reading)
 
 
 @pytest.fixture(autouse=True)
@@ -86,12 +101,13 @@ def test_a_blank_form_with_its_labels_is_unanswered_never_answered():
 def test_a_written_and_dated_company_reply_is_approved_and_an_undated_one_is_not():
     reply = "company confirms the invented seal plan is acceptable for this service, provided the flush line is kept as shown."
     dated = LABELS.replace(
-        "xxxxxx\ncompany rep.", "invented engineer\n12/01/26\ncompany rep."
+        "company rep.\nxxxxxx", "company rep.\ninvented person\n12/01/26"
     )
-    assert correspondence.recognise(NAME, _form(reply, dated)).state == "approved"
+    # page text never signs a reply: dated or not, a written reply is unsigned until the AI reading of its signature table
+    assert correspondence.recognise(NAME, _form(reply, dated)).state == "reply_unsigned"
     assert correspondence.recognise(NAME, _form(reply)).state == "reply_unsigned"
     assert (
-        correspondence.recognise(NAME, _form("Accepted.", dated)).state == "approved"
+        correspondence.recognise(NAME, _form("Accepted.", dated)).state == "reply_unsigned"
     )  # a short decision is a reply
 
 
@@ -151,14 +167,15 @@ def test_an_open_form_opens_one_query_once_and_its_paper_is_the_filed_library_do
     )  # filed, so still searchable
 
 
-def test_an_approved_reply_closes_only_the_untouched_query_this_import_opened():
+def test_an_approved_reply_closes_only_the_untouched_query_this_import_opened(monkeypatch):
+    _ai_reads_signed(monkeypatch)
     _document("doc_b1", NAME, _form())
     correspondence_store.on_indexed("doc_b1")
     reply = "company confirms the invented seal plan is acceptable for this service, provided the flush line is kept as shown."
     _document(
         "doc_b2",
         NAME.replace(".pdf", " signed.pdf"),
-        _form(reply, LABELS.replace("xxxxxx", "11/30/26", 1)),
+        _form(reply, LABELS + AI_SIGNED),
     )
     correspondence_store.on_indexed("doc_b2")
     assert [r["status"] for r in _queries("PRJ-CTR-CMP-TQ-42")] == ["resolved"]
@@ -169,7 +186,7 @@ def test_an_approved_reply_never_changes_a_query_a_person_made():
         {"provider": "manual", "provider_message_id": "m-1", "from_address": "invented@example.test", "to_addresses": [],
          "cc_addresses": [], "subject": "PRJ-CTR-CMP-TQ-00042 - invented", "body": "invented"}, None, True, True)  # fmt: skip
     reply = "company confirms the invented seal plan is acceptable for this service, provided the flush line is kept as shown."
-    _document("doc_c1", NAME, _form(reply, LABELS.replace("xxxxxx", "11/30/26", 1)))
+    _document("doc_c1", NAME, _form(reply, LABELS.replace("company rep.\nxxxxxx", "company rep.\n11/30/26")))
     correspondence_store.on_indexed("doc_c1")
     assert [(r["id"], r["status"]) for r in _queries("PRJ-CTR-CMP-TQ-42")] == [
         (item["id"], "received")
@@ -289,11 +306,11 @@ def test_only_a_date_in_the_company_block_itself_signs_a_reply():
     )
     for date in ("2026-12-05", "December 5, 2026", "5-Dec-2026", "date: 12/05/26"):
         block = LABELS.replace(
-            "xxxxxx\ncompany rep.", f"invented engineer\n{date}\ncompany rep."
+            "company rep.\nxxxxxx", f"company rep.\ninvented person\n{date}"
         )
         assert (
-            correspondence.recognise(NAME, _form(REPLY, block)).state == "approved"
-        ), date
+            correspondence.recognise(NAME, _form(REPLY, block)).state == "reply_unsigned"
+        ), date  # page text never signs a reply
 
 
 def test_a_written_undated_reply_needs_a_person_and_opens_nothing():
@@ -323,7 +340,7 @@ def test_an_approved_reply_never_closes_a_library_query_a_person_has_acted_on():
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET assignee_user_id='u1'")
     signed = LABELS.replace(
-        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+        "company rep.\nxxxxxx", "company rep.\ninvented person\n11/30/26"
     )
     _document("doc_p5", NAME.replace(".pdf", " signed.pdf"), _form(REPLY, signed))
     correspondence_store.on_indexed("doc_p5")
@@ -362,7 +379,7 @@ def test_a_held_out_number_never_reaches_a_draft_from_passages_stored_earlier():
 # ---- review B of 59683b8b and review A's residuals of 68f3f0c8 (2 Dec 2026): each fault planted
 
 SIGNED = LABELS.replace(
-    "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+    "company rep.\nxxxxxx", "company rep.\ninvented person\n11/30/26"
 )
 
 
@@ -379,9 +396,9 @@ def test_a_signed_two_page_form_whose_pages_share_their_labels_is_approved():
     labels = "position\nname\ndate\nsignature\n"
     page1 = HEADER + labels + QUESTION
     page2 = (
-        HEADER + "response\n" + REPLY + "\n" + labels + "invented engineer\n11/30/26\n"
+        HEADER + "response\n" + REPLY + "\n" + labels + "company rep.\ninvented person\n11/30/26\n"
     )
-    assert correspondence.recognise(NAME, [page1, page2]).state == "approved"
+    assert correspondence.recognise(NAME, [page1, page2]).state == "reply_unsigned"  # read as a reply; text never signs it
 
 
 def test_a_letter_citing_a_query_number_is_a_letter_and_two_numbers_give_no_identity():
@@ -399,16 +416,17 @@ def test_the_company_heading_wins_and_a_reply_on_the_headings_own_line_counts():
     page = (
         HEADER
         + QUESTION
-        + "company response: Agreed, proceed with the invented plan as shown.\nposition\nname\ndate\n11/30/26\n"
+        + "company response: Agreed, proceed with the invented plan as shown.\nposition\nname\ndate\ncompany rep.\ninvented person\n11/30/26\n"
     )
     page += "reply\ncontractor will comply with the company response in the next issue of the invented drawing.\n"
-    assert correspondence.recognise(NAME, [page]).state == "approved"
-    inline = HEADER + QUESTION + "reply: Accepted.\nposition\ndate: 11/30/26\n"
-    assert correspondence.recognise(NAME, [inline]).state == "approved"
+    assert correspondence.recognise(NAME, [page]).state == "reply_unsigned"  # the COMPANY heading's reply is read
+    inline = HEADER + QUESTION + "reply: Accepted.\nname: invented person\ndate: 11/30/26\n"
+    assert correspondence.recognise(NAME, [inline]).state == "reply_unsigned"
 
 
-def test_once_answered_a_number_stays_answered_whatever_order_the_papers_arrive_in():
-    _document("doc_q1", NAME.replace(".pdf", " signed.pdf"), _form(REPLY, SIGNED))
+def test_once_answered_a_number_stays_answered_whatever_order_the_papers_arrive_in(monkeypatch):
+    _ai_reads_signed(monkeypatch)
+    _document("doc_q1", NAME.replace(".pdf", " signed.pdf"), _form(REPLY, SIGNED + AI_SIGNED))
     correspondence_store.on_indexed("doc_q1")
     _document("doc_q2", NAME, _form())
     correspondence_store.on_indexed("doc_q2")
@@ -543,21 +561,21 @@ def test_the_library_querys_subject_holds_its_number_and_file_name_only():
 
 def test_a_short_company_decision_naming_the_contractor_is_still_the_reply():
     block = LABELS.replace(
-        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+        "company rep.\nxxxxxx", "company rep.\ninvented person\n11/30/26"
     )
     for decision in ("Contractor to proceed", "Contractor shall comply"):
         assert (
             correspondence.recognise(
                 NAME, _form(decision + " as approved", block)
             ).state
-            == "approved"
+            == "reply_unsigned"  # a reply (not "unanswered"); text never signs it
         ), decision
     page = (
         HEADER
         + QUESTION
-        + "company response\nContractor shall comply\nposition\ndate: 11/30/26\n"
+        + "company response\nContractor shall comply\nname: invented person\ndate: 11/30/26\n"
     )
-    assert correspondence.recognise(NAME, [page]).state == "approved"
+    assert correspondence.recognise(NAME, [page]).state == "reply_unsigned"
 
 
 def test_an_older_table_without_numbers_still_holds_out_by_number():
@@ -654,7 +672,7 @@ def test_a_benchmark_hides_every_document_carrying_the_tested_number_even_by_a_b
     monkeypatch.setattr(settings, "search_holdout_policy", "operational")
     _document("doc_t1", NAME, _form())  # the question form: unanswered
     signed = LABELS.replace(
-        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+        "company rep.\nxxxxxx", "company rep.\ninvented person\n11/30/26"
     )
     _document("doc_t2", NAME.replace(".pdf", " signed.pdf"), _form(REPLY, signed))
     _document(
@@ -696,7 +714,7 @@ def test_a_reply_filed_by_a_bare_number_or_citing_the_number_on_page_one_is_hidd
 ):
     monkeypatch.setattr(settings, "search_holdout_policy", "operational")
     signed = LABELS.replace(
-        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+        "company rep.\nxxxxxx", "company rep.\ninvented person\n11/30/26"
     )
     reply_page = _form(REPLY, signed)[
         1
@@ -727,7 +745,7 @@ def test_the_ticked_documents_a_claude_draft_may_carry_never_include_the_tested_
 
     monkeypatch.setattr(settings, "search_holdout_policy", "operational")
     signed = LABELS.replace(
-        "xxxxxx\ncompany rep.", "invented engineer\n11/30/26\ncompany rep."
+        "company rep.\nxxxxxx", "company rep.\ninvented person\n11/30/26"
     )
     _document("doc_u3", NAME.replace(".pdf", " signed.pdf"), _form(REPLY, signed))
     correspondence_store.on_indexed("doc_u3")

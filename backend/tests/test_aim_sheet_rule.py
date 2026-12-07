@@ -128,6 +128,7 @@ def _sheet(response):
 # ---------------------------------------------------------------------------------------------------- the page JSON
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_page_json_has_the_contract_shape(world):
     got = client(PAPER, BOOK).get(f"/api/reviews/papers/{PAPER}/general")
     assert got.status_code == 200
@@ -680,6 +681,7 @@ def test_the_found_during_review_sentence_has_one_home_in_the_backend():
     assert homes == ["review_shown.py"]
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_one_item_with_several_failing_places_keeps_every_line_and_the_counts_hold(
     world,
 ):
@@ -787,6 +789,7 @@ def _cmp(v):
     )
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_four_places_of_one_point_are_one_comment_listing_four_pages_and_the_counts_hold(
     world,
 ):
@@ -897,6 +900,7 @@ def test_the_summary_sheet_states_the_measured_score_of_the_papers_kind(world):
     assert rows and rows[0][1] == measured["sentence"]
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_one_item_of_missing_values_over_two_fields_is_one_row_per_field(world):
     """ONE MISSING VALUE, ONE ROW (`aim_review_card.RULE_ONE_FIELD_PER_ROW`, CRS output audit A2): the values one item finds left
     blank on two fields are separate requests, so one row per field (the exact folded name: "design  pressure" is "Design pressure"),
@@ -911,6 +915,7 @@ def test_one_item_of_missing_values_over_two_fields_is_one_row_per_field(world):
     assert body["completeness"]["ok"] is True  # fmt: skip
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_different_findings_of_one_item_are_one_lossless_comment(world):
     """The owner's order (one comment per check point, listing every place; valve sheet at most 40 comments): the findings of
     one item are ONE comment, and it keeps every member's own words and field (final light check B1 forbade LOSING them, which
@@ -964,6 +969,7 @@ def test_different_findings_of_one_item_are_one_lossless_comment(world):
 KNOW = "engineering knowledge (book not held)"
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_one_check_across_tags_and_pages_is_one_comment_with_each_places_own_words_and_value(
     world,
 ):
@@ -1015,6 +1021,7 @@ def test_different_items_are_never_merged_whatever_their_source_or_rule_book(wor
     assert body["completeness"]["ok"] is True
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_an_editor_group_mark_merges_only_the_same_kind_and_one_item_splits_by_label_and_compare_kind(
     world,
 ):
@@ -1120,6 +1127,7 @@ def test_the_editors_same_point_mark_is_not_shown_in_the_code_note(world):
 # ---- review of 334862d0..9ec3a6fe (18 Nov 2026): the provisional kind in the key; a merged comment's own state; rule 5 ------------
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_provisional_figure_never_joins_an_ordinary_question_of_its_item(world):
     cmp_ = json.dumps(
         {"result": "unclear", "why": "invented compare", "read_from": "verified quotes"}
@@ -1141,6 +1149,7 @@ def test_a_provisional_figure_never_joins_an_ordinary_question_of_its_item(world
     assert body["completeness"]["ok"] is True
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_merged_comment_carries_the_safe_state_never_its_first_members(world):
     nums = {"paper_value": "25", "operator": "<=", "rule_value": "20"}
     cmp_ = json.dumps(
@@ -1232,6 +1241,7 @@ def test_a_book_the_viewer_may_not_open_serves_no_numbers_comparison_or_note_wor
 # ---- shorter sheets, every find kept (18 Nov 2026, after live): confirmations apart; the same finding under different items ----
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_comment_whose_lines_all_say_confirm_is_a_confirmation_not_sent_and_counted_apart(
     world,
 ):
@@ -1310,6 +1320,7 @@ def test_a_file_that_loses_a_confirmation_row_is_refused(world, monkeypatch):
     assert "not in any comment: [1]" in str(e.value)
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_same_finding_under_different_items_is_one_comment_and_keeps_every_lines_words(
     world,
 ):
@@ -1330,6 +1341,7 @@ def test_the_same_finding_under_different_items_is_one_comment_and_keeps_every_l
     assert body["completeness"]["ok"] is True
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_same_finding_never_chains_through_a_comment_of_two_findings(world):
     """C02 holds two findings (two quotes): it links nothing, so C01 and C03 (different quotes) stay apart; a chain would make one
     long list of different points."""
@@ -1367,6 +1379,7 @@ def test_one_label_per_finding_a_question_never_joins_an_ai_opinion_of_the_same_
     ]
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_with_no_quote_the_same_two_numbers_are_the_same_finding(world):
     nums = json.dumps(
         {
@@ -1492,6 +1505,7 @@ def test_two_not_met_of_different_items_never_merge_even_on_one_quote(world):
     assert [cm["lines"] for cm in body["comments"]] == [[1], [2]]
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_provisional_figure_never_joins_an_ordinary_question_on_one_quote(world):
     rows = [
         _line(1, "Question", "Question", item_id="C01", quote=LONG_Q, quote_unverified="", code_note="provisional_unchecked"),
@@ -1507,6 +1521,7 @@ def test_a_provisional_figure_never_joins_an_ordinary_question_on_one_quote(worl
     assert [cm["lines"] for cm in body["comments"]] == [[1], [2, 3]]
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_merged_finding_keeps_each_items_own_rule_and_clause(world):
     rows = [
         _line(1, "Question", "Question", item_id="C01", quote=LONG_Q, quote_unverified="", standard="STD-X", clause="4.1"),
@@ -1572,6 +1587,7 @@ def test_a_confirmation_count_that_differs_from_its_rows_alone_refuses_the_file(
     ] == []
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_merged_comments_field_cell_names_every_members_field(world):
     rows = [
         _line(1, "Question", "Question", item_id="C01", field="Invented field one", page=1, comment="One."),
@@ -1613,6 +1629,7 @@ def _cards(run_id, rows):
     )
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_severity_of_a_card_is_decided_by_code_never_by_its_words(world):
     rows = [
         _line(1, "Not met", "Fail, compared by code", item_id="C01", code_compare_json=FAIL_RULE),  # against a held rule
@@ -1645,6 +1662,7 @@ def test_the_severity_of_a_card_is_decided_by_code_never_by_its_words(world):
     assert proven[1] == "compared by code" and proven[4] == aim_review_gate.AI_MARK
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_card_takes_its_most_severe_point(world):
     rows = [
         _line(1, "Question", "Question", item_id="C01", deferred=1, comment="Left open."),  # Missing information

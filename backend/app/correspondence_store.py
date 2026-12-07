@@ -31,7 +31,9 @@ from .config import settings
 from .db import connect
 
 log = logging.getLogger(__name__)
-RECOGNISER_VERSION = "corr-1"
+#: corr-5 (7 Dec 2026): page text never reads a reply as signed ("approved"); a written reply is "reply_unsigned" until the AI reading
+#: of the signature table says otherwise. The start-up re-derive therefore DOWNGRADES every reply an older recogniser read as signed.
+RECOGNISER_VERSION = "corr-5"
 LIBRARY_PROVIDER = "library"
 _MAX_PAGES = 80  # a correspondence item is short; a longer document is read for its first pages only
 _QUESTION_CHARS = 20_000
@@ -58,6 +60,13 @@ def ensure(conn: sqlite3.Connection) -> None:
         "numbers" not in columns
     ):  # every number the document carries (space separated): the hold-out fails closed
         conn.execute("ALTER TABLE correspondence_items ADD COLUMN numbers TEXT")
+    for column in (
+        "form_date",
+        "reply_date",
+        "form_date_latest",
+    ):  # ISO dates for the benchmark's "dated before" rule (`not_dated_before_ids`)
+        if column not in columns:
+            conn.execute(f"ALTER TABLE correspondence_items ADD COLUMN {column} TEXT")
 
 
 def enabled() -> bool:
@@ -124,6 +133,62 @@ def own_answer_ids(
     return frozenset(r[0] for r in rows)
 
 
+def query_date(conn: sqlite3.Connection, own: frozenset[str]) -> str | None:
+    """The tested query's date for the "dated before" rule: the earliest raise date on any form of its own number (`own_answer_ids`;
+    the earliest reading, so the rule fails closed). Never its arrival time (a query entered by hand arrives today). None when no
+    form of its number carries a raise date: the benchmark then holds every correspondence item out."""
+    if not own:
+        return None
+    try:
+        rows = conn.execute(
+            f"SELECT form_date FROM correspondence_items WHERE form_date IS NOT NULL AND document_id IN ({','.join('?' * len(own))})",
+            sorted(own),
+        ).fetchall()
+    except sqlite3.OperationalError:  # an older table without the date columns: no date known
+        return None
+    days = [r[0] for r in rows]
+    return min(days) if days else None
+
+
+def not_dated_before_ids(conn: sqlite3.Connection, day: str | None) -> frozenset[str]:
+    """In a benchmark (operational or strict), every correspondence item NOT proven to be dated before the tested query (`day`, ISO):
+      * a signed COMPANY reply ("approved") whose reply date is not before it, or not known;
+      * a written reply whose signing is not proven ("reply_unsigned"): its reply date is never known, so it is always out;
+      * any other item (unanswered, no form, unread) whose own raise date is not before it, or not known;
+      * every item when the query's own date is not known.
+    Second reviewer of #2181 (7 Dec 2026): what a benchmark query sees must be earlier than it. Normal use: nothing."""
+    if policy() == "normal":
+        return frozenset()
+    try:
+        rows = conn.execute(
+            "SELECT document_id FROM correspondence_items WHERE ? IS NULL OR state = 'reply_unsigned'"
+            " OR (state = 'approved' AND (reply_date IS NULL OR reply_date >= ?))"
+            " OR (state NOT IN ('approved', 'reply_unsigned') AND (form_date_latest IS NULL OR form_date_latest >= ?))",
+            (day, day, day),
+        ).fetchall()
+    except sqlite3.OperationalError:  # an older table without the date columns: every item is out (fails closed)
+        try:
+            rows = conn.execute("SELECT document_id FROM correspondence_items").fetchall()
+        except sqlite3.OperationalError:  # no table yet
+            return frozenset()
+    return frozenset(r[0] for r in rows)
+
+
+def benchmark_out_ids(
+    conn: sqlite3.Connection,
+    reference: str | None,
+    kind: str | None = None,
+    number: str | None = None,
+) -> frozenset[str]:
+    """In a benchmark, what one tested query may never see: its own answer (`own_answer_ids`) and every correspondence item not proven
+    to be dated before it (`not_dated_before_ids`). Normal use: nothing. ONE home for the evidence job, the draft, the look-through
+    and the query's own material."""
+    if policy() == "normal":
+        return frozenset()
+    own = own_answer_ids(conn, reference, kind, number)
+    return own | not_dated_before_ids(conn, query_date(conn, own))
+
+
 def held_out_ids(conn: sqlite3.Connection) -> frozenset[str]:
     """Documents carrying a held-out reference, under the STRICT benchmark policy only (`policy`); the other policies hold nothing out of
     the scope (the operational benchmark takes out the tested query's own answer instead: `own_answer_ids`). No table yet -> nothing."""
@@ -187,8 +252,9 @@ def holdout_summary() -> (
 def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -> None:
     conn.execute(
         "INSERT INTO correspondence_items(document_id, kind, reference, number, state, subject, reply_chars, read_from, recogniser_version,"
-        " recognised_at, numbers) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET kind=excluded.kind,"
-        " reference=excluded.reference, numbers=excluded.numbers,"
+        " recognised_at, numbers, form_date, reply_date, form_date_latest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET"
+        " kind=excluded.kind, reference=excluded.reference, numbers=excluded.numbers, form_date=excluded.form_date,"
+        " reply_date=excluded.reply_date, form_date_latest=excluded.form_date_latest,"
         " number=excluded.number, state=excluded.state, subject=excluded.subject, reply_chars=excluded.reply_chars,"
         " read_from=excluded.read_from, recogniser_version=excluded.recogniser_version, recognised_at=excluded.recognised_at",
         (
@@ -203,6 +269,9 @@ def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -
             RECOGNISER_VERSION,
             _now(),
             " ".join(item.numbers),
+            item.form_date,
+            item.reply_date,
+            item.form_date_latest,
         ),
     )
 
@@ -312,3 +381,69 @@ def recheck_all() -> dict:
 
 def recheck_progress() -> dict:
     return dict(_RECHECK)
+
+
+def refresh_states() -> dict:
+    """Read the reply state again for every item a page reading stored under an OLDER recogniser (`RECOGNISER_VERSION`): its state and
+    reply size and its two dates only, never its identity or the work queue (a query already opened or linked stays as a person sees it). Run once per
+    version at start-up, on a background line; the next start finds nothing older. Returns {"read", "changed"} (counts only)."""
+    if not enabled():
+        return {"read": 0, "changed": 0}
+    read = changed = 0
+    with connect() as conn:
+        ensure(conn)
+        rows = conn.execute(
+            "SELECT c.document_id, c.state, d.filename FROM correspondence_items c JOIN documents d ON d.id = c.document_id"
+            " WHERE c.read_from = 'pages' AND c.recogniser_version <> ?",
+            (RECOGNISER_VERSION,),
+        ).fetchall()
+    for row in rows:
+        try:
+            with connect() as conn:
+                item = correspondence.recognise(
+                    row["filename"], page_texts(conn, row["document_id"])
+                )
+                conn.execute(
+                    "UPDATE correspondence_items SET state = ?, reply_chars = ?, form_date = ?, reply_date = ?, form_date_latest = ?, recogniser_version = ?,"
+                    " recognised_at = ? WHERE document_id = ?",
+                    (
+                        item.state,
+                        item.reply_chars,
+                        item.form_date,
+                        item.reply_date,
+                        item.form_date_latest,
+                        RECOGNISER_VERSION,
+                        _now(),
+                        row["document_id"],
+                    ),
+                )
+            read += 1
+            changed += item.state != row["state"]
+        except Exception as exc:  # noqa: BLE001 - one item that cannot be read again keeps its stored state; logged by type only
+            log.warning(
+                "correspondence: a stored item was not read again (%s)",
+                type(exc).__name__,
+            )
+    if changed:
+        log.warning(
+            "correspondence: %d of %d stored items read again by %s changed their reply state",
+            changed,
+            read,
+            RECOGNISER_VERSION,
+        )
+    return {"read": read, "changed": changed}
+
+
+def refresh_states_in_background() -> None:
+    """`refresh_states` on its own line, so a start-up never waits for it. Never raises."""
+    import threading
+
+    def run() -> None:
+        try:
+            refresh_states()
+        except Exception as exc:  # noqa: BLE001 - the stored states stay as they were; logged by type only
+            log.warning(
+                "correspondence: stored items not read again (%s)", type(exc).__name__
+            )
+
+    threading.Thread(target=run, name="correspondence-refresh", daemon=True).start()

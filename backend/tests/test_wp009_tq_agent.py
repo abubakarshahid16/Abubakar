@@ -67,7 +67,7 @@ def library(monkeypatch):
 
         correspondence_store.ensure(conn)
         conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at) "
-                     "VALUES ('reply','TQ','INV-TQ-1','1','approved','pages','t','x')")  # fmt: skip
+                     "VALUES ('reply','TQ','INV-TQ-1','1','approved','pages','corr-5','x')")  # fmt: skip
     real_held = technical_query_auto._held_out
     monkeypatch.setattr(technical_query_auto, "_held_out", lambda item=None: frozenset({"held"}) | real_held(item))
 
@@ -363,7 +363,7 @@ def test_ra1_under_a_benchmark_policy_only_authorities_are_searched_and_an_unnum
     _doc("loose", "INV-loose-reply.pdf", "Barrier fluid grade 46 was approved in an earlier answer.", role="COMPANY_STANDARD")
     with db.connect() as conn:  # a recognised correspondence item with no number: could be the tested query's own answer
         conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at) "
-                     "VALUES ('loose','CFC',NULL,NULL,'approved','pages','t','x')")  # fmt: skip
+                     "VALUES ('loose','CFC',NULL,NULL,'approved','pages','corr-5','x')")  # fmt: skip
     monkeypatch.setattr(settings, "search_holdout_policy", "strict")
     app = App([[("search_library", {"query": "barrier fluid grade drums"})], [_finish([])], [_finish([])]])
     run, _result = _run(item, readable | {"loose"}, app)
@@ -511,7 +511,7 @@ def test_rb1_under_operational_the_querys_own_answer_never_reaches_a_tool_result
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET ref_key='INV-CFC-42', ref_type='CFC', ref_number='42' WHERE id=?", (item["id"],))
         conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at,"
-                     "numbers) VALUES ('own','CFC','INV-CFC-42','42','approved','pages','t','x','INV-CFC-42')")  # fmt: skip
+                     "numbers) VALUES ('own','CFC','INV-CFC-42','42','approved','pages','corr-5','x','INV-CFC-42')")  # fmt: skip
     monkeypatch.setattr(settings, "search_holdout_policy", "operational")
     item = tq.get(item["id"], "u1", False, True)
     app = App([[("search_library", {"query": "barrier fluid synthetic oil grade"}), ("open_document", {"number": "INV-CFC-00042"}),
@@ -572,7 +572,7 @@ def test_d2_under_a_benchmark_policy_a_tag_on_the_querys_own_answer_is_never_giv
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET ref_key='INV-CFC-42', ref_type='CFC', ref_number='42' WHERE id=?", (item["id"],))
         conn.execute("INSERT INTO correspondence_items(document_id,kind,reference,number,state,read_from,recogniser_version,recognised_at,"
-                     "numbers) VALUES ('own-dwg','CFC','INV-CFC-42','42','approved','pages','t','x','INV-CFC-42')")  # fmt: skip
+                     "numbers) VALUES ('own-dwg','CFC','INV-CFC-42','42','approved','pages','corr-5','x','INV-CFC-42')")  # fmt: skip
     monkeypatch.setattr(settings, "search_holdout_policy", policy)
     item = tq.get(item["id"], "u1", False, True)
     run = TA.Investigation(item["id"], "Which seal for P-101A?", allowed=readable | {"own-dwg"}, attachment_documents=frozenset(),

@@ -1227,3 +1227,17 @@ def test_round_two_and_the_joins_still_know_a_calculated_line(ai_first):
     hidden = {**p, "standard": V.HIDDEN_BOOK_WORDS}
     assert _code_limit({"n": 1}, {1: hidden}, stored) is None
     assert not OF._plain({**p, "label": "Question", "shown_label": "Question"})
+
+
+def test_the_sign_bar_lists_and_counts_the_calculation_flags(ai_first):
+    """Final review of #2183 (SHOULD 3): the engineer sees each calculation flag before signing, counted."""
+    from app.aim_review import calc_flags
+
+    flag = calc_flags.as_flag(dict(FORMULA_LINE), calc_flags.FORMULA)
+    points = [
+        {**_point(_value("Met", "21")), "n": 1},
+        {**flag, "code_note": flag["code"], "n": 2},
+    ]
+    assert calc_flags.signer_list({"points": points}) == [
+        {"part": "point", "n": 2, "kind": aim_review.CALC_FLAG}
+    ]

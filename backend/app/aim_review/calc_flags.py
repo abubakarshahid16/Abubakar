@@ -100,6 +100,16 @@ def masked(row: dict) -> str:
     return CALC_FLAG if is_flag(row) else str(row.get("comment") or "")
 
 
+def signer_list(view: dict) -> list[dict]:
+    """The sign bar's entries (`aim_review_signoff.status`, beside the readers' discrepancies): {"part": "point", "n", "kind"} for each
+    calculation flag on the page's points, so the engineer sees and counts them before signing."""
+    return [
+        {"part": "point", "n": p["n"], "kind": CALC_FLAG}
+        for p in view.get("points") or []
+        if is_flag(p)
+    ]
+
+
 def of(lines: list[dict]) -> list[dict]:
     """The flags among `lines` (stored rows or the run's own), in line order. No checking-engineer step reads them yet; the sign bar
     lists them (`aim_review_signoff.status`) and the team file shows them on All points."""

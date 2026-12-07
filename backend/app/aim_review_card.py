@@ -131,6 +131,11 @@ RULE_HELD_QUALITY = "reading_quality_and_clause_subject"
 #: already asking them; code writes every word from the rows' own words. A review signed before it keeps its files
 #: byte for byte; an unsigned review takes it only while its way-back switch is on (CRS_EDITOR_PASS_ENABLED).
 RULE_EDITOR_PASS = "crs_editor_pass"
+#: AI-FIRST OUTPUT (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review_ai_first`): the AI's own label, words and
+#: grouping reach the sheets unchanged; code's checks are FLAGS, never edits or removals. Under it the card rules that rewrite, regroup
+#: or hold the AI's content (`AI_FIRST_BYPASSES`) are not in force. Only while its way-back switch is on (CRS_AI_FIRST_ENABLED); a
+#: review signed before it keeps its files byte for byte.
+RULE_AI_FIRST = "ai_first_output"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -147,18 +152,27 @@ CARD_RULES = (
     RULE_HELD_QUALITY,
     RULE_EDITOR_PASS,
 )
+#: The card rules whose effect is code rewriting, regrouping or holding the AI's content: never in force with `RULE_AI_FIRST`.
+AI_FIRST_BYPASSES = (
+    RULE_VALUE_NOT_SHOWN,
+    RULE_ONE_FINDING,
+    RULE_BLANK_CARD,
+    RULE_ONE_FIELD_PER_ROW,
+    RULE_HELD_QUALITY,
+)
 #: AI-FIRST NUMBERS (owner decision of 7 Dec 2026; `aim_review.updates.ai_first`): a review is viewed with the switch state its
 #: sign-off recorded (`aim_review.calc_flags.recorded`); in force for an unsigned review while the switch is on. A sign-off that
 #: recorded nothing was made with it off.
 RULE_AI_FIRST_NUMBERS = "ai_first_numbers"
-RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS, RULE_AI_FIRST_NUMBERS)
+RECORDED_RULES = (*CARD_RULES, RULE_AI_FIRST, RULE_COMPANY_WORDS, RULE_AI_FIRST_NUMBERS)
 
 
-def rules_in_force() -> tuple[str, ...]:
+def rules_in_force(ai_first: bool | None = None) -> tuple[str, ...]:
     """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
     (CRS_CLASSES_V2_ENABLED), the reading-quality and clause-subject rule only while its own is (AIM_HELD_QUALITY_ENABLED), and the
-    editor pass only while its own is (CRS_EDITOR_PASS_ENABLED). A signed review takes what its sign-off recorded
-    (`aim_review_signoff.card_rules`)."""
+    editor pass only while its own is (CRS_EDITOR_PASS_ENABLED); AI-first output only while its own is (CRS_AI_FIRST_ENABLED), and then
+    without `AI_FIRST_BYPASSES`. `ai_first` False: the rules with that switch off (a row an engineer decided before it, rebuilt as it
+    was decided: `aim_review_ai_first`). A signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
     from .config import settings
 
     off = set()
@@ -168,10 +182,15 @@ def rules_in_force() -> tuple[str, ...]:
         off.add(RULE_HELD_QUALITY)
     if not bool(getattr(settings, "crs_editor_pass_enabled", True)):
         off.add(RULE_EDITOR_PASS)
-    from .aim_review.updates import ai_first
+    switch = bool(getattr(settings, "crs_ai_first_enabled", True))
+    first = switch and ai_first is not False
+    if first:
+        off.update(AI_FIRST_BYPASSES)  # code's checks are flags (`aim_review_ai_first`)
+    ai_first = (RULE_AI_FIRST,) if first else ()
+    from .aim_review import updates
 
-    numbers = (RULE_AI_FIRST_NUMBERS,) if ai_first() else ()
-    return tuple(r for r in CARD_RULES if r not in off) + numbers
+    numbers = (RULE_AI_FIRST_NUMBERS,) if updates.ai_first() else ()
+    return tuple(r for r in CARD_RULES if r not in off) + ai_first + numbers
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
@@ -725,6 +744,10 @@ def add(
 
         for p in [*points, *comments, *confirmations]:
             p["comment"] = paper_issuer.address(p.get("comment") or "")
+    if RULE_AI_FIRST in rules:  # the AI's own words and class (`aim_review_ai_first`)
+        from . import aim_review_ai_first
+
+        return aim_review_ai_first.add(comments, confirmations, points, rules)
     by_n = {p["n"]: p for p in points}
     counts = dict.fromkeys(SEVERITIES if RULE_CLASSES_V2 in rules else SEVERITIES_V1, 0)
     for group, confirm in ((comments, False), (confirmations, True)):

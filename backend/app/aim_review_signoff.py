@@ -244,6 +244,15 @@ def status(conn, run: dict, view: dict, may_sign: bool = False) -> dict:
         "bulk_accept": not rough_draft(view), "rough_draft_words": ROUGH_DRAFT_NO_BULK if rough_draft(view) else None,
         "no_contractor_copy": no_contractor_copy(conn, run),  # a paper the COMPANY issued: no copy is offered, in this sentence
     }  # fmt: skip
+    from .aim_review import calc_flags
+    from .aim_review_ai_first import discrepancies
+
+    # AI-first numbers: each calculation flag too, counted
+    found = discrepancies(view) + calc_flags.signer_list(view)
+    if found:  # AI-first: the readers differ, for the signer
+        out["discrepancies"] = found
+    if n := sum(1 for x in found if x["part"] == "point"):
+        out["calculation_flags"] = n
     if row is not None:
         from . import aim_review_contractor
 

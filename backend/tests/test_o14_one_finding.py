@@ -16,6 +16,7 @@ from app import aim_review_completeness as AC
 from app import aim_review_merge as M
 from app import aim_review_one_finding as OF
 from app import aim_review_store, aim_review_view, db
+from app.config import settings
 from tests.test_aim_sheet_rule import BOOK, PAPER, RUN, _doc, _line, make_run
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 from tests.test_g_signoff import CODE, client
@@ -86,6 +87,7 @@ def _without_new_rules(mp) -> None:
         r for r in K.CARD_RULES if r not in (K.RULE_ONE_FINDING, K.RULE_BLANK_CARD)
     )
     mp.setattr(K, "CARD_RULES", old)
+    mp.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
     mp.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
 
 
@@ -98,6 +100,7 @@ def blank_per_page(monkeypatch):
     tests pin is what a review signed before that rule keeps (its sign-off recorded these rules)."""
     old = tuple(r for r in K.CARD_RULES if r != K.RULE_ONE_FIELD_PER_ROW)
     monkeypatch.setattr(K, "CARD_RULES", old)
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
     monkeypatch.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
 
 
@@ -105,6 +108,7 @@ def blank_per_page(monkeypatch):
 
 
 @pytest.mark.parametrize("marker", MARKERS)
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_book_line_and_a_knowledge_line_on_one_field_and_value_are_one_comment_with_both_bases(
     temp_db, marker
 ):
@@ -136,6 +140,7 @@ def test_a_book_line_and_a_knowledge_line_on_one_field_and_value_are_one_comment
     assert [p["shown_label"] for p in v["points"]] == ["Question", "AI opinion"]
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_two_labels_on_one_field_say_it_once_and_the_question_leads(temp_db):
     _make(
         [
@@ -822,6 +827,7 @@ def _shared_fields(n: int) -> list[dict]:
 
 
 @pytest.mark.parametrize("marker", MARKERS)
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_under_today_s_rules_deciding_one_blank_row_never_reshapes_another(temp_db, marker):
     """One blank value, one row (`RULE_ONE_FIELD_PER_ROW`): 18 blanks on 6 fields give 6 rows of 3 lines; deciding one row leaves
     every other row's lines and comment number as they were, and a decision on each still finds its row."""

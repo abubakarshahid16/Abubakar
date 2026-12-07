@@ -262,6 +262,7 @@ def team_note(p: dict) -> str | None:
         calculation_words(p.get("code_note")),
         *(cut_words(c) for c in p.get("cut") or []),
         aim_review_editor_pass.team_words(p),
+        flags_words(p.get("flags")),  # AI-first output: code's checks
     ]
     return " ".join(x for x in parts if x) or None
 
@@ -275,6 +276,11 @@ def calculation_words(code_note) -> str | None:
     heads = (CALCULATION, DISCREPANCY, *LINE_FLAGS)
     found = [x for x in parts if x.split(":", 1)[0].strip() in heads]
     return " ".join(f"{x[0].upper()}{x[1:]}." for x in dict.fromkeys(found)) or None
+
+
+def flags_words(flags) -> str | None:
+    """The team note's words for code's checks on an AI-first row (`aim_review_ai_first`); None when it has none."""
+    return ("Flags: " + "; ".join(flags) + ".") if flags else None
 
 
 def local_team_note(model: dict, note: str | None) -> str | None:

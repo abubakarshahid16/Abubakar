@@ -82,10 +82,14 @@ def _close_answered(conn, query) -> str:
 def _answered_elsewhere(conn, document_id: str, reference: str) -> bool:
     """Another document with the same number already holds a signed and dated COMPANY reply: the number is answered, whatever the order
     the two arrived in."""
+    from .correspondence_store import (
+        RECOGNISER_VERSION,  # a row of an older recogniser is not trusted (corr-5)
+    )
+
     return (
         conn.execute(
-            "SELECT 1 FROM correspondence_items WHERE reference=? AND state='approved' AND document_id<>? LIMIT 1",
-            (reference, document_id),
+            "SELECT 1 FROM correspondence_items WHERE reference=? AND state='approved' AND document_id<>? AND recogniser_version=? LIMIT 1",
+            (reference, document_id, RECOGNISER_VERSION),
         ).fetchone()
         is not None
     )
