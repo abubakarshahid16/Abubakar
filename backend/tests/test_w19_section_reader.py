@@ -483,3 +483,39 @@ def test_a4_a_packed_answer_naming_no_point_of_a_document_does_not_mark_it_read(
     assert [r["docs"] for r in nxt.reads] == [[SMALL[1]]]  # read again, alone
     with db.connect() as conn:
         assert contract_reader.status(conn, SMALL[1])["windows_done"] == 1
+
+
+# ------------------------------------------------------------------ review A of #2225, round 2
+
+
+def test_a5_a_notes_only_document_blocked_before_the_consolidation_refuses_it(monkeypatch):
+    """Batch [A, S1]: A's notes are all unverified (no source of it), S1's are verified (its batch answers). A is blocked after its
+    batch, before the consolidation: the consolidation declares A (its notes are restated in the findings), so the gate refuses it,
+    nothing of it is handed over, and the answer says the consolidation could not be used (the checked batch report stands)."""
+    no_search(monkeypatch)
+    read(Unverified(), ids=(A,))
+    read(App(), ids=(SMALL[0],))
+    with db.connect() as conn:
+        sha = conn.execute("SELECT sha256 FROM documents WHERE id = ?", (A,)).fetchone()[0]
+
+    def block_at_consolidation(_b, _n, _d, _t, label):
+        if label.startswith("Writing the consolidated answer"):
+            claude_approved.block_file_path().write_text(json.dumps({"blocked_sha256": [sha]}), encoding="utf-8")
+
+    app = Gated()
+    result = sweep(app, allowed=frozenset([A, SMALL[0]]), progress=block_at_consolidation)
+    assert result is not None and app.asked
+    last = app.asked[-1]  # the consolidation (every non-reading request is recorded in order)
+    assert A in set(last["carried"]) and last["gate_app"] is not None
+    assert not any("FINDINGS:" in d for d in app.sent)  # nothing of the consolidation was handed over
+    assert any("consolidated answer could not be used" in n for n in result["notices"])
+
+
+def test_a6_access_withdrawn_between_the_batch_check_and_the_notes_hides_the_notes(monkeypatch):
+    no_search(monkeypatch)
+    read(App(), ids=(A, SMALL[0]))
+    app = App()
+    chat_contracts._batch(1, [A, SMALL[0]], chat_contracts._batch_question(QUESTION), "k", app, None, 5, lambda: {SMALL[0]})
+    first = app.batch_requests[0]["dump"]
+    assert "READING NOTES" in first and "### document zqs1" in first
+    assert "ZQA-0" not in first and "### document zqa" not in first  # A's notes are not given: its grant is asked again at notes time

@@ -437,7 +437,7 @@ def _keep(passages: list[dict], claims: list[dict], findings: str) -> set[int]:
 
 
 def _synthesize(question: str, passages: list[dict], findings: str, key: str, provider, cancel, allowed_now=None,
-                keep: set[int] | None = None) -> tuple[dict | None, str | None]:
+                keep: set[int] | None = None, told: frozenset[str] = frozenset()) -> tuple[dict | None, str | None]:
     """The one consolidating request of the connected app over the checked findings and their unified sources. Its quotes are checked
     against the same passages (`chat_agentic._check`), one correction. (result, None) or (None, why it could not be used). Never raises."""
     import hashlib
@@ -447,6 +447,11 @@ def _synthesize(question: str, passages: list[dict], findings: str, key: str, pr
     try:
         docs = frozenset(p["document_id"] for i, p in enumerate(passages) if keep is None or i in keep)
         syn = chat_agentic.ChatInvestigation(f"{key}-syn", question, readable=docs, selected=None, provider=provider, minutes=SYNTHESIS_MINUTES)
+        # the findings restate what the batches were given, notes and context included: every such document is declared, so the gate
+        # (block list first) is asked about each, not only about those behind a kept passage (review of #2225)
+        syn.named |= set(told) - set(docs)
+        if allowed_now is not None and not (docs | set(told)) <= set(allowed_now()):
+            return None, "a document of the findings is no longer open to you"
         for i, p in enumerate(passages):  # the unified numbering: source n of the answer is passages[n - 1]
             if keep is not None and i not in keep:
                 continue
@@ -769,7 +774,9 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
             tell_progress(done, len(investigated), "Writing the consolidated answer from the checked findings")
             keep = _keep(passages, claims, per_batch) if _tidy() else None
             left_out_passages = 0 if keep is None else len(passages) - len(keep)
-            consolidated, synthesis_note = _synthesize(question, passages, per_batch, key or f"chat-{started}", provider, cancel, allowed_now, keep)
+            told = frozenset(d for r in recs if r["b"]["status"] == "answered" for d in (*r["ids"], *r["b"]["context"]))
+            consolidated, synthesis_note = _synthesize(question, passages, per_batch, key or f"chat-{started}", provider, cancel, allowed_now,
+                                                       keep, told)  # fmt: skip
         if consolidated is not None:
             requests += consolidated["requests"]
             removed += consolidated["removed"]
