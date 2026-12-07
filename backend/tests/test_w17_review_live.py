@@ -128,6 +128,7 @@ def test_a_finished_run_lists_its_findings_by_stage_never_as_approved(world):  #
 def test_the_list_shown_before_the_start_names_only_what_the_caller_may_read(world):  # noqa: F811
     from app import review_shown
 
+    _doc(HIDDEN_BOOK, "invented-secret.pdf")
     with db.connect() as conn:
         review_shown.record_in(
             conn, RUN, [PAPER, BOOK, HIDDEN_BOOK], "2026-12-07T10:00:00Z"
@@ -138,6 +139,8 @@ def test_the_list_shown_before_the_start_names_only_what_the_caller_may_read(wor
     assert shown["recorded"] is True and shown["not_readable"] == 1
     assert {d["id"] for d in shown["documents"]} == {PAPER, BOOK}
     assert HIDDEN_BOOK not in json.dumps(got)
+    assert "invented-secret" not in json.dumps(got)  # the unreadable book's name is hidden too
+    assert "invented-secret" not in json.dumps(shown)
 
 
 def test_a_paper_the_caller_may_not_read_or_an_unknown_run_is_404(world):  # noqa: F811

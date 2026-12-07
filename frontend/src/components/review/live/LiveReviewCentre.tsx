@@ -100,9 +100,14 @@ export function LiveReviewCentre({ run, active, onChanged, retry }: {
             <Button size="sm" variant="secondary" onClick={reconnect}>Reconnect</Button>
           </span>
         )}
-        {retry}
-        {live?.finished && (
-          <NavLink view="review" recordId={runId} className="text-sm text-signal-300 underline-offset-2 hover:underline">Open the comment sheet</NavLink>
+        {retry ?? (
+          <span className="text-sm text-slateish-300" data-testid="live-retry-missing">Retry: {NOT_YET}</span>
+        )}
+        <span className="text-sm text-slateish-300" data-testid="live-elsewhere-missing">Continue elsewhere: {NOT_YET}</span>
+        {live?.finished ? (
+          <NavLink view="review" recordId={runId} className="text-sm text-signal-300 underline-offset-2 hover:underline">Open the comment sheet (this is where you download the CRS)</NavLink>
+        ) : (
+          <span className="text-sm text-slateish-300" data-testid="live-download-missing">Download CRS: {NOT_YET} until the review finishes; then open the comment sheet.</span>
         )}
       </div>
 

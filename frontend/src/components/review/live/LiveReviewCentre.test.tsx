@@ -244,6 +244,24 @@ describe("controls", () => {
     expect(screen.queryByTestId("live-cancelling")).toBeNull();
   });
 
+  it("the chip is not Cancelled while cancel is only requested and the status is still running", async () => {
+    liveOf.mockResolvedValue(ok(live()));
+    const job = { id: "job-1", state: "running", progress_done: 3, progress_total: 5, progress_label: "judge", cancel_requested: true } as ReviewRunSummary["job"];
+    render(<LiveReviewCentre run={run({ status: "running", job })} active onChanged={() => {}} />);
+    await screen.findByTestId("live-viewer");
+    expect(screen.getByTestId("live-status")).toHaveAttribute("data-word", "Running");
+    expect(screen.getByTestId("live-status")).not.toHaveTextContent("Cancelled");
+  });
+
+  it("Retry and Continue elsewhere say plainly that they are not available, and the comment sheet link is the way to the CRS", async () => {
+    liveOf.mockResolvedValue(ok(live({ status: "done", finished: true, findings_note: null })));
+    render(<LiveReviewCentre run={run({ status: "completed" })} active={false} onChanged={() => {}} />);
+    await screen.findByTestId("live-viewer");
+    expect(screen.getByTestId("live-retry-missing")).toHaveTextContent("Retry: Not yet available");
+    expect(screen.getByTestId("live-elsewhere-missing")).toHaveTextContent("Continue elsewhere: Not yet available");
+    expect(screen.getByText(/Open the comment sheet \(this is where you download the CRS\)/)).toBeInTheDocument();
+  });
+
   it("a failed cancel shows the server's words", async () => {
     liveOf.mockResolvedValue(ok(live()));
     cancelJob.mockResolvedValue({ ok: false, error: { code: "conflict", message: "That review cannot be stopped now." } });

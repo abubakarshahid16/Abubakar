@@ -164,16 +164,24 @@ export function PageViewer({ docId, title, pages, selected, onSelect, findingsOn
   const up = useCallback(() => { startX.current = null; window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); }, [move]);
   useEffect(() => up, [up]);
   const current = pages.find((p) => p.page === selected) ?? null;
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 639px)").matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener?.("change", on);
+    return () => mq.removeEventListener?.("change", on);
+  }, []);
   return (
-    <div className="flex gap-0" data-testid="live-viewer">
-      <div style={{ width: rail }} className="shrink-0" data-testid="live-rail">
+    <div className="flex flex-col gap-3 sm:flex-row sm:gap-0" data-testid="live-viewer">
+      <div style={{ width: narrow ? "100%" : rail }} className="shrink-0" data-testid="live-rail">
         <p className="mb-1 truncate text-xs text-slateish-300" title={title ?? undefined}>{title ?? "The paper"}</p>
         <ThumbRail docId={docId} pages={pages} selected={selected} onSelect={onSelect} />
       </div>
       <div
         role="separator" aria-orientation="vertical" aria-label="Resize the page list" tabIndex={0}
         aria-valuenow={rail} aria-valuemin={RAIL_MIN} aria-valuemax={RAIL_MAX} data-testid="live-resize"
-        className="mx-2 w-1 shrink-0 cursor-col-resize rounded bg-ink-600 hover:bg-ink-500"
+        className="mx-2 hidden w-1 shrink-0 cursor-col-resize sm:block rounded bg-ink-600 hover:bg-ink-500"
         onPointerDown={(e) => { startX.current = e.clientX; window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); }}
         onKeyDown={(e) => {
           if (e.key === "ArrowLeft") setRail((r) => Math.max(RAIL_MIN, r - 16));

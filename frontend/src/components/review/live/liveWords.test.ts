@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { notFinishedWords } from "../workspace/ReviewWorkspace";
 import type { ReviewRunSummary } from "../../../types/api";
-import { GENERIC_STOP, plainReason } from "./liveWords";
+import { CANCEL_SENTENCE, GENERIC_STOP, plainReason } from "./liveWords";
 
 const FAULT = "The review stopped on an unexpected fault in its own process (MemoryError) and was not retried (a retry would pay again); some of this review's material had already gone to Claude before it stopped. Start it again.";
 
@@ -22,6 +22,9 @@ describe("a stored reason is shown as written unless the whole string is a code"
   it("replaces a bare code", () => {
     for (const code of ["StepTimeLimit", "review_process_ended"]) expect(plainReason(code)).toBe(GENERIC_STOP);
     expect(plainReason("")).toBeNull();
+  });
+  it("a bare cancelled token is the plain cancel sentence", () => {
+    for (const t of ["cancelled", "Cancelled", "canceled"]) expect(plainReason(t)).toBe(CANCEL_SENTENCE);
   });
   it("the failed-run line keeps the disclosure", () => {
     const run = { status: "failed", failure_reason: FAULT } as unknown as ReviewRunSummary;

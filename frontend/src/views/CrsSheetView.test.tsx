@@ -189,6 +189,14 @@ describe("CrsSheetView", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("second.pdf");
   });
 
+  it("a failed run never shows a code-only reason on screen", async () => {
+    reviewRuns.mockResolvedValue({ ok: true, data: { runs: [run({ status: "failed", failure_reason: "StepTimeLimit" })] } });
+    mount();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This review failed: The review stopped on an error and was not retried; start it again.");
+    expect(document.body.textContent).not.toContain("StepTimeLimit");
+  });
+
   it("order 109: asks the server for its one run, never for the whole list", async () => {
     mount();
     await screen.findByTestId("crs-headline");

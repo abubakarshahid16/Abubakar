@@ -27,6 +27,7 @@ import type { DocumentRecord, ReviewFinding, ReviewRunSummary, ReviewRunTierSumm
 import { downloadCrs } from "../components/review/downloadCrs";
 import type { StandardsState } from "../components/review/panels/BehindTheScenes";
 import { LiveReviewCentre } from "../components/review/live/LiveReviewCentre";
+import { plainReason } from "../components/review/live/liveWords";
 import { BeforeYouSign } from "../components/review/crs/BeforeYouSign";
 import { signLeft, useIssueGate } from "../components/review/crs/issueGate";
 import { type IssueChecks, ISSUED_MESSAGE, issueContractorCopy } from "../components/review/crs/issueContractorCopy";
@@ -154,7 +155,7 @@ function RunNotReady({ run, active, onBack, onChanged }: { run: ReviewRunSummary
       ) : (
         <>
           <h1 id="crs-title" className="text-2xl font-semibold text-slateish-100">{run.submittal_filename ?? "Review"}</h1>
-          <p role="alert" className="text-danger-500">This review failed{run.failure_reason ? `: ${run.failure_reason}` : "."}</p>
+          <p role="alert" className="text-danger-500">This review failed{plainReason(run.failure_reason) ? `: ${plainReason(run.failure_reason)}` : "."}</p>
         </>
       )}
       <LinkButton tone="action" size="sm" onClick={onBack}>← Reviews</LinkButton>

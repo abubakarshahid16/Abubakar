@@ -43,9 +43,11 @@ export const STEP_WORDS: Record<LiveStepState, string> = {
 
 /** A stored reason that is only a technical code (a class name, a snake_case code) is never shown: a plain sentence stands in. */
 export const GENERIC_STOP = "The review stopped on an error and was not retried; start it again.";
+export const CANCEL_SENTENCE = "This review was cancelled before it finished.";
 export function plainReason(reason: string | null | undefined): string | null {
   const said = (reason ?? "").trim();
   if (!said) return null;
+  if (/^cancell?ed$/i.test(said)) return CANCEL_SENTENCE;
   // a reason is a CODE only when the whole string is one token ("StepTimeLimit", "review_process_ended"); any sentence is shown as written
   if (!/\s/.test(said)) return GENERIC_STOP;
   return said.replace(/^[A-Za-z_.]+:\s+(?=\S+\s)/, "");
