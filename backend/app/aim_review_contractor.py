@@ -76,14 +76,41 @@ INTERNAL = (
         "the AI's own process words",
     ),
 )
+#: The review's OWN words about its library inside an AI ask, as a contractor reads them: "the/this/our (review's) library" or
+#: "review's library" with nothing between the two words and not followed by "of" ("the library of the vendor" and "software library
+#: version 3.2" are the paper's own subject and stay as written; owner order of 6 Dec 2026: label, never block).
+_LIB = r"(?:(?:the|this|our) (?:review(?:'s|\u2019s)? )?|review(?:'s|\u2019s)? )librar(?:y|ies)\b(?! of\b)"
+#: Longest phrase first, so a later rule never sees a half-changed one.
+_LIBRARY_RULES = (
+    (
+        re.compile(rf"(?i)\bnot (?:held )?in (?:{_LIB}|library\b(?! of\b))"),
+        "not available to the reviewer",
+    ),
+    (
+        re.compile(rf"(?i)\b(?:held|found|present|available|listed|stored) in {_LIB}"),
+        "available to the reviewer",
+    ),
+    (
+        re.compile(rf"(?i)\b{_LIB} (?:does|do) not (?:hold|contain|have|include)\b"),
+        "the reviewer does not have",
+    ),
+    (re.compile(rf"(?i)\b{_LIB}(?:'s|\u2019s)"), "the reviewer's"),
+    (re.compile(rf"(?i)\b{_LIB}"), "the reviewer's documents"),
+)
+#: The same phrasings, as the guard of the "We ask" cell reads them (never another cell: the paper's own words sit there).
+LIBRARY_WORDS = (
+    r"(?i)\bnot (?:held )?in (?:"
+    + _LIB
+    + r"|library\b(?! of\b))|\b(?:held|found|present|available|listed|stored) in "
+    + _LIB
+    + r"|\b"
+    + _LIB
+)
 #: Under the one count (`issued_on`; CRS output audit, review of #2171): the review's own process words are caught before issue too
 #: (a review signed before it keeps its guard, so its copy keeps its bytes).
 INTERNAL_V2 = (
     *INTERNAL,
-    (
-        r"(?i)\breview library\b|\bnot held in the library\b",
-        "the review's library words",
-    ),
+    (LIBRARY_WORDS, "the review's library words", "We ask"),
     (r"(?i)could not find this value on the page", "the review's own search words"),
 )
 #: The app's OWN template sentences as a contractor reads them (under the one count): the review's search words never go out.
@@ -97,18 +124,26 @@ def internal(view: dict) -> tuple:
     return INTERNAL_V2 if issued_on(view) else INTERNAL
 
 
-#: The review's own library words inside an AI ask, as a contractor reads them ("... is not held in the review library" -> "... is not
-#: available to the reviewer"); only these words change.
-_LIBRARY = re.compile(r"(?i)\bnot (?:held )?in the (?:review )?library\b")
 AVAILABLE = "not available to the reviewer"
 
 
+def _library_words(text: str) -> str:
+    for pattern, theirs in _LIBRARY_RULES:
+        text = pattern.sub(
+            lambda m, t=theirs: (
+                t[:1].upper() + t[1:] if m.group(0)[:1].isupper() else t
+            ),
+            text,
+        )
+    return text
+
+
 def for_contractor(text: str) -> str:
-    """`text` with the app's own template sentences (`FOR_CONTRACTOR`) and the review's library words (`_LIBRARY`) in the words a
-    contractor reads; nothing else changed."""
+    """`text` with the app's own template sentences (`FOR_CONTRACTOR`) and every phrasing of the review's library words
+    (`_library_words`) in the words a contractor reads; nothing else changed."""
     for ours, theirs in FOR_CONTRACTOR.items():
         text = text.replace(ours, theirs)
-    return _LIBRARY.sub(AVAILABLE, text)
+    return _library_words(text)
 
 
 def contractor_ask(c: dict) -> str:
@@ -165,9 +200,11 @@ def _problems(
     part: str, c: dict, cells: dict, patterns: tuple = INTERNAL
 ) -> list[dict]:
     out = []
-    for text in cells.values():
+    for name, text in cells.items():
         text = str(text or "")
-        for pattern, what in patterns:
+        for pattern, what, *only in patterns:
+            if only and name not in only:
+                continue
             if re.search(pattern, text):
                 out.append(
                     {
@@ -508,7 +545,9 @@ def read_back(
         for row in ws.iter_rows(values_only=True):
             for v in row:
                 if isinstance(v, str) and any(
-                    re.search(p, safe_cell_text(v)) for p, _w in patterns
+                    re.search(p, safe_cell_text(v))
+                    for p, _w, *only in patterns
+                    if not only
                 ):
                     bad.append(
                         {

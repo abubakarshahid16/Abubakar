@@ -447,6 +447,64 @@ def test_a_standard_name_is_unreadable_only_on_a_damage_sign():
     )
 
 
+def test_a_body_run_into_its_series_letter_counts_only_where_the_reading_is_in_doubt():
+    """#2175 follow-up: "ASMEB16.5" on the paper's OWN text (its text layer, a Word file's text) is the paper's words (quote and name);
+    on a page of the recognition, a picture reading or a page not known it is a damage sign. A letter between two digits is a slip
+    on any page."""
+    quote = "pipe flanges to ASMEB16.5 class 150"
+    assert not HQ.garbled(quote, own_text=True)  # own text
+    assert HQ.garbled(quote, recognised=True)  # recognition
+    assert HQ.garbled(quote)  # a picture reading or an unknown page: in doubt
+    assert HQ.garbled("as per XYZ 1O2", own_text=True)  # a slip on own text too
+    assert not HQ.unreadable_name(
+        "ASMEB16.5", quote, page_low=False, recognised=False, own_text=True
+    )
+    assert HQ.unreadable_name("ASMEB16.5", quote, page_low=False, recognised=False)
+    assert HQ.unreadable_name("ASMEB16.5", quote, page_low=False, recognised=True)
+    row = {
+        "label": "Not met",
+        "quote": quote,
+        "comment": "Correct the citation ASMEB16.5 to the right number.",
+        "page": 3,
+    }
+    assert HQ.about_words(row)
+    assert not HQ._in_doubt(row, set(), set(), {3})  # own text
+    assert HQ._in_doubt(row, set(), set(), set())  # a picture page (not in own text)
+    assert HQ._in_doubt(row, {3}, set(), {3})
+    # a spelling finding on a plain word (no number or code of its quote repeated) is never held
+    plain = {
+        "quote": "the vessle is painted",
+        "comment": "Correct the spelling of vessle.",
+    }
+    assert not HQ.about_words(plain)
+
+
+def test_only_a_text_layer_or_word_text_page_is_the_papers_own_text(monkeypatch):
+    """A page read as a picture (AI picture reading), by the recognition or not known is never the paper's own text."""
+    from app import aim_review_pages as AP
+
+    monkeypatch.setattr(AP, "_library", lambda conn, paper: {})
+    how = {
+        1: AP.TEXT_LAYER,
+        2: AP.TEXT_ONLY,
+        3: AP.PICTURE,
+        4: AP.RECOGNISED,
+        5: AP.NOT_READ,
+    }
+    monkeypatch.setattr(AP, "_how", lambda n, lib: how[n])
+    assert HQ.own_text_pages(None, "doc_inv", [1, 2, 3, 4, 5, None, 1]) == {1, 2}
+    # decided: the picture page releases nothing, the text-layer page does
+    quote = "pipe flanges to ASMEB16.5 class 150"
+    base = {
+        "label": "Not met",
+        "quote": quote,
+        "comment": "Correct the citation ASMEB16.5 to the right number.",
+    }
+    own = HQ.own_text_pages(None, "doc_inv", [1, 3])
+    assert not HQ.reading_doubt({**base, "page": 1}, set(), set(), own)
+    assert HQ.reading_doubt({**base, "page": 3}, set(), set(), own)
+
+
 def _recognised(page: int, mean: float) -> None:
     with db.connect() as conn:
         conn.execute("INSERT INTO pages (document_id, page_no, text, char_count, needs_ocr, batch_no) VALUES (?, ?, '', 0, 1, 1)", (PAPER, page))  # fmt: skip

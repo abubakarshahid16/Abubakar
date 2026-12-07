@@ -764,3 +764,87 @@ def test_an_added_calculation_question_is_on_all_points_never_on_comments_or_the
     assert counts["points"] == 7 and counts["in_file"] + counts["not_issued"] == 7
     mine, _ = aim_review_contractor._issued(view)
     assert not any("7.45" in json.dumps(cmt, default=str) for _p, cmt in mine)
+
+
+# ------------------------------------------------------------------ a stopped review gets no numeric notes
+
+
+def _drive_steps(monkeypatch, judge):
+    """`engine._steps` with every collaborator stubbed (no model, no database): the judge is `judge(state)`; the numbers step is the
+    real `updates.numeric_lines`, which adds one calculation point to a paper with a head and a specific gravity."""
+    from unittest.mock import MagicMock
+
+    from app import document_groups as DG
+    from app.aim_review import book_names as BN
+    from app.aim_review import contract_reqs as CR
+    from app.aim_review import engine as E
+    from app.aim_review import library as L
+    from app.aim_review import mcp_sizes as MS
+    from app.aim_review import parts as PARTS
+    from app.aim_review import pictures as PIC
+    from app.aim_review import unread as UN
+
+    paper = Paper(paper_id="doc_inv_paper", pages={2: SHEET})
+    checklist = {"items": [_item()]}
+    for mod, name, value in (
+        (E, "_models", lambda: ("m1", "m2")),
+        (PIC, "read", MagicMock()),
+        (PARTS, "read", lambda *a: a[2]),
+        (UN, "with_unread", lambda conn, pid, p, *a: p),
+        (UN, "read_calls", lambda p: []),
+        (
+            DG,
+            "route",
+            lambda conn, st, ident, rec: {
+                "kind": "datasheet",
+                "equipment_type": "pump",
+                "subject_key": "k",
+                "cited": [],
+            },
+        ),
+        (S, "s1_identify", MagicMock()),
+        (E, "_known_keys", lambda store: []),
+        (E, "_checklist", lambda *a, **k: checklist),
+        (E, "_book_reasons", lambda c: {}),
+        (E, "_identity_record", MagicMock()),
+        (L, "cited_company", lambda *a: frozenset()),
+        (L, "cited_key", lambda key, cited: key),
+        (L, "checklist_key", lambda *a: "k"),
+        (MS, "say_read_in_part", MagicMock()),
+        (CR, "with_items", lambda *a: checklist),
+        (BN, "fallback_reasons", lambda *a: {}),
+        (BN, "unique_not_held", lambda x: []),
+        (BN, "with_cited_not_held", lambda *a: []),
+        (BN, "with_cited_knowledge", lambda mdl, conn, pid, ident, c, nh, lead: c),
+        (BN, "cited_points", lambda nh: []),
+        (E, "_after_judge", MagicMock()),
+        (U, "formula_lines", MagicMock()),
+        (E, "_judge", lambda state, *a, **k: judge(state)),
+    ):
+        monkeypatch.setattr(mod, name, value, raising=False)
+    import app.aim_review_store as AS
+
+    monkeypatch.setattr(AS, "keep_identity", MagicMock())
+    monkeypatch.setattr("app.aim_review.paper.load_paper", lambda conn, pid: paper)
+    monkeypatch.setattr("app.aim_review.paper.windows", lambda p, kind: [])
+    state = E._RunState(run_id="run_inv", paper_id="doc_inv_paper")
+    mdl = MagicMock()
+    E._steps(
+        MagicMock(),
+        state,
+        mdl,
+        frozenset(),
+        MagicMock(),
+        lambda *a, **k: None,
+        lambda: False,
+    )
+    return state
+
+
+def test_a_stopped_review_gets_no_numeric_notes_and_no_added_question(monkeypatch):
+    done = _drive_steps(monkeypatch, lambda state: None)
+    assert (
+        not done.stop_reason and len(done.decided) == 1
+    )  # the control: the same run, not stopped, gets its calculation's point
+    stopped = _drive_steps(monkeypatch, lambda state: state.stop("invented stop"))
+    assert stopped.stop_reason and stopped.decided == []

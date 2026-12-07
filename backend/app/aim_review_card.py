@@ -490,14 +490,27 @@ def _ask_of(m: dict) -> str:
     return (m.get("comment") or "").replace(_steps.PAIRED_NOTE, "")
 
 
-def joined_ask(lead: dict, members: list[dict]) -> str:
+def _whole(text: str) -> str:
+    """A part's whole text for the comparison: spacing made single, one trailing full stop ignored, the case kept ("10 MW" is not
+    "10 mW"). Never cut into sentences: a short form's stop ("dia.", "thk.", "U.S.") is not a sentence end (REVIEW.md)."""
+    t = " ".join(text.split())
+    return t[:-1] if t.endswith(".") else t
+
+
+def joined_ask(lead: dict, members: list[dict], once: bool = False) -> str:
     """The "We ask" of one issue raised as a Question and an AI opinion: the lead finding's words, then each other line's own ask that
-    says something else (line order), so the contractor copy loses neither."""
+    says something else (line order), so the contractor copy loses neither. Under the one count (`once`; a review signed before it
+    keeps its bytes) a part is not said again after "Also:" only when its WHOLE text equals an earlier part's (or the lead's) exactly
+    (`_whole`); a missed repeat is weak, a dropped distinct ask is wrong."""
     asks = [_ask_of(lead)]
+    said = {_whole(asks[0])}
     for m in members:
         own = _ask_of(m).strip()
         if m is not lead and own and all(own != a.strip() for a in asks):
+            if once and _whole(own) in said:
+                continue
             asks.append(own)
+            said.add(_whole(own))
     return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
 
 
@@ -621,7 +634,9 @@ def card(
         severity, basis = MISSING, (BASIS_QUESTION if v2 else None)
     own = comment.get(OWN_WORDS) or {}
     ask = own.get("we_ask") or (
-        _ask_of(first) if lead is None else joined_ask(first, members)
+        _ask_of(first)
+        if lead is None
+        else joined_ask(first, members, RULE_ISSUED_ONE_COUNT in rules)
     )
     if severity == RECOMMEND:
         ask = as_advice(ask)
