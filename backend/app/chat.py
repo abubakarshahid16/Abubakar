@@ -712,6 +712,8 @@ _PAYLOAD_KEYS = (
     "picked",
     # the server's number check of each chart/diagram block, keyed by the block's hash (chat_visual_blocks.finalize_result)
     "visual_checks",
+    # statements the evidence check did not show, kept to be opened and labelled "not verified" (chat_presentation.unverified_points)
+    "unverified_points",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -719,7 +721,7 @@ _PAYLOAD_KEYS = (
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
-    "visual_checks",)  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "visual_checks", "unverified_points")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:

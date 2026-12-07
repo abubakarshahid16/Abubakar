@@ -10,6 +10,7 @@
  */
 import { useId, useState } from "react";
 
+import { Notice } from "../kit/Kit";
 import type { ChatStep, ChatVerification } from "../../types/api";
 
 export function verificationText(v: ChatVerification): string {
@@ -30,6 +31,41 @@ export function VerificationBadge({ verification }: { verification: ChatVerifica
       <span aria-hidden>{all ? "✓" : "!"}</span>
       {verificationText(verification)}
     </span>
+  );
+}
+
+/** Statements the evidence check did not show. They are not part of the answer and not sources: they are kept here, labelled "not
+ *  verified", with the reason in plain words, so the person can open them and judge for themselves. */
+export function UnverifiedPoints({ points }: { points: { text: string; reason: string }[] | null | undefined }) {
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  if (!points?.length) return null;
+  const n = points.length;
+  return (
+    <div data-testid="unverified-points" className="mb-2 text-xs">
+      <Notice tone="warn">
+      <p>
+        {n === 1 ? "One statement" : `${n} statements`} the AI wrote {n === 1 ? "was" : "were"} left out of the answer because the words
+        {" "}{n === 1 ? "it" : "they"} relied on could not be matched to a page of your documents. {n === 1 ? "It is" : "They are"} not
+        wrong for certain: {n === 1 ? "it" : "they"} just could not be checked.{" "}
+        <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}
+          className="text-signal-400 underline decoration-signal-500/40 underline-offset-2 hover:text-signal-300">
+          {open ? "Hide" : "Show"} {n === 1 ? "it" : "them"}
+        </button>
+      </p>
+      {open && (
+        <ul id={panel} className="mt-2 space-y-2">
+          {points.map((p, i) => (
+            <li key={i}>
+              <span className="me-1 font-semibold text-warn-500">Not verified</span>
+              {p.text}
+              <span className="block text-slateish-400">Why: {p.reason}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      </Notice>
+    </div>
   );
 }
 

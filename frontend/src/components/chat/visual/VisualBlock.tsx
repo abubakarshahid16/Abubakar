@@ -16,15 +16,36 @@ import { ChartBlock } from "./ChartBlock";
 import { DiagramBlock } from "./DiagramBlock";
 import { SortableTable } from "./SortableTable";
 import {
-  cellNumber, checkNumbers, citedIn, parseChart, parseDiagram, parseTable, serverCheck,
+  cellNumber, checkNumbers, citedIn, parseChart, parseDiagram, parseTable, serverAgreement, serverCheck,
   type NumberCheck,
 } from "./visualSpec";
 import type { VisualCheck } from "../../../types/api";
 
 export type VisualKind = "chart" | "diagram" | "table";
 
-function Frame({ label, title, sources, check, onCite, children }: {
-  label: string; title?: string; sources: number[]; check: NumberCheck | "unchecked" | null; onCite?: (index: number) => void; children: ReactNode;
+type Agreement = NonNullable<VisualCheck["agreement"]>;
+
+/** The server's comparison of a chart and a table of the same answer (or of a table's total): a difference is LABELLED in words,
+ *  never hidden; an agreement says how many records were compared. */
+function AgreementNote({ agreement }: { agreement: Agreement }) {
+  if (agreement.state === "agree") {
+    return (
+      <span data-testid="figures-agree" className="basis-full">
+        Chart and table agree: {agreement.chart_rows} record{agreement.chart_rows === 1 ? "" : "s"} in the chart, {agreement.table_rows} in the table, {agreement.compared} number{agreement.compared === 1 ? "" : "s"} compared by code.
+      </span>
+    );
+  }
+  return (
+    <span data-testid="figures-differ" className="block basis-full">
+      <Notice tone="warn">
+        Figures do not agree: {agreement.differences.join("; ")}{agreement.more ? `; and ${agreement.more} more` : ""}. AI-made, to be checked.
+      </Notice>
+    </span>
+  );
+}
+
+function Frame({ label, title, sources, check, agreement, onCite, children }: {
+  label: string; title?: string; sources: number[]; check: NumberCheck | "unchecked" | null; agreement?: Agreement | null; onCite?: (index: number) => void; children: ReactNode;
 }) {
   return (
     <figure className="kit-card" data-testid="visual-block" data-kind={label}>
@@ -46,6 +67,7 @@ function Frame({ label, title, sources, check, onCite, children }: {
           </>
         ) : <span>No source named.</span>}
         {check && <NumberNote check={check} />}
+        {agreement && <AgreementNote agreement={agreement} />}
       </div>
     </figure>
   );
@@ -116,7 +138,7 @@ export function VisualBlock({ kind, raw, passages, checks, onCite }: {
     const spec = parseChart(raw);
     if (!spec) return <Fallback raw={raw} what="chart" />;
     return (
-      <Frame label="Chart" title={spec.title} sources={spec.sources} onCite={onCite} check={serverCheck(raw, checks) ?? "unchecked"}>
+      <Frame label="Chart" title={spec.title} sources={spec.sources} onCite={onCite} agreement={serverAgreement(raw, checks)} check={serverCheck(raw, checks) ?? "unchecked"}>
         <ChartBlock spec={spec} />
       </Frame>
     );
@@ -138,7 +160,7 @@ export function VisualBlock({ kind, raw, passages, checks, onCite }: {
   const looked = cited.length ? cited : passages.map((_, i) => i + 1);
   const wanted = table.rows.flatMap((r) => r.map(cellNumber).filter((n): n is number => n !== null));
   return (
-    <Frame label="Table" sources={cited} check={wanted.length ? checkNumbers(wanted, looked, passages) : null}>
+    <Frame label="Table" sources={cited} agreement={serverAgreement(raw, checks)} check={wanted.length ? checkNumbers(wanted, looked, passages) : null}>
       <SortableTable table={table} onCite={onCite} />
     </Frame>
   );

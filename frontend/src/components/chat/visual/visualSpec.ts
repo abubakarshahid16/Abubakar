@@ -14,6 +14,8 @@
 
 import type { VisualCheck } from "../../../types/api";
 
+type Agreement = NonNullable<VisualCheck["agreement"]>;
+
 export type ChartKind = "bar" | "line" | "pie" | "scatter";
 export const CHART_KINDS: readonly ChartKind[] = ["bar", "line", "pie", "scatter"];
 
@@ -260,11 +262,52 @@ function parseMermaidLike(raw: string): DiagramSpec | null {
   return { title: "", direction, nodes: [...nodes].map(([id, label]) => ({ id, label })), edges, sources };
 }
 
+/** A label cut to fit: split at spaces or hyphens into at most `lines` lines of `max` characters. A label that still does not fit is
+ *  cut at the end WITH a "…" (`cut` is true); the full label is always given as a tooltip beside it and in the numbers list. */
+export function wrapLabel(label: string, max: number, lines = 2): { lines: string[]; cut: boolean } {
+  const words = label.split(/(?<=[\s-])/);
+  const out: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if (cur && (cur + w).trimEnd().length > max) {
+      out.push(cur.trimEnd());
+      cur = "";
+    }
+    cur += w;
+  }
+  if (cur.trim()) out.push(cur.trimEnd());
+  const fixed = out.flatMap((l) => (l.length > max ? l.match(new RegExp(`.{1,${max}}`, "g")) ?? [l] : [l]));
+  if (fixed.length <= lines) return { lines: fixed, cut: false };
+  const kept = fixed.slice(0, lines);
+  kept[lines - 1] = `${kept[lines - 1].slice(0, Math.max(1, max - 1))}…`;
+  return { lines: kept, cut: true };
+}
+
+/** An axis title with its unit, the unit written once: "Pressure" and "bar" give "Pressure (bar)"; "Pressure (bar)" stays as it is. */
+export function axisTitle(label: string, unit: string | null): string {
+  if (!unit) return label;
+  const u = unit.trim().toLowerCase();
+  return label.toLowerCase().includes(`(${u})`) ? label : `${label} (${unit})`;
+}
+
+/** The server's chart/table agreement for a block (a chart's or a table's body), or null when none was recorded. */
+export function serverAgreement(body: string, checks: readonly VisualCheck[] | undefined): Agreement | null {
+  if (!checks?.length) return null;
+  const key = blockHash(body);
+  const a = checks.find((x) => x && x.hash === key)?.agreement;
+  return a && (a.state === "agree" || a.state === "differ") && Array.isArray(a.differences) ? a : null;
+}
+
 // ---------------------------------------------------------------------------------------------------------- tables
 
 export interface TableSpec { header: string[]; rows: string[][] }
 
 const SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+/** A table's separator line ("|---|---|") or a horizontal rule ("---"): formatting, never text to show. */
+export const isSeparatorLine = (line: string) => line.includes("-") && SEPARATOR.test(line);
+/** A markdown horizontal rule line ("---", "***", "___"). */
+export const isRuleLine = (line: string) => /^\s*([-*_])(\s*\1){2,}\s*$/.test(line);
 
 /** Does this line start a pipe table (a row line, then a separator line)? */
 export function isTableStart(line: string, next: string | undefined): boolean {
@@ -283,10 +326,12 @@ export function parseTable(lines: string[]): TableSpec | null {
   if (lines.length < 2 || !SEPARATOR.test(lines[1])) return null;
   const header = cells(lines[0]);
   if (header.length < 2 || header.every((h) => !h)) return null;
-  const rows = lines.slice(2).map((l) => {
-    const c = cells(l);
+  // a separator line among the rows is not a row; a row with extra cells keeps them in its last cell (nothing is dropped)
+  const rows = lines.slice(2).filter((l) => !isSeparatorLine(l)).map((l) => {
+    let c = cells(l);
+    if (c.length > header.length) c = [...c.slice(0, header.length - 1), c.slice(header.length - 1).join(" | ")];
     while (c.length < header.length) c.push("");
-    return c.slice(0, header.length);
+    return c;
   });
   return { header, rows };
 }
