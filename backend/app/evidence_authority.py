@@ -45,6 +45,8 @@ log = logging.getLogger(__name__)
 CONTRACT = "contract_requirement"
 STANDARD = "engineering_standard"
 COMPANY_APPROVED = "company_position_approved"
+#: the same authority, when the signed state rests on the AI's reading of the signature table picture and no engineer confirmed that form
+COMPANY_APPROVED_AI = "company_position_approved_ai_signature"
 CONTRACTOR = "contractor_proposal"
 CORRESPONDENCE = "correspondence_unapproved"
 AI = "ai_interpretation"
@@ -53,6 +55,7 @@ CLASSES = (
     CONTRACT,
     STANDARD,
     COMPANY_APPROVED,
+    COMPANY_APPROVED_AI,
     CONTRACTOR,
     CORRESPONDENCE,
     AI,
@@ -65,6 +68,7 @@ WORDS = {
     CONTRACT: "contract requirement",
     STANDARD: "engineering standard",
     COMPANY_APPROVED: "approved COMPANY position (signed and dated reply)",
+    COMPANY_APPROVED_AI: "approved COMPANY position (AI reading of the signature table, to be checked)",
     CONTRACTOR: "contractor's document, not a COMPANY requirement",
     CORRESPONDENCE: "correspondence, not a signed reply",
     AI: "AI reading, to be checked",
@@ -132,7 +136,7 @@ def classify(facts: dict | None) -> str:
     )
     if kind in _CORRESPONDENCE_KINDS:
         if state == "approved" and f.get("correspondence_reference"):
-            return COMPANY_APPROVED
+            return COMPANY_APPROVED_AI if f.get("signature_ai") else COMPANY_APPROVED
         if kind in _QUERY_FORMS and state == "unanswered":
             return CONTRACTOR  # the form holds only the contractor's request
         return CORRESPONDENCE
@@ -189,6 +193,13 @@ def facts_of(conn, document_ids: Iterable[str]) -> dict[str, dict]:
             correspondence_state=r[2],
             correspondence_reference=r[3],
         )
+    from . import correspondence_signature
+
+    for doc in correspondence_signature.ai_signed_ids(conn, ids):  # a signed state resting on the AI reading: labelled, and nothing with the switch off
+        if correspondence_signature.on():
+            out[doc]["signature_ai"] = not correspondence_signature.is_confirmed(conn, doc)
+        else:
+            out[doc]["correspondence_state"] = "reply_unsigned"
     for r in _rows(conn, "SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
                          "WHERE m.is_inbound = 1 AND a.document_id IN ({marks})", ids):  # fmt: skip
         out[r[0]]["query_attachment"] = True

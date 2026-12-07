@@ -743,6 +743,11 @@ class SettingsExt(BaseModel):
     #: replies (owner, 1 Dec 2026, WORK PACKAGE 007 AUTHORIZATION, purpose 2; `technical_query_pictures`). Needs the query lane
     #: above. The way-back switch of this one use. Env: TECHNICAL_QUERY_PICTURES_ENABLED.
     technical_query_pictures_enabled: bool = True
+    #: A TQ / CFC form's signature table read as a PICTURE by the connected Claude app on a background line (owner, 7 Dec 2026: page text
+    #: cannot prove who signed; `correspondence_signature`). The only way a form becomes "approved" (signed COMPANY reply); code checks only
+    #: that the date the app reports is written inside the reply section. Off = the text recogniser alone (a written reply is never signed).
+    #: Needs AIM_MCP_HOST_ENABLED and LIBRARY_PICTURES_ENABLED (its lane). The way-back switch. Env: CORRESPONDENCE_SIGNATURE_AI_ENABLED.
+    correspondence_signature_ai_enabled: bool = True
     #: Owner order, 2 Dec 2026: every library page that is mainly a drawing or sketch (a PDF page drawn as lines, a picture covering
     #: the page, a page with no text; a Word file's pictures) is read as a picture by the connected Claude app at ingestion and in
     #: idle time (`drawing_pictures`), through the app's own send gate and a consent record, never the Claude API (USD 0); the

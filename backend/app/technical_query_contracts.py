@@ -96,6 +96,8 @@ SOURCE_CONTRACT, SOURCE_COMPANY, SOURCE_STANDARD, SOURCE_OTHER = (
 #: an earlier TQ / CFC whose COMPANY reply is written and dated on its form (`correspondence`, owner 2 Dec 2026: "Make approved
 #: historical responses available for authorized searches"); a reply not signed and dated is never named so
 SOURCE_REPLY = "earlier COMPANY reply (signed and dated on its form)"
+#: the same, when the signature rests on the AI's reading of the signature table picture and no engineer has confirmed that form
+SOURCE_REPLY_AI = "earlier COMPANY reply (AI reading of the signature table, to be checked)"
 #: at most this many earlier replies join the pool, so they never crowd out the contracts and standards (review B of #2050)
 MAX_REPLY_PARTS = 3
 
@@ -106,6 +108,12 @@ def _recogniser_version() -> str:
     return RECOGNISER_VERSION
 
 
+def _approved_clause() -> str:
+    from .correspondence_store import approved_clause
+
+    return approved_clause()
+
+
 def approved_reply_ids(allowed: frozenset[str], conn=None) -> list[str]:
     """The readable library documents recognised as a signed and dated COMPANY reply WITH a number (one with no number could be any
     query's answer, a benchmark's included: never offered). Held-out numbers are already outside `allowed`."""
@@ -113,7 +121,7 @@ def approved_reply_ids(allowed: frozenset[str], conn=None) -> list[str]:
 
     try:
         rows = (conn or connect()).execute(
-            "SELECT document_id FROM correspondence_items WHERE state='approved' AND reference IS NOT NULL AND recogniser_version = ?"
+            f"SELECT document_id FROM correspondence_items WHERE {_approved_clause()} AND reference IS NOT NULL AND recogniser_version = ?"
             " ORDER BY document_id",  # a row read by an older recogniser is not trusted until the start-up re-read has run (corr-5)
             (_recogniser_version(),),
         ).fetchall()
@@ -132,7 +140,10 @@ def source_of(conn, document_id: str) -> tuple[str, str]:
         return SOURCE_OTHER, ""
     role = str(entry.get("document_role") or "")
     if not role and str(document_id) in approved_reply_ids(frozenset({str(document_id)}), conn):  # a recorded role always wins
-        return SOURCE_REPLY, str(entry.get("title") or L.identifier_of(entry) or "")
+        from . import correspondence_signature
+
+        kind = SOURCE_REPLY_AI if correspondence_signature.unconfirmed_ai_ids(conn, [document_id]) else SOURCE_REPLY
+        return kind, str(entry.get("title") or L.identifier_of(entry) or "")
     kind = SOURCE_CONTRACT if role == ROLE else SOURCE_COMPANY if role == "COMPANY_STANDARD" else SOURCE_STANDARD if L.usable(entry) else SOURCE_OTHER  # fmt: skip
     return kind, str(entry.get("title") or L.identifier_of(entry) or "")
 
