@@ -28,6 +28,7 @@ from .. import (
     aim_review_client_crs,
     aim_review_completeness,
     aim_review_decisions,
+    aim_review_live,
     aim_review_one_finding,
     aim_review_pages,
     aim_review_signoff,
@@ -97,6 +98,19 @@ class PagesTotalsOut(BaseModel):
     comments_without_page: int
 
 
+class RunLiveOut(BaseModel):
+    """The live centre's answer (`aim_review_live.build`): the contract keys typed, the rest passed through."""
+
+    model_config = {"extra": "allow"}
+    run_id: str
+    status: str
+    finished: bool
+    paper: dict
+    steps: list[dict]
+    pages: list[dict]
+    counts: dict
+
+
 class RunPagesOut(BaseModel):
     """What the review understood of each page of its paper, and why not (`aim_review_pages.build`)."""
 
@@ -148,6 +162,27 @@ def general_review(
     if not scope.is_admin:  # quality scores are for administrators (owner, 7 Dec 2026): decided here, whatever the screen draws
         view["measured"] = None
     return view
+
+
+@router.get(
+    "/api/reviews/runs/{run_id}/live",
+    response_model=RunLiveOut,
+    responses={**schemas.ERRORS_404},
+)
+def review_live(
+    run_id: str,
+    request: Request,
+    scope: access.AccessScope = Depends(access.current_scope),
+):
+    """The live review centre: what a general review has stored so far, in ANY state (read-only; the run's own access: a run whose
+    paper the caller may not read is 404, the same as a run that does not exist). Nothing is simulated (`aim_review_live`)."""
+    reject_unknown_params(request, set())
+    conn = connect()
+    run = aim_review_store.run(conn, run_id)
+    if run is None or not aim_review_store.is_general(conn, run_id):
+        raise _not_found(run_id)
+    require_document(run["paper_document_id"], scope)
+    return aim_review_live.build(conn, run, scope)
 
 
 @router.get(
