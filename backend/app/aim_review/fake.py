@@ -37,7 +37,13 @@ def _focused(step: str, prompt: str, pages) -> dict | None:
         return {"comments": [{"severity": "should fix", "finding": "fake finding", "field": "fake field", "page": int(n),
                               "quote": q, "basis": {"type": "held rule", "rule": rule}, "action": "Revise it."}]}  # fmt: skip
     return {
-        "aim_check": {"add": [], "challenge": []},
+        "aim_check": {
+            "add": [],
+            "challenge": [],
+            "coverage": [
+                {"check": f"K{k}", "status": "not applicable"} for k in range(1, 10)
+            ],
+        },
         "aim_resolve": {"decisions": []},
     }.get(step)
 
