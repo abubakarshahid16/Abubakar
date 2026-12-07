@@ -28,11 +28,15 @@ CONTROL_FILES += ("drill-pack.md",)
 AI_WORDS = re.compile(r"(^|_)(ai|reasoning|judge|match|model|reader|wording|vision|llm|reuse)(_|$)")
 _ROW = re.compile(r"^\|\s*`([a-z0-9_]+)`\s*\|\s*`([^`]*)`\s*\|")
 SWITCH_HEADING = "## AI switches"
+#: AI switches whose name does not carry one of `AI_WORDS` but that turn an AI step on or off (listed by name, never by guess).
+NAMED_SWITCHES = frozenset({"aim_focused_review_enabled"})  # writer, checking engineer, resolution (7 Dec 2026)
 
 
 def is_switch(name: str, kind: type) -> bool:
     """A setting is an AI switch when its name names an AI step and it turns
     the step on or off, or chooses the engine that answers it."""
+    if name in NAMED_SWITCHES:
+        return kind is bool
     if not AI_WORDS.search(name):
         return False
     return (kind is bool and name.endswith("_enabled")) or (
