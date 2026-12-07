@@ -14,12 +14,13 @@ book the reason `SEE_ALSO_WHY`. A book the paper or its contract cites, or of a 
 with no company-style family, and a paper that cites no standard at all are never marked. POSITIVE EVIDENCE ONLY (review of #2198): a
 book is marked only when the paper or its contract cites a family of some held company-role book (`_evidence`); a public family
 (API, ASME, ISO ...) or a family of no held company book is no evidence, and without evidence nothing is marked (a paper citing only
-public codes keeps every company book as the tables give it). STRUCTURED EVIDENCE ONLY (round 3 of #2198, a design change): the evidence
-of the paper's owner comes only from structured citations: S1's `cited` names, the held books the paper's stored citations name
-(`cited_ids`) and the held books the contract parts' stored citations name. A name counts only when its folded spelling (spaces, dots,
-dashes, case, run together) holds EXACTLY the family of a held company book in that book's identifier shape (family, letter code,
-number); never a prefix or `_related` match. Text read from the pages (tags, line and document numbers) is never evidence: it may
-only KEEP a book governing. Every fault marks nothing. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false.
+public codes keeps every company book as the tables give it). RESOLVED BOOKS ONLY (round 4 of #2198, final design): the evidence of
+the paper's owner is the set of HELD company books that a citation RESOLVES to, and nothing else: the books the paper's stored
+citations name (`cited_ids`), S1's `cited` names resolved by the library's own resolver against the held rule books, and the
+contract parts' stored citations (`library.cited_rule_books`). A name that resolves to no held company book is never evidence,
+whatever its shape (S1 also names datasheet, drawing and tag numbers); no shape, prefix or `_related` match decides a demotion.
+Text read from the pages may only KEEP a book governing. Every fault marks nothing. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false
+(a checklist saved with marks then reads as on main: `mark_checklist` strips them).
 No model, no network, no write.
 """
 
@@ -108,62 +109,19 @@ def _held_in(text: str, held) -> set[str]:
 
 def _name_family(name, held=()) -> str | None:
     """KEEP SIDE ONLY: the family of one cited NAME in any spelling, wherever it stands in the name ("Company spec ZQ-ENG-900"):
-    the first company-style number, else a held family's number in any spelling (`_owner_in`). Never evidence by itself."""
+    the first company-style number, else a held family's number in any spelling (`_held_in`). Never evidence."""
     one = _spelled(name).replace(".", "-")
     found = [m for m in (_IN_TEXT.search(one), _NAME.search(one)) if m]
     if found:
         # the first family token in the name
         return min(found, key=lambda m: m.start()).group(1)
-    got = _owner_in(name, _shapes_of(held))
+    got = _held_in(one, held)
     return min(got) if got else None
 
 
-def _shapes_of(held) -> dict[str, bool]:
-    """{family: has a letter code} from held families given as a mapping (as is) or a plain set (a letter code assumed optional)."""
-    return dict(held) if isinstance(held, dict) else dict.fromkeys(held, False)
-
-
-def _held_shapes(lib) -> dict[str, bool]:
-    """{family: True when its numbers carry a letter code} of the held company-role books ("ZQ-ENG-501": ZQ, True)."""
-    from . import library as L
-
-    out: dict[str, bool] = {}
-    for e in lib:
-        ident = L.identifier_of(e)
-        if L.is_own(e) and (f := family_of(ident)):
-            code = bool(re.match(r"\s*[A-Za-z]{2,10}-[A-Za-z]{1,8}-", _spelled(ident)))
-            out[f] = out.get(f, False) or code
-    return out
-
-
-def _owner_in(name, shapes: dict[str, bool]) -> set[str]:
-    """EVIDENCE: the held families that one STRUCTURED citation name is a number of, EXACTLY, in that family's identifier shape
-    (family, letter code when its books carry one, number), with spaces, dots, dashes, slashes, case and run-together spellings folded.
-    A run-together number whose letters begin with a public family's name is read as the public one, never as evidence."""
-    from app import standards_web_search
-
-    one = re.sub(r"[^A-Z0-9]+", " ", _spelled(name)).strip()
-    out = set()
-    for f, code in shapes.items():
-        if not f or f in standards_web_search.FAMILIES:
-            continue
-        shape = rf"(?<![A-Z0-9]){re.escape(f)}( ?)" + (
-            r"[A-Z]{1,8} ?[A-Z0-9]*\d" if code else r"(?:[A-Z]{1,8} ?)?[A-Z0-9]*\d"
-        )
-        for m in re.finditer(shape, one):
-            letters = re.match(r"[A-Z]+", one[m.start() :]).group(0)
-            if m.group(1) == "" and any(
-                letters.startswith(p) and p != f for p in standards_web_search.FAMILIES
-            ):
-                continue
-            out.add(f)
-            break
-    return out
-
-
 class Cited(frozenset):
-    """`cited_families`' answer: the families that KEEP a book (every family read, text too) and `.owner`, the EVIDENCE (structured
-    citations only, exact held families)."""
+    """`cited_families`' answer: the families that KEEP a book (every family read, text too) and `.owner`, the EVIDENCE: the families
+    of the held company books that a citation RESOLVES to (`library.resolve`), nothing else."""
 
     owner: frozenset = frozenset()
 
@@ -175,9 +133,11 @@ class Cited(frozenset):
 
 def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
     """What the paper (S1's `cited` names, its text) and the contract parts that apply to it cite: a `Cited` (the families that keep a
-    book; `.owner`, the evidence from STRUCTURED citations only: S1's names and the contract parts' stored citations of held company
-    books); empty when they cite nothing (no evidence: nothing is marked unless the paper's stored citations name a held company
-    book). Raises on any fault (the callers then mark nothing): a contract part not read is never left out quietly."""
+    book; `.owner`, the EVIDENCE: the families of the HELD company books that S1's names and the contract parts' stored citations
+    RESOLVE to through the library's own resolver, `library.resolve` against the held rule books as `book_names.paper_cited` does).
+    A name that resolves to no held company book is never evidence, whatever its shape (S1 also names datasheet, drawing and tag
+    numbers). Empty when they cite nothing. Raises on any fault (the callers then mark nothing): a contract part not read is
+    never left out quietly."""
     from app import agent_review_standards
 
     from . import contract_reqs as CR
@@ -185,19 +145,27 @@ def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
 
     fams: set[str] = set()
     owner: set[str] = set()
-    lib = L.library(conn)
-    shapes = _held_shapes(lib)
-    held = frozenset(shapes)
+    lib = L.library(conn, exclude=frozenset({str(paper_id)}))
+    rules = [e for e in lib if L.is_rule_book(e)]
+    held = frozenset(
+        f for e in lib if L.is_own(e) and (f := family_of(L.identifier_of(e)))
+    )
+
+    def resolved(e) -> str | None:
+        """The family of a held company book a citation resolved to; None for anything else."""
+        return family_of(L.identifier_of(e)) if e and L.is_own(e) else None
+
     for c in (identity or {}).get("cited") or []:
         n = c.get("name") if isinstance(c, dict) else c
         if n and str(n).strip():
-            owner |= _owner_in(n, shapes)
-            if f := _name_family(n, shapes):
-                fams.add(f)
+            if f := resolved(L.resolve(rules, str(n))):
+                owner.add(f)
+            if f := _name_family(n, held):
+                fams.add(f)  # KEEP side only
     parts = [d for d, _w in CR.ordered(conn, str(paper_id), allowed, etype)[0]]
     for part in parts:  # the contract's STRUCTURED citations: the held company books its stored citations name
-        for e, _n in L.cited_rule_books(conn, str(part), lib):
-            if e and L.is_own(e) and (f := family_of(L.identifier_of(e))):
+        for e, _n in L.cited_rule_books(conn, str(part)):
+            if f := resolved(e):
                 owner.add(f)
     for doc in [str(paper_id), *parts]:
         text = "\n".join(
@@ -227,19 +195,12 @@ def catalog_families(conn, paper_id, identity, allowed):
 
 
 def _evidence(lib_by_id: dict, families, cited_ids) -> set[str]:
-    """POSITIVE EVIDENCE of the paper's owner: the evidence families of `families` (a `Cited`'s `.owner`; a plain set is taken as
-    families of structured citations) that EQUAL the family of a held company-role book, and the families of the held company
-    books the paper cites (`cited_ids`). Exact only: never `_related`, never a prefix; a public family never counts."""
-    from app import standards_web_search
-
+    """POSITIVE EVIDENCE of the paper's owner: the families of HELD company books that a citation resolved to: a `Cited`'s `.owner`
+    (S1's names and the contract parts' citations, resolved by `cited_families`) and the held company books the paper cites
+    (`cited_ids`). A plain set of families (keep side only) is never evidence; no shape, prefix or `_related` match is."""
     from . import library as L
 
-    held = set(_held_shapes(lib_by_id.values()))
-    named = {
-        str(f).upper()
-        for f in getattr(families, "owner", families) or ()
-        if f and str(f).upper() not in standards_web_search.FAMILIES
-    }
+    named = set(getattr(families, "owner", ()) or ())
     by_ids = {
         f
         for c in cited_ids
@@ -247,7 +208,7 @@ def _evidence(lib_by_id: dict, families, cited_ids) -> set[str]:
         and L.is_own(lib_by_id[c])
         and (f := family_of(L.identifier_of(lib_by_id[c])))
     }
-    return (named & held) | by_ids
+    return named | by_ids
 
 
 def cited_ids(conn, paper_id, by_id, cited=()) -> frozenset[str]:
@@ -316,13 +277,17 @@ def mark_checklist(conn, state, checklist, allowed=()):
     """THE RUN'S OWN MARK ON ITS CHECKLIST'S BOOKS (8 Dec 2026): a SAVED checklist is reused by every paper of its type, so a mark
     (or a "governs" reason) saved with it belongs to the paper it was built for. Each run marks again, from THIS paper's and its
     contract's citations: a marked book gets `other_owner` and the reason `SEE_ALSO_WHY` (never "governs"), an unmarked one loses a
-    saved mark. A copy; the saved checklist and its sha are untouched. Switch off: the checklist as given (as main); a fault: no book
+    saved mark. A copy; the saved checklist and its sha are untouched. Switch off: the checklist as main (a saved `other_owner` mark dropped; the saved why and required are the build's own); a fault: no book
     is marked."""
-    if not on() or not isinstance(checklist, dict):
+    if not isinstance(checklist, dict):
         return checklist
     books = [b for b in checklist.get("books") or [] if isinstance(b, dict)]
     if not books:
         return checklist
+    if not on():  # the way back: a mark saved while the switch was on is dropped, so every reader sees main's checklist
+        if not any(b.get("other_owner") for b in books):
+            return checklist
+        return {**checklist, "books": [{k: v for k, v in b.items() if k != "other_owner"} for b in books]}  # fmt: skip
     from . import library as L
 
     try:

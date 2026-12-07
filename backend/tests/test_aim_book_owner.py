@@ -25,7 +25,7 @@ IDENT = {
     "kind": "datasheet",
     "equipment_type": None,
     "cited": [
-        {"name": "ZQ-ENG-900 Part 2", "page": 1},
+        {"name": "ZQ-ENG-501 Part 2", "page": 1},
         {"name": "ISO 99101", "page": 1},
     ],
 }
@@ -116,7 +116,7 @@ def test_a_paper_citing_only_families_of_no_held_company_book_marks_nothing(
     assert (
         BO.other_owner_ids(by, [MINE, THEIRS, BOOK_A], frozenset(), fams) == frozenset()
     )
-    fams = _fams(aim_db, ["DIN-4102", "ZQ-ENG-900", "ISO 99101"])  # evidence: ZQ
+    fams = _fams(aim_db, ["DIN-4102", "ZQ-ENG-501", "ISO 99101"])  # evidence: ZQ
     assert BO.other_owner_ids(by, [MINE, THEIRS, BOOK_A], frozenset(), fams) == {
         THEIRS
     }  # BOOK_A: public ISO, never
@@ -126,9 +126,9 @@ def test_a_paper_citing_a_book_of_family_x_never_has_x_books_marked(aim_db):
     _company_book(aim_db, OWN)  # ZQ
     _their_book(aim_db)  # XW
     by = _by_id(aim_db)
-    fams = _fams(aim_db, ["ZQ-ENG-900 Part 2", "ISO 99101"])
+    fams = _fams(aim_db, ["ZQ-ENG-501 Part 2", "ISO 99101"])
     assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), fams) == {THEIRS}
-    both = _fams(aim_db, ["ZQ-ENG-900", "XW-MECH-012 rev 3"])
+    both = _fams(aim_db, ["ZQ-ENG-501", "XW-MECH-012 rev 3"])
     assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), both) == frozenset()
     assert (
         BO.other_owner_ids(by, [THEIRS], {THEIRS}, frozenset({"ZQ"})) == frozenset()
@@ -143,12 +143,12 @@ def test_sibling_prefixes_count_as_cited(aim_db):
     by = _by_id(aim_db)
     assert (
         BO.other_owner_ids(
-            by, [THEIRS, "doc_sibling01"], frozenset(), frozenset({"XW"})
+            by, [THEIRS, "doc_sibling01"], frozenset(), BO.Cited({"XW"}, {"XW"})
         )
         == frozenset()
     )
     assert BO.other_owner_ids(
-        by, [THEIRS, "doc_sibling01"], frozenset(), frozenset({"ZQ"})
+        by, [THEIRS, "doc_sibling01"], frozenset(), BO.Cited({"ZQ"}, {"ZQ"})
     ) == {THEIRS, "doc_sibling01"}
 
 
@@ -179,7 +179,7 @@ def test_a_contract_part_citing_family_y_keeps_y_books_unmarked(aim_db, monkeypa
     )  # PLANTED: no contract part read
     _company_book(aim_db, OWN)  # ZQ, cited by the paper: the evidence
     assert BO.other_owner_ids(
-        _by_id(aim_db), [THEIRS], frozenset(), _fams(aim_db, ["DIN-4102", "ZQ-ENG-900"])
+        _by_id(aim_db), [THEIRS], frozenset(), _fams(aim_db, ["DIN-4102", "ZQ-ENG-501"])
     ) == {THEIRS}
 
 
@@ -405,7 +405,7 @@ def test_only_company_role_books_are_marked_and_a_cited_books_family_counts(aim_
     with aim_db:
         _doc(aim_db, "doc_ownzq0001", "ZQ-ENG-777.pdf", OWN, {1: "z\n"})  # ZQ
     assert BO.other_owner_ids(
-        _by_id(aim_db), ["doc_ownsib001"], frozenset(), frozenset({"ZQ"})
+        _by_id(aim_db), ["doc_ownsib001"], frozenset(), BO.Cited({"ZQ"}, {"ZQ"})
     ) == {"doc_ownsib001"}
 
 
@@ -462,7 +462,7 @@ def test_an_ordinary_word_before_a_number_is_not_read_as_a_family(aim_db, monkey
         ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d)
     )
     _company_book(aim_db, OWN)  # ZQ, cited by the paper: the evidence
-    fams = _fams(aim_db, ["ZQ-ENG-900"])
+    fams = _fams(aim_db, ["ZQ-ENG-501"])
     assert fams is not None and not {"XWA", "SEE", "SHALL"} & fams
     assert BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == {THEIRS}
 
@@ -485,6 +485,6 @@ def test_a_longer_family_cited_still_marks_a_held_book_of_the_shorter_family(
         ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d)
     )
     _company_book(aim_db, OWN)  # ZQ, cited by the paper: the evidence
-    fams = _fams(aim_db, ["ZQ-ENG-900"])
+    fams = _fams(aim_db, ["ZQ-ENG-501"])
     assert fams is not None and "XW" not in fams
     assert BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == {THEIRS}

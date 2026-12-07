@@ -154,11 +154,23 @@ def test_a_saved_checklist_is_marked_again_for_this_paper(aim_db, both_govern):
     )
 
 
-def test_switch_off_the_checklist_is_given_back_as_it_is(
+def test_switch_off_a_saved_marked_checklist_reads_as_on_main(
     aim_db, both_govern, monkeypatch
 ):
+    """Reviewer B: a checklist saved while the switch was on carries `other_owner`; with the switch off every reader sees main's
+    checklist (no mark), and the saved one is untouched."""
     monkeypatch.setattr(settings, "aim_other_owner_books_enabled", False)
-    assert BO.mark_checklist(aim_db, _state(), SAVED, LISTED) is SAVED
+    before = json.dumps(SAVED, sort_keys=True)
+    got = BO.mark_checklist(aim_db, _state(), SAVED, LISTED)
+    assert not any("other_owner" in b for b in got["books"])
+    assert (
+        got["books"][0] == SAVED["books"][0]
+    )  # why and required as saved by the build
+    assert json.dumps(SAVED, sort_keys=True) == before
+    plain = {"books": [SAVED["books"][0]], "items": []}
+    assert (
+        BO.mark_checklist(aim_db, _state(), plain, LISTED) is plain
+    )  # nothing marked: given back as it is
 
 
 # ------------------------------------------------------------------ review of #2198: positive evidence only
@@ -184,11 +196,10 @@ def test_a_paper_citing_only_public_codes_keeps_every_company_book_governing(
 
 
 @pytest.mark.parametrize(
-    "spelling", ["ZQENG900", "ZQ.ENG.900", "ZQ ENG 900", "zq-eng-900", "ZQ-ENG-900"]
+    "spelling", ["ZQENG501", "ZQ.ENG.501", "ZQ ENG 501", "zq-eng-501", "ZQ-ENG-501"]
 )
 def test_one_family_in_every_spelling_of_the_citation(aim_db, both_govern, spelling):
-    """MUST 1: "ZQENG900", "ZQ.ENG.900" and "ZQ ENG 900" are the same family: the paper's owner's book governs, the other is demoted."""
-    assert BO._name_family(spelling, {"ZQ", "XW"}) == "ZQ"
+    """Every spelling the library's own resolver reads as the held ZQ book is evidence: the paper's owner's book governs."""
     ident = {**IDENT, "cited": [{"name": spelling, "page": 1}, {"name": "API 610", "page": 1}]}  # fmt: skip
     want = CL.wanted(aim_db, PAPER, ident, LISTED)
     assert want["listed"] == {MINE: L.WHY_GOVERNS} and want["reference"] == [THEIRS]
@@ -297,42 +308,54 @@ def test_text_still_keeps_a_book_governing(aim_db, both_govern, monkeypatch):
     assert CL.wanted(aim_db, PAPER, IDENT, LISTED)["reference"] == []
 
 
-def test_a_name_with_leading_words_is_read(aim_db, both_govern):
-    ident = {**IDENT, "cited": [{"name": "Company spec ZQ-ENG-900", "page": 1}]}
-    assert CL.wanted(aim_db, PAPER, ident, LISTED)["reference"] == [THEIRS]
+def test_a_name_with_leading_words_keeps_but_never_demotes(aim_db, both_govern):
+    """KEEP side reads the family inside a name with leading words; a name the resolver does not answer is never evidence."""
     assert BO._name_family("Company spec ZQ-ENG-900") == "ZQ"
+    ident = {**IDENT, "cited": [{"name": "Company spec ZQ-ENG-900", "page": 1}]}
+    assert CL.wanted(aim_db, PAPER, ident, LISTED)["reference"] == []
 
 
-def test_a_public_name_run_together_is_never_a_held_familys_evidence(
-    aim_db, both_govern
+@pytest.mark.parametrize(
+    "number", ["XW-DS-0001", "XW-PID-1001", "XW PT 1001", "ZQ-DS-0001", "ZQ PT 1001"]
+)
+def test_a_document_or_tag_number_in_s1_cited_is_never_evidence(
+    aim_db, both_govern, number
 ):
-    """A held company family whose name begins with a public one (ISOR): "ISORP520" reads as the public code, never as ISOR."""
-    from tests.test_aim_method_helpers import _doc
-
-    with aim_db:
-        _doc(aim_db, "doc_isor00001", "ISOR-ENG-100.pdf", OWN, {1: "a\n"})
-    by = _by_id(aim_db)
-    for names in (["ISORP520", "ISO 610"], ["ISORP 520"]):
-        fams = BO.cited_families(
-            aim_db, PAPER, {"cited": [{"name": n} for n in names]}, LISTED
-        )
-        assert fams.owner == frozenset()
-        assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), fams) == frozenset()
-    fams = BO.cited_families(
-        aim_db, PAPER, {"cited": [{"name": "ISOR-ENG-100"}]}, LISTED
-    )
-    assert fams.owner == {"ISOR"}  # the company number itself is evidence
-
-
-def test_evidence_is_exact_never_a_prefix(aim_db, both_govern):
-    by = _by_id(aim_db)
+    """Reviewer A, round 4: S1 names datasheet, drawing and tag numbers too. With the held XW book carrying a letter code
+    (XW-MECH-077) and only API 610 besides, nothing is demoted."""
+    ident = {**IDENT, "cited": [{"name": number, "page": 1}, {"name": "API 610", "page": 1}]}  # fmt: skip
+    fams = BO.cited_families(aim_db, PAPER, ident, LISTED)
+    assert fams.owner == frozenset()
+    want = CL.wanted(aim_db, PAPER, ident, LISTED)
     assert (
-        BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), frozenset({"ZQP"}))
+        want["listed"] == {MINE: L.WHY_GOVERNS, THEIRS: L.WHY_GOVERNS}
+        and want["reference"] == []
+    )
+    assert not any(b.get("other_owner") for b in BO.mark_checklist(aim_db, _state(ident), SAVED, LISTED)["books"])  # fmt: skip
+
+
+def test_a_sibling_number_not_held_is_no_evidence(aim_db, both_govern):
+    """Reviewer A SHOULD 1: ZQP-501 (not held) no longer counts for ZQ: nothing demoted."""
+    fams = BO.cited_families(aim_db, PAPER, {"cited": [{"name": "ZQP-501"}]}, LISTED)
+    assert fams.owner == frozenset()
+    assert (
+        BO.other_owner_ids(_by_id(aim_db), [MINE, THEIRS], frozenset(), fams)
         == frozenset()
     )
-    assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), frozenset({"ZQ"})) == {
+
+
+def test_evidence_is_only_a_resolved_book_never_a_family_name(aim_db, both_govern):
+    by = _by_id(aim_db)
+    assert (
+        BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), frozenset({"ZQ"}))
+        == frozenset()
+    )  # a bare family: keep only
+    assert BO.other_owner_ids(
+        by, [MINE, THEIRS], frozenset(), BO.Cited({"ZQ"}, {"ZQ"})
+    ) == {THEIRS}
+    assert BO.other_owner_ids(by, [MINE, THEIRS], {MINE}, frozenset()) == {
         THEIRS
-    }
+    }  # the paper cites the held ZQ book
 
 
 def test_a_contract_part_not_read_marks_nothing(aim_db, both_govern, monkeypatch):
@@ -341,10 +364,16 @@ def test_a_contract_part_not_read_marks_nothing(aim_db, both_govern, monkeypatch
     def boom(*a, **k):
         raise RuntimeError("x")
 
+    from app.aim_review import book_names as BN
+
     monkeypatch.setattr(CR, "ordered", boom)
+    # SHOULD 2: other evidence stands (S1 names the held ZQ book, the stored citations name it too): a fault still marks nothing
+    monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset({MINE}) & within)  # fmt: skip
     assert CL.wanted(aim_db, PAPER, IDENT, LISTED)["reference"] == []
     got = BO.mark_checklist(aim_db, _state(), SAVED, LISTED)["books"]
     assert not any(b.get("other_owner") for b in got)
+    assert BO.of_run(aim_db, SimpleNamespace(paper_id=PAPER, books=set(LISTED), reference_ids=set(), identity=IDENT,
+                                             cited=frozenset())) == []  # fmt: skip
 
 
 def test_the_type_identity_demotes_nothing_in_wanted(aim_db, both_govern, monkeypatch):
