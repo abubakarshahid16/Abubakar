@@ -22,7 +22,8 @@ NOT a rule book (`library.is_rule_book`) is a LISTED PAPER. For each, in order:
      counted ("N of M pages given"); a paper past the run's size for other papers: "listed, not used: ..." with the size.
 The papers given go into the writer's and the checking engineer's prompts with an alias (O1, O2, ...), their name and their pages,
 and each request declares them (`claude_approved.carrying` through `mdl.ask`): the send gate is asked again at send time, as for
-every request. The judge path (AIM_FOCUSED_REVIEW_ENABLED off) gives none: each listed paper is said as not used, with that reason.
+every request (`gather` runs at the start of `focused.review`). The judge path (AIM_FOCUSED_REVIEW_ENABLED off) gives none: each
+listed paper is said as not used, with that reason (`rows_of`, at the run's end).
 
 AI-FIRST, CODE VERIFIES (`cite`). The AI decides whether a listed paper bears on a finding. A comment that rests on one names it
 in "other" ({paper, page, quote}). Code then: finds the quote on that paper's given pages (`verify.find_page`); a quote found is
@@ -55,10 +56,8 @@ NOTE = f"{tag_cross.NOTE}: listed paper"
 NOTE_VERIFIED = f"{NOTE} quote verified by code"
 NOTE_NOT_FOUND = f"{NOTE} quote not found on its page by code, to be checked"
 NOTE_UNKNOWN = f"{NOTE} named that is not one this review was given, to be checked"
-#: The comment a viewer who may not open the listed paper sees in its place (rule 5).
-HIDDEN_COMMENT = (
-    "Compared with another paper listed for this review, which you may not open."
-)
+#: The comment a viewer who may not open the listed paper sees in its place (rule 5): the cross-document one (`aim_review_view`).
+HIDDEN_COMMENT = tag_cross.HIDDEN_COMMENT
 USED, NOT_USED = "used", "listed, not used"
 NO_TEXT = "no page text is stored for it, so it could not be read"
 NOT_READ = "its pages could not be read ({why})"
@@ -321,6 +320,25 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
     return out
 
 
+def rows_of(conn, state, allowed_books) -> list[dict]:
+    """The run's record at its end. A run whose listed papers were never read (the judge path; a stop before the writer) says each
+    as not used, with the reason: never dropped. Switch off: []. A fault here never changes the run."""
+    listed = getattr(state, "listed", None)
+    if listed is None and on():
+        from . import focused
+
+        why = JUDGE_PATH if not focused.on() and not state.stop_reason else STOPPED
+        try:
+            listed = not_used(conn, state.paper_id, allowed_books, why)
+        except Exception:  # noqa: BLE001 - the record of a run never turns it into a fault
+            log.warning(
+                "general review: the listed papers of run %s were not recorded",
+                state.run_id,
+            )
+            return []
+    return listed.rows() if listed is not None else []
+
+
 # ------------------------------------------------------------------ the prompt
 
 
@@ -459,6 +477,38 @@ def summary(record) -> dict | None:
         f"; {cited} comment{'' if cited == 1 else 's'} cite{'s' if cited == 1 else ''} one with a quote code found."
     )
     return {"listed": m, "used": n, "cited": cited, "sentence": sentence}
+
+
+#: What the page says instead of a listed paper's name when the viewer may not open it (rule 5).
+HIDDEN_PAPER_WORDS = "a paper you may not open"
+
+
+def view_of(conn, run: dict, scope) -> dict | None:
+    """The page's `listed_papers`: `summary` plus each paper with its status and reason. A paper the viewer may not open (or no
+    longer held) is counted, never named (rule 5). None for a run without the record (an older run, or the switch off)."""
+    record = run.get("listed_papers")
+    out = summary(record)
+    if out is None:
+        return None
+    papers = []
+    for r in (x for x in record if isinstance(x, dict)):
+        doc_id = str(r.get("id") or "")
+        row = (
+            conn.execute(
+                "SELECT filename FROM documents WHERE id = ?", (doc_id,)
+            ).fetchone()
+            if doc_id
+            else None
+        )
+        hidden = row is None or (scope is not None and not scope.may_read(doc_id))
+        papers.append({
+            "name": HIDDEN_PAPER_WORDS if hidden else str(r.get("name") or ""),
+            "title": None if hidden else str(row["filename"] or ""),
+            "status": str(r.get("status") or ""), "reason": str(r.get("reason") or ""),
+            "pages_given": r.get("pages_given"), "pages_held": r.get("pages_held"),
+            "comments": r.get("comments"), "quotes_not_found": r.get("quotes_not_found"),
+        })  # fmt: skip
+    return {**out, "papers": papers}
 
 
 def used_ids(record) -> list[str]:

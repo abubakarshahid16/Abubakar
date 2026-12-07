@@ -402,13 +402,10 @@ def test_the_page_names_a_listed_paper_only_to_a_viewer_who_may_open_it(world):
             "comments": 1,
         }
     ]
-    got = aim_review_view._listed_papers(world, {"listed_papers": record}, Scope())
-    assert (
-        got["used"] == 1
-        and got["papers"][0]["name"] == aim_review_view.HIDDEN_PAPER_WORDS
-    )
+    got = LP.view_of(world, {"listed_papers": record}, Scope())
+    assert got["used"] == 1 and got["papers"][0]["name"] == LP.HIDDEN_PAPER_WORDS
     assert got["papers"][0]["title"] is None
-    assert aim_review_view._listed_papers(world, {"listed_papers": None}, None) is None
+    assert LP.view_of(world, {"listed_papers": None}, None) is None
 
 
 def test_the_stored_run_serves_the_count_and_completeness_still_holds(world):
@@ -427,7 +424,7 @@ def test_the_stored_run_serves_the_count_and_completeness_still_holds(world):
     assert run["listed_papers"] == r.listed_papers and SPEC in json.dumps(
         run["listed_papers"]
     )
-    view = aim_review_view.build(world, run, access.unrestricted_scope())
+    view = aim_review_view.served(world, DS, access.unrestricted_scope(), "run_lp_13")
     assert view["listed_papers"]["used"] == 1 and view["listed_papers"]["listed"] == 1
     assert (
         view["documents_listed"]["used"] >= 1

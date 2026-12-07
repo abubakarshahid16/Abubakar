@@ -680,6 +680,10 @@ def review(
     from . import asks, contract_code
     from . import support as SUP
 
+    from .listed_papers import gather
+
+    # the other papers on the list shown (not rule books): read, gate-checked, given to the writer and checking engineer (switch off: None)
+    state.listed = gather(conn, state.paper_id, state.identity, allowed_books, text)
     m = material(state, checklist, text, frozenset(allowed_books), paper)
     parts = parts_of(paper, (state.identity or {}).get("kind"))
     say(30, "write the comments")

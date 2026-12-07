@@ -33,9 +33,7 @@ SOURCE = "the held papers against each other (by tag)"
 NOTE = "cross_document"
 #: Two readings of one quantity agree within this share (printed rounding: "10 barg" and "145 psig").
 ROUND_OFF = 0.005
-HIDDEN_COMMENT = (
-    "Compared with another held paper that names the same tag, which you may not open."
-)
+HIDDEN_COMMENT = "Compared with another held paper (by tag, or listed for this review), which you may not open."
 _STANDARD_ROLE = "COMPANY_STANDARD"
 
 
