@@ -153,6 +153,8 @@ TEST_PINS.update(dict.fromkeys(LOCK3_PINNED, False))
 TEST_PINS["aim_ai_first_numbers_enabled"] = False
 # 7 Dec: the focused review, ON in the app; OFF in a test session unless a test asks (conftest `focused`): the suite proves the way back
 TEST_PINS["aim_focused_review_enabled"] = False
+# 7 Dec: the listed papers given to the AI, ON in the app; OFF in a test session unless a test asks: the suite proves the way back
+TEST_PINS["aim_listed_papers_enabled"] = False
 # 7 Dec: the review's own process, ON in the app; OFF in a test session unless a test asks (`test_aim_review_child.py`)
 TEST_PINS["aim_review_child_process_enabled"] = False
 if not real_model_allowed():
@@ -305,6 +307,7 @@ EGRESS_SAFE: dict[str, object] = {
     "crs_classes_v2_enabled": True,  # 2 Dec: the six comment classes with their basis, ON as live, the way back
     "aim_held_quality_enabled": True,  # 7 Dec: garbled-reading holds and clause-subject check on held-rule points, ON as live, the way back
     "aim_ai_first_numbers_enabled": False,  # 7 Dec: AI-first numbers, ON in the app; OFF in tests unless a test asks (conftest `ai_first`), so the suite proves the way back; no model call, no egress
+    "aim_listed_papers_enabled": False,  # 7 Dec: the other papers on the list shown given to the focused review's writer and checking engineer, ON in the app; OFF in tests unless a test asks; every request through the run's model and its gates
     "aim_focused_review_enabled": False,  # 7 Dec: the focused review (writer, checking engineer, resolution), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; every request through the run's model and its gates
     "aim_discipline_reviewers_enabled": False,  # discipline reviewers on Claude, off; the local route gives their examples
     "ai_review_calculator_enabled": False,  # 12 Nov: the calculator step of the AI review, off

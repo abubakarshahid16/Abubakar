@@ -106,6 +106,9 @@ class Result:
     other_owner_by: dict = field(default_factory=dict)
     #: CRS Round 2 (`round2.after_run`): {"rows": [each earlier comment's status]} or {"why": ...}; {} for a run that is no Round 2.
     round2: dict = field(default_factory=dict)
+    #: The other papers on the list shown before the start and what became of each (`listed_papers`): used, or "listed, not used"
+    #: with the reason. Ids, names, counts and fixed words only. [] when the switch is off (or a run made before it).
+    listed_papers: list = field(default_factory=list)
 
 
 #: `code_note` of a line whose item was never answered (the run stopped, a batch failed, its book was not on the list).

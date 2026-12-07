@@ -118,6 +118,20 @@ export interface GeneralCompleteness {
 }
 
 /** One part (a Schedule) of the contract package: what the review did with it. A page counts as read only if text came back for it. */
+/** One other paper listed before the start and what the review did with it (absent on a run without the record). */
+export interface GeneralListedPaper {
+  name: string;
+  title: string | null;
+  /** "used" (given to the reviewer) or "listed, not used". */
+  status: string;
+  reason: string;
+  pages_given: number | null;
+  pages_held: number | null;
+  /** Comments that cite it with a quote code found; absent when not used. */
+  comments?: number | null;
+  quotes_not_found?: number | null;
+}
+
 export interface GeneralReference {
   part: string;
   title: string | null;
@@ -181,6 +195,8 @@ export interface GeneralReview {
   project_documents_cited?: { name: string; why: string; kind: "project_document" | "cut_off" | "described" }[];
   /** The parts of the contract package a contract review read (a Schedule), and what was done with each; absent for other papers. */
   references?: GeneralReference[];
+  /** The other papers listed before the start (not rule books): how many were given to the reviewer, and each with its reason. */
+  listed_papers?: { listed: number; used: number; cited: number; sentence: string; papers: GeneralListedPaper[] } | null;
   unlisted_books: { count: number; sentence: string | null };
   checklist: { key: string | null; items: number | null; always_items?: number; always_of?: number; reused: boolean | null; built_from: string | null };
   /** Piece G: the measured score of this paper's kind (found of 10 on planted test copies against the current target, 9; it was 7); null when no kind is named. */

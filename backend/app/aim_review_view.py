@@ -29,6 +29,7 @@ from . import (
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
 from .aim_review import calc_flags, focused_basis, unread
+from .aim_review import listed_papers as aim_review_listed
 from .aim_review import references as aim_review_references
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
 from .aim_review.updates import always_by_field as by_field
@@ -118,6 +119,8 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
             "book_document_id": None,
             "comment": aim_review_references.HIDDEN_COMMENT
             if aim_review_references.NOTE_CHECKED in str(row.get("code_note") or "")
+            else aim_review_listed.HIDDEN_COMMENT  # a listed paper's words are its content too (rule 5)
+            if str(row.get("code_note") or "").startswith(aim_review_listed.NOTE)
             else tag_cross.HIDDEN_COMMENT  # the other paper's value is its content too: never shown (rule 5)
             if str(row.get("code_note") or "").startswith(tag_cross.NOTE)
             else comment,
@@ -585,6 +588,37 @@ def _references(conn, run: dict, scope) -> list[dict]:
     return out
 
 
+def _listed_papers(conn, run: dict, scope) -> dict | None:
+    """The other papers listed before the start and what became of each (`aim_review.listed_papers`): "N of M given to the
+    reviewer", and per paper used / "listed, not used: <reason>". A paper the viewer may not open is counted, never named (rule 5).
+    None for a run without the record (an older run, or the switch off)."""
+    record = run.get("listed_papers")
+    out = aim_review_listed.summary(record)
+    if out is None:
+        return None
+    papers = []
+    for r in record:
+        if not isinstance(r, dict):
+            continue
+        doc_id = str(r.get("id") or "")
+        titles, hidden = _titles(conn, [doc_id], scope) if doc_id else ({}, 0)
+        papers.append({
+            "name": HIDDEN_PAPER_WORDS if hidden else str(r.get("name") or ""),
+            "title": None if hidden else titles.get(doc_id),
+            "status": str(r.get("status") or ""),
+            "reason": str(r.get("reason") or ""),
+            "pages_given": r.get("pages_given"),
+            "pages_held": r.get("pages_held"),
+            "comments": r.get("comments"),
+            "quotes_not_found": r.get("quotes_not_found"),
+        })  # fmt: skip
+    return {**out, "papers": papers}
+
+
+#: What the page says instead of a listed paper's name when the viewer may not open it (rule 5).
+HIDDEN_PAPER_WORDS = "a paper you may not open"
+
+
 def _checklist(conn, run: dict, points: list[dict]) -> dict:
     """The checklist the run judged. `items`: the saved checklist's items (else the distinct items judged); `always_items`: the items
     every review checks besides it (`aim_review.always`; a focused review: `focused_basis.reported`, with `always_of`)."""
@@ -725,8 +759,20 @@ def build(conn, run: dict, scope=None) -> dict:
         "points": points,
         "books": books,
         "references": _references(conn, run, scope),
+        **(
+            {"listed_papers": lp}
+            if (lp := _listed_papers(conn, run, scope)) is not None
+            else {}
+        ),
         "books_not_readable": hidden,
-        "documents_listed": listed(conn, run, carried, rows, rules),
+        # a listed paper given to the reviewer (`listed_papers`) is used too; a run without that record: as before
+        "documents_listed": listed(
+            conn,
+            run,
+            carried + aim_review_listed.used_ids(run.get("listed_papers")),
+            rows,
+            rules,
+        ),
         "points_from_books_not_readable": sum(
             1 for p in points if p["standard"] == HIDDEN_BOOK_WORDS
         ),

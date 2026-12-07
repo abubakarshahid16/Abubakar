@@ -149,7 +149,16 @@ def material(state, checklist: dict, text, allowed_books, paper) -> dict:
         items[str(it["id"])] = it
         carries |= ({bid} if bid else set()) | {str(c) for c in it.get("carries") or ()}
     shown = {a: b for a, b in books.items() if str(b.get("book") or "") in carries}
-    return {"items": items, "books": books, "shown": shown, "carries": carries}
+    m = {"items": items, "books": books, "shown": shown, "carries": carries}
+    listed = getattr(
+        state, "listed", None
+    )  # the other papers on the list shown, given to the AI (`listed_papers`)
+    if listed is not None and listed.papers:
+        m["listed"] = listed
+        carries |= (
+            listed.ids()
+        )  # each request declares them: the send gate is asked again at send time
+    return m
 
 
 def _mark(book: dict | None) -> dict:
@@ -178,6 +187,13 @@ def _books_text(m: dict) -> str:
         for a, b in m["shown"].items()
     ]  # fmt: skip
     return "\n".join(rows) or "(none)"
+
+
+def _listed_text(m: dict) -> str:
+    """The other papers given to the AI ("" when none: the prompt is byte for byte as before)."""
+    from .listed_papers import block
+
+    return block(m.get("listed"))
 
 
 def _coverage_text(m: dict) -> str:
@@ -231,7 +247,15 @@ def comment_of(raw, cid: str) -> dict | None:
         "action": str(raw.get("action") or "").strip(),
         "numbers": raw.get("numbers") if isinstance(raw.get("numbers"), dict) else None,
         "notes": [], "absorbed": [], "off": "",
-    }  # fmt: skip
+    } | _other(raw)  # fmt: skip
+
+
+def _other(raw) -> dict:
+    """The listed paper a comment rests on (`listed_papers.other_of`): {"other": ...} only when the AI named one."""
+    from .listed_papers import other_of
+
+    got = other_of(raw)
+    return {"other": got} if got else {}
 
 
 def _rows(out, key: str) -> tuple[list, int]:
@@ -346,6 +370,7 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
         prompt = FP.WRITE_TASK % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m),
             "rules": _rules_text(m), "earlier": earlier, "shape": FP.COMMENT_SHAPE, "basis_rule": FP.BASIS_RULE,
+            "listed": _listed_text(m),
         }  # fmt: skip
         try:
             out = _ask(
@@ -393,6 +418,7 @@ def check(
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m), "rules": _rules_text(m),
             "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": FP.COMMENT_SHAPE, "basis_rule": FP.BASIS_RULE,
             "comments": "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)",
+            "listed": _listed_text(m),
         }  # fmt: skip
         try:
             out = _ask(
@@ -611,6 +637,12 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
     off = f"{EDITED}: {c['off']}" if c["off"] else ""
     notes += FB.notes_of(c, m)  # a reference-practice basis said in the team note
     line["code"] = "; ".join(x for x in (off, f"severity: {c['severity']}", *c["notes"], *notes, line.get("code")) if x)  # fmt: skip
+    if c.get(
+        "other"
+    ):  # a listed paper the comment rests on: code finds its quote, then cites it (`listed_papers.cite`)
+        from .listed_papers import cite
+
+        cite(line, c["other"], m.get("listed"), c["numbers"])
     _clause(line, str(it.get("rule_quote") or ""), text)
     return line
 

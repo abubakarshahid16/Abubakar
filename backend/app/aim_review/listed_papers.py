@@ -1,0 +1,471 @@
+"""THE OTHER PAPERS ON THE LIST SHOWN BEFORE THE START, GIVEN TO THE AI (7 Dec 2026; way back AIM_LISTED_PAPERS_ENABLED).
+
+THE FAULT IT CLOSES. The review page lists, before the start, the documents a review will use (`review_leaving`, stored with the
+run by `review_shown`), and the job hands the run that whole list (`aim_review_jobs.allowed_books`). But only a RULE BOOK reached
+a request: the writer's and the checking engineer's material is built from checklist items (`focused.material`), and a listed
+project paper (a specification, a datasheet, a calculation, a part of the contract package) is no rule book, so it was never in
+any request; the one step that read such a paper (`references.check`, a contract's Schedules) does not run in the focused review.
+An independent benchmark found 0 of 20 and 0 of 2 listed papers used, so the expected cross-document checks (a datasheet against
+its specification, a calculation against the datasheet it feeds) were never made.
+
+WHAT IS DONE (`gather`, after the checklist, before the writer). Every document on the run's list (`allowed_books`: the list
+shown, minus the paper and an earlier revision, inside the starter's access; a local run: the books its plan would list) that is
+NOT a rule book (`library.is_rule_book`) is a LISTED PAPER. For each, in order:
+  1. its stored page text (`library.BookText`: text, else the reading) - none: "listed, not used: no page text is stored for it";
+  2. the send gate for a request that carries it (`engine.gate_checker`: `claude_approved.refusal` with the block list, the list
+     shown and the contract consent; the connected app's own gate on the MCP lane; nothing on Local only) - refused: "listed, not
+     used: the send gate refused it (<code>)". The gate is unchanged; this only asks it BEFORE a request is built, so a refused
+     paper never makes the writer's whole request fail;
+  3. its pages, within a stated size: every page when the paper fits; else the pages that name the paper's RECORDED equipment tag
+     or the equipment type the run named (by the app's own vocabulary, `subject_scope`), each with the page after it, first, then
+     the rest in order (the selection `contract_reqs._pick` makes for a contract part). Never by shared words. What is cut is
+     counted ("N of M pages given"); a paper past the run's size for other papers: "listed, not used: ..." with the size.
+The papers given go into the writer's and the checking engineer's prompts with an alias (O1, O2, ...), their name and their pages,
+and each request declares them (`claude_approved.carrying` through `mdl.ask`): the send gate is asked again at send time, as for
+every request. The judge path (AIM_FOCUSED_REVIEW_ENABLED off) gives none: each listed paper is said as not used, with that reason.
+
+AI-FIRST, CODE VERIFIES (`cite`). The AI decides whether a listed paper bears on a finding. A comment that rests on one names it
+in "other" ({paper, page, quote}). Code then: finds the quote on that paper's given pages (`verify.find_page`); a quote found is
+cited in the comment's own words ("Compared with <name>, page N: "<quote>".") and the line names the paper in `named_books`, so a
+viewer who may not open it sees neither its name nor its words (`aim_review_view`) and every later request that carries the comment
+declares it (`aim_review_editor_pass`, `support`); a quote not found is said in the team note and is never cited. When the AI gave
+numbers, code reads the other paper's value from that verified quote (`verify.value_in`) and compares it with the paper's value from
+the paper's verified quote (`code_numbers.compare_quoted`): the result is a team note, never a change of the AI's label.
+
+NEVER SILENTLY DROPPED. The run's record (`Result.listed_papers`, ids, names, counts and fixed reasons only, never text) holds a row
+for every listed paper: used (pages given, comments citing it, quotes verified) or "listed, not used: <reason>"; the page says how
+many of how many were used. A listed paper the viewer may not open is counted, never named (`aim_review_view`).
+
+General only: nothing here names an equipment type, a standard, a paper, a client or a layout. Nothing writes, logs document text
+or opens a socket.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+
+from app import tag_cross
+
+log = logging.getLogger(__name__)
+
+#: The code note of a line that cites a listed paper. It starts with the cross-document note, so the view's rule-5 hiding and the
+#: editor pass's carried ids cover it (`aim_review_view.line_view`, `aim_review_editor_pass._named`).
+NOTE = f"{tag_cross.NOTE}: listed paper"
+NOTE_VERIFIED = f"{NOTE} quote verified by code"
+NOTE_NOT_FOUND = f"{NOTE} quote not found on its page by code, to be checked"
+NOTE_UNKNOWN = f"{NOTE} named that is not one this review was given, to be checked"
+#: The comment a viewer who may not open the listed paper sees in its place (rule 5).
+HIDDEN_COMMENT = (
+    "Compared with another paper listed for this review, which you may not open."
+)
+USED, NOT_USED = "used", "listed, not used"
+NO_TEXT = "no page text is stored for it, so it could not be read"
+NOT_READ = "its pages could not be read ({why})"
+REFUSED = "the send gate refused it ({code}); nothing of it was sent"
+GATE_FAULT = "the send gate could not be asked ({why}); nothing of it was sent"
+SIZE_USED = "the size this review gives other papers ({chars:,} characters) was used up by the papers before it"
+JUDGE_PATH = "the older judge path (AIM_FOCUSED_REVIEW_ENABLED off) gives other papers to no AI step"
+STOPPED = "the review stopped before the other papers were read"
+#: The sizes in characters: one paper, and all listed papers of one run. The Claude API (cost per character) and the local model
+#: (a small window) keep small sizes; the connected Claude app (USD 0) reads more, each step still far under its own time limit.
+SIZES = {"api": (12_000, 40_000), "local": (4_000, 12_000), "mcp": (40_000, 150_000)}
+#: A paper is given only when at least this much of the run's size is left for it.
+MIN_CHARS = 600
+
+
+def on() -> bool:
+    from app.config import settings
+
+    return bool(getattr(settings, "aim_listed_papers_enabled", True))
+
+
+def _lane() -> str:
+    from . import budget, mcp_sizes
+
+    return "mcp" if mcp_sizes.on() else "local" if budget.is_local() else "api"
+
+
+@dataclass
+class Paper:
+    alias: str
+    doc_id: str
+    name: str
+    pages: dict[int, str]  # the pages GIVEN to the AI (verification looks only here)
+    held: int  # pages held
+    cited: int = 0  # comments that cite it with a verified quote
+    unverified: int = 0  # comments that name it with a quote code did not find
+
+
+@dataclass
+class Listed:
+    papers: list[Paper] = field(default_factory=list)  # the papers given to the AI
+    record: list[dict] = field(
+        default_factory=list
+    )  # one row per listed paper, in order (used and not used)
+
+    def ids(self) -> set[str]:
+        return {p.doc_id for p in self.papers}
+
+    def by_alias(self, alias) -> Paper | None:
+        a = str(alias or "").strip().upper()
+        return next((p for p in self.papers if p.alias == a), None)
+
+    def rows(self) -> list[dict]:
+        """The run's record: each row with its counts as they are now (ids, names, counts, fixed words; never a page's text)."""
+        out = []
+        for row in self.record:
+            p = next((x for x in self.papers if x.doc_id == row["id"]), None)
+            out.append(
+                {
+                    **row,
+                    **(
+                        {"comments": p.cited, "quotes_not_found": p.unverified}
+                        if p
+                        else {}
+                    ),
+                }
+            )
+        return out
+
+
+# ------------------------------------------------------------------ which documents are listed papers
+
+
+def _entries(conn, ids: list[str]) -> dict[str, dict]:
+    if not ids:
+        return {}
+    marks = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        "SELECT d.id AS id, d.filename AS filename, c.document_number AS document_number, c.document_role AS document_role,"
+        f" c.title AS title FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id IN ({marks})",
+        ids,
+    ).fetchall()
+    return {str(r["id"]): dict(r) for r in rows}
+
+
+def listed_ids(conn, paper_id: str, allowed_books) -> list[tuple[str, dict]]:
+    """The listed papers: the documents on the run's list that are not the paper and not a rule book, in id order (a rule book
+    reaches the AI through the checklist's rules). A document no longer held is skipped (nothing to read, nothing to name)."""
+    ids = sorted({str(d) for d in allowed_books or ()} - {str(paper_id)})
+    from . import library as L
+
+    rows = _entries(conn, ids)
+    return [(d, rows[d]) for d in ids if d in rows and not L.is_rule_book(rows[d])]
+
+
+def _name(entry: dict) -> str:
+    from . import library as L
+
+    title = str(entry.get("title") or "").strip()
+    ident = L.identifier_of(entry)
+    return (
+        f"{ident}: {title}"
+        if title and title not in ident
+        else ident or title or str(entry.get("id"))
+    )
+
+
+# ------------------------------------------------------------------ which pages of a listed paper
+
+
+def _names_item(t: str, tags: list[str], types: set[str]) -> bool:
+    from app import subject_scope
+
+    from . import contract_reqs as CR
+    from . import library as L
+
+    if any(CR._token_in(g, t) for g in tags):
+        return True
+    return bool(types) and any(
+        L.type_id_of(n) in types for n in subject_scope.vocabulary().equipment_in(t)
+    )
+
+
+def pick(
+    pages: dict[int, str], tags: list[str], types: set[str], budget: int
+) -> dict[int, str]:
+    """The pages given within `budget` characters: all of them when they fit; else the pages that name the paper's recorded tag
+    or equipment type (and the page after each, where a sentence runs on) first, then the rest in order. Never by shared words."""
+    if sum(len(t) for t in pages.values()) <= budget:
+        return dict(pages)
+    near = sorted(
+        {
+            q
+            for p, t in pages.items()
+            if _names_item(t, tags, types)
+            for q in (p, p + 1)
+            if q in pages
+        }
+    )
+    chosen, used = {}, 0
+    for p in [*near, *sorted(pages)]:
+        if p not in chosen and used + len(pages[p]) <= budget:
+            chosen[p], used = pages[p], used + len(pages[p])
+    return dict(sorted(chosen.items()))
+
+
+# ------------------------------------------------------------------ the run's step
+
+
+def _row(
+    doc_id: str,
+    name: str,
+    status: str,
+    reason: str = "",
+    given: int | None = None,
+    held: int | None = None,
+) -> dict:
+    return {
+        "id": doc_id,
+        "name": name,
+        "status": status,
+        "reason": reason,
+        "pages_given": given,
+        "pages_held": held,
+    }
+
+
+def not_used(conn, paper_id: str, allowed_books, why: str) -> Listed | None:
+    """Every listed paper said as not used, with `why` (the judge path; a run that stopped first). Switch off: None."""
+    if not on():
+        return None
+    return Listed(
+        [],
+        [
+            _row(d, _name(e), NOT_USED, why)
+            for d, e in listed_ids(conn, paper_id, allowed_books)
+        ],
+    )
+
+
+def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | None:
+    """The listed papers of this run, read and checked against the send gate, with the pages given to the AI. Switch off: None
+    (nothing read, nothing said, every request byte for byte as before). A fault of one paper is that paper's "not used" row."""
+    if not on():
+        return None
+    from . import contract_reqs as CR
+    from . import library as L
+    from .engine import gate_checker
+
+    found = listed_ids(conn, paper_id, allowed_books)
+    out = Listed()
+    if not found:
+        return out
+    per, total = SIZES[_lane()]
+    tags = CR.tags_of(conn, paper_id)
+    types, _family = L.type_set((ident or {}).get("equipment_type"))
+    gate_ok, left = gate_checker(), total
+    readable: list[tuple[str, str, dict[int, str], bool]] = []
+    for d, entry in found:
+        name = _name(entry)
+        try:
+            pages = {
+                int(n): str(t or "")
+                for n, t in text.pages(d).items()
+                if str(t or "").strip()
+            }
+        except Exception as exc:  # noqa: BLE001 - one paper's fault is its own row, never the review's stop
+            out.record.append(
+                _row(d, name, NOT_USED, NOT_READ.format(why=type(exc).__name__))
+            )
+            continue
+        if not pages:
+            out.record.append(_row(d, name, NOT_USED, NO_TEXT, 0, 0))
+            continue
+        try:
+            code = gate_ok(d)
+        except Exception as exc:  # noqa: BLE001 - a gate that cannot answer sends nothing
+            out.record.append(
+                _row(
+                    d,
+                    name,
+                    NOT_USED,
+                    GATE_FAULT.format(why=type(exc).__name__),
+                    0,
+                    len(pages),
+                )
+            )
+            continue
+        if code:
+            out.record.append(
+                _row(d, name, NOT_USED, REFUSED.format(code=code), 0, len(pages))
+            )
+            continue
+        about = any(_names_item(t, tags, types) for t in pages.values())
+        readable.append((d, name, pages, about))
+    # a paper that names this paper's tag or equipment type is given first; then the others, each in id order
+    for d, name, pages, _about in sorted(readable, key=lambda x: not x[3]):
+        given = pick(pages, tags, types, min(per, left)) if left >= MIN_CHARS else {}
+        if not given:
+            out.record.append(
+                _row(d, name, NOT_USED, SIZE_USED.format(chars=total), 0, len(pages))
+            )
+            continue
+        left -= sum(len(t) for t in given.values())
+        out.papers.append(
+            Paper(
+                alias=f"O{len(out.papers) + 1}",
+                doc_id=d,
+                name=name,
+                pages=given,
+                held=len(pages),
+            )
+        )
+        out.record.append(_row(d, name, USED, "", len(given), len(pages)))
+    order = {d: i for i, (d, _e) in enumerate(found)}
+    out.record.sort(key=lambda r: order.get(r["id"], len(order)))
+    log.info(
+        "listed papers: %d listed, %d given to the AI", len(found), len(out.papers)
+    )
+    return out
+
+
+# ------------------------------------------------------------------ the prompt
+
+
+BLOCK = """
+OTHER PAPERS ON THE LIST SHOWN BEFORE THE START: project papers this review may compare the paper with (alias, name, the pages
+given). Use them to find where the paper under review disagrees with them or leaves out what they require: a value, a unit, a
+rating, a material, a requirement, a revision (for example a data sheet against its specification, a calculation against the data
+sheet it feeds). A comment that rests on one of them keeps "page" and "quote" for the paper under review and adds
+"other": {"paper": "<alias, e.g. O1>", "page": <page number of that paper>, "quote": "<a SHORT verbatim quote copied exactly from
+that page of that paper>"}. Never write a comment only because they differ in wording; never quote one of them as the paper.
+%(papers)s
+"""
+
+
+def block(listed: Listed | None) -> str:
+    """The prompt's block of the papers given ("" when none: the prompt is byte for byte as without this step)."""
+    if not listed or not listed.papers:
+        return ""
+    parts = []
+    for p in listed.papers:
+        cut = (
+            ""
+            if len(p.pages) == p.held
+            else f"; {len(p.pages)} of its {p.held} pages given"
+        )
+        head = f"=== {p.alias}: {p.name}{cut} ==="
+        body = "\n".join(
+            f"[{p.alias} page {n}]\n{t.strip()}" for n, t in sorted(p.pages.items())
+        )
+        parts.append(f"{head}\n{body}")
+    return BLOCK % {"papers": "\n".join(parts)}
+
+
+# ------------------------------------------------------------------ code verifies
+
+
+def other_of(raw) -> dict | None:
+    """The AI's "other" of one comment as {paper, page, quote}, or None (absent or not an object)."""
+    got = raw.get("other") if isinstance(raw, dict) else None
+    if not isinstance(got, dict) or not str(got.get("paper") or "").strip():
+        return None
+    page = got.get("page")
+    if isinstance(page, str) and page.strip().isdigit():
+        page = int(page.strip())
+    page = page if isinstance(page, int) and not isinstance(page, bool) else None
+    return {
+        "paper": str(got.get("paper")).strip(),
+        "page": page,
+        "quote": str(got.get("quote") or "").strip(),
+    }
+
+
+def _note_safe(words: str) -> str:
+    """Code's own words in a code note: one part, no ";" (a reader splits parts on it)."""
+    return " ".join(str(words or "").split()).replace(";", ",")
+
+
+def _compare_note(line: dict, nums, other_quote: str) -> str:
+    """Code's comparison of the paper's value (from the paper's verified quote) with the listed paper's (from its verified quote),
+    as a team note; "" when the AI gave no numbers. Never a label."""
+    from . import code_numbers as CN
+    from .verify import OPS, value_in
+
+    if not isinstance(nums, dict) or nums.get("rule_value") in (None, ""):
+        return ""
+    other = value_in(nums.get("rule_value"), nums.get("rule_unit"), other_quote)
+    if other is None:
+        return f"{NOTE} value is not in its verified quote"
+    paper = value_in(
+        nums.get("paper_value"), nums.get("paper_unit"), str(line.get("quote") or "")
+    )
+    if paper is None:
+        return f"{NOTE} not compared by code, the paper value is not in the paper's verified quote"
+    op = str(nums.get("operator") or "").strip()
+    if not other.get("op"):
+        if op not in OPS:
+            return f"{NOTE} not compared by code, no comparison was given"
+        other = {**other, "op": op}
+    got = CN.compare_quoted(paper, other, other_quote)
+    return _note_safe(
+        f"{NOTE} compared by code ({got.get('result')}), {got.get('why') or ''}"
+    )
+
+
+def cite(line: dict, other: dict | None, listed: Listed | None, nums=None) -> None:
+    """Code's part for a comment that names a listed paper: the quote looked for on that paper's given pages; found: the comment
+    cites the paper, its page and the quote, and the line names the paper (`named_books`); not found or not a paper of this run:
+    said in the team note, never cited. The AI's label is never changed."""
+    from .verify import find_page
+
+    if not other or listed is None:
+        return
+    p = listed.by_alias(other.get("paper"))
+    notes: list[str] = []
+    if p is None:
+        notes.append(NOTE_UNKNOWN)
+    else:
+        named = [b for b in line.get("named_books") or [] if isinstance(b, dict)]
+        if not any(str(b.get("id")) == p.doc_id for b in named):
+            named.append({"id": p.doc_id, "name": p.name})
+        line["named_books"] = named
+        quote = other.get("quote") or ""
+        page = find_page(quote, p.pages, other.get("page")) if quote else None
+        if page is None:
+            p.unverified += 1
+            notes.append(NOTE_NOT_FOUND)
+        else:
+            p.cited += 1
+            notes.append(NOTE_VERIFIED)
+            line["comment"] = (
+                str(line.get("comment") or "").rstrip()
+                + f' Compared with {p.name}, page {page}: "{quote}".'
+            ).strip()
+            if cmp_ := _compare_note(line, nums, quote):
+                notes.append(cmp_)
+    line["code"] = "; ".join(x for x in (*notes, line.get("code")) if x)
+
+
+# ------------------------------------------------------------------ the page
+
+
+def summary(record) -> dict | None:
+    """{"listed", "used", "cited", "sentence"} of a run's record; None for a run without one (an older run, or the switch off)."""
+    rows = (
+        [r for r in record or [] if isinstance(r, dict)]
+        if isinstance(record, list)
+        else []
+    )
+    if not rows:
+        return None
+    used = [r for r in rows if r.get("status") == USED]
+    cited = sum(int(r.get("comments") or 0) for r in used)
+    m, n = len(rows), len(used)
+    sentence = (
+        f"Other papers listed before the start: {n} of {m} {'was' if n == 1 else 'were'} given to the reviewer"
+        f"; {cited} comment{'' if cited == 1 else 's'} cite{'s' if cited == 1 else ''} one with a quote code found."
+    )
+    return {"listed": m, "used": n, "cited": cited, "sentence": sentence}
+
+
+def used_ids(record) -> list[str]:
+    """The ids of the listed papers a run gave to the reviewer ([] for a run without the record)."""
+    rows = record if isinstance(record, list) else []
+    return [
+        str(r["id"])
+        for r in rows
+        if isinstance(r, dict) and r.get("status") == USED and r.get("id")
+    ]

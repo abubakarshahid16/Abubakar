@@ -297,6 +297,10 @@ def run(
             where,
         )
         state.stop(f"fault: {type(exc).__name__} at {where}")
+    if (
+        state.listed is None
+    ):  # the run stopped before its listed papers were read: each is said, never dropped (switch off: None)
+        state.listed = _listed_not_reached(conn, state, allowed_books)
     say(100, "counts")
     # THE COST IS THE LEDGER'S (review R1 N4; REVIEW.md: a paid run's cost is read from the ledger's lines, never from one stored
     # field): what this run's lines in `claude_spend` hold, an open hold at its worst case. The run's own meter only stops calls.
@@ -319,9 +323,23 @@ def run(
         seconds=round(time.time() - t0, 2),
         references=state.references,
         answered=state.answered,
+        listed_papers=state.listed.rows() if state.listed is not None else [],
         book_why=state.every_reason(),
         **BO.result_marks(conn, state, allowed_books),
     )
+
+
+def _listed_not_reached(conn, state, allowed_books):
+    from . import listed_papers as LP
+
+    try:
+        return LP.not_used(conn, state.paper_id, allowed_books, LP.STOPPED)
+    except Exception:  # noqa: BLE001 - the record of a stopped run never turns it into a fault
+        log.warning(
+            "general review %s: the listed papers of a stopped run were not recorded",
+            state.run_id,
+        )
+        return None
 
 
 #: Failures raised BEFORE anything was sent (read by `roles.not_sent`, on the whole code): their documents were not carried.
@@ -375,6 +393,7 @@ class _RunState:
         self.unlisted: set[str] = set()
         self.decided: list[dict] = []
         self.cited: frozenset[str] | None = None  # held company books cited (ids)
+        self.listed = None  # the other papers on the list shown (`listed_papers.Listed`); None: the switch is off
 
     def stop(self, why: str) -> None:
         if not self.stop_reason:
@@ -487,8 +506,13 @@ def _steps(
     state.not_held = BN.unique_not_held(BN.with_cited_not_held(conn, state.paper_id, ident.get("cited"), state.not_held))  # fmt: skip
     # each such book is checked with engineering knowledge instead, labelled an AI opinion (owner, 6 Dec 2026; not saved)
     checklist = BN.with_cited_knowledge(mdl, conn, state.paper_id, ident, checklist, state.not_held, lead)  # fmt: skip
-    say(25, "judge")
     from . import calc_flags, focused
+    from . import listed_papers as LP
+
+    # the other papers on the list shown (not rule books): read, gate-checked and given to the writer and the checking engineer;
+    # each listed paper used or said as not used (way back AIM_LISTED_PAPERS_ENABLED; off: None, nothing read or said)
+    state.listed = LP.gather(conn, state.paper_id, ident, allowed_books, text) if focused.on() else LP.not_used(conn, state.paper_id, allowed_books, LP.JUDGE_PATH)  # fmt: skip
+    say(25, "judge")
 
     pending = calc_flags.start()  # AI-first: what code read itself on a judged line, kept apart until every AI step is done
     try:

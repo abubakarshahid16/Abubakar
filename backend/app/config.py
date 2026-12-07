@@ -526,6 +526,13 @@ class Settings(SettingsExt, BaseSettings):
     #: labels AI opinion / Question, never Met or Not met from the AI). Every request through the run's model and its gates. ON;
     #: this is the way back (off: the judge and the passes after it, exactly as before). Env: AIM_FOCUSED_REVIEW_ENABLED.
     aim_focused_review_enabled: bool = True
+    #: THE OTHER PAPERS ON THE LIST SHOWN, GIVEN TO THE AI (7 Dec 2026; `aim_review/listed_papers.py`): every document on the run's
+    #: list that is not a rule book (a specification, a datasheet, a calculation, a contract part) is read, asked of the send gate
+    #: (unchanged) and its pages about the paper's recorded tag or equipment type given to the focused review's writer and checking
+    #: engineer; a comment that rests on one cites it with a page and a quote code finds; each listed paper is said as used or
+    #: "listed, not used: <reason>". ON; this is the way back (off: nothing read or said, every request as before).
+    #: Env: AIM_LISTED_PAPERS_ENABLED.
+    aim_listed_papers_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).
