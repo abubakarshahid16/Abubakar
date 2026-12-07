@@ -783,6 +783,10 @@ class SettingsExt(BaseModel):
     #: image route) and the document and page named, never an AI sketch of it (`chat_original_pages`). Local only, nothing leaves the
     #: machine. The way-back switch: off, the answer is written as before. Env: CHAT_ORIGINAL_PAGES_ENABLED.
     chat_original_pages_enabled: bool = True
+    #: W18 (PR 3): a question over the WHOLE contract collection, nothing picked, is investigated in batches through the connected Claude
+    #: app only (USD 0), every contract document the person may read in one batch or another, with the coverage counted by code
+    #: (`chat_contracts`). The way-back switch: off, such a question is investigated as before. Env: CHAT_CONTRACT_SWEEP_ENABLED.
+    chat_contract_sweep_enabled: bool = True
     #: W18 (f): a short follow-up that points back ("show me the second one", "that drawing") is resolved to an item of the previous answer
     #: by code (`chat_reference`), local, no AI step. The way-back switch: off, such a message is routed exactly as before.
     #: Env: CHAT_FOLLOWUP_REFERENCES_ENABLED.

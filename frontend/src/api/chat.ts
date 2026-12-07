@@ -11,6 +11,7 @@ import type {
   AskRequest,
   AskResult,
   CancelledTurn,
+  ContractJobStatus,
   ChatFeedback,
   ChatModels,
   ChatSource,
@@ -269,6 +270,10 @@ export const chatApi = {
       `/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/comment/${encodeURIComponent(findingId)}`,
       { method: "DELETE" },
     ),
+  /** A whole-contract investigation running in the background: its stored progress (the same after a refresh). */
+  contractJob: (jobId: string) => request<ContractJobStatus>(`/chat/contract-jobs/${encodeURIComponent(jobId)}`),
+  cancelContractJob: (jobId: string) =>
+    request<ContractJobStatus>(`/chat/contract-jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" }),
   cancelTurn: (conversationId: string, turnId: string) =>
     request<CancelledTurn>(
       `/conversations/${encodeURIComponent(conversationId)}/ask/${encodeURIComponent(turnId)}/cancel`,

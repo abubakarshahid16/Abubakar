@@ -65,7 +65,18 @@ def display_name(meta: dict) -> str:
     return PurePath(meta.get("filename") or "document").stem
 
 
-def _what_was_checked(document_ids: list[str], meta: dict[str, dict]) -> str:
+def _what_was_checked(document_ids: list[str], meta: dict[str, dict], *, picked: bool = True) -> str:
+    if not picked:
+        # nothing was picked: no document is "yours"; the counts are by what the library says each document is
+        contracts = sum(1 for d in document_ids if (meta.get(d) or {}).get("document_role") == "CONTRACT_DOCUMENT")
+        standards = sum(1 for d in document_ids if (meta.get(d) or {}).get("document_role") == _STANDARD)
+        other = len(document_ids) - contracts - standards
+        parts = [f"{n} {word}" for n, word in ((contracts, "contract document" if contracts == 1 else "contract documents"),
+                                                (standards, "standard" if standards == 1 else "standards"),
+                                                (other, "other document" if other == 1 else "other documents")) if n]
+        if not parts:
+            return "documents"
+        return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     submittals = sum(1 for d in document_ids if (meta.get(d) or {}).get("document_role") == _SUBMITTAL)
     standards = sum(1 for d in document_ids if (meta.get(d) or {}).get("document_role") == _STANDARD)
     other = len(document_ids) - submittals - standards
@@ -277,10 +288,15 @@ def used_line(result: dict) -> str:
         line = _comparison_line(result)
         if line:
             return line + tail
+    if result.get("contract_coverage"):
+        from . import chat_contracts
+
+        return chat_contracts.used_line(result["contract_coverage"]) + tail
     used = _answer_passages(result)
     if used:
         ids = list(dict.fromkeys(p["document_id"] for p in used))
-        line = f"Checked {_what_was_checked(ids, _roles(ids))}"
+        unpicked_investigation = result.get("retrieval_mode") == "agentic" and not result.get("picked")
+        line = f"Checked {_what_was_checked(ids, _roles(ids), picked=not unpicked_investigation)}"
         if kind == "generated" and result.get("provider") == "claude":
             line += " · Claude"
         return line + tail

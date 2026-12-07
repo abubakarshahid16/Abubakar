@@ -3804,6 +3804,12 @@ class ChatPresentation(BaseModel):
     page_pictures: list[dict] = Field(
         [], description="the ORIGINAL page pictures an answer to 'show me the drawing' shows, {document_id, page, name, why}, each "
         "through the access-checked page-image route (`chat_original_pages`); never an AI sketch")
+    contract_job: dict | None = Field(
+        None, description="a whole-contract investigation running in the background (`chat_contract_jobs`): {job_id, state}; the "
+        "screen follows its progress and shows the finished answer in this turn's place")
+    contract_coverage: dict | None = Field(
+        None, description="a question over the whole contract collection (`chat_contracts`): counts by code of the contract documents "
+        "the person may read, investigated, not investigated and why (counts only; the boundary is the documents they may read)")
     paper_coverage: dict | None = Field(
         None, description="several selected papers (note A, 25 Nov 2026): how many the answer's tools read, how many are "
         "still processing, which were not opened, and the sentence, by code (`chat_coverage`)")
@@ -4039,6 +4045,19 @@ class FiledComment(BaseModel):
 class WithdrawnComment(BaseModel):
     finding_id: str
     withdrawn: bool
+
+
+class ContractJob(BaseModel):
+    """A whole-contract investigation running in the background (`chat_contract_jobs`): counts and a progress label, never a document's text."""
+
+    job_id: str
+    state: str = Field(description="queued, running, done, failed or cancelled")
+    batch: int = 0
+    batches: int = 0
+    documents_investigated: int = 0
+    documents_total: int = 0
+    label: str | None = None
+    error: str | None = None
 
 
 class CancelledTurn(BaseModel):
