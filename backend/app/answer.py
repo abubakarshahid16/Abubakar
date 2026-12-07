@@ -779,6 +779,14 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   When a source states the fact, state it plainly with its clause and citation.
   Write "Not found in the documents searched." only for a request no source
   answers.
+- Open each request with COMPANY's position on what the contractor asks or
+  proposes, in one sentence: accepted, not accepted, accepted on a condition,
+  or clarified, with the reason from its cited source and the values as the
+  source states them. Where no source decides the request, write that
+  COMPANY's position is to be confirmed, and never guess one.
+- Where a source is an earlier approved COMPANY reply on the same matter, say
+  that the earlier reply applies, naming its number, with its citation, unless
+  another source shows that it no longer holds.
 - Where a source leaves the matter to the contractor's own design or layout
   development, say so, with its citation.
 - Put words in quotation marks only when they are copied exactly from the source
@@ -791,8 +799,10 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   clarification or technical query number, a question-and-answer serial number,
   another document), name that reference instead of repeating its content.
 - State a position on cost or schedule impact only when a source supports it,
-  with its citation. Otherwise write nothing about cost or schedule: the
-  engineer adds COMPANY's position.
+  with its citation: look among the sources for the clause that decides it
+  (for example a contract clause on deviations, design development or the
+  verification of the earlier design) and use it when it is there. Otherwise
+  write nothing about cost or schedule: the engineer adds COMPANY's position.
   Use markdown (**bold**, bullets). Never a dense wall of text."""
 _QUERY_REPLY: contextvars.ContextVar[bool] = contextvars.ContextVar("answer_query_reply", default=False)
 

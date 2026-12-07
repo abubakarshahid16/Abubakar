@@ -4,8 +4,9 @@ CFCs, IQs and letters. Distinguish formally approved COMPANY replies from contra
 Pure reading, no database: `recognise(filename, pages)` names the kind (TQ, CFC, IQ, LETTER or None), the reference (the same identity
 `technical_query_subject.parse` gives a query, so a document and a query with one number meet), and the reply state read from the form:
 
-  * "approved"      a COMPANY reply is written in the form's reply area AND the COMPANY block below it carries a date (signed and dated);
-  * "reply_unsigned" a reply is written but the COMPANY block is not dated: a draft or a proposal, never shown as an approved reply;
+  * "approved"      a COMPANY reply proven signed by COMPANY. Page text never gives it (7 Dec 2026: no text rule tells COMPANY's
+                    signature from the contractor's own approval rows); only the AI reading of the signature table, a later change;
+  * "reply_unsigned" a reply is written; whether COMPANY signed it is not proven: never shown or cited as an approved reply;
   * "unanswered"    the form's reply area is there and empty (or holds only the form's own placeholder);
   * "unread"        the item is (almost) all pictures: its reply cannot be read from text, so nothing is assumed;
   * "no_form"       no reply area was found (a letter, a covering note): the kind stands, no reply state is claimed.
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
 from . import technical_query_subject
 
@@ -69,14 +71,6 @@ _DATE = re.compile(
     + r"\s+\d{1,2},?\s+\d{4}\b",
     re.IGNORECASE,
 )
-#: the COMPANY block ends at the form's footer: a date after this (a revision line, a print stamp, a template number) is not a signature
-_BLOCK_END = re.compile(
-    r"^(?:note\s*:|docusign envelope id\b|page\s+\d+\s+of\s+\d+|contract\s+no\b)",
-    re.IGNORECASE,
-)
-_NOT_A_SIGNATURE = re.compile(
-    r"\b(?:rev(?:ision)?|issue|print(?:ed)?|template|form)\b", re.IGNORECASE
-)
 #: on page 1 a number counts only on the form's own number field ("Code: ...", "Ref. No: ..."), never one the text merely cites
 #: a short line naming the contractor's own section ("Contractor reply", "Contractor's comments:"): never part of the COMPANY's reply
 _OTHER_PARTY = re.compile(
@@ -117,6 +111,14 @@ class Item:
     #: EVERY prefixed number in the name and the page's number fields (also when two different ones leave no identity): a held-out
     #: number among them holds the document out, so the hold-out fails closed (review A of e938d427)
     numbers: tuple[str, ...] = ()
+    #: dates as ISO text, for the benchmark rule "an earlier reply counts only when dated BEFORE the tested query"
+    #: (`correspondence_store.not_dated_before_ids`). Day and month can be read either way round, so each is the reading that
+    #: fails closed: the EARLIEST reading of any date in the form's head (its raise date), the LATEST reading of the COMPANY block's date
+    form_date: str | None = None
+    reply_date: str | None = None
+    #: the LATEST reading of any date in the form's head: the date the form counts as having when it is an ITEM the tested query
+    #: might see (a benchmark admits it only when this is before the query; the query's own date is `form_date`, the earliest)
+    form_date_latest: str | None = None
 
 
 class _Ambiguous(Exception):
@@ -234,13 +236,18 @@ def _repeated_lines(pages: list[str]) -> set[str]:
 
 
 def _lines(pages: list[str]) -> list[str]:
+    return [ln for ln, _page in _paged_lines(pages)]
+
+
+def _paged_lines(pages: list[str]) -> list[tuple[str, int]]:
+    """Each kept line with the index of its page (`_lines`)."""
     skip = _repeated_lines(pages)
     out = []
-    for page in pages:
+    for n, page in enumerate(pages):
         for ln in page.splitlines():
             bare = ln.strip()
             if bare and bare.casefold() not in skip:
-                out.append(bare)
+                out.append((bare, n))
     return out
 
 
@@ -292,29 +299,86 @@ def _heading(line: str) -> tuple[str | None, str]:
 
 def reply_state(pages: list[str]) -> tuple[str, int]:
     """(state, readable characters of the reply). See the module text for the five states."""
+    state, chars, _signed = _reading(pages)
+    return state, chars
+
+
+def _reading(pages: list[str]) -> tuple[str, int, str | None]:
+    """`reply_state`, and the line that would sign the reply: ALWAYS None, so a written reply is always "reply_unsigned".
+
+    No text rule can tell a COMPANY signature from the contractor's own originator / approval rows (owner's finding, 7 Dec 2026, and
+    three review rounds on #2181: column-ordered tables, rows with no role word, placeholder and "not signed" values). Page text
+    never proves a reply signed; the signed state ("approved") will come only from the AI reading of the signature table as a
+    picture (a later change). Until then no reply in the library is cited as an earlier signed COMPANY ruling."""
     readable = sum(len(re.sub(r"\s+", "", p)) for p in pages)
     if not pages or readable < _MIN_TEXT * len(pages):
-        return "unread", 0
-    found, reply, after = _reply_area(_lines(pages))
+        return "unread", 0, None
+    found, reply, _after = _reply_area(_lines(pages))
     if not found:
-        return "no_form", 0
+        return "no_form", 0, None
     if len(reply) < _MIN_REPLY and not _DECISION.search(reply):
-        return "unanswered", 0
-    return ("approved" if _company_block_dated(after) else "reply_unsigned"), len(reply)
+        return "unanswered", 0, None
+    return "reply_unsigned", len(reply), None
 
 
-def _company_block_dated(after: list[str]) -> bool:
-    """A date written in the COMPANY block itself: on its own line (the value under the block's Date column) or on a "Date:" line, before
-    the form's footer, never on a revision, issue or print line. A date anywhere else after the reply proves no signature."""
-    for ln in after:
-        if _BLOCK_END.match(ln) or "contractor" in ln.casefold():
-            return False
-        if _NOT_A_SIGNATURE.search(ln) or not _DATE.search(ln):
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def date_readings(text: str) -> list[date]:
+    """Every calendar date the first date written in `text` can be (`_DATE`): "03/04/2026" is 3 April or 4 March; "30 Nov 2026" is one.
+    A two-figure year is 20xx. Nothing when no date is written or no reading is a real day."""
+    found = _DATE.search(text or "")
+    if not found:
+        return []
+    said = found.group(0).casefold()
+    figures = [int(f) for f in re.findall(r"\d+", said)]
+    month = next((n for n, m in enumerate(_MONTHS, 1) if m in said), None)
+    if month is not None and len(figures) == 2:
+        day, year = (figures[0], figures[1]) if figures[0] <= 31 and len(str(figures[1])) >= 2 else (figures[1], figures[0])
+        tries = [(year, month, day)]
+    elif len(figures) == 3 and figures[0] > 999:
+        tries = [(figures[0], figures[1], figures[2])]
+    elif len(figures) == 3:
+        tries = [(figures[2], figures[1], figures[0]), (figures[2], figures[0], figures[1])]
+    else:
+        return []
+    out = []
+    for year, mon, day in tries:
+        try:
+            out.append(date(year + 2000 if year < 100 else year, mon, day))
+        except ValueError:
             continue
-        bare = _DATE.sub("", ln).strip(" :-\t").casefold()
-        if bare in ("", "date", "dated", "signed", "signature date"):
-            return True
-    return False
+    return sorted(set(out))
+
+
+def _latest(line: str) -> str | None:
+    readings = date_readings(line)
+    return readings[-1].isoformat() if readings else None
+
+
+def form_date(pages: list[str]) -> str | None:
+    """The EARLIEST reading of a date in the form's head (the lines before its first reply heading): its raise date. A head line that
+    says "date" is preferred; with none, any date in the head. None when the head holds no date."""
+    head = []
+    for ln in _lines(pages):
+        if _heading(ln)[0] is not None:
+            break
+        head.append(ln)
+    dated = [ln for ln in head if "date" in ln.casefold() and _DATE.search(ln)] or [ln for ln in head if _DATE.search(ln)]
+    readings = [d for ln in dated for d in date_readings(ln)]
+    return min(readings).isoformat() if readings else None
+
+
+def form_date_latest(pages: list[str]) -> str | None:
+    """The LATEST reading of any date written in the form's head (every head line that holds a date, not only "date" lines): the
+    benchmark's rule for an item the tested query might see fails closed on it. None when the head holds no date."""
+    head = []
+    for ln in _lines(pages):
+        if _heading(ln)[0] is not None:
+            break
+        head.append(ln)
+    readings = [d for ln in head for d in date_readings(ln)]
+    return max(readings).isoformat() if readings else None
 
 
 def recognise(filename: str, pages: list[str]) -> Item:
@@ -324,7 +388,7 @@ def recognise(filename: str, pages: list[str]) -> Item:
     numbers = all_numbers(filename, first)
     if kind is None:
         return Item(None, None, None, "no_form", None, 0, numbers)
-    state, chars = reply_state(pages) if kind != "LETTER" else ("no_form", 0)
+    state, chars, signed = _reading(pages) if kind != "LETTER" else ("no_form", 0, None)
     if _several_forms(
         pages
     ):  # a file of several forms (not split): no identity and no state is claimed for it as one item
@@ -346,6 +410,9 @@ def recognise(filename: str, pages: list[str]) -> Item:
         subject.group("s").strip()[:200] if subject else None,
         chars,
         numbers,
+        form_date(pages),
+        _latest(signed) if signed else None,
+        form_date_latest(pages),
     )
 
 

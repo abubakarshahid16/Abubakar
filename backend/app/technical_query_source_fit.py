@@ -9,8 +9,14 @@ a mark only asks for a look, so a missed misfit costs more than one extra look).
 
 How: for each sentence that cites [Sn] (a "not found" sentence aside), the share of its key words found in the cited source text. Only
 below OVERLAP_FLOOR is the local AI asked to copy, word for word, the source words that state the claim; when it copies none, or words
-that are not in the source (the answer lane's own claim check), the sentence's sources are marked. The AI on this computer only, never
-Claude; it reads only what the draft was already given. A judge that did not answer is said, never taken as a pass.
+that are not in the source (the answer lane's own claim check), the sentence's sources are marked. The AI on this computer first; it
+reads only what the draft was already given. A judge that did not answer is said, never taken as a pass.
+
+The check never depends on the local AI alone (second reviewer of #2181, 7 Dec 2026): when it does not answer and the reply was
+written by the connected Claude app, the caller may pass `app` (the same app, the same send gate and consent as the reply it checks,
+USD 0, never the Claude API): ONE request asks it to copy the supporting words for every sentence still unjudged, and code checks each
+copy is in its source, exactly as the local AI's. When no AI answers, or a sentence is past the `MAX_JUDGED` limit, the reply carries
+a visible "Source check not run" label; a sentence is never skipped silently.
 """
 
 from __future__ import annotations
@@ -46,7 +52,20 @@ _TAG = re.compile(r"\[S(\d+)[^\]]*\]")
 _NOT_FOUND = re.compile(r"not found in the documents|do(?:es)? not (?:contain|state|specify|mention)", re.IGNORECASE)
 
 MARK = "The AI could not show where {tags} says this. Check it before you approve."
-NOT_CHECKED = "The check that each source says what its sentence claims did not run: the AI on this computer did not answer."
+#: Every label of a check that did not run starts so (the screen and `stored_reply_marks` read it back by this start).
+NOT_RUN = "Source check not run"
+NOT_CHECKED = (
+    NOT_RUN + ": no AI answered the check that each source says what its sentence claims. Check the sources before you approve."
+)
+#: The label stored by drafts written before 7 Dec 2026, still read back.
+OLDER_NOT_CHECKED = "The check that each source says what its sentence claims did not run"
+PAST_LIMIT = NOT_RUN + " on {n} more sentence(s): only the first {limit} are checked. Check their sources before you approve."
+_APP_SYSTEM = (
+    "You check sentences of a reply against the SOURCE each one cites. For each numbered item, copy, word for word, the shortest "
+    "passage of its SOURCE that states what its SENTENCE claims, or write NONE. Answer one line per item, as <number>: <copied words "
+    "or NONE>. Write nothing else."
+)
+_APP_LINE = re.compile(r"^\s*(\d+)\s*[:.)]\s*(.*)$")
 
 
 def _terms(text: str) -> list[str]:
@@ -69,11 +88,20 @@ def overlap(claim: str, source: str) -> float:
     return sum(1 for t in terms if t[:6] in seen) / len(terms)
 
 
+def _verified(copied: str | None, source: str) -> bool:
+    """The copied words state the claim only when they are really in its source (code, never the AI's say)."""
+    from .model_evidence import claim_quote_verified
+
+    copied = (copied or "").strip().strip('"“”').strip()
+    if not copied or copied.upper().startswith("NONE"):
+        return False
+    return claim_quote_verified(copied, source)
+
+
 def _shown(claim: str, source: str) -> bool | None:
     """The local AI copies the source words that state the claim; True when it did and they are in the source, None when it did not
-    answer. Never Claude."""
+    answer."""
     from . import chat_model
-    from .model_evidence import claim_quote_verified
 
     prompt = f"SOURCE:\n{source[:3500]}\n\nSENTENCE:\n{claim}\n\nThe SOURCE words that state it (or NONE):"
     try:
@@ -81,17 +109,35 @@ def _shown(claim: str, source: str) -> bool | None:
     except Exception as exc:  # noqa: BLE001 - logged by its class only; the reply then says the check did not run
         log.info("query source check: the local AI did not answer (%s)", type(exc).__name__)
         return None
-    copied = (out.get("response") or "").strip().strip('"“”').strip()
-    if not copied or copied.upper().startswith("NONE"):
-        return False
-    return claim_quote_verified(copied, source)
+    return _verified(out.get("response"), source)
 
 
-def marks(answer: str, sources: dict[int, str]) -> list[str]:
-    """The marks beside a reply: its sources that the AI could not show saying their sentence's claim, or that the check did not run."""
+def _app_shown(app, items: list[tuple[str, str, list[int]]]) -> list[bool | None]:
+    """ONE request to the connected Claude app for every sentence the local AI did not judge (`app(system, prompt, tags)` returns its
+    text). Each copy is checked by code in its own source; an item it left out, or an app that did not answer, stays None."""
+    blocks = [f"ITEM {i}\nSOURCE:\n{source[:3500]}\nSENTENCE:\n{claim}" for i, (claim, source, _tags) in enumerate(items, 1)]
+    prompt = "\n\n".join(blocks) + "\n\nFor each item, its SOURCE words that state its SENTENCE (or NONE):"
+    tags = sorted({n for _c, _s, t in items for n in t})
+    try:
+        text = app(_APP_SYSTEM, prompt, tags)
+    except Exception as exc:  # noqa: BLE001 - logged by its class only; the reply then says the check did not run
+        log.info("query source check: the Claude app did not answer (%s)", type(exc).__name__)
+        return [None] * len(items)
+    copies: dict[int, str] = {}
+    for line in (text or "").splitlines():
+        found = _APP_LINE.match(line)
+        if found and found.group(1).isdigit():
+            copies.setdefault(int(found.group(1)), found.group(2))
+    return [_verified(copies[i], source) if i in copies else None for i, (_c, source, _t) in enumerate(items, 1)]
+
+
+def marks(answer: str, sources: dict[int, str], app=None) -> list[str]:
+    """The marks beside a reply: its sources that the AI could not show saying their sentence's claim, and a "Source check not run"
+    label for every sentence no AI judged. `app`: the connected Claude app, asked once for what the local AI did not answer (see the
+    module text); None: the local AI only."""
     weak: list[int] = []
-    judged = 0
-    silent = False
+    items: list[tuple[str, str, list[int]]] = []
+    past = 0
     for line in (answer or "").split("\n"):
         for sentence in _SENTENCE.split(line):
             tags = [int(n) for n in _TAG.findall(sentence)]
@@ -101,17 +147,29 @@ def marks(answer: str, sources: dict[int, str]) -> list[str]:
             if len(_terms(claim)) < MIN_TERMS:
                 continue
             source = "\n\n".join(sources.get(n, "") for n in tags)
-            if overlap(claim, source) >= OVERLAP_FLOOR or judged >= MAX_JUDGED:
+            if overlap(claim, source) >= OVERLAP_FLOOR:
                 continue
-            judged += 1
-            shown = _shown(claim, source)
-            if shown is None:
-                silent = True
-            elif not shown:
-                weak += [n for n in tags if n not in weak]
+            if len(items) >= MAX_JUDGED:
+                past += 1
+                continue
+            items.append((claim, source, tags))
+    results: list[bool | None] = []
+    local_away = False
+    for claim, source, _tags in items:  # the local AI first; once it has not answered, it is not asked again for this reply
+        results.append(None if local_away else _shown(claim, source))
+        local_away = local_away or results[-1] is None
+    waiting = [i for i, r in enumerate(results) if r is None]
+    if waiting and app is not None:
+        for i, shown in zip(waiting, _app_shown(app, [items[i] for i in waiting]), strict=True):
+            results[i] = shown
+    for (_claim, _source, tags), shown in zip(items, results, strict=True):
+        if shown is False:
+            weak += [n for n in tags if n not in weak]
     out = []
     if weak:
         out.append(MARK.format(tags=" and ".join(f"[S{n}]" for n in weak)))
-    if silent:
+    if any(r is None for r in results):
         out.append(NOT_CHECKED)
+    if past:
+        out.append(PAST_LIMIT.format(n=past, limit=MAX_JUDGED))
     return out
