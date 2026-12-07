@@ -295,7 +295,8 @@ def _source_name(
 
     try:
         kind, name = tqc.source_of(conn, doc_id)
-    except Exception:  # noqa: BLE001 - the name only: the id stands in
+    except Exception as exc:  # noqa: BLE001 - the name only: the id stands in; logged by type
+        log.debug("question set: a source's name was not read (%s)", type(exc).__name__)
         kind, name = tqc.SOURCE_OTHER, ""
     if doc_id in specs or kind == tqc.SOURCE_CONTRACT:
         return CONTRACT_REQUIREMENT, name or doc_id
