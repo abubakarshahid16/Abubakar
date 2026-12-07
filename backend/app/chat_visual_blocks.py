@@ -49,9 +49,9 @@ def normalise(text: str) -> str:
 
 
 #: The fenced blocks that may be drawn (on normalised text).
-_BLOCK = re.compile(r"^ *``` *(chart|diagram|gantt|timeline) *\n(.*?)^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
-_OPENING = re.compile(r"^\s*```\s*(chart|diagram|gantt|timeline)\s*$", re.IGNORECASE)
-_OPENING_LINE = re.compile(r"^ *``` *(chart|diagram|gantt|timeline) *$\n?", re.MULTILINE | re.IGNORECASE)
+_BLOCK = re.compile(r"^ *``` *(chart|diagram|gantt|timeline|visual) *\n(.*?)^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
+_OPENING = re.compile(r"^\s*```\s*(chart|diagram|gantt|timeline|visual)\s*$", re.IGNORECASE)
+_OPENING_LINE = re.compile(r"^ *``` *(chart|diagram|gantt|timeline|visual) *$\n?", re.MULTILINE | re.IGNORECASE)
 
 LABEL_MAX = 40
 LABEL_WORDS = 6
@@ -88,12 +88,20 @@ def _label(v, limit: int = LABEL_MAX) -> str | None:
     return s
 
 
-def _opt_label(o: dict, key: str, limit: int = LABEL_MAX):
+def _loose_label(v, _limit: int = LABEL_MAX) -> str | None:
+    """W19 P9-1: any words; only to carry an old block the short-label rule refuses into `visual_spec`, which labels them."""
+    if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+        return None
+    s = str(v).strip()
+    return s or None
+
+
+def _opt_label(o: dict, key: str, limit: int = LABEL_MAX, label=_label):
     """(ok, value): an absent or empty field is fine (None); a present one must be a short label."""
     v = o.get(key)
     if v is None or (isinstance(v, str) and not v.strip()):
         return True, None
-    got = _label(v, limit)
+    got = label(v, limit)
     return got is not None, got
 
 
@@ -139,15 +147,16 @@ def _bar_options(o: dict) -> dict | None:
     return {**({"orientation": "horizontal"} if orientation == "horizontal" else {}), **({"stacked": True} if stacked else {})}
 
 
-def parse_chart(raw: str) -> dict | None:
-    """The chart, rebuilt from its validated fields; None when it is not a drawable chart of short labels."""
+def parse_chart(raw: str, label=_label) -> dict | None:
+    """The chart, rebuilt from its validated fields; None when it is not a drawable chart of short labels (`label`: the rule
+    for its words; `_loose_label` only when the block is carried into the visual grammar)."""
     o = _json(raw)
     if o is None or set(o) - _CHART_KEYS or o.get("type") not in CHART_KINDS:
         return None
     kind = o["type"]
     spec: dict = {"type": kind}
     for key, limit in (("title", LABEL_MAX), ("x_label", LABEL_MAX), ("y_label", LABEL_MAX), ("unit", UNIT_MAX)):
-        ok, val = _opt_label(o, key, limit)
+        ok, val = _opt_label(o, key, limit, label)
         if not ok:
             return None
         if val is not None:
@@ -159,7 +168,7 @@ def parse_chart(raw: str) -> dict | None:
     labels_raw = o.get("labels", [])
     if not isinstance(labels_raw, list):
         return None
-    labels = [_label(x) for x in labels_raw]
+    labels = [label(x) for x in labels_raw]
     if any(x is None for x in labels):
         return None
     series_raw = o.get("series")
@@ -169,7 +178,7 @@ def parse_chart(raw: str) -> dict | None:
     for s in series_raw:
         if not isinstance(s, dict) or set(s) - {"name", "values", "points"}:
             return None
-        ok, name = _opt_label(s, "name")
+        ok, name = _opt_label(s, "name", LABEL_MAX, label)
         if not ok:
             return None
         if kind == "scatter":
@@ -204,7 +213,7 @@ def parse_chart(raw: str) -> dict | None:
     return spec
 
 
-def parse_diagram(raw: str) -> dict | None:
+def parse_diagram(raw: str, label=_label) -> dict | None:
     """The diagram (JSON form only), rebuilt from its validated fields; None when it is not one of short labels."""
     o = _json(raw)
     if o is None or set(o) - _DIAGRAM_KEYS:
@@ -214,27 +223,27 @@ def parse_diagram(raw: str) -> dict | None:
         return None
     if o.get("direction") not in (None, "LR", "TB"):
         return None
-    ok, title = _opt_label(o, "title")
+    ok, title = _opt_label(o, "title", LABEL_MAX, label)
     if not ok:
         return None
     nodes, ids = [], set()
     for n in nodes_raw:
         if not isinstance(n, dict) or set(n) - {"id", "label"}:
             return None
-        nid, label = _label(n.get("id")), _label(n.get("label"))
-        if nid is None or label is None or nid in ids:
+        nid, words = label(n.get("id")), label(n.get("label"))
+        if nid is None or words is None or nid in ids:
             return None
         ids.add(nid)
-        nodes.append({"id": nid, "label": label})
+        nodes.append({"id": nid, "label": words})
     edges = []
     for e in edges_raw:
         if not isinstance(e, dict) or set(e) - {"from", "to", "label"}:
             return None
-        a, b = _label(e.get("from")), _label(e.get("to"))
-        ok, label = _opt_label(e, "label")
+        a, b = label(e.get("from")), label(e.get("to"))
+        ok, words = _opt_label(e, "label", LABEL_MAX, label)
         if a not in ids or b not in ids or not ok:
             return None
-        edges.append({"from": a, "to": b, "label": label})
+        edges.append({"from": a, "to": b, "label": words})
     srcs = _sources(o.get("sources"))
     if srcs is None:
         return None
@@ -315,9 +324,16 @@ def checked_block(kind: str, body: str, passages: list[dict]) -> tuple[str, dict
     block: it goes to the message's `visual_checks`, which the screen matches by hash."""
     if kind in ("gantt", "timeline"):
         return _schedule_block(kind, body, passages)
+    from . import visual_spec
+
+    if kind == "visual":
+        if not visual_spec.enabled():
+            return None
+        block, record = visual_spec.block(body, passages)
+        return (block, record) if record is not None else None
     spec = parse_chart(body) if kind == "chart" else parse_diagram(body)
-    if spec is None:
-        return None
+    if spec is None:  # W19 P9-1, label, never drop: a block refused only for its words is carried into the grammar
+        return visual_spec.carry_over(kind, body, passages)
     check = check_numbers(block_numbers(kind, spec), spec["sources"], passages)
     canonical = json.dumps(spec, ensure_ascii=False)
     stored = {"hash": block_hash(canonical), **check,
@@ -620,6 +636,8 @@ def finalize(text: str, passages: list[dict]) -> tuple[str, dict, list[dict]]:
 
     def take(m: re.Match) -> str:
         got = checked_block(m.group(1).lower(), m.group(2), passages)
+        if got is None and m.group(1).lower() == "visual":
+            return _visual_left_out(m.group(2))
         if got is None:
             body = m.group(2).rstrip("\n")
             if body.lstrip().startswith(("{", "[")):  # data the AI wrote, not sentences for a reader: never shown raw, unchecked
@@ -637,8 +655,14 @@ def finalize(text: str, passages: list[dict]) -> tuple[str, dict, list[dict]]:
             counts["to_be_checked"] += 1
         kept.append(block)
         checks.append(check)
-        if m.group(1).lower() == "chart":
+        if block.startswith("```chart"):
             charts.append((parse_chart(m.group(2)), check))
+        elif block.startswith("```visual"):
+            from . import visual_spec
+
+            view = visual_spec.legacy_view(check)
+            if view is not None:
+                charts.append((view, check))
         return _marker(kept.nonce, len(kept) - 1)
 
     kept = Stash()
@@ -660,6 +684,12 @@ def finalize_result(result: dict, passages: list[dict]) -> dict:
             result["verification"] = {**result["verification"], "visual_blocks": counts}
     result["visual_checks"] = checks
     return result
+
+
+def _visual_left_out(body: str) -> str:
+    from . import visual_spec
+
+    return visual_spec.block(body, [])[0] if visual_spec.enabled() else LEFT_OUT  # the sentence with its reason
 
 
 def is_opening(piece: str) -> bool:
@@ -688,6 +718,9 @@ def stash(text: str, passages: list[dict] | None = None) -> tuple[str, Stash]:
 
     def take(m: re.Match) -> str:
         got = checked_block(m.group(1).lower(), m.group(2), passages or [])
+        if got is None and m.group(1).lower() == "visual":
+            blocks.append(_visual_left_out(m.group(2)))  # set aside too: data, never checked as sentences (not counted)
+            return _marker(blocks.nonce, len(blocks) - 1)
         if got is None:
             return m.group(2).rstrip("\n")
         block, check = got

@@ -23,8 +23,10 @@ import {
   type NumberCheck,
 } from "./visualSpec";
 import type { ScheduleCheck, VisualCheck } from "../../../types/api";
+import { KIND_LABEL, V1Body, v1Sources, v1Title } from "./v1/RenderV1";
+import { parseVisual, recordFor } from "./v1/spec";
 
-export type VisualKind = "chart" | "diagram" | "table" | "gantt" | "timeline";
+export type VisualKind = "chart" | "diagram" | "table" | "gantt" | "timeline" | "visual";
 
 type Agreement = NonNullable<VisualCheck["agreement"]>;
 
@@ -163,6 +165,21 @@ function Fallback({ raw, what }: { raw: string; what: string }) {
   );
 }
 
+/** A ```visual block the screen cannot draw: it is data, not words, so it is not shown as the AI's words; its text stays in a
+ * closed box (plain text, cut with a visible mark). */
+function DataFallback({ raw }: { raw: string }) {
+  const MAX = 4000;
+  return (
+    <figure className="kit-card" data-testid="visual-fallback">
+      <figcaption className="mb-1 text-xs text-slateish-400">This visual could not be drawn on this screen: AI-made, to be checked.</figcaption>
+      <details className="text-xs text-slateish-400">
+        <summary className="cursor-pointer">Show the data as the AI wrote it</summary>
+        <pre className="whitespace-pre-wrap break-words text-xs text-slateish-300">{raw.length > MAX ? `${raw.slice(0, MAX)}… (cut: ${raw.length - MAX} more characters)` : raw}</pre>
+      </details>
+    </figure>
+  );
+}
+
 export function VisualBlock({ kind, raw, passages, checks, onCite }: {
   kind: VisualKind;
   raw: string;
@@ -172,6 +189,20 @@ export function VisualBlock({ kind, raw, passages, checks, onCite }: {
   passages: readonly string[];
   onCite?: (index: number) => void;
 }) {
+  if (kind === "visual") {
+    // W19 P9-1: the visual grammar; the server's record (by hash) decides what is drawn and whether it was checked
+    const spec = parseVisual(raw);
+    if (!spec) return <DataFallback raw={raw} />;
+    const record = recordFor(raw, checks);
+    const schedule = spec.kind === "gantt" || spec.kind === "timeline";
+    return (
+      <Frame label={KIND_LABEL[spec.kind]} title={v1Title(spec)} sources={v1Sources(spec)} onCite={onCite} agreement={serverAgreement(raw, checks)}
+        check={schedule ? (serverSchedule(raw, checks) ? null : "unchecked") : (serverCheck(raw, checks) ?? "unchecked")}>
+        <V1Body spec={spec} raw={raw} record={record} checks={checks} onCite={onCite} />
+        {schedule && serverSchedule(raw, checks) && <ScheduleNote schedule={serverSchedule(raw, checks)!} />}
+      </Frame>
+    );
+  }
   if (kind === "chart") {
     const spec = parseChart(raw);
     if (!spec) return <Fallback raw={raw} what="chart" />;

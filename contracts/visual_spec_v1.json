@@ -1,0 +1,248 @@
+{
+  "_about": "W19 P9-1: the ONE schema of a chat visual (a ```visual block of JSON). Read by the server (backend/app/visual_spec.py) and by the screen (frontend/src/components/chat/visual/v1/spec.ts). Change it here only; both sides read this file.",
+  "version": 1,
+  "fence": "visual",
+  "kinds": [
+    "chart",
+    "graph",
+    "table",
+    "gantt",
+    "timeline"
+  ],
+  "limits": {
+    "bytes": 65536,
+    "depth": 6,
+    "rows": 2000,
+    "fields": 24,
+    "layers": 12,
+    "series": 12,
+    "categories": 200,
+    "nodes": 150,
+    "edges": 300,
+    "groups": 40,
+    "columns": 24,
+    "notes": 6,
+    "sources": 50,
+    "text": 200,
+    "label_show": 80,
+    "bins_min": 2,
+    "bins_max": 50,
+    "number_abs": 1000000000000000.0,
+    "label_text": 480
+  },
+  "keys": {
+    "chart": [
+      "v",
+      "kind",
+      "title",
+      "sources",
+      "notes",
+      "data",
+      "layers"
+    ],
+    "graph": [
+      "v",
+      "kind",
+      "title",
+      "sources",
+      "notes",
+      "nodes",
+      "edges",
+      "groups",
+      "layout",
+      "direction"
+    ],
+    "table": [
+      "v",
+      "kind",
+      "title",
+      "sources",
+      "notes",
+      "columns",
+      "rows",
+      "row_sources"
+    ],
+    "gantt": [
+      "v",
+      "kind",
+      "title",
+      "sources",
+      "notes",
+      "data"
+    ],
+    "timeline": [
+      "v",
+      "kind",
+      "title",
+      "sources",
+      "notes",
+      "data"
+    ],
+    "data": [
+      "fields",
+      "rows"
+    ],
+    "field": [
+      "name",
+      "type",
+      "unit",
+      "basis",
+      "formula"
+    ],
+    "formula": [
+      "op",
+      "of"
+    ],
+    "layer": [
+      "mark",
+      "encode",
+      "stack",
+      "axis",
+      "hole"
+    ],
+    "encode": [
+      "x",
+      "y",
+      "y2",
+      "color",
+      "size",
+      "theta",
+      "label"
+    ],
+    "channel": [
+      "field",
+      "bin",
+      "agg"
+    ],
+    "node": [
+      "id",
+      "label",
+      "group",
+      "shape"
+    ],
+    "edge": [
+      "from",
+      "to",
+      "label",
+      "style"
+    ],
+    "group": [
+      "id",
+      "label",
+      "parent"
+    ],
+    "column": [
+      "name",
+      "unit",
+      "align"
+    ]
+  },
+  "server_only": [
+    "cleaned",
+    "fallback"
+  ],
+  "enums": {
+    "field_type": [
+      "nominal",
+      "ordinal",
+      "quantitative",
+      "temporal"
+    ],
+    "basis": [
+      "stated",
+      "calculated",
+      "assumed"
+    ],
+    "formula_op": [
+      "sum",
+      "difference",
+      "ratio",
+      "percent_of"
+    ],
+    "mark": [
+      "bar",
+      "line",
+      "point",
+      "area",
+      "rect",
+      "rule",
+      "arc",
+      "text"
+    ],
+    "stack": [
+      "zero",
+      "normalize",
+      "none"
+    ],
+    "axis": [
+      "left",
+      "right"
+    ],
+    "agg": [
+      "sum",
+      "mean",
+      "min",
+      "max",
+      "count"
+    ],
+    "shape": [
+      "box",
+      "round",
+      "diamond"
+    ],
+    "edge_style": [
+      "solid",
+      "dashed"
+    ],
+    "layout": [
+      "layered",
+      "tree",
+      "radial",
+      "grid"
+    ],
+    "direction": [
+      "LR",
+      "TB"
+    ],
+    "align": [
+      "left",
+      "right",
+      "center"
+    ],
+    "cleaned": [
+      "unknown_keys",
+      "text_cut",
+      "controls_stripped",
+      "rows_capped",
+      "notes_capped",
+      "cells_emptied",
+      "sources_capped"
+    ],
+    "frame": [
+      "cartesian",
+      "arc",
+      "heat"
+    ]
+  },
+  "forbidden_keys": [
+    "__proto__",
+    "constructor",
+    "prototype"
+  ],
+  "verdict_words": "\\b(pass(es|ed)?|fail(s|ed|ing|ure)?|compl(y|ies|ied|iant|iance)|non-?compliant|(non-?)?conform\\w*|accept(s|ed|able|ance)?|unacceptable|reject(s|ed|ion)?|not\\s+(met|meet|meets|ok|okay|acceptable))\\b|[✓✔✕✖✗✘❌❎✅]",
+  "strip_chars": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2069\\ufeff]",
+  "palette": [
+    "#2bafa6",
+    "#6f93da",
+    "#d9a441",
+    "#c9709a",
+    "#8d7fd6",
+    "#82b36a",
+    "#d9784a",
+    "#7a8799",
+    "#4fb3d9",
+    "#b38f6a",
+    "#9aa63c",
+    "#d15f5f"
+  ]
+}
