@@ -34,6 +34,8 @@ import math
 import re
 import secrets
 
+from . import numparse
+
 #: THE FENCE RULE, SHARED WORD FOR WORD WITH THE SCREEN (`frontend/.../visual/visualSpec.ts`: NEWLINES, SPACES, FENCE_OPEN,
 #: FENCE_CLOSE; both sides are tested on the same inputs, `frontend/.../visual/fenceCases.json`). The text is normalised first:
 #: every line break (\r\n, \r, U+2028, U+2029) becomes \n and every other space character (tab, NBSP, the U+2000 spaces, U+FEFF
@@ -226,33 +228,17 @@ def parse_diagram(raw: str) -> dict | None:
 
 # ------------------------------------------------------------------------------------------------------------ the number check
 
-_NUMBER = re.compile(r"(?<![\w.])[-+]?\d[\d,]*(?:\.\d+)?")
-
-
-def _to_number(raw: str) -> float | None:
-    bare = raw.lstrip("+-")
-    t = raw.replace(",", "") if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d+)?", bare) else raw.replace(",", ".")
-    try:
-        n = float(t)
-    except ValueError:
-        return None
-    return n if math.isfinite(n) else None
-
-
-#: Also the digits inside a letter+digit token ("B16.34" gives 16.34, "6D" gives 6): a block's words and the passages are read so.
-_NUMBER_IN_TOKEN = re.compile(r"(?<![\d.,])(?:(?<!\w)[-+])?\d[\d,]*(?:\.\d+)?")
-
-
-def numbers_in(text: str, *, in_tokens: bool = False) -> list[float]:
-    """Every number printed in a text, as the browser's `numbersIn` reads it ("1,200" is 1200, "-3" also gives 3); with
-    `in_tokens` also the digits inside a tag or a standard's number, so "B16" is a number to find, not a word that hides one."""
+def numbers_in(text: str) -> list[float]:
+    """Every number printed in a text, read by the one number parser (`app.numparse`): decimals, signs and thousands
+    separators as it reads them, and the digits inside a tag or a standard's number ("B16" gives 16, "6D" gives 6), so a
+    block's words and the passages are read the same way. A negative also gives its size ("V-100" or a range "3-5")."""
     out: list[float] = []
-    for m in (_NUMBER_IN_TOKEN if in_tokens else _NUMBER).finditer(text or ""):
-        n = _to_number(m.group(0))
-        if n is not None:
-            out.append(n)
-            if n < 0:
-                out.append(-n)
+    for n in numparse.find_numbers(text or ""):
+        if n.value is None or not math.isfinite(n.value):
+            continue  # a compound ("5.3.2", "1,2,3") is not one number
+        out.append(n.value)
+        if n.value < 0:
+            out.append(-n.value)
     return out
 
 
@@ -272,7 +258,7 @@ def block_numbers(kind: str, spec: dict) -> list[float]:
             nums += [c for p in s.get("points", []) for c in p]
     else:
         words += [n["label"] for n in spec["nodes"]] + [e["label"] or "" for e in spec["edges"]]
-    return nums + [n for w in words for n in numbers_in(w, in_tokens=True)]
+    return nums + [n for w in words for n in numbers_in(w)]
 
 
 def check_numbers(numbers: list[float], sources: list[int], passages: list[dict]) -> dict:
@@ -289,7 +275,7 @@ def check_numbers(numbers: list[float], sources: list[int], passages: list[dict]
         return {"state": "no_source", "checked": [], "missing": [], **base}
     if not distinct:
         return {"state": "no_numbers", "checked": [], "missing": [], **base}
-    printed = [p for i in named for p in numbers_in(str(passages[i - 1].get("text") or ""), in_tokens=True)]
+    printed = [p for i in named for p in numbers_in(str(passages[i - 1].get("text") or ""))]
     missing = [n for n in counted if not any(_same(n, p) for p in printed)]
     found = [n for n in counted if n not in missing]
     state = "missing" if missing else ("found" if found else "small_only")
