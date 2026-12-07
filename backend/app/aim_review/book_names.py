@@ -151,15 +151,17 @@ def resort_saved(
 
 
 def new_required(
-    conn, paper_id: str, saved: dict, listed, cited, allowed, kind, gate_ok
+    conn, paper_id: str, saved: dict, listed, cited, allowed, kind, gate_ok, ident=None
 ) -> list[str]:
     """The books this run requires that a SAVED checklist does not rest on (then it is built again, not reused): the type's
     governing and method books on the shown list (`listed`), and the held books the paper cites (the job's ids, `cited`, and
     the paper's own stored citations), each usable here, its role applying to the kind and the send gate allowing it, so a
     book the build itself would leave out never forces a build again. 18 Nov 2026: a newly uploaded company book that a paper
     cites, never named in the tables or by the AI, was not used while a saved checklist of the type was reused. 8 Dec 2026 (review
-    of #2198): a book the saved checklist holds only as reference practice (saved `required` False, or marked `other_owner`: built
-    for a paper of another owner) does not count as held there when this run requires it, so its thin coverage is built again."""
+    of #2198): a book the saved checklist holds only as reference practice (saved `other_owner`: built for a paper of another owner)
+    does not count as held there when this run requires it AND this paper's own build would not mark it (`ident`: the type
+    identity the build reads; the same catalog mark, `_reference_only`), so a rebuild never repeats for the same paper. Switch
+    off (`book_owner.on`), no `ident` or a fault: as before."""
     lib = {
         e["id"]: e
         for e in L.library(
@@ -171,12 +173,9 @@ def new_required(
         | set(cited or ())
         | set(paper_cited(conn, paper_id, frozenset(lib)))
     )
-    thin = {
-        str(b.get("book") or "")
-        for b in (saved or {}).get("books") or []
-        if isinstance(b, dict) and (b.get("required") is False or b.get("other_owner"))
-    }
-    have = set(L.saved_books(saved)) - thin
+    have = set(L.saved_books(saved)) - _reference_only(
+        conn, paper_id, saved, lib, cited, allowed, ident
+    )
     return sorted(
         b
         for b in want - have
@@ -185,6 +184,32 @@ def new_required(
         and L.role_applies(lib[b], kind)
         and not gate_ok(b)
     )
+
+
+def _reference_only(conn, paper_id, saved, lib, cited, allowed, ident) -> set[str]:
+    """The books a saved checklist holds as reference practice only (`other_owner` saved by its build) that THIS paper's build would
+    not mark (the catalog's own mark: `book_owner.other_owner_ids` with the same evidence). Empty when the switch is off, with no
+    `ident`, or on any fault."""
+    from . import book_owner as BO
+
+    marked = {
+        str(b.get("book") or "")
+        for b in (saved or {}).get("books") or []
+        if isinstance(b, dict) and b.get("other_owner")
+    }
+    if not BO.on() or ident is None or not marked:
+        return set()
+    try:
+        would = BO.other_owner_ids(
+            lib,
+            marked,
+            BO.cited_ids(conn, paper_id, lib, cited),
+            BO.catalog_families(conn, paper_id, ident, allowed),
+        )
+    except Exception as exc:  # noqa: BLE001 - as before: the saved checklist counts as is
+        log.info("saved reference books not read (%s)", type(exc).__name__)
+        return set()
+    return marked - would
 
 
 #: Why a standard the paper cites is on the not-held list (it was read by the AI on the paper and verified by code there).

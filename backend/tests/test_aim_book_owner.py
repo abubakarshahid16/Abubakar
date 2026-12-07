@@ -98,7 +98,11 @@ def test_families_are_every_cited_name_even_a_bare_one(aim_db):
     assert _fams(aim_db, ["ISO 99101"]) == {
         "ISO"
     }  # cites a standard, no company-style family
-    assert _fams(aim_db, []) is None  # cites nothing at all
+    # cites nothing at all: no family, no evidence (None is a fault only)
+    none = _fams(aim_db, [])
+    assert none == frozenset() and none.owner == frozenset()
+    # no held family: no evidence
+    assert _fams(aim_db, ["DIN-4102"]).owner == frozenset()
 
 
 def test_a_paper_citing_only_families_of_no_held_company_book_marks_nothing(

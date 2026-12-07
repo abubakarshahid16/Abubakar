@@ -200,25 +200,183 @@ def test_a_run_together_number_of_no_held_family_is_no_evidence(aim_db, both_gov
     assert CL.wanted(aim_db, PAPER, ident, LISTED)["reference"] == []
 
 
-def test_a_saved_checklist_holding_a_required_book_only_as_reference_practice_is_built_again(
-    aim_db, both_govern
-):
-    """SHOULD b: a checklist saved for an owner-ZQ paper holds XW only as reference practice; an XW paper requires XW: build again."""
+def _needs(aim_db, saved, ident=None):
     from app.aim_review import book_names as BN
 
-    saved = {"books": [{"alias": "B01", "book": MINE, "required": True},
-                       {"alias": "B02", "book": THEIRS, "required": False}], "items": []}  # fmt: skip
+    return BN.new_required(aim_db, PAPER, saved, {THEIRS: L.WHY_GOVERNS}, frozenset(), LISTED, "datasheet", lambda b: None, ident)  # fmt: skip
 
-    def needs(saved_):
-        return BN.new_required(aim_db, PAPER, saved_, {THEIRS: L.WHY_GOVERNS}, frozenset(), LISTED, "datasheet", lambda b: None)  # fmt: skip
 
-    assert needs(saved) == [THEIRS]
-    marked = {**saved, "books": [saved["books"][0], {"alias": "B02", "book": THEIRS, "other_owner": True}]}  # fmt: skip
-    assert needs(marked) == [THEIRS]
-    full = {**saved, "books": [saved["books"][0], {"alias": "B02", "book": THEIRS, "required": True}]}  # fmt: skip
-    assert needs(full) == []  # governing there too: reused
-    older = {**saved, "books": [saved["books"][0], {"alias": "B02", "book": THEIRS}]}  # fmt: skip
-    assert needs(older) == []  # an older checklist without the field: as before
+SAVED_REF = {"books": [{"alias": "B01", "book": MINE, "required": True},
+                       {"alias": "B02", "book": THEIRS, "required": True, "other_owner": True}], "items": []}  # fmt: skip
+
+
+def test_a_saved_checklist_holding_a_required_book_only_as_reference_practice_is_built_again(
+    aim_db, both_govern, monkeypatch
+):
+    """SHOULD b: a checklist saved for an owner-ZQ paper holds XW only as reference practice; a paper whose own build would not mark
+    XW requires it: build again. A paper whose build marks it the same way reuses it (no rebuild every run)."""
+    from app.aim_review import book_names as BN
+
+    typed = CL.type_identity(IDENT)
+    monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset())
+    assert _needs(aim_db, SAVED_REF, typed) == [
+        THEIRS
+    ]  # nothing structured says ZQ here
+    monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset({MINE}) & within)  # fmt: skip
+    assert (
+        _needs(aim_db, SAVED_REF, typed) == []
+    )  # the paper cites the ZQ book: its build marks XW too
+    assert _needs(aim_db, SAVED_REF, None) == []  # no type identity given: as before
+
+
+def test_switch_off_a_saved_reference_book_is_held_as_on_main(
+    aim_db, both_govern, monkeypatch
+):
+    from app.aim_review import book_names as BN
+
+    monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset())
+    monkeypatch.setattr(settings, "aim_other_owner_books_enabled", False)
+    assert _needs(aim_db, SAVED_REF, CL.type_identity(IDENT)) == []
+
+
+def test_an_ai_named_text_only_book_never_forces_a_rebuild(aim_db, both_govern):
+    """`book_names.as_chosen` saves an AI-named held book as a text-only line with required False: never "reference only"."""
+    from app.aim_review import book_names as BN
+
+    line = BN.as_chosen(aim_db, [THEIRS], [], "AI: needed; held")[0]
+    assert line["required"] is False and "other_owner" not in line
+    saved = {"books": [{"alias": "B01", "book": MINE, "required": True}, line], "items": []}  # fmt: skip
+    assert _needs(aim_db, saved, CL.type_identity(IDENT)) == []
+
+
+def test_the_saved_checklist_keeps_the_catalogs_mark():
+    line = {"alias": "B01", "book": THEIRS, "identifier": "XW-MECH-077", "committee": "", "why": "w",
+            "chosen_subjects": "all", "required": False}  # fmt: skip
+    assert CL.saved_book({**line, "other_owner": True})["other_owner"] is True
+    assert CL.saved_book(line) == line  # unmarked: the saved shape as before
+
+
+# ------------------------------------------------------------------ round 3 of #2198: structured evidence only
+
+
+def _paper_text(monkeypatch, text):
+    from app import agent_review_standards as ARS
+
+    real = ARS.read_book
+    page = SimpleNamespace(pages={1: text})
+    monkeypatch.setattr(ARS, "read_book", lambda conn, d: page if d == PAPER else real(conn, d))  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Pump PT-1001 per API 610.",
+        "Relief valve PSV-2001 per API 610.",
+        "Data sheet XW-DS-0001 rev 2 per API 610.",
+        "Spec ZQENG123 and XWMECH999 per API 610.",
+    ],
+)
+def test_a_tag_or_number_in_the_text_is_never_evidence(
+    aim_db, both_govern, monkeypatch, text
+):
+    """Reviewer A's tables: tags, line and document numbers (and run-together numbers) in the TEXT with only public codes cited:
+    nothing is demoted."""
+    _paper_text(monkeypatch, text)
+    want = CL.wanted(aim_db, PAPER, PUBLIC_ONLY, LISTED)
+    assert (
+        want["listed"] == {MINE: L.WHY_GOVERNS, THEIRS: L.WHY_GOVERNS}
+        and want["reference"] == []
+    )
+    got = BO.mark_checklist(aim_db, _state(PUBLIC_ONLY), SAVED, LISTED)["books"]
+    assert not any(b.get("other_owner") for b in got)
+
+
+def test_text_still_keeps_a_book_governing(aim_db, both_govern, monkeypatch):
+    """The KEEP side: the paper cites ZQ (structured) and its text prints an XW number: XW stays governing."""
+    _paper_text(monkeypatch, "Marking per XW MECH 012.")
+    assert CL.wanted(aim_db, PAPER, IDENT, LISTED)["reference"] == []
+
+
+def test_a_name_with_leading_words_is_read(aim_db, both_govern):
+    ident = {**IDENT, "cited": [{"name": "Company spec ZQ-ENG-900", "page": 1}]}
+    assert CL.wanted(aim_db, PAPER, ident, LISTED)["reference"] == [THEIRS]
+    assert BO._name_family("Company spec ZQ-ENG-900") == "ZQ"
+
+
+def test_a_public_name_run_together_is_never_a_held_familys_evidence(
+    aim_db, both_govern
+):
+    """A held company family whose name begins with a public one (ISOR): "ISORP520" reads as the public code, never as ISOR."""
+    from tests.test_aim_method_helpers import _doc
+
+    with aim_db:
+        _doc(aim_db, "doc_isor00001", "ISOR-ENG-100.pdf", OWN, {1: "a\n"})
+    by = _by_id(aim_db)
+    for names in (["ISORP520", "ISO 610"], ["ISORP 520"]):
+        fams = BO.cited_families(
+            aim_db, PAPER, {"cited": [{"name": n} for n in names]}, LISTED
+        )
+        assert fams.owner == frozenset()
+        assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), fams) == frozenset()
+    fams = BO.cited_families(
+        aim_db, PAPER, {"cited": [{"name": "ISOR-ENG-100"}]}, LISTED
+    )
+    assert fams.owner == {"ISOR"}  # the company number itself is evidence
+
+
+def test_evidence_is_exact_never_a_prefix(aim_db, both_govern):
+    by = _by_id(aim_db)
+    assert (
+        BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), frozenset({"ZQP"}))
+        == frozenset()
+    )
+    assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), frozenset({"ZQ"})) == {
+        THEIRS
+    }
+
+
+def test_a_contract_part_not_read_marks_nothing(aim_db, both_govern, monkeypatch):
+    from app.aim_review import contract_reqs as CR
+
+    def boom(*a, **k):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(CR, "ordered", boom)
+    assert CL.wanted(aim_db, PAPER, IDENT, LISTED)["reference"] == []
+    got = BO.mark_checklist(aim_db, _state(), SAVED, LISTED)["books"]
+    assert not any(b.get("other_owner") for b in got)
+
+
+def test_the_type_identity_demotes_nothing_in_wanted(aim_db, both_govern, monkeypatch):
+    """The reuse path calls `wanted` with the type identity (no `cited`): it demotes nothing; `mark_checklist` alone decides."""
+    from app.aim_review import book_names as BN
+
+    monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset({MINE}) & within)  # fmt: skip
+    want = CL.wanted(aim_db, PAPER, CL.type_identity(IDENT), LISTED)
+    assert want["reference"] == [] and THEIRS in want["listed"]
+
+
+def test_mark_checklist_reads_the_papers_stored_citations(
+    aim_db, both_govern, monkeypatch
+):
+    from app.aim_review import book_names as BN
+
+    monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset({THEIRS}) & within)  # fmt: skip
+    got = {
+        b["alias"]: b
+        for b in BO.mark_checklist(aim_db, _state(), SAVED, LISTED)["books"]
+    }
+    assert (
+        "other_owner" not in got["B01"]
+    )  # THEIRS: cited by the paper's stored citations (state.cited is empty)
+
+
+def test_the_plan_reason_of_a_demoted_book_never_says_governs():
+    from app import review_leaving as RL
+
+    marked = RL.book_why({"why": RL.WHY_GOVERNS, "other_owner": True})
+    assert "not governing for this paper" in marked and RL.WHY_GOVERNS not in marked
+    assert RL.book_why({"why": RL.WHY_GOVERNS}) == RL.WHY_GOVERNS
 
 
 def test_g1_library_facts_never_call_a_demoted_book_governing(aim_db, both_govern):

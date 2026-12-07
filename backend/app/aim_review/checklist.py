@@ -218,7 +218,10 @@ def wanted(
             listed.setdefault(e["id"], SVC.WHY_SERVICE)
         elif e and e["id"] not in unlisted:
             unlisted.append(e["id"])
-    reference = BO.not_governing(conn, paper_id, ident, allowed_books, [*listed, *unlisted], {e["id"]: e for e in lib}, cited)  # another owner's company book never governs: offered as reference practice only  # fmt: skip
+    # another owner's company book never governs: offered as reference practice only. Only with the paper's own citations: a
+    # type identity (no `cited`, the reuse path and the build) demotes nothing here, and `book_owner.mark_checklist` alone decides
+    reference = (BO.not_governing(conn, paper_id, ident, allowed_books, [*listed, *unlisted], {e["id"]: e for e in lib}, cited)
+                 if ident.get("cited") else frozenset())  # fmt: skip
     return {"listed": {b: w for b, w in listed.items() if b not in reference}, "unlisted": [b for b in unlisted if b not in reference],
             "not_held": not_held, "reference": sorted(b for b in reference if b in listed)}  # fmt: skip
 
@@ -566,22 +569,15 @@ def s3_checklist(model, ident: dict, sel: dict, text: L.BookText, lead: str) -> 
         "dropped": dropped,
         "quotes_retried": retried,
         "material": stats,
-        "books": [
-            {
-                k: b[k]
-                for k in (
-                    "alias",
-                    "book",
-                    "identifier",
-                    "committee",
-                    "why",
-                    "chosen_subjects",
-                    "required",
-                )
-            }
-            for b in sel["books"]
-        ],
+        "books": [saved_book(b) for b in sel["books"]],
     }
+
+
+def saved_book(b: dict) -> dict:
+    """A chosen book as the checklist saves it; the catalog's reference-practice mark (`other_owner`) is kept
+    (`book_names.new_required` reads it on reuse)."""
+    keys = ("alias", "book", "identifier", "committee", "why", "chosen_subjects", "required")  # fmt: skip
+    return {k: b[k] for k in keys} | ({"other_owner": True} if b.get("other_owner") else {})  # fmt: skip
 
 
 def _not_held_line(sel: dict) -> str:
