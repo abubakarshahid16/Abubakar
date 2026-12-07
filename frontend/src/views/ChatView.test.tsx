@@ -6,9 +6,9 @@
  * labelled as the model's, a refusal reads as a refusal, a follow-up shows
  * what it carried, and Explain warns about its cost before it is pressed.
  */
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import App from "../App";
 import type { Health } from "../api/client";
@@ -220,6 +220,22 @@ async function openChat() {
   render(<App />);
   await userEvent.click(await screen.findByRole("button", { name: /^Chat/ }));
 }
+
+// App loads the Chat screen lazily, so the FIRST test of the file used to pay
+// for importing the screen and for the first full render inside its own 1 s
+// findBy budget (501 ms cold against ~120 ms for the next test; on a starved CI
+// runner it crossed 1 s and "Your question" was not found yet). Load the chunk
+// once (import plus one throwaway render), outside any test, so every test measures only what it is about.
+beforeAll(async () => {
+  await import("./ChatView");
+  // The first render of the whole App and the first userEvent also pay a
+  // one-off setup cost; do one throwaway pass of both before any test runs.
+  mockApi();
+  await openChat();
+  await screen.findByLabelText("Your question");
+  cleanup();
+  vi.unstubAllGlobals();
+}, 60_000);
 
 afterEach(() => {
   vi.unstubAllGlobals();
