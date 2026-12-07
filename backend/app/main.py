@@ -2580,6 +2580,12 @@ def cancel_job(
         # P3: a running review stops at its next step; the response says it
         # is still running with cancellation requested - never "cancelled".
         cancelled, state = review_jobs_mod.cancel(job_id, actor_user_id=(actor or {}).get("id"))
+    elif job["stage"] == "aim_review":
+        # 7 Dec 2026: a RUNNING general review can be cancelled too: its process is stopped within seconds
+        # (`aim_review_child`; switched back, at its next step); the answer says "running" with cancellation requested.
+        from . import aim_review_jobs
+
+        cancelled, state = aim_review_jobs.cancel(job_id, actor_user_id=(actor or {}).get("id"))
     else:
         cancelled, state = job_queue_mod.cancel(job_id, actor_user_id=(actor or {}).get("id"))
     if not cancelled:

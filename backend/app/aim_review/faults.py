@@ -135,6 +135,8 @@ NOT_APPLIED_WORDS = {
     "shows where the point is on the paper; an engineer checks that it supports the comment.",
     "aim_quote_support_retry": "The second ask for words that show a comment's claim did not run ({why}): each comment whose "
     "quote did not show its claim is held for the engineer.",
+    # 7 Dec 2026: a step past its hard time limit, or the review's own process ended (`aim_review_child`): the run stopped there
+    "aim_time_limit": "The review was stopped before it finished ({why}): no comment of this run is shown as complete.",
     # code steps that fail and let the review go on (planner 26 Nov 2026, D2: a failed step is reported; `aim_review.faults`)
     "aim_unread_check": "The check of which pages were read did not run on this sheet ({why}): pages with no text are not "
     "named, so do not take every page as read.",

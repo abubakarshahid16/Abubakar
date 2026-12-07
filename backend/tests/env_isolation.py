@@ -153,6 +153,8 @@ TEST_PINS.update(dict.fromkeys(LOCK3_PINNED, False))
 TEST_PINS["aim_ai_first_numbers_enabled"] = False
 # 7 Dec: the focused review, ON in the app; OFF in a test session unless a test asks (conftest `focused`): the suite proves the way back
 TEST_PINS["aim_focused_review_enabled"] = False
+# 7 Dec: the review's own process, ON in the app; OFF in a test session unless a test asks (`test_aim_review_child.py`)
+TEST_PINS["aim_review_child_process_enabled"] = False
 if not real_model_allowed():
     # V3: the model server address is a closed port (see DEAD_MODEL_URL).
     TEST_PINS["ollama_url"] = DEAD_MODEL_URL
@@ -173,6 +175,10 @@ EGRESS_SAFE: dict[str, object] = {
     # tests turn it on with a thread playing the app
     "aim_mcp_host_enabled": False,
     "aim_mcp_host_timeout_seconds": 1200,
+    # 7 Dec 2026: a general review in its own process under a hard time limit per step (ON in code; sends nothing by itself). Off
+    # here (TEST_PINS): the suite's review tests patch functions of this process, which a child process would not see; its own
+    # tests (`test_aim_review_child.py`) turn it on
+    "aim_review_child_process_enabled": False,
     # 2 Dec (#1584 1 Dec 21:43/21:45): Automatic on the connected app carries the consent; ON in code, inert while the host
     # switch above is off here; its own tests turn the host on
     "automatic_mcp_consent_enabled": True,
