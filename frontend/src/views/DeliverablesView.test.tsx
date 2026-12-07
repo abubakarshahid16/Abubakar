@@ -36,6 +36,14 @@ describe("the WBS register", () => {
     expect(screen.queryByText("No deliverables have been registered yet.")).toBeNull();
   });
 
+  it("does not say the list is empty while it is still loading", async () => {
+    list.mockReturnValue(new Promise(() => {})); // never answers
+    render(<DeliverablesView />);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText(/No deliverable is listed yet/)).toBeNull();
+    expect(screen.queryByText("No deliverables have been registered yet.")).toBeNull();
+  });
+
   it("says nothing is registered when the register loaded empty", async () => {
     list.mockResolvedValue({ ok: true, data: { deliverables: [] } });
     render(<DeliverablesView />);
