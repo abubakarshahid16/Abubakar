@@ -268,6 +268,9 @@ def _gate_row(gate_ok, doc_id: str, name: str, held: int) -> dict | None:
     try:
         code = gate_ok(doc_id)
     except Exception as exc:  # noqa: BLE001 - a gate that cannot answer sends nothing
+        log.warning(
+            "listed papers: the send gate could not be asked (%s)", type(exc).__name__
+        )
         return _row(doc_id, name, NOT_USED, GATE_FAULT, 0, held, type(exc).__name__)
     return _row(doc_id, name, NOT_USED, REFUSED, 0, held, str(code)) if code else None
 
