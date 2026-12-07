@@ -72,6 +72,30 @@ def test_a_mix_keeps_the_found_quote_as_written_and_labels_only_the_point_whose_
     assert '"' not in auto.QUOTE_LABEL and "not found" not in auto.QUOTE_LABEL
 
 
+@pytest.mark.parametrize("brk", ["\x0c", "\r", "\x0b", "\x85", "\u2028", "\u2029", "\r\n", "\n"])
+def test_the_label_splits_lines_exactly_as_the_quote_check_does(brk):
+    # review B of #2231: a quote credited to the wrong source shared a "line" with a later point citing the right one when the label
+    # split only on \n, so it passed unlabelled while the count check (splitlines) saw it as false
+    wrong = '1. The rating is "the flange rating shall be class 300" [S2].'
+    sources = {1: QUOTE, 2: "an unrelated passage about painting"}
+    answer = f"{wrong}{brk}2. Agreed [S1]."
+    assert auto.unsupported_quotes(answer, sources) == 1
+    labelled, counts = auto.label_false_quotes(answer, sources)
+    assert counts["not_found"] == 1 and counts["found"] == 0
+    first, second = labelled.splitlines(keepends=True)
+    assert first == f"{wrong} {auto.QUOTE_LABEL}{brk}" and second == "2. Agreed [S1]."
+    assert auto.labelled_quotes_open({"answer": labelled, "model": None})
+
+
+def test_the_approval_lock_reads_a_retyped_label_and_a_count_line_that_is_not_first():
+    for retyped in ("(Quote not in the source \u2013 to be checked)", "( quote  NOT in the source\u2014to be checked )",
+                    "(quote not in the source -- to be checked)"):
+        assert auto.labelled_quotes_open({"answer": f"{BAD} {retyped}", "model": None}), retyped
+    assert auto.labelled_quotes_open({"answer": GOOD, "model": None, "unresolved_json": json.dumps(
+        ["Note. " + auto.quote_check_mark({"points": 1, "quotes": 1, "found": 0, "not_found": 1})])})  # fmt: skip
+    assert not auto.labelled_quotes_open({"answer": f"{GOOD} (quote checked in the source)", "model": None})
+
+
 def test_a_draft_whose_quotes_all_fail_is_still_stored_and_shown_labelled_after_its_one_retry(query, monkeypatch):
     item, scope, _asked = query
     _prepared(item, scope)

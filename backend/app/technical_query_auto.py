@@ -267,15 +267,20 @@ QUOTE_CHECK_MARK_HEAD = "Quote check: "
 def label_false_quotes(answer: str, sources: dict[int, str], question: str = "") -> tuple[str, dict[str, int]]:
     """The draft with QUOTE_LABEL at the end of each line holding a quote that is not in its source (every other line as written), and
     the counts: points of the reply, quotes, found, not found."""
-    lines = (answer or "").split("\n")
+    # The SAME line split as `unsupported_quotes` (`splitlines`: form feed, \r, \v, \x85, line/paragraph separators too), each line's
+    # own break kept: a split that saw fewer lines let a false quote share a line with another citation and pass unlabelled (review B
+    # of #2231).
+    parts = (answer or "").splitlines(keepends=True)
     found = not_found = 0
-    for i, line in enumerate(lines):
+    for i, part in enumerate(parts):
+        line = part.splitlines()[0] if part.splitlines() else ""
+        brk = part[len(line):]
         checks = _line_quotes(line, sources, question)
         found += checks.count(True)
         not_found += checks.count(False)
         if False in checks and not line.rstrip().endswith(QUOTE_LABEL):
-            lines[i] = f"{line.rstrip()} {QUOTE_LABEL}"
-    labelled = "\n".join(lines)
+            parts[i] = f"{line.rstrip()} {QUOTE_LABEL}{brk}"
+    labelled = "".join(parts)
     return labelled, {"points": len(RC._points(labelled)), "quotes": found + not_found, "found": found, "not_found": not_found}
 
 
@@ -356,6 +361,8 @@ def stored_unsupported(
 
 
 _QUOTE_CHECK_OPEN = re.compile(re.escape(QUOTE_CHECK_MARK_HEAD) + r".*?(?<!\d)([1-9]\d*) not found\b")
+#: QUOTE_LABEL as a person may retype it when pasting the reply back: any case, any spacing, any dash (review A of #2231).
+_QUOTE_LABEL_LOOSE = re.compile(r"\(\s*quote\s+not\s+in\s+the\s+source\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)", re.I)
 
 
 def labelled_quotes_open(draft: dict[str, Any] | None) -> bool:
@@ -365,13 +372,13 @@ def labelled_quotes_open(draft: dict[str, Any] | None) -> bool:
     against, and their own words are theirs."""
     if not draft:
         return False
-    if QUOTE_LABEL in (draft.get("answer") or ""):
+    if _QUOTE_LABEL_LOOSE.search(draft.get("answer") or ""):
         return True
     try:
         marks = json.loads(draft.get("unresolved_json") or "[]")
     except (TypeError, ValueError):
         marks = []
-    return any(isinstance(m, str) and _QUOTE_CHECK_OPEN.match(m) for m in marks or [])
+    return any(isinstance(m, str) and _QUOTE_CHECK_OPEN.search(m) for m in marks or [])
 
 
 def checked_reply(
