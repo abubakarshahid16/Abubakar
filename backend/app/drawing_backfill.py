@@ -399,9 +399,7 @@ def status(conn, document_id: str) -> dict:
                 out["read"] += 1
                 continue
             out["not_read"] += 1
-            why = (
-                NOT_TRIED if row is None else (str(row["reason"]) or str(row["state"]))
-            )
+            why = plain_reason(row)  # the screen's plain sentence, never the stored reason or a state code (review B of #2235)
             reasons[why] = reasons.get(why, 0) + 1
         out["reasons"] = [
             {"reason": k, "pages": v}

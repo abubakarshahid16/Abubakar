@@ -179,13 +179,13 @@ def test_b1_the_counts_say_why_a_page_is_not_read(aim_db, tmp_path, lane, monkey
         stop.set()
     got = BF.status(aim_db, doc)
     assert (got["found"], got["read"], got["not_read"]) == (3, 1, 2)
-    assert got["reasons"] == [{"reason": DPIC.PAST_LIMIT, "pages": 2}]
+    assert got["reasons"] == [{"reason": _PLAIN_PAST, "pages": 2}]
     with aim_db:  # a page nobody asked yet says so
         aim_db.execute(
             "DELETE FROM document_parts WHERE document_id = ? AND part_no = 3", (doc,)
         )
     assert {r["reason"] for r in BF.status(aim_db, doc)["reasons"]} == {
-        DPIC.PAST_LIMIT,
+        _PLAIN_PAST,
         BF.NOT_TRIED,
     }
 
@@ -534,7 +534,8 @@ def test_b7_the_status_route_gives_counts_and_reasons_and_the_start_route_is_for
     try:
         got = client.get(f"/api/library/drawing-pictures/{doc}/status").json()
         assert (got["drawing_pages_found"], got["read"], got["not_read"]) == (3, 1, 2)
-        assert got["not_read_reasons"] == [{"reason": DPIC.PAST_LIMIT, "pages": 2}]
+        assert got["not_read_reasons"] == [{"reason": _PLAIN_PAST, "pages": 2}]
+        _assert_plain([r["reason"] for r in got["not_read_reasons"]])  # what the route really gives the screen
         assert (
             got["can_start"] is True
             and got["running"] is False
@@ -615,6 +616,20 @@ def test_b7_switched_off_and_not_ready_documents_say_so(
 
 
 # ------------------------------------------------------------------ the fix round: plain words, no re-measuring, no spinning
+
+
+_PLAIN_PAST = "more pages than one automatic reading takes; they are read one by one"
+
+
+def _assert_plain(lines):
+    import re
+
+    words = _internal_words()
+    for line in lines:
+        assert line and line not in (DP.REFUSED, DP.FAILED, DP.NOT_READABLE, DPIC.PAST_LIMIT, DPIC.REFUSED_WORDS, DPIC.WHY_LATER)
+        assert not re.search(r"not read:.*not read|read drawing pages now|send gate", line, re.I)
+        for w in words:
+            assert not re.search(rf"(?<![A-Za-z0-9_]){w.replace(' ', r'\s+')}(?![A-Za-z0-9_])", line, re.I), (w, line)
 
 
 def _internal_words():
