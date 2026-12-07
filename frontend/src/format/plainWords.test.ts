@@ -58,6 +58,8 @@ describe("isTestRecord: by what a record is, never by one fixed name", () => {
     expect(isTestRecord({ title: "Hello!", isChat: true })).toBe(true);
     expect(isTestRecord({ title: "hi there, what does clause 5 say", isChat: true })).toBe(false);
     expect(isTestRecord({ title: "hi", isChat: false })).toBe(false);
+    expect(isTestRecord({ title: "Test pressure for the hydrotest of line 4", isChat: true })).toBe(false); // a real question
+    expect(isTestRecord({ title: "[test] try", isChat: true })).toBe(true);
   });
 });
 

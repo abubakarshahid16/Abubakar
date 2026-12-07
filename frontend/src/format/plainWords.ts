@@ -59,7 +59,7 @@ export function shortTitle(title: string | null | undefined, max = 44): string {
 }
 
 const RESERVED_TEST_HOST = /(^|\.)(example\.(com|org|net)|test|invalid|localhost)$/i;
-const TEST_LABEL = /^\s*[[(]?\s*(test|e2e|dummy|demo)\b|\b(test|e2e)\s+(user|account|record)\b|[[(]\s*test\s*[\])]/i;
+const TEST_LABEL = /^\s*[[(]?\s*(test|e2e)|^\s*[[(]?\s*(dummy|demo)\b|\b(test|e2e)\s+(user|account|record)\b|[[(]\s*test\s*[\])]/i;
 const TRIVIAL_CHAT = /^\s*(hi+|hello|hey|test(ing)?|asdf+|ok(ay)?|\.+|\?+)\s*[.!?]*\s*$/i;
 
 /**
@@ -71,8 +71,9 @@ export function isTestRecord(rec: { email?: string | null; name?: string | null;
   const host = (rec.email ?? "").split("@")[1] ?? "";
   if (host && RESERVED_TEST_HOST.test(host)) return true;
   if (rec.name && TEST_LABEL.test(rec.name)) return true;
+  // a chat is titled by its first question, so "Test pressure for ..." is a real chat: only a bracketed tag or a bare greeting marks one
+  if (rec.isChat && rec.title) return /[[(]\s*test\s*[\])]/i.test(rec.title) || TRIVIAL_CHAT.test(rec.title);
   if (rec.title && TEST_LABEL.test(rec.title)) return true;
-  if (rec.isChat && rec.title && TRIVIAL_CHAT.test(rec.title)) return true;
   return false;
 }
 

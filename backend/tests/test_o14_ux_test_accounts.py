@@ -18,6 +18,8 @@ from app.admin import is_test_account
         ("dana@realco.com", "Test user"),
         ("dana@realco.com", "[test] Dana"),
         ("dana@realco.com", "e2e runner"),
+        ("dana@realco.com", "testuser1"),
+        ("dana@realco.com", "test_account"),
     ],
 )
 def test_a_test_account_is_recognised(email, name):

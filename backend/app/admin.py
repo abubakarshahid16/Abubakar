@@ -346,13 +346,13 @@ def list_disciplines() -> dict:
 
 _TEST_HOST = re.compile(r"(^|\.)(example\.(com|org|net)|test|invalid|localhost)$", re.IGNORECASE)
 _TEST_NAME = re.compile(
-    r"^\s*[\[(]?\s*(test|e2e|dummy|demo)\b|\b(test|e2e)\s+(user|account)\b|[\[(]\s*test\s*[\])]",
+    r"^\s*[\[(]?\s*(test|e2e)|^\s*[\[(]?\s*(dummy|demo)\b|\b(test|e2e)\s+(user|account)\b|[\[(]\s*test\s*[\])]",
     re.IGNORECASE)
 
 
 def is_test_account(email: str | None, display_name: str | None) -> bool:
     """A test account is known by what it is, never by one fixed name: an e-mail on a reserved test domain (RFC 2606) or a display name
-    marked as a test ("Test user", "[test] ...", "e2e ..."). Normal views hide such accounts; an admin can show them. Nothing is
+    that starts with test or e2e ("Test user", "testuser1", "[test] ..."). Normal views hide such accounts; an admin can show them. Nothing is
     deleted or changed by this."""
     host = (email or "").rpartition("@")[2]
     return bool(host and _TEST_HOST.search(host)) or bool(display_name and _TEST_NAME.search(display_name))
