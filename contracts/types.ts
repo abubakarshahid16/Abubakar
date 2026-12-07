@@ -43,6 +43,7 @@ export type DocumentRole =
   | "CONTRACTOR_SUBMITTAL"
   | "COMPANY_STANDARD"
   | "CONTRACT_DOCUMENT"
+  | "SPECIFICATION"
   | "SUPPORTING_DOCUMENT"
   | "CRS_TEMPLATE";
 
@@ -1409,6 +1410,43 @@ export interface VisualCheck {
   agreement?: { state: "agree" | "differ" | "not_compared"; differences: string[]; more?: number; chart_rows: number; table_rows: number; compared: number; against?: string };
   /** the record belongs to a table (not a chart or diagram) */
   table?: boolean;
+  /** W19: a ```gantt or ```timeline block's dates as CODE worked them out and checked (`chat_gantt.check`). The screen says
+   *  "calculated by code" or "found in the source" only from here, never from the block text. */
+  schedule?: ScheduleCheck;
+}
+
+/** One task's, event's or anchor's check: stated and found / stated and not found / worked out by code / owner assumption. */
+export interface ScheduleItemCheck {
+  status: "stated_found" | "stated_not_found" | "calculated" | "calculated_unchecked" | "calculated_from_assumption" | "calculated_by_ai" | "owner_assumption" | "no_source" | "no_values";
+  found: string[];
+  not_found: string[];
+  looked_in: number[];
+  /** gantt tasks: the dates code draws (stated, or worked out by code) */
+  start?: string | null;
+  finish?: string | null;
+  duration_days?: number | null;
+  basis?: string;
+  calculated?: string[];
+  /** a value code worked out from an input not found in a cited source (or from such a result): never plain "by code" */
+  from_unchecked?: boolean;
+  /** a value code worked out from an owner's assumed date (the task's own, an anchor's or a predecessor's) */
+  from_assumption?: boolean;
+  how?: string[];
+  conflicts?: string[];
+  ai_differs?: string[];
+  total_float?: number;
+  free_float?: number;
+  critical?: boolean;
+}
+
+export interface ScheduleCheck {
+  convention: string;
+  anchors: Record<string, ScheduleItemCheck>;
+  tasks?: Record<string, ScheduleItemCheck>;
+  events?: Record<string, ScheduleItemCheck>;
+  critical_path?: { state: "computed" | "not_computed"; from_unchecked?: boolean; from_assumption?: boolean;
+    counted_from?: { date: string | null; what: string }; path?: string[]; project_days?: number; reason?: string; missing_duration: string[] };
+  undated: string[];
 }
 
 export interface ChatPresentation {

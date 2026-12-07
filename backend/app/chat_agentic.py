@@ -164,6 +164,20 @@ CORRECTION = (
     "Code checked every quote of your answer against the source it cites and removed {n} point(s):\n{points}\n\nWrite the whole "
     "answer again. Quote each source's exact words inside the quotation marks, or leave the point out. Do not call a tool."
 )
+#: W19 (CHAT_CONTINUATION_ENABLED on): the same request, keeping the answer's charts in the format the rules give.
+CORRECTION_CHARTS = CORRECTION.replace(
+    " Do not call a tool.",
+    " Keep every table, ```chart and ```diagram block in the format the rules give (never bars or timelines drawn with "
+    "characters). Do not call a tool.",
+)
+
+#: W19: added to the investigation's system prompt with chat's chart grammar (`chat_visual_blocks.INSTRUCTIONS`): asked for a chart,
+#: a Gantt chart or a timeline, the model improvised bars from block characters inside a table (live chat, 7 Dec 2026).
+VISUAL_RULES = """
+
+CHARTS: never draw a chart, bars, a Gantt chart or a timeline with characters (blocks, shades, diamonds) in a table or in text.
+Write the fenced block the rules below give, or, when they give none for this kind, a markdown table of the values (each task with
+its start, finish and source)."""
 
 #: Said when the investigation's answer is not shown because every point of it was removed by the quote check.
 DROPPED_NOTICE = (
@@ -303,6 +317,8 @@ class ChatInvestigation(agentic_rag.Loop):
     TOOLS = TOOLS
     CHALLENGE = CHALLENGE
     PROMPT_VERSION = "chat-investigation-v1"
+    #: W19: the prompt with chat's chart grammar (CHAT_CONTINUATION_ENABLED on)
+    PROMPT_VERSION_CHARTS = "chat-investigation-v2"
     #: an AI's reading of a picture may be a citable S source here: its quote is checked against the reading's own text
     readings_citable: ClassVar[bool] = True
     #: the app may look at page pictures (only through the connected app: `agentic_rag.Loop.pictures_offered`)
@@ -312,7 +328,7 @@ class ChatInvestigation(agentic_rag.Loop):
     LOCK = threading.Lock()
 
     def __init__(self, key: str, question: str, *, readable, selected: frozenset[str] | None, history: str = "", provider=None,
-                 minutes: float = MINUTES, clock=time.monotonic) -> None:  # fmt: skip
+                 minutes: float = MINUTES, clock=time.monotonic, history_ids: frozenset[str] = frozenset()) -> None:  # fmt: skip
         super().__init__(
             key,
             question,
@@ -324,6 +340,10 @@ class ChatInvestigation(agentic_rag.Loop):
         )
         self.selected = frozenset(selected or ())
         self.history = history
+        if _charts_on():  # the request names the prompt it really carries (W19)
+            self.PROMPT_VERSION = self.PROMPT_VERSION_CHARTS
+        #: the documents the history carries (W19, the app lane): declared and consented with every request, as its sources are
+        self.history_ids = frozenset(str(d) for d in history_ids if d) if history else frozenset()
         self.answer_text = ""
         self.earlier: list[str] = []
         self.passages: dict[
@@ -339,7 +359,14 @@ class ChatInvestigation(agentic_rag.Loop):
             self.turn.emit("step", {"label": words, "count": None, "done": False})
 
     def system_prompt(self) -> str:
-        return self.SYSTEM + (PICTURE_RULES if self.pictures_offered() else "")
+        pictures = PICTURE_RULES if self.pictures_offered() else ""
+        if not _charts_on():
+            return self.SYSTEM + pictures  # the switch off: exactly the prompt before W19
+        from . import chat_visual_blocks
+
+        # chat's chart grammar, read at call time (the drawing line only while its switch is on: `prompt_for_now`)
+        charts = chat_visual_blocks.prompt_for_now(VISUAL_RULES + chat_visual_blocks.INSTRUCTIONS)
+        return self.SYSTEM + charts + pictures
 
     def label(self, conn, document_id: str) -> str:
         from . import technical_query_contracts as C
@@ -412,6 +439,7 @@ class ChatInvestigation(agentic_rag.Loop):
         """Declared to the send gate (`carrying`) and consented for the connected app only (`claude_app_lane.chat_documents`)."""
         from . import claude_app_lane, claude_approved
 
+        carried = frozenset(carried) | self.history_ids  # what the history carries goes with every request (W19)
         stack = contextlib.ExitStack()
         stack.enter_context(claude_approved.carrying(carried))
         stack.enter_context(claude_app_lane.chat_documents(carried))
@@ -434,7 +462,7 @@ class ChatInvestigation(agentic_rag.Loop):
         answered = [{"type": "tool_result", "tool_use_id": b.get("id"), "content": [{"type": "text", "text": "Finished."}]}
                     for b in (last or {}).get("content") or [] if isinstance(b, dict) and b.get("type") == "tool_use"]  # fmt: skip
         listed = "\n".join(f"- {d.get('text')} ({d.get('why')})" for d in dropped)
-        words = CORRECTION.format(n=len(dropped), points=listed)
+        words = (CORRECTION_CHARTS if _charts_on() else CORRECTION).format(n=len(dropped), points=listed)
         messages = [
             *self.messages,
             {"role": "user", "content": [*answered, {"type": "text", "text": words}]},
@@ -450,6 +478,13 @@ class ChatInvestigation(agentic_rag.Loop):
         if getattr(response, "finish_reason", "") == "cancelled":
             return None
         return str(getattr(response, "text", "") or "").strip() or None
+
+
+def _charts_on() -> bool:
+    """Chat's chart grammar joins the investigation's prompts (W19): behind CHAT_CONTINUATION_ENABLED, its way back."""
+    from .config import settings
+
+    return bool(getattr(settings, "chat_continuation_enabled", True))
 
 
 def _shown_name(conn, document_id: str) -> str:
@@ -476,7 +511,7 @@ def _check(
 
 def answer(question: str, *, allowed_document_ids: frozenset[str], selected: frozenset[str] | None = None, history: str = "",
            key: str = "", provider=None, cancel=None, on_unverified=None, on_fallback=None,
-           earlier: list[str] | None = None) -> dict | None:  # fmt: skip
+           earlier: list[str] | None = None, history_ids: frozenset[str] = frozenset()) -> dict | None:  # fmt: skip
     """The investigated answer, or None to leave the turn to the existing chat path (switch off, app not ready, nothing readable, the
     app gave no answer, or every point was removed by the quote check: `on_unverified(removed points)` is told). When the app could not
     be asked or did not answer, `on_fallback(words, skip_app)` says why; `skip_app` True: the turn must not wait on the app again."""
@@ -513,6 +548,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], selected: fro
             on_unverified,
             tell,
             earlier or [],
+            history_ids,
         )
     finally:
         SLOTS.release()
@@ -529,7 +565,8 @@ class Turn:
 
 
 def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: frozenset[str], retrieval_allowed: frozenset[str],
-             history, key: str, document_question: bool = False, earlier: list[str] | None = None) -> Turn:  # fmt: skip
+             history, key: str, document_question: bool = False, earlier: list[str] | None = None,
+             history_ids: frozenset[str] = frozenset()) -> Turn:  # fmt: skip
     """`chat.ask`'s one call (Claude chosen, a document question): the switch and the app lane, a question that needs several
     documents, and never a comparison of two standards the question NAMES (that one keeps its own code-checked path,
     `chat_comparison`). `history` is called only when the loop runs.
@@ -550,7 +587,8 @@ def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: f
         turn.skip_app = turn.skip_app or skip_app
 
     turn.result = answer(question, allowed_document_ids=allowed_document_ids, selected=selected or None, history=history(), key=key,
-                         earlier=earlier, on_unverified=lambda _dropped: turn.notices.append(DROPPED_NOTICE), on_fallback=fallback)  # fmt: skip
+                         earlier=earlier, on_unverified=lambda _dropped: turn.notices.append(DROPPED_NOTICE), on_fallback=fallback,
+                         history_ids=history_ids)  # fmt: skip
     return turn
 
 
@@ -576,6 +614,7 @@ def _investigate(
     on_unverified,
     tell,
     earlier=(),
+    history_ids=frozenset(),
 ) -> dict | None:
     from . import claude_host
 
@@ -595,7 +634,7 @@ def _investigate(
             cancel = turn.cancel if turn is not None else None
         started = time.time()
         run = ChatInvestigation(key or f"chat-{started}", question, readable=readable, selected=selected, history=history,
-                                provider=provider)  # fmt: skip
+                                provider=provider, history_ids=frozenset(history_ids or ()))  # fmt: skip
         # the person's own earlier questions (never an answer): what a follow-up refers to
         run.earlier = [q for q in (str(e).strip() for e in earlier) if q and q != question.strip()][-3:]
     except Exception as exc:  # noqa: BLE001 - a fault reading the library never becomes a chat error: the normal search answers
@@ -669,7 +708,7 @@ def _investigate(
         "rejected_citations": [], "notices": notices,
     }  # fmt: skip
     # every document whose text or title the app was given, beyond the cited ones: a revoked grant withholds the stored answer
-    context_ids = sorted({c["document_id"] for c in run.context} | set(run.named))
+    context_ids = sorted({c["document_id"] for c in run.context} | set(run.named) | set(run.history_ids))
     if context_ids:
         out["context_document_ids"] = context_ids
     return out

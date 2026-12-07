@@ -1791,7 +1791,7 @@ def with_gating_passage(hits: list[dict], gate_index: int, n: int) -> list[dict]
 
 
 def generate_from_passages(instruction: str, passages: list[dict], *, history: str,
-                           preference: str | None, timer: Timer, base: dict) -> dict:
+                           preference: str | None, timer: Timer, base: dict, visual_blocks: bool = False) -> dict:
     """Generated prose over GIVEN passages - the rewrite path. The same
     citation rules as a fresh answer: invented numbers removed, and on the
     Claude lane every claim's quote checked against its page."""
@@ -1810,7 +1810,7 @@ def generate_from_passages(instruction: str, passages: list[dict], *, history: s
             from . import chat_answers
             errors.fell_back("answer: model call failed; marked failed", exc, None)
             return chat_answers._failed({**base, "passages": passages}, exc, timer)
-        return _finish_generated(raw, passages, base={**base, "passages": passages}, timer=timer)
+        return _finish_generated(raw, passages, base={**base, "passages": passages}, timer=timer, visual_blocks=visual_blocks)
     finally:
         _PREFERENCE.reset(token)
 
@@ -1836,7 +1836,7 @@ def stopped(base: dict, raw: dict, timer: Timer) -> dict:
             "cost_usd": raw.get("cost_usd"), "seconds": timer.seconds()}
 
 
-def _finish_generated(raw: dict, passages: list[dict], *, base: dict, timer: Timer) -> dict:
+def _finish_generated(raw: dict, passages: list[dict], *, base: dict, timer: Timer, visual_blocks: bool = False) -> dict:
     """Citation checks for generated prose over `passages` (rewrite path)."""
     if raw.get("cancelled"):
         return stopped(base, raw, timer)
@@ -1848,13 +1848,22 @@ def _finish_generated(raw: dict, passages: list[dict], *, base: dict, timer: Tim
     removed = 0
     numbers_removed: list[dict] = []
     if claude_lane():
-        text, verification, claims, removed = verify_claims(text, passages)
+        # a chart/diagram block (a rewrite into a chart, W19) is set aside and number-checked, never read as a claim
+        text, verification, claims, removed = verify_claims(text, passages, visual_blocks=visual_blocks)
     valid, invented = validate_citations(text, len(passages))
     if invented:
         text = _CITATION.sub(lambda m: "" if int(m.group(1)) in invented else m.group(0), text).strip()
     if not claude_lane() and INSUFFICIENT not in text.upper():
-        # The local lane's claim check - the same one a fresh answer gets.
+        # The local lane's claim check - the same one a fresh answer gets. A chart block is set aside first (its numbers are checked
+        # by `chat_visual_blocks`), so the check never cuts numbers out of its JSON.
+        stashed = None
+        if visual_blocks:
+            from . import chat_visual_blocks
+
+            text, stashed = chat_visual_blocks.stash(text, passages)
         text, numbers_removed = ground_numbers(text, passages)
+        if stashed is not None:
+            text = chat_visual_blocks.restore(text, stashed)
         removed += len(numbers_removed)
         valid, _ = validate_citations(text, len(passages))
     if not text or INSUFFICIENT in text.upper() or not valid:

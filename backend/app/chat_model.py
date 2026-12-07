@@ -84,11 +84,18 @@ def claude_will_answer(preference: str | None) -> bool:
         return False
     if preference == CLAUDE and _host_ready():
         return True
-    if preference == CLAUDE and _app_lane_on():
+    if preference == CLAUDE and (_app_lane_on() or _bound_to_app()):
         return False  # chat's route to Claude is the connected app: when it is away the local model answers, never the paid API
     if not claude_ready()[0]:
         return False
     return preference == CLAUDE or rp._provider_setting() != rp.PER_TASK
+
+
+def _bound_to_app() -> bool:
+    """This chat turn was bound to the connected Claude app when it started (`chat_continuation.app_turn`, W19)."""
+    from . import chat_continuation
+
+    return chat_continuation.current_app_turn() is not None
 
 
 def _app_lane_on() -> bool:
@@ -285,7 +292,9 @@ def provider(preference: str | None = None) -> rp.ReasoningProvider:
 
         if claude_host.ready(claude_host.CHAT)[0]:
             return claude_host.HostProvider(claude_host.CHAT, step=CHAT_STEP)
-        if _app_lane_on():  # the app is chat's Claude route but is away now: the local model, never a silent paid-API answer
+        if _app_lane_on() or _bound_to_app():
+            # the app is chat's Claude route but is away now (or its switch went off during a turn bound to it, W19): the local
+            # model, never a silent paid-API answer, and never the API with the app lane's history
             return rp.OllamaProvider()
     if rp._provider_setting() == rp.PER_TASK:
         if preference == CLAUDE and _gate()[0] is None:
@@ -399,13 +408,14 @@ def downgrade_fields(preference: str | None, result: dict, cause: str | None = N
 
 def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
             before_ordinal: int | None = None, max_turns: int | None = None,
-            token_budget: int | None = None) -> list[dict]:
+            token_budget: int | None = None, ids_out: set[str] | None = None) -> list[dict]:
     """The recent turns the model may see, oldest first, as {role, text}.
 
     Read through `chat.get_messages` - permissions applied there, withheld
     turns dropped here. Newest turns are kept first when the budget runs out,
     because the nearest turn is the one "that" points at. `before_ordinal`
-    excludes the turn being answered and anything after it.
+    excludes the turn being answered and anything after it. `ids_out`: filled with the documents the KEPT turns refer to (what the
+    returned history really carries), for the send gate's declaration.
     """
     from . import chat
 
@@ -422,7 +432,7 @@ def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
             continue  # a records answer (`chat_records`, code's words) never reaches a model, not even as history
         text = _turn_text(message)
         if text:
-            turns.append({"role": message["role"], "text": text})
+            turns.append({"role": message["role"], "text": text, "_payload": message.get("payload")})
     kept: list[dict] = []
     used = 0
     for turn in reversed(turns[-max_turns:] if max_turns else []):
@@ -430,7 +440,10 @@ def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
             break
         kept.append(turn)
         used += len(turn["text"])
-    return list(reversed(kept))
+    if ids_out is not None:
+        for turn in kept:
+            ids_out |= chat.referenced_document_ids(turn.get("_payload") or {})
+    return [{"role": t["role"], "text": t["text"]} for t in reversed(kept)]
 
 
 #: A citation marker from an EARLIER answer. It pointed at that answer's

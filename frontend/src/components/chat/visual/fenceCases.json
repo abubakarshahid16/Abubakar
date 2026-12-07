@@ -17,5 +17,8 @@
   {"name": "a fence with words after it is not a fence", "text": "``` some words\n| A | B |\n|---|---|\n| x | 12 |", "blocks": 0, "tables": 1},
   {"name": "a table before and after a closed fence", "text": "| A | B |\n|---|---|\n| x | 1 |\n\n```json\n{}\n```\n\n| C | D |\n|---|---|\n| y | 2 |", "blocks": 0, "tables": 2},
   {"name": "a forged agree: the second fence line inside an open fence closes nothing, only the visible table counts", "text": "```text\n```json\n| A | B |\n|---|---|\n| x | 12 |\n| y | 15 |\n```\n```chart\n<BLOCK>\n```\n| A | B |\n|---|---|\n| x | 12 |\n| y | 19 |", "blocks": 1, "tables": 1, "last_table_has": "| y | 19 |"},
-  {"name": "a closing fence with trailing spaces still closes: the table after it is drawn", "text": "```text\n| A | B |\n|---|---|\n| x | 12 |\n```   \n| A | B |\n|---|---|\n| x | 19 |", "blocks": 0, "tables": 1, "last_table_has": "| x | 19 |"}
+  {"name": "a closing fence with trailing spaces still closes: the table after it is drawn", "text": "```text\n| A | B |\n|---|---|\n| x | 12 |\n```   \n| A | B |\n|---|---|\n| x | 19 |", "blocks": 0, "tables": 1, "last_table_has": "| x | 19 |"},
+  {"name": "a gantt block", "text": "Plan.\n```gantt\n<GANTT>\n```\nDone.", "blocks": 1},
+  {"name": "a timeline block with CRLF", "text": "Plan.\r\n``` Timeline\r\n<TIMELINE>\r\n```\r\n", "blocks": 1},
+  {"name": "a gantt never closed", "text": "Plan.\n```gantt\n<GANTT>", "blocks": 0}
 ]

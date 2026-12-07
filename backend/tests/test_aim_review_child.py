@@ -363,6 +363,7 @@ def test_the_production_default_is_the_child_process():
         "aim_step_minutes_checklist": 45,
         "aim_step_minutes_judge": 180,
         "aim_step_minutes_counts": 30,
+        "aim_step_minutes_questions": 60,
     }
 
 
@@ -715,3 +716,56 @@ def test_one_busy_tick_of_the_database_does_not_stop_a_review(child, monkeypatch
     thread.join(START_SECONDS)
     assert calls["n"] > 2
     assert out["state"] == job_queue.DONE, _ends(run_id, job_id)
+
+
+def test_the_question_step_is_timed_on_its_own_limit_and_its_time_marks_only_its_rows(
+    child, monkeypatch
+):
+    """The job row shows "answer the questions" (at the judging's place on the bar); the child times it on its own limit, not on
+    what is left of the judging's; its own deadline (half its limit) marks only its rows, and the run keeps every other line."""
+    from app.aim_review import question_set
+
+    monkeypatch.setattr(settings, "aim_question_set_answers_enabled", True)
+    monkeypatch.setattr(settings, "aim_review_child_process_enabled", False)
+    run0, job0 = _start(
+        child
+    )  # the same paper reviewed as an ordinary paper: the other lines to keep
+    thread, out = _in_thread(job0, aim_child_fakes.normal)
+    thread.join(START_SECONDS * 2)
+    assert out.get("state") == job_queue.DONE, _ends(run0, job0)
+    base = sorted(r[1:] for r in _lines(run0))
+    monkeypatch.setattr(settings, "aim_review_child_process_enabled", True)
+    monkeypatch.setattr(
+        settings, "aim_step_minutes_judge", 0.15
+    )  # 9 s: what is left of it would stop the run
+    monkeypatch.setattr(
+        settings, "aim_step_minutes_questions", 0.4
+    )  # 24 s; the step stops itself at 12 s
+    monkeypatch.setenv("QUESTION_LIST_SECONDS", "14")
+    run_id, job_id = _start(child)
+    thread, out = _in_thread(job_id, aim_child_fakes.slow_questions)
+    _wait_label(job_id, question_set.LABEL_STEP)
+    row = (
+        db.connect()
+        .execute(
+            "SELECT progress_done, progress_total FROM jobs WHERE id = ?", (job_id,)
+        )
+        .fetchone()
+    )
+    assert (row["progress_done"], row["progress_total"]) == (
+        aim_review_jobs.STEPS.index("judge"),
+        len(aim_review_jobs.STEPS),
+    )
+    thread.join(START_SECONDS * 2)
+    end = _ends(run_id, job_id)
+    assert out.get("state") == job_queue.DONE, end
+    assert end["run"]["status"] == "completed" and end["aim"]["status"] == "done"
+    rows = _lines(run_id)
+    cols = [c for c in aim_review_store.LINE_COLUMNS if c != "run_id"]
+    comment = cols.index("comment")
+    asked = [r for r in rows if question_set.NOTE in " ".join(str(x) for x in r)]
+    assert (
+        len(asked) == 1
+        and question_set.TIME_LIMIT.format(minutes=12 / 60) in asked[0][comment]
+    )
+    assert sorted(r[1:] for r in rows if r not in asked) == base

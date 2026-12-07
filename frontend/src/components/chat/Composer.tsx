@@ -68,11 +68,18 @@ export function Composer({
 
   // Grow with the text, to a limit, rather than scrolling a two-line box.
   useEffect(() => {
-    const el = area.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
-  }, [value]);
+    const fit = () => {
+      const el = area.current;
+      if (!el) return;
+      el.style.height = "auto";
+      if (!value) { el.style.height = ""; return; }   // an empty box is its own rows high: never keep a height measured in another look
+      el.style.height = `${Math.min(el.scrollHeight, hero ? 240 : 160)}px`;
+    };
+    fit();
+    // once more after the frame: the look's rules for the compact box land with the first paint, and a height measured before them stays too tall
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(fit) : 0;
+    return () => { if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf); };
+  }, [value, hero]);
 
   return (
     <form
@@ -81,9 +88,10 @@ export function Composer({
         if (canSend) onSubmit();
       }}
       className={[
+        !hero && "tight-targets",
         "rounded-[var(--radius-lg)] border border-ink-600 bg-ink-850 shadow-[var(--shadow-raised)] motion-safe:transition-shadow focus-within:border-signal-500/50 focus-within:shadow-[var(--shadow-glow)]",
-        hero ? "px-4 pb-3 pt-4" : "px-3.5 pb-2.5 pt-3",
-      ].join(" ")}
+        hero ? "px-4 pb-3 pt-4" : "px-3 pb-1.5 pt-2",
+      ].filter(Boolean).join(" ")}
     >
       {picked.length > 0 && picked.length <= 3 && (
         <ul aria-label="Answering from" className="mb-2 flex flex-wrap gap-1.5">
@@ -147,7 +155,7 @@ export function Composer({
         aria-describedby="chat-question-count"
         className="block w-full resize-none bg-transparent text-[15px] leading-6 text-slateish-100 outline-none placeholder:text-slateish-500 disabled:opacity-50"
       />
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
         <div className="relative flex items-center gap-2">
           {/* an icon keeps its own shape (the round +), never the kit's box (27 Nov 2026) */}
           <button
@@ -156,7 +164,7 @@ export function Composer({
             aria-expanded={menu}
             aria-haspopup="true"
             onClick={() => setMenu((m) => !m)}
-            className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-full)] border border-ink-600 text-slateish-300 hover:border-signal-500/50 hover:bg-ink-800"
+            className="flex h-8 w-8 min-w-8 items-center justify-center rounded-[var(--radius-full)] border border-ink-600 text-slateish-300 hover:border-signal-500/50 hover:bg-ink-800"
           >
             +
           </button>

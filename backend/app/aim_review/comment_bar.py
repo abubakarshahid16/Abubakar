@@ -43,6 +43,46 @@ def on() -> bool:
     return bool(getattr(settings, "aim_comment_bar_enabled", True))
 
 
+def check_on() -> bool:
+    """The checking engineer challenges the writer's bar (way back AIM_AI_BAR_CHECK_ENABLED). Needs the comment bar itself."""
+    from app.config import settings
+
+    return on() and bool(getattr(settings, "aim_ai_bar_check_enabled", True))
+
+
+#: THE CHECKER CHALLENGES THE BAR (7 Dec 2026, review of #2211). The checking engineer names, in its existing request, each writer's
+#: bar it disagrees with (`focused_prompts.BAR_CHECK`). Code only labels; the point stays where the writer's bar put it (a held
+#: observation on All points, a comment on the sheet), never moved, for the engineer to decide. The two labels, as a person reads them:
+CHECKER_MAY_BE_DEFECT = "Checker disagrees: may be a real defect"
+CHECKER_NO_DEFECT = "Checker: no defect stated"
+CHECKER_LABELS = (CHECKER_MAY_BE_DEFECT, CHECKER_NO_DEFECT)
+
+
+def checker_label(writer_bar, checker_bar) -> str:
+    """The label of the checker's disagreement with the writer's bar, or "" (agreement, or a class it did not name). An unknown or
+    missing writer's bar counts as a comment (it is sent, as `reason_of` sends it); an unknown checker's class says nothing."""
+    held = bar_of(checker_bar)
+    if not held:
+        return ""
+    writer_holds = bar_of(writer_bar) in REASONS
+    checker_holds = held in REASONS
+    if writer_holds and not checker_holds:
+        return CHECKER_MAY_BE_DEFECT
+    if checker_holds and not writer_holds:
+        return CHECKER_NO_DEFECT
+    return ""
+
+
+def checker_flags(code_note) -> list[str]:
+    """The checker's bar labels a point's code note carries (each part led by one of `CHECKER_LABELS`), in their fixed words."""
+    parts = [p.strip() for p in str(code_note or "").split(";")]
+    return [
+        w
+        for w in CHECKER_LABELS
+        if any(p == w or p.startswith(w + " - ") for p in parts)
+    ]
+
+
 def bar_of(raw) -> str:
     """The AI's bar as one of `focused_prompts.BARS`, read loosely (case, spaces, straight or curly apostrophe); "" otherwise."""
     text = " ".join(str(raw or "").replace(chr(0x2019), "'").split()).strip().lower()

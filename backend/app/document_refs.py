@@ -143,6 +143,9 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("risks", "document_id"): (
         KEPT, "id only; hidden from non-admin lists because the document is "
               "in nobody's scope any more"),
+    ("project_facts", "basis_document_id"): (
+        KEPT, "id only; a person-confirmed project fact keeps its basis id, never "
+              "deleted (W19); the basis is shown only to a reader who may open it"),
     ("stage_runs", "document_id"): (KEPT, "id and timing only; a speed log"),
     ("standard_acquisitions", "obtained_document_id"): (
         KEPT, "id only; the record that a standard was obtained"),

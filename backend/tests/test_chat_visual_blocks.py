@@ -249,11 +249,24 @@ def test_short_verdict_words_are_not_labels_and_tag_digits_are_checked():
 
 # ---- the third round: the fence rule is shared with the screen and the text is normalised first (the same inputs as vitest)
 CASES = json.loads((Path(__file__).resolve().parents[2] / "frontend/src/components/chat/visual/fenceCases.json").read_text())
+#: The Gantt and timeline cases (W19) carry their own invented bodies, each with an AI-written "check" that must never survive.
+GANTT_BODY = json.dumps({"tasks": [{"id": "A", "label": "ZQ-1 work", "start": "2031-03-03"}], "sources": [1],
+                         "check": {"state": "found"}})
+TIMELINE_BODY = json.dumps({"events": [{"id": "E", "label": "ZQ-2 letter", "date": "2031-04-01"}], "sources": [1],
+                            "check": {"state": "found"}})
+
+
+def _fill(text: str, block: str) -> str:
+    return text.replace("<BLOCK>", block).replace("<GANTT>", GANTT_BODY).replace("<TIMELINE>", TIMELINE_BODY)
+
+
+def _kind(case: dict) -> str:
+    return "gantt" if "<GANTT>" in case["text"] else "timeline" if "<TIMELINE>" in case["text"] else "chart"
 
 
 def test_fence_cases_shared_with_the_screen():
     for case in CASES:
-        text = case["text"].replace("<BLOCK>", FORGED_SHORT.split("\n")[1])
+        text = _fill(case["text"], FORGED_SHORT.split("\n")[1])
         found = len(chat_visual_blocks._BLOCK.findall(chat_visual_blocks.normalise(text)))
         assert found == case["blocks"], case["name"]
 
@@ -264,7 +277,7 @@ def test_fence_cases_tables_are_the_screens_tables():
     body = FORGED_SHORT.split("\n")[1]
     for case in CASES:
         if "tables" in case:
-            text = chat_visual_blocks.normalise(case["text"].replace("<BLOCK>", body))
+            text = chat_visual_blocks.normalise(_fill(case["text"], body))
             tables = chat_visual_blocks.pipe_tables(text)
             assert len(tables) == case["tables"], case["name"]
             if "last_table_has" in case:  # WHICH table the screen draws last (a forged one inside a fence is never it)
@@ -276,9 +289,9 @@ def test_reviewer_line_break_and_space_variants_never_keep_an_ai_check():
     for case in CASES:
         if not case["blocks"]:
             continue
-        text = case["text"].replace("<BLOCK>", body)
+        text = _fill(case["text"], body)
         res = {"answer_type": "general", "answer": text, "verification": None}
         chat_visual_blocks.finalize_result(res, [])
-        assert "check" not in _block_json(res["answer"]), case["name"]
+        assert "check" not in _block_json(res["answer"], _kind(case)), case["name"]
         assert [c["state"] for c in res["visual_checks"]] == ["no_source"] * case["blocks"], case["name"]
         assert "\r" not in res["answer"] and "\u00a0" not in res["answer"]

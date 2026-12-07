@@ -58,7 +58,7 @@ function Axes({ spec, xTicks, yTicks, x, y }: { spec: ChartSpec; xTicks?: number
 
 function Cartesian({ spec }: { spec: ChartSpec }) {
   const scatter = spec.type === "scatter";
-  const ys = scatter ? spec.series.flatMap((s) => s.points.map((p) => p[1])) : spec.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+  const ys = scatter ? spec.series.flatMap((s) => s.points.map((p) => p[1])) : spec.stacked ? stackTotals(spec) : spec.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
   const lo = Math.min(0, ...ys);
   const yTicks = niceTicks(lo, Math.max(...ys, lo + 1));
   const yMin = yTicks[0];
@@ -95,7 +95,16 @@ function Cartesian({ spec }: { spec: ChartSpec }) {
           </text>
         );
       })}
-      {spec.type === "bar" && spec.series.map((s, si) => {
+      {spec.type === "bar" && spec.stacked && spec.series.map((s, si) => s.values.map((v, i) => {
+        if (v === null) return null;
+        const base = spec.series.slice(0, si).reduce((a, o) => a + (o.values[i] ?? 0), 0);
+        return (
+          <rect key={`${si}-${i}`} x={cx(i) - band * 0.3} width={band * 0.6} y={y(base + v)} height={Math.abs(y(base) - y(base + v))} fill={COLOURS[si % COLOURS.length]} data-testid="stacked-bar">
+            <title>{`${spec.labels[i]}${s.name ? `, ${s.name}` : ""}: ${withUnit(v, spec.unit)}`}</title>
+          </rect>
+        );
+      }))}
+      {spec.type === "bar" && !spec.stacked && spec.series.map((s, si) => {
         const w = (band * 0.76) / spec.series.length;
         return s.values.map((v, i) => v === null ? null : (
           <rect key={`${si}-${i}`} x={cx(i) - band * 0.38 + w * si} width={Math.max(1, w - 1)} y={Math.min(y(v), y(0))} height={Math.abs(y(v) - y(0))} fill={COLOURS[si % COLOURS.length]}>
@@ -115,6 +124,47 @@ function Cartesian({ spec }: { spec: ChartSpec }) {
         );
       })}
     </>
+  );
+}
+
+/** A stacked bar's height per label: the sum of its series (a null adds nothing, it is never a zero drawn). */
+const stackTotals = (spec: ChartSpec) => spec.labels.map((_, i) => spec.series.reduce((a, s) => a + (s.values[i] ?? 0), 0));
+
+/** Horizontal bars (long names read on the left), side by side or stacked; the value axis runs along the bottom. */
+function HorizontalBars({ spec }: { spec: ChartSpec }) {
+  const L = 130;
+  const vals = spec.stacked ? stackTotals(spec) : spec.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+  const xTicks = niceTicks(Math.min(0, ...vals), Math.max(...vals, 1));
+  const [lo, hi] = [xTicks[0], xTicks[xTicks.length - 1]];
+  const x = (v: number) => L + ((v - lo) / (hi - lo)) * (W - L - M.r);
+  const band = (H - M.t - M.b) / spec.labels.length;
+  const h = spec.stacked ? band * 0.6 : (band * 0.76) / spec.series.length;
+  return (
+    <g fontSize="11" fill="currentColor">
+      {xTicks.map((t) => <g key={t}><line x1={x(t)} x2={x(t)} y1={M.t} y2={H - M.b} stroke="currentColor" strokeOpacity="0.15" /><text x={x(t)} y={H - M.b + 16} textAnchor="middle">{formatNumber(t)}</text></g>)}
+      {spec.yLabel && <text x={(L + W - M.r) / 2} y={H - 6} textAnchor="middle" fontWeight="600">{axisTitle(spec.yLabel, spec.unit)}</text>}
+      {spec.labels.map((l, i) => {
+        const top = M.t + band * i;
+        const w = wrapLabel(l, 20);
+        return (
+          <g key={i}>
+            <text x={L - 6} y={top + band / 2 + 4} textAnchor="end"><title>{l}</title>{w.lines[0]}{w.lines.length > 1 || w.cut ? "…" : ""}</text>
+            {spec.series.map((s, si) => {
+              const v = s.values[i];
+              if (v === null) return null;
+              const base = spec.stacked ? spec.series.slice(0, si).reduce((a, o) => a + (o.values[i] ?? 0), 0) : 0;
+              const yy = spec.stacked ? top + band * 0.2 : top + band * 0.12 + h * si;
+              return (
+                <rect key={si} x={Math.min(x(base), x(base + v))} width={Math.max(1, Math.abs(x(base + v) - x(base)))} y={yy} height={Math.max(1, h - 1)} fill={COLOURS[si % COLOURS.length]} data-testid="horizontal-bar">
+                  <title>{`${l}${s.name ? `, ${s.name}` : ""}: ${withUnit(v, spec.unit)}`}</title>
+                </rect>
+              );
+            })}
+          </g>
+        );
+      })}
+      <line x1={L} x2={L} y1={M.t} y2={H - M.b} stroke="currentColor" strokeOpacity="0.5" />
+    </g>
   );
 }
 
@@ -164,7 +214,7 @@ export function ChartBlock({ spec }: { spec: ChartSpec }) {
         <p className="mb-1 text-xs text-slateish-400">The AI did not name every axis, so read the axes with care.</p>
       ) : null}
       <svg role="img" aria-label={summary} viewBox={`0 0 ${W} ${H}`} className="h-auto w-full max-w-[640px] text-slateish-300" data-testid={`chart-${spec.type}`}>
-        {spec.type === "pie" ? <Pie spec={spec} /> : <Cartesian spec={spec} />}
+        {spec.type === "pie" ? <Pie spec={spec} /> : spec.orientation === "horizontal" ? <HorizontalBars spec={spec} /> : <Cartesian spec={spec} />}
       </svg>
       {spec.series.length > 1 && spec.type !== "pie" && (
         <ul className="mt-1 flex flex-wrap gap-3 text-xs text-slateish-300" aria-label="Legend">

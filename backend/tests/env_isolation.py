@@ -124,6 +124,9 @@ TEST_PINS: dict[str, object] = {
     # 8 Dec 2026 (W19 P4): the section reader (ON in production, behind chat's app lane) would be reading requests before every
     # whole-contract sweep a test plays; its own tests (`test_w19_section_reader.py`) turn it on.
     "contract_section_reader_enabled": False,
+    # 7 Dec 2026 (W19): chat's continuation (ON in production) would add an intent-step model call to every follow-up of a document
+    # answer a test plays; its own tests (`test_w19_conversation_continuation.py`) turn it on.
+    "chat_continuation_enabled": False,
 }
 
 #: Lock 3 (#1626): on by default. The suite stays on the off path these tests were written for
@@ -156,10 +159,14 @@ TEST_PINS.update(dict.fromkeys(LOCK3_PINNED, False))
 TEST_PINS["aim_ai_first_numbers_enabled"] = False
 # 7 Dec: the focused review, ON in the app; OFF in a test session unless a test asks (conftest `focused`): the suite proves the way back
 TEST_PINS["aim_focused_review_enabled"] = False
+# 7 Dec: a question set is answered, ON in the app; OFF in a test session unless a test asks: the suite proves the way back
+TEST_PINS["aim_question_set_answers_enabled"] = False
 # 7 Dec: the listed papers given to the AI, ON in the app; OFF in a test session unless a test asks: the suite proves the way back
 TEST_PINS["aim_listed_papers_enabled"] = False
 # 7 Dec: the comment bar, ON in the app; OFF in a test session unless a test asks (`test_aim_comment_bar.py`): the suite proves the way back
 TEST_PINS["aim_comment_bar_enabled"] = False
+# 7 Dec: the checker challenges the bar, ON in the app; OFF in a test session unless a test asks (`test_aim_bar_check.py`): the suite proves the way back
+TEST_PINS["aim_ai_bar_check_enabled"] = False
 # 7 Dec: the figures a paper derives (one added AI step), ON in the app; OFF in a test session unless a test asks: the suite proves the way back
 TEST_PINS["aim_derived_figures_enabled"] = False
 # 7 Dec: the review's own process, ON in the app; OFF in a test session unless a test asks (`test_aim_review_child.py`)
@@ -220,7 +227,9 @@ EGRESS_SAFE: dict[str, object] = {
     # tests play only the batch requests; its own tests turn it on
     "contract_section_reader_enabled": False,
     "chat_followup_references_enabled": True,  # W18 (f): local code only, no AI step
+    "chat_continuation_enabled": False,  # W19: an intent step on the turn's own engine + app-lane history; its own tests turn it on
     "chat_original_pages_enabled": True,  # W18 (e): local only, no AI step; the original page of a drawing instead of a sketch
+    "chat_gantt_enabled": True,  # W19: local code only, no AI step; Gantt charts and timelines in a chat answer, dates worked out by code
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
     "drawing_tags_enabled": True,  # local only: tags on drawings read by code from the text layer; sends nothing out
     "pid_graph_enabled": True,  # local only: a drawing's symbols and connections read by code from its lines; sends nothing out
@@ -318,10 +327,12 @@ EGRESS_SAFE: dict[str, object] = {
     "crs_classes_v2_enabled": True,  # 2 Dec: the six comment classes with their basis, ON as live, the way back
     "aim_held_quality_enabled": True,  # 7 Dec: garbled-reading holds and clause-subject check on held-rule points, ON as live, the way back
     "aim_ai_first_numbers_enabled": False,  # 7 Dec: AI-first numbers, ON in the app; OFF in tests unless a test asks (conftest `ai_first`), so the suite proves the way back; no model call, no egress
+    "aim_question_set_answers_enabled": False,  # 7 Dec: a question set answered one row per question, ON in the app; OFF in tests unless a test asks; every request through the run's model and its gates
     "aim_derived_figures_enabled": False,  # 7 Dec: the figures a paper derives (one added step through the run's own model and gates, the paper only), ON in the app; OFF in tests unless a test asks
     "aim_listed_papers_enabled": False,  # 7 Dec: the other papers on the list shown given to the focused review's writer and checking engineer, ON in the app; OFF in tests unless a test asks; every request through the run's model and its gates
     "aim_focused_review_enabled": False,  # 7 Dec: the focused review (writer, checking engineer, resolution), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; every request through the run's model and its gates
     "aim_comment_bar_enabled": False,  # 7 Dec: the comment bar (observations labelled, kept on All points), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; prompt words and labels only, no new request
+    "aim_ai_bar_check_enabled": False,  # 7 Dec: the checking engineer challenges the comment bar (labels only, in its existing request), ON in the app; OFF in tests unless a test asks, so the suite proves the way back; no new request
     "aim_discipline_reviewers_enabled": False,  # discipline reviewers on Claude, off; the local route gives their examples
     "ai_review_calculator_enabled": False,  # 12 Nov: the calculator step of the AI review, off
     "agent_review_two_reader_absence_enabled": False,  # its absence word, off
