@@ -35,7 +35,9 @@ from tests.test_g_signoff import CODE, client
 
 BASE = f"/api/reviews/papers/{PAPER}/general"
 ASK = "concern"
-BLANK = {"quote": "TBA", "ask": "open", "deferred": 1, "quote_unverified": ""}
+#: A blank point's own request after the card's generic ask (`aim_review_card.RULE_PROVEN_BLANK`: never dropped).
+OWN = "Also: Left blank."
+BLANK = {"quote": "{field} TBA", "ask": "open", "deferred": 1, "quote_unverified": ""}  # the label and its open mark: a proven blank
 
 POWER = "Please confirm the invented rated power of 250 kW per STD-X clause 4.1."
 POWER_CONFIRM = "Please confirm the invented rated power of 250 kW."
@@ -535,9 +537,9 @@ def test_a_move_keeps_the_targets_own_words_and_composes_what_is_left_of_the_lis
     assert [(m["lines"], m["words"]["we_ask"]) for m in got] == [
         (
             [2, 4],
-            f"Please state the invented beta at 10 kW.\n{K.ALSO_ASKED} {F.BLANK_ONE_ASK} Invented beta (page 4).",
-        ),  # the target's own words first; the moved point's own request always follows
-        ([1], f"{F.BLANK_ONE_ASK} Invented alpha (page 4)."),
+            f"Please state the invented beta at 10 kW.\n{K.ALSO_ASKED} {F.BLANK_ONE_ASK} Invented beta (page 4).\n{OWN}",
+        ),  # the target's own words first; the moved point's own request always follows, then its own words (never dropped)
+        ([1], f"{F.BLANK_ONE_ASK} Invented alpha (page 4).\n{OWN}"),
     ]
 
 
@@ -1013,7 +1015,7 @@ def test_a_moved_point_keeps_its_own_request_when_the_target_does_not_name_its_f
     present = {("comment", (1, 2)): source, ("comment", (4,)): target}
     made = EP.made(ch, present, by_n, K.rules_in_force())
     assert made[0]["words"]["we_ask"] == (
-        f"Please confirm the duty point.\n{K.ALSO_ASKED} {F.BLANK_ONE_ASK} Invented beta (page 4)."
+        f"Please confirm the duty point.\n{K.ALSO_ASKED} {F.BLANK_ONE_ASK} Invented beta (page 4).\n{OWN}"
     )
 
 
@@ -1118,7 +1120,7 @@ def test_a_moved_point_always_brings_its_own_request_even_when_the_target_names_
     )
     assert (
         got[0]["words"]["we_ask"]
-        == f"{words}\n{K.ALSO_ASKED} {F.BLANK_ONE_ASK} {field} (page 2)."
+        == f"{words}\n{K.ALSO_ASKED} {F.BLANK_ONE_ASK} {field} (page 2).\n{OWN}"
     )
 
 

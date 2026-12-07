@@ -52,7 +52,10 @@ def _line(i: int, label: str, shown: str, **over) -> dict:
         "book_document_id": BOOK, "clause": f"4.{i}", "source": "held standard", "topic": "invented topic",
         "code_note": None, "numbers_json": None, "code_compare_json": None,
     }  # fmt: skip
-    return {**base, **over}
+    line = {**base, **over}
+    if "{field}" in str(line["quote"] or ""):  # a quote that shows the field's own label ("{field} TBA": code's proof of a blank)
+        line["quote"] = line["quote"].replace("{field}", str(line["field"] or ""))
+    return line
 
 
 LINES = [

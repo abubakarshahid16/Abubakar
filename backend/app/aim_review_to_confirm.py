@@ -113,8 +113,10 @@ def split_lines(conn, run: dict, rows: list[dict], points: list[dict], rules):
     """(the review's points, the cited-not-held list, the reading-quality rule's decisions or None): `split`, then, under
     `aim_review_held_quality.RULE`, each point's reading and clause subject decided on the STORED lines `rows` and labelled, and
     each cited name read off a garbled reading said as not readable."""
+    from . import aim_review_blank_proof
     from . import aim_review_held_quality as HQ
 
+    aim_review_blank_proof.apply(conn, run, rows, points, rules)  # proven blanks, a point's answer, a clause the book prints
     points, cited = split(points, rules)
     if not HQ.on(rules):
         return points, cited, None

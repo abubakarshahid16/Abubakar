@@ -50,8 +50,9 @@ def _knows(i: int, label: str = "AI opinion", **over) -> dict:
 
 
 def _blank(i: int, **over) -> dict:
-    """A Question on a value the vendor left blank ("TBA"): the run's own deferred flag, ask "open"."""
-    base = {"field": f"Invented blank field {i}", "quote": "TBA", "page": 5, "ask": "open", "deferred": 1,
+    """A Question on a value the vendor left blank: its quote shows the field's label and "TBA" (code's proof of a blank), the run's
+    own deferred flag, ask "open"."""
+    base = {"field": f"Invented blank field {i}", "quote": "{field} TBA", "page": 5, "ask": "open", "deferred": 1,
             "comment": f"The invented value {i} is left blank; please state it."}  # fmt: skip
     if i % 2:
         base |= {

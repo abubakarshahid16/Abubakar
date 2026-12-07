@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import re
 
+from .aim_review_blank_proof import PROVEN
 from .aim_review_card import (
     CLAUSE_SOURCES,
     KNOWLEDGE,
@@ -53,10 +54,12 @@ from .aim_review_card import (
     RULE_BLANK_CARD,
     RULE_ONE_FIELD_PER_ROW,
     RULE_ONE_FINDING,
+    RULE_PROVEN_BLANK,
     SEVERITIES,
     place_text,
     point_severity,
     stake_of,
+    with_also,
 )
 
 #: The comment kinds this module makes, under `MARK`: one finding with every basis, or the card of blanks.
@@ -102,7 +105,7 @@ def _plain(p: dict) -> bool:
     )
 
 
-def blank(p: dict) -> bool:
+def left_open(p: dict) -> bool:
     """A Question on a value the vendor left open: the run's own deferred flag and the recorded ask "open"."""
     return (
         _plain(p)
@@ -110,6 +113,13 @@ def blank(p: dict) -> bool:
         and p.get("ask") == "open"
         and bool(p.get("deferred"))
     )
+
+
+def blank(p: dict) -> bool:
+    """A value left open (`left_open`) that the code-written card of blanks may word: under `aim_review_card.RULE_PROVEN_BLANK` only
+    with code's proof that the paper leaves it open (`aim_review_blank_proof.PROVEN`); a review without the rule carries no proof
+    key and is read as before. A point left open without proof keeps its own words (it is still cut one per field, `per_field`)."""
+    return left_open(p) and p.get(PROVEN, True) is not False
 
 
 def _value(p: dict) -> str:
@@ -250,6 +260,8 @@ def _blank_card(members: list[dict], rules: tuple[str, ...] = ()) -> dict:
         + "; ".join(f"{f} ({_pages(p)})" for f, p in fields.items())
         + "."
     )
+    if RULE_PROVEN_BLANK in rules:  # every member's own request after the generic ask, never dropped
+        ask = with_also(ask, ordered)
     return {
         **out,
         "joined_lead": ordered[0]["n"],
@@ -367,12 +379,12 @@ def _dashes(name: str) -> str:
 
 
 def _list_of_blanks(c: dict, by_n: dict) -> bool:
-    """Is the comment a LIST of separate blank values: every line a value the vendor left blank (`blank`: ask "open" and the run's
+    """Is the comment a LIST of separate blank values: every line a value the vendor left open (`left_open`: ask "open" and the run's
     deferred flag) and the lines NOT one editor same-point group (one `same_point_as` mark shared by every line: the editor read
     them as one point, so they stay one row)?"""
     marks = {by_n[n].get("same_point_as") for n in _lines(c)}
     one_group = len(marks) == 1 and isinstance(next(iter(marks)), int)
-    return all(blank(by_n[n]) for n in _lines(c)) and not one_group
+    return all(left_open(by_n[n]) for n in _lines(c)) and not one_group
 
 
 def per_field(groups: list[dict], by_n: dict, decided=()) -> list[dict]:

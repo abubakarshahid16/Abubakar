@@ -131,6 +131,10 @@ RULE_HELD_QUALITY = "reading_quality_and_clause_subject"
 #: already asking them; code writes every word from the rows' own words. A review signed before it keeps its files
 #: byte for byte; an unsigned review takes it only while its way-back switch is on (CRS_EDITOR_PASS_ENABLED).
 RULE_EDITOR_PASS = "crs_editor_pass"
+#: A "blank" only with code's proof, a point's answer on its other lines, a clause only where the book prints one, and every member's
+#: own request kept on a card of blanks (`aim_review_blank_proof`; independent reader's marks of a live relief-valve CRS, 7 Dec 2026).
+#: A review signed before it keeps its files byte for byte.
+RULE_PROVEN_BLANK = "proven_blank_answered_clause"
 #: A comment's own card words (`aim_review_one_finding`): {"title", "we_ask"} in place of the lead line's.
 OWN_WORDS = "card_words"
 CARD_RULES = (
@@ -146,6 +150,7 @@ CARD_RULES = (
     RULE_ISSUED_ONE_COUNT,
     RULE_HELD_QUALITY,
     RULE_EDITOR_PASS,
+    RULE_PROVEN_BLANK,
 )
 RECORDED_RULES = (*CARD_RULES, RULE_COMPANY_WORDS)
 
@@ -518,6 +523,18 @@ def joined_ask(lead: dict, members: list[dict], once: bool = False) -> str:
         if m is not lead and own and all(own != a.strip() for a in asks):
             if once and _whole(own) in said:
                 continue
+            asks.append(own)
+            said.add(_whole(own))
+    return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])
+
+
+def with_also(first: str, members: list[dict]) -> str:
+    """`first`, then each member's own ask after "Also:" (member order), under the one count of `joined_ask`: a part is left out only
+    when its WHOLE text equals an earlier part's exactly (`_whole`); a dropped distinct ask is wrong, a missed repeat weak."""
+    asks, said = [first], {_whole(first)}
+    for m in members:
+        own = _ask_of(m).strip()
+        if own and _whole(own) not in said:
             asks.append(own)
             said.add(_whole(own))
     return "\n".join([asks[0], *(f"{ALSO_ASKED} {a}" for a in asks[1:])])

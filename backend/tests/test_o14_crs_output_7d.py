@@ -39,7 +39,7 @@ MIXED = [
 
 def _blank(i: int, **over) -> dict:
     """A Question on a value the vendor left blank: the run's own deferred flag, ask "open"."""
-    base = {"field": f"Invented blank field {i}", "quote": "TBA", "page": 5, "ask": "open", "deferred": 1, "quote_unverified": "",
+    base = {"field": f"Invented blank field {i}", "quote": "{field} TBA", "page": 5, "ask": "open", "deferred": 1, "quote_unverified": "",
             "comment": f"The invented value {i} is left blank; please state it.", "item_id": f"B{i:02d}"}  # fmt: skip
     return _line(i, "Question", "Question", **{**base, **over})
 
@@ -549,7 +549,7 @@ def test_an_advice_line_is_never_cited_as_a_standard_in_the_basis(source):
     assert "held" not in X.PRACTICE_BASIS  # a contractor reads it: no word of our library
 
 
-BLANK = {"ask": "open", "deferred": 1, "quote": "TBA", "quote_unverified": ""}
+BLANK = {"ask": "open", "deferred": 1, "quote": "{field} TBA", "quote_unverified": ""}  # the label and its open mark: a proven blank
 
 
 def test_deciding_one_part_of_a_split_row_never_reshapes_the_others(temp_db):
