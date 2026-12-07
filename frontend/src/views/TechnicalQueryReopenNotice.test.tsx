@@ -7,19 +7,19 @@ const api = vi.hoisted(() => ({ reopenOffers: vi.fn(), reopenForReview: vi.fn() 
 vi.mock("../api/client", () => ({ technicalQueriesApi: api }));
 
 const offers = [
-  { document_id: "d1", reference: "PRJ-CTR-CMP-CFC-90001", subject: "invented layout finding", what_happened: "no_query_opened" },
+  { document_id: "d1", reference: "PRJ-CTR-CMP-CFC-90001", subject: "invented layout finding", what_happened: "no_query_opened", document_ids: ["d1", "d1b"] },
   { document_id: "d2", reference: "PRJ-CTR-CMP-CFC-90002", subject: null, what_happened: "query_closed" },
 ];
 
 describe("Reopen for review notice", () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
-  it("says how many items were treated as answered, what happened to each, and reopens one by a click", async () => {
+  it("says how many queries were treated as answered, what happened to each, and reopens one by a click", async () => {
     api.reopenOffers.mockResolvedValue({ ok: true, data: { items: offers, boundary: "" } });
     api.reopenForReview.mockResolvedValue({ ok: true, data: { result: "reopened", query_id: "q1" } });
     const onReopened = vi.fn();
     render(<TechnicalQueryReopenNotice canReview onReopened={onReopened} />);
-    expect(await screen.findByText(/2 items were treated as answered under an earlier rule/)).toBeTruthy();
+    expect(await screen.findByText(/2 queries were treated as answered under an earlier rule/)).toBeTruthy();
     expect(screen.getByText("PRJ-CTR-CMP-CFC-90001")).toBeTruthy();
     expect(screen.getByText(/No query was opened for it/)).toBeTruthy();
     expect(screen.getByText(/Its query was closed as answered/)).toBeTruthy();
@@ -28,7 +28,7 @@ describe("Reopen for review notice", () => {
     await waitFor(() => expect(api.reopenForReview).toHaveBeenCalledWith("d1"));
     await waitFor(() => expect(screen.queryByText("PRJ-CTR-CMP-CFC-90001")).toBeNull());
     expect(onReopened).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/1 item was treated/)).toBeTruthy();
+    expect(screen.getByText(/1 query was treated/)).toBeTruthy();
   });
 
   it("shows nothing when there is nothing to offer or the person may not reopen", async () => {

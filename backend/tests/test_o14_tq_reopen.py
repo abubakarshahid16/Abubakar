@@ -322,3 +322,110 @@ def test_a_row_read_by_an_older_recogniser_never_counts_as_an_earlier_reply(
     assert TC.approved_reply_ids(frozenset({"d_new", "d_old"})) == ["d_new"]
     with db.connect() as conn:
         assert not queue._answered_elsewhere(conn, "d_asker", "PRJ-CTR-CMP-CFC-90042")
+
+
+# ---- one entry per query reference (follow-up of #2185)
+
+REF = "PRJ-CTR-CMP-CFC-90051"
+
+
+def _two_items(monkeypatch, second_state="reply_unsigned"):
+    on(monkeypatch)
+    _item("d_form", REF, "unanswered", "answered_in_library")
+    _item("d_copy", REF, second_state, "answered_in_library")
+
+
+def test_two_items_of_one_reference_are_one_entry_one_query_and_both_marked(monkeypatch):
+    _two_items(monkeypatch)
+    scope = AccessScope("u1", frozenset({"d_form", "d_copy"}), capabilities=REVIEWER)
+    out = api.reopen_offers(scope)["items"]
+    assert len(out) == 1 and out[0]["reference"] == REF
+    assert sorted(out[0]["document_ids"]) == ["d_copy", "d_form"]
+    first = api.reopen_for_review(out[0]["document_id"], scope)
+    assert first["result"] == "reopened" and first["query_id"]
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM technical_queries").fetchone()[0] == 1
+        rows = conn.execute("SELECT queue_action, query_id FROM correspondence_items").fetchall()
+        assert {tuple(r) for r in rows} == {("reopened", first["query_id"])}
+        n = conn.execute(
+            "SELECT COUNT(*) FROM query_events WHERE event='reopened' AND actor_user_id='u1'"
+        ).fetchone()[0]
+    assert n == 1
+    assert api.reopen_offers(scope)["items"] == []
+    # a second click, on either item, does nothing
+    for d in ("d_form", "d_copy"):
+        assert api.reopen_for_review(d, scope)["result"] == "nothing_to_do"
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM technical_queries").fetchone()[0] == 1
+
+
+def test_one_closed_item_and_one_library_item_of_a_reference_reopen_the_one_query(monkeypatch):
+    on(monkeypatch)
+    _item("d_closed", REF, "unanswered", "closed_answered")
+    qid = _closed_query(REF, "d_closed")
+    with db.connect() as conn:
+        conn.execute("UPDATE correspondence_items SET query_id=? WHERE document_id='d_closed'", (qid,))
+    _item("d_lib", REF, "reply_unsigned", "answered_in_library")
+    scope = AccessScope("u1", frozenset({"d_closed", "d_lib"}), capabilities=REVIEWER)
+    out = api.reopen_offers(scope)["items"]
+    assert len(out) == 1 and out[0]["what_happened"] == "query_closed"
+    # clicking through the library item reopens the closed query, opens no second one
+    assert api.reopen_for_review("d_lib", scope) == {"result": "reopened", "query_id": qid}
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM technical_queries").fetchone()[0] == 1
+        assert conn.execute("SELECT status FROM technical_queries WHERE id=?", (qid,)).fetchone()[0] == "received"
+        rows = conn.execute("SELECT queue_action, query_id FROM correspondence_items").fetchall()
+        assert {tuple(r) for r in rows} == {("reopened", qid)}
+    assert api.reopen_for_review("d_closed", scope)["result"] == "nothing_to_do"
+
+
+def test_an_entry_is_hidden_when_the_caller_reads_none_of_its_items_and_lists_only_readable_ids(monkeypatch):
+    _two_items(monkeypatch)
+    blind = AccessScope("u1", frozenset({"d_unrelated"}), capabilities=REVIEWER)
+    assert api.reopen_offers(blind)["items"] == []
+    one = AccessScope("u1", frozenset({"d_copy"}), capabilities=REVIEWER)
+    out = api.reopen_offers(one)["items"]
+    assert len(out) == 1 and out[0]["document_ids"] == ["d_copy"] and out[0]["document_id"] == "d_copy"
+    # the query is opened through the readable item; the unreadable one is marked with the same query
+    res = api.reopen_for_review("d_copy", one)
+    assert res["result"] == "reopened"
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM technical_queries").fetchone()[0] == 1
+        assert {r[0] for r in conn.execute("SELECT query_id FROM correspondence_items")} == {res["query_id"]}
+    with pytest.raises(HTTPException) as exc:
+        api.reopen_for_review("d_form", one)
+    assert exc.value.status_code == 403
+
+
+def test_a_plain_user_cannot_reopen_a_grouped_query(monkeypatch):
+    _two_items(monkeypatch)
+    plain = AccessScope("u1", frozenset({"d_form", "d_copy"}), capabilities=frozenset())
+    for call in (lambda: api.reopen_for_review("d_form", plain), lambda: api.reopen_offers(plain)):
+        with pytest.raises(HTTPException) as exc:
+            call()
+        assert exc.value.status_code == 403
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM technical_queries").fetchone()[0] == 0
+        assert {r[0] for r in conn.execute("SELECT queue_action FROM correspondence_items")} == {"answered_in_library"}
+
+
+def test_a_reference_with_an_existing_query_links_every_item_and_opens_none(monkeypatch):
+    _two_items(monkeypatch)
+    qid = _other_query(REF, "manual", "", "sent")
+    scope = AccessScope("u1", frozenset({"d_form", "d_copy"}), capabilities=REVIEWER)
+    assert api.reopen_for_review("d_form", scope) == {"result": "linked", "query_id": qid}
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM technical_queries").fetchone()[0] == 1
+        assert {tuple(r) for r in conn.execute("SELECT queue_action, query_id FROM correspondence_items")} == {("linked", qid)}
+
+
+def test_the_offer_ignores_an_approved_row_of_an_older_recogniser(monkeypatch):
+    _two_items(monkeypatch)
+    _item("d_old_ok", REF, "approved", "linked")
+    with db.connect() as conn:
+        conn.execute("UPDATE correspondence_items SET recogniser_version='corr-4' WHERE document_id='d_old_ok'")
+    scope = AccessScope("u1", frozenset({"d_form", "d_copy"}), capabilities=REVIEWER)
+    assert len(api.reopen_offers(scope)["items"]) == 1
+    with db.connect() as conn:
+        conn.execute("UPDATE correspondence_items SET recogniser_version=? WHERE document_id='d_old_ok'", (R.RECOGNISER_VERSION,))
+    assert api.reopen_offers(scope)["items"] == []
