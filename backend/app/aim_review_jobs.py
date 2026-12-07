@@ -663,16 +663,11 @@ def run(job_id: str, worker_id: str, heartbeat=None, *, model=None) -> str:
             if heartbeat is not None:
                 heartbeat()
             if words in STEPS or words in SUB_STEPS:
+                at = STEPS.index(SUB_STEPS.get(words, words))  # sub-step: own label
                 with conn:
                     conn.execute(
                         "UPDATE jobs SET progress_done = ?, progress_label = ?, claimed_at = ?, updated_at = ? WHERE id = ?",
-                        (
-                            STEPS.index(SUB_STEPS.get(words, words)),
-                            words,
-                            _now(),
-                            _now(),
-                            job_id,
-                        ),
+                        (at, words, _now(), _now(), job_id),
                     )
 
         result = _method(conn, job_id, run_id, paper_id, books, progress, model, local)
