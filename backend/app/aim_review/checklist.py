@@ -22,7 +22,6 @@ from app.aim_review_store import (  # BUILT_FROMS is read by the engine through 
 from . import attack_local as AL
 from . import attack_parts as AP
 from . import book_names as BN
-from . import book_owner as BO
 from . import citing as CI
 from . import faults
 from . import library as L
@@ -218,12 +217,8 @@ def wanted(
             listed.setdefault(e["id"], SVC.WHY_SERVICE)
         elif e and e["id"] not in unlisted:
             unlisted.append(e["id"])
-    # another owner's company book never governs: offered as reference practice only. Only with the paper's own citations: a
-    # type identity (no `cited`, the reuse path and the build) demotes nothing here, and `book_owner.mark_checklist` alone decides
-    reference = (BO.not_governing(conn, paper_id, ident, allowed_books, [*listed, *unlisted], {e["id"]: e for e in lib}, cited)
-                 if ident.get("cited") else frozenset())  # fmt: skip
-    return {"listed": {b: w for b, w in listed.items() if b not in reference}, "unlisted": [b for b in unlisted if b not in reference],
-            "not_held": not_held, "reference": sorted(b for b in reference if b in listed)}  # fmt: skip
+    # the type's books only: another owner's company book is marked for each paper by the run (`book_owner.mark_checklist`)
+    return {"listed": listed, "unlisted": unlisted, "not_held": not_held}
 
 
 # ------------------------------------------------------------------ S2 select
@@ -266,13 +261,10 @@ def s2_select(
                 "subjects": c["subjects"],
                 **({"required": required[c["book"]]} if c["required"] else {}),
                 **({"text_only": True} if c.get("text_only") else {}),
-                **({"other_owner": BO.REFERENCE_WORDS} if c.get("other_owner") else {}),
             }
         )
         for c in cat
     )
-    if any(c.get("other_owner") for c in cat):
-        lines = BO.CATALOG_NOTE + "\n" + lines
     out = model.ask(
         step="aim_select",
         model=lead,
@@ -316,18 +308,17 @@ def _catalog(
     # uploaded) enters with its pages, as the job's cited ids do (18 Nov 2026: it was left out, so it was never used)
     cited = frozenset(cited) | BN.paper_cited(conn, paper_id, frozenset(by_id))
     required = {b: w for b, w in want["listed"].items() if b in by_id}
-    reference = {b for b in want.get("reference") or () if b in by_id}  # offered, never required (`book_owner.not_governing`)  # fmt: skip
     refused = {}
     for b in list(required):
         why = gate_ok(b)
         if why:
             refused[b] = why
             required.pop(b)
-    pool = L.rule_pool(conn, kind, etype, books=set(required) | reference, within=frozenset(by_id))  # fmt: skip
+    pool = L.rule_pool(conn, kind, etype, books=set(required), within=frozenset(by_id))  # fmt: skip
     cat = L.catalog(by_id, pool)
     in_cat = {c["book"] for c in cat}
     # the company books the paper cites (ids from the job) may enter the checklist, with or without labelled rules
-    for b in [*required, *sorted(b for b in cited | reference if b in by_id and b not in required)]:  # fmt: skip
+    for b in [*required, *sorted(b for b in cited if b in by_id and b not in required)]:  # fmt: skip
         if b not in in_cat:
             in_cat.add(b)
             cat.append(
@@ -352,12 +343,9 @@ def _catalog(
     cat.sort(
         key=lambda c: c["book"] not in required
     )  # governing, method and cited books first (never cut)
-    other = BO.other_owner_ids(by_id, [c["book"] for c in cat], cited, BO.catalog_families(conn, paper_id, ident, allowed_books))  # fmt: skip
     for i, c in enumerate(cat):
         c["alias"] = f"B{i + 1:02d}"
         c["required"] = c["book"] in required
-        if c["book"] in other:
-            c["other_owner"] = True
     return cat, pool, required, refused
 
 
@@ -396,16 +384,7 @@ def _chosen(out: dict, cat: list[dict], required: dict[str, str]) -> list[dict]:
 
 
 def _books_line(sel: dict) -> str:
-    line = "; ".join(
-        f"{b['alias']} = {b['identifier']}"
-        + (f" ({BO.REFERENCE_WORDS})" if b.get("other_owner") else "")
-        for b in sel["books"]
-    )
-    return (
-        f"{line}. {BO.BOOKS_NOTE}"
-        if any(b.get("other_owner") for b in sel["books"])
-        else line
-    )
+    return "; ".join(f"{b['alias']} = {b['identifier']}" for b in sel["books"])
 
 
 def check_rule_quote(
@@ -574,10 +553,10 @@ def s3_checklist(model, ident: dict, sel: dict, text: L.BookText, lead: str) -> 
 
 
 def saved_book(b: dict) -> dict:
-    """A chosen book as the checklist saves it; the catalog's reference-practice mark (`other_owner`) is kept
-    (`book_names.new_required` reads it on reuse)."""
+    """A chosen book as the checklist saves it (the build is for the paper's type: no book is marked; a run marks its own,
+    `book_owner.mark_checklist`)."""
     keys = ("alias", "book", "identifier", "committee", "why", "chosen_subjects", "required")  # fmt: skip
-    return {k: b[k] for k in keys} | ({"other_owner": True} if b.get("other_owner") else {})  # fmt: skip
+    return {k: b[k] for k in keys}
 
 
 def _not_held_line(sel: dict) -> str:

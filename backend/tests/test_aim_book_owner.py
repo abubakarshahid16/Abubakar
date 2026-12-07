@@ -1,5 +1,5 @@
 """WHOSE COMPANY STANDARD A HELD BOOK IS (`aim_review.book_owner`; 7 Dec 2026): another owner's company standard is said to the AI and on
-the CRS basis line as reference practice, not governing; nothing is removed, relabelled or reworded by code. Invented owners and books."""
+the CRS basis line as reference practice, not governing for the paper (`mark_checklist`). Invented owners and books."""
 
 from __future__ import annotations
 
@@ -169,7 +169,8 @@ def test_a_contract_part_citing_family_y_keeps_y_books_unmarked(aim_db, monkeypa
     monkeypatch.setattr(
         ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d)
     )
-    fams = _fams(aim_db, ["DIN-4102"])
+    _company_book(aim_db, OWN)  # ZQ, cited by the paper: the evidence
+    fams = _fams(aim_db, ["DIN-4102", "ZQ-ENG-501"])
     assert "XW" in fams
     assert (
         BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == frozenset()
@@ -177,7 +178,6 @@ def test_a_contract_part_citing_family_y_keeps_y_books_unmarked(aim_db, monkeypa
     monkeypatch.setattr(
         CR, "ordered", lambda conn, pid, allowed, etype: ([], 0)
     )  # PLANTED: no contract part read
-    _company_book(aim_db, OWN)  # ZQ, cited by the paper: the evidence
     assert BO.other_owner_ids(
         _by_id(aim_db), [THEIRS], frozenset(), _fams(aim_db, ["DIN-4102", "ZQ-ENG-501"])
     ) == {THEIRS}
@@ -223,38 +223,9 @@ def test_switch_off_marks_nothing(aim_db, monkeypatch):
     assert BO.of_run(aim_db, _State()) == []
 
 
-def test_the_catalog_and_the_books_line_say_it_and_off_they_do_not(aim_db, monkeypatch):
-    _company_book(aim_db, OWN)
-    _their_book(aim_db)
-    listed = frozenset({MINE, THEIRS})
-
-    def got():
-        return CL._catalog(
-            aim_db,
-            PAPER,
-            IDENT,
-            listed,
-            {"listed": {}},
-            lambda b: None,
-            frozenset({MINE}),
-        )[0]
-
-    cat = {c["book"]: c for c in got()}
-    assert cat[THEIRS].get("other_owner") and not cat[MINE].get("other_owner")
-    sel = {"books": [{**c, "identifier": c["identifier"]} for c in cat.values()]}
-    line = CL._books_line(sel)
-    assert (
-        BO.REFERENCE_WORDS in line
-        and BO.BOOKS_NOTE in line
-        and line.count(BO.REFERENCE_WORDS) == 2
-    )  # one book + the note
-    monkeypatch.setattr(settings, "aim_other_owner_books_enabled", False)
-    assert not any(c.get("other_owner") for c in got())
-    plain = CL._books_line({"books": [{"alias": "B01", "identifier": "XW-MECH-077"}]})
-    assert plain == "B01 = XW-MECH-077"  # as main, byte for byte
-
-
-def test_the_choice_prompt_carries_the_note_only_when_a_book_is_marked(aim_db):
+def test_the_books_line_and_the_choice_prompt_are_as_main(aim_db):
+    """Follow-up of #2198: the build is for the paper's TYPE, so neither its catalog nor its books line carries a mark or a note
+    (the run marks its own checklist, `mark_checklist`); the choice prompt is as on main."""
     _company_book(aim_db, OWN)
     _their_book(aim_db)
     seen = []
@@ -264,22 +235,11 @@ def test_the_choice_prompt_carries_the_note_only_when_a_book_is_marked(aim_db):
             seen.append(kw["prompt"])
             return {"books": []}
 
-    CL.s2_select(
-        Model(),
-        aim_db,
-        PAPER,
-        IDENT,
-        frozenset({MINE, THEIRS}),
-        lambda b: None,
-        "lead",
-        frozenset({MINE}),
-    )
-    assert BO.CATALOG_NOTE in seen[0] and '"other_owner"' in seen[0]
-    seen.clear()
-    CL.s2_select(
-        Model(), aim_db, PAPER, IDENT, frozenset({MINE}), lambda b: None, "lead"
-    )
-    assert BO.CATALOG_NOTE not in seen[0]
+    CL.s2_select(Model(), aim_db, PAPER, CL.type_identity(IDENT), frozenset({MINE, THEIRS}), lambda b: None, "lead",
+                 frozenset({MINE}))  # fmt: skip
+    assert "other_owner" not in seen[0] and BO.REFERENCE_WORDS not in seen[0]
+    plain = CL._books_line({"books": [{"alias": "B01", "identifier": "XW-MECH-077", "other_owner": True}]})
+    assert plain == "B01 = XW-MECH-077"  # as main, byte for byte
 
 
 def test_the_basis_line_says_reference_practice_and_nothing_else_changes():
@@ -437,12 +397,13 @@ def test_a_book_cited_in_any_spelling_in_the_text_is_never_marked(
     monkeypatch.setattr(
         ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d)
     )
-    fams = _fams(aim_db, [])
-    assert fams is not None and "XW" in fams
+    _company_book(aim_db, OWN)  # ZQ, cited by the paper: the evidence
+    fams = _fams(aim_db, ["ZQ-ENG-501"])
+    assert fams.owner == {"ZQ"} and "XW" in fams
     assert (
         BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == frozenset()
     )
-    assert BO._name_family(spelling) == "XW"  # an S1 name in the same spelling
+    assert "XW" in BO._name_families(spelling)  # an S1 name in the same spelling
 
 
 def test_an_ordinary_word_before_a_number_is_not_read_as_a_family(aim_db, monkeypatch):
@@ -488,3 +449,79 @@ def test_a_longer_family_cited_still_marks_a_held_book_of_the_shorter_family(
     fams = _fams(aim_db, ["ZQ-ENG-501"])
     assert fams is not None and "XW" not in fams
     assert BO.other_owner_ids(_by_id(aim_db), [THEIRS], frozenset(), fams) == {THEIRS}
+
+
+# ------------------------------------------------------------------ follow-up of #2198: the KEEP side reads every family
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ZQ-ENG-501 & XW-MECH-077",
+        "ZQ-ENG-501, XW-MECH-012",
+        "XW ZQ-ENG-501",
+        "ZQ-ENG-501 and XW MECH 012",
+    ],
+)
+def test_every_family_in_one_cited_name_keeps_its_books(aim_db, name):
+    """One S1 name carrying two numbers (or a held family before another number) keeps BOTH families' books governing."""
+    _company_book(aim_db, OWN)  # ZQ
+    _their_book(aim_db)  # XW
+    assert {"ZQ", "XW"} <= BO._name_families(name, {"ZQ", "XW"})
+    fams = _fams(aim_db, ["ZQ-ENG-501", name])
+    assert fams.owner == {"ZQ"} and "XW" in fams
+    assert BO.other_owner_ids(_by_id(aim_db), [MINE, THEIRS], frozenset(), fams) == frozenset()
+
+
+@pytest.mark.parametrize(
+    "dash",
+    [
+        "\N{FULLWIDTH HYPHEN-MINUS}",
+        "\N{SOFT HYPHEN}",
+        "\N{NON-BREAKING HYPHEN}",
+        "\N{MINUS SIGN}",
+        "\N{SMALL HYPHEN-MINUS}",
+    ],
+)
+def test_every_dash_is_folded_on_the_keep_side(aim_db, monkeypatch, dash):
+    """A cited name or a contract line written with a fullwidth, soft, non-breaking, small or minus-sign dash keeps its family."""
+    from app import agent_review_standards as ARS
+    from app.aim_review import contract_reqs as CR
+
+    number = f"XW{dash}MECH{dash}012"
+    assert "XW" in BO._name_families(number) and "XW" in BO._name_families(f"Spec {number}", {"XW"})
+    assert BO._held_in(f"PER XW{dash}MECH{dash}012", {"XW"}) == {"XW"}  # an unfolded text too
+    _company_book(aim_db, OWN)  # ZQ, the evidence
+    _their_book(aim_db)  # XW
+    by = _by_id(aim_db)
+    assert BO.other_owner_ids(by, [THEIRS], frozenset(), _fams(aim_db, ["ZQ-ENG-501", number])) == frozenset()
+    real = ARS.read_book
+    part = SimpleNamespace(pages={1: f"Marking per {number}."})
+    monkeypatch.setattr(CR, "ordered", lambda conn, pid, allowed, etype: ([("doc_contract", "x")], 0))
+    monkeypatch.setattr(ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d))
+    assert BO.other_owner_ids(by, [THEIRS], frozenset(), _fams(aim_db, ["ZQ-ENG-501"])) == frozenset()
+
+
+def test_the_evidence_side_is_unchanged_by_the_keep_side():
+    """`_is_number` (the only evidence) still wants the WHOLE name: two numbers in one name, or a fullwidth dash, is no evidence
+    ("XW ZQ-ENG-501" stays evidence for ZQ: a leading word without a digit, as before; the KEEP side keeps XW)."""
+    assert BO._is_number("XW ZQ-ENG-501", "ZQ-ENG-501")
+    assert BO._is_number("ZQ-ENG-501", "ZQ-ENG-501")
+    for name in ("ZQ-ENG-501 & XW-MECH-077", "ZQ\N{FULLWIDTH HYPHEN-MINUS}ENG\N{FULLWIDTH HYPHEN-MINUS}501"):
+        assert not BO._is_number(name, "ZQ-ENG-501")
+
+
+def test_no_evidence_reads_no_page_text(aim_db, monkeypatch):
+    """With no S1 name exactly a held number nothing can be marked, so neither the paper's nor a contract part's text is read."""
+    from app import agent_review_standards as ARS
+    from app.aim_review import contract_reqs as CR
+
+    def boom(*a, **k):
+        raise AssertionError("text read with no evidence")
+
+    _company_book(aim_db, OWN)
+    _their_book(aim_db)
+    monkeypatch.setattr(CR, "ordered", boom)
+    monkeypatch.setattr(ARS, "read_book", boom)
+    fams = _fams(aim_db, ["ISO 99101", "XW-DS-0001"])
+    assert fams.owner == frozenset() and BO.other_owner_ids(_by_id(aim_db), [MINE, THEIRS], frozenset(), fams) == frozenset()
