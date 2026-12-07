@@ -462,3 +462,49 @@ def test_k_only_the_turns_really_sent_are_declared(library, app_lane, seen, monk
     sent = seen["generate"][0]
     assert {"zq1", "zq2"} <= sent["carried"] and "zq3" not in sent["carried"] and "zq3" not in sent["app"]
     assert out["history_turns"] == 2 and "zq3" not in (out.get("context_document_ids") or [])
+
+
+# ---------------------------------------------------------------------------------------------------------------- L (review A of f3be3d70)
+
+
+def test_l_a_previous_answer_longer_than_the_history_budget_is_still_reworked(library, app_lane, seen, monkeypatch):
+    monkeypatch.setattr(settings, "chat_history_token_budget", 30)  # 90 characters: the answer itself is not in the history
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: FakeEngine(_decision()))
+    gate = []
+    real = answer._call_model
+
+    def call_model(prompt, timeout=180.0):
+        monkeypatch.setattr(settings, "claude_approved_list_enforced", True)
+        with claude_app_lane.app_request():
+            gate.append(claude_approved.refusal())
+        monkeypatch.setattr(settings, "claude_approved_list_enforced", False)
+        return real(prompt, timeout)
+
+    monkeypatch.setattr(answer, "_call_model", call_model)
+    convo = chat.create_conversation()["id"]
+    first = _document_turn(convo)
+    out = chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    assert out["rewrite_of"] == first["id"] and out["answer"] and gate == [None]  # the app's gate lets the rework through
+    sent = seen["generate"][0]
+    assert sent["carried"] == frozenset({"zq1", "zq2"}) and sent["app"] == frozenset({"zq1", "zq2"})  # the previous's ids, nothing else
+    assert A1 in sent["prompt"]  # the previous answer itself is the object of the rework
+
+
+def test_l_a_huge_previous_answer_is_cut_and_said(monkeypatch):
+    from app import chat_answers
+
+    monkeypatch.setattr(settings, "chat_continuation_enabled", True)
+    kept, said = chat_answers._within_budget({"id": "m", "text": "x" * (chat_answers.PREVIOUS_CHARS + 50)})
+    assert len(kept["text"]) <= chat_answers.PREVIOUS_CHARS + 4 and said and str(chat_answers.PREVIOUS_CHARS + 50) in said.replace(",", "")
+
+
+def test_l_a_turn_bound_to_the_app_never_counts_on_the_api(monkeypatch):
+    monkeypatch.setattr(settings, "reasoning_provider", "claude")
+    monkeypatch.setenv("STANDARDS_READER_ENABLED", "true")
+    monkeypatch.setenv("STANDARDS_READER_ALLOW_PUBLIC_EGRESS", "true")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-invented-test-key")
+    monkeypatch.setattr(settings, "chat_mcp_enabled", False)
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (False, "switched off"))
+    assert chat_model.claude_will_answer("claude") is True  # the API would answer an unbound turn
+    with chat_continuation.app_turn(frozenset(), 0):
+        assert chat_model.claude_will_answer("claude") is False

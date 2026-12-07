@@ -152,7 +152,7 @@ class AppTurn:
     def declare(self, ids) -> None:
         from . import claude_app_lane, claude_approved
 
-        ids = frozenset(str(d) for d in ids if d)
+        ids = self.ids | frozenset(str(d) for d in ids if d)  # a later declaration ADDS (the previous answer of a rework)
         self._stack.enter_context(claude_approved.carrying(ids))
         self._stack.enter_context(claude_app_lane.chat_documents(ids))
         self.ids = ids

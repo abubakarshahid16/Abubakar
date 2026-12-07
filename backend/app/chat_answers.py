@@ -168,6 +168,7 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
                 "answer": "There is no earlier answer in this conversation to rework yet - ask a question first.",
                 "seconds": timer.seconds()}
     how = " and ".join(p for p in (instruction(styles), extra) if p) or "more clearly"
+    previous, cut = _within_budget(previous)
     passages = _previous_passages(previous)
     derived = derived_document_ids(previous)
     if derived:
@@ -210,7 +211,22 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
     result = answer_mod.generate_from_passages(
         instruction_text, passages, history=history, preference=preference, timer=timer,
         base={**base, "retrieval_mode": "reused", "rewrite_of": previous["id"]}, visual_blocks=visual)
+    if cut:
+        result["notices"] = [*(result.get("notices") or []), cut]
     return result
+
+
+#: W19: the most characters of the previous answer a rework sends as its object (its sources go whole, as before).
+PREVIOUS_CHARS = 20_000
+
+
+def _within_budget(previous: dict) -> tuple[dict, str | None]:
+    """The previous answer cut to `PREVIOUS_CHARS` when it is longer (said in a notice), behind CHAT_CONTINUATION_ENABLED."""
+    text = previous.get("text") or ""
+    if len(text) <= PREVIOUS_CHARS or not getattr(settings, "chat_continuation_enabled", True):
+        return previous, None
+    return {**previous, "text": text[:PREVIOUS_CHARS].rstrip() + " ..."}, (
+        f"The previous answer is long, so its first {PREVIOUS_CHARS:,} of {len(text):,} characters were reworked.")
 
 
 # ------------------------------------------------------------- records

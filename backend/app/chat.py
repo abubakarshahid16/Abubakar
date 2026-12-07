@@ -1006,6 +1006,10 @@ def ask(
             else:  # the previous answer and its cited sources, re-authorized now (`last_answer` over `history_allowed`)
                 route_kind = intent_mod.REWRITE
                 routed = {**routed, "styles": chat_continuation.styles_for(continuation)}
+        if app_turn is not None and previous is not None and route_kind in (intent_mod.REWRITE, intent_mod.ACTION):
+            # a rework of the previous answer sends that answer and its sources even when the history budget left it out: its
+            # documents (re-authorized now: `last_answer` over the readable set, block file honoured) are declared for the app
+            app_turn.declare(referenced_document_ids(previous.get("payload") or {}))
         earlier_questions = prior_user_questions(conversation_id)
         carried: list[str] = []
         resolved = question
