@@ -189,11 +189,15 @@ def _books_text(m: dict) -> str:
     return "\n".join(rows) or "(none)"
 
 
-def _listed_text(m: dict) -> str:
-    """The other papers given to the AI ("" when none: the prompt is byte for byte as before)."""
+def _listed_in(m: dict) -> str:
+    """The other papers given to the AI, after the paper in the CACHED part of a writer or checking-engineer request, each such
+    request counted in the run's record (`Listed.carried`: what was really sent). "" when none: the request as before."""
     from .listed_papers import block
 
-    return block(m.get("listed"))
+    text = block(m.get("listed"))
+    if text:
+        m["listed"].carried(len(text))
+    return text
 
 
 def _coverage_text(m: dict) -> str:
@@ -370,14 +374,13 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
         prompt = FP.WRITE_TASK % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m),
             "rules": _rules_text(m), "earlier": earlier, "shape": FP.COMMENT_SHAPE, "basis_rule": FP.BASIS_RULE,
-            "listed": _listed_text(m),
         }  # fmt: skip
         try:
             out = _ask(
                 mdl,
                 STEP_WRITE,
                 lead,
-                _cached(paper, parts, k),
+                _cached(paper, parts, k) + _listed_in(m),
                 prompt,
                 m["carries"],
                 WRITE_MAX_TOKENS,
@@ -418,14 +421,13 @@ def check(
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m), "rules": _rules_text(m),
             "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": FP.COMMENT_SHAPE, "basis_rule": FP.BASIS_RULE,
             "comments": "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)",
-            "listed": _listed_text(m),
         }  # fmt: skip
         try:
             out = _ask(
                 mdl,
                 STEP_CHECK,
                 lead,
-                _cached(paper, parts, k),
+                _cached(paper, parts, k) + _listed_in(m),
                 prompt,
                 m["carries"],
                 CHECK_MAX_TOKENS,
@@ -683,6 +685,10 @@ def review(
 
     # the other papers on the list shown (not rule books): read, gate-checked, given to the writer and checking engineer (switch off: None)
     state.listed = gather(conn, state.paper_id, state.identity, allowed_books, text)
+    if (
+        state.listed is not None
+    ):  # not rule books: never in the run's books (as the contract parts, `reference_ids`)
+        state.reference_ids = set(state.reference_ids) | state.listed.ids()
     m = material(state, checklist, text, frozenset(allowed_books), paper)
     parts = parts_of(paper, (state.identity or {}).get("kind"))
     say(30, "write the comments")

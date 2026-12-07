@@ -29,7 +29,7 @@ adopts that family of standards: never write it as non-compliance; at most a "sh
 %(rules)s
 
 %(basis_rule)s
-%(earlier)s%(listed)s
+%(earlier)s
 Write ONLY the comments a senior client engineer would really raise before approving this paper:
 - errors and wrong values;
 - inconsistencies between fields, sheets, notes, tables, units or sections of the paper;
@@ -104,7 +104,7 @@ THE GENERIC CHECKS (go through EVERY one, one by one):
 %(generic)s
 
 %(basis_rule)s
-%(listed)s
+
 THE COMMENTS:
 %(comments)s
 

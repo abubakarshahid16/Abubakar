@@ -183,8 +183,9 @@ def test_a_listed_specification_is_given_to_the_writer_and_the_checking_engineer
     for step in (FOC.STEP_WRITE, FOC.STEP_CHECK):
         (call,) = _calls(model, step)
         assert (
-            Q_SPEC in call["prompt"]
-            and "OTHER PAPERS ON THE LIST SHOWN BEFORE THE START" in call["prompt"]
+            Q_SPEC in call["cached_text"]
+            and "OTHER PAPERS ON THE LIST SHOWN BEFORE THE START" in call["cached_text"]
+            and Q_SPEC not in call["prompt"]  # in the cached part, after the paper
         )
         assert (
             SPEC in call["carries"]
@@ -343,8 +344,8 @@ def test_switch_off_prompts_equal_a_run_with_nothing_listed(world, monkeypatch):
     monkeypatch.setattr(settings, "aim_listed_papers_enabled", True, raising=False)
     _r2, m2 = _run(world, "run_lp_10b", BOOKS, _model(WRITER[:1]))
     for step in (FOC.STEP_WRITE, FOC.STEP_CHECK):
-        assert [c["prompt"] for c in _calls(m1, step)] == [
-            c["prompt"] for c in _calls(m2, step)
+        assert [(c["prompt"], c["cached_text"]) for c in _calls(m1, step)] == [
+            (c["prompt"], c["cached_text"]) for c in _calls(m2, step)
         ]
 
 
@@ -446,3 +447,91 @@ def test_a_run_with_the_switch_off_stores_no_record(world, monkeypatch):
         ("run_lp_14",),
     ).fetchone()
     assert row[0] is None
+
+
+# ------------------------------------------------------------------ review of #2213 (S1 to S5)
+
+
+def test_s1_a_listed_paper_is_never_counted_as_a_rule_book(world):
+    _shown(world, "run_lp_s1", BOOKS | {SPEC})
+    r, model = _run(world, "run_lp_s1", BOOKS | {SPEC})
+    assert any(SPEC in c["carries"] for c in model.asked)  # it was carried...
+    assert (
+        SPEC not in r.books and SPEC not in r.book_why
+    )  # ...but it is no rule book of the run
+    assert _row(r, SPEC)["status"] == LP.USED
+
+
+def test_s2_every_request_that_carries_the_papers_is_counted_as_sent(world):
+    _shown(world, "run_lp_s2", BOOKS | {SPEC})
+    r, model = _run(world, "run_lp_s2", BOOKS | {SPEC})
+    carrying = [c for c in model.asked if Q_SPEC in c["cached_text"]]
+    assert {c["step"] for c in carrying} == {FOC.STEP_WRITE, FOC.STEP_CHECK}
+    assert not any(
+        Q_SPEC in c["prompt"] for c in model.asked
+    )  # only in the cached part
+    row = _row(r, SPEC)
+    given = sum(len(t) for t in SPEC_PAGES.values())
+    assert row["requests"] == len(carrying) == 2
+    assert row["chars_sent"] == given * len(carrying)
+    got = LP.summary(r.listed_papers)
+    assert got["requests"] == 2 and "went with 2 requests" in got["sentence"]
+
+
+def test_s3_no_page_text_of_a_listed_paper_is_logged(world, caplog):
+    import logging
+
+    caplog.set_level(logging.DEBUG)
+    _shown(world, "run_lp_s3", BOOKS | {SPEC})
+    _run(world, "run_lp_s3", BOOKS | {SPEC})
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "listed papers" in logged  # the step logs its counts...
+    for words in (Q_SPEC, "SPECIFICATION ZQ-SPEC-1", "carbon steel", "zq-spec-1"):
+        assert words not in logged  # ...never a page's text or a name
+
+
+def test_s4_a_quote_found_only_loosely_on_the_local_model_is_never_cited(monkeypatch):
+    from app.aim_review import budget, verify
+
+    monkeypatch.setattr(budget, "is_local", lambda: True)
+    loose = Q_SPEC.replace(
+        "pump shall", "pump, shall"
+    )  # the AI's wording: a comma the page does not print
+    pages = {2: SPEC_PAGES[2]}
+    assert (
+        verify.find_page(loose, pages, 2) == 2
+    )  # the local model's loose match would take it
+    paper = LP.Paper(alias="O1", doc_id=SPEC, name="ZQ-SPEC-1", pages=pages, held=2)
+    listed = LP.Listed(papers=[paper])
+    line = {"comment": "Below the specification.", "code": "", "quote": Q_DS}
+    LP.cite(line, {"paper": "O1", "page": 2, "quote": loose}, listed)
+    assert "Compared with" not in line["comment"] and line["code"].startswith(
+        LP.NOTE_NOT_FOUND
+    )
+    LP.cite(
+        line, {"paper": "O1", "page": 2, "quote": Q_SPEC}, listed
+    )  # word for word: cited
+    assert f'"{Q_SPEC}"' in line["comment"]
+
+
+def test_s5_switch_off_keeps_the_page_and_the_tag_check_words_as_before(
+    world, monkeypatch
+):
+    import dataclasses
+
+    from app import access, tag_cross
+
+    tag_line = {"code_note": f"{tag_cross.NOTE}: X1"}
+    assert (
+        LP.hidden_comment(tag_line) == tag_cross.HIDDEN_COMMENT
+    )  # the check by tag's words, unchanged
+    assert "names the same tag" in tag_cross.HIDDEN_COMMENT
+    monkeypatch.setattr(settings, "aim_listed_papers_enabled", False, raising=False)
+    r, _m = _run(world, "run_lp_s5", BOOKS | {SPEC})
+    now = "2026-12-07T10:00:00Z"
+    world.execute("INSERT INTO review_runs (id, submittal_document_id, status, created_at, updated_at, started_at) VALUES (?,?,?,?,?,?)",
+                  ("run_lp_s5", DS, "completed", now, now, now))  # fmt: skip
+    aim_review_store.start_run(world, "run_lp_s5", DS, now)
+    aim_review_store.finish_run(world, "run_lp_s5", dataclasses.asdict(r), now)
+    view = aim_review_view.served(world, DS, access.unrestricted_scope(), "run_lp_s5")
+    assert "listed_papers" not in view

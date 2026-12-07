@@ -20,13 +20,14 @@ NOT a rule book (`library.is_rule_book`) is a LISTED PAPER. For each, in order:
      or the equipment type the run named (by the app's own vocabulary, `subject_scope`), each with the page after it, first, then
      the rest in order (the selection `contract_reqs._pick` makes for a contract part). Never by shared words. What is cut is
      counted ("N of M pages given"); a paper past the run's size for other papers: "listed, not used: ..." with the size.
-The papers given go into the writer's and the checking engineer's prompts with an alias (O1, O2, ...), their name and their pages,
+The papers given go into the writer's and the checking engineer's requests, after the paper in the CACHED part, again with every
+such request (the record counts the requests and the characters really sent), with an alias (O1, O2, ...), their name and pages,
 and each request declares them (`claude_approved.carrying` through `mdl.ask`): the send gate is asked again at send time, as for
 every request (`gather` runs at the start of `focused.review`). The judge path (AIM_FOCUSED_REVIEW_ENABLED off) gives none: each
 listed paper is said as not used, with that reason (`rows_of`, at the run's end).
 
 AI-FIRST, CODE VERIFIES (`cite`). The AI decides whether a listed paper bears on a finding. A comment that rests on one names it
-in "other" ({paper, page, quote}). Code then: finds the quote on that paper's given pages (`verify.find_page`); a quote found is
+in "other" ({paper, page, quote}). Code then: finds the quote WORD FOR WORD on that paper's given pages (`find_exact`); a quote found is
 cited in the comment's own words ("Compared with <name>, page N: "<quote>".") and the line names the paper in `named_books`, so a
 viewer who may not open it sees neither its name nor its words (`aim_review_view`) and every later request that carries the comment
 declares it (`aim_review_editor_pass`, `support`); a quote not found is said in the team note and is never cited. When the AI gave
@@ -56,8 +57,10 @@ NOTE = f"{tag_cross.NOTE}: listed paper"
 NOTE_VERIFIED = f"{NOTE} quote verified by code"
 NOTE_NOT_FOUND = f"{NOTE} quote not found on its page by code, to be checked"
 NOTE_UNKNOWN = f"{NOTE} named that is not one this review was given, to be checked"
-#: The comment a viewer who may not open the listed paper sees in its place (rule 5): the cross-document one (`aim_review_view`).
-HIDDEN_COMMENT = tag_cross.HIDDEN_COMMENT
+#: The comment a viewer who may not open the listed paper sees in its place (rule 5; `hidden_comment`, read by `aim_review_view`).
+HIDDEN_COMMENT = (
+    "Compared with another paper listed for this review, which you may not open."
+)
 USED, NOT_USED = "used", "listed, not used"
 NO_TEXT = "no page text is stored for it, so it could not be read"
 NOT_READ = "its pages could not be read ({why})"
@@ -66,8 +69,10 @@ GATE_FAULT = "the send gate could not be asked ({why}); nothing of it was sent"
 SIZE_USED = "the size this review gives other papers ({chars:,} characters) was used up by the papers before it"
 JUDGE_PATH = "the older judge path (AIM_FOCUSED_REVIEW_ENABLED off) gives other papers to no AI step"
 STOPPED = "the review stopped before the other papers were read"
-#: The sizes in characters: one paper, and all listed papers of one run. The Claude API (cost per character) and the local model
-#: (a small window) keep small sizes; the connected Claude app (USD 0) reads more, each step still far under its own time limit.
+#: The sizes in characters: one paper, and all listed papers together, in ONE request. The block is sent again with every writer
+#: and checking-engineer request (in the cached part of the request); the run's record counts every request and every character
+#: really sent (`Listed.carried`). The Claude API (cost per character) and the local model (a small window) keep small sizes; the
+#: connected Claude app (USD 0) reads more, each step still far under its own time limit.
 SIZES = {"api": (12_000, 40_000), "local": (4_000, 12_000), "mcp": (40_000, 150_000)}
 #: A paper is given only when at least this much of the run's size is left for it.
 MIN_CHARS = 600
@@ -95,13 +100,24 @@ class Paper:
     cited: int = 0  # comments that cite it with a verified quote
     unverified: int = 0  # comments that name it with a quote code did not find
 
+    def chars(self) -> int:
+        return sum(len(t) for t in self.pages.values())
+
 
 @dataclass
 class Listed:
     papers: list[Paper] = field(default_factory=list)  # the papers given to the AI
-    record: list[dict] = field(
-        default_factory=list
-    )  # one row per listed paper, in order (used and not used)
+    #: one row per listed paper, in order (used and not used)
+    record: list[dict] = field(default_factory=list)
+    #: the writer and checking-engineer requests that carried the papers given (each one sends them again), and the characters of
+    #: their block in all those requests together: what was really sent
+    requests: int = 0
+    chars_sent: int = 0
+
+    def carried(self, chars: int) -> None:
+        """One more request carried the block of `chars` characters."""
+        self.requests += 1
+        self.chars_sent += int(chars)
 
     def ids(self) -> set[str]:
         return {p.doc_id for p in self.papers}
@@ -111,20 +127,20 @@ class Listed:
         return next((p for p in self.papers if p.alias == a), None)
 
     def rows(self) -> list[dict]:
-        """The run's record: each row with its counts as they are now (ids, names, counts, fixed words; never a page's text)."""
+        """The run's record: each row with its counts as they are now (ids, names, counts, fixed words; never a page's text). A
+        paper given also says how many requests carried it and its characters in all of them (what was really sent)."""
         out = []
         for row in self.record:
             p = next((x for x in self.papers if x.doc_id == row["id"]), None)
-            out.append(
-                {
-                    **row,
-                    **(
-                        {"comments": p.cited, "quotes_not_found": p.unverified}
-                        if p
-                        else {}
-                    ),
-                }
-            )
+            got = dict(row)
+            if p is not None:
+                got.update(
+                    comments=p.cited,
+                    quotes_not_found=p.unverified,
+                    requests=self.requests,
+                )
+                got["chars_sent"] = p.chars() * self.requests
+            out.append(got)
         return out
 
 
@@ -423,12 +439,19 @@ def _compare_note(line: dict, nums, other_quote: str) -> str:
     )
 
 
+def find_exact(quote: str, pages: dict[int, str], hint=None) -> int | None:
+    """The given page that holds `quote` WORD FOR WORD (`verify.quote_in(loose=False)`: never the local model's loose match), the
+    hinted page first: an AI wording is never shown in quotation marks as another paper's text."""
+    from .verify import quote_in
+
+    order = ([hint] if hint in pages else []) + [n for n in sorted(pages) if n != hint]
+    return next((n for n in order if quote_in(quote, pages[n], loose=False)), None)
+
+
 def cite(line: dict, other: dict | None, listed: Listed | None, nums=None) -> None:
     """Code's part for a comment that names a listed paper: the quote looked for on that paper's given pages; found: the comment
     cites the paper, its page and the quote, and the line names the paper (`named_books`); not found or not a paper of this run:
     said in the team note, never cited. The AI's label is never changed."""
-    from .verify import find_page
-
     if not other or listed is None:
         return
     p = listed.by_alias(other.get("paper"))
@@ -441,7 +464,7 @@ def cite(line: dict, other: dict | None, listed: Listed | None, nums=None) -> No
             named.append({"id": p.doc_id, "name": p.name})
         line["named_books"] = named
         quote = other.get("quote") or ""
-        page = find_page(quote, p.pages, other.get("page")) if quote else None
+        page = find_exact(quote, p.pages, other.get("page")) if quote else None
         if page is None:
             p.unverified += 1
             notes.append(NOTE_NOT_FOUND)
@@ -476,7 +499,17 @@ def summary(record) -> dict | None:
         f"Other papers listed before the start: {n} of {m} {'was' if n == 1 else 'were'} given to the reviewer"
         f"; {cited} comment{'' if cited == 1 else 's'} cite{'s' if cited == 1 else ''} one with a quote code found."
     )
-    return {"listed": m, "used": n, "cited": cited, "sentence": sentence}
+    calls = max((int(r.get("requests") or 0) for r in used), default=0)
+    if calls:  # what was really sent: the papers go again with every writer and checking-engineer request
+        chars = sum(int(r.get("chars_sent") or 0) for r in used)
+        sentence += f" Their pages went with {calls} request{'' if calls == 1 else 's'}: {chars:,} characters in all."
+    return {
+        "listed": m,
+        "used": n,
+        "cited": cited,
+        "requests": calls,
+        "sentence": sentence,
+    }
 
 
 #: What the page says instead of a listed paper's name when the viewer may not open it (rule 5).
@@ -509,6 +542,19 @@ def view_of(conn, run: dict, scope) -> dict | None:
             "comments": r.get("comments"), "quotes_not_found": r.get("quotes_not_found"),
         })  # fmt: skip
     return {**out, "papers": papers}
+
+
+def hidden_comment(row: dict) -> str:
+    """The comment a viewer who may not open the other paper sees on a cross-document line (rule 5): a listed paper's own words
+    for a line citing one, else the check by tag's, unchanged (`tag_cross.HIDDEN_COMMENT`)."""
+    note = str(row.get("code_note") or "")
+    return HIDDEN_COMMENT if note.startswith(NOTE) else tag_cross.HIDDEN_COMMENT
+
+
+def view_entry(conn, run: dict, scope) -> dict:
+    """{"listed_papers": ...} for the page, or {} for a run without the record (the switch off, an older run): the page as before."""
+    got = view_of(conn, run, scope)
+    return {} if got is None else {"listed_papers": got}
 
 
 def used_ids(record) -> list[str]:

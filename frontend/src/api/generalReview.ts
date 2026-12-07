@@ -130,6 +130,9 @@ export interface GeneralListedPaper {
   /** Comments that cite it with a quote code found; absent when not used. */
   comments?: number | null;
   quotes_not_found?: number | null;
+  /** Requests that carried it, and its characters in all of them (what was really sent). */
+  requests?: number | null;
+  chars_sent?: number | null;
 }
 
 export interface GeneralReference {
@@ -196,7 +199,7 @@ export interface GeneralReview {
   /** The parts of the contract package a contract review read (a Schedule), and what was done with each; absent for other papers. */
   references?: GeneralReference[];
   /** The other papers listed before the start (not rule books): how many were given to the reviewer, and each with its reason. */
-  listed_papers?: { listed: number; used: number; cited: number; sentence: string; papers: GeneralListedPaper[] } | null;
+  listed_papers?: { listed: number; used: number; cited: number; requests?: number; sentence: string; papers: GeneralListedPaper[] } | null;
   unlisted_books: { count: number; sentence: string | null };
   checklist: { key: string | null; items: number | null; always_items?: number; always_of?: number; reused: boolean | null; built_from: string | null };
   /** Piece G: the measured score of this paper's kind (found of 10 on planted test copies against the current target, 9; it was 7); null when no kind is named. */

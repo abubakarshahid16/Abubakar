@@ -117,7 +117,7 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
             "book_document_id": None,
             "comment": aim_review_references.HIDDEN_COMMENT
             if aim_review_references.NOTE_CHECKED in str(row.get("code_note") or "")
-            else tag_cross.HIDDEN_COMMENT  # the other paper's value is its content too: never shown (rule 5)
+            else listed_papers.hidden_comment(row)
             if str(row.get("code_note") or "").startswith(tag_cross.NOTE)
             else comment,
             # code's note may hold the rule's words or numbers: only its state words stay (they decide whether the line is sent
@@ -762,7 +762,7 @@ def served(conn, paper_id: str, scope, run_id: str | None = None) -> dict | None
     if run is None:
         return None
     view = build(conn, run, scope)
-    view["listed_papers"] = listed_papers.view_of(conn, run, scope)
+    view.update(listed_papers.view_entry(conn, run, scope))  # {} with the switch off
     view["completeness"] = aim_review_completeness.report_for(conn, run, view)
     view["is_latest"] = is_latest(conn, paper_id, run)
     return view
