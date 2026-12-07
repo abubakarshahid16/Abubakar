@@ -239,6 +239,18 @@ def test_a_retry_that_fails_for_the_first_person_keeps_the_labelled_first_attemp
         conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
     assert auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False) is None and answers == []
     assert _stored(item["id"])["answer"].endswith(auto.QUOTE_LABEL)
+    # the retry has a false quote AND speaks as "I": the earlier attempt, a false quote alone, is the one kept (route and system draft)
+    both = f'{first_person}\n2. The contract requires "another invented phrase" [S1].'
+    for write in ("route", "system"):
+        answers[:] = [_result(f"{GOOD}\n{BAD}"), _result(both)]
+        with db.connect() as conn:
+            conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
+        if write == "route":
+            api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
+        else:
+            assert auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False) is None
+        kept = _stored(item["id"])["answer"]
+        assert answers == [] and kept.startswith(GOOD) and "I would" not in kept, write
     # neither attempt is a false quote alone: still stopped with the last fault
     answers[:] = [_result(first_person), _result(first_person)]
     with db.connect() as conn:
