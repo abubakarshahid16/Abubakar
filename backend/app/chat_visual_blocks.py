@@ -726,7 +726,7 @@ GANTT_LINES = """- A programme, schedule or plan over time: a fenced block ```ga
   actual_start, actual_finish, date_basis, sources: [1]}], "anchors" [{id, label, date, basis}], "sources" [1]. Only id, label
   and sources are required. Dates are YYYY-MM-DD only. date_basis is "stated" (written in the cited source), "calculated"
   (write no date: code works it out from the duration, what the task depends on or an anchor) or "owner assumption" (the person
-  gave it). A date the sources do not give is not written: never invent one; never work out a date, a float or a critical path
+  gave it). A date or duration the sources do not give is not written: never invent a date or a duration; never work out a date, a float or a critical path
   yourself. Write depends only where the source says what follows what.
 - Dated events only (milestones, letters, meetings): ```timeline of JSON with "title", "lanes" [{id, label}], "events" [{id,
   label, lane, date, date_basis, sources}], "sources".

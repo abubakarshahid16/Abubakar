@@ -219,15 +219,20 @@ export function autoZoom(span: number): Zoom {
   return span <= 21 ? "day" : span <= 90 ? "week" : span <= 270 ? "month" : span <= 700 ? "quarter" : "year";
 }
 
-/** The tick days of the axis between two day numbers at a zoom, each with its label. */
+/** The least room (pixels) between two tick labels at each zoom, so labels never run into each other. */
+const MIN_GAP: Record<Zoom, number> = { day: 24, week: 44, month: 56, quarter: 52, year: 36 };
+
+/** The tick days of the axis between two day numbers at a zoom, each with its label, over the WHOLE range: ticks are thinned
+ *  by their distance in pixels (never cut off after a count), so the labels run as far as the bars do. */
 export function ticks(from: number, to: number, zoom: Zoom): { day: number; label: string }[] {
   const out: { day: number; label: string }[] = [];
-  for (let day = from; day <= to && out.length < 400; day++) {
+  const gap = MIN_GAP[zoom] / PX_PER_DAY[zoom];
+  for (let day = from; day <= to; day++) {
     const d = new Date(day * 86400000);
     const [dd, mm] = [d.getUTCDate(), d.getUTCMonth()];
     const show = zoom === "day" || (zoom === "week" && d.getUTCDay() === 1) || (zoom === "month" && dd === 1)
       || (zoom === "quarter" && dd === 1 && mm % 3 === 0) || (zoom === "year" && dd === 1 && mm === 0);
-    if (!show) continue;
+    if (!show || (out.length && day - out[out.length - 1].day < gap)) continue;
     const label = zoom === "day" ? (dd === 1 || day === from ? `${dd} ${MONTHS[mm]}` : String(dd)) : zoom === "week" ? `${dd} ${MONTHS[mm]}` : zoom === "month" ? `${MONTHS[mm]} ${d.getUTCFullYear()}`
       : zoom === "quarter" ? `Q${mm / 3 + 1} ${d.getUTCFullYear()}` : String(d.getUTCFullYear());
     out.push({ day, label });
@@ -238,6 +243,11 @@ export function ticks(from: number, to: number, zoom: Zoom): { day: number; labe
 // ---------------------------------------------------------------------------------------------------------- what each item says
 
 export type ItemCheck = ScheduleItemCheck;
+
+/** The basis the AI gave a date, in plain words. */
+export function basisWords(b: string): string {
+  return b === "stated" ? "stated in the source" : b === "calculated" ? "to be worked out by code" : b === "owner assumption" ? "owner-provided assumption" : b;
+}
 
 /** How code's working is named: plain "calculated by code" only from checked inputs. */
 export function howWords(c: ScheduleItemCheck | undefined): string {

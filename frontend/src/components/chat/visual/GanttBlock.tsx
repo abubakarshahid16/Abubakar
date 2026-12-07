@@ -12,7 +12,7 @@ import { useId, useMemo, useState } from "react";
 
 import type { ScheduleCheck, ScheduleItemCheck } from "../../../types/api";
 import { Table as KitTable } from "../../kit/Kit";
-import { autoZoom, checkWords, howWords, dayOf, isoOf, PX_PER_DAY, showDate, ticks, ZOOMS, type GanttSpec, type GanttTask, type Zoom } from "./ganttSpec";
+import { autoZoom, basisWords, checkWords, howWords, dayOf, isoOf, PX_PER_DAY, showDate, ticks, ZOOMS, type GanttSpec, type GanttTask, type Zoom } from "./ganttSpec";
 
 const ROW = 30;
 const HEAD = 30;
@@ -59,10 +59,10 @@ function tip(d: Drawn, critical: boolean): string {
   const how = d.check?.how?.length ? ` ${howWords(d.check).replace(/^calculated/, "worked out").replace(/^./, (c) => c.toUpperCase())}: ${d.check.how.join("; ")}.` : "";
   const float = d.check?.total_float !== undefined ? ` Total float ${d.check.total_float} days, free float ${d.check.free_float} days${critical ? ", on the critical path" : ""}.` : "";
   const src = t.sources.length ? ` Sources ${t.sources.map((n) => `S${n}`).join(", ")}.` : "";
-  return `${t.label}: ${when}. Basis: ${t.date_basis}; ${checkWords(d.check).text}.${how}${float}${src}`;
+  return `${t.label}: ${when}. Basis: ${basisWords(t.date_basis)}; ${checkWords(d.check).text}.${how}${float}${src}`;
 }
 
-function Bar({ d, y, x, critical }: { d: Drawn; y: number; x: (day: number) => number; critical: boolean }) {
+function Bar({ d, y, x, critical, onFocus }: { d: Drawn; y: number; x: (day: number) => number; critical: boolean; onFocus: (words: string | null) => void }) {
   const t = d.task;
   const warn = !d.check || ["stated_not_found", "calculated_by_ai", "calculated_unchecked", "calculated_from_assumption", "no_source"].includes(d.check.status);
   const fill = critical ? C.critical : C.bar;
@@ -72,7 +72,9 @@ function Bar({ d, y, x, critical }: { d: Drawn; y: number; x: (day: number) => n
     return s !== null && f !== null ? <rect x={x(s)} y={y + top} width={Math.max(2, x(f) - x(s))} height={h} fill={colour} data-testid={what}><title>{`${what === "baseline-bar" ? "Baseline" : "Actual"}: ${a} to ${z}`}</title></rect> : null;
   };
   return (
-    <g role="img" aria-label={tip(d, critical)} data-testid={`gantt-bar-${t.id}`} data-critical={critical || undefined}>
+    // focusable: a keyboard reaches each bar's details too (Tab), shown in words under the chart while it has focus
+    <g role="img" tabIndex={0} aria-label={tip(d, critical)} data-testid={`gantt-bar-${t.id}`} data-critical={critical || undefined}
+      onFocus={() => onFocus(tip(d, critical))} onBlur={() => onFocus(null)} className="focus:outline-2 focus:outline-[var(--focus,currentColor)]">
       <title>{tip(d, critical)}</title>
       {line(t.baseline_start, t.baseline_finish, 3, 3, C.baseline, "baseline-bar")}
       {t.milestone || d.start === null || d.finish === null ? (
@@ -101,7 +103,7 @@ function Table({ items, onCite }: { items: Drawn[]; onCite?: (index: number) => 
       ? <button key={n} type="button" aria-label={`Source ${n}`} onClick={() => onCite(n - 1)} className="mr-1 rounded-[var(--radius-full)] border border-ink-600 px-1.5 font-mono text-signal-400">{n}</button>
       : <span key={n} className="mr-1 font-mono">{n}</span>);
     return { key: d.task.id, cells: [d.task.label, day(d, d.start, "start"), day(d, d.finish, "finish"), String(d.check?.duration_days ?? d.task.duration_days ?? ""),
-      d.task.date_basis, check, d.check?.total_float !== undefined ? `${d.check.total_float} total, ${d.check.free_float} free` : "", <>{chips}</>] };
+      basisWords(d.task.date_basis), check, d.check?.total_float !== undefined ? `${d.check.total_float} total, ${d.check.free_float} free` : "", <>{chips}</>] };
   });
   return (
     <div className="mt-1 text-xs" data-testid="gantt-table">
@@ -110,16 +112,31 @@ function Table({ items, onCite }: { items: Drawn[]; onCite?: (index: number) => 
   );
 }
 
+/** Plain words for the planning terms the chart uses. */
+function Gloss() {
+  return <span data-testid="gantt-gloss">Critical path: the tasks that cannot slip without moving the end date. Total float: the days a task can slip without delaying the end; free float: without delaying the next task.</span>;
+}
+
 function CriticalNote({ schedule }: { schedule: ScheduleCheck | null }) {
   const cp = schedule?.critical_path;
   if (!cp) return <p className="text-xs text-slateish-400">No critical path drawn: code has not checked this chart.</p>;
   if (cp.state === "computed") {
-    return <p className="text-xs text-slateish-300" data-testid="critical-path">Critical path, worked out by code{cp.from_unchecked ? " from inputs not all found in the source (AI, not checked)" : cp.from_assumption ? " from owner-provided assumptions (to be checked)" : ""}: {(cp.path ?? []).join(" → ")} ({cp.project_days} days{cp.counted_from?.date ? `, counted from ${cp.counted_from.date}, ${cp.counted_from.what}` : ""}). Convention: {schedule.convention}.</p>;
+    return <p className="text-xs text-slateish-300" data-testid="critical-path">Critical path, worked out by code{cp.from_unchecked ? " from inputs not all found in the source (AI, not checked)" : cp.from_assumption ? " from owner-provided assumptions (to be checked)" : ""}: {(cp.path ?? []).join(" → ")} ({cp.project_days} days{cp.counted_from?.date ? `, counted from ${cp.counted_from.date}, ${cp.counted_from.what}` : ""}). Convention: {schedule.convention}. <Gloss /></p>;
   }
   return (
     <p className="text-xs text-slateish-400" data-testid="no-critical-path">
       No critical path drawn: {cp.reason}{cp.missing_duration.length ? ` (${cp.missing_duration.join(", ")})` : ""}.
     </p>
+  );
+}
+
+/** A chart with no date at all: no axis, no controls, only the list (nothing is placed on an invented axis). */
+export function Undated({ labels, notes = [] }: { labels: string[]; notes?: string[] }) {
+  return (
+    <div className="text-xs text-slateish-300" data-testid="gantt-undated">
+      <span className="font-semibold">Date not stated</span> (not placed on a chart, never invented): {labels.join(", ")}
+      {notes.length > 0 && <p className="mt-1 text-slateish-400">Notes: {notes.join("; ")}</p>}
+    </div>
   );
 }
 
@@ -148,6 +165,8 @@ export function GanttBlock({ spec, schedule, onCite }: { spec: GanttSpec; schedu
   const computed = schedule?.critical_path?.state === "computed";
   const isCritical = (d: Drawn) => computed && Boolean(d.check?.critical);
   const toggle = (id: string) => setClosed((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const [focused, setFocused] = useState<string | null>(null);
+  if (!dated.length) return <Undated labels={undated.map((d) => d.task.label)} notes={spec.notes} />;
   const summary = `Gantt chart${spec.title ? `: ${spec.title}` : ""}, ${spec.tasks.length} tasks${dated.length ? `, ${showDate(lo)} to ${showDate(hi)}` : ""}`;
   return (
     <div data-testid="gantt" className="text-slateish-300">
@@ -186,7 +205,7 @@ export function GanttBlock({ spec, schedule, onCite }: { spec: GanttSpec; schedu
             </defs>
             <g fontSize="10" fill={C.grid}>
               {ticks(d0, d1, zoom).map((t) => (
-                <g key={t.day}><line x1={x(t.day)} x2={x(t.day)} y1={HEAD - 6} y2={height} stroke={C.grid} strokeOpacity="0.12" /><text x={x(t.day) + 2} y={HEAD - 10}>{t.label}</text></g>
+                <g key={t.day}><line x1={x(t.day)} x2={x(t.day)} y1={HEAD - 6} y2={height} stroke="var(--color-ink-600)" /><text x={x(t.day) + 2} y={HEAD - 10}>{t.label}</text></g>
               ))}
             </g>
             {spec.anchors.map((a) => { const day = dayOf(a.date) as number; return (
@@ -199,13 +218,14 @@ export function GanttBlock({ spec, schedule, onCite }: { spec: GanttSpec; schedu
               if (i === undefined || j === undefined || sx === null || sx === undefined || d.start === null) return null;
               const crit = isCritical(d) && pred !== undefined && isCritical(pred);
               const [x1, y1, x2, y2] = [x(sx), yOf(i) + ROW / 2, x(d.start), yOf(j) + ROW / 2];
-              return <path key={`${p}-${d.task.id}`} d={`M${x1},${y1} H${x1 + 6} V${y2} H${Math.max(x1 + 6, x2 - 2)}`} fill="none" stroke={crit ? C.critical : C.grid} strokeOpacity={crit ? 1 : 0.5}
+              return <path key={`${p}-${d.task.id}`} d={`M${x1},${y1} H${x1 + 6} V${y2} H${Math.max(x1 + 6, x2 - 2)}`} fill="none" stroke={crit ? C.critical : C.grid} strokeOpacity={crit ? 1 : 0.8}
                 markerEnd={`url(#${crit ? "c" : "a"}${arrowId})`} data-testid="gantt-arrow" />;
             }))}
-            {rows.map((r, i) => r.kind === "task" ? <Bar key={r.d.task.id} d={r.d} y={yOf(i)} x={x} critical={isCritical(r.d)} /> : null)}
+            {rows.map((r, i) => r.kind === "task" ? <Bar key={r.d.task.id} d={r.d} y={yOf(i)} x={x} critical={isCritical(r.d)} onFocus={setFocused} /> : null)}
           </svg>
         </div>
       </div>
+      <p className="min-h-4 text-xs text-slateish-200" aria-live="polite" data-testid="gantt-focus-detail">{focused ?? ""}</p>
       <CriticalNote schedule={schedule} />
       {undated.length > 0 && (
         <div className="mt-1 text-xs" data-testid="gantt-undated">

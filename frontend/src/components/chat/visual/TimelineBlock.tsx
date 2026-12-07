@@ -5,7 +5,8 @@
 import { useState } from "react";
 
 import type { ScheduleCheck } from "../../../types/api";
-import { autoZoom, checkWords, dayOf, PX_PER_DAY, showDate, ticks, ZOOMS, type TimelineSpec, type Zoom } from "./ganttSpec";
+import { Undated } from "./GanttBlock";
+import { autoZoom, basisWords, checkWords, dayOf, PX_PER_DAY, showDate, ticks, ZOOMS, type TimelineSpec, type Zoom } from "./ganttSpec";
 
 const LANE = 44;
 const HEAD = 30;
@@ -24,6 +25,7 @@ export function TimelineBlock({ spec, schedule }: { spec: TimelineSpec; schedule
   const x = (day: number) => PAD + (day - d0) * px;
   const width = Math.max(320, (d1 - d0) * px + PAD * 2);
   const height = HEAD + lanes.length * LANE;
+  if (!dated.length) return <Undated labels={undated.map((e) => e.label)} notes={spec.notes} />;
   const summary = `Timeline${spec.title ? `: ${spec.title}` : ""}, ${spec.events.length} events${dated.length ? `, ${showDate(lo)} to ${showDate(hi)}` : ""}`;
   return (
     <div data-testid="timeline" className="text-slateish-300">
@@ -41,7 +43,7 @@ export function TimelineBlock({ spec, schedule }: { spec: TimelineSpec; schedule
           <svg role="img" aria-label={summary} width={width} height={height} viewBox={`0 0 ${width} ${height}`} data-testid="timeline-svg">
             <g fontSize="10" fill="currentColor">
               {ticks(d0, d1, zoom).map((t) => (
-                <g key={t.day}><line x1={x(t.day)} x2={x(t.day)} y1={HEAD - 6} y2={height} stroke="currentColor" strokeOpacity="0.12" /><text x={x(t.day) + 2} y={HEAD - 10}>{t.label}</text></g>
+                <g key={t.day}><line x1={x(t.day)} x2={x(t.day)} y1={HEAD - 6} y2={height} stroke="var(--color-ink-600)" /><text x={x(t.day) + 2} y={HEAD - 10}>{t.label}</text></g>
               ))}
             </g>
             {spec.anchors.map((a) => (
@@ -52,7 +54,7 @@ export function TimelineBlock({ spec, schedule }: { spec: TimelineSpec; schedule
               const cx = x(dayOf(e.date) as number);
               const cy = HEAD + lane * LANE + LANE / 2;
               const w = checkWords(schedule?.events?.[e.id]);
-              const words = `${e.label}: ${e.date}. Basis: ${e.date_basis}; ${w.text}.${e.sources.length ? ` Sources ${e.sources.map((n) => `S${n}`).join(", ")}.` : ""}`;
+              const words = `${e.label}: ${e.date}. Basis: ${basisWords(e.date_basis)}; ${w.text}.${e.sources.length ? ` Sources ${e.sources.map((n) => `S${n}`).join(", ")}.` : ""}`;
               return (
                 <g key={e.id} role="img" aria-label={words} data-testid={`timeline-event-${e.id}`}>
                   <title>{words}</title>

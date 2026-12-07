@@ -708,3 +708,7 @@ def test_the_critical_path_says_which_date_it_counts_from():
     assert cp["project_days"] == 19  # 1 March to B's finish on 20 March
     cp = run(gantt())[1]["schedule"]["critical_path"]
     assert cp["counted_from"] == {"date": "2031-03-03", "what": "the start of ZQ-1"}
+
+
+def test_the_prompt_says_never_invent_a_duration():
+    assert "never invent a date or a duration" in chat_visual_blocks.GANTT_LINES

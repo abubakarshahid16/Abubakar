@@ -65,7 +65,7 @@ describe("a Gantt chart", () => {
     expect(screen.getByTestId("schedule-check")).toHaveTextContent("2 task(s) with dates not checked by code");
     expect(screen.getByTestId("schedule-check")).toHaveTextContent("working days never count");
     expect(screen.getByTestId("gantt-bar-ZQ-4")).toHaveAccessibleName(/worked out by code from an unchecked input: AI, not checked/);
-    expect(screen.getByTestId("gantt-bar-ZQ-3")).toHaveAccessibleName(/Basis: calculated; worked out by code\. Worked out by code: /);
+    expect(screen.getByTestId("gantt-bar-ZQ-3")).toHaveAccessibleName(/Basis: to be worked out by code; worked out by code\. Worked out by code: /);
     expect(screen.getByTestId("schedule-check")).toHaveTextContent("2 worked out by code");
     const table = screen.getByTestId("gantt-table");
     expect(within(table).getByText("ZQ-3 testing").closest("tr")).toHaveTextContent("calculated by code: start = the finish of ZQ-1");
@@ -75,7 +75,7 @@ describe("a Gantt chart", () => {
   it("names a date worked out from an owner's assumption, never plain worked out by code", () => {
     render(<VisualBlock kind="gantt" raw={assumption.raw} passages={passages} checks={checks(assumption)} />);
     expect(screen.getByTestId("gantt-bar-ZQ-3")).toHaveAccessibleName(/worked out by code from an owner-provided assumption/);
-    expect(screen.getByTestId("gantt-bar-ZQ-1")).toHaveAccessibleName(/Basis: owner assumption; owner assumption/);
+    expect(screen.getByTestId("gantt-bar-ZQ-1")).toHaveAccessibleName(/Basis: owner-provided assumption; owner assumption/);
     expect(screen.getByTestId("critical-path")).toHaveTextContent("worked out by code from owner-provided assumptions (to be checked)");
     // ZQ-2's finish comes from its own dates found in the source: by code; ZQ-3 and ZQ-4 follow the owner's ZQ-1: assumption
     expect(screen.getByTestId("schedule-check")).toHaveTextContent("1 worked out by code, 2 worked out by code from an owner-provided assumption, 1 owner assumption");
@@ -153,6 +153,42 @@ describe("a timeline", () => {
   });
   it("rejects an event in an unknown lane", () => {
     expect(parseTimeline(raw.replace('"lane":"L1","date"', '"lane":"L9","date"'))).toBeNull();
+  });
+});
+
+describe("reviewer B (#2224 at fe66da0b)", () => {
+  it("labels the whole range at day zoom, thinned by pixels, never cut off", () => {
+    const [a, z] = [dayOf("2031-01-01") as number, dayOf("2033-06-30") as number];
+    const t = ticks(a, z, "day");
+    expect(t[t.length - 1].day).toBeGreaterThan(z - 3);
+    expect(t.every((x, i) => i === 0 || (x.day - t[i - 1].day) * 28 >= 24)).toBe(true);
+    const y = ticks(a, z, "year");
+    expect(y.map((x) => x.label)).toEqual(["2031", "2032", "2033"]);
+  });
+  it("a chart with no date draws no axis and no controls, only the list", () => {
+    const raw = JSON.stringify({ tasks: [{ id: "A", label: "ZQ-1 survey" }, { id: "B", label: "ZQ-2 survey" }], sources: [1] });
+    render(<VisualBlock kind="gantt" raw={raw} passages={passages} />);
+    expect(screen.queryByTestId("gantt-svg")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Zoom" })).toBeNull();
+    expect(screen.queryByLabelText("From")).toBeNull();
+    expect(screen.getByTestId("gantt-undated")).toHaveTextContent("ZQ-1 survey, ZQ-2 survey");
+  });
+  it("a timeline with no date draws only the list", () => {
+    render(<VisualBlock kind="timeline" raw={JSON.stringify({ events: [{ id: "E", label: "ZQ-4 letter" }] })} passages={[]} />);
+    expect(screen.queryByTestId("timeline-svg")).toBeNull();
+    expect(screen.getByTestId("gantt-undated")).toHaveTextContent("ZQ-4 letter");
+  });
+  it("says basis and planning terms in plain words, and a keyboard reaches each bar's details", async () => {
+    render(<VisualBlock kind="gantt" raw={computed.raw} passages={passages} checks={checks(computed)} />);
+    expect(screen.getByTestId("gantt-gloss")).toHaveTextContent("Total float: the days a task can slip without delaying the end");
+    const table = screen.getByTestId("gantt-table");
+    expect(within(table).getByText("ZQ-1 fabrication").closest("tr")).toHaveTextContent("stated in the source");
+    expect(within(table).getByText("ZQ-3 testing").closest("tr")).toHaveTextContent("to be worked out by code");
+    const bar = screen.getByTestId("gantt-bar-ZQ-1");
+    expect(bar).toHaveAttribute("tabindex", "0");
+    await userEvent.tab();
+    while (document.activeElement !== bar) await userEvent.tab();
+    expect(screen.getByTestId("gantt-focus-detail")).toHaveTextContent("ZQ-1 fabrication: 2031-03-03 to 2031-03-23 (20 days)");
   });
 });
 
