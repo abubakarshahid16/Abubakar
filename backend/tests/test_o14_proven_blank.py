@@ -108,35 +108,63 @@ def _proven(field: str, quote: str, page_text: str = FORM) -> bool:
 
 
 def test_an_empty_value_cell_after_the_label_is_proof():
-    assert _proven("Invented back pressure at temp", "70   Invented back pressure at temp")
+    assert _proven(
+        "Invented back pressure at temp", "70   Invented back pressure at temp"
+    )
     assert _proven("Invented orifice letter", "Invented orifice letter")
 
 
 def test_an_open_mark_in_the_quote_or_on_the_label_line_is_proof():
     assert _proven("Invented orifice letter", "Invented orifice letter TBA")
-    assert _proven("Invented flow at rated speed", "Invented flow at rated speed ___*___ m3/h")
-    assert _proven("Invented flow at rated speed", "Invented flow at rated speed")  # the page line: fill-in ink after the label
-    assert _proven("Invented spare cell", "Invented spare cell")  # the next line: only fill-in ink
+    assert _proven(
+        "Invented flow at rated speed", "Invented flow at rated speed ___*___ m3/h"
+    )
+    assert _proven(
+        "Invented flow at rated speed", "Invented flow at rated speed"
+    )  # the page line: fill-in ink after the label
+    assert _proven(
+        "Invented spare cell", "Invented spare cell"
+    )  # the next line: only fill-in ink
 
 
 def test_a_filled_field_is_never_proven_blank():
     """The defect: a field holding a material was called blank (its quote was the material, the field named two cells)."""
-    assert not _proven("Invented seal; Invented back pressure at temp", "Invented alloy 99 or better")
-    assert not _proven("Invented seal", "Invented seal")  # one line holds it as another row's value, one with a value after it
-    assert not _proven("Invented nozzle style", "Invented nozzle style")  # the next line is its value
-    assert not _proven("Invented tag", "Invented tag")  # empty on one line, a value on another: every line must be empty
-    assert not _proven("Invented orifice letter", "Invented alloy 99 or better")  # the quote shows another cell, not this field
+    assert not _proven(
+        "Invented seal; Invented back pressure at temp", "Invented alloy 99 or better"
+    )
+    assert not _proven(
+        "Invented seal", "Invented seal"
+    )  # one line holds it as another row's value, one with a value after it
+    assert not _proven(
+        "Invented nozzle style", "Invented nozzle style"
+    )  # the next line is its value
+    assert not _proven(
+        "Invented tag", "Invented tag"
+    )  # empty on one line, a value on another: every line must be empty
+    assert not _proven(
+        "Invented orifice letter", "Invented alloy 99 or better"
+    )  # the quote shows another cell, not this field
 
 
 def test_a_heading_or_a_section_is_never_proven_blank():
-    assert not _proven("INVENTED SECTION", "INVENTED SECTION")  # no value cell: the next line is the next row's number
-    assert not _proven("INVENTED SECTION", "64    Invented nozzle style    mm")  # the quote shows another field
+    assert not _proven(
+        "INVENTED SECTION", "INVENTED SECTION"
+    )  # no value cell: the next line is the next row's number
+    assert not _proven(
+        "INVENTED SECTION", "64    Invented nozzle style    mm"
+    )  # the quote shows another field
 
 
 def test_a_sentence_a_paragraph_or_a_pointer_to_a_note_is_no_proof():
-    assert not _proven("Invented warranty", "the period of the Invented warranty.")  # a full stop is no fill-in ink
-    assert not _proven("Invented warranty", "Invented warranty")  # an empty line, then a paragraph: a heading, not a cell
-    assert not _proven("Invented casting check", "Invented casting check (Note - 14)")  # the value may stand in the note
+    assert not _proven(
+        "Invented warranty", "the period of the Invented warranty."
+    )  # a full stop is no fill-in ink
+    assert not _proven(
+        "Invented warranty", "Invented warranty"
+    )  # an empty line, then a paragraph: a heading, not a cell
+    assert not _proven(
+        "Invented casting check", "Invented casting check (Note - 14)"
+    )  # the value may stand in the note
 
 
 def test_every_name_of_the_field_needs_its_proof():
@@ -145,7 +173,12 @@ def test_every_name_of_the_field_needs_its_proof():
     )
     assert not _proven("Invented orifice letter", "", FORM)  # no quote: nothing proven
     assert not PB.proven_blank(
-        {"field": "Invented orifice letter", "quote": "Invented orifice letter", "page": None}, FORM
+        {
+            "field": "Invented orifice letter",
+            "quote": "Invented orifice letter",
+            "page": None,
+        },
+        FORM,
     )
 
 
@@ -169,9 +202,13 @@ def test_an_unproven_blank_keeps_the_ais_own_request_and_a_proven_one_gets_the_c
     assert len(v["points"]) == 5
     assert _point(v, 1)[PB.PROVEN] is False and _point(v, 4)[PB.PROVEN] is True
     filled, heading, proven = _comment_of(v, 1), _comment_of(v, 3), _comment_of(v, 4)
-    assert OF.BLANK_ONE_ASK not in _we_ask(filled) + filled["comment"]  # never "the paper leaves it blank"
+    assert (
+        OF.BLANK_ONE_ASK not in _we_ask(filled) + filled["comment"]
+    )  # never "the paper leaves it blank"
     assert filled.get(OF.MARK) != OF.BLANKS and heading.get(OF.MARK) != OF.BLANKS
-    assert filled["comment"].startswith("Invented own request 1")  # the AI's own request, not a generic one
+    assert filled["comment"].startswith(
+        "Invented own request 1"
+    )  # the AI's own request, not a generic one
     assert heading["comment"].startswith("Invented own request 3")
     assert proven.get(OF.MARK) == OF.BLANKS and proven["lines"] == [4, 5]
     assert _we_ask(proven) == (
@@ -186,8 +223,18 @@ def test_an_unproven_blank_keeps_the_ais_own_request_and_a_proven_one_gets_the_c
 def test_a_member_request_said_word_for_word_is_said_once():
     from app.aim_review_view import line_view
 
-    rows = [_open(n, "Invented orifice letter", "Invented orifice letter", comment="Invented: state it.") for n in (1, 2)]
-    card = OF._blank_card([line_view(r, n) for n, r in enumerate(rows, 1)], K.rules_in_force())
+    rows = [
+        _open(
+            n,
+            "Invented orifice letter",
+            "Invented orifice letter",
+            comment="Invented: state it.",
+        )
+        for n in (1, 2)
+    ]
+    card = OF._blank_card(
+        [line_view(r, n) for n, r in enumerate(rows, 1)], K.rules_in_force()
+    )
     assert _we_ask(card).count("Invented: state it.") == 1
 
 
@@ -196,10 +243,24 @@ def test_a_review_without_the_rule_keeps_its_card_as_before(temp_db, monkeypatch
     old = tuple(r for r in K.CARD_RULES if r != K.RULE_PROVEN_BLANK)
     monkeypatch.setattr(K, "CARD_RULES", old)
     monkeypatch.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
-    _make([_open(n, "INVENTED SECTION", "64    Invented nozzle style    mm", page=n, item_id="B01") for n in (1, 2)])
+    _make(
+        [
+            _open(
+                n,
+                "INVENTED SECTION",
+                "64    Invented nozzle style    mm",
+                page=n,
+                item_id="B01",
+            )
+            for n in (1, 2)
+        ]
+    )
     v = _view()
     assert PB.PROVEN not in _point(v, 1)
-    assert _we_ask(_comment_of(v, 1)) == f"{OF.BLANK_ONE_ASK} INVENTED SECTION (pages 1, 2)."
+    assert (
+        _we_ask(_comment_of(v, 1))
+        == f"{OF.BLANK_ONE_ASK} INVENTED SECTION (pages 1, 2)."
+    )
 
 
 # ------------------------------------------------------------------------------------------------ the same point, answered
@@ -219,20 +280,28 @@ def _same_point(answer_page: int = 5, comment: str = SAME) -> list[dict]:
     ]  # fmt: skip
 
 
-def test_a_line_of_a_point_code_proved_answered_elsewhere_is_never_issued_as_missing(temp_db):
+def test_a_line_of_a_point_code_proved_answered_elsewhere_is_never_issued_as_missing(
+    temp_db,
+):
     _make(_same_point())
     v = _view()
     third = _point(v, 3)
     assert not aim_review.sendable(third)
-    assert re.search(r"answered: as line 1 \(.*\), the paper covers it on page 5", third["code_note"])
+    assert re.search(
+        r"answered: as line 1 \(.*\), the paper covers it on page 5", third["code_note"]
+    )
     assert all(3 not in c["lines"] for c in v["comments"] + v["confirmations"])
     assert v["counts"]["not_sent"][aim_review.ANSWERED] == 3 and len(v["points"]) == 3
     conn = db.connect()
     assert AC.checked(conn, aim_review_store.run(conn, RUN), v)[1]["ok"]
 
 
-def test_an_answer_on_one_of_the_points_own_pages_or_other_words_is_not_carried(temp_db):
-    _make(_same_point(answer_page=2))  # the answer stands on a sheet of the point itself: it may be that sheet's own cell
+def test_an_answer_on_one_of_the_points_own_pages_or_other_words_is_not_carried(
+    temp_db,
+):
+    _make(
+        _same_point(answer_page=2)
+    )  # the answer stands on a sheet of the point itself: it may be that sheet's own cell
     assert aim_review.sendable(_point(_view(), 3))
 
 
@@ -269,8 +338,12 @@ BOOK_PAGE = "\n".join(
 def test_a_number_between_figures_is_a_table_cell_and_never_a_clause():
     assert clause_in_book("7.16", {1: BOOK_PAGE})
     assert not clause_in_book("8.21", {1: BOOK_PAGE})
-    assert clause_in_book("8.21", {1: BOOK_PAGE}, table_cells=True)  # the check as it was
-    assert clause_in_book("Clause 8.21", {1: "see Clause 8.21 for the rest"})  # after a clause word: a clause
+    assert clause_in_book(
+        "8.21", {1: BOOK_PAGE}, table_cells=True
+    )  # the check as it was
+    assert clause_in_book(
+        "Clause 8.21", {1: "see Clause 8.21 for the rest"}
+    )  # after a clause word: a clause
     m = re.search(r"8\.21", BOOK_PAGE)
     assert TF.table_value(BOOK_PAGE, m)
 
@@ -278,14 +351,41 @@ def test_a_number_between_figures_is_a_table_cell_and_never_a_clause():
 def test_a_stored_clause_found_only_in_a_table_is_not_shown_and_others_stay(temp_db):
     _make(
         [
-            _line(1, "Question", "Question", clause="8.21", ask="concern", quote_unverified=""),
-            _line(2, "Question", "Question", clause="7.16", ask="concern", quote_unverified=""),
-            _line(3, "Question", "Question", clause="9.9", ask="concern", quote_unverified=""),
+            _line(
+                1,
+                "Question",
+                "Question",
+                clause="8.21",
+                ask="concern",
+                quote_unverified="",
+            ),
+            _line(
+                2,
+                "Question",
+                "Question",
+                clause="7.16",
+                ask="concern",
+                quote_unverified="",
+            ),
+            _line(
+                3,
+                "Question",
+                "Question",
+                clause="9.9",
+                ask="concern",
+                quote_unverified="",
+            ),
         ],
         book_page=BOOK_PAGE,
     )
     v = _view()
     first, second, third = (_point(v, n) for n in (1, 2, 3))
-    assert first["clause"] == "" and not first["has_clause"] and CLAUSE_NOT_FOUND in first["code_note"]
+    assert (
+        first["clause"] == ""
+        and not first["has_clause"]
+        and CLAUSE_NOT_FOUND in first["code_note"]
+    )
     assert second["clause"] == "7.16" and second["has_clause"]
-    assert third["clause"] == "9.9"  # not on any page of the book: the run's own check decided it, left as stored
+    assert (
+        third["clause"] == "9.9"
+    )  # not on any page of the book: the run's own check decided it, left as stored

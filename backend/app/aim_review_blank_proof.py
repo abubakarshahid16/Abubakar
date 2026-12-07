@@ -184,7 +184,12 @@ def answered_same_point(points: list[dict]) -> None:
     for group in groups.values():
         own_pages = {p.get("page") for p in group}
         source = next(
-            (p for p in group if (pg := _answer_page(p.get("code_note"))) is not None and pg not in own_pages),
+            (
+                p
+                for p in group
+                if (pg := _answer_page(p.get("code_note"))) is not None
+                and pg not in own_pages
+            ),
             None,
         )
         if source is None:
@@ -210,7 +215,9 @@ def _carries(p: dict) -> bool:
 
 
 def _note_words(p: dict) -> set[str]:
-    return {x.split(":", 1)[0].strip() for x in str(p.get("code_note") or "").split(";")}
+    return {
+        x.split(":", 1)[0].strip() for x in str(p.get("code_note") or "").split(";")
+    }
 
 
 # ------------------------------------------------------------------ a clause the book prints
@@ -230,7 +237,9 @@ def _candidate_pages(conn, book: str, number: str) -> dict[int, str]:
             (book, like),
         ):
             out.setdefault(int(n), t or "")
-    except sqlite3.Error:  # an old database without the table: the pages table stands alone
+    except (
+        sqlite3.Error
+    ):  # an old database without the table: the pages table stands alone
         pass
     return out
 
@@ -241,7 +250,9 @@ def _table_only(conn, book: str, clause: str, number: str) -> bool:
     from .aim_review.verify import clause_in_book
 
     pages = _candidate_pages(conn, book, number)
-    return clause_in_book(clause, pages, table_cells=True) and not clause_in_book(clause, pages)
+    return clause_in_book(clause, pages, table_cells=True) and not clause_in_book(
+        clause, pages
+    )
 
 
 def clauses(conn, rows: list[dict], points: list[dict]) -> None:
@@ -253,7 +264,10 @@ def clauses(conn, rows: list[dict], points: list[dict]) -> None:
     seen: dict[tuple[str, str], bool] = {}
     for p in points:
         row = rows[p["n"] - 1] if 0 < p["n"] <= len(rows) else {}
-        book, clause = str(row.get("book_document_id") or ""), " ".join(str(row.get("clause") or "").split())
+        book, clause = (
+            str(row.get("book_document_id") or ""),
+            " ".join(str(row.get("clause") or "").split()),
+        )
         number = _NUMBER.match(_LEAD_WORD.sub("", clause))
         if not book or not number:
             continue
@@ -262,5 +276,9 @@ def clauses(conn, rows: list[dict], points: list[dict]) -> None:
         if not seen[(book, clause)]:
             continue
         p["clause"], p["has_clause"] = "", False
-        if p.get("book_document_id") and CLAUSE_NOT_FOUND not in str(p.get("code_note") or ""):
-            p["code_note"] = "; ".join(x for x in (p.get("code_note"), CLAUSE_NOT_FOUND) if x)
+        if p.get("book_document_id") and CLAUSE_NOT_FOUND not in str(
+            p.get("code_note") or ""
+        ):
+            p["code_note"] = "; ".join(
+                x for x in (p.get("code_note"), CLAUSE_NOT_FOUND) if x
+            )
