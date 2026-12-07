@@ -192,7 +192,10 @@ QUOTE_FLAG = "quote not found by code, to be checked"
 NO_QUOTE_FLAG = "no paper quote, to be checked"
 SCOPE_FLAG = "scope not verified by code, to be checked"
 PRECEDENCE_FLAG = "contract precedence by code, to be checked"
-LINE_FLAGS = (QUOTE_FLAG, NO_QUOTE_FLAG, SCOPE_FLAG, PRECEDENCE_FLAG)
+#: A quote that rests only on machine-read page text that looks misread (`parts.misread_note`, `misread`): never left as a plain
+#: contractor fault; the AI's label and words stand.
+MISREAD_FLAG = "page text may be misread - check the original page"
+LINE_FLAGS = (QUOTE_FLAG, NO_QUOTE_FLAG, SCOPE_FLAG, PRECEDENCE_FLAG, MISREAD_FLAG)
 
 
 def no_quote(label: str, quote: str, page, notes: list) -> str:
