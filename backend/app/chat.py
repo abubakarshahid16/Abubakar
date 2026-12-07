@@ -987,14 +987,29 @@ def ask(
         # With documents picked (or the chat's own document) the word routes already keep the scope: the step runs there only for
         # another FORM of the answer (a chart, Gantt chart, timeline, table, diagram), to tell a rework from a new question.
         short = routed.get("small_talk") in chat_continuation.SHORT_FOLLOW_UPS
-        if (chat_continuation.enabled() and chat_continuation.is_document_turn(previous) and (not routed.get("small_talk") or short)
+        # The newest answer may be a general one while the document answer is a turn or two back ("what is a gate valve", then
+        # "show me a Gantt chart"): a visual or short follow-up then works on the last document answer the person may still read.
+        anchor = previous if chat_continuation.is_document_turn(previous) else None
+        if (anchor is None and chat_continuation.enabled() and (short or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
+                and not routed.get("command")):
+            anchor = last_document_answer(conversation_id, allowed_document_ids=history_allowed)
+        if (chat_continuation.enabled() and anchor is not None and (not routed.get("small_talk") or short)
                 and not routed.get("command") and route_kind not in (intent_mod.WEB, intent_mod.RECORDS, intent_mod.ACTION)
                 and (not in_scope or set(routed["styles"]) & set(chat_continuation.VISUAL_FORMATS))
                 and not (reference and reference.get("clarify")) and not _sweep_asked(original, model, claude_document_selection,
                                                                                          document_id)):  # fmt: skip
-            continuation = chat_continuation.decide(original, app_turn.transcript if app_turn is not None else chat_model.transcript(
-                chat_model.history(conversation_id, allowed_document_ids=history_allowed, max_turns=chat_continuation.TURNS)),
-                model=model)  # fmt: skip
+            if anchor is previous:
+                transcript = app_turn.transcript if app_turn is not None else chat_model.transcript(
+                    chat_model.history(conversation_id, allowed_document_ids=history_allowed, max_turns=chat_continuation.TURNS))
+            else:  # from the document answer forward, within the step's own size
+                carries: set[str] = set()
+                transcript = chat_model.transcript(chat_model.history(
+                    conversation_id, allowed_document_ids=history_allowed, from_ordinal=anchor["ordinal"] - 1,
+                    max_turns=chat_continuation.TURNS * 2, token_budget=chat_continuation.TRANSCRIPT_CHARS // chat_model.CHARS_PER_TOKEN,
+                    ids_out=carries))  # fmt: skip
+                if app_turn is not None:
+                    app_turn.declare(carries)  # the documents the step's transcript carries, declared like the history's
+            continuation = chat_continuation.decide(original, transcript, model=model)
             if continuation is None:
                 continuation_notices.append(chat_continuation.FALLBACK_NOTICE)
                 if route_kind in (intent_mod.EITHER, intent_mod.DOCUMENT) or (short and routed.get("small_talk") == "not_a_question"):
@@ -1006,6 +1021,8 @@ def ask(
                 continuation = None  # a new question (or small talk after all): routed as it always was
             else:
                 routed = {**routed, "small_talk": None}  # it works on the previous answer: never small talk
+            if continuation is not None:
+                previous = anchor  # the answer this message works on (the newest one when it was a document turn)
             if continuation is None:
                 pass
             elif continuation.format == "drawing" and not continuation.needs_more_documents and (pages := chat_continuation.previous_pages(
@@ -1617,6 +1634,26 @@ def last_answer(conversation_id: str, *, allowed_document_ids: frozenset[str]) -
         if (message.get("payload") or {}).get("withheld") or not (message.get("text") or "").strip():
             return None
         return message
+    return None
+
+
+def last_document_answer(conversation_id: str, *, allowed_document_ids: frozenset[str], max_back: int = 6) -> dict | None:
+    """The newest document turn (`chat_continuation.is_document_turn`) among the last `max_back` assistant turns that the caller may
+    still read: withheld turns (a document the caller may no longer open) and empty ones are skipped, never named. For a follow-up
+    that works on the last DOCUMENT answer when a general answer came after it ("show me a Gantt chart")."""
+    from . import chat_continuation
+
+    seen = 0
+    for message in reversed(get_messages(conversation_id, allowed_document_ids=allowed_document_ids)):
+        if message["role"] != "assistant":
+            continue
+        seen += 1
+        if seen > max_back:
+            return None
+        if (message.get("payload") or {}).get("withheld") or not (message.get("text") or "").strip():
+            continue
+        if chat_continuation.is_document_turn(message):
+            return message
     return None
 
 

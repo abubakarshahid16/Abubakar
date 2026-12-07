@@ -608,3 +608,153 @@ def test_m_the_cut_is_said_on_the_turn(library, app_lane, seen, monkeypatch):
     out = chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
     assert f"The previous answer is long, so its first 100 of {len(A1)} characters were reworked." in out["notices"]
     assert "Previous answer:\n" + A1[:100].rstrip() + " ..." in seen["generate"][0]["prompt"]  # the object of the rework, cut
+
+
+# ---------------------------------------------------------------------------------------------------------------- N (F3: the document
+# answer is a turn or two back)
+
+
+GENERAL_Q = "what is a gate valve in general?"
+GENERAL_A = "A gate valve is a valve that opens by lifting a barrier out of the flow path."
+
+
+def _general_turn(convo, text=GENERAL_A, payload=None):
+    conn = db.connect()
+    chat._insert_message(conn, convo, role="user", text=GENERAL_Q, resolved_question=GENERAL_Q, carried_terms=[])
+    return chat._insert_message(conn, convo, role="assistant", text=text, answer_type="general", reason=None, explains_id=None,
+                                payload=payload if payload is not None else {"route": "general", "input_kind": "general"})
+
+
+def test_n_a_gantt_after_a_general_answer_continues_from_the_document_turn(library, app_lane, seen, monkeypatch):
+    engine = FakeEngine(_decision())
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: engine)
+    convo = chat.create_conversation()["id"]
+    first = _document_turn(convo)  # turn 1: a document answer
+    _general_turn(convo)  # turn 2: a general answer
+    out = chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")  # turn 3: no @ picked
+    assert out["rewrite_of"] == first["id"] and len(out["passages"]) == 2  # worked on the DOCUMENT answer's own sources
+    _no_ask_for_documents(out)
+    asked = engine.packets[0].prompt
+    assert A1[:40] in asked and Q1 in asked and GENERAL_A[:30] in asked  # the step read from the document turn forward
+    assert {"zq1", "zq2"} <= seen["generate"][0]["carried"]
+
+
+def test_n_the_step_reads_from_the_document_turn_forward_not_before_it(library, app_lane, seen, monkeypatch):
+    engine = FakeEngine(_decision())
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: engine)
+    convo = chat.create_conversation()["id"]
+    conn = db.connect()
+    chat._insert_message(conn, convo, role="user", text="an older ZQ-OLD question", resolved_question="x", carried_terms=[])
+    chat._insert_message(conn, convo, role="assistant", text="an older ZQ-OLD answer", answer_type="general", reason=None,
+                         explains_id=None, payload={"route": "general"})
+    _document_turn(convo)
+    _general_turn(convo)
+    chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    assert "ZQ-OLD" not in engine.packets[0].prompt and A1[:40] in engine.packets[0].prompt
+
+
+def test_n_unreadable_documents_are_withheld_counted_and_never_named(library, app_lane, seen, monkeypatch):
+    asked = []
+    monkeypatch.setattr(chat_continuation, "decide", lambda *a, **k: asked.append(a) or None)
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    _general_turn(convo)
+    out = chat.ask(convo, GANTT, allowed_document_ids=frozenset({"zq1", "zq3"}), model="claude")  # zq2 withdrawn
+    assert asked == []  # the only document turn is hidden: nothing continues from it
+    assert chat_continuation.HIDDEN_NOTICE.format(n=1) in out["notices"]
+    assert "INV-ZQ2" not in json.dumps(out["notices"]) and all(A1[:20] not in (c["history"] or "") for c in seen["claude_first"])
+
+
+def test_n_last_document_answer_skips_withheld_and_empty_turns_and_stops_at_max_back(library):
+    convo = chat.create_conversation()["id"]
+    older = _document_turn(convo, docs=("zq1", "zq3"))
+    withheld = _document_turn(convo, docs=("zq1", "zq2"))  # newer, but zq2 may not be opened now
+    _general_turn(convo, text="   ")  # empty
+    allowed = frozenset({"zq1", "zq3"})
+    got = chat.last_document_answer(convo, allowed_document_ids=allowed)
+    assert got["id"] == older["id"] and got["id"] != withheld["id"]  # the newer one is skipped, not named
+    assert chat.last_document_answer(convo, allowed_document_ids=allowed, max_back=2) is None  # older one is 3 turns back
+    assert chat.last_document_answer(convo, allowed_document_ids=allowed, max_back=3)["id"] == older["id"]
+    assert chat.last_document_answer(convo, allowed_document_ids=frozenset()) is None
+
+
+def test_n_unchanged_when_the_newest_answer_is_a_document_turn(library, app_lane, seen, monkeypatch):
+    monkeypatch.setattr(chat, "last_document_answer", lambda *a, **k: pytest.fail("walked back although the newest is a document turn"))
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: FakeEngine(_decision()))
+    convo = chat.create_conversation()["id"]
+    first = _document_turn(convo)
+    out = chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    assert out["rewrite_of"] == first["id"]
+
+
+def test_n_a_new_general_question_after_a_general_answer_does_not_walk_back(library, app_lane, seen, monkeypatch):
+    monkeypatch.setattr(chat, "last_document_answer", lambda *a, **k: pytest.fail("a plain question must not walk back"))
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    _general_turn(convo)
+    chat.ask(convo, "what is a globe valve in general?", allowed_document_ids=ALL, model="claude")
+
+
+def test_n_the_step_saying_it_is_a_new_question_does_not_rework_the_document_answer(library, app_lane, seen, monkeypatch):
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: FakeEngine(_decision(uses=False, fmt="text")))
+    convo = chat.create_conversation()["id"]
+    first = _document_turn(convo)
+    _general_turn(convo)
+    out = chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    assert out.get("rewrite_of") != first["id"]
+
+
+def test_n_switch_off_keeps_todays_behaviour(library, app_lane, seen, monkeypatch):
+    monkeypatch.setattr(settings, "chat_continuation_enabled", False)
+    monkeypatch.setattr(chat, "last_document_answer", lambda *a, **k: pytest.fail("walked back with the switch off"))
+    asked = []
+    monkeypatch.setattr(chat_continuation, "decide", lambda *a, **k: asked.append(a) or None)
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    _general_turn(convo)
+    chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    assert asked == []
+
+
+def test_n_switch_off_never_walks_back_on_the_local_engine_either(library, seen, monkeypatch):
+    monkeypatch.setattr(settings, "chat_continuation_enabled", False)
+    monkeypatch.setattr(chat, "last_document_answer", lambda *a, **k: pytest.fail("walked back with the switch off"))
+    real = intent.route
+    # whatever the word route says, the visual style is there: only the switch can stop the walk
+    monkeypatch.setattr(intent, "route", lambda *a, **k: {**real(*a, **k), "styles": ["chart", "gantt"]})
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    _general_turn(convo)
+    chat.ask(convo, GANTT, allowed_document_ids=ALL, model="local")
+
+
+def test_n_a_document_turn_with_no_text_is_skipped_by_the_walk(library):
+    convo = chat.create_conversation()["id"]
+    older = _document_turn(convo)
+    conn = db.connect()
+    chat._insert_message(conn, convo, role="user", text=Q1, resolved_question=Q1, carried_terms=[])
+    chat._insert_message(conn, convo, role="assistant", text="  ", answer_type="generated", reason=None, explains_id=None,
+                         payload={"route": "document", "passages": [_passage("zq1", P1)]})
+    assert chat.last_document_answer(convo, allowed_document_ids=ALL)["id"] == older["id"]
+
+
+def test_n_the_walked_back_turns_documents_are_declared_before_the_step_reads_them(library, app_lane, seen, monkeypatch):
+    # review A of #2234 (L1): with a small history budget the document turn falls outside the main history; its documents must
+    # still be declared to the send gate before the intent step's request carries its text to the app
+    monkeypatch.setattr(settings, "chat_history_token_budget", 30)
+    at_step = []
+
+    class Recording(FakeEngine):
+        def reason(self, packet, cancel=None):
+            at_step.append((claude_approved.carried(), claude_app_lane._CHAT.get()))
+            return super().reason(packet, cancel)
+
+    engine = Recording(_decision())
+    monkeypatch.setattr(chat_continuation, "_provider", lambda model: engine)
+    convo = chat.create_conversation()["id"]
+    _document_turn(convo)
+    _general_turn(convo)
+    chat.ask(convo, GANTT, allowed_document_ids=ALL, model="claude")
+    assert engine.packets and A1[:40] in engine.packets[0].prompt  # the step did read the document turn
+    carried, app = at_step[0]
+    assert {"zq1", "zq2"} <= carried and {"zq1", "zq2"} <= (app or frozenset())
