@@ -325,6 +325,9 @@ ANSWER_KEYS: dict[str, frozenset[str]] = {
     "aim_reference": frozenset({"checks", "compare"}),
     "aim_round2": frozenset({"checks"}),  # CRS Round 2 (`round2.STEP`)
     "aim_crs_editor": frozenset({"joins", "moves"}),  # `crs_editor.STEP`
+    "aim_write": frozenset({"comments"}),  # the focused review's writer (`focused`)
+    "aim_check": frozenset({"add", "challenge"}),  # its checking engineer
+    "aim_resolve": frozenset({"decisions"}),  # its resolution
 }
 
 

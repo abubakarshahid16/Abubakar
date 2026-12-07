@@ -519,6 +519,13 @@ class Settings(SettingsExt, BaseSettings):
     #: lines of their own for the checking engineer, never sent: `aim_review/calc_flags.py`). ON; this is the
     #: way back (off: as before). Env: AIM_AI_FIRST_NUMBERS_ENABLED.
     aim_ai_first_numbers_enabled: bool = True
+    #: THE FOCUSED REVIEW (7 Dec 2026, measured on three papers against independent reference answers; `aim_review/focused.py`):
+    #: after the checklist, one WRITER pass over the whole paper (never compacted; a long paper in parts of consecutive pages with
+    #: a small overlap) with the run's held rules, one CHECKING-ENGINEER pass (the checklist as a coverage list: adds and
+    #: challenges) and one RESOLUTION; code only verifies (quotes on their page, clauses in the held book, calculations as flags;
+    #: labels AI opinion / Question, never Met or Not met from the AI). Every request through the run's model and its gates. ON;
+    #: this is the way back (off: the judge and the passes after it, exactly as before). Env: AIM_FOCUSED_REVIEW_ENABLED.
+    aim_focused_review_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).

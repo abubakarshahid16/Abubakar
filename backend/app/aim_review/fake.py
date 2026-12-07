@@ -27,9 +27,26 @@ KNOWLEDGE_ITEM = {
 }
 
 
-def _fixed_answer(step: str, prompt: str = "") -> dict | None:
+def _focused(step: str, prompt: str, pages) -> dict | None:
+    """The focused review's steps (`focused`): the writer one comment on the first page it reads; nothing added, challenged or
+    decided."""
+    if step == "aim_write":
+        n, txt = pages[0]
+        q = (_long_lines(txt) or [txt.strip()[:40]])[0][:50]
+        rule = (re.findall(r'"rule": "([A-Z]+\d+)"', prompt) or [""])[0]
+        return {"comments": [{"severity": "should fix", "finding": "fake finding", "field": "fake field", "page": int(n),
+                              "quote": q, "basis": {"type": "held rule", "rule": rule}, "action": "Revise it."}]}  # fmt: skip
+    return {
+        "aim_check": {"add": [], "challenge": []},
+        "aim_resolve": {"decisions": []},
+    }.get(step)
+
+
+def _fixed_answer(step: str, prompt: str = "", pages=()) -> dict | None:
     """The fixed answer of a step that reads no material (the knowledge step, the attack), else None; the local attack keeps
-    every item its prompt shows."""
+    every item its prompt shows. The focused review's steps: `_focused`."""
+    if step in ("aim_write", "aim_check", "aim_resolve"):
+        return _focused(step, prompt, pages)
     if step == "aim_attack_items":
         shown = prompt.split("THE ITEMS:")[-1].split("Books:")[0]
         return {"verdicts": [{"id": i, "verdict": "keep", "why": "fake", "what_to_check": ""}
@@ -180,7 +197,7 @@ class FakeModel:
                 }
             )
             return {"items": items}
-        if (fixed := _fixed_answer(step, prompt)) is not None:
+        if (fixed := _fixed_answer(step, prompt, pages)) is not None:
             return fixed
         if step in ("aim_judge", "aim_checklist_missed"):
             ids = re.findall(r'"id": "((?:CR|[CG])\d+)"', prompt)

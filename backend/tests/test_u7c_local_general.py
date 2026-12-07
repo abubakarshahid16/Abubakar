@@ -423,6 +423,10 @@ def test_each_step_may_name_its_own_local_model_and_one_model_is_in_memory_at_a_
             "aim_reference": "invented-small:9b",
             "aim_answered": "invented-small:9b",
             "aim_checklist_missed": "invented-small:9b",  # nine roles 5-6: the ask-again after the judge runs on the judge's model
+            # the focused review's writer, checking engineer and resolution run on the judge's model (`aim_review.focused`)
+            "aim_write": "invented-small:9b",
+            "aim_check": "invented-small:9b",
+            "aim_resolve": "invented-small:9b",
         }
     )
     asked = []
