@@ -479,3 +479,16 @@ def test_completeness_agrees_and_the_client_sheet_has_seven_columns(aim_db, focu
         if v and re.match(r"^\d+ points reviewed", str(v))
     )
     assert said.startswith(f"{n} points reviewed")
+
+
+def test_a_book_marked_reference_practice_only_is_said_so_to_the_writer():
+    from app.aim_review.book_owner import REFERENCE_WORDS
+
+    m = {
+        "shown": {
+            "B01": {"identifier": "INV-STD-1", "why": "cited", "other_owner": True},
+            "B02": {"identifier": "INV-STD-2", "why": "governs"},
+        }
+    }
+    rows = FOC._books_text(m).splitlines()
+    assert REFERENCE_WORDS in rows[0] and REFERENCE_WORDS not in rows[1]

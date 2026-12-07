@@ -99,12 +99,14 @@ def _rules_text(m: dict) -> str:
 
 
 def _books_text(m: dict) -> str:
+    """The listed books: alias, name, why chosen, and the "reference practice only" mark of a company book nobody cites (`book_owner`)."""
+    from .book_owner import REFERENCE_WORDS
+
     rows = [
-        _dumps(
-            {"alias": a, "name": b.get("identifier") or "", "why": b.get("why") or ""}
-        )
+        _dumps({"alias": a, "name": b.get("identifier") or "", "why": b.get("why") or ""}
+               | ({"mark": REFERENCE_WORDS} if b.get("other_owner") else {}))
         for a, b in m["shown"].items()
-    ]
+    ]  # fmt: skip
     return "\n".join(rows) or "(none)"
 
 

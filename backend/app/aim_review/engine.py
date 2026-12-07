@@ -367,18 +367,14 @@ class _RunState:
         self.key, self.sha, self.reused = "", "", False
         self.books: set[str] = set()
         self.references: list[dict] = []
-        self.answered: list[
-            dict
-        ] = []  # the whole-paper check's verdicts (local run record)
+        self.answered: list[dict] = []  # the whole-paper check's verdicts
         self.reference_ids: set[str] = set()
         self.book_why: dict[str, str] = {}
         self.book_fallback: dict[str, str] = {}
         self.not_held: list[dict] = []
         self.unlisted: set[str] = set()
         self.decided: list[dict] = []
-        self.cited: frozenset[str] | None = (
-            None  # the held company books the paper cites (ids)
-        )
+        self.cited: frozenset[str] | None = None  # held company books cited (ids)
 
     def stop(self, why: str) -> None:
         if not self.stop_reason:
