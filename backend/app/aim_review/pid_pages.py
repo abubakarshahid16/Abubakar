@@ -39,9 +39,7 @@ NO_LINES, TOO_MANY, NOT_YET = (
 FROM_LINES = "the quote is from the drawing's lines as code summarised them: not the paper's own text"
 WHAT = "reading the drawing's lines"
 #: The `code_note` of a line whose quote stands in a page's STRUCTURED reading (`app.pid_reading`: items with page and box).
-FROM_DRAWING = (
-    "the quote is from the structured AI reading of the drawing (items with their page and box): not the paper's own text"
-)
+FROM_DRAWING = "the quote is from the structured AI reading of the drawing (items with their page and box): not the paper's own text"
 
 
 def _drawing_paper(conn, paper_id: str) -> bool:
