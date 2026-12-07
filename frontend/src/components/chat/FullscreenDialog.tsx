@@ -4,6 +4,7 @@
  */
 import { Button } from "../kit/Kit";
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -14,7 +15,14 @@ export function FullscreenDialog({ title, onClose, children }: { title: string; 
   useEffect(() => {
     const back = opener.current as HTMLElement | null;
     box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    return () => { back?.focus?.(); };
+    // the page behind is inert and hidden from screen readers while the workspace is open
+    const others = Array.from(document.body.children).filter((n) => n !== box.current && !n.hasAttribute("inert")) as HTMLElement[];
+    const before = others.map((n) => n.getAttribute("aria-hidden"));
+    others.forEach((n) => { n.setAttribute("inert", ""); n.setAttribute("aria-hidden", "true"); });
+    return () => {
+      others.forEach((n, i) => { n.removeAttribute("inert"); if (before[i] === null) n.removeAttribute("aria-hidden"); else n.setAttribute("aria-hidden", before[i]!); });
+      back?.focus?.();
+    };
   }, []);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -29,7 +37,7 @@ export function FullscreenDialog({ title, onClose, children }: { title: string; 
     else if (!e.shiftKey && (active === last || !box.current?.contains(active))) { e.preventDefault(); first.focus(); }
   };
 
-  return (
+  return createPortal(
     <div
       ref={box}
       role="dialog"
@@ -43,7 +51,9 @@ export function FullscreenDialog({ title, onClose, children }: { title: string; 
         <h2 className="min-w-0 truncate text-sm font-semibold text-slateish-100">{title}</h2>
         <Button size="sm" data-autofocus onClick={onClose}>Close (Esc)</Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto p-4">{children}</div>
-    </div>
+      {/* the block is drawn at the dialog's size: its pictures scale to the full width (and the window's height); see .fullscreen-block */}
+      <div className="fullscreen-block min-h-0 flex-1 overflow-auto p-4">{children}</div>
+    </div>,
+    document.body,
   );
 }

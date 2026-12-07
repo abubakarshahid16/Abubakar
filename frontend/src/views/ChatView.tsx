@@ -292,7 +292,7 @@ export function ChatView({
   }, [progressId]);
 
   // Scroll only the transcript pane (never the page), and only while the reader is near the bottom: see useFollowScroll.
-  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere);
+  const follow = useFollowScroll(`${messages.length}|${pending?.text ?? ""}|${pending?.steps?.length ?? 0}`, waitingHere, current);
 
   // --------------------------------------------------------------- asking
   const send = useCallback(
@@ -860,6 +860,9 @@ export function ChatView({
           ref={follow.scroller}
           data-testid="chat-thread-scroller"
           onScroll={empty ? undefined : follow.onScroll}
+          onWheel={empty ? undefined : follow.onWheel}
+          onTouchStart={empty ? undefined : follow.onTouchStart}
+          onTouchMove={empty ? undefined : follow.onTouchMove}
           className={
             empty
               ? "mx-auto flex w-full max-w-[820px] flex-col justify-end px-2 pt-10 sm:flex-1"
@@ -878,9 +881,9 @@ export function ChatView({
             </div>
           )}
         </div>
-        {!empty && follow.away && (
-          <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2">
-            <Button size="sm" onClick={follow.jump} data-testid="jump-to-latest">Jump to latest ↓</Button>
+        {!empty && (
+          <div aria-live="polite" data-testid="jump-live" className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2">
+            {follow.away && <Button size="sm" onClick={follow.jump} data-testid="jump-to-latest">Jump to latest ↓</Button>}
           </div>
         )}
         </div>

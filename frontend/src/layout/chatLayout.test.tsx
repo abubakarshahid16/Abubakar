@@ -30,11 +30,11 @@ describe("scroll-follow rule", () => {
     expect(isNearBottom({ scrollHeight: 400, scrollTop: 0, clientHeight: 400 })).toBe(true);
   });
 
-  function Harness({ k, force = false }: { k: number; force?: boolean }) {
-    const f = useFollowScroll(k, force);
+  function Harness({ k, force = false, conv = 1 }: { k: number; force?: boolean; conv?: number }) {
+    const f = useFollowScroll(k, force, conv);
     return (
       <div>
-        <div ref={f.scroller} data-testid="s" onScroll={f.onScroll}><div ref={f.content} /></div>
+        <div ref={f.scroller} data-testid="s" onScroll={f.onScroll} onWheel={f.onWheel}><div ref={f.content} /></div>
         {f.away && <button onClick={f.jump}>jump</button>}
       </div>
     );
@@ -66,6 +66,23 @@ describe("scroll-follow rule", () => {
     expect(screen.queryByText("jump")).toBeNull();
   });
 
+  it("a wheel-up gesture ends following at once, before any scroll event", () => {
+    const { rerender } = render(<Harness k={1} />);
+    const s = screen.getByTestId("s");
+    geometry(s, 1450); fireEvent.scroll(s);          // near the bottom: following
+    fireEvent.wheel(s, { deltaY: -20 });
+    rerender(<Harness k={2} />);
+    expect(s.scrollTop).toBe(1450);
+  });
+
+  it("switching conversation goes to the bottom", () => {
+    const { rerender } = render(<Harness k={1} conv={1} />);
+    const s = screen.getByTestId("s");
+    geometry(s, 100); fireEvent.scroll(s);
+    rerender(<Harness k={1} conv={2} />);
+    expect(s.scrollTop).toBe(2000);
+  });
+
   it("a new question (force) goes back to the bottom even from far up", () => {
     const { rerender } = render(<Harness k={1} />);
     const s = screen.getByTestId("s");
@@ -91,6 +108,17 @@ describe("menu width and folding", () => {
     expect(localStorage.getItem(SIDEBAR_WIDTH_KEY)).toBe(String(SIDEBAR_DEFAULT + 16));
     fireEvent.keyDown(handle, { key: "Home" });
     expect(handle).toHaveAttribute("aria-valuenow", String(SIDEBAR_MIN));
+  });
+
+  it("a remembered fold never hides the menu on a phone: the Menu button still opens it", () => {
+    localStorage.setItem(SIDEBAR_OPEN_KEY, "false");
+    shell("chat");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(nav.className).toMatch(/(^|\s)hidden(\s|$)/);               // closed below md until asked
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(nav.className).toMatch(/(^|\s)flex(\s|$)/);                 // opened below md even though folded=false is stored
+    expect(nav.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    expect(nav.className).toContain("md:hidden");                       // the fold only applies from md up
   });
 
   it("folds and unfolds, and remembers it", () => {
@@ -133,10 +161,19 @@ describe("full-screen workspace", () => {
     fireEvent.click(open);
     const dialog = screen.getByRole("dialog", { name: "chart" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(screen.getAllByText("the chart")).toHaveLength(2);   // the same block, in the thread and in the dialog
+    expect(screen.getAllByText("the chart")).toHaveLength(1);   // drawn once: in the dialog only while open
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(open);
+  });
+
+  it("makes the page behind inert while open and restores it", () => {
+    const bg = document.createElement("div"); document.body.appendChild(bg);
+    const { unmount } = render(<FullscreenDialog title="t" onClose={() => {}}><p>x</p></FullscreenDialog>);
+    expect(bg).toHaveAttribute("inert"); expect(bg).toHaveAttribute("aria-hidden", "true");
+    unmount();
+    expect(bg).not.toHaveAttribute("inert"); expect(bg).not.toHaveAttribute("aria-hidden");
+    bg.remove();
   });
 
   it("keeps Tab inside the dialog", () => {

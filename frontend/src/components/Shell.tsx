@@ -389,7 +389,7 @@ export function Shell({
         // THE MENU FILLS THE WINDOW'S HEIGHT (owner's 03:30 list, G: it stopped part way down and left a light strip under it); a long
         // menu (Chat's saved chats) scrolls inside it. The new look only; the classic look keeps its own.
         style={fill ? ({ "--side-w": `${side.width}px` } as React.CSSProperties) : undefined}
-        className={`${menuOpen && sideShown ? "flex" : "hidden"} w-full shrink-0 flex-col border-b border-ink-700 bg-ink-850 shadow-[var(--shadow-raised)] ${sideShown ? "md:flex" : "md:hidden"} ${fill ? "tight-targets md:relative md:w-[var(--side-w)] md:h-full md:min-h-0 md:overflow-y-auto" : NEW_LOOK ? "md:w-72 md:h-screen md:overflow-y-auto md:self-start md:sticky md:top-0" : "md:w-64 md:self-start md:sticky md:top-0"} md:shrink-0 md:border-b-0 md:border-r`}
+        className={`${menuOpen ? "flex" : "hidden"} w-full shrink-0 flex-col border-b border-ink-700 bg-ink-850 shadow-[var(--shadow-raised)] ${sideShown ? "md:flex" : "md:hidden"} ${fill ? "tight-targets-md md:relative md:w-[var(--side-w)] md:h-full md:min-h-0 md:overflow-y-auto" : NEW_LOOK ? "md:w-72 md:h-screen md:overflow-y-auto md:self-start md:sticky md:top-0" : "md:w-64 md:self-start md:sticky md:top-0"} md:shrink-0 md:border-b-0 md:border-r`}
       >
         {fill && (
           <>
@@ -399,7 +399,7 @@ export function Shell({
               aria-label="Hide the menu"
               aria-expanded="true"
               aria-controls="sidebar-nav"
-              className="absolute end-1 top-1 z-10 hidden rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-slateish-400 hover:bg-ink-800 hover:text-slateish-100 md:block"
+              className="absolute end-1 top-1 z-10 hidden min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-slateish-400 hover:bg-ink-800 hover:text-slateish-100 md:block"
             >
               «
             </button>
@@ -603,7 +603,7 @@ function SidebarHandle({ width, onWidth }: { width: number; onWidth: (w: number)
       aria-valuenow={width}
       tabIndex={0}
       data-testid="sidebar-handle"
-      className="absolute inset-y-0 end-0 z-10 hidden w-1.5 cursor-col-resize hover:bg-signal-400 focus-visible:bg-signal-400 md:block"
+      className="group absolute inset-y-0 end-0 z-10 hidden w-3 cursor-col-resize md:block"
       onPointerDown={(e) => {
         e.preventDefault();
         const startX = e.clientX;
@@ -619,7 +619,9 @@ function SidebarHandle({ width, onWidth }: { width: number; onWidth: (w: number)
         else if (e.key === "Home") { e.preventDefault(); onWidth(SIDEBAR_MIN); }
         else if (e.key === "End") { e.preventDefault(); onWidth(SIDEBAR_MAX); }
       }}
-    />
+    >
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 end-0 w-0.5 bg-transparent group-hover:bg-signal-400 group-focus-visible:bg-signal-400" />
+    </div>
   );
 }
 

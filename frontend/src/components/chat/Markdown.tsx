@@ -255,7 +255,7 @@ export function Markdown({
   return (
     <div className={`chat-markdown space-y-3 text-[15px] leading-7 text-slateish-200 ${className}`}>
       {blocks.map((b, i) => {
-        if (b.kind === "visual") return <WideBlock key={i} label={b.visual === "chart" ? "chart" : b.visual === "diagram" ? "diagram" : "table"} render={() => <VisualBlock kind={b.visual} raw={b.raw} passages={passages} checks={visualChecks} onCite={onCite} />} />;
+        if (b.kind === "visual") return <WideBlock key={i} label={b.visual} render={() => <VisualBlock kind={b.visual} raw={b.raw} passages={passages} checks={visualChecks} onCite={onCite} />} />;
         if (b.kind === "rule") return <hr key={i} />;
         if (b.kind === "code") return <pre key={i} className="overflow-x-auto whitespace-pre-wrap rounded bg-ink-800 p-2 text-xs">{b.text}</pre>;
         if (b.kind === "heading") {
