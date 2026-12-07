@@ -113,3 +113,41 @@ def test_a_pointer_when_the_answer_cited_nothing_asks_which_page_with_no_fallbac
 def test_ordinals_keep_the_shown_order():
     got = chat_reference.resolve("show me the second one", previous(True), allowed=frozenset({"ctr"}))
     assert got["item"]["page"] == 2 and "item 2" in got["assumption"]
+
+
+def _span(doc, a, b):
+    return {"document_id": doc, "page_start": a, "page_end": b, "text": "x", "chunk_id": f"{doc}-{a}"}
+
+
+def _spanned(conn, texts):
+    from tests.test_w18_chat_understanding import _doc
+
+    _doc(conn, "xw", "XW-pump-ZQ-100.pdf", "CONTRACT_DOCUMENT", texts)
+
+
+def test_a_spanning_passage_shows_the_page_its_quote_is_on(docs):
+    _spanned(docs, ["intro of XW pump", "the ZQ-100 seal flush plan is 11", "closing words"])
+    res = {"answer_type": "generated", "passages": [_span("xw", 1, 3)], "claims": [{"n": 1, "quote": "the ZQ-100   seal flush\nplan is 11"}]}
+    got = chat_original_pages.cited_pages(res, docs, allowed=frozenset({"xw"}))
+    assert [(p["page"], p["onward"]) for p in got] == [(2, False)]
+    assert chat_original_pages.notice(got).endswith("XW-pump-ZQ-100.pdf, page 2.")
+
+
+def test_a_spanning_passage_with_no_single_page_for_its_quote_says_onward_and_never_guesses(docs):
+    _spanned(docs, ["the TQ-90012 line", "the TQ-90012 line again", "end"])
+    for quote in ("the TQ-90012 line", "words found on no page"):  # on two pages / on none
+        res = {"answer_type": "generated", "passages": [_span("xw", 1, 3)], "claims": [{"n": 1, "quote": quote}]}
+        got = chat_original_pages.cited_pages(res, docs, allowed=frozenset({"xw"}))
+        assert [(p["page"], p["onward"]) for p in got] == [(1, True)]
+        assert "page 1 onward" in chat_original_pages.notice(got)
+
+
+def test_a_one_page_passage_is_never_labelled_onward(docs):
+    got = chat_original_pages.cited_pages(result([passage("ctr", 2)], [1]), docs, allowed=ALLOWED)
+    assert got[0]["onward"] is False and "onward" not in chat_original_pages.notice(got)
+
+
+def test_the_dead_drawing_classifier_names_are_gone():
+    src = open(chat_original_pages.__file__, encoding="utf-8").read()
+    for name in ("_SAYS_DRAWING", "LOW_TEXT_CHARS", "_FRONT_MATTER", "_THING_ONLY"):
+        assert name not in src and not hasattr(chat_original_pages, name)
