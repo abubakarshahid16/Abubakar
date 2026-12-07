@@ -218,7 +218,14 @@ class _Unanswered(Exception):
 class _AppReader:
     """`ask`, `meter`, `engine` as `aim_review.parts.read` expects, answered by the connected Claude app for ONE library document."""
 
-    def __init__(self, stopped, *, schema: dict | None = None, note: str | None = None, step: str | None = None) -> None:
+    def __init__(
+        self,
+        stopped,
+        *,
+        schema: dict | None = None,
+        note: str | None = None,
+        step: str | None = None,
+    ) -> None:
         from .aim_review import host_model
 
         # another library reading on the same lane (`pid_reading`) asks for its own answer shape; the gate is the same
@@ -354,6 +361,22 @@ def drawing_pages(conn, document_id: str, path=None) -> dict[int, str]:
         for n, why in picture_drawing_pages(conn, document_id, path).items():
             out.setdefault(n, why)
     return out
+
+
+_KEPT: dict[tuple[str, str], dict[int, str]] = {}
+_KEPT_MOST = 3000
+
+
+def drawing_pages_kept(conn, document_id: str, sha: str, path) -> dict[int, str]:
+    """`drawing_pages`, worked out once for a file checksum (a page-by-page read must not measure every page again each time)."""
+    key = (document_id, sha)
+    got = _KEPT.get(key)
+    if got is None:
+        got = drawing_pages(conn, document_id, path)
+        while len(_KEPT) >= _KEPT_MOST:
+            _KEPT.pop(next(iter(_KEPT)), None)
+        _KEPT[key] = got
+    return got
 
 
 # ------------------------------------------------------------------ drawing pages that have no text layer, found by a general rule
@@ -882,11 +905,13 @@ def read_document(
             ref = unread._ref(conn, document_id)
             pdf_path = ref["path"] if ref and not ref["word"] else None
             prose = text_pages(conn, document_id, pdf_path) if only is None else set()
-            extra = {
-                n: w
-                for n, w in drawing_pages(conn, document_id, pdf_path).items()
-                if n not in prose
-            }
+            # a read of chosen pages (one page at a time in the back-fill) never measures the whole document again
+            measured = (
+                drawing_pages_kept(conn, document_id, sha, pdf_path)
+                if only is not None and pdf_path is not None
+                else drawing_pages(conn, document_id, pdf_path)
+            )
+            extra = {n: w for n, w in measured.items() if n not in prose}
             tiled = read_in_parts(conn, document_id, sha, extra, only, reader, stopped)
             parts.read(conn, document_id, SimpleNamespace(pages=texts), reader, cancelled=stopped, extra=extra, only=only,
                        skip=tiled | prose)  # fmt: skip
@@ -990,8 +1015,10 @@ def kick() -> None:
     global _thread
     if not on():
         return
+    from . import drawing_backfill
+
     with _lock:
-        if not _queue and not auto_on():
+        if not _queue and not auto_on() and not drawing_backfill.has_asked():
             return
         if (
             _thread is None
@@ -1011,6 +1038,9 @@ def stop() -> None:
     """Stop the background line after the request in hand (a waiting request is cancelled) and drop what is queued: an administrator's
     Stop (`POST /api/library/drawing-pictures/stop`). A later read-now starts a new line."""
     global _gen
+    from . import drawing_backfill
+
+    drawing_backfill.forget_asked()
     with _lock:
         _gen += 1
         _queue.clear()
@@ -1023,21 +1053,26 @@ def _next() -> tuple[str, str, str | None, frozenset[int] | None] | None:
         if item is not None:
             del _queue[item[0]]
             return item[0], *item[1]
-    if (
-        not auto_on()
-        or not claude_host.ready(claude_host.LIBRARY)[0]
-        or others_waiting()
-    ):
-        return None  # the back-fill runs only when it is switched on, and the app is there and idle
+    from . import drawing_backfill
+
+    if not (auto_on() or drawing_backfill.has_asked()):
+        return None  # the back-fill runs only when it is switched on (or an administrator asked for a document)
+    if not claude_host.ready(claude_host.LIBRARY)[0] or others_waiting():
+        return None  # and the app is there and idle
     from .db import connect
 
     with connect() as conn:
-        found = pending(conn)
-    return (found[0], WHY_BACKFILL, None, None) if found else None
+        found = pending(conn) if auto_on() else []
+        if found:
+            return (found[0], WHY_BACKFILL, None, None)
+        # the drawing pages a finished pass left, then the P&ID pages among them: one page at a time (`drawing_backfill`)
+        return drawing_backfill.next_unit(conn, auto_on())
 
 
 def _loop(gen: int, old: threading.Thread | None = None) -> None:
     global _thread
+    from . import drawing_backfill
+
     if old is not None:
         old.join()  # the stopped line finishes its request first: one request at a time
     current = threading.current_thread()
@@ -1049,7 +1084,7 @@ def _loop(gen: int, old: threading.Thread | None = None) -> None:
         item = _next()
         if item is None:
             with _lock:  # decided under the lock: an item queued now starts a new line (`kick` sees this one gone)
-                if not _queue and not auto_on():
+                if not _queue and not auto_on() and not drawing_backfill.has_asked():
                     if _thread is current:
                         _thread = None
                     return
@@ -1058,11 +1093,11 @@ def _loop(gen: int, old: threading.Thread | None = None) -> None:
             continue
         doc, why, user_id, pages = item
         try:
-            got = read_document(
-                doc, why=why, user_id=user_id, stop=stopped, pages=pages
-            )
+            got = drawing_backfill.execute((doc, why, user_id, pages), stopped)
         except Exception as exc:  # noqa: BLE001 - the line keeps running for the next document
             log.warning("library pictures: pass failed (%s)", type(exc).__name__)
+            _wake.wait(YIELD_SECONDS)  # a failure that repeats never spins the line
+            _wake.clear()
             continue
         if "waiting" in got:
             _wake.wait(YIELD_SECONDS)  # gave way, or no app: rest before the next try

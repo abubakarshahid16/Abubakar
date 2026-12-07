@@ -11,6 +11,7 @@ import { DocumentCard, type DocumentActions } from "../components/DocumentCard";
 import { Drawer } from "../components/Drawer";
 import { DocumentPreview } from "../components/DocumentPreview";
 import { DocumentTechnicalDetails } from "../components/DocumentTechnicalDetails";
+import { DrawingPicturesPanel } from "../components/DrawingPicturesPanel";
 import { RenameDocument } from "../components/RenameDocument";
 import { MetadataEditor, ROLE_OPTIONS } from "../components/classification/MetadataEditor";
 import { DocumentFilters, EMPTY_FILTERS, type DocumentFilterState } from "../components/classification/DocumentFilters";
@@ -919,6 +920,7 @@ export function DocumentsView({
         <Drawer title={`Details - ${drawer.doc.filename}`} onClose={() => setDrawer({ kind: "none" })}>
           <div className="flex flex-col gap-6">
             <DocumentTechnicalDetails doc={drawer.doc} />
+            <DrawingPicturesPanel key={drawer.doc.id} doc={drawer.doc} isAdmin={isAdmin} />
             {isAdmin && (
               <RenameDocument
                 key={drawer.doc.id}
