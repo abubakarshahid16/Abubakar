@@ -288,7 +288,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
 
     # The system prompt is FIXED: nothing from the conversation or a document
     # is ever appended to it (see `_first_message`).
-    system = SYSTEM_PROMPT
+    system = chat_visual_blocks.prompt_for_now(SYSTEM_PROMPT)
     #: Every round's text, in order. THE RULE (2026-09-30): the done answer
     #: is the text of ALL rounds, joined - text Claude wrote before a tool
     #: call was already streamed to the reader through the sentence gate

@@ -677,6 +677,19 @@ def restore(text: str, blocks: Stash) -> str:
 
 
 #: The lines the Claude chat prompt carries. Stated once, here, so a test can pin who gets them.
+DRAWING_LINE = """- A request to SEE a drawing, P&ID or figure of a document is never answered with a ```diagram block: the screen shows the
+  document's own page; say which document and page.
+"""
+
+
+def prompt_for_now(prompt: str) -> str:
+    """The Claude chat prompt with the drawing line only while CHAT_ORIGINAL_PAGES_ENABLED is on (its way back): off, the prompt is
+    exactly what it was before W18."""
+    from .config import settings
+
+    return prompt if bool(getattr(settings, "chat_original_pages_enabled", True)) else prompt.replace(DRAWING_LINE, "")
+
+
 INSTRUCTIONS = """
 
 TABLES, CHARTS AND DIAGRAMS: when the question asks for a comparison, a trend, a breakdown or a flow, show it, not only words.
@@ -693,5 +706,7 @@ TABLES, CHARTS AND DIAGRAMS: when the question asks for a comparison, a trend, a
    "sources": [1]} - only what the sources say is connected to what.
 - Every title, label, name and node text is a short name (at most 40 characters, no sentence, no verdict); a block with a
   sentence in it is not drawn. No other keys.
+- A request to SEE a drawing, P&ID or figure of a document is never answered with a ```diagram block: the screen shows the
+  document's own page; say which document and page.
 - Never a chart or diagram for a question that has a one-line answer. Write the sentences of your answer outside the block, with
   their citations as always."""
