@@ -1052,6 +1052,12 @@ def test_the_page_row_reading_itself():
         ("Minimum Design pressure", "5 barg", False),
         ("MAWP", "20 barg", False),
     }
+    # a word cell before a value cell that holds its own label words: two label parts, not the plain form
+    split = PR.rows("Minimum   Design pressure 5 barg\nBody   Alloy X 7\n", first=True)
+    assert [(r.label, r.proven) for r in split] == [
+        ("Minimum Design pressure", False),
+        ("Body Alloy X", False),
+    ]
     assert PR.fold("Max. oper. press. (barg) :") == "maximum operating pressure"
     # round 4 of #2176: "Op." may be opening or operating, never expanded; "(min)" is a limit word, never a unit (minutes)
     assert PR.fold("Op. press.") != "operating pressure"
