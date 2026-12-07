@@ -538,6 +538,13 @@ class Settings(SettingsExt, BaseSettings):
     #: note, never edits, holds or removals. ON (the owner's decision: the review runs AI-first); OFF is the way back: the comment sheet
     #: as before, byte for byte. Env: CRS_AI_FIRST_ENABLED.
     crs_ai_first_enabled: bool = True
+    #: STORE-TIME FLAGS (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review/check_flags.py`, design PR 1): with it on
+    #: (and the two AI-first switches above on) the judge's raw label is stored unchanged (`aim_lines.judge_label`) and each code check that
+    #: used to relabel, drop, hold or rewrite an AI line at review time (a label word not recognised, a value left open, a knowledge
+    #: item's Met or Not met, places past the cap, two items, the editor's moves, the quote support reader's hold, asks nothing) keeps
+    #: the AI's line and is a FLAG (`aim_lines.flags_json`) shown in the team note, never in a client or contractor cell. Calls no
+    #: AI and sends nothing. OFF until measured; off: the stored lines and what a user sees are as before. Env: AIM_STORE_FLAGS_ENABLED.
+    aim_store_flags_enabled: bool = False
     #: A document's tables are read row by row with their header cells and page, and its formulas with the meaning of their
     #: variables, at ingestion (`table_parts`, kinds in `document_parts`), searchable by `part_search` as "table row, page N" and
     #: "formula, page N"; a scanned page's tables are listed as not read. ON; this is the way back. Env: TABLE_FORMULA_READING_ENABLED.

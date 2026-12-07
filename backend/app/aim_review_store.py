@@ -169,6 +169,10 @@ def _create(conn) -> None:
     # what a Question asks and whether its value is left open (recorded 18 Nov 2026; an older line reads null: unknown)
     add_column_if_missing(conn, LINES, "ask", "TEXT")
     add_column_if_missing(conn, LINES, "deferred", "INTEGER")
+    # store-time flags (`aim_review.check_flags`, way back AIM_STORE_FLAGS_ENABLED): the judge's raw label, and the code checks that
+    # kept an AI line as flags; both null on a line stored with the switch off
+    add_column_if_missing(conn, LINES, "judge_label", "TEXT")
+    add_column_if_missing(conn, LINES, "flags_json", "TEXT")
     # the reference papers of a contract review and what was done with each (order 14): not rule books, so not in books_json
     add_column_if_missing(conn, RUNS, "references_json", "TEXT")
     # the whole-paper check's verdicts as answered (18 Nov 2026): the team's record of what it was told and did; never sent
@@ -281,13 +285,24 @@ def _not_cited(code_note) -> bool:
     return NOT_CITED in {part.strip() for part in str(code_note or "").split(";")}
 
 
+def _value_left_kept(label: str, code_note) -> bool:
+    """A value left to the vendor whose AI label stays (store-time flags, `aim_review.check_flags.VALUE_LEFT`): shown as the AI's
+    opinion, never as a Question the code made of it and never as a Pass or a Fail by code. Only a line stored with the switch on has
+    the flag in its note."""
+    from .aim_review.fail_words import VALUE_LEFT_FLAG
+
+    return label != "Question" and VALUE_LEFT_FLAG in {
+        part.strip() for part in str(code_note or "").split(";")
+    }
+
+
 def shown_label(
     label: str, code_compare=None, deferred: bool = False, code_note: str = ""
 ) -> str:
     """The words a person sees for a line. `Fail, compared by code` / `Pass, compared by code` ONLY when code compared a value
     (`code_compare.result` is fail / pass) AND the line's label agrees with that result; a vendor-deferred value is always a
     `Question`; everything else is an AI opinion or a question. An unknown label is a `Question` (never a verdict)."""
-    if deferred:
+    if deferred and not _value_left_kept(label, code_note):
         return "Question"
     if label == "Does not apply" and _not_cited(code_note):
         return NOT_CITED_SHOWN
@@ -312,7 +327,7 @@ def _dump(value) -> str | None:
 LINE_COLUMNS = (
     "run_id", "line_no", "item_id", "label", "shown_label", "field", "page", "quote", "quote_unverified", "comment", "standard",
     "book_document_id", "clause", "source", "topic", "code_note", "numbers_json", "code_compare_json", "named_books_json", "ask",
-    "deferred",
+    "deferred", "judge_label", "flags_json",
 )  # fmt: skip
 #: What a Question line may record as its ask (`aim_review.steps._ask`); anything else is stored as null (unknown).
 ASKS = ("concern", "confirm", "open")
@@ -353,6 +368,8 @@ def _line_row(run_id: str, n: int, line: dict) -> tuple:
         _dump(_named(line)),
         line.get("ask") if line.get("ask") in ASKS else None,
         1 if deferred else 0,
+        line.get("judge_label"),
+        line.get("flags_json"),
     )
 
 

@@ -31,6 +31,7 @@ from collections import Counter
 
 from . import aim_review
 from . import aim_review_card as K
+from .aim_review import check_flags as CF
 from .aim_review.clause_flag import TABLE_ONLY, table_only
 from .aim_review.verify import CLAUSE_NOT_FOUND
 
@@ -39,12 +40,12 @@ RULE = K.RULE_AI_FIRST
 FLAG = "flag"
 #: The marks of code's checks that held a line or kept it off the sheet, with the flag's plain words.
 FLAGGED = {
-    aim_review.NO_ASK: "asks nothing by code's word list",
-    aim_review.QUOTE_NOT_SHOWN: "the quote may not show the claim (support reader)",
+    aim_review.NO_ASK: CF.ASKS_NOTHING,
+    aim_review.QUOTE_NOT_SHOWN: CF.QUOTE_MAY_NOT_SHOW,
     aim_review.STATED_NOT_VERIFIED: "the stated value's quote was not found by code",
     aim_review.MAY_BE_UNREAD: "the answer may be in a part of the paper not read",
-    aim_review.DIFFERENT_ITEMS_HELD: "two different equipment items (code)",
-    aim_review.DIFFERENT_ITEMS: "two different equipment items (code)",
+    aim_review.DIFFERENT_ITEMS_HELD: CF.TWO_ITEMS,
+    aim_review.DIFFERENT_ITEMS: CF.TWO_ITEMS,
     aim_review.OWN_PLACE_ANSWER: "the paper may state it on its own page (whole-paper check)",
     CLAUSE_NOT_FOUND: CLAUSE_NOT_FOUND,
 }
@@ -79,6 +80,20 @@ def _reflag(p: dict) -> None:
             x = f"{FLAG}: {x}"
         out.append(x)
     p["code_note"] = "; ".join(out)
+
+
+def _stored_flags(p: dict, row: dict) -> None:
+    """The flags a line was STORED with (`aim_lines.flags_json`, store-time flags: `aim_review.check_flags`): each a flag of the point,
+    the same words the hold marks above give. A flag the line's code note already says in the team note (`calculation_words`) is not
+    said twice."""
+    said = {
+        x.split(":", 1)[0].strip() for x in str(row.get("code_note") or "").split(";")
+    }
+    for words in CF.of_row(row):
+        if (
+            words not in said
+        ):  # the note's own flag words reach the team note by `aim_review_sheet.calculation_words`
+            _flag(p, words)
 
 
 def _first_reader(p: dict, row: dict) -> None:
@@ -146,6 +161,7 @@ def points(conn, run: dict, rows: list[dict], points: list[dict], rules):
         _first_reader(p, row)
         _uncut(p, row)
         _reflag(p)
+        _stored_flags(p, row)
     _table_clauses(conn, rows, points)
     decided = HQ.decide(conn, run, rows)
     for p in points:
@@ -232,9 +248,8 @@ def _as_before(
     from . import aim_review_store
     from . import aim_review_view as V
     from .aim_review_signed_groups import groups as before_groups
-    from .aim_review_to_confirm import split_lines
-
     from .aim_review_signoff import _company_rule
+    from .aim_review_to_confirm import split_lines
 
     # the rules exactly as the switch-off path has them (`aim_review_signoff.card_rules`): a paper COMPANY issued keeps its wording
     rules = K.rules_in_force(ai_first=False) + _company_rule(conn, run["run_id"])

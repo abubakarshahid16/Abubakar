@@ -192,7 +192,20 @@ QUOTE_FLAG = "quote not found by code, to be checked"
 NO_QUOTE_FLAG = "no paper quote, to be checked"
 SCOPE_FLAG = "scope not verified by code, to be checked"
 PRECEDENCE_FLAG = "contract precedence by code, to be checked"
-LINE_FLAGS = (QUOTE_FLAG, NO_QUOTE_FLAG, SCOPE_FLAG, PRECEDENCE_FLAG)
+#: The store-time flags that qualify the label a person sees (`aim_review.check_flags`, way back AIM_STORE_FLAGS_ENABLED): a value left
+#: to the vendor, and a knowledge item's label; in the code note so `aim_review_store.shown_label` and the team note read them.
+VALUE_LEFT_FLAG = "value left to the vendor, to be checked"
+KNOWLEDGE_FLAG = (
+    "not from a held standard (engineering knowledge): the AI's label, to be checked"
+)
+LINE_FLAGS = (
+    QUOTE_FLAG,
+    NO_QUOTE_FLAG,
+    SCOPE_FLAG,
+    PRECEDENCE_FLAG,
+    VALUE_LEFT_FLAG,
+    KNOWLEDGE_FLAG,
+)
 
 
 def no_quote(label: str, quote: str, page, notes: list) -> str:

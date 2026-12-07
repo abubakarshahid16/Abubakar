@@ -399,9 +399,10 @@ class _RunState:
 def to_line(n: int, d: dict) -> dict:
     """One decided item as section D's `aim_lines` columns (`shown_label` is D's: one home). A contract item's line says
     "contract requirement" (`contract_reqs.source_of`)."""
+    from . import check_flags as CF
     from .contract_reqs import source_of
 
-    return {
+    line = {
         "line_no": n,
         "item_id": d.get("item_id") or "",
         "finding_no": d.get("finding_no")
@@ -433,6 +434,7 @@ def to_line(n: int, d: dict) -> dict:
         "ask": d.get("ask")
         or None,  # what a Question asks (`steps._ask`); recorded only
     }
+    return line | CF.columns(d)  # store-time flags (switch off: nothing new)
 
 
 def _steps(

@@ -17,8 +17,11 @@ def one_per_place(decided: list[dict]) -> list[dict]:
     """One line per PLACE where the item fails or is left open (a sent line with a verified quote), by page, the same place once,
     at most MAX_FINDINGS (the rest counted in the first line's code note). None such: the one best line, as before (a verified
     quote first, then the label that asks the most of the vendor)."""
+    from . import check_flags as CF
     from . import sendable, two_items_held
 
+    if CF.on():
+        return _all_places(decided)
     seen, places, held = set(), [], []
     for d in decided:
         key = (d.get("page"), norm(d.get("quote") or ""))
@@ -50,6 +53,52 @@ def one_per_place(decided: list[dict]) -> list[dict]:
         kept[0]["code"] = "; ".join(x for x in (kept[0].get("code"), more) if x)
     kept += sorted(extra_held, key=lambda d: d.get("page") or 0)[:MAX_FINDINGS]
     return [dict(d, finding_no=n) for n, d in enumerate(kept, 1)]
+
+
+def _all_places(decided: list[dict]) -> list[dict]:
+    """STORE-TIME FLAGS (`check_flags`): every line the judge gave for the item is kept, none dropped for the cap or for being the
+    same place. The sent places come first, by page, then the held ones, then the other answers; the first MAX_FINDINGS places are as
+    before, the rest carry the flag "more than N places of this item", and a line that is no place of its own (not sent, no quote, or
+    the same place again) the flag "another answer to this item, kept". With one answer nothing is flagged: the same line as before."""
+    from . import check_flags as CF
+    from . import sendable, two_items_held
+
+    seen, places, held, rest = set(), [], [], []
+    for d in decided:
+        key = (d.get("page"), norm(d.get("quote") or ""))
+        if (
+            d.get("quote")
+            and key not in seen
+            and sendable({"label": d["label"], "code_note": d.get("code")})
+        ):
+            seen.add(key)
+            (held if two_items_held(d) else places).append(d)
+        else:
+            rest.append(d)
+    if not places and not held:
+        rest.sort(
+            key=lambda d: (
+                not d.get("quote"),
+                _KEEP_ORDER.index(d["label"]) if d["label"] in _KEEP_ORDER else 9,
+            )
+        )
+        first, rest = rest[:1], rest[1:]
+        ordered = [*first, *rest]
+        return [
+            dict(d if n == 1 else CF.with_flag(d, CF.OTHER_ANSWER), finding_no=n)
+            for n, d in enumerate(ordered, 1)
+        ]
+    places.sort(key=lambda d: d.get("page") or 0)
+    held.sort(key=lambda d: d.get("page") or 0)
+    out = [
+        d
+        if n <= MAX_FINDINGS
+        else CF.with_flag(d, CF.MORE_PLACES.format(n=MAX_FINDINGS))
+        for n, d in enumerate(places, 1)
+    ]
+    out += held
+    out += [CF.with_flag(d, CF.OTHER_ANSWER) for d in rest]
+    return [dict(d, finding_no=n) for n, d in enumerate(out, 1)]
 
 
 def _more(rest: list[dict], extra: int) -> str:
