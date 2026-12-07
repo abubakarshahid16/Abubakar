@@ -17,7 +17,7 @@ const query = {
 const api = vi.hoisted(() => ({
   saveQuestion: vi.fn(), classifyEvidence: vi.fn(), list: vi.fn(), get: vi.fn(), metrics: vi.fn(), mailboxes: vi.fn(), assignees: vi.fn(),
   routingRules: vi.fn(), generateDraft: vi.fn(), createByHand: vi.fn(), completeGmail: vi.fn(), fileIntoLibrary: vi.fn(), gmailLabels: vi.fn(),
-  activateGmailLabel: vi.fn(), checkNow: vi.fn(), importAgain: vi.fn(), prepareAllPlan: vi.fn(), prepareAllStart: vi.fn(), startGmail: vi.fn(),
+  activateGmailLabel: vi.fn(), checkNow: vi.fn(), importAgain: vi.fn(), prepareAllPlan: vi.fn(), reopenOffers: vi.fn(), prepareAllStart: vi.fn(), startGmail: vi.fn(),
   testSend: vi.fn(), decide: vi.fn(),
 }));
 const cls = vi.hoisted(() => ({ ofDocument: vi.fn(), confirm: vi.fn() }));

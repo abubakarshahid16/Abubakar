@@ -41,7 +41,7 @@ const api = vi.hoisted(() => ({
   fileIntoLibrary: vi.fn(),
   gmailLabels: vi.fn(),
   activateGmailLabel: vi.fn(),
-  checkNow: vi.fn(), importAgain: vi.fn(), prepareAllPlan: vi.fn(), prepareAllStart: vi.fn(),
+  checkNow: vi.fn(), importAgain: vi.fn(), prepareAllPlan: vi.fn(), reopenOffers: vi.fn(), prepareAllStart: vi.fn(),
 }));
 
 const cls = vi.hoisted(() => ({ ofDocument: vi.fn(), confirm: vi.fn() }));

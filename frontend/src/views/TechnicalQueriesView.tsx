@@ -11,6 +11,7 @@ import { TechnicalQueryPosition, withPositionLine } from "./TechnicalQueryPositi
 
 import { TechnicalQueriesList } from "./TechnicalQueriesList";
 import { Button, ButtonLink, Card, Fold, LinkButton, Notice, StatusChip } from "../components/kit/Kit";
+import { TechnicalQueryReopenNotice } from "./TechnicalQueryReopenNotice";
 import { LookThrough } from "./TechnicalQueryLookThrough";
 import { MadeFold, ReplyText, RevisionLines } from "./TechnicalQueryReadableParts";
 import { splitMarks } from "./technicalQueryReadable";
@@ -540,6 +541,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
         {gmailReturn === "working" && <p role="status" className="mt-4 text-sm text-slateish-300">Finishing the Gmail connection.</p>}
         {gmailReturn === "connected" && !mailboxes.some((mailbox) => mailbox.connection_state === "active") && <p role="status" className="mt-4 text-sm text-slateish-300">Gmail is connected. Choose the label to import below.</p>}
         {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
+        <TechnicalQueryReopenNotice onReopened={() => refreshList.current()} />
             </>,
             more: (canManageGmail || rules !== null) ? <>
         {canManageGmail && <div className="text-xs text-slateish-200" data-testid="prepare-all">
