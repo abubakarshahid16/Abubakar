@@ -367,6 +367,22 @@ function PanelBooks({ review }: { review: GeneralReview }) {
           </ul>
         </Part>
       )}
+      {review.listed_papers && review.listed_papers.papers.length > 0 && (
+        <Part title={`Other papers listed: ${review.listed_papers.used} of ${review.listed_papers.listed} used`}>
+          <p data-testid="how-listed-papers" className="text-xs text-slateish-300">{review.listed_papers.sentence}</p>
+          <ul className="space-y-1">
+            {review.listed_papers.papers.map((p, i) => (
+              <li key={`${p.name}-${i}`} data-testid="how-listed-paper"><span className="text-slateish-100">{p.name}</span>
+                <span className="block text-xs text-slateish-300">
+                  {p.status === "used"
+                    ? `used: pages given ${p.pages_given ?? 0} of ${p.pages_held ?? 0}; ${p.comments ?? 0} comment${p.comments === 1 ? " cites" : "s cite"} it`
+                      + (p.quotes_not_found ? `; ${p.quotes_not_found} quote${p.quotes_not_found === 1 ? "" : "s"} not found by code` : "")
+                    : `${p.status}: ${p.reason}`}
+                </span></li>
+            ))}
+          </ul>
+        </Part>
+      )}
       {review.references && review.references.length > 0 && (
         <Part title={`Parts of the contract read: ${review.references.length}`}>
           <ul className="space-y-1" data-testid="how-references">
