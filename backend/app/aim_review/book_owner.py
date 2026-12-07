@@ -331,7 +331,7 @@ def run_marks(conn, state, allowed=()) -> dict[str, str]:
     from . import library as L
 
     code = of_run(conn, state, allowed)
-    out = {b: "" for b in code}
+    out = dict.fromkeys(code, "")
     ai = BJ.marks(getattr(state, "identity", None))
     if not ai:
         return out

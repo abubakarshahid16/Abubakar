@@ -1,4 +1,3 @@
-# ruff: noqa: F811 - the fixtures are imported by name and taken as arguments
 """DOES A HELD COMPANY STANDARD GOVERN THIS PAPER? (`aim_review.book_judgement`, 8 Dec 2026). The AI judges in S1's own request, code
 verifies the quote on the paper and that the book is held; the marks only add to `book_owner`'s code marks, per run, never saved with
 the type's checklist. Invented owners ("ZQ" the paper's, "XW" another's), invented papers and words only; fake model, no socket."""
