@@ -15,14 +15,11 @@ from __future__ import annotations
 import logging
 import re
 
-from . import document_parts
 from .config import settings
 
 log = logging.getLogger(__name__)
 
-MAX_PAGES = 3
-#: A document class (`document_classification.doc_class`) that is a drawing by itself.
-_DRAWING_CLASSES = ("P&ID", "SLD", "DRAWING", "PFD", "LAYOUT", "GA", "ISOMETRIC")
+MAX_PAGES = 6
 #: Only words of SEEING ("give me", "send me", "get", "find", "where is" ask for a file or a place, not to see a picture), and no
 #: "sheet(s)" or "layout(s)" ("the sheet 2 values", "the layout requirement", "the data sheet for P-101" are about content).
 _SEE = r"(?:show|display|open|see|view|pull\s+up|bring\s+up|look\s+at|let\s+me\s+see|i\s+(?:want|need)\s+to\s+see)"
@@ -30,9 +27,7 @@ _THING = r"(?:drawings?|p\s?&\s?ids?|pids?|figures?|sketch(?:es)?|diagrams?|plot
 #: "show me the drawing in the contract", "let me see the P&ID of the cooling system", "where is the figure for the flush plan"
 _ASKS = re.compile(rf"\b{_SEE}\b[^?.!]{{0,50}}?\b{_THING}\b", re.IGNORECASE)
 _THING_ONLY = re.compile(rf"\b{_THING}\b", re.IGNORECASE)
-_STOP = frozenset("show display open see view pull up bring give send get where is find look at let me i want need to the a an of from in for "
-                  "please contract document documents drawing drawings p&id pid figure figures sketch diagram layout sheet".split())
-SKETCH_LEFT_OUT = "(A sketch was not drawn: the original page of the drawing is shown below.)"
+SKETCH_LEFT_OUT = "(A sketch was not drawn: the pages this answer cites are shown below.)"
 _DIAGRAM = re.compile(r"^ *``` *diagram *\n.*?^ *``` *$", re.DOTALL | re.MULTILINE | re.IGNORECASE)
 
 
@@ -68,93 +63,42 @@ LOW_TEXT_CHARS = 200
 _FRONT_MATTER = re.compile(r"\b(?:cover|contents|index|list\s+of|revision\s+(?:history|table)|transmittal|title\s+page|notes?\s+page)\b", re.IGNORECASE)
 
 
-def _drawing_page(conn, doc_class: str | None, doc_id: str, page: int, text: str, parts: dict) -> str | None:
-    """Why this page is a drawing page (a short phrase), or None. ONLY (1) a stored picture reading that says it is a drawing or
-    diagram, or (2) a picture-only / low-text page of a document classed as a drawing. A page whose TEXT merely mentions or is headed
-    by drawings is never one (a procedure page that talks about P&IDs, a table of contents, a cover page)."""
-    reading = parts.get((doc_id, page))
-    if reading is not None and _SAYS_DRAWING.search(str(reading.get("text") or "")):
-        return "a picture reading says it is a drawing"
-    if (doc_class and any(c in doc_class.upper() for c in _DRAWING_CLASSES) and len((text or "").strip()) < LOW_TEXT_CHARS
-            and not _FRONT_MATTER.search(text or "")):
-        return "a picture-only page of a drawing document"
-    return None
+def cited_pages(result: dict, conn, *, allowed: frozenset[str]) -> list[dict]:
+    """The pages the answer's VERIFIED claims cite, in citation order: {document_id, page, name, why}, at most `MAX_PAGES`, only documents
+    the person may read and that are ready. A quoted answer (extract) cites the passages it quotes. Nothing else is ever a page here."""
+    from . import chat_presentation
 
-
-def is_drawing_page(conn, doc_id: str, page: int) -> bool:
-    """The same decision for one stored page (the document must be ready)."""
-    if not page or conn.execute("SELECT 1 FROM documents WHERE id = ? AND status = 'ready'", (doc_id,)).fetchone() is None:
-        return False
-    parts = {(doc_id, int(x["page_no"])): x for x in document_parts.of(conn, doc_id)
-             if x.get("kind") == "page_picture" and x.get("state") == document_parts.READ and x.get("page_no")}
-    row = conn.execute("SELECT doc_class FROM document_classification WHERE document_id = ?", (doc_id,)).fetchone()
-    text = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_no = ?", (doc_id, int(page))).fetchone()
-    return _drawing_page(conn, row[0] if row else None, doc_id, int(page), str(text[0] or "") if text else "", parts) is not None
-
-
-def _name(conn, doc_id: str) -> str:
-    row = conn.execute("SELECT filename FROM documents WHERE id = ?", (doc_id,)).fetchone()
-    return str(row[0]) if row else doc_id
-
-
-def find(conn, question: str, *, allowed: frozenset[str], passages: list[dict] | None = None, wants_contract: bool = False) -> list[dict]:
-    """At most `MAX_PAGES` {document_id, page, name, why} drawing pages among the documents the person may read, best first: pages the
-    answer itself used, then the library's search hits for the question. Only documents in `allowed`; none is named otherwise."""
-    from . import search as search_mod
-
-    candidates: list[tuple[str, int]] = []
-    cited_pages: set[tuple[str, int]] = set()
-    for p in passages or []:
-        if isinstance(p, dict) and str(p.get("document_id") or "") in allowed and p.get("page_start"):  # only what the person may read
-            candidates.append((str(p["document_id"]), int(p["page_start"])))
-            cited_pages.add((str(p["document_id"]), int(p["page_start"])))
-    topic = " ".join(w for w in re.findall(r"[\w&./-]+", question or "") if w.lower() not in _STOP)
-    try:
-        hits = search_mod.search(f"{topic} drawing".strip(), limit=20, allowed_document_ids=allowed).get("hits", [])
-    except Exception as exc:  # noqa: BLE001 - a fault in the search is "no page found", never a chat error
-        log.debug("chat_original_pages: search failed (%s)", type(exc).__name__)
-        hits = []
-    for h in hits:
-        if str(h.get("document_id") or "") in allowed and h.get("page_start"):
-            candidates.append((str(h["document_id"]), int(h["page_start"])))
+    used = chat_presentation.used_passages(result)
+    numbers: list[int] = []
+    if result.get("answer_type") == "extract":
+        numbers = list(range(1, len(used) + 1))
+    else:
+        for c in result.get("claims") or []:
+            if isinstance(c, dict) and isinstance(c.get("n"), int) and c["n"] not in numbers:
+                numbers.append(c["n"])
     out: list[dict] = []
     seen: set[tuple[str, int]] = set()
-    parts_by_doc: dict[str, dict] = {}
-    classes: dict[str, tuple[str | None, str | None]] = {}
-    for doc, page in candidates:
-        if (doc, page) in seen:
+    for n in numbers:
+        if not 1 <= n <= len(used):
             continue
-        seen.add((doc, page))
-        if doc not in parts_by_doc:
-            parts_by_doc[doc] = {(doc, int(x["page_no"])): x for x in document_parts.of(conn, doc)
-                                 if x.get("kind") == "page_picture" and x.get("state") == document_parts.READ and x.get("page_no")}
-            row = conn.execute("SELECT doc_class, document_role FROM document_classification WHERE document_id = ?", (doc,)).fetchone()
-            classes[doc] = (row[0], row[1]) if row else (None, None)
-        ready = conn.execute("SELECT 1 FROM documents WHERE id = ? AND status = 'ready'", (doc,)).fetchone()
-        if ready is None:  # a page of a document still being read, or one that failed, is never shown as "the drawing"
+        p = used[n - 1]
+        doc, page = str(p.get("document_id") or ""), p.get("page_start")
+        if not doc or doc not in allowed or not page or (doc, int(page)) in seen:
             continue
-        row = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_no = ?", (doc, page)).fetchone()
-        why = _drawing_page(conn, classes[doc][0], doc, page, str(row[0] or "") if row else "", parts_by_doc[doc])
-        if why:
-            contract = (classes[doc][1] or "") == "CONTRACT_DOCUMENT"
-            out.append({"document_id": doc, "page": page, "name": _name(conn, doc), "why": why,
-                        "_rank": (0 if (doc, page) in cited_pages else 1, 0 if (doc, page) in parts_by_doc[doc] else 1,
-                                  0 if (contract or not wants_contract) else 1)})  # the pages the answer cites first, picture readings first
-    out.sort(key=lambda x: x["_rank"])
-    return [{k: v for k, v in x.items() if k != "_rank"} for x in out[:MAX_PAGES]]
-
-
-def wants_contract(question: str) -> bool:
-    return bool(re.search(r"\bcontract\b", question or "", re.IGNORECASE))
+        if conn.execute("SELECT 1 FROM documents WHERE id = ? AND status = 'ready'", (doc,)).fetchone() is None:
+            continue  # a document still being read, or one that failed, is never shown
+        seen.add((doc, int(page)))
+        name = conn.execute("SELECT filename FROM documents WHERE id = ?", (doc,)).fetchone()
+        out.append({"document_id": doc, "page": int(page), "name": str(name[0]) if name else doc, "why": "page cited by the answer"})
+    return out
 
 
 def notice(pages: list[dict]) -> str:
-    """Which document and page, in code's words."""
+    """Which document and page, in code's words (it says the answer cited them, not what they show)."""
     if len(pages) == 1:
-        return f"Showing the original page, not a sketch: {pages[0]['name']}, page {pages[0]['page']}."
+        return f"Showing the original page the answer cites: {pages[0]['name']}, page {pages[0]['page']}."
     where = "; ".join(f"{p['name']}, page {p['page']}" for p in pages)
-    return f"Showing the original pages, not sketches: {where}."
+    return f"Showing the original pages the answer cites: {where}."
 
 
-NOT_FOUND = ("No drawing page was found among the documents you may read, so nothing is shown. Name the document or the drawing "
-             "number and ask again.")
+NO_PAGE_CITED = "No drawing page was cited; ask about a specific document or page."

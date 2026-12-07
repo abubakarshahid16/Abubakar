@@ -1,101 +1,115 @@
-"""W18 live defect: "Show me a P&ID drawing from the contract documents" showed pages that were not the drawing the answer cited.
-Invented documents only; no model, no network.
-
-  * a TEXT page that mentions P&IDs, a table-of-contents page and a cover page are never "the drawing";
-  * the page the answer cites (with a picture reading that says it is a drawing) comes first;
-  * "that drawing" points at the first cited drawing page; "the first one" keeps the order the pictures were shown.
+"""W18 live defect: "Show me a P&ID drawing from the contract documents" showed pages that were not the one the answer cited.
+DESIGN (REVIEW.md: text rules about what a page IS keep failing): the pictures are EXACTLY the pages the answer's verified claims cite, in
+citation order; code makes no claim about what a page shows. Invented documents only; no model, no network.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from app import chat_original_pages, chat_reference, db, document_parts
+from app import chat, chat_original_pages, chat_reference, db
 from tests.test_chat import temp_storage  # noqa: F401 - the fixture
-from tests.test_w18_chat_understanding import _doc
+from tests.test_w18_chat_understanding import ALLOWED, ask, library  # noqa: F401 - the fixtures of the chat tests
 
 pytestmark = pytest.mark.usefixtures("temp_storage")
 
-PROSE = ("The Contractor shall issue the P&ID drawings for approval. LIST OF DRAWINGS: the P&ID drawing set is referenced in this procedure "
-         "and every P&ID diagram shall be revised before the hold point. " * 3)
-ALLOWED = frozenset({"proc", "p14", "other"})
+# pages a word-matching classifier was fooled by (the reviewer's inputs): readings with negations or mere mentions, scanned prose,
+# a revision block, "Sheet 2 of 5", "General notes"
+TRICKY = ["no drawing on this page", "not a diagram", "a table, not a drawing", "table listing drawing numbers", "drawing index",
+          "revision block of the drawing", "Sheet 2 of 5", "General notes", "REV A 01/02 issued for review"]
+
+
+def passage(doc, page):
+    return {"document_id": doc, "page_start": page, "page_end": page, "text": f"{doc} page {page}", "chunk_id": f"{doc}-{page}"}
+
+
+def result(passages, claim_numbers, kind="generated"):
+    return {"answer_type": kind, "passages": passages, "claims": [{"n": n, "quote": "x"} for n in claim_numbers]}
 
 
 @pytest.fixture
-def library(monkeypatch):
+def docs():
+    from tests.test_w18_chat_understanding import _doc
+
     with db.connect() as conn:
-        _doc(conn, "proc", "INV-PROC-1.pdf", "CONTRACT_DOCUMENT", [PROSE, PROSE])  # full text pages that talk about drawings
-        _doc(conn, "other", "INV-OTHER-2.pdf", "CONTRACT_DOCUMENT", ["TABLE OF CONTENTS drawings 1 ... 2 ... 3"], doc_class="DRAWING")
-        _doc(conn, "p14", "INV-P14.pdf", "CONTRACT_DOCUMENT",
-             ["COVER", "DRAWING SHEET 2", "title block only", PROSE], doc_class="DRAWING")
-        document_parts.put(conn, "p14", "page_picture", 3, method=document_parts.CLAUDE_MCP, state=document_parts.READ, page_no=3,
-                           text="A P&ID drawing of the cooling water system: pumps, a tank and valves.")
-        document_parts.put(conn, "p14", "page_picture", 4, method=document_parts.CLAUDE_MCP, state=document_parts.READ, page_no=4,
-                           text="A table of requirements and test pressures.")
-
-    def search(query, *, limit=10, allowed_document_ids=frozenset(), **_k):  # the library's own hits: the wrong pages first
-        hits = [("proc", 1), ("other", 1), ("p14", 1), ("p14", 2), ("p14", 3), ("p14", 4)]
-        return {"hits": [{"document_id": d, "page_start": p} for d, p in hits if d in allowed_document_ids]}
-
-    monkeypatch.setattr("app.search.search", search)
+        _doc(conn, "ctr", "INV-CTR-100.pdf", "CONTRACT_DOCUMENT", [t for t in TRICKY], doc_class="DRAWING")
+        _doc(conn, "other", "INV-OTHER-2.pdf", "CONTRACT_DOCUMENT", ["page one", "page two", "page three"])
+        _doc(conn, "outside", "INV-OUT-9.pdf", "CONTRACT_DOCUMENT", ["secret"])
+        yield conn
 
 
-def pages_for(question="Show me a P&ID drawing from the contract documents", cited=()):
-    with db.connect() as conn:
-        return chat_original_pages.find(conn, question, allowed=ALLOWED, passages=[{"document_id": d, "page_start": p} for d, p in cited],
-                                        wants_contract=True)
+def test_exactly_the_cited_pages_in_citation_order_and_nothing_else(docs):
+    used = [passage("ctr", 1), passage("other", 2), passage("ctr", 5), passage("other", 3)]
+    got = chat_original_pages.cited_pages(result(used, [3, 1]), docs, allowed=ALLOWED | {"other"})  # claims 3 then 1; 2 and 4 are not cited
+    assert [(p["document_id"], p["page"]) for p in got] == [("ctr", 5), ("ctr", 1)]
+    assert {p["why"] for p in got} == {"page cited by the answer"}
 
 
-def test_a_text_page_that_mentions_drawings_is_never_picked(library):
-    shown = {(p["document_id"], p["page"]) for p in pages_for()}
-    assert ("proc", 1) not in shown and ("proc", 2) not in shown  # full text pages that talk about P&IDs
-    assert ("other", 1) not in shown  # a table of contents, even of a drawing-classed document
-    assert ("p14", 1) not in shown and ("p14", 4) not in shown  # a cover page; a page whose reading is not a drawing
-    assert ("p14", 3) in shown
+def test_a_passage_the_answer_used_but_no_verified_claim_cites_is_never_shown(docs):
+    used = [passage("ctr", 1), passage("ctr", 2)]
+    assert chat_original_pages.cited_pages(result(used, []), docs, allowed=ALLOWED) == []
+    assert chat_original_pages.cited_pages(result(used, [2]), docs, allowed=ALLOWED)[0]["page"] == 2
 
 
-def test_the_cited_picture_page_comes_first_before_search_hits(library):
-    shown = pages_for(cited=[("p14", 3)])
-    assert shown[0]["document_id"] == "p14" and shown[0]["page"] == 3
-    assert "picture reading" in shown[0]["why"]
-    shown = pages_for()  # without a citation the picture reading still ranks above a bare low-text page
-    assert shown[0]["page"] == 3
+def test_a_page_is_deduplicated_and_an_outside_or_unready_document_is_never_shown(docs):
+    docs.execute("UPDATE documents SET status = 'processing' WHERE id = 'other'")
+    used = [passage("ctr", 2), passage("ctr", 2), passage("outside", 1), passage("other", 1)]
+    got = chat_original_pages.cited_pages(result(used, [1, 2, 3, 4]), docs, allowed=frozenset({"ctr", "other"}))
+    assert [(p["document_id"], p["page"]) for p in got] == [("ctr", 2)]
 
 
-def test_a_low_text_page_of_a_drawing_document_counts_but_a_prose_page_does_not(library):
-    with db.connect() as conn:
-        assert chat_original_pages.is_drawing_page(conn, "p14", 3)  # picture reading says drawing
-        assert chat_original_pages.is_drawing_page(conn, "p14", 2)  # low-text page of a drawing document
-        assert not chat_original_pages.is_drawing_page(conn, "p14", 4)  # prose, and its reading is not a drawing
-        assert not chat_original_pages.is_drawing_page(conn, "proc", 1)
+def test_a_quoted_answer_cites_the_passages_it_quotes(docs):
+    got = chat_original_pages.cited_pages({"answer_type": "extract", "answer_passages": [passage("other", 2)]}, docs, allowed=ALLOWED | {"other"})
+    assert [(p["document_id"], p["page"]) for p in got] == [("other", 2)]
 
 
-def previous_answer():
-    # the earlier answer cited p14 page 3; the pictures it showed were in another order
-    return {"sources": [{"document_id": "p14", "page": 3, "display_name": "INV-P14.pdf"}],
-            "page_pictures": [{"document_id": "proc", "page": 1, "name": "INV-PROC-1.pdf"}, {"document_id": "other", "page": 1, "name": "INV-OTHER-2.pdf"},
-                              {"document_id": "p14", "page": 2, "name": "INV-P14.pdf"}]}
+@pytest.mark.parametrize("page", range(1, len(TRICKY) + 1))
+def test_code_never_calls_a_page_a_drawing_whatever_its_words(docs, page):
+    """The reviewer's inputs (negations, mentions, scanned prose, revision block, "Sheet 2 of 5", "General notes") are shown only if the
+    answer cited them, and are then labelled as cited, never as "the drawing" (no classifier is left to be fooled)."""
+    got = chat_original_pages.cited_pages(result([passage("ctr", page)], [1]), docs, allowed=ALLOWED)
+    assert len(got) == 1 and got[0]["why"] == "page cited by the answer"
+    words = (got[0]["why"] + " " + chat_original_pages.notice(got)).lower()
+    assert not any(n in words for n in ("is a drawing", "the drawing", "not a sketch"))
+    assert not hasattr(chat_original_pages, "_drawing_page") and not hasattr(chat_original_pages, "find")
 
 
-def test_that_drawing_points_at_the_first_cited_drawing_page(library):
-    with db.connect() as conn:
-        def is_drawing(item):
-            return chat_original_pages.is_drawing_page(conn, item["document_id"], int(item["page"]))
-
-        got = chat_reference.resolve("that drawing", previous_answer(), allowed=ALLOWED, is_drawing=is_drawing)
-    assert got["item"]["document_id"] == "p14" and got["item"]["page"] == 3 and "cited" in got["assumption"]
-
-
-def test_an_ordinal_keeps_the_order_the_pictures_were_shown(library):
-    got = chat_reference.resolve("show me the second one", previous_answer(), allowed=ALLOWED, is_drawing=lambda _i: True)
-    assert got["item"]["document_id"] == "other" and "item 2" in got["assumption"]
-    got = chat_reference.resolve("the first one", previous_answer(), allowed=ALLOWED, is_drawing=lambda _i: True)
-    assert got["item"]["document_id"] == "proc"
+def test_in_the_chat_a_request_to_see_a_drawing_shows_only_what_the_answer_cited(library):  # noqa: F811
+    convo = chat.create_conversation()["id"]
+    out = ask(convo, "Show me a P&ID drawing from the contract documents")
+    assert [(p["document_id"], p["page"]) for p in out["page_pictures"]] == [("ctr", 2), ("ctr", 4)]  # what the stub answer cites
+    assert all(p["why"] == "page cited by the answer" for p in out["page_pictures"])
+    assert all(q_allowed <= ALLOWED for _q, q_allowed in library["search"])  # no search for "drawing pages" is made here any more
 
 
-def test_that_drawing_without_a_cited_drawing_falls_back_to_the_shown_order(library):
-    prev = {**previous_answer(), "sources": [{"document_id": "proc", "page": 1, "display_name": "INV-PROC-1.pdf"}]}  # cited a text page
-    with db.connect() as conn:
-        got = chat_reference.resolve("that drawing", prev, allowed=ALLOWED,
-                                     is_drawing=lambda i: chat_original_pages.is_drawing_page(conn, i["document_id"], int(i["page"])))
-    assert got["item"]["document_id"] == "proc"  # nothing cited is a drawing: the old rule (first shown) still answers, with its notice
+def test_with_no_citation_nothing_is_shown_and_the_plain_sentence_is_said(library, monkeypatch):  # noqa: F811
+    real = library
+    monkeypatch.setattr(chat, "_document_answer", lambda cid, resolved, understood, **kw: (
+        {"retrieval_mode": "hybrid", "reranked": False, "candidates_considered": 0, "timings": {}, "answer_type": "generated",
+         "answer": "The contract has drawings.", "reason": None, "passages": [], "claims": [], "provider": "ollama"}, resolved))
+    out = ask(chat.create_conversation()["id"], "Show me a P&ID drawing from the contract documents")
+    assert not out.get("page_pictures")
+    assert "No drawing page was cited; ask about a specific document or page." in out["notices"]
+    assert real["search"] == [] or all(q_allowed <= ALLOWED for _q, q_allowed in real["search"])
+
+
+def previous(cited):
+    return {"sources": [{"document_id": "ctr", "page": 5, "display_name": "C", "cited": cited}],
+            "page_pictures": [{"document_id": "ctr", "page": 1, "name": "C"}, {"document_id": "ctr", "page": 2, "name": "C"}]}
+
+
+def test_that_drawing_is_the_first_page_the_answer_cited_never_the_shown_order():
+    got = chat_reference.resolve("that drawing", previous(True), allowed=frozenset({"ctr"}))
+    assert got["item"]["page"] == 5 and "cited" in got["assumption"]
+    got = chat_reference.resolve("that page", previous(True), allowed=frozenset({"ctr"}))
+    assert got["item"]["page"] == 5
+
+
+def test_a_pointer_when_the_answer_cited_nothing_asks_which_page_with_no_fallback_to_the_shown_order():
+    got = chat_reference.resolve("that drawing", previous(False), allowed=frozenset({"ctr"}))
+    assert "item" not in got and "Which page do you mean?" in got["clarify"]
+
+
+def test_ordinals_keep_the_shown_order():
+    got = chat_reference.resolve("show me the second one", previous(True), allowed=frozenset({"ctr"}))
+    assert got["item"]["page"] == 2 and "item 2" in got["assumption"]

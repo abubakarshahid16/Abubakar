@@ -102,13 +102,13 @@ def cited_items(previous: dict | None) -> list[dict]:
     chips = previous.get("sources") or (previous.get("payload") or {}).get("sources") or []
     out, seen = [], set()
     for s in chips:
-        if isinstance(s, dict) and s.get("document_id") and s.get("page") and (str(s["document_id"]), s["page"]) not in seen:
+        if isinstance(s, dict) and s.get("cited") and s.get("document_id") and s.get("page") and (str(s["document_id"]), s["page"]) not in seen:
             seen.add((str(s["document_id"]), s["page"]))
             out.append({"document_id": str(s["document_id"]), "page": s["page"], "name": str(s.get("display_name") or s["document_id"])})
     return out
 
 
-def resolve(question: str, previous: dict | None, *, allowed: frozenset[str], is_drawing=None) -> dict | None:
+def resolve(question: str, previous: dict | None, *, allowed: frozenset[str]) -> dict | None:
     """None when the question points back at nothing. Else {"words", "clarify": line} or {"words", "item", "assumption": line}."""
     got = mentions(question)
     if got is None:
@@ -134,11 +134,12 @@ def resolve(question: str, previous: dict | None, *, allowed: frozenset[str], is
             return {"words": words, "clarify": f"The earlier answer showed {len(readable)} item{'s' if len(readable) != 1 else ''}, "
                                                f"so there is no \"{words}\". Which one do you mean?"}
         return {"words": words, "item": readable[index], "assumption": f"Taking \"{words}\" as {_where(readable[index])} (item {index + 1} of the earlier answer)."}
-    if thing in _SHOWN and is_drawing is not None:  # "that drawing", "it": what the earlier answer's TEXT named comes before the order of the pictures
+    if thing in _SHOWN:  # "that drawing", "that page": the first page the earlier answer's TEXT cited, never the order the pictures were shown
         for c in cited_items(previous):
-            if c["document_id"] in allowed and is_drawing(c):
+            if c["document_id"] in allowed:
                 return {"words": words, "item": {**c, "picture": True},
-                        "assumption": f"Taking \"{words}\" as {_where(c)}, the first drawing page the earlier answer cited."}
+                        "assumption": f"Taking \"{words}\" as {_where(c)}, the first page the earlier answer cited."}
+        return {"words": words, "clarify": "The earlier answer did not cite a page, so I do not know which one you mean. Which page do you mean?"}
     if len(readable) == 1:
         return {"words": words, "item": readable[0], "assumption": f"Taking \"{words}\" as {_where(readable[0])}."}
     first = readable[0]
