@@ -407,12 +407,20 @@ export function queryTag(q: { ref_type?: string | null; ref_number?: string | nu
 
 const FILE_NAME_SUBJECT = /\.(pdf|docx?|xlsx?|pptx?|txt|msg|eml|png|jpe?g|tiff?|zip)\s*$/i;
 
-/** What a list row shows as the query's subject: its own subject, never a file name (a subject that is only "TQ-000NN - <file>.pdf" has none;
- *  the file name is on the detail page). "" when there is none: the row then shows the query number alone, or "No subject" with no number. */
+/** A leading query number ("TQ-00012 -", "CFC 7:") before a file name: the row shows the number as its own tag. */
+const LEADING_NUMBER = /^(?:TQ|CFC|IQ)\s*[-\u2013]?\s*\d+\s*[-\u2013:]?\s*/i;
+
+/** What a list row shows as the query's subject: its own subject; a subject that is only a file name ("TQ-000NN - Hot_Oil_Pump_Rev2.pdf")
+ *  shows the file name's WORDS (no number, no extension, separators as spaces), because for most imported queries it is the only
+ *  description held (owner, 7 Dec 2026: rows must not be empty). "" when nothing is left: the row then shows the query number alone, or
+ *  "No subject" with no number. Stored text is not changed. */
 export function listSubject(q: { subject: string; title_short?: string | null; ref_type?: string | null; ref_number?: string | null }): string {
   const raw = (q.title_short ?? q.subject ?? "").trim();
-  if (!raw || FILE_NAME_SUBJECT.test(raw)) return queryTag(q) ? "" : "No subject";
-  return raw;
+  const words = FILE_NAME_SUBJECT.test(raw)
+    ? raw.replace(FILE_NAME_SUBJECT, "").replace(LEADING_NUMBER, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim()
+    : raw;
+  if (!words || !/[A-Za-z]{2,}/.test(words)) return queryTag(q) ? "" : "No subject";
+  return words;
 }
 
 /** One status chip per row, in four plain words (and the closed ones), with its tone. */
