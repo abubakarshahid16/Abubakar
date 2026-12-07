@@ -260,11 +260,11 @@ BOOK = {
         ("The first invented rule text stands here", "5.3"),
         (
             "The second invented rule text stands after a table",
-            "5.3",
-        ),  # bare figures are no headings; the page before
+            "7",
+        ),  # every numbered line is a boundary: the figure number above hides
         ("The third invented rule text stands in a sub-clause", "5.3.2"),
         ("words printed nowhere in the invented book", CP.UNFOUND),
-        ("two words", None),  # too short to prove anything
+        ("two words", CP.UNFOUND),  # too short to prove anything: hidden
     ],
 )
 def test_clause_above_reads_the_nearest_heading_before_the_words(quote, above):
@@ -303,38 +303,73 @@ def _checked(clause, quote, pages):
 
 
 @pytest.mark.parametrize(
-    ("clause", "quote", "pages", "above"),
+    ("quote", "pages", "above"),
     [
-        # a body line that starts with a number is not a heading
+        # every line that starts with a number is a boundary, a body line too: the clause hides (WEAK, never WRONG)
         (
-            "7.3",
             "times the invented design pressure is applied",
             ["7.3 Pressure test\n1.5 times the invented design pressure is applied.\n"],
-            "7.3",
+            "1.5",
         ),
         (
-            "8.1",
             "plus the invented corrosion allowance",
             ["8.1 Wall thickness\n3.2 mm plus the invented corrosion allowance.\n"],
-            "8.1",
+            "3.2",
         ),
         (
-            "8.1",
             "the invented flange rating applies",
             [
                 "8.1 Wall thickness\n2.5 TIMES\n4.0 barg the invented flange rating applies.\n"
             ],
-            "8.1",
+            "4.0",
+        ),
+        (
+            "the invented rating applies",
+            ["8.1 Wall thickness\n12\nthe invented rating applies.\n"],
+            "12",
         ),
     ],
 )
-def test_a_body_line_starting_with_a_number_is_no_heading(clause, quote, pages, above):
-    line, got = _checked(clause, quote, pages)
+def test_a_body_line_starting_with_a_number_hides_the_clause(quote, pages, above):
+    line, got = _checked("8.1" if "8.1" in pages[0] else "7.3", quote, pages)
+    assert got == above and line["clause"] == "" and CP.MISMATCH in line["code"]
+
+
+@pytest.mark.parametrize("start", ["If", "In", "An", "(a)", "if", "the"])
+def test_a_numbered_paragraph_is_a_boundary_whatever_its_first_word(start):
+    # review round 2 of #2196: "5.3.2 If the vessel ..." under "5.3.1 Alpha" showed 5.3.1
+    pages = [
+        f"5.3.1 Alpha\nfoo\n5.3.2 {start} the invented vessel is lined, the invented hold time shall be one hour.\n"
+    ]
+    quote = "the invented hold time shall be one hour"
+    line, got = _checked("5.3.1", quote, pages)
+    assert got == "5.3.2" and line["clause"] == "" and CP.MISMATCH in line["code"]
+    assert _checked("5.3.2", quote, pages)[0]["clause"] == "5.3.2"
     assert (
-        got is None
-        and line["clause"] == clause
-        and CP.clause_above(quote, dict(enumerate(pages, 1))) == above
+        _checked("5.3", quote, pages)[0]["clause"] == "5.3"
+    )  # a parent of the boundary is proven
+    assert (
+        _checked("5.3.2.1", quote, pages)[0]["clause"] == ""
+    )  # a child of the boundary is not
+
+
+def test_a_split_heading_is_a_boundary():
+    pages = [
+        "5.2 Alpha\nfoo\n5.3\nPressure Testing\nThe invented test shall hold for one hour.\n"
+    ]
+    quote = "The invented test shall hold for one hour"
+    line, got = _checked("5.2", quote, pages)
+    assert got == "5.3" and line["clause"] == ""
+    assert _checked("5.3", quote, pages)[0]["clause"] == "5.3"
+
+
+def test_no_numbered_line_before_the_words_hides_the_clause():
+    line, got = _checked(
+        "4.1",
+        "The invented words stand alone here",
+        ["The invented words stand alone here.\n"],
     )
+    assert got is None and line["clause"] == "" and CP.NO_BOUNDARY in line["code"]
 
 
 @pytest.mark.parametrize(

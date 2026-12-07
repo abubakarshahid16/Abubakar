@@ -3,16 +3,14 @@ book prints, but not the clause the quoted rule stands under; `verify.clause_in_
 ANYWHERE, and a checklist item's clause is written by the checklist step while code checks only its rule words).
 
 `clause_above` finds the rule's WHOLE words in the held book (every word in order, whitespace, punctuation and case folded, "..."
-between parts) and reads the nearest clause HEADING printed at the start of a line before them. A heading is: a clause word with a
-number; "Annex X" / "Appendix X"; a dotted number ("4.2", "A.3") followed by a title word (a capitalised word that is not a unit or
-"times", or an all-capitals word); a whole number followed by a short title line ("6 Testing"). A body line that starts with a
-number ("1.5 times the design pressure", "3.2 mm plus ...") is not a heading.
-
-The clause is shown only when it is proven: the heading read is a dotted number of the same branch ("4.2" holds "4.2.1", never
-"4.20"), or the heading read is exactly the cited clause. Otherwise (another branch, a whole-number or annex heading above a dotted
-clause, or the rule's words not found whole in the book) the clause is not shown and the team note says why (`check`); the finding
-stays. A rule quote of fewer than three words, or no heading anywhere before the words: nothing is proven and nothing changes.
-Pure code, no model, no write. Wrong clause shown = WRONG; a correct clause hidden = WEAK: every doubt hides.
+between parts) and reads the nearest BOUNDARY printed before them. Every line that starts with a number-like token is a boundary,
+with no title-word or unit exceptions: a whole number, a dotted number ("4.2", "1.5 times ..."), a letter with a dotted number
+("A.3"), "Annex X" / "Appendix X", a clause word with a number, a line holding only a number. Positive evidence only (second review
+round of #2196 on the same fault kind: a title-word rule skipped real numbered paragraphs and split headings): the cited clause is
+shown only when the nearest boundary's token IS the cited clause or one of its sub-clauses ("4.2" shown over "4.2.1", never over
+"4.20"). Anything else hides the clause with a team note (`check`): another number above (a body line, a table, a footer), no
+boundary before the words, the words not found whole, a rule quote of fewer than three words. The finding stays. A correct clause
+hidden is WEAK; a wrong clause shown is WRONG. Pure code, no model, no write.
 """
 
 from __future__ import annotations
@@ -23,56 +21,13 @@ import re
 MISMATCH = "clause label does not stand above the rule's words in the held book: clause not shown"
 #: The team-note flag of a clause whose rule's words were not found whole in the held book.
 NOT_FOUND = "rule's words not found whole in the held book: clause not shown"
-_WORD = r"(?i:clause|section|sec\.?|paragraph|para\.?|§)"
-_DOTTED = r"(?:\d+|[A-Z])(?:\.\d+)+"
-#: Words that may follow a number at the start of a body line but are never a heading's title.
-_NOT_TITLE = frozenset(
-    {
-        "times",
-        "bar",
-        "barg",
-        "bara",
-        "psi",
-        "psig",
-        "psia",
-        "kpa",
-        "kpag",
-        "mpa",
-        "mpag",
-        "pa",
-        "mm",
-        "cm",
-        "m",
-        "km",
-        "in",
-    }
-    | {
-        "inch",
-        "inches",
-        "ft",
-        "deg",
-        "degc",
-        "degf",
-        "kg",
-        "kgs",
-        "lb",
-        "lbs",
-        "kw",
-        "mw",
-        "hz",
-        "rpm",
-        "percent",
-    }
-)
 _HEADING = re.compile(
-    rf"^[ \t]*(?:{_WORD}[ \t]*(?P<w>{_DOTTED}|\d+|[A-Z])\b"
-    r"|(?i:annex|appendix)[ \t]+(?P<a>[A-Z])\b"
-    rf"|(?P<d>{_DOTTED})\.?[ \t]+(?P<dt>[A-Za-z]+)"
-    r"|(?P<n>\d+)\.?[ \t]+(?P<nt>[A-Z][A-Za-z]*(?:[ \t,&/-]+[A-Za-z]+){0,6})[ \t]*$)",
+    r"^[ \t]*(?:(?i:annex|appendix)[ \t]+(?P<a>[A-Z])\b"
+    r"|(?:(?i:clause|section|sec\.?|paragraph|para\.?|\u00a7)[ \t]*)?(?P<t>(?:\d+|[A-Z])(?:\.\d+)+|\d+))",
     re.MULTILINE,
 )
 _LEAD = re.compile(
-    r"^\s*(?:(?i:clause|section|sec\.?|paragraph|para\.?|annex|appendix|§)\s*)?"
+    r"^\s*(?:(?i:clause|section|sec\.?|paragraph|para\.?|annex|appendix|\u00a7)\s*)?"
 )
 _NUMBER = re.compile(r"^(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)(?![A-Za-z])")
 
@@ -81,15 +36,6 @@ def base(clause: str) -> str:
     """The clause's number ("Clause 4.2.1 (a)" -> "4.2.1", "Annex A" -> "A", "A.3" -> "A.3"), or "" when it has none."""
     found = _NUMBER.match(_LEAD.sub("", str(clause or "").strip(), count=1))
     return found.group(0) if found else ""
-
-
-def _title(word: str) -> bool:
-    """A heading's first title word: capitalised (not a unit, not "times") or all capitals of four letters or more."""
-    if word.casefold() in _NOT_TITLE:
-        return False
-    return (word[0].isupper() and len(word) >= 3 and word[1:].islower()) or (
-        len(word) >= 4 and word.isupper()
-    )
 
 
 def _span(quote: str, text: str) -> int | None:
@@ -107,12 +53,7 @@ def _headings(text: str, before: int | None = None):
     for m in _HEADING.finditer(text):
         if before is not None and m.start() > before:
             return
-        if m.group("w") or m.group("a"):
-            yield m.group("w") or m.group("a")
-        elif m.group("d") and _title(m.group("dt")):
-            yield m.group("d")
-        elif m.group("n") and _title(m.group("nt").split()[0].strip(",&/-")):
-            yield m.group("n")
+        yield m.group("a") or m.group("t")
 
 
 def _last_heading(text: str, before: int | None = None) -> str | None:
@@ -124,14 +65,17 @@ def _last_heading(text: str, before: int | None = None) -> str | None:
 UNFOUND = ""
 
 
+def _words(quote: str) -> int:
+    return sum(
+        len(re.findall(r"\w+", p)) for p in re.split(r"\.\.\.|\u2026", str(quote or ""))
+    )
+
+
 def clause_above(quote: str, pages: dict[int, str]) -> str | None:
-    """The clause heading printed nearest before the quote's whole words in the book; `UNFOUND` ("") when the words are not found
-    whole; None when nothing is proven (a quote of fewer than three words, or no heading before the words)."""
-    if (
-        sum(len(re.findall(r"\w+", p)) for p in re.split(r"\.\.\.|…", str(quote or "")))
-        < 3
-    ):
-        return None
+    """The boundary token printed nearest before the quote's whole words in the book; `UNFOUND` ("") when the words are not
+    found whole or the quote has fewer than three words; None when no boundary stands before the words."""
+    if _words(quote) < 3:
+        return UNFOUND
     for page in sorted(pages):
         at = _span(quote, pages[page])
         if at is None:
@@ -150,23 +94,32 @@ def same_branch(a: str, b: str) -> bool:
     return a == b or a.startswith(b + ".") or b.startswith(a + ".")
 
 
-def shown(clause: str, above: str) -> bool:
-    """The clause is proven by the heading read: a dotted heading of the same branch, or exactly the heading read."""
-    if clause == above:
-        return True
-    return "." in above and same_branch(clause, above)
+def shown(clause: str, above: str | None) -> bool:
+    """Proven only when the nearest boundary IS the cited clause or one of its sub-clauses."""
+    return bool(above) and (above == clause or above.startswith(clause + "."))
+
+
+#: The team-note flag of a clause with no numbered line before its rule's words.
+NO_BOUNDARY = (
+    "no numbered line stands before the rule's words in the held book: clause not shown"
+)
 
 
 def check(line: dict, rule_quote: str, text) -> str | None:
-    """Clears the line's clause and notes why when the heading above the rule's words does not prove it (`shown`) or the words
-    are not found whole; returns the heading read ("" when not found), or None (nothing proven, nothing changed)."""
+    """Clears the line's clause and notes why unless the nearest boundary above the rule's whole words proves it (`shown`);
+    returns the boundary read ("" when the words are not found whole), or None when the clause is shown or nothing applies."""
     book, clause = line.get("book_document_id"), base(line.get("clause") or "")
     if not book or not clause or not rule_quote:
         return None
     above = clause_above(rule_quote, text.pages(str(book)))
-    if above is None or (above and shown(clause, above)):
+    if shown(clause, above):
         return None
-    note = f"{MISMATCH} (the rule's words stand under {above})" if above else NOT_FOUND
+    if above is None:
+        note = NO_BOUNDARY
+    else:
+        note = (
+            f"{MISMATCH} (the rule's words stand under {above})" if above else NOT_FOUND
+        )
     line["clause"] = ""
     line["code"] = "; ".join(x for x in (line.get("code"), note) if x)
     return above
