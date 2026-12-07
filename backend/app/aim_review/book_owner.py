@@ -328,6 +328,22 @@ def mark_checklist(conn, state, checklist, allowed=()):
     return {**checklist, "books": out}
 
 
+def named(*args):
+    """S1 for the run, with the AI judgement of the held company books (`book_judgement.named`; the engine's one call)."""
+    from . import book_judgement as BJ
+
+    return BJ.named(*args)
+
+
+def result_marks(conn, state, allowed=()) -> dict:
+    """The run result's marked books (`run_marks`): the code's and the AI judgement's, and which ones the AI's are."""
+    marks = run_marks(conn, state, allowed)
+    return {
+        "other_owner_books": sorted(marks),
+        "other_owner_by": {b: v for b, v in marks.items() if v},
+    }
+
+
 def run_marks(conn, state, allowed=()) -> dict[str, str]:
     """{id: "" (the code's mark) or the AI judgement's verdict} for the run's books (`of_run` and `book_judgement.applicable`). Only
     the code's marks when the judgement's switch is off or it judged none; a fault in the AI part keeps the code's marks."""

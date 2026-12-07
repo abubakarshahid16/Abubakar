@@ -193,3 +193,42 @@ def applicable(
         and b not in cited_ids
         and b not in code_marked
     }
+
+
+class _Judging:
+    """The run's model as S1 sees it when books are judged: S1's own request (`steps.s1_identify`, unchanged) gets the books' lines,
+    their ids declared as carried and room for one judgement each; the answer is kept for `read`. Every other attribute is the
+    model's own."""
+
+    def __init__(self, model, cands: list[dict]) -> None:
+        self.model, self.cands, self.answer = model, cands, None
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+    def ask(self, **kw):
+        kw["prompt"] = str(kw.get("prompt") or "") + prompt_block(self.cands)
+        kw["carries"] = set(kw.get("carries") or ()) | {c["book"] for c in self.cands}
+        kw["max_tokens"] = int(kw.get("max_tokens") or 0) + TOKENS_PER_BOOK * len(
+            self.cands
+        )
+        self.answer = self.model.ask(**kw)
+        return self.answer
+
+
+def named(conn, state, mdl, paper, known, lead, allowed_books, gate_checker, s1, route):
+    """S1 for the run: `route(s1(...))` as before; with the switch on and held company books on the list (`candidates`), the same
+    single request also judges them and the verified judgements are recorded in `state.identity["book_judgements"]`. S1 only NAMES
+    the books (none of their text), so they are on the run's books only if a later step carries them."""
+    cands = candidates(conn, state.paper_id, allowed_books, state.cited, gate_checker()) if on() else []  # fmt: skip
+    if not cands:
+        return route(s1(mdl, paper, known, lead))
+    judging, before = _Judging(mdl, cands), set(state.books)
+    try:
+        out = s1(judging, paper, known, lead)
+    finally:
+        state.books -= {c["book"] for c in cands} - before
+    answer = judging.answer if isinstance(judging.answer, dict) else {}
+    ident = route(out)
+    state.identity["book_judgements"] = read(answer.get("books"), cands, paper.pages)
+    return ident
