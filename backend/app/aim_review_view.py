@@ -28,8 +28,8 @@ from . import (
 )
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
+from .aim_review import calc_flags, unread
 from .aim_review import references as aim_review_references
-from .aim_review import unread
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
 from .aim_review.updates import always_by_field as by_field
 from .aim_review_learner import split as learner_split
@@ -148,8 +148,8 @@ def line_view(row: dict, n: int, hidden: bool = False) -> dict:
         ),
         "quote_unverified": bool(row.get("quote_unverified")),
         "book_document_id": _blank(row.get("book_document_id")),
-        "compared": "" if hidden else _compared(row),
-        "compare_kind": _compare_kind(row),
+        "compared": "" if hidden or calc_flags.calculated(row) else _compared(row),
+        "compare_kind": "" if calc_flags.calculated(row) else _compare_kind(row),
         "compare_result": _compare_result(row),
         # recorded state (18 Nov 2026): what a Question asks ("" when not recorded: an older run), whether its value is left
         # open, and the judge's numbers (none for a book the viewer may not open: rule 5)
@@ -179,7 +179,7 @@ def _numbers(row: dict) -> dict | None:
 
 
 #: The code-note words that are STATE, not text: whether a line is sent (`aim_review.NOT_SENT_NOTES`) and its provisional kind.
-_STATE_WORDS = frozenset(aim_review.NOT_SENT_NOTES) | {
+_STATE_WORDS = frozenset([*aim_review.NOT_SENT_NOTES, *calc_flags.STATE_WORDS]) | {
     aim_review.PROVISIONAL_FAILS,
     aim_review.PROVISIONAL_UNCHECKED,
     aim_review.CONTRACTOR_FILLED,  # where the figure came from: shown to every viewer
@@ -681,7 +681,7 @@ def build(conn, run: dict, scope=None) -> dict:
     rules = aim_review_signoff.card_rules(conn, run["run_id"])
     # a cited book not held is listed, not a point (a signed review: as signed); a garbled reading or an unrelated held clause is
     # labelled (`aim_review_held_quality`); a "not judged" Question stays a point; one point's lines make ONE comment, with its card
-    points, cited, decided = to_confirm.split_lines(conn, run, rows, [line_view(r, i, book_hidden(conn, r, scope)) for i, r in enumerate(rows, 1)], rules)  # fmt: skip
+    points, cited, decided = to_confirm.split_lines(conn, run, rows, calc_flags.viewed(conn, run, rows, lambda r, i: line_view(r, i, book_hidden(conn, r, scope))), rules)  # fmt: skip
     comments, confirmations = signed_groups(conn, run, points, rules)
     by_severity = aim_review_card.add(comments, confirmations, points, rules)
     to_confirm.attach_decisions(conn, run, comments, confirmations, points, rules)

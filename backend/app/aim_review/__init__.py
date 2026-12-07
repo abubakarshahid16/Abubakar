@@ -149,6 +149,9 @@ CITED_NOT_HELD = "cited_not_held"
 AI_MET_UNPROVEN = "ai_met_unproven"
 #: A Question for the ENGINEER only (the cross-document meaning check, `cross_doc_meaning`): on All points, never sent.
 ENGINEER_QUESTION = "engineer_question"
+#: `code_note` part of a CALCULATION FLAG (AI-first numbers, owner 7 Dec 2026; `calc_flags`): a calculation code made from values it
+#: read itself, a line of its own for the checking engineer, never a comment, a verdict or a question to the contractor.
+CALC_FLAG = "calculation by code, values read by code, to be checked"
 #: `code_note` part of a Question about a value the AI says the paper STATES, whose quote code could not find on any page (1 Dec
 #: 2026: on a local-model review a third of the quotes were not found, and each such line went to the contractor as "We could
 #: not find this value on the page; please state it", also when the paper states the value). Such a line is HELD FOR THE
@@ -183,6 +186,7 @@ NOT_SENT_NOTES = (
     CITED_NOT_HELD,
     AI_MET_UNPROVEN,
     ENGINEER_QUESTION,
+    CALC_FLAG,
 )
 
 
@@ -272,6 +276,7 @@ def run(
 __all__ = [
     "AI_MET_UNPROVEN",
     "ANSWERED",
+    "CALC_FLAG",
     "CITED_NOT_HELD",
     "CONTRACTOR_FILLED",
     "CONTRACT_REQUIREMENT",

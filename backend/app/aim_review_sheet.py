@@ -252,16 +252,29 @@ SEVERITY_FILLS = {
 
 def team_note(p: dict) -> str | None:
     """The team file's ONE note on the AI's own process for a card (owner, 19 Nov 2026: such words are never comment text and
-    never in the contractor copy): the two readers' difference and a pairing of two paper values the AI chose."""
+    never in the contractor copy): the two readers' difference, a pairing of two paper values the AI chose, and (AI-first) the
+    calculations by code with any unresolved discrepancy."""
     from app.aim_review.fail_words import PAIRED_TEAM_WORDS
 
     parts = [
         readers_words(p.get("readers")),
         PAIRED_TEAM_WORDS if p.get("paired") else None,
+        calculation_words(p.get("code_note")),
         *(cut_words(c) for c in p.get("cut") or []),
         aim_review_editor_pass.team_words(p),
     ]
     return " ".join(x for x in parts if x) or None
+
+
+def calculation_words(code_note) -> str | None:
+    """AI-first numbers: the calculations by code on a card's lines, any unresolved discrepancy with the AI (`fail_words.by_ai`) and
+    the flags on the AI's lines (`fail_words.LINE_FLAGS`: quote or scope not verified, the contract's precedence), each said once, in the code note's own words (a reader who may not open the book sees no figure: `aim_review_view.line_view`)."""
+    from app.aim_review.fail_words import CALCULATION, DISCREPANCY, LINE_FLAGS
+
+    parts = [x.strip() for x in str(code_note or "").split(";")]
+    heads = (CALCULATION, DISCREPANCY, *LINE_FLAGS)
+    found = [x for x in parts if x.split(":", 1)[0].strip() in heads]
+    return " ".join(f"{x[0].upper()}{x[1:]}." for x in dict.fromkeys(found)) or None
 
 
 def local_team_note(model: dict, note: str | None) -> str | None:

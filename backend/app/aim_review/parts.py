@@ -286,13 +286,14 @@ def qualify(line: dict, paper) -> dict:
     verdict: readings are not part of `paper.pages`, so no value of it was compared by code, and a Met or Not met is a Question.
     Run again on its own result, it changes nothing."""
     from . import STATED_NOT_VERIFIED
+    from .fail_words import QUOTE_FLAG
 
     quote = str(line.get("quote_unverified") or "")
     found = reading_of(quote, paper, line.get("page"))
     if found is None:
         return line
     page, note = found
-    drop = ("paper quote not found by code", STATED_NOT_VERIFIED)
+    drop = ("paper quote not found by code", QUOTE_FLAG, STATED_NOT_VERIFIED)
     kept = [
         x.strip()
         for x in str(line.get("code") or "").split(";")

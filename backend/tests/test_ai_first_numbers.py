@@ -129,10 +129,13 @@ def test_the_ai_label_and_words_stand_and_code_s_result_is_a_calculation(
     )
     assert d["label"] == label and d["comment"] == comment
     cmp_ = _calc(d)
+    truth = "false" if computed == "fail" else "true"
+    # the full calculation note, operator source pinned; the comparison's own words as code writes them (review A of #2183, M1)
+    calc = f"{FW.CALCULATION}: {value} barg <= 20 barg: {truth} (operator <= from {FW.OP_FROM_RULE})"
+    assert cmp_["compared"] == computed and calc in d["code"].split("; ")
     assert (
-        cmp_["compared"] == computed
-        and f"{value} barg <= 20 barg" in d["code"]
-        and "operator <= from" in d["code"]
+        cmp_["why"] == f"{value} barg <= 20 barg: {truth}"
+        and FW.OP_FROM_RULE == "the rule's verified words"
     )
     assert d["shown"] not in BY_CODE and FW.PROVEN_FAIL not in d["comment"]
     assert (FW.DISCREPANCY in d["code"]) is discrepancy
@@ -259,43 +262,309 @@ def test_with_the_switch_off_the_code_is_as_before():
     )
 
 
-# ---------------------------------------------------------------- values code reads itself give nothing
+# ---------------------------------------------------------------- review A of #2183: what the page, the card and the sheets show
+
+
+def _point(d: dict, n: int = 1) -> dict:
+    from app import aim_review_view as V
+
+    row = {**d, "code_note": d["code"], "shown_label": ST.shown_label(d["label"], d.get("code_compare"), d.get("deferred"), d["code"])}  # fmt: skip
+    return V.line_view(row, n)
+
+
+def _value(
+    label: str, value: str, ask: str = "", nums=True, comment="Complies."
+) -> dict:
+    row = ROW.replace("21", value)
+    paper = Paper(paper_id="doc_inv_ai_first", pages={1: PAGES[1].replace(ROW, row)})
+    return _decide(label, comment, quote=row, nums={**NUMS, "paper_value": value} if nums else None, paper=paper, ask=ask)  # fmt: skip
+
+
+@pytest.mark.parametrize("value", ["21", "19"])
+def test_a_met_with_a_calculation_is_asked_in_its_own_true_words(ai_first, value):
+    """M2: a Met code made a calculation on is never "no value was compared by calculation"; it is confirmed in its own words, and
+    the calculation (and a discrepancy) is on the card's team note."""
+    from app import aim_review_sheet as SH
+    from app import aim_review_to_confirm as TC
+    from app import aim_review_view as V
+
+    p = _point(_value("Met", value))
+    comments, confirmations = V.comments_and_confirmations([p])
+    confirmations = TC.add([p], confirmations, [TC.RULE])
+    k = TC.kind(p)
+    assert not comments and len(confirmations) == 1 and k == TC.MET_CALC
+    ask = TC.ask(k, TC.reason_of(p))
+    assert (
+        "a calculation by code is shown in the team note" in ask
+        and "no value was compared" not in ask
+    )
+    note = SH.team_note(confirmations[0])
+    assert FW.CALCULATION.capitalize() in note and (
+        FW.DISCREPANCY.capitalize() in note
+    ) is (value == "21")
+    view = {"confirmations": confirmations}
+    assert "1 it read as met with a calculation by code" in TC.team_words(view)
+    assert "1 read as met with a calculation by code" in TC.issued_words(view)
+    assert TC.reason_waiting(view).endswith(TC.CALC_WAITING)
+    assert (
+        TC.kind(_point(_value("Met", value, nums=False))) == TC.MET
+    )  # no calculation: the older words, true for it
+
+
+def test_a_question_the_ai_asks_to_confirm_stays_a_confirmation_with_numbers(ai_first):
+    """M3: numbers never turn the AI's "confirm" into "concern"; a calculation is no comparison of the line (`_confirm_only`)."""
+    from app import aim_review_view as V
+
+    for nums in (True, False):
+        d = _value(
+            "Question",
+            "19",
+            ask="confirm",
+            nums=nums,
+            comment="Please confirm the set pressure.",
+        )
+        p = _point(d)
+        comments, confirmations = V.comments_and_confirmations([p])
+        assert d["ask"] == "confirm" and not comments and len(confirmations) == 1
+
+
+def test_the_class_of_a_point_never_depends_on_its_numbers(ai_first):
+    """M4: an agreeing Not met with the AI's numbers has the class of the same line without numbers ("Must fix")."""
+    from app import aim_review_card as CARD
+
+    got = []
+    for nums in (True, False):
+        d = _value("Not met", "21", nums=nums, comment="Above the limit.")
+        d["code"] = "; ".join(x for x in (d["code"], aim_review.TWO_READERS_AGREE) if x)
+        got.append(CARD.point_class(_point(d)))
+    assert got[0] == got[1] and got[0][0] == CARD.MUST_FIX
+
+
+def test_the_class_of_a_number_at_stake_is_as_before_with_the_switch_off():
+    from app import aim_review_card as CARD
+
+    d = _value("Not met", "21", comment="Above the limit.")
+    assert CARD.point_class(_point(d))[0] == CARD.MUST_FIX  # main: code's own Fail
+    d = _value("Question", "19", comment="Please confirm.")
+    assert CARD.point_class(_point(d))[0] == CARD.CHECK
+
+
+def test_a_signed_review_keeps_the_classes_it_was_signed_with(ai_first, monkeypatch):
+    from app import aim_review_card, aim_review_signoff
+    from app.aim_review import calc_flags
+
+    row = {**_value("Question", "19", comment="Please confirm."), "code_note": ""}
+
+    def view(r: dict, n: int) -> dict:
+        return {
+            "number_at_stake": aim_review_card.class_facts(r, r["numbers"], "")[
+                "number_at_stake"
+            ]
+        }
+
+    monkeypatch.setattr(
+        aim_review_signoff, "latest", lambda conn, run_id: {"run_id": run_id}
+    )
+    assert calc_flags.viewed(None, {"run_id": "r1"}, [row], view) == [
+        {"number_at_stake": True}
+    ]
+    monkeypatch.setattr(aim_review_signoff, "latest", lambda conn, run_id: None)
+    assert calc_flags.viewed(None, {"run_id": "r1"}, [row], view) == [
+        {"number_at_stake": False}
+    ]
+
+
+def test_no_calculation_words_in_any_comment_place_or_member_text(ai_first):
+    """M1: the comparison's words are code's as main writes them; a calculation adds nothing to a comment's places."""
+    from app import aim_review_view as V
+
+    pages = {1: "x\nSet pressure (barg) : 19\n", 2: "y\nSet pressure (barg) : 21\n"}
+    paper = Paper(paper_id="doc_inv_two", pages=pages)
+    points = []
+    for n, (page, v) in enumerate(((1, "19"), (2, "21")), 1):
+        d = _decide("Not met", "Above the limit.", quote=f"Set pressure (barg) : {v}", nums={**NUMS, "paper_value": v}, paper=paper, page=page)  # fmt: skip
+        assert FW.CALCULATION not in d["code_compare"]["why"]
+        points.append(_point(d, n))
+    comments, _ = V.comments_and_confirmations(points)
+    text = " ".join(c["comment"] for c in comments)
+    assert len(comments) == 1 and "calculation" not in text and "barg <=" not in text
+    assert all(not p["compared"] and not p["compare_kind"] for p in points)
+
+
+def test_a_quote_code_did_not_find_is_the_same_with_or_without_numbers(ai_first):
+    got = []
+    for nums in (True, False):
+        d = _decide("Met", "Complies.", quote="Set pressure : 19 barg (not on page)", nums={**NUMS, "paper_value": "19"} if nums else None)  # fmt: skip
+        got.append((d["label"], d["ask"], aim_review.sendable(_line(d)), d["code"]))
+    assert got[0] == got[1]
+
+
+def test_round_2_reads_a_calculated_limit_as_code_s_own(ai_first):
+    """M5: an earlier line whose comparison is a calculation still gives Round 2 its limit (no false NOT_CODE_LIMIT)."""
+    from app.aim_review import round2 as R2
+
+    d = _value("Not met", "21", comment="Above.")
+    assert d["code_compare"]["result"] == "calculated"
+    assert R2.code_limit([d]) == {"op": "<=", "value": "20", "unit": "barg"}
+    assert (
+        R2.code_limit([{**d, "code_compare": {**d["code_compare"], "compared": None}}])
+        is None
+    )
+
+
+# ---------------------------------------------------------------- SHOULD: ambiguous figures, misleading notes
+
+
+@pytest.mark.parametrize("figure", ["1.000", "1,000"])
+def test_a_figure_that_may_be_a_thousand_or_a_decimal_is_not_calculated(
+    ai_first, figure
+):
+    rule = f"The set pressure shall not exceed {figure} kPa."
+    row = "Set pressure   800 kPa"
+    paper = Paper(paper_id="doc_inv_amb", pages={1: "x\n" + row + "\n"})
+    nums = {
+        "paper_value": "800",
+        "paper_unit": "kPa",
+        "operator": "<=",
+        "rule_value": figure,
+        "rule_unit": "kPa",
+    }
+    d = _decide("Met", "Complies.", quote=row, nums=nums, rule=rule, paper=paper)
+    assert (
+        d["label"] == "Met"
+        and d["code_compare"]["result"] == "cannot"
+        and FW.AMBIGUOUS in d["code"]
+    )
+    assert FW.CALCULATION not in d["code"] and FW.DISCREPANCY not in d["code"]
+    assert (
+        not FW.ambiguous("0,025 in")
+        and not FW.ambiguous("1.5 bar")
+        and not FW.ambiguous("1.000,5")
+    )
+
+
+def test_a_pairing_note_never_says_the_ai_chose_a_verdict_under_its_own_label(ai_first):
+    rule = "The set pressure shall not exceed the maximum allowable working pressure."
+    pages = {
+        1: "Invented sheet\nSet pressure (barg) : 19\nMaximum allowable working pressure (barg) : 20\n"
+    }
+    nums = {"paper_value": "19", "paper_unit": "barg", "operator": "<=", "rule_value": "20", "rule_unit": "barg",
+            "limit_quote": "Maximum allowable working pressure (barg) : 20", "limit_page": 1}  # fmt: skip
+    d = _decide("Met", "Complies.", quote="Set pressure (barg) : 19", nums=nums, rule=rule, paper=Paper(paper_id="doc_inv_pair2", pages=pages))  # fmt: skip
+    assert (
+        "the AI chose which paper value" not in d["code"]
+        and "code compared" not in d["code"]
+    )
+    assert f"(operator <= from {d['code_compare']['op_from']})" in d["code"]
+
+
+def test_a_direction_not_settled_is_said_as_no_calculation(ai_first):
+    notes = [S.DIRECTION_NOT_SETTLED]
+    assert FW.by_ai("Met", "Question", None, notes) == ("Met", None) and notes == [
+        FW.NO_DIRECTION
+    ]
+
+
+# ---------------------------------------------------------------- second reviewer: nothing disappears, it becomes a flag
+
+
+def _is_flag(line: dict) -> None:
+    from app import aim_review_to_confirm as TC
+    from app.aim_review import calc_flags
+
+    stored = {
+        **line,
+        "code_note": line.get("code") if "code" in line else line.get("code_note"),
+    }
+    assert calc_flags.is_flag(line) and calc_flags.of([line]) == [line]
+    assert line["label"] == "Question" and line["comment"].startswith(
+        aim_review.CALC_FLAG
+    )
+    assert not aim_review.sendable(stored) and TC.kind(stored) is None
+    cmp_ = line.get("code_compare")
+    assert not (isinstance(cmp_, dict) and cmp_.get("result") in ("pass", "fail"))
+
+
+FORMULA_LINE = {"item_id": "F-X1", "label": "Not met", "field": "invented formula", "page": 1, "quote": ROW,
+                "comment": "Not met, proven by code: invented.", "code": "formula check X1: invented",
+                "code_compare": {"result": "fail", "why": "21 barg <= 20 barg: false", "read_from": "verified quotes"},
+                "source": "held standard", "deferred": False, "ask": ""}  # fmt: skip
 
 
 @pytest.mark.parametrize("on", [True, False])
-def test_the_formula_rows_give_no_line(monkeypatch, on):
-    """Switch on: the formula rows are never read (no line); off: read as before."""
+def test_a_formula_row_is_a_flag_and_never_joins_an_ai_line(monkeypatch, on):
     from types import SimpleNamespace
 
     from app.aim_review import formulas as FM
     from app.config import settings
 
     monkeypatch.setattr(settings, "aim_ai_first_numbers_enabled", on)
-    calls: list = []
-    monkeypatch.setattr(FM, "lines", lambda *a: calls.append(a) or [])
-    state = SimpleNamespace(
-        decided=[{"item_id": "C001"}], books={"b1"}, reference_ids=set()
-    )
+    monkeypatch.setattr(FM, "lines", lambda *a: [dict(FORMULA_LINE)])
+    joined = []
+    monkeypatch.setattr(FM, "join_into", lambda decided, new: joined.append(new) or new)
+    ai = {
+        "item_id": "C001",
+        "label": "AI opinion",
+        "comment": "Looks high.",
+        "code": "",
+    }
+    state = SimpleNamespace(decided=[dict(ai)], books={"b1"}, reference_ids=set())
     FM.add_lines(None, PAPER, state)
-    assert state.decided == [{"item_id": "C001"}] and bool(calls) is not on
+    assert state.decided[0] == ai and len(state.decided) == 2 and bool(joined) is not on
+    if on:
+        _is_flag(state.decided[1])
+        assert state.decided[1]["code_compare"]["compared"] == "fail"
 
 
-def test_the_switch_is_on_in_the_app():
-    """The owner's decision of 7 Dec 2026 is the app's default; only the tests turn it off (conftest)."""
-    from app.config import Settings
-
-    assert Settings.model_fields["aim_ai_first_numbers_enabled"].default is True
+AMOUNT = "The Contract Price is US Dollars Forty Thousand (USD 50,000) payable as set out below."
 
 
-def test_the_relations_give_nothing(ai_first, monkeypatch):
+def test_the_contract_s_own_figures_are_flags(ai_first):
+    from app.aim_review import contract_code as CC
+
+    got = CC.lines({1: AMOUNT}, {"kind": "contract"}, set())
+    assert got
+    for d in got:
+        _is_flag(d)
+        assert not d["comment"].startswith(
+            FW.PROVEN_FAIL + ":", len(aim_review.CALC_FLAG) + 2
+        )
+
+
+def test_the_contract_s_own_figures_are_checked_as_before_with_the_switch_off():
+    from app.aim_review import contract_code as CC
+
+    got = CC.lines({1: AMOUNT}, {"kind": "contract"}, set())
+    assert [d for d in got if (d.get("code_compare") or {}).get("result") == "fail"]
+
+
+def test_a_relation_is_a_flag_and_puts_no_note_on_an_ai_line(ai_first, monkeypatch):
     from types import SimpleNamespace
 
     from app.aim_review import relations, updates
 
-    called = []
-    monkeypatch.setattr(relations, "apply", lambda *a, **k: called.append(a))
-    updates.numeric_lines(PAPER, SimpleNamespace(decided=[], steps=[]), {})
-    assert called == []
+    res = SimpleNamespace(computed=1.0)
+    monkeypatch.setattr(
+        relations, "compute", lambda pages: [res, SimpleNamespace(computed=None)]
+    )
+    monkeypatch.setattr(relations, "line_of", lambda r: {"item_id": "R-1", "label": "Question", "comment": "21 - 20 = 1 bar",
+                        "code": f"{aim_review.ENGINEER_QUESTION}; calculation by code [k]: 21 - 20 = 1 bar",
+                        "code_compare": {"result": "calculated"}})  # fmt: skip
+    monkeypatch.setattr(
+        relations, "apply", lambda *a, **k: pytest.fail("no note on an AI line")
+    )
+    ai = {"item_id": "C001", "label": "Met", "comment": "Complies.", "code": ""}
+    state = SimpleNamespace(decided=[dict(ai)], steps=[])
+    updates.numeric_lines(PAPER, state, {})
+    first = state.decided[
+        0
+    ]  # the AI line: no calculation note (the reason it was not compared is main's own step)
+    assert (first["label"], first["comment"]) == (
+        "Met",
+        "Complies.",
+    ) and "calculation by code" not in first["code"]
+    assert len(state.decided) == 2
+    _is_flag(state.decided[1])
 
 
 def test_the_relations_run_as_before_with_the_switch_off(monkeypatch):
@@ -309,27 +578,110 @@ def test_the_relations_run_as_before_with_the_switch_off(monkeypatch):
     assert len(called) == 1
 
 
-AMOUNT = "The Contract Price is US Dollars Forty Thousand (USD 50,000) payable as set out below."
+def _code_read(it: dict, j: dict, paper) -> tuple[list, list]:
+    from app.aim_review import calc_flags
+
+    token = calc_flags.start()
+    lines = S._lines_of(it, [j], paper, {}, "", False)
+    return lines, calc_flags.take(token)
 
 
-def test_the_contract_s_own_figures_give_no_line(ai_first):
-    from app.aim_review import contract_code as CC
+def test_a_direction_code_read_from_a_head_word_is_a_flag_not_the_ai_line(ai_first):
+    """Review A of #2176 (M1) and the second reviewer of #2183: the head-word direction code read gives no comparison on the AI's
+    line; what code would have found is a flag of its own for the checking engineer."""
+    paper = Paper(
+        paper_id="doc_inv_mdmt", pages={1: "Invented vessel sheet\n" + MDMT_ROW + "\n"}
+    )
+    j = {
+        "label": "Met",
+        "quote": MDMT_ROW,
+        "page": 1,
+        "comment": "Acceptable.",
+        "field": "mdmt",
+        "numbers": dict(MDMT_NUMS),
+    }
+    lines, flags = _code_read(_item(MDMT_RULE), j, paper)
+    assert [x["label"] for x in lines] == ["Met"] and lines[0][
+        "comment"
+    ] == "Acceptable."
+    assert len(flags) == 1
+    _is_flag(flags[0])
+    assert flags[0]["code"].endswith(
+        f"{aim_review.CALC_FLAG}: a value code read itself"
+    )
+    # the rule book's id, as the AI's line gets it: a reader who may not open the book sees no figure of the flag
+    assert flags[0]["book_document_id"] == S.item_book(_item(MDMT_RULE), {}) == "b1"
 
-    identity = {"kind": "contract"}
-    assert CC.is_contract(identity)
-    got = CC.lines({1: AMOUNT}, identity, set())
-    assert not [
-        d
-        for d in got
-        if (d.get("code_compare") or {}).get("result") in ("fail", "calculated")
-    ]
+
+def test_a_value_code_read_beside_a_label_is_a_flag(ai_first):
+    page = "Invented sheet\nSet pressure : 21 barg\n"
+    j = {
+        "label": "Met",
+        "quote": "Set pressure",
+        "page": 1,
+        "comment": "Complies.",
+        "field": "set pressure",
+        "numbers": dict(NUMS),
+    }
+    lines, flags = _code_read(
+        _item(), j, Paper(paper_id="doc_inv_beside", pages={1: page})
+    )
+    assert lines[0]["quote"] == "Set pressure" and lines[0]["label"] == "Met"
+    assert len(flags) == 1 and flags[0]["quote"] == "Set pressure : 21 barg"
+    _is_flag(flags[0])
 
 
-def test_the_contract_s_own_figures_are_checked_as_before_with_the_switch_off():
-    from app.aim_review import contract_code as CC
+def test_no_code_read_flag_with_the_switch_off_or_outside_a_review():
+    from app.aim_review import calc_flags
 
-    got = CC.lines({1: AMOUNT}, {"kind": "contract"}, set())
-    assert [d for d in got if (d.get("code_compare") or {}).get("result") == "fail"]
+    paper = Paper(
+        paper_id="doc_inv_mdmt", pages={1: "Invented vessel sheet\n" + MDMT_ROW + "\n"}
+    )
+    j = {
+        "label": "Met",
+        "quote": MDMT_ROW,
+        "page": 1,
+        "comment": "Acceptable.",
+        "numbers": dict(MDMT_NUMS),
+    }
+    assert _code_read(_item(MDMT_RULE), j, paper)[1] == []
+    calc_flags.code_read(
+        _item(MDMT_RULE), [j], paper, {}, S._decide
+    )  # no review keeping flags: nothing, no fault
+
+
+def test_a_cross_document_compare_is_a_flag(ai_first, monkeypatch):
+    from app import aim_review_jobs, cross_doc, cross_doc_meaning, tag_cross
+
+    row = {"line_no": 5, "item_id": tag_cross.ITEM_ID, "label": "Question", "comment": "For TAG-1, this paper states 5 bar.",
+           "code_note": f"{tag_cross.NOTE}: TAG-1", "code_compare_json": '{"result": "differs"}', "ask": "concern"}  # fmt: skip
+    monkeypatch.setattr(cross_doc, "lane_on", lambda: False)
+    monkeypatch.setattr(cross_doc_meaning, "lane_on", lambda: False)
+    monkeypatch.setattr(tag_cross, "lines", lambda *a: [dict(row)])
+    got = aim_review_jobs._cross_document(None, "doc_inv", ["doc_inv"], 4)
+    assert len(got) == 1 and got[0]["code_note"].startswith(
+        tag_cross.NOTE
+    )  # a reader of the other paper only sees its value
+    _is_flag(got[0])
+
+
+def test_a_flag_is_counted_under_its_own_reason_so_m_plus_k_is_n(ai_first):
+    from app import aim_review_contractor as C
+    from app.aim_review import calc_flags
+
+    flag = calc_flags.as_flag(dict(FORMULA_LINE), calc_flags.FORMULA)
+    view = {"points": [{"n": 1, "code_note": flag["code"], "shown_label": "Question"}, {"n": 2, "code_note": "", "shown_label": "AI opinion: met"}]}  # fmt: skip
+    assert C._no_comment_reasons(view, 2) == {
+        C.REASON_CALC_FLAG: 1,
+        C.REASON_NO_COMMENT_RAISED: 1,
+    }
+
+
+def test_the_switch_is_on_in_the_app():
+    """The owner's decision of 7 Dec 2026 is the app's default; only the tests turn it off (conftest)."""
+    from app.config import Settings
+
+    assert Settings.model_fields["aim_ai_first_numbers_enabled"].default is True
 
 
 # ---------------------------------------------------------------- round 2 and the editor
@@ -347,26 +699,26 @@ def _round2(value: str):
         "quote": text,
         "new_value": value,
         "new_unit": "bar",
+        "reason": "Now revised.",
     }
     return step.decide(
         row, answer, Paper(paper_id="doc_inv_r2", pages={1: text + "\n"})
     )
 
 
-def test_round_2_keeps_the_ai_s_closed_and_flags_a_computed_fail(ai_first):
+def test_round_2_keeps_the_ai_s_closed_and_reason_and_flags_a_computed_fail(ai_first):
     from app import aim_round2_store as R
 
     got = _round2("12")
+    assert got["status"] == R.CLOSED_AI and got["reason"] == "Now revised."
     assert (
-        got["status"] == R.CLOSED_AI
-        and got["compared"].startswith(FW.CALCULATION)
-        and FW.DISCREPANCY in got["reason"]
+        got["compared"]
+        == f"{FW.CALCULATION}: 12 bar >= 15 bar: false; {FW.DISCREPANCY}: the AI said closed, code's calculation fails"
     )
     got = _round2("16")
     assert (
         got["status"] == R.CLOSED_AI
-        and got["compared"].startswith(FW.CALCULATION)
-        and FW.DISCREPANCY not in got["reason"]
+        and got["compared"] == f"{FW.CALCULATION}: 16 bar >= 15 bar: true"
     )
 
 
@@ -379,6 +731,7 @@ def test_round_2_decides_by_code_as_before_with_the_switch_off(monkeypatch):
         _round2("12")["status"] == R.OPEN_CODE
         and _round2("16")["status"] == R.CLOSED_CODE
     )
+    assert _round2("12")["compared"] == "12 bar >= 15 bar: false"
 
 
 class _Editor:
@@ -395,8 +748,7 @@ def test_an_editor_move_never_loses_a_flagged_calculation(ai_first):
     calculation and its discrepancy flag in the team note and stays on All points (nothing is deleted)."""
     from app.aim_review import editor as ED
 
-    flagged = _decide("Not met", "Above the limit.", quote=ROW.replace("21", "19"), nums={**NUMS, "paper_value": "19"},
-                      paper=Paper(paper_id="doc_inv_ai_first", pages={1: PAGES[1].replace("21", "19")}))  # fmt: skip
+    flagged = _value("Not met", "19", comment="Above the limit.")
     other = _decide("Not met", "The set pressure is above the limit.", nums=None)
     lines = [other, flagged]
     ED.s5_edit(
@@ -412,3 +764,206 @@ def test_an_editor_move_never_loses_a_flagged_calculation(ai_first):
     )
     assert lines[1]["label"] == "Not met" and lines[1]["comment"] == "Above the limit."
     assert to_line(2, lines[1])  # still a line of the run (All points)
+
+
+@pytest.fixture
+def aim_db(tmp_path, monkeypatch):
+    from tests.test_aim_method_helpers import open_aim_db
+
+    yield from open_aim_db(tmp_path, monkeypatch)
+
+
+def test_a_review_run_appends_the_code_read_flags_after_every_other_line(
+    ai_first, aim_db, monkeypatch
+):
+    """The engine keeps what code read itself apart while the AI steps run, then appends each flag as a line of its own, last."""
+    from app.aim_review import calc_flags
+    from app.aim_review import engine as E
+    from tests.test_aim_method_helpers import BOOK_A, BOOK_B, MemoryStore
+    from tests.test_aim_method_helpers import PAPER as PAPER_ID
+
+    flag = calc_flags.as_flag(dict(FORMULA_LINE), calc_flags.CODE_READ)
+    monkeypatch.setattr(
+        calc_flags, "code_read", lambda *a: calc_flags._PENDING.get().append(dict(flag))
+    )
+    r = aim_review.run(aim_db, run_id="run_aim_af1", paper_id=PAPER_ID, allowed_books=frozenset({BOOK_A, BOOK_B}),
+                       store=MemoryStore(), max_usd=5.0, model=E.FakeModel(kind="datasheet", subject_key="test_item"))  # fmt: skip
+    flags = [x for x in r.lines if calc_flags.is_flag(x)]
+    assert r.status == "done" and flags and r.lines[-len(flags) :] == flags
+    assert calc_flags._PENDING.get() is None  # no review keeps flags after it ends
+
+
+# --- AI lines code would have overruled (coordinator of #2183, from review A of #2184): the AI's label stays, a flag says why ---
+
+
+@pytest.mark.parametrize("label", ["Met", "Not met"])
+def test_a_verdict_whose_quote_code_did_not_find_keeps_the_ai_label_and_is_flagged(
+    ai_first, label
+):
+    from app import aim_review_sheet as SH
+
+    d = _decide(
+        label, "Invented AI words.", quote="Invented quote that is not on the page"
+    )
+    assert d["label"] == label and d["comment"] == "Invented AI words."
+    assert (
+        FW.QUOTE_FLAG in d["code"].split("; ")
+        and "paper quote not found by code" in d["code"]
+    )
+    assert FW.NO_QUOTE_FLAG not in d["code"]
+    assert (
+        d["quote"] == "" and d["quote_unverified"]
+    )  # the unfound quote is never shown as verified
+    assert (
+        FW.QUOTE_FLAG in SH.calculation_words(d["code"]).lower()
+    )  # the engineer sees it on the card's team note
+
+
+@pytest.mark.parametrize("label", ["Met", "Not met"])
+def test_a_verdict_with_no_quote_keeps_the_ai_label_and_is_flagged(ai_first, label):
+    d = _decide(label, "Invented AI words.", quote="", nums=None)
+    assert d["label"] == label and d["comment"] == "Invented AI words."
+    assert FW.NO_QUOTE_FLAG in d["code"].split("; ") and FW.QUOTE_FLAG not in d["code"]
+
+
+def test_with_the_switch_off_a_verdict_with_no_found_quote_is_a_question_as_before():
+    d = _decide(
+        "Met", "Invented AI words.", quote="Invented quote that is not on the page"
+    )
+    assert d["label"] == "Question" and FW.QUOTE_FLAG not in d["code"]
+    d = _decide("Not met", "Invented AI words.", quote="", nums=None)
+    assert d["label"] == "Question" and FW.NO_QUOTE_FLAG not in d["code"]
+
+
+def test_a_question_with_an_unfound_quote_gets_no_flag(ai_first):
+    d = _decide(
+        "Question", "Invented AI words.", quote="Invented quote that is not on the page"
+    )
+    assert d["label"] == "Question" and FW.QUOTE_FLAG not in d["code"]
+
+
+SCOPE_DNA = {
+    "label": "Does not apply",
+    "comment": "Outside the paper's stated scope: invented operating phase.",
+}
+
+
+def test_a_scope_reason_with_no_verified_scope_keeps_does_not_apply_and_is_flagged(
+    ai_first,
+):
+    got = S._scope_unverified(dict(SCOPE_DNA), False)
+    assert got["label"] == "Does not apply" and got["scope_unverified"] is True
+    d = S._decide(
+        _item(),
+        {**got, "page": 1, "quote": "Invented relief valve sheet"},
+        PAPER,
+        {},
+        "",
+    )
+    assert d["label"] == "Does not apply" and d["comment"] == SCOPE_DNA["comment"]
+    assert (
+        FW.SCOPE_FLAG in d["code"].split("; ") and S.SCOPE_NOT_VERIFIED not in d["code"]
+    )
+
+
+def test_with_the_switch_off_a_scope_reason_with_no_verified_scope_is_a_question():
+    got = S._scope_unverified(dict(SCOPE_DNA), False)
+    assert got["label"] == "Question"
+    d = S._decide(
+        _item(),
+        {**got, "page": 1, "quote": "Invented relief valve sheet"},
+        PAPER,
+        {},
+        "",
+    )
+    assert (
+        d["label"] == "Question"
+        and S.SCOPE_NOT_VERIFIED in d["code"]
+        and FW.SCOPE_FLAG not in d["code"]
+    )
+
+
+PRECEDENCE_PAGES = {
+    1: "Order of Precedence\n1. Schedule A\n2. Schedule B\n3. Schedule C\n\n4.1 Invented next clause"
+}
+
+
+@pytest.mark.parametrize(
+    "comment, said",
+    [
+        ("Schedule C's  30 days conflict with Schedule A's 45 days; please confirm.",
+         "ranks Schedule A above Schedule C, so Schedule A governs where they differ."),
+        ("Schedule C prevails over Schedule A for the invented  payment terms.",
+         "Note: The order of precedence on page 1 ranks Schedule A above Schedule C."),
+    ],
+)  # fmt: skip
+def test_the_contract_s_precedence_sentence_is_a_flag_never_the_ai_comment(
+    ai_first, comment, said
+):
+    from app import aim_review_sheet as SH
+    from app.aim_review import contract_precedence as X
+
+    lines = [{"comment": comment, "code": "invented earlier note"}]
+    assert X.decide(lines, PRECEDENCE_PAGES) == 1
+    assert (
+        lines[0]["comment"] == comment
+    )  # byte for byte: not even its spaces are touched
+    parts = lines[0]["code"].split("; ")
+    assert parts[0] == "invented earlier note" and parts[1].startswith(
+        f"{FW.PRECEDENCE_FLAG}: "
+    )
+    assert parts[1].endswith(said) and said in SH.calculation_words(lines[0]["code"])
+
+
+def test_with_the_switch_off_the_precedence_sentence_is_in_the_comment_as_before():
+    from app.aim_review import contract_precedence as X
+
+    lines = [
+        {
+            "comment": "Schedule C's 30 days conflict with Schedule A's 45 days.",
+            "code": "",
+        }
+    ]
+    assert X.decide(lines, PRECEDENCE_PAGES) == 1
+    assert (
+        lines[0]["comment"].endswith("so Schedule A governs where they differ.")
+        and lines[0]["code"] == ""
+    )
+
+
+def test_the_line_flags_are_state_words_every_viewer_sees_without_their_sentence():
+    from app import aim_review_view as V
+
+    note = f"{FW.QUOTE_FLAG}; {FW.PRECEDENCE_FLAG}: invented sentence; invented figure 21 barg"
+    assert V._state_words(note) == f"{FW.QUOTE_FLAG}; {FW.PRECEDENCE_FLAG}"
+
+
+def test_a_quote_found_in_a_reading_drops_the_quote_flag(ai_first, monkeypatch):
+    from app.aim_review import parts
+
+    d = _decide(
+        "Met", "Invented AI words.", quote="Invented quote that is not on the page"
+    )
+    monkeypatch.setattr(parts, "reading_of", lambda *a: (1, "invented reading note"))
+    out = parts.qualify(d, PAPER)
+    assert (
+        FW.QUOTE_FLAG not in out["code"]
+        and "paper quote not found by code" not in out["code"]
+    )
+
+
+@pytest.mark.parametrize("printed, flags", [("1,500", 0), ("1.500", 0), ("1500", 1)])
+def test_a_value_code_read_that_may_be_a_thousand_or_a_decimal_gives_no_flag(
+    ai_first, printed, flags
+):
+    page = f"Invented sheet\nSet pressure : {printed} barg\n"
+    j = {
+        "label": "Met",
+        "quote": "Set pressure",
+        "page": 1,
+        "comment": "Complies.",
+        "field": "set pressure",
+    }
+    it = _item("The set pressure shall not exceed 2000 barg.")
+    lines, got = _code_read(it, j, Paper(paper_id="doc_inv_amb", pages={1: page}))
+    assert lines[0]["label"] == "Met" and len(got) == flags

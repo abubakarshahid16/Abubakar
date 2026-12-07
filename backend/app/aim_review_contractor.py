@@ -59,6 +59,9 @@ REASON_NOT_COMMENT = "points that need no comment (met, not applicable, not judg
 REASON_MET_BY_CODE = "checked by calculation and within the limit"
 REASON_NO_COMMENT_RAISED = "with no comment raised by the review"
 REASON_REJECTED_BEFORE = "rejected before by an engineer on the same rule"
+#: AI-first numbers: a calculation code made from values it read itself is a line of its own for the checking engineer, never issued
+#: (`aim_review.calc_flags`): counted under this reason, so M + K = N.
+REASON_CALC_FLAG = "calculation flag for the checking engineer"
 #: What a contractor file must never carry: ids, the AI mark, model names, recorded code notes. A hit names the comment.
 INTERNAL = (
     (r"\bdoc_[0-9a-f]{6,}\b", "a document id"),
@@ -285,6 +288,7 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
     """The `total` points in no comment, under reasons that are true: the points code itself compared and passed, and the rest
     (no comment raised). The parts always add up to `total` (M + K = N stays true): when the page's points cannot be told apart
     point by point, the one older sentence is kept."""
+    from .aim_review import calc_flags
     from .aim_review_store import PASS_BY_CODE
 
     inside = {
@@ -301,7 +305,9 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
     for p in view.get("points") or []:
         if int(p.get("n") or 0) not in inside:
             out[
-                REASON_MET_BY_CODE
+                REASON_CALC_FLAG
+                if calc_flags.is_flag(p)
+                else REASON_MET_BY_CODE
                 if p.get("shown_label") == PASS_BY_CODE
                 else REASON_NO_COMMENT_RAISED
             ] += 1

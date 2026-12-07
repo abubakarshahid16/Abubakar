@@ -488,6 +488,9 @@ def _steps(
     # each such book is checked with engineering knowledge instead, labelled an AI opinion (owner, 6 Dec 2026; not saved)
     checklist = BN.with_cited_knowledge(mdl, conn, state.paper_id, ident, checklist, state.not_held, lead)  # fmt: skip
     say(25, "judge")
+    from . import calc_flags
+
+    pending = calc_flags.start()  # AI-first: what code read itself on a judged line, kept apart until every AI step is done
     _judge(state, mdl, paper, checklist, text, allowed_books, windows(paper, ident["kind"]), lead, say, cancelled)  # fmt: skip
     if not state.stop_reason:
         _after_judge(conn, state, mdl, paper, checklist, allowed_books, lead, say)
@@ -502,6 +505,8 @@ def _steps(
 
         # last: calculations, quote labels, why not compared (own way-back switch)
         numeric_lines(paper, state, checklist)
+    # AI-first: each code-read flag a line of its own, after every other line (switch off: none)
+    state.decided += calc_flags.take(pending)
 
 
 def _after_judge(

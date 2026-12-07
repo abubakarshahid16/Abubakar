@@ -18,7 +18,13 @@ Code-only and screen-only parts stay on.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from app.config import settings
+
+#: `forced`: AI-first numbers as given for code run inside it (this thread only), whatever the setting says.
+_FORCED: ContextVar[bool | None] = ContextVar("aim_ai_first_forced", default=None)
 
 
 def u6b() -> bool:
@@ -101,7 +107,21 @@ def formula_lines(conn, paper, state) -> None:
 def ai_first() -> bool:
     """The AI-first numbers' way-back switch (owner, 7 Dec 2026; `fail_words.by_ai`): on, no number changes what the AI wrote and
     code's own value readings give nothing; off: as before."""
+    forced = _FORCED.get()
+    if forced is not None:
+        return forced
     return bool(getattr(settings, "aim_ai_first_numbers_enabled", True))
+
+
+@contextmanager
+def forced(on: bool):
+    """AI-first numbers `on` inside the block, in this thread only: what code would have found with the switch off (`calc_flags`),
+    and a signed review read with the facts it was signed with (`aim_review_view.build`)."""
+    token = _FORCED.set(on)
+    try:
+        yield
+    finally:
+        _FORCED.reset(token)
 
 
 def numeric_checks() -> bool:
@@ -116,14 +136,18 @@ def numeric_lines(paper, state, checklist: dict) -> None:
     did not run (recorded on the run, shown on the sheet); the review goes on. Off: nothing."""
     if not numeric_checks():
         return
-    from . import faults, not_compared, quote_checks, relations
+    from . import calc_flags, faults, not_compared, quote_checks, relations
 
     for step, what, run in (
         (
             "aim_value_relations",
             "the calculations by code",
-            # AI-first: values code reads itself from the paper's rows give nothing (`ai_first`)
-            lambda: None if ai_first() else relations.apply(state.decided, paper.pages),
+            # AI-first: each relation is a flag for the checking engineer, no note on an AI line (`calc_flags`)
+            lambda: (
+                calc_flags.relation_flags(state.decided, paper.pages)
+                if ai_first()
+                else relations.apply(state.decided, paper.pages)
+            ),
         ),
         (
             "aim_quote_checks",
