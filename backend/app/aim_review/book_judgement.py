@@ -164,7 +164,7 @@ class _Asked(list):
 
     total = 0
 
-    def _with_total(self, total: int) -> "_Asked":
+    def _with_total(self, total: int) -> _Asked:
         self.total = total
         return self
 
