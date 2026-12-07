@@ -123,12 +123,14 @@ def candidates(
         ValueError,
     ):  # nothing to key on: measure as before
         return _candidates_read(conn, paper_id, path, pages, extra, only, skip)
-    if key not in _ANSWERS:
-        got = _candidates_read(conn, paper_id, path, pages, extra, only, skip)
-        while len(_ANSWERS) >= _KEEP:
-            _ANSWERS.pop(next(iter(_ANSWERS)), None)
-        _ANSWERS[key] = got
-    return list(_ANSWERS[key])
+    kept = _ANSWERS.get(key)
+    if kept is not None:
+        return list(kept)
+    got = _candidates_read(conn, paper_id, path, pages, extra, only, skip)
+    while len(_ANSWERS) >= _KEEP:
+        _ANSWERS.pop(next(iter(_ANSWERS)), None)
+    _ANSWERS[key] = list(got)
+    return list(got)
 
 
 def _candidates_read(

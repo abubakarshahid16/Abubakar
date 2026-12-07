@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .budget import cap
 
@@ -130,9 +131,10 @@ def _visual_pages(conn, paper_id: str, data_dir) -> tuple[dict[int, str], str]:
             return {}, "no_printed_pages"
         from app.config import settings
 
-        st = agent_review_pages.pdf_path(ref, data_dir or settings.data_dir).stat()
+        pdf = Path(str(agent_review_pages.pdf_path(ref, data_dir or settings.data_dir)))
+        st = pdf.stat()
         key = (
-            str(agent_review_pages.pdf_path(ref, data_dir or settings.data_dir)),
+            str(pdf),
             st.st_size,
             st.st_mtime_ns,
         )
@@ -144,13 +146,14 @@ def _visual_pages(conn, paper_id: str, data_dir) -> tuple[dict[int, str], str]:
         agent_review_pages.PageImageUnavailable,
     ):  # no file identity: no cache, the full path below answers as before
         return _visual_pages_read(conn, paper_id, data_dir)
-    if key in _VISUAL:
-        return _VISUAL[key]
+    kept = _VISUAL.get(key)
+    if kept is not None:
+        return dict(kept[0]), kept[1]
     got = _visual_pages_read(conn, paper_id, data_dir)
     if not got[1]:
         while len(_VISUAL) >= _VISUAL_KEEP:
             _VISUAL.pop(next(iter(_VISUAL)), None)
-        _VISUAL[key] = got
+        _VISUAL[key] = (dict(got[0]), got[1])
     return got
 
 
