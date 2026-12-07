@@ -522,7 +522,8 @@ class LazyApp(App):
         return type("R", (), {"text": "", "content_blocks": (block,), "finish_reason": "tool_use"})()
 
 
-def test_r1_a_document_nobody_searched_or_read_is_never_counted_as_investigated():
+def test_r1_a_document_nobody_searched_or_read_is_never_counted_as_investigated(monkeypatch):
+    monkeypatch.setattr(settings, "chat_contract_sweep_tidy_enabled", False)  # way back: no opening by code
     result = sweep(LazyApp())
     cov = result["contract_coverage"]
     assert cov["investigated"] == 0 and cov["not_opened"] == N_OK and cov["nothing_found"] == 0
@@ -712,3 +713,113 @@ def test_a_bare_whole_contract_request_starts_the_sweep(q):
                                "tell me about the whole contract concerning spare parts", "tell me about the complete contract on ZQ-100 pumps"])
 def test_a_whole_contract_request_with_a_topic_stays_on_the_ordinary_path(q):
     assert not chat_contracts.asks(q)
+
+
+# ------------------------------------------------------------------ tidy: repeats once, every batch document opened, spread
+
+def test_t1_a_repeated_quotation_is_shortened_but_its_source_stays():
+    words = "ZQ schedule A governs the order of precedence."
+    text = (f'Order: [S1 "{words}"] and again [S1 "{words.lower()}"] then [S2 "{words}"] [S1: "{words}"] '
+            f'and shown \u201c{words}\u201d [S1] and a value \u201c15.5 barg\u201d [S1] \u201c15.5 barg\u201d [S1]')
+    out, n = chat_contracts.dedupe_quotes(text)
+    assert n == 3 and f'[S2 "{words}"]' in out and out.count(f'"{words}"') == 2 and "(quoted above) [S1]" in out
+    assert out.count("[S1") == 6 and out.count("15.5 barg") == 2  # every reference stays; a short value is kept in its sentence
+
+
+def test_t2_a_batch_document_with_text_is_always_opened_even_if_the_app_never_searches():
+    result = sweep(LazyApp())
+    cov = result["contract_coverage"]
+    assert cov["investigated"] == N_OK and cov["not_opened"] == 0 and cov["no_text"] == N_NO_TEXT and chat_contracts.balanced(cov)
+    assert cov["pages_read"] >= N_OK
+
+
+def test_t3_a_document_with_no_text_is_disclosed_as_no_text_and_never_investigated():
+    result = sweep(App())
+    cov = result["contract_coverage"]
+    assert cov["no_text"] == N_NO_TEXT and "no readable text" in result["answer"] and chat_contracts.balanced(cov)
+
+
+def test_t4_the_final_answer_states_a_quotation_once_and_the_counts_stay_true():
+    result = sweep(App())
+    body = result["answer"]
+    assert any("repeated quotation" in n for n in result["notices"])
+    assert body.count(quote("c000")) == 1  # stated once, though both the consolidation and the batch report give it
+    cov = result["contract_coverage"]
+    assert cov["investigated"] == N_OK and cov["cited"] >= 1 and chat_contracts.balanced(cov)
+
+
+def test_t5_a_very_large_document_is_seeded_across_its_page_range(monkeypatch):
+    big = "XW-BIG"
+    with db.connect() as conn:
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at,page_count) "
+                     "VALUES (?,?,?,1,?,'ready','2026-12-07T00:00:00Z',1200)", (big, "INV-XW.pdf", "b" * 64, big))
+        conn.execute("INSERT INTO document_classification(document_id,document_role,suggested_by) VALUES (?,?,'rules')", (big, "CONTRACT_DOCUMENT"))
+        for pg in range(1, 1201, 100):
+            conn.execute("INSERT INTO pages(document_id,page_no,text,char_count,batch_no) VALUES (?,?,?,?,0)", (big, pg, f"XW pump page {pg}", 20))
+
+    def search(query, *, allowed_document_ids=frozenset(), **_kw):
+        return {"hits": [{"document_id": big, "page_start": pg, "page_end": pg, "text": f"XW pump page {pg}"} for pg in range(1, 1201, 100)]}
+
+    monkeypatch.setattr("app.search.search", search)
+    run = chat_agentic.ChatInvestigation("seed", QUESTION, readable=frozenset({big}), selected=frozenset({big}), provider=None)
+    chat_contracts._seed(run, [big], QUESTION)
+    pages = sorted(s["page_start"] for s in run.sources)
+    assert len(pages) == chat_contracts.SPREAD_BANDS and pages[0] <= 200 and pages[-1] > 1000
+
+
+# ------------------------------------------------------------------ review round: honest counts, size, stop, switch off
+
+def test_u1_a_lazy_app_opened_by_code_is_told_apart_from_searched_further():
+    cov = sweep(LazyApp())["contract_coverage"]
+    assert cov["investigated"] == N_OK and cov["searched_further"] == 0 and cov["not_opened"] == 0
+    text = sweep(LazyApp())["answer"]
+    assert "documents opened: the app was given their best passages" in text and "0 of them were searched or read further" in text
+    assert sweep(App())["contract_coverage"]["searched_further"] >= 0
+
+
+def test_u2_pages_given_never_exceed_pages_with_text_and_the_partial_sentence_only_when_short():
+    result = sweep(App())
+    cov = result["contract_coverage"]
+    assert 0 < cov["pages_read"] <= cov["pages_with_text"]
+    short = cov["pages_read"] < cov["pages_with_text"]
+    assert ("read only in part" in result["answer"]) == short
+    assert f"text from {cov['pages_read']} of the {cov['pages_with_text']} pages with text" in result["answer"]
+
+
+def test_u3_the_consolidation_gets_every_cited_passage_and_discloses_what_it_left_out(monkeypatch):
+    monkeypatch.setattr("app.agentic_rag.ROUND_CHARS", 3000)
+    app = App()
+    result = sweep(app)
+    syn = next(s for s in app.seen if s.get("synthesis"))
+    assert syn["dump"].count("contract document:") < N_OK * 2  # not every handed-over passage
+    assert any("not cited by them were not sent" in n for n in result["notices"])
+    assert result["contract_coverage"]["balanced"]
+
+
+def test_u4_seeding_stops_on_stop_and_on_its_time_cap():
+    run = chat_agentic.ChatInvestigation("seed2", QUESTION, readable=frozenset(IDS), selected=frozenset(IDS), provider=None)
+    stop = threading.Event()
+    stop.set()
+    chat_contracts._seed(run, IDS[:6], QUESTION, stop)
+    assert not run.sources
+    chat_contracts._seed(run, IDS[:6], QUESTION, None, max_seconds=0)
+    assert not run.sources
+    chat_contracts._seed(run, IDS[:3], QUESTION, None)
+    assert {s["document_id"] for s in run.sources} == set(IDS[:3])
+
+
+def test_u5_with_the_switch_off_the_answer_is_the_old_one(monkeypatch):
+    monkeypatch.setattr(settings, "chat_contract_sweep_tidy_enabled", False)
+    app = App()
+    result = sweep(app)
+    text = result["answer"]
+    assert "pages with text; the app was given" not in text and "documents opened:" not in text and "Pages:" not in text
+    assert f"({result['contract_coverage']['pages_with_text']} pages with text)." in text
+    syn = next(s for s in app.seen if s.get("synthesis"))
+    assert "ONCE" not in syn["dump"] and "(quoted above)" not in text and not any("repeated quotation" in n or "not sent to the consolidating" in n for n in result["notices"])
+
+
+def test_u6_a_repeat_differing_only_in_case_or_spacing_is_shortened():
+    words = "ZQ Schedule B   lists the milestone dates."
+    out, n = chat_contracts.dedupe_quotes(f'First “{words}” [S3] then “zq schedule b lists the  milestone dates.” [S3]')
+    assert n == 1 and out.endswith("(quoted above) [S3]") and out.count("milestone") == 1
