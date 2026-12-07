@@ -11,6 +11,30 @@ import re
 NUMBER_MIN = 6
 
 
+#: The last text searched, lower-cased once with its separators taken out: a plan asks the same paper's text about hundreds of held numbers, and a regex over a
+#: whole contract for each costs seconds. A number whose every part is absent from the text cannot match, so that is settled by a
+#: plain substring test first. `re.IGNORECASE` also equates a dotless i with i and a long s with s (the Kelvin sign and the dotted
+#: capital I lower-case to k and to i already), so those two are folded too: the answer is exactly the regex's.
+_FOLDED: tuple[object, str] = (None, "")
+_SEPARATORS = re.compile(r"[\s\-_./]+")
+
+
+def _folded(text: str) -> str:
+    global _FOLDED
+    last, low = _FOLDED
+    if last is text:
+        return low
+    low = _SEPARATORS.sub(
+        "",
+        text.lower()
+        .replace("\u0131", "i")
+        .replace("\u017f", "s")
+        .replace("\u0307", ""),
+    )
+    _FOLDED = (text, low)
+    return low
+
+
 def _number_in(number: str, text: str) -> bool:
     """The recorded number stands in the text as a whole token, case ignored, its parts apart by spaces, hyphens, dots,
     slashes or underscores or by nothing (the variants `resolve` folds away); never a number under `NUMBER_MIN` or with no
@@ -21,6 +45,8 @@ def _number_in(number: str, text: str) -> bool:
         or not any(c.isdigit() for c in number)
         or not parts
     ):
+        return False
+    if text and "".join(parts).lower() not in _folded(text):
         return False
     pattern = (
         r"(?<![A-Za-z0-9])"

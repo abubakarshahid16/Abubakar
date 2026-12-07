@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import sqlite3
 
 from app import document_parts as DP
 from app import part_reading as PR
@@ -89,7 +90,50 @@ def _why(
     return EQUATIONS if equation_heavy else None
 
 
+#: The last few answers of `candidates`, by what the answer depends on: the file's identity (path, size, modified time), the pages the
+#: upload marked as equations, which pages hold `MIN_PAGE_CHARS` or more of text, and the caller's `extra`, `only` and `skip`. A large
+#: drawing set takes tens of seconds to measure page by page, and the pre-start plan, the run and the idle pass ask it again. A
+#: changed file or changed text has another key, so a stale answer is never served.
+_KEEP = 6
+_ANSWERS: dict[tuple, list[tuple[int, str]]] = {}
+
+
 def candidates(
+    conn, paper_id: str, path, pages: dict[int, str], extra=None, only=None, skip=()
+) -> list[tuple[int, str]]:
+    """[(page, why)] of the pages that hold more than their text (see `_candidates_read`), the answer kept by what it depends on."""
+    from pathlib import Path
+
+    try:
+        st = Path(str(path)).stat()
+        heavy = frozenset(int(r[0]) for r in conn.execute(
+            "SELECT page_no FROM pages WHERE document_id = ? AND COALESCE(equation_heavy, 0) = 1", (paper_id,)))  # fmt: skip
+        key = (
+            str(path), st.st_size, st.st_mtime_ns, heavy,
+            frozenset(n for n, t in pages.items() if len(str(t or "").strip()) >= MIN_PAGE_CHARS),
+            tuple(sorted((extra or {}).items())),
+            None if only is None else frozenset(only),
+            frozenset(skip),
+        )  # fmt: skip
+        hash(key)
+    except (
+        OSError,
+        sqlite3.Error,
+        TypeError,
+        ValueError,
+    ):  # nothing to key on: measure as before
+        return _candidates_read(conn, paper_id, path, pages, extra, only, skip)
+    kept = _ANSWERS.get(key)
+    if kept is not None:
+        return list(kept)
+    got = _candidates_read(conn, paper_id, path, pages, extra, only, skip)
+    while len(_ANSWERS) >= _KEEP:
+        _ANSWERS.pop(next(iter(_ANSWERS)), None)
+    _ANSWERS[key] = list(got)
+    return list(got)
+
+
+def _candidates_read(
     conn, paper_id: str, path, pages: dict[int, str], extra=None, only=None, skip=()
 ) -> list[tuple[int, str]]:
     """[(page, why)] of the pages that hold more than their text, in page order. `extra`: {page: why} the caller already knows are
