@@ -18,7 +18,7 @@ MUTATIONS: tuple[Mutation, ...] = (
              path=APP / "chat_claude_first.py",
              anchor='        text, verification, claims, removed = answer_mod.verify_claims(\n'
                     '            text, sources, narration_from_line=first_last_line, dropped=dropped_points,\n'
-                    '            question=question)\n',
+                    '            question=question, visual_blocks=True)\n',
              replacement='        verification, claims, removed = {"verified": 1, "total": 1, '
                         '"method": "quote found on the page"}, [], 0\n',
              target="tests/test_chat_pr2_router.py",

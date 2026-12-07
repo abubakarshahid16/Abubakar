@@ -11,8 +11,10 @@ import { citationWhere, hasPrintedPage } from "./citationWhere";
 import { api } from "../../api/client";
 import { clauseLabel, CitationInspector, OcrConfidence, ProvenanceMark } from "./Provenance";
 import type { AnswerPassage } from "../../types/api";
-import { Spinner } from "../states";
-import { useAuthedImage } from "../useAuthedImage";
+import { clearPageImages, usePageImage } from "./pageImageCache";
+import { DrawingViewer } from "./drawing/DrawingViewer";
+import { PageThumb } from "./drawing/PageThumb";
+import type { PageHighlight } from "./drawing/highlights";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../kit/Kit";
 import { useSideBySide } from "../review/sides";
@@ -131,7 +133,10 @@ export function EvidencePanel({
   onSelect,
   onClose,
   question,
+  highlights,
 }: {
+  /** Evidence boxes from any source (a drawing reader, a text match): drawn over the page they name. */
+  highlights?: readonly PageHighlight[];
   passages: AnswerPassage[];
   selected: number;
   onSelect: (i: number) => void;
@@ -168,7 +173,8 @@ export function EvidencePanel({
   // unboxed page never leaves the reader wondering whether the answer is on it.
   const boxed = Boolean(question && passage?.highlight);
   // Fetched with the bearer header, never as a bare <img src>: see useAuthedImage.
-  const image = useAuthedImage(
+  useEffect(() => clearPageImages, []);
+  const image = usePageImage(
     passage && hasPrintedPage(passage)
       ? boxed
         ? api.pageImageWithAnswerUrl(
@@ -215,13 +221,14 @@ export function EvidencePanel({
               aria-pressed={i === selected}
               onClick={() => onSelect(i)}
               className={[
-                "rounded-[var(--radius-full)] border px-3 py-1 font-mono text-xs motion-safe:transition-colors",
+                "inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border px-2 py-1 font-mono text-xs motion-safe:transition-colors",
                 i === selected
                   ? "border-signal-500/60 bg-signal-500/18 text-signal-300 shadow-[0_0_0_1px_rgba(79,201,181,.35)]"
                   : "border-ink-600 text-slateish-300 hover:bg-ink-700",
               ].join(" ")}
             >
               {i + 1}
+              {i < 8 && hasPrintedPage(p) && <PageThumb documentId={p.document_id} page={p.page_start} />}
             </button>
           ))}
         </div>
@@ -281,25 +288,18 @@ export function EvidencePanel({
             confirmed, so nothing is outlined.
           </p>
         )}
-        <div className="mt-2 overflow-auto rounded-[var(--radius-md)] border border-ink-700 bg-ink-950 p-2 shadow-[var(--shadow-floating)]">
-          {image.loading && <Spinner label={`Rendering page ${passage.page_start}`} />}
-          {image.failed && (
-            <p className="text-xs text-warn-500">
-              The page picture could not be shown. The source text above is what was quoted.
-            </p>
-          )}
-          {image.src && (
-            <img
-              key={`${passage.document_id}-${passage.page_start}-${boxed ? "boxed" : "plain"}`}
-              src={image.src}
-              alt={
-                boxed && image.answerLocated !== false
-                  ? `Page ${passage.page_start} of ${passage.filename}, with the answer outlined`
-                  : `Page ${passage.page_start} of ${passage.filename}`
-              }
-              className="block w-full rounded-[var(--radius-sm)] bg-white shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
-            />
-          )}
+        <div className="mt-2">
+          <DrawingViewer
+            image={image}
+            page={passage.page_start}
+            highlights={highlights}
+            serverBoxed={boxed ? image.answerLocated : null}
+            alt={
+              boxed && image.answerLocated !== false
+                ? `Page ${passage.page_start} of ${passage.filename}, with the answer outlined`
+                : `Page ${passage.page_start} of ${passage.filename}`
+            }
+          />
         </div>
         </>)}
       </div>

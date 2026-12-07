@@ -1000,7 +1000,8 @@ def verify_claims(text: str, passages: list[dict], *,
                   final: bool = True,
                   narration_from_line: int | None = 0,
                   dropped: list[dict] | None = None,
-                  question: str | None = None) -> tuple[str, dict, list[dict], int]:
+                  question: str | None = None,
+                  visual_blocks: bool = False) -> tuple[str, dict, list[dict], int]:
     """Keep only the claims whose quote AND figures are on the page they cite.
 
     Returns (clean text with [S#] markers only, {verified, total, method},
@@ -1054,7 +1055,15 @@ def verify_claims(text: str, passages: list[dict], *,
     same rule the quoted answer's count follows (chat_presentation). Its
     words are on the page; they do not answer the question.
     """
+    from . import chat_visual_blocks
     from .model_evidence import claim_quote_verified
+
+    # CHAT ONLY (`visual_blocks=True`): a VALID chart or diagram block is set aside while the sentences are checked, its numbers
+    # checked against the passages it names, and put back in its place; an invalid one is ordinary text. A technical-query reply
+    # and its correction retry pass nothing and check every line.
+    stashed = chat_visual_blocks.Stash()
+    if visual_blocks:
+        text, stashed = chat_visual_blocks.stash(text, passages)
 
     # Each kept segment is [text, kind, claims]: kind "verified", "image" or
     # "plain" - so a segment dropped later is taken out of the right count.
@@ -1213,8 +1222,10 @@ def verify_claims(text: str, passages: list[dict], *,
         for seg in entry["segments"]:
             claims.extend(seg[2])
         kept_lines.append(" ".join(seg[0] for seg in entry["segments"]))
-    clean = re.sub(r"\n{3,}", "\n\n", "\n".join(kept_lines)).strip()
+    clean = chat_visual_blocks.restore(re.sub(r"\n{3,}", "\n\n", "\n".join(kept_lines)).strip(), stashed)
     verification = {"verified": verified, "total": total, "method": "quote found on the page"}
+    if stashed:
+        verification["visual_blocks"] = dict(stashed.counts)
     if image_only:
         verification["image_only"] = image_only
     if front:

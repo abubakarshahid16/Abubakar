@@ -1397,6 +1397,15 @@ export interface DocumentComparison {
 }
 
 /** ADDITIVE: every field optional, so a turn stored before them still renders. */
+export interface VisualCheck {
+  hash: string;
+  state: "found" | "missing" | "no_source" | "small_only" | "no_numbers";
+  checked: number[];
+  missing: number[];
+  ignored: number;
+  sources?: number[];
+}
+
 export interface ChatPresentation {
   answer_kind?: AnswerKind | null;
   /** the one grey line above the answer: what was used, how long it took */
@@ -1413,6 +1422,9 @@ export interface ChatPresentation {
   review_offer?: { document_id: string; title: string; status: string }[];
   /** The papers this turn was asked with ("@ a document"): a reopened chat picks them again, so a follow-up keeps that scope. */
   picked?: { document_id: string; name: string }[];
+  /** The server's number check of each chart/diagram block, keyed by the SHA-256 of the block's body (`chat_visual_blocks`).
+   *  The screen shows a check ONLY from here, matched by hash; never from the block's own text. */
+  visual_checks?: VisualCheck[];
   /** Two to twenty picked papers compared (`chat_documents_compare`): what was read of each, values compared by code, revisions. */
   document_comparison?: DocumentComparison | null;
   provider?: string | null;

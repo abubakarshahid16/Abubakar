@@ -40,7 +40,7 @@ from . import chat_db_tools, chat_records
 from . import chat_agentic, chat_comparison, chat_counts, chat_documents_compare
 from . import family_search
 from . import chat_model
-from . import chat_presentation
+from . import chat_presentation, chat_visual_blocks
 from . import chat_tools
 from . import corpus as corpus_mod
 from . import intent as intent_mod
@@ -710,13 +710,16 @@ _PAYLOAD_KEYS = (
     # the papers this turn was asked with ("@ a document"): a reopened chat picks them again, shown, so a follow-up keeps its
     # scope unless the person removes them (owner's live test); a revoked grant withholds the turn (its document_id)
     "picked",
+    # the server's number check of each chart/diagram block, keyed by the block's hash (chat_visual_blocks.finalize_result)
+    "visual_checks",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
 #: shape for a fresh answer and a reopened one.
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
-           "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked")
+           "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
+    "visual_checks",)  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -1334,6 +1337,8 @@ def ask(
             result["notices"] = [*(result.get("notices") or []), *marks]
     if document_ids:
         result["picked"] = picked_papers(conn, document_ids, allowed_document_ids)
+    # every path's answer ends here: each chart/diagram block rebuilt with the server's number check, or made ordinary text
+    chat_visual_blocks.finalize_result(result, chat_presentation.used_passages(result))
     result.update(chat_presentation.present(result))
     thought_seconds = result.pop("thought_seconds", None)
     if thought_seconds is not None:

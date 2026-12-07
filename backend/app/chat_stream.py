@@ -33,6 +33,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from . import chat_visual_blocks
 from .sentence_guard import NOT_AN_ABBREVIATION
 
 #: What a turn's event queue raises when it holds nothing yet (main.ask_stream's poll).
@@ -62,6 +63,8 @@ class Turn:
     passages: list[dict] | None = None
     verify: bool = False
     general: bool = False
+    #: The text of a chart or diagram block being written: held until its closing line, then shown whole (never in pieces)
+    _fence: list[str] | None = None
 
     def emit(self, event: str, data: dict) -> None:
         self.events.put((event, data))
@@ -75,6 +78,7 @@ class Turn:
         whether its sentences must pass the quote check before they show."""
         self.passages, self.verify, self.general = passages, verify, general
         self._buffer = ""
+        self._fence = None
         self.shown = []
 
     def text(self, delta: str) -> None:
@@ -83,16 +87,43 @@ class Turn:
         start = 0
         for match in _BOUNDARY.finditer(self._buffer):
             piece = self._buffer[start:match.start()]
-            if piece.count("[") > piece.count("]"):
+            if self._fence is None and piece.count("[") > piece.count("]"):
                 continue          # inside [S1 "...": wait for the bracket to close
-            self._release(piece)
+            if self._fence is not None:
+                self._fence.append(self._buffer[start:match.end()])
+                if piece.rstrip().endswith("```"):
+                    self._close_fence()
+            elif chat_visual_blocks.is_opening(piece):
+                self._fence = [self._buffer[start:match.end()]]
+            else:
+                self._release(piece)
             start = match.end()
         self._buffer = self._buffer[start:]
 
+    def _close_fence(self) -> None:
+        """A closed block: shown whole with its number check when it is a valid chart or diagram (the same check the done answer
+        stores, `chat_visual_blocks.checked_block`; the preview carries no check, so it shows "not checked" until done); otherwise its lines are ordinary sentences and pass the gate one by one."""
+        lines = "".join(self._fence or []).strip().split("\n")
+        self._fence = None
+        kind = chat_visual_blocks.is_opening(lines[0]) and lines[0].strip().strip("`").strip().lower()
+        body = "\n".join(lines[1:-1])
+        got = chat_visual_blocks.checked_block(kind, body, self.passages or []) if kind else None
+        if got is None:
+            for line in lines[1:-1]:
+                self._release(line)
+            return
+        self.shown.append(got[0])
+        self.emit("delta", {"text": got[0] + "\n"})
+
     def discard(self) -> None:
         self._buffer = ""
+        self._fence = None
 
     def flush(self) -> None:
+        held, self._fence = self._fence, None
+        if held is not None:  # a block never closed is not a block: its lines are ordinary sentences
+            for line in "".join(held).split("\n")[1:]:
+                self._release(line)
         if self._buffer.strip():
             self._release(self._buffer)
         self._buffer = ""
