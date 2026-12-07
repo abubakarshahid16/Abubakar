@@ -63,9 +63,10 @@ FROM_KINDS: dict[str, tuple[str, ...]] = {
 }
 _KIND_OF = [(kind, re.compile(rf"^(?:{p})$", re.IGNORECASE)) for kind, pats in FROM_KINDS.items() for p in pats]
 _FROM = re.compile(
-    r"(?<![\d.])(\d{1,4})\)?(?:\s*|-)(?:\(?\s*(calendar|working|work|business)\s*\)?[\s-]*)?days?\b"
-    r"(?:[\s,-]*\(?\s*(calendar|working|work|business)\b\s*\)?)?"
-    r"[\s,]+(?:after|from|following)\s+(?:the\s+)?(?:date\s+of\s+(?:the\s+)?)?(?:contract'?s?\s+)?"
+    # possessive runs only (review A of #2236: the earlier runs overlapped and were quadratic on layout spaces)
+    r"(?<![\d.])(\d{1,4})\)?(?:\s*+|-)(?:\(?\s*+(calendar|working|work|business)\s*+\)?[\s-]*+)?days?\b"
+    r"(?:[\s,-]*+\(?\s*+(calendar|working|work|business)\b(?:\s*+\))?)?"
+    r"[\s,]++(?:after|from|following)\s++(?:the\s++)?(?:date\s++of\s++(?:the\s++)?)?(?:contract'?s?\s++)?"
     r"(" + "|".join(p for pats in FROM_KINDS.values() for p in pats) + r")\b",
     re.IGNORECASE,
 )
@@ -96,8 +97,11 @@ _ENDS = re.compile(
 )
 #: Only the next words decide where the clause ends; a long run of layout spaces is cut, never scanned.
 _ENDS_LOOK = 200
+_SPACES = re.compile(r"\s{2,}")
 #: A number just before "N days" that makes it the end of a range: "30-45 days", "30 to 45 days", "30 or 45 days".
-_RANGE_BEFORE = re.compile(r"\d\s*\)?\s*(?:-|\u2013|\u2014|to|and|or)\s*\(?$", re.IGNORECASE)
+_RANGE_BEFORE = re.compile(r"\d\s*+\)?\s*+(?:-|\u2013|\u2014|to|and|or)\s*+\(?$", re.IGNORECASE)
+#: Only the words just before a count can make it a range end; the rest of the passage is never scanned.
+_RANGE_LOOK = 40
 
 #: The instructions that travel with the facts (beside the conversation, never in a passage).
 HOW_TO_USE = (
@@ -243,7 +247,8 @@ def calculate(passages: list[dict], facts: list[project_facts.Fact], *, weekend:
     refused: list[dict] = []
     seen: set[tuple] = set()
     for n, passage in enumerate(passages or [], start=1):
-        text = str(passage.get("text") or "")
+        # every run of white space read as one space, in this copy only: no pattern below ever walks a long layout gap
+        text = _SPACES.sub(" ", str(passage.get("text") or ""))
         for m in _FROM.finditer(text):
             kind = _kind_of(m.group(4))
             if kind is None:
@@ -264,7 +269,7 @@ def calculate(passages: list[dict], facts: list[project_facts.Fact], *, weekend:
                 refused.append({"source": n, "days": days, "kind": kind,
                                 "reason": f"{source_words} {n}: {days} days from a {words}: {OTHER_DATE_REFUSED}"})
                 continue
-            if _RANGE_BEFORE.search(text[:m.start()]):
+            if _RANGE_BEFORE.search(text[max(0, m.start() - _RANGE_LOOK):m.start()]):
                 refused.append({"source": n, "days": days, "kind": kind,
                                 "reason": f"{source_words} {n}: a range of days ending at {days} from the {words}: {RANGE_REFUSED}"})
                 continue

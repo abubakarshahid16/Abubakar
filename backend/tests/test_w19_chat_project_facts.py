@@ -510,3 +510,13 @@ def test_the_clause_end_rule_never_scans_long_runs_of_spaces():
         started = time.perf_counter()
         assert chat_project_facts._ENDS.match(tail) is None
         assert time.perf_counter() - started < 0.1
+
+
+@pytest.mark.parametrize("text", ["1" + " " * 50000 + "x", "1 days" + " " * 50000 + "x", "1 days" + ",," * 25000 + "x",
+                                  "1 " * 25000 + "x", "30 days from the Effective Date" + " " * 50000 + "x",
+                                  "1" + " " * 50000 + "- 30 days from the Effective Date."])
+def test_long_layout_gaps_never_stall_the_calculation(library, text):
+    import time
+    started = time.perf_counter()
+    chat_project_facts.calculate([_passage("zq1", text)], _facts())
+    assert time.perf_counter() - started < 0.5
