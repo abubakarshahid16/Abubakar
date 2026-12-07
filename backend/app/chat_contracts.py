@@ -169,13 +169,95 @@ def _renumber(text: str, offset: int) -> str:
     return re.sub(r"\[S(\d+)(?=[\s:,\]\"“])", lambda m: f"[S{int(m.group(1)) + offset}", text) if offset else text
 
 
+#: Best passages handed to the app for each document of a batch BEFORE its first request (so a document is never skipped only because
+#: another ranked higher), and, for a very large document, the bands its pages are spread over (one best passage per band).
+SEED_HITS = 2
+SPREAD_PAGES = 200
+SPREAD_BANDS = 6
+SPREAD_POOL = 60
+
+
+def _tidy() -> bool:
+    from .config import settings
+
+    return bool(getattr(settings, "chat_contract_sweep_tidy_enabled", True))
+
+
+def _seed(run, ids: list[str], question: str) -> None:
+    """Every document of the batch is OPENED by code: its best passages for the question (spread over a very large document's whole
+    page range) are added to the run's sources, so the app sees them in SOURCES. A document with no passage found gets its first page
+    that has text. Nothing is added for a document whose text cannot be read: it then stays "not opened", and that is true. Never raises."""
+    from . import search
+    from .db import connect
+
+    try:
+        with connect() as conn:
+            for d in ids:
+                try:
+                    hits = [h for h in (search.search(question, limit=SPREAD_POOL, rerank=True, dense=True,
+                                                      allowed_document_ids=frozenset({d})).get("hits") or [])
+                            if (h.get("text") or "").strip() and h.get("document_id") == d]  # fmt: skip
+                    top = conn.execute("SELECT MAX(page_no) FROM pages WHERE document_id = ?", (d,)).fetchone()[0] or 0
+                    if top >= SPREAD_PAGES and hits:  # best hit of each band of the page range, then the rest by rank
+                        width = max(1, -(-top // SPREAD_BANDS))
+                        picked: dict[int, dict] = {}
+                        for h in hits:
+                            picked.setdefault((int(h["page_start"]) - 1) // width, h)
+                        chosen = list(picked.values())
+                    else:
+                        chosen = hits[:SEED_HITS]
+                    if not chosen:
+                        row = conn.execute("SELECT page_no, text FROM pages WHERE document_id = ? AND char_count > 0 ORDER BY page_no LIMIT 1",
+                                           (d,)).fetchone()
+                        if row is not None and (row[1] or "").strip():
+                            chosen = [{"document_id": d, "page_start": int(row[0]), "page_end": int(row[0]), "text": row[1]}]
+                    for h in chosen:
+                        run.add(conn, h)
+                except Exception as exc:  # noqa: BLE001 - one document's seed failing leaves it to the app's own search
+                    log.info("contract sweep: seed for one document not made (%s)", type(exc).__name__)
+    except Exception as exc:  # noqa: BLE001
+        log.info("contract sweep: seeding not made (%s)", type(exc).__name__)
+
+
+#: A checked citation as the answer shows it: [Sn "words"] (before the check's rewrite) or the words kept in the sentence, “words” [Sn].
+_CITE = re.compile(r'\[S(\d+)\s*[:,]?\s*(["\u201c])([^"\u201d\]]+)(["\u201d])\]|\u201c([^\u201d\n]+)\u201d (\[S(\d+)\])')
+#: A quotation shorter than this is a value ("15.5 barg"), and a value is kept in the sentence that states it; only a sentence-length
+#: quotation is shortened when it repeats.
+REPEAT_MIN_CHARS = 25
+
+
+def dedupe_quotes(text: str, seen: set | None = None) -> tuple[str, int]:
+    """A quoted fact is stated once: a later quotation with the same source number and the same words becomes "(quoted above) [Sn]"
+    (the source reference stays; the first statement keeps its quote). `seen` carries earlier statements across calls.
+    (text, how many were shortened)."""
+    seen = set() if seen is None else seen
+    count = 0
+
+    def one(m: re.Match) -> str:
+        nonlocal count
+        n, words = (m.group(1), m.group(3)) if m.group(1) else (m.group(7), m.group(5))
+        words = " ".join(words.lower().split())
+        if len(words) < REPEAT_MIN_CHARS:
+            return m.group(0)
+        key = (int(n), words)
+        if key in seen:
+            count += 1
+            return f"[S{n}]" if m.group(1) else f"(quoted above) [S{n}]"
+        seen.add(key)
+        return m.group(0)
+
+    return _CITE.sub(one, text), count
+
+
 def _batch(index: int, ids: list[str], question: str, key: str, provider, cancel, minutes: float, allowed_now=None) -> dict:
     """One batch's investigation, quote-checked against its own passages. Never raises."""
     out: dict = {"status": "no_answer", "text": "", "claims": [], "passages": [], "removed": 0, "dropped": [], "verification": {},
-                 "seen": set(), "cited": set(), "context": set(), "requests": 0, "pictures": 0, "stopped": ""}  # fmt: skip
+                 "seen": set(), "pages": set(), "cited": set(), "context": set(), "requests": 0, "pictures": 0, "stopped": ""}  # fmt: skip
     try:
         run = chat_agentic.ChatInvestigation(f"{key}-b{index}", question, readable=frozenset(ids), selected=frozenset(ids),
                                              provider=provider, minutes=minutes)  # fmt: skip
+        if _tidy():
+            _seed(run, ids, question)
         result = run.run([], cancel)
     except Exception as exc:  # noqa: BLE001 - one batch failing never stops the others; it is counted as a failed batch
         log.info("contract sweep: batch %s not run (%s)", index, type(exc).__name__)
@@ -188,6 +270,7 @@ def _batch(index: int, ids: list[str], question: str, key: str, provider, cancel
         return out
     passages = run.shown_passages()
     out["seen"] = {s["document_id"] for s in run.sources}
+    out["pages"] = {(s["document_id"], pg) for s in run.sources for pg in range(int(s["page_start"]), min(int(s["page_end"]), int(s["page_start"]) + 20) + 1)}
     out["context"] = {c["document_id"] for c in run.context} | set(run.named)
     if text.strip() == NOTHING or text.strip().rstrip(".").lower() == NOTHING.rstrip(".").lower():
         out["status"] = "nothing"
@@ -212,8 +295,9 @@ def _batch(index: int, ids: list[str], question: str, key: str, provider, cancel
 
 
 def _batch_question(question: str) -> str:
+    SEEDED = "The best passages of each of them are already in SOURCES; search and read for more. " if _tidy() else ""
     return (f"{question}\n\n(This is one batch of an investigation of the whole contract collection: answer only from the documents "
-            f"listed below, citing every fact. If they hold nothing relevant to the question, finish with exactly: {NOTHING})")
+            f"listed below, citing every fact. {SEEDED}If they hold nothing relevant to the question, finish with exactly: {NOTHING})")
 
 
 SYNTHESIS_PROMPT = """THE QUESTION:
@@ -224,7 +308,7 @@ number and the exact words of that source, and every quote was checked against i
 for, from these findings only: how the contract is divided (its parts, schedules and attachments, each by its document name), a summary
 of each schedule and attachment named in the findings, the major obligations, the milestones and dates, the interdependencies between
 documents, and any contradictions between documents. Every fact carries [Sn "the exact words of that source"] with the source's own
-number as given in the findings (and in SOURCES). Do not state a fact no finding supports; say plainly which part the findings do not
+number as given in the findings (and in SOURCES). State each fact and each quotation ONCE, in the part where it belongs most, and let later parts refer back to it in words ("as stated under ...") without repeating the quotation: do not repeat the order of precedence, a date or a milestone in every section. Do not state a fact no finding supports; say plainly which part the findings do not
 cover. Do not write a coverage count (code writes it), and do not call a tool.
 
 FINDINGS:
@@ -280,7 +364,8 @@ def _synthesize(question: str, passages: list[dict], findings: str, key: str, pr
 def _coverage_text(cov: dict, names: dict[str, str], stopped: str | None) -> str:
     lines = [f"Coverage (counted by code, of the {cov['total']} contract documents you may read):",
              f"- Investigated: {cov['investigated']} of {cov['total']}, in {cov['batches_done']} of {cov['batches']} batches "
-             f"({cov['pages_with_text']} pages with text)."]  # fmt: skip
+             f"({cov['pages_with_text']} pages with text; the app was given the text of {cov.get('pages_read', 0)} of those pages, "
+             "so a long document is read only in part)."]  # fmt: skip
     if cov["nothing_found"]:
         lines.append(f"- {cov['nothing_found']} of them were in batches that found nothing relevant to the question.")
     lines.append(f"- Cited in this answer: {cov['cited']} documents.")
@@ -437,6 +522,7 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
             "total": p["total"], "investigated": len(investigated), "nothing_found": len(nothing_docs),
             "cited": len(cited), "batches": len(batches), "batches_done": done,
             "pages_with_text": sum(p["doc_text_pages"].get(d, 0) for d in investigated),  # only the documents actually investigated
+            "pages_read": len({pg for r in recs for pg in r["b"].get("pages", ())}),  # pages whose text the app was actually given
             "not_ready": len(p["not_ready"]), "left_out": p["left_out"], "no_text": len(p["no_text"]),
             "not_reached": len(not_reached), "not_opened": len(not_opened), "batch_failed": len(failed), "withdrawn": len(withdrawn),
             "not_opened_names": not_opened, "batch_failed_names": failed, "not_ready_names": [r[0] for r in p["not_ready"]],
@@ -469,6 +555,9 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
             body = consolidated["text"] + "\n\n**Findings by batch (each quote checked against its page)**\n\n" + per_batch
         else:
             body = per_batch
+        repeats = 0
+        if _tidy():  # a quoted fact is stated once, every later mention keeps its source number
+            body, repeats = dedupe_quotes(body)
         text = (_coverage_text(cov, names, stopped) if cov["balanced"] else "Coverage could not be counted.") + "\n\n" + body
         notices = [f"Investigated with the Claude app: {requests} question(s) to the app, no cost, in {done} batch(es); every quote "
                    "checked against its page by code."]  # fmt: skip
@@ -483,6 +572,8 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                            "None is claimed as investigated; the coverage lists them.")  # fmt: skip
         if stopped:
             notices.append(f"This answer is partial: it stopped early ({stopped}). {cov['investigated']} of {cov['total']} contract documents were investigated.")  # fmt: skip
+        if repeats:
+            notices.append(f"{repeats} repeated quotation(s) were shortened to their source number; the quotation stands where it is first given.")
         if pictures:
             notices.append(f"Looked at {pictures} page picture(s).")
         out = {

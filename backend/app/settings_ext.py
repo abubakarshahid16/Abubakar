@@ -787,6 +787,10 @@ class SettingsExt(BaseModel):
     #: app only (USD 0), every contract document the person may read in one batch or another, with the coverage counted by code
     #: (`chat_contracts`). The way-back switch: off, such a question is investigated as before. Env: CHAT_CONTRACT_SWEEP_ENABLED.
     chat_contract_sweep_enabled: bool = True
+    #: A contract-collection answer states a quoted fact once; a repeat of the same source and words later in the answer becomes a bare
+    #: [Sn] (the source stays), and every document of a batch has its best passages handed to the app first (`chat_contracts`).
+    #: The way-back switch: off, the answer is written as before. Env: CHAT_CONTRACT_SWEEP_TIDY_ENABLED.
+    chat_contract_sweep_tidy_enabled: bool = True
     #: W18 (f): a short follow-up that points back ("show me the second one", "that drawing") is resolved to an item of the previous answer
     #: by code (`chat_reference`), local, no AI step. The way-back switch: off, such a message is routed exactly as before.
     #: Env: CHAT_FOLLOWUP_REFERENCES_ENABLED.
