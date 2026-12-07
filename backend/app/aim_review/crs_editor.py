@@ -11,7 +11,7 @@ breaks a rule is ignored (the rows stay as drafted) and counted:
     words); or (2) rows of different fields that the model grouped (code never proposes one), where no two rows rest on page rows
     of their own that each state a value (`_two_values`: "MAWP 20 barg" and "hydrotest pressure 20 barg" are two quantities),
     every two rows rest on one IDENTICAL quoted page line (spaces folded, case kept, never empty) that no other row of the sheet
-    rests on (`lines_of`) and that holds one value only (never a "/" list or two values with units: `_many`), and every two rows share an ANCHOR in their own words (`anchors`) that NO other row of the client sheet
+    rests on (`lines_of`) and that is PROVEN to hold one value only (at most one number, no list mark, at most one value with its unit: `_single`), and every two rows share an ANCHOR in their own words (`anchors`) that NO other row of the client sheet
     holds, decided, rejected and hidden rows included (`sheet`, read from the unmasked page): a number with its unit as written by
     the app's own reader (`claims.extract_measurements`; "7.6 bar" is not "7.6 barg", case kept; never a bound or a tolerance,
     `_bounded`, never "5A/6A"), or an identifier-like token (3 or more characters with a letter, and a digit, or an inner hyphen with
@@ -401,25 +401,40 @@ def lines_of(row: dict) -> frozenset[str]:
     )
 
 
-#: A "/" between two figures ("20 / 15", "5A/6A") or between names (" / "): a list on one line.
-_SLASH_LIST = re.compile(r"\d\s*/\s*\d| / ")
+#: What makes a line a list: a mark outside a unit token ("20/15", "A216 WCB/CF8M", "20, 15", "20; 15", "300# & 150#", "2 x 3").
+_LIST_MARKS = ("/", ",", ";", "&", "+", "\u00d7")
+_LIST_WORDS = frozenset({"and", "or", "x"})
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 
-def _many(line: str) -> bool:
-    """Does a quoted page line hold several values: two or more numbers with their units read by the app's reader (`claims`), or a
-    "/" list of values or of names? Two rows on such a line may rest on two of its values (the safe side: no join on it)."""
+def _single(line: str) -> bool:
+    """Is a quoted page line PROVEN to hold one value only (the only line two rows of different fields may be joined on)? All of:
+    at most ONE number outside a unit token (a digit run inside a code word such as "A216" counts; "m3/h" and "kg/m3" do not); no
+    list mark outside a unit token ("/", ",", ";", "&", "+", "and", "or", "x"); at most one value with its unit read by the app's
+    reader (`claims`). Anything else is not proven: no join on it (a missed join is WEAK, a false one WRONG)."""
     from app import claims
 
     text = line.removeprefix(LINE)
-    if _SLASH_LIST.search(text):
-        return True
+    numbers = 0
+    for word in text.split():
+        core = word.strip(_EDGE)
+        # a unit's own "/" and figures ("m3/h", "kg/m3") are no list and no number
+        if core and claims.is_unit(core):
+            word = word.replace(core, "", 1)
+        elif core.casefold() in _LIST_WORDS:
+            return False
+        if any(mark in word for mark in _LIST_MARKS):
+            return False
+        numbers += len(_NUMBER.findall(word))
+    if numbers > 1:
+        return False
     found = [
         m
         for sentence in (claims.split_sentences(text) or [text])
         for m in claims.extract_measurements(sentence)
         if m.raw_unit
     ]
-    return len(found) >= 2
+    return len(found) <= 1
 
 
 def marks(row: dict, identity=()) -> frozenset[str]:
@@ -443,9 +458,8 @@ def _anchored(rows: list[dict], sheet=None, identity=()) -> str | None:
     ids = {r["id"] for r in rows}
     elsewhere = {a for rid, held in sheet if rid not in ids for a in held}
     # every two rows rest on one IDENTICAL quoted page line that no other row of the sheet rests on
-    # never a line holding several values ("Design / operating pressure 20 / 15 barg", "Rating 55 kW 440 V 50 Hz"): two rows on it
-    # may be two decisions
-    lines = [{q for q in lines_of(r) - elsewhere if not _many(q)} for r in rows]
+    # only a line PROVEN to hold one value (`_single`): two rows on a line of several values may be two decisions
+    lines = [{q for q in lines_of(r) - elsewhere if _single(q)} for r in rows]
     if any(not lines[i] & lines[j] for i in range(len(rows)) for j in range(i)):
         return NO_LINE
     held = [anchors(r, identity) - elsewhere for r in rows]

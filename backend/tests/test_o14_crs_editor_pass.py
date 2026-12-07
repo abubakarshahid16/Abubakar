@@ -1575,3 +1575,49 @@ def test_a_line_holding_several_values_never_joins_two_rows_of_different_fields(
     assert (
         _join(_on(a, single), _on(b, single))[1] == {}
     )  # the same rows on a line of one entry: the anchor decides
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Design, operating pressure 20, 15 barg",
+        "Body/Trim material A216 WCB/CF8M",
+        "Rating CL150/CL300",
+        "20 and 15 barg",
+        "Shell 20; tube 15 barg",
+        "single/double",
+        "2 x 3 in",
+        "20/15 barg",
+        "Grades A216 CF8M",  # two numbers inside code words, no mark: still not proven one value
+        "Seal type single or double",  # a list of names joined by a word
+        "Seal cartridge and bellows",
+    ],
+)
+def test_a_line_not_proven_to_hold_one_value_never_joins_two_rows_of_different_fields(
+    line,
+):
+    """Route 2 rests only on a line PROVEN to hold one value: at most one number outside a unit, no list mark, at most one value with
+    its unit. Anything else is refused (a missed join is WEAK, a false one WRONG)."""
+    a = _on(_say(1, "Invented alpha", "The invented alpha of ZQ-41 is low."), line)
+    b = _on(_say(2, "Invented beta", "The invented beta of ZQ-41 is not shown."), line)
+    assert _join(a, b) == ([], {E.NO_LINE: 1})
+
+
+@pytest.mark.parametrize(
+    "line", ["Flow 50 m3/h", "Density 850 kg/m3", "Seal type cartridge"]
+)
+def test_a_line_of_one_value_is_a_line_two_rows_may_share(line):
+    """A unit's own "/" and figures ("m3/h", "kg/m3") are no list and no number."""
+    a = _on(_say(1, "Invented alpha", "The invented alpha of ZQ-41 is low."), line)
+    b = _on(_say(2, "Invented beta", "The invented beta of ZQ-41 is not shown."), line)
+    assert _join(a, b)[1] == {}
+
+
+def test_the_model_is_shown_exactly_these_keys_of_a_row():
+    """Nothing else of a row (its quoted lines, its documents, its compared mark) reaches the model."""
+    one = _row(1)
+    many = _list({2: "Invented alpha", 3: "Invented beta"})
+    shown = [json.loads(x) for x in E.shown([one, many]).splitlines()]
+    keys = {"id", "part", "class", "fields", "pages", "request", "list"}
+    assert set(shown[0]) == keys and set(shown[1]) == keys | {"points"}
+    assert all(set(p) == {"n", "field", "page", "words"} for p in shown[1]["points"])
