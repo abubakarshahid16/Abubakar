@@ -25,7 +25,20 @@ _CAPITAL_I = re.compile(r"[a-z]I[a-z]")
 _WORD = re.compile(r"[^\s]+")
 _EDGE = ".,;:()[]{}\"'"
 #: The look-alike letters folded together before two words are compared ("5O0" and "500", "VaIve" and "Valve").
-_FOLD = str.maketrans({"O": "0", "o": "0", "I": "l", "1": "l", "|": "l", "i": "l", "S": "5", "s": "5", "B": "8", "Z": "2"})
+_FOLD = str.maketrans(
+    {
+        "O": "0",
+        "o": "0",
+        "I": "l",
+        "1": "l",
+        "|": "l",
+        "i": "l",
+        "S": "5",
+        "s": "5",
+        "B": "8",
+        "Z": "2",
+    }
+)
 #: A page counts as machine-read when at least this many of its words read as misread.
 PAGE_ODD = 2
 
@@ -43,7 +56,11 @@ def _odd_char(ch: str) -> bool:
 
 def odd_token(word: str) -> bool:
     """Does this one word read like a machine's misreading?"""
-    return bool(_DIGIT_LOOKALIKE.search(word) or _CAPITAL_I.search(word) or any(_odd_char(c) for c in word))
+    return bool(
+        _DIGIT_LOOKALIKE.search(word)
+        or _CAPITAL_I.search(word)
+        or any(_odd_char(c) for c in word)
+    )
 
 
 def odd_tokens(text: str) -> list[str]:

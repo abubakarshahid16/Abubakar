@@ -157,9 +157,13 @@ def _merge(paper, rows: list[dict]) -> None:
             ).strip()
             continue
         paper.readings[page] = (paper.readings.get(page) or READINGS_HEAD) + "\n" + said
-        if r["kind"] == "page_picture" and r["method"] != DP.FILE:  # the WHOLE page read from its picture (`figure_pages.KIND`)
+        if (
+            r["kind"] == "page_picture" and r["method"] != DP.FILE
+        ):  # the WHOLE page read from its picture (`figure_pages.KIND`)
             before = paper.page_readings.get(page)
-            paper.page_readings[page] = f"{before}\n{r['text']}" if before else str(r["text"])
+            paper.page_readings[page] = (
+                f"{before}\n{r['text']}" if before else str(r["text"])
+            )
         paper.read_spans.append(
             (page, str(r["text"]), EQUATION if r["method"] == DP.FILE else AI_READ)
         )
@@ -338,7 +342,12 @@ def misread_note(line: dict, paper) -> dict:
     from .verify import quote_in
 
     page, quote = line.get("page"), str(line.get("quote") or "")
-    if not _picture_first_on() or not quote.strip() or from_reading(line) or not isinstance(page, int):
+    if (
+        not _picture_first_on()
+        or not quote.strip()
+        or from_reading(line)
+        or not isinstance(page, int)
+    ):
         return line
     reading = (getattr(paper, "page_readings", None) or {}).get(page, "")
     scanned = page in (getattr(paper, "scanned", None) or set())

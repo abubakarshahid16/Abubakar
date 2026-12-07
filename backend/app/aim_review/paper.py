@@ -80,7 +80,8 @@ class Paper:
             (
                 _reading_first(n, self.pages.get(n, ""), extra[n])
                 if n in flip
-                else _marked(n, self.pages.get(n, "")) + (f"\n{extra[n]}" if n in extra else "")
+                else _marked(n, self.pages.get(n, ""))
+                + (f"\n{extra[n]}" if n in extra else "")
             )
             for n in sorted(set(self.pages) | set(extra))
             if keep is None or n in keep
@@ -97,7 +98,11 @@ class Paper:
             n
             for n, said in self.page_readings.items()
             if n in self.readings
-            and machine_read(self.pages.get(n, ""), said, n in self.scanned or self.sources.get(n) == FROM_OCR)
+            and machine_read(
+                self.pages.get(n, ""),
+                said,
+                n in self.scanned or self.sources.get(n) == FROM_OCR,
+            )
         }
 
     @property
@@ -127,7 +132,10 @@ def _reading_first(n: int, text: str, reading: str) -> str:
     body = (
         with_pairs(text)
         if two is None
-        else "\n".join(f"(page {n} {side} half)\n{with_pairs(x)}" for side, x in zip(("left", "right"), two))
+        else "\n".join(
+            f"(page {n} {side} half)\n{with_pairs(x)}"
+            for side, x in zip(("left", "right"), two, strict=True)
+        )
     )
     return f"=== PAGE {n} ===\n{reading}\n{MACHINE_HEAD % n}\n{body}"
 
@@ -163,7 +171,13 @@ def load_paper(conn, paper_id: str, data_dir=None) -> Paper:
         # A scanned page keeps its recognised text: the few characters a scan's text layer may hold (a stamp) are not the page.
         if text.strip() and n not in scanned:
             pages[n], sources[n] = text, FROM_PDF
-    return Paper(paper_id=str(paper_id), pages=pages, sources=sources, file_note=note, scanned=scanned | needs_ocr)
+    return Paper(
+        paper_id=str(paper_id),
+        pages=pages,
+        sources=sources,
+        file_note=note,
+        scanned=scanned | needs_ocr,
+    )
 
 
 def _needs_ocr(conn, paper_id: str) -> set[int]:
