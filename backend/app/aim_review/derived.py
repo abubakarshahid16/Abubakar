@@ -54,9 +54,9 @@ TOPIC = "derived figure"
 #: What a percentage written as share / base * 100 is read as when the stated figure is a percentage (said in the record).
 HUNDREDFOLD = "the expression gives the percentage itself (x 100)"
 #: The reasons code does not compute: a date span inside arithmetic (review round 2: a range of counts is not a printed figure),
-#: and x 100 where an input is already a percentage (its unit already makes it a share).
+#: and a number that multiplies or divides an input already in % (its unit already makes it a share; x 100 in any spelling).
 DATE_SPAN = "date span used in a calculation"
-PERCENT_HUNDRED = "a figure already in % is multiplied by 100"
+PERCENT_CONSTANT = "a constant applied to a percentage"
 #: The reason of a figure the printed inputs miss but their rounding could reach: not an agreement and not a disagreement.
 ROUNDING = "agrees only within the rounding of the inputs (the printed inputs give another figure)"
 _ID = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,19}$")
@@ -207,12 +207,14 @@ def _computed(fig: dict, result: dict, pages: dict[int, str], comma: bool):
     if tree[0] != "days" and "days" in _heads(tree):
         raise C.Refused(DATE_SPAN)
     used = C.inputs_of(tree)
-    if C.times_hundred(tree) and any(
-        C.unit_of(str(inputs[i].get("unit") or "").strip()) == C.unit_of("%")
+    percent = {
+        i
         for i in used
         if str(inputs[i].get("unit") or "").strip().casefold() != C.DATE
-    ):
-        raise C.Refused(PERCENT_HUNDRED)
+        and C.unit_of(str(inputs[i].get("unit") or "").strip()) == C.unit_of("%")
+    }
+    if percent and C.constant_on(tree, percent):
+        raise C.Refused(PERCENT_CONSTANT)
     _distinct([inputs[i] for i in sorted(used)], pages)
     values = {i: stated(inputs[i], pages, comma, exact=False) for i in sorted(used)}
     computed = C.evaluate(tree, values)

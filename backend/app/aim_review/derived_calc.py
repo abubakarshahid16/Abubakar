@@ -442,11 +442,21 @@ class _Parser:
         return ("in", raw)
 
 
-def times_hundred(tree) -> bool:
-    """Anywhere in the expression a product takes a literal 100 as a factor."""
-    if tree[0] == "*" and ("num", 100.0) in tree[1:3]:
-        return True
-    return any(isinstance(t, tuple) and times_hundred(t) for t in tree[1:])
+def _has_number(tree) -> bool:
+    return tree[0] == "num" or any(
+        isinstance(t, tuple) and _has_number(t) for t in tree[1:]
+    )
+
+
+def constant_on(tree, ids: set[str]) -> bool:
+    """Anywhere in the expression a product or a quotient has one of `ids` on one side and a numeric literal on the other
+    (``p * 100``, ``p * 50 * 2``, ``p / 0.01``, ``(1 + p) * 2``); adding to or subtracting from it (``1 + p``) is not."""
+    if tree[0] in ("*", "/"):
+        left, right = tree[1], tree[2]
+        for one, other in ((left, right), (right, left)):
+            if inputs_of(one) & ids and _has_number(other):
+                return True
+    return any(isinstance(t, tuple) and constant_on(t, ids) for t in tree[1:])
 
 
 def hundredfold(tree) -> bool:

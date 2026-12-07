@@ -766,10 +766,20 @@ def test_should_a_unitless_result_keeps_its_own_rounding_while_a_unitless_whole_
     assert _on4("a / b", inputs, ("width 5.0 m, ratio 2", "2", ""))["status"] == D.CHECKED
 
 
-def test_should_times_a_hundred_on_a_figure_already_in_percent_is_not_checked():
+@pytest.mark.parametrize(
+    "expr",
+    ["b * (1 + p * 100)", "b * (1 + p * 50 * 2)", "b * (1 + p / 0.01)", "b * (1 + 100 * p)", "b * ((1 + p) * 2)"],
+)
+def test_should_a_constant_applied_to_a_figure_already_in_percent_is_not_checked(expr):
+    b = _in("b", "Base load 2000 kW, growth", "2000", "kW", 4)
+    p = _in("p", "growth 10 %, future load", "10", "%", 4)
+    rec = _on4(expr, [b, p], ("future load 2200 kW", "2200", "kW"))
+    assert rec["status"] == D.NOT_CHECKED and rec["why"] == D.PERCENT_CONSTANT
+
+
+def test_should_one_plus_a_percentage_stays_allowed():
     b = _in("b", "Base load 2000 kW, growth", "2000", "kW", 4)
     p = _in("p", "growth 10 %, future load", "10", "%", 4)
     result = ("future load 2200 kW", "2200", "kW")
-    rec = _on4("b * (1 + p * 100)", [b, p], result)
-    assert rec["status"] == D.NOT_CHECKED and rec["why"] == D.PERCENT_HUNDRED
     assert _on4("b * (1 + p)", [b, p], result)["status"] == D.CHECKED
+    assert _on4("b + b * p", [b, p], result)["status"] == D.CHECKED
