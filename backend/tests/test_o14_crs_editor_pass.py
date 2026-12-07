@@ -416,7 +416,7 @@ def test_a_row_takes_part_in_one_grouping_at_most_and_unknown_rows_are_refused()
     rows = [
         _row(1, "Invented alpha"),
         _row(2, "Invented alpha"),
-        _row(3, "Invented alpha"),
+        _row(3, "Invented beta"),
     ]
     answer = {
         "joins": [
@@ -1200,3 +1200,28 @@ def test_the_model_is_shown_exactly_these_keys_of_a_row():
     keys = {"id", "part", "class", "fields", "pages", "request", "list"}
     assert set(shown[0]) == keys and set(shown[1]) == keys | {"points"}
     assert all(set(p) == {"n", "field", "page", "words"} for p in shown[1]["points"])
+
+
+# ------------------------------------------------------------------ the reviewers of #2174: a generic field, rows with no field
+
+
+def test_rows_of_a_field_three_rows_of_the_sheet_hold_never_join():
+    """A notes field or a heading held by many rows says nothing about the decision: never joined on it."""
+    rows = [_row(i, "Invented notes", request=f"Invented note {i}.") for i in (1, 2, 3)]
+    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == ([], {E.GENERIC: 1})
+    assert (
+        E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows[:2])[1] == {}
+    )  # two rows of the field: it is theirs
+    held = {
+        **E.held_by(rows[:2]),
+        E.field_key("Invented notes"): 3,
+    }  # a third row of the sheet that is not offered
+    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows[:2], held) == (
+        [],
+        {E.GENERIC: 1},
+    )
+
+
+def test_two_rows_with_no_field_on_one_page_never_join():
+    rows = [_row(1, fields=[]), _row(2, fields=[])]
+    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == ([], {E.FIELDS: 1})
