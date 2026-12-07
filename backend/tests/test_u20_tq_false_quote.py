@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi import HTTPException
 
 from app import db
 from app import technical_queries as tq
@@ -69,19 +68,24 @@ def _answer_quoting_the_question(monkeypatch):
         "passages": [{"document_id": "d1", "page_start": 3, "page_end": 3, "text": QUOTE}]})  # fmt: skip
 
 
-def test_a_draft_with_a_false_quote_is_never_kept_neither_automatic_nor_generated(
+def test_a_draft_with_a_false_quote_is_kept_labelled_never_as_proposed_neither_automatic_nor_generated(
     query, monkeypatch
 ):
+    """Owner, 6 Dec 2026 (goals first): the false quote LABELS its point and the draft is kept; it is never approved while it stands
+    (test_o14_tq_quote_label). Before, the whole draft was refused."""
     item, scope, _asked = query
     _answer_quoting_the_question(monkeypatch)
     J.enqueue(item["id"], scope.readable_with_attachments, "u1", False, False)
     _run(item["id"])
     left = tq.get(item["id"], "u1", False, False)
-    assert left["drafts"] == [] and left["ready"]["draft_note"] == auto.FALSE_QUOTE
-    with pytest.raises(HTTPException) as refused:
-        api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
-    assert "quotation marks" in str(refused.value.detail)
-    assert tq.get(item["id"], "u1", False, False)["drafts"] == []
+    assert left["ready"]["draft_note"] is None
+    with db.connect() as conn:
+        answers = [r[0] for r in conn.execute("SELECT answer FROM query_drafts WHERE query_id=?", (item["id"],))]
+    assert answers and all(a.endswith(auto.QUOTE_LABEL) for a in answers)
+    api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
+    with db.connect() as conn:
+        answers = [r[0] for r in conn.execute("SELECT answer FROM query_drafts WHERE query_id=?", (item["id"],))]
+    assert len(answers) == 2 and all(a.endswith(auto.QUOTE_LABEL) for a in answers)
 
 
 def test_an_older_draft_with_a_false_quote_is_marked_and_never_approved(query):
@@ -157,16 +161,16 @@ def test_one_retry_when_the_only_fault_is_a_false_quote_and_the_check_still_stop
     calls = []
     monkeypatch.setattr(
         "app.answer.answer", lambda q, **k: calls.append(1) or bad
-    )  # false twice: still never shown
+    )  # false twice: kept, labelled (owner, 6 Dec 2026, goals first), never approved while it stands
     with db.connect() as conn:
         conn.execute(
             "UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],)
         )
     assert (
-        auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False)
-        == auto.FALSE_QUOTE
+        auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False) is None
         and len(calls) == 2
     )
+    assert tq.get(item["id"], "u1", False, False)["drafts"][-1]["answer"].endswith(auto.QUOTE_LABEL)
 
 
 def test_the_reply_rule_forbids_quoting_the_contractor_as_a_source():
