@@ -52,7 +52,7 @@ describe("the first screen's ways in (owner, 7 Dec 2026)", () => {
     expect(within(nav).queryByRole("button", { name: "Continue hi" })).toBeNull();
     const first = within(nav).getByRole("button", { name: `Continue ${long}` });
     expect(first).toHaveTextContent("…");
-    expect(first).toHaveTextContent("5 Dec 2026");
+    expect(nav).toHaveTextContent("5 Dec 2026");
     expect(first.textContent).not.toMatch(/requirem$/);
   });
 });

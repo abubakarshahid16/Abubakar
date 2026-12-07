@@ -57,17 +57,18 @@ export function ChatStarters({
         <nav aria-label="Recent conversations" className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-slateish-500">
           <span>Continue:</span>
           {tidyChats(recent, { max: 3 }).map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              aria-label={`Continue ${c.title}`}
-              onClick={() => onOpen(c.id)}
-              title={c.title}
-              className="min-h-0 min-w-0 max-w-full truncate text-signal-400 underline decoration-signal-500/40 underline-offset-2 hover:text-signal-300 sm:max-w-[24rem]"
-            >
-              {shortTitle(c.title, 36)}
-              {formatDay(c.updated_at) && <span className="ms-1.5 text-slateish-500 no-underline">{formatDay(c.updated_at)}</span>}
-            </button>
+            <span key={c.id} className="inline-flex max-w-full items-baseline gap-1.5">
+              <button
+                type="button"
+                aria-label={`Continue ${c.title}`}
+                onClick={() => onOpen(c.id)}
+                title={c.title}
+                className="min-h-0 min-w-0 max-w-full truncate text-signal-400 underline decoration-signal-500/40 underline-offset-2 hover:text-signal-300 sm:max-w-[24rem]"
+              >
+                {shortTitle(c.title, 36)}
+              </button>
+              {formatDay(c.updated_at) && <span className="whitespace-nowrap text-slateish-500">{formatDay(c.updated_at)}</span>}
+            </span>
           ))}
         </nav>
       )}

@@ -131,7 +131,7 @@ export function NavIcon({ id }: { id: string }) {
 export function ReviewCountChips({ counts }: { counts: ReviewCountsLike }) {
   const c = reviewChips(counts);
   return (
-    <span data-testid="review-count-chips" className="inline-flex flex-wrap items-center gap-1.5">
+    <span data-testid="review-count-chips" className="inline-flex flex-nowrap items-center gap-1.5 whitespace-nowrap">
       <span className="kit-chip kit-chip--plain">{c.text}</span>
       {c.stopped && <span className="kit-chip kit-chip--check">stopped early</span>}
       <InfoTip label="What these numbers count">{c.detail}</InfoTip>
