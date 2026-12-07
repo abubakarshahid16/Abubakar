@@ -56,6 +56,7 @@ ROLE_OF_STEP = {
     "aim_page_pictures": 1,
     "aim_pid_graph": 1,
     "aim_identify": 1,
+    "aim_book_judgement": 1,  # S1's judgement of the held company standards, when not every book was answered (`book_judgement`)
     "aim_reference": 2,
     "aim_select": 3,
     "aim_judge": 4,
