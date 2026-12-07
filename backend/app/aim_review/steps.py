@@ -85,6 +85,8 @@ def paper_block(paper, only: list[int] | None = None) -> str:
 
 
 def s1_identify(model, paper, known: list[str], lead: str) -> dict:
+    from . import question_set as QS
+
     types = "\n".join(f"{t['id']}: {t['name']}" for t in L.taxonomy())
     out = model.ask(
         step="aim_identify",
@@ -96,7 +98,8 @@ def s1_identify(model, paper, known: list[str], lead: str) -> dict:
             "kinds": _dumps(list(L.KINDS)),
             "types": types,
             "known": _dumps(known or []),
-        },
+        }
+        + QS.s1_line(),  # a question set is named (AIM_QUESTION_SET_ANSWERS_ENABLED; off: "")
         carries={paper.paper_id},
         max_tokens=6000,
         effort="low",
@@ -142,6 +145,7 @@ def s1_identify(model, paper, known: list[str], lead: str) -> dict:
         "evidence_verified": sum(1 for e in ev if e["verified"]),
         "cited": cited,
         "cited_unverified": cited_dropped,
+        **QS.s1_mark(out),  # {"question_set": True} only when on and S1 said so
     }
 
 

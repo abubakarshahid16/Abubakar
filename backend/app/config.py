@@ -526,6 +526,13 @@ class Settings(SettingsExt, BaseSettings):
     #: labels AI opinion / Question, never Met or Not met from the AI). Every request through the run's model and its gates. ON;
     #: this is the way back (off: the judge and the passes after it, exactly as before). Env: AIM_FOCUSED_REVIEW_ENABLED.
     aim_focused_review_enabled: bool = True
+    #: A QUESTION SET IS ANSWERED (independent benchmark, 7 Dec 2026: 2 of 9 question sets got a document review and no answer;
+    #: `aim_review/question_set.py`): when the review's naming step (S1) says the paper is a set of numbered questions the
+    #: contractor asks the COMPANY, each question gets one line with the draft answer from the documents this run may use (the
+    #: technical-query evidence search, the run's own model and gates), its source, page and a quote code checks, else "not found
+    #: in the documents held, engineer to answer"; each carries the review's AI mark. ON; the way back (off: S1's prompt and every line
+    #: exactly as before). Env: AIM_QUESTION_SET_ANSWERS_ENABLED.
+    aim_question_set_answers_enabled: bool = True
     #: One point, one comment for the ALWAYS-ON items G1-G3 (`aim_review_view._keys`), out of AIM_U7B_ENABLED (F, 27 Nov 2026: a
     #: WRONG comment on a live review titled one field and carried five other, unrelated missing entries). View code only: no prompt,
     #: no model, the same points; a signed review keeps the groups it was signed with. Off: as before (one comment per G item).

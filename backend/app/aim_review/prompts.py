@@ -339,6 +339,8 @@ ANSWER_KEYS: dict[str, frozenset[str]] = {
     "aim_write": frozenset({"comments"}),  # the focused review's writer (`focused`)
     "aim_check": frozenset({"add", "challenge"}),  # its checking engineer
     "aim_resolve": frozenset({"decisions"}),  # its resolution
+    "aim_question_list": frozenset({"questions"}),  # a question set's questions (`question_set`)
+    "aim_question_answers": frozenset({"answers"}),  # their answers from the documents held
 }
 
 
