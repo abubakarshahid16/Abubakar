@@ -614,12 +614,12 @@ def line_of(c: dict, m: dict, paper, text) -> dict:
 
 
 def _clause(line: dict, rule_quote: str, text) -> None:
-    """A clause is shown only when the held book prints it AND, for a held rule, it stands above the rule's words
-    (`clause_place`); otherwise the clause is not shown and the team note says why (the finding stays)."""
+    """A clause is shown only when the library's rule record confirms it (`clause_place`: never from page text) AND the held
+    book prints it; otherwise the clause is not shown and the team note says why (the finding stays)."""
     from . import clause_place
     from . import verify as V
 
-    clause_place.check(line, rule_quote, text)
+    clause_place.check(line, rule_quote, getattr(text, "conn", None))
     V.keep_clause_if_found(line, text)
     if V.CLAUSE_NOT_FOUND in str(line.get("code") or ""):
         line["clause"] = ""

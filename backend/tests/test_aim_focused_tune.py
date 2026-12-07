@@ -198,10 +198,10 @@ def test_the_coverage_record_holds_ids_and_fixed_words_only():
     assert seen == {"K2": "added", "K4": "covered by E002"}
 
 
-# ------------------------------------------------------------------ c. the clause above the rule's words
+# ------------------------------------------------------------------ c. the clause only from the rule record
 
 
-def test_a_clause_label_that_does_not_stand_above_its_rule_is_not_shown(
+def test_a_cited_clause_the_rule_record_does_not_hold_is_not_shown(
     aim_db, focused, monkeypatch
 ):
     real = FOC.material
@@ -209,7 +209,7 @@ def test_a_clause_label_that_does_not_stand_above_its_rule_is_not_shown(
     def relabelled(*a, **k):
         m = real(*a, **k)
         m["items"]["C001"]["clause"] = (
-            "4.2"  # the checklist's label; the rule's words stand under 4.1 in the book
+            "4.2"  # the checklist's label; the rule record stores 4.1 for these words
         )
         return m
 
@@ -218,226 +218,151 @@ def test_a_clause_label_that_does_not_stand_above_its_rule_is_not_shown(
               _c("must fix", "Temperature.", 1, Q_PRESSURE, basis={"type": "held rule", "rule": "C002"})]  # fmt: skip
     r, _m = _run(aim_db, _scripted(writer, NO_CHALLENGE))
     w1, w2 = _ai(r)
-    assert (
-        w1["clause"] == ""
-        and CP.MISMATCH in w1["code_note"]
-        and "stand under 4.1" in w1["code_note"]
-    )
+    assert w1["clause"] == "" and CP.NOT_CONFIRMED in w1["code_note"]
     assert w1["book_document_id"] == BOOK_A and w1["comment"].startswith(
         "Pressure."
     )  # the finding stays
-    assert w2["clause"] == "4.2" and CP.MISMATCH not in w2["code_note"]
-
-
-def test_a_clause_the_held_book_does_not_print_is_not_shown(aim_db, focused):
-    writer = [
-        _c(
-            "must fix",
-            "Against a clause.",
-            1,
-            Q_PRESSURE,
-            basis={"type": "held rule", "book": "B01", "clause": "88.8"},
-        )
-    ]
-    r, _m = _run(aim_db, _scripted(writer, NO_CHALLENGE))
-    (w,) = _ai(r)
     assert (
-        w["clause"] == ""
-        and "clause number not confirmed in the book" in w["code_note"]
-    )
+        w2["clause"] == "4.2" and CP.NOT_CONFIRMED not in w2["code_note"]
+    )  # the record confirms it
 
 
-BOOK = {
-    4: "Section heading\n5.3 Scope of the invented rules\nThe first invented rule text stands here.\n",
-    5: "Table of sizes\n6\n7\nThe second invented rule text stands after a table.\n5.3.2 Testing of invented parts\n"
-    "The third invented rule text stands in a sub-clause.\n",
-}
-
-
-@pytest.mark.parametrize(
-    ("quote", "above"),
-    [
-        ("The first invented rule text stands here", "5.3"),
-        (
-            "The second invented rule text stands after a table",
-            "7",
-        ),  # every numbered line is a boundary: the figure number above hides
-        ("The third invented rule text stands in a sub-clause", "5.3.2"),
-        ("words printed nowhere in the invented book", CP.UNFOUND),
-        ("two words", CP.UNFOUND),  # too short to prove anything: hidden
-    ],
-)
-def test_clause_above_reads_the_nearest_heading_before_the_words(quote, above):
-    assert CP.clause_above(quote, BOOK) == above
-
-
-@pytest.mark.parametrize(
-    ("clause", "ok"),
-    [
-        ("5.3", True),
-        ("Clause 5.3.2 (a)", True),
-        ("5", True),
-        ("5.4", False),
-        ("6.1", False),
-    ],
-)
-def test_the_same_branch_is_accepted_and_another_branch_is_not(clause, ok):
-    assert CP.same_branch(CP.base(clause), "5.3.2") is ok
-
-
-# ------------------------------------------------------------------ review round 1 of #2196: layouts that showed a wrong clause
-
-
-class _Text:
-    def __init__(self, pages):
-        self._pages = pages
-
-    def pages(self, _book):
-        return self._pages
-
-
-def _checked(clause, quote, pages):
-    line = {"book_document_id": "invented-book", "clause": clause, "code": ""}
-    above = CP.check(line, quote, _Text(dict(enumerate(pages, 1))))
-    return line, above
-
-
-@pytest.mark.parametrize(
-    ("quote", "pages", "above"),
-    [
-        # every line that starts with a number is a boundary, a body line too: the clause hides (WEAK, never WRONG)
-        (
-            "times the invented design pressure is applied",
-            ["7.3 Pressure test\n1.5 times the invented design pressure is applied.\n"],
-            "1.5",
-        ),
-        (
-            "plus the invented corrosion allowance",
-            ["8.1 Wall thickness\n3.2 mm plus the invented corrosion allowance.\n"],
-            "3.2",
-        ),
-        (
-            "the invented flange rating applies",
-            [
-                "8.1 Wall thickness\n2.5 TIMES\n4.0 barg the invented flange rating applies.\n"
-            ],
-            "4.0",
-        ),
-        (
-            "the invented rating applies",
-            ["8.1 Wall thickness\n12\nthe invented rating applies.\n"],
-            "12",
-        ),
-    ],
-)
-def test_a_body_line_starting_with_a_number_hides_the_clause(quote, pages, above):
-    line, got = _checked("8.1" if "8.1" in pages[0] else "7.3", quote, pages)
-    assert got == above and line["clause"] == "" and CP.MISMATCH in line["code"]
-
-
-@pytest.mark.parametrize("start", ["If", "In", "An", "(a)", "if", "the"])
-def test_a_numbered_paragraph_is_a_boundary_whatever_its_first_word(start):
-    # review round 2 of #2196: "5.3.2 If the vessel ..." under "5.3.1 Alpha" showed 5.3.1
-    pages = [
-        f"5.3.1 Alpha\nfoo\n5.3.2 {start} the invented vessel is lined, the invented hold time shall be one hour.\n"
-    ]
-    quote = "the invented hold time shall be one hour"
-    line, got = _checked("5.3.1", quote, pages)
-    assert got == "5.3.2" and line["clause"] == "" and CP.MISMATCH in line["code"]
-    assert _checked("5.3.2", quote, pages)[0]["clause"] == "5.3.2"
-    assert (
-        _checked("5.3", quote, pages)[0]["clause"] == "5.3"
-    )  # a parent of the boundary is proven
-    assert (
-        _checked("5.3.2.1", quote, pages)[0]["clause"] == ""
-    )  # a child of the boundary is not
-
-
-def test_a_split_heading_is_a_boundary():
-    pages = [
-        "5.2 Alpha\nfoo\n5.3\nPressure Testing\nThe invented test shall hold for one hour.\n"
-    ]
-    quote = "The invented test shall hold for one hour"
-    line, got = _checked("5.2", quote, pages)
-    assert got == "5.3" and line["clause"] == ""
-    assert _checked("5.3", quote, pages)[0]["clause"] == "5.3"
-
-
-def test_no_numbered_line_before_the_words_hides_the_clause():
-    line, got = _checked(
+def test_a_book_only_basis_never_shows_a_clause(aim_db, focused):
+    for clause in (
+        "88.8",
         "4.1",
-        "The invented words stand alone here",
-        ["The invented words stand alone here.\n"],
+    ):  # one the book does not print, one it prints: no rule words, no record, hidden
+        writer = [
+            _c(
+                "must fix",
+                "Against a clause.",
+                1,
+                Q_PRESSURE,
+                basis={"type": "held rule", "book": "B01", "clause": clause},
+            )
+        ]
+        r, _m = _run(
+            aim_db, _scripted(writer, NO_CHALLENGE), run_id=f"run_foc_{clause}"
+        )
+        (w,) = _ai(r)
+        assert w["clause"] == "" and CP.NOT_CONFIRMED in w["code_note"]
+
+
+_RULE = "the invented hold time shall be one hour for every lined vessel"
+
+
+@pytest.fixture
+def store():
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE standard_requirements (id TEXT, standard_document_id TEXT, clause TEXT, page INTEGER,"
+                 " requirement_text TEXT, source_text TEXT, superseded_at TEXT)")  # fmt: skip
+    return conn
+
+
+def _put(conn, clause, text=_RULE, book="bk1", gone=None):
+    conn.execute(
+        "INSERT INTO standard_requirements VALUES ('r', ?, ?, 1, ?, ?, ?)",
+        (book, clause, text, text, gone),
     )
-    assert got is None and line["clause"] == "" and CP.NO_BOUNDARY in line["code"]
+
+
+def _line(clause, quote=_RULE, conn=None, book="bk1"):
+    line = {"book_document_id": book, "clause": clause, "code": ""}
+    return line, CP.check(line, quote, conn)
 
 
 @pytest.mark.parametrize(
-    ("heading", "rule_page"),
-    [
-        ("A.3", "Annex A\nA.3 Bolting\nThe invented bolts shall be coated twice.\n"),
-        ("A", "Annex A (informative)\nThe invented bolts shall be coated twice.\n"),
-        ("B", "APPENDIX B\nThe invented bolts shall be coated twice.\n"),
+    "page",
+    [  # every reviewer layout of rounds 1 to 3: a printed number above the words shows nothing, the record decides
+        "7.3 Pressure test\n1.5 times the design pressure, " + _RULE,
+        "8.1 Wall thickness\n3.2 mm plus allowance; " + _RULE,
+        "12.4 Flanges\nAnnex A\nA.3 Bolting\n" + _RULE,
+        "5.4 Marking\n6 Testing\n" + _RULE,
+        "5.1 General\nthe invented hold time shall be\n5.2 Tests\n" + _RULE,
+        "5.3.1 Alpha\nfoo\n5.3.2 If the vessel is lined, " + _RULE,
+        "5.3.1 Alpha\nfoo\n5.3.2 (a) " + _RULE,
+        "5.2 Alpha\nfoo\n5.3\nPressure Testing\n" + _RULE,
+        "7.3 Testing\nas required by\n5.2 of this standard, " + _RULE,
+        "\u2022 4.2 Alpha\r\f\u2028\u00a05.3 Testing " + _RULE,
+        "4.2 Alpha foo. 5.3 Testing " + _RULE,
     ],
 )
-def test_an_annex_heading_is_a_boundary(heading, rule_page):
-    pages = ["12.4 Flanges of the invented kind\nInvented flange words.\n", rule_page]
-    line, got = _checked("12.4", "The invented bolts shall be coated twice", pages)
-    assert got == heading and line["clause"] == "" and CP.MISMATCH in line["code"]
-    shown, _ = _checked(heading, "The invented bolts shall be coated twice", pages)
-    assert shown["clause"] == heading  # the annex itself is proven
+def test_no_page_layout_shows_a_clause_the_record_does_not_confirm(store, page):
+    _put(store, "5.3.2")
+    for wrong in (
+        "4.2",
+        "5.1",
+        "5.2",
+        "1.5",
+        "7.3",
+        "8.1",
+        "12.4",
+        "5.3.1",
+        "A.3",
+        "6",
+    ):
+        line, ok = _line(wrong, conn=store)
+        assert not ok and line["clause"] == "" and CP.NOT_CONFIRMED in line["code"]
+    assert "page" not in CP.check.__code__.co_varnames  # page text is never an input
 
 
-def test_a_whole_number_heading_is_a_boundary_and_hides_a_dotted_clause():
-    pages = [
-        "5.4 Marking\nInvented marking words.\n",
-        "6 Testing\nThe invented hydrotest shall last one hour.\n",
-    ]
-    quote = "The invented hydrotest shall last one hour"
-    line, got = _checked("5.4", quote, pages)
-    assert got == "6" and line["clause"] == "" and CP.MISMATCH in line["code"]
-    # a whole-number heading proves only itself: a dotted clause under it stays hidden
-    sub, _ = _checked("6.1", quote, pages)
-    assert sub["clause"] == ""
-    same, _ = _checked("6", quote, pages)
-    assert same["clause"] == "6"
+def test_a_rule_record_match_shows_the_clause_and_its_branch(store):
+    _put(store, "Clause 5.3.2")
+    for good in ("5.3.2", "Clause 5.3.2 (a)", "5.3", "5.3.2.1"):
+        line, ok = _line(good, conn=store)
+        assert ok and line["clause"] == good and line["code"] == ""
 
 
-def test_the_whole_quote_is_found_not_its_first_words():
-    pages = [
-        "5.1 General\nThe invented valve shall be closed.\n5.2 Tests\nThe invented valve shall be tested at the works.\n"
-    ]
-    quote = "The invented valve shall be tested at the works"
-    line, got = _checked("5.1", quote, pages)
-    assert got == "5.2" and line["clause"] == ""
-    ok, _ = _checked("5.2", quote, pages)
-    assert ok["clause"] == "5.2"
+@pytest.mark.parametrize(
+    ("rows", "quote"),
+    [
+        ([("",)], _RULE),  # a stored rule with no clause
+        ([(None,)], _RULE),
+        ([("5.3.2",), ("6.1",)], _RULE),  # the words stand in rows of two clauses
+        (
+            [("5.3.2", "other invented words of another rule entirely")],
+            _RULE,
+        ),  # no row holds the words
+        ([("5.3.2", _RULE, "otherbook")], _RULE),  # a row of another book
+        ([("5.3.2", _RULE, "bk1", "2026-01-01")], _RULE),  # a superseded row
+        ([("5.3.2",)], "the invented hold time shall be two hours"),  # the words differ
+        ([("5.3.2",)], ""),  # no rule words: a book-only basis
+        (
+            [
+                (
+                    "5.3.2",
+                    "the invented hold time, shall be one hour",
+                )
+            ],
+            "the invented hold time shall be one hour",
+        ),
+    ],
+)
+def test_no_single_confirming_record_hides_the_clause(store, rows, quote):
+    for row in rows:
+        _put(store, *row)
+    line, ok = _line("5.3.2", quote=quote, conn=store)
+    assert not ok and line["clause"] == "" and CP.NOT_CONFIRMED in line["code"]
 
 
-def test_words_not_found_whole_hide_the_clause():
-    pages = ["5.1 General\nThe invented valve shall be closed.\n"]
-    line, got = _checked("5.1", "The invented valve shall be closed slowly", pages)
-    assert got == CP.UNFOUND and line["clause"] == "" and CP.NOT_FOUND in line["code"]
+def test_no_rule_store_hides_the_clause():
+    import sqlite3
 
-
-def test_a_quote_with_omitted_parts_is_found_in_order():
-    pages = [
-        "4.4 Seals\nThe invented seal shall be dry and the invented gland shall be packed.\n"
-    ]
-    line, got = _checked(
-        "4.4",
-        "The invented seal shall be ... the invented gland shall be packed",
-        pages,
-    )
-    assert got is None and line["clause"] == "4.4"
+    line, ok = _line("5.3.2", conn=sqlite3.connect(":memory:"))
+    assert not ok and line["clause"] == ""
+    line, ok = _line("5.3.2", conn=None)
+    assert not ok and line["clause"] == ""
 
 
 @pytest.mark.parametrize(
     ("a", "b"), [("5.1", "5.10"), ("5.1.2", "5.12"), ("5.1", "5.12"), ("A.1", "A.10")]
 )
-def test_a_number_prefix_is_never_the_same_branch(a, b):
+def test_a_number_prefix_is_never_the_same_branch(store, a, b):
     assert not CP.same_branch(a, b) and not CP.same_branch(b, a)
-    assert not CP.shown(a, b) and not CP.shown(b, a)
+    _put(store, b)
+    assert not _line(a, conn=store)[1]
 
 
 def test_a_re_base_onto_a_rule_that_is_not_governing_is_never_applied(
