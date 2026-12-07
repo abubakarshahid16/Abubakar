@@ -526,6 +526,13 @@ class Settings(SettingsExt, BaseSettings):
     #: labels AI opinion / Question, never Met or Not met from the AI). Every request through the run's model and its gates. ON;
     #: this is the way back (off: the judge and the passes after it, exactly as before). Env: AIM_FOCUSED_REVIEW_ENABLED.
     aim_focused_review_enabled: bool = True
+    #: A QUESTION SET IS ANSWERED (independent benchmark, 7 Dec 2026: 2 of 9 question sets got a document review and no answer;
+    #: `aim_review/question_set.py`): S1 is unchanged; a paper on which code sees request lines is asked once whether it is a set of
+    #: questions the contractor asks the COMPANY; if so each question gets one line with the draft answer from the documents this
+    #: run may use (the technical-query evidence search, the run's own model and gates) and a quote code checks, else a Question
+    #: saying why; each carries the review's AI mark. ON; the way back (off: nothing asked, every line exactly as before).
+    #: Env: AIM_QUESTION_SET_ANSWERS_ENABLED.
+    aim_question_set_answers_enabled: bool = True
     #: THE OTHER PAPERS ON THE LIST SHOWN, GIVEN TO THE AI (7 Dec 2026; `aim_review/listed_papers.py`): every document on the run's
     #: list that is not a rule book (a specification, a datasheet, a calculation, a contract part) is read, asked of the send gate
     #: (unchanged) and its pages about the paper's recorded tag or equipment type given to the focused review's writer and checking
@@ -540,6 +547,13 @@ class Settings(SettingsExt, BaseSettings):
     #: line with no quote code found on its page is labelled "no_verified_quote" (a label only, never held; a flag under AI-first output). ON;
     #: this is the way back (off: prompts and lines exactly as before). Env: AIM_COMMENT_BAR_ENABLED.
     aim_comment_bar_enabled: bool = True
+    #: THE CHECKER CHALLENGES THE BAR (7 Dec 2026, review of #2211; `aim_review/comment_bar.py`, `focused_prompts.BAR_CHECK`): the
+    #: focused review's checking engineer, in its existing request (no new call), names each comment whose bar it disagrees with (a
+    #: real defect the writer held off the sheet, or a generic ask with no defect the writer let through). Code only labels: the point
+    #: stays where the writer's bar put it and carries "Checker disagrees: may be a real defect" or "Checker: no defect stated" for
+    #: the engineer (a flag under AI-first output). Needs the comment bar. ON; this is the way back (off: the checking engineer's
+    #: prompt and every line exactly as with the comment bar alone). Env: AIM_AI_BAR_CHECK_ENABLED.
+    aim_ai_bar_check_enabled: bool = True
     #: THE FIGURES A PAPER DERIVES, RECOMPUTED BY CODE (independent benchmark, 7 Dec 2026: 15 of 21 misses were stated totals,
     #: percentages, conversions, calculated values and durations nobody recomputed; `aim_review/derived.py`): one added step lists each
     #: derived figure with its inputs (quote, page, value, unit), a fixed expression form and the stated result (pairing by AI);

@@ -22,6 +22,12 @@ describe("isGeneralJob", () => {
     for (const name of GENERAL_STEPS) expect(isGeneralJob({ progress_total: 5, progress_label: name })).toBe(true);
     expect(isGeneralJob({ progress_total: 5, progress_label: "queued" })).toBe(true);
   });
+  it("is still the general review while a question set's questions are answered (a step inside the judging)", () => {
+    expect(isGeneralJob({ progress_total: 5, progress_label: "answer the questions" })).toBe(true);
+    const { container } = render(<ReviewProgressBlock job={general("answer the questions", 3, detail())} />);
+    expect(container.querySelector('[data-method="general"]')).not.toBeNull();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("3");
+  });
   it("is not the earlier engine's job", () => {
     expect(isGeneralJob({ progress_total: 3, progress_label: "reading page 2 of 9" })).toBe(false);
     expect(isGeneralJob({ progress_total: 5, progress_label: "reading page 2 of 9" })).toBe(false);

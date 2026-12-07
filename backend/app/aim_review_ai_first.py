@@ -31,6 +31,7 @@ from collections import Counter
 
 from . import aim_review
 from . import aim_review_card as K
+from .aim_review import comment_bar as CB
 from .aim_review.clause_flag import TABLE_ONLY, table_only
 from .aim_review.verify import CLAUSE_NOT_FOUND
 
@@ -147,6 +148,10 @@ def points(conn, run: dict, rows: list[dict], points: list[dict], rules):
         _first_reader(p, row)
         _uncut(p, row)
         _reflag(p)
+        for words in CB.checker_flags(
+            p.get("code_note")
+        ):  # the checker challenged the writer's bar: a flag, nothing moves
+            _flag(p, words)
     _table_clauses(conn, rows, points)
     decided = HQ.decide(conn, run, rows)
     for p in points:
@@ -302,7 +307,9 @@ def groups(conn, run: dict, points: list[dict], rules) -> tuple[list[dict], list
     from .aim_review_view import _confirm_only, _same_point
 
     evidence_authority.label_points(conn, points, run.get("paper_document_id"))
-    book_owner.mark_points(conn, points, run.get("run_id"))  # a book that is another owner's company standard (the run's record)
+    book_owner.mark_points(
+        conn, points, run.get("run_id")
+    )  # a book that is another owner's company standard (the run's record)
     kept, used = _decided(conn, run, points)
     sent = [p for p in points if aim_review.sendable(p) and p["n"] not in used]
     comments = sorted(

@@ -739,6 +739,9 @@ class SettingsExt(BaseModel):
     aim_step_minutes_checklist: float = 45
     aim_step_minutes_judge: float = 180
     aim_step_minutes_counts: float = 30
+    #: A question set's answers (`aim_review.question_set`): the step stops itself at HALF this limit (its unanswered rows say so)
+    #: so the review's process is never stopped by it and no line of the run is lost; the full limit stays the hard backstop.
+    aim_step_minutes_questions: float = 60
     #: THE LEARNER, v1 (planner 26 Nov 2026 16:03): a comment an engineer rejected before on the same rule and kind of paper is
     #: moved to the team-only "Rejected before" section with its note, not raised again (`aim_review_learner`). OFF until a
     #: scored read says it helps. Env: LEARNER_REJECTED_BEFORE_ENABLED.
@@ -783,10 +786,19 @@ class SettingsExt(BaseModel):
     #: image route) and the document and page named, never an AI sketch of it (`chat_original_pages`). Local only, nothing leaves the
     #: machine. The way-back switch: off, the answer is written as before. Env: CHAT_ORIGINAL_PAGES_ENABLED.
     chat_original_pages_enabled: bool = True
+    #: W19: Gantt charts and timelines in a chat answer (a ```gantt or ```timeline block of JSON, `chat_gantt`): code works out the
+    #: missing dates, the float and the critical path, and looks for every stated date in the cited passages; local code only, no AI
+    #: step of its own and nothing new leaves the machine (the chat prompt only names the block). The way-back switch: off, such a
+    #: block is not drawn and the prompt does not offer it. Env: CHAT_GANTT_ENABLED.
+    chat_gantt_enabled: bool = True
     #: W18 (PR 3): a question over the WHOLE contract collection, nothing picked, is investigated in batches through the connected Claude
     #: app only (USD 0), every contract document the person may read in one batch or another, with the coverage counted by code
     #: (`chat_contracts`). The way-back switch: off, such a question is investigated as before. Env: CHAT_CONTRACT_SWEEP_ENABLED.
     chat_contract_sweep_enabled: bool = True
+    #: A contract-collection answer states a quoted fact once; a repeat of the same source and words later in the answer becomes a bare
+    #: [Sn] (the source stays), and every document of a batch has its best passages handed to the app first (`chat_contracts`).
+    #: The way-back switch: off, the answer is written as before. Env: CHAT_CONTRACT_SWEEP_TIDY_ENABLED.
+    chat_contract_sweep_tidy_enabled: bool = True
     #: W18 (f): a short follow-up that points back ("show me the second one", "that drawing") is resolved to an item of the previous answer
     #: by code (`chat_reference`), local, no AI step. The way-back switch: off, such a message is routed exactly as before.
     #: Env: CHAT_FOLLOWUP_REFERENCES_ENABLED.

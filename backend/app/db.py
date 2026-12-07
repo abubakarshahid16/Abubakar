@@ -652,6 +652,26 @@ CREATE TABLE IF NOT EXISTS audit_events (
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_events(at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor_user_id, at DESC);
 
+-- PROJECT FACTS (owner order W19 section 9): dates and notes a PERSON confirmed (owner, provisional or engineer), kept APART from
+-- what a contract paper says. scope_id is the id of the contract document that anchors the collection (the app has no separate
+-- project table); who may read a fact is who may read that document (intersection, never union). Rows are never updated except
+-- to mark them superseded, and never deleted: a change inserts a new row and points the old one at it.
+CREATE TABLE IF NOT EXISTS project_facts (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope_id          TEXT NOT NULL,
+    kind              TEXT NOT NULL CHECK (kind IN ('effective_date', 'work_commencement_date', 'notice_to_proceed',
+                          'contract_award_date', 'bid_date', 'baseline_date', 'actual_date', 'other')),
+    value             TEXT NOT NULL,
+    basis             TEXT NOT NULL CHECK (basis IN ('owner-provided provisional', 'engineer-confirmed', 'from document')),
+    basis_document_id TEXT,
+    basis_page        INTEGER,
+    note              TEXT,
+    entered_by        TEXT NOT NULL,
+    entered_at        TEXT NOT NULL,
+    superseded_by     INTEGER REFERENCES project_facts(id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_facts_scope ON project_facts(scope_id, kind);
+
 CREATE TABLE IF NOT EXISTS stage_runs (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     stage        TEXT NOT NULL,

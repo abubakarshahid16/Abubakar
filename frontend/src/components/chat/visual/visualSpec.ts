@@ -37,6 +37,9 @@ export interface ChartSpec {
   series: ChartSeries[];
   /** the answer's source numbers this chart was made from (1-based, the [S1] numbers) */
   sources: number[];
+  /** bar only: horizontal bars (long names) and stacked series (parts of one whole); absent = vertical, side by side */
+  orientation?: "horizontal";
+  stacked?: boolean;
 }
 
 export interface DiagramNode { id: string; label: string }
@@ -187,7 +190,13 @@ export function parseChart(raw: string): ChartSpec | null {
   }
   if (total === 0 || total > MAX_POINTS) return null;
   if (type === "pie" && series.length !== 1) return null;
+  // the server's bar options (`chat_visual_blocks._bar_options`): bar only; a stack of a negative value is not drawn
+  if ((o.orientation !== undefined || o.stacked !== undefined) && type !== "bar") return null;
+  if (![undefined, "vertical", "horizontal"].includes(o.orientation as string) || ![undefined, true, false].includes(o.stacked as boolean)) return null;
+  if (o.stacked === true && series.some((s) => s.values.some((v) => v !== null && v < 0))) return null;
   return {
+    ...(o.orientation === "horizontal" ? { orientation: "horizontal" as const } : {}),
+    ...(o.stacked === true ? { stacked: true } : {}),
     type,
     title: text(o.title) ?? "",
     xLabel: text(o.x_label, 60),

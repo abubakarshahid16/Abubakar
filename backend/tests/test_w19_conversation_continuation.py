@@ -348,11 +348,11 @@ def test_i_the_chart_grammar_reaches_every_claude_chat_prompt(monkeypatch):
     assert "Gantt chart" in words and "characters" in words and words.index("Gantt chart") < words.index("FINDINGS:")
 
 
-#: sha256 of the prompts on main before W19 (merge base of #2223): the switch off must send exactly these
+#: sha256 of the prompts on main without W19 (origin/main at the merge of #2223): the switch off must send exactly these
 MAIN_SYSTEM = "d7bfef6105c5b45bd4065970d858e2e268ea8cd68fdbeb75e705a532c68e7644"
 MAIN_SYSTEM_PICTURES = "66578fa27118244b33c11f48662af5e91e3c5f6af958d5f120c8adfc6ff640da"
 MAIN_CORRECTION = "f60eefad0eda0fd7fd3ae6e7c0a7ecea2dec519cec14cd08fa1576c16cfed393"
-MAIN_SYNTHESIS = "82809b228276c150f2b51eb630cc204a7f71ec566f36361377e9885a24b97809"
+MAIN_SYNTHESIS = "66c0dc144ecdddd08705a9f449028c8a3dde9fb23afb42c2fc0e67b4e4125316"  # main at 3c5375d3 (merge of #2222)
 
 
 def test_i_switch_off_the_prompts_are_main_s(monkeypatch):
@@ -367,7 +367,8 @@ def test_i_switch_off_the_prompts_are_main_s(monkeypatch):
     monkeypatch.setattr(chat_agentic.ChatInvestigation, "pictures_offered", lambda self: True)
     assert sha(run.system_prompt()) == MAIN_SYSTEM_PICTURES
     assert sha(chat_agentic.CORRECTION) == MAIN_CORRECTION and sha(chat_contracts.SYNTHESIS_PROMPT) == MAIN_SYNTHESIS
-    assert chat_contracts.synthesis_prompt("q", "f") == chat_contracts.SYNTHESIS_PROMPT.format(question="q", findings="f")
+    for once in ("", chat_contracts.ONCE_TEXT):
+        assert chat_contracts.synthesis_prompt("q", "f", once) == chat_contracts.SYNTHESIS_PROMPT.format(question="q", findings="f", ONCE=once)
     sent = {}
 
     class Ask:

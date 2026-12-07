@@ -33,6 +33,8 @@ STEP_WORDS = (
     ("judge", "Judging each checklist item against the paper"),
     ("counts", "Counting and checking the result"),
 )
+#: A step reported by its own name inside one of the five (`aim_review_jobs.SUB_STEPS`): shown as the step it belongs to.
+SUB_STEPS = {"answer the questions": "judge"}
 ENDED_WITH_LINES = ("done", "stopped")
 #: A run that ended without a finished review: what it had reached is shown as stopped or failed, never as completed.
 ENDED_UNFINISHED = ("stopped", "failed", "cancelled")
@@ -83,7 +85,7 @@ def _job(conn, run_id: str) -> dict | None:
 
 def _steps(job: dict | None, status: str) -> list[dict]:
     """The five steps with the state the job row supports: steps before the recorded one are finished, the recorded one works."""
-    label = (job or {}).get("label")
+    label = SUB_STEPS.get((job or {}).get("label"), (job or {}).get("label"))
     now = next((i for i, (code, _w) in enumerate(STEP_WORDS) if code == label), None)
     out = []
     for i, (code, words) in enumerate(STEP_WORDS):
@@ -355,7 +357,14 @@ def build(conn, run: dict, scope=None) -> dict:
         (paper_id,),
     ).fetchone()
     now = (
-        next((w for code, w in STEP_WORDS if job and code == job["label"]), None)
+        next(
+            (
+                w
+                for code, w in STEP_WORDS
+                if job and code == SUB_STEPS.get(job["label"], job["label"])
+            ),
+            None,
+        )
         if status == "running"
         else None
     )

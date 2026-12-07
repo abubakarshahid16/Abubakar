@@ -137,6 +137,13 @@ NOT_APPLIED_WORDS = {
     "shows where the point is on the paper; an engineer checks that it supports the comment.",
     "aim_quote_support_retry": "The second ask for words that show a comment's claim did not run ({why}): each comment whose "
     "quote did not show its claim is held for the engineer.",
+    # a question set's answers (`question_set`): each question it did not answer is a line that says so
+    "aim_question_list": "The check for numbered questions could not run ({why}): if this paper is a question set, an engineer "
+    "answers its questions; the other comments of the review stand.",
+    "aim_question_answers": "Part of the answers to this question set did not run ({why}): each question it left is said on its "
+    "own line, for an engineer to answer.",
+    "aim_question_evidence": "The search of the documents held for this question set's answers was not complete ({why}): a "
+    "question it left without a source is said so on its own line.",
     # 7 Dec 2026: a step past its hard time limit, or the review's own process ended (`aim_review_child`): the run stopped there
     "aim_time_limit": "The review was stopped before it finished ({why}): no comment of this run is shown as complete.",
     # code steps that fail and let the review go on (planner 26 Nov 2026, D2: a failed step is reported; `aim_review.faults`)
