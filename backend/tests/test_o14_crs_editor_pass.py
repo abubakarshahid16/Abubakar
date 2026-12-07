@@ -228,15 +228,11 @@ def _shape(view: dict) -> dict[str, list[tuple]]:
 # ------------------------------------------------------------------------------------------------ code checks every grouping
 
 
-#: The quoted page line the invented rows rest on, unless a test says otherwise.
-LINE = "Invented page line of page 3"
-
-
 def _row(i: int, field: str = "", **over) -> dict:
     field = field or f"Invented field {i}"
     base = {"id": f"R{i}", "part": "comment", "key": [i], "class": "Missing information", "compared": False, "fields": [field],
             "pages": [3], "request": f"Please state the {field.lower()}.", "blank_list": False,
-            "lines": [{"n": i, "field": field, "page": 3, "ask": "", "page_row": "", "quote": LINE}]}  # fmt: skip
+            "lines": [{"n": i, "field": field, "page": 3, "ask": "", }]}  # fmt: skip
     return {**base, **over}
 
 
@@ -295,14 +291,12 @@ def test_a_join_of_rows_with_the_identical_fields_is_accepted_and_carries_no_wor
         ),  # punctuation inside a name is kept
     ],
 )
-def test_a_join_of_rows_whose_field_sets_are_not_identical_and_share_no_anchor_is_refused(
-    first, second
-):
-    """Different field sets never join by the same-fields route (the rows' words share no value with its unit and no identifier)."""
+def test_a_join_of_rows_whose_field_sets_are_not_identical_is_refused(first, second):
+    """Different field sets never join."""
     rows = [_row(1, fields=first), _row(2, fields=second)]
     assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == (
         [],
-        {E.NO_ANCHOR: 1},
+        {E.FIELDS: 1},
     )
 
 
@@ -327,125 +321,17 @@ def _join(*rows) -> tuple:
     return E.checked({"joins": [{"rows": [r["id"] for r in rows]}]}, list(rows))
 
 
-def test_rows_of_different_fields_that_share_a_page_and_a_value_with_its_unit_join():
-    head = _say(
-        1,
-        "Invented differential head",
-        "Please confirm the invented differential head gives 7.6 bar.",
-    )
-    dp = _say(
-        2,
-        "Invented differential pressure",
-        "Please state the invented differential pressure of 7.6 bar.",
-        pages=(3, 4),
-    )
-    rated = _say(3, "Invented rated pressure", "Confirm 7.6 bar is the invented rated pressure.", pages=(4,),
-                 part="confirmation", **{"class": "Please confirm"})  # fmt: skip
-    changes, refused = _join(head, dp, rated)
-    assert (
-        refused == {}
-        and changes[0]["lines"] == [1, 2, 3]
-        and changes[0]["part"] == "comment"
-    )
-
-
-@pytest.mark.parametrize(
-    ("first", "second", "why"),
-    [
-        (
-            "Please state the invented head of 40 m.",
-            "Please state the invented differential pressure of 4 bar.",
-            E.NO_ANCHOR,
-        ),
-        (
-            "The invented head gives 7.6 bar.",
-            "The invented pressure is 7.6 barg.",
-            E.NO_ANCHOR,
-        ),  # gauge is not bar
-        (
-            "The invented head gives 7.6 Bar.",
-            "The invented pressure is 7.6 bar.",
-            E.NO_ANCHOR,
-        ),  # case kept
-        (
-            "The invented head is 40 here.",
-            "The invented pressure is 40 there.",
-            E.NO_ANCHOR,
-        ),  # a bare number
-        (
-            "The invented head is high.",
-            "The invented pressure is high.",
-            E.NO_ANCHOR,
-        ),  # words only
-        (
-            "See page 12A for the invented head.",
-            "See page 12A for the invented pressure.",
-            E.NO_ANCHOR,
-        ),  # a page only
-        (
-            "The invented head per clause 4.1a.",
-            "The invented pressure per clause 4.1a.",
-            E.NO_ANCHOR,
-        ),  # a clause only
-        (
-            "The invented head per STD-Q9.",
-            "The invented pressure per STD-Q9.",
-            E.NO_ANCHOR,
-        ),  # the cited book's name
-        (
-            "The invented head in m3/h.",
-            "The invented pressure in m3/h.",
-            E.NO_ANCHOR,
-        ),  # a unit alone
-        (
-            "The invented head is single-phase.",
-            "The invented pressure is single-phase.",
-            E.NO_ANCHOR,
-        ),  # a hyphenated plain word names nothing
-    ],
-)
-def test_rows_of_different_fields_without_a_shared_anchor_are_refused(
-    first, second, why
-):
-    refs = {"refs": ["STD-Q9", "4.1a"]}
-    a, b = (
-        _say(1, "Invented head", first, **refs),
-        _say(2, "Invented pressure", second, **refs),
-    )
-    assert _join(a, b) == ([], {why: 1})
-
-
-@pytest.mark.parametrize("anchor", ["G1.0", "5A", "P-101A", "150%", "7.6 bar"])
-def test_rows_of_different_fields_that_share_an_identifier_or_a_value_with_its_unit_join(
-    anchor,
-):
-    a = _say(1, "Invented head", f"The invented head rests on {anchor} here.")
-    b = _say(2, "Invented pressure", f"The invented pressure rests on {anchor} there.")
-    changes, refused = _join(a, b)
-    assert refused == {} and changes[0]["lines"] == [1, 2]
-
-
-def test_rows_of_different_fields_join_only_when_every_two_share_an_anchor_and_every_one_a_page():
-    a = _say(1, "Invented alpha", "Invented alpha at 7.6 bar.")
-    b = _say(2, "Invented beta", "Invented beta at 7.6 bar, tag P-101A.")
-    c = _say(
-        3, "Invented gamma", "Invented gamma of tag P-101A."
-    )  # shares with b, not with a
-    assert _join(a, b, c) == ([], {E.NO_ANCHOR: 1})
-    far = _say(3, "Invented gamma", "Invented gamma at 7.6 bar.", pages=(9,))
-    assert _join(a, b, far) == ([], {E.NO_PAGE: 1})  # never on the anchor alone either
-    assert _join(a, b)[1] == {}
-
-
-def test_the_same_value_under_two_names_joins_only_when_the_model_groups_it(world):
-    """MAWP and design pressure both at 20 barg may be one decision, but only the model says so: code never proposes a join."""
+def test_the_same_value_under_two_names_never_joins(world):
+    """MAWP and design pressure both at 20 barg are two fields: never one row, whoever groups them; code never proposes a join."""
     mawp = _say(1, "Invented MAWP", "Please confirm the invented MAWP of 20 barg.")
     design = _say(
         2,
         "Invented design pressure",
         "Please confirm the invented design pressure of 20 barg.",
     )
-    assert _join(mawp, design)[1] == {} and E.checked({}, [mawp, design]) == ([], {})
+    assert _join(mawp, design) == ([], {E.FIELDS: 1}) and E.checked(
+        {}, [mawp, design]
+    ) == ([], {})
     rec, _model = _pass({"joins": [], "moves": []})
     assert (
         rec["status"] == EP.APPLIED
@@ -673,15 +559,11 @@ def test_the_accepted_groupings_are_applied_with_the_rows_own_words_and_every_co
     before = _view()
     rows_before, head_before = _client_rows(_file("crs"))
     rec, model = _pass()
-    assert (
-        rec["status"] == EP.APPLIED
-        and rec["refused"]
-        == {
-            E.NO_LINE: 1,  # the head and the differential pressure rest on two lines of the page
-            E.CODE: 1,
-            E.NO_PAGE: 1,
-        }
-    ), (
+    assert rec["status"] == EP.APPLIED and rec["refused"] == {
+        E.FIELDS: 1,  # the head and the differential pressure: two fields
+        E.CODE: 1,
+        E.NO_PAGE: 1,
+    }, (
         rec.get("why"),
         rec,
     )  # the blank speed (page 4) never goes to the row asking the speed on page 6
@@ -868,7 +750,7 @@ def test_a_group_an_engineer_decided_is_never_offered_or_regrouped(world):
     assert POWER not in model.asked[0]["prompt"]  # a decided row is not offered
     assert rec["refused"] == {
         E.UNKNOWN: 1,
-        E.NO_LINE: 1,
+        E.FIELDS: 1,
         E.CODE: 1,
         E.NO_PAGE: 1,
     }  # the join naming it names one row only
@@ -1078,175 +960,12 @@ def test_a_document_the_starter_may_not_read_is_not_sent_even_if_the_page_shows_
 # ------------------------------------------------------------------ reviewer B of 998426f6: anchors held by one group only
 
 
-def _said(i: int, field: str, request: str, **over) -> dict:
-    """A row whose point rests on a page row of its own that states a value."""
-    row = _say(i, field, request, **over)
-    return {
-        **row,
-        "lines": [{**ln, "page_row": f"{field}: {request}"} for ln in row["lines"]],
-    }
-
-
-def test_an_anchor_another_row_of_the_sheet_also_holds_never_joins():
-    """The paper's own tag on every row: no two of them join on it (counted over the whole sheet, the group's rows apart)."""
-    rows = [
-        _on(
-            _say(
-                i,
-                f"Invented field {i}",
-                f"Please state the invented field {i} of P-101A.",
-            ),
-            LINE if i < 3 else "Invented other line",
-        )
-        for i in (1, 2, 3)
-    ]  # the third row on a line of its own: only the tag is shared
-    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == (
-        [],
-        {E.NO_ANCHOR: 1},
-    )
-    same_line = [_on(r, LINE) for r in rows]
-    assert E.checked({"joins": [{"rows": ["R1", "R2", "R3"]}]}, same_line)[1] == {}
-
-
-def test_a_decided_row_of_the_sheet_counts_too(world):
-    a = _say(1, "Invented alpha", "Invented alpha at 7.6 bar.")
-    b = _say(2, "Invented beta", "Invented beta at 7.6 bar.")
-    decided = (
-        "comment:(9,)",
-        frozenset({"7.6 bar"}),
-    )  # a row an engineer decided, not offered
-    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, [a, b])[1] == {}
-    assert E.checked(
-        {"joins": [{"rows": ["R1", "R2"]}]}, [a, b], [*E.sheet_of([a, b]), decided]
-    ) == ([], {E.NO_ANCHOR: 1})
-    _decide(_rows(_view())[(1,)])
-    sheet = dict(EP.sheet_for(_view(), []))
-    assert (
-        "250 kW" in sheet["comment:(1,)"]
-    )  # the sheet the pass counts over holds the decided row
-
-
-@pytest.mark.parametrize(
-    ("first", "second", "identity"),
-    [
-        (
-            "Datasheet ABC-DS-0001 leaves the invented alpha blank.",
-            "Datasheet ABC-DS-0001 leaves the invented beta blank.",
-            ("ABC-DS-0001_Rev2.pdf",),
-        ),  # the paper's own number, from its file name
-        (
-            "The invented alpha of PX-77Q is blank.",
-            "The invented beta of PX-77Q is blank.",
-            ("Invented data sheet for pump PX-77Q",),
-        ),  # a token of the paper's title
-        (
-            "The invented alpha is dated 07-Dec-2026.",
-            "The invented beta is dated 07-Dec-2026.",
-            (),
-        ),  # a date with a month's name
-        (
-            "The invented alpha is dated 2026-12-07.",
-            "The invented beta is dated 2026-12-07.",
-            (),
-        ),  # a date in figures
-        (
-            "The invented alpha runout is ±0.5 mm.",
-            "The invented beta flatness is 0.5 mm.",
-            (),
-        ),  # a tolerance
-        (
-            "The invented alpha is 20 +/- 2 barg.",
-            "The invented beta is 2 barg.",
-            (),
-        ),
-        (
-            "The invented alpha shall not exceed 20 barg.",
-            "The invented beta is 20 barg.",
-            (),
-        ),  # a bound
-        (
-            "The invented alpha is max. 20 barg.",
-            "The invented beta is 20 barg.",
-            (),
-        ),
-        (
-            "The invented alpha is 20 barg max.",
-            "The invented beta is 20 barg.",
-            (),
-        ),
-        (
-            "The invented alpha is at least 20 barg.",
-            "The invented beta is 20 barg.",
-            (),
-        ),
-        (
-            "The invented alpha is 10 to 20 barg.",
-            "The invented beta is 20 barg.",
-            (),
-        ),  # the end of a range
-        (
-            "The invented alpha is 10-20 barg.",
-            "The invented beta is 20 barg.",
-            (),
-        ),
-        (
-            "The invented alpha is to ISO 15156-2.",
-            "The invented beta is to ISO 15156-2.",
-            (),
-        ),  # a rule book's number in the words
-        (
-            "The invented alpha per SAES-Q-001.",
-            "The invented beta per SAES-Q-001.",
-            (),
-        ),
-        (
-            "The invented alpha gives 6 bar.",
-            "The invented beta gives 16 bar.",
-            (),
-        ),  # never inside a longer number
-    ],
-)
-def test_an_anchor_of_the_papers_identity_a_date_a_bound_or_a_book_never_joins(
-    first, second, identity
-):
-    a, b = _say(1, "Invented alpha", first), _say(2, "Invented beta", second)
-    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, [a, b], None, identity) == (
-        [],
-        {E.NO_ANCHOR: 1},
-    )
-
-
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
-        (
-            ("Invented MAWP", "The invented MAWP of 20 barg is below the design."),
-            (
-                "Invented hydrotest pressure",
-                "The invented hydrotest pressure of 20 barg is low.",
-            ),
-        ),
-        (
-            (
-                "Invented design temperature",
-                "Invented design temperature 80 °C gives no margin.",
-            ),
-            (
-                "Invented operating temperature",
-                "Invented operating temperature 80 °C exceeds the limit.",
-            ),
-        ),
-    ],
-)
-def test_two_page_rows_each_with_its_own_value_never_join_on_the_shared_value(
-    first, second
-):
-    a, b = _said(1, *first), _said(2, *second)
-    assert _join(a, b) == ([], {E.TWO_VALUES: 1})
-    blank = _say(
-        2, *second
-    )  # one of them a value the paper leaves blank: the same value may be one decision
-    assert _join(a, blank)[1] == {}
+def test_every_row_of_a_join_shares_a_page_with_another_not_only_one_pair():
+    a = _say(1, "Invented alpha", "Please state the invented alpha.")
+    b = _say(2, "Invented alpha", "Please state the invented alpha again.")
+    far = _say(3, "Invented alpha", "Please state the invented alpha here.", pages=(5,))
+    assert _join(a, b, far) == ([], {E.NO_PAGE: 1})
+    assert _join(a, b)[1] == {}
 
 
 def test_rows_of_the_same_fields_join_only_when_they_share_a_page():
@@ -1298,25 +1017,6 @@ def test_a_moved_point_keeps_its_own_request_when_the_target_does_not_name_its_f
     )
 
 
-def test_a_join_of_different_fields_is_titled_by_code_from_every_rows_field_names():
-    from app.aim_review_view import line_view
-
-    stored = [
-        _line(1, "Question", "Question", field="Invented head", page=3, ask=ASK, comment="Invented head at 7.6 bar."),
-        _line(2, "Question", "Question", field="Invented differential pressure", page=3, ask=ASK,
-              comment="Invented differential pressure 7.6 bar."),
-        _line(3, "Question", "Question", field="Invented head", page=3, ask=ASK, comment="Invented head again."),
-    ]  # fmt: skip
-    by_n = {n: line_view(row, n) for n, row in zip((1, 2, 3), stored, strict=True)}
-    rows = [{**by_n[1], "lines": [1, 3]}, {**by_n[2], "lines": [2]}]
-    words = EP.joined_words(rows, by_n, K.rules_in_force())
-    assert words["title"] == "Invented head / Invented differential pressure"
-    same = EP.joined_words([{**by_n[1], "lines": [1]}, {**by_n[3], "lines": [3]}], by_n)
-    assert same["title"] == K.title(
-        by_n[1]
-    )  # the same fields: the kept row's own title
-
-
 @pytest.mark.parametrize(
     ("texts", "said"),
     [
@@ -1349,12 +1049,6 @@ def test_the_cards_own_repeat_rule_still_holds_on_a_card():
     assert EP.joined_words(rows, by_n, rules)["we_ask"] == K.own_ask(
         comment, members, True
     )
-
-
-def test_a_comparator_the_apps_reader_finds_makes_a_bound():
-    a = _say(1, "Invented alpha", "The invented alpha is ⩾ 20 barg.")
-    b = _say(2, "Invented beta", "The invented beta is 20 barg.")
-    assert _join(a, b) == ([], {E.NO_ANCHOR: 1})
 
 
 def test_a_blank_value_moves_only_to_a_row_asking_on_its_own_page():
@@ -1444,7 +1138,7 @@ def test_a_blank_value_never_moves_into_a_field_whose_name_differs_only_in_case(
     )  # one trailing colon is not part of the name
 
 
-# ------------------------------------------------------------------ reviewer B of e445d2b6: one quoted line, words that name nothing
+# ------------------------------------------------------------------ reviewer A of 28a7d03f: rows of different fields never join
 
 
 def _on(row: dict, quote: str) -> dict:
@@ -1453,90 +1147,36 @@ def _on(row: dict, quote: str) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("first", "second"),
+    "line",
     [
-        (("Invented MAWP", "The invented MAWP of 20 barg is low."), ("Invented hydrotest", "The invented hydrotest of 20 barg is low.")),
-        (("Invented design temperature", "Invented design temperature 80 °C."), ("Invented operating temperature", "Invented operating temperature 80 °C.")),
-        (("Invented insulation", "Invented insulation is not required at 60 °C."), ("Invented tracing", "Invented tracing is required to keep 60 °C.")),
-        (("Invented motor enclosure", "Invented motor enclosure IP66 is asked."), ("Invented box enclosure", "Invented box enclosure IP66 is not stated.")),
-        (("Invented efficiency", "Invented efficiency 75 % is low."), ("Invented duty", "Invented duty at 75 % is not shown.")),
-    ],
-)  # fmt: skip
-def test_rows_of_different_fields_on_two_different_page_lines_never_join(first, second):
-    a = _on(_say(1, *first), f"{first[0]}: invented value")
-    b = _on(_say(2, *second), f"{second[0]}: invented value")
-    assert _join(a, b) == ([], {E.NO_LINE: 1})
-    line = "Invented line holding both"
-    assert (
-        _join(_on(a, line), _on(b, line))[1] == {}
-    )  # one line that only they rest on: the anchor decides
-
-
-def test_the_shared_line_is_compared_case_kept_and_must_be_theirs_alone():
-    a = _say(1, "Invented alpha", "The invented alpha is ZQ-41.")
-    b = _say(2, "Invented beta", "The invented beta is ZQ-41.")
-    assert _join(_on(a, "Invented Line A"), _on(b, "invented line a")) == (
-        [],
-        {E.NO_LINE: 1},
-    )
-    assert (
-        _join(_on(a, "Invented  line A"), _on(b, "Invented line A"))[1] == {}
-    )  # spaces folded only
-    third = _on(
-        _say(3, "Invented gamma", "The invented gamma is blank."), "Invented line A"
-    )
-    rows = [_on(a, "Invented line A"), _on(b, "Invented line A"), third]
-    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == ([], {E.NO_LINE: 1})
-    assert _join(_on(a, ""), _on(b, ""))[1] == {E.NO_LINE: 1}  # never an empty line
-
-
-@pytest.mark.parametrize(
-    "word",
-    [
-        "Single-phase",
-        "Dual-service",
-        "Built-up",
-        "Joule-Thomson",
-        "single-phase",
-        "dual-Service",
+        "Flow 50 m3/h",
+        "Seal type cartridge",
+        "Pumps two duty one standby",
+        "Size \u00bd in rated 20 barg",
     ],
 )
-def test_a_hyphenated_word_names_nothing(word):
-    a = _say(1, "Invented alpha", f"{word} invented alpha is blank.")
-    b = _say(2, "Invented beta", f"The invented beta is {word} too.")
-    assert word not in E.anchors(a) | E.anchors(b)
-    assert _join(a, b) == ([], {E.NO_ANCHOR: 1})
-
-
-def test_a_hyphenated_code_with_an_inner_capital_is_an_anchor():
-    a = _say(1, "Invented alpha", "The invented alpha of PSV-AB is blank.")
-    b = _say(2, "Invented beta", "The invented beta of PSV-AB is blank.")
-    assert "PSV-AB" in E.anchors(a)
-    assert _join(a, b)[1] == {}
-
-
-def test_a_rule_books_number_in_rows_that_do_not_cite_it_is_no_anchor():
-    a = _say(
-        1,
-        "Invented flange rating",
-        "Invented flanges to ASME B16.5 Class 300 are asked.",
+def test_rows_of_different_fields_never_join_whatever_line_they_share(line):
+    """Route 2 is gone: a single-value line, a shared value with its unit and a shared identifier are no longer enough."""
+    a = _on(
+        _say(1, "Invented alpha", "The invented alpha of ZQ-41 at 50 m3/h is low."),
+        line,
     )
-    b = _say(2, "Invented gasket", "Invented gasket to suit ASME B16.5 flanges.")
-    assert not (E.anchors(a) & E.anchors(b))
-    assert _join(a, b) == ([], {E.NO_ANCHOR: 1})
-
-
-@pytest.mark.parametrize("bound", ["or greater", "and higher", "and lower", "or less"])
-def test_a_value_with_a_bound_after_it_is_no_anchor(bound):
-    a = _say(1, "Invented alpha", f"The invented alpha is 20 barg {bound}.")
-    b = _say(2, "Invented beta", "The invented beta is 20 barg.")
-    assert "20 barg" not in E.anchors(a)
-    assert _join(a, b) == ([], {E.NO_ANCHOR: 1})
-
-
-def test_a_value_followed_by_a_slash_and_a_figure_is_no_measurement():
-    a = _say(1, "Invented alpha", "The invented alpha class is 5A/6A.")
-    assert "5 A" not in E.anchors(a)
+    b = _on(
+        _say(2, "Invented beta", "The invented beta of ZQ-41 at 50 m3/h is not shown."),
+        line,
+    )
+    assert _join(a, b) == ([], {E.FIELDS: 1})
+    assert (
+        _join(
+            a,
+            {
+                **b,
+                "fields": a["fields"],
+                "lines": [{**b["lines"][0], "field": a["fields"][0]}],
+            },
+        )[1]
+        == {}
+    )
 
 
 @pytest.mark.parametrize(
@@ -1550,67 +1190,6 @@ def test_a_please_confirm_row_never_joins_into_advice(cls, why):
                    **{"class": "Clarification question"})  # fmt: skip
     changes, refused = _join(comment, confirm)
     assert refused == ({why: 1} if why else {}) and len(changes) == (0 if why else 1)
-
-
-@pytest.mark.parametrize(
-    ("line", "first", "second"),
-    [
-        ("Design / operating pressure 20 / 15 barg", ("Invented design pressure", "The invented design pressure of 20 barg is low."),
-         ("Invented operating pressure", "The invented operating pressure of 20 barg is not shown.")),
-        ("Body / trim A216 WCB / SS316", ("Invented body material", "The invented body material A216 is not accepted."),
-         ("Invented trim material", "The invented trim beside the A216 body is not stated.")),
-        ("N12 2 in 150 lb RF", ("Invented nozzle rating", "The invented rating of N12 is low."),
-         ("Invented nozzle size", "The invented size of N12 is small.")),
-        ("Motor 55 kW 440 V 50 Hz", ("Invented motor power", "The invented motor power of 55 kW is low."),
-         ("Invented motor duty", "The invented motor duty at 55 kW is not shown.")),
-    ],
-)  # fmt: skip
-def test_a_line_holding_several_values_never_joins_two_rows_of_different_fields(
-    line, first, second
-):
-    """A table line with several values (a "/" list, or two or more values with their units) may carry two decisions."""
-    a, b = _on(_say(1, *first), line), _on(_say(2, *second), line)
-    assert _join(a, b) == ([], {E.NO_LINE: 1})
-    single = "Invented line with one entry"
-    assert (
-        _join(_on(a, single), _on(b, single))[1] == {}
-    )  # the same rows on a line of one entry: the anchor decides
-
-
-@pytest.mark.parametrize(
-    "line",
-    [
-        "Design, operating pressure 20, 15 barg",
-        "Body/Trim material A216 WCB/CF8M",
-        "Rating CL150/CL300",
-        "20 and 15 barg",
-        "Shell 20; tube 15 barg",
-        "single/double",
-        "2 x 3 in",
-        "20/15 barg",
-        "Grades A216 CF8M",  # two numbers inside code words, no mark: still not proven one value
-        "Seal type single or double",  # a list of names joined by a word
-        "Seal cartridge and bellows",
-    ],
-)
-def test_a_line_not_proven_to_hold_one_value_never_joins_two_rows_of_different_fields(
-    line,
-):
-    """Route 2 rests only on a line PROVEN to hold one value: at most one number outside a unit, no list mark, at most one value with
-    its unit. Anything else is refused (a missed join is WEAK, a false one WRONG)."""
-    a = _on(_say(1, "Invented alpha", "The invented alpha of ZQ-41 is low."), line)
-    b = _on(_say(2, "Invented beta", "The invented beta of ZQ-41 is not shown."), line)
-    assert _join(a, b) == ([], {E.NO_LINE: 1})
-
-
-@pytest.mark.parametrize(
-    "line", ["Flow 50 m3/h", "Density 850 kg/m3", "Seal type cartridge"]
-)
-def test_a_line_of_one_value_is_a_line_two_rows_may_share(line):
-    """A unit's own "/" and figures ("m3/h", "kg/m3") are no list and no number."""
-    a = _on(_say(1, "Invented alpha", "The invented alpha of ZQ-41 is low."), line)
-    b = _on(_say(2, "Invented beta", "The invented beta of ZQ-41 is not shown."), line)
-    assert _join(a, b)[1] == {}
 
 
 def test_the_model_is_shown_exactly_these_keys_of_a_row():

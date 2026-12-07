@@ -123,26 +123,13 @@ def _parts_of(text: str) -> set[str]:
     return {x for x in out if x}
 
 
-def _field_names(c: dict, by_n: dict) -> list[str]:
-    return [by_n[n].get("field") for n in _key(c) if n in by_n and by_n[n].get("field")]
-
-
 def joined_words(rows: list[dict], by_n: dict, rules=()) -> dict:
     """The words of rows joined into one (the kept row first): the kept row's own words, then each other row's own words WHOLE after
-    "Also:" (`_with_also`). The kept row's lead; its title when every row has the same fields, else a title code composes from every
-    row's field names as written, " / " between them, in row order. No word is written that a row did not hold."""
-    from .aim_review_one_finding import field_of
-
+    "Also:" (`_with_also`). The kept row's title and lead (every row of a join has the same fields). No word is written that a row
+    did not hold."""
     words = [own_words(r, by_n, rules) for r in rows]
-    keys = [
-        frozenset(field_of({"field": f}) for f in _field_names(r, by_n)) for r in rows
-    ]
-    title = words[0]["title"]
-    if len(set(keys)) > 1:
-        names = [f for r in rows for f in _field_names(r, by_n)]
-        title = " / ".join(dict.fromkeys(names)) or title
     return {
-        "title": title,
+        "title": words[0]["title"],
         "we_ask": _with_also([w["we_ask"] for w in words]),
         "lead": words[0]["lead"],
     }
@@ -464,25 +451,12 @@ def rows_for(
             "class": X.honest_class(c, members, part == "confirmation")[0], "compared": any(X.compared(m) for m in members),
             "fields": list(dict.fromkeys(m.get("field") or "" for m in members if m.get("field"))),
             "pages": sorted({m["page"] for m in members if m.get("page") is not None}),
-            "refs": _refs_of(members), "request": request,
+            "request": request,
             "blank_list": c.get(one_finding.MARK) == one_finding.BLANKS,
-            "lines": [{"n": m["n"], "field": m.get("field") or "", "page": m.get("page"), "ask": m.get("comment") or "",
-                       "page_row": _valued(m.get("quote")), "quote": _fold(m.get("quote"))} for m in members],
+            "lines": [{"n": m["n"], "field": m.get("field") or "", "page": m.get("page"), "ask": m.get("comment") or ""}
+                      for m in members],
         })  # fmt: skip
     return rows, hidden
-
-
-def _valued(quote) -> str:
-    """The point's quoted page line (spaces folded) when it states a value (a number with its unit, read by `claims`), else ""."""
-    from . import claims
-
-    text = _fold(quote)
-    found = any(
-        m.raw_unit
-        for sentence in (claims.split_sentences(text) or [text])
-        for m in claims.extract_measurements(sentence)
-    )
-    return text if found else ""
 
 
 def _request_of(c: dict) -> str:
@@ -493,54 +467,6 @@ def _request_of(c: dict) -> str:
         x for x in (_fold(ln) for ln in str(C._ask(c) or "").splitlines()) if x
     )
     return request or _fold(c.get("title"))
-
-
-def _refs_of(members: list[dict]) -> list[str]:
-    return sorted(
-        {
-            str(m.get(k) or "")
-            for m in members
-            for k in ("standard", "clause")
-            if m.get(k)
-        }
-    )
-
-
-def sheet_for(
-    view: dict, rows: list[dict], identity=()
-) -> list[tuple[str, frozenset[str]]]:
-    """Every row of the page's comments and confirmations with its marks (`crs_editor.marks`: its anchors and the quoted page lines
-    it rests on): issued, decided, rejected, waiting to be confirmed and hidden rows alike (the safe side: a mark another row also
-    holds never joins; the paper's tag, its number, a material named on many rows, a "TBA" line). `view`: the UNMASKED page (built
-    without a viewer, read locally, never sent). An offered row keeps its own id; the others are named by their part and points."""
-    by_n = {p["n"]: p for p in view.get("points") or []}
-    offered = {(r["part"], tuple(r["key"])): r["id"] for r in rows}
-    out = []
-    every = [
-        *(("comment", c) for c in view.get("comments") or []),
-        *(("confirmation", c) for c in view.get("confirmations") or []),
-    ]
-    for part, c in every:
-        key = (part, _key(c))
-        members = [by_n[n] for n in key[1] if n in by_n] or [c]
-        row = {
-            "request": _request_of(c),
-            "refs": _refs_of(members),
-            "lines": [{"quote": _fold(m.get("quote"))} for m in members],
-        }
-        out.append((offered.get(key) or f"{part}:{key[1]}", E.marks(row, identity)))
-    return out
-
-
-def identity_of(conn, paper_id: str) -> tuple[str, ...]:
-    """The paper's own names: its file name, shown name, title, document number and submittal number (none of their tokens is an
-    anchor; read locally, never sent)."""
-    row = conn.execute(
-        "SELECT d.filename, d.display_name, c.title, c.document_number, c.transmittal_number FROM documents d"
-        " LEFT JOIN document_classification c ON c.document_id = d.id WHERE d.id = ?",
-        (paper_id,),
-    ).fetchone()
-    return tuple(str(v) for v in (tuple(row) if row else ()) if v)
 
 
 def rows_after(rows_before: int, changes: list[dict]) -> int:
@@ -661,12 +587,7 @@ def run_pass(
         rec.update(status=FAILED, why=why[:120])
         _store(conn, run_id, rec, [*calls, _note(why[:120], False)])
         return rec
-    identity = identity_of(conn, str(view["paper_document_id"]))
-    # the sheet is counted over the WHOLE page, unmasked (read here, never sent): a row the starter may not open holds marks too
-    whole = aim_review_view.build(conn, run, None)
-    changes, refused = E.checked(
-        answer or {}, offered, sheet_for(whole, rows, identity), identity
-    )
+    changes, refused = E.checked(answer or {}, offered)
     by_n = {p["n"]: p for p in view.get("points") or []}
     present = {(r["part"], tuple(r["key"])): r["row"] for r in offered}
     rules = card_rules(conn, run_id)

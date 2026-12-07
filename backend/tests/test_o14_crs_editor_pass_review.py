@@ -161,7 +161,7 @@ def test_m3_rows_of_different_fields_on_one_page_are_never_one_row(papers):
 
     rec, _asked = _run_with(None, head, dp, answer=joining)
     assert rec["changes"] == [] and rec["refused"] == {
-        E.NO_LINE: 1
+        E.FIELDS: 1
     }  # two lines of the page
     assert _shape(_view()) == {"c": [(1,)], "f": [(2,)]}
 
@@ -354,8 +354,8 @@ def test_the_duplicate_kinds_that_share_their_exact_fields_are_joined_with_every
 # ------------------------------------------------------------------ reviewer B of 998426f6: the sheet and the paper's own names
 
 
-#: One quoted page line two invented rows rest on (route 2 joins only rows on one line).
-SHARED = "Invented shared page line"
+#: One single-value quoted page line two invented rows rest on.
+SHARED = "Invented flow 50 m3/h"
 
 
 def _two_of(first: str, second: str):
@@ -372,89 +372,6 @@ def _two_of(first: str, second: str):
         }
 
     return joining
-
-
-def test_an_anchor_a_decided_row_holds_never_joins_two_other_rows(papers):
-    alpha = _line(
-        1,
-        "Question",
-        "Question",
-        field="Invented alpha",
-        page=3,
-        ask="concern",
-        quote=SHARED,
-        comment="The invented alpha is ZQ-41.",
-    )
-    beta = _line(
-        3,
-        "Question",
-        "Question",
-        field="Invented beta",
-        page=3,
-        ask="concern",
-        item_id="C07",
-        quote=SHARED,
-        comment="The invented beta is ZQ-41.",
-    )
-    gamma = _line(4, "Question", "Question", field="Invented gamma", page=3, ask="concern", item_id="C08",
-                  comment="The invented gamma is ZQ-41.")  # fmt: skip
-    rec, _asked = _run_with(
-        None,
-        alpha,
-        beta,
-        answer=_two_of("Invented alpha", "Invented beta"),
-        run_id="invented-run-two",
-    )
-    assert [ch["kind"] for ch in rec["changes"]] == [
-        "join"
-    ]  # ZQ-41 held by these two rows only
-    make_run(lines=[alpha, beta, gamma])
-    _decide(_rows(_view())[(3,)])  # gamma, the third point
-    model = FakeModel(answers={E.STEP: _two_of("Invented alpha", "Invented beta")})
-    with db.connect() as conn:
-        rec = EP.run_pass(conn, RUN, model, None)
-    assert rec["changes"] == [] and rec["refused"] == {
-        E.NO_ANCHOR: 1
-    }  # the decided row holds it too
-
-
-def test_a_token_of_the_papers_own_names_never_joins(papers):
-    alpha = _line(
-        1,
-        "Question",
-        "Question",
-        field="Invented alpha",
-        page=3,
-        ask="concern",
-        quote=SHARED,
-        comment="The invented alpha of PX-77Q.",
-    )
-    beta = _line(3, "Question", "Question", field="Invented beta", page=3, ask="concern", item_id="C07", quote=SHARED,
-                 comment="The invented beta of PX-77Q.")  # fmt: skip
-    make_run(lines=[alpha, beta])
-    with db.connect() as conn:
-        conn.execute(
-            "UPDATE documents SET display_name = ? WHERE id = ?",
-            ("Invented data sheet PX-77Q", PAPER),
-        )
-        conn.commit()
-        assert "Invented data sheet PX-77Q" in EP.identity_of(conn, PAPER)
-    model = FakeModel(answers={E.STEP: _two_of("Invented alpha", "Invented beta")})
-    with db.connect() as conn:
-        rec = EP.run_pass(conn, RUN, model, None)
-    assert rec["changes"] == [] and rec["refused"] == {E.NO_ANCHOR: 1}
-
-
-def test_rows_that_do_not_carry_the_page_row_fact_never_join_on_a_shared_value():
-    rows = [
-        {"id": f"R{i}", "part": "comment", "key": [i], "class": "Missing information", "compared": False, "fields": [f],
-         "pages": [3], "request": f"The invented {f} of 20 barg.", "blank_list": False, "lines": [{"n": i, "field": f, "page": 3}]}
-        for i, f in ((1, "alpha"), (2, "beta"))
-    ]  # fmt: skip
-    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == (
-        [],
-        {E.TWO_VALUES: 1},
-    )
 
 
 def test_a_paper_the_company_issued_writes_nothing_even_when_its_review_stopped(
@@ -482,88 +399,16 @@ def test_a_starter_who_may_not_read_the_paper_gets_the_papers_refusal(papers):
     assert rec["status"] == EP.FAILED and rec["why"] == EP.PAPER_REFUSED and asked == []
 
 
-def test_an_anchor_a_rejected_row_holds_never_joins_two_other_rows(papers):
-    """The sheet the anchors are counted over holds rejected rows too (the safe side)."""
-    from app import aim_review_decisions as D
-
-    alpha = _line(
-        1,
-        "Question",
-        "Question",
-        field="Invented alpha",
-        page=3,
-        ask="concern",
-        quote=SHARED,
-        comment="The invented alpha is ZQ-41.",
-    )
-    beta = _line(
-        3,
-        "Question",
-        "Question",
-        field="Invented beta",
-        page=3,
-        ask="concern",
-        item_id="C07",
-        quote=SHARED,
-        comment="The invented beta is ZQ-41.",
-    )
-    gamma = _line(4, "Question", "Question", field="Invented gamma", page=3, ask="concern", item_id="C08",
-                  comment="The invented gamma is ZQ-41.")  # fmt: skip
-    make_run(lines=[alpha, beta, gamma])
-    with db.connect() as conn:
-        D.record(
-            conn,
-            RUN,
-            PAPER,
-            _rows(_view())[(3,)],
-            "comment",
-            D.REJECT,
-            actor="eng",
-            text=None,
-            reason="invented reason",
-        )
-        conn.commit()
-    assert (_view()["comments"][-1].get("decision") or {}).get("state") == D.REJECT
-    model = FakeModel(answers={E.STEP: _two_of("Invented alpha", "Invented beta")})
-    with db.connect() as conn:
-        rec = EP.run_pass(conn, RUN, model, None)
-    assert rec["changes"] == [] and rec["refused"] == {E.NO_ANCHOR: 1}
-
-
-def test_the_sheet_is_counted_over_rows_the_starter_may_not_open_too(papers):
-    """A row hidden from the starter (another paper's value) still holds its marks: the sheet is read from the unmasked page, locally,
-    never sent."""
-    alpha = _line(3, "Question", "Question", field="Invented alpha", page=3, ask="concern", item_id="C07", quote=SHARED,
-                  comment="The invented alpha is ZQ-41.")  # fmt: skip
-    beta = _line(4, "Question", "Question", field="Invented beta", page=3, ask="concern", item_id="C08", quote=SHARED,
-                 comment="The invented beta is ZQ-41.")  # fmt: skip
-    cross = _line(1, "Question", "Question", field="Invented rated power", page=3, ask="concern",
-                  comment="This paper states ZQ-41, but invented-other-sheet.pdf states ZQ-41 too; please confirm.",
-                  standard="", book_document_id="", clause="", source="the held papers against each other (by tag)",
-                  item_id="X1", code_note="cross_document: 99-X-1",
-                  named_books_json=json.dumps([{"id": OTHER, "name": "invented-other-sheet.pdf"}]))  # fmt: skip
-    rec, asked = _run_with(
-        frozenset({PAPER, BOOK}),
-        cross,
-        alpha,
-        beta,
-        answer=_two_of("Invented alpha", "Invented beta"),
-    )
-    assert (
-        "invented-other-sheet" not in asked[0]["prompt"]
-    )  # the starter's page hides it: never offered
-    assert rec["changes"] == [] and rec["refused"] == {EP.HIDDEN: 1, E.NO_ANCHOR: 1}
-
-
-def test_a_line_a_third_row_also_rests_on_never_joins_two_rows(papers):
-    """The sheet carries each row's quoted lines: a line a third row rests on too is no line of these two alone."""
+def test_rows_of_different_fields_on_one_single_value_line_are_never_joined_end_to_end(
+    papers,
+):
+    """The model groups two rows of different fields that rest on one single-value line and share an identifier: code refuses it."""
     alpha = _line(1, "Question", "Question", field="Invented alpha", page=3, ask="concern", quote=SHARED,
-                  comment="The invented alpha is ZQ-41.")  # fmt: skip
+                  comment="The invented alpha of ZQ-41 is low.")  # fmt: skip
     beta = _line(3, "Question", "Question", field="Invented beta", page=3, ask="concern", item_id="C07", quote=SHARED,
-                 comment="The invented beta is ZQ-41.")  # fmt: skip
-    gamma = _line(4, "Question", "Question", field="Invented gamma", page=3, ask="concern", item_id="C08", quote=SHARED,
-                  comment="The invented gamma is left blank.")  # fmt: skip
-    rec, _asked = _run_with(
-        None, alpha, beta, gamma, answer=_two_of("Invented alpha", "Invented beta")
+                 comment="The invented beta of ZQ-41 is not shown.")  # fmt: skip
+    rec, asked = _run_with(
+        None, alpha, beta, answer=_two_of("Invented alpha", "Invented beta")
     )
-    assert rec["changes"] == [] and rec["refused"] == {E.NO_LINE: 1}
+    assert asked and rec["changes"] == [] and rec["refused"] == {E.FIELDS: 1}
+    assert _shape(_view()) == {"c": [(1,), (2,)], "f": []}  # two rows, as drafted
