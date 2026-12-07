@@ -1266,8 +1266,13 @@ def generate_query_draft(
 
     # ONE correction retry when the reply has a fault it is never shown with (a false quote, the first person, a source it was not
     # given, a bare "Yes."/"No."), as the system draft has had since 27 Nov 2026; the same sources, never a second look-through; the
-    # second reply faces the same checks, which are never weakened (a second fault still stops it)
+    # second reply faces the same checks. A reply whose only fault is a false quote is then KEPT, each such point labelled in plain
+    # words and counted, and it is never approved while one stands (owner, 6 Dec 2026, goals first; scorer, 8 Dec 2026: a whole draft
+    # was refused with 409 for it). When both attempts fail: the latest attempt whose ONLY fault is a false quote is kept, labelled
+    # (also when the other attempt failed for the first person, a source it was not given or a bare answer); only when neither
+    # attempt is of that kind is the draft stopped with the last fault
     # ONE "being written" span over both attempts, so the background draft never races into the gap between them (review A of #2181)
+    labelled = None
     with technical_query_jobs.drafting_now(query_id):
         for attempt in range(1 + technical_query_auto.FALSE_QUOTE_RETRIES):
             result = write()
@@ -1284,7 +1289,8 @@ def generate_query_draft(
                     "the evidence was insufficient for a grounded draft"
                     + (f": {reason}" if reason else ""),
                 )
-            result, citations, advice, fault = technical_query_auto.checked_reply(result, usable_evidence, question)
+            raw = result
+            result, citations, advice, fault = technical_query_auto.checked_reply(raw, usable_evidence, question)
             if citations is None:
                 raise _refuse(
                     409,
@@ -1292,8 +1298,12 @@ def generate_query_draft(
                 )
             if not fault:
                 break
-            if attempt == technical_query_auto.FALSE_QUOTE_RETRIES:  # a false quote, the first person or a source it was not given
-                raise _refuse(409, fault)
+            if fault == technical_query_auto.FALSE_QUOTE:  # kept, labelled, should the retry not do better
+                labelled = technical_query_auto.labelled_reply(raw, usable_evidence, question) or labelled
+            if attempt == technical_query_auto.FALSE_QUOTE_RETRIES:
+                if labelled is None:  # the first person, a source it was not given or a bare answer
+                    raise _refuse(409, fault)
+                result, citations, advice, fault = labelled
     unresolved = [result.get("reason")] if result.get("reason") else []
     unresolved += investigated.marks() if investigated else []
     unresolved += technical_query_auto.reply_marks(result, advice, scope.allowed_document_ids)
