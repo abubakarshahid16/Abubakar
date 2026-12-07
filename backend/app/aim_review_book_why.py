@@ -171,7 +171,8 @@ def listed_and_used(
         if isinstance(r, dict) and r.get("id")
     }
     other = 0
-    if apart:  # a run with the record: count only what `library.is_rule_book` says is a rule book
+    # a record that is an EMPTY list (not missing) is still a run with the record: count with `library.is_rule_book`, never the old way
+    if apart or isinstance(record, list):  # a run with the record: count only what `library.is_rule_book` says is a rule book
         from .aim_review import library as L
         from .aim_review.listed_papers import _entries
 
@@ -190,12 +191,16 @@ def listed_and_used(
     }
     tail = "."
     if (
-        apart
+        apart or isinstance(record, list)
     ):  # the boundary: rule books only; the rest is named apart so the counts add up
         out["sentence"] = (
             f"Of the {m} rule book{'' if m == 1 else 's'} listed before the start, {n} {'was' if n == 1 else 'were'} used."
         )
-        tail = f" (the {len(apart)} other paper{'' if len(apart) == 1 else 's'} listed are counted apart"
+        tail = (
+            f" (the {len(apart)} other paper{'' if len(apart) == 1 else 's'} listed {'is' if len(apart) == 1 else 'are'} counted apart"
+            if apart
+            else " (no other paper listed is counted apart"
+        )
         if other:
             tail += f"; {other} more listed document{'' if other == 1 else 's'} (an earlier revision of the paper, or one outside what the starter may open) {'is' if other == 1 else 'are'} in neither count"
         tail += ")."

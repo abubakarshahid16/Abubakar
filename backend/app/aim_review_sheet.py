@@ -367,6 +367,15 @@ def numbers_text(nums) -> str | None:
     return words or None
 
 
+def _readable(code_note):
+    """The code note as a person reads it: the raw key of the quote check in plain words (`comment_bar.plain_note`); "" and None as they were."""
+    if not code_note:
+        return code_note
+    from app.aim_review import comment_bar
+
+    return comment_bar.plain_note(code_note)
+
+
 def point_rows(model: dict) -> list[list]:
     out = []
     for p in model["points"]:
@@ -374,7 +383,7 @@ def point_rows(model: dict) -> list[list]:
         quote, _ = cut(p["quote"], EXCEL_CELL_LIMIT)
         # no bare method word ("Met", "Not met") where a person reads: the file shows the shown label only (review R1, N2)
         out.append([p["n"], p["item_id"], p["field"], p["page"], p["shown_label"], p["topic"], comment, quote,
-                    "yes" if p["quote_unverified"] else None, p["code_note"], p["standard"], p["clause"],
+                    "yes" if p["quote_unverified"] else None, _readable(p["code_note"]), p["standard"], p["clause"],
                     evidence_authority.source_cell(p["source"], p.get("authority_words"), p.get("authority_note")),
                     p.get("ask") or None, "yes" if p.get("deferred") else None, numbers_text(p.get("numbers")),
                     model["mark"]])  # fmt: skip
