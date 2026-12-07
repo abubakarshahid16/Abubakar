@@ -300,8 +300,8 @@ export function proposalNoteWords(note: string | null | undefined, hasProposal: 
   return null;
 }
 
-/** One item offered for "Reopen for review". */
-export interface ReopenOffer { document_id: string; reference: string; subject: string | null; what_happened: "no_query_opened" | "query_closed" }
+/** One QUERY offered for "Reopen for review" (all its items; `document_id` is the one sent back). */
+export interface ReopenOffer { document_id: string; document_ids?: string[]; reference: string; subject: string | null; what_happened: "no_query_opened" | "query_closed" }
 
 /** What the engineer is told happened to the item under the earlier rule. */
 export function reopenHappened(offer: ReopenOffer): string {
