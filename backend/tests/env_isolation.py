@@ -149,6 +149,8 @@ LOCK3_PINNED: tuple[str, ...] = (
     "transmittal_kit_enabled",
 )
 TEST_PINS.update(dict.fromkeys(LOCK3_PINNED, False))
+# 7 Dec: AI-first numbers, ON in the app; OFF in a test session unless a test asks (conftest `ai_first`): the suite proves the way back
+TEST_PINS["aim_ai_first_numbers_enabled"] = False
 if not real_model_allowed():
     # V3: the model server address is a closed port (see DEAD_MODEL_URL).
     TEST_PINS["ollama_url"] = DEAD_MODEL_URL
@@ -285,6 +287,7 @@ EGRESS_SAFE: dict[str, object] = {
     "document_register_enabled": True,  # 2 Dec: the document register (read from file name and first page; buttons = lists), ON, the way back
     "crs_classes_v2_enabled": True,  # 2 Dec: the six comment classes with their basis, ON as live, the way back
     "aim_held_quality_enabled": True,  # 7 Dec: garbled-reading holds and clause-subject check on held-rule points, ON as live, the way back
+    "aim_ai_first_numbers_enabled": False,  # 7 Dec: AI-first numbers, ON in the app; OFF in tests unless a test asks (conftest `ai_first`), so the suite proves the way back; no model call, no egress
     "aim_discipline_reviewers_enabled": False,  # discipline reviewers on Claude, off; the local route gives their examples
     "ai_review_calculator_enabled": False,  # 12 Nov: the calculator step of the AI review, off
     "agent_review_two_reader_absence_enabled": False,  # its absence word, off
