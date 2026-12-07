@@ -5,11 +5,16 @@ own words). The model only GROUPS: it never writes a word of a row (two review r
 request keeps the meaning; REVIEW.md: three rounds of one fault kind = change the design). Code checks every grouping here; one that
 breaks a rule is ignored (the rows stay as drafted) and counted:
 
-  * JOIN rows that are the same decision: every row has the IDENTICAL set of fields (`aim_review_one_finding.field_of`, the whole name
-    as written: "pressure (barg)" is not "pressure", "minimum design temperature" is not "design temperature"; REVIEW.md: never decide
-    "the same field" by trimming words), never a value code compared, the comments among the rows of one class family (`FAMILIES`)
-    and the please-confirm rows too. A please-confirm row may join the comment that asks the same thing: the joined row is a comment.
-    Its words are the rows' own, joined by code (`aim_review_editor_pass.joined_words`).
+  * JOIN rows that are the same decision, by one of two routes: (1) every row has the IDENTICAL set of fields
+    (`aim_review_one_finding.field_of`, the whole name as written: "pressure (barg)" is not "pressure", "minimum design temperature"
+    is not "design temperature"; REVIEW.md: never decide "the same field" by trimming words); or (2) rows of different fields that
+    the model grouped, where every row shares a page with another row AND every two rows share an ANCHOR in their own words
+    (`anchors`): a number with its unit as written by the app's own reader (`claims.extract_measurements`; "7.6 bar" is not
+    "7.6 barg", case kept; a bare number is none), or an identifier-like token of 3 or more characters holding a digit and a letter,
+    or a hyphen inside with a digit or a capital ("G1.0", "P-101A"; never "single-phase"); never a page or clause reference, never a word of a cited book's name or clause. Never on
+    a page alone. Both routes: never a value code compared, the comments among the rows of one class family (`FAMILIES`) and the
+    please-confirm rows too. A please-confirm row may join the comment that asks the same thing: the joined row is a comment. Its
+    words are the rows' own, joined by code (`aim_review_editor_pass.joined_words`); every point keeps its own field and value.
   * MOVE points out of a code-composed list of blank values ("Please state the value ...: A (page 2); B (page 2)") into the rows that
     already ask the same field: each moved point's field is one of the target's own fields (the same name as written), never into a
     row holding a value code compared, and a comment's point never into a please-confirm row; the target's words stay as they are,
@@ -45,14 +50,25 @@ UNKNOWN, TWICE, CODE, CLASS, FIELDS, LINES, NOT_A_LIST, NOT_ITS_FIELD = (
     "only a list of blank values gives points away",
     "a moved point's field is not one of the target row's fields",
 )
+NO_PAGE, NO_ANCHOR = (
+    "rows of different fields where a row shares no page with another",
+    "rows of different fields where two rows share no value with its unit and no identifier",
+)
+#: The words that make the token after them a reference to a place, never an anchor ("page 12", "clause 4.1a", "table 3B").
+_PLACE_WORDS = frozenset(
+    {"page", "pages", "p.", "pp.", "clause", "clauses", "cl.", "section", "sec.", "para", "para.", "paragraph",
+     "table", "figure", "fig.", "annex", "appendix", "item", "note", "rev.", "revision", "sheet", "line"}
+)  # fmt: skip
+_EDGE = "()[]{}.,;:!?\"'\u201c\u201d\u2018\u2019"  # the curly quotes written as escapes
 
 TASK = """TASK - GROUP THE ROWS OF THE CLIENT COMMENT SHEET. Below are the draft rows of a comment resolution sheet the COMPANY will send
 to the contractor about one document. Each row is ONE decision the contractor must answer. One row per line: id, part, class, fields,
 pages, request, and for a row of several points its points (n, field, page, own words); "list" is true for a list of values left blank.
 You do NOT write any words: code writes every row from the rows' own words. You only say which rows belong together:
-1. JOIN rows that ask the contractor the SAME thing about the SAME fields, so it is one decision (for example the same value asked
-   under two checklist items, or a please-confirm row asking what a comment already asks). Code joins only rows with exactly the
-   same fields. Never join rows that ask different things.
+1. JOIN rows that ask the contractor the SAME thing, so it is one decision (for example the same value asked under two checklist
+   items, or a please-confirm row asking what a comment already asks). Code joins only rows with exactly the same fields, or rows
+   that share a page and, between every two of them, the same value with its unit or the same identifier. Never join rows that
+   ask different things.
 2. MOVE points out of a row whose "list" is true into a row that already asks about that same field: give the target row and the
    point numbers (n) it takes.
 Leave out anything you are not sure of. Reply with ONE JSON object only and no other words:
@@ -146,13 +162,71 @@ def _join(prop, by_id: dict, used: set) -> tuple[dict | None, str | None]:
     why = _mixable(rows)
     if why:
         return None, why
-    if not _fields(rows[0]) or any(_fields(r) != _fields(rows[0]) for r in rows):
+    if any(not _fields(r) for r in rows):
         return None, FIELDS
+    if any(_fields(r) != _fields(rows[0]) for r in rows):
+        why = _anchored(rows)
+        if why:
+            return None, why
     # the kept row (its words first): the first comment named, else the first row named
     part = target_part(rows)
     rows.sort(key=lambda r: r["part"] != part)
     return {"kind": "join", "part": part, "from": [r["key"] for r in rows], "from_parts": [r["part"] for r in rows],
             "lines": sorted(n for r in rows for n in r["key"])}, None  # fmt: skip
+
+
+def anchors(row: dict) -> frozenset[str]:
+    """A row's anchors in its own words (`request`): each number with its unit as the app's reader reads it (`claims`), written as
+    "<value> <unit>" with the unit's case kept; each identifier-like token (3 or more characters, a digit and a letter, or a hyphen
+    inside with a digit or a capital; never a unit alone). Never the token after a place word (`_PLACE_WORDS`: a page, clause, table ... reference) and never a token of a cited
+    book's name or clause (`refs`)."""
+    from app import claims
+
+    refs = {t.strip(_EDGE) for ref in row.get("refs") or () for t in str(ref).split()}
+    words = str(row.get("request") or "").split()
+    # a reference to a place or to a cited book is no anchor: its token is taken out before anything is read
+    kept = [
+        w
+        for i, w in enumerate(words)
+        if not (i and words[i - 1].lower() in _PLACE_WORDS)
+        and w.strip(_EDGE) not in refs
+    ]
+    text = " ".join(kept)
+    out: set[str] = set()
+    for sentence in claims.split_sentences(text) or [text]:
+        for m in claims.extract_measurements(sentence):
+            if m.raw_value and m.raw_unit:
+                out.add(f"{m.raw_value} {m.raw_unit}")
+    for word in kept:
+        token = word.strip(_EDGE)
+        if len(token) < 3 or claims.is_unit(
+            token
+        ):  # a unit alone ("m3/h") anchors nothing
+            continue
+        has_digit, has_letter = (
+            any(c.isdigit() for c in token),
+            any(c.isalpha() for c in token),
+        )
+        # a hyphenated plain word ("single-phase") names nothing: a hyphen counts only with a digit or a capital ("P-101A")
+        if (has_digit and has_letter) or (
+            "-" in token[1:-1] and (has_digit or any(c.isupper() for c in token))
+        ):
+            out.add(token)
+    return frozenset(out)
+
+
+def _anchored(rows: list[dict]) -> str | None:
+    """Why rows of different fields may not be one row, or None: every row shares a page with another row, and every two rows share
+    an anchor (`anchors`). Never on a page alone."""
+    for r in rows:
+        if not any(set(r["pages"]) & set(o["pages"]) for o in rows if o is not r):
+            return NO_PAGE
+    marks = [anchors(r) for r in rows]
+    for i in range(len(rows)):
+        for j in range(i):
+            if not marks[i] & marks[j]:
+                return NO_ANCHOR
+    return None
 
 
 def _move(prop, by_id: dict, used: set) -> tuple[dict | None, str | None]:

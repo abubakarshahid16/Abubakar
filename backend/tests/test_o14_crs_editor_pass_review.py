@@ -156,7 +156,7 @@ def test_m3_rows_of_different_fields_on_one_page_are_never_one_row(papers):
             x for x in prompt.split("THE ROWS:\n", 1)[1].splitlines() if x.strip()) + "]")]}]}  # fmt: skip
 
     rec, _asked = _run_with(None, head, dp, answer=joining)
-    assert rec["changes"] == [] and rec["refused"] == {E.FIELDS: 1}
+    assert rec["changes"] == [] and rec["refused"] == {E.NO_ANCHOR: 1}
     assert _shape(_view()) == {"c": [(1,)], "f": [(2,)]}
 
 

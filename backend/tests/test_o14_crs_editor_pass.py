@@ -291,9 +291,15 @@ def test_a_join_of_rows_with_the_identical_fields_is_accepted_and_carries_no_wor
         ),  # punctuation inside a name is kept
     ],
 )
-def test_a_join_of_rows_whose_field_sets_are_not_identical_is_refused(first, second):
+def test_a_join_of_rows_whose_field_sets_are_not_identical_and_share_no_anchor_is_refused(
+    first, second
+):
+    """Different field sets never join by the same-fields route (the rows' words share no value with its unit and no identifier)."""
     rows = [_row(1, fields=first), _row(2, fields=second)]
-    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == ([], {E.FIELDS: 1})
+    assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == (
+        [],
+        {E.NO_ANCHOR: 1},
+    )
 
 
 @pytest.mark.parametrize(
@@ -307,6 +313,143 @@ def test_a_join_of_rows_whose_field_sets_are_not_identical_is_refused(first, sec
 def test_a_join_across_classes_or_with_a_compared_value_is_refused(second, why):
     rows = [_row(1, "Invented alpha"), {**_row(2, "Invented alpha"), **second}]
     assert E.checked({"joins": [{"rows": ["R1", "R2"]}]}, rows) == ([], {why: 1})
+
+
+def _say(i: int, field: str, request: str, pages=(3,), **over) -> dict:
+    return _row(i, field, request=request, pages=list(pages), **over)
+
+
+def _join(*rows) -> tuple:
+    return E.checked({"joins": [{"rows": [r["id"] for r in rows]}]}, list(rows))
+
+
+def test_rows_of_different_fields_that_share_a_page_and_a_value_with_its_unit_join():
+    head = _say(
+        1,
+        "Invented differential head",
+        "Please confirm the invented differential head gives 7.6 bar.",
+    )
+    dp = _say(
+        2,
+        "Invented differential pressure",
+        "Please state the invented differential pressure of 7.6 bar.",
+        pages=(3, 4),
+    )
+    rated = _say(3, "Invented rated pressure", "Confirm 7.6 bar is the invented rated pressure.", pages=(4,),
+                 part="confirmation", **{"class": "Please confirm"})  # fmt: skip
+    changes, refused = _join(head, dp, rated)
+    assert (
+        refused == {}
+        and changes[0]["lines"] == [1, 2, 3]
+        and changes[0]["part"] == "comment"
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "why"),
+    [
+        (
+            "Please state the invented head of 40 m.",
+            "Please state the invented differential pressure of 4 bar.",
+            E.NO_ANCHOR,
+        ),
+        (
+            "The invented head gives 7.6 bar.",
+            "The invented pressure is 7.6 barg.",
+            E.NO_ANCHOR,
+        ),  # gauge is not bar
+        (
+            "The invented head gives 7.6 Bar.",
+            "The invented pressure is 7.6 bar.",
+            E.NO_ANCHOR,
+        ),  # case kept
+        (
+            "The invented head is 40 here.",
+            "The invented pressure is 40 there.",
+            E.NO_ANCHOR,
+        ),  # a bare number
+        (
+            "The invented head is high.",
+            "The invented pressure is high.",
+            E.NO_ANCHOR,
+        ),  # words only
+        (
+            "See page 12A for the invented head.",
+            "See page 12A for the invented pressure.",
+            E.NO_ANCHOR,
+        ),  # a page only
+        (
+            "The invented head per clause 4.1a.",
+            "The invented pressure per clause 4.1a.",
+            E.NO_ANCHOR,
+        ),  # a clause only
+        (
+            "The invented head per STD-Q9.",
+            "The invented pressure per STD-Q9.",
+            E.NO_ANCHOR,
+        ),  # the cited book's name
+        (
+            "The invented head in m3/h.",
+            "The invented pressure in m3/h.",
+            E.NO_ANCHOR,
+        ),  # a unit alone
+        (
+            "The invented head is single-phase.",
+            "The invented pressure is single-phase.",
+            E.NO_ANCHOR,
+        ),  # a hyphenated plain word names nothing
+    ],
+)
+def test_rows_of_different_fields_without_a_shared_anchor_are_refused(
+    first, second, why
+):
+    refs = {"refs": ["STD-Q9", "4.1a"]}
+    a, b = (
+        _say(1, "Invented head", first, **refs),
+        _say(2, "Invented pressure", second, **refs),
+    )
+    assert _join(a, b) == ([], {why: 1})
+
+
+@pytest.mark.parametrize("anchor", ["G1.0", "5A", "P-101A", "150%", "7.6 bar"])
+def test_rows_of_different_fields_that_share_an_identifier_or_a_value_with_its_unit_join(
+    anchor,
+):
+    a = _say(1, "Invented head", f"The invented head rests on {anchor} here.")
+    b = _say(2, "Invented pressure", f"The invented pressure rests on {anchor} there.")
+    changes, refused = _join(a, b)
+    assert refused == {} and changes[0]["lines"] == [1, 2]
+
+
+def test_rows_of_different_fields_join_only_when_every_two_share_an_anchor_and_every_one_a_page():
+    a = _say(1, "Invented alpha", "Invented alpha at 7.6 bar.")
+    b = _say(2, "Invented beta", "Invented beta at 7.6 bar, tag P-101A.")
+    c = _say(
+        3, "Invented gamma", "Invented gamma of tag P-101A."
+    )  # shares with b, not with a
+    assert _join(a, b, c) == ([], {E.NO_ANCHOR: 1})
+    far = _say(3, "Invented gamma", "Invented gamma at 7.6 bar.", pages=(9,))
+    assert _join(a, b, far) == ([], {E.NO_PAGE: 1})  # never on the anchor alone either
+    assert _join(a, b)[1] == {}
+
+
+def test_the_same_value_under_two_names_joins_only_when_the_model_groups_it(world):
+    """MAWP and design pressure both at 20 barg may be one decision, but only the model says so: code never proposes a join."""
+    mawp = _say(1, "Invented MAWP", "Please confirm the invented MAWP of 20 barg.")
+    design = _say(
+        2,
+        "Invented design pressure",
+        "Please confirm the invented design pressure of 20 barg.",
+    )
+    assert _join(mawp, design)[1] == {} and E.checked({}, [mawp, design]) == ([], {})
+    rec, _model = _pass({"joins": [], "moves": []})
+    assert (
+        rec["status"] == EP.APPLIED
+        and rec["changes"] == []
+        and rec["rows_after"] == rec["rows_before"]
+    )
+    # the rated power (row of point 1) and the motor power (point 3) share page 3 and "250 kW": still two rows
+    assert {(1,), (3,)} <= set(_shape(_view())["c"])
 
 
 def _list(fields: dict[int, str]) -> dict:
@@ -523,7 +666,10 @@ def test_the_accepted_groupings_are_applied_with_the_rows_own_words_and_every_co
     before = _view()
     rows_before, head_before = _client_rows(_file("crs"))
     rec, model = _pass()
-    assert rec["status"] == EP.APPLIED and rec["refused"] == {E.FIELDS: 1, E.CODE: 1}, (
+    assert rec["status"] == EP.APPLIED and rec["refused"] == {
+        E.NO_ANCHOR: 1,
+        E.CODE: 1,
+    }, (
         rec.get("why"),
         rec,
     )
@@ -721,7 +867,7 @@ def test_a_group_an_engineer_decided_is_never_offered_or_regrouped(world):
     assert POWER not in model.asked[0]["prompt"]  # a decided row is not offered
     assert rec["refused"] == {
         E.UNKNOWN: 1,
-        E.FIELDS: 1,
+        E.NO_ANCHOR: 1,
         E.CODE: 1,
     }  # the join naming it names one row only
     assert (1,) in _shape(_view())["c"] and (2,) in _shape(_view())["f"]

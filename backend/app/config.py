@@ -507,7 +507,7 @@ class Settings(SettingsExt, BaseSettings):
     #: call). ON; this is the way back. Env: AIM_PART_READING_ENABLED.
     aim_part_reading_enabled: bool = True
     #: The CRS editor pass (owner's acceptance targets, 7 Dec 2026; `aim_review_editor_pass`): at the end of a general review answered by
-    #: the connected Claude app, one call GROUPS the draft client rows (joins of the identical fields, points of a list of blank values
+    #: the connected Claude app, one call GROUPS the draft client rows (joins of the identical fields, or of different fields sharing a page and a value with its unit or an identifier, points of a list of blank values
     #: attached to the row asking them); code checks each and writes every word from the rows' own (a signed review keeps what it was
     #: signed with). ON; this is the way back. Env: CRS_EDITOR_PASS_ENABLED.
     crs_editor_pass_enabled: bool = True

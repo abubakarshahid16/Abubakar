@@ -427,6 +427,7 @@ def rows_for(
             "class": X.honest_class(c, members, part == "confirmation")[0], "compared": any(X.compared(m) for m in members),
             "fields": list(dict.fromkeys(m.get("field") or "" for m in members if m.get("field"))),
             "pages": sorted({m["page"] for m in members if m.get("page") is not None}),
+            "refs": sorted({str(m.get(k) or "") for m in members for k in ("standard", "clause") if m.get(k)}),
             "request": request or _fold(c.get("title")), "blank_list": c.get(one_finding.MARK) == one_finding.BLANKS,
             "lines": [{"n": m["n"], "field": m.get("field") or "", "page": m.get("page"), "ask": m.get("comment") or ""} for m in members],
         })  # fmt: skip
