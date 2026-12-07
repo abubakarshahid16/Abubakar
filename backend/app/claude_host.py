@@ -452,11 +452,17 @@ def tools_format(tools, tool_choice) -> str:
         f"- {t.get('name')}: {t.get('description') or ''}\n  input: {json.dumps(t.get('input_schema') or {}, ensure_ascii=False)}"
         for t in tools
     )
+    ends = (  # W19 P4 (trace-A A1): a loop that offers `finish` ends ONLY by that call, so its challenge round runs
+        ' When you have what you need, CALL the tool finish with your answer: {"text": "", "tool_calls": [{"name": "finish", '
+        '"input": {...}}]}. Never end with text alone while finish is offered.'
+        if any(str(t.get("name")) == "finish" for t in tools)
+        else ' When you have what you need: {"text": "<your final answer>"} with no tool_calls.'
+    )
     return (
         "\n\nTOOLS you may call (the app runs them on this computer and asks you again with their results):\n"
         + listed
         + '\n\nANSWER FORMAT: ONE JSON object. To call tools: {"text": "<what you say now, or empty>", "tool_calls": '
-        '[{"name": "<tool>", "input": {...}}]}. When you have what you need: {"text": "<your final answer>"} with no tool_calls.'
+        '[{"name": "<tool>", "input": {...}}]}.' + ends
     )
 
 

@@ -237,6 +237,9 @@ class Loop:
     #: May this loop look at page pictures (`look_at_page`)? Only a user that offers the tool and labels what is read from one; and
     #: only through the connected app (`pictures_offered`).
     PICTURES: ClassVar[bool] = False
+    #: W19 P4 (trace-A A1): an answer given as text with no tool call is taken as a `finish` call, so the challenge round still runs
+    #: (the connected app answered every batch of the whole-contract sweep with text and the challenge never ran). Off by default.
+    TEXT_IS_FINISH: ClassVar[bool] = False
 
     def __init__(self, key: str, question: str, *, readable, authority, provider, minutes: float, clock=time.monotonic) -> None:  # fmt: skip
         self.key, self.question = str(key), question
@@ -915,6 +918,13 @@ class Loop:
                     or [{"type": "text", "text": response.text or ""}],
                 }
             )
+            if not calls and self.TEXT_IS_FINISH and str(getattr(response, "text", "") or "").strip():
+                self.on_finish({"answer": str(response.text).strip(), "points": []})
+                finished += 1
+                if finished >= 2:
+                    return
+                messages.append({"role": "user", "content": self.CHALLENGE})
+                continue
             if not calls:  # an answer with no tool: the run ends with what was found
                 self.last_text = str(getattr(response, "text", "") or "")
                 self.result.stopped = "the app answered without calling finish"
