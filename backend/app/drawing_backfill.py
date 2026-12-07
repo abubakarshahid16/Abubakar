@@ -43,10 +43,18 @@ SETTLED = (DP.READ, DP.NO_TEXT, DP.NOT_READABLE)
 #: Documents looked at (drawing pages worked out) in one look for work: the rest wait for the next look.
 SCAN_PER_LOOK = 25
 _KEEP = 3000
+#: A count that failed is tried again after this many seconds (a file that did not open once may open later), never on every look.
+FOUND_RETRY_SECONDS = 600.0
 
 _lock = threading.Lock()
 #: {(document, file checksum): {page: why}} the drawing pages found; kept in memory, worked out again after a restart.
 _FOUND: dict[tuple[str, str], dict[int, str] | None] = {}
+#: {(document, file checksum): monotonic time its count failed}: a failed count is retried after FOUND_RETRY_SECONDS.
+_FAILED_AT: dict[tuple[str, str], float] = {}
+#: (kind, document, page) being read right now: never started a second time.
+_INFLIGHT: set[tuple[str, str, int]] = set()
+#: One unit at a time in this process, whichever line asks (a stopped line and its successor never overlap).
+_RUN = threading.Lock()
 #: (document, checksum) known to owe nothing: not looked at again until the file changes.
 _CLEAN: set[tuple[str, str]] = set()
 #: (kind, document, checksum, page) asked in this run of the server: not asked a second time here.
@@ -59,15 +67,18 @@ def has_asked() -> bool:
     return bool(_ASKED)
 
 
-def ask(document_id: str, user_id: str | None) -> None:
-    """An administrator asked for this document's drawing pages (and its P&ID pages) to be read: done on the background line."""
+def ask(document_id: str, user_id: str | None) -> bool:
+    """An administrator asked for this document's drawing pages (and its P&ID pages) to be read: done on the background line.
+    False when it was already asked and is still being done (a second start does not queue it twice)."""
     with _lock:
+        again = str(document_id) in _ASKED
         _ASKED[str(document_id)] = user_id
         for key in [k for k in _CLEAN if k[0] == str(document_id)]:
             _CLEAN.discard(key)
     from . import drawing_pictures
 
     drawing_pictures.kick()
+    return not again
 
 
 def forget_asked() -> None:
@@ -98,7 +109,13 @@ def found(conn, document_id: str, sha: str) -> dict[int, str] | None:
     key = (document_id, sha)
     with _lock:
         if key in _FOUND:
-            return _FOUND[key]
+            failed = _FAILED_AT.get(key)
+            if _FOUND[key] is not None or (
+                failed is not None and time.monotonic() - failed < FOUND_RETRY_SECONDS
+            ):
+                return _FOUND[key]
+            _FOUND.pop(key, None)  # a failed count that is due: tried again now
+            _FAILED_AT.pop(key, None)
     path = _path_of(conn, document_id)
     if path is None:
         return None
@@ -113,14 +130,24 @@ def found(conn, document_id: str, sha: str) -> dict[int, str] | None:
         }
     except Exception as exc:  # noqa: BLE001 - counted as "could not be counted", never a failed request
         log.info("drawing back-fill: pages not counted (%s)", type(exc).__name__)
-        with _lock:  # failed for this checksum: not measured again on every look
-            _FOUND[key] = None
+        _remember(key, None)  # failed for this checksum: not measured again on every look, but retried after a while
         return None
-    with _lock:
-        while len(_FOUND) >= _KEEP:
-            _FOUND.pop(next(iter(_FOUND)), None)
-        _FOUND[key] = got
+    _remember(key, got)
     return got
+
+
+def _remember(key: tuple[str, str], got: dict[int, str] | None) -> None:
+    """Keep a count (or a failed count) under the cap: the oldest are dropped first, on the failure path too."""
+    with _lock:
+        while len(_FOUND) >= _KEEP and key not in _FOUND:
+            old = next(iter(_FOUND))
+            _FOUND.pop(old, None)
+            _FAILED_AT.pop(old, None)
+        _FOUND[key] = got
+        if got is None:
+            _FAILED_AT[key] = time.monotonic()
+        else:
+            _FAILED_AT.pop(key, None)
 
 
 def _rows(conn, document_id: str, sha: str) -> dict[int, dict]:
@@ -153,7 +180,9 @@ def owed_pages(conn, document_id: str, sha: str) -> list[int]:
     return sorted(
         n
         for n in got
-        if _owed(rows.get(n)) and (PICTURE, document_id, sha, n) not in _TRIED
+        if _owed(rows.get(n))
+        and (PICTURE, document_id, sha, n) not in _TRIED
+        and (PICTURE, document_id, n) not in _INFLIGHT
     )
 
 
@@ -173,7 +202,7 @@ def pid_owed(conn, document_id: str, sha: str) -> list[int]:
     have = set(pid_reading.pages_of(conn, document_id))
     out = []
     for n in pid_pages(conn, document_id, sha):
-        if (PID, document_id, sha, n) in _TRIED:
+        if (PID, document_id, sha, n) in _TRIED or (PID, document_id, n) in _INFLIGHT:
             continue
         if n in have and _pid_complete(pid_reading.stored(conn, document_id, n)):
             continue
@@ -306,20 +335,33 @@ def execute(item, stopped) -> dict:
 
     document_id, why, user_id, pages = item
     page = next(iter(pages)) if pages else 0
-    with connect() as conn:
-        sha = DP.file_sha(conn, document_id) or ""
-    if why == WHY_PID:
-        got = _run_pid(document_id, page, user_id, stopped)
-        kind = PID
-    else:
-        got = drawing_pictures.read_document(
-            document_id, why=why, user_id=user_id, stop=stopped, pages=pages
-        )
-        kind = PICTURE if pages else PASS
-    if "waiting" not in got:
+    kind = PID if why == WHY_PID else (PICTURE if pages else PASS)
+    flight = (kind, document_id, page)
+    if not _RUN.acquire(blocking=False):
+        return {"waiting": "another drawing page is being read"}
+    try:
         with _lock:
-            _TRIED.add((kind, document_id, sha, page))
-    return got
+            if flight in _INFLIGHT:
+                return {"waiting": "this page is already being read"}
+            _INFLIGHT.add(flight)
+        try:
+            with connect() as conn:
+                sha = DP.file_sha(conn, document_id) or ""
+            if kind == PID:
+                got = _run_pid(document_id, page, user_id, stopped)
+            else:
+                got = drawing_pictures.read_document(
+                    document_id, why=why, user_id=user_id, stop=stopped, pages=pages
+                )
+            if "waiting" not in got:
+                with _lock:
+                    _TRIED.add((kind, document_id, sha, page))
+            return got
+        finally:
+            with _lock:
+                _INFLIGHT.discard(flight)
+    finally:
+        _RUN.release()
 
 
 def _run_pid(document_id: str, page: int, user_id: str | None, stopped) -> dict:

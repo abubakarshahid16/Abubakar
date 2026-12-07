@@ -363,13 +363,15 @@ def drawing_pages(conn, document_id: str, path=None) -> dict[int, str]:
     return out
 
 
-_KEPT: dict[tuple[str, str], dict[int, str]] = {}
+_KEPT: dict[tuple[str, str, str], dict[int, str]] = {}
 _KEPT_MOST = 3000
 
 
 def drawing_pages_kept(conn, document_id: str, sha: str, path) -> dict[int, str]:
     """`drawing_pages`, worked out once for a file checksum (a page-by-page read must not measure every page again each time)."""
-    key = (document_id, sha)
+    if not sha:  # no checksum, no way to know the file is the same one: never kept
+        return drawing_pages(conn, document_id, path)
+    key = (document_id, sha, str(path))  # the file (its place) and its checksum, not the document alone
     got = _KEPT.get(key)
     if got is None:
         got = drawing_pages(conn, document_id, path)
