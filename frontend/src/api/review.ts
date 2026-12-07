@@ -294,7 +294,7 @@ export const reviews = {
       `/reviews/runs/${encodeURIComponent(runId)}/facts/confirm`,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fact_ids: factIds }) },
     ),
-  /** P3: cancel a queued review now, or a running one at its next step. */
+  /** P3: cancel a queued review now, or a running one (a general review stops within seconds; an older review at its next step). */
   cancelJob: (jobId: string) =>
     request<BackgroundJob>(`/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" }),
   /** The four cards of master plan section 20, under the caller's grants.

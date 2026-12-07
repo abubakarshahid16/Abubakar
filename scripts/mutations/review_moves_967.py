@@ -79,7 +79,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(id='M889', phase=77, runner="vitest",
              description='P3 UI: a pending cancellation is not shown',
              path=FRONTEND_SRC / 'views' / 'ReviewSheetView.tsx',
-             anchor='            {run.job?.cancel_requested ? " · cancellation requested, stopping at the next step" : ""}\n',
+             anchor='            {run.job?.cancel_requested ? " · cancellation requested, stopping" : ""}\n',
              replacement='            {""}\n',
              target='src/views/ReviewSheetView.jobs.test.tsx', keyword='cancellation is pending', tags=('honesty', 'ui')),
     Mutation(id='M1135', phase=95, runner="vitest",
