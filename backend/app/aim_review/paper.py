@@ -113,8 +113,42 @@ def load_paper(conn, paper_id: str, data_dir=None) -> Paper:
     return Paper(paper_id=str(paper_id), pages=pages, sources=sources, file_note=note)
 
 
+#: The visual reading of the last few files, by the file's own identity (path, size, modified time): opening the pre-start plan
+#: reads every page of the paper, and the plan is asked again at each change of the choice and again by the run itself. A changed
+#: file has another identity, so a stale reading is never served. Only a successful reading is kept; callers never change it.
+_VISUAL_KEEP = 4
+_VISUAL: "dict[tuple, tuple[dict[int, str], str]]" = {}
+
+
 def _visual_pages(conn, paper_id: str, data_dir) -> tuple[dict[int, str], str]:
     """({page: text in visual order}, "") from the stored PDF; ({}, code word) when there is no PDF to read. Never raises."""
+    from app import agent_review_pages
+
+    try:
+        ref = agent_review_pages.document_ref(conn, paper_id)
+        if (ref.get("pagination") or "") == "flow":
+            return {}, "no_printed_pages"
+        from app.config import settings
+
+        st = agent_review_pages.pdf_path(ref, data_dir or settings.data_dir).stat()
+        key = (
+            str(agent_review_pages.pdf_path(ref, data_dir or settings.data_dir)),
+            st.st_size,
+            st.st_mtime_ns,
+        )
+    except Exception:  # noqa: BLE001 - anything unusual: no cache, the full path below answers (and reports) as before
+        return _visual_pages_read(conn, paper_id, data_dir)
+    if key in _VISUAL:
+        return _VISUAL[key]
+    got = _visual_pages_read(conn, paper_id, data_dir)
+    if not got[1]:
+        while len(_VISUAL) >= _VISUAL_KEEP:
+            _VISUAL.pop(next(iter(_VISUAL)), None)
+        _VISUAL[key] = got
+    return got
+
+
+def _visual_pages_read(conn, paper_id: str, data_dir) -> tuple[dict[int, str], str]:
     from app import agent_review_pages, pdf_guard
 
     try:
