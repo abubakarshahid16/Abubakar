@@ -576,3 +576,28 @@ def test_a_run_without_the_record_of_books_asked_never_shows_an_ai_reason():
     assert (
         BJ.without_reason("governs the equipment type") is None
     )  # any other reason is untouched
+
+
+# ------------------------------------------------------------------ the cap is disclosed (every count states its boundary)
+
+
+def test_more_books_than_the_cap_say_the_real_total_and_how_many_were_not_asked(
+    aim_db, monkeypatch
+):
+    _company_book(aim_db, OWN)
+    _their_book(aim_db)
+    monkeypatch.setattr(BJ, "MAX_BOOKS", 1)
+    got = BJ.candidates(aim_db, PAPER, frozenset({MINE, THEIRS}))
+    assert len(got) == 1 and got.total == 2  # two apply, one is asked
+    monkeypatch.setattr(BJ, "MAX_BOOKS", 40)
+    assert BJ.candidates(aim_db, PAPER, frozenset({MINE, THEIRS})).total == 2
+
+
+def test_the_run_record_and_calls_say_n_more_not_asked(aim_db, zq_paper, monkeypatch):
+    _company_book(aim_db, OWN)
+    monkeypatch.setattr(BJ, "MAX_BOOKS", 1)
+    r = _run(aim_db, _model(None), allowed=frozenset({BOOK_A, BOOK_B, THEIRS, MINE}))
+    assert r.identity["book_judgement_total"] == 2
+    assert r.identity["book_judgement_not_asked"] == 1
+    assert len(r.identity["books_asked"]) == 1
+    assert any("1 more not asked" in str(getattr(c, "code", c)) for c in r.calls)
