@@ -13,6 +13,7 @@ from app import aim_review_store as ST
 from app.aim_review import code_numbers as CN
 from app.aim_review import figure_words as FW
 from app.aim_review import not_compared as NC
+from app.aim_review import page_rows as PR
 from app.aim_review import relative_limits as RLIM
 from app.aim_review import rule_form as RF
 from app.aim_review import steps as S
@@ -1064,13 +1065,10 @@ def test_the_page_row_reading_itself():
     assert PR.fold("Design temperature (min)") != PR.fold("Design temperature")
     assert PR.fold("Design pressure (g)") != PR.fold("Design pressure")
     assert PR.fold("Set pressure tolerance") != PR.fold("Set pressure")
-    assert CN.subject_names("The minimum orifice diameter shall be 3 mm.") == {
-        "minimum orifice diameter",
-        "orifice diameter",
-    }
-    assert CN.subject_names(
+    # sixth round of #2176: the subject's name is the WHOLE subject, its limit word kept (never "orifice diameter" alone)
+    assert RF.read(
         "The maximum operating pressure shall not exceed 10 barg."
-    ) == {"maximum operating pressure"}
+    ).names == {"maximum operating pressure"}
 
 
 # ------------------------------------------------------------------ #2176 fourth round: a line proves the next row's start only when simple
@@ -1155,7 +1153,12 @@ def test_a_line_of_simple_complete_rows_still_proves_the_next_row(rows):
 #: Code decides only when the rule sentence (`rule_form`) AND the page row (`page_rows._plain`) each match a strict, small form;
 #: everything else is "calculation by code, pairing by AI, to be checked" (a missed verdict is WEAK, a wrong one WRONG).
 
-CLEAN = ("Size   4 in", "MAWP   20 barg", "Set pressure   {v} barg", "Body   Alloy X 7")
+CLEAN = (
+    "Size   4 in",
+    "MAWP   20 barg",
+    "Set pressure   {v} barg",
+    "Outlet size   3 in",
+)
 REL_RULE = "The set pressure shall not exceed 110 % of the MAWP."
 
 
@@ -1306,18 +1309,31 @@ def test_the_rule_figure_code_read_must_be_the_plain_form_s_own():
 
 
 def test_the_rule_sentence_whitelist_itself():
+    # sixth round of #2176: "shall be <figure>" is never the plain form, a limit word opening the name is part of the name
+    assert (
+        RF.read("7.2.1 The minimum design metal temperature shall be -29 °C (-20 °F).")
+        == RF.NOT_PLAIN
+    )
     got = RF.read(
-        "7.2.1 The minimum design metal temperature shall be -29 °C (-20 °F)."
+        "7.2.1 The minimum design metal temperature shall not be higher than -29 °C (-20 °F)."
+    )
+    assert isinstance(got, RF.Form) and got.op == "<="
+    assert got.names == {"minimum design metal temperature"}
+    assert (
+        RF.absolute(got) is None
+    )  # code's unit code cannot check that -20 °F is -29 °C: no limit code may decide on
+    # the limit's own conversion in brackets must agree (S2 of reviewer B): "10 barg (200 psig)" states two limits
+    assert RF.absolute(
+        RF.read("The set pressure shall not exceed 10 barg (145 psig).")
+    ) == ("10", "barg")
+    assert (
+        RF.absolute(RF.read("The set pressure shall not exceed 10 barg (200 psig)."))
+        is None
     )
     assert (
-        isinstance(got, RF.Form)
-        and got.op == ">="
-        and RF.absolute(got) == ("-29", "°C")
+        RF.absolute(RF.read("The set pressure shall not exceed 10 barg (11 bara)."))
+        is None
     )
-    assert got.names == {
-        "minimum design metal temperature",
-        "design metal temperature",
-    }  # the op comes from its limit word
     got = RF.read("The maximum operating pressure shall not exceed 10 barg.")
     assert got.names == {
         "maximum operating pressure"
@@ -1359,7 +1375,7 @@ def test_a_min_bracket_is_never_dropped_as_a_unit_and_the_sign_is_kept():
     # the sign kept on a plain row: -46 is BELOW a minimum of -29, a Fail (read as +46 it would have been a Pass)
     low = "The minimum design temperature shall be not lower than -29 °C."
     page = _page(
-        "Size   4 in", "Minimum design temperature   -46 °C", "Body   Alloy X 7"
+        "Size   4 in", "Minimum design temperature   -46 °C", "Outlet size   3 in"
     )
     assert (
         _shown(_no_numbers(low, "Minimum design temperature   -46 °C", page))
@@ -1371,21 +1387,21 @@ def test_a_min_bracket_is_never_dropped_as_a_unit_and_the_sign_is_kept():
     "rows, quote",
     [
         # M3: the label goes on below the row ("(minimum)", "cold differential" on the next line)
-        (("Size   4 in", "Set pressure   23 barg", "(cold differential)", "Body   Alloy X 7"), "Set pressure   23 barg"),
-        (("Size   4 in", "Set pressure   23 barg", "cold differential", "Body   Alloy X 7"), "Set pressure   23 barg"),
+        (("Size   4 in", "Set pressure   23 barg", "(cold differential)", "Outlet size   3 in"), "Set pressure   23 barg"),
+        (("Size   4 in", "Set pressure   23 barg", "cold differential", "Outlet size   3 in"), "Set pressure   23 barg"),
         # M4: a qualifier cell or a second value after the value on the line
-        (("Size   4 in", "Set pressure   23 barg   (cold)", "Body   Alloy X 7"), "Set pressure   23 barg"),
-        (("Size   4 in", "Set pressure   23 barg   approx", "Body   Alloy X 7"), "Set pressure   23 barg"),
-        (("Size   4 in", "Set pressure   23 barg   21 barg", "Body   Alloy X 7"), "Set pressure   23 barg"),
-        (("Size   4 in", "Set pressure   23 barg   Tube side   21 barg", "Body   Alloy X 7"), "Set pressure   23 barg"),
-        (("Size   4 in", "Set pressure   23 barg at the inlet", "Body   Alloy X 7"), "Set pressure   23 barg"),
+        (("Size   4 in", "Set pressure   23 barg   (cold)", "Outlet size   3 in"), "Set pressure   23 barg"),
+        (("Size   4 in", "Set pressure   23 barg   approx", "Outlet size   3 in"), "Set pressure   23 barg"),
+        (("Size   4 in", "Set pressure   23 barg   21 barg", "Outlet size   3 in"), "Set pressure   23 barg"),
+        (("Size   4 in", "Set pressure   23 barg   Tube side   21 barg", "Outlet size   3 in"), "Set pressure   23 barg"),
+        (("Size   4 in", "Set pressure   23 barg at the inlet", "Outlet size   3 in"), "Set pressure   23 barg"),
         # a label of two word cells, a bracket that is not the value's unit
-        (("Size   4 in", "Set pressure   Cold   23 barg", "Body   Alloy X 7"), "Set pressure   Cold   23 barg"),
-        (("Size   4 in", "Set pressure (g)   23 barg", "Body   Alloy X 7"), "Set pressure (g)   23 barg"),
-        (("Size   4 in", "Set pressure (mm)   23", "Body   Alloy X 7"), "Set pressure (mm)   23"),
-        (("Size   4 in", "Set pressure (mm)   23 barg", "Body   Alloy X 7"), "Set pressure (mm)   23 barg"),
+        (("Size   4 in", "Set pressure   Cold   23 barg", "Outlet size   3 in"), "Set pressure   Cold   23 barg"),
+        (("Size   4 in", "Set pressure (g)   23 barg", "Outlet size   3 in"), "Set pressure (g)   23 barg"),
+        (("Size   4 in", "Set pressure (mm)   23", "Outlet size   3 in"), "Set pressure (mm)   23"),
+        (("Size   4 in", "Set pressure (mm)   23 barg", "Outlet size   3 in"), "Set pressure (mm)   23 barg"),
         # S4: two numbered lines with a words-only numbered line between
-        (("1   Size   4 in", "2   Cold differential", "3   Set pressure   23 barg", "4   Body   Alloy X 7"),
+        (("1   Size   4 in", "2   Cold differential", "3   Set pressure   23 barg", "4   Outlet size   3 in"),
          "3   Set pressure   23 barg"),
     ],
 )  # fmt: skip
@@ -1450,14 +1466,14 @@ def test_a_label_over_a_page_break_is_never_read():
     )
     over = {
         1: "Size   4 in\nSet pressure   23 barg\n",
-        2: "(cold differential)\nBody   Alloy X 7\n",
+        2: "(cold differential)\nOutlet size   3 in\n",
     }
     j = {**_j(ABSOLUTE_RULE, "Set pressure   23 barg", "23"), "page": 1}
     assert not _verdict(
         S._decide(_item(ABSOLUTE_RULE), j, Paper(paper_id="doc_r", pages=over), {}, "")
     )
     # the paper's FIRST page: its first line is proven
-    first = {1: "Set pressure   23 barg\nBody   Alloy X 7\n", 2: "Size   4 in\n"}
+    first = {1: "Set pressure   23 barg\nOutlet size   3 in\n", 2: "Size   4 in\n"}
     assert (
         _shown(
             S._decide(
@@ -1466,7 +1482,7 @@ def test_a_label_over_a_page_break_is_never_read():
         )
         == ST.FAIL_BY_CODE
     )
-    later = {1: "Size   4 in\n", 2: "Set pressure   23 barg\nBody   Alloy X 7\n"}
+    later = {1: "Size   4 in\n", 2: "Set pressure   23 barg\nOutlet size   3 in\n"}
     j2 = {**j, "page": 2}
     assert not _verdict(
         S._decide(
@@ -1507,3 +1523,299 @@ def test_a_calculation_paired_by_the_ai_says_so_and_is_counted_as_code_s_calcula
     )
     assert RF.PAIRED_BY_AI in d["code"] and RF.NOT_PLAIN in d["code"]
     assert NC.decided_by_code(d) and NC.reason(d, _item(rule)) is None
+
+
+# ------------------------------------------------------------------ #2176 sixth round: "shall be <figure>", rows going on below,
+# notes after the limit, two-way figures, units that disagree (reviewers A and B, NO GO at 70870bc4)
+
+#: Q6, Q7, Q8, Q11, Q12, Q13 (reviewer A) and D1, D2 (reviewer B): "The minimum/maximum X shall be <figure>" gave a Pass or a Fail by
+#: code on main too. In an engineering name the limit word belongs to the quantity (the minimum design metal temperature is a
+#: value, not a lower bound), so a rule that only says what the quantity "shall be" is never a code verdict, on any path.
+HEAD_WORD_CASES = [
+    ("The minimum design temperature shall be -29 °C.", "Design temperature   -20 °C", "-20", "°C"),  # Q6
+    ("The minimum design temperature shall be -29 °C.", "Minimum design temperature   -20 °C", "-20", "°C"),  # Q7
+    ("The maximum allowable working pressure shall be 20 barg.", "MAWP   15 barg", "15", "barg"),  # Q8
+    ("The minimum design metal temperature shall be -46 °C.", "MDMT   -29 °C", "-29", "°C"),  # Q11
+    ("The maximum allowable operating pressure shall be 50 barg.", "MAOP   40 barg", "40", "barg"),  # Q12
+    ("The minimum wall thickness shall be 3 mm.", "Wall thickness   3.2 mm", "3.2", "mm"),  # Q13
+    ("The minimum design temperature shall be -29 °C.", "Minimum design temperature   -46 °C", "-46", "°C"),  # D1
+    ("The maximum design temperature shall be 200 °C.", "Maximum design temperature   250 °C", "250", "°C"),  # D2
+]  # fmt: skip
+
+
+def _framed(row: str) -> dict[int, str]:
+    """`row` under a value row and over a complete simple row: its start proven and its label closed."""
+    return _page("Line size   2 in", row, "Outlet size   3 in")
+
+
+def _numbers_for(rule: str, quote: str, v: str, unit: str, op: str) -> dict:
+    figure = next(
+        m for m in __import__("app.claims", fromlist=["x"]).extract_measurements(rule)
+    )
+    return _judge(
+        quote, v, unit, op, rule_value=figure.raw_value, rule_unit=figure.raw_unit
+    )
+
+
+@pytest.mark.parametrize("a10", [True, False])
+@pytest.mark.parametrize("rule, row, v, unit", HEAD_WORD_CASES)
+def test_a_rule_that_only_says_shall_be_is_never_a_code_verdict_on_any_path(
+    monkeypatch, a10, rule, row, v, unit
+):
+    monkeypatch.setattr(settings, "aim_numeric_checks_enabled", a10, raising=False)
+    for op in (">=", "<="):  # whatever operator the AI read
+        got = _decide(rule, _numbers_for(rule, row, v, unit, op), _framed(row))
+        assert not _verdict(got)
+        assert (got.get("code_compare") or {}).get("result") in (
+            None,
+            "calculated",
+            "cannot",
+        )
+    got = _no_numbers(rule, row, _framed(row))
+    assert not _verdict(got)
+    assert RF.read(rule) == RF.NOT_PLAIN
+
+
+@pytest.mark.parametrize("rule, row, v, unit", HEAD_WORD_CASES[:3])
+def test_the_head_word_note_says_why(rule, row, v, unit):
+    got = _decide(rule, _numbers_for(rule, row, v, unit, ">="), _framed(row))
+    assert CN.HEAD_WORD in got["code"] and got["code_compare"]["result"] == "calculated"
+    got = _no_numbers(rule, row, _framed(row))
+    assert CN.HEAD_WORD in got["code"] and _reason(got, rule) == "rule_head_word"
+
+
+def test_the_same_quantity_with_its_own_comparison_words_is_still_decided():
+    rule = "The design temperature shall not be lower than -29 °C."
+    for v, shown in (("-20", ST.PASS_BY_CODE), ("-46", ST.FAIL_BY_CODE)):
+        row = f"Design temperature   {v} °C"
+        assert (
+            _shown(_decide(rule, _numbers_for(rule, row, v, "°C", ">="), _framed(row)))
+            == shown
+        )
+        assert _shown(_no_numbers(rule, row, _framed(row))) == shown
+    # the limit word kept in the name: "maximum operating pressure" never pairs with "Operating pressure"
+    rule = "The maximum operating pressure shall not exceed 10 barg."
+    row = "Operating pressure   12 barg"
+    assert not _verdict(_no_numbers(rule, row, _framed(row)))
+    assert not _verdict(
+        _decide(rule, _numbers_for(rule, row, "12", "barg", "<="), _framed(row))
+    )
+
+
+def test_a_head_word_limit_is_never_a_round_2_limit():
+    """S3 (reviewer B): Round 2 compares by code only against an earlier line's own pass or fail on a verified limit."""
+    from app.aim_review import round2 as R2
+
+    rule, row, v, unit = HEAD_WORD_CASES[0]
+    line = _decide(rule, _numbers_for(rule, row, v, unit, ">="), _framed(row))
+    assert (
+        line["code_compare"]["result"] == "calculated" and R2.code_limit([line]) is None
+    )
+    plain = _decide(
+        ABSOLUTE_RULE, _j(ABSOLUTE_RULE, "Set pressure   23 barg", "23"), _clean("23")
+    )
+    assert R2.code_limit([plain]) == {"op": "<=", "value": "22", "unit": "barg"}
+    page = _page("Size   4 in", "Set pressure   23 barg   approx", "Outlet size   3 in")
+    off_row = _decide(
+        ABSOLUTE_RULE, _j(ABSOLUTE_RULE, "Set pressure   23 barg", "23"), page
+    )
+    assert (
+        off_row["code_compare"]["result"] == "calculated"
+        and R2.code_limit([off_row]) is None
+    )
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "The set pressure should not exceed 22 barg.",
+        "The set pressure may exceed 22 barg.",
+    ],
+)
+def test_should_and_may_are_never_the_modal_of_the_plain_form(rule):
+    """W17 (reviewer A)."""
+    quote = "Set pressure   25 barg"
+    assert RF.read(rule) == RF.NOT_PLAIN
+    assert not _verdict(
+        _decide(rule, _judge(quote, "25", "barg", "<=", rule_value="22"), _clean("25"))
+    )
+    assert not _verdict(_no_numbers(rule, quote, _clean("25")))
+
+
+@pytest.mark.parametrize(
+    "rows, quote",
+    [
+        (("Size   4 in", "Cold differential test pressure   25 barg", "Outlet size   3 in"), "Cold differential test pressure   25 barg"),
+        (("Item   Value", "Maximum", "Set pressure   25 barg", "Outlet size   3 in"), "Set pressure   25 barg"),
+    ],
+)  # fmt: skip
+def test_the_gate_holds_on_the_path_where_code_reads_the_numbers(rows, quote):
+    """W10 (reviewer A): with no judge's numbers, code's own reading is gated by both whitelists too."""
+    got = _no_numbers(ABSOLUTE_RULE, quote, _page(*rows))
+    assert not _verdict(got)
+    assert CN.OTHER_FIELD in got["code"] or CN.ROW_UNREAD in got["code"]
+
+
+@pytest.mark.parametrize(
+    "rule, row",
+    [
+        (
+            "The weight shall not exceed 1.000 kg.",
+            "Weight   2 kg",
+        ),  # F8: one, or a thousand
+        ("The weight shall not exceed 1,500 kg.", "Weight   2000 kg"),
+        (
+            "The design pressure shall not exceed 2 MPa.",
+            "Design pressure   1,250 MPa",
+        ),  # M4: 1.25 or 1250
+        ("The weight shall not exceed 2 kg.", "Weight   1.500 kg"),
+    ],
+)
+def test_a_figure_that_reads_two_ways_is_never_decided(rule, row):
+    """M4 (reviewer B), reviewer A's should-fix: one to three digits, a comma or a dot, then exactly three digits."""
+    m = __import__("app.claims", fromlist=["x"]).extract_measurements(row)[0]
+    assert not _verdict(_no_numbers(rule, row, _framed(row)))
+    assert not _verdict(
+        _decide(
+            rule, _numbers_for(rule, row, m.raw_value, m.raw_unit, "<="), _framed(row)
+        )
+    )
+
+
+def test_a_figure_that_reads_one_way_is_still_plain():
+    assert RF.absolute(RF.read("The thickness shall not exceed 0.125 in.")) == (
+        "0.125",
+        "in",
+    )
+    assert RF.absolute(RF.read("The weight shall not exceed 1500 kg.")) == (
+        "1500",
+        "kg",
+    )
+    assert RF.absolute(RF.read("The corrosion allowance shall not exceed 1,5 mm.")) == (
+        "1,5",
+        "mm",
+    )
+    assert [
+        r.proven
+        for r in PR.rows("Size   4 in\nThickness   0.125 in\nOutlet size   3 in\n")
+        if r.label == "Thickness"
+    ] == [True]
+    assert [
+        r.proven
+        for r in PR.rows("Size   4 in\nWeight   1,250 kg\nOutlet size   3 in\n")
+        if r.label == "Weight"
+    ] == [False]
+
+
+@pytest.mark.parametrize(
+    "below",
+    [
+        "minimum (Note 1)",
+        "minimum, see note 2",
+        "Minimum   Inlet size   2 in",
+        "Body   Alloy X 7",
+        "(cold differential)",
+        "Maximum",
+    ],
+)
+def test_a_row_whose_label_may_go_on_below_is_never_decided(below):
+    """M1 (reviewer B): only a line that opens with a complete simple row closes the label above; a digit below proves nothing."""
+    quote = "Set pressure   23 barg"
+    page = _page("Size   4 in", "MAWP   20 barg", quote, below)
+    for rule in (ABSOLUTE_RULE, REL_RULE):
+        assert not _verdict(_no_numbers(rule, quote, page))
+        assert not _verdict(_decide(rule, _j(rule, quote, "23"), page))
+    # the same on the next page's first line
+    pages = {
+        1: "Size   4 in\nMAWP   20 barg\n" + quote + "\n",
+        2: below + "\nOutlet size   3 in\n",
+    }
+    assert not _verdict(_decide(ABSOLUTE_RULE, _j(ABSOLUTE_RULE, quote, "23"), pages))
+
+
+@pytest.mark.parametrize(
+    "below", ["minimum (Note 1)", "minimum, see note 2", "Minimum   Inlet size   2 in"]
+)
+def test_a_reference_row_whose_label_may_go_on_below_is_never_used(below):
+    """M1 on the relative path (reviewer B C8 to C10): the reference row's label is closed the same way."""
+    quote = "Set pressure   21 barg"
+    page = _page("Size   4 in", quote, "MAWP   20 barg", below, "Outlet size   3 in")
+    assert not _verdict(_decide(REL_RULE, _j(REL_RULE, quote, "21"), page))
+    assert not _verdict(_no_numbers(REL_RULE, quote, page))
+    closed = _page("Size   4 in", quote, "MAWP   20 barg", "Outlet size   3 in")
+    assert (
+        _shown(_decide(REL_RULE, _j(REL_RULE, quote, "21"), closed)) == ST.PASS_BY_CODE
+    )
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Higher values are acceptable with approval.",
+        "Not applicable to vacuum vessels.",
+        "Larger values are permitted.",
+        "Higher values are acceptable.",
+        "This is the maximum.",
+    ],
+)
+def test_a_note_after_the_limit_that_is_not_a_pointer_is_not_the_plain_form(note):
+    """M2 (reviewer B): a note may relax the limit or narrow its scope; only a pure pointer may follow."""
+    for rule in (
+        f"The set pressure shall not exceed 22 barg. {note}",
+        f"{REL_RULE} {note}",
+    ):
+        assert RF.read(rule) == RF.NOT_PLAIN
+        assert not _verdict(
+            _decide(
+                rule,
+                _j(rule.split(". ")[0] + ".", "Set pressure   23 barg", "23"),
+                _clean("23"),
+            )
+        )
+        assert not _verdict(_no_numbers(rule, "Set pressure   23 barg", _clean("23")))
+
+
+@pytest.mark.parametrize("pointer", ["See note 3.", "Note 2.", "See Table 4."])
+def test_a_pure_pointer_after_the_limit_keeps_the_plain_form(pointer):
+    rule = f"The set pressure shall not exceed 22 barg. {pointer}"
+    assert isinstance(RF.read(rule), RF.Form)
+    assert (
+        _shown(_no_numbers(rule, "Set pressure   23 barg", _clean("23")))
+        == ST.FAIL_BY_CODE
+    )
+
+
+@pytest.mark.parametrize(
+    "rule, row, shown",
+    [
+        ("The design temperature shall not exceed 95 °C.", "Design temperature (°F)   90 °C", None),  # S1
+        ("The design pressure shall not exceed 12 barg.", "Design pressure (psig)   11 barg", None),  # S1
+        ("The design pressure shall not exceed 12 barg.", "Design pressure (barg)   11", ST.PASS_BY_CODE),
+        ("The set pressure shall not exceed 10 barg (200 psig).", "Set pressure   12 barg", None),  # S2
+        ("The set pressure shall not exceed 10 barg (145 psig).", "Set pressure   12 barg", ST.FAIL_BY_CODE),
+    ],
+)  # fmt: skip
+def test_units_that_disagree_on_one_side_give_no_verdict(rule, row, shown):
+    """S1 and S2 (reviewer B): a label's bracket unit and the value's, or a limit and its own conversion, must agree."""
+    got = _no_numbers(rule, row, _framed(row))
+    if shown is None:
+        assert not _verdict(got)
+    else:
+        assert _shown(got) == shown
+
+
+def test_one_row_only_on_a_plain_line():
+    """G5 (reviewer B): `_plain` takes a line of ONE row only."""
+    assert PR._read_line("Set pressure   23 barg").plain
+    assert not PR._read_line("Set pressure   23 barg   Design pressure   5 barg").plain
+    two = PR.rows(
+        "Size   4 in\nSet pressure   23 barg   Design pressure   5 barg\nOutlet size   3 in\n"
+    )
+    assert [
+        (r.label, r.proven)
+        for r in two
+        if r.label in ("Set pressure", "Design pressure")
+    ] == [
+        ("Set pressure", False),
+        ("Design pressure", False),
+    ]

@@ -291,6 +291,13 @@ def decided(
     found = numbers(str(it.get("rule_quote") or ""), quote)
     if not found:
         return None
+    if head_word(
+        str(it.get("rule_quote") or ""), found["rule_value"], found["rule_unit"]
+    ):
+        notes.append(
+            HEAD_WORD
+        )  # "The minimum X shall be 3 mm": no direction in the rule's words, the AI's label stands
+        return None
     tried: list[str] = []
     new, cmp_ = compare(it, label, found, quote, tried, paper, deferred)
     from .figure_words import on
@@ -335,9 +342,9 @@ ROW_UNREAD = (
     "code read a value of the rule's quantity, but its row on the page does not show the whole field label (it may go on from "
     "the line above) or the label is printed on more than one row; not compared by code"
 )
-#: Grammar words, never a subject: articles, quantifiers and the limit words that head a requirement.
-_NOT_SUBJECT = frozenset({"a", "an", "the", "any", "each", "every", "all", "its", "their", "this", "that", "these", "those",
-                          "minimum", "maximum", "min", "max"})  # fmt: skip
+#: Grammar words, never a subject: articles and quantifiers. A limit word opening the subject is part of the quantity's name
+#: ("minimum design metal temperature" is not "design metal temperature"), so it is a subject word (review of #2176, sixth round).
+_NOT_SUBJECT = frozenset({"a", "an", "the", "any", "each", "every", "all", "its", "their", "this", "that", "these", "those"})  # fmt: skip
 _CUT_AT = re.compile(
     r"\b(?:of|for|in|on|at|to|from|with|by|under|per|when|where|if)\b", re.IGNORECASE
 )
@@ -353,58 +360,6 @@ def subject_words(rule_quote: str) -> set[str]:
         return set()
     subject = _CUT_AT.split(m.group(1), maxsplit=1)[0]
     return {w for w in re.findall(r"[a-z]+", subject.lower()) if w not in _NOT_SUBJECT}
-
-
-#: Words that may open a rule's subject and are not part of the name ("The set pressure ...", "Each item ...").
-_ARTICLES = frozenset(
-    {
-        "a",
-        "an",
-        "the",
-        "any",
-        "each",
-        "every",
-        "all",
-        "its",
-        "their",
-        "this",
-        "that",
-        "these",
-        "those",
-    }
-)
-_LIMIT_HEAD = frozenset({"minimum", "maximum", "min", "max"})
-
-
-def subject_names(rule_quote: str) -> set[str]:
-    """The folded names (`page_rows.fold`) of what the rule limits: the subject of its first "shall" or "must", before any
-    preposition, its opening articles dropped ("The set pressure of the device shall not exceed ..." -> {"set pressure"}). When a
-    limit word heads a requirement that takes its operator from it ("The minimum orifice diameter shall be 3 mm",
-    `requirement_op`), the name without it is a spelling too ({"minimum orifice diameter", "orifice diameter"}); never when the
-    rule's own comparison words give the operator ("The maximum operating pressure shall not exceed ..." names only the maximum
-    operating pressure). Empty when none."""
-    from .page_rows import fold
-
-    text = _CLAUSE_NO.sub("", str(rule_quote or ""))
-    m = re.search(r"([^.;:,]*?)\b(?:shall|must)\b", text, re.IGNORECASE)
-    if not m:
-        return set()
-    words = _CUT_AT.split(m.group(1), maxsplit=1)[0].split()
-    while words and words[0].lower() in _ARTICLES:
-        words = words[1:]
-    if not words:
-        return set()
-    out = {fold(" ".join(words))}
-    head = words[0].lower().rstrip(".")
-    fig = re.search(r"[-+]?\d", text[m.end() :])
-    if (
-        head in _LIMIT_HEAD
-        and len(words) > 1
-        and fig
-        and requirement_op(text, m.end() + fig.start())
-    ):
-        out.add(fold(" ".join(words[1:])))
-    return {n for n in out if n}
 
 
 def row_blocked(rule_quote: str, quote: str, paper, page: int | None) -> str | None:
@@ -746,7 +701,40 @@ def with_requirement_op(rule_quote: str, rule: dict | None) -> dict | None:
 
     span = _span(rule_quote, rule["value"], rule["unit"])
     op = requirement_op(rule_quote, span[0]) if span else None
-    return {**rule, "op": op, "op_from": REQUIREMENT_WORDS} if op else rule
+    if not op:
+        return rule
+    # "The minimum X shall be 3 mm": the direction comes only from a limit word of the subject, never a code verdict (`HEAD_WORD`)
+    head = {"head_word": True} if head_only(rule_quote, span[0]) else {}
+    return {**rule, "op": op, "op_from": REQUIREMENT_WORDS, **head}
+
+
+#: Why code gave no Pass or Fail: the rule only says what the quantity "shall be" (review of #2176, sixth round).
+HEAD_WORD = (
+    "the rule only says what the quantity shall be, and a limit word opening its name (minimum, maximum) is part of the name, "
+    "not a direction code may compare in: not a Pass or a Fail by code"
+)
+
+
+def head_only(quote: str, start: int) -> bool:
+    """Does the figure at `start` take its direction ONLY from a limit word opening the subject ("The minimum design metal
+    temperature shall be -46 C", `_HEAD_LIMIT`)? Never a Pass or a Fail by code on any path: in an engineering name that word is
+    part of the quantity (the minimum design metal temperature is a value, not a lower bound). "Shall be limited to" is a
+    comparison of its own (`_LIMITED_TO`), not this."""
+    sentence = _SENTENCE_END.split(str(quote or "")[:start])[-1]
+    return bool(_HEAD_LIMIT.search(sentence))
+
+
+def head_word(rule_quote: str, value, unit) -> bool:
+    """`head_only` for a rule figure code read (`numbers`): its own words give no comparison (`verify.quoted_value`, the A10
+    phrases of `figure_words.extra_op`) and its direction would come only from the subject's limit word."""
+    from .figure_words import extra_op
+    from .verify import _span, quoted_value
+
+    got = quoted_value(value, rule_quote)
+    span = _span(rule_quote, str(value), str(unit or ""))
+    if not span or (got and got.get("op")) or extra_op(rule_quote[: span[0]]):
+        return False
+    return head_only(rule_quote, span[0])
 
 
 #: `op_from` of a rule figure whose operator is the requirement's it completes (`with_requirement_op`).

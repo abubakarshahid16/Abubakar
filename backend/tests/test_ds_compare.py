@@ -25,6 +25,15 @@ PAGE = (
     "Noise level : TBA\n"
 )
 PAPER = Paper(paper_id="doc_inv_ds", pages={1: PAGE})
+#: The orifice row closed below by a complete simple row. On PAGE the line below it ("Body rating 300 class RF") is not one, so the
+#: orifice row's label may go on there: never decided by code (review of #2176, sixth round, reviewer B M1: "minimum (Note 1)",
+#: "minimum, see note 2" under a row also hold a digit; a missed compare is WEAK, a false join WRONG).
+CLOSED_BELOW = Paper(
+    paper_id="doc_inv_ds3",
+    pages={
+        1: "Inlet nozzle size :     40      mm\nOrifice diameter : 2.5 mm\nOutlet nozzle size : 50 mm\n"
+    },
+)
 #: The same rows with the set pressure row under a value row: its start is proven (`page_rows`). On PAGE it sits right under the
 #: sheet's title line, which code cannot tell from the first half of a label wrapped over two lines ("Maximum" / "Set pressure"):
 #: there it is never decided by code (review of #2176, third round; a missed join is WEAK, a false join WRONG).
@@ -86,11 +95,25 @@ def test_code_reads_and_compares_when_the_judge_gave_no_numbers():
     assert (
         NC.REASONS["row_unread"][0] == NC.PAIRING
     )  # the line says why: value and limit not paired by code
-    # rows under a value row on the sheet itself are decided
+    # rows under a value row and over a complete simple row are decided
+    got = _decide(
+        "The orifice diameter shall be at least 3 mm.",
+        "Orifice diameter : 2.5 mm",
+        paper=CLOSED_BELOW,
+    )
+    assert got["shown"] == ST.FAIL_BY_CODE and CN.NOTE in got["code"]
+    # the sheet's own layout, unchanged: the line below is not a complete simple row, so no code verdict (lead order, 7 Dec 2026)
+    got = _decide(
+        "The orifice diameter shall be at least 3 mm.", "Orifice diameter : 2.5 mm"
+    )
+    assert got["shown"] not in BY_CODE and CN.ROW_UNREAD in got["code"]
+    # sixth review round of #2176 (lead order, 7 Dec 2026): "The minimum X shall be 3 mm" gives no direction in the rule's own
+    # words (a limit word opening an engineering name is part of the name: the minimum design metal temperature is a value), so
+    # it is never a Pass or a Fail by code; the same layout as before, the AI's label stands
     got = _decide(
         "The minimum orifice diameter shall be 3 mm.", "Orifice diameter : 2.5 mm"
     )
-    assert got["shown"] == ST.FAIL_BY_CODE and CN.NOTE in got["code"]
+    assert got["shown"] not in BY_CODE and CN.HEAD_WORD in got["code"]
 
 
 def test_two_units_of_one_quantity_are_converted_by_the_apps_unit_code():
@@ -112,13 +135,22 @@ def test_two_units_of_one_quantity_are_converted_by_the_apps_unit_code():
         == ST.PASS_BY_CODE
     )
     got = _decide(
-        "The minimum orifice diameter shall be 3 mm.", "Orifice diameter : 2.5 mm"
+        "The orifice diameter shall be at least 3 mm.",
+        "Orifice diameter : 2.5 mm",
+        paper=CLOSED_BELOW,
     )
     assert got["shown"] == ST.FAIL_BY_CODE
     got = _decide(
-        "The minimum orifice diameter shall be 0.08 in.", "Orifice diameter : 2.5 mm"
+        "The orifice diameter shall be at least 0.08 in.",
+        "Orifice diameter : 2.5 mm",
+        paper=CLOSED_BELOW,
     )
     assert got["shown"] == ST.PASS_BY_CODE  # 2.5 mm >= 2.03 mm
+    # "The minimum orifice diameter shall be ..." states no direction of its own: never by code (sixth round of #2176)
+    got = _decide(
+        "The minimum orifice diameter shall be 0.08 in.", "Orifice diameter : 2.5 mm"
+    )
+    assert got["shown"] not in BY_CODE
 
 
 def test_mismatched_units_are_refused():
@@ -351,6 +383,7 @@ def test_a_label_is_read_as_a_whole_word_and_two_places_must_agree():
     ("rule", "quote"),
     [
         ("The maximum corrosion allowance shall be 3 mm.", "Wall : 3.2 mm"),
+        ("The corrosion allowance shall not exceed 3 mm.", "Wall : 3.2 mm"),
         ("The set pressure shall not exceed 10 barg.", "Design pressure : 20 barg"),
     ],
 )
@@ -366,14 +399,19 @@ def test_code_never_pairs_a_value_of_another_field(rule, quote):
         "comment": "Please confirm.",
     }
     got = S._decide(_item(rule), j, paper, {}, "")
-    assert _shown(got) not in BY_CODE and CN.OTHER_FIELD in got["code"]
+    # a rule that only says what the quantity "shall be" is stopped earlier, by its own words (`CN.HEAD_WORD`, #2176 sixth round)
+    assert _shown(got) not in BY_CODE and (
+        CN.OTHER_FIELD in got["code"] or CN.HEAD_WORD in got["code"]
+    )
 
 
 def test_the_subject_words_of_a_rule():
     assert CN.subject_words(
         "The set pressure of the device shall not exceed 10 barg."
     ) == {"set", "pressure"}
+    # a limit word opening the subject is part of the quantity's name (#2176 sixth round): never dropped for a containment join
     assert CN.subject_words("The minimum orifice diameter shall be 3.2 mm.") == {
+        "minimum",
         "orifice",
         "diameter",
     }

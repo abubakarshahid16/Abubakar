@@ -10,9 +10,9 @@ from app import aim_review
 from app import aim_review_store as ST
 from app.aim_review import code_numbers as CN
 from app.aim_review import not_compared as NC
-from app.aim_review import rule_form as RF
 from app.aim_review import quote_checks as QC
 from app.aim_review import relations as RL
+from app.aim_review import rule_form as RF
 from app.aim_review import steps as S
 from app.aim_review import updates as U
 from app.aim_review import verify as V
@@ -404,6 +404,7 @@ CASES = {
     "row_unread": (_line(code=CN.ROW_UNREAD), _item()),
     "rule_condition": (_line(code=RF.CONDITION), _item()),
     "rule_not_plain": (_line(code=RF.NOT_PLAIN), _item()),
+    "rule_head_word": (_line(code=CN.HEAD_WORD), _item()),
     "paper_pair": (
         _line(
             code="the AI chose which paper value is the limit: an AI opinion, never a code verdict"

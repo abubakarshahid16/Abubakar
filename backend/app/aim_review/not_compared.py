@@ -133,6 +133,10 @@ REASONS = {
         "the held rule's words are not in the plain form code decides on (the subject, shall or must, one comparison, the "
         "limit, the sentence's end)",
     ),
+    "rule_head_word": (
+        NO_LIMIT,
+        "the held rule only says what the quantity shall be, and a limit word in its name (minimum, maximum) is not a direction",
+    ),
     "does_not_apply": (NOT_TRIED, "the point was judged not to apply"),
     "not_judged": (NOT_TRIED, "the point was not judged"),
     "approximate": (
@@ -166,6 +170,7 @@ _FROM_NOTES = (
     ),
     ("the rule's words hold a condition word", "rule_condition"),
     ("the rule's words are not in the plain form", "rule_not_plain"),
+    ("the rule only says what the quantity shall be", "rule_head_word"),
     ("the paper value is not in the verified quote", "value_not_in_quote"),
     ("the rule value is not in the rule's verified words", "limit_not_in_rule"),
     ("the rule's verified words give no comparison", "no_comparison_words"),

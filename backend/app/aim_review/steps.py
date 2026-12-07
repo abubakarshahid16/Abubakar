@@ -199,15 +199,10 @@ def _compare(it: dict, label: str, nums, quote: str, notes: list[str], paper, de
     if nums and held and quote and not deferred and label in ("Question", "AI opinion"):
         tried: list[str] = []
         new, cmp_ = _numbers(nums, quote, rule_quote, tried, paper, check, page)
-        if (
-            isinstance(cmp_, dict)
-            and cmp_.get("read_from") == "verified quotes"
-            and cmp_.get("result") in ("pass", "fail")
-        ):
+        if isinstance(cmp_, dict) and cmp_.get("read_from") == "verified quotes" and cmp_.get("result") in ("pass", "fail"):  # fmt: skip
             notes.extend(tried)
             return new, cmp_
-        # the AI's pairing: its label stands, code's calculation is shown
-        if (cmp_ or {}).get("result") == RLIM.CALCULATED:
+        if (cmp_ or {}).get("result") == RLIM.CALCULATED:  # the AI's pairing, shown
             notes.extend(tried)
             return label, cmp_
         if not isinstance(cmp_, dict) or cmp_.get("result") == "cannot":

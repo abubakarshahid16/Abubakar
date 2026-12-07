@@ -9,11 +9,15 @@ Code decides Pass / Fail on a held rule's limit only when its verified words are
 * THE SUBJECT comes first: one to six plain words (letters, dots, hyphens, slashes), after at most "The"; no comma, no bracket,
   no figure, no preposition, no negation ("Under no circumstances shall ...", "For cyclic service, the ..." are not this form).
 * ONE MODAL, "shall" or "must", straight after the subject ("need not exceed", "should not exceed", "may exceed" are not).
-* ONE COMPARISON from a closed list (`_PHRASES`: "not exceed", "be at least", "be not less than", ...), or "be" alone when the
-  subject opens with a limit word ("The minimum wall thickness shall be 3 mm").
-* THEN THE LIMIT (`absolute`: exactly one figure and its unit, the same figure in a second unit in brackets allowed) or the
+* ONE COMPARISON from a closed list (`_PHRASES`: "not exceed", "be at least", "be not less than", ...). "Shall be <figure>" is
+  never this form, even when a limit word opens the subject ("The minimum design metal temperature shall be -46 C"): in an
+  engineering name that word belongs to the quantity, not to a direction (review of #2176, sixth round).
+* THEN THE LIMIT (`absolute`: exactly one figure and its unit, the same figure in a second unit in brackets allowed when the two
+  agree by the app's unit code, "10 barg (145 psig)"; "10 barg (200 psig)" is not this form) or the
   relative amount and its reference (`relative_limits.parse`), then the sentence's end. Another sentence may follow only when it
-  holds no modal (a note); no condition word anywhere in the quote (`_CONDITION`: if, unless, except, when, where, provided,
+  is a pure pointer ("Note 2.", "See Table 3."): a note that relaxes the limit or narrows its scope ("Higher values are acceptable
+  with approval.", "Not applicable to vacuum vessels.") is not this form (review of #2176, sixth round); no figure that may be read two ways ("1,500", "1.000": a thousands mark or a decimal one,
+  `TWO_WAY_FIGURE`); no condition word anywhere in the quote (`_CONDITION`: if, unless, except, when, where, provided,
   during, only, for / in ... service, ...).
 
 Everything else is not this form: code still calculates, but the result is "calculation by code, pairing by AI, to be checked",
@@ -41,6 +45,12 @@ _CONDITION = re.compile(
     r"|\b(?:for|in)\s+(?:[\w-]+\s+){1,3}?(?:service|duty|duties|applications?|conditions?|environments?)\b",
     re.IGNORECASE,
 )
+#: The one kind of sentence that may follow the limit's: a pure pointer to a note, table, figure or clause, nothing else.
+_POINTER = re.compile(
+    r"\(?\s*(?:notes?\s*\d+[a-z]?|see\s+(?:notes?|tables?|figures?|fig\.|clauses?|sections?|paragraphs?|annex|appendix)"
+    r"\s*[\w.\-]*)\s*\)?\s*[.;]?",
+    re.IGNORECASE,
+)
 _MODAL = re.compile(
     r"\b(?:shall|must|should|may|might|can|could|will|would|need|needs)\b",
     re.IGNORECASE,
@@ -52,7 +62,9 @@ _NOT_SUBJECT = frozenset({
     "than", "as", "is", "are", "be", "been", "it",
 })  # fmt: skip
 _SUBJECT_WORD = re.compile(r"[A-Za-z][A-Za-z.\-/]*")
-_LIMIT_HEAD = frozenset({"minimum", "maximum", "min", "max", "min.", "max."})
+#: A figure that may be read two ways: one to three digits, a comma or a dot, then exactly three digits ("1,500" is fifteen hundred
+#: or one and a half; "1.000" one or a thousand). Never in the plain form, on either side (`page_rows._plain` too).
+TWO_WAY_FIGURE = re.compile(r"(?<![\d.,])[-+]?[1-9]\d{0,2}[.,]\d{3}(?![\d.,])")
 #: The closed list of comparison words after the modal, longest first (op, words).
 _PHRASES = tuple(
     sorted(
@@ -103,12 +115,14 @@ _ABSOLUTE = re.compile(
     + _FIG
     + r")\s?(?P<unit>"
     + _UNIT
-    + r")(?:\s*\(\s*"
+    + r")(?:\s*\(\s*(?P<fig2>"
     + _FIG
-    + r"\s?(?:"
+    + r")\s?(?P<unit2>"
     + _UNIT
     + r")\s*\))?"
 )
+#: How far the limit and its own conversion in brackets may differ (rounding of a printed conversion): 2 %.
+_SAME_LIMIT = 0.02
 
 
 @dataclass(frozen=True)
@@ -116,7 +130,7 @@ class Form:
     """A rule sentence in the plain form."""
 
     subject: str  # the subject's words, as printed
-    names: frozenset  # its folded names (`page_rows.fold`); without the limit word too when the op comes from it
+    names: frozenset  # its folded name (`page_rows.fold`): the whole subject, its limit word kept
     op: str  # "<=", ">=", "<", ">"
     rest: str  # the words after the comparison, up to the sentence's end (its full stop dropped)
 
@@ -129,7 +143,7 @@ def read(rule_quote: str) -> Form | str:
     if _CONDITION.search(text):
         return CONDITION
     sentences = [x for x in _SENTENCE_END.split(text) if x.strip()]
-    if not sentences or any(_MODAL.search(x) for x in sentences[1:]):
+    if not sentences or any(not _POINTER.fullmatch(x.strip()) for x in sentences[1:]):
         return NOT_PLAIN
     sentence = sentences[0].strip()
     m = re.match(
@@ -151,40 +165,23 @@ def read(rule_quote: str) -> Form | str:
         return NOT_PLAIN
     tail = re.sub(r"\s+", " ", m.group("tail")).strip()
     tail = re.sub(r"\s*[.;]\s*$", "", tail)
-    op, rest = _comparison(tail, words[0].lower())
-    if op is None or not rest:
+    op, rest = _comparison(tail)
+    if op is None or not rest or TWO_WAY_FIGURE.search(rest):
         return NOT_PLAIN
     subject = " ".join(words)
-    names = {fold(subject)}
-    bare = not any(
-        tail.lower().startswith(w + " ") for _, w in _PHRASES
-    )  # "shall be <figure>": the limit word gives the op
-    if bare and len(words) > 1:
-        names.add(fold(" ".join(words[1:])))
-    return Form(
-        subject=subject, names=frozenset(n for n in names if n), op=op, rest=rest
-    )
+    names = frozenset(
+        n for n in {fold(subject)} if n
+    )  # the WHOLE subject only: never the name without its limit word
+    return Form(subject=subject, names=names, op=op, rest=rest)
 
 
-def _head_op(head: str) -> str | None:
-    if head not in _LIMIT_HEAD:
-        return None
-    return ">=" if head.startswith("min") else "<="
-
-
-def _comparison(tail: str, head: str) -> tuple[str | None, str]:
-    """(the comparison's operator, the words after it) from the closed list; "be" alone only after a limit word heading the
-    subject. (None, "") when the words after the modal open with nothing on the list."""
+def _comparison(tail: str) -> tuple[str | None, str]:
+    """(the comparison's operator, the words after it) from the closed list; (None, "") when the words after the modal open with
+    nothing on the list ("be <figure>" included: a limit word opening the subject is part of the quantity's name)."""
     low = tail.lower()
     for op, words in _PHRASES:
         if low.startswith(words + " "):
             return op, tail[len(words) :].strip()
-    if (
-        low.startswith("be ")
-        and _head_op(head)
-        and re.match(r"[-+]?\d", tail[3:].strip())
-    ):
-        return _head_op(head), tail[3:].strip()
     return None, ""
 
 
@@ -198,7 +195,30 @@ def absolute(form: Form | str) -> tuple[str, str] | None:
     m = _ABSOLUTE.fullmatch(form.rest)
     if not m or not (m.group("unit") == "%" or claims.is_unit(m.group("unit"))):
         return None
+    if m.group("fig2") is not None and not _agree(
+        m.group("fig"), m.group("unit"), m.group("fig2"), m.group("unit2")
+    ):
+        return None  # "10 barg (200 psig)": the rule's two figures disagree, code does not choose one
     return m.group("fig"), m.group("unit")
+
+
+def _agree(fig: str, unit: str, fig2: str, unit2: str) -> bool:
+    """Do a limit and its conversion in brackets state the same limit: the same reference (gauge or absolute) and, by the app's
+    unit code, the same base unit and values within `_SAME_LIMIT`? False when code cannot tell."""
+    from app import claims
+
+    a, b = claims.normalise(fig, unit), claims.normalise(fig2, unit2)
+    if (
+        a.normalized_value is None
+        or b.normalized_value is None
+        or a.normalized_unit != b.normalized_unit
+    ):
+        return False
+    if claims.split_reference(unit)[1] != claims.split_reference(unit2)[1]:
+        return False
+    return abs(a.normalized_value - b.normalized_value) <= _SAME_LIMIT * max(
+        abs(a.normalized_value), 1e-12
+    )
 
 
 # ------------------------------------------------------------------ the gate on a code comparison (both whitelists)
@@ -243,21 +263,21 @@ def decide_plain(
     paper_doc,
     page,
 ) -> tuple:
-    """`decide_quoted`, and with A10 on (`figure_words.on`) a Pass or a Fail only when both whitelists hold (`whitelist_blocked`):
-    else the comparison is a calculation by code whose pairing is the AI's (`paired_by_ai`), never a Pass or a Fail."""
+    """`decide_quoted`, and a Pass or a Fail only when the rule's own words give the direction: a limit that takes its direction
+    from a limit word opening the subject ("The minimum X shall be 3 mm", `code_numbers.HEAD_WORD`) is never one, on any setting.
+    With A10 on (`figure_words.on`) also only when both whitelists hold (`whitelist_blocked`). Else the comparison is a calculation
+    by code whose pairing is the AI's (`paired_by_ai`), never a Pass or a Fail."""
     from . import code_numbers as CN
     from .figure_words import on
 
-    if not on():
-        return CN.decide_quoted(nums, paper, rule, rule_quote, notes)
     tried: list[str] = []
     label, cmp_ = CN.decide_quoted(nums, paper, rule, rule_quote, tried)
-    passed_or_failed = cmp_.get("result") in ("pass", "fail")
-    blocked = (
-        whitelist_blocked(rule_quote, quote, paper_doc, page, rule)
-        if passed_or_failed
-        else None
-    )
+    blocked = None
+    if cmp_.get("result") in ("pass", "fail"):
+        if rule.get("head_word"):
+            blocked = CN.HEAD_WORD
+        elif on():
+            blocked = whitelist_blocked(rule_quote, quote, paper_doc, page, rule)
     if blocked:
         return paired_by_ai(cmp_, blocked, notes)
     notes.extend(tried)

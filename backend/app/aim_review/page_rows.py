@@ -156,6 +156,7 @@ class _Line:
     open_tail: bool  # its last cell holds only words, not right after a row number
     has_value: bool  # some row on it holds a figure with a unit
     plain: bool  # its one row is in the plain form code decides on (`_plain`)
+    opens_row: bool  # it opens with a complete simple row at its first cell (`_opens_row`): it does not go on with a label above
 
 
 def _simple(cs: list[str], found: list[list]) -> bool:
@@ -186,19 +187,23 @@ def _plain(cs: list[str], found: list[list]) -> bool:
     label, value, _numbered, start, vi, parts = found[0]
     if parts != 1 or not (start == 0 or (start == 1 and _ROW_NO_CELL.fullmatch(cs[0]))):
         return False
+    from .rule_form import TWO_WAY_FIGURE
+
     m = _FIGURE_UNIT.fullmatch(NOTE_REF.sub(" ", str(value or "")).strip())
     unit = m.group("u") if m else ""
-    if not unit or not (unit == "%" or claims.is_unit(unit)):
-        return False
+    if (
+        not unit
+        or not (unit == "%" or claims.is_unit(unit))
+        or TWO_WAY_FIGURE.search(m.group(0))
+    ):
+        return False  # "1,250 MPa": a thousands mark or a decimal one, code does not choose
     if "(" in label or ")" in label:
         said = bracket_unit(re.sub(r"\s*[:=]\s*$", "", label))
         rest = _UNIT_BRACKET.sub("", re.sub(r"\s*[:=]\s*$", "", label))
         if not said or "(" in rest or ")" in rest:
             return False
-        if said != "%" and claims.unit_dimension(said) != claims.unit_dimension(unit):
-            return False
-        if said == "%" and unit != "%":
-            return False
+        if flat(said) != flat(unit):
+            return False  # "Design temperature (°F)   90 °C": the label's unit and the value's disagree, code does not choose
     between = [c for c in cs[start:vi] if not unit_only(c)]
     after = cs[vi + 1 :]
     if (
@@ -298,15 +303,26 @@ def _read_line(line: str) -> _Line:
         open_tail=open_tail,
         has_value=any(_has_unit_figure(f[1]) for f in found),
         plain=_plain(cs, found),
+        opens_row=_opens_row(cs, found),
     )
 
 
-def _open_below(line: str | None) -> bool:
-    """Is the line below a row one that may go on with its label: words only ("(minimum)", "Maximum") or a bracket only?"""
-    if line is None:
+def _opens_row(cs: list[str], found: list[list]) -> bool:
+    """Does the line open with a complete simple row at its first cell (a row number before it allowed): its label one word cell, its
+    value a figure with a unit, and every row on the line simple (`_simple`)? Only such a line closes the label of the row above
+    (`_open_below`); "minimum (Note 1)", "minimum, see note 2" and "Minimum   Inlet size   2 in" do not."""
+    if not found:
         return False
-    t = line.strip()
-    return not re.search(r"\d", t) or bool(re.fullmatch(r"\(.*\)", t))
+    start = found[0][3]
+    at_start = start == 0 or (start == 1 and bool(_ROW_NO_CELL.fullmatch(cs[0])))
+    return at_start and _simple(cs, found) and _has_unit_figure(found[0][1])
+
+
+def _open_below(line: str | None) -> bool:
+    """May the line below a row go on with its label? Every line may, except none at all and a line that opens with a complete
+    simple row at its first cell (`_Line.opens_row`; review of #2176, sixth round: "minimum (Note 1)", "minimum, see note 2" and
+    "Minimum   Inlet size   2 in" hold a digit and still go on with the label above)."""
+    return line is not None and not _read_line(line).opens_row
 
 
 def around(pages: dict, page) -> dict:
