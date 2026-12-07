@@ -164,3 +164,85 @@ def test_a_sentence_holding_only_a_citation_mark_is_dropped_and_its_source_stays
 def test_a_sourced_cost_sentence_whose_citation_follows_its_full_stop_stays_whole():
     reply, moved = RC.split_unsourced_cost("1. Additional cost is not reimbursable under the contract. [S1]")
     assert moved is None and reply == "1. Additional cost is not reimbursable under the contract. [S1]"
+
+
+def _verify_all(item) -> dict:
+    ready = tq.get(item["id"], "u1", False, False)
+    for row in ready["evidence"]:
+        if row["evidence_state"] != "verified":
+            tq.update_evidence(item["id"], row["id"], "verified", "current", None, "u1", "u1", False, False, reviewer=True)
+    with db.connect() as conn:
+        conn.execute("UPDATE document_classification SET confirmed_by='u1' WHERE document_id='d1'")
+    return tq.get(item["id"], "u1", False, False)
+
+
+def _approve(item) -> None:
+    got = _verify_all(item)
+    tq.decide(item["id"], "approve", "u1", None, got["drafts"][-1]["id"], "u1", False, False, reviewer=True)
+
+
+def test_the_approval_lock_reads_the_label_and_the_open_count_whoever_is_named_as_the_writer():
+    assert auto.labelled_quotes_open({"answer": f"{BAD} {auto.QUOTE_LABEL}", "model": None})
+    assert auto.labelled_quotes_open({"answer": GOOD, "model": None, "unresolved_json": json.dumps(
+        [auto.quote_check_mark({"points": 3, "quotes": 12, "found": 2, "not_found": 10})])})  # fmt: skip
+    assert not auto.labelled_quotes_open({"answer": GOOD, "model": None, "unresolved_json": json.dumps(
+        ["Quote check: 2 points in this reply, 2 quotes: 2 quotes found in its source, 0 not found."])})  # fmt: skip
+    assert not auto.labelled_quotes_open({"answer": GOOD, "model": "synthetic-local", "unresolved_json": "[]"})
+    assert not auto.labelled_quotes_open(None)
+
+
+def test_an_engineer_who_pastes_the_labelled_reply_back_as_their_own_cannot_approve_it(query, monkeypatch):
+    item, scope, _asked = query
+    _prepared(item, scope)
+    _always(monkeypatch, f"{GOOD}\n{BAD}")
+    api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
+    labelled = _stored(item["id"])["answer"]
+    api.create_query_draft(item["id"], api.DraftIn(answer=labelled), scope)  # the engineer's own draft: no model named
+    assert tq.get(item["id"], "u1", False, False)["drafts"][-1]["model"] is None
+    with pytest.raises(ValueError, match="not in its source"):
+        _approve(item)
+    assert tq.get(item["id"], "u1", False, False)["status"] != "approved"
+
+
+def test_an_open_quote_check_count_holds_approval_even_with_no_model_named_and_a_clean_text(query, monkeypatch):
+    item, scope, _asked = query
+    _prepared(item, scope)
+    _always(monkeypatch, f"{GOOD}\n{BAD}")
+    api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
+    with db.connect() as conn:  # the label taken out of the text and the writer's name cleared: the open count still holds it
+        conn.execute("UPDATE query_drafts SET answer=?, model=NULL WHERE query_id=? AND answer LIKE ?",
+                     (GOOD, item["id"], f"%{auto.QUOTE_LABEL}"))  # fmt: skip
+    with pytest.raises(ValueError, match="not in its source"):
+        _approve(item)
+
+
+def test_an_engineers_own_clean_reply_is_still_approved(query, monkeypatch):
+    item, scope, _asked = query
+    _prepared(item, scope)
+    api.create_query_draft(item["id"], api.DraftIn(answer="1. Class 300 applies [S1]."), scope)
+    _approve(item)
+    assert tq.get(item["id"], "u1", False, False)["status"] == "approved"
+
+
+def test_a_retry_that_fails_for_the_first_person_keeps_the_labelled_first_attempt(query, monkeypatch):
+    item, scope, _asked = query
+    _prepared(item, scope)
+    first_person = "1. I would accept class 300 [S1]."
+    answers = [_result(f"{GOOD}\n{BAD}"), _result(first_person)]
+    monkeypatch.setattr("app.answer.answer", lambda q, **k: answers.pop(0))
+    api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
+    kept = _stored(item["id"])
+    assert answers == [] and kept["answer"].split("\n")[1].endswith(auto.QUOTE_LABEL) and "I would" not in kept["answer"]
+    # the system draft does the same
+    answers[:] = [_result(f"{GOOD}\n{BAD}"), _result(first_person)]
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
+    assert auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False) is None and answers == []
+    assert _stored(item["id"])["answer"].endswith(auto.QUOTE_LABEL)
+    # neither attempt is a false quote alone: still stopped with the last fault
+    answers[:] = [_result(first_person), _result(first_person)]
+    with db.connect() as conn:
+        conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
+    with pytest.raises(HTTPException) as refused:
+        api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
+    assert "COMPANY" in str(refused.value.detail)

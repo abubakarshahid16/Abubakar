@@ -1922,9 +1922,10 @@ def decide(
             raise ValueError("the decision must name the latest draft")
         if decision == "approve":
             _require_cited(current)
-            from .technical_query_auto import FALSE_QUOTE_MARK, stored_unsupported
+            from .technical_query_auto import FALSE_QUOTE_MARK, labelled_quotes_open, stored_unsupported
 
-            if stored_unsupported(latest, current):  # never approve a reply that credits a source with words it does not contain
+            # also a labelled point or an open quote-check count, whoever is named as the draft's writer (review A of #2231)
+            if stored_unsupported(latest, current) or labelled_quotes_open(latest):  # never approve a reply that credits a source with words it does not contain
                 raise ValueError(f"{FALSE_QUOTE_MARK} Press Write the reply again (under Redo), or write the reply yourself, before approval.")
             from .technical_query_reply_checks import FIRST_PERSON_MARK, stored_first_person
 

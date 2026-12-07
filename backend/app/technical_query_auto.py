@@ -355,6 +355,25 @@ def stored_unsupported(
     )
 
 
+_QUOTE_CHECK_OPEN = re.compile(re.escape(QUOTE_CHECK_MARK_HEAD) + r".*?(?<!\d)([1-9]\d*) not found\b")
+
+
+def labelled_quotes_open(draft: dict[str, Any] | None) -> bool:
+    """The draft still carries a quote-check label or an open quote-check count ("... K not found", K > 0), WHOEVER is named as its
+    writer: an engineer who pastes the labelled AI reply back as their own draft is held by the same approval lock (review A of
+    #2231). The full recount (`stored_unsupported`) stays for model drafts only: an engineer's own reply stores no sources to count
+    against, and their own words are theirs."""
+    if not draft:
+        return False
+    if QUOTE_LABEL in (draft.get("answer") or ""):
+        return True
+    try:
+        marks = json.loads(draft.get("unresolved_json") or "[]")
+    except (TypeError, ValueError):
+        marks = []
+    return any(isinstance(m, str) and _QUOTE_CHECK_OPEN.match(m) for m in marks or [])
+
+
 def checked_reply(
     result: dict[str, Any], passages: list[dict[str, Any]], question: str, *, label_quotes: bool = False
 ) -> tuple[dict[str, Any], list[dict[str, Any]] | None, str | None, str | None]:
@@ -735,9 +754,7 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         cited = set()
     found_marks = marks(item, cited if latest else None)
-    if latest and stored_unsupported(
-        latest, item
-    ):  # an older draft (written before this check) with a false quote says so
+    if latest and (stored_unsupported(latest, item) or labelled_quotes_open(latest)):  # an older draft (written before this check) with a false quote says so
         found_marks.append(FALSE_QUOTE_MARK)
     if RC.stored_first_person(
         latest

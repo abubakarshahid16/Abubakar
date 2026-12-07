@@ -1268,7 +1268,9 @@ def generate_query_draft(
     # given, a bare "Yes."/"No."), as the system draft has had since 27 Nov 2026; the same sources, never a second look-through; the
     # second reply faces the same checks. A reply whose only fault is a false quote is then KEPT, each such point labelled in plain
     # words and counted, and it is never approved while one stands (owner, 6 Dec 2026, goals first; scorer, 8 Dec 2026: a whole draft
-    # was refused with 409 for it); a second fault of another kind still stops it
+    # was refused with 409 for it). When both attempts fail: the latest attempt whose ONLY fault is a false quote is kept, labelled
+    # (also when the other attempt failed for the first person, a source it was not given or a bare answer); only when neither
+    # attempt is of that kind is the draft stopped with the last fault
     # ONE "being written" span over both attempts, so the background draft never races into the gap between them (review A of #2181)
     labelled = None
     with technical_query_jobs.drafting_now(query_id):
