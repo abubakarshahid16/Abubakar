@@ -124,6 +124,15 @@ REASONS = {
         NO_LIMIT,
         "the rule's relative limit gives a percentage and an amount without saying which one counts",
     ),
+    "rule_condition": (
+        NO_LIMIT,
+        "the held rule's words hold a condition, so code does not decide whether the limit applies",
+    ),
+    "rule_not_plain": (
+        OTHER,
+        "the held rule's words are not in the plain form code decides on (the subject, shall or must, one comparison, the "
+        "limit, the sentence's end)",
+    ),
     "does_not_apply": (NOT_TRIED, "the point was judged not to apply"),
     "not_judged": (NOT_TRIED, "the point was not judged"),
     "approximate": (
@@ -155,6 +164,8 @@ _FROM_NOTES = (
         "the rule's relative limit gives a percentage and an amount",
         "relative_ambiguous",
     ),
+    ("the rule's words hold a condition word", "rule_condition"),
+    ("the rule's words are not in the plain form", "rule_not_plain"),
     ("the paper value is not in the verified quote", "value_not_in_quote"),
     ("the rule value is not in the rule's verified words", "limit_not_in_rule"),
     ("the rule's verified words give no comparison", "no_comparison_words"),
@@ -304,7 +315,13 @@ def _relative(rule_quote: str) -> str | None:
 
     if not numeric_checks():
         return None
+    from . import rule_form as RF
+
     got = RLIM.parse(rule_quote)
+    if got == RF.CONDITION:
+        return "rule_condition"
+    if got == RF.NOT_PLAIN:
+        return "rule_not_plain"
     return next(
         (k for name, k in _RELATIVE.items() if got == getattr(RLIM, name)), None
     )

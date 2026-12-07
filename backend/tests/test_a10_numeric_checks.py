@@ -10,6 +10,7 @@ from app import aim_review
 from app import aim_review_store as ST
 from app.aim_review import code_numbers as CN
 from app.aim_review import not_compared as NC
+from app.aim_review import rule_form as RF
 from app.aim_review import quote_checks as QC
 from app.aim_review import relations as RL
 from app.aim_review import steps as S
@@ -268,11 +269,18 @@ def _item(rule=RULE, kind="limit", source=S.HELD, **kw):
     return it
 
 
+#: The page row in the plain form (`page_rows._plain`): one label, one figure and its unit, nothing after it on the line.
+PLAIN = Paper(
+    paper_id="doc_x2",
+    pages={1: "Design pressure: 150 psi\nSet pressure: 120 psig\n", 2: PAGES[2]},
+)
+
+
 def test_a_held_limit_and_a_read_value_in_a_convertible_unit_are_compared_pass_or_fail_by_code():
     passed = S._decide(
         _item(),
         {"label": "Question", "quote": "Design pressure: 150 psi", "page": 1},
-        PAPER,
+        PLAIN,
         {},
         "",
     )
@@ -280,9 +288,22 @@ def test_a_held_limit_and_a_read_value_in_a_convertible_unit_are_compared_pass_o
         ST.shown_label(passed["label"], passed["code_compare"]) == ST.PASS_BY_CODE
     )  # 150 psi is 10.3 bar
     failed = S._decide(_item(rule="The design pressure shall not be less than 11 bar."),
-                       {"label": "Question", "quote": "Design pressure: 150 psi", "page": 1}, PAPER, {}, "")  # fmt: skip
+                       {"label": "Question", "quote": "Design pressure: 150 psi", "page": 1}, PLAIN, {}, "")  # fmt: skip
     assert ST.shown_label(failed["label"], failed["code_compare"]) == ST.FAIL_BY_CODE
     assert NC.reason(passed, _item()) is None and NC.reason(failed, _item()) is None
+    # round 4 of #2176 (lead: whitelist both sides): words after the value on the page ("150 psi at the inlet") may qualify it,
+    # so the row is not the plain form and code gives no verdict (a missed compare is WEAK, a wrong one WRONG)
+    loose = S._decide(
+        _item(),
+        {"label": "Question", "quote": "Design pressure: 150 psi", "page": 1},
+        PAPER,
+        {},
+        "",
+    )
+    assert ST.shown_label(loose["label"], loose["code_compare"]) not in (
+        ST.PASS_BY_CODE,
+        ST.FAIL_BY_CODE,
+    )
 
 
 def test_judge_numbers_that_do_not_stand_on_the_quote_are_never_replaced_by_code_s_own_reading():
@@ -381,6 +402,8 @@ CASES = {
         _item(),
     ),  # fmt: skip
     "row_unread": (_line(code=CN.ROW_UNREAD), _item()),
+    "rule_condition": (_line(code=RF.CONDITION), _item()),
+    "rule_not_plain": (_line(code=RF.NOT_PLAIN), _item()),
     "paper_pair": (
         _line(
             code="the AI chose which paper value is the limit: an AI opinion, never a code verdict"

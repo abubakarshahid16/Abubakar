@@ -94,6 +94,7 @@ def test_words_that_are_not_a_limit_after_the_number_give_no_operator(words, val
     assert verify.quoted_value(value, words)["op"] is None
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_a_filled_figure_over_a_limit_written_after_its_number_is_not_met_proven_by_code():
     d = _decide("The stated set pressure shall be 300 psig or less for each valve.")
     assert (
@@ -119,11 +120,13 @@ def test_a_filled_figure_over_a_limit_written_after_its_number_is_not_met_proven
     )
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_a_figure_under_a_limit_written_after_its_number_is_met_by_code():
     d = _decide("The stated set pressure shall be 400 psig or less.", rule_value="400")
     assert d["label"] == "Met" and d["code_compare"]["result"] == "pass"
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_an_or_more_limit_is_compared_the_other_way():
     d = _decide(
         "The set pressure shall be 400 psig or more.", rule_value="400"

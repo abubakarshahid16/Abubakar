@@ -25,6 +25,7 @@ from . import library as L
 from . import places as PL
 from . import prompts as P
 from . import relative_limits as RLIM
+from . import rule_form as RF
 from . import unread as U
 from .budget import cap
 from .clause_text import CLAUSE_WINDOW  # noqa: F401 - one home: clause_text
@@ -790,4 +791,4 @@ def _numbers(
     if not rule["op"]:
         notes.append("the rule's verified words give no comparison code can read")
         return "Question", None
-    return CN.decide_quoted(nums, paper, rule, rule_quote, notes)
+    return RF.decide_plain(nums, paper, rule, rule_quote, notes, quote, paper_doc, page)

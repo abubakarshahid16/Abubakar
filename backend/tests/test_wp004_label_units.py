@@ -63,6 +63,7 @@ def _decide(
     return S._decide(it, j, paper, BOOKS, "")
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_a_label_unit_lets_code_decide_what_was_a_question():
     rule = "The overpressure of the invented item shall not exceed 10 percent."
     fail = _decide(

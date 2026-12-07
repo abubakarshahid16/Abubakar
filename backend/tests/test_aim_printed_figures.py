@@ -50,6 +50,7 @@ CONVERTED = {
 }
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_a_figure_the_judge_converted_is_matched_to_the_printed_one_and_code_compares_it():
     line = S._decide(RULE, _answer("Question", CONVERTED), PAPER, {}, "")
     assert (

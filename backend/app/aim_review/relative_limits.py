@@ -6,10 +6,11 @@ of the maximum allowable working pressure", "the test pressure shall be at least
 at least 10 % or 100 kPa (15 psi), whichever is greater, above the maximum operating pressure". Before this module the AI computed the
 limit and code refused it (the limit is not in the rule's words; a percentage of another value is not paired). Now:
 
-1. CODE READS THE RULE'S VERIFIED WORDS (`parse`): the comparison words (the app's one vocabulary, `claims.comparator_ending`, before
-   the amount), the amount (a percent "of", a factor "times", or a margin "above" / "below": a percent, an offset with its unit, or
-   both with "whichever is greater / less"), and the words naming the REFERENCE quantity. A sentence with any other figure, or a
-   condition word (if, unless, except, when, where, provided), is not read as a limit: the limit may not apply (`CONDITION`).
+1. CODE READS THE RULE'S VERIFIED WORDS (`parse`), ONLY IN THE PLAIN FORM (`rule_form.read`, review of #2176 fifth round): the
+   subject, "shall" or "must", one comparison of a closed list, the amount (a percent "of", a factor "times", or a margin "above" /
+   "below": a percent, an offset with its unit, or both with "whichever is greater / less"), the words naming the REFERENCE
+   quantity, then the sentence's end. A condition word anywhere (`rule_form.CONDITION`) or any other form (`rule_form.NOT_PLAIN`)
+   is not read as a limit.
 2. CODE READS THE REFERENCE VALUE ITSELF from the paper page the paper value stands on: every row whose label names the reference
    quantity (`names`: the row's WHOLE folded label EQUALS the rule's reference words, after a small table of standard engineering
    abbreviations; never containment) and whose start is proven (`page_rows`: a label that may go on from the line above is not
@@ -24,8 +25,9 @@ reference quantity, and only one such value is stated there. Otherwise, when the
 CALCULATION BY CODE ("calculated", as `relations`): the computed limit, the paper value and the formula, the AI's pairing "to be
 checked", never a Pass or a Fail. Two different named values on the page, a reference code cannot read, a condition: no comparison,
 and the reason is said (`not_compared`). The paper value is the judge's, verified in its quote, exactly as for an absolute limit
-(`steps._numbers`); when the judge gave no numbers, code reads it only when the page's one row holding the quote names the rule's subject
-exactly, with a proven start (`code_numbers.row_blocked`, `page_rows`).
+(`steps._numbers`); a Pass / Fail also needs the paper value's own row to pass the page row whitelist and name the rule's subject
+exactly (`code_numbers.row_blocked`, `page_rows`), else it is a calculation; when the judge gave no numbers, code reads it only
+from such a row.
 
 Pure: no model, no database, no network. General: nothing here names a kind of paper, an equipment type, a standard or a field; the
 abbreviation table holds standard engineering spellings only. Behind A10's way-back switch (`updates.numeric_checks`).
@@ -97,23 +99,6 @@ _GENERIC = frozenset({
 })  # fmt: skip
 
 
-def _owner_tail(tail: str) -> bool:
-    """What follows the reference's name in its sentence is nothing, or only whose value it is ("of the vessel", "of the protected
-    equipment"): no other stop word ("for the fire case", "of the vessel during start-up", "at 10 % overpressure" may limit when the
-    rule applies)."""
-    words = [w.lower().strip(".,;!'\"") for w in str(tail or "").split()]
-    words = [w for w in words if w]
-    if not words:
-        return True
-    if words[0] != "of":
-        return False
-    rest = [w for w in words[1:] if w not in ("the", "a", "an", "its", "each")]
-    return bool(rest) and not any(w in _STOP for w in rest)
-
-
-_CONDITION_WORDS = re.compile(
-    r"\b(?:if|unless|except|when|where|whereas|provided)\b", re.IGNORECASE
-)
 #: A clause number that opens a rule quote ("7.1.2.3 The ...") is not a figure of its sentence.
 _CLAUSE_NUMBER = re.compile(r"^\s*\d+(?:\.\d+)+\s+")
 _SENTENCE_END = re.compile(r"(?<=[.;!?])\s+(?=[A-Z0-9])")
@@ -159,9 +144,12 @@ def _num(text: str) -> float:
 
 def parse(rule_quote: str) -> Shape | str | None:
     """The relative limit the rule's verified words state (`Shape`); a reason (str) when they state one code does not read as a
-    limit (a condition or another figure in its sentence, no reference named, a percent and an amount without "whichever"); None
-    when the words state no relative limit at all (the absolute-limit path decides). Two relative limits: `CONDITION`."""
-    from app import numparse
+    limit; None when the words state no relative limit at all (the absolute-limit path decides). Two relative limits:
+    `CONDITION`. THE RULE SENTENCE WHITELIST (`rule_form.read`): the words must be the plain form (the subject, shall or must, one
+    comparison of the closed list, then the relative amount and its reference, then the sentence's end), else its reason
+    (`rule_form.CONDITION`, `rule_form.NOT_PLAIN`); the reference's name runs to the sentence's end (no "of the vessel", no
+    qualifier after it)."""
+    from . import rule_form as RF
 
     found: list[tuple[str, re.Match, str]] = []
     for sentence in _SENTENCE_END.split(_CLAUSE_NUMBER.sub("", str(rule_quote or ""))):
@@ -180,21 +168,19 @@ def parse(rule_quote: str) -> Shape | str | None:
         return None
     if len(found) > 1:
         return CONDITION
-    kind, m, sentence = found[0]
-    op = _op_before(sentence[: m.start()])
+    form = RF.read(rule_quote)
+    if isinstance(form, str):
+        return form
+    kind, rx = found[0][0], dict(_SHAPES)[found[0][0]]
+    m = rx.match(form.rest)
+    if m is None or m.end() != len(form.rest):
+        return RF.NOT_PLAIN
     ref, used = _reference_words(m.group("ref"))
-    end = (
-        m.start("ref") + used
-    )  # the limit's words end with the reference's name: "at 10 % overpressure" after it is a condition
-    inside = [
-        n
-        for n in numparse.find_numbers(sentence)
-        if n.value is not None and not (m.start() <= n.start < end)
-    ]
-    if inside or _CONDITION_WORDS.search(sentence) or not _owner_tail(sentence[end:]):
-        return CONDITION
+    if used != len(m.group("ref").rstrip()):
+        return RF.NOT_PLAIN  # the reference's name is followed by a qualifier ("of the vessel", "at 10 % overpressure")
     if not ref or re.search(r"\d", ref) or all(w in _GENERIC for w in ref.split()):
         return UNNAMED
+    op = form.op
     g = m.groupdict()
     pct = next((g[k] for k in ("pct", "pct2", "pct3") if g.get(k)), None)
     off = next(
@@ -286,7 +272,7 @@ def on_page(
     text = pages.get(page) or ""
     want = fold(reference)
     got, unread = [], 0
-    for row in PR.rows(text):
+    for row in PR.rows(text, **PR.around(pages, page)):
         if not PR.names(row.label, {want}):
             continue
         fig = _figure(row.value) if row.proven else None
@@ -316,7 +302,7 @@ def from_limit_quote(
     if page is None:
         return None
     text = pages.get(page) or ""
-    found = PR.quote_rows(text, quote)
+    found = PR.quote_rows(text, quote, **PR.around(pages, page))
     if len(found) != 1:
         return None
     row = found[0]
@@ -547,7 +533,14 @@ def attempt(
         notes.append(SEVERAL)
         return "Question", None
     if distinct and not unread:
-        ref, verdict = distinct[0], True
+        # the paper value's own row must pass the same whitelist, naming the rule's subject (`code_numbers.row_blocked`): else the
+        # AI chose which row is the paper value, and the result is a calculation by code, never a Pass or a Fail
+        from .code_numbers import row_blocked
+
+        ref, verdict = (
+            distinct[0],
+            row_blocked(rule_quote, quote, paper_doc, page) is None,
+        )
     elif judged:
         ref, verdict = judged, False
     else:

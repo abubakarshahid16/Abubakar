@@ -284,9 +284,16 @@ def value_may_start(text: str, start: int) -> bool:
 
 
 def _prev_nonspace_is_number_end(text: str, i: int) -> bool:
+    """Does a number end at text[i] (spaces skipped): a digit, or a closing bracket right after a digit ("(5) -10")? A bracket
+    that closes words ("Design temperature (min)   -46 C") ends a label, not a number: the dash after it is a minus (review of
+    #2176: the sign was lost and the value read as +46)."""
     while i >= 0 and text[i].isspace():
         i -= 1
-    return i >= 0 and (text[i].isdigit() or text[i] == ")")
+    if i >= 0 and text[i] == ")":
+        i -= 1
+        while i >= 0 and text[i].isspace():
+            i -= 1
+    return i >= 0 and text[i].isdigit()
 
 
 def find_numbers(text: str) -> list[Number]:

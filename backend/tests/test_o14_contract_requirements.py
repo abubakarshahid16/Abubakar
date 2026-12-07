@@ -137,6 +137,7 @@ def _run(conn, run_id: str, allowed, model=None):
 # ---- the run: a job specification clause becomes a labelled, code-compared contract requirement ------------------------------
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_a_datasheet_value_against_a_job_spec_clause_is_a_contract_requirement_comment(
     world,
 ):

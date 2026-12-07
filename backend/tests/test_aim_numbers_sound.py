@@ -84,6 +84,7 @@ def test_d1_a_bare_figure_against_a_unit_word_is_not_compared():
 
 
 @pytest.mark.parametrize("value, label", [("20", "Met"), ("25", "Not met"), ("22", "Met")])  # fmt: skip
+@pytest.mark.usefixtures("comparison_only")
 def test_d1_the_same_unknown_spelling_on_both_sides_is_still_compared_as_written(
     value, label
 ):
@@ -92,6 +93,7 @@ def test_d1_the_same_unknown_spelling_on_both_sides_is_still_compared_as_written
     assert _result(d) in ("pass", "fail")
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_d1_a_count_in_one_word_on_both_sides_is_still_compared():
     d = _decide(
         "Count of the invented bolts: 8 pieces",
@@ -139,6 +141,7 @@ def test_d2_a_two_limit_rule_written_after_the_numbers_is_also_seen():
     assert d["label"] == "Question" and _result(d) == "cannot"
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_d2_one_limit_and_another_quantity_is_still_one_limit():
     rule = "The invented pressure shall not exceed 20 bar at a temperature of minimum 10 degC."
     d = _decide("Working pressure of the invented item: 25 bar", rule, "25", "bar", "20", "bar")  # fmt: skip
@@ -158,17 +161,20 @@ def test_d3_an_approximate_paper_figure_is_never_compared(written):
     assert "approximate" in d["code"]
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_d3_a_paper_figure_above_a_maximum_can_never_pass():
     d = _decide("Working pressure of the invented item: > 20 bar", P_MAX, "20", "bar", "20", "bar")  # fmt: skip
     assert d["label"] == "Not met" and _result(d) == "fail"
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_d3_a_paper_figure_below_a_bound_under_the_maximum_passes():
     d = _decide("Working pressure of the invented item: < 10 bar", P_MAX, "10", "bar", "20", "bar")  # fmt: skip
     assert d["label"] == "Met" and _result(d) == "pass"
 
 
 @pytest.mark.parametrize("written, value", [("> 10", "10"), ("< 30", "30"), ("<= 20", "20")])  # fmt: skip
+@pytest.mark.usefixtures("comparison_only")
 def test_d3_a_paper_bound_that_allows_values_on_both_sides_is_a_question(
     written, value
 ):
@@ -179,6 +185,7 @@ def test_d3_a_paper_bound_that_allows_values_on_both_sides_is_a_question(
     assert d["label"] == "Question" and _result(d) == "cannot"
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_d3_a_paper_minimum_exactly_at_the_rules_minimum_passes():
     d = _decide(
         "Working pressure of the invented item: >= 10 bar",
@@ -192,6 +199,7 @@ def test_d3_a_paper_minimum_exactly_at_the_rules_minimum_passes():
     assert d["label"] == "Met" and _result(d) == "pass"
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_d3_a_strict_paper_bound_at_a_strict_rule_limit():
     # "> 10" against "more than 10": every value the paper allows is above 10
     d = _decide(
@@ -209,6 +217,7 @@ def test_d3_a_strict_paper_bound_at_a_strict_rule_limit():
 # ------------------------------------------------------------------ D4: an unmarked pressure is read as gauge, and said
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_d4_gauge_against_an_unmarked_pressure_says_it_was_read_as_gauge():
     # 2 Dec 2026 (review of #2103): an unmarked pressure is read as gauge only when reading it as absolute gives the same answer;
     # 10 barg (145 psig) against 150 psi passes as gauge but not as absolute (about 135 psig): code does not guess, a Question
@@ -235,6 +244,7 @@ def test_d4_gauge_against_an_unmarked_pressure_says_it_was_read_as_gauge():
     assert "read as gauge" in d["code_compare"]["why"]
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_d4_an_unmarked_paper_pressure_against_a_gauge_limit_says_it_too():
     d = _decide(
         "Working pressure of the invented item: 12 bar",
@@ -250,6 +260,7 @@ def test_d4_an_unmarked_paper_pressure_against_a_gauge_limit_says_it_too():
     assert "gauge against absolute" not in d["comment"]
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_d4_two_unmarked_pressures_carry_no_gauge_note():
     d = _decide(
         "Working pressure of the invented item: 145 psi",
@@ -266,6 +277,7 @@ def test_d4_two_unmarked_pressures_carry_no_gauge_note():
 # ------------------------------------------------------------------ C1: the inch mark
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_c1_the_inch_mark_after_a_number_is_read_as_inches():
     over = _decide(
         'Nominal size of the invented item: 2" bore',
@@ -310,6 +322,7 @@ def test_c2_an_ai_opinion_whose_value_is_not_in_the_quote_keeps_the_reason():
     assert "the paper value is not in the verified quote" in d["code"]
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_c2_a_question_code_could_decide_is_still_decided():
     d = _decide("Working pressure of the invented item: 25 bar", P_MAX, "25", "bar", "20", "bar", label="Question")  # fmt: skip
     assert d["label"] == "Not met" and _result(d) == "fail"
@@ -334,10 +347,25 @@ def test_c2_a_question_code_could_decide_is_still_decided():
         ("Working pressure of the invented item: 20 bara", "The invented pressure shall not exceed 25 barg.", "20", "bara", "25", "barg", "<=", "Met"),
     ],
 )  # fmt: skip
+@pytest.mark.usefixtures("comparison_only")
 def test_sound_comparisons_keep_their_verdict(line, rule, pv, pu, rv, ru, op, label):
     d = _decide(line, rule, pv, pu, rv, ru, op)
     assert d["label"] == label
     assert _result(d) == {"Met": "pass", "Not met": "fail"}[label]
+
+
+@pytest.mark.parametrize("value, label", [("12", "Met"), ("25", "Not met")])
+def test_with_a10_on_the_same_comparison_is_a_verdict_only_in_the_plain_forms(monkeypatch, value, label):
+    """Review of #2176, fifth round: the comparison above stays code's, but with A10 on (live) it is a Pass or a Fail only when the
+    rule sentence and the page row are in the plain forms; on this file's fixtures it is a calculation, the AI's pairing."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "aim_numeric_checks_enabled", True, raising=False)
+    d = _decide(f"Working pressure of the invented item: {value} bar", P_MAX, value, "bar", "20", "bar")
+    assert d["label"] == "Question" and _result(d) == "calculated"
+    assert d["code_compare"]["compared"] == {"Met": "pass", "Not met": "fail"}[label]
+    plain = _decide(f"Invented pressure: {value} bar", P_MAX, value, "bar", "20", "bar")
+    assert plain["label"] == label and _result(plain) == {"Met": "pass", "Not met": "fail"}[label]
 
 
 def test_a_missing_value_stays_a_question():
@@ -426,6 +454,7 @@ def test_r2_a_trailing_plus_is_a_lower_bound():
         ),  # every value up to 15 is within a maximum of 20
     ],
 )
+@pytest.mark.usefixtures("comparison_only")
 def test_r2_a_paper_comparator_word_is_decided_when_sound_whatever_the_true_value(
     written, value, rule, op, label
 ):
@@ -433,6 +462,7 @@ def test_r2_a_paper_comparator_word_is_decided_when_sound_whatever_the_true_valu
     assert d["label"] == label
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_r2_a_comparator_after_an_unknown_unit_word_is_read():
     d = _decide("Hardness of the invented part: 15 HRC min", HARD_MAX, "15", "HRC", "22", "HRC")  # fmt: skip
     assert _q(d)
@@ -440,6 +470,7 @@ def test_r2_a_comparator_after_an_unknown_unit_word_is_read():
     assert sound["label"] == "Not met"
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_r2_a_count_with_minimum_after_its_word():
     loose = _decide(
         "Paint of the invented part: 4 coats minimum",
@@ -478,6 +509,7 @@ def test_r3_a_scale_word_before_against_a_unit_word_after():
 
 
 @pytest.mark.parametrize("value, label", [("20", "Met"), ("25", "Not met")])  # fmt: skip
+@pytest.mark.usefixtures("comparison_only")
 def test_r3_the_same_scale_word_before_and_after_is_compared(value, label):
     assert _decide(f"Hardness HRC: {value}", HARD_BEFORE, value, "", "22", "")["label"] == label  # fmt: skip
     assert _decide(f"Hardness HRC: {value}", HARD_MAX, value, "", "22", "HRC")["label"] == label  # fmt: skip
@@ -509,6 +541,7 @@ def test_r4_one_end_of_a_range_is_never_compared_alone(written, value):
         ("25-30", "25", "Not met"),
     ],
 )  # fmt: skip
+@pytest.mark.usefixtures("comparison_only")
 def test_r4_a_range_wholly_within_or_wholly_outside_is_decided(written, value, label):
     d = _decide(f"Working pressure of the invented item: {written} bar", P_MAX, value, "bar", "20", "bar")  # fmt: skip
     assert d["label"] == label
@@ -597,6 +630,7 @@ def test_r7_a_paper_figure_labelled_max_above_a_maximum_is_a_question():
         ("Max working pressure: 15 bar", "15", "Met"),
     ],
 )  # fmt: skip
+@pytest.mark.usefixtures("comparison_only")
 def test_r7_a_field_name_with_max_is_a_stated_value_and_compared(line, value, label):
     assert _decide(line, P_MAX, value, "bar", "20", "bar")["label"] == label
 
@@ -616,6 +650,7 @@ def test_r7_a_field_name_with_max_is_a_stated_value_and_compared(line, value, la
         ("Design temperature of the invented item: 150 degF", "The temperature shall not exceed 100 degC.", "150", "degF", "100", "degC", "<=", "Met"),
     ],
 )  # fmt: skip
+@pytest.mark.usefixtures("comparison_only")
 def test_r_sound_cases_keep_their_verdict(line, rule, pv, pu, rv, ru, op, label):
     assert _decide(line, rule, pv, pu, rv, ru, op)["label"] == label
 
@@ -643,6 +678,7 @@ T_MIN = "The invented temperature shall be not less than -29 degC."
         ("Pressure no less than 25 bar", P_MAX, "25", "bar", "20", "bar", "<=", "Not met", ">= 25"),
     ],
 )  # fmt: skip
+@pytest.mark.usefixtures("comparison_only")
 def test_r3_1_a_negation_flips_the_bound_and_the_why_states_it(
     line, rule, pv, pu, rv, ru, op, label, bound
 ):
@@ -687,11 +723,13 @@ def test_r3_2_a_range_with_the_unit_on_both_ends_is_a_range(line, value):
 
 
 @pytest.mark.parametrize("line, label", [("Pressure 10 bar to 15 bar", "Met"), ("Pressure 25 bar - 30 bar", "Not met")])  # fmt: skip
+@pytest.mark.usefixtures("comparison_only")
 def test_r3_2_a_two_unit_range_wholly_within_or_outside_is_decided(line, label):
     value = line.split()[1]
     assert _decide(line, P_MAX, value, "bar", "20", "bar")["label"] == label
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_r3_2_two_quantities_are_not_a_range():
     d = _decide("Rated 10 bar to 30 degC", P_MAX, "10", "bar", "20", "bar")
     assert d["label"] == "Met" and _result(d) == "pass"
@@ -702,6 +740,7 @@ def test_r3_3_nom_before_a_figure_is_approximate(line):
     assert _q(_decide(line, P_MAX, "18", "bar", "20", "bar"))
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_r3_3_a_following_nominal_parenthetical_does_not_mark_the_limit():
     rule = "The invented pressure shall not exceed 20 bar (nominal 18 bar)."
     d = _decide("Working pressure of the invented item: 25 bar", rule, "25", "bar", "20", "bar")  # fmt: skip
@@ -747,6 +786,7 @@ def test_r4_a_spelt_minus_is_never_read_as_a_positive_figure():
     assert _q(d), (d["label"], _result(d))
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_r4_the_sound_readings_next_to_them_keep_their_verdicts():
     assert _decide("Pressure of the invented part 10 bar to 15 bar", P20, "10", "bar", "20", "bar")["label"] == "Met"
     assert _decide("Pressure of the invented part not above 15 bar", P20, "15", "bar", "20", "bar")["label"] == "Met"

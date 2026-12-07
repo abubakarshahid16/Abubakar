@@ -185,9 +185,11 @@ def test_not_less_than_and_a_range_and_a_bound():
         "rule_value": "20",
         "rule_unit": "barg",
     }
+    # round 4 of #2176 (lead: whitelist both sides): a range is not the plain row form (one figure and its unit), so even both
+    # ends within the limit give no code verdict (a missed compare is WEAK)
     assert (
         _decide("The allowed pressure shall not exceed 20 barg.", rng, nums)["shown"]
-        == ST.PASS_BY_CODE
+        not in BY_CODE
     )
     nums = {**nums, "rule_value": "12"}
     assert (

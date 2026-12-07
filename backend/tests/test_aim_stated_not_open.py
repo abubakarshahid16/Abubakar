@@ -93,6 +93,7 @@ def test_a_value_the_judge_flags_left_open_is_a_question_with_no_verdict_from_co
         )  # never "confirm"
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_the_control_a_stated_value_not_flagged_open_is_still_compared_by_code():
     assert (
         S._decide(ITEM, {**ANSWER, "numbers": NUMS}, PAPER, {}, "")["label"]

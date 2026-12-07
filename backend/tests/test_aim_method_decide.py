@@ -99,6 +99,7 @@ def test_a_paper_value_not_in_the_verified_quote_is_a_question():
     assert d["code_compare"] is None
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_code_compares_the_numbers_and_decides_the_label():
     quote = "Design pressure of the test item: 12 bar gauge at the inlet"
     fail = {
@@ -128,6 +129,7 @@ def test_code_compares_the_numbers_and_decides_the_label():
     assert S._decide(item, ok, PAPER, BOOKS, "")["label"] == "Met"
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_two_units_of_one_quantity_are_converted_by_the_apps_unit_code():
     quote = "Design pressure of the test item: 12 bar gauge at the inlet"
     j = {
@@ -244,6 +246,7 @@ def test_an_unknown_label_is_a_question():
     assert S._decide(_item(), j, PAPER, BOOKS, "")["label"] == "Question"
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_the_line_columns_carry_the_comparison_as_json():
     from app.aim_review.engine import to_line
 
@@ -296,6 +299,7 @@ def test_a_value_the_quotes_do_not_state_never_earns_a_code_stamp(numbers, why):
     assert d["label"] == "Question" and d["code_compare"] is None and why in d["code"]
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_units_and_operator_are_read_from_the_quotes_not_from_the_answer():
     """The model says MPa and >=; the quotes say 12 bar and 'shall not exceed 20 bar': code compares 12 bar <= 20 bar."""
     nums = {
@@ -418,6 +422,7 @@ def _shown(d) -> str:
     )
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_a_filled_figure_over_a_held_limit_is_a_fail_compared_by_code_with_the_note():
     from app import aim_review_store
 
@@ -433,6 +438,7 @@ def test_a_filled_figure_over_a_held_limit_is_a_fail_compared_by_code_with_the_n
     assert d["quote"] == STATED and not d["deferred"]
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_a_filled_figure_under_a_held_limit_is_a_pass_by_code_and_not_sent():
     from app import aim_review_store
 
@@ -807,6 +813,7 @@ def _on_sheet(n, value, label):
             "numbers": {"paper_value": str(value), "paper_unit": "bar", "operator": "<=", "rule_value": "20", "rule_unit": "bar"}}  # fmt: skip
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_an_item_that_fails_on_two_sheets_gives_two_sent_lines_each_with_its_own_quote():
     js = [
         _on_sheet(1, 12, "Met"),
@@ -831,6 +838,7 @@ def test_an_item_that_fails_on_two_sheets_gives_two_sent_lines_each_with_its_own
     )
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_an_item_that_holds_on_every_sheet_gives_one_line():
     js = [_on_sheet(1, 12, "Met"), _on_sheet(2, 12, "Met"), _on_sheet(3, 12, "Met")]
     pages = {n: SHEETS[1].replace("Sheet 1", f"Sheet {n}") for n in (1, 2, 3)}
@@ -1489,6 +1497,7 @@ def _held_q(
 
 
 @pytest.mark.parametrize("label", ["Question", "AI opinion"])
+@pytest.mark.usefixtures("comparison_only")
 def test_failing_held_numbers_make_a_fail_by_code_whatever_the_ai_label(label):
     from app import aim_review_store
 
@@ -1501,6 +1510,7 @@ def test_failing_held_numbers_make_a_fail_by_code_whatever_the_ai_label(label):
     assert _sent(d)
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_passing_held_numbers_make_a_pass_by_code_that_is_not_sent():
     from app import aim_review_store
 
@@ -1572,6 +1582,7 @@ def _judged(
 
 
 @pytest.mark.parametrize("label", ["Question", "AI opinion", "Met", "Not met"])
+@pytest.mark.usefixtures("comparison_only")
 def test_a_value_code_proves_breaks_a_held_limit_is_a_firm_not_met_whatever_the_ai_said(
     label,
 ):
@@ -1655,6 +1666,7 @@ _SET = {
 }
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_a_figure_filled_in_beside_by_contractor_that_breaks_the_limit_is_proven_firmly():
     """Owner's after-live order (18 Nov, item 5): a figure FILLED IN beside "By Contractor" is a stated value; code proves it."""
     j = {"label": "Question", "comment": "Confirm.", "page": 1, "field": "set pressure", "numbers": _SET,
@@ -1780,6 +1792,7 @@ def _psv(rule_value, rule_unit, paper_value="315"):
         ("The set pressure shall not exceed 2 MPa.", "2", "MPa"),
     ],
 )
+@pytest.mark.usefixtures("comparison_only")
 def test_a_limit_stated_after_its_value_or_in_another_unit_is_proven_by_code(
     rule_quote, rule_value, rule_unit
 ):
@@ -1797,6 +1810,7 @@ def test_a_limit_stated_after_its_value_or_in_another_unit_is_proven_by_code(
     )
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_gauge_against_absolute_is_compared_only_when_the_answer_cannot_change_and_then_says_so():
     """The app's unit code compares a gauge value with an absolute limit only when the answer is the same for every atmospheric
     pressure, and says so; when it would change (a borderline case), code does not compare and the line is never proven."""
@@ -1829,6 +1843,7 @@ def test_a_comparison_across_units_says_the_converted_limit(args, said):
     assert got.get("converted") == said and said in got["why"]
 
 
+@pytest.mark.usefixtures("comparison_only")
 def test_a_proven_fail_in_another_unit_names_the_converted_limit():
     d = S._decide(
         _item(kind="limit", rule_quote="The set pressure shall be 20 barg or less."),

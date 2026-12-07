@@ -293,13 +293,24 @@ def decided(
         return None
     tried: list[str] = []
     new, cmp_ = compare(it, label, found, quote, tried, paper, deferred)
-    if not (isinstance(cmp_, dict) and cmp_.get("result") in ("pass", "fail")):
-        return None
     from .figure_words import on
 
     rule_quote = str(it.get("rule_quote") or "")
+    result = cmp_.get("result") if isinstance(cmp_, dict) else None
+    if on() and result == "calculated":
+        # A10: both whitelists (`whitelist_blocked`); without the judge's pairing a calculation is not recorded, the AI's label stands
+        from . import rule_form as RF
+
+        notes.append(
+            RF.whitelist_blocked(rule_quote, quote, paper, page) or RF.NOT_PLAIN
+        )
+        return None
+    if result not in ("pass", "fail"):
+        return None
     if on():  # A10: the label is the page row's own, read whole, its start proven (`page_rows`)
-        blocked = row_blocked(rule_quote, quote, paper, page)
+        from . import rule_form as RF
+
+        blocked = RF.whitelist_blocked(rule_quote, quote, paper, page)
         if blocked:
             notes.append(
                 blocked
@@ -397,22 +408,27 @@ def subject_names(rule_quote: str) -> set[str]:
 
 
 def row_blocked(rule_quote: str, quote: str, paper, page: int | None) -> str | None:
-    """None when code may decide on the paper value of a verified quote against what the rule limits: the page's ONE row that
-    holds the whole quote (`page_rows.quote_rows`) has a whole label folding EXACTLY to the rule's subject (`subject_names`), a
-    proven start, and no other row of the page carries that label (`page_rows.decidable`). Else the code note why not:
-    `ROW_UNREAD` when the row names the subject but is not proven or not alone, `OTHER_FIELD` otherwise. The label is always the
-    page row's own, never the quote's words."""
+    """None when code may decide on the paper value of a verified quote against what the rule limits: the rule's words are in the
+    plain form (`rule_form.read`, else its reason), and the page's ONE row that holds the whole quote (`page_rows.quote_rows`)
+    is in the plain row form with a proven start (`page_rows.rows`), its whole label folding EXACTLY to the rule's subject
+    (`rule_form.Form.names`), and no other row of the page carries that label (`page_rows.decidable`). Else the code note why
+    not: `ROW_UNREAD` when the row names the subject but is not proven or not alone, `OTHER_FIELD` otherwise. The label is always
+    the page row's own, never the quote's words."""
     from . import page_rows as PR
+    from . import rule_form as RF
     from .verify import find_page
 
+    form = RF.read(rule_quote)
+    if not isinstance(form, RF.Form):
+        return form  # the rule sentence whitelist: its reason
     pages = getattr(paper, "pages", None) or {}
     if page not in pages:
         page = find_page(quote, pages) if quote and pages else None
-    names = subject_names(rule_quote)
+    names = set(form.names)
     if page is None or not names:
         return OTHER_FIELD
     text = pages.get(page) or ""
-    found = PR.quote_rows(text, quote)
+    found = PR.quote_rows(text, quote, **PR.around(pages, page))
     if len(found) == 1 and PR.decidable(text, found[0], names):
         return None
     if any(PR.names(r.label, names) for r in found):

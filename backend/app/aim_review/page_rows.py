@@ -8,15 +8,19 @@ row of the PAGE (never from a quote's words) whose label is read whole and whose
   reference) up to the value cell, with the words before the figure in the value's own cell ("Minimum   Design pressure   5 barg"
   is labelled "Minimum Design pressure", never "Design pressure").
 * A PROVEN START (`Row.proven`): the line above (the previous non-blank line of the page) ends in a value (a figure with a unit,
-  a note reference or a unit cell after it allowed); or the row carries its own row number and so does the line above, and, for a
-  row that is not the first of its line, the line above does not end in a words-only cell of its own; or there is no line above
-  on the page. Anything else (a line above holding only words, "Maximum"; a line ending in words, "Set pressure   10 barg
+  a note reference or a unit cell after it allowed) and every row on it is simple; or the row carries its own row number and so
+  does the line above, which holds a value with a unit and does not end in a words-only cell; or it is the first line of the
+  paper's first page. Anything else (a line above holding only words, "Maximum"; a line ending in words, "Set pressure   10 barg
   Maximum"; a row number on the continuation line only) may hold the start of the label: no verdict.
 * EXACT NAMES (`fold`): a label names a quantity only when its folded words EQUAL the quantity's folded words. Folding is case and
   spacing (dots, hyphens and slashes are spaces), one trailing ":", "=" or "." dropped, a trailing bracketed unit dropped (it is
   the value's unit: it is read as such, and gauge and absolute are never joined by the unit code), and the standard engineering
   abbreviations expanded word for word (a whole-word alias table, `_WORD`, `_ACRONYM`). Nothing else is trimmed; no containment.
 * ONE ROW: a name printed on more than one row of the page (`count`) gives no verdict.
+* THE PLAIN ROW FORM (review of #2176, fifth round: WHITELIST, `_plain`): one row on its line, one label cell, a bracket only as a
+  unit of the value's own dimension (never "(min)", "(max)" or one letter), exactly one figure and its unit, nothing after it but
+  a note reference; the line below holds no words-only or bracket-only line that may go on with the label; a page's first line
+  is proven only on the paper's first page (`around`), and two numbered lines only when the line above holds a value with a unit.
 
 A missed join is WEAK, a false join is WRONG: a row under a heading stays undecided by design (the line keeps the AI's label, or
 a calculation by code with the AI's pairing, to be checked). Pure: no model, no database, no network."""
@@ -40,8 +44,7 @@ NOTE_REF = re.compile(
 #: Standard engineering abbreviations, word by word (after folding: dots and hyphens are spaces) and as whole acronyms. Two names
 #: of one quantity fold to EQUAL words; nothing is ever matched by containment.
 _WORD = {
-    "max": "maximum", "maxm": "maximum", "min": "minimum", "allow": "allowable", "allw": "allowable", "op": "operating",
-    "oper": "operating", "operat": "operating", "press": "pressure", "pr": "pressure", "temp": "temperature", "wkg": "working",
+    "max": "maximum", "maxm": "maximum", "min": "minimum", "allow": "allowable", "allw": "allowable", "oper": "operating", "operat": "operating", "press": "pressure", "pr": "pressure", "temp": "temperature", "wkg": "working",
     "des": "design", "dsgn": "design",
 }  # fmt: skip
 _ACRONYM = {
@@ -51,6 +54,19 @@ _ACRONYM = {
     "mdmt": "minimum design metal temperature",
 }
 _UNIT_BRACKET = re.compile(r"\(\s*([^()\d]{1,12}?)\s*\)\s*$")
+#: Brackets that are never a unit, whatever the unit code says ("(min)" is minutes to it): a limit word qualifies the quantity.
+_NOT_A_UNIT = frozenset(
+    {"min", "max", "mini", "maxi", "minimum", "maximum", "mn", "mx"}
+)
+#: A value cell that is exactly ONE figure and its unit (a note reference after it allowed): "12 barg", "-46 °C", "40 mm (Note 2)".
+_FIGURE_UNIT = re.compile(
+    r"[-+]?\d+(?:[.,]\d+)?\s?(?P<u>%|[A-Za-z"
+    + chr(0xB0)
+    + chr(0xB5)
+    + r"][\w/"
+    + chr(0xB0)
+    + r"]*(?:\s?\([ga]\))?)"
+)
 _FIGURE_END = re.compile(r"[-+]?\d+(?:[.,]\d+)?\s*\(?\s*([^\s\d()]{1,12})\s*\)?\s*$")
 
 
@@ -75,16 +91,25 @@ def unit_only(cell: str) -> str:
     return u if u and (u == "%" or claims.is_unit(u)) else ""
 
 
-def fold(text: str) -> str:
-    """A name's folded words (module docstring, EXACT NAMES): two printed names of one quantity fold to the same words."""
+def bracket_unit(text: str) -> str:
+    """The unit a label's trailing bracket prints, when it may be dropped as the value's unit: "%" or a unit of two letters or more
+    the app's unit code knows, never a limit word ("(min)" is a minimum here, not minutes) and never one letter ("(g)", "(a)")."""
     from app import claims
 
+    bracket = _UNIT_BRACKET.search(str(text or ""))
+    u = bracket.group(1).strip() if bracket else ""
+    if u == "%":
+        return u
+    if len(u) < 2 or u.lower().strip(".") in _NOT_A_UNIT or not claims.is_unit(u):
+        return ""
+    return u
+
+
+def fold(text: str) -> str:
+    """A name's folded words (module docstring, EXACT NAMES): two printed names of one quantity fold to the same words."""
     t = re.sub(r"\s*[:=.]\s*$", "", str(text or "").strip(), count=1)
-    bracket = _UNIT_BRACKET.search(t)
-    if bracket and (
-        bracket.group(1).strip() == "%" or claims.is_unit(bracket.group(1).strip())
-    ):
-        t = t[: bracket.start()]
+    if bracket_unit(t):
+        t = t[: _UNIT_BRACKET.search(t).start()]
     words = [w for w in re.split(r"[\s.\-/]+", t.lower()) if w]
     out: list[str] = []
     for w in words:
@@ -129,6 +154,8 @@ class _Line:
     numbered: bool  # the line opens with a row number
     ends_in_value: bool  # it ends in a value with a unit (past note references and unit cells) and every row on it is simple
     open_tail: bool  # its last cell holds only words, not right after a row number
+    has_value: bool  # some row on it holds a figure with a unit
+    plain: bool  # its one row is in the plain form code decides on (`_plain`)
 
 
 def _simple(cs: list[str], found: list[list]) -> bool:
@@ -144,6 +171,43 @@ def _simple(cs: list[str], found: list[list]) -> bool:
         and not NOTE_REF.fullmatch(c)
         for k, c in enumerate(cs)
     )
+
+
+def _plain(cs: list[str], found: list[list]) -> bool:
+    """THE PAGE ROW WHITELIST (review of #2176, fifth round: code decides only on a row in a strict, small form). The line holds ONE
+    row; its label is ONE word cell (or the words before the figure in the value's own cell) from the line's start, a row number
+    before it allowed; a bracket in the label only as its last words and only a unit of two letters or more of the value's own
+    dimension (`bracket_unit`: never "(min)", "(max)", "(g)"); unit cells only between the label and the value or right after
+    it; the value cell exactly one figure and its unit (`_FIGURE_UNIT`); and after it nothing but note references."""
+    from app import claims
+
+    if len(found) != 1:
+        return False
+    label, value, _numbered, start, vi, parts = found[0]
+    if parts != 1 or not (start == 0 or (start == 1 and _ROW_NO_CELL.fullmatch(cs[0]))):
+        return False
+    m = _FIGURE_UNIT.fullmatch(NOTE_REF.sub(" ", str(value or "")).strip())
+    unit = m.group("u") if m else ""
+    if not unit or not (unit == "%" or claims.is_unit(unit)):
+        return False
+    if "(" in label or ")" in label:
+        said = bracket_unit(re.sub(r"\s*[:=]\s*$", "", label))
+        rest = _UNIT_BRACKET.sub("", re.sub(r"\s*[:=]\s*$", "", label))
+        if not said or "(" in rest or ")" in rest:
+            return False
+        if said != "%" and claims.unit_dimension(said) != claims.unit_dimension(unit):
+            return False
+        if said == "%" and unit != "%":
+            return False
+    between = [c for c in cs[start:vi] if not unit_only(c)]
+    after = cs[vi + 1 :]
+    if (
+        after
+        and unit_only(after[0])
+        and flat(value).endswith(flat(unit_only(after[0])))
+    ):
+        after = after[1:]
+    return len(between) <= 1 and all(NOTE_REF.fullmatch(c) for c in after)
 
 
 def _tail(cs: list[str], last_value: int, found: list[list]) -> tuple[bool, bool]:
@@ -207,8 +271,7 @@ def _read_line(line: str) -> _Line:
         )
         value = c[m.start() :] if head else c
         if label:
-            bracket = _UNIT_BRACKET.search(re.sub(r"\s*[:=]\s*$", "", label))
-            unit = unit or (unit_only(bracket.group(1)) if bracket else "")
+            unit = unit or bracket_unit(re.sub(r"\s*[:=]\s*$", "", label))
             if unit and not any(x.raw_unit for x in claims.extract_measurements(value)):
                 value = re.sub(
                     r"^([-+]?\d+(?:[.,]\d+)?)",
@@ -233,28 +296,57 @@ def _read_line(line: str) -> _Line:
         numbered=line_numbered,
         ends_in_value=ends and _simple(cs, found),
         open_tail=open_tail,
+        has_value=any(_has_unit_figure(f[1]) for f in found),
+        plain=_plain(cs, found),
     )
 
 
-def rows(text: str) -> list[Row]:
-    """Every row of a page that holds a value cell, its whole label and whether its start is proven (module docstring)."""
+def _open_below(line: str | None) -> bool:
+    """Is the line below a row one that may go on with its label: words only ("(minimum)", "Maximum") or a bracket only?"""
+    if line is None:
+        return False
+    t = line.strip()
+    return not re.search(r"\d", t) or bool(re.fullmatch(r"\(.*\)", t))
+
+
+def around(pages: dict, page) -> dict:
+    """`rows`' page context for a page of a paper: whether it is the paper's first page (`first`), and the next page's text
+    (`after`), whose first line may go on with the page's last label."""
+    keys = sorted(k for k in (pages or {}) if isinstance(k, int))
+    nxt = next((k for k in keys if page is not None and k > page), None)
+    return {
+        "first": bool(keys) and page == keys[0],
+        "after": (pages.get(nxt) or "") if nxt is not None else "",
+    }
+
+
+def rows(text: str, first: bool = False, after: str = "") -> list[Row]:
+    """Every row of a page that holds a value cell, its whole label and whether code may decide on it (`Row.proven`): the row is in
+    the plain form (`_plain`); the line below it (on this page, or the next page's first line, `after`) does not go on with a label
+    (`_open_below`); and its start is proven: the line above ends in a value and every row on it is simple, or the row and the line
+    above carry their own row numbers and the line above holds a value with a unit, or it is the first line of the paper's FIRST
+    page (`first`; a page's first line may go on from the page before)."""
+    lines = [x for x in str(text or "").splitlines() if cells(x)]
+    nxt = next((x for x in str(after or "").splitlines() if cells(x)), None)
     out: list[Row] = []
     above: _Line | None = None
-    for line in str(text or "").splitlines():
-        if not cells(line):
-            continue
+    for idx, line in enumerate(lines):
         got = _read_line(line)
+        below = lines[idx + 1] if idx + 1 < len(lines) else nxt
         for k, row in enumerate(got.rows):
-            first = got.starts[k] == 0 or (got.starts[k] == 1 and got.numbered)
-            proven = (
-                above is None
-                or above.ends_in_value
-                or (
-                    got.numbered_rows[k]
-                    and above.numbered
-                    and (first or not above.open_tail)
+            start_ok = (above is None and first) or (
+                above is not None
+                and (
+                    above.ends_in_value
+                    or (
+                        got.numbered_rows[k]
+                        and above.numbered
+                        and above.has_value
+                        and not above.open_tail
+                    )
                 )
             )
+            proven = got.plain and not _open_below(below) and start_ok
             out.append(Row(row.label, row.value, line, proven))
         above = got
     return out
@@ -283,7 +375,9 @@ def count(text: str, name: str) -> int:
     return n
 
 
-def quote_rows(text: str, quote: str) -> list[Row]:
+def quote_rows(
+    text: str, quote: str, first: bool = False, after: str = ""
+) -> list[Row]:
     """The rows of a page that hold a quote: the row's value cell starts with the quote's first figure and what follows it, and
     the row's own line holds the WHOLE quote (a quote that starts on the line above is not this row's)."""
     body = str(quote or "")
@@ -297,7 +391,7 @@ def quote_rows(text: str, quote: str) -> list[Row]:
     want, whole = flat(body[m.start() :]), flat(quote)
     return [
         r
-        for r in rows(text)
+        for r in rows(text, first, after)
         if r.value and flat(r.value).startswith(want) and whole in flat(r.line)
     ]
 
@@ -313,9 +407,11 @@ def decidable(text: str, row: Row, wanted: set[str]) -> bool:
     )
 
 
-def quoted_row(text: str, quote: str, wanted: set[str]) -> Row | None:
+def quoted_row(
+    text: str, quote: str, wanted: set[str], first: bool = False, after: str = ""
+) -> Row | None:
     """The ONE row of the page that holds the quote (`quote_rows`), when code may decide on it (`decidable`); else None."""
-    found = quote_rows(text, quote)
+    found = quote_rows(text, quote, first, after)
     if len(found) != 1 or not decidable(text, found[0], wanted):
         return None
     return found[0]

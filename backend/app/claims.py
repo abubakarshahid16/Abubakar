@@ -847,12 +847,12 @@ def extract_measurements(sentence: str, skips: dict[str, int] | None = None) -> 
         range_start = None
         ambiguous_from = None
         if sign == "?":
-            # "5 -10 mm": a space before the dash only. A range or a negative
-            # number; the text cannot say, so it is kept as ONE unreadable
-            # quantity and goes to engineer review (owner decision 2026-10-08).
+            # "5 -10 mm": a space before the dash only. A range or a negative number; the text cannot
+            # say, so it is ONE unreadable quantity for engineer review (owner decision 2026-10-08).
             lead = _SPACE_DASH_START.search(sentence[:start - 1])
-            if lead is not None:
-                ambiguous_from = lead.start(1)
+            if lead is None:  # no range starts ("(5) -46 C"): the sign is unknown, never read as + (#2176)
+                continue
+            ambiguous_from = lead.start(1)
         elif sign != "-" and (joiner or sentence[start - 1:start].isspace()):
             # "10-40 C", "10 - 40 C": a range. The number before the dash
             # shares the unit. Anything else a dash joins ("T-29 mm",
