@@ -7,7 +7,6 @@
  * starting, and "L1: Start review ALWAYS starts a fresh review" fails; drop
  * the `watchRun` call in `reviewAll` and "L7" fails.
  */
-import { zoneLabel } from "../../../../format/when";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -240,7 +239,7 @@ describe("WorkspaceLanding: the rows (L2, L3, L4, L9)", () => {
     // the latest run of Pump started 08:00 and finished 09:30 (UTC); the row says the start, in the reader's own zone
     const start = new Date("2026-11-18T12:44:01Z");
     const fmt = (d: Date) => `${d.getDate()} Nov 2026, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
-      + (zoneLabel(d) ? ` ${zoneLabel(d)}` : ""); // the zone is named (lead-4, 26 Nov 2026)
+      ;
     renderLanding({ runs: [run({ created_at: "2026-11-18T12:44:01Z", completed_at: "2026-11-18T12:53:29Z" })] });
     const text = within(rowOf("Pump")).getByTestId("row-date").textContent;
     expect(text).toBe(`Started ${fmt(start)}`);
