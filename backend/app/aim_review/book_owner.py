@@ -289,8 +289,12 @@ def mark_checklist(conn, state, checklist, allowed=()):
     books = [b for b in checklist.get("books") or [] if isinstance(b, dict)]
     if not books:
         return checklist
-    ai = BJ.marks(getattr(state, "identity", None))  # {} when its switch is off or nothing was judged so
-    if not on() and not ai:  # the way back: a mark saved while the switch was on is dropped, so every reader sees main's checklist
+    ai = BJ.marks(
+        getattr(state, "identity", None)
+    )  # {} when its switch is off or nothing was judged so
+    if (
+        not on() and not ai
+    ):  # the way back: a mark saved while the switch was on is dropped, so every reader sees main's checklist
         if not any(b.get("other_owner") for b in books):
             return checklist
         return {**checklist, "books": [{k: v for k, v in b.items() if k not in ("other_owner", BY)} for b in books]}  # fmt: skip
@@ -433,5 +437,7 @@ def mark_points(conn, points: list[dict], run_id) -> None:
         bid = str(p.get("book_document_id") or "")
         if bid in marked:
             p["other_owner"] = True
-            if marked[bid]:  # the AI judgement's mark: its own words on the basis line (`words`)
+            if marked[
+                bid
+            ]:  # the AI judgement's mark: its own words on the basis line (`words`)
                 p[BY] = marked[bid]

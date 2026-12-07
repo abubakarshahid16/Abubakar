@@ -444,7 +444,10 @@ def book_why(book: dict) -> str:
         from .aim_review import book_judgement
 
         # the AI judgement's own words for a book it judged (`book_judgement`), else the code's
-        return book_judgement.why(book.get("other_owner_by")) or f"see also: {BASIS_WORDS_PLAN}; not governing for this paper"
+        return (
+            book_judgement.why(book.get("other_owner_by"))
+            or f"see also: {BASIS_WORDS_PLAN}; not governing for this paper"
+        )
     return str(book.get("why") or "")
 
 

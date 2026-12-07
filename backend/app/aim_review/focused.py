@@ -155,7 +155,9 @@ def material(state, checklist: dict, text, allowed_books, paper) -> dict:
 def _mark(book: dict | None) -> dict:
     from .book_owner import BY, words
 
-    return {"mark": words((book or {}).get(BY))} if (book or {}).get("other_owner") else {}
+    return (
+        {"mark": words((book or {}).get(BY))} if (book or {}).get("other_owner") else {}
+    )
 
 
 def _rules_text(m: dict) -> str:

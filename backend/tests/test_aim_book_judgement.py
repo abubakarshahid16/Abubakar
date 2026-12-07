@@ -43,13 +43,21 @@ def zq_paper(aim_db, monkeypatch):
         _doc(aim_db, PAPER_ZQ, "paper-zq.pdf", "CONTRACTOR_SUBMITTAL", PAPER_ZQ_PAGES)
     _their_book(aim_db)
     by = _by_id(aim_db)
-    monkeypatch.setattr(L, "governing_books", lambda lib, etype: [(by[THEIRS], "XW-MECH-077")])
+    monkeypatch.setattr(
+        L, "governing_books", lambda lib, etype: [(by[THEIRS], "XW-MECH-077")]
+    )
     monkeypatch.setattr(L, "method_books", lambda lib, kind: [])
     return by
 
 
 def _judge(governs: bool, quote: str = EVIDENCE, page: int = 1, alias: str = "C01"):
-    return {"alias": alias, "governs": governs, "reason": "invented reason", "page": page, "quote": quote}
+    return {
+        "alias": alias,
+        "governs": governs,
+        "reason": "invented reason",
+        "page": page,
+        "quote": quote,
+    }
 
 
 def _model(rows, cited=("ZQ-ENG-900",)):
@@ -98,15 +106,31 @@ def test_evidence_not_on_the_paper_is_applicability_to_be_confirmed(governs):
 
 
 def test_a_demotion_without_a_quote_is_to_be_confirmed_and_governs_without_one_is_as_before():
-    assert BJ.read([_judge(False, "")], CANDS, PAPER_ZQ_PAGES)[0]["verdict"] == BJ.TO_CONFIRM
+    assert (
+        BJ.read([_judge(False, "")], CANDS, PAPER_ZQ_PAGES)[0]["verdict"]
+        == BJ.TO_CONFIRM
+    )
     assert BJ.read([_judge(True, "")], CANDS, PAPER_ZQ_PAGES)[0]["verdict"] == ""
-    assert BJ.marks({"book_judgements": BJ.read([_judge(True, "")], CANDS, PAPER_ZQ_PAGES)}) == {}
+    assert (
+        BJ.marks(
+            {"book_judgements": BJ.read([_judge(True, "")], CANDS, PAPER_ZQ_PAGES)}
+        )
+        == {}
+    )
 
 
 def test_only_listed_held_books_and_well_formed_rows_are_read():
-    rows = [_judge(False, alias="C99"), {"alias": "C01", "governs": "no"}, "x", _judge(False), _judge(True)]
+    rows = [
+        _judge(False, alias="C99"),
+        {"alias": "C01", "governs": "no"},
+        "x",
+        _judge(False),
+        _judge(True),
+    ]
     got = BJ.read(rows, CANDS, PAPER_ZQ_PAGES)
-    assert [g["verdict"] for g in got] == [BJ.REFERENCE]  # unknown alias, non-boolean and a second answer left out
+    assert [g["verdict"] for g in got] == [
+        BJ.REFERENCE
+    ]  # unknown alias, non-boolean and a second answer left out
     assert BJ.read(None, CANDS, PAPER_ZQ_PAGES) == []
 
 
@@ -117,17 +141,37 @@ def test_candidates_are_the_listed_held_company_books_never_public_or_cited(aim_
     _company_book(aim_db, OWN)  # ZQ-ENG-501, the client's own by role
     _their_book(aim_db)  # XW-MECH-077
     got = BJ.candidates(aim_db, PAPER, frozenset({BOOK_A, MINE, THEIRS}))
-    assert [c["book"] for c in got] == [THEIRS, MINE]  # by number; BOOK_A is a public code (ISO): never asked about
+    assert [c["book"] for c in got] == [
+        THEIRS,
+        MINE,
+    ]  # by number; BOOK_A is a public code (ISO): never asked about
     assert [c["alias"] for c in got] == ["C01", "C02"]
-    assert BJ.candidates(aim_db, PAPER, frozenset({BOOK_A, MINE, THEIRS}), cited=frozenset({MINE})) == got[:1]
-    assert BJ.candidates(aim_db, PAPER, frozenset({MINE, THEIRS}), gate_ok=lambda b: "blocked" if b == MINE else None) == got[:1]
-    assert BJ.candidates(aim_db, PAPER, frozenset({THEIRS, MINE}) - {THEIRS, MINE}) == []
+    assert (
+        BJ.candidates(
+            aim_db, PAPER, frozenset({BOOK_A, MINE, THEIRS}), cited=frozenset({MINE})
+        )
+        == got[:1]
+    )
+    assert (
+        BJ.candidates(
+            aim_db,
+            PAPER,
+            frozenset({MINE, THEIRS}),
+            gate_ok=lambda b: "blocked" if b == MINE else None,
+        )
+        == got[:1]
+    )
+    assert (
+        BJ.candidates(aim_db, PAPER, frozenset({THEIRS, MINE}) - {THEIRS, MINE}) == []
+    )
 
 
 # ------------------------------------------------------------------ the run: S1 asks, the checklist is marked
 
 
-def test_owners_books_not_held_and_another_owners_held_the_ai_marks_it_reference(aim_db, zq_paper):
+def test_owners_books_not_held_and_another_owners_held_the_ai_marks_it_reference(
+    aim_db, zq_paper
+):
     """The live case: the code rule has no evidence (ZQ's books cited, not held) and marks nothing; the AI's verified judgement marks
     the XW book reference practice for this paper."""
     r = _run(aim_db, _model([_judge(False)]))
@@ -135,14 +179,19 @@ def test_owners_books_not_held_and_another_owners_held_the_ai_marks_it_reference
                                              identity=r.identity, cited=frozenset())) == []  # the code rule: no evidence  # fmt: skip
     assert r.identity["book_judgements"][0]["verdict"] == BJ.REFERENCE
     assert THEIRS in r.other_owner_books and r.other_owner_by == {THEIRS: BJ.REFERENCE}
-    assert r.book_why.get(THEIRS) == BJ.REFERENCE_WHY and "governs" not in r.book_why[THEIRS].lower().replace("not governing", "")
+    assert r.book_why.get(THEIRS) == BJ.REFERENCE_WHY and "governs" not in r.book_why[
+        THEIRS
+    ].lower().replace("not governing", "")
 
 
 def test_s1_names_the_books_and_carries_only_their_names(aim_db, zq_paper):
     m = _model([_judge(False)])
     r = _run(aim_db, m)
     s1 = _s1(m)
-    assert '"alias": "C01", "number": "XW-MECH-077"' in s1["prompt"] and P.S1_BOOKS.split("\n")[1] in s1["prompt"]
+    assert (
+        '"alias": "C01", "number": "XW-MECH-077"' in s1["prompt"]
+        and P.S1_BOOKS.split("\n")[1] in s1["prompt"]
+    )
     assert set(s1["carries"]) == {PAPER_ZQ, THEIRS}
     # one request (no extra call); S1 alone does not put a book on the run's list
     assert sum(1 for c in m.asked if c["step"] == "aim_identify") == 1
@@ -155,22 +204,35 @@ def test_ai_says_governs_with_verified_evidence_the_book_governs(aim_db, zq_pape
     assert THEIRS not in r.other_owner_books and r.other_owner_by == {}
 
 
-def test_ai_evidence_that_does_not_verify_is_applicability_to_be_confirmed(aim_db, zq_paper):
+def test_ai_evidence_that_does_not_verify_is_applicability_to_be_confirmed(
+    aim_db, zq_paper
+):
     r = _run(aim_db, _model([_judge(False, NOT_ON_PAPER)]))
-    assert r.other_owner_by == {THEIRS: BJ.TO_CONFIRM} and r.book_why[THEIRS] == BJ.CONFIRM_WHY
-    r = _run(aim_db, _model([_judge(True, NOT_ON_PAPER)]), run_id="run_bj_2")  # never silently governing either
+    assert (
+        r.other_owner_by == {THEIRS: BJ.TO_CONFIRM}
+        and r.book_why[THEIRS] == BJ.CONFIRM_WHY
+    )
+    r = _run(
+        aim_db, _model([_judge(True, NOT_ON_PAPER)]), run_id="run_bj_2"
+    )  # never silently governing either
     assert r.other_owner_by == {THEIRS: BJ.TO_CONFIRM}
 
 
-def test_a_reused_saved_checklist_gets_the_runs_own_marks_and_is_never_marked_itself(aim_db, zq_paper):
+def test_a_reused_saved_checklist_gets_the_runs_own_marks_and_is_never_marked_itself(
+    aim_db, zq_paper
+):
     store = MemoryStore()
     first = _run(aim_db, _model([_judge(False)]), store=store)
     assert not first.checklist_reused and first.other_owner_by == {THEIRS: BJ.REFERENCE}
     saved = json.dumps(store.saved, sort_keys=True)
-    assert "other_owner" not in saved and BJ.REFERENCE_WORDS not in saved  # nothing of the judgement is saved
+    assert (
+        "other_owner" not in saved and BJ.REFERENCE_WORDS not in saved
+    )  # nothing of the judgement is saved
     second = _run(aim_db, _model([_judge(False)]), store=store, run_id="run_bj_2")
     assert second.checklist_reused and second.other_owner_by == {THEIRS: BJ.REFERENCE}
-    third = _run(aim_db, _model([_judge(True)]), store=store, run_id="run_bj_3")  # another paper of the type: its own judgement
+    third = _run(
+        aim_db, _model([_judge(True)]), store=store, run_id="run_bj_3"
+    )  # another paper of the type: its own judgement
     assert third.checklist_reused and THEIRS not in third.other_owner_books
     assert json.dumps(store.saved, sort_keys=True) == saved
 
@@ -195,11 +257,21 @@ GOV = {
 
 
 def _j(book, verdict):
-    return {"book": book, "said": "", "verdict": verdict, "reason": "", "page": 1, "verified": True}
+    return {
+        "book": book,
+        "said": "",
+        "verdict": verdict,
+        "reason": "",
+        "page": 1,
+        "verified": True,
+    }
 
 
 def _books(conn, state, checklist=GOV):
-    return {b["book"]: b for b in BO.mark_checklist(conn, state, checklist, LISTED | {MINE})["books"]}
+    return {
+        b["book"]: b
+        for b in BO.mark_checklist(conn, state, checklist, LISTED | {MINE})["books"]
+    }
 
 
 def test_the_ai_judgement_never_removes_or_rewords_a_code_mark(aim_db):
@@ -207,7 +279,11 @@ def test_the_ai_judgement_never_removes_or_rewords_a_code_mark(aim_db):
     _their_book(aim_db)
     # ZQ-ENG-501 cited and held: the code marks the XW book; the AI says it governs: the code's mark stays, with the code's words
     got = _books(aim_db, _state([_j(THEIRS, BJ.GOVERNS)]))
-    assert got[THEIRS]["other_owner"] and got[THEIRS]["why"] == BO.SEE_ALSO_WHY and BO.BY not in got[THEIRS]
+    assert (
+        got[THEIRS]["other_owner"]
+        and got[THEIRS]["why"] == BO.SEE_ALSO_WHY
+        and BO.BY not in got[THEIRS]
+    )
     got = _books(aim_db, _state([_j(THEIRS, BJ.REFERENCE)]))
     assert got[THEIRS]["why"] == BO.SEE_ALSO_WHY and BO.BY not in got[THEIRS]
 
@@ -215,15 +291,26 @@ def test_the_ai_judgement_never_removes_or_rewords_a_code_mark(aim_db):
 def test_the_ai_marks_a_book_the_code_did_not_and_never_a_cited_or_public_one(aim_db):
     _company_book(aim_db, OWN)
     _their_book(aim_db)
-    st = _state([_j(MINE, BJ.REFERENCE), _j(BOOK_A, BJ.REFERENCE)], ident_cited=())  # no code evidence
+    st = _state(
+        [_j(MINE, BJ.REFERENCE), _j(BOOK_A, BJ.REFERENCE)], ident_cited=()
+    )  # no code evidence
     before = copy.deepcopy(GOV)
     got = _books(aim_db, st)
-    assert got[MINE]["other_owner"] and got[MINE][BO.BY] == BJ.REFERENCE and got[MINE]["required"] is False
+    assert (
+        got[MINE]["other_owner"]
+        and got[MINE][BO.BY] == BJ.REFERENCE
+        and got[MINE]["required"] is False
+    )
     assert got[MINE]["why"] == BJ.REFERENCE_WHY
-    assert "other_owner" not in got[BOOK_A] and got[BOOK_A] == GOV["books"][2]  # a public code: untouched
+    assert (
+        "other_owner" not in got[BOOK_A] and got[BOOK_A] == GOV["books"][2]
+    )  # a public code: untouched
     assert "other_owner" not in got[THEIRS]  # not judged: as before
     assert GOV == before  # a copy: the checklist given (a saved one) is untouched
-    cited = _books(aim_db, _state([_j(MINE, BJ.REFERENCE)], ident_cited=(), cited=frozenset({MINE})))
+    cited = _books(
+        aim_db,
+        _state([_j(MINE, BJ.REFERENCE)], ident_cited=(), cited=frozenset({MINE})),
+    )
     assert "other_owner" not in cited[MINE]  # the paper cites it: it governs
 
 
@@ -234,13 +321,31 @@ def test_switch_off_is_main(aim_db, zq_paper, monkeypatch):
     r = _run(aim_db, m)
     s1 = _s1(m)
     types = "\n".join(f"{t['id']}: {t['name']}" for t in L.taxonomy())
-    assert s1["prompt"] == P.S1_TASK % {"kinds": S._dumps(list(L.KINDS)), "types": types, "known": S._dumps([])}
+    assert s1["prompt"] == P.S1_TASK % {
+        "kinds": S._dumps(list(L.KINDS)),
+        "types": types,
+        "known": S._dumps([]),
+    }
     assert set(s1["carries"]) == {PAPER_ZQ}
-    assert "book_judgements" not in r.identity and r.other_owner_by == {} and THEIRS not in r.other_owner_books
-    assert BJ.candidates(aim_db, PAPER_ZQ, LISTED) == [] and BJ.marks({"book_judgements": [_j(THEIRS, BJ.REFERENCE)]}) == {}
+    assert (
+        "book_judgements" not in r.identity
+        and r.other_owner_by == {}
+        and THEIRS not in r.other_owner_books
+    )
+    assert (
+        BJ.candidates(aim_db, PAPER_ZQ, LISTED) == []
+        and BJ.marks({"book_judgements": [_j(THEIRS, BJ.REFERENCE)]}) == {}
+    )
     plain = {"books": [{"alias": "B01", "book": THEIRS, "why": "w"}], "items": []}
-    assert BO.mark_checklist(aim_db, _state([_j(THEIRS, BJ.REFERENCE)], ident_cited=()), plain, LISTED) == plain
-    assert aim_review_store._books_with_why(r.__dict__) == aim_review_store._books_with_why(
+    assert (
+        BO.mark_checklist(
+            aim_db, _state([_j(THEIRS, BJ.REFERENCE)], ident_cited=()), plain, LISTED
+        )
+        == plain
+    )
+    assert aim_review_store._books_with_why(
+        r.__dict__
+    ) == aim_review_store._books_with_why(
         {k: v for k, v in r.__dict__.items() if k != "other_owner_by"}
     )
 
@@ -253,23 +358,38 @@ def test_the_record_points_plan_and_basis_line_carry_the_ai_words(aim_db, zq_pap
         {"books": [THEIRS, MINE], "book_why": {THEIRS: BJ.REFERENCE_WHY}, "other_owner_books": [THEIRS, MINE],
          "other_owner_by": {THEIRS: BJ.REFERENCE}})  # fmt: skip
     assert rec == [
-        {"id": THEIRS, "why": BJ.REFERENCE_WHY, "other_owner": True, BO.BY: BJ.REFERENCE},
+        {
+            "id": THEIRS,
+            "why": BJ.REFERENCE_WHY,
+            "other_owner": True,
+            BO.BY: BJ.REFERENCE,
+        },
         {"id": MINE, "why": "", "other_owner": True},
     ]
     aim_review_store.ensure_schema(aim_db)
     aim_review_store.start_run(aim_db, "run-bj", PAPER_ZQ, "2026-12-08T00:00:00Z")
-    aim_db.execute("UPDATE aim_runs SET books_json = ? WHERE run_id = 'run-bj'", (json.dumps(rec),))
+    aim_db.execute(
+        "UPDATE aim_runs SET books_json = ? WHERE run_id = 'run-bj'", (json.dumps(rec),)
+    )
     pts = [{"book_document_id": THEIRS, "standard": "XW-MECH-077", "clause": "2.1", "source": "held standard"},
            {"book_document_id": MINE, "standard": "ZQ-ENG-501", "clause": "2.1", "source": "held standard"}]  # fmt: skip
     BO.mark_points(aim_db, pts, "run-bj")
     assert pts[0][BO.BY] == BJ.REFERENCE and BO.BY not in pts[1]
-    assert CRS.basis_line(pts[:1]) == f"Basis: XW-MECH-077 cl. 2.1 ({BJ.REFERENCE_WORDS})"
-    assert CRS.basis_line(pts[1:]) == f"Basis: ZQ-ENG-501 cl. 2.1 ({BO.BASIS_WORDS})"  # the code's words, as before
+    assert (
+        CRS.basis_line(pts[:1]) == f"Basis: XW-MECH-077 cl. 2.1 ({BJ.REFERENCE_WORDS})"
+    )
+    assert (
+        CRS.basis_line(pts[1:]) == f"Basis: ZQ-ENG-501 cl. 2.1 ({BO.BASIS_WORDS})"
+    )  # the code's words, as before
     # the plan reads the last ended review's judgement
     aim_db.execute("UPDATE aim_runs SET status = 'done', identity_json = ? WHERE run_id = 'run-bj'",
                    (json.dumps({"kind": "datasheet", "book_judgements": [_j(THEIRS, BJ.TO_CONFIRM)]}),))  # fmt: skip
-    plan = BO.mark_plan(aim_db, PAPER_ZQ, [{"id": THEIRS, "why": L.WHY_GOVERNS}], _by_id(aim_db))
-    assert plan == [{"id": THEIRS, "why": L.WHY_GOVERNS, "other_owner": True, BO.BY: BJ.TO_CONFIRM}]
+    plan = BO.mark_plan(
+        aim_db, PAPER_ZQ, [{"id": THEIRS, "why": L.WHY_GOVERNS}], _by_id(aim_db)
+    )
+    assert plan == [
+        {"id": THEIRS, "why": L.WHY_GOVERNS, "other_owner": True, BO.BY: BJ.TO_CONFIRM}
+    ]
     from app import review_leaving
 
     assert review_leaving.book_why(plan[0]) == BJ.CONFIRM_WHY

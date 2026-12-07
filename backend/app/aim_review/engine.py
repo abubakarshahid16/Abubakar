@@ -327,7 +327,10 @@ def run(
 def _owner_marks(conn, state, allowed_books) -> dict:
     """The run's marked books (`book_owner.run_marks`): the code's and the AI judgement's, and which the AI's are."""
     marks = BO.run_marks(conn, state, allowed_books)
-    return {"other_owner_books": sorted(marks), "other_owner_by": {b: v for b, v in marks.items() if v}}
+    return {
+        "other_owner_books": sorted(marks),
+        "other_owner_by": {b: v for b, v in marks.items() if v},
+    }
 
 
 #: Failures raised BEFORE anything was sent (read by `roles.not_sent`, on the whole code): their documents were not carried.

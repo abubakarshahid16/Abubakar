@@ -259,7 +259,11 @@ def _reference_words(m: dict) -> str:
     """`REFERENCE_PRACTICE`, or the AI judgement's own words for a point whose book the AI judged (`book_owner.words`)."""
     from .aim_review.book_owner import words
 
-    return words(m.get("other_owner_by")) if m.get("other_owner_by") else REFERENCE_PRACTICE
+    return (
+        words(m.get("other_owner_by"))
+        if m.get("other_owner_by")
+        else REFERENCE_PRACTICE
+    )
 
 
 def basis_line(members: list[dict]) -> str:

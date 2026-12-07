@@ -78,7 +78,9 @@ def candidates(conn, paper_id, allowed_books, cited=None, gate_ok=None) -> list[
     from . import library as L
 
     try:
-        lib = L.library(conn, exclude=frozenset({str(paper_id)}), within=frozenset(allowed_books))
+        lib = L.library(
+            conn, exclude=frozenset({str(paper_id)}), within=frozenset(allowed_books)
+        )
         by_id = {e["id"]: e for e in lib}
         if cited is None:
             cited = L.cited_company(conn, str(paper_id))
@@ -99,7 +101,12 @@ def candidates(conn, paper_id, allowed_books, cited=None, gate_ok=None) -> list[
         log.info("governing judgement: books not listed (%s)", type(exc).__name__)
         return []
     return [
-        {"alias": f"C{i:02d}", "book": e["id"], "number": L.identifier_of(e), "title": str(e.get("title") or "")}
+        {
+            "alias": f"C{i:02d}",
+            "book": e["id"],
+            "number": L.identifier_of(e),
+            "title": str(e.get("title") or ""),
+        }
         for i, e in enumerate(own, start=1)
     ]
 
@@ -111,7 +118,11 @@ def prompt_block(cands: list[dict]) -> str:
     if not cands:
         return ""
     lines = "\n".join(
-        json.dumps({"alias": c["alias"], "number": c["number"], "title": c["title"]}, ensure_ascii=False) for c in cands
+        json.dumps(
+            {"alias": c["alias"], "number": c["number"], "title": c["title"]},
+            ensure_ascii=False,
+        )
+        for c in cands
     )
     return P.S1_BOOKS % {"books": lines}
 
@@ -152,15 +163,21 @@ def marks(identity) -> dict[str, str]:
     or nothing was judged so."""
     if not on():
         return {}
-    rows = (identity or {}).get("book_judgements") if isinstance(identity, dict) else None
+    rows = (
+        (identity or {}).get("book_judgements") if isinstance(identity, dict) else None
+    )
     return {
         str(r["book"]): r["verdict"]
         for r in rows or []
-        if isinstance(r, dict) and r.get("book") and r.get("verdict") in (REFERENCE, TO_CONFIRM)
+        if isinstance(r, dict)
+        and r.get("book")
+        and r.get("verdict") in (REFERENCE, TO_CONFIRM)
     }
 
 
-def applicable(ai: dict[str, str], by_id: dict, cited_ids, code_marked) -> dict[str, str]:
+def applicable(
+    ai: dict[str, str], by_id: dict, cited_ids, code_marked
+) -> dict[str, str]:
     """The AI marks that apply: the book is held (`by_id`), the client's own by role and not a public code, not cited by the paper,
     and not already marked by code (the code's mark and words stay)."""
     from . import library as L
