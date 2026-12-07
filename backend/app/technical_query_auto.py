@@ -260,6 +260,35 @@ def unsupported_quotes(answer: str, sources: dict[int, str], question: str = "")
     return bad
 
 
+def false_quote_kinds(answer: str, sources: dict[int, str], question: str = "") -> list[dict[str, Any]]:
+    """Why each quote of a refused draft failed, with NO text: its masked shape (`RC.line_shape`), its length in words, whether it
+    was credited to a source, and which near miss it is: "other_source" (in a source it was not credited to), "case_or_spacing" (in
+    the cited source once case and spaces are ignored), "words_all_there" (every word in the cited source, not as one phrase: a
+    paraphrase in quotation marks), else "not_there" with the share of its words found. Logged when a draft is refused for it, so
+    the cause can be found again without keeping the refused reply (the draft itself is never stored)."""
+    out = []
+    for line in (answer or "").splitlines():
+        labels = [int(n) for n in _LABEL.findall(line)]
+        cited = [sources.get(n, "") for n in labels] if labels else [t for t in sources.values() if t]
+        for quote in (q.strip() for q in _QUOTED.findall(line) if q.strip()):
+            if any(_found_in(quote, t) for t in cited) or (not labels and question and _found_in(quote, question, exact=False)):
+                continue
+            words = re.findall(r"\w+", quote.casefold())
+            text = " ".join(cited).casefold()
+            have = set(re.findall(r"\w+", text))
+            if labels and any(_found_in(quote, t) for n, t in sources.items() if n not in labels and t):
+                kind = "other_source"
+            elif " ".join(words) and " ".join(words) in " ".join(re.findall(r"\w+", text)):
+                kind = "case_or_spacing"
+            elif words and all(w in have for w in words):
+                kind = "words_all_there"
+            else:
+                kind = "not_there"
+            out.append({"shape": RC.line_shape(quote), "words": len(words), "credited": bool(labels), "kind": kind,
+                        "found_share": round(sum(w in have for w in words) / len(words), 2) if words else 0.0})  # fmt: skip
+    return out
+
+
 def seen_sources(result: dict[str, Any]) -> dict[int, str]:
     """The passages the model was given, by their [Sn] number: what a quote must be in."""
     return {
@@ -326,6 +355,8 @@ def checked_reply(
     if citations is None:
         return result, None, advice, None
     if unsupported_quotes(reply, seen_sources(result), question):
+        # the refused reply is never stored: its quotes' masked shapes and near-miss kinds are logged, no text (7 Dec 2026)
+        log.warning("draft refused for a false quote: %s", false_quote_kinds(reply, seen_sources(result), question))
         return result, citations, advice, FALSE_QUOTE
     if RC.first_person(reply):
         return result, citations, advice, RC.FIRST_PERSON_NOTE

@@ -711,3 +711,30 @@ def test_the_app_judge_is_offered_only_for_an_app_reply_and_carries_only_the_che
     )  # the connected app, never the Claude API
     monkeypatch.setattr(claude_host, "ready", lambda feature: (False, "away"))
     assert api._source_check_app(True, result, lane) is None
+
+
+def test_a_refused_quote_is_logged_by_its_kind_and_masked_shape_never_its_words(caplog):
+    sources = {
+        1: "Invented clause 4.1: the flange rating shall be Class 300.",
+        2: "Invented clause 7.2: paint to system B.",
+    }
+    kinds = auto.false_quote_kinds(
+        '1. The rating is "paint to system B" [S1].\n2. It says "the  FLANGE rating shall" [S1].\n'
+        '3. It says "rating shall flange be" [S1].\n4. It says "nothing like this at all" [S1].',
+        sources,
+    )
+    assert [k["kind"] for k in kinds] == [
+        "other_source",
+        "case_or_spacing",
+        "words_all_there",
+        "not_there",
+    ]
+    assert all(
+        set(k["shape"]) <= set("xX9 .:-") for k in kinds
+    )  # no letter or digit survives
+    with caplog.at_level("WARNING"):
+        _r, _c, _a, fault = auto.checked_reply(_answer('1. The contract says "an invented phrase nobody wrote" [S1].'),
+                                               _evidence(), "1. Rating?")  # fmt: skip
+    assert fault == auto.FALSE_QUOTE
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "not_there" in logged and "invented phrase" not in logged
