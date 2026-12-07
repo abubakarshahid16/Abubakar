@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, systemApi, type Health } from "../api/client";
 import type { AuthStatus } from "../types/api";
 import { NEW_LOOK } from "../look";
+import { useSidebarLayout, SIDEBAR_MIN, SIDEBAR_MAX, clampWidth } from "../layout/layoutPrefs";
 import { InfoFold, NavIcon } from "./look/LookParts";
 
 export type ViewId =
@@ -331,6 +332,11 @@ export function Shell({
   children: React.ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // CHAT FILLS THE WINDOW (owner, W19): on the Chat screen the app is exactly one window tall, the page never scrolls, and the menu can be
+  // folded away or dragged wider. Every other screen keeps the scrolling page.
+  const fill = view === "chat";
+  const side = useSidebarLayout();
+  const sideShown = !fill || side.open;
   // THE ANSWERING AI BY NAME (owner's design audit, 26 Nov 2026: "ready" with no name): read from the signed-in /api/metrics, never
   // from the unauthenticated health check (which deliberately carries no name: see the comment by the line that shows it)
   const [answerModel, setAnswerModel] = useState<string | null>(null);
@@ -353,7 +359,7 @@ export function Shell({
   }, [density]);
 
   return (
-    <div className={`density-${density} flex flex-col bg-ink-900 md:flex-row`}>
+    <div className={`density-${density} flex flex-col bg-ink-900 md:flex-row ${fill ? "md:h-dvh md:overflow-hidden" : ""}`} data-fill={fill ? "true" : undefined}>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-[var(--radius-sm)] focus:bg-ink-700 focus:px-3 focus:py-2 focus:text-slateish-200 focus:shadow-[var(--shadow-floating)]"
@@ -382,8 +388,24 @@ export function Shell({
         aria-label="Main"
         // THE MENU FILLS THE WINDOW'S HEIGHT (owner's 03:30 list, G: it stopped part way down and left a light strip under it); a long
         // menu (Chat's saved chats) scrolls inside it. The new look only; the classic look keeps its own.
-        className={`${menuOpen ? "flex" : "hidden"} w-full shrink-0 flex-col border-b border-ink-700 bg-ink-850 shadow-[var(--shadow-raised)] md:flex ${NEW_LOOK ? "md:w-72 md:h-screen md:overflow-y-auto" : "md:w-64"} md:shrink-0 md:self-start md:border-b-0 md:border-r md:sticky md:top-0`}
+        style={fill ? ({ "--side-w": `${side.width}px` } as React.CSSProperties) : undefined}
+        className={`${menuOpen && sideShown ? "flex" : "hidden"} w-full shrink-0 flex-col border-b border-ink-700 bg-ink-850 shadow-[var(--shadow-raised)] ${sideShown ? "md:flex" : "md:hidden"} ${fill ? "tight-targets md:relative md:w-[var(--side-w)] md:h-full md:min-h-0 md:overflow-y-auto" : NEW_LOOK ? "md:w-72 md:h-screen md:overflow-y-auto md:self-start md:sticky md:top-0" : "md:w-64 md:self-start md:sticky md:top-0"} md:shrink-0 md:border-b-0 md:border-r`}
       >
+        {fill && (
+          <>
+            <button
+              type="button"
+              onClick={() => side.setOpen(false)}
+              aria-label="Hide the menu"
+              aria-expanded="true"
+              aria-controls="sidebar-nav"
+              className="absolute end-1 top-1 z-10 hidden rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-slateish-400 hover:bg-ink-800 hover:text-slateish-100 md:block"
+            >
+              «
+            </button>
+            <SidebarHandle width={side.width} onWidth={side.setWidth} />
+          </>
+        )}
         {/* THE HEADER PAYS FOR ITSELF IN NAV SPACE. At text-lg the product name
             wrapped to two lines in a 256px rail, and with the tagline and a
             bordered box beneath it the sidebar spent ~200px before the first
@@ -403,7 +425,7 @@ export function Shell({
           <span className="mt-1 block text-xs leading-snug text-slateish-400">
             Cited answers from your own documents
           </span>
-          {!NEW_LOOK && <PrivacyLine />}
+          {!NEW_LOOK && !fill && <PrivacyLine />}
         </div>
 
         {/* ADMINISTRATION IS A DIFFERENT KIND OF THING and is separated by a
@@ -454,7 +476,7 @@ export function Shell({
                         a size down, so the seven destinations scan as seven
                         destinations rather than fourteen lines of equal
                         weight. */}
-                    <span className="block truncate text-xs leading-snug text-slateish-500">
+                    <span className={`${fill ? "md:hidden" : ""} block truncate text-xs leading-snug text-slateish-500`}>
                       {item.hint}
                     </span>
                   </span>
@@ -498,7 +520,7 @@ export function Shell({
           <div className="mt-4">
             <ThemeToggle theme={theme} onChange={onThemeChange} />
           </div>
-          {NEW_LOOK ? (
+          {NEW_LOOK || fill ? (
             <InfoFold title="About this app" className="mt-4 text-xs">
               <dl className="space-y-1 text-xs text-slateish-400">
                 <div><dt className="inline font-semibold text-slateish-300">Documents: </dt><dd className="inline">kept on this computer.</dd></div>
@@ -539,7 +561,7 @@ export function Shell({
           </dl>
             </>
           )}
-          {NEW_LOOK && (
+          {(NEW_LOOK || fill) && (
             <InfoFold title="Private by design" className="mt-4 text-xs">
               <PrivacyLine />
             </InfoFold>
@@ -547,10 +569,57 @@ export function Shell({
         </div>
       </nav>
 
-      <main id="main" className="min-w-0 flex-1 px-4 py-6 md:px-8">
+      {fill && !side.open && (
+        <button
+          type="button"
+          onClick={() => side.setOpen(true)}
+          aria-label="Show the menu"
+          aria-expanded="false"
+          aria-controls="sidebar-nav"
+          className="hidden shrink-0 border-e border-ink-700 bg-ink-850 px-2 text-sm text-slateish-300 hover:bg-ink-800 md:block"
+        >
+          »
+        </button>
+      )}
+      <main
+        id="main"
+        className={fill ? "flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2 md:h-full md:overflow-hidden md:px-6" : "min-w-0 flex-1 px-4 py-6 md:px-8"}
+      >
         {children}
       </main>
     </div>
+  );
+}
+
+/** The drag handle on the menu's right edge: pointer drag and the arrow keys resize it between its minimum and maximum. */
+function SidebarHandle({ width, onWidth }: { width: number; onWidth: (w: number) => void }) {
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the menu"
+      aria-valuemin={SIDEBAR_MIN}
+      aria-valuemax={SIDEBAR_MAX}
+      aria-valuenow={width}
+      tabIndex={0}
+      data-testid="sidebar-handle"
+      className="absolute inset-y-0 end-0 z-10 hidden w-1.5 cursor-col-resize hover:bg-signal-400 focus-visible:bg-signal-400 md:block"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const start = width;
+        const move = (m: PointerEvent) => onWidth(clampWidth(start + m.clientX - startX));
+        const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") { e.preventDefault(); onWidth(width - 16); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); onWidth(width + 16); }
+        else if (e.key === "Home") { e.preventDefault(); onWidth(SIDEBAR_MIN); }
+        else if (e.key === "End") { e.preventDefault(); onWidth(SIDEBAR_MAX); }
+      }}
+    />
   );
 }
 

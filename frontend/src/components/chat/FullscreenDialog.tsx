@@ -1,0 +1,49 @@
+/**
+ * A full-viewport workspace for one visual block (chart, diagram, table, Gantt). The block is rendered by the caller (the existing
+ * block component); this only frames it: Esc closes, Tab stays inside, focus returns to the button that opened it.
+ */
+import { Button } from "../kit/Kit";
+import { useEffect, useRef, type ReactNode } from "react";
+
+const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+export function FullscreenDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
+
+  useEffect(() => {
+    const back = opener.current as HTMLElement | null;
+    box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    return () => { back?.focus?.(); };
+  }, []);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
+    if (e.key !== "Tab") return;
+    const items = Array.from(box.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter((n) => !n.hasAttribute("disabled"));
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !box.current?.contains(active))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (active === last || !box.current?.contains(active))) { e.preventDefault(); first.focus(); }
+  };
+
+  return (
+    <div
+      ref={box}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      data-testid="fullscreen-dialog"
+      onKeyDown={onKeyDown}
+      className="fixed inset-0 z-50 flex h-dvh w-screen flex-col bg-ink-900"
+    >
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-ink-700 px-4 py-2">
+        <h2 className="min-w-0 truncate text-sm font-semibold text-slateish-100">{title}</h2>
+        <Button size="sm" data-autofocus onClick={onClose}>Close (Esc)</Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto p-4">{children}</div>
+    </div>
+  );
+}

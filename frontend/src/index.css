@@ -589,3 +589,15 @@ table {
   .progress-stripes { animation: none; }
   .progress-fill { transition: none; }
 }
+
+/* CHAT READING WIDTH (owner, W19): prose reads at about 72 characters; charts, diagrams, tables and Gantt blocks (.chat-wide) and
+   markdown tables use the thread's full width. */
+.chat-markdown > :not(.chat-wide):not(table):not(.document-table):not(pre) {
+  max-width: 72ch;
+}
+
+/* COMPACT CHAT CONTROLS (owner, W19). The 44px floor above is unlayered, so a Tailwind utility cannot lower it; these two opt-in
+   classes do, to 32px (the composer's controls) and 24px (the one-line note's info icon), both at or above the WCAG 2.2 AA target size. */
+.tight-targets :where(button, select, textarea, input, a, [role="button"]) { min-height: 32px; }
+.tight-targets-xs :where(button, a, [role="button"]) { min-height: 24px; }
+.tight-targets .kit-btn { min-height: 32px; }

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ApiError, ConversationSummary } from "../../types/api";
 import { formatDay } from "../../format/when";
-import { shortTitle, tidyChats } from "../../format/plainWords";
+import { cleanSubject, tidyChats } from "../../format/plainWords";
 
 export const UNDO_SECONDS = 6;
 
@@ -112,7 +112,7 @@ export function RecentChats({
   }, [list, pending, query, currentId]);
 
   return (
-    <section aria-label="Recent chats" className="border-t border-ink-700 px-3 pb-3 pt-3">
+    <section aria-label="Recent chats" className="flex min-h-32 min-w-0 flex-1 flex-col border-t border-ink-700 px-3 pb-3 pt-3">
       <div className="mb-2 flex items-center justify-between px-1">
         <h2 className="text-xs font-medium text-slateish-500">Recent chats</h2>
         <button
@@ -150,7 +150,7 @@ export function RecentChats({
       {load.s === "ready" && list.length > 0 && shown.length === 0 && query && (
         <p className="px-1 text-xs text-slateish-500">No chat matches "{query}".</p>
       )}
-      <ul className="max-h-72 space-y-0.5 overflow-y-auto">
+      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto" data-testid="recent-chats-list">
         {shown.map((c) => (
           <li key={c.id} className="group relative">
             {confirming === c.id ? (
@@ -176,7 +176,7 @@ export function RecentChats({
                     c.id === currentId ? "bg-ink-700 text-slateish-100" : "text-slateish-300 hover:bg-ink-800",
                   ].join(" ")}
                 >
-                  <span className="block truncate" title={c.title}>{shortTitle(c.title, 40)}</span>
+                  <span className="block truncate" title={c.title}>{cleanSubject(c.title)}</span>
                   {formatDay(c.updated_at) && <span aria-hidden="true" className="block text-xs text-slateish-500">{formatDay(c.updated_at)}</span>}
                 </button>
                 <button
