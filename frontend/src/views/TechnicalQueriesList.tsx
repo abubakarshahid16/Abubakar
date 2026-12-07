@@ -10,7 +10,7 @@ import type { TechnicalQuery, TechnicalQueryAssignee } from "../api/client";
 import { formatWhen } from "../format/when";
 import { subjectView } from "../format/plainWords";
 import { NEW_LOOK } from "../look";
-import { countLine, partSays, queryTag, quickMatch, statusChip, type QuickView } from "./technicalQueryQuestion";
+import { countLine, queryTag, quickMatch, statusChip, type QuickView } from "./technicalQueryQuestion";
 
 export interface ListPanels {
   /** The mailbox's details, shown when its chip is open. */
@@ -54,7 +54,6 @@ export function TechnicalQueriesList(props: {
   // only a CLEAR majority loses its chips: near a half/half split hiding one group saves little and adds words (F's gate on #1987)
   const top = NEW_LOOK && shownWords.length > 1 ? mostCommon(shownWords) : null;
   const common = top !== null && shownWords.filter((w) => w === top).length * 2 > shownWords.length ? top : null;
-  const mixed = common !== null && shownWords.some((w) => w !== common);
   return (
     <Stack gap={3}>
       <PageHeader title="Technical Queries and CFCs" titleId="technical-queries-title" />
@@ -69,9 +68,9 @@ export function TechnicalQueriesList(props: {
       {props.loading ? <Small>Loading queries</Small> : (
         <p data-testid="count-line" className="kit-lead">
           <strong>{line.total} quer{line.total === 1 ? "y" : "ies"}{props.activeFilters > 0 ? " match the filters" : ""}</strong>{line.parts.length ? ": " : ""}
-          {/* the state an unmarked row is in is said HERE, in the count sentence ("32 waiting for approval (no label)"), not as a third note
-              over the list (F's gate on #1987, 27 Nov 2026) */}
-          {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton>{mixed && partSays(part.view, common!) ? <span data-testid="no-label-part"> (no tag)</span> : null}</span>)}
+          {/* a row with no chip is in the state most rows share: the count line names every state with its number (owner, 7 Dec 2026: no
+              "(no label)" words) */}
+          {line.parts.map((part, index) => <span key={part.view}>{index ? ", " : ""}<LinkButton pressed={quick === part.view} onClick={() => toggle(part.view)}>{part.n} {part.words}</LinkButton></span>)}
           {line.ofThem ? <>. <LinkButton pressed={quick === "person"} onClick={() => toggle("person")}>{line.ofThem.n} of them {line.ofThem.words}</LinkButton></> : null}
           {quick ? <> · <LinkButton onClick={() => props.onQuick(null)}>show all</LinkButton></> : null}
         </p>
