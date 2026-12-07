@@ -47,7 +47,17 @@ STYLE_WORDS = {
     "simpler": "simply, for someone who is not an engineer, with an everyday comparison",
     "engineer": "for an engineer - precise, technical, with units",
     "manager": "as a short summary for a manager - the decision, the risk, the next step",
+    # W19: the previous answer in another form, drawn by the screen from a checked block (`chat_visual_blocks`), never characters
+    "chart": "as a chart: a fenced ```chart block of the numbers the sources give, with the sentences outside it",
+    "gantt": ("as a Gantt chart: each task or package with its start and finish, in a fenced block the chart rules below give for "
+              "dates when they give one, else a markdown table (task, start, finish, source)"),
+    "timeline": ("as a timeline: the dated events in order, in a fenced block the chart rules below give for dates when they give "
+                 "one, else a markdown table (date, event, source)"),
+    "table": "as a markdown table, every row ending with its own citation",
+    "diagram": "as a diagram: a fenced ```diagram block of only what the sources say is connected to what",
 }
+#: The styles drawn as a block or a table: their rewrite carries chat's chart grammar (`chat_visual_blocks.INSTRUCTIONS`).
+VISUAL = frozenset({"chart", "gantt", "timeline", "table", "diagram"})
 
 
 def instruction(styles: list[str]) -> str:
@@ -158,6 +168,7 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
                 "answer": "There is no earlier answer in this conversation to rework yet - ask a question first.",
                 "seconds": timer.seconds()}
     how = " and ".join(p for p in (instruction(styles), extra) if p) or "more clearly"
+    previous, cut = _within_budget(previous)
     passages = _previous_passages(previous)
     derived = derived_document_ids(previous)
     if derived:
@@ -191,10 +202,31 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
     # rewrite goes through the document answer's own citation checks.
     instruction_text = (f"Rewrite the previous answer {how}. Use only the numbered sources; "
                         f"keep every claim cited.\n\nPrevious answer:\n{previous['text']}")
+    visual = bool(VISUAL & set(styles))
+    if visual:  # W19: the chart grammar, so the form is a checked block and never bars drawn with characters
+        from . import chat_visual_blocks
+
+        instruction_text += "\n" + chat_visual_blocks.prompt_for_now(chat_visual_blocks.INSTRUCTIONS) + (
+            "\nNever draw bars or a timeline with characters.")
     result = answer_mod.generate_from_passages(
         instruction_text, passages, history=history, preference=preference, timer=timer,
-        base={**base, "retrieval_mode": "reused", "rewrite_of": previous["id"]})
+        base={**base, "retrieval_mode": "reused", "rewrite_of": previous["id"]}, visual_blocks=visual)
+    if cut:
+        result["notices"] = [*(result.get("notices") or []), cut]
     return result
+
+
+#: W19: the most characters of the previous answer a rework sends as its object (its sources go whole, as before).
+PREVIOUS_CHARS = 20_000
+
+
+def _within_budget(previous: dict) -> tuple[dict, str | None]:
+    """The previous answer cut to `PREVIOUS_CHARS` when it is longer (said in a notice), behind CHAT_CONTINUATION_ENABLED."""
+    text = previous.get("text") or ""
+    if len(text) <= PREVIOUS_CHARS or not getattr(settings, "chat_continuation_enabled", True):
+        return previous, None
+    return {**previous, "text": text[:PREVIOUS_CHARS].rstrip() + " ..."}, (
+        f"The previous answer is long, so its first {PREVIOUS_CHARS:,} of {len(text):,} characters were reworked.")
 
 
 # ------------------------------------------------------------- records

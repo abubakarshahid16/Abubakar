@@ -647,15 +647,15 @@ def _unfiled_attachments(ids) -> frozenset[str]:
 
 
 def refusal() -> tuple[str, str] | None:
-    """`(code, reason)` when the Claude call about to be reserved must not
-    leave, else None. Ids only in the reason - never a file name.
-
+    """`(code, reason)` when the Claude call about to be reserved must not leave, else None. Ids only in the reason - never a file name.
     FIRST, before every other question and whatever the list says: a run whose plan keeps it on this computer
-    (`review_engine.barring`: Local only, or a part the plan put on the local model) sends nothing, ever."""
-    from . import review_engine
+    (`review_engine.barring`: Local only, or a part the plan put on the local model) sends nothing, ever; nor an API request of a chat turn bound to the app (W19)."""
+    from . import chat_continuation, review_engine
 
     if review_engine.claude_barred():
         return review_engine.BARRED_CODE, review_engine.BARRED_WORDS
+    if (bound := chat_continuation.api_refusal()) is not None:
+        return bound
     ids = carried()
     if ids:  # before the guard and the consent below: a block wins over both
         stopped = _block_stop(ids)

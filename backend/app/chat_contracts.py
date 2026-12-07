@@ -336,6 +336,22 @@ ONCE_TEXT = ("State each fact and each quotation ONCE, in the part where it belo
              "every section. ")
 
 
+#: W19 (CHAT_CONTINUATION_ENABLED on): added before the findings, so a requested chart is a checked block, never characters.
+SYNTHESIS_CHARTS = """When the person asked for a table, a chart, a Gantt chart or a timeline, give it in the format the TABLES, CHARTS
+AND DIAGRAMS rules of your instructions set (a fenced block, or a markdown table of the values with their sources), never bars or
+timelines drawn with characters.
+
+"""
+
+
+def synthesis_prompt(question: str, findings: str, once: str = "") -> str:
+    """The consolidating request's words; the switch off: exactly as before W19."""
+    text = SYNTHESIS_PROMPT.format(question=question, findings=findings, ONCE=once)
+    if chat_agentic._charts_on():
+        text = text.replace("\n\nFINDINGS:\n", "\n\n" + SYNTHESIS_CHARTS + "FINDINGS:\n", 1)
+    return text
+
+
 def _keep(passages: list[dict], claims: list[dict], findings: str) -> set[int]:
     """The passages (by index) the consolidation is sent: every one a batch answer cited, then the others in order while they fit in
     one request. The numbering never changes. Everything when the tidy switch is off."""
@@ -371,7 +387,7 @@ def _synthesize(question: str, passages: list[dict], findings: str, key: str, pr
                                 "page_end": p["page_end"], "text": agentic_rag.cut(p["text"], agentic_rag.SOURCE_CHARS),
                                 "label": f"contract document: {p.get('filename') or p['document_id']}", "ai_reading": False,
                                 "locator": p.get("section"), "seq": i})  # fmt: skip
-        first = {"role": "user", "content": SYNTHESIS_PROMPT.format(question=question, findings=findings, ONCE=ONCE_TEXT if _tidy() else "")}
+        first = {"role": "user", "content": synthesis_prompt(question, findings, ONCE_TEXT if _tidy() else "")}
         syn.messages = [first]
         syn.cancel = cancel if cancel is not None else threading.Event()  # `correct` asks it (a loop that never ran has none yet)
         response = syn._ask([first], cancel, final=True)
