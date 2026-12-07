@@ -21,7 +21,7 @@ import { FENCE_CLOSE, FENCE_OPEN, isRuleLine, isSeparatorLine, isTableStart, nor
 import type { VisualCheck } from "../../types/api";
 
 type Block =
-  | { kind: "visual"; visual: "chart" | "diagram" | "table"; raw: string }
+  | { kind: "visual"; visual: "chart" | "diagram" | "gantt" | "timeline" | "table"; raw: string }
   | { kind: "code"; text: string }
   | { kind: "rule" }
   | { kind: "heading"; level: number; text: string }
@@ -47,7 +47,7 @@ export function blocksOf(text: string): Block[] {
   for (let at = 0; at < all.length; at++) {
     const raw = all[at];
     const line = raw.trimEnd();
-    // A fenced block: ```chart / ```diagram are drawn (visual/), any other fence is shown as the characters it is.
+    // A fenced block: ```chart / ```diagram / ```gantt / ```timeline are drawn (visual/), any other fence is shown as the characters it is.
     const fence = FENCE_OPEN.exec(line);
     if (fence) {
       flush();
@@ -55,7 +55,7 @@ export function blocksOf(text: string): Block[] {
       for (at++; at < all.length && !FENCE_CLOSE.test(all[at]); at++) body.push(all[at]);
       const lang = fence[1].toLowerCase();
       const closed = at < all.length; // an unfinished block (the answer is still being written) is not drawn yet
-      blocks.push(closed && (lang === "chart" || lang === "diagram") ? { kind: "visual", visual: lang, raw: body.join("\n") } : { kind: "code", text: body.join("\n") });
+      blocks.push(closed && (lang === "chart" || lang === "diagram" || lang === "gantt" || lang === "timeline") ? { kind: "visual", visual: lang, raw: body.join("\n") } : { kind: "code", text: body.join("\n") });
       continue;
     }
     // A pipe table: its header line, its separator line, and the rows that follow.
