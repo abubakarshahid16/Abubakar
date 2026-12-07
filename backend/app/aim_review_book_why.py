@@ -161,14 +161,34 @@ def listed_and_used(
         used_ids,
     )  # a listed paper given to the reviewer is used too
 
-    used = {i for i in [*ids, *used_ids(run.get("listed_papers"))] if i in listed}
+    record = run.get("listed_papers")
+    # one document is counted ONCE, as a rule book or as an other paper: the run's record of listed papers (`listed_papers`) holds
+    # the other papers and has its own count; a run with that record counts here only the rule books (the old sentence, byte for
+    # byte, for a run without it)
+    apart = {
+        str(r.get("id"))
+        for r in (record if isinstance(record, list) else [])
+        if isinstance(r, dict) and r.get("id")
+    }
+    listed -= apart
+    used = {i for i in [*ids, *used_ids(record)] if i in listed}
     n, m = len(used), len(listed)
     out = {
         "listed": m,
         "used": n,
         "sentence": f"Of the {m} other document{'' if m == 1 else 's'} listed before the start, {n} {'was' if n == 1 else 'were'} used.",
     }
+    tail = (
+        f" (the {len(apart)} other paper{'' if len(apart) == 1 else 's'} listed are counted apart)."
+        if apart
+        else "."
+    )
+    if apart:  # the boundary: rule books only
+        out["sentence"] = (
+            f"Of the {m} rule book{'' if m == 1 else 's'} listed before the start, {n} {'was' if n == 1 else 'were'} used."
+        )
     if rows is None or not n:
+        out["sentence"] = out["sentence"][:-1] + tail
         return out
     gave = len(
         used
@@ -183,6 +203,6 @@ def listed_and_used(
     )
     out["gave"] = gave
     out["sentence"] = (
-        out["sentence"][:-1] + f"; {some} gave at least one point of this review."
+        out["sentence"][:-1] + f"; {some} gave at least one point of this review" + tail
     )
     return out

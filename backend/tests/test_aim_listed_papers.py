@@ -245,7 +245,8 @@ def test_a_blocked_listed_paper_is_never_sent_and_is_said(world):
     row = _row(r, HELD_BACK)
     assert (
         row["status"] == LP.NOT_USED
-        and "send gate refused" in row["reason"]
+        and "privacy check did not allow" in row["reason"]
+        and row["code"]
         and row["pages_given"] == 0
     )
     assert _row(r, SPEC)["status"] == LP.USED  # the others still go
@@ -262,7 +263,7 @@ def test_a_listed_contract_without_consent_is_refused_and_said(world):
     assert NOTE_WORDS not in _everything_sent(model)
     assert (
         _row(r, HELD_BACK)["status"] == LP.NOT_USED
-        and "send gate refused" in _row(r, HELD_BACK)["reason"]
+        and "privacy check did not allow" in _row(r, HELD_BACK)["reason"]
     )
 
 
@@ -283,6 +284,9 @@ def test_the_judge_path_says_every_listed_paper_was_not_used(world, monkeypatch)
     assert (
         _row(r, SPEC)["status"] == LP.NOT_USED
         and _row(r, SPEC)["reason"] == LP.JUDGE_PATH
+        and "older method" in LP.JUDGE_PATH
+        and "AIM_FOCUSED" not in LP.JUDGE_PATH
+        and _row(r, SPEC)["code"] == LP.JUDGE_PATH_CODE
     )
 
 
@@ -535,3 +539,89 @@ def test_s5_switch_off_keeps_the_page_and_the_tag_check_words_as_before(
     aim_review_store.finish_run(world, "run_lp_s5", dataclasses.asdict(r), now)
     view = aim_review_view.served(world, DS, access.unrestricted_scope(), "run_lp_s5")
     assert "listed_papers" not in view
+
+
+# ------------------------------------------------------------------ follow-ups of the first review (7 Dec 2026)
+
+
+def test_f1_a_comment_bar_line_citing_a_listed_paper_still_gets_the_word_for_word_quote_check(
+    world, monkeypatch
+):
+    monkeypatch.setattr(settings, "aim_comment_bar_enabled", True, raising=False)
+    bar = "checklist item, no defect found"
+    fake = "The casing shall be made of an invented alloy nobody printed."
+    real = Q_SPEC
+    writer = [
+        {**_c("should fix", "Add a provision for casing checks.", 2, "Casing material of pump ZQ-100: cast iron",
+              {"paper": "O1", "page": 2, "quote": fake}), "bar": bar},
+        {**_c("should fix", "Add a provision for pressure checks.", 1, Q_DS,
+              {"paper": "O1", "page": 2, "quote": real}), "bar": bar},
+    ]  # fmt: skip
+    _shown(world, "run_lp_f1", BOOKS | {SPEC})
+    r, _m = _run(world, "run_lp_f1", BOOKS | {SPEC}, _model(writer))
+    w1, w2 = _ai(r)["W001"], _ai(r)["W002"]
+    assert "observation" in w1["code_note"] and "observation" in w2["code_note"]  # both are bar lines
+    assert fake not in w1["comment"] and "Compared with" not in w1["comment"]  # a fabricated quote is never cited
+    assert w1["code_note"].startswith(LP.NOTE_NOT_FOUND) or LP.NOTE_NOT_FOUND in w1["code_note"]
+    assert f'page 2: "{real}"' in w2["comment"] and LP.NOTE_VERIFIED in w2["code_note"]  # a real one is
+
+
+def test_f2_a_viewer_who_may_not_open_the_paper_keeps_the_ais_own_sentence_only_when_safe(world):
+    _shown(world, "run_lp_f2", BOOKS | {SPEC})
+    r, _m = _run(world, "run_lp_f2", BOOKS | {SPEC})
+    w1 = _ai(r)["W001"]
+    row = {**w1, "shown_label": "AI opinion", "named_books": json.loads(w1["named_books_json"])}
+    kept = aim_review_view.line_view(row, 1, hidden=True, own_hidden=False)["comment"]
+    assert "below the minimum the specification sets" in kept  # the AI's own finding stays
+    assert LP.HIDDEN_COMMENT in kept
+    assert Q_SPEC not in kept and "zq-spec-1" not in kept and "page 2" not in kept
+    # unsure: the line's own book is hidden too, or the sentence quotes or names the paper: all of it is hidden
+    assert aim_review_view.line_view(row, 1, hidden=True)["comment"] == LP.HIDDEN_COMMENT
+    quoting = {**row, "comment": 'It says "at least 20" Compared with zq-spec-1, page 2: "x".'}
+    quoting["named_books"] = [{"id": SPEC, "name": "zq-spec-1"}]
+    assert aim_review_view.line_view(quoting, 1, hidden=True, own_hidden=False)["comment"] == LP.HIDDEN_COMMENT
+    naming = {**quoting, "comment": "Below zq-spec-1 limits. Compared with zq-spec-1, page 2: x."}
+    assert aim_review_view.line_view(naming, 1, hidden=True, own_hidden=False)["comment"] == LP.HIDDEN_COMMENT
+
+
+def test_f3_the_reasons_are_plain_words_and_the_codes_are_kept_apart(world):
+    for why in (LP.NOT_READ, LP.REFUSED, LP.GATE_FAULT, LP.SIZE_USED, LP.JUDGE_PATH, LP.NO_TEXT):
+        assert "(" not in why and "gate" not in why.lower().replace("privacy", "") and "AIM_" not in why
+
+
+def test_f4_rule_books_and_other_papers_are_counted_apart_and_agree(world):
+    from app import aim_review_book_why as W
+
+    _shown(world, "run_lp_f4", BOOKS | {SPEC, HELD_BACK})
+    r, _m = _run(world, "run_lp_f4", BOOKS | {SPEC, HELD_BACK})
+    run = {"run_id": "run_lp_f4", "paper_document_id": DS, "listed_papers": r.listed_papers}
+    got = W.listed_and_used(world, run, sorted(BOOKS))
+    papers = LP.summary(r.listed_papers)
+    assert got["listed"] == len(BOOKS) and got["used"] == len(BOOKS)
+    assert "rule book" in got["sentence"] and "counted apart" in got["sentence"]
+    assert papers["listed"] == 2 and "not counting rule books" in papers["sentence"]
+    # every listed document is counted once: books + other papers = all documents listed before the start
+    assert got["listed"] + papers["listed"] == len(BOOKS) + 2
+
+
+def test_f5_the_team_file_shows_the_listed_papers_like_the_page(world):
+    from app import aim_review_sheet as SH
+
+    claude_approved.block_file_path().write_text(
+        json.dumps({"blocked_sha256": [_hex(HELD_BACK)]}), encoding="utf-8"
+    )
+    _shown(world, "run_lp_f5", BOOKS | {SPEC, HELD_BACK})
+    r, _m = _run(world, "run_lp_f5", BOOKS | {SPEC, HELD_BACK})
+    model = {"listed_papers": LP.view_of(world, {"listed_papers": r.listed_papers}, None)}
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    SH._listed_papers_part(ws, model, 1)
+    text = "\n".join(str(c.value) for row in ws.iter_rows() for c in row if c.value is not None)
+    assert "Other papers listed: 1 of 2 used" in text
+    assert "characters in all" in text and "went with" in text
+    assert "listed, not used: the privacy check did not allow it to be sent" in text
+    assert any(c.value for c in ws["C"])  # the code, in the team note column only
+    ws2 = Workbook().active
+    assert SH._listed_papers_part(ws2, {}, 5) == 5  # an older run: nothing said
