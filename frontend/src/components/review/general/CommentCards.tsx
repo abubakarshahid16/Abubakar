@@ -254,7 +254,7 @@ export function SeverityTiles({ counts, active, onPick, kinds = SEVERITIES, boun
         </button>
       ))}
     </Tiles>
-    {boundary && <p data-testid="severity-tiles-boundary"><Small>Counted over the comments of {boundary}.</Small></p>}
+    {boundary && <div data-testid="severity-tiles-boundary"><Small>Counted over the comments of {boundary}.</Small></div>}
     </>
   );
 }
