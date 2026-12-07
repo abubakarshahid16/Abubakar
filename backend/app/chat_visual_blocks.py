@@ -693,5 +693,7 @@ TABLES, CHARTS AND DIAGRAMS: when the question asks for a comparison, a trend, a
    "sources": [1]} - only what the sources say is connected to what.
 - Every title, label, name and node text is a short name (at most 40 characters, no sentence, no verdict); a block with a
   sentence in it is not drawn. No other keys.
+- A request to SEE a drawing, P&ID or figure of a document is never answered with a ```diagram block: the screen shows the
+  document's own page; say which document and page.
 - Never a chart or diagram for a question that has a one-line answer. Write the sentences of your answer outside the block, with
   their citations as always."""

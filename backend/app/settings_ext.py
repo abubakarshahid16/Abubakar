@@ -766,6 +766,10 @@ class SettingsExt(BaseModel):
     #: Only documents the person may read (the picked ones when they picked), never the Claude API. The way-back switch: off, chat
     #: is exactly as before. Env: CHAT_AGENTIC_ENABLED.
     chat_agentic_enabled: bool = True
+    #: W18 (e): a request to SEE a drawing, P&ID or figure is answered with the original page picture (the existing access-checked page
+    #: image route) and the document and page named, never an AI sketch of it (`chat_original_pages`). Local only, nothing leaves the
+    #: machine. The way-back switch: off, the answer is written as before. Env: CHAT_ORIGINAL_PAGES_ENABLED.
+    chat_original_pages_enabled: bool = True
     #: The client's deliverables register may go to the connected Claude app (owner, #1584, 1 Dec 2026 21:45 PKT: "The register
     #: block is lifted"); never to the Claude API; owner-marked files stay blocked. The way-back switch. Env: CLAUDE_APP_REGISTER_ALLOWED.
     claude_app_register_allowed: bool = True

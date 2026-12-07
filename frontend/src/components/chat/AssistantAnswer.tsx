@@ -23,6 +23,7 @@ import { DraftCommentCard, type FileResult, type UndoResult } from "./DraftComme
 import { Markdown } from "./Markdown";
 import { DocumentComparison } from "./DocumentComparison";
 import { ProviderNotice, providerNoteFor } from "./ProviderNotice";
+import { OriginalPages } from "./OriginalPages";
 import { ProgressSteps, UnverifiedPoints, UsedLine } from "./UsedLine";
 import { WebConsent, WebSources } from "./WebAnswer";
 import type { ChatStep, ChatVerification } from "../../types/api";
@@ -198,6 +199,7 @@ export function AssistantAnswer({
       )}
       {!withheld && m.document_comparison ? <DocumentComparison comparison={m.document_comparison} /> : null}
       {!withheld && <Notices notices={m.notices ?? []} />}
+      {!withheld && <OriginalPages pages={m.page_pictures} />}
       {!withheld && <ReviewOffer offer={m.review_offer ?? []} />}
       {answered && (
         <AnswerActions
