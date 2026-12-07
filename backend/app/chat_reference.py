@@ -23,18 +23,40 @@ import re
 ORDINALS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "fifth": 5, "5th": 5,
             "former": 1, "last": -1, "latter": -1}
 _THING = r"(?:one|drawing|page|sheet|figure|sketch|diagram|document|standard|contract|specification|spec|datasheet|source|result|item)"
-_ORD = re.compile(rf"\b(?:the\s+)?(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|last|former|latter)\s+{_THING}\b", re.IGNORECASE)
+_ORDW = r"(?:first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|last|former|latter)"
+_ORD = re.compile(rf"\b(?:the\s+)?({_ORDW})\s+{_THING}\b", re.IGNORECASE)
 _DEMO = re.compile(rf"\b(?:that|this|the\s+same)\s+({_THING})\b", re.IGNORECASE)
+_VERBS = r"(?:show|open|see|view|display|bring\s+up|go\s+to|look\s+at)"
+#: A BARE pointer: the whole message is the pointer (with a verb of showing, "again", "please"): "show me the second one", "that drawing",
+#: "the last one", "open the first source". Only a bare pointer with nothing earlier to point at is ever answered with a question.
+_BARE = re.compile(rf"^\s*(?:(?:and|now|ok|okay|please)\s+)*(?:{_VERBS}\s+(?:me\s+)?)?"
+                   rf"(?:(?:the\s+)?{_ORDW}\s+{_THING}|(?:that|this|the\s+same)\s+{_THING})(?:\s*,?\s+(?:again|please))*\s*[?.!]*\s*$", re.IGNORECASE)
+#: What makes a message NOT a reference back: the pointer is followed by "of/in/from ..." (it names the thing it is about), or the question
+#: names a document, tag, number or clause itself, or compares, or holds more than one ordinal, or is long.
+_OF_AFTER = re.compile(rf"\b(?:(?:the\s+)?{_ORDW}|that|this|the\s+same)\s+{_THING}\s+(?:of|in|from)\b", re.IGNORECASE)
+_NAMES_SOMETHING = re.compile(r"\b[A-Z][A-Z0-9]*-[A-Z0-9-]*\d|\b(?:API|ASME|ISO|SAES|NACE|IEC|ANSI|ASTM)\b|\b(?:clauses?|sections?|pages?|sheets?|figures?|tables?)\s+\d"
+                              r"|\b\d+\.\d+|\bP&IDs?\b")  # case-sensitive: tags and standards are written in capitals
+_COMPARES = re.compile(r"\b(?:compare|versus|vs\.?|difference|differences|against|contrast)\b", re.IGNORECASE)
+_ORDS = re.compile(rf"\b{_ORDW}\b", re.IGNORECASE)
+MAX_WORDS = 14
 
 
 #: "that/this <noun>" naming a whole paper: with no earlier list it is not clearly a reference, so it is never answered with a question.
 GENERIC_NOUNS = frozenset({"document", "standard", "contract", "specification", "spec", "datasheet", "source", "result", "item"})
+#: The nouns of a bare "that X" that mean something SHOWN (a picture): with nothing earlier, asked about once.
+_SHOWN = frozenset({"drawing", "page", "figure", "sketch", "diagram", "sheet", "one"})
 
 
 def mentions(question: str) -> tuple[int | None, str | None, str | None] | None:
     """(ordinal, thing, the words) when the question points back at an earlier item, else None. The ordinal is 1-based, -1 for the
-    last, None for "that/this X"."""
+    last, None for "that/this X". NOT a reference: a pointer followed by "of/in/from ...", a question naming a document, tag, number
+    or clause, a comparison, two ordinals, or a long message (those go through the normal flow)."""
     q = question or ""
+    if (len(q.split()) > MAX_WORDS or _OF_AFTER.search(q) or _NAMES_SOMETHING.search(q) or _COMPARES.search(q)
+            or len(_ORDS.findall(q)) > 1):
+        return None
+    if _BARE.match(q) is None:
+        return None  # only a message that is nothing but the pointer is a reference back
     m = _ORD.search(q)
     if m:
         return ORDINALS[m.group(1).lower()], None, re.sub(r"^the\s+", "", m.group(0).strip(), flags=re.IGNORECASE)
@@ -80,11 +102,16 @@ def resolve(question: str, previous: dict | None, *, allowed: frozenset[str]) ->
         return None
     ordinal, thing, words = got
     listed = items(previous)
-    if not listed and ordinal is None and thing in GENERIC_NOUNS:
-        return None  # "this document" with nothing earlier to point at is the open document's, or a plain question: left to the usual flow
     if not listed:
+        # nothing earlier to point at: a BARE pointer to something shown ("show me the second one", "that drawing") is asked about once;
+        # anything else ("explain that drawing", "this page is blank", "the second figure") goes through the normal flow
+        bare = _BARE.match(question or "") is not None
+        shown = (ordinal is not None and (words or "").lower().endswith("one")) or thing in _SHOWN or (
+            ordinal is not None and re.match(rf"^\s*{_VERBS}\b", question or "", re.IGNORECASE) is not None)
+        if not (bare and shown) or thing in GENERIC_NOUNS:
+            return None
         return {"words": words, "clarify": f"I am not sure what \"{words}\" points at, because there is no earlier list of documents or pages "
-                                           "in this chat to point back to. Please name the document or drawing."}
+                                           "in this chat to point back to. Which document do you mean? Please name it or the drawing."}
     readable = [i for i in listed if i["document_id"] in allowed]
     if not readable:
         return {"words": words, "clarify": "What you are pointing back at is not open to you any more. Please name the document or drawing."}

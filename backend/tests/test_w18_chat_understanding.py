@@ -151,13 +151,13 @@ def test_f_there_is_no_fifth_one_so_it_asks_once_and_searches_nothing(library):
     convo = chat.create_conversation()["id"]
     ask(convo, "Show me the drawing in the contract")
     before = len(library["doc_answer"]), len(library["search"])
-    out = ask(convo, "explain the fifth one")
+    out = ask(convo, "show me the fifth one")
     assert out["answer_type"] == "guidance" and "no \"fifth one\"" in out["answer"] and out["answer"].count("?") == 1
     assert (len(library["doc_answer"]), len(library["search"])) == before
 
 
 def test_f_nothing_to_point_back_at_asks_one_short_line(library):
-    out = ask(chat.create_conversation()["id"], "explain that drawing")
+    out = ask(chat.create_conversation()["id"], "that drawing")
     assert out["answer_type"] == "guidance" and "no earlier list" in out["answer"] and len(out["answer"]) < 220
     assert library["doc_answer"] == []
 
@@ -165,13 +165,13 @@ def test_f_nothing_to_point_back_at_asks_one_short_line(library):
 def test_f_a_reference_narrows_this_turns_search_to_that_document(library):
     convo = chat.create_conversation()["id"]
     ask(convo, "Show me the drawing in the contract")
-    ask(convo, "what does that drawing say about the cooling water?")
+    ask(convo, "that drawing")
     understood = library["doc_answer"][-1]["understood"]
     assert understood["document_id"] == "ctr" and "Taking" in understood["scope_reason"]
 
 
 def test_f_unit_references():
-    assert chat_reference.mentions("what does page 3 say") is None and chat_reference.mentions("the first pump start-up") is None
+    assert chat_reference.mentions("what does page 3 say") is None and chat_reference.mentions("explain that drawing") is None and chat_reference.mentions("the first pump start-up") is None
     assert chat_reference.mentions("open the last one")[0] == -1
     assert chat_reference.resolve("what does this document say", None, allowed=frozenset({"a"})) is None  # not clearly a reference
     prev = {"page_pictures": [{"document_id": "a", "page": 3, "name": "A.pdf"}, {"document_id": "b", "page": 9, "name": "B.pdf"}]}
@@ -227,7 +227,7 @@ def test_must2_a_resolved_reference_is_never_a_claude_selection(library, claude_
     ask(convo, "Show me the drawing in the contract")
     claude_lane["first"].clear()
     claude_lane["turn"].clear()
-    out = chat.ask(convo, "explain that drawing", allowed_document_ids=ALLOWED, model="claude")
+    out = chat.ask(convo, "that drawing", allowed_document_ids=ALLOWED, model="claude")
     assert out["reference"]["document_id"] == "ctr"
     assert claude_lane["turn"] or claude_lane["first"], "a Claude lane was reached, so the checks below are not vacuous"
     for t in claude_lane["turn"]:
@@ -241,7 +241,7 @@ def test_must2_the_same_pointing_word_with_a_real_pick_is_the_picks_consent_only
     ask(convo, "Show me the drawing in the contract")
     claude_lane["first"].clear()
     claude_lane["turn"].clear()
-    chat.ask(convo, "explain that drawing", allowed_document_ids=ALLOWED, model="claude", document_ids=frozenset({"std"}))
+    chat.ask(convo, "that drawing", allowed_document_ids=ALLOWED, model="claude", document_ids=frozenset({"std"}))
     consent = [t["carried"] for t in claude_lane["turn"]] + [f["carried"] for f in claude_lane["first"]]
     assert consent and all(c == frozenset({"std"}) for c in consent)  # the person's pick, never the resolved "ctr"
 
@@ -267,3 +267,65 @@ def test_e_the_claude_prompt_carries_the_drawing_line_only_while_its_switch_is_o
     monkeypatch.setattr(settings, "chat_original_pages_enabled", False)
     off = chat_visual_blocks.prompt_for_now(chat_claude_first.SYSTEM_PROMPT)
     assert chat_visual_blocks.DRAWING_LINE not in off and "{DRAWING_LINE}" not in off and "```diagram" in off
+
+
+# ----------------------------------------------------------------------------------- F: only a SHORT pointer is a reference back
+
+NOT_A_REFERENCE = ("What does the last page of the contract say?", "what is the first page of this datasheet", "summarise the last document",
+                   "compare the second drawing with the first", "this page is blank", "explain that drawing", "the last item in the list of clauses",
+                   "what is the last page of the datasheet?", "where is the figure in API 610 clause 6")
+SHORT_POINTERS = ("show me the second one", "that drawing", "the last one", "open the first source", "the second figure", "Show me the last one again, please")
+
+
+def test_f_a_question_that_names_its_subject_is_not_a_reference_back():
+    for q in NOT_A_REFERENCE:
+        assert chat_reference.mentions(q) is None, q
+    for q in SHORT_POINTERS:
+        assert chat_reference.mentions(q) is not None, q
+
+
+@pytest.mark.parametrize("question", NOT_A_REFERENCE)
+def test_f_a_fresh_chat_answers_these_instead_of_asking_what_they_point_at(library, question):
+    out = ask(chat.create_conversation()["id"], question)
+    assert "no earlier list" not in out["answer"] and not out.get("reference")
+    assert library["doc_answer"] or out["answer"] == "A general answer."  # went through the normal flow
+
+
+def test_f_with_earlier_sources_a_question_about_a_named_page_is_not_narrowed_to_the_last_source(library):
+    convo = chat.create_conversation()["id"]
+    ask(convo, "Show me the drawing in the contract")
+    ask(convo, "what is the last page of the datasheet?")
+    understood = library["doc_answer"][-1]["understood"]
+    assert not understood.get("document_id") and not str(understood.get("scope_reason", "")).startswith("Taking")
+
+
+def test_f_a_bare_pointer_with_nothing_earlier_asks_which_document(library):
+    for q in ("show me the second one", "that drawing"):
+        out = ask(chat.create_conversation()["id"], q)
+        assert out["answer_type"] == "guidance" and "Which document do you mean?" in out["answer"]
+
+
+def test_f_the_way_back_switch_routes_a_pointer_as_before(library, monkeypatch):
+    monkeypatch.setattr(settings, "chat_followup_references_enabled", False)
+    convo = chat.create_conversation()["id"]
+    ask(convo, "Show me the drawing in the contract")
+    out = ask(convo, "show me the second one")
+    assert not out.get("reference") and not any("of the earlier answer" in n for n in out.get("notices", []))
+    out = ask(chat.create_conversation()["id"], "that drawing")
+    assert "no earlier list" not in out["answer"]
+
+
+def test_e_requests_that_are_about_content_are_not_requests_to_see_a_picture():
+    for q in ("show the sheet 2 values", "send me the layout summary", "give me the layout requirement for pumps", "find the sheets about seals",
+              "where is the figure in API 610 clause 6", "get me the data sheet for P-101"):
+        assert not chat_original_pages.asks(q), q
+    for q in ("Show me the drawing in the contract", "show me the P&ID of the cooling system", "let me see the diagram"):
+        assert chat_original_pages.asks(q), q
+
+
+def test_e_a_blank_or_cover_page_is_never_shown_as_the_drawing(library):
+    with db.connect() as conn:
+        assert chat_original_pages._drawing_page(conn, None, "ctr", 1, "", {}) is None
+        assert chat_original_pages._drawing_page(conn, None, "ctr", 1, "COVER", {}) is None
+        assert chat_original_pages._drawing_page(conn, "P&ID", "ctr", 1, "", {})  # a drawing class still counts
+        assert chat_original_pages._drawing_page(conn, None, "ctr", 3, "", {("ctr", 3): "x"})  # so does a picture reading

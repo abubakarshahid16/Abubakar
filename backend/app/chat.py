@@ -925,7 +925,8 @@ def ask(
             route_kind = intent_mod.EITHER
         # W18 (f): "that drawing", "the second one": an item of the PREVIOUS ANSWER (its page pictures or numbered sources, ids and
         # pages only), resolved by code against what the caller may still read; the assumption is stated, an unclear one asks once
-        if not routed.get("small_talk") and not in_scope and chat_reference.mentions(question) is not None:
+        if (bool(getattr(settings, "chat_followup_references_enabled", True)) and not routed.get("small_talk") and not in_scope
+                and chat_reference.mentions(question) is not None):
             reference = chat_reference.resolve(
                 question, last_answer(conversation_id, allowed_document_ids=allowed_document_ids), allowed=allowed_document_ids)
             if reference and reference.get("item") and route_kind == intent_mod.GENERAL:

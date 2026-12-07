@@ -23,8 +23,10 @@ log = logging.getLogger(__name__)
 MAX_PAGES = 3
 #: A document class (`document_classification.doc_class`) that is a drawing by itself.
 _DRAWING_CLASSES = ("P&ID", "SLD", "DRAWING", "PFD", "LAYOUT", "GA", "ISOMETRIC")
-_SEE = r"(?:show|display|open|see|view|pull\s+up|bring\s+up|give|send|get|where\s+is|find|look\s+at|let\s+me\s+see|i\s+(?:want|need)\s+to\s+see)"
-_THING = r"(?:drawings?|p\s?&\s?ids?|pids?|figures?|sketch(?:es)?|diagrams?|layouts?|sheets?|plot\s+plans?|schematics?)"
+#: Only words of SEEING ("give me", "send me", "get", "find", "where is" ask for a file or a place, not to see a picture), and no
+#: "sheet(s)" or "layout(s)" ("the sheet 2 values", "the layout requirement", "the data sheet for P-101" are about content).
+_SEE = r"(?:show|display|open|see|view|pull\s+up|bring\s+up|look\s+at|let\s+me\s+see|i\s+(?:want|need)\s+to\s+see)"
+_THING = r"(?:drawings?|p\s?&\s?ids?|pids?|figures?|sketch(?:es)?|diagrams?|plot\s+plans?|schematics?)"
 #: "show me the drawing in the contract", "let me see the P&ID of the cooling system", "where is the figure for the flush plan"
 _ASKS = re.compile(rf"\b{_SEE}\b[^?.!]{{0,50}}?\b{_THING}\b", re.IGNORECASE)
 _THING_ONLY = re.compile(rf"\b{_THING}\b", re.IGNORECASE)
@@ -67,9 +69,7 @@ def _drawing_page(conn, doc_class: str | None, doc_id: str, page: int, text: str
         return "a drawing document"
     if drawing_pictures.names_drawings(text):
         return "a page headed as drawings"
-    if len((text or "").strip()) < int(getattr(settings, "ocr_min_usable_chars", 100)):
-        return "a page with little or no text (a drawing or scan)"
-    return None
+    return None  # a blank, cover or near-empty page is never shown as "the drawing": only a picture reading, a class or a heading says so
 
 
 def _name(conn, doc_id: str) -> str:
