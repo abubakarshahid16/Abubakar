@@ -59,6 +59,9 @@ ROLE_OF_STEP = {
     "aim_reference": 2,
     "aim_select": 3,
     "aim_judge": 4,
+    "aim_write": 4,  # the focused review's writer, checking engineer and resolution (`focused`)
+    "aim_check": 6,
+    "aim_resolve": 6,
     "aim_checklist": 5,
     "aim_checklist_knowledge": 5,
     "aim_checklist_retry": 5,

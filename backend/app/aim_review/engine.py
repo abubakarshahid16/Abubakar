@@ -490,19 +490,21 @@ def _steps(
     # each such book is checked with engineering knowledge instead, labelled an AI opinion (owner, 6 Dec 2026; not saved)
     checklist = BN.with_cited_knowledge(mdl, conn, state.paper_id, ident, checklist, state.not_held, lead)  # fmt: skip
     say(25, "judge")
-    from . import calc_flags
+    from . import calc_flags, focused
 
     pending = calc_flags.start()  # AI-first: what code read itself on a judged line, kept apart until every AI step is done
     try:
-        _judge(state, mdl, paper, checklist, text, allowed_books, windows(paper, ident["kind"]), lead, say, cancelled)  # fmt: skip
+        if focused.on():  # writer, checking engineer, resolution, code verifies (way back AIM_FOCUSED_REVIEW_ENABLED; off: as before)
+            focused.review(conn, state, mdl, paper, checklist, text, allowed_books, lead, say, cancelled)  # fmt: skip
+        else:
+            _judge(state, mdl, paper, checklist, text, allowed_books, windows(paper, ident["kind"]), lead, say, cancelled)  # fmt: skip
+            if not state.stop_reason:
+                _after_judge(conn, state, mdl, paper, checklist, allowed_books, lead, say)  # fmt: skip
         if not state.stop_reason:
-            _after_judge(conn, state, mdl, paper, checklist, allowed_books, lead, say)
             from .updates import formula_lines
 
             formula_lines(conn, paper, state)  # own switch, on; off: none
-        state.decided += BN.cited_points(
-            state.not_held
-        )  # a cited book not held: one stored line each, listed on every file's first sheet (`aim_review_to_confirm`)
+        state.decided += BN.cited_points(state.not_held)  # a cited book not held: one stored line each, listed on every file's first sheet  # fmt: skip
         if not state.stop_reason:
             from .updates import numeric_lines
 

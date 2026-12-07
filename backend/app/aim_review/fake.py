@@ -182,6 +182,17 @@ class FakeModel:
             return {"items": items}
         if (fixed := _fixed_answer(step, prompt)) is not None:
             return fixed
+        # the focused review's writer: one comment on the first page it reads (`focused`)
+        if step == "aim_write":
+            n, txt = pages[0]
+            q = (_long_lines(txt) or [txt.strip()[:40]])[0][:50]
+            rule = (re.findall(r'"rule": "([A-Z]+\d+)"', prompt) or [""])[0]
+            return {"comments": [{"severity": "should fix", "finding": "fake finding", "field": "fake field", "page": int(n),
+                                  "quote": q, "basis": {"type": "held rule", "rule": rule}, "action": "Revise it."}]}  # fmt: skip
+        if step == "aim_check":
+            return {"add": [], "challenge": []}
+        if step == "aim_resolve":
+            return {"decisions": []}
         if step in ("aim_judge", "aim_checklist_missed"):
             ids = re.findall(r'"id": "((?:CR|[CG])\d+)"', prompt)
             n, txt = pages[0]
