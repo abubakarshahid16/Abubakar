@@ -225,7 +225,10 @@ def test_a_checker_that_reports_nothing_is_a_failed_step_and_says_zero(aim_db, f
 def test_a_partial_sweep_counts_only_the_checks_reported():
     calls = [{"step": FB.COVERAGE_STEP, "model": "code", "ok": True, "note": "K1 added; K2 covered by W003; K4 not applicable"},
              {"step": FB.COVERAGE_STEP, "ok": False, "code": "checking engineer's sweep not applied: 6 generic checks"}]  # fmt: skip
-    assert FB.reported(calls) == (3, len(FP.GENERIC_CHECKS))
+    assert FB.reported(calls) == {
+        "always_items": 3,
+        "always_of": len(FP.GENERIC_CHECKS),
+    }
     assert (
         FB.reported([{"step": "aim_judge", "ok": True}]) is None
     )  # a judge run: the always-items count as before

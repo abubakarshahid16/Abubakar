@@ -28,7 +28,7 @@ from . import (
 )
 from . import aim_review_pages_no_point as no_point
 from . import aim_review_to_confirm as to_confirm
-from .aim_review import calc_flags, unread
+from .aim_review import calc_flags, focused_basis, unread
 from .aim_review import references as aim_review_references
 from .aim_review.faults import LEGACY_WORDS, NOT_APPLIED_WORDS, counted
 from .aim_review.updates import always_by_field as by_field
@@ -586,10 +586,8 @@ def _references(conn, run: dict, scope) -> list[dict]:
 
 
 def _checklist(conn, run: dict, points: list[dict]) -> dict:
-    """The checklist the run judged. `items` counts the saved checklist's items (else the distinct items the run judged: one item
-    may give several lines); `always_items` counts the items every review checks besides the checklist (`aim_review.always`),
-    which are not part of the saved checklist; in a focused review, the generic checks the checking engineer reported, with
-    `always_of` the number asked (8 Dec 2026: the count read only the judge's always-items, so every focused run said 0)."""
+    """The checklist the run judged. `items`: the saved checklist's items (else the distinct items judged); `always_items`: the items
+    every review checks besides it (`aim_review.always`; a focused review: `focused_basis.reported`, with `always_of`)."""
     from .aim_review import always
 
     always_ids = {p["item_id"] for p in points if always.is_always(p.get("item_id"))}
@@ -602,17 +600,13 @@ def _checklist(conn, run: dict, points: list[dict]) -> dict:
             (key, run["checklist_sha256"]),
         ).fetchone()
     reused = run.get("checklist_reused")
-    # the focused review's generic checks, as the checking engineer reported them (`focused_basis.reported`): "N of M"
-    from .aim_review.focused_basis import reported
-
-    sweep = reported(_json(run.get("calls_json"), []))
+    sweep = focused_basis.reported(_json(run.get("calls_json"), []))
     return {
         "key": key,
         "items": row["items"]
         if row and row["items"] is not None
         else (len(judged) or None),
-        "always_items": len(always_ids) if sweep is None else sweep[0],
-        **({} if sweep is None else {"always_of": sweep[1]}),
+        **(sweep or {"always_items": len(always_ids)}),
         "reused": None if reused is None else bool(reused),
         "built_from": row["built_from"] if row else None,
     }
