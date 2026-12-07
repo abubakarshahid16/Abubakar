@@ -127,8 +127,23 @@ class _Line:
     starts: list[int]  # the cell index each row starts at
     numbered_rows: list[bool]  # each row opens with its own row number
     numbered: bool  # the line opens with a row number
-    ends_in_value: bool  # its last cell (past note references and unit cells) is a value with a unit
+    ends_in_value: bool  # it ends in a value with a unit (past note references and unit cells) and every row on it is simple
     open_tail: bool  # its last cell holds only words, not right after a row number
+
+
+def _simple(cs: list[str], found: list[list]) -> bool:
+    """Is every row of the line complete and simple, so the line may prove the next row's start (review of #2176, a sheet in
+    two halves): each label is ONE word cell, or the words before the figure in the value's own cell; no value cell may be the other
+    half's row number ("Maximum   45   Design temp   200 degC": 45 may close a label with no value); and no word cell stands outside
+    a row (a label with no value, closed by a note or by the line's end)."""
+    covered = {k for f in found for k in range(f[3], f[4] + 1)}
+    return all(f[5] == 1 and not _row_number(cs, f[4]) for f in found) and not any(
+        k not in covered
+        and not re.search(r"\d", c)
+        and not unit_only(c)
+        and not NOTE_REF.fullmatch(c)
+        for k, c in enumerate(cs)
+    )
 
 
 def _tail(cs: list[str], last_value: int, found: list[list]) -> tuple[bool, bool]:
@@ -207,7 +222,8 @@ def _read_line(line: str) -> _Line:
                 and not NOTE_REF.fullmatch(nxt)
             ):
                 value = ""  # two values in one row: never chosen
-            found.append([label, value, numbered, start, i])
+            parts = sum(1 for x in before if not unit_only(x)) + bool(head)
+            found.append([label, value, numbered, start, i, parts])
         last_value, start, numbered = i, i + 1, False
     ends, open_tail = _tail(cs, last_value, found)
     return _Line(
@@ -215,7 +231,7 @@ def _read_line(line: str) -> _Line:
         starts=[f[3] for f in found],
         numbered_rows=[f[2] for f in found],
         numbered=line_numbered,
-        ends_in_value=ends,
+        ends_in_value=ends and _simple(cs, found),
         open_tail=open_tail,
     )
 

@@ -990,9 +990,10 @@ def test_the_page_row_reading_itself():
         (r.label, r.value, r.proven)
         for r in PR.rows("Minimum   Design pressure   5 barg\nMAWP   barg   20\n")
     }
+    # the second row: the line above holds a label of two word cells, so it proves nothing
     assert got == {
         ("Minimum Design pressure", "5 barg", True),
-        ("MAWP", "20 barg", True),
+        ("MAWP", "20 barg", False),
     }
     assert PR.fold("Max. op. press. (barg) :") == "maximum operating pressure"
     assert PR.fold("Set pressure tolerance") != PR.fold("Set pressure")
@@ -1003,3 +1004,81 @@ def test_the_page_row_reading_itself():
     assert CN.subject_names(
         "The maximum operating pressure shall not exceed 10 barg."
     ) == {"maximum operating pressure"}
+
+
+# ------------------------------------------------------------------ #2176 fourth round: a line proves the next row's start only when simple
+
+
+@pytest.mark.parametrize(
+    "rule, rows, quote, value",
+    [
+        # E1: the left half's label wraps ("Maximum") while the right half ends the line in a value
+        (OVER_OP_RULE, ("Line size   4 in", "Maximum                 Design temp   200 degC", "Operating pressure   10 barg",
+                        "Set pressure   10.5 barg"), "Set pressure   10.5 barg", "10.5"),
+        # E1b: the wrapped label closed by the other half's row number
+        (OVER_OP_RULE, ("4   Line size   4 in   44   Cap   Bolted", "5   Maximum   45   Design temp   200 degC",
+                        "    Operating pressure   10 barg", "6   Set pressure   10.5 barg"), "6   Set pressure   10.5 barg", "10.5"),
+        # E1c / E1d: the absolute path (code reads the numbers itself)
+        (ABSOLUTE_RULE, ("Size   4 in", "Cold differential test   Rating   300 lb", "Set pressure   23 barg"),
+         "Set pressure   23 barg", None),
+        (ABSOLUTE_RULE, ("Size   4 in", "Cold differential test      Inlet size   4 in", "Set pressure   23 barg"),
+         "Set pressure   23 barg", None),
+        # a label with no value closed by a note reference on the line above
+        (ABSOLUTE_RULE, ("Size   4 in", "Cold differential   (Note 2)   Inlet size   4 in", "Set pressure   23 barg"),
+         "Set pressure   23 barg", None),
+    ],
+)  # fmt: skip
+def test_a_line_above_that_is_not_simple_proves_no_row_start(rule, rows, quote, value):
+    page = _page(*rows)
+    if value is None:
+        d = _no_numbers(rule, quote, page)
+    else:
+        d = _decide(rule, _judge(quote, value, "barg", ">="), page)
+    assert not _verdict(d)
+    assert d["code_compare"] is None or d["code_compare"]["result"] not in (
+        "pass",
+        "fail",
+    )
+
+
+@pytest.mark.parametrize(
+    "above, shown",
+    [
+        # the line above ends in an unnumbered words cell: a numbered row that is not first on its line may continue it
+        ("1   Set pressure   10 barg   Maximum", None),
+        # ... closed by its own row number: a row of its own, so the next numbered row is proven
+        ("1   Set pressure   10 barg   41   Maximum", ST.FAIL_BY_CODE),
+    ],
+)
+def test_a_numbered_row_not_first_on_its_line_needs_no_open_words_above(above, shown):
+    page = _page(
+        above, "2   Hydrotest pressure   6 barg   42   Design pressure   5 barg"
+    )
+    j = _judge("2   Hydrotest pressure   6 barg", "6", "barg", ">=")
+    d = _decide(TIMES_RULE, j, page)
+    assert (_shown(d) if shown else _verdict(d)) == (
+        shown or False
+    )  # 6 < 1.3 x 5 = 6.5 barg
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        (
+            "Line size   4 in   Design temp   200 degC",
+            "Set pressure   23 barg",
+        ),  # two simple rows on the line above
+        (
+            "Set pressure (barg) :   23",
+            "MAWP   barg   20",
+        ),  # a label with its unit in brackets; a unit cell
+        (
+            "MAWP   20 barg   (Note 2)",
+            "Set pressure   23 barg",
+        ),  # a note after the value
+    ],
+)
+def test_a_line_of_simple_complete_rows_still_proves_the_next_row(rows):
+    page = _page("Size   4 in", *rows)
+    quote = next(r for r in rows if r.startswith("Set pressure"))
+    assert _shown(_no_numbers(ABSOLUTE_RULE, quote, page)) == ST.FAIL_BY_CODE

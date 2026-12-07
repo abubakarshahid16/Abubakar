@@ -9,6 +9,7 @@ import pytest
 
 from app import aim_review_store as ST
 from app.aim_review import code_numbers as CN
+from app.aim_review import not_compared as NC
 from app.aim_review import steps as S
 from app.aim_review import verify as V
 from app.aim_review.paper import Paper
@@ -73,11 +74,18 @@ def test_code_reads_and_compares_when_the_judge_gave_no_numbers():
         paper=UNDER_A_VALUE,
     )
     assert got["shown"] == ST.PASS_BY_CODE
-    # the same row right under the sheet's title line: its start is not proven, never decided by code (UNDER_A_VALUE)
+    # lead accepted 7 Dec 2026: title-line layout is a missed compare by design (two-column/wrap false joins); see REVIEW.md
     got = _decide(
         "The set pressure shall not exceed 10 barg.", "Set pressure (barg) : 12"
     )
     assert got["shown"] not in BY_CODE and CN.ROW_UNREAD in got["code"]
+    assert (
+        NC.reason(got, _item("The set pressure shall not exceed 10 barg."))
+        == "row_unread"
+    )
+    assert (
+        NC.REASONS["row_unread"][0] == NC.PAIRING
+    )  # the line says why: value and limit not paired by code
     # rows under a value row on the sheet itself are decided
     got = _decide(
         "The minimum orifice diameter shall be 3 mm.", "Orifice diameter : 2.5 mm"
