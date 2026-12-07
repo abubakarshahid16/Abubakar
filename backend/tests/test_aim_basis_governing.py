@@ -233,9 +233,9 @@ def test_a_saved_checklist_holding_a_required_book_only_as_reference_practice_is
     assert _needs(aim_db, SAVED_REF, typed) == [
         THEIRS
     ]  # nothing structured says ZQ here
-    _paper_text(
-        monkeypatch, "Design per ZQ-ENG-501."
-    )  # the held ZQ book standing alone in the paper
+    monkeypatch.setattr(
+        BO, "other_owner_ids", lambda *a, **k: frozenset({THEIRS})
+    )  # this paper's build marks XW too
     assert (
         _needs(aim_db, SAVED_REF, typed) == []
     )  # the paper cites the ZQ book: its build marks XW too
@@ -384,12 +384,8 @@ def test_the_type_identity_demotes_nothing_in_wanted(aim_db, both_govern, monkey
     from app.aim_review import book_names as BN
 
     monkeypatch.setattr(BN, "paper_cited", lambda conn, pid, within: frozenset({MINE}) & within)  # fmt: skip
-    _paper_text(
-        monkeypatch, "Design per ZQ-ENG-501."
-    )  # evidence stands: only `wanted` must not use it
-    assert BO.cited_families(aim_db, PAPER, CL.type_identity(IDENT), LISTED).owner == {
-        "ZQ"
-    }
+    # evidence stands (as if read): only `wanted` must not use it with a type identity
+    monkeypatch.setattr(BO, "catalog_families", lambda *a, **k: BO.Cited({"ZQ"}, {"ZQ"}))  # fmt: skip
     want = CL.wanted(aim_db, PAPER, CL.type_identity(IDENT), LISTED)
     assert want["reference"] == [] and THEIRS in want["listed"]
 
@@ -589,14 +585,12 @@ def test_a_held_number_at_the_start_of_an_s1_document_number_is_no_evidence(
         "(ZQ ENG 501)",
     ],
 )
-def test_a_held_number_standing_alone_in_the_text_is_evidence(
+def test_a_held_number_standing_alone_in_the_text_is_no_evidence_either(
     aim_db, both_govern, monkeypatch, text
 ):
-    """The positive control: the held ZQ book's number standing alone (an edition year allowed) is evidence: XW is demoted."""
+    """Round 7: page text is never evidence, even the held number standing alone (S1 reads the paper's citations)."""
     _paper_text(monkeypatch, text)
-    assert BO.cited_families(aim_db, PAPER, ISO_ONLY, LISTED).owner == {"ZQ"}
-    want = CL.wanted(aim_db, PAPER, ISO_ONLY, LISTED)
-    assert want["listed"] == {MINE: L.WHY_GOVERNS} and want["reference"] == [THEIRS]
+    _nothing_demoted(aim_db, ISO_ONLY)
 
 
 # ------------------------------------------------------------------ round 6 of #2198: whole-token equality
@@ -620,6 +614,10 @@ ROUND6_NAMES = [
     "ZQ-ENG-501-0001-A1",
     "ZQ-ENG-501 Part 2",
     "ZQ - - ENG 501",
+    "ZQ-ENG-501-2015",  # "-YYYY" is ambiguous with a serial: not an edition
+    "ZQ-ENG-501, 0001",
+    "XW-MECH-077-2015",
+    "XW-MECH-077, 0001",
 ]
 
 
@@ -651,40 +649,64 @@ def test_an_s1_name_that_is_not_the_held_number_is_no_evidence(
         "Design per ZQENG501 and ZQ.ENG.501",
     ],
 )
-def test_the_held_number_as_a_whole_token_is_evidence(
+def test_the_held_number_as_a_whole_token_in_the_text_is_no_evidence_either(
     aim_db, both_govern, monkeypatch, text
 ):
     _paper_text(monkeypatch, text)
-    assert BO.cited_families(aim_db, PAPER, ISO_ONLY, LISTED).owner == {"ZQ"}
-    assert CL.wanted(aim_db, PAPER, ISO_ONLY, LISTED)["reference"] == [THEIRS]
+    _nothing_demoted(aim_db, ISO_ONLY)
 
 
 @pytest.mark.parametrize(
     "name",
-    ["ZQ-ENG-501", "Company spec ZQ-ENG-501", "per zq eng 501", "ZQ-ENG-501:2019"],
+    [
+        "ZQ-ENG-501",
+        "Company spec ZQ-ENG-501",
+        "per zq eng 501",
+        "ZQ-ENG-501:2019",
+        "ZQ-ENG-501 2019",
+        "ZQ-ENG-501 (2019)",
+        "ZQ\N{EN DASH}ENG\N{EN DASH}501",
+    ],
 )
 def test_an_s1_name_that_is_the_held_number_is_evidence(aim_db, both_govern, name):
     ident = {**IDENT, "cited": [{"name": name, "page": 1}]}
     assert BO.cited_families(aim_db, PAPER, ident, LISTED).owner == {"ZQ"}
 
 
-def test_the_whole_token_check_is_fast_on_a_large_text():
-    """Reviewer B: 2 MB of text and 300 held books, one document, under 2 s (the text is folded once; a book is searched only when
-    its first part occurs)."""
-    import string
-    import time
+# ------------------------------------------------------------------ round 7 of #2198: S1 names only
 
-    fams = [
-        a + b for a in string.ascii_uppercase[:20] for b in string.ascii_uppercase[:15]
-    ]  # 300 invented families
-    own = [(f, f"{f}-ENG-{n:03d}") for n, f in enumerate(fams)]
-    # every family occurs (the first-part filter does not help), each number only inside a longer code
-    chunk = (
-        " ".join(f"{f} 12 tag 7-{f}-ENG-{n:03d}-0001 x" for n, f in enumerate(fams))
-        + "\n"
+
+PUNCTUATION_TEXT = [
+    "see XW-MECH-077, 0001",
+    "XW-MECH-077;0001",
+    "XW-MECH-077 / 0001",
+    "XW-MECH-077 - 0001",
+    "XW-MECH-077 & 0001",
+    "0001,XW-MECH-077",
+    "1  XW-MECH-077",
+    "2. XW-MECH-077",
+    "[2] XW-MECH-077",
+    "Design per ZQ-ENG-501 and XW-MECH-077.",
+]
+
+
+@pytest.mark.parametrize("text", PUNCTUATION_TEXT)
+def test_page_text_is_never_owner_evidence(aim_db, both_govern, monkeypatch, text):
+    """Reviewer A's punctuation list and numbered reference lines: page text only keeps, so nothing is demoted."""
+    _paper_text(monkeypatch, text)
+    _nothing_demoted(aim_db, ISO_ONLY)
+
+
+def test_a_contract_only_citation_demotes_nothing(aim_db, both_govern, monkeypatch):
+    """A held ZQ number standing alone in a contract part (and in its stored citations) is no evidence: nothing is demoted."""
+    from app import agent_review_standards as ARS
+    from app.aim_review import contract_reqs as CR
+
+    real = ARS.read_book
+    part = SimpleNamespace(
+        pages={1: "The vendor shall follow ZQ-ENG-501.\nZQ-ENG-501\n"}
     )
-    text = (chunk * (2_000_000 // len(chunk) + 1))[:2_000_000]
-    t0 = time.perf_counter()
-    got = BO._held_alone(text, own)
-    took = time.perf_counter() - t0
-    assert got == set() and took < 2.0, took
+    monkeypatch.setattr(CR, "ordered", lambda conn, pid, allowed, etype: ([("doc_contract", "x")], 0))  # fmt: skip
+    monkeypatch.setattr(ARS, "read_book", lambda conn, d: part if d == "doc_contract" else real(conn, d))  # fmt: skip
+    assert any(e and e["id"] == MINE for e, _n in L.cited_rule_books(aim_db, "doc_contract"))  # fmt: skip
+    _nothing_demoted(aim_db, ISO_ONLY)
