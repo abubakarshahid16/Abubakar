@@ -17,6 +17,7 @@ DEFAULT_WINDOW_TOKENS. A paper that fits is ONE window, the whole paper, exactly
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 
 from .budget import cap
@@ -100,7 +101,8 @@ def load_paper(conn, paper_id: str, data_dir=None) -> Paper:
 
     book = agent_review_standards.read_book(conn, str(paper_id))
     scanned = set(book.ocr)
-    pages = dict(book.pages)
+    # the stored text is held to the same bound as the visual reading below (`_tidy`): only overlong blank runs are shortened
+    pages = {n: _LONG_RUN.sub(" " * MAX_BLANK_RUN, t) if isinstance(t, str) else t for n, t in book.pages.items()}
     sources = {n: (FROM_OCR if n in scanned else FROM_STORED) for n in pages}
     visual, note = _visual_pages(conn, str(paper_id), data_dir)
     for n, text in visual.items():
@@ -147,9 +149,17 @@ def _visual_pages(conn, paper_id: str, data_dir) -> tuple[dict[int, str], str]:
         return {}, f"unreadable:{type(exc).__name__}"
 
 
+#: A run of more spaces than this in a page read in visual order is shortened to this many. A page laid out far wider than
+#: paper (seen: a line of millions of blanks) otherwise makes a prompt of tens of MB and hours of layout work; a normal page's
+#: widest gap is far below this, so its text, its two halves and its columns are unchanged.
+MAX_BLANK_RUN = 200
+_LONG_RUN = re.compile(" {%d,}" % (MAX_BLANK_RUN + 1))
+
+
 def _tidy(text: str) -> str:
-    """Trailing spaces off each line and runs of blank lines down to one (the sorted reading leaves gaps); words untouched."""
-    lines = [ln.rstrip() for ln in text.splitlines()]
+    """Trailing spaces off each line, runs of spaces longer than `MAX_BLANK_RUN` shortened to it, and runs of blank lines down
+    to one (the sorted reading leaves gaps); words untouched."""
+    lines = [_LONG_RUN.sub(" " * MAX_BLANK_RUN, ln.rstrip()) for ln in text.splitlines()]
     out: list[str] = []
     for ln in lines:
         if ln or (out and out[-1]):
