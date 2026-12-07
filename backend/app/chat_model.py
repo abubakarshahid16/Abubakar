@@ -407,8 +407,8 @@ def downgrade_fields(preference: str | None, result: dict, cause: str | None = N
 # ----------------------------------------------------------------- history
 
 def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
-            before_ordinal: int | None = None, max_turns: int | None = None,
-            token_budget: int | None = None, ids_out: set[str] | None = None) -> list[dict]:
+            before_ordinal: int | None = None, from_ordinal: int | None = None,
+            max_turns: int | None = None, token_budget: int | None = None, ids_out: set[str] | None = None) -> list[dict]:
     """The recent turns the model may see, oldest first, as {role, text}.
 
     Read through `chat.get_messages` - permissions applied there, withheld
@@ -429,6 +429,8 @@ def history(conversation_id: str, *, allowed_document_ids: frozenset[str],
     for message in chat.get_messages(conversation_id, allowed_document_ids=allowed_document_ids):
         if before_ordinal is not None and message["ordinal"] >= before_ordinal:
             continue
+        if from_ordinal is not None and message["ordinal"] < from_ordinal:
+            continue  # the turns before the one a follow-up works on are not read
         if (message.get("payload") or {}).get("withheld"):
             continue
         if (message.get("payload") or {}).get("input_kind") == "records_question":

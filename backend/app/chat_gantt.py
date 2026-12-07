@@ -576,25 +576,47 @@ _MONTHS = {
     )
 }
 _MONTH = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+_NOT_AFTER = r"(?<![\d/-])(?<!\d\.)"  # a date is not the tail of a longer number, a slash/dash chain or a version like 1.04/03/2031
+_NOT_BEFORE = r"(?![\d/-])(?!\.\d)"
+#: day, month and year of one printed date stay on ONE line: page text and the "\n"-joined passages put a number at a line's end
+#: above a "March 2031" heading ("Page 4\nMarch 2031"), which is never the date 4 March 2031 (review B of #2234)
+_SAME_LINE = r"[ \t\u00a0-]"
+#: ONE matcher for every printed form (owner order W19: format-equivalent; one function for every visual path that checks a date):
+#: 2031-03-04, 04/03/2031 (also . and -), 4 March 2031, March 4, 2031, 04-Mar-2031, and 04-Mar-31 (a two-digit year).
 _DATE_FORMS = (
-    (re.compile(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)"), ("y", "m", "d")),
-    (re.compile(r"(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)"), ("d", "m", "y")),
+    (re.compile(_NOT_AFTER + r"(\d{4})-(\d{1,2})-(\d{1,2})" + _NOT_BEFORE), ("y", "m", "d")),
+    (re.compile(_NOT_AFTER + r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})" + _NOT_BEFORE), ("d", "m", "y")),
+    # dotted only with two-digit day and month: "Clause 4.1.2031" / "Table 4.12.2031" are clause numbers, never dates (review B of #2234)
+    (re.compile(_NOT_AFTER + r"(\d{2})\.(\d{2})\.(\d{4})" + _NOT_BEFORE), ("d", "m", "y")),
+    (re.compile(_NOT_AFTER + r"(\d{1,2})[/-](\d{1,2})[/-](\d{2})" + _NOT_BEFORE), ("d", "m", "yy")),
     (
         re.compile(
-            r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)?[\s-]+"
+            _NOT_AFTER
+            + r"(\d{1,2})(?:st|nd|rd|th)?" + _SAME_LINE + r"+"
             + _MONTH
-            + r"\.?[\s,-]+(\d{4})(?!\d)",
+            + r"\.?[ \t\u00a0,-]+(\d{4})(?!\d)",
             re.IGNORECASE,
         ),
         ("d", "M", "y"),
     ),
     (
+        # a two-digit year only in the printed "04-Mar-31" shape: "4 March 12 pieces" is never a date
         re.compile(
-            _MONTH + r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)", re.IGNORECASE
+            _NOT_AFTER + r"(\d{1,2})-" + _MONTH + r"\.?-(\d{2})" + _NOT_BEFORE,
+            re.IGNORECASE,
+        ),
+        ("d", "M", "yy"),
+    ),
+    (
+        re.compile(
+            _MONTH + r"\.?[ \t\u00a0]+(\d{1,2})(?:st|nd|rd|th)?,?[ \t\u00a0]+(\d{4})(?!\d)", re.IGNORECASE
         ),
         ("M", "d", "y"),
     ),
 )
+_YEARS = re.compile(r"(?<![\d/-])(19|20)\d{2}(?![\d/-])")
+ASSUMED_DAY_FIRST = "day-first order assumed"
+TWO_DIGIT_YEAR = "2-digit year read as {cc}yy"
 #: "N days" with any qualifier written before or after "day(s)": "20 working days", "20 working-days", "20-working-day",
 #: "20 days (working)", "20 business days", "20 work days", "20 calendar days". Group 2 / group 3: the qualifier.
 _QUALIFIER = r"calendar|working|work|business"
@@ -610,31 +632,60 @@ def _qualifier(m: re.Match) -> str:
 
 
 def dates_in(text: str) -> set[str]:
-    """Every calendar date printed in a passage, as ISO: 2031-03-01, 01.03.2031 / 01/03/2031 (day first), 1 March 2031,
-    March 1, 2031, 01-Mar-2031."""
+    """Every calendar date printed in a passage, as ISO, whatever its form (`_DATE_FORMS`)."""
     return set(dates_found(text))
 
 
-def dates_found(text: str) -> dict[str, bool]:
-    """`dates_in` with, for each date, whether it was read ONLY from a numeric form whose day and month are both 12 or less
-    (04/03/2031): the day-first order is then an assumption, and the check says so."""
-    out: dict[str, bool] = {}
+def _century(text: str) -> int | None:
+    """The century the passage's own four-digit years agree on (20 for 2031); None when it has none or they differ."""
+    centuries = {int(m.group(1)) for m in _YEARS.finditer(text)}
+    return centuries.pop() if len(centuries) == 1 else None
+
+
+def _reads(text: str):
+    """(order, parts) of every date-shaped string, before any decision about it."""
     for rx, order in _DATE_FORMS:
-        for m in rx.finditer(text or ""):
-            parts = dict(zip(order, m.groups(), strict=True))
-            try:
-                month = (
-                    _MONTHS[parts["M"][:3].lower()] if "M" in parts else int(parts["m"])
-                )
-                iso = date(int(parts["y"]), month, int(parts["d"])).isoformat()
-                assumed = (
-                    order == ("d", "m", "y")
-                    and int(parts["d"]) <= 12
-                    and int(parts["m"]) <= 12
-                )
-                out[iso] = out.get(iso, True) and assumed
-            except (ValueError, KeyError):
-                continue  # not a calendar date (31.02.2031): nothing found, never guessed
+        for m in rx.finditer(text):
+            yield order, dict(zip(order, m.groups(), strict=True))
+
+
+def dates_found(text: str) -> dict[str, frozenset[str]]:
+    """`dates_in` with, for each date, the labels it must carry: "day-first order assumed" (a numeric date whose day and month are
+    both 12 or less) and "2-digit year read as 20yy". A date printed plainly anywhere in the passage carries none (the labels are
+    kept only when EVERY reading of it carries them). Refused, so never found: a numeric date whose order the passage itself
+    contradicts (one date only day-first, another only month-first), a two-digit year in a numeric date whose day is not above 12
+    (04/03/31 is also 31 March 2004 or 3 April 2031), a two-digit year no century can be given to (only 20yy up to 69 unless the
+    passage's own four-digit years name the century), and anything that is not a calendar date (31.02.2031)."""
+    text = text or ""
+    reads = list(_reads(text))
+    day_first = any(o[:2] == ("d", "m") and int(p["d"]) > 12 for o, p in reads)
+    month_first = any(o[:2] == ("d", "m") and int(p["m"]) > 12 and int(p["d"]) <= 12 for o, p in reads)
+    mixed = day_first and month_first
+    century = _century(text)
+    out: dict[str, frozenset[str]] = {}
+    for order, parts in reads:
+        labels: set[str] = set()
+        try:
+            numeric = order[:2] == ("d", "m")
+            if numeric and int(parts["d"]) <= 12 and int(parts["m"]) <= 12:
+                if mixed:
+                    continue  # the passage prints both orders: this one cannot be read
+                labels.add(ASSUMED_DAY_FIRST)
+            year = parts.get("y")
+            if year is None and "yy" in parts:
+                yy = int(parts["yy"])
+                if numeric and (int(parts["d"]) <= 12 or mixed):
+                    continue  # could be month first or year first: never read
+                cc = century if century is not None else (20 if yy <= 69 else None)
+                if cc is None:
+                    continue
+                year = cc * 100 + yy
+                labels.add(TWO_DIGIT_YEAR.format(cc=cc))
+            month = _MONTHS[parts["M"][:3].lower()] if "M" in parts else int(parts["m"])
+            iso = date(int(year), month, int(parts["d"])).isoformat()
+        except (ValueError, KeyError):
+            continue  # not a calendar date (31.02.2031): nothing found, never guessed
+        out[iso] = out[iso] & frozenset(labels) if iso in out else frozenset(labels)
     return out
 
 
@@ -715,8 +766,9 @@ def date_status(
                 words += f" (the source states {v} working days, not calendar days)"
         else:
             hit, words = v in seen_dates, f"{k} {v}"
-            if hit and seen_dates[v]:
-                words += " (day-first order assumed)"
+            if hit:
+                for label in sorted(seen_dates[v]):
+                    words += f" ({label})"
         (found if hit else not_found).append(words)
     return {
         "status": "stated_not_found" if not_found else "stated_found",
