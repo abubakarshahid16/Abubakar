@@ -798,3 +798,84 @@ TABLES, CHARTS AND DIAGRAMS: when the question asks for a comparison, a trend, a
   document's own page; say which document and page.
 """ + GANTT_LINES + """- Never a chart or diagram for a question that has a one-line answer. Write the sentences of your answer outside the block, with
   their citations as always."""
+
+
+# ------------------------------------------------------------------------------------------------ W19 P9-2: one instruction
+
+
+def shape_on() -> bool:
+    """P9-2's way-back switch (CHAT_ANSWER_SHAPE_ENABLED): off, every chat prompt is exactly as before."""
+    from .config import settings
+
+    return bool(getattr(settings, "chat_answer_shape_enabled", True))
+
+
+def grammar_on() -> bool:
+    """Claude is told the ```visual grammar: P9-2 on AND the grammar itself on (off, a ```visual block would be left out)."""
+    from . import visual_spec
+
+    return shape_on() and visual_spec.enabled()
+
+
+#: The schedule lines that go with the grammar (the envelope's "data" of a gantt or timeline is `chat_gantt`'s JSON); taken out
+#: while CHAT_GANTT_ENABLED is off, as GANTT_LINES are.
+SCHEDULE_LINES = """- gantt "data": {"groups" [{id, label, parent}], "tasks" [{id, label, group, start, finish, duration_days, milestone,
+  depends: [ids], baseline_start, baseline_finish, actual_start, actual_finish, date_basis, sources}], "anchors" [{id, label, date,
+  basis}]}; timeline "data": {"lanes" [{id, label}], "events" [{id, label, lane, date, date_basis, sources}]}. Dates YYYY-MM-DD;
+  date_basis "stated" (in the cited source), "calculated" (write no date: code works it out) or "owner assumption". Never invent a
+  date or a duration; never work out a date, a float or a critical path yourself; depends only where the source says so.
+"""
+
+#: Chat's own lines beside the grammar: citations stay outside a visual; no drawing with characters.
+SHAPE_LINES = """- A markdown table of document values: every row ends with its own citation [Sn "exact words"].
+- Never draw a chart, bars, a Gantt chart or a timeline with characters. The sentences of the answer stay outside the visual,
+  with their citations as always; no visual for a one-line answer.
+"""
+
+
+def visual_instructions(legacy: str | None = None) -> str:
+    """THE ONE VISUAL INSTRUCTION of every chat route that writes an answer (W19 P9-2): the grammar (`visual_spec.PROMPT`) told
+    once, with chat's few lines beside it. Off (`grammar_on` false): `legacy` (each route's text before P9-2, default the chart
+    rules `INSTRUCTIONS`) exactly as before, through `prompt_for_now`."""
+    from . import visual_spec
+    from .config import settings
+
+    if not grammar_on():
+        return prompt_for_now(INSTRUCTIONS if legacy is None else legacy)
+    schedule = SCHEDULE_LINES if bool(getattr(settings, "chat_gantt_enabled", True)) else ""
+    drawing = DRAWING_LINE.replace("```diagram block", "graph") if bool(getattr(settings, "chat_original_pages_enabled", True)) else ""
+    return "\n\n" + visual_spec.PROMPT + "\n" + schedule + SHAPE_LINES + drawing
+
+
+#: How a visual travels when the answer itself is a JSON value (the investigation's `finish`, the connected app's reply): as an
+#: OBJECT in "visuals", never a fence escaped inside a string.
+VISUALS_FIELD = ('"visuals": optional, the answer\'s visuals as JSON objects of the VISUALS rules (not ```visual fences inside the '
+                 'text); write a line [visual 1] in the text where the first one goes (without one they follow the text)')
+#: The most visuals one answer carries as data.
+VISUALS_MAX = 8
+_VISUAL_REF = re.compile(r"^[ \t]*\[visual (\d{1,2})\][ \t]*$", re.MULTILINE | re.IGNORECASE)
+
+
+def place_visuals(text: str, visuals) -> str:
+    """`text` with each visual object (`visuals`, as the answer carried them as data) written in as a ```visual block: at its own
+    [visual N] line, else after the text. Code only serialises; `finalize` checks, cleans and labels every block as for a fence
+    (an item that is not an object becomes a block whose JSON is not a visual, so it is left out WITH its reason, never silently).
+    A [visual N] line with no visual N is removed."""
+    items = list(visuals)[:VISUALS_MAX] if isinstance(visuals, list) else []
+    text = text or ""
+    if not items:
+        return _VISUAL_REF.sub("", text).strip() if _VISUAL_REF.search(text) else text
+    blocks = [f"```visual\n{json.dumps(v, ensure_ascii=False)}\n```" for v in items]
+    used: set[int] = set()
+
+    def at(m: re.Match) -> str:
+        n = int(m.group(1))
+        if 1 <= n <= len(blocks) and n not in used:
+            used.add(n)
+            return blocks[n - 1]
+        return ""
+
+    text = _VISUAL_REF.sub(at, text)
+    rest = [b for i, b in enumerate(blocks, start=1) if i not in used]
+    return "\n\n".join(x for x in (text.strip(), *rest) if x)
+

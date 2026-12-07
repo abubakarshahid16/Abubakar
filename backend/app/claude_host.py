@@ -59,6 +59,13 @@ FREE_TEXT_FORMAT = (
 )
 
 
+#: W19 P9-2: said to a chat request that carries the visual grammar (`_visuals_channel`): a visual travels as an OBJECT beside the
+#: answer's text, never as a fence escaped inside the "text" string.
+VISUALS_FORMAT = ('\n\nVISUALS IN THE REPLY: a reply with no tool_calls may add "visuals": [ ... ], the answer\'s visuals as JSON '
+                  'objects of the VISUALS rules (not ```visual fences inside "text"); write a line [visual 1] in "text" where the '
+                  'first one goes (without one they follow the text).')
+
+
 #: The question of every task: the caller's whole prompt (its passages and its question) is the request's material.
 ASK = "Answer the request in the material above exactly as the instructions ask, from the material only."
 
@@ -214,9 +221,10 @@ class HostProvider(rp.ClaudeProvider):
             _usage({**row, "code": "not_connected"})
             raise HostRefused(f"claude_mcp: {WHY['not_connected']}")
         talk = packet.messages is not None
+        visuals_on = self._visuals_channel(packet)
         if talk:  # a tool-use conversation (chat): the transcript is the material, the pictures its tool results gave
             material, pictures_png = conversation(packet.messages)
-            system = packet.system + tools_format(packet.tools, packet.tool_choice)
+            system = packet.system + tools_format(packet.tools, packet.tool_choice) + (VISUALS_FORMAT if visuals_on else "")
             keys = [TEXT_KEY]
         else:
             material, pictures_png = packet.prompt, [_png(i) for i in packet.images]
@@ -225,7 +233,7 @@ class HostProvider(rp.ClaudeProvider):
                 if packet.json_schema
                 else [TEXT_KEY]
             )
-            system = packet.system + ("" if packet.json_schema else FREE_TEXT_FORMAT)
+            system = packet.system + ("" if packet.json_schema else FREE_TEXT_FORMAT + (VISUALS_FORMAT if visuals_on else ""))
             if packet.json_schema:
                 system += (
                     "\n\nANSWER FORMAT: ONE JSON object matching this schema:\n"
@@ -275,6 +283,8 @@ class HostProvider(rp.ClaudeProvider):
                 body.get("text"),
                 packet.tools if packet.tool_choice != {"type": "none"} else (),
             )
+            if visuals_on:  # W19 P9-2: visuals carried as data beside the text become ```visual blocks (code only serialises)
+                text, calls = _with_visuals(body.get("text"), text, calls)
             _usage({**row, "seconds": seconds, "ok": bool(text or calls), "model": model_tag, "answer_chars": len(text),
                     "tool_calls": len(calls)})  # fmt: skip
             if not text and not calls:
@@ -299,6 +309,8 @@ class HostProvider(rp.ClaudeProvider):
                 tuple(blocks),
             )
         text = _answer_text(body.get("text"), bool(packet.json_schema))
+        if visuals_on and not packet.json_schema:
+            text, _calls = _with_visuals(body.get("text"), text, [])
         _usage(
             {
                 **row,
@@ -313,6 +325,15 @@ class HostProvider(rp.ClaudeProvider):
                 "claude_mcp: the connected Claude app gave an empty answer"
             )
         return self._response(text, packet, "stop", model_tag, seconds)
+
+    def _visuals_channel(self, packet: rp.Packet) -> bool:
+        """W19 P9-2: a chat request that was TOLD the visual grammar (its system prompt carries `visual_spec.PROMPT`) may carry its
+        visuals as data beside its text. Every other request, a technical query's, a review step's, the Analysis Hub's, is as before."""
+        if self.feature != CHAT:
+            return False
+        from . import chat_visual_blocks, visual_spec
+
+        return chat_visual_blocks.grammar_on() and visual_spec.PROMPT in (packet.system or "")
 
     def _response(self, text: str, packet: rp.Packet, finish: str, model_tag: str, seconds: float,
                   blocks: tuple = ()) -> rp.Response:  # fmt: skip
@@ -470,6 +491,28 @@ def tool_answer(raw, tools) -> tuple[str, list[dict]]:
         and isinstance(c.get("input", {}), dict)
     ]
     return text, calls
+
+
+def _with_visuals(raw, text: str, calls: list[dict]) -> tuple[str, list[dict]]:
+    """W19 P9-2: the reply's "visuals" (objects, beside "text"): written into the text as ```visual blocks when the reply ends the turn;
+    given to a `finish` call that carries none of its own when it calls tools. Nothing else of the reply changes."""
+    value = raw
+    if isinstance(raw, str):
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return text, calls
+    visuals = value.get("visuals") if isinstance(value, dict) else None
+    if not isinstance(visuals, list) or not visuals:
+        return text, calls
+    from . import chat_visual_blocks
+
+    if not calls:
+        return chat_visual_blocks.place_visuals(text, visuals), calls
+    if not any(c["name"] == "finish" for c in calls):  # tools but no finish: kept with the round's text, never dropped silently
+        return chat_visual_blocks.place_visuals(text, visuals), calls
+    return text, [{**c, "input": {**c["input"], "visuals": visuals}} if c["name"] == "finish" and "visuals" not in c["input"] else c
+                  for c in calls]  # fmt: skip
 
 
 def sweep_stale(root: Path) -> int:

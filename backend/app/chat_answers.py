@@ -60,8 +60,25 @@ STYLE_WORDS = {
 VISUAL = frozenset({"chart", "gantt", "timeline", "table", "diagram"})
 
 
-def instruction(styles: list[str]) -> str:
-    words = [STYLE_WORDS[s] for s in styles if s in STYLE_WORDS]
+#: W19 P9-2 (CHAT_ANSWER_SHAPE_ENABLED on, with the visual grammar): the drawn forms named in the one grammar, never a fence of its own.
+STYLE_WORDS_SHAPE = {
+    "chart": "as a chart: a visual of the VISUALS rules of the numbers the sources give, with the sentences outside it",
+    "gantt": "as a Gantt chart: a gantt visual of the VISUALS rules, each task or package with its start and finish",
+    "timeline": "as a timeline: a timeline visual of the VISUALS rules, the dated events in order",
+    "diagram": "as a diagram: a graph visual of the VISUALS rules of only what the sources say is connected to what",
+}
+
+
+def _shaped(preference: str | None) -> bool:
+    """W19 P9-2: the one visual grammar goes to Claude only; the local engine keeps the old chart rules (its small window)."""
+    from . import chat_visual_blocks
+
+    return chat_visual_blocks.grammar_on() and chat_model.claude_will_answer(preference)
+
+
+def instruction(styles: list[str], shaped: bool = False) -> str:
+    table = {**STYLE_WORDS, **STYLE_WORDS_SHAPE} if shaped else STYLE_WORDS
+    words = [table[s] for s in styles if s in table]
     return " and ".join(words)
 
 
@@ -167,7 +184,7 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
         return {**base, "answer_type": "guidance", "reason": None,
                 "answer": "There is no earlier answer in this conversation to rework yet - ask a question first.",
                 "seconds": timer.seconds()}
-    how = " and ".join(p for p in (instruction(styles), extra) if p) or "more clearly"
+    how = " and ".join(p for p in (instruction(styles, _shaped(preference)), extra) if p) or "more clearly"
     previous, cut = _within_budget(previous)
     passages = _previous_passages(previous)
     derived = derived_document_ids(previous)
@@ -206,8 +223,11 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
     if visual:  # W19: the chart grammar, so the form is a checked block and never bars drawn with characters
         from . import chat_visual_blocks
 
-        instruction_text += "\n" + chat_visual_blocks.prompt_for_now(chat_visual_blocks.INSTRUCTIONS) + (
-            "\nNever draw bars or a timeline with characters.")
+        if _shaped(preference):  # W19 P9-2: the one visual instruction (it says: never characters)
+            instruction_text += "\n" + chat_visual_blocks.visual_instructions()
+        else:
+            instruction_text += "\n" + chat_visual_blocks.prompt_for_now(chat_visual_blocks.INSTRUCTIONS) + (
+                "\nNever draw bars or a timeline with characters.")
     result = answer_mod.generate_from_passages(
         instruction_text, passages, history=history, preference=preference, timer=timer,
         base={**base, "retrieval_mode": "reused", "rewrite_of": previous["id"]}, visual_blocks=visual)
