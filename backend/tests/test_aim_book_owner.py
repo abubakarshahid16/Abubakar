@@ -140,9 +140,12 @@ def test_the_catalog_and_the_books_line_say_it_and_off_they_do_not(aim_db, monke
     _company_book(aim_db, OWN)
     _their_book(aim_db)
     listed = frozenset({MINE, THEIRS})
-    got = lambda: CL._catalog(
-        aim_db, PAPER, IDENT, listed, {"listed": {}}, lambda b: None
-    )[0]
+
+    def got():
+        return CL._catalog(
+            aim_db, PAPER, IDENT, listed, {"listed": {}}, lambda b: None
+        )[0]
+
     cat = {c["book"]: c for c in got()}
     assert cat[THEIRS].get("other_owner") and not cat[MINE].get("other_owner")
     sel = {"books": [{**c, "identifier": c["identifier"]} for c in cat.values()]}
