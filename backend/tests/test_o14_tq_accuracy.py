@@ -1,8 +1,9 @@
 # ruff: noqa: F811 - pytest fixtures imported from the ready-query tests are used as parameters
 """Technical-query reply accuracy (7 Dec 2026, from the blind benchmark's drafts and logs; invented forms, numbers and words only):
 
-1. a signed and dated COMPANY reply whose form prints a note under the reply, or starts its COMPANY block on the next page, was read
-   as UNSIGNED, so the earlier ruling never reached a later query's evidence or look-through (only signed replies may be cited);
+1. a reply is a signed COMPANY reply only when the COMPANY reply section ITSELF carries a name, a date or a signature: the query's
+   originator / approval rows, which carry the contractor's short name, never sign it (owner's finding, 7 Dec 2026); a printed note
+   under the reply does not hide the section's own sign-off;
 2. stored items read by the older recogniser are read again once (state only; the work queue is never touched);
 3. a Claude-app reply that hit a fault it is never shown with was refused at once, losing a whole look-through: it now gets the one
    correction retry the system draft has; a reply that stopped before its end is shown with a mark instead of refused;
@@ -33,8 +34,12 @@ QUESTION = "contractor requests company to confirm whether the invented pump spa
 REPLY = "company does not accept the reduced spacing; the invented layout standard governs and the layout shall be revised."
 NOTE = 'note: "invented reference 1.2.3 does not apply to this form." x1y2\n'
 FORM_LINE = "this invented form is issued under invented procedure rev 2.\n"
+#: the reply section's signature table: the contractor's own rows (originator, approver, with its short mark) and COMPANY's row
+CONTRACTOR_ROWS = "discipline engineer (ctr)\ninvented originator\n11/28/26\nengineering manager (ctr)\ninvented approver\n11/29/26\n"
 BLOCK = (
-    "position\nname\ndate\nsignature\ninvented engineer (cmp)\nsr. engineer\n11/30/26\n"
+    "position\nname\ndate\nsignature\n"
+    + CONTRACTOR_ROWS
+    + "company rep.\ninvented person\n11/30/26\n"
 )
 NAME = "CFC CFC-00042 - PRJ-CTR-CMP-CFC-00042.pdf"
 
@@ -52,25 +57,86 @@ def _pages(*after_reply: str, split: bool = False) -> list[str]:
 # ---- 1. the recogniser
 
 
-def test_a_note_under_the_reply_does_not_hide_the_signed_and_dated_company_block():
+def test_a_note_under_the_reply_does_not_hide_the_company_rows_own_sign_off():
     assert (
         correspondence.recognise(NAME, _pages(NOTE, FORM_LINE, BLOCK)).state
         == "approved"
     )
+    item = correspondence.recognise(NAME, _pages(BLOCK))
+    assert (item.state, item.reply_date) == (
+        "approved",
+        "2026-11-30",
+    )  # COMPANY's own date, never the contractor's rows'
 
 
-def test_a_company_block_on_the_next_page_is_still_the_replys_block():
+def test_the_contractors_own_rows_never_sign_the_reply():
+    # the contractor's originator and approval rows filled and dated, COMPANY's row empty: unsigned
+    empty = "position\nname\ndate\nsignature\n" + CONTRACTOR_ROWS + "company rep.\n"
+    assert correspondence.recognise(NAME, _pages(empty)).state == "reply_unsigned"
+    # the query's own originator block (Prepared / Approved) filled before the reply, the reply's section empty: unsigned
+    originator = "prepared\napproved\ntitle: invented engineer\nname: invented originator\ndate: 11/18/26\nsignature:\n"
+    pages = [
+        HEADER + QUESTION + originator + "company evaluation\n" + REPLY + "\n" + empty
+    ]
+    assert correspondence.recognise(NAME, pages).state == "reply_unsigned"
+    # a role that does not name COMPANY proves nothing, even filled; and an "approved" block under the reply ends its section
+    other = "position\nname\ndate\nsignature\nsuperintendent\ninvented person\n11/30/26\ncompany rep.\n"
+    assert correspondence.recognise(NAME, _pages(other)).state == "reply_unsigned"
+    assert (
+        correspondence.recognise(
+            NAME, _pages("approved\nname: invented approver\ndate: 11/30/26\n")
+        ).state
+        == "reply_unsigned"
+    )
+    # a COMPANY row carrying the contractor's mark, or a blank placeholder, signs nothing
+    marked = "position\nname\ndate\nsignature\ncompany rep. (ctr)\ninvented person\n11/30/26\n"
+    assert correspondence.recognise(NAME, _pages(marked)).state == "reply_unsigned"
+    blank = "position\nname\ndate\nsignature\ncompany rep.\nxxxxxx\n"
+    assert correspondence.recognise(NAME, _pages(blank)).state == "reply_unsigned"
+
+
+def test_the_reply_sections_own_name_or_date_signs_it():
+    table = "position\nname\ndate\nsignature\ncompany rep.\n"
+    assert (
+        correspondence.recognise(NAME, _pages(table + "invented person\n")).state
+        == "approved"
+    )  # a name
+    assert (
+        correspondence.recognise(NAME, _pages(table + "11/30/26\n")).state == "approved"
+    )  # a date
+    fields = "name: invented person\ndate: 11/30/26\n"
+    assert (
+        correspondence.recognise(NAME, _pages(fields)).state == "approved"
+    )  # the section's own labelled fields
+    # both filled: the contractor's rows and COMPANY's row
+    assert correspondence.recognise(NAME, _pages(BLOCK)).state == "approved"
+
+
+def test_a_reply_section_on_page_two_is_signed_only_by_its_own_fields():
+    originator = "prepared\napproved\nname: invented originator\ndate: 11/18/26\nsignature:\npage 1 of 2\n"
+    first = HEADER + QUESTION + originator
+    second = HEADER + "company evaluation\n" + REPLY + "\n"
+    empty = "position\nname\ndate\nsignature\n" + CONTRACTOR_ROWS + "company rep.\n"
+    assert (
+        correspondence.recognise(NAME, [first, second + empty]).state
+        == "reply_unsigned"
+    )
+    assert correspondence.recognise(NAME, [first, second + BLOCK]).state == "approved"
+
+
+def test_a_sign_off_on_a_later_page_than_the_reply_is_not_taken():
+    # the block opening the next page after a footer: the section's own sign-off is not proven (a known weakness, on the safe side)
     assert (
         correspondence.recognise(
             NAME, _pages(NOTE + FORM_LINE, BLOCK, split=True)
         ).state
-        == "approved"
+        == "reply_unsigned"
     )
 
 
 def test_past_a_note_a_date_counts_only_after_the_blocks_own_labels():
     # a print date between the note and the block is not a signature; with no dated block the reply stays unsigned
-    undated = BLOCK.replace("11/30/26\n", "")
+    undated = BLOCK.replace("invented person\n11/30/26\n", "")
     assert (
         correspondence.recognise(NAME, _pages(NOTE, "12/01/26\n", undated)).state
         == "reply_unsigned"
@@ -156,33 +222,22 @@ def test_an_unsigned_layout_never_reads_signed(layout):
 
 
 def test_signed_layouts_still_read_signed():
-    # positive controls: the note's own next line and the block's labels, the date inside the block
+    # positive controls: the note's own next line, then the table, COMPANY's row dated
+    signed = EMPTY_BLOCK + "company rep.\ninvented person\n11/30/26\n"
     assert (
         correspondence.recognise(
-            NAME,
-            [
-                _HEAD
-                + "note: invented note.\n"
-                + EMPTY_BLOCK
-                + "invented engineer\n11/30/26\n"
-            ],
+            NAME, [_HEAD + "note: invented note.\n" + signed]
         ).state
         == "approved"
     )
-    # one block line with all four labels, its values under it
-    one_line = "position | name | date | signature\nsr. engineer invented engineer\n30 nov 2026\n"
+    # one block line with all four labels, COMPANY's row under it
+    one_line = "position | name | date | signature\ncompany representative\ninvented person\n30 nov 2026\n"
     assert correspondence.recognise(NAME, [_HEAD + NOTE + one_line]).state == "approved"
-    # the block opens the next page straight after the footer
-    assert (
-        correspondence.recognise(NAME, _pages(NOTE, BLOCK, split=True)).state
-        == "approved"
-    )
-    # with no note, the older rule is unchanged
     assert correspondence.recognise(NAME, _pages(BLOCK)).state == "approved"
 
 
 def test_a_block_whose_date_is_on_a_later_page_is_not_signed():
-    undated = BLOCK.replace("11/30/26\n", "")
+    undated = BLOCK.replace("invented person\n11/30/26\n", "")
     pages = [_HEAD + NOTE + undated + "page 1 of 2\n", "11/30/26\n"]
     assert correspondence.recognise(NAME, pages).state == "reply_unsigned"
 
@@ -250,6 +305,27 @@ def test_items_read_by_an_older_recogniser_get_their_state_again_and_nothing_els
         "read": 0,
         "changed": 0,
     }  # once per version
+
+
+def test_the_refresh_may_downgrade_a_reply_only_the_contractors_rows_signed(
+    monkeypatch,
+):
+    # read "approved" by an older recogniser from the contractor's own rows: read again, it is unsigned, and no longer citable
+    from app import technical_query_contracts as TC
+
+    monkeypatch.setattr(correspondence_store, "enabled", lambda: True)
+    contractor_only = (
+        "position\nname\ndate\nsignature\n" + CONTRACTOR_ROWS + "company rep.\n"
+    )
+    _stored("doc_was_signed", _pages(contractor_only), "approved", "corr-3")
+    assert TC.approved_reply_ids(frozenset({"doc_was_signed"})) == ["doc_was_signed"]
+    assert correspondence_store.refresh_states() == {"read": 1, "changed": 1}
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT state, reply_date FROM correspondence_items WHERE document_id='doc_was_signed'"
+        ).fetchone()
+    assert tuple(row) == ("reply_unsigned", None)
+    assert TC.approved_reply_ids(frozenset({"doc_was_signed"})) == []
 
 
 def test_the_refresh_does_nothing_with_the_way_back_switch_off(monkeypatch):

@@ -32,7 +32,7 @@ from .db import connect
 
 log = logging.getLogger(__name__)
 #: corr-2 (7 Dec 2026): a note or page break between the reply and the COMPANY block no longer hides the block's date
-RECOGNISER_VERSION = "corr-3"
+RECOGNISER_VERSION = "corr-4"
 LIBRARY_PROVIDER = "library"
 _MAX_PAGES = 80  # a correspondence item is short; a longer document is read for its first pages only
 _QUESTION_CHARS = 20_000
