@@ -181,7 +181,8 @@ def rules_in_force() -> tuple[str, ...]:
     first = bool(getattr(settings, "crs_ai_first_enabled", False))
     if first:
         off.update(AI_FIRST_BYPASSES)  # code's checks are flags (`aim_review_ai_first`)
-    return tuple(r for r in CARD_RULES if r not in off) + ((RULE_AI_FIRST,) if first else ())
+    ai_first = (RULE_AI_FIRST,) if first else ()
+    return tuple(r for r in CARD_RULES if r not in off) + ai_first
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
