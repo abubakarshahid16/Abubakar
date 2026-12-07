@@ -732,7 +732,7 @@ class SettingsExt(BaseModel):
     #: the way back (off: the review runs inside the server process, as before). Env: AIM_REVIEW_CHILD_PROCESS_ENABLED.
     aim_review_child_process_enabled: bool = True
     #: Minutes each step of a general review may take (wall clock) before the review is stopped as a failed step. Time while a step
-    #: waits for the connected Claude app is not counted (each wait has its own limit, AIM_MCP_HOST_TIMEOUT_SECONDS). Measured:
+    #: waits for the connected Claude app or the local model gate is not counted (each wait has its own limit). Measured:
     #: whole reviews took 7 to 30 minutes, the judge most of it. Env: AIM_STEP_MINUTES_<STEP>.
     aim_step_minutes_read: float = 15
     aim_step_minutes_name: float = 20
