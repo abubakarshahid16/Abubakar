@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import access, db
+from app import aim_review_decisions as D
 from app import aim_review_sheet as S
 from app.main import app
 from tests.test_aim_sheet_rule import BOOK, PAPER, RUN, _doc, _sheet, client, make_run
@@ -70,7 +71,12 @@ def test_edit_needs_text_and_never_copies_the_original(world):
     assert first["decision"]["text"] == "Engineer's own words."
     # rule 5: the comment text as the deciding engineer saw it (a book's name unmasked) is not copied into the record or served
     assert "original" not in first["decision"]
-    assert all(r["original"] is None for r in _rows())
+    # `original` holds no text at all: None, or only the shape marks (AI-first: the row was the AI's own)
+    shapes = {D.SHOWN_MISSING, D.SHOWN_EDITED, D.SHOWN_AI_FIRST}
+    assert all(
+        r["original"] is None or set(str(r["original"]).split("; ")) <= shapes
+        for r in _rows()
+    )
 
 
 def test_reject_needs_a_one_line_reason(world):

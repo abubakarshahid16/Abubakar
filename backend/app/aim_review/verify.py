@@ -688,8 +688,9 @@ def clause_in_book(clause: str, pages: dict[int, str], *, table_cells=True) -> b
     else:
         pat = r"(?:^[ \t]*" + num + tail + r"\.?[ \t]+[A-Z]|" + after_word + ")"
     found = re.compile(pat, re.MULTILINE)
-    hits = [(t, m) for t in texts for m in found.finditer(t)]
-    return any(table_cells or not table_value(t, m) for t, m in hits)
+    if table_cells:  # the run's check as it was: the first match answers
+        return any(found.search(t) for t in texts)
+    return any(not table_value(t, m) for t in texts for m in found.finditer(t))
 
 
 def _whole_notes() -> tuple[str, ...]:

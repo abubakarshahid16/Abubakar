@@ -20,6 +20,7 @@ from app import aim_review_to_confirm as TC
 from app.aim_review import book_names as BN
 from app.aim_review import checklist as CL
 from app.aim_review.engine import StepFailed
+from app.config import settings
 from tests.test_aim_sheet_rule import BOOK, LINES, PAPER, RUN, _doc, _line, make_run
 from tests.test_crs_endpoint import temp_db  # noqa: F401 - fixture
 from tests.test_g_signoff import CODE, client
@@ -502,6 +503,7 @@ def test_a_review_signed_before_this_rule_keeps_every_point_comment_and_count(
         monkeypatch.context() as before_rule
     ):  # signed while this rule did not exist yet
         before_rule.setattr(K, "CARD_RULES", old)
+        before_rule.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
         before_rule.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
         assert (
             world.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
@@ -573,6 +575,7 @@ def test_a_run_signed_before_this_rule_with_a_cited_book_and_an_ai_met_gives_the
         monkeypatch.context() as before_rule
     ):  # signed, and downloaded, while this rule did not exist
         before_rule.setattr(K, "CARD_RULES", old)
+        before_rule.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
         before_rule.setattr(K, "RECORDED_RULES", (*old, K.RULE_COMPANY_WORDS))
         assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
         r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})

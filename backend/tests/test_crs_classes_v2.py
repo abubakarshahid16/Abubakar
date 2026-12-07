@@ -10,6 +10,7 @@ import pytest
 from app import aim_review_card as C
 from app import aim_review_store as ST
 from app.aim_review import MAY_BE_UNREAD, TWO_READERS_AGREE
+from app.config import settings
 
 
 def _p(label="Question", shown=None, **over) -> dict:
@@ -334,6 +335,7 @@ def test_the_tiles_count_six_classes_with_their_boundary():
     assert len(set(S.SEVERITY_FILLS.values())) == len(C.SEVERITIES)
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_way_back_switch_gives_the_four_classes(monkeypatch):
     from app.config import settings
 
@@ -411,6 +413,7 @@ def _sign(c):
     )
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_an_unsigned_review_takes_the_six_classes(review):
     classes, tiles = _classes(review)
     assert [s for _n, s, _b in classes] == [C.MUST_FIX, C.CLARIFY, C.CLARIFY]
@@ -418,6 +421,7 @@ def test_an_unsigned_review_takes_the_six_classes(review):
     assert list(tiles) == list(C.SEVERITIES)
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_the_page_gives_must_fix_to_a_substantiated_ai_finding_and_not_to_one_the_readers_differ_on(
     temp_db,  # noqa: F811
 ):
@@ -448,6 +452,7 @@ def test_a_review_signed_before_the_six_classes_keeps_its_four(review, monkeypat
         monkeypatch.context() as before
     ):  # signed while the six classes did not exist yet
         before.setattr(C, "CARD_RULES", V1)
+        before.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
         _sign(review)
         old = _classes(review)
     assert [s for _n, s, _b in old[0]] == [C.MUST_FIX, C.CHECK, C.CHECK]
@@ -480,6 +485,7 @@ def test_the_team_file_of_a_review_signed_before_the_six_classes_does_not_change
 
     with monkeypatch.context() as before:
         before.setattr(C, "CARD_RULES", V1)
+        before.setattr(settings, "crs_ai_first_enabled", False)  # older code: no AI-first output
         _sign(review)
         old = _team_cells(review)
     new = _team_cells(review)

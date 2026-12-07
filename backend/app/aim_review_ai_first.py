@@ -14,10 +14,14 @@ byte (its sign-off recorded the rules it was signed under). Applied at read time
     source. Kept as they were: what the AI itself concluded (its editor's "repeats" or "paper states otherwise", the whole-paper
     check's answer, its own Met or Does not apply, which wait for the engineer as before), code's own number comparisons (another
     lane), a line never judged, and the placeholder of a cited book not held (a code line, listed on the first sheet).
-  * GROUPING ONLY WHERE THE AI GROUPED (`groups`): one row per sent line, except the lines the review's editor (S5) marked as one point
-    and the rows the CRS editor pass joined (never its moves into a code-composed list). A joined row keeps every line's own words.
+  * WHAT AN ENGINEER DECIDED STAYS AS DECIDED (`_decided`): every group an engineer already decided is rebuilt first, in the part it
+    was decided in; one decided on the earlier sheet keeps that sheet's row, words and all; a decision is never taken off its row.
+  * GROUPING ONLY WHERE THE AI GROUPED (`groups`), for the other lines: one row per sent line, except the lines the review's editor
+    (S5) marked as one point and the rows the CRS editor pass joined (never its moves into a code-composed list). A joined row keeps
+    every line's own words.
   * THE AI'S OWN WORDS AND CLASS (`add`): "We ask" is the line's own comment (a joined row: every line's own words, each once); no
-    template, no "shall" made "should", no sentence put before it, no COMPANY rewording (the row still says who answers it). The class
+    template, no "shall" made "should", no sentence put before it (a paper COMPANY issued is still headed and worded for COMPANY,
+    who answers it; an AI Met or Does not apply waiting for the engineer is worded as before, `aim_review_to_confirm.ask`). The class
     is the AI's own label as it stands, one for one (`severity_of`): never raised or lowered by code's reading of the content.
 """
 
@@ -185,16 +189,121 @@ def _ai_groups(members: list[dict]) -> list[dict]:
     return sorted(out, key=lambda g: g["n"])
 
 
+#: The mark on a row rebuilt as the earlier code showed it when an engineer decided it (its card fields are already set: `add` keeps them).
+AS_DECIDED = "decided_as_before"
+
+
+def _ai_first_decided(conn, run_id: str) -> set[tuple[str, tuple[int, ...]]]:
+    """{(part, lines)} of the groups whose latest decision was made on a row shown with the AI's own words (`SHOWN_AI_FIRST`)."""
+    import sqlite3
+
+    from .aim_review_decisions import SHOWN_AI_FIRST, marked
+    from .aim_review_store import DECISIONS
+
+    try:
+        rows = conn.execute(
+            f"SELECT d.part, d.comment_key, d.original FROM {DECISIONS} d WHERE d.run_id = ? AND d.decided_at = (SELECT MAX("
+            f"e.decided_at) FROM {DECISIONS} e WHERE e.run_id = d.run_id AND e.part = d.part AND e.comment_key = d.comment_key)",
+            (run_id,),
+        ).fetchall()
+    except sqlite3.Error:  # no decisions table: nothing decided
+        return set()
+    return {
+        (
+            r["part"],
+            tuple(
+                sorted(
+                    int(n)
+                    for n in str(r["comment_key"]).split(",")
+                    if n.strip().isdigit()
+                )
+            ),
+        )
+        for r in rows
+        if marked(r["original"], SHOWN_AI_FIRST)
+    }
+
+
+def _as_before(
+    conn, run: dict, points: list[dict]
+) -> dict[tuple[str, tuple[int, ...]], dict]:
+    """{(part, lines): row} of the review as the earlier code shows it (the rules with the AI-first switch off), card fields set, for
+    the SAME viewer (a line whose book this viewer may not open is built hidden again, `aim_review_view.line_view`)."""
+    from . import aim_review_store
+    from . import aim_review_view as V
+    from .aim_review_signed_groups import groups as before_groups
+    from .aim_review_to_confirm import split_lines
+
+    rules = K.rules_in_force(ai_first=False)
+    hidden = {p["n"] for p in points if p.get("standard") == V.HIDDEN_BOOK_WORDS}
+    rows = aim_review_store.lines(conn, run["run_id"])
+    pts = [V.line_view(r, i, i in hidden) for i, r in enumerate(rows, 1)]
+    pts = split_lines(conn, run, rows, pts, rules)[0]
+    comments, confirmations = before_groups(conn, run, pts, rules)
+    K.add(comments, confirmations, pts, rules)
+    return {
+        (part, tuple(sorted(c.get("lines") or [c["n"]]))): {**c, AS_DECIDED: True}
+        for part, group in (("comment", comments), ("confirmation", confirmations))
+        for c in group
+    }
+
+
+def _decided(
+    conn, run: dict, points: list[dict]
+) -> tuple[dict[str, list[dict]], set[int]]:
+    """({part: the groups an engineer already decided, rebuilt as they were decided}, their lines). Every decided group (up to the
+    latest sign-off, `aim_review_signed_groups._signed_groups`) whose lines are all still sent and in no newer decided group is kept
+    in the part it was decided in: one decided on a row with the AI's own words (`SHOWN_AI_FIRST`) rebuilt from its lines
+    (`aim_review_signed_groups._rebuilt`); one decided on a row the earlier code showed is that row, words and all (`_as_before`), or,
+    where that code no longer makes it, rebuilt from its lines. A recorded decision or an engineer's edit never falls off its row, and
+    keeps the words it was decided on (F, 27 Nov 2026; reviewer of #2184): the AI's grouping applies only to the other lines."""
+    from .aim_review_merge import clause_merge_for
+    from .aim_review_signed_groups import _rebuilt, _signed_groups
+
+    decided = _signed_groups(conn, run["run_id"])
+    kept: dict[str, list[dict]] = {"comment": [], "confirmation": []}
+    if not decided:
+        return kept, set()
+    mine = _ai_first_decided(conn, run["run_id"])
+    before = None
+    by_n = {p["n"]: p for p in points}
+    sendable = {p["n"] for p in points if aim_review.sendable(p)}
+    used: set[int] = set()
+    for part in ("comment", "confirmation"):
+        for lines in decided.get(part, []):
+            key = (part, tuple(lines))
+            if used & set(lines):
+                continue
+            row = None
+            if key not in mine:
+                before = _as_before(conn, run, points) if before is None else before
+                row = before.get(key)
+            if row is None and all(n in sendable for n in lines):
+                row = _rebuilt([by_n[n] for n in lines], clause_merge_for(run))
+            if row is not None:
+                kept[part].append(row)
+                used |= set(lines)
+    return kept, used
+
+
 def groups(conn, run: dict, points: list[dict], rules) -> tuple[list[dict], list[dict]]:
-    """(comments, confirmations): the sent lines, a line that only asks to confirm a stated value (or that the AI alone read as met or
-    not applying) a confirmation as before, grouped only where the AI grouped (`_ai_groups`, then the CRS editor pass's JOINS)."""
+    """(comments, confirmations): first every group an engineer already decided, as it was decided (`_decided`); then the other sent
+    lines, a line that only asks to confirm a stated value (or that the AI alone read as met or not applying) a confirmation as before,
+    grouped only where the AI grouped (`_ai_groups`, then the CRS editor pass's JOINS, which never touch a decided group)."""
     from . import aim_review_editor_pass, aim_review_to_confirm, evidence_authority
     from .aim_review_view import _confirm_only, _same_point
 
     evidence_authority.label_points(conn, points, run.get("paper_document_id"))
-    sent = [p for p in points if aim_review.sendable(p)]
-    comments = _ai_groups([p for p in sent if not _confirm_only(p)])
-    confirmations = _ai_groups([p for p in sent if _confirm_only(p)])
+    kept, used = _decided(conn, run, points)
+    sent = [p for p in points if aim_review.sendable(p) and p["n"] not in used]
+    comments = sorted(
+        [*kept["comment"], *_ai_groups([p for p in sent if not _confirm_only(p)])],
+        key=lambda g: g["n"],
+    )
+    confirmations = sorted(
+        [*kept["confirmation"], *_ai_groups([p for p in sent if _confirm_only(p)])],
+        key=lambda g: g["n"],
+    )
     confirmations = aim_review_to_confirm.add(points, confirmations, rules)
     comments, confirmations = aim_review_editor_pass.regroup(
         conn, run, rules, comments, confirmations, points, _same_point
@@ -233,6 +342,25 @@ def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
         if len(members) == 1
         else K.joined_ask(first, members, once=True)
     )
+    basis = K.basis_of(first)
+    if confirmation and c.get("to_confirm"):
+        # the AI's own Met or Does not apply, for the engineer to confirm: worded as before (`aim_review_to_confirm.ask`, an item
+        # from engineering knowledge as advice), the AI's reason whole
+        from .aim_review_to_confirm import ask as to_confirm_ask
+        from .aim_review_to_confirm import knowledge
+
+        ask = to_confirm_ask(c["to_confirm"], ask, advice=knowledge(first))
+        basis = (
+            K.BASIS_ADVICE if first.get("source") in K.ADVICE_SOURCES else K.BASIS_AI
+        )
+    company = K.RULE_COMPANY_WORDS in rules
+    if company:
+        # a paper COMPANY issued is answered by COMPANY, never the contractor (`paper_issuer.headed`, kept: who answers is the
+        # paper's issuer, a fact of the run, not a reading of the content; it has no contractor copy)
+        from . import paper_issuer
+
+        ask = paper_issuer.headed(ask)
+        basis = paper_issuer.basis_question() if basis == K.BASIS_QUESTION else basis
     flags = list(dict.fromkeys(f for m in members for f in m.get("flags") or []))
     if not confirmation and K.value_not_shown(members):
         flags.append(VALUE_NOT_SHOWN)
@@ -240,12 +368,12 @@ def card(c: dict, members: list[dict], confirmation: bool, rules) -> dict:
         flags.append(NO_WORDS)
     return {
         "severity": severity,
-        "basis": K.basis_of(first),
+        "basis": basis,
         "title": own.get("title") or K.title(first),
         "paper_says": K.paper_says(members),
         "rule_says": K._rules_said(first, members, lead),
         "we_ask": ask,
-        **({"audience": "company"} if K.RULE_COMPANY_WORDS in rules else {}),
+        **({"audience": "company"} if company else {}),
         "applies_to": K._places(members),
         "proven": K.proven(members),
         "readers": K.readers_of(members),
@@ -266,9 +394,14 @@ def add(
     counts = dict.fromkeys(K.SEVERITIES, 0)
     for group, confirm in ((comments, False), (confirmations, True)):
         for c in group:
-            members = [by_n[n] for n in sorted(c.get("lines") or [c["n"]]) if n in by_n]
-            c.update(card(c, members or [c], confirm, rules))
-            counts[c["severity"]] += 1
+            if not c.get(
+                AS_DECIDED
+            ):  # a row decided as the earlier code showed it keeps its card (`_decided`)
+                members = [
+                    by_n[n] for n in sorted(c.get("lines") or [c["n"]]) if n in by_n
+                ]
+                c.update(card(c, members or [c], confirm, rules))
+            counts[c["severity"]] = counts.get(c["severity"], 0) + 1
     return counts
 
 

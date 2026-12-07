@@ -66,15 +66,20 @@ SHOWN_MISSING = "shape: one missing value"
 #: `original` (with "; " after `SHOWN_MISSING` when both) of a decision on a row the CRS editor pass made (rows joined, or points
 #: attached, by `aim_review_editor_pass`; its words are the rows' own, as code joined them): it keeps them whatever the switch says.
 SHOWN_EDITED = "shape: rows joined by the editor pass"
+#: `original` (with "; " after the others) of a decision on a row shown with the AI's own words (`aim_review_ai_first`): it is rebuilt
+#: that way; a decided row WITHOUT it was shown by the earlier code and is rebuilt as that code showed it, words and all.
+SHOWN_AI_FIRST = "shape: the AI's own row"
 
 
 def shown_as(comment: dict) -> str | None:
-    """What a decision records of how its comment was shown (`original`): `SHOWN_MISSING`, `SHOWN_EDITED`, both, or None."""
+    """What a decision records of how its comment was shown (`original`): `SHOWN_MISSING`, `SHOWN_EDITED`, `SHOWN_AI_FIRST`, those
+    together, or None."""
     marks = [
         SHOWN_MISSING if comment.get("one_finding") == "missing" else "",
         SHOWN_EDITED
         if (comment.get("editor") or {}).get("kind") in ("join", "move")
         else "",
+        SHOWN_AI_FIRST if comment.get("ai_first_output") else "",
     ]
     return "; ".join(m for m in marks if m) or None
 

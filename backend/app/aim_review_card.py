@@ -163,12 +163,12 @@ AI_FIRST_BYPASSES = (
 RECORDED_RULES = (*CARD_RULES, RULE_AI_FIRST, RULE_COMPANY_WORDS)
 
 
-def rules_in_force() -> tuple[str, ...]:
+def rules_in_force(ai_first: bool | None = None) -> tuple[str, ...]:
     """The card rules an UNSIGNED review takes now: every rule, but the six classes only while their way-back switch is on
     (CRS_CLASSES_V2_ENABLED), the reading-quality and clause-subject rule only while its own is (AIM_HELD_QUALITY_ENABLED), and the
     editor pass only while its own is (CRS_EDITOR_PASS_ENABLED); AI-first output only while its own is (CRS_AI_FIRST_ENABLED), and then
-    without `AI_FIRST_BYPASSES`. A signed review takes what its sign-off recorded
-    (`aim_review_signoff.card_rules`)."""
+    without `AI_FIRST_BYPASSES`. `ai_first` False: the rules with that switch off (a row an engineer decided before it, rebuilt as it
+    was decided: `aim_review_ai_first`). A signed review takes what its sign-off recorded (`aim_review_signoff.card_rules`)."""
     from .config import settings
 
     off = set()
@@ -178,7 +178,8 @@ def rules_in_force() -> tuple[str, ...]:
         off.add(RULE_HELD_QUALITY)
     if not bool(getattr(settings, "crs_editor_pass_enabled", True)):
         off.add(RULE_EDITOR_PASS)
-    first = bool(getattr(settings, "crs_ai_first_enabled", False))
+    switch = bool(getattr(settings, "crs_ai_first_enabled", True))
+    first = switch and ai_first is not False
     if first:
         off.update(AI_FIRST_BYPASSES)  # code's checks are flags (`aim_review_ai_first`)
     ai_first = (RULE_AI_FIRST,) if first else ()
@@ -722,15 +723,15 @@ def add(
     first (`paper_issuer.address`: the page, All points and the Comments sheet say the same). Returns the count per class (the
     summary tiles): the six classes, or a signed review's four."""
     rules = rules_in_force() if rules is None else rules
-    if RULE_AI_FIRST in rules:  # the AI's own words and class (`aim_review_ai_first`)
-        from . import aim_review_ai_first
-
-        return aim_review_ai_first.add(comments, confirmations, points, rules)
     if RULE_COMPANY_WORDS in rules:
         from . import paper_issuer
 
         for p in [*points, *comments, *confirmations]:
             p["comment"] = paper_issuer.address(p.get("comment") or "")
+    if RULE_AI_FIRST in rules:  # the AI's own words and class (`aim_review_ai_first`)
+        from . import aim_review_ai_first
+
+        return aim_review_ai_first.add(comments, confirmations, points, rules)
     by_n = {p["n"]: p for p in points}
     counts = dict.fromkeys(SEVERITIES if RULE_CLASSES_V2 in rules else SEVERITIES_V1, 0)
     for group, confirm in ((comments, False), (confirmations, True)):

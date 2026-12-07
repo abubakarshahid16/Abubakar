@@ -647,6 +647,7 @@ def stored_runs(temp_db):
     return client(PAPER, BOOK)
 
 
+@pytest.mark.usefixtures("old_crs_path")  # the way back: the earlier sheet (AI-first: test_o14_ai_first.py)
 def test_a_new_run_has_one_decision_per_issue_and_the_counts_agree(stored_runs):
     c = stored_runs
     page = _json(c, "run-per-issue")

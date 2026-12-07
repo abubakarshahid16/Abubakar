@@ -38,6 +38,12 @@ def on(monkeypatch):
     monkeypatch.setattr(settings, "crs_ai_first_enabled", True)
 
 
+@pytest.fixture
+def off(monkeypatch):
+    """The way back: the switch off."""
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)
+
+
 def _q(i: int, **over) -> dict:
     """A Question the AI asked about a stated value, its quote verified."""
     base = {"field": f"Invented field {i}", "quote": f"Invented field {i} 10 barg", "ask": "concern", "deferred": 0, "quote_unverified": "",
@@ -77,9 +83,15 @@ def _complete(v: dict) -> None:
 # ------------------------------------------------------------------------------------------------ the switch
 
 
+def test_the_switch_is_on_by_default_owner_decision_of_7_dec():
+    assert settings.crs_ai_first_enabled is True
+    assert K.RULE_AI_FIRST in K.rules_in_force()
+
+
 def test_the_rule_is_in_force_only_with_its_switch_and_then_without_the_rules_that_rewrite(
     monkeypatch,
 ):
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)
     assert K.RULE_AI_FIRST not in K.rules_in_force()
     assert set(K.AI_FIRST_BYPASSES) <= set(K.rules_in_force())
     monkeypatch.setattr(settings, "crs_ai_first_enabled", True)
@@ -87,7 +99,7 @@ def test_the_rule_is_in_force_only_with_its_switch_and_then_without_the_rules_th
     assert not set(K.AI_FIRST_BYPASSES) & set(K.rules_in_force())
 
 
-def test_with_the_switch_off_the_view_is_the_one_before(temp_db):
+def test_with_the_switch_off_the_view_is_the_one_before(temp_db, off):
     _make([_q(1, code_note=aim_review.NO_ASK + ": invented reason"), _q(2)])
     v = _view()
     assert not aim_review.sendable(_point(v, 1)) and "flags" not in _point(v, 2)
@@ -323,6 +335,7 @@ class _Text:
 def test_an_unconfirmed_clause_is_kept_and_flagged_with_the_switch_on_and_blank_with_it_off(
     monkeypatch,
 ):
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)
     line = {"book_document_id": BOOK, "clause": "9.9", "code": ""}
     CF.keep_clause_if_found(line, _Text({1: "4.1 Invented heading"}))
     assert line == {"book_document_id": BOOK, "clause": "", "code": CLAUSE_NOT_FOUND}
@@ -397,3 +410,267 @@ def test_the_editor_pass_never_moves_a_point_into_a_code_composed_list_under_the
     move = {"kind": "move", "part": "comment", "from_parts": ["comment", "comment"], "from": [[1], [2]], "lines": [1, 2],
             "parts": [{"part": "comment", "lines": [1, 2], "keep": [1]}]}  # fmt: skip
     assert EP._apply(move, out, {}, {}, (K.RULE_AI_FIRST,), None, OF) is out
+
+
+# ------------------------------------------------------------------------------------------------ invariants with the switch on
+# (reviewer A of #2184: decisions, sign-off, completeness and privacy hold whatever the switch; invented values only)
+
+from app import aim_review_decisions as D  # noqa: E402
+from app import aim_review_sheet  # noqa: E402
+from app import aim_review_to_confirm as TC  # noqa: E402
+from tests.test_g_signoff import CODE, client  # noqa: E402
+
+BASE = f"/api/reviews/papers/{PAPER}/general"
+
+
+def _decide(row: dict, part: str, state: str, text: str | None = None) -> None:
+    conn = db.connect()
+    D.record(
+        conn,
+        RUN,
+        PAPER,
+        row,
+        part,
+        state,
+        actor="u_inv",
+        text=text,
+        reason="invented reason",
+    )
+    conn.commit()
+
+
+def _both(v: dict) -> list[dict]:
+    return [*v["comments"], *v["confirmations"]]
+
+
+def test_an_engineer_decision_made_before_the_switch_stays_on_its_row(
+    temp_db, monkeypatch
+):
+    """A held line (quote support doubt) is a confirmation with the switch off; the engineer REJECTS it; the switch goes on: the
+    rejection is still on that line's row (F, 27 Nov 2026: a regrouping never takes a decision off an unsigned review)."""
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)
+    _make([_q(1, code_note=aim_review.QUOTE_NOT_SHOWN), _q(2)])
+    row = next(c for c in _view()["confirmations"] if 1 in c["lines"])
+    _decide(row, "confirmation", D.REJECT)
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", True)
+    v = _view()
+    assert (_row(v, 1).get("decision") or {}).get("state") == D.REJECT
+    assert _row(v, 2).get(K.RULE_AI_FIRST)  # the undecided line: the AI's own row
+    _complete(v)
+
+
+def test_two_lines_one_decided_group_stay_decided_with_the_words_they_were_decided_on(
+    temp_db, monkeypatch
+):
+    """Two lines the earlier grouping made ONE comment; the engineer EDITS it; the switch goes on: one row, the same lines, the same
+    words, the edit on it; the other lines are the AI's own rows."""
+    same = {
+        "item_id": "C01",
+        "comment": "Invented: the same words.",
+        "field": "Invented field",
+    }
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", False)
+    _make([_q(1, **same), _q(2, **same), _q(3)])
+    before = next(c for c in _view()["comments"] if 1 in c["lines"])
+    assert before["lines"] == [1, 2]
+    _decide(before, "comment", D.EDIT, text="Invented engineer words.")
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", True)
+    v = _view()
+    row = _row(v, 1)
+    assert (
+        row["lines"] == [1, 2] and row["decision"]["text"] == "Invented engineer words."
+    )
+    assert (row["we_ask"], row["severity"], row["title"]) == (
+        before["we_ask"],
+        before["severity"],
+        before["title"],
+    )
+    assert not row.get(K.RULE_AI_FIRST) and _row(v, 3).get(K.RULE_AI_FIRST)
+    _complete(v)
+
+
+def test_a_decision_on_an_ai_first_row_is_recorded_as_one_and_keeps_that_row(
+    temp_db, on
+):
+    _make([_q(1), _q(2)])
+    row = _row(_view(), 1)
+    _decide(row, "comment", D.ACCEPT)
+    with db.connect() as conn:
+        original = conn.execute(
+            f"SELECT original FROM {aim_review_store.DECISIONS}"
+        ).fetchone()[0]
+    assert D.marked(original, D.SHOWN_AI_FIRST)
+    v = _view()
+    assert _row(v, 1)["decision"]["state"] == D.ACCEPT and _row(v, 1)[K.RULE_AI_FIRST]
+    assert _row(v, 1)["we_ask"] == row["we_ask"]
+
+
+def test_an_ai_read_as_met_or_not_applying_waits_worded_as_before_advice_for_knowledge(
+    temp_db, on
+):
+    """The engineer-facing confirmation of the AI's own Met / Does not apply keeps `aim_review_to_confirm.ask`'s words."""
+    _make([_line(1, "Met", "AI opinion: met", comment="Invented reason one."),
+           _line(2, "Does not apply", "AI opinion: does not apply", comment="Invented reason two.", source=KNOWS)])  # fmt: skip
+    v = _view()
+    one, two = _row(v, 1), _row(v, 2)
+    assert one in v["confirmations"] and one["we_ask"] == TC.ask(
+        one["to_confirm"], "Invented reason one."
+    )
+    assert two["we_ask"] == TC.ask(
+        two["to_confirm"], "Invented reason two.", advice=True
+    )
+    assert one["basis"] == K.BASIS_AI and two["basis"] == K.BASIS_ADVICE
+    _complete(v)
+
+
+def test_a_question_the_ai_read_as_met_waits_as_the_ai_s_reading_not_as_a_question(
+    temp_db, on
+):
+    _make([_q(1, code_note=aim_review.AI_MET_UNPROVEN, comment="Invented reason.")])
+    v = _view()
+    row = _row(v, 1)
+    assert row in v["confirmations"] and row["to_confirm"] == TC.MET
+    assert row["basis"] == K.BASIS_AI and row["we_ask"] == TC.ask(
+        TC.MET, "Invented reason."
+    )
+
+
+#: Lines each carrying one of code's flags, and one plain line.
+FLAGGED_LINES = [
+    lambda: _q(1, code_note=aim_review.NO_ASK + ": invented reason"),
+    lambda: _q(2, code_note=aim_review.QUOTE_NOT_SHOWN),
+    lambda: _line(
+        3,
+        "Question",
+        "Question",
+        code_note="readers differ: first Not met, second Met: invented reason",
+        comment="Invented: the value breaks the rule.",
+    ),
+    lambda: _q(4, code_note=CLAUSE_NOT_FOUND),
+    lambda: _q(5),
+]
+
+
+def _cells(data: bytes) -> list[str]:
+    import io
+
+    from openpyxl import load_workbook
+
+    return [
+        str(x)
+        for ws in load_workbook(io.BytesIO(data))
+        for r in ws.iter_rows(values_only=True)
+        for x in r
+        if x is not None
+    ]
+
+
+def _flag_words() -> list[str]:
+    return [*set(AF.FLAGGED.values()), AF.DISCREPANCY, AF.CUT_KEPT, AF.READING, AF.JUDGMENT, AF.VALUE_NOT_SHOWN, AF.NO_WORDS,
+            "Flags:", f"{AF.FLAG}:", "UNRESOLVED"]  # fmt: skip
+
+
+def test_every_sendable_line_is_sent_once_and_no_flag_reaches_the_client_sheet_or_the_contractor_copy(
+    temp_db, on
+):
+    _make([f() for f in FLAGGED_LINES])
+    c = client(PAPER, BOOK)
+    v = _view()
+    sent = [n for row in _both(v) for n in row["lines"]]
+    assert sorted(sent) == sorted(
+        {p["n"] for p in v["points"] if aim_review.sendable(p) or TC.kind(p)}
+    )
+    assert len(sent) == len(set(sent)) == 5
+    assert any(row.get("flags") for row in _both(v))
+    team = c.get(f"{BASE}/sheet", params={"run_id": RUN})
+    assert team.status_code == 200 and any(
+        "Flags:" in x for x in _cells(team.content)
+    )  # the team file names them
+    crs = c.get(f"{BASE}/sheet", params={"run_id": RUN, "copy": "crs"})
+    assert crs.status_code == 200
+    assert not [w for w in _flag_words() for x in _cells(crs.content) if w in x]
+    assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
+    r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})
+    assert r.status_code == 200, r.text
+    copy = c.get(f"{BASE}/sheet", params={"run_id": RUN, "copy": "contractor"})
+    assert copy.status_code == 200, copy.text
+    assert not [w for w in _flag_words() for x in _cells(copy.content) if w in x]
+    for row in _both(_view()):  # "We ask" holds the AI's own words, never a flag
+        assert not [w for w in _flag_words() if w in str(row["we_ask"])]
+
+
+def _files(c) -> tuple[list[str], bytes, bytes]:
+    team = c.get(f"{BASE}/sheet", params={"run_id": RUN})
+    crs = c.get(f"{BASE}/sheet", params={"run_id": RUN, "copy": "crs"})
+    copy = c.get(f"{BASE}/sheet", params={"run_id": RUN, "copy": "contractor"})
+    assert team.status_code == crs.status_code == copy.status_code == 200, (
+        team.text,
+        crs.text,
+        copy.text,
+    )
+    return _cells(team.content), _cells(crs.content), _cells(copy.content)
+
+
+@pytest.mark.parametrize("signed_on", [False, True])
+def test_a_signed_review_keeps_its_files_whatever_the_switch_says_later(
+    temp_db, monkeypatch, signed_on
+):
+    """Signed with the switch off (every review signed before this change) or on: every later download, the switch either way,
+    gives the same team file, client sheet and contractor copy, and the page, the files and the counts agree."""
+    monkeypatch.setattr(settings, "crs_ai_first_enabled", signed_on)
+    _make([f() for f in FLAGGED_LINES])
+    c = client(PAPER, BOOK)
+    assert c.post(f"{BASE}/accept-rest", json={"run_id": RUN}).status_code == 200
+    r = c.post(f"{BASE}/signoff", json={"run_id": RUN, "review_code": CODE})
+    assert r.status_code == 200, r.text
+    first = _files(c)
+    page = _view()
+    assert (
+        K.RULE_AI_FIRST in page["signoff"]["signed"]["counts"]["card_rules"]
+    ) is signed_on
+    issued = C.parse_issued(page["counts"]["issued"]["sentence"])
+    for later in (True, False):
+        monkeypatch.setattr(settings, "crs_ai_first_enabled", later)
+        assert _files(c) == first
+        _complete(_view())
+    assert issued and C.parse_issued(_view()["counts"]["issued"]["sentence"]) == issued
+
+
+def test_the_page_the_team_file_and_the_sheets_state_the_same_counts_with_the_switch_on(
+    temp_db, on
+):
+    _make(
+        [
+            *(f() for f in FLAGGED_LINES),
+            _line(6, "Met", "AI opinion: met", comment="Invented reason."),
+        ]
+    )
+    c = client(PAPER, BOOK)
+    v = _view()
+    _complete(v)
+    issued = v["counts"]["issued"]
+    assert issued["rows"] == len(v["comments"]) + sum(
+        1 for x in v["confirmations"] if not x.get("to_confirm")
+    )
+    page = C.parse_issued(issued["sentence"])
+    team = next(
+        x
+        for x in (
+            C.parse_issued(t)
+            for t in _cells(c.get(f"{BASE}/sheet", params={"run_id": RUN}).content)
+        )
+        if x
+    )
+    assert page == team
+    assert (
+        aim_review_sheet.flags_words(["a", "b"]) == "Flags: a; b."
+        and aim_review_sheet.flags_words([]) is None
+    )
+
+
+def test_a_line_the_ai_wrote_no_request_for_is_still_sent_flagged(temp_db, on):
+    _make([_q(1, comment="", ask="concern"), _q(2)])
+    v = _view()
+    row = _row(v, 1)
+    assert row in v["comments"] and AF.NO_WORDS in row["flags"]
+    _complete(v)

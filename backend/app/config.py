@@ -528,8 +528,9 @@ class Settings(SettingsExt, BaseSettings):
     #: AI-first output (owner decision of 7 Dec 2026, "AI-first engineering review"; `aim_review_ai_first`, card rule `ai_first_output`):
     #: each AI line's own label, words and grouping reach the page, the team file and the client sheet unchanged; code's checks (a quote
     #: not found, a clause number not confirmed, the two readers differing, asks nothing, a reading in doubt) are FLAGS in the team
-    #: note, never edits, holds or removals. OFF: the comment sheet as before, byte for byte. Env: CRS_AI_FIRST_ENABLED.
-    crs_ai_first_enabled: bool = False
+    #: note, never edits, holds or removals. ON (the owner's decision: the review runs AI-first); OFF is the way back: the comment sheet
+    #: as before, byte for byte. Env: CRS_AI_FIRST_ENABLED.
+    crs_ai_first_enabled: bool = True
     #: A document's tables are read row by row with their header cells and page, and its formulas with the meaning of their
     #: variables, at ingestion (`table_parts`, kinds in `document_parts`), searchable by `part_search` as "table row, page N" and
     #: "formula, page N"; a scanned page's tables are listed as not read. ON; this is the way back. Env: TABLE_FORMULA_READING_ENABLED.
