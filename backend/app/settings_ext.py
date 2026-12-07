@@ -791,6 +791,13 @@ class SettingsExt(BaseModel):
     #: step of its own and nothing new leaves the machine (the chat prompt only names the block). The way-back switch: off, such a
     #: block is not drawn and the prompt does not offer it. Env: CHAT_GANTT_ENABLED.
     chat_gantt_enabled: bool = True
+    #: W19 P9-1: ONE declarative visual grammar for chat answers (a ```visual block of JSON, `visual_spec`, schema in
+    #: contracts/visual_spec_v1.json): the AI writes data, code validates it, works out every sum, bin, stack and share
+    #: (`chat_visual_calc`), checks the stated numbers against the cited passages and the screen draws it as SVG; a block that
+    #: cannot be drawn becomes a table of its data, and an old chart the short-label rule would drop is carried over and labelled.
+    #: Local code only, no AI step, nothing leaves the machine. The way-back switch: off, a ```visual block is left out and old
+    #: ```chart / ```diagram blocks are handled exactly as before. Env: CHAT_VISUAL_GRAMMAR_ENABLED.
+    chat_visual_grammar_enabled: bool = True
     #: W18 (PR 3): a question over the WHOLE contract collection, nothing picked, is investigated in batches through the connected Claude
     #: app only (USD 0), every contract document the person may read in one batch or another, with the coverage counted by code
     #: (`chat_contracts`). The way-back switch: off, such a question is investigated as before. Env: CHAT_CONTRACT_SWEEP_ENABLED.

@@ -93,10 +93,28 @@ def test_an_unknown_key_holding_a_claim_is_not_set_aside():
 
 
 # ---- MUST 4: words inside a block are short labels; a sentence-like title or label makes it ordinary text
-def test_a_long_title_sentence_is_checked_as_text():
+def _grammar(monkeypatch, on: bool):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "chat_visual_grammar_enabled", on)
+
+
+def test_a_long_title_sentence_is_checked_as_text_with_the_grammar_off(monkeypatch):
+    _grammar(monkeypatch, False)
     bad = CHART.replace('"title": "Pressure"', f'"title": "{CLAIM}"')
     clean, _v, _c, removed = _vc(bad)
     assert "B16.34" not in clean and "```chart" not in clean and removed >= 1
+
+
+def test_a_long_title_sentence_is_kept_and_labelled_with_the_grammar_on():
+    """W19 P9-1, label, never drop: the chart is drawn; its verdict words make it "AI opinion, to be checked" and its title's
+    figures not in the passages are listed as not found (the server's record, never the block text)."""
+    bad = CHART.replace('"title": "Pressure"', f'"title": "{CLAIM}"')
+    clean, _v, _c, _removed = _vc(bad)
+    text, _counts, checks = chat_visual_blocks.finalize(clean, PASSAGES)
+    assert "```visual" in text and len(checks) == 1
+    rec = checks[0]
+    assert rec["v1"]["labels"][0]["code"] == "verdict" and rec["state"] == "missing" and 16.34 in rec["missing"]
 
 
 def test_short_judgement_or_punctuated_labels_are_not_set_aside():
@@ -200,7 +218,8 @@ def test_finalize_drops_an_ai_written_check_and_marks_a_block_with_no_passage():
         assert counts == {"blocks": 1, "numbers_found": 0, "to_be_checked": 1}
 
 
-def test_finalize_never_keeps_a_sentence_block_or_its_raw_json():
+def test_finalize_never_keeps_a_sentence_block_or_its_raw_json_with_the_grammar_off(monkeypatch):
+    _grammar(monkeypatch, False)
     clean, counts, checks = chat_visual_blocks.finalize(f"Intro.\n{FORGED}", [])
     assert checks == []
     assert "B16.34" not in clean and "```" not in clean and chat_visual_blocks.LEFT_OUT in clean and counts["blocks"] == 0
@@ -256,12 +275,20 @@ TIMELINE_BODY = json.dumps({"events": [{"id": "E", "label": "ZQ-2 letter", "date
                             "check": {"state": "found"}})
 
 
+#: W19 P9-1: a visual-grammar block, with an AI-written "check" key that must never survive either.
+VISUAL_BODY = json.dumps({"v": 1, "kind": "chart", "sources": [1], "check": {"state": "found"},
+                          "data": {"fields": [{"name": "Tag", "type": "nominal"}, {"name": "Wall", "type": "quantitative"}], "rows": [["ZQ-1", 42]]},
+                          "layers": [{"mark": "bar", "encode": {"x": {"field": "Tag"}, "y": {"field": "Wall"}}}]})
+
+
 def _fill(text: str, block: str) -> str:
-    return text.replace("<BLOCK>", block).replace("<GANTT>", GANTT_BODY).replace("<TIMELINE>", TIMELINE_BODY)
+    return (text.replace("<BLOCK>", block).replace("<GANTT>", GANTT_BODY).replace("<TIMELINE>", TIMELINE_BODY)
+            .replace("<VISUAL>", VISUAL_BODY))
 
 
 def _kind(case: dict) -> str:
-    return "gantt" if "<GANTT>" in case["text"] else "timeline" if "<TIMELINE>" in case["text"] else "chart"
+    return ("gantt" if "<GANTT>" in case["text"] else "timeline" if "<TIMELINE>" in case["text"]
+            else "visual" if "<VISUAL>" in case["text"] else "chart")
 
 
 def test_fence_cases_shared_with_the_screen():
@@ -295,3 +322,10 @@ def test_reviewer_line_break_and_space_variants_never_keep_an_ai_check():
         assert "check" not in _block_json(res["answer"], _kind(case)), case["name"]
         assert [c["state"] for c in res["visual_checks"]] == ["no_source"] * case["blocks"], case["name"]
         assert "\r" not in res["answer"] and "\u00a0" not in res["answer"]
+
+
+def test_finalize_carries_a_sentence_block_into_the_grammar_labelled_and_drops_its_ai_check():
+    clean, counts, checks = chat_visual_blocks.finalize(f"Intro.\n{FORGED}", [])
+    assert "```visual" in clean and '"check"' not in clean and counts["blocks"] == 1
+    assert checks[0]["state"] == "no_source" and checks[0]["checked"] == []
+    assert checks[0]["v1"]["labels"][0]["code"] == "verdict"
