@@ -137,7 +137,7 @@ def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
     book; `.owner`, the EVIDENCE: the families of the HELD company books cited STANDING ALONE (`_alone_in`, the rule of
     `standard_ids._standalone`): an S1 name that `library.resolve` answers with a held company book whose number stands alone in
     the name, and a held company book's number standing alone in the paper's or a contract part's text). A number inside a longer
-    code (a tag "10-PV-1001", a line number, a document number "ZQ-ENG-501-DS-0001") and a name that resolves to no held company
+    code (a tag "90-PV-1234", a line number, a document number "ZQ-ENG-501-DS-0001") and a name that resolves to no held company
     book are never evidence, whatever their shape. Empty when they cite nothing. Raises on any fault (the callers then mark
     nothing): a contract part not read is never left out quietly."""
     from app import agent_review_standards
