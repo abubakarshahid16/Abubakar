@@ -1177,53 +1177,62 @@ def generate_query_draft(
             technical_query_claude.record(conn, query_id, chosen | own, scope.user_id)
     from ..answer import app_passages_at_least, query_material, query_reply
 
-    try:
-        # the query-reply prompt (no "Yes." / "No." opening); while it is written the query is not "waiting for a person"
-        with (
-            # the query's own attachments AND an automatic selection go to the connected app only: consented to inside its request
-            # alone (claude_app_lane), never to the Claude API should the app drop after this point
-            claude_approved.technical_query_lane(chosen | own, own_attachments=own | (chosen if automatic else frozenset())),
-            query_reply(),
-            app_passages_at_least(len(usable_evidence) if investigated else 0),
-            query_material(material, own),
-            technical_query_jobs.drafting_now(query_id),
-        ):
-            result = verified_passages.answer(
-                question,
-                evidence=usable_evidence,
-                tier="generated",
-                allowed_document_ids=chosen if engine == "claude" else scope_ids,
-                model="local" if engine == "local" else chat_model.TQ_DRAFT,
+    def write() -> dict:
+        try:
+            # the query-reply prompt (no "Yes." / "No." opening); while it is written the query is not "waiting for a person"
+            with (
+                # the query's own attachments AND an automatic selection go to the connected app only: consented to inside its request
+                # alone (claude_app_lane), never to the Claude API should the app drop after this point
+                claude_approved.technical_query_lane(chosen | own, own_attachments=own | (chosen if automatic else frozenset())),
+                query_reply(),
+                app_passages_at_least(len(usable_evidence) if investigated else 0),
+                query_material(material, own),
+                technical_query_jobs.drafting_now(query_id),
+            ):
+                return verified_passages.answer(
+                    question,
+                    evidence=usable_evidence,
+                    tier="generated",
+                    allowed_document_ids=chosen if engine == "claude" else scope_ids,
+                    model="local" if engine == "local" else chat_model.TQ_DRAFT,
+                )
+        except (
+            Exception
+        ) as exc:  # model availability is an operational failure, not a 500 leak; it names the engine that was asked
+            raise _refuse(
+                503,
+                CLAUDE_NOT_WRITTEN if engine == "claude" else "the configured local drafting model is unavailable",
+                errors.MODEL_UNAVAILABLE,
+            ) from exc
+
+    # ONE correction retry when the reply has a fault it is never shown with (a false quote, the first person, a source it was not
+    # given, a bare "Yes."/"No."), as the system draft has had since 27 Nov 2026; the same sources, never a second look-through; the
+    # second reply faces the same checks, which are never weakened (a second fault still stops it)
+    for attempt in range(1 + technical_query_auto.FALSE_QUOTE_RETRIES):
+        result = write()
+        if via_app and result.get("answer_type") == "model_unavailable":  # the app did not answer: never blamed on the evidence
+            raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
+        # Claude was asked and something else wrote it (the lane closed after the choice): never kept as if Claude had answered, never
+        # silently replaced by the local model's reply (planner, 1 Dec 2026); nothing is saved and the page says so
+        if engine == "claude" and result.get("answer") and not str(result.get("model") or "").lower().startswith("claude"):
+            raise _refuse(503, CLAUDE_NOT_WRITTEN, errors.MODEL_UNAVAILABLE)
+        if result.get("answer_type") != "generated" or not result.get("answer"):
+            reason = (result.get("reason") or "").strip()
+            raise _refuse(
+                409,
+                "the evidence was insufficient for a grounded draft"
+                + (f": {reason}" if reason else ""),
             )
-    except (
-        Exception
-    ) as exc:  # model availability is an operational failure, not a 500 leak; it names the engine that was asked
-        raise _refuse(
-            503,
-            CLAUDE_NOT_WRITTEN if engine == "claude" else "the configured local drafting model is unavailable",
-            errors.MODEL_UNAVAILABLE,
-        ) from exc
-    if via_app and result.get("answer_type") == "model_unavailable":  # the app did not answer: never blamed on the evidence
-        raise _refuse(503, claude_host.DID_NOT_ANSWER, errors.MODEL_UNAVAILABLE)
-    # Claude was asked and something else wrote it (the lane closed after the choice): never kept as if Claude had answered, never
-    # silently replaced by the local model's reply (planner, 1 Dec 2026); nothing is saved and the page says so
-    if engine == "claude" and result.get("answer") and not str(result.get("model") or "").lower().startswith("claude"):
-        raise _refuse(503, CLAUDE_NOT_WRITTEN, errors.MODEL_UNAVAILABLE)
-    if result.get("answer_type") != "generated" or not result.get("answer"):
-        reason = (result.get("reason") or "").strip()
-        raise _refuse(
-            409,
-            "the evidence was insufficient for a grounded draft"
-            + (f": {reason}" if reason else ""),
-        )
-    result, citations, advice, fault = technical_query_auto.checked_reply(result, usable_evidence, question)
-    if citations is None:
-        raise _refuse(
-            409,
-            "the generated answer cited passages outside the query's verified evidence",
-        )
-    if fault:  # a false quote, the first person or a source it was not given: never kept as a proposed reply
-        raise _refuse(409, fault)
+        result, citations, advice, fault = technical_query_auto.checked_reply(result, usable_evidence, question)
+        if citations is None:
+            raise _refuse(
+                409,
+                "the generated answer cited passages outside the query's verified evidence",
+            )
+        if not fault:
+            break
+        if attempt == technical_query_auto.FALSE_QUOTE_RETRIES:  # a false quote, the first person or a source it was not given
+            raise _refuse(409, fault)
     unresolved = [result.get("reason")] if result.get("reason") else []
     unresolved += investigated.marks() if investigated else []
     unresolved += technical_query_auto.reply_marks(result, advice, scope.allowed_document_ids)
@@ -1231,6 +1240,15 @@ def generate_query_draft(
 
     unresolved += fit_marks(result["answer"], technical_query_auto.seen_sources(result))
     unresolved += technical_query_auto.marks(current, {c["evidence_id"] for c in citations})
+    # as the system draft says them: a numbered request the reply leaves unanswered, and another held query the request names
+    gap = technical_query_auto.unanswered_mark(result["answer"], question)
+    if gap:
+        unresolved.append(gap)
+    from ..technical_query_refs import mark as refs_mark
+
+    named = refs_mark(current.get("cross_refs") or [])
+    if named:
+        unresolved.append(named)
     if unread_standards:
         unresolved.append(f"{unread_standards} held standard(s) you may not read were not sent.")
     unresolved = technical_query_unfinished.first(unresolved, search_unfinished, technical_query_unfinished.look_note(investigated))

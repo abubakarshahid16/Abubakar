@@ -110,6 +110,13 @@ CUT_OFF_NOTE = (
     "the draft stopped in the middle of a sentence, so it is not shown: press Write the reply again (under Redo), "
     "or write the reply yourself"
 )
+#: The marks beside a reply that stopped before its end (owner's permanent directive of 6 Dec 2026, goals first: a rule labels a result,
+#: never hides it). It was refused whole before, losing every answered request with the one unfinished line.
+CUT_OFF_MARK = (
+    "The AI ran out of room before the end of its reply: its unfinished last line was taken out. Check that every request is "
+    "answered before you approve."
+)
+MID_SENTENCE_MARK = "The reply's last line ends mid-sentence: the AI may have stopped early. Check the end of the reply before you approve."
 #: The note when a request is answered with a bare "Yes." or "No." (N3).
 BARE_NOTE = (
     "the draft answered a request with a bare \u201cYes\u201d or \u201cNo\u201d, so it is not shown: press Write the reply again "
@@ -256,6 +263,12 @@ def line_shape(answer: str) -> str:
     last = next((line for line in reversed((answer or "").splitlines()) if line.strip()), "")
     masked = "".join(("X" if ch.isupper() else "x") if ch.isalpha() else "9" if ch.isdigit() else ch for ch in last.strip())
     return masked[-60:]  # every letter and digit of any script is masked: no text survives
+
+
+def without_last_line(answer: str) -> str:
+    """The reply without its last non-empty line (the unfinished one of a reply that ran out of room)."""
+    lines = (answer or "").rstrip().split("\n")
+    return "\n".join(lines[:-1]).rstrip()
 
 
 def cut_off(result: dict[str, Any]) -> bool:

@@ -243,6 +243,12 @@ async def lifespan(app: FastAPI):
     # exact numpy fallback and why), and backfill/sync the vec0 index from
     # chunk_vectors before the first question pays for it. Never raises.
     vector_store_mod.startup()
+    # Correspondence items read by an older recogniser: their reply state read again once, on a background line (state only, never
+    # the work queue). Off with the background jobs (the test suite pins `startup_warmup` off).
+    if settings.startup_warmup:
+        from . import correspondence_store as _correspondence_store
+
+        _correspondence_store.refresh_states_in_background()
     # Drain the upload queue. Without this a document sits at 'queued'
     # forever while the API reports a job id that means nothing.
     ingest_mod.start_worker()

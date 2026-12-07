@@ -31,7 +31,8 @@ from .config import settings
 from .db import connect
 
 log = logging.getLogger(__name__)
-RECOGNISER_VERSION = "corr-1"
+#: corr-2 (7 Dec 2026): a note or page break between the reply and the COMPANY block no longer hides the block's date
+RECOGNISER_VERSION = "corr-2"
 LIBRARY_PROVIDER = "library"
 _MAX_PAGES = 80  # a correspondence item is short; a longer document is read for its first pages only
 _QUESTION_CHARS = 20_000
@@ -312,3 +313,48 @@ def recheck_all() -> dict:
 
 def recheck_progress() -> dict:
     return dict(_RECHECK)
+
+
+def refresh_states() -> dict:
+    """Read the reply state again for every item a page reading stored under an OLDER recogniser (`RECOGNISER_VERSION`): its state and
+    reply size only, never its identity or the work queue (a query already opened or linked stays as a person sees it). Run once per
+    version at start-up, on a background line; the next start finds nothing older. Returns {"read", "changed"} (counts only)."""
+    if not enabled():
+        return {"read": 0, "changed": 0}
+    read = changed = 0
+    with connect() as conn:
+        ensure(conn)
+        rows = conn.execute(
+            "SELECT c.document_id, c.state, d.filename FROM correspondence_items c JOIN documents d ON d.id = c.document_id"
+            " WHERE c.read_from = 'pages' AND c.recogniser_version <> ?",
+            (RECOGNISER_VERSION,),
+        ).fetchall()
+    for row in rows:
+        try:
+            with connect() as conn:
+                item = correspondence.recognise(row["filename"], page_texts(conn, row["document_id"]))
+                conn.execute(
+                    "UPDATE correspondence_items SET state = ?, reply_chars = ?, recogniser_version = ?, recognised_at = ?"
+                    " WHERE document_id = ?",
+                    (item.state, item.reply_chars, RECOGNISER_VERSION, _now(), row["document_id"]),
+                )
+            read += 1
+            changed += item.state != row["state"]
+        except Exception as exc:  # noqa: BLE001 - one item that cannot be read again keeps its stored state; logged by type only
+            log.warning("correspondence: a stored item was not read again (%s)", type(exc).__name__)
+    if changed:
+        log.warning("correspondence: %d of %d stored items read again by %s changed their reply state", changed, read, RECOGNISER_VERSION)
+    return {"read": read, "changed": changed}
+
+
+def refresh_states_in_background() -> None:
+    """`refresh_states` on its own line, so a start-up never waits for it. Never raises."""
+    import threading
+
+    def run() -> None:
+        try:
+            refresh_states()
+        except Exception as exc:  # noqa: BLE001 - the stored states stay as they were; logged by type only
+            log.warning("correspondence: stored items not read again (%s)", type(exc).__name__)
+
+    threading.Thread(target=run, name="correspondence-refresh", daemon=True).start()

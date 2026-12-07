@@ -297,11 +297,14 @@ def checked_reply(
     first-person advice taken out of it for the engineer, the fault it may never be shown with or None). The reply is COMPANY's:
     first-person advice goes beside it, the old cost/schedule stand-in goes (the page offers COMPANY's usual sentence), and its
     sources are the ones still named in it (technical_query_reply_checks)."""
-    if RC.cut_off(
-        result
-    ):  # judged on the model's own text, before anything is taken out of it
-        log.info("draft held as cut off; last line shape %r", RC.line_shape(result.get("answer") or ""))
-        return result, [], None, RC.CUT_OFF_NOTE
+    if RC.cut_off(result):  # judged on the model's own text, before anything is taken out of it
+        log.info("draft cut off; last line shape %r", RC.line_shape(result.get("answer") or ""))
+        # labelled, never hidden (owner, 6 Dec 2026, goals first): a reply that ran out of room loses only its unfinished last line;
+        # a last line that merely ends mid-sentence stays as written; either way the engineer is told (`reply_marks`)
+        kept = RC.without_last_line(result.get("answer") or "") if result.get("truncated") else (result.get("answer") or "")
+        if not kept.strip():
+            return result, [], None, RC.CUT_OFF_NOTE
+        result = {**result, "answer": kept, "cut_off": "truncated" if result.get("truncated") else "mid_sentence"}
     reply, advice = RC.split_advice(result.get("answer") or "")
     reply, cost = RC.split_unsourced_cost(RC.drop_cost_standin(reply))
     # a second cost / schedule message with no source goes beside the reply for the engineer (reply_marks), never in it
@@ -335,6 +338,8 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     from . import evidence_authority
 
     out = [RC.ADVICE_MARK + advice] if advice else []
+    if result.get("cut_off"):  # the reply stopped before its end: shown, and said
+        out.append(RC.CUT_OFF_MARK if result["cut_off"] == "truncated" else RC.MID_SENTENCE_MARK)
     if result.get("cost_words"):
         out.append(RC.COST_MARK + result["cost_words"])
     removed = int(result.get("claims_removed") or 0)
@@ -606,8 +611,8 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
 
-    starts = (RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, fit_start, NOT_CHECKED,
-              *MARK_STARTS)  # fmt: skip
+    starts = (RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
+              RC.MID_SENTENCE_MARK, fit_start, NOT_CHECKED, *MARK_STARTS)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
 

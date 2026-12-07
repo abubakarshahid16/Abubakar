@@ -74,6 +74,10 @@ _BLOCK_END = re.compile(
     r"^(?:note\s*:|docusign envelope id\b|page\s+\d+\s+of\s+\d+|contract\s+no\b)",
     re.IGNORECASE,
 )
+#: footer lines that may also stand between the reply and the COMPANY block (a printed note under the reply, a page break)
+_BEFORE_BLOCK = re.compile(r"^(?:note\s*:|page\s+\d+\s+of\s+\d+)", re.IGNORECASE)
+#: a label of the COMPANY block itself, alone on its line or opening it ("Date", "Name:", "Signature")
+_BLOCK_LABEL = re.compile(r"^(?:position|name|date|signature)\b", re.IGNORECASE)
 _NOT_A_SIGNATURE = re.compile(
     r"\b(?:rev(?:ision)?|issue|print(?:ed)?|template|form)\b", re.IGNORECASE
 )
@@ -305,11 +309,22 @@ def reply_state(pages: list[str]) -> tuple[str, int]:
 
 def _company_block_dated(after: list[str]) -> bool:
     """A date written in the COMPANY block itself: on its own line (the value under the block's Date column) or on a "Date:" line, before
-    the form's footer, never on a revision, issue or print line. A date anywhere else after the reply proves no signature."""
+    the form's footer, never on a revision, issue or print line. A date anywhere else after the reply proves no signature.
+
+    A form note or a page break BETWEEN the reply and the block's own labels (Position / Name / Date / Signature) is not the form's
+    footer: the block follows it (7 Dec 2026: forms whose printed note sits under the reply, or whose block starts on the next page,
+    read as unsigned although signed and dated). Past such a line a date counts only after the block's labels, never before them."""
+    labels = crossed = False
     for ln in after:
-        if _BLOCK_END.match(ln) or "contractor" in ln.casefold():
+        if "contractor" in ln.casefold():
             return False
-        if _NOT_A_SIGNATURE.search(ln) or not _DATE.search(ln):
+        if _BLOCK_END.match(ln):
+            if labels or not _BEFORE_BLOCK.match(ln):
+                return False
+            crossed = True  # a note under the reply, or the page footer before the block: the block may still follow
+            continue
+        labels = labels or bool(_BLOCK_LABEL.match(ln))
+        if _NOT_A_SIGNATURE.search(ln) or not _DATE.search(ln) or (crossed and not labels):
             continue
         bare = _DATE.sub("", ln).strip(" :-\t").casefold()
         if bare in ("", "date", "dated", "signed", "signature date"):
