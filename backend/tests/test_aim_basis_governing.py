@@ -597,3 +597,94 @@ def test_a_held_number_standing_alone_in_the_text_is_evidence(
     assert BO.cited_families(aim_db, PAPER, ISO_ONLY, LISTED).owner == {"ZQ"}
     want = CL.wanted(aim_db, PAPER, ISO_ONLY, LISTED)
     assert want["listed"] == {MINE: L.WHY_GOVERNS} and want["reference"] == [THEIRS]
+
+
+# ------------------------------------------------------------------ round 6 of #2198: whole-token equality
+
+
+ROUND6_TEXT = [
+    "Line 100_ZQ_ENG_501_0001_A1, design per ISO 99101.",
+    "Line 100.ZQ.ENG.501.0001, design per ISO 99101.",
+    "Ref dwg 100/ZQ-ENG-501/0001, design per ISO 99101.",
+    "Doc ZQ-ENG-501-0001-A1, design per ISO 99101.",
+    "Doc ZQ-ENG-501_DS_0001, design per ISO 99101.",
+    "Line 100 ZQ ENG 501 0001 A1, design per ISO 99101.",
+    "Doc ZQ-ENG-501-\n0002, design per ISO 99101.",  # never joined across a line break
+    "Per ZQ - - ENG 501, design per ISO 99101.",  # reviewer A's P5 pin
+    "Per ZQ-ENG-501-1, ZQ-ENG-501-01, ZQ-ENG-501-REV2 and ZQ-ENG-501 R1.",  # part / revision forms: the safe side
+]
+ROUND6_NAMES = [
+    "ZQ-ENG-501-0001",
+    "ZQ-ENG-501_DS_0001",
+    "ZQ-ENG-501/DS-0001",
+    "ZQ-ENG-501-0001-A1",
+    "ZQ-ENG-501 Part 2",
+    "ZQ - - ENG 501",
+]
+
+
+@pytest.mark.parametrize("text", ROUND6_TEXT)
+def test_a_held_number_joined_into_a_longer_code_in_the_text_is_no_evidence(
+    aim_db, both_govern, monkeypatch, text
+):
+    _paper_text(monkeypatch, text)
+    _nothing_demoted(aim_db, ISO_ONLY)
+
+
+@pytest.mark.parametrize("name", ROUND6_NAMES)
+def test_an_s1_name_that_is_not_the_held_number_is_no_evidence(
+    aim_db, both_govern, name
+):
+    _nothing_demoted(aim_db, {**IDENT, "cited": [{"name": name, "page": 1}, {"name": "ISO 99101", "page": 1}]})  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Design per ZQ-ENG-501.",
+        "Marking (ZQ-ENG-501) applies.",
+        "ZQ ENG 501, clause 4",
+        "Design per ZQ-ENG-501:2019 and ISO 99101.",
+        "Design per ZQ-ENG-501-2019.",
+        "design per zq-eng-501 here",
+        "Design per ZQ\N{EN DASH}ENG\N{EN DASH}501; ISO 99101",
+        "Design per ZQENG501 and ZQ.ENG.501",
+    ],
+)
+def test_the_held_number_as_a_whole_token_is_evidence(
+    aim_db, both_govern, monkeypatch, text
+):
+    _paper_text(monkeypatch, text)
+    assert BO.cited_families(aim_db, PAPER, ISO_ONLY, LISTED).owner == {"ZQ"}
+    assert CL.wanted(aim_db, PAPER, ISO_ONLY, LISTED)["reference"] == [THEIRS]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["ZQ-ENG-501", "Company spec ZQ-ENG-501", "per zq eng 501", "ZQ-ENG-501:2019"],
+)
+def test_an_s1_name_that_is_the_held_number_is_evidence(aim_db, both_govern, name):
+    ident = {**IDENT, "cited": [{"name": name, "page": 1}]}
+    assert BO.cited_families(aim_db, PAPER, ident, LISTED).owner == {"ZQ"}
+
+
+def test_the_whole_token_check_is_fast_on_a_large_text():
+    """Reviewer B: 2 MB of text and 300 held books, one document, under 2 s (the text is folded once; a book is searched only when
+    its first part occurs)."""
+    import string
+    import time
+
+    fams = [
+        a + b for a in string.ascii_uppercase[:20] for b in string.ascii_uppercase[:15]
+    ]  # 300 invented families
+    own = [(f, f"{f}-ENG-{n:03d}") for n, f in enumerate(fams)]
+    # every family occurs (the first-part filter does not help), each number only inside a longer code
+    chunk = (
+        " ".join(f"{f} 12 tag 7-{f}-ENG-{n:03d}-0001 x" for n, f in enumerate(fams))
+        + "\n"
+    )
+    text = (chunk * (2_000_000 // len(chunk) + 1))[:2_000_000]
+    t0 = time.perf_counter()
+    got = BO._held_alone(text, own)
+    took = time.perf_counter() - t0
+    assert got == set() and took < 2.0, took

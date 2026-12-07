@@ -25,7 +25,7 @@ IDENT = {
     "kind": "datasheet",
     "equipment_type": None,
     "cited": [
-        {"name": "ZQ-ENG-501 Part 2", "page": 1},
+        {"name": "ZQ-ENG-501", "page": 1},
         {"name": "ISO 99101", "page": 1},
     ],
 }
@@ -126,7 +126,7 @@ def test_a_paper_citing_a_book_of_family_x_never_has_x_books_marked(aim_db):
     _company_book(aim_db, OWN)  # ZQ
     _their_book(aim_db)  # XW
     by = _by_id(aim_db)
-    fams = _fams(aim_db, ["ZQ-ENG-501 Part 2", "ISO 99101"])
+    fams = _fams(aim_db, ["ZQ-ENG-501", "ISO 99101"])
     assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), fams) == {THEIRS}
     both = _fams(aim_db, ["ZQ-ENG-501", "XW-MECH-012 rev 3"])
     assert BO.other_owner_ids(by, [MINE, THEIRS], frozenset(), both) == frozenset()

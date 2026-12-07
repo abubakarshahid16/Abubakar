@@ -14,14 +14,13 @@ book the reason `SEE_ALSO_WHY`. A book the paper or its contract cites, or of a 
 with no company-style family, and a paper that cites no standard at all are never marked. POSITIVE EVIDENCE ONLY (review of #2198): a
 book is marked only when the paper or its contract cites a family of some held company-role book (`_evidence`); a public family
 (API, ASME, ISO ...) or a family of no held company book is no evidence, and without evidence nothing is marked (a paper citing only
-public codes keeps every company book as the tables give it). HELD BOOKS CITED STANDING ALONE (rounds 4 and 5 of #2198, final
-design): the evidence of the paper's owner is the set of HELD company books cited on their own, and nothing else: an S1 `cited`
-name that the library's own resolver answers with a held company book whose number stands alone in that name, and a held company
-book's number standing alone in the paper's or a contract part's text (`_alone_in`, the rule of `standard_ids._standalone`). A
-number inside a longer code (a tag, a line number, a datasheet number), a name that resolves to no held company book, the books
-cited by id (`cited_ids`) and any other token read in the text only KEEP a book governing; no shape, prefix or `_related` match
-decides a demotion. Every fault marks nothing. Way back: AIM_OTHER_OWNER_BOOKS_ENABLED=false (a checklist saved with marks then
-reads as on main: `mark_checklist` strips them).
+public codes keeps every company book as the tables give it). WHOLE-TOKEN EQUALITY (round 6 of #2198, final design): the evidence
+of the paper's owner is the set of HELD company books whose number is cited as a WHOLE TOKEN, and nothing else (`_alone_in`, a
+whitelist): an S1 `cited` name that IS the held number (leading words without digits and an edition year aside), and the held
+number as a whole token in one line of the paper's or a contract part's text. A number inside a tag, a line or a document number
+(joined by any character), a name that is not the held number, the books cited by id (`cited_ids`) and any other token read in
+the text only KEEP a book governing; no shape, prefix or `_related` match decides a demotion. Every fault marks nothing. Way back:
+AIM_OTHER_OWNER_BOOKS_ENABLED=false (a checklist saved with marks then reads as on main: `mark_checklist` strips them).
 No model, no network, no write.
 """
 
@@ -134,11 +133,10 @@ class Cited(frozenset):
 
 def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
     """What the paper (S1's `cited` names, its text) and the contract parts that apply to it cite: a `Cited` (the families that keep a
-    book; `.owner`, the EVIDENCE: the families of the HELD company books cited STANDING ALONE (`_alone_in`, the rule of
-    `standard_ids._standalone`): an S1 name that `library.resolve` answers with a held company book whose number stands alone in
-    the name, and a held company book's number standing alone in the paper's or a contract part's text). A number inside a longer
-    code (a tag "90-PV-1234", a line number, a document number "ZQ-ENG-501-DS-0001") and a name that resolves to no held company
-    book are never evidence, whatever their shape. Empty when they cite nothing. Raises on any fault (the callers then mark
+    book; `.owner`, the EVIDENCE: the families of the HELD company books whose number is cited as a WHOLE TOKEN, `_alone_in`: an
+    S1 name that is the held number, and the held number as a whole token in the paper's or a contract part's text). A number
+    inside a longer code (a tag "90-PV-1234", a line number, a document number "ZQ-ENG-501-DS-0001") and a name that is not the
+    held number are never evidence, whatever their shape. Empty when they cite nothing. Raises on any fault (the callers then mark
     nothing): a contract part not read is never left out quietly."""
     from app import agent_review_standards
 
@@ -162,14 +160,8 @@ def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
     for c in (identity or {}).get("cited") or []:
         n = c.get("name") if isinstance(c, dict) else c
         if n and str(n).strip():
-            e = L.resolve(rules, str(n))
-            if (
-                e
-                and L.is_own(e)
-                and (f := family_of(L.identifier_of(e)))
-                and _alone_in(str(n), L.identifier_of(e))
-            ):
-                owner.add(f)  # resolved AND the number stands alone in the name
+            # the whole name IS a held number (a prefix resolve is not enough)
+            owner |= {f for f, ident in own if _is_number(str(n), ident)}
             if f := _name_family(n, held):
                 fams.add(f)  # KEEP side only
     # the contract parts that apply, among those the caller may read (`allowed`): the evidence can only narrow with access
@@ -186,26 +178,95 @@ def cited_families(conn, paper_id, identity, allowed=(), etype=None) -> Cited:
         found = {m.group(1) for m in _IN_TEXT.finditer(one)} | _held_in(one, held)
         # KEEP side: any token read in the text; EVIDENCE: only a held company book's number standing alone
         fams |= found
-        owner |= {f for f, ident in own if _alone_in(text, ident)}
+        owner |= _held_alone(text, own)
     return Cited(fams | owner, owner)
 
 
-def _alone_in(text: str, identifier: str) -> bool:
-    """Does the held book's number stand ALONE in `text` (any case; spaces, dots, dashes or nothing between its parts), by the rule
-    of `standard_ids._standalone`: never the middle or the start of a longer hyphen-joined code, nothing glued to either end."""
-    from app import standard_ids
+#: An edition after the number: ":YYYY" or "-YYYY" (dash or en dash), a year of 19xx or 20xx only.
+_EDITION = r"(?:[:\-\u2010-\u2015\u2212](?:19|20)\d\d)?"
+#: One character between two parts of the number: a dash (any kind), a space, a dot, or none.
+_PART_SEP = r"[\-\u2010-\u2015\u2212 .]?"
+#: What may touch the number on either side in text (besides the start or end of the line and whitespace).
+_BOUND = "()[],;\"'"
 
+
+def _number_re(identifier: str) -> str | None:
+    """The held number's pattern: its letter and digit parts in order, each pair joined by at most one dash, space or dot."""
     parts = [p for p in re.split(r"[^A-Za-z0-9]+", str(identifier or "")) if p]
-    if not parts or not text:
+    return _PART_SEP.join(re.escape(p.upper()) for p in parts) if parts else None
+
+
+def _is_number(name: str, identifier: str) -> bool:
+    """An S1 NAME is the held number: the whole name, after leading words without digits ("per", "Company spec") and an edition
+    year, equals the number (case and separators folded). "ZQ-ENG-501-0001", "ZQ-ENG-501 Part 2" or "ZQ-ENG-501/DS-0001" is not."""
+    num = _number_re(identifier)
+    if not num:
         return False
-    upper = standard_ids._same_length_upper(str(text))
-    if parts[0].upper() not in upper:
-        return False
-    pattern = r"[\s./_-]?".join(re.escape(p.upper()) for p in parts)
-    return any(
-        standard_ids._standalone(upper, m.start(), m.end())
-        for m in re.finditer(pattern, upper)
-    )
+    one = " ".join(str(name or "").upper().split())
+    return bool(re.fullmatch(rf"(?:[^\W\d_]+ )*{num}{_EDITION}", one))
+
+
+def _alone_in(text: str, identifier: str) -> bool:
+    """One book: `_held_alone` for a single held number."""
+    return bool(_held_alone(text, [("", identifier)]))
+
+
+def _held_alone(text: str, own) -> set[str]:
+    """WHOLE-TOKEN EQUALITY (a whitelist): the families among `own` ((family, held number) pairs) whose number stands in one line
+    of `text` as a whole token. Accepted: "ZQ-ENG-501", "ZQ ENG 501", "ZQ.ENG.501", "ZQENG501", any case, en dash, with an edition
+    ":2019" or "-2019" (19xx or 20xx). On both sides only the start or end of the line, whitespace or one of ( ) [ ] , ; " ' may
+    touch it; a final "." or ":" only before whitespace or the end of the line. Never across a line break; never with a number or
+    a short code ("0001", "A1") as the next or the previous word. TRADE-OFF (the safe side): a part or revision form
+    ("ZQ-ENG-501-1", "-01", "-Rev2", " R1") is not evidence, so the book stays governing as on main.
+    SPEED (reviewer B): the text is upper-cased ONCE per document, and a book is searched only when its first part occurs in it."""
+    if not text:
+        return set()
+    upper = str(text).upper()
+    out: set[str] = set()
+    for fam, identifier in own:
+        parts = [
+            p.upper() for p in re.split(r"[^A-Za-z0-9]+", str(identifier or "")) if p
+        ]
+        if not parts or fam in out or parts[0] not in upper:
+            continue
+        for m in re.finditer(_PART_SEP.join(map(re.escape, parts)) + _EDITION, upper):
+            # the pattern never crosses a line break: check the match within its own line
+            ls = upper.rfind("\n", 0, m.start()) + 1
+            le = upper.find("\n", m.end())
+            line = upper[ls : le if le >= 0 else len(upper)]
+            if _whole(line, m.start() - ls, m.end() - ls):
+                out.add(fam)
+                break
+    return out
+
+
+def _code_word(word: str) -> bool:
+    """A neighbouring word that makes the number part of a longer code: it holds a digit, or it is a short letter code with digits."""
+    w = word.strip("()[],;\"'.:")
+    return bool(re.search(r"\d", w)) or bool(re.fullmatch(r"[A-Z]{1,3}\d+[A-Z0-9]*", w))
+
+
+def _whole(line: str, start: int, end: int) -> bool:
+    """The match `line[start:end]` is a whole token (see `_held_alone`)."""
+    if start > 0:
+        before = line[start - 1]
+        if not (before.isspace() or before in _BOUND):
+            return False
+        prev = line[max(0, start - 80) : start].split()  # the word before
+        if before.isspace() and prev and _code_word(prev[-1]):
+            return False
+    if end < len(line):
+        after = line[end]
+        if after in ".:":
+            if end + 1 < len(line) and not line[end + 1].isspace():
+                return False
+        elif not (after.isspace() or after in _BOUND):
+            return False
+        # the next word only
+        nxt = line[end : end + 80].split() if after.isspace() else []
+        if nxt and _code_word(nxt[0]):
+            return False
+    return True
 
 
 def catalog_families(conn, paper_id, identity, allowed):
