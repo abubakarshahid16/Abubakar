@@ -5,7 +5,7 @@ import { reopenHappened, type ReopenOffer } from "../api/technicalQueries";
 import { Button, Notice } from "../components/kit/Kit";
 
 /**
- * "Reopen for review" (owner, 7 Dec 2026): items the library treated as answered under an earlier rule (a contractor's approval was read as
+ * "Reopen for review" (owner, 7 Dec 2026): queries (one entry per query number) the library treated as answered under an earlier rule (a contractor's approval was read as
  * COMPANY's signed reply). Shown only to a person who may reopen them and only while there are some; each one is reopened by a click, never
  * automatically.
  */
@@ -36,7 +36,7 @@ export function TechnicalQueryReopenNotice({ canReview, onReopened }: { canRevie
   return (
     <div className="mt-4" data-testid="reopen-notice">
       {offers.length > 0 && <Notice tone="warn" title="Treated as answered under an earlier rule">
-        <p>{offers.length} {offers.length === 1 ? "item was" : "items were"} treated as answered under an earlier rule (a contractor approval was read as COMPANY's signed reply). An engineer can reopen each.</p>
+        <p>{offers.length} {offers.length === 1 ? "query was" : "queries were"} treated as answered under an earlier rule (a contractor approval was read as COMPANY's signed reply). An engineer can reopen each.</p>
         <ul className="mt-2 space-y-2">
           {offers.map((offer) => <li key={offer.document_id} className="flex items-center justify-between gap-2" data-testid="reopen-row">
             <span><strong>{offer.reference}</strong>{offer.subject ? ` - ${offer.subject}` : ""}. {reopenHappened(offer)}</span>
