@@ -15,9 +15,13 @@ NOW, only for a question that asks of the whole contract collection (`asks`) wit
     investigation is (the batch's documents only), under the same send gate: a document outside the person's grants or blocked is never
     in a batch. The turn is a streamed worker turn: its progress says "Contract documents: batch 3 of 16" and its Stop ends the run
     between two requests (the batches already done are kept and shown, and the answer says it stopped).
+  * a document counts as investigated ONLY when a search or a read of its own batch brought its text back (`seen`); the others of an
+    answered batch are "in a batch, not opened", those of a batch that failed are "the batch failed" (three more buckets of `balanced`).
   * every batch's answer is quote-checked against ITS OWN passages (`chat_agentic._check`, one correction), then its source numbers are
-    moved up so one numbering covers the whole answer. The answer is the batches' checked findings put together by code, never a
-    second AI synthesis (nothing is added that no page was checked for). A batch that found nothing says so in the coverage, not as text.
+    moved up so one numbering covers the whole answer. The sweep runs as a BACKGROUND JOB (`chat_contract_jobs`), and after the batches
+    the connected app writes ONE consolidated answer from the checked findings (`_synthesize`); its quotes are checked against the same
+    pages (one correction) and the batches' own checked findings follow it, so a consolidation that fails or cannot be checked is
+    disclosed and the per-batch report stands. A batch that found nothing says so in the coverage, not as text.
   * the coverage at the top of the answer, from the counts: "Investigated N of M contract documents you may read ...", what was not
     investigated and why, and `result["contract_coverage"]` (the counts; they add up, checked by `balanced`). A run that stopped early
     (Stop, the time limit, the app not answering) says how far it got and never claims the whole collection.
@@ -138,7 +142,8 @@ def plan(conn, allowed: frozenset[str]) -> dict:
 
 def balanced(cov: dict) -> bool:
     """Every contract document the person may read is in exactly one bucket (the count is never claimed unless it adds up)."""
-    return cov["investigated"] + cov["not_reached"] + cov["not_ready"] + cov["left_out"] + cov["no_text"] == cov["total"]
+    return (cov["investigated"] + cov["not_reached"] + cov["not_opened"] + cov["batch_failed"] + cov["withdrawn"] + cov["not_ready"] + cov["left_out"]
+            + cov["no_text"] == cov["total"])
 
 
 def _renumber(text: str, offset: int) -> str:
@@ -262,12 +267,17 @@ def _coverage_text(cov: dict, names: dict[str, str], stopped: str | None) -> str
     lines.append(f"- Cited in this answer: {cov['cited']} documents.")
     for label, key, why in (("Not investigated, still being read or failed", "not_ready_names", None),
                             ("Not investigated, no readable text", "no_text_names", None),
+                            ("Not investigated, in a batch but not opened (no search or read brought their text back)", "not_opened_names", None),
+                            ("Not investigated, the batch failed or gave no answer", "batch_failed_names", None),
                             ("Not investigated, the run stopped before them", "not_reached_names", None)):  # fmt: skip
         listed = cov.get(key) or []
         if listed:
             shown = "; ".join(names.get(d, d) for d in listed[:LIST_MAX])
             more = f"; and {len(listed) - LIST_MAX} more" if len(listed) > LIST_MAX else ""
             lines.append(f"- {label} ({len(listed)}): {shown}{more}.")
+    if cov.get("withdrawn"):
+        lines.append(f"- {cov['withdrawn']} contract document(s) were no longer open to you when their batch came up and were not sent "
+                     "(not named).")  # fmt: skip
     if cov["left_out"]:
         lines.append(f"- {cov['left_out']} contract document(s) were left out: blocked for the Claude app or not filed into the "
                      "library (not named).")  # fmt: skip
@@ -277,11 +287,12 @@ def _coverage_text(cov: dict, names: dict[str, str], stopped: str | None) -> str
 
 
 def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = "", provider=None, cancel=None,
-           on_fallback=None, tell_step=None, progress=None, clock=time.monotonic) -> dict | None:  # fmt: skip
+           on_fallback=None, tell_step=None, progress=None, allowed_now=None, clock=time.monotonic) -> dict | None:  # fmt: skip
     """The sweep's answer, or None to leave the turn to the ordinary path (switch off, app not ready or busy, no contract document the
     person may read, or no batch answered). `on_fallback(words, skip_app)` says why, as `chat_agentic.answer` does.
     `progress(batch, batches, documents_investigated, documents_total, label)` is told before and after every batch and at the
-    consolidation (the background job stores it)."""
+    consolidation (the background job stores it). `allowed_now()` is what the person may read RIGHT NOW (asked before every batch): a
+    document whose grant was withdrawn since the job was queued is never sent, only counted ("no longer open to you", not named)."""
     from . import chat_stream, claude_host
     from .config import settings
 
@@ -326,7 +337,10 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
         seen: set[str] = set()  # documents whose text a search or a read brought back (kept for the stored context)
         cited: set[str] = set()
         context: set[str] = set()
-        investigated: list[str] = []
+        investigated: list[str] = []  # documents a search or a read of THIS batch brought text back for (`b["seen"]`), and only those
+        not_opened: list[str] = []  # in an answered batch, but no search or read brought their text back: never claimed as investigated
+        withdrawn: list[str] = []  # the person's grant was withdrawn before the batch came up: never sent, counted, never named
+        failed: list[str] = []  # in a batch that raised or gave no answer
         nothing_docs: set[str] = set()
         done = 0
         requests = pictures = 0
@@ -338,6 +352,12 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
             if (clock() - started) / 60 >= TOTAL_MINUTES:
                 stopped = f"the {TOTAL_MINUTES}-minute limit of one answer was used"
                 break
+            if allowed_now is not None:  # the grant is checked again at send time, before EVERY batch
+                still = frozenset(allowed_now())
+                withdrawn += [d for d in ids if d not in still]
+                ids = [d for d in ids if d in still]
+                if not ids:
+                    continue
             tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)}; documents investigated {len(investigated)} of {p['total']}")
             b = _batch(i, ids, question_b, key or f"chat-{started}", provider, cancel, BATCH_MINUTES)
             requests += b["requests"]
@@ -351,12 +371,15 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                     if not done:
                         tell(chat_agentic.TIMED_OUT if "in time" in b["stopped"] else chat_agentic.NOT_REACHED, True)
                     break
-                continue  # this batch gave no answer: its documents are counted as not reached, the next batch goes on
+                failed += ids  # this batch failed: its documents are counted as such, the next batch goes on
+                continue
             done += 1
-            investigated += ids
+            opened = [d for d in ids if d in b["seen"]]
+            investigated += opened
+            not_opened += [d for d in ids if d not in b["seen"]]
             tell_progress(i, len(investigated), f"Contract documents: batch {i} of {len(batches)} done; documents investigated {len(investigated)} of {p['total']}")
             if b["status"] == "nothing":
-                nothing_docs |= set(ids)
+                nothing_docs |= set(opened)
             seen |= b["seen"]
             context |= b["context"]
             removed += b["removed"]
@@ -372,16 +395,18 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                 sections.append(f"**{heading}**\n{_renumber(b['text'], offset)}")
         if not done:
             return None
-        not_reached = [d for d in p["investigable"] if d not in set(investigated)]
+        placed = set(investigated) | set(not_opened) | set(failed) | set(withdrawn)
+        not_reached = [d for d in p["investigable"] if d not in placed]
         cov = {
             "total": p["total"], "investigated": len(investigated), "nothing_found": len(nothing_docs),
             "cited": len(cited), "batches": len(batches), "batches_done": done, "pages_with_text": p["pages_with_text"],
             "not_ready": len(p["not_ready"]), "left_out": p["left_out"], "no_text": len(p["no_text"]),
-            "not_reached": len(not_reached), "not_ready_names": [r[0] for r in p["not_ready"]],
+            "not_reached": len(not_reached), "not_opened": len(not_opened), "batch_failed": len(failed), "withdrawn": len(withdrawn),
+            "not_opened_names": not_opened, "batch_failed_names": failed, "not_ready_names": [r[0] for r in p["not_ready"]],
             "no_text_names": list(p["no_text"]), "not_reached_names": not_reached,
         }  # fmt: skip
         names.update({r[0]: r[1] for r in p["not_ready"]})
-        for d in not_reached:
+        for d in [*not_reached, *not_opened, *failed]:
             names.setdefault(d, d)
         cov["balanced"] = balanced(cov)
         if not cov["balanced"]:  # a count that does not add up is never shown as one
@@ -415,6 +440,9 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
                            "against the pages by code, and the findings of each batch follow it.")  # fmt: skip
         elif sections:
             notices.append(f"The consolidated answer could not be used ({synthesis_note}), so the report of each batch is shown as it is.")
+        if failed or not_opened or withdrawn:
+            notices.append(f"This answer is partial: {len(failed)} document(s) were in a batch that failed or gave no answer and "
+                           f"{len(not_opened)} were in a batch but never opened ({len(withdrawn)} no longer open to you); they are listed in the coverage, not claimed as investigated.")  # fmt: skip
         if stopped:
             notices.append(f"This answer is partial: it stopped early ({stopped}). {cov['investigated']} of {cov['total']} contract documents were investigated.")  # fmt: skip
         if pictures:
@@ -428,9 +456,9 @@ def answer(question: str, *, allowed_document_ids: frozenset[str], key: str = ""
             "cost_usd": 0.0, "seconds": round(clock() - started, 3), "candidates_considered": len(passages), "truncated": False,
             "rejected_citations": [], "notices": notices, "contract_coverage": cov,
         }  # fmt: skip
-        listed = set(cov["not_ready_names"]) | set(cov["no_text_names"]) | set(cov["not_reached_names"])
+        listed = set(cov["not_ready_names"]) | set(cov["no_text_names"]) | set(cov["not_reached_names"]) | set(not_opened) | set(failed)
         ctx = sorted(set(context) | set(investigated) | listed)  # a revoked grant withholds the stored answer, whatever it names
-        for k in ("not_ready_names", "no_text_names", "not_reached_names"):
+        for k in ("not_ready_names", "no_text_names", "not_reached_names", "not_opened_names", "batch_failed_names"):
             out["contract_coverage"].pop(k, None)  # counts only are stored
         if ctx:
             out["context_document_ids"] = ctx

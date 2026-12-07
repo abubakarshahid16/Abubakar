@@ -74,6 +74,9 @@ def _public(row) -> dict:
             "error": row["error"]}  # fmt: skip
 
 
+DEV_OWNER = "unrestricted-dev"  # the owner key of the unauthenticated development mode (never an empty key)
+
+
 def begin(conversation_id: str, question: str, allowed, owner: str | None) -> dict | None:
     """Queue the investigation and return the placeholder answer of this turn (a result `chat.ask` stores), or None to leave the question
     to the ordinary path (the switch is off, or the connected app is not ready)."""
@@ -82,6 +85,8 @@ def begin(conversation_id: str, question: str, allowed, owner: str | None) -> di
     if not chat_contracts.enabled() or not chat_agentic.enabled():
         return None
     key = owner or ""
+    if not key:
+        return None  # a job always belongs to the person who asked: no asker, no job (the ordinary path answers)
     with connect() as conn:
         create_table(conn)
         active = conn.execute(f"SELECT * FROM {TABLE} WHERE owner_key=? AND state IN ('queued','running') ORDER BY created_at LIMIT 1",
@@ -139,6 +144,16 @@ def run_job(job_id: str, *, provider=None) -> None:
         if row is None:
             return
         conn.execute(f"UPDATE {TABLE} SET state='running', started_at=?, updated_at=?, label='starting' WHERE id=?", (_now(), _now(), job_id))
+    stored = frozenset(json.loads(row["allowed_json"]))
+
+    def allowed_now() -> frozenset[str]:
+        """What the asker may read NOW (stored list narrowed by their current grants), asked before every batch and at job start."""
+        if row["owner_key"] == DEV_OWNER:
+            return stored
+        from . import access
+
+        return stored & access.scope_for_user(row["owner_key"]).allowed_document_ids
+
     cancel_event = threading.Event()
     if row["cancel"]:
         cancel_event.set()
@@ -147,12 +162,14 @@ def run_job(job_id: str, *, provider=None) -> None:
     told: list[str] = []
 
     def progress(batch: int, batches: int, done: int, total: int, label: str) -> None:
+        if not _conversation_exists(row["conversation_id"]):
+            cancel_event.set()  # the chat was deleted: no batch is started for nobody
         _set(job_id, batch_i=batch, batch_n=batches, docs_done=done, docs_total=total, label=label)
 
     result, error = None, None
     try:
-        result = chat_contracts.answer(row["question"], allowed_document_ids=frozenset(json.loads(row["allowed_json"])), key=job_id,
-                                       provider=provider, cancel=cancel_event, on_fallback=lambda words, _skip: told.append(words),
+        result = chat_contracts.answer(row["question"], allowed_document_ids=allowed_now(), key=job_id,
+                                       provider=provider, allowed_now=allowed_now, cancel=cancel_event, on_fallback=lambda words, _skip: told.append(words),
                                        progress=progress)  # fmt: skip
     except Exception as exc:  # noqa: BLE001 - a fault ends this job only, said in the chat, never a hung card
         log.info("contract investigation job failed (%s)", type(exc).__name__)
@@ -163,7 +180,10 @@ def run_job(job_id: str, *, provider=None) -> None:
     stopped = cancel_event.is_set()
     try:
         if result is not None:
-            chat.complete_background(row["conversation_id"], job_id, result, allowed=frozenset(json.loads(row["allowed_json"])))
+            stored_ok = chat.complete_background(row["conversation_id"], job_id, result, allowed=stored)
+            if not stored_ok:  # the chat or its placeholder is gone: nothing was shown, so it is never marked done
+                _set(job_id, state="cancelled", label="stopped", error="The chat was deleted before the answer could be stored.")
+                return
             _set(job_id, state="cancelled" if stopped else "done", label="stopped" if stopped else "finished")
             return
         words = (error or (told[-1] if told else None)
@@ -177,6 +197,11 @@ def run_job(job_id: str, *, provider=None) -> None:
     except Exception as exc:  # noqa: BLE001 - the answer could not be stored: the job says so
         log.info("contract investigation job: answer not stored (%s)", type(exc).__name__)
         _set(job_id, state="failed", label="failed", error="The answer could not be stored.")
+
+
+def _conversation_exists(conversation_id: str) -> bool:
+    with connect() as conn:
+        return conn.execute("SELECT 1 FROM conversations WHERE id=?", (conversation_id,)).fetchone() is not None
 
 
 def _loop() -> None:

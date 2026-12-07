@@ -17,10 +17,22 @@ from __future__ import annotations
 import json
 import re
 import threading
+import types
 
 import pytest
 
-from app import chat, chat_agentic, chat_contract_jobs, chat_contracts, chat_presentation, claude_app_lane, claude_approved, claude_host, db
+from app import (
+    access,
+    chat,
+    chat_agentic,
+    chat_contract_jobs,
+    chat_contracts,
+    chat_presentation,
+    claude_app_lane,
+    claude_approved,
+    claude_host,
+    db,
+)
 from app.config import settings
 
 N_OK, N_NOT_READY, N_NO_TEXT, N_BLOCKED, N_OUTSIDE = 111, 5, 3, 1, 10
@@ -280,6 +292,8 @@ def chat_lane(monkeypatch):
     monkeypatch.setattr(claude_host, "busy_with_review", lambda root=None: False)
     monkeypatch.setattr(claude_host, "HostProvider", lambda *a, **k: app)
     monkeypatch.setattr(chat_contract_jobs, "AUTO_START", False)  # a test runs the job by hand
+    app.grants = set(ALLOWED)  # what the asker may read now, as the grant tables would say (`access.scope_for_user`)
+    monkeypatch.setattr(access, "scope_for_user", lambda uid: types.SimpleNamespace(allowed_document_ids=frozenset(app.grants)))
     return app
 
 
@@ -299,15 +313,15 @@ def test_s6_a_pick_narrows_so_no_job_is_started_and_the_switch_restores_the_old_
     monkeypatch.setattr(chat, "_document_answer", lambda cid, resolved, *a, **k: ({**plain, "answer_type": "generated"}, resolved))
     monkeypatch.setattr(chat.chat_answers, "general", lambda *a, **k: dict(plain))
     convo = chat.create_conversation()["id"]
-    chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude", document_ids=frozenset({"c000", "c001"}))
+    chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude", asker_user_id="u1", document_ids=frozenset({"c000", "c001"}))
     assert jobs_count() == 0  # a pick narrows, it never widens
     chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="local")
     assert jobs_count() == 0  # Local never reaches the Claude app
     monkeypatch.setattr(settings, "chat_contract_sweep_enabled", False)
-    chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude")
+    chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude", asker_user_id="u1")
     assert jobs_count() == 0
     monkeypatch.setattr(settings, "chat_contract_sweep_enabled", True)
-    out = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude")
+    out = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude", asker_user_id="u1")
     assert jobs_count() == 1 and out["contract_job"]["state"] == "running" and out["answer_type"] == "guidance"
 
 
@@ -315,7 +329,7 @@ def test_s6_a_pick_narrows_so_no_job_is_started_and_the_switch_restores_the_old_
 
 
 def started(convo, app, question=QUESTION, **kw):
-    out = chat.ask(convo, question, allowed_document_ids=kw.pop("allowed", ALLOWED), model="claude")
+    out = chat.ask(convo, question, allowed_document_ids=kw.pop("allowed", ALLOWED), model="claude", asker_user_id="u1")
     return out, out["contract_job"]["job_id"]
 
 
@@ -323,7 +337,7 @@ def test_s10_the_turn_returns_at_once_and_the_job_runs_apart_with_stored_progres
     convo = chat.create_conversation()["id"]
     out, job = started(convo, chat_lane)
     assert chat_lane.seen == []  # the chat turn made no request to the app: it only queued the job
-    assert chat_contract_jobs.status(job, owner=None)["state"] == "queued"
+    assert chat_contract_jobs.status(job, owner="u1")["state"] == "queued"
     stored = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]  # a refreshed page finds the job through the stored turn
     assert stored["contract_job"]["job_id"] == job and "background" in stored["text"]
     labels = []
@@ -339,7 +353,7 @@ def test_s10_the_turn_returns_at_once_and_the_job_runs_apart_with_stored_progres
         chat_contract_jobs.run_job(job, provider=chat_lane)
     finally:
         chat_contract_jobs._set = real
-    done = chat_contract_jobs.status(job, owner=None)
+    done = chat_contract_jobs.status(job, owner="u1")
     assert (done["state"], done["batches"], done["documents_investigated"], done["documents_total"]) == ("done", 19, 111, 120)
     assert (1, 19, 0, 120) in labels and (19, 19, 111, 120) in labels  # "batch i of n; documents investigated k of M", stored as it ran
     final = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]
@@ -351,7 +365,7 @@ def test_s10_the_turn_returns_at_once_and_the_job_runs_apart_with_stored_progres
 def test_s10_one_sweep_at_a_time_per_person(chat_lane):
     convo = chat.create_conversation()["id"]
     first, job = started(convo, chat_lane)
-    second = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude")
+    second = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude", asker_user_id="u1")
     assert second["contract_job"] == {"job_id": job, "state": "already"} and jobs_count() == 1
     assert "already running" in second["answer"]
 
@@ -359,19 +373,19 @@ def test_s10_one_sweep_at_a_time_per_person(chat_lane):
 def test_s10_stop_before_any_batch_is_said_and_the_job_ends(chat_lane):
     convo = chat.create_conversation()["id"]
     _out, job = started(convo, chat_lane)
-    assert chat_contract_jobs.cancel(job, owner=None)
+    assert chat_contract_jobs.cancel(job, owner="u1")
     chat_contract_jobs.run_job(job, provider=chat_lane)
-    assert chat_contract_jobs.status(job, owner=None)["state"] == "cancelled" and chat_lane.seen == []
+    assert chat_contract_jobs.status(job, owner="u1")["state"] == "cancelled" and chat_lane.seen == []
     assert "You stopped the investigation before any batch finished." in chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]["text"]
 
 
 def test_s10_stop_in_the_middle_keeps_what_was_done(chat_lane):
     convo = chat.create_conversation()["id"]
     _out, job = started(convo, chat_lane)
-    chat_lane.on_batch = lambda n: chat_contract_jobs.cancel(job, owner=None) if n == 3 else None
+    chat_lane.on_batch = lambda n: chat_contract_jobs.cancel(job, owner="u1") if n == 3 else None
     chat_contract_jobs.run_job(job, provider=chat_lane)
     final = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]
-    assert chat_contract_jobs.status(job, owner=None)["state"] == "cancelled"
+    assert chat_contract_jobs.status(job, owner="u1")["state"] == "cancelled"
     assert 0 < final["contract_coverage"]["investigated"] < 111 and "this is NOT the whole collection" in final["text"]
     assert chat_lane.synthesis_requests == 0
 
@@ -383,7 +397,7 @@ def test_s10_another_persons_job_is_not_found_and_cannot_be_stopped(chat_lane):
     assert chat_contract_jobs.status(job, owner="u1")["state"] == "queued"
     # one sweep per PERSON: u2 may start their own while u1's runs
     convo2 = chat.create_conversation(owner_user_id="u2")["id"]
-    other = chat.ask(convo2, QUESTION, allowed_document_ids=ALLOWED, model="claude")
+    other = chat.ask(convo2, QUESTION, allowed_document_ids=ALLOWED, model="claude", asker_user_id="u2")
     assert other["contract_job"]["state"] == "running" and other["contract_job"]["job_id"] != job
 
 
@@ -393,7 +407,7 @@ def test_s10_a_job_cut_off_by_a_restart_says_so_in_its_chat(chat_lane):
     with db.connect() as conn:
         conn.execute("UPDATE chat_contract_jobs SET state='running' WHERE id = ?", (job,))
     assert chat_contract_jobs.recover_interrupted() == 1
-    assert chat_contract_jobs.status(job, owner=None)["state"] == "failed"
+    assert chat_contract_jobs.status(job, owner="u1")["state"] == "failed"
     assert chat_contract_jobs.INTERRUPTED_WORDS in chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]["text"]
 
 
@@ -403,7 +417,7 @@ def test_s10_the_app_not_answering_ends_the_job_with_the_reason_in_the_chat(chat
     monkeypatch.setattr(chat_contracts, "_batch", lambda *a, **k: {"status": "no_answer", "stopped": "the Claude app did not answer in time",
                                                                    "requests": 0, "pictures": 0})  # fmt: skip
     chat_contract_jobs.run_job(job, provider=chat_lane)
-    assert chat_contract_jobs.status(job, owner=None)["state"] == "failed"
+    assert chat_contract_jobs.status(job, owner="u1")["state"] == "failed"
     assert chat_agentic.TIMED_OUT in chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]["text"]
 
 
@@ -486,3 +500,90 @@ def test_s9_the_owners_acceptance_question_and_its_paraphrases_take_the_sweep(qu
 ])
 def test_s9_a_narrow_question_keeps_the_ordinary_path(question):
     assert not chat_contracts.asks(question)
+
+
+# ------------------------------------------------------------------ #2205 review fixes (access / consent)
+
+
+class LazyApp(App):
+    """A planted app that NEVER searches or reads: every batch it answers "nothing relevant" straight away."""
+
+    def reason(self, packet, cancel=None):
+        with claude_app_lane.app_request():
+            claude_approved.refusal()
+        dump = json.dumps(packet.messages)
+        if "FINDINGS:" in dump:
+            return type("R", (), {"text": "", "content_blocks": (), "finish_reason": "stop"})()
+        block = {"type": "tool_use", "id": f"c{len(self.seen)}", "name": "finish",
+                 "input": {"answer": chat_contracts.NOTHING, "points": []}}
+        self.seen.append({"ids": [], "dump": dump, "carried": None, "gate_app": None, "gate_api": None})
+        return type("R", (), {"text": "", "content_blocks": (block,), "finish_reason": "tool_use"})()
+
+
+def test_r1_a_document_nobody_searched_or_read_is_never_counted_as_investigated():
+    result = sweep(LazyApp())
+    cov = result["contract_coverage"]
+    assert cov["investigated"] == 0 and cov["not_opened"] == N_OK and cov["nothing_found"] == 0
+    assert chat_contracts.balanced(cov)  # the buckets still add up: 0 + 111 + 5 + 1 + 3 = 120
+    assert "Investigated 111 of 120" not in result["answer"] and "in a batch but not opened" in result["answer"]
+    assert chat_contracts.used_line(cov).startswith("Investigated 0 of 120") and any("never opened" in n for n in result["notices"])
+
+
+def test_r1_a_real_app_still_counts_what_it_opened():
+    cov = sweep(App())["contract_coverage"]
+    assert cov["investigated"] == N_OK and cov["not_opened"] == 0 and cov["batch_failed"] == 0 and chat_contracts.balanced(cov)
+
+
+def test_r2_a_batch_that_failed_says_the_batch_failed_and_the_answer_is_partial(monkeypatch):
+    real = chat_contracts._batch
+
+    def flaky(index, ids, *a, **k):
+        if index == 2:
+            return {"status": "no_answer", "text": "", "claims": [], "passages": [], "removed": 0, "dropped": [], "verification": {},
+                    "seen": set(), "cited": set(), "context": set(), "requests": 0, "pictures": 0, "stopped": ""}  # fmt: skip
+        return real(index, ids, *a, **k)
+
+    monkeypatch.setattr(chat_contracts, "_batch", flaky)
+    result = sweep(App())
+    cov = result["contract_coverage"]
+    assert cov["batch_failed"] == chat_contracts.BATCH_DOCS and cov["not_reached"] == 0 and chat_contracts.balanced(cov)
+    assert "the batch failed" in result["answer"] and "stopped before them" not in result["answer"]
+    assert any("partial" in n and "failed" in n for n in result["notices"])
+
+
+def test_r3_a_grant_withdrawn_before_a_batch_is_never_sent_counted_and_never_named():
+    app = App()
+    gone = set(IDS[:6])  # the whole first batch
+    result = sweep(app, allowed_now=lambda: ALLOWED - gone)
+    cov = result["contract_coverage"]
+    assert cov["withdrawn"] == 6 and cov["investigated"] == N_OK - 6 and chat_contracts.balanced(cov)
+    assert not any(d in s["dump"] for s in app.seen if not s.get("synthesis") for d in gone)  # (the fake's own answer text names c000)
+    assert not any(INV in result["answer"] for INV in (f"INV-CTR-{d}" for d in gone)) and "no longer open to you" in result["answer"]
+
+
+def test_r3_the_job_rechecks_the_askers_grants_at_start(chat_lane):
+    convo = chat.create_conversation()["id"]
+    _out, job = started(convo, chat_lane)
+    chat_lane.grants -= set(IDS[:6])  # withdrawn between the question and the job's start (or a restart)
+    chat_contract_jobs.run_job(job, provider=chat_lane)
+    assert not any(d in s["dump"] for s in chat_lane.seen if not s.get("synthesis") for d in IDS[:6])
+    final = chat.get_messages(convo, allowed_document_ids=ALLOWED)[-1]
+    assert final["contract_coverage"]["total"] == 120 - 6 and final["contract_coverage"]["investigated"] == N_OK - 6  # not counted at all: no longer readable
+
+
+def test_r4_the_job_belongs_to_whoever_asked_never_to_nobody(chat_lane):
+    assert chat_contract_jobs.begin("c", QUESTION, ALLOWED, None) is None and chat_contract_jobs.begin("c", QUESTION, ALLOWED, "") is None
+    convo = chat.create_conversation(owner_user_id="owner")["id"]  # the conversation's owner is not the asker
+    out = chat.ask(convo, QUESTION, allowed_document_ids=ALLOWED, model="claude", asker_user_id="asker")
+    job = out["contract_job"]["job_id"]
+    assert chat_contract_jobs.status(job, owner="asker") is not None and chat_contract_jobs.status(job, owner="owner") is None
+
+
+def test_r5_a_deleted_chat_stops_the_job_and_it_is_not_marked_done(chat_lane):
+    convo = chat.create_conversation()["id"]
+    _out, job = started(convo, chat_lane)
+    with db.connect() as conn:
+        conn.execute("DELETE FROM messages WHERE conversation_id = ?", (convo,))
+        conn.execute("DELETE FROM conversations WHERE id = ?", (convo,))
+    chat_contract_jobs.run_job(job, provider=chat_lane)
+    assert chat_contract_jobs.status(job, owner="u1")["state"] != "done" and chat_lane.seen == []

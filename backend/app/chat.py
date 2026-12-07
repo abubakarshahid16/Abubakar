@@ -829,6 +829,8 @@ def ask(
     query_attachment_ids: frozenset[str] = frozenset(),
     document_ids: frozenset[str] | None = None,
     web: bool = False,
+    asker_user_id: str | None = None,
+    asker_unrestricted: bool = False,
 ) -> dict:
     """Answer a question inside a conversation and persist both turns.
 
@@ -1083,8 +1085,9 @@ def ask(
         from . import chat_contract_jobs, chat_contracts
 
         if chat_contracts.enabled() and chat_contracts.asks(original):
-            collection_result = chat_contract_jobs.begin(conversation_id, original, allowed_document_ids,
-                                                         conversation.get("owner_user_id"))
+            collection_result = chat_contract_jobs.begin(  # the job belongs to whoever ASKED (their grants are re-checked per batch)
+                conversation_id, original, allowed_document_ids,
+                asker_user_id or (chat_contract_jobs.DEV_OWNER if asker_unrestricted else None))
             if collection_result is not None:
                 route_kind = intent_mod.DOCUMENT
 
@@ -1460,6 +1463,8 @@ def complete_background(conversation_id: str, job_id: str, result: dict, *, allo
     result.update(chat_presentation.present(result))
     result["contract_job"] = {"job_id": job_id, "state": "done"}
     conn = connect()
+    if conn.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone() is None:
+        return False  # the chat was deleted: there is nothing to replace and nobody to wait for
     for _ in range(60):  # the placeholder is stored a moment after the job is queued
         row = conn.execute("SELECT id FROM messages WHERE conversation_id = ? AND role = 'assistant' "
                            "AND json_extract(payload, '$.contract_job.job_id') = ?", (conversation_id, job_id)).fetchone()
