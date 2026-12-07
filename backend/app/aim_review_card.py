@@ -160,7 +160,9 @@ AI_FIRST_BYPASSES = (
     RULE_ONE_FIELD_PER_ROW,
     RULE_HELD_QUALITY,
 )
-RECORDED_RULES = (*CARD_RULES, RULE_AI_FIRST, RULE_COMPANY_WORDS)
+#: AI-first numbers as recorded at sign-off (`aim_review.calc_flags.recorded`; nothing recorded: off); unsigned: while the switch is on
+RULE_AI_FIRST_NUMBERS = "ai_first_numbers"
+RECORDED_RULES = (*CARD_RULES, RULE_AI_FIRST, RULE_COMPANY_WORDS, RULE_AI_FIRST_NUMBERS)
 
 
 def rules_in_force(ai_first: bool | None = None) -> tuple[str, ...]:
@@ -183,7 +185,8 @@ def rules_in_force(ai_first: bool | None = None) -> tuple[str, ...]:
     if first:
         off.update(AI_FIRST_BYPASSES)  # code's checks are flags (`aim_review_ai_first`)
     ai_first = (RULE_AI_FIRST,) if first else ()
-    return tuple(r for r in CARD_RULES if r not in off) + ai_first
+    numbers = (RULE_AI_FIRST_NUMBERS,) if by_label() else ()
+    return tuple(r for r in CARD_RULES if r not in off) + ai_first + numbers
 
 
 _ABOUT_A_STATED_VALUE = ("confirm", "concern")
@@ -276,6 +279,7 @@ def class_facts(row: dict, numbers, compare_kind: str) -> dict:
     reading = from_reading(row.get("code_note"))
     return {
         "number_at_stake": not reading
+        and not by_label()
         and stake_of(numbers, compare_kind, quote, row.get("code_note")),
         "from_reading": reading,
         "has_clause": bool(str(row.get("clause") or "").strip()),
@@ -290,12 +294,19 @@ def from_reading(code_note) -> bool:
     return any(x.startswith((AI_READ, EQUATION)) for x in _parts(code_note))
 
 
+def by_label() -> bool:
+    """AI-first numbers (`aim_review.updates.ai_first`): a number never sets a class; the AI's label does (no number at stake)."""
+    from .aim_review.updates import ai_first
+
+    return ai_first()
+
+
 def number_at_stake(p: dict) -> bool:
     """`stake_of` for a point. The page's points carry it computed from the STORED line before a hidden book is masked
     (`aim_review_view.line_view`), so every viewer sees the same class. A point resting on a reading: never."""
     if "number_at_stake" in p:
         return bool(p["number_at_stake"])
-    if from_reading(p.get("code_note")):
+    if from_reading(p.get("code_note")) or by_label():
         return False
     return stake_of(
         p.get("numbers"), p.get("compare_kind"), place_text(p), p.get("code_note")

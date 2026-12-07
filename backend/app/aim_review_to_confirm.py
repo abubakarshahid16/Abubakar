@@ -27,6 +27,7 @@ from collections import Counter
 
 from . import aim_review
 from .aim_review import book_names
+from .aim_review.fail_words import CALCULATION
 from .aim_review_card import (
     ADVICE_SOURCES,
     _ask_of,
@@ -37,6 +38,10 @@ from .aim_review_card import (
 
 NOT_APPLY, MET = "not_apply", "met"
 KINDS = (NOT_APPLY, MET)
+#: AI-first numbers: a point the AI read as met on which code made a calculation (`fail_words.CALCULATION` in its note). Its ask is
+#: main's MET sentence without "no value was compared" (not true for it); the calculation is said only in the team note and the team
+#: first sheet (`team_words`), never to the contractor. Counted only when a review has one (`counts`).
+MET_CALC = "met_calculated"
 #: The first-sheet line of each standard the paper cites that is not held (team, contractor and client files).
 CITED_WORDS = "Cited by the paper, not held, not checked: {name}"
 #: The ONE first-sheet line of the names the paper cites with no number (a bare family name such as a publisher's initials): no
@@ -65,12 +70,14 @@ _SHOWN = {
 ASKS = {
     NOT_APPLY: "Please confirm that this requirement does not apply to this paper.",
     MET: "Please confirm that the paper meets this requirement (no value was compared by calculation).",
+    MET_CALC: "Please confirm that the paper meets this requirement.",
 }
 #: The same for an item from engineering knowledge (no held rule book is its rule, `knowledge`): it is advice, not a requirement,
 #: so it never asks whether the paper "meets this requirement".
 ASKS_KNOWLEDGE = {
     NOT_APPLY: "Please confirm that this engineering advice does not apply to this paper (no held rule book).",
     MET: "Please confirm that engineering advice finds no problem here (no held rule book; nothing compared by calculation).",
+    MET_CALC: "Please confirm that engineering advice finds no problem here (no held rule book).",
 }
 REASON = "The review's reason:"
 #: Said in place of the reason when the review gave none; such a point is listed after every other confirmation (`add`).
@@ -252,7 +259,7 @@ def kind(p: dict) -> str | None:
         return None
     label, shown = p.get("label"), p.get("shown_label")
     if label == "Met" and shown == _SHOWN["Met"]:
-        return MET
+        return MET_CALC if CALCULATION in parts else MET
     if label == "Does not apply" and shown == _SHOWN["Does not apply"]:
         return MET if KNOWLEDGE_READ_AS_MET in parts else NOT_APPLY
     if label == "Question" and aim_review.AI_MET_UNPROVEN in parts:
@@ -337,6 +344,9 @@ def counts(view: dict) -> dict:
     )
     return {
         **{k: by.get(k, 0) for k in KINDS},
+        **(
+            {MET_CALC: by[MET_CALC]} if by.get(MET_CALC) else {}
+        ),  # AI-first: only a review that has one
         **{s: state.get(s, 0) for s in ("accepted", "rejected", "waiting")},
     }
 
@@ -346,9 +356,14 @@ def team_words(view: dict) -> str | None:
     c = counts(view)
     if not c:
         return None
+    calc = (
+        f" and {c[MET_CALC]} it read as met with a calculation by code in the team note"
+        if c.get(MET_CALC)
+        else ""
+    )
     return (
-        f"{c[NOT_APPLY]} points the AI read as not applying and {c[MET]} it read as met with no value compared by code are on the "
-        f"sheet of confirmations, each with the AI's reason: {c['accepted']} accepted, {c['rejected']} rejected, {c['waiting']} "
+        f"{c[NOT_APPLY]} points the AI read as not applying and {c[MET]} it read as met with no value compared by code{calc} are on "
+        f"the sheet of confirmations, each with the AI's reason: {c['accepted']} accepted, {c['rejected']} rejected, {c['waiting']} "
         "waiting for the engineer. None goes to the contractor until an engineer accepts it."
     )
 
@@ -358,8 +373,11 @@ def issued_words(view: dict) -> str | None:
     c = counts(view)
     if not c:
         return None
+    calc = (
+        f" and {c[MET_CALC]} read as met" if c.get(MET_CALC) else ""
+    )  # AI-first: no process words in this file
     return (
-        f"{c[NOT_APPLY]} points read as not applying and {c[MET]} read as met with no value compared by calculation: "
+        f"{c[NOT_APPLY]} points read as not applying and {c[MET]} read as met with no value compared by calculation{calc}: "
         f"{c['accepted']} accepted by the engineer and in this file, {c['rejected']} rejected, {c['waiting']} waiting for the engineer."
     )
 

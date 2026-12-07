@@ -60,8 +60,11 @@ def cell_quote(
 ) -> str:
     """The verified quote, or, when a held rule's number is at stake (`limit_at_stake`) and the judge quoted a field's label only,
     the label with the value printed right after it on its page line (`beside_label`; the note `BESIDE` says so). A quote on
-    no page (`page_text` None) or a value left open: the quote unchanged."""
-    if page_text is None or deferred or not limit_at_stake(it, nums):
+    no page (`page_text` None) or a value left open: the quote unchanged. AI-first (`updates.ai_first`): the AI's quote unchanged
+    (code never reads the value beside a label itself)."""
+    from .updates import ai_first
+
+    if page_text is None or deferred or ai_first() or not limit_at_stake(it, nums):
         return quote
     beside = beside_label(quote, {0: page_text}, (nums or {}).get("paper_value"))
     if not beside:
@@ -273,9 +276,11 @@ def decided(
     reached Pass or Fail on them; None otherwise (the AI's label stands, as before). The local model, or every engine with
     `reads_more`; a held rule, a quote."""
     from .budget import is_local
+    from .updates import ai_first
 
     if (
         nums
+        or ai_first()  # AI-first: code never reads the numbers itself (no calculation, the AI's label stands)
         or not (is_local() or reads_more())
         or it.get("source") != "held standard"
         or not quote
@@ -625,8 +630,11 @@ def _cell(line: str, value) -> str:
 
 def with_requirement_op(rule_quote: str, rule: dict | None) -> dict | None:
     """A RULE figure (`quoted_value`) that has no operator of its own, with the operator of the requirement it completes
-    (`requirement_op`); only a figure with a unit the app's unit code reads, never a bare number. Anything else unchanged."""
-    if not rule or rule.get("op") or not rule.get("unit"):
+    (`requirement_op`); only a figure with a unit the app's unit code reads, never a bare number. Anything else unchanged.
+    AI-first (`updates.ai_first`): unchanged (a direction read from a limit word heading the requirement is code's own reading)."""
+    from .updates import ai_first
+
+    if not rule or rule.get("op") or not rule.get("unit") or ai_first():
         return rule
     from .verify import _span
 

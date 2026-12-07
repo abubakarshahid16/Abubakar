@@ -445,22 +445,22 @@ def lines(
     never stops the review."""
     if not is_contract(identity):
         return []
+    from . import calc_flags
     from . import (
         contract_numbers as N,  # the number checks (their own module: size limit)
     )
 
     out: list[dict] = []
-    for fn in (
-        N.check_amount_words,
-        N.check_dates,
-        N.check_splits,
-        N.check_percent_values,
-        N.check_delay_cap,
-        check_terms,
-        lambda p: check_schedules(p, held),
-    ):
+    numbers = (N.check_amount_words, N.check_dates, N.check_splits, N.check_percent_values, N.check_delay_cap)  # fmt: skip
+    for fn in (*numbers, check_terms, lambda p: check_schedules(p, held)):
         try:
-            out += fn(pages)
+            got = fn(pages)
+            # AI-first: code's own reading of the contract's figures is a flag for the checking engineer (`calc_flags`)
+            out += (
+                calc_flags.flagged(got, calc_flags.CONTRACT)
+                if fn in numbers and calc_flags.on()
+                else got
+            )
         except Exception as exc:  # noqa: BLE001 - a parse fault of one check never stops the review: no line, the run says so
             from . import faults
 

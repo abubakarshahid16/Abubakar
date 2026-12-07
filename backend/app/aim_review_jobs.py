@@ -570,6 +570,10 @@ def _cross_document(
         out = (cross_doc if cross_doc.lane_on() else tag_cross).lines(
             conn, paper_id, frozenset(scope), start
         )
+        from .aim_review import calc_flags
+
+        if calc_flags.on():  # AI-first: values code read from two papers: a flag for the checking engineer, never sent
+            out = calc_flags.flagged(out, calc_flags.CROSS_DOCUMENT)
     except Exception as exc:  # noqa: BLE001 - the check is an addition: the review stands without it, and its run says so (D2)
         from .aim_review import faults
 

@@ -100,7 +100,7 @@ def decide(lines: list[dict], pages: dict[int, str]) -> int:
             said = wrong.replace(
                 "the list on page", "the order of precedence on page", 1
             )
-            line["comment"] = f"{text} Note: {said[0].upper()}{said[1:]}."
+            _add(line, text, f"Note: {said[0].upper()}{said[1:]}.")
             done += 1
             continue
         found = _conflict_sentence(text)
@@ -112,6 +112,20 @@ def decide(lines: list[dict], pages: dict[int, str]) -> int:
             hi, lo = sorted(named, key=lambda k: rank_of[k][0])
             top, low = CC._name((hi, None)), CC._name((lo, None))
             said = f"The order of precedence (page {rank_of[hi][1]}) ranks {top} above {low}, so {top} governs where they differ."
-        line["comment"] = f"{text} {said}"
+        _add(line, text, said)
         done += 1
     return done
+
+
+def _add(line: dict, text: str, said: str) -> None:
+    """Code's precedence sentence after the AI's comment; AI-first (`updates.ai_first`): the comment stays the AI's own, unchanged,
+    and the sentence goes to the line's code note as a flag for the checking engineer (`fail_words.PRECEDENCE_FLAG`, team note)."""
+    from .fail_words import PRECEDENCE_FLAG
+    from .updates import ai_first
+
+    if not ai_first():
+        line["comment"] = f"{text} {said}"
+        return
+    key = "code_note" if "code_note" in line and "code" not in line else "code"
+    flag = f"{PRECEDENCE_FLAG}: {said.replace(';', ',')}"
+    line[key] = "; ".join(x for x in (str(line.get(key) or ""), flag) if x)

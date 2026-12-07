@@ -285,13 +285,17 @@ def _code_limit(c: dict, by_n: dict, stored: list[dict] | None) -> dict | None:
     """The limit Round 2 may compare by code for the comment (`code_limit`, stored in its own column): only when every line of the
     comment carries code's own comparison with a limit read from a rule's verified words. A line whose rule book the starter may
     not open gives no limit (its comparison is not shown to them: `compared` empty). Numeric checks off: None."""
+    from .aim_review import calc_flags
     from .aim_review.round2 import code_limit
 
     if stored is None:
         return None
     members = c.get("lines") or [c["n"]]
     shown = all(
-        n in by_n and by_n[n].get("compared") and 1 <= n <= len(stored) for n in members
+        n in by_n
+        and (by_n[n].get("compared") or calc_flags.readable(by_n[n]))
+        and 1 <= n <= len(stored)
+        for n in members
     )
     return code_limit([stored[n - 1] for n in members]) if shown else None
 

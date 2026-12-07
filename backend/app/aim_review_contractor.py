@@ -59,6 +59,11 @@ REASON_NOT_COMMENT = "points that need no comment (met, not applicable, not judg
 REASON_MET_BY_CODE = "checked by calculation and within the limit"
 REASON_NO_COMMENT_RAISED = "with no comment raised by the review"
 REASON_REJECTED_BEFORE = "rejected before by an engineer on the same rule"
+#: AI-first numbers: a calculation code made from values it read itself is a line of its own for the checking engineer, never issued
+#: (`aim_review.calc_flags`): counted under this reason, so M + K = N.
+REASON_CALC_FLAG = "calculation flag for the checking engineer"
+#: The same points as a file for the contractor or the client counts them (`outward`): the team's wording stays in the team file.
+REASON_INTERNAL_CHECKS = "internal checks"
 #: What a contractor file must never carry: ids, the AI mark, model names, recorded code notes. A hit names the comment.
 INTERNAL = (
     (r"\bdoc_[0-9a-f]{6,}\b", "a document id"),
@@ -113,6 +118,14 @@ INTERNAL_V2 = (
     (LIBRARY_WORDS, "the review's library words", "We ask"),
     (r"(?i)could not find this value on the page", "the review's own search words"),
 )
+#: AI-first numbers (#2183; `calc_flags.on`): a calculation by code and the team note are said in the team file only, a second
+#: lock under the one count. With the switch off main's guard stands (main's relation rows say "a calculation by code" and are sent).
+CALC_WORDS = (
+    (
+        r"(?i)\bcalculation by code\b|\bteam note\b",
+        "the review's own calculation words",
+    ),
+)
 #: The app's OWN template sentences as a contractor reads them (under the one count): the review's search words never go out.
 FOR_CONTRACTOR = {
     VALUE_NOT_SHOWN: "This value is not shown on the paper; please state it or point to where it is given."
@@ -120,8 +133,15 @@ FOR_CONTRACTOR = {
 
 
 def internal(view: dict) -> tuple:
-    """The internal-word guard of this review's files: `INTERNAL_V2` under the one count (`issued_on`), else `INTERNAL`."""
-    return INTERNAL_V2 if issued_on(view) else INTERNAL
+    """The internal-word guard of this review's files: `INTERNAL_V2` under the one count (`issued_on`; AI-first: and `CALC_WORDS`),
+    else `INTERNAL`."""
+    if not issued_on(view):
+        return INTERNAL
+    from .aim_review_card import RULE_AI_FIRST_NUMBERS
+
+    # as the review is viewed: its card rules (a signed review's as its sign-off recorded them, `aim_review_signoff.card_rules`)
+    on = RULE_AI_FIRST_NUMBERS in tuple(view.get("card_rules") or ())
+    return (*INTERNAL_V2, *CALC_WORDS) if on else INTERNAL_V2
 
 
 AVAILABLE = "not available to the reviewer"
@@ -285,6 +305,7 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
     """The `total` points in no comment, under reasons that are true: the points code itself compared and passed, and the rest
     (no comment raised). The parts always add up to `total` (M + K = N stays true): when the page's points cannot be told apart
     point by point, the one older sentence is kept."""
+    from .aim_review import calc_flags
     from .aim_review_store import PASS_BY_CODE
 
     inside = {
@@ -301,15 +322,29 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
     for p in view.get("points") or []:
         if int(p.get("n") or 0) not in inside:
             out[
-                REASON_MET_BY_CODE
+                REASON_CALC_FLAG
+                if calc_flags.is_flag(p)
+                else REASON_MET_BY_CODE
                 if p.get("shown_label") == PASS_BY_CODE
                 else REASON_NO_COMMENT_RAISED
             ] += 1
     return dict(out) if sum(out.values()) == total else {REASON_NOT_COMMENT: total}
 
 
+def outward(reasons: dict) -> dict:
+    """The reasons as a file for the contractor or the client says them: the calculation flags (`REASON_CALC_FLAG`) are "internal
+    checks"; the counts are the same, so M + K = N still holds."""
+    out = Counter()
+    for k, v in reasons.items():
+        out[REASON_INTERNAL_CHECKS if k == REASON_CALC_FLAG else k] += v
+    return dict(out)
+
+
 def statement(counts: dict) -> str:
-    why = "; ".join(f"{v} {k}" for k, v in sorted(counts["reasons"].items())) or "none"
+    why = (
+        "; ".join(f"{v} {k}" for k, v in sorted(outward(counts["reasons"]).items()))
+        or "none"
+    )
     return f"{counts['points']} points reviewed, {counts['in_file']} in this file, {counts['not_issued']} not issued: {why}"
 
 
@@ -345,7 +380,10 @@ def issued_statement(counts: dict, where: str = THIS_FILE) -> str:
         raise ValueError(where)
     head = f"{counts['points']} points reviewed, {counts['in_file']} in {where}"
     if counts["not_issued"]:
-        why = "; ".join(f"{v} {k}" for k, v in sorted(counts["reasons"].items()))
+        reasons = (
+            outward(counts["reasons"]) if where == THIS_FILE else counts["reasons"]
+        )
+        why = "; ".join(f"{v} {k}" for k, v in sorted(reasons.items()))
         head += f", {counts['not_issued']} not issued: {why}"
     return f"{head}. {rows_words(counts, where)}."
 
