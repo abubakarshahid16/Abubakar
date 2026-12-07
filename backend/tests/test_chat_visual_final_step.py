@@ -38,6 +38,10 @@ def test_no_tool_answer_never_keeps_an_ai_written_check(monkeypatch, tmp_path):
 
 
 def test_no_tool_answer_leaves_out_a_block_with_a_sentence_title(monkeypatch, tmp_path):
+    """With the visual grammar off (its way back); on, the block is carried over and labelled (test_chat_visual_blocks)."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "chat_visual_grammar_enabled", False)
     _on(monkeypatch, tmp_path)
     _scripted(monkeypatch, [_text(f"Here is a sketch.\n{FORGED}\nDone.")])
     client = TestClient(app)

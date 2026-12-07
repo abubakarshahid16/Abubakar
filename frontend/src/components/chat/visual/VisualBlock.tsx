@@ -23,8 +23,10 @@ import {
   type NumberCheck,
 } from "./visualSpec";
 import type { ScheduleCheck, VisualCheck } from "../../../types/api";
+import { KIND_LABEL, V1Body, v1Sources, v1Title } from "./v1/RenderV1";
+import { parseVisual, recordFor } from "./v1/spec";
 
-export type VisualKind = "chart" | "diagram" | "table" | "gantt" | "timeline";
+export type VisualKind = "chart" | "diagram" | "table" | "gantt" | "timeline" | "visual";
 
 type Agreement = NonNullable<VisualCheck["agreement"]>;
 
@@ -172,6 +174,20 @@ export function VisualBlock({ kind, raw, passages, checks, onCite }: {
   passages: readonly string[];
   onCite?: (index: number) => void;
 }) {
+  if (kind === "visual") {
+    // W19 P9-1: the visual grammar; the server's record (by hash) decides what is drawn and whether it was checked
+    const spec = parseVisual(raw);
+    if (!spec) return <Fallback raw={raw} what="visual" />;
+    const record = recordFor(raw, checks);
+    const schedule = spec.kind === "gantt" || spec.kind === "timeline";
+    return (
+      <Frame label={KIND_LABEL[spec.kind]} title={v1Title(spec)} sources={v1Sources(spec)} onCite={onCite} agreement={serverAgreement(raw, checks)}
+        check={schedule ? (serverSchedule(raw, checks) ? null : "unchecked") : (serverCheck(raw, checks) ?? "unchecked")}>
+        <V1Body spec={spec} raw={raw} record={record} checks={checks} onCite={onCite} />
+        {schedule && serverSchedule(raw, checks) && <ScheduleNote schedule={serverSchedule(raw, checks)!} />}
+      </Frame>
+    );
+  }
   if (kind === "chart") {
     const spec = parseChart(raw);
     if (!spec) return <Fallback raw={raw} what="chart" />;

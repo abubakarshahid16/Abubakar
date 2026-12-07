@@ -1,0 +1,1580 @@
+{
+ "passages": [
+  "Pump P-901 rated flow 120 m3/h at 40 m head; pump P-902 rated flow 95 m3/h at 55 m head. Tank T-7 holds 350 m3. Design pressure 16.5 bar, test pressure 24.75 bar, motor 37 kW and 45 kW."
+ ],
+ "cases": {
+  "grouped bars": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Case\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}, {\"name\": \"Head\", \"type\": \"quantitative\", \"unit\": \"m\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", \"Rated\", 120, 40], [\"P-902\", \"Rated\", 95, 55], [\"P-901\", \"Max\", 130, 38], [\"P-902\", \"Max\", 101, 50]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Flow\"}, \"color\": {\"field\": \"Case\"}}}]}",
+   "record": {
+    "hash": "fdeb2ec7f3fb4e078f5513c235d9833ccd30f07b88d9f1d0f65b4a8559bf7bc5",
+    "state": "missing",
+    "checked": [
+     120,
+     40,
+     95,
+     55,
+     901,
+     902
+    ],
+    "missing": [
+     130,
+     38,
+     101,
+     50
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         130
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Rated",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 120
+           },
+           {
+            "x": "P-902",
+            "y": 95
+           }
+          ]
+         },
+         {
+          "name": "Max",
+          "color": 1,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 130
+           },
+           {
+            "x": "P-902",
+            "y": 101
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "stacked + line dual axis": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Case\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}, {\"name\": \"Head\", \"type\": \"quantitative\", \"unit\": \"m\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", \"Rated\", 120, 40], [\"P-902\", \"Rated\", 95, 55], [\"P-901\", \"Max\", 130, 38], [\"P-902\", \"Max\", 101, 50]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Flow\"}, \"color\": {\"field\": \"Case\"}}, \"stack\": \"zero\"}, {\"mark\": \"line\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Head\", \"agg\": \"mean\"}}, \"axis\": \"right\"}]}",
+   "record": {
+    "hash": "9501e1778eafdb865f0d57286885f2a948153e5b41df78ba2f1ff6d01342024c",
+    "state": "missing",
+    "checked": [
+     120,
+     40,
+     95,
+     55,
+     901,
+     902
+    ],
+    "missing": [
+     130,
+     38,
+     101,
+     50
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [
+      {
+       "code": "stacked",
+       "text": "Layer 1: stacked; each total is the sum of its parts, added by code."
+      }
+     ],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         250
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": {
+        "domain": [
+         39,
+         52.5
+        ],
+        "title": "Mean of Head",
+        "unit": "m"
+       }
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": true,
+        "series": [
+         {
+          "name": "Rated",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 120,
+            "value": 120,
+            "y0": 0
+           },
+           {
+            "x": "P-902",
+            "y": 95,
+            "value": 95,
+            "y0": 0
+           }
+          ]
+         },
+         {
+          "name": "Max",
+          "color": 1,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 250,
+            "value": 130,
+            "y0": 120
+           },
+           {
+            "x": "P-902",
+            "y": 196,
+            "value": 101,
+            "y0": 95
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "mark": "line",
+        "axis": "right",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Mean of Head",
+          "color": 2,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 39
+           },
+           {
+            "x": "P-902",
+            "y": 52.5
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "normalised bars": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Case\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}, {\"name\": \"Head\", \"type\": \"quantitative\", \"unit\": \"m\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", \"Rated\", 120, 40], [\"P-902\", \"Rated\", 95, 55], [\"P-901\", \"Max\", 130, 38], [\"P-902\", \"Max\", 101, 50]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Flow\"}, \"color\": {\"field\": \"Case\"}}, \"stack\": \"normalize\"}]}",
+   "record": {
+    "hash": "61cab6647de8ee4a754b67a54ec2fd46ee55c0f78e731cb39c88345a69b5b6d0",
+    "state": "missing",
+    "checked": [
+     120,
+     40,
+     95,
+     55,
+     901,
+     902
+    ],
+    "missing": [
+     130,
+     38,
+     101,
+     50
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [
+      {
+       "code": "normalized",
+       "text": "Layer 1: each bar shows percent of its own total, worked out by code."
+      }
+     ],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         100
+        ],
+        "title": "Flow",
+        "unit": "%"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": true,
+        "series": [
+         {
+          "name": "Rated",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 48,
+            "value": 120,
+            "share": 48,
+            "y0": 0
+           },
+           {
+            "x": "P-902",
+            "y": 48.469387755,
+            "value": 95,
+            "share": 48.5,
+            "y0": 0
+           }
+          ]
+         },
+         {
+          "name": "Max",
+          "color": 1,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 100,
+            "value": 130,
+            "share": 52,
+            "y0": 48
+           },
+           {
+            "x": "P-902",
+            "y": 100,
+            "value": 101,
+            "share": 51.5,
+            "y0": 48.469387755
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "horizontal bars": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Case\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}, {\"name\": \"Head\", \"type\": \"quantitative\", \"unit\": \"m\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", \"Rated\", 120, 40], [\"P-902\", \"Rated\", 95, 55], [\"P-901\", \"Max\", 130, 38], [\"P-902\", \"Max\", 101, 50]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Flow\"}, \"y\": {\"field\": \"Pump\"}, \"color\": {\"field\": \"Case\"}}}]}",
+   "record": {
+    "hash": "01c4d5322917fee25ed010a9f6960420af64d62585bd5cfc78a650e89ad5b698",
+    "state": "missing",
+    "checked": [
+     120,
+     40,
+     95,
+     55,
+     901,
+     902
+    ],
+    "missing": [
+     130,
+     38,
+     101,
+     50
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": true,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         130
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Rated",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 120
+           },
+           {
+            "x": "P-902",
+            "y": 95
+           }
+          ]
+         },
+         {
+          "name": "Max",
+          "color": 1,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 130
+           },
+           {
+            "x": "P-902",
+            "y": 101
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "histogram": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Size\", \"type\": \"quantitative\", \"unit\": \"in\", \"basis\": \"stated\"}], \"rows\": [[2], [3], [3], [4], [8], [8], [12]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Size\", \"bin\": 5}, \"y\": {\"agg\": \"count\"}}}]}",
+   "record": {
+    "hash": "4c71da0919cbbb8abc8bd68caa92ed02e248c42c7324007033f2335945e3ad0d",
+    "state": "missing",
+    "checked": [],
+    "missing": [
+     12
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 4,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "2 to 4",
+        "4 to 6",
+        "6 to 8",
+        "8 to 10",
+        "10 to 12"
+       ],
+       "title": "Size",
+       "unit": "in"
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         3
+        ],
+        "title": "Count",
+        "unit": "count"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Count",
+          "color": 0,
+          "points": [
+           {
+            "x": "2 to 4",
+            "y": 3
+           },
+           {
+            "x": "4 to 6",
+            "y": 1
+           },
+           {
+            "x": "6 to 8",
+            "y": 0
+           },
+           {
+            "x": "8 to 10",
+            "y": 2
+           },
+           {
+            "x": "10 to 12",
+            "y": 1
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "heatmap": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Area\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Month\", \"type\": \"ordinal\", \"basis\": \"stated\"}, {\"name\": \"Hours\", \"type\": \"quantitative\", \"basis\": \"stated\"}], \"rows\": [[\"North\", \"Jan\", 12], [\"North\", \"Feb\", 18], [\"South\", \"Jan\", 7], [\"South\", \"Feb\", 22]]}, \"layers\": [{\"mark\": \"rect\", \"encode\": {\"x\": {\"field\": \"Month\"}, \"y\": {\"field\": \"Area\"}, \"color\": {\"field\": \"Hours\"}}}]}",
+   "record": {
+    "hash": "a6e73979606866dca67587690dad4d404662b034102cc0aafa5a3921c3ee72c5",
+    "state": "missing",
+    "checked": [],
+    "missing": [
+     12,
+     18,
+     22
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 1,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "heat",
+      "xs": [
+       "Jan",
+       "Feb"
+      ],
+      "ys": [
+       "North",
+       "South"
+      ],
+      "cells": [
+       {
+        "x": "Jan",
+        "y": "North",
+        "v": 12
+       },
+       {
+        "x": "Feb",
+        "y": "North",
+        "v": 18
+       },
+       {
+        "x": "Jan",
+        "y": "South",
+        "v": 7
+       },
+       {
+        "x": "Feb",
+        "y": "South",
+        "v": 22
+       }
+      ],
+      "domain": [
+       7,
+       22
+      ],
+      "unit": null,
+      "title": "Hours",
+      "x_title": "Month",
+      "y_title": "Area"
+     }
+    }
+   }
+  },
+  "donut": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", 120], [\"P-902\", 95]]}, \"layers\": [{\"mark\": \"arc\", \"encode\": {\"color\": {\"field\": \"Pump\"}, \"theta\": {\"field\": \"Flow\"}}, \"hole\": true}]}",
+   "record": {
+    "hash": "dad95b5d107275daf2af0e4a2f2ea1cd6594f151e1d27055a74ccbe0186601bc",
+    "state": "found",
+    "checked": [
+     120,
+     95,
+     901,
+     902
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [
+      {
+       "code": "shares",
+       "text": "Shares worked out by code, of a total of 215 m3/h."
+      }
+     ],
+     "drawn": {
+      "frame": "arc",
+      "hole": true,
+      "unit": "m3/h",
+      "title": "Flow",
+      "total": 215,
+      "slices": [
+       {
+        "label": "P-901",
+        "value": 120,
+        "share": 55.8,
+        "color": 0
+       },
+       {
+        "label": "P-902",
+        "value": 95,
+        "share": 44.2,
+        "color": 1
+       }
+      ]
+     }
+    }
+   }
+  },
+  "pie": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", 120], [\"P-902\", 95]]}, \"layers\": [{\"mark\": \"arc\", \"encode\": {\"color\": {\"field\": \"Pump\"}, \"theta\": {\"field\": \"Flow\"}}}]}",
+   "record": {
+    "hash": "84a284c8b4513d892fbdde5e6be01219f67deb0f6e5ce4120608da3a8e8997cf",
+    "state": "found",
+    "checked": [
+     120,
+     95,
+     901,
+     902
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [
+      {
+       "code": "shares",
+       "text": "Shares worked out by code, of a total of 215 m3/h."
+      }
+     ],
+     "drawn": {
+      "frame": "arc",
+      "hole": false,
+      "unit": "m3/h",
+      "title": "Flow",
+      "total": 215,
+      "slices": [
+       {
+        "label": "P-901",
+        "value": 120,
+        "share": 55.8,
+        "color": 0
+       },
+       {
+        "label": "P-902",
+        "value": 95,
+        "share": 44.2,
+        "color": 1
+       }
+      ]
+     }
+    }
+   }
+  },
+  "line + rule": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Day\", \"type\": \"temporal\", \"basis\": \"stated\"}, {\"name\": \"Pressure\", \"type\": \"quantitative\", \"unit\": \"bar\", \"basis\": \"stated\"}], \"rows\": [[\"2031-01-01\", 12.5], [\"2031-01-02\", 14], [\"2031-01-03\", 16.5]]}, \"layers\": [{\"mark\": \"line\", \"encode\": {\"x\": {\"field\": \"Day\"}, \"y\": {\"field\": \"Pressure\"}}}]}",
+   "record": {
+    "hash": "d1d9dde6cbe04ffe8ea18e3c31a4eeb9238d5ba2354185c68d84af0266f35e5f",
+    "state": "missing",
+    "checked": [
+     16.5
+    ],
+    "missing": [
+     12.5,
+     14
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [
+      {
+       "code": "dates_unchecked",
+       "text": "The dates in Day were not checked against the sources by code."
+      }
+     ],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "2031-01-01",
+        "2031-01-02",
+        "2031-01-03"
+       ],
+       "title": "Day",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         12.5,
+         16.5
+        ],
+        "title": "Pressure",
+        "unit": "bar"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "line",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Pressure",
+          "color": 0,
+          "points": [
+           {
+            "x": "2031-01-01",
+            "y": 12.5
+           },
+           {
+            "x": "2031-01-02",
+            "y": 14
+           },
+           {
+            "x": "2031-01-03",
+            "y": 16.5
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "scatter with size": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}, {\"name\": \"Head\", \"type\": \"quantitative\", \"unit\": \"m\", \"basis\": \"stated\"}, {\"name\": \"Power\", \"type\": \"quantitative\", \"unit\": \"kW\", \"basis\": \"stated\"}], \"rows\": [[120, 40, 37], [95, 55, 45]]}, \"layers\": [{\"mark\": \"point\", \"encode\": {\"x\": {\"field\": \"Flow\"}, \"y\": {\"field\": \"Head\"}, \"size\": {\"field\": \"Power\"}}}]}",
+   "record": {
+    "hash": "0af4e2146896b964131d50af29a1b0793264add9da111002b3a51e3276d7d6ce",
+    "state": "found",
+    "checked": [
+     120,
+     40,
+     37,
+     95,
+     55,
+     45
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "linear",
+       "domain": [
+        95,
+        120
+       ],
+       "title": "Flow",
+       "unit": "m3/h"
+      },
+      "y": {
+       "left": {
+        "domain": [
+         40,
+         55
+        ],
+        "title": "Head",
+        "unit": "m"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "point",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Head",
+          "color": 0,
+          "points": [
+           {
+            "x": 120,
+            "y": 40,
+            "size": 37
+           },
+           {
+            "x": 95,
+            "y": 55,
+            "size": 45
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "area stacked": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Case\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}, {\"name\": \"Head\", \"type\": \"quantitative\", \"unit\": \"m\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", \"Rated\", 120, 40], [\"P-902\", \"Rated\", 95, 55], [\"P-901\", \"Max\", 130, 38], [\"P-902\", \"Max\", 101, 50]]}, \"layers\": [{\"mark\": \"area\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Flow\"}, \"color\": {\"field\": \"Case\"}}, \"stack\": \"zero\"}]}",
+   "record": {
+    "hash": "eab3ecd2b45e0e3e2f74be576166de55ab3e0360d8fb22ee584b650c4af2d2d6",
+    "state": "missing",
+    "checked": [
+     120,
+     40,
+     95,
+     55,
+     901,
+     902
+    ],
+    "missing": [
+     130,
+     38,
+     101,
+     50
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [
+      {
+       "code": "stacked",
+       "text": "Layer 1: stacked; each total is the sum of its parts, added by code."
+      }
+     ],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         250
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "area",
+        "axis": "left",
+        "stacked": true,
+        "series": [
+         {
+          "name": "Rated",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 120,
+            "value": 120,
+            "y0": 0
+           },
+           {
+            "x": "P-902",
+            "y": 95,
+            "value": 95,
+            "y0": 0
+           }
+          ]
+         },
+         {
+          "name": "Max",
+          "color": 1,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 250,
+            "value": 130,
+            "y0": 120
+           },
+           {
+            "x": "P-902",
+            "y": 196,
+            "value": 101,
+            "y0": 95
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "text labels": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", 120], [\"P-902\", 95]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Flow\"}}}, {\"mark\": \"text\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Flow\"}, \"label\": {\"field\": \"Flow\"}}}]}",
+   "record": {
+    "hash": "6821b13796aca64b4ff33717665780fc27989bf633cb769d5d48b72a28ff1dbd",
+    "state": "found",
+    "checked": [
+     120,
+     95,
+     901,
+     902
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         120
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Flow",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 120
+           },
+           {
+            "x": "P-902",
+            "y": 95
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "mark": "text",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Flow",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 120,
+            "label": "120"
+           },
+           {
+            "x": "P-902",
+            "y": 95,
+            "label": "95"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "rule across": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}, {\"name\": \"Limit\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}], \"rows\": [[\"P-901\", 120, 110], [\"P-902\", 95, 110]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Flow\"}}}, {\"mark\": \"rule\", \"encode\": {\"y\": {\"field\": \"Limit\"}}}]}",
+   "record": {
+    "hash": "6e77374a6431641dadfa92598501d0201e0e4c4b2fd61a79353e64f880bec866",
+    "state": "missing",
+    "checked": [
+     120,
+     95,
+     901,
+     902
+    ],
+    "missing": [
+     110
+    ],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         120
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Flow",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 120
+           },
+           {
+            "x": "P-902",
+            "y": 95
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "mark": "rule",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Limit",
+          "color": 1,
+          "points": [
+           {
+            "x": null,
+            "y": 110
+           },
+           {
+            "x": null,
+            "y": 110
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "calculated agrees": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}, {\"name\": \"Spare\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}, {\"name\": \"Total\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"calculated\", \"formula\": {\"op\": \"sum\", \"of\": [\"Flow\", \"Spare\"]}}], \"rows\": [[\"P-901\", 120, 10, 130], [\"P-902\", 95, 5, 100]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Total\"}}}]}",
+   "record": {
+    "hash": "a0d2f1ad031fcc44081a983278e749121ed44177547654b48aefa8bca91c3e91",
+    "state": "found",
+    "checked": [
+     120,
+     95,
+     901,
+     902
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 2,
+    "v1": {
+     "kind": "chart",
+     "labels": [
+      {
+       "code": "calc_agree",
+       "text": "Total: worked out again by code (Flow + Spare); the AI's values agree."
+      }
+     ],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         130
+        ],
+        "title": "Total",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Total",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901",
+            "y": 130
+           },
+           {
+            "x": "P-902",
+            "y": 100
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "graph layered with groups and a cycle": {
+   "raw": "{\"v\": 1, \"kind\": \"graph\", \"sources\": [1], \"nodes\": [{\"id\": \"t\", \"label\": \"Tank T-7\", \"group\": \"g1\"}, {\"id\": \"p\", \"label\": \"Pump P-901\", \"group\": \"g2\", \"shape\": \"round\"}, {\"id\": \"v\", \"label\": \"Valve\", \"shape\": \"diamond\"}], \"edges\": [{\"from\": \"t\", \"to\": \"p\", \"label\": \"suction\"}, {\"from\": \"p\", \"to\": \"v\"}, {\"from\": \"v\", \"to\": \"t\", \"label\": \"return\", \"style\": \"dashed\"}], \"groups\": [{\"id\": \"g1\", \"label\": \"Package A\"}, {\"id\": \"g2\", \"label\": \"Skid\", \"parent\": \"g1\"}], \"layout\": \"layered\", \"direction\": \"LR\"}",
+   "record": {
+    "hash": "1cd4d919f39d9754b95fbc1861e70a022bc69cbbf804dfc1fea381392af0e9d0",
+    "state": "found",
+    "checked": [
+     901
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 1,
+    "v1": {
+     "kind": "graph",
+     "labels": []
+    }
+   }
+  },
+  "graph radial": {
+   "raw": "{\"v\": 1, \"kind\": \"graph\", \"sources\": [], \"nodes\": [{\"id\": \"a\", \"label\": \"Hub\"}, {\"id\": \"b\", \"label\": \"B\"}, {\"id\": \"c\", \"label\": \"C\"}], \"edges\": [{\"from\": \"a\", \"to\": \"b\"}, {\"from\": \"a\", \"to\": \"c\"}], \"layout\": \"radial\", \"direction\": \"LR\"}",
+   "record": {
+    "hash": "9f0faf40b7bee00f559b2976d454956a2d0ead4144d7114384b1f28c279a8850",
+    "state": "no_source",
+    "checked": [],
+    "missing": [],
+    "sources": [],
+    "ignored": 0,
+    "v1": {
+     "kind": "graph",
+     "labels": []
+    }
+   }
+  },
+  "graph grid": {
+   "raw": "{\"v\": 1, \"kind\": \"graph\", \"sources\": [], \"nodes\": [{\"id\": \"0\", \"label\": \"Item 0\"}, {\"id\": \"1\", \"label\": \"Item 1\"}, {\"id\": \"2\", \"label\": \"Item 2\"}, {\"id\": \"3\", \"label\": \"Item 3\"}, {\"id\": \"4\", \"label\": \"Item 4\"}], \"edges\": [], \"layout\": \"grid\", \"direction\": \"TB\"}",
+   "record": {
+    "hash": "a80e9f75297c1248576d39f2dc62e211885f1f5b73d1ab9c7ea669859561e4bf",
+    "state": "no_source",
+    "checked": [],
+    "missing": [],
+    "sources": [],
+    "ignored": 5,
+    "v1": {
+     "kind": "graph",
+     "labels": []
+    }
+   }
+  },
+  "table": {
+   "raw": "{\"v\": 1, \"kind\": \"table\", \"sources\": [1], \"columns\": [{\"name\": \"Pump\"}, {\"name\": \"Flow\", \"unit\": \"m3/h\", \"align\": \"right\"}], \"rows\": [[\"P-901\", 120], [\"P-902\", 95]], \"row_sources\": [[1], [1]]}",
+   "record": {
+    "hash": "c2a1f1b89586113feac45a3d676180b8580d7fae63d9be1956b9d65eea25ea8f",
+    "state": "found",
+    "checked": [
+     120,
+     95,
+     901,
+     902
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "table",
+     "labels": []
+    }
+   }
+  },
+  "table with total": {
+   "raw": "{\"v\": 1, \"kind\": \"table\", \"sources\": [], \"columns\": [{\"name\": \"Item\"}, {\"name\": \"kW\"}], \"rows\": [[\"Motor A\", 37], [\"Motor B\", 45], [\"Total\", 82]]}",
+   "record": {
+    "hash": "a02ff6da60bd8593f186effcaf52cb9297a44af11fec170115eb07cdaf27c722",
+    "state": "no_source",
+    "checked": [],
+    "missing": [],
+    "sources": [],
+    "ignored": 0,
+    "v1": {
+     "kind": "table",
+     "labels": []
+    }
+   }
+  },
+  "gantt": {
+   "raw": "{\"v\": 1, \"kind\": \"gantt\", \"data\": {\"title\": \"Plan\", \"tasks\": [{\"id\": \"a\", \"label\": \"Design\", \"start\": \"2031-01-05\", \"finish\": \"2031-02-05\", \"date_basis\": \"stated\", \"sources\": []}, {\"id\": \"b\", \"label\": \"Build\", \"duration_days\": 30, \"depends\": [\"a\"], \"date_basis\": \"calculated\", \"sources\": []}], \"sources\": [1]}}",
+   "record": {
+    "hash": "eeb1664160e918e7592e9a607b5a5222fa6c2a90b7a630d18ff84133dfb3883c",
+    "state": "missing",
+    "checked": [],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "schedule": {
+     "convention": "calendar days; finish = start + N days; a task that follows others starts on the latest finish date of what it follows (or on the date of an anchor it follows); for the critical path a stated start is a start-no-earlier-than date",
+     "anchors": {},
+     "tasks": {
+      "a": {
+       "start": "2031-01-05",
+       "finish": "2031-02-05",
+       "duration_days": 31,
+       "basis": "stated",
+       "status": "calculated_unchecked",
+       "not_found": [
+        "start 2031-01-05",
+        "finish 2031-02-05"
+       ],
+       "found": [],
+       "looked_in": [
+        1
+       ],
+       "calculated": [
+        "duration_days"
+       ],
+       "how": [
+        "duration = finish - start = 31 days"
+       ],
+       "conflicts": [],
+       "ai_differs": [],
+       "from_unchecked": true,
+       "from_assumption": false,
+       "total_float": 0,
+       "free_float": 0,
+       "critical": true
+      },
+      "b": {
+       "start": "2031-02-05",
+       "finish": "2031-03-07",
+       "duration_days": 30,
+       "basis": "calculated",
+       "status": "calculated_unchecked",
+       "not_found": [
+        "duration 30 days"
+       ],
+       "found": [],
+       "looked_in": [
+        1
+       ],
+       "calculated": [
+        "start",
+        "finish"
+       ],
+       "how": [
+        "start = the finish of a (2031-02-05); finish = start + 30 days"
+       ],
+       "conflicts": [],
+       "ai_differs": [],
+       "from_unchecked": true,
+       "from_assumption": false,
+       "total_float": 0,
+       "free_float": 0,
+       "critical": true
+      }
+     },
+     "critical_path": {
+      "state": "computed",
+      "path": [
+       "a",
+       "b"
+      ],
+      "project_days": 61,
+      "counted_from": {
+       "date": "2031-01-05",
+       "what": "the start of a"
+      },
+      "missing_duration": [],
+      "from_unchecked": true,
+      "from_assumption": false
+     },
+     "undated": []
+    },
+    "v1": {
+     "kind": "gantt",
+     "labels": []
+    }
+   }
+  },
+  "timeline": {
+   "raw": "{\"v\": 1, \"kind\": \"timeline\", \"data\": {\"events\": [{\"id\": \"e1\", \"label\": \"Kick-off\", \"date\": \"2031-01-05\", \"date_basis\": \"stated\", \"sources\": []}], \"sources\": []}}",
+   "record": {
+    "hash": "d4f2e512d096b2a2651d13fd1b4ac4f9441023402ee29f10b43a6d81839683de",
+    "state": "no_source",
+    "checked": [],
+    "missing": [],
+    "sources": [],
+    "ignored": 0,
+    "schedule": {
+     "convention": "calendar days; finish = start + N days; a task that follows others starts on the latest finish date of what it follows (or on the date of an anchor it follows); for the critical path a stated start is a start-no-earlier-than date",
+     "anchors": {},
+     "events": {
+      "e1": {
+       "status": "no_source",
+       "not_found": [
+        "date 2031-01-05"
+       ],
+       "found": [],
+       "looked_in": []
+      }
+     },
+     "undated": []
+    },
+    "v1": {
+     "kind": "timeline",
+     "labels": []
+    }
+   }
+  },
+  "fallback: rows of different lengths": {
+   "raw": "{\"v\": 1, \"kind\": \"table\", \"sources\": [1], \"columns\": [{\"name\": \"Pump\"}, {\"name\": \"Flow\", \"unit\": \"m3/h\"}, {\"name\": \"Column 3\"}], \"rows\": [[\"P-901\", 120, \"extra\"], [\"P-902\", null, null]], \"fallback\": \"its rows do not all have one value per field\"}",
+   "record": {
+    "hash": "6f37545bb4c0b478579f9e498096f4d3668d559e79e2126ea7342307ff2ed9f9",
+    "state": "found",
+    "checked": [
+     120,
+     901,
+     902
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 1,
+    "v1": {
+     "kind": "table",
+     "labels": [
+      {
+       "code": "fallback",
+       "text": "Drawn as a table: its rows do not all have one value per field."
+      }
+     ]
+    }
+   }
+  },
+  "fallback: unknown mark": {
+   "raw": "{\"v\": 1, \"kind\": \"table\", \"sources\": [1], \"columns\": [{\"name\": \"Pump\"}, {\"name\": \"Flow\", \"unit\": \"m3/h\"}], \"rows\": [[\"P-901\", 120]], \"fallback\": \"layer 1 asks for a mark code cannot draw\"}",
+   "record": {
+    "hash": "faa012150b782d40b16be28d8acb7efd79eb65ad248383192c22d0e762aa4c2e",
+    "state": "found",
+    "checked": [
+     120,
+     901
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "table",
+     "labels": [
+      {
+       "code": "fallback",
+       "text": "Drawn as a table: layer 1 asks for a mark code cannot draw."
+      }
+     ]
+    }
+   }
+  },
+  "verdict word": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"sources\": [1], \"data\": {\"fields\": [{\"name\": \"Pump\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}], \"rows\": [[\"P-901 fails\", 120], [\"P-902\", 95]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"Pump\"}, \"y\": {\"field\": \"Flow\"}}}]}",
+   "record": {
+    "hash": "ca5c29dca787f041479ab8a2bc3f6ee76d60cd0804ce7a00234761faedb23813",
+    "state": "found",
+    "checked": [
+     120,
+     95,
+     901,
+     902
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 0,
+    "v1": {
+     "kind": "chart",
+     "labels": [
+      {
+       "code": "verdict",
+       "text": "Words of a verdict (pass, fail, comply, accept or reject) are written in it: AI opinion, to be checked."
+      }
+     ],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "P-901 fails",
+        "P-902"
+       ],
+       "title": "Pump",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         120
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Flow",
+          "color": 0,
+          "points": [
+           {
+            "x": "P-901 fails",
+            "y": 120
+           },
+           {
+            "x": "P-902",
+            "y": 95
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  },
+  "markup in words": {
+   "raw": "{\"v\": 1, \"kind\": \"chart\", \"title\": \"<script>alert(1)</script>\", \"sources\": [1], \"notes\": [\"{{constructor.constructor('x')()}}\", \"<img src=x onerror=\\\"alert(1)\\\"><b>bold</b>\"], \"data\": {\"fields\": [{\"name\": \"<script>alert(1)</script>\", \"type\": \"nominal\", \"basis\": \"stated\"}, {\"name\": \"Flow\", \"type\": \"quantitative\", \"unit\": \"m3/h\", \"basis\": \"stated\"}], \"rows\": [[\"<img src=x onerror=\\\"alert(1)\\\">\", 120], [\"javascript:alert(1)\", 95]]}, \"layers\": [{\"mark\": \"bar\", \"encode\": {\"x\": {\"field\": \"<script>alert(1)</script>\"}, \"y\": {\"field\": \"Flow\"}}}]}",
+   "record": {
+    "hash": "d7ab8a59c0bb3c939bc9d61668ffd1bf4154bbcb79e9de5b2a6a183165780de1",
+    "state": "found",
+    "checked": [
+     120,
+     95
+    ],
+    "missing": [],
+    "sources": [
+     1
+    ],
+    "ignored": 1,
+    "v1": {
+     "kind": "chart",
+     "labels": [],
+     "drawn": {
+      "frame": "cartesian",
+      "horizontal": false,
+      "x": {
+       "scale": "band",
+       "domain": [
+        "<img src=x onerror=\"alert(1)\">",
+        "javascript:alert(1)"
+       ],
+       "title": "<script>alert(1)</script>",
+       "unit": null
+      },
+      "y": {
+       "left": {
+        "domain": [
+         0,
+         120
+        ],
+        "title": "Flow",
+        "unit": "m3/h"
+       },
+       "right": null
+      },
+      "layers": [
+       {
+        "mark": "bar",
+        "axis": "left",
+        "stacked": false,
+        "series": [
+         {
+          "name": "Flow",
+          "color": 0,
+          "points": [
+           {
+            "x": "<img src=x onerror=\"alert(1)\">",
+            "y": 120
+           },
+           {
+            "x": "javascript:alert(1)",
+            "y": 95
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

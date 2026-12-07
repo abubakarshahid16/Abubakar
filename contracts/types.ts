@@ -1412,6 +1412,10 @@ export interface VisualCheck {
   /** W19: a ```gantt or ```timeline block's dates as CODE worked them out and checked (`chat_gantt.check`). The screen says
    *  "calculated by code" or "found in the source" only from here, never from the block text. */
   schedule?: ScheduleCheck;
+  /** W19 P9-1: a ```visual block's server record (`visual_spec.checked`): what code cleaned or found, in plain words, and for a
+   *  chart the values CODE worked out to draw (`chat_visual_calc`). The screen draws a chart only from here; its shape is checked
+   *  by the screen's guard (`visual/v1/spec.ts`), never trusted as typed. */
+  v1?: { kind: string; labels: { code: string; text: string }[]; drawn?: unknown };
 }
 
 /** One task's, event's or anchor's check: stated and found / stated and not found / worked out by code / owner assumption. */
