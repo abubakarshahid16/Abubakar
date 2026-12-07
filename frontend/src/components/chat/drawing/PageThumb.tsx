@@ -6,8 +6,8 @@ import { usePageImage } from "../pageImageCache";
 export function PageThumb({ documentId, page }: { documentId: string; page: number }) {
   const image = usePageImage(api.pageImageUrl(documentId, page));
   return (
-    <span aria-hidden="true" data-testid="page-thumb" className="flex h-10 w-8 shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-xs)] bg-white text-[9px] text-[#4b5563]">
-      {image.src ? <img src={image.src} alt="" className="h-full w-full object-cover object-top" /> : image.loading ? "…" : "no picture"}
+    <span aria-hidden="true" data-testid="page-thumb" className="flex h-12 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-xs)] bg-white text-[9px] text-[#4b5563]">
+      {image.src ? <img src={image.src} alt="" className="h-full w-full object-contain" /> : image.loading ? "…" : "no picture"}
     </span>
   );
 }
