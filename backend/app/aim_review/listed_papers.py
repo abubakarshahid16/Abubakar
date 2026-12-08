@@ -118,6 +118,11 @@ class Listed:
     #: their block in all those requests together: what was really sent
     requests: int = 0
     chars_sent: int = 0
+    #: code's facts of the paper against the drawings among the papers given (`tag_cross.drawing_facts`); None: none asked
+    facts: object = None
+
+    def aliases(self) -> dict[str, str]:
+        return {p.doc_id: p.alias for p in self.papers}
 
     def carried(self, chars: int) -> None:
         """One more request carried the block of `chars` characters."""
@@ -343,8 +348,57 @@ def gather(conn, paper_id: str, ident: dict, allowed_books, text) -> Listed | No
         out.record.append(_row(d, name, USED, "", len(given), len(pages)))
     order = {d: i for i, (d, _e) in enumerate(found)}
     out.record.sort(key=lambda r: order.get(r["id"], len(order)))
+    out.facts = _drawing_facts(conn, paper_id, out)
     log.info("listed papers: %d listed, %d given", len(found), len(out.papers))
     return out
+
+
+def _drawing_facts(conn, paper_id: str, listed: Listed):
+    """Code's facts of the paper against the drawings GIVEN (on the list shown, past the send gate): a drawing not given is only
+    counted (`tag_cross.drawing_facts`). None on the local model (Local only: the facts are shown by code, not judged, in the review's
+    disclosed line) or when no drawing is given. A fault: None, recorded in the run (the facts then stay code's disclosed line)."""
+    if not listed.papers or _lane() == "local" or not tag_cross.drawings_on():
+        return None
+    try:
+        got = tag_cross.drawing_facts(conn, paper_id, frozenset(listed.ids()))
+    except Exception as exc:  # noqa: BLE001 - an addition: the review stands without it, and its run says so
+        from . import faults
+
+        faults.record("aim_cross_document", "the drawing facts for the AI", exc)
+        return None
+    return got if tag_cross.given_ids(got, listed.aliases()) else None
+
+
+def shape(base: str, listed: Listed | None) -> str:
+    """The writer's and checking engineer's answer shape: with its "fact" line when drawing facts are given, else `base` as is."""
+    if listed is None or listed.facts is None:
+        return base
+    return tag_cross.shape(base, listed.facts, listed.aliases())
+
+
+def facts_judged(state, mdl) -> None:
+    """After the writer ran to its end: the run's record names the drawings whose facts the AI was given and judged (ids only), so
+    the review's disclosed line does not repeat them (`tag_cross.drawing_lines`). Nothing when none was given or the writer stopped."""
+    listed = getattr(state, "listed", None)
+    if (
+        listed is None
+        or listed.facts is None
+        or state.stop_reason
+        or not listed.requests
+    ):
+        return
+    from .engine import CallRecord
+    from .focused import STEP_WRITE
+
+    if any(
+        getattr(c, "step", None) == STEP_WRITE and not getattr(c, "ok", True)
+        for c in mdl.meter.calls
+    ):
+        return  # rows of the writer's answer could not be read: its facts count as NOT judged (code's line keeps them)
+    shown = tag_cross.facts_shown(listed.facts, listed.aliases())
+    mdl.meter.calls.append(CallRecord(step=tag_cross.FACTS_STEP, model="code", prompt_chars=0,
+                                      code=f"drawing facts given to the AI and judged by it: {len(shown)}",
+                                      note=",".join(f["key"] for f in shown)))  # fmt: skip
 
 
 def rows_of(conn, state, allowed_books) -> list[dict]:
@@ -403,7 +457,9 @@ def block(listed: Listed | None) -> str:
             f"[{p.alias} page {n}]\n{t.strip()}" for n, t in sorted(p.pages.items())
         )
         parts.append(f"{head}\n{body}")
-    return BLOCK % {"papers": "\n".join(parts)}
+    return BLOCK % {"papers": "\n".join(parts)} + tag_cross.facts_block(
+        listed.facts, listed.aliases()
+    )
 
 
 # ------------------------------------------------------------------ code verifies
@@ -418,11 +474,13 @@ def other_of(raw) -> dict | None:
     if isinstance(page, str) and page.strip().isdigit():
         page = int(page.strip())
     page = page if isinstance(page, int) and not isinstance(page, bool) else None
-    return {
+    out = {
         "paper": str(got.get("paper")).strip(),
         "page": page,
         "quote": str(got.get("quote") or "").strip(),
     }
+    fact = str(got.get("fact") or "").strip()
+    return {**out, "fact": fact} if fact else out
 
 
 def _note_safe(words: str) -> str:
@@ -495,7 +553,21 @@ def cite(line: dict, other: dict | None, listed: Listed | None, nums=None) -> No
             ).strip()
             if cmp_ := _compare_note(line, nums, quote):
                 notes.append(cmp_)
+        notes += _fact_notes(line, other, listed, p, page)
     line["code"] = "; ".join(x for x in (*notes, line.get("code")) if x)
+
+
+def _fact_notes(line: dict, other: dict, listed: Listed, p: Paper, page) -> list[str]:
+    """Code's flags on a comment the AI rests on a drawing fact (`tag_cross.check_fact`, `revision_note`): team notes only."""
+    if not other.get("fact") or listed.facts is None:
+        return []
+    comment = str(line.get("comment") or "")
+    fact = listed.facts.by_id(other["fact"])
+    notes = tag_cross.check_fact(
+        fact, p.doc_id, page if page is not None else other.get("page"), comment
+    )
+    rev = tag_cross.revision_note(listed.facts.drawings.get(p.doc_id), comment)
+    return [_note_safe(x) for x in (*notes, rev) if x]
 
 
 # ------------------------------------------------------------------ the page
