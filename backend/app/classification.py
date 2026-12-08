@@ -260,10 +260,40 @@ def match_subjects(text: str, revision: str | None) -> list[str]:
     return found
 
 
-def match_doc_class(text: str) -> str | None:
-    """The document class, for the CHIP ONLY. Longest pattern first."""
+#: A P&ID's own title block: the phrase alone on a short line (a form that
+#: only cites "P&ID <number>" in a reference field never has this). Bounded
+#: repeats, no overlapping whitespace runs; the text read is capped.
+_PID_TITLE_LINE = re.compile(
+    r"^[ \t]{0,8}(?:[A-Za-z0-9.\-]{1,20}[ \t]){0,3}"
+    r"(?:piping[ \t]{1,3}(?:and|&)[ \t]{1,3}instrument\w{0,6}[ \t]{1,3}diagram"
+    r"|p[ \t]?&[ \t]?id)"
+    r"(?:[ \t][A-Za-z0-9.\-]{1,20}){0,3}[ \t]{0,8}$", re.I | re.M)
+_PID_LINE_NO = re.compile(r"\b\d{1,2}\"?-[A-Z]{1,4}-\d{3,5}\b")
+_BODY_CAP = 6000
+_PID_PATTERN = dict(DOC_CLASS_PATTERNS)["P&ID"]
+
+
+def name_says_pid(filename: str) -> bool:
+    return bool(re.search(_PID_PATTERN, normalise(filename), re.I))
+
+
+def body_reads_as_pid_drawing(body: str) -> bool:
+    """True only when the first page's text is shaped like a P&ID: its own
+    title line AND at least three line numbers (a form or letter that cites a
+    P&ID in a reference field has neither, or at most one). Chip evidence only."""
+    head = str(body or "")[:_BODY_CAP]
+    return bool(_PID_TITLE_LINE.search(head)) and len(_PID_LINE_NO.findall(head)) >= 3
+
+
+def match_doc_class(text: str, *, pid_from_body: bool = True) -> str | None:
+    """The document class, for the CHIP ONLY. Longest pattern first.
+
+    `pid_from_body=False` skips the P&ID label (the caller found it only in
+    body text that is not a drawing's title block)."""
     lowered = normalise(text)
     for label, pattern in DOC_CLASS_PATTERNS:
+        if label == "P&ID" and not pid_from_body:
+            continue
         if re.search(pattern, lowered, re.I):
             return label
     return None
@@ -323,7 +353,10 @@ def suggest(filename: str, first_page_text: str,
         source["doc_type"] = SOURCE_REGISTER
         source["discipline"] = SOURCE_REGISTER
 
-    doc_class = match_doc_class(both)
+    # A P&ID is named by its file name, or its first page is shaped like one.
+    # A technical query / CFC form that only cites a P&ID is not a P&ID.
+    pid_ok = name_says_pid(title_text) or body_reads_as_pid_drawing(body)
+    doc_class = match_doc_class(both, pid_from_body=pid_ok)
     if doc_class is not None:
         source["doc_class"] = SOURCE_PATTERN
 
