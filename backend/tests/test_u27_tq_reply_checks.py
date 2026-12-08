@@ -140,7 +140,17 @@ def test_a_draft_whose_only_words_are_advice_is_not_a_reply(query, monkeypatch):
     assert got["drafts"] == [] and got["ready"]["draft_note"] == RC.FIRST_PERSON_NOTE
 
 
-def test_a_draft_that_named_a_source_it_was_not_given_is_kept_with_the_mark_taken_out_and_said(query, monkeypatch):
+def _approve(item):
+    """Approve the latest draft once its evidence is kept and confirmed: only the reply's own labels stand in the way."""
+    got = tq.get(item["id"], "u1", False, False)
+    tq.update_evidence(item["id"], got["evidence"][0]["id"], "verified", "current", None, "u1", "u1", False, False, reviewer=True)
+    with db.connect() as conn:
+        conn.execute("UPDATE document_classification SET confirmed_by='u1' WHERE document_id='d1'")
+    got = tq.get(item["id"], "u1", False, False)
+    return got, lambda: tq.decide(item["id"], "approve", "u1", None, got["drafts"][-1]["id"], "u1", False, False, reviewer=True)
+
+
+def test_a_draft_that_named_a_source_it_was_not_given_is_kept_labelled_shown_and_never_approved(query, monkeypatch):
     item, scope, _asked = query
     calls = _answers(monkeypatch, {"answer": "1. Class 300 applies [S1]. The test is waived [S4].", "rejected_citations": [4]})
     J.enqueue(item["id"], scope.readable_with_attachments, "u1", False, False)
@@ -148,31 +158,65 @@ def test_a_draft_that_named_a_source_it_was_not_given_is_kept_with_the_mark_take
     got = tq.get(item["id"], "u1", False, False)
     assert len(calls) == 2  # written again once first
     draft = got["drafts"][-1]
-    assert draft["answer"] == "1. Class 300 applies [S1]. The test is waived."  # the mark of a source it was not given is taken out
-    marks = json.loads(draft["unresolved_json"])
+    # the claim stays findable: its invented mark is replaced by a visible label, as a false quote is
+    assert draft["answer"] == f"1. Class 300 applies [S1]. The test is waived {auto.SOURCE_LABEL}."
+    marks = got["ready"]["marks"]  # what the screen shows, not only what was stored
     assert any(m.startswith("The AI named source number(s) it was not given (S4)") for m in marks)
+    got, approve = _approve(item)
+    with pytest.raises(ValueError) as held:
+        approve()
+    assert str(held.value) == auto.SOURCE_HOLD
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
     out = api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))  # the route keeps it the same way
-    assert "[S4]" not in out["drafts"][-1]["answer"]
+    assert "[S4]" not in out["drafts"][-1]["answer"] and auto.SOURCE_LABEL in out["drafts"][-1]["answer"]
     assert any("(S4)" in m for m in json.loads(out["drafts"][-1]["unresolved_json"]))
 
 
-def test_a_bare_yes_is_kept_with_its_mark_beside_the_reply(query, monkeypatch):
+def test_a_bare_yes_is_kept_shown_and_never_approved(query, monkeypatch):
     item, scope, _asked = query
     _answers(monkeypatch, {"answer": "1. Yes.\n2. Class 300 applies [S1]."})
     J.enqueue(item["id"], scope.readable_with_attachments, "u1", False, False)
     _run(item["id"])
-    draft = tq.get(item["id"], "u1", False, False)["drafts"][-1]
-    assert draft["answer"].startswith("1. Yes.") and auto.BARE_MARK in json.loads(draft["unresolved_json"])
+    got = tq.get(item["id"], "u1", False, False)
+    draft = got["drafts"][-1]
+    assert draft["answer"].startswith("1. Yes.") and auto.BARE_MARK in got["ready"]["marks"]
+    got, approve = _approve(item)
+    with pytest.raises(ValueError) as held:
+        approve()
+    assert str(held.value) == auto.BARE_HOLD
 
 
-def test_the_source_marks_taken_out_are_only_the_ones_named_and_the_regex_is_bounded():
+def test_the_stored_marks_of_the_labelled_faults_are_read_back():
+    stored = [auto.UNKNOWN_SOURCE_MARK.format(tags="S9"), auto.BARE_MARK, RC.FIRST_PERSON_MARK]
+    got = auto.stored_reply_marks({"model": "local", "unresolved_json": json.dumps(stored)})
+    assert got == stored[:2]  # the first person is worked out fresh by `ready` (`stored_first_person`)
+
+
+def test_the_approval_hold_reads_the_label_whoever_wrote_it_and_clears_when_it_is_gone():
+    assert auto.approval_hold({"model": None, "answer": "Rating is class 300 (Source not given to the AI \u2013 to be checked)."}) == auto.SOURCE_HOLD
+    assert auto.approval_hold({"model": None, "answer": "1. No.\n2. Rating is class 300 [S1]."}) == auto.BARE_HOLD
+    assert auto.approval_hold({"model": None, "answer": "1. No: the clause asks for class 300 [S1]."}) is None
+    marked = json.dumps([auto.UNKNOWN_SOURCE_MARK.format(tags="S9")])
+    assert auto.approval_hold({"model": "local", "answer": "Rating is class 300.", "unresolved_json": marked}) == auto.SOURCE_HOLD
+
+
+def test_kept_attempt_keeps_the_one_with_fewer_whole_reply_labels():
+    one, two = ({"fault_marks": ["a"]}, [], None, None), ({"fault_marks": ["a", "b"]}, [], None, None)
+    plain = ({}, [], None, None)
+    assert auto.kept_attempt(two, one) is one and auto.kept_attempt(one, two) is one
+    assert auto.kept_attempt(one, plain) is plain and auto.kept_attempt(plain, one) is plain
+    assert auto.kept_attempt(None, one) is one
+
+
+def test_the_source_marks_replaced_are_only_the_ones_named_and_the_regex_is_bounded():
     import time
 
-    assert auto.without_tags("A [S1]. B [S4, p. 2]. C [S12].", [4, 12]) == "A [S1]. B. C."
+    lab = auto.SOURCE_LABEL
+    assert auto.label_tags("A [S1]. B [S4, p. 2]. C [S12].", [4, 12]) == f"A [S1]. B {lab}. C {lab}."
     t = time.perf_counter()
-    auto.without_tags(" " * 50000 + "x" + "[S" * 5000, [1])
+    auto.label_tags(" " * 50000 + "x" + "[S" * 5000, [1])
+    auto.approval_hold({"model": None, "answer": " " * 50000 + "x(source not given" + " " * 50000})
     assert time.perf_counter() - t < 0.1
 
 

@@ -221,21 +221,59 @@ FALSE_QUOTE_MARK = "A quote in this reply is not in its source."
 #: result, never hides it). The first person stays a hold at approval (`technical_query_reply_checks.stored_first_person`); a source
 #: number it was not given is taken out of the text and said; a bare "Yes" / "No" is said beside the reply. The engineer decides.
 LABELLED_FAULTS = (FALSE_QUOTE, RC.FIRST_PERSON_NOTE, RC.UNKNOWN_SOURCE_NOTE, RC.BARE_NOTE)
+#: Put in place of a source number the AI was not given, so the claim it marked can be found (as QUOTE_LABEL marks a false quote).
+SOURCE_LABEL = "(source not given to the AI - to be checked)"
 UNKNOWN_SOURCE_MARK = (
-    "The AI named source number(s) it was not given ({tags}): they were taken out of the reply. Check that each sentence they "
-    "marked has a real source before you approve."
+    "The AI named source number(s) it was not given ({tags}): each is replaced in the reply by \u201c"
+    + SOURCE_LABEL
+    + "\u201d. Give each such sentence its real source, or take it out, and remove the label: the reply cannot be approved "
+    "while one stands."
 )
 BARE_MARK = (
-    "A request is answered with only \u201cYes\u201d or \u201cNo\u201d. Add its basis (the clause or document) before you approve."
+    "A request is answered with only \u201cYes\u201d or \u201cNo\u201d. Add its basis (the clause or document): the reply cannot "
+    "be approved while one stands."
+)
+#: Said when approval is refused (`approval_hold`), in plain words.
+SOURCE_HOLD = (
+    "This reply still holds a sentence whose source the AI was not given (labelled \u201c" + SOURCE_LABEL + "\u201d). Give it its "
+    "real source or take it out, and remove the label, before approval."
+)
+BARE_HOLD = (
+    "This reply answers a request with only \u201cYes\u201d or \u201cNo\u201d, with no basis. Add the clause or document it rests "
+    "on before approval."
 )
 _TAG = re.compile(r"\[S(\d{1,4})[^\]\n]{0,80}\]")
+#: SOURCE_LABEL as a person may retype it when pasting the reply back: any case, any spacing, any dash.
+_SOURCE_LABEL_LOOSE = re.compile(r"\(\s*source\s+not\s+given\s+to\s+the\s+AI\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)", re.I)
 
 
-def without_tags(answer: str, numbers: list[int]) -> str:
-    """The reply without the source marks of `numbers` (each "[Sn...]" whole), spacing tidied; nothing else changes."""
+def label_tags(answer: str, numbers: list[int]) -> str:
+    """The reply with each source mark of `numbers` (each "[Sn...]" whole) replaced by SOURCE_LABEL; nothing else changes."""
     drop = set(numbers)
-    out = _TAG.sub(lambda m: "" if int(m.group(1)) in drop else m.group(0), answer or "")
-    return re.sub(r"[ \t]+([.,;:])", r"\1", re.sub(r"[ \t]{2,}", " ", out))
+    return _TAG.sub(lambda m: SOURCE_LABEL if int(m.group(1)) in drop else m.group(0), answer or "")
+
+
+def approval_hold(draft: dict[str, Any] | None) -> str | None:
+    """Why a draft may not be approved yet, in plain words, or None: it still holds SOURCE_LABEL (whoever is named as its writer), an
+    AI draft still carries the mark of a source number it was not given, or a request is answered with a bare "Yes" / "No"."""
+    if not draft:
+        return None
+    answer = draft.get("answer") or ""
+    if _SOURCE_LABEL_LOOSE.search(answer) or (draft.get("model") and _stored_has(draft, UNKNOWN_SOURCE_MARK.split("{tags}")[0])):
+        return SOURCE_HOLD
+    if RC.bare_answer(answer):
+        return BARE_HOLD
+    return None
+
+
+def _stored_has(draft: dict[str, Any], start: str) -> bool:
+    try:
+        stored = json.loads(draft.get("unresolved_json") or "[]")
+    except (TypeError, ValueError):
+        return False
+    return any(isinstance(m, str) and m.startswith(start) for m in stored or [])
+
+
 #: How many more times the automatic draft is written when its fault is one a reply is never shown with: a false quote, the first
 #: person, a source it was not given (the model varies from run to run).
 FALSE_QUOTE_RETRIES = 1
@@ -454,7 +492,7 @@ def checked_reply(
     if unknown:
         if not label_quotes:
             return result, citations, advice, RC.UNKNOWN_SOURCE_NOTE
-        reply = without_tags(reply, unknown)
+        reply = label_tags(reply, unknown)
         result = {**result, "answer": reply}
         labels.append(UNKNOWN_SOURCE_MARK.format(tags=", ".join(f"S{n}" for n in unknown)))
     if RC.bare_answer(reply):
@@ -475,12 +513,16 @@ def labelled_reply(
     return checked if checked[1] is not None and checked[3] is None else None  # type: ignore[return-value]
 
 
-def kept_attempt(new, old):
-    """Of two labelled attempts (`labelled_reply`), the one to keep: an attempt whose only fault is a false quote (labelled point by
-    point) before one labelled as a whole (the first person, a source it was not given, a bare answer); else the newer one."""
+_Attempt = tuple[dict[str, Any], list[dict[str, Any]], "str | None", None]
+
+
+def kept_attempt(new: _Attempt | None, old: _Attempt | None) -> _Attempt | None:
+    """Of two labelled attempts (`labelled_reply`), the one to keep: the one with fewer whole-reply labels (the first person, a source
+    it was not given, a bare answer), so an attempt whose only fault is a false quote (labelled point by point) comes first; on a tie
+    the newer one."""
     if new is None or old is None:
         return new or old
-    return old if new[0].get("fault_marks") and not old[0].get("fault_marks") else new
+    return old if len(new[0].get("fault_marks") or []) > len(old[0].get("fault_marks") or []) else new
 
 
 def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> list[str]:
@@ -774,7 +816,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
 
-    starts = (RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
+    starts = (UNKNOWN_SOURCE_MARK.split("{tags}")[0], BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
@@ -807,6 +849,11 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         latest
     ):  # an older AI draft that speaks as "I" says so, and is not approved
         found_marks.append(RC.FIRST_PERSON_MARK)
+    hold = approval_hold(latest)  # worked out fresh too: a pasted-back label or a bare answer in an engineer's own reply
+    if hold == BARE_HOLD:
+        found_marks.append(BARE_MARK)
+    elif hold == SOURCE_HOLD and not _stored_has(latest, UNKNOWN_SOURCE_MARK.split("{tags}")[0]):
+        found_marks.append(SOURCE_HOLD)
     gap = (
         unanswered_mark(latest.get("answer") or "", latest.get("question") or question)
         if latest and latest.get("model")

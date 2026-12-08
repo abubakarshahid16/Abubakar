@@ -1931,6 +1931,11 @@ def decide(
 
             if stored_first_person(latest):  # never approve an AI reply that speaks as "I" instead of as COMPANY
                 raise ValueError(f"{FIRST_PERSON_MARK} Press Write the reply again (under Redo), or write the reply yourself, before approval.")
+            from .technical_query_auto import approval_hold
+
+            hold = approval_hold(latest)  # a source the AI was not given, or a bare "Yes" / "No": labelled, and held here
+            if hold:
+                raise ValueError(hold)
     target = {
         "request_changes": "changes_requested",
         "approve": "approved",
