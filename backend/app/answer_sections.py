@@ -1,0 +1,367 @@
+"""W19 P9-3: EVIDENCE LABELS PER SECTION OF A CHAT ANSWER (owner decision of 8 Dec 2026, #1584 comment 7495368291).
+
+Before this, the claim checker (`answer.verify_claims`) removed every uncited sentence holding a digit or an abbreviation and every
+sentence whose quote failed, so useful reasoning was cut and half sentences were left. Now, in chat only and behind
+CHAT_EVIDENCE_LABELS_ENABLED (the way back), the AI labels each section of its answer with one of eight classes, code checks them and
+nothing is deleted for being unchecked:
+
+  * verified contract fact / verified standard requirement: every checkable sentence of the section carries a quote found on its
+    page, every figure is on the cited page, every clause number is found in the cited source in a clause context, and the source is
+    not only an AI picture reading. Failing any of these, the section is RELABELLED "unverified, needs confirmation" (never deleted).
+  * source-supported AI interpretation: at least one quote found on its page, nothing failed, nothing evidence-bound left uncited.
+  * general engineering knowledge, AI recommendation/opinion, owner assumption: kept with their label only while they hold nothing
+    evidence-bound. An uncited figure, code, clause number, obligation ("shall", "the contract requires") or words in quotation marks
+    make the section "unverified, needs confirmation" (owner's decision: those kinds stay evidence-bound), and uncited quotation
+    marks are taken off the words, so they never read as the document's.
+  * calculated by code: only code may say it; a section the AI marks so is relabelled "unverified, needs confirmation".
+  * a section with no label of the AI's gets code's own: "source-supported AI interpretation" when quotes were found and nothing
+    failed or was left unchecked, "unverified, needs confirmation" otherwise, no label when it holds nothing checkable.
+  * A heading starts a new section; a label line belongs to the section it is in; a label line in a table or a code fence starts
+    nothing.
+
+THE LABEL IS NEVER IN THE TEXT. Code takes every label line the AI wrote out of the answer and stores the labels OUT OF BAND, in the
+answer's `verification["evidence_labels"]["sections"]`: per section its class, why code changed it, the line of the answer it is
+drawn above and a SHA-256 of that line. The screen draws a label only from that record (REVIEW.md, 7 Dec, #2194: a "checked by code"
+mark comes from server metadata, never from text the AI wrote); any label-like line in an answer (the AI's, a web page's, the local
+model's) is shown as the characters it is. Labels and reasons are fixed strings: no document text, file name or page in them.
+
+What stays evidence-bound (CLAUDE.md rule 4): a quote is shown only when it is on the page; a citation [Sn] stays only beside a
+sentence that passed; a failed quote, a wrong source number, a figure not on the cited page or an opposite-meaning sentence loses its
+citation (and quote) so it is never shown as the document's words - its own words stay, tidied, under the "unverified" label, and a
+clause number in it is marked "(clause not checked)"; a clause number a passing sentence names that the cited source does not hold is
+marked "(clause not found in the source)" in place. Unverified text never becomes a contractor-facing CRS comment or a final
+technical-query reply: this module runs for chat answers only (technical-query and review paths call `verify_claims` without it).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+
+CONTRACT = "verified contract fact"
+STANDARD = "verified standard requirement"
+INTERPRETATION = "source-supported AI interpretation"
+GENERAL = "general engineering knowledge"
+OPINION = "AI recommendation/opinion"
+CALCULATED = "calculated by code"
+ASSUMPTION = "owner assumption"
+UNVERIFIED = "unverified, needs confirmation"
+#: The eight classes, in the order the screen and the prompt name them.
+CLASSES = (
+    CONTRACT,
+    STANDARD,
+    INTERPRETATION,
+    GENERAL,
+    OPINION,
+    CALCULATED,
+    ASSUMPTION,
+    UNVERIFIED,
+)
+
+#: Why code relabelled a section (fixed words, never document text).
+WHY_QUOTE = "a quote was not found on the cited page"
+WHY_UNCITED = "a figure, code, clause or obligation with no quoted source"
+WHY_UNQUOTED = "words in quotation marks with no checked source"
+WHY_CLAUSE = "a clause number was not found in the cited source"
+WHY_NO_QUOTE = "no quoted source"
+WHY_PICTURE = "read from a picture, not from page text"
+WHY_CODE = "only code may mark a value calculated by code"
+WHYS = (
+    WHY_QUOTE,
+    WHY_UNCITED,
+    WHY_UNQUOTED,
+    WHY_CLAUSE,
+    WHY_NO_QUOTE,
+    WHY_PICTURE,
+    WHY_CODE,
+)
+
+#: Written in place beside a clause number (fixed words).
+CLAUSE_NOT_FOUND = "(clause not found in the source)"
+CLAUSE_NOT_CHECKED = "(clause not checked)"
+
+#: How the AI is told (chat prompts, the switch on). Short; one place.
+PROMPT = """
+
+EVIDENCE LABELS: start each section of the answer (the part under each heading, or the whole answer when it has one part) with a
+line of its own: [Evidence: <class>]. The classes: verified contract fact; verified standard requirement; source-supported AI
+interpretation; general engineering knowledge; AI recommendation/opinion; owner assumption; unverified, needs confirmation.
+A "verified" section quotes every statement as [Sn "exact words"], with every figure and clause number as the cited page prints it.
+Your own reasoning, engineering knowledge and advice are wanted: give them in their own section with their label instead of leaving
+them out. Never invent a quote, a clause number or a reference: code checks them and relabels a section that does not pass. Never
+label anything "calculated by code": only code does that."""
+
+_NEWLINES = re.compile("\r\n|[\r\u2028\u2029\u0085]")
+_SPACES = re.compile("[\t\v\f\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff\u200b-\u200d\u2060]")
+#: A label line: "[Evidence: general engineering knowledge]" (bold or bulleted too), and the bracket form of an older build. It is
+#: taken out of the text whatever it names. Looked at only up to `_LINE_CAP` characters (a longer line is ordinary text, and the
+#: screen never draws a label from text anyway).
+_LABEL_LINE = re.compile(
+    r"^ *+(?:[-*>#] *+)*+(?:\*\*|__)?+[\[⟦] *+evidence *+: *+([^\]⟧\n]{1,160}+)[\]⟧](?:\*\*|__)?+ *+$",
+    re.IGNORECASE,
+)
+_LINE_CAP = 600
+_WORDS = re.compile(r"[a-z]+")
+FENCE = re.compile(r"^ *+```")
+
+_ALIASES = {
+    "verified contract fact": CONTRACT, "contract fact": CONTRACT, "verified contract": CONTRACT,
+    "verified standard requirement": STANDARD, "standard requirement": STANDARD, "verified standard": STANDARD,
+    "source supported ai interpretation": INTERPRETATION, "source supported interpretation": INTERPRETATION,
+    "ai interpretation": INTERPRETATION, "interpretation": INTERPRETATION,
+    "general engineering knowledge": GENERAL, "general knowledge": GENERAL, "engineering knowledge": GENERAL,
+    "ai recommendation opinion": OPINION, "ai recommendation or opinion": OPINION, "ai recommendation": OPINION,
+    "ai opinion": OPINION, "recommendation": OPINION, "opinion": OPINION, "recommendation opinion": OPINION,
+    "calculated by code": CALCULATED,
+    "owner assumption": ASSUMPTION, "assumption": ASSUMPTION,
+    "unverified needs confirmation": UNVERIFIED, "unverified": UNVERIFIED, "needs confirmation": UNVERIFIED,
+}  # fmt: skip
+
+_CLAUSE_WORD = r"(?:sub-?clauses?|clauses?|cl\.|sections?|sec\.|articles?|art\.|sub-?articles?|paragraphs?|paras?\.?)"
+#: A clause-like reference with its number: "Clause 7.4", "Section 5.2.1", "Art. 9", "para 304.1.2", "§ 12". Possessive runs,
+#: looked at only up to `SEGMENT_CAP` characters of a sentence.
+_CLAUSE_REF = re.compile(
+    r"(?:\b" + _CLAUSE_WORD + r"|§)[ \t]*+(\d{1,4}+(?:\.\d{1,4}+){0,6}+)(?![\d.]\d)",
+    re.IGNORECASE,
+)
+#: An obligation stated as the document's: "shall", "is required to", "the contract requires".
+_OBLIGATION = re.compile(
+    r"\b(?:shall|is required to|are required to|obliged to|obligat\w{0,10}+)\b"
+    r"|\b(?:contract|standard|specification|schedule|datasheet|clause|agreement)s?+ (?:requires?|says|states|specifies|mandates|obliges)\b",
+    re.IGNORECASE,
+)
+#: Words in quotation marks (two words or more) in a sentence that cites nothing.
+_QUOTED_WORDS = re.compile(r'"([^"\n]{3,400}+)"|“([^”\n]{3,400}+)”')
+SEGMENT_CAP = 2000
+SOURCE_CAP = 200_000
+
+#: What a failed citation leaves behind, tidied: a lead-in that pointed at it, empty brackets, double spaces, an emptied bold.
+_GONE = "\x00"
+_ORPHAN_LEAD_IN = re.compile(
+    r"(?:,[ \t]*+)?\b(?:as (?:stated|given|shown|set out|required|specified|defined) (?:in|by)|according to|in accordance with"
+    r"|as per|refer to|per|see|cf\.?|from)[ \t]*+" + _GONE,
+    re.IGNORECASE,
+)
+_EMPTY_BRACKETS = re.compile(r"\([ \t,;:.]*+\)|\[[ \t,;:.]*+\]")
+_EMPTY_BOLD = re.compile(r"\*\*[ \t]*+\*\*")
+_BOLD_TAIL = re.compile(r"(?<=\S)[ \t]++\*\*(?=[ \t]|[.,;:!?)|]|$)")
+_DOUBLE_SPACE = re.compile(r"(?<=\S)[ \t]{2,}+")
+_SPACE_PUNCT = re.compile(r"(?<![ \t])[ \t]++([.,;:!?)])")
+
+
+def enabled() -> bool:
+    """The way-back switch CHAT_EVIDENCE_LABELS_ENABLED (default on). Off: every chat answer is checked exactly as before."""
+    from .config import settings
+
+    return bool(getattr(settings, "chat_evidence_labels_enabled", True))
+
+
+def prompt() -> str:
+    """The label instruction for a chat prompt: the switch on, `PROMPT`; off, nothing (the prompt exactly as before)."""
+    return PROMPT if enabled() else ""
+
+
+def normalise(line: str) -> str:
+    """A line as the screen reads it (`visualSpec.normaliseText` and trimmed): what the anchor hash is taken of."""
+    return _SPACES.sub(" ", _NEWLINES.sub("\n", line or "")).strip()
+
+
+def line_hash(line: str) -> str:
+    return hashlib.sha256(normalise(line).encode("utf-8")).hexdigest()
+
+
+def canonical(words: str) -> str | None:
+    """One of the eight classes for what the AI wrote, or None (not a class)."""
+    head = (words or "").split(";", 1)[0]
+    key = " ".join(_WORDS.findall(head.lower()))
+    return _ALIASES.get(key)
+
+
+def label_line(line: str) -> tuple[bool, str | None]:
+    """(is this line a label line, the class it names or None). A label line is taken out of the text whatever it names."""
+    if len(line) > _LINE_CAP or "vidence" not in line.lower():
+        return False, None
+    m = _LABEL_LINE.match(normalise(line))
+    if not m:
+        return False, None
+    return True, canonical(m.group(1))
+
+
+def strip_labels(text: str) -> str:
+    """Every label line taken out (an answer that cites nothing: no label is drawn for it, none is left as text)."""
+    return "\n".join(
+        line for line in (text or "").split("\n") if not label_line(line)[0]
+    )
+
+
+def clause_numbers(text: str) -> list[str]:
+    """The clause-like numbers a sentence names ("Clause 7.4" -> "7.4")."""
+    return [m.group(1) for m in _CLAUSE_REF.finditer((text or "")[:SEGMENT_CAP])]
+
+
+def resolves(number: str, passages: list[dict]) -> bool:
+    """The clause number is in a cited passage IN A CLAUSE CONTEXT: after a clause word ("Clause 30", "Section 5.2"), at the start
+    of a line as a heading ("5.2 Design", "30. Payment", "30) ..."), or in the passage's locator / section / clause field. A bare
+    "30" in "within 30 days" does not resolve "Clause 30". "5.2" is also found as "5.2.1", never as "15.2" or "5.20"."""
+    n = re.escape(number)
+    in_text = re.compile(
+        r"(?:\b" + _CLAUSE_WORD + r"|§)[ \t]*+" + n + r"(?!\d)"
+        r"|^[ \t]*+" + n + r"(?:\.\d{1,4}+)*+(?:[.)][ \t]|[ \t]++[A-Z])",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    in_field = re.compile(r"(?<![\d.])" + n + r"(?!\d)")
+    for p in passages:
+        text = p.get("text")
+        if isinstance(text, str) and in_text.search(text[:SOURCE_CAP]):
+            return True
+        for value in (p.get("locator"), p.get("section"), p.get("clause")):
+            if isinstance(value, str) and value and in_field.search(value[:500]):
+                return True
+    return False
+
+
+def mark_clauses(text: str, numbers: set[str], words: str) -> str:
+    """Each clause reference whose number is in `numbers` gets `words` beside it, in place."""
+    if not numbers:
+        return text
+
+    def mark(m: re.Match) -> str:
+        return f"{m.group(0)} {words}" if m.group(1) in numbers else m.group(0)
+
+    return _CLAUSE_REF.sub(mark, text[:SEGMENT_CAP]) + text[SEGMENT_CAP:]
+
+
+def obligation_or_quote(bare: str) -> tuple[bool, bool]:
+    """(states an obligation as the document's, holds words in quotation marks) - for a sentence that cites nothing."""
+    head = (bare or "")[:SEGMENT_CAP]
+    return bool(_OBLIGATION.search(head)), bool(_QUOTED_WORDS.search(head))
+
+
+def unquote(segment: str) -> str:
+    """Quotation marks taken off words a sentence quotes with no checked source (the words stay)."""
+    return (
+        _QUOTED_WORDS.sub(lambda m: m.group(1) or m.group(2), segment[:SEGMENT_CAP])
+        + segment[SEGMENT_CAP:]
+    )
+
+
+def without_citations(segment: str, citation: re.Pattern) -> str:
+    """A failed sentence without its citations and quotes, tidied: a lead-in that pointed at a citation ("as stated in", "see",
+    "per") goes with it, then empty brackets, an emptied bold, double spaces and a space before punctuation; a clause number left
+    in it is marked `CLAUSE_NOT_CHECKED`."""
+    text = citation.sub(_GONE, segment)
+    text = _ORPHAN_LEAD_IN.sub(_GONE, text)
+    text = text.replace(_GONE, "")
+    text = _EMPTY_BRACKETS.sub("", text)
+    text = _EMPTY_BOLD.sub("", text)
+    text = _BOLD_TAIL.sub("**", text)
+    text = _DOUBLE_SPACE.sub(" ", text)
+    text = _SPACE_PUNCT.sub(r"\1", text).rstrip()
+    return mark_clauses(text, set(clause_numbers(text)), CLAUSE_NOT_CHECKED)
+
+
+@dataclass
+class Section:
+    """What the checker saw in one section of the answer."""
+
+    claimed: str | None = None
+    explicit: bool = False  # a label line of the AI's is in it
+    heading: bool = False  # a heading opened it
+    seen: bool = (
+        False  # a line of content (not a heading, a label or a blank) was read in it
+    )
+    verified: int = 0  # sentences whose quotes (and figures) passed, from page text
+    picture: int = (
+        0  # passed, but every source is an AI picture reading or an image-only page
+    )
+    failed: int = 0  # cited, and a quote, source number, figure or meaning failed: kept without its citation
+    unchecked: int = 0  # uncited sentence with a figure, code, abbreviation, clause or obligation: kept
+    unquoted: int = (
+        0  # uncited sentence with words in quotation marks: kept without the marks
+    )
+    unresolved: int = 0  # a clause number not found in the cited source
+    content: bool = False  # anything of it is shown
+    cited: list[dict] = field(default_factory=list)
+
+    def label(self) -> tuple[str | None, str | None]:
+        """(the label shown, why code changed it or None)."""
+        if not self.content:
+            return None, None
+        problems = []
+        if self.failed:
+            problems.append(WHY_QUOTE)
+        if self.unresolved:
+            problems.append(WHY_CLAUSE)
+        if self.unchecked:
+            problems.append(WHY_UNCITED)
+        if self.unquoted:
+            problems.append(WHY_UNQUOTED)
+        claimed = self.claimed
+        if claimed == UNVERIFIED:
+            return UNVERIFIED, None
+        if claimed == CALCULATED:
+            return UNVERIFIED, _why(claimed, [WHY_CODE, *problems])
+        if claimed in (CONTRACT, STANDARD) and not problems and not self.verified:
+            problems.append(WHY_PICTURE if self.picture else WHY_NO_QUOTE)
+        if (
+            claimed == INTERPRETATION
+            and not problems
+            and not (self.verified or self.picture)
+        ):
+            problems.append(WHY_NO_QUOTE)
+        if claimed in (
+            CONTRACT,
+            STANDARD,
+            INTERPRETATION,
+            GENERAL,
+            OPINION,
+            ASSUMPTION,
+        ):
+            return (
+                (claimed, None)
+                if not problems
+                else (UNVERIFIED, _why(claimed, problems))
+            )
+        # no label of the AI's (or one that names no class): code's own
+        if problems:
+            return UNVERIFIED, "; ".join(problems)
+        if self.verified or self.picture:
+            return INTERPRETATION, None
+        return None, None
+
+
+def _why(claimed: str, problems: list[str]) -> str:
+    return f"the AI labelled it {claimed}; " + "; ".join(problems)
+
+
+def summary(
+    sections: list[Section],
+    labels: list[tuple[str | None, str | None]],
+    anchors: dict[int, tuple[int, str]],
+) -> dict:
+    """What is stored with the answer's verification, the ONLY place the screen draws a label from: per labelled section its
+    label, what the AI claimed, why code changed it, the line it is drawn above and that line's SHA-256 (fixed words, numbers and a
+    hash only)."""
+    rows = []
+    for at, (s, (label, why)) in enumerate(zip(sections, labels, strict=True)):
+        if not label or at not in anchors:
+            continue
+        line, digest = anchors[at]
+        rows.append(
+            {
+                "label": label,
+                "claimed": s.claimed if s.explicit else None,
+                "why": why,
+                "line": line,
+                "anchor": digest,
+            }
+        )
+    return {
+        "sections": rows,
+        "relabelled": sum(
+            1 for r in rows if r["claimed"] and r["claimed"] != r["label"]
+        ),
+        "unconfirmed": sum(s.failed for s in sections),
+        "not_checked": sum(s.unchecked + s.unquoted for s in sections),
+    }

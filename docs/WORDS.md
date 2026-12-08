@@ -61,6 +61,10 @@ like a world-class app?" This page is the one word list for every screen. Where 
 attachment, metadata, extraction, extract (as a verb about files), recognition, mitigation, "carries the code", "fills itself",
 "the form's own question section", passage, evidence (say "source"), provenance, supersession, verified (say "kept" or "checked"),
 proposed (say "suggested"), "found by the system", model file names, setting codes.
+Exception: the eight evidence classes of a chat answer's section label are the owner's own words (owner decision of 8 Dec 2026,
+#1584 comment 7495368291) and are shown as he wrote them: verified contract fact, verified standard requirement, source-supported
+AI interpretation, general engineering knowledge, AI recommendation/opinion, calculated by code, owner assumption, unverified, needs
+confirmation. The label's lead word on screen is "Basis", never "Evidence".
 Plus every word in `docs/ui-glossary.md` "Everyday words" (engine, ingestion, chunk, job, queue, worker, ...).
 
 ## The check

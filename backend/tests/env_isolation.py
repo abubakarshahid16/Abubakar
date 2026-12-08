@@ -130,6 +130,9 @@ TEST_PINS: dict[str, object] = {
     # 8 Dec 2026 (W19 P9-2): the shape switch (ON in production) changes chat prompts and skips the self-challenge round when code
     # finds no reason for it; the tests written before it play the old prompts and rounds; its own tests turn it on.
     "chat_answer_shape_enabled": False,
+    # 8 Dec 2026 (W19 P9-3): the evidence labels (ON in production) change what chat's claim check keeps and the chat prompts; the
+    # tests written before it play the old check; its own tests (`test_w19_p9_3_evidence_labels.py`) turn it on.
+    "chat_evidence_labels_enabled": False,
 }
 
 #: Lock 3 (#1626): on by default. The suite stays on the off path these tests were written for
@@ -236,6 +239,7 @@ EGRESS_SAFE: dict[str, object] = {
     "chat_gantt_enabled": True,  # W19: local code only, no AI step; Gantt charts and timelines in a chat answer, dates worked out by code
     "chat_visual_grammar_enabled": True,  # W19 P9-1: local code only, no AI step; the chat visual grammar, drawn as SVG, values by code
     "chat_answer_shape_enabled": False,  # W19 P9-2: chat prompts and the investigation's rounds; its own tests turn it on
+    "chat_evidence_labels_enabled": False,  # W19 P9-3: chat's claim check labels instead of removing; its own tests turn it on
     "correspondence_recognition_enabled": True,  # local only: recognises a document's kind and number; sends nothing out
     "drawing_tags_enabled": True,  # local only: tags on drawings read by code from the text layer; sends nothing out
     "pid_graph_enabled": True,  # local only: a drawing's symbols and connections read by code from its lines; sends nothing out

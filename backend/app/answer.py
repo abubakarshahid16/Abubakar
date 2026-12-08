@@ -894,9 +894,13 @@ _SEGMENT = re.compile(r"(?<=[.!?])" + NOT_AN_ABBREVIATION + r"\s+")
 
 
 _ONLY_CITATIONS = re.compile(r'^\s*(?:\[S\d+(?:\s*[:,]?\s*["\u201c][^"\u201d\]]+["\u201d])?\]\s*)+$')
+#: W19 P9-3 (evidence labels on): the same, with the full stop or comma a model writes after a citation that stands after its
+#: sentence (`... days. [S1 "words"].`): trace-A 2.9, 38 such citations cut off their sentences in one run.
+_ONLY_CITATIONS_PUNCT = re.compile(
+    r'^\s*+(?:\[S\d++(?:\s*[:,]?\s*["\u201c][^"\u201d\]]++["\u201d])?\]\s*+)++[.,;:!?)]{0,3}+\s*+$')
 
 
-def _join_stranded_citations(segments: list[str]) -> list[str]:
+def _join_stranded_citations(segments: list[str], *, punctuation: bool = False) -> list[str]:
     """Put a citation that stands alone back on the sentence it follows.
 
     A model often writes the citation AFTER the full stop: `... shall be
@@ -908,8 +912,14 @@ def _join_stranded_citations(segments: list[str]) -> list[str]:
     citations belongs to the segment before it.
     """
     joined: list[str] = []
+    only = _ONLY_CITATIONS_PUNCT if punctuation else _ONLY_CITATIONS
     for segment in segments:
-        if joined and _ONLY_CITATIONS.match(segment):
+        if joined and punctuation and only.match(segment) and not _ONLY_CITATIONS.match(segment):
+            # "... days. [S1 "words"]." -> "... days [S1 "words"]." (the citation inside its sentence)
+            cites = segment.strip().rstrip(".,;:!?)")
+            end = segment.strip()[len(cites):]
+            joined[-1] = f"{joined[-1].rstrip().rstrip('.!?')} {cites.strip()}{end}"
+        elif joined and only.match(segment):
             joined[-1] = f"{joined[-1]} {segment.strip()}"
         else:
             joined.append(segment)
@@ -1001,7 +1011,9 @@ def verify_claims(text: str, passages: list[dict], *,
                   narration_from_line: int | None = 0,
                   dropped: list[dict] | None = None,
                   question: str | None = None,
-                  visual_blocks: bool = False) -> tuple[str, dict, list[dict], int]:
+                  visual_blocks: bool = False,
+                  evidence_labels: bool = False,
+                  unconfirmed: list[dict] | None = None) -> tuple[str, dict, list[dict], int]:
     """Keep only the claims whose quote AND figures are on the page they cite.
 
     Returns (clean text with [S#] markers only, {verified, total, method},
@@ -1054,6 +1066,17 @@ def verify_claims(text: str, passages: list[dict], *,
     kept as written but counted in `total` only, never in `verified` - the
     same rule the quoted answer's count follows (chat_presentation). Its
     words are on the page; they do not answer the question.
+
+    EVIDENCE LABELS (W19 P9-3, chat only, `evidence_labels=True` behind CHAT_EVIDENCE_LABELS_ENABLED; owner decision of 8 Dec
+    2026, #1584): nothing is removed for being unchecked. The answer is read in sections (a heading opens one; a label line of the
+    AI's, `answer_sections.label_line`, belongs to the section it is in; neither counts inside a table or a code fence). An uncited
+    sentence is KEPT (quotation marks taken off words it quotes with no source); a cited sentence that fails (quote not on the page,
+    a source number that does not exist, a figure not on the cited page, the opposite meaning) is KEPT WITHOUT its citations and
+    quotes, tidied, so no failed quote or reference is ever shown, and is listed in `unconfirmed`; a clause number is checked
+    against the cited source and marked in place when it is not there. Every label line is taken out of the text: the labels are
+    stored apart, in `verification["evidence_labels"]` (class, reason, the line drawn above and its SHA-256), and the screen draws a
+    label only from there. The count returned is of points really removed (a promise with nothing after it, citation markers with
+    no words, a heading or lead-in left empty). Off (the default): exactly as before.
     """
     from . import chat_visual_blocks
     from .model_evidence import claim_quote_verified
@@ -1064,6 +1087,28 @@ def verify_claims(text: str, passages: list[dict], *,
     stashed = chat_visual_blocks.Stash()
     if visual_blocks:
         text, stashed = chat_visual_blocks.stash(text, passages)
+    labelled = bool(evidence_labels)
+    if labelled:
+        from . import answer_sections
+    sections: list = [answer_sections.Section()] if labelled else []  # one per section (the first: before any label line)
+    kept_failed = 0
+
+    def section():
+        if not sections:
+            sections.append(answer_sections.Section())
+        return sections[-1]
+
+    def unconfirm(segment: str, why: str) -> str | None:
+        # a failed cited sentence, labelled: its words without any citation or quote (None: no words left, removed as before)
+        nonlocal kept_failed
+        words = answer_sections.without_citations(segment, _QUOTED_CITATION)
+        if len(re.findall(r"\w+", _LIST_PREFIX.sub("", words))) < 2:
+            return None  # a word or none left ("See."): nothing to show, removed as before
+        kept_failed += 1
+        section().failed += 1
+        if unconfirmed is not None and segment.strip():
+            unconfirmed.append({"text": segment.strip()[:2000], "why": why})
+        return words
 
     # Each kept segment is [text, kind, claims]: kind "verified", "image" or
     # "plain" - so a segment dropped later is taken out of the right count.
@@ -1076,15 +1121,67 @@ def verify_claims(text: str, passages: list[dict], *,
         if dropped is not None and segment.strip():
             dropped.append({"text": segment.strip()[:2000], "why": why})
 
-    for line_index, line in enumerate(text.splitlines()):
+    raw_lines = text.splitlines()
+    in_fence = False
+
+    def in_table(at: int) -> bool:
+        # the line sits between two rows of a pipe table (blank lines aside)
+        def row(step: int) -> bool:
+            k = at + step
+            while 0 <= k < len(raw_lines) and not raw_lines[k].strip():
+                k += step
+            return 0 <= k < len(raw_lines) and raw_lines[k].lstrip().startswith("|")
+
+        return row(-1) and row(1)
+
+    for line_index, line in enumerate(raw_lines):
+        if labelled:
+            # SECTIONS (W19 P9-3): a heading opens one; a label line belongs to the section it is in; inside a code fence or a
+            # table neither counts. A label line is never kept in the text: the label is stored apart (`answer_sections`).
+            fence_line = bool(answer_sections.FENCE.match(line))
+            is_label, named = (False, None) if in_fence else answer_sections.label_line(line)
+            if is_label:
+                if not in_table(line_index):
+                    if sections[-1].seen:
+                        sections.append(answer_sections.Section())
+                    sections[-1].claimed, sections[-1].explicit = named, True
+                    lines.append({"segments": [], "lost_tail": False, "blank": True, "drop": False, "heading": False,
+                                  "section": len(sections) - 1})
+                continue
+            if not in_fence and not fence_line and _HEADING_LINE.match(line) and not line.lstrip().startswith("|"):
+                if sections[-1].seen or sections[-1].heading:
+                    sections.append(answer_sections.Section(heading=True))
+                sections[-1].heading = True
+            elif line.strip():
+                sections[-1].seen = True
+            if fence_line:
+                in_fence = not in_fence
         kept_segments: list[list] = []
         opening = _OPENING_BOLD.match(line)
         lost_tail = False
         narration_on = narration_from_line is not None and line_index >= narration_from_line
-        for segment in _join_stranded_citations(_segments(line)):
+        for segment in _join_stranded_citations(_segments(line), punctuation=labelled):
             cites = list(_QUOTED_CITATION.finditer(segment))
             if not cites:
                 bare = re.sub(r"^[\s>*#\-\d.)]+", "", segment)
+                if labelled:
+                    # kept: AI reasoning, knowledge or advice, labelled with its section (never shown as verified). An uncited
+                    # figure, code, clause number, obligation or quotation is evidence-bound: its section becomes "unverified"
+                    obliges, quotes = (False, False) if in_fence else answer_sections.obligation_or_quote(bare)
+                    if quotes:
+                        section().unquoted += 1
+                        segment = answer_sections.unquote(segment)
+                    if (checkable(bare, question) and not bare.rstrip().endswith(":")) or obliges:
+                        section().unchecked += 1
+                    elif quotes:
+                        pass
+                    elif narration_on and _is_filler_narration(segment):
+                        lost_tail = True
+                        note(segment, "promises an action instead of answering")
+                        continue
+                    kept_segments.append([segment, "plain", []])
+                    lost_tail = False
+                    continue
                 if checkable(bare, question) and not bare.rstrip().endswith(":"):  # answer_structure: headings, role words
                     total += 1
                     lost_tail = True
@@ -1097,7 +1194,8 @@ def verify_claims(text: str, passages: list[dict], *,
                 kept_segments.append([segment, "plain", []])
                 lost_tail = False
                 continue
-            if _hollow_markers(segment):
+            if _hollow_markers(segment) and not (labelled and all(m.group(2) for m in cites)):
+                # labelled: a segment that is only quoted citations is checked as the quote it is (shown as the quote when found)
                 lost_tail = True
                 note(segment, "citation numbers with no words")
                 continue
@@ -1107,6 +1205,11 @@ def verify_claims(text: str, passages: list[dict], *,
             plain = _QUOTED_CITATION.sub(lambda m: f"[S{m.group(1)}]", segment)
             if not all(1 <= int(m.group(1)) <= len(passages) for m in cites):
                 total += 1
+                kept = unconfirm(segment, "cites a source number that does not exist") if labelled else None
+                if kept is not None:
+                    kept_segments.append([kept, "plain", []])
+                    lost_tail = False
+                    continue
                 lost_tail = True
                 note(segment, "cites a source number that does not exist")
                 continue
@@ -1123,35 +1226,59 @@ def verify_claims(text: str, passages: list[dict], *,
                 lambda m, seg=segment, img=image_cites: f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg),
                 segment,
             )
+            def failed(why: str, segment: str = segment, kept_segments: list = kept_segments) -> bool:
+                # labelled: kept without its citations (True); else removed as before (False, noted)
+                nonlocal lost_tail
+                kept = unconfirm(segment, why) if labelled else None
+                if kept is not None:
+                    kept_segments.append([kept, "plain", []])
+                    lost_tail = False
+                    return True
+                lost_tail = True
+                note(segment, why)
+                return False
+
             if from_image:
                 if quotes_ok:
                     image_only += 1
                     kept_segments.append([shown, "image", []])
                     lost_tail = False
+                    if labelled:
+                        section().picture += 1
+                        section().content = True
                 else:
                     total += 1
-                    lost_tail = True
-                    note(segment, "quote from a page image not found")
+                    failed("quote from a page image not found")
                 continue
             total += 1
             if not quotes_ok:
-                lost_tail = True
-                note(segment, "quoted words not found on the cited page")
+                failed("quoted words not found on the cited page")
                 continue
             _figures_ok, figures_removed = ground_numbers(plain, passages)
             if figures_removed:
-                lost_tail = True
-                note(segment, UNIT_MISMATCH_REASON
-                     if figures_removed[0].get("reason") == UNIT_MISMATCH
-                     else "a figure in it is not on the cited page")
+                failed(UNIT_MISMATCH_REASON
+                       if figures_removed[0].get("reason") == UNIT_MISMATCH
+                       else "a figure in it is not on the cited page")
                 continue
             # The sentence must not say the opposite of what it quotes
             # ("shall exceed" over a quote that says "shall not exceed").
             quoted_text = " ".join(m.group(2) or "" for m in cites)
             if polarity_conflict(plain, quoted_text) is not None:
-                lost_tail = True
-                note(segment, "says the opposite of the words it quotes")
+                failed("says the opposite of the words it quotes")
                 continue
+            if labelled:
+                cited_passages = [passages[int(m.group(1)) - 1] for m in cites]
+                sec = section()
+                sec.cited.extend(cited_passages)
+                unresolved = {number for number in answer_sections.clause_numbers(plain)
+                              if not answer_sections.resolves(number, cited_passages)}
+                if unresolved:  # never left beside a real citation as if the source held it
+                    sec.unresolved += len(unresolved)
+                    shown = answer_sections.mark_clauses(shown, unresolved, answer_sections.CLAUSE_NOT_FOUND)
+                if all(p.get("ai_reading") for p in cited_passages):
+                    sec.picture += 1
+                else:
+                    sec.verified += 1
             if question is not None and all(
                     front_matter.demoted(passages[int(m.group(1)) - 1], question)
                     for m in cites):
@@ -1171,6 +1298,8 @@ def verify_claims(text: str, passages: list[dict], *,
             kept_segments = []
         lines.append({"segments": kept_segments, "lost_tail": lost_tail,
                       "blank": not line.strip(), "drop": False, "heading": bool(_HEADING_LINE.match(line))})
+        if labelled:
+            lines[-1]["section"] = len(sections) - 1
 
     claims: list[dict] = []
 
@@ -1216,13 +1345,43 @@ def verify_claims(text: str, passages: list[dict], *,
                 note(entry["segments"][0][0], "heading whose content was removed")
                 entry["drop"] = True
     kept_lines = []
+    labels: list = []
+    marker = ""
+    if labelled:
+        import uuid
+
+        for entry in lines:  # which section shows anything (a heading alone is not content)
+            if not entry["drop"] and entry["segments"] and not entry["heading"]:
+                sections[entry["section"]].content = True
+        labels = [s.label() for s in sections]
+        marker = f"\x00evidence-{uuid.uuid4().hex}-"
+    placed: set[int] = set()
     for entry in lines:
         if entry["drop"] or (not entry["segments"] and not entry["blank"]):
             continue
+        if labelled and entry["segments"] and not entry["heading"]:
+            at = entry["section"]
+            if at not in placed:  # the label is drawn above the section's first line of content (stored apart, never in the text)
+                placed.add(at)
+                if labels[at][0]:
+                    kept_lines.append(f"{marker}{at}")
         for seg in entry["segments"]:
             claims.extend(seg[2])
         kept_lines.append(" ".join(seg[0] for seg in entry["segments"]))
     clean = chat_visual_blocks.restore(re.sub(r"\n{3,}", "\n\n", "\n".join(kept_lines)).strip(), stashed)
+    anchors: dict[int, tuple[int, str]] = {}
+    if labelled:
+        out_lines: list[str] = []
+        pending: list[int] = []
+        for line in clean.split("\n"):
+            if line.startswith(marker):
+                pending.append(int(line[len(marker):]))
+                continue
+            for at in pending:
+                anchors[at] = (len(out_lines), answer_sections.line_hash(line))
+            pending = []
+            out_lines.append(line)
+        clean = "\n".join(out_lines)
     verification = {"verified": verified, "total": total, "method": "quote found on the page"}
     if stashed:
         verification["visual_blocks"] = dict(stashed.counts)
@@ -1230,7 +1389,9 @@ def verify_claims(text: str, passages: list[dict], *,
         verification["image_only"] = image_only
     if front:
         verification["front_matter"] = front
-    return clean, verification, claims, total - verified - front
+    if labelled:
+        verification["evidence_labels"] = answer_sections.summary(sections, labels, anchors)
+    return clean, verification, claims, total - verified - front - kept_failed
 
 
 #: A markdown list marker at the start of a line ("- ", "* ", "1. ", "2) ").
@@ -1791,7 +1952,8 @@ def with_gating_passage(hits: list[dict], gate_index: int, n: int) -> list[dict]
 
 
 def generate_from_passages(instruction: str, passages: list[dict], *, history: str,
-                           preference: str | None, timer: Timer, base: dict, visual_blocks: bool = False) -> dict:
+                           preference: str | None, timer: Timer, base: dict, visual_blocks: bool = False,
+                           evidence_labels: bool = False) -> dict:
     """Generated prose over GIVEN passages - the rewrite path. The same
     citation rules as a fresh answer: invented numbers removed, and on the
     Claude lane every claim's quote checked against its page."""
@@ -1810,7 +1972,8 @@ def generate_from_passages(instruction: str, passages: list[dict], *, history: s
             from . import chat_answers
             errors.fell_back("answer: model call failed; marked failed", exc, None)
             return chat_answers._failed({**base, "passages": passages}, exc, timer)
-        return _finish_generated(raw, passages, base={**base, "passages": passages}, timer=timer, visual_blocks=visual_blocks)
+        return _finish_generated(raw, passages, base={**base, "passages": passages}, timer=timer, visual_blocks=visual_blocks,
+                                 evidence_labels=evidence_labels)
     finally:
         _PREFERENCE.reset(token)
 
@@ -1836,8 +1999,11 @@ def stopped(base: dict, raw: dict, timer: Timer) -> dict:
             "cost_usd": raw.get("cost_usd"), "seconds": timer.seconds()}
 
 
-def _finish_generated(raw: dict, passages: list[dict], *, base: dict, timer: Timer, visual_blocks: bool = False) -> dict:
-    """Citation checks for generated prose over `passages` (rewrite path)."""
+def _finish_generated(raw: dict, passages: list[dict], *, base: dict, timer: Timer, visual_blocks: bool = False,
+                      evidence_labels: bool = False) -> dict:
+    """Citation checks for generated prose over `passages` (rewrite path). `evidence_labels` (a chat rewrite, W19 P9-3 switch on):
+    nothing is removed for being unchecked, each section is labelled (`verify_claims`), and a rewrite whose sentences are all
+    labelled unverified is shown with that label instead of refused."""
     if raw.get("cancelled"):
         return stopped(base, raw, timer)
     text = (raw.get("response") or "").strip()
@@ -1849,7 +2015,9 @@ def _finish_generated(raw: dict, passages: list[dict], *, base: dict, timer: Tim
     numbers_removed: list[dict] = []
     if claude_lane():
         # a chart/diagram block (a rewrite into a chart, W19) is set aside and number-checked, never read as a claim
-        text, verification, claims, removed = verify_claims(text, passages, visual_blocks=visual_blocks)
+        text, verification, claims, removed = verify_claims(text, passages, visual_blocks=visual_blocks,
+                                                            evidence_labels=evidence_labels)
+    labelled = bool(evidence_labels and claude_lane() and text)
     valid, invented = validate_citations(text, len(passages))
     if invented:
         text = _CITATION.sub(lambda m: "" if int(m.group(1)) in invented else m.group(0), text).strip()
@@ -1866,7 +2034,7 @@ def _finish_generated(raw: dict, passages: list[dict], *, base: dict, timer: Tim
             text = chat_visual_blocks.restore(text, stashed)
         removed += len(numbers_removed)
         valid, _ = validate_citations(text, len(passages))
-    if not text or INSUFFICIENT in text.upper() or not valid:
+    if not text or INSUFFICIENT in text.upper() or (not valid and not labelled):
         return {**base, "answer_type": "insufficient_evidence", "answer": None,
                 "reason": ("none of the rewritten points could be found on the page"
                            if verification and verification["total"] else

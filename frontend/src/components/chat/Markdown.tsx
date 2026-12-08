@@ -19,12 +19,14 @@ import { VisualBlock } from "./visual/VisualBlock";
 import { WideBlock } from "./WideBlock";
 import { blockTitle } from "./blockTitle";
 import { FENCE_CLOSE, FENCE_OPEN, isRuleLine, isSeparatorLine, isTableStart, normaliseText } from "./visual/visualSpec";
-import type { VisualCheck } from "../../types/api";
+import type { ChatEvidenceSection, VisualCheck } from "../../types/api";
+import { EvidenceLabel, type EvidenceClass, placeLabels } from "./evidenceLabel";
 
 type Block =
   | { kind: "visual"; visual: "chart" | "diagram" | "gantt" | "timeline" | "table" | "visual"; raw: string }
   | { kind: "code"; text: string }
   | { kind: "rule" }
+  | { kind: "evidence"; label: EvidenceClass; why: string | null }
   | { kind: "heading"; level: number; text: string }
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "paragraph"; lines: string[] };
@@ -33,7 +35,7 @@ const BULLET = /^\s*[-*•]\s+(.*)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
 const HEADING = /^\s*(#{1,3})\s+(.*)$/;
 
-export function blocksOf(text: string): Block[] {
+export function blocksOf(text: string, evidenceSections?: readonly ChatEvidenceSection[] | null): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
@@ -45,9 +47,16 @@ export function blocksOf(text: string): Block[] {
   };
   // the same normalising and fence rule as the server (visual/visualSpec.ts, shared inputs in visual/fenceCases.json)
   const all = normaliseText(text).split("\n");
+  // W19 P9-3: a section's evidence label comes only from the server's record, drawn above the line it names (evidenceLabel.tsx)
+  const labels = placeLabels(all, evidenceSections);
   for (let at = 0; at < all.length; at++) {
     const raw = all[at];
     const line = raw.trimEnd();
+    const placed = labels.get(at);
+    if (placed) {
+      flush();
+      blocks.push({ kind: "evidence", ...placed });
+    }
     // A fenced block: ```chart / ```diagram / ```gantt / ```timeline / ```visual are drawn (visual/), any other fence is shown as the characters it is.
     const fence = FENCE_OPEN.exec(line);
     if (fence) {
@@ -239,6 +248,7 @@ export function Markdown({
   verified = [],
   passages = [],
   visualChecks = [],
+  evidenceSections = null,
   className = "",
 }: {
   text: string;
@@ -250,14 +260,17 @@ export function Markdown({
   visualChecks?: readonly VisualCheck[];
   /** The answer's checked claims: a raw quoted citation shows its words inline only when it is one of them. */
   verified?: readonly Claim[];
+  /** W19 P9-3: the server's section labels (`verification.evidence_labels.sections`); the only source of a drawn label. */
+  evidenceSections?: readonly ChatEvidenceSection[] | null;
   className?: string;
 }) {
-  const blocks = blocksOf(text);
+  const blocks = blocksOf(text, evidenceSections);
   return (
     <div className={`chat-markdown space-y-3 text-[15px] leading-7 text-slateish-200 ${className}`}>
       {blocks.map((b, i) => {
         if (b.kind === "visual") return <WideBlock key={i} label={blockTitle(b.visual, b.raw)} render={() => <VisualBlock kind={b.visual} raw={b.raw} passages={passages} checks={visualChecks} onCite={onCite} />} />;
         if (b.kind === "rule") return <hr key={i} />;
+        if (b.kind === "evidence") return <EvidenceLabel key={i} label={b.label} why={b.why} />;
         if (b.kind === "code") return <pre key={i} className="overflow-x-auto whitespace-pre-wrap rounded bg-ink-800 p-2 text-xs">{b.text}</pre>;
         if (b.kind === "heading") {
           return (

@@ -281,8 +281,18 @@ contractor copy issued only after that sign-off. Until then every file is the te
 3. **The client's register PDF (`Engineering Deliverables.pdf`) is confidential.**
    It may live in the local DB. It never enters git, is never copied into the
    repo, and no test depends on it.
-4. **Honesty invariants, enforced in code:** no claim without a resolving
-   citation; null renders as nothing (never 0); confidence is never "high";
+4. **Honesty invariants, enforced in code:** no document claim (a contractual
+   obligation, a clause number, a standard requirement, a document-specific
+   fact, a quoted number) is shown as verified without a resolving citation;
+   other AI reasoning is kept, never deleted for being uncited, and labelled per
+   section as verified contract fact, verified standard requirement,
+   source-supported AI interpretation, general engineering knowledge, AI
+   recommendation/opinion, calculated by code, owner assumption, or unverified,
+   needs confirmation; code checks the verified classes and relabels a failing
+   section "unverified, needs confirmation"; no invented quote or reference is
+   ever shown; unverified text never becomes a contractor-facing CRS comment, a
+   final TQ/CFC decision or a critical verdict without evidence and human
+   approval (owner, 8 Dec 2026, #1584 comment 7495368291); null renders as nothing (never 0); confidence is never "high";
    every count states its boundary (whose documents); "not mentioned" is never
    "compliant"; a guess is shown as a guess until a human confirms it; samples
    are labelled samples; no percentage without a denominator.

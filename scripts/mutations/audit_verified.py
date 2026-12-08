@@ -65,11 +65,11 @@ MUTATIONS: tuple[Mutation, ...] = (
         description="a verified quote vouches for any figure in its sentence again "
                     "('6 mm [S1 \"minimum wall thickness\"]' over a page saying 3 mm)",
         path=APP / "answer.py",
-        # re-anchored for #653: the note now names a unit mismatch apart
-        anchor="            if figures_removed:\n                lost_tail = True\n"
-               "                note(segment, UNIT_MISMATCH_REASON\n"
-               "                     if figures_removed[0].get(\"reason\") == UNIT_MISMATCH\n"
-               "                     else \"a figure in it is not on the cited page\")\n"
+        # re-anchored for #653: the note now names a unit mismatch apart; for W19 P9-3: the shared `failed` helper
+        anchor="            if figures_removed:\n"
+               "                failed(UNIT_MISMATCH_REASON\n"
+               "                       if figures_removed[0].get(\"reason\") == UNIT_MISMATCH\n"
+               "                       else \"a figure in it is not on the cited page\")\n"
                "                continue\n",
         replacement="",
         target=_T, keyword="does_not_vouch_for_a_different_figure",
@@ -114,7 +114,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         path=APP / "chat_claude_first.py",
         anchor="        text, verification, claims, removed = answer_mod.verify_claims(\n"
                "            text, sources, narration_from_line=first_last_line, dropped=dropped_points,\n"
-               "            question=question, visual_blocks=True)\n"
+               "            question=question, visual_blocks=True, **labelled)\n"
                "        text, _labels = _relabel_image_only_citations(text, sources)\n"
                "        # The notice counts the POINTS that were kept unverified, not the\n"
                "        # labels written - so it can never announce a point that was removed.\n"

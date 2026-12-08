@@ -805,6 +805,14 @@ class SettingsExt(BaseModel):
     #: lane, nothing new leaves the machine. The way-back switch: off, every prompt is exactly as before.
     #: Env: CHAT_ANSWER_SHAPE_ENABLED.
     chat_answer_shape_enabled: bool = True
+    #: W19 P9-3 (owner decision of 8 Dec 2026, #1584 comment 7495368291): a chat answer is labelled per section with one of eight
+    #: evidence classes (`answer_sections`) instead of having its unchecked sentences removed. Code checks the evidence-bound classes
+    #: (quote on the page, figures on the cited page, clause numbers in the cited source) and relabels a section that fails
+    #: "unverified, needs confirmation", never deleting it; a failed quote or reference is never shown. Chat only (Claude-first,
+    #: the investigation, a rewrite); technical-query and review checks unchanged. Prompt and local check only: no new lane, nothing
+    #: new leaves the machine. The way-back switch: off, every chat answer is checked and prompted exactly as before.
+    #: Env: CHAT_EVIDENCE_LABELS_ENABLED.
+    chat_evidence_labels_enabled: bool = True
     #: W18 (PR 3): a question over the WHOLE contract collection, nothing picked, is investigated in batches through the connected Claude
     #: app only (USD 0), every contract document the person may read in one batch or another, with the coverage counted by code
     #: (`chat_contracts`). The way-back switch: off, such a question is investigated as before. Env: CHAT_CONTRACT_SWEEP_ENABLED.

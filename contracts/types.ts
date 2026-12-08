@@ -1350,6 +1350,26 @@ export interface ChatVerification {
   verified: number;
   total: number;
   method: string | null;
+  /** W19 P9-3: the answer's section labels, decided by code and stored apart from its text: the ONLY source of a drawn label. */
+  evidence_labels?: ChatEvidenceLabels | null;
+}
+
+/** W19 P9-3: one section's evidence label (backend/app/answer_sections.py). */
+export interface ChatEvidenceSection {
+  label: string;
+  claimed: string | null;
+  why: string | null;
+  /** the line of the answer the label is drawn above */
+  line: number;
+  /** SHA-256 of that line, normalised as the screen reads it */
+  anchor: string;
+}
+
+export interface ChatEvidenceLabels {
+  sections: ChatEvidenceSection[];
+  relabelled: number;
+  unconfirmed: number;
+  not_checked: number;
 }
 
 export interface ChatStep {

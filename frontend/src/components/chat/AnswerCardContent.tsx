@@ -1,4 +1,4 @@
-import type { AnswerPassage, Answerability, Comparison, ConditionChoice, CorpusFact, EvidenceRemoved, AnswerType, Message, ScopeAmbiguity, Understanding, VisualCheck } from "../../types/api";
+import type { AnswerPassage, Answerability, ChatEvidenceSection, Comparison, ConditionChoice, CorpusFact, EvidenceRemoved, AnswerType, Message, ScopeAmbiguity, Understanding, VisualCheck } from "../../types/api";
 import { PassageLocation } from "./EvidencePanel";
 import { Button } from "../kit/Kit";
 /** The parts of an answer this card renders, from a live reply or a replay. */
@@ -39,6 +39,8 @@ export interface AnswerView {
   withheld?: boolean;
   /** The server's number checks of the answer's chart/diagram blocks, keyed by block hash. */
   visual_checks?: VisualCheck[];
+  /** W19 P9-3: the server's section labels (verification.evidence_labels.sections); the screen draws labels only from these. */
+  evidence_sections?: ChatEvidenceSection[];
   /** Plan C3: present on answer_type === "comparison" - each named side's
    *  own document ids and its own answer_type. */
   comparison?: Comparison | null;
@@ -102,6 +104,7 @@ export function viewFromMessage(m: Message): AnswerView {
     withheld: p.withheld === true,
     comparison: p.comparison ?? null,
     visual_checks: m.visual_checks ?? p.visual_checks ?? [],
+    evidence_sections: m.verification?.evidence_labels?.sections ?? [],
   };
 }
 

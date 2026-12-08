@@ -20,7 +20,8 @@ def _m(num: int, description: str, anchor: str, replacement: str, keyword: str) 
 
 MUTATIONS: tuple[Mutation, ...] = (
     _m(2030, "a sentence of only citation markers is kept again",
-       "            if _hollow_markers(segment):\n", "            if False:\n",
+       "            if _hollow_markers(segment) and not (labelled and all(m.group(2) for m in cites)):\n",
+       "            if False:\n",
        "only_citation_numbers"),
     _m(2031, "filler narration ('Let me confirm directly.') is kept again",
        "                if narration_on and _is_filler_narration(segment):\n", "                if False:\n",

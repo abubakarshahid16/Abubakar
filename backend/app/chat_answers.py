@@ -228,9 +228,15 @@ def rewrite(previous: dict | None, *, styles: list[str], history: str, preferenc
         else:
             instruction_text += "\n" + chat_visual_blocks.prompt_for_now(chat_visual_blocks.INSTRUCTIONS) + (
                 "\nNever draw bars or a timeline with characters.")
+    from . import answer_sections
+
+    labels = answer_sections.enabled()  # W19 P9-3: sections labelled, nothing removed for being unchecked (way back: off)
+    if labels:
+        instruction_text += answer_sections.PROMPT
     result = answer_mod.generate_from_passages(
         instruction_text, passages, history=history, preference=preference, timer=timer,
-        base={**base, "retrieval_mode": "reused", "rewrite_of": previous["id"]}, visual_blocks=visual)
+        base={**base, "retrieval_mode": "reused", "rewrite_of": previous["id"]}, visual_blocks=visual,
+        **({"evidence_labels": True} if labels else {}))
     if cut:
         result["notices"] = [*(result.get("notices") or []), cut]
     return result
