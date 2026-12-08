@@ -965,30 +965,83 @@ def drawing_facts(conn, paper_id: str, readable: frozenset[str]) -> DrawingFacts
                                            f"{out.drawings[dr.doc_id]['label']}."})  # fmt: skip
     for n, f in enumerate(out.facts, 1):
         f["id"] = f"F{n}"
+        f["key"] = _key(f)
     return out
+
+
+def _key(f: dict) -> str:
+    """A fact's stable key (the same fact gets the same key in the AI's request and in code's later line): a hash, never its words."""
+    import hashlib
+
+    raw = "|".join(
+        (
+            f["kind"],
+            f.get("tag") or "",
+            f.get("field") or "",
+            ",".join(f["drawings"]),
+            f.get("by") or "",
+        )
+    )
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
 # ------------------------------------------------------------------ the AI's material, and code's check of what it wrote
 
 FACTS_BLOCK = """
 DRAWING FACTS FOUND BY CODE (this document against the drawings that share its equipment tags). Code compared stored readings of
-the drawings only; it did not judge them, and a drawing reading can miss or misread a tag. For EACH fact decide yourself whether it
-matters: a train or a spare, which revision of the drawing applies, a tag outside this document's scope. Write a comment only for a
-fact that matters, in your own words, naming the drawing's number and revision, and add to that comment "other": {"paper": "<the
-drawing's alias>", "page": <the drawing page>, "quote": "<a SHORT verbatim quote from that drawing page>", "fact": "<the fact id>"}.
-A fact you judge not to matter gets no comment. Never call a fact Pass or Fail.
+the drawings only; it did not judge them, and a drawing reading can miss or misread a tag. Tags ending A, B, ... are usually
+parallel trains of one item, and a spare may rightly be absent from a drawing. A different or superseded revision of a drawing may
+explain a difference. For EACH fact decide yourself whether it matters: a train or a spare, which revision of the drawing applies,
+a tag outside this document's scope. Write a comment only for a fact that matters, in your own words, naming the drawing's number
+and revision, and add to that comment "other": {"paper": "<the drawing's alias>", "page": <the drawing page>, "quote": "<a SHORT
+verbatim quote from that drawing page>", "fact": "<the fact id>"}. A fact you judge not to matter gets no comment. Never call a
+fact Pass or Fail.
 %(drawings)s
 %(facts)s
 """
+#: The extra line of the writer's and checking engineer's answer shape when drawing facts are given (`shape`).
+SHAPE_FACT = (
+    '\nA comment resting on another paper also has "other": {"paper": "<alias>", "page": <page>, "quote": "<SHORT verbatim '
+    'quote>", "fact": "<the drawing fact id it rests on, when one>"}.'
+)
+#: The bounds of the facts given to the AI: per drawing, and the whole block (the rest is counted, and code's line lists them).
+MOST_FACTS_PER_DRAWING = 25
+MOST_BLOCK_CHARS = 12_000
+#: The order facts are given in: a superseded drawing, a value that differs, a drawing tag the document leaves out, a missing tag.
+_RANK = {SUPERSEDED: 0, DIFFERS: 1, MISSING_ON_PAPER: 2, MISSING_ON_DRAWING: 3}
+
+
+def _given(facts: DrawingFacts | None, alias_of: dict[str, str]) -> list[dict]:
+    """The facts on drawings the AI was given (every drawing of the fact among them)."""
+    if facts is None:
+        return []
+    return [f for f in facts.facts if all(d in alias_of for d in f["drawings"])]
+
+
+def facts_shown(facts: DrawingFacts | None, alias_of: dict[str, str]) -> list[dict]:
+    """The facts put in front of the AI, ranked (`_RANK`), at most MOST_FACTS_PER_DRAWING per drawing and MOST_BLOCK_CHARS in all.
+    A fact not shown is not judged by the AI: code's disclosed line keeps it (`drawing_lines`)."""
+    per: dict[str, int] = {}
+    out, size = [], 0
+    for f in sorted(
+        _given(facts, alias_of),
+        key=lambda x: (_RANK.get(x["kind"], 9), int(x["id"][1:])),
+    ):
+        d = f["drawings"][0]
+        row = len(f["words"]) + 8
+        if per.get(d, 0) >= MOST_FACTS_PER_DRAWING or size + row > MOST_BLOCK_CHARS:
+            continue
+        per[d] = per.get(d, 0) + 1
+        size += row
+        out.append(f)
+    return out
 
 
 def facts_block(facts: DrawingFacts | None, alias_of: dict[str, str]) -> str:
     """The AI's block of the facts on the drawings it was given (`alias_of`: drawing id -> its alias among the listed papers); ""
     when there is none (the request is then byte for byte as before)."""
-    if facts is None:
-        return ""
-    given = [f for f in facts.facts if all(d in alias_of for d in f["drawings"])]
-    if not given:
+    shown = facts_shown(facts, alias_of)
+    if not shown:
         return ""
     rows = []
     for d, info in facts.drawings.items():
@@ -1007,22 +1060,23 @@ def facts_block(facts: DrawingFacts | None, alias_of: dict[str, str]) -> str:
         rows.append(
             f"{skipped} more drawing(s) share these tags but were not on the list or are closed to the person; not sent."
         )
-    lines = [f"{f['id']}: {f['words']}" for f in given]
+    lines = [f"{f['id']}: {f['words']}" for f in shown]
+    left = len(_given(facts, alias_of)) - len(shown)
+    if left:
+        lines.append(
+            f"{left} more fact(s) not shown here; code lists them on the review for the engineer."
+        )
     return FACTS_BLOCK % {"drawings": "\n".join(rows), "facts": "\n".join(lines)}
 
 
+def shape(base: str, facts: DrawingFacts | None, alias_of: dict[str, str]) -> str:
+    """The answer shape with its "fact" line when facts are given; `base` itself otherwise (byte for byte)."""
+    return base + SHAPE_FACT if facts_shown(facts, alias_of) else base
+
+
 def given_ids(facts: DrawingFacts | None, alias_of: dict[str, str]) -> list[str]:
-    """The drawings whose facts went to the AI (ids only: the run record's note)."""
-    if facts is None:
-        return []
-    return sorted(
-        {
-            d
-            for f in facts.facts
-            for d in f["drawings"]
-            if all(x in alias_of for x in f["drawings"])
-        }
-    )
+    """The drawings whose facts went to the AI (ids only)."""
+    return sorted({d for f in _given(facts, alias_of) for d in f["drawings"]})
 
 
 def check_fact(
@@ -1080,6 +1134,7 @@ def revision_note(info: dict | None, comment: str) -> str:
 
 
 def _judged(calls) -> set[str]:
+    """The keys of the facts the AI was shown and judged (the run record's FACTS_STEP note)."""
     out: set[str] = set()
     for c in calls or ():
         get = c.get if isinstance(c, dict) else (lambda k, _c=c: getattr(_c, k, None))
@@ -1151,52 +1206,89 @@ def drawing_lines(
         return []
 
 
+_KIND_WORDS = {
+    SUPERSEDED: "Superseded drawings, not compared",
+    DIFFERS: "Values that differ",
+    MISSING_ON_PAPER: "Drawing tags this document does not name",
+    MISSING_ON_DRAWING: "Tags not found on the drawings",
+}
+#: Items listed per kind, and drawings described, in code's line; the rest are counted ("and N more"), every one kept in the line's
+#: stored comparison data.
+MOST_LISTED = 10
+#: The line's comment stays well under a spreadsheet cell (32,767 characters); past it, the visible cut mark (the full list is kept).
+LINE_CHARS = 30_000
+
+
+def _item(f: dict, drawings: dict) -> str:
+    label = drawings[f["drawings"][0]]["label"]
+    if f["kind"] == SUPERSEDED:
+        return label
+    if f["kind"] == DIFFERS:
+        return (f"{f['tag']} {f['field']}: {f['paper_value']} here (page {f['paper_page']}), {' / '.join(f['drawing_values'])} on "
+                f"{label} ({_page_words(f['drawing_pages'])})")  # fmt: skip
+    if f["kind"] == MISSING_ON_PAPER:
+        return f"{f['tag']} on {label} ({_page_words(f['drawing_pages'])})"
+    return f"{f['tag']} (page {f['paper_page']})"
+
+
+def _first_n(items: list[str]) -> str:
+    more = len(items) - MOST_LISTED
+    return _listed(items[:MOST_LISTED] + ([f"{more} more"] if more > 0 else []))
+
+
 def _drawing_lines(
     conn, paper_id: str, readable: frozenset[str], start: int, judged: set[str]
 ) -> list[dict]:
+    from .aim_review_sheet import cut
+
     got = drawing_facts(conn, paper_id, readable)
-    left = [f for f in got.facts if not set(f["drawings"]) <= judged]
+    left = [f for f in got.facts if f["key"] not in judged]
     closed = got.not_compared
     if not left and not closed:
         return []
     n = len(left)
-    groups: dict[str, list[str]] = {}
-    for f in left:
-        groups.setdefault(f["drawings"][0], []).append(f["words"])
-    parts = (
-        [NOT_JUDGED.format(n=n, s="" if n == 1 else "s")] if n else ["Drawing check:"]
-    )
-    for d, words in groups.items():
-        info = got.drawings[d]
-        also = (
-            f" Also held of the same number: {_listed(info['also_held'])}."
-            if info["also_held"]
-            else ""
-        )
-        parts.append(
-            f"{info['label']}:{also} "
-            + " ".join(words)
-            + (f" {info['words']}" if info["words"] else "")
-        )
+    parts = []
+    if n:
+        parts.append(f"Please check {'it' if n == 1 else 'them'} against the drawings. "
+                     + NOT_JUDGED.format(n=n, s="" if n == 1 else "s"))  # fmt: skip
+        for kind in sorted({f["kind"] for f in left}, key=lambda k: _RANK.get(k, 9)):
+            items = [_item(f, got.drawings) for f in left if f["kind"] == kind]
+            parts.append(f"{_KIND_WORDS[kind]}: {_first_n(items)}.")
+        ids = list(dict.fromkeys(d for f in left for d in f["drawings"]))
+        about = []
+        for d in ids[:MOST_LISTED]:
+            info = got.drawings[d]
+            also = (
+                f" Also held of the same number: {_listed(info['also_held'])}."
+                if info["also_held"]
+                else ""
+            )
+            about.append(f"{info['label']}.{also} {info['words']}".strip())
+        if len(ids) > MOST_LISTED:
+            about.append(f"{len(ids) - MOST_LISTED} more drawing(s).")
+        parts.append("Drawings: " + " ".join(about))
+    else:
+        ids = []
+        parts.append("Drawing check:")
     if closed:
         one = closed == 1
         parts.append(f"{closed} more drawing{'' if one else 's'} with these tags {'is' if one else 'are'} closed to you, so "
                      f"{'it was' if one else 'they were'} not checked.")  # fmt: skip
-    parts.append(
-        f"Please check {'it' if n == 1 else 'them'} against the drawings. ({LABEL_AI}.)"
-        if n
-        else f"({LABEL_AI}.)"
-    )
+    parts.append(f"({LABEL_AI}.)")
+    comment, _was_cut = cut(" ".join(" ".join(parts).split()), LINE_CHARS)
     first = next((f for f in left if f.get("paper_page") is not None), None)
     page = (
         first["paper_page"]
         if first
         else next(iter(_pages(conn, [paper_id]).get(paper_id, {1: ""})), 1)
     )
-    books = [{"id": d, "name": got.drawings[d]["name"]} for d in groups]
-    return [_drawing_line(1, start, page=page, quote=first["paper_quote"] if first else "", comment=" ".join(parts),
-                          tag=(first or {}).get("tag") or "drawings", books=books,
+    by_kind: dict[str, list[str]] = {}
+    for f in left:
+        by_kind.setdefault(f["kind"], []).append(
+            " ".join(x for x in (f.get("tag"), f.get("field")) if x) or f["drawings"][0]
+        )
+    return [_drawing_line(1, start, page=page, quote=first["paper_quote"] if first else "", comment=comment,
+                          tag=(first or {}).get("tag") or "drawings",
+                          books=[{"id": d, "name": got.drawings[d]["name"]} for d in ids],
                           compare={"read_from": "drawing readings", "result": "not judged by the AI", "basis": LABEL_AI,
-                                   "facts": [{k: f[k] for k in ("id", "kind", "tag") if k in f} | {"drawings": f["drawings"]}
-                                             for f in left],
-                                   "drawings_closed": closed})]  # fmt: skip
+                                   "facts_by_kind": by_kind, "drawings": ids, "drawings_closed": closed})]  # fmt: skip

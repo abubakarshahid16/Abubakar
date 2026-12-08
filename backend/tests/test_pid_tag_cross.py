@@ -401,7 +401,7 @@ def test_facts_two_revisions_without_a_link_both_name_their_revision_and_each_ot
     assert "ZQ-PID-100 rev A (2031-01-01)" in got.facts[0]["words"]
     line = _line(lib, "ds_r", {"ds_r", "pid_r0", "pid_r1"})[0]
     assert (
-        "ZQ-PID-100 rev A (2031-01-01): Also held of the same number: rev B."
+        "ZQ-PID-100 rev A (2031-01-01). Also held of the same number: rev B."
         in line["comment"]
     )
     block = tag_cross.facts_block(got, {"pid_r0": "O1", "pid_r1": "O2"})
@@ -425,7 +425,7 @@ def test_facts_a_paper_that_is_not_a_datasheet_or_specification_gives_none(lib):
 # ------------------------------------------------------------------ the disclosed line when the AI did not judge them
 
 
-def test_not_judged_one_disclosed_line_grouped_never_pass_or_fail_every_tag_named(lib):
+def test_not_judged_one_disclosed_line_grouped_never_pass_or_fail_every_tag_kept(lib):
     tags = [f"ZQ-P-91{n:02d}" for n in range(1, 31)]
     _doc(
         lib,
@@ -435,39 +435,83 @@ def test_not_judged_one_disclosed_line_grouped_never_pass_or_fail_every_tag_name
     )
     sha = _doc(lib, "pid_30", {1: ""}, cls="P&ID", title="Invented P&ID thirty")
     _structured(lib, "pid_30", sha, 1, equipment=tags[:2])
-    found = _line(lib, "ds_30", {"ds_30", "pid_30"})
-    assert len(found) == 1
-    x = found[0]
+    (x,) = _line(lib, "ds_30", {"ds_30", "pid_30"})
     assert (
         x["label"] == "Question"
         and x["item_id"] == tag_cross.ITEM_ID_DRAWING != tag_cross.ITEM_ID
     )
     assert x["comment"].startswith(
-        "Drawing check: 28 differences found by code, not judged by the AI."
+        "Please check them against the drawings. Drawing check: 28 differences found by code, not judged by the AI."
     )
-    assert all(t in x["comment"] for t in tags[2:]) and "…" not in x["comment"]
+    assert (
+        "Tags not found on the drawings: " in x["comment"]
+        and "and 18 more." in x["comment"]
+    )
+    assert all(t in x["comment"] for t in tags[2:12]) and tags[12] not in x["comment"]
+    cmp_ = json.loads(x["code_compare_json"])
+    assert (
+        cmp_["facts_by_kind"][tag_cross.MISSING_ON_DRAWING] == tags[2:]
+    )  # nothing lost: every tag kept with the line
     assert "Pass" not in x["comment"].split() and "Fail" not in x["comment"].split()
-    assert x["code_note"].startswith(tag_cross.NOTE) and json.loads(
-        x["named_books_json"]
-    ) == [{"id": "pid_30", "name": "Invented P&ID thirty"}]
+    assert x["code_note"].startswith(tag_cross.NOTE)
+    assert json.loads(x["named_books_json"]) == [
+        {"id": "pid_30", "name": "Invented P&ID thirty"}
+    ]
+
+
+def test_two_hundred_train_pairs_stay_bounded_in_the_request_and_in_every_cell(lib):
+    """Review probe: 200 train pairs against a P&ID showing 2 gave 403 facts, a 43,615-character block and a 40,692-character
+    cell. Now: at most MOST_FACTS_PER_DRAWING facts and MOST_BLOCK_CHARS in the block, the rest counted; every field of the line
+    under a spreadsheet cell (32,767 characters); the full list kept in the line's stored data."""
+    groups = [f"ZQ-P-{n}" for n in range(9001, 9201)]
+    _doc(
+        lib,
+        "ds_200",
+        {1: "\n".join(f"Tag No.: {g} A/B" for g in groups) + "\n"},
+        role="SPECIFICATION",
+    )
+    sha = _doc(lib, "pid_200", {1: ""}, cls="P&ID", title="Invented P&ID big")
+    _structured(lib, "pid_200", sha, 1, equipment=["ZQ-P-9001A", "ZQ-P-9001C"])
+    got = _facts(lib, "ds_200", {"ds_200", "pid_200"})
+    total = len(got.facts)
+    assert total > 300
+    shown = tag_cross.facts_shown(got, {"pid_200": "O1"})
+    assert (
+        len(shown) == tag_cross.MOST_FACTS_PER_DRAWING
+        and shown[0]["kind"] == tag_cross.MISSING_ON_PAPER
+    )  # ranked
+    block = tag_cross.facts_block(got, {"pid_200": "O1"})
+    assert len(block) < tag_cross.MOST_BLOCK_CHARS + 2_000
+    assert (
+        f"{total - tag_cross.MOST_FACTS_PER_DRAWING} more fact(s) not shown here"
+        in block
+    )
+    (x,) = _line(lib, "ds_200", {"ds_200", "pid_200"})
+    for key, value in x.items():
+        assert not isinstance(value, str) or len(value) <= 32_767, key
+    assert len(x["comment"]) < 5_000 and x["comment"].count("ZQ-P-") < 40
+    assert (
+        sum(
+            len(v) for v in json.loads(x["code_compare_json"])["facts_by_kind"].values()
+        )
+        == total
+    )
 
 
 def test_facts_the_ai_judged_are_never_repeated_by_code(lib):
     _pump_sheet(lib)
     sha = _doc(lib, "pid_1", {1: ""}, cls="P&ID")
     _structured(lib, "pid_1", sha, 1, equipment=["ZQ-P-9001A", "ZQ-P-9001C"])
-    judged = [{"step": tag_cross.FACTS_STEP, "ok": True, "note": "pid_1"}]
+    keys = [f["key"] for f in _facts(lib, "ds_1", {"ds_1", "pid_1"}).facts]
+    judged = [{"step": tag_cross.FACTS_STEP, "ok": True, "note": ",".join(keys)}]
     assert _line(lib, "ds_1", {"ds_1", "pid_1"}, judged) == []
+    one = [
+        {"step": tag_cross.FACTS_STEP, "ok": True, "note": keys[0]}
+    ]  # one fact judged: the other is still disclosed
+    (x,) = _line(lib, "ds_1", {"ds_1", "pid_1"}, one)
     assert (
-        len(
-            _line(
-                lib,
-                "ds_1",
-                {"ds_1", "pid_1"},
-                [{"step": tag_cross.FACTS_STEP, "ok": True, "note": "pid_other"}],
-            )
-        )
-        == 1
+        "Drawing check: 1 difference found by code" in x["comment"]
+        and "ZQ-P-9001C" in x["comment"]
     )
 
 

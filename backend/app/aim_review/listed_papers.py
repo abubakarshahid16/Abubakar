@@ -369,6 +369,13 @@ def _drawing_facts(conn, paper_id: str, listed: Listed):
     return got if tag_cross.given_ids(got, listed.aliases()) else None
 
 
+def shape(base: str, listed: Listed | None) -> str:
+    """The writer's and checking engineer's answer shape: with its "fact" line when drawing facts are given, else `base` as is."""
+    if listed is None or listed.facts is None:
+        return base
+    return tag_cross.shape(base, listed.facts, listed.aliases())
+
+
 def facts_judged(state, mdl) -> None:
     """After the writer ran to its end: the run's record names the drawings whose facts the AI was given and judged (ids only), so
     the review's disclosed line does not repeat them (`tag_cross.drawing_lines`). Nothing when none was given or the writer stopped."""
@@ -381,11 +388,17 @@ def facts_judged(state, mdl) -> None:
     ):
         return
     from .engine import CallRecord
+    from .focused import STEP_WRITE
 
-    ids = tag_cross.given_ids(listed.facts, listed.aliases())
-    n = sum(1 for f in listed.facts.facts if set(f["drawings"]) <= set(ids))
+    if any(
+        getattr(c, "step", None) == STEP_WRITE and not getattr(c, "ok", True)
+        for c in mdl.meter.calls
+    ):
+        return  # rows of the writer's answer could not be read: its facts count as NOT judged (code's line keeps them)
+    shown = tag_cross.facts_shown(listed.facts, listed.aliases())
     mdl.meter.calls.append(CallRecord(step=tag_cross.FACTS_STEP, model="code", prompt_chars=0,
-                                      code=f"drawing facts given to the AI and judged by it: {n}", note=",".join(ids)))  # fmt: skip
+                                      code=f"drawing facts given to the AI and judged by it: {len(shown)}",
+                                      note=",".join(f["key"] for f in shown)))  # fmt: skip
 
 
 def rows_of(conn, state, allowed_books) -> list[dict]:

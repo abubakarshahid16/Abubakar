@@ -127,7 +127,14 @@ def test_the_ai_gets_the_facts_rejects_one_and_no_comment_appears_for_it(world):
     )  # F2 rejected by the AI: no comment anywhere
     assert "F1 values checked by code against its fact" in lines[0]["code_note"]
     judged = [c for c in r.calls if c["step"] == tag_cross.FACTS_STEP]
-    assert len(judged) == 1 and judged[0]["note"] == PID
+    keys = {
+        f["key"] for f in tag_cross.drawing_facts(world, DS, frozenset({DS, PID})).facts
+    }
+    assert (
+        len(judged) == 1
+        and set(judged[0]["note"].split(",")) == keys
+        and len(keys) == 2
+    )
     # the facts on the drawing the AI judged are not repeated by code; the one on the drawing not sent is disclosed, not judged
     (later,) = tag_cross.drawing_lines(
         world, DS, frozenset({DS, PID}), 0, r.calls
@@ -179,7 +186,7 @@ def test_on_the_local_model_no_fact_is_sent_and_code_discloses_them(world, monke
     assert not [c for c in r.calls if c["step"] == tag_cross.FACTS_STEP]
     (line,) = tag_cross.drawing_lines(world, DS, frozenset({DS, PID}), 0, r.calls)
     assert line["comment"].startswith(
-        "Drawing check: 2 differences found by code, not judged by the AI."
+        "Please check them against the drawings. Drawing check: 2 differences found by code, not judged by the AI."
     )
     assert line["label"] == "Question" and line["item_id"] == tag_cross.ITEM_ID_DRAWING
 
@@ -195,15 +202,48 @@ def test_a_drawing_not_on_the_list_is_never_sent(world):
     )
 
 
-def test_switch_off_the_requests_are_as_before(world, monkeypatch):
+def _requests(model):
+    return [
+        (c["step"], c["prompt"], c["cached_text"], sorted(c["carries"]))
+        for c in model.asked
+    ]
+
+
+def test_switch_off_every_request_is_byte_for_byte_a_run_with_no_facts(
+    world, monkeypatch
+):
     _shown(world, "run_pf_5", BOOKS | {PID})
     _r1, m1 = _run(world, "run_pf_5", BOOKS | {PID}, [])
+    assert "DRAWING FACTS FOUND BY CODE" in _sent(m1) and tag_cross.SHAPE_FACT in _sent(
+        m1
+    )
     monkeypatch.setattr(settings, "pid_tag_cross_enabled", False, raising=False)
     _shown(world, "run_pf_6", BOOKS | {PID})
-    _r2, m2 = _run(world, "run_pf_6", BOOKS | {PID}, [])
-    assert "DRAWING FACTS FOUND BY CODE" in _sent(
-        m1
-    ) and "DRAWING FACTS FOUND BY CODE" not in _sent(m2)
-    assert json.dumps(
-        _r2.listed_papers
-    )  # the listed-paper record is unchanged in shape
+    _r2, off = _run(world, "run_pf_6", BOOKS | {PID}, [])
+    monkeypatch.setattr(settings, "pid_tag_cross_enabled", True, raising=False)
+    monkeypatch.setattr(
+        tag_cross, "drawing_facts", lambda *_a, **_k: tag_cross.DrawingFacts(DS)
+    )
+    _shown(world, "run_pf_7", BOOKS | {PID})
+    _r3, none = _run(world, "run_pf_7", BOOKS | {PID}, [])
+    assert _requests(off) == _requests(
+        none
+    )  # every request, byte for byte, as a run where code found no fact
+    assert tag_cross.SHAPE_FACT not in _sent(
+        off
+    ) and "DRAWING FACTS FOUND BY CODE" not in _sent(off)
+
+
+def test_an_unreadable_writer_answer_leaves_its_facts_not_judged(world):
+    _shown(world, "run_pf_8", BOOKS | {PID})
+    model = E.FakeModel(kind="datasheet", subject_key="test_item", answers={
+        FOC.STEP_WRITE: {"comments": "not a list"}, FOC.STEP_CHECK: {"add": [], "challenge": []}})  # fmt: skip
+    r = aim_review.run(world, run_id="run_pf_8", paper_id=DS, allowed_books=frozenset(BOOKS | {PID}), store=MemoryStore(),
+                       max_usd=5.0, model=model)  # fmt: skip
+    assert any(c["step"] == FOC.STEP_WRITE and not c.get("ok", True) for c in r.calls)
+    assert not [c for c in r.calls if c["step"] == tag_cross.FACTS_STEP]
+    (line,) = tag_cross.drawing_lines(world, DS, frozenset({DS, PID}), 0, r.calls)
+    assert (
+        "Drawing check: 2 differences found by code, not judged by the AI."
+        in line["comment"]
+    )

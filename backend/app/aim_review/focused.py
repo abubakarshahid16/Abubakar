@@ -204,6 +204,13 @@ def _listed_in(m: dict) -> str:
     return text
 
 
+def _shape(m: dict) -> str:
+    """The answer shape, with the drawing-fact line when facts are given (`listed_papers.shape`; none: as before)."""
+    from .listed_papers import shape
+
+    return shape(FP.shape(), m.get("listed"))
+
+
 def _coverage_text(m: dict) -> str:
     rows = [_dumps({"item": i, "topic": it.get("topic") or "", "what_to_check": it.get("what_to_check") or ""}) for i, it in m["items"].items()]  # fmt: skip
     return "\n".join(rows) or "(none)"
@@ -383,7 +390,7 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
         earlier = FP.EARLIER % {"found": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in found)} if found else ""  # fmt: skip
         prompt = FP.write_task() % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m),
-            "rules": _rules_text(m), "earlier": earlier, "shape": FP.shape(), "basis_rule": FP.BASIS_RULE,
+            "rules": _rules_text(m), "earlier": earlier, "shape": _shape(m), "basis_rule": FP.BASIS_RULE,
         }  # fmt: skip
         try:
             out = _ask(
@@ -430,7 +437,7 @@ def check(
             break
         prompt = FP.check_task() % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m), "rules": _rules_text(m),
-            "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": FP.shape(), "basis_rule": FP.BASIS_RULE,
+            "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": _shape(m), "basis_rule": FP.BASIS_RULE,
             "item_row": FP.ITEM_ROW,
             "comments": "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)",
         }  # fmt: skip
