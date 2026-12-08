@@ -222,6 +222,38 @@ def test_a_running_page_header_is_not_a_list_of_schedules():
     assert len(gap) == 1 and "Schedules B, C are named" in gap[0]["comment"]
 
 
+def test_a_request_for_the_paper_itself_is_noted_not_raised():
+    pages = _deal(["A", "B", "Z"], ["A", "B", "Z"])
+    own = [(("schedule", "Z"), None)]  # the paper under review IS Schedule Z
+    got = K.check_schedules(pages, held={"A", "B"}, own=own)
+    assert not [g for g in got if g["label"] == "Question"]
+    note = [g for g in got if g["label"] == "Does not apply"]
+    assert len(note) == 1 and K.SELF_NOTE in note[0]["comment"] and "provide" not in note[0]["comment"]
+    assert note[0]["item_id"] == "C6" and note[0]["ask"] == ""
+    _quotes_verify(note, pages)
+
+
+def test_a_request_for_a_different_schedule_is_still_raised():
+    pages = _deal(["A", "B", "Z"], ["A", "B", "Z"])
+    got = K.check_schedules(pages, held={"A"}, own=[(("schedule", "Z"), None)])
+    asked = [g for g in got if g["label"] == "Question"]
+    assert len(asked) == 1 and "Schedules B are named" in asked[0]["comment"] and "Z" not in asked[0]["comment"].split("named")[0]
+    assert len(got) == 2  # the question and the team note: nothing dropped
+
+
+def test_an_attachment_of_a_requested_schedule_keeps_the_line_and_names_the_relation():
+    pages = _deal(["A", "B", "Z"], ["A", "B", "Z"])
+    got = K.check_schedules(pages, held={"A", "B"}, own=[(("attachment", "1"), ("schedule", "Z"))])
+    assert len(got) == 1 and got[0]["label"] == "Question"
+    assert "attachment of Schedule Z" in got[0]["comment"] and "provide them" in got[0]["comment"]
+
+
+def test_own_parts_reads_the_papers_own_heading_and_a_list_is_none():
+    assert K.own_parts({1: "SCHEDULE Z\nINVENTED SPECIFICATION\nBody words."}) == [(("schedule", "Z"), None)]
+    assert K.own_parts(_deal(["A", "B", "C"], ["A", "B", "C"])) == []
+    assert K.own_parts({}) == []
+
+
 # ------------------------------------------------------------------ defined terms
 
 

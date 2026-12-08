@@ -242,11 +242,30 @@ def _rank_line(pages: dict[int, str], page: int, label: str) -> str:
     return ""
 
 
-def check_schedules(pages: dict[int, str], held: set[str] | None = None) -> list[dict]:
+SELF_NOTE = "the paper under review is this document"
+
+
+def own_parts(pages: dict[int, str]) -> list:
+    """What the paper under review IS, read from its own first heading lines (`CC.package_part`): [((kind, label), parent)]."""
+    try:
+        return CC.package_part(sorted(pages.items())[:1])
+    except Exception:  # noqa: BLE001 - not known: nothing is treated as the paper itself
+        return []
+
+
+def check_schedules(
+    pages: dict[int, str], held: set[str] | None = None, own: list | None = None
+) -> list[dict]:
     """The order of precedence against the list of Schedules, and the listed Schedules against the package; Schedules matched by
     their label (letter or number), never by title words. Every line is a QUESTION: the two lists are read by a layout rule, and
     an absence from a parsed list is not a comparison of two verified values (review B2: a wrapped title once cut the list).
-    `held`: the labels of the Schedules the package holds and a recorded link ties to the paper; None = not known (no line)."""
+    `held`: the labels of the Schedules the package holds and a recorded link ties to the paper; None = not known (no line).
+    `own`: what the paper under review is (`own_parts`). A listed Schedule that IS the paper is never asked for (the paper cannot
+    supply itself): a team-only note says so instead, so nothing is dropped. A Schedule the paper is only an attachment of stays
+    asked for, with the relation named."""
+    own = own or []
+    own_labels = {lab for (w, lab), par in own if w == "schedule" and par is None}
+    parent_labels = {par[1] for _k, par in own if par and par[0] == "schedule"}
     ranks = [
         (r, k, p)
         for r, k, p in CC.precedence_list(sorted(pages.items()))
@@ -298,15 +317,33 @@ def check_schedules(pages: dict[int, str], held: set[str] | None = None) -> list
             )  # fmt: skip
     if held is not None and listed:
         missing = [(lab, page, ln) for lab, page, ln in listed if lab not in held]
+        for lab, page, ln in [m for m in missing if m[0] in own_labels]:
+            q = flat(ln)
+            if quote_in(q, pages[page]):
+                out.append(
+                    _line(
+                        "schedules", len(out) + 1, "Does not apply", page, q,
+                        f"Schedule {lab} is listed as a part of the contract (page {page}); {SELF_NOTE}, so it is not requested "
+                        "again (team note).",
+                        "listed Schedules held in the package",
+                    ) | {"ask": ""}
+                )  # fmt: skip
+        missing = [m for m in missing if m[0] not in own_labels]
         if missing:
             lab, page, ln = missing[0]
             q = flat(ln)
             if quote_in(q, pages[page]):
+                rel = [m[0] for m in missing if m[0] in parent_labels]
+                relation = (
+                    f" The paper under review is an attachment of Schedule {', '.join(rel)}, not that Schedule itself."
+                    if rel
+                    else ""
+                )
                 out.append(
                     _question(
                         "schedules", len(out) + 1, page, q,
                         f"Schedules {', '.join(m[0] for m in missing)} are named as parts of the contract but are not held in "
-                        "this contract package, so they could not be checked; please provide them.",
+                        f"this contract package, so they could not be checked; please provide them.{relation}",
                         "listed Schedules held in the package",
                     )
                 )  # fmt: skip
@@ -452,7 +489,7 @@ def lines(
 
     out: list[dict] = []
     numbers = (N.check_amount_words, N.check_dates, N.check_splits, N.check_percent_values, N.check_delay_cap)  # fmt: skip
-    for fn in (*numbers, check_terms, lambda p: check_schedules(p, held)):
+    for fn in (*numbers, check_terms, lambda p: check_schedules(p, held, own_parts(p))):
         try:
             got = fn(pages)
             # AI-first: code's own reading of the contract's figures is a flag for the checking engineer (`calc_flags`)
