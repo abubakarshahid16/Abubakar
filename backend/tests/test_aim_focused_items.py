@@ -261,6 +261,10 @@ def test_completeness_counts_the_not_judged_lines(aim_db):
 # ------------------------------------------------------------------ the account itself (no model)
 
 
+def _cm(cid, rule="", off=""):
+    return {"id": cid, "basis": {"rule": rule}, "off": off, "absorbed": []}
+
+
 def test_the_strongest_status_wins_across_parts_and_bad_rows_are_counted():
     m = {"items": {"C001": {}, "C002": {}, "C003": {}}}
     seen: dict = {}
@@ -270,18 +274,110 @@ def test_the_strongest_status_wins_across_parts_and_bad_rows_are_counted():
         {"items": [{"item": "C001", "status": "raised", "by": "W001"}]}, m, seen
     )
     FI.items_of({"items": [{"item": "C001", "status": "no defect found"}]}, m, seen)
-    assert seen["C001"]["status"] == FI.RAISED and FI.missing(m, seen) == [
-        "C002",
-        "C003",
-    ]
+    live = FI.live_of([_cm("W001", "C001")])
+    assert FI.status_of("C001", seen, live, m)[0] == FI.RAISED
+    assert FI.missing(m, seen, live) == ["C002", "C003"]
     assert (
         FI.items_of({"items": "not a list"}, m, seen) == 1
         and FI.items_of({}, m, seen) == 0
     )
-    assert FI.counts(m, seen) == {
+    assert FI.counts(m, seen, live) == {
         "items": 3,
         "raised": 1,
         "no_defect": 0,
         "not_applicable": 0,
         "not_judged": 2,
     }
+
+
+# ------------------------------------------------------------------ review A of #2241: planted faults
+
+
+def test_raised_by_a_comment_that_is_not_there_is_not_accounted_for(aim_db):
+    """Planted: every item "raised" by W999 and no comment written. It must not count: swept, then not judged."""
+
+    def check(_step, _cached, prompt):
+        return {"add": [], "challenge": [], "items": [{"item": i, "status": "raised", "by": "W999"} for i in _coverage_ids(prompt)]}  # fmt: skip
+
+    r, model = _run(aim_db, _model(check=check, sweep={"add": [], "items": []}))
+    (chk,) = _calls(model, FOC.STEP_CHECK)
+    every = _coverage_ids(chk["prompt"])
+    (sw,) = _calls(model, FI.STEP_SWEEP)
+    assert _sweep_ids(sw["prompt"]) == every  # not taken as raised: asked again
+    nj = _not_judged(r)
+    assert len(nj) == len(every) and all(FI.NO_COMMENT in ln["comment"] for ln in nj)
+    assert _account(r)["raised"] == "0" and _account(r)["not_judged"] == str(len(every))
+
+
+def test_raised_by_a_real_comment_about_another_item_is_not_accounted_for(aim_db):
+    """Sneaky variant: "by" names a real comment, but that comment's basis is a DIFFERENT item's rule."""
+    holder = {}
+
+    def writer(_step, _cached, prompt):
+        rule = re.findall(r'\{"rule": "([^"]+)"', prompt)[0]
+        holder["rule"] = rule
+        return {
+            "comments": [
+                _c(
+                    "must fix",
+                    "The pressure is too high.",
+                    1,
+                    Q_PRESSURE,
+                    {"type": "held rule", "rule": rule},
+                )
+            ]
+        }
+
+    def check(_step, _cached, prompt):
+        return {"add": [], "challenge": [], "items": [{"item": i, "status": "raised", "by": "W001"} for i in _coverage_ids(prompt)]}  # fmt: skip
+
+    model = E.FakeModel(kind="datasheet", subject_key="test_item",
+                        answers={FOC.STEP_WRITE: writer, FOC.STEP_CHECK: check, FI.STEP_SWEEP: {"add": [], "items": []}})  # fmt: skip
+    r, model = _run(aim_db, model)
+    (sw,) = _calls(model, FI.STEP_SWEEP)
+    assert holder["rule"] not in _sweep_ids(sw["prompt"]) and _sweep_ids(
+        sw["prompt"]
+    )  # only its own item stands raised
+    assert _account(r)["raised"] == "1"
+    assert {ln["item_id"] for ln in _not_judged(r)} == set(_sweep_ids(sw["prompt"]))
+
+
+def test_cannot_judge_in_one_part_survives_no_defect_in_another():
+    """Planted: one part "cannot judge (page 7 not read)", another "no defect found": an unread page is never the author's omission."""
+    m = {"items": {"C001": {}, "C002": {}}}
+    seen: dict = {}
+    FI.items_of({"items": [{"item": "C001", "status": "cannot judge", "why": "page 7 not read"},
+                           {"item": "C002", "status": "no defect found"}]}, m, seen)  # fmt: skip
+    FI.items_of({"items": [{"item": "C001", "status": "no defect found"}, {"item": "C002", "status": "cannot judge"}]}, m, seen)  # fmt: skip
+    assert FI.status_of("C001", seen, {}, m) == (FI.CANNOT, "page 7 not read")
+    assert FI.status_of("C002", seen, {}, m)[0] == FI.CANNOT
+    # only a real raised outranks it
+    FI.items_of(
+        {"items": [{"item": "C001", "status": "raised", "by": "W001"}]}, m, seen
+    )
+    assert (
+        FI.status_of("C001", seen, FI.live_of([_cm("W001", "C001")]), m)[0] == FI.RAISED
+    )
+    assert (
+        FI.status_of("C001", seen, {}, m)[0] == FI.CANNOT
+    )  # its comment is not there: the cannot-judge stands
+
+
+def test_a_comment_taken_off_after_the_challenge_no_longer_accounts_for_its_item():
+    m = {"items": {"C001": {}, "C002": {}}}
+    seen: dict = {}
+    FI.by_basis([_cm("W001", "C001"), _cm("W002", "C002")], m, seen)
+    every = [
+        _cm("W001", "C001", off="removed"),
+        _cm("W002", "C002", off="merged into W003"),
+        _cm("W003"),
+    ]
+    every[2]["absorbed"] = ["W002"]
+    live = FI.live_of(every)
+    assert FI.status_of("C001", seen, live, m) == (
+        None,
+        FI.NO_COMMENT,
+    )  # removed: not judged, said why
+    assert (
+        FI.status_of("C002", seen, live, m)[0] == FI.RAISED
+    )  # merged into a standing comment: still raised

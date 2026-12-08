@@ -27,8 +27,6 @@ RAISED, NO_DEFECT, NOT_APPLICABLE, CANNOT = (
     "cannot judge",
 )
 STATUSES = (RAISED, NO_DEFECT, NOT_APPLICABLE, CANNOT)
-#: The stronger status wins when two parts or two steps report one item.
-_RANK = {CANNOT: 0, NOT_APPLICABLE: 1, NO_DEFECT: 2, RAISED: 3}
 STEP_SWEEP = (
     "aim_check_items"  # the AI's second ask, only for the items no answer accounted for
 )
@@ -41,6 +39,7 @@ NOT_REPORTED = "no AI step reported this checklist item"
 STOPPED = "the review stopped before this item was judged"
 SWEEP_FAILED = "the ask for the items not yet judged failed"
 CANNOT_WHY = "the checking engineer could not judge it"
+NO_COMMENT = "it was reported raised, but no comment of this review raises it"
 _WHY_MAX = 160
 
 
@@ -49,13 +48,65 @@ def _dumps(o) -> str:
 
 
 def _put(seen: dict, item: str, status: str, by: str = "", why: str = "") -> None:
-    old = seen.get(item)
-    if old is None or _RANK[status] > _RANK[old["status"]]:
-        seen[item] = {"status": status, "by": by, "why": why}
+    """Every claim about an item is kept (`status_of` decides at the end, against the comments that are really there): the comment ids
+    that are said to raise it, the first "cannot judge" with its why, and whether any part found no defect or no application."""
+    e = seen.setdefault(
+        item, {"by": [], "cannot": None, "no_defect": False, "na": False}
+    )
+    if status == RAISED:
+        e["by"].append(by)
+    elif status == CANNOT:
+        e["cannot"] = why if e["cannot"] is None else e["cannot"]
+    elif status == NO_DEFECT:
+        e["no_defect"] = True
+    else:
+        e["na"] = True
+
+
+def live_of(comments: list[dict]) -> dict[str, dict]:
+    """{comment id: the comment} for every comment still standing: one not taken off, and one merged into a comment still standing
+    (its own basis is kept for the check)."""
+    by_id = {c["id"]: c for c in comments}
+    live = {}
+    for c in comments:
+        if c.get("off"):
+            continue
+        live[c["id"]] = c
+        for a in c.get("absorbed") or []:
+            if a in by_id:
+                live[a] = by_id[a]
+    return live
+
+
+def _raises(c: dict | None, item: str, m: dict) -> bool:
+    """The comment is there and may raise the item: its basis names this item's rule, or no rule of this review (engineering
+    knowledge, a book and clause); never a comment whose basis is ANOTHER item's rule."""
+    if c is None:
+        return False
+    rule = str((c.get("basis") or {}).get("rule") or "")
+    return rule == item or rule not in m["items"]
+
+
+def status_of(item: str, seen: dict, live: dict, m: dict) -> tuple[str | None, str]:
+    """(the item's status, its why) against the comments standing: raised only by a comment that is there and may raise it; then
+    "cannot judge" from ANY part (an unread page is never the author's omission); then no defect, then not applicable; else None
+    (not accounted for)."""
+    e = seen.get(item)
+    if e is None:
+        return None, ""
+    if any(_raises(live.get(b), item, m) for b in e["by"]):
+        return RAISED, ""
+    if e["cannot"] is not None:
+        return CANNOT, e["cannot"]
+    if e["no_defect"]:
+        return NO_DEFECT, ""
+    if e["na"]:
+        return NOT_APPLICABLE, ""
+    return None, NO_COMMENT if e["by"] else ""
 
 
 def by_basis(comments: list[dict], m: dict, seen: dict) -> None:
-    """Each comment whose basis names a rule id of this review accounts for that item as raised."""
+    """Each comment whose basis names a rule id of this review accounts for that item as raised (checked again at the end)."""
     for c in comments:
         rule = str((c.get("basis") or {}).get("rule") or "")
         if rule in m["items"]:
@@ -63,8 +114,8 @@ def by_basis(comments: list[dict], m: dict, seen: dict) -> None:
 
 
 def items_of(out, m: dict, seen: dict) -> int:
-    """The item rows of one answer into `seen` ({item id: {"status", "by", "why"}}). Returns the rows that could not be read (an
-    unknown id, an unknown status, a row that is not an object). A "raised" row whose comment is not named is still raised."""
+    """The item rows of one answer into `seen`. Returns the rows that could not be read (an unknown id, an unknown status, a row that
+    is not an object). A "raised" row is only a claim: `status_of` keeps it when its comment is there and may raise the item."""
     rows = out.get("items") if isinstance(out, dict) else None
     if rows is None or rows == "":
         return 0
@@ -85,9 +136,9 @@ def items_of(out, m: dict, seen: dict) -> int:
     return bad
 
 
-def missing(m: dict, seen: dict) -> list[str]:
-    """The items no answer accounted for, in checklist order."""
-    return [i for i in m["items"] if i not in seen]
+def missing(m: dict, seen: dict, live: dict) -> list[str]:
+    """The items no answer accounted for (a "raised" with no comment standing that raises it included), in checklist order."""
+    return [i for i in m["items"] if status_of(i, seen, live, m)[0] is None]
 
 
 def _bar() -> str:
@@ -108,7 +159,7 @@ def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start
     adds: list[dict] = []
     bad = 0
     for k in range(len(parts)):
-        left = missing(m, seen)
+        left = missing(m, seen, live_of(known + adds))
         if not left or F._stopped(state, cancelled):
             break
         prompt = FP.SWEEP_TASK % {
@@ -123,7 +174,7 @@ def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start
             if exc.stops_run:
                 state.stop(str(exc))
             faults.record(STEP_SWEEP, "item sweep", F._code(exc))
-            for i in missing(m, seen):
+            for i in missing(m, seen, live_of(known + adds)):
                 _put(seen, i, CANNOT, "", SWEEP_FAILED)
             break
         new, n = F._comments(out, "E", start + len(adds), "add")
@@ -136,7 +187,9 @@ def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start
     return adds
 
 
-def not_judged_lines(m: dict, seen: dict, paper, stopped: bool) -> list[dict]:
+def not_judged_lines(
+    m: dict, seen: dict, paper, stopped: bool, live: dict
+) -> list[dict]:
     """One All-points line per item not accounted for or not judged: Question "not judged (<why>)", code note `NOT_JUDGED`
     (never sent), with the item's own id, book and clause, as the judge writes one (`steps._decide`)."""
     from . import focused as F
@@ -144,15 +197,15 @@ def not_judged_lines(m: dict, seen: dict, paper, stopped: bool) -> list[dict]:
 
     lines = []
     for i, it in m["items"].items():
-        got = seen.get(i)
-        if got is not None and got["status"] != CANNOT:
+        status, got = status_of(i, seen, live, m)
+        if status not in (None, CANNOT):
             continue
-        if got is None:
-            why = STOPPED if stopped else NOT_REPORTED
-        elif got["why"] in (SWEEP_FAILED,):
-            why = got["why"]
+        if status is None:
+            why = got or (STOPPED if stopped else NOT_REPORTED)
+        elif got == SWEEP_FAILED:
+            why = got
         else:
-            why = CANNOT_WHY + (" - " + F.safe(got["why"]) if got["why"] else "")
+            why = CANNOT_WHY + (" - " + F.safe(got) if got else "")
         base = {"clause": "", "source": S.KNOWLEDGE, "topic": "", "named_books": []}
         line = S._decide({**base, **it, "id": i}, None, paper, m["books"], why)
         line["book_document_id"] = S.item_book(it, m["books"])
@@ -161,28 +214,27 @@ def not_judged_lines(m: dict, seen: dict, paper, stopped: bool) -> list[dict]:
     return lines
 
 
-def counts(m: dict, seen: dict) -> dict[str, int]:
-    """The account as counts: items, and each status (not judged = no answer, or "cannot judge")."""
-    got = dict.fromkeys(STATUSES, 0)
+def counts(m: dict, seen: dict, live: dict) -> dict[str, int]:
+    """The account as counts: items, and each status (not judged = not accounted for, or "cannot judge")."""
+    got = dict.fromkeys((*STATUSES, None), 0)
     for i in m["items"]:
-        if i in seen:
-            got[seen[i]["status"]] += 1
+        got[status_of(i, seen, live, m)[0]] += 1
     return {
         "items": len(m["items"]),
         "raised": got[RAISED],
         "no_defect": got[NO_DEFECT],
         "not_applicable": got[NOT_APPLICABLE],
-        "not_judged": got[CANNOT] + len(missing(m, seen)),
+        "not_judged": got[CANNOT] + got[None],
     }
 
 
-def record(meter, m: dict, seen: dict) -> dict[str, int]:
+def record(meter, m: dict, seen: dict, live: dict) -> dict[str, int]:
     """The account in the run record (one row of the run's calls, counts only) and, when any item was not judged, a failed step
     ("Steps that did not run" says it in plain words). Returns the counts."""
     from . import faults
     from .engine import CallRecord
 
-    n = counts(m, seen)
+    n = counts(m, seen, live)
     note = "; ".join(f"{k} {v}" for k, v in n.items())
     meter.calls.append(CallRecord(step=COVERAGE_STEP, model="code", prompt_chars=0, code="coverage", note=note))  # fmt: skip
     if n["not_judged"]:

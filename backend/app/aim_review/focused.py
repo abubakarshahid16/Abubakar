@@ -752,7 +752,7 @@ def review(
     FI.by_basis(
         comments + adds, m, items_seen
     )  # a comment that cites an item's rule accounts for it
-    if FI.missing(m, items_seen) and not state.stop_reason:
+    if FI.missing(m, items_seen, FI.live_of(comments + adds)) and not state.stop_reason:
         say(70, "checklist items not yet judged")
         adds += FI.sweep(state, mdl, paper, m, parts, comments + adds, lead, len(adds), cancelled, items_seen)  # fmt: skip
     challenges += FB.rebase_requests(comments + adds, m)
@@ -762,11 +762,19 @@ def review(
             state, mdl, paper, m, comments + adds, challenges, lead, cancelled
         )
     every = apply(comments + adds, challenges, decisions, m)
+    FI.by_basis(
+        every, m, items_seen
+    )  # again after the resolution: a re-based comment accounts for its new rule
+    live = FI.live_of(
+        every
+    )  # a comment taken off, or re-based onto another item, no longer accounts for an item
     say(90, "verify quotes and clauses")
     state.decided += [line_of(c, m, paper, text) for c in every]
     # every checklist item judged, or on All points as "not judged (<why>)": never a judgement that silently disappears
-    state.decided += FI.not_judged_lines(m, items_seen, paper, bool(state.stop_reason))
-    FI.record(mdl.meter, m, items_seen)
+    state.decided += FI.not_judged_lines(
+        m, items_seen, paper, bool(state.stop_reason), live
+    )
+    FI.record(mdl.meter, m, items_seen, live)
     log.info("general review %s: focused review wrote %d, added %d, challenged %d, taken off %d", state.run_id, len(comments),
              len(adds), len(challenges), sum(1 for c in every if c["off"]))  # fmt: skip
     if not state.stop_reason:  # as after the judge: only a run that was not stopped
