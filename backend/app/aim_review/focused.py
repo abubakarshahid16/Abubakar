@@ -7,7 +7,9 @@ AI steps over the WHOLE paper, then code that only verifies:
    earlier parts' findings), the run's held rules (book alias, clause, page, the rule's words, when it applies) and the book
    reasons. It writes only real problems; all blank entries of one kind in ONE comment; no comment for compliance.
 2. CHECKING ENGINEER (`aim_check`, one call per part): the comments, the rules, the checklist as a COVERAGE LIST (never one
-   comment per item) and generic checks; it returns ADD (new comments) and CHALLENGE (remove / fix basis / merge).
+   comment per item) and generic checks; it returns ADD (new comments) and CHALLENGE (remove / fix basis / merge), and a status
+   for EVERY checklist item by id. The items no answer accounted for are asked once more (`focused_items.sweep`); an item still
+   not judged is a "not judged" line on All points, never sent (8 Dec 2026: every point lost to the focused review was "not asked").
 3. RESOLUTION (`aim_resolve`, one call, the writer's model): each challenge accepted or rejected with a reason. A challenge not
    accepted keeps the comment and its team note says "checking engineer disagrees: <reason>" (never dropped silently, never in
    the contractor's text: the note is the code note). An accepted remove or merge keeps the comment on All points, not sent
@@ -37,6 +39,7 @@ import re
 from . import EDITED
 from . import comment_bar as CB
 from . import focused_basis as FB
+from . import focused_items as FI
 from . import focused_prompts as FP
 from .engine import StepFailed
 
@@ -202,7 +205,7 @@ def _listed_in(m: dict) -> str:
 
 
 def _coverage_text(m: dict) -> str:
-    rows = [_dumps({"topic": it.get("topic") or "", "what_to_check": it.get("what_to_check") or ""}) for it in m["items"].values()]  # fmt: skip
+    rows = [_dumps({"item": i, "topic": it.get("topic") or "", "what_to_check": it.get("what_to_check") or ""}) for i, it in m["items"].items()]  # fmt: skip
     return "\n".join(rows) or "(none)"
 
 
@@ -414,6 +417,7 @@ def check(
     lead: str,
     cancelled=None,
     seen=None,
+    items_seen=None,
 ) -> tuple[list[dict], list[dict]]:
     """(additions, challenges), one call per part. A failed call or a Stop: every comment says it was not checked (the run goes
     on after a failed call, unless the failure stops every later call)."""
@@ -427,6 +431,7 @@ def check(
         prompt = FP.check_task() % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m), "rules": _rules_text(m),
             "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": FP.shape(), "basis_rule": FP.BASIS_RULE,
+            "item_row": FP.ITEM_ROW,
             "comments": "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)",
         }  # fmt: skip
         try:
@@ -454,6 +459,9 @@ def check(
         ):  # the checker's bar challenge, in this same request: labels only
             n2 += _bar_checks(out, comments)
         FB.coverage_of(out, seen if seen is not None else {})
+        n2 += FI.items_of(
+            out, m, items_seen if items_seen is not None else {}
+        )  # every checklist item accounted for
         challenges, bad = challenges + got, bad + n + n2
     _unread(STEP_CHECK, "checking engineer", bad)
     return adds, challenges
@@ -730,17 +738,23 @@ def review(
     parts = parts_of(paper, (state.identity or {}).get("kind"))
     say(30, "write the comments")
     comments = write(state, mdl, paper, m, parts, lead, cancelled)
-    adds, challenges, decisions, seen = [], [], {}, {}
+    adds, challenges, decisions, seen, items_seen = [], [], {}, {}, {}
     if state.stop_reason:
         _not_checked(comments, "the review stopped before the check")
     else:
         say(60, "checking engineer")
         adds, challenges = check(
-            state, mdl, paper, m, parts, comments, lead, cancelled, seen
+            state, mdl, paper, m, parts, comments, lead, cancelled, seen, items_seen
         )
         FB.record_coverage(
             mdl.meter, seen
         )  # every generic check reported, or a failed step
+    FI.by_basis(
+        comments + adds, m, items_seen
+    )  # a comment that cites an item's rule accounts for it
+    if FI.missing(m, items_seen, FI.live_of(comments + adds)) and not state.stop_reason:
+        say(70, "checklist items not yet judged")
+        adds += FI.sweep(state, mdl, paper, m, parts, comments + adds, lead, len(adds), cancelled, items_seen)  # fmt: skip
     challenges += FB.rebase_requests(comments + adds, m)
     if challenges:
         say(80, "resolve the challenges")
@@ -748,8 +762,19 @@ def review(
             state, mdl, paper, m, comments + adds, challenges, lead, cancelled
         )
     every = apply(comments + adds, challenges, decisions, m)
+    FI.by_basis(
+        every, m, items_seen
+    )  # again after the resolution: a re-based comment accounts for its new rule
+    live = FI.live_of(
+        every
+    )  # a comment taken off, or re-based onto another item, no longer accounts for an item
     say(90, "verify quotes and clauses")
     state.decided += [line_of(c, m, paper, text) for c in every]
+    # every checklist item judged, or on All points as "not judged (<why>)": never a judgement that silently disappears
+    state.decided += FI.not_judged_lines(
+        m, items_seen, paper, bool(state.stop_reason), live
+    )
+    FI.record(mdl.meter, m, items_seen, live)
     log.info("general review %s: focused review wrote %d, added %d, challenged %d, taken off %d", state.run_id, len(comments),
              len(adds), len(challenges), sum(1 for c in every if c["off"]))  # fmt: skip
     if not state.stop_reason:  # as after the judge: only a run that was not stopped

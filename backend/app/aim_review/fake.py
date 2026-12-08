@@ -36,6 +36,14 @@ def _focused(step: str, prompt: str, pages) -> dict | None:
         rule = (re.findall(r'"rule": "([A-Z]+\d+)"', prompt) or [""])[0]
         return {"comments": [{"severity": "should fix", "finding": "fake finding", "field": "fake field", "page": int(n),
                               "quote": q, "basis": {"type": "held rule", "rule": rule}, "action": "Revise it."}]}  # fmt: skip
+    if (
+        step == "aim_check_items"
+    ):  # the sweep of the items not yet judged: each one reported
+        shown = prompt.split("THE ITEMS NOT YET JUDGED")[-1].split(
+            "THE COMMENTS ALREADY WRITTEN"
+        )[0]
+        return {"add": [], "items": _no_defect(re.findall(r'"rule": "([^"]+)"', shown))}
+    listed = prompt.split("THE COVERAGE LIST", 1)[-1].split("THE GENERIC CHECKS")[0]
     return {
         "aim_check": {
             "add": [],
@@ -43,15 +51,21 @@ def _focused(step: str, prompt: str, pages) -> dict | None:
             "coverage": [
                 {"check": f"K{k}", "status": "not applicable"} for k in range(1, 10)
             ],
+            "items": _no_defect(re.findall(r'\{"item": "([^"]+)"', listed)),
         },
         "aim_resolve": {"decisions": []},
     }.get(step)
 
 
+def _no_defect(ids: list[str]) -> list[dict]:
+    """The item account of the fake checking engineer: every item it is shown, no defect found (`focused_items`)."""
+    return [{"item": i, "status": "no defect found"} for i in ids]
+
+
 def _fixed_answer(step: str, prompt: str = "", pages=()) -> dict | None:
     """The fixed answer of a step that reads no material (the knowledge step, the attack), else None; the local attack keeps
     every item its prompt shows. The focused review's steps: `_focused`."""
-    if step in ("aim_write", "aim_check", "aim_resolve"):
+    if step in ("aim_write", "aim_check", "aim_check_items", "aim_resolve"):
         return _focused(step, prompt, pages)
     if step == "aim_attack_items":
         shown = prompt.split("THE ITEMS:")[-1].split("Books:")[0]

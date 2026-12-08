@@ -18,6 +18,7 @@ from app import (
 )
 from app.aim_review import engine as E
 from app.aim_review import focused as FOC
+from app.aim_review import focused_items as FI
 from app.aim_review import library as L
 from app.aim_review import listed_papers as LP
 from app.config import settings
@@ -470,16 +471,21 @@ def test_s2_every_request_that_carries_the_papers_is_counted_as_sent(world):
     _shown(world, "run_lp_s2", BOOKS | {SPEC})
     r, model = _run(world, "run_lp_s2", BOOKS | {SPEC})
     carrying = [c for c in model.asked if Q_SPEC in c["cached_text"]]
-    assert {c["step"] for c in carrying} == {FOC.STEP_WRITE, FOC.STEP_CHECK}
+    # the checking engineer here reports no checklist item, so the items are asked once more (`focused_items`): it carries them too
+    assert {c["step"] for c in carrying} == {
+        FOC.STEP_WRITE,
+        FOC.STEP_CHECK,
+        FI.STEP_SWEEP,
+    }
     assert not any(
         Q_SPEC in c["prompt"] for c in model.asked
     )  # only in the cached part
     row = _row(r, SPEC)
     given = sum(len(t) for t in SPEC_PAGES.values())
-    assert row["requests"] == len(carrying) == 2
+    assert row["requests"] == len(carrying) == 3
     assert row["chars_sent"] == given * len(carrying)
     got = LP.summary(r.listed_papers)
-    assert got["requests"] == 2 and "went with 2 requests" in got["sentence"]
+    assert got["requests"] == 3 and "went with 3 requests" in got["sentence"]
 
 
 def test_s3_no_page_text_of_a_listed_paper_is_logged(world, caplog):

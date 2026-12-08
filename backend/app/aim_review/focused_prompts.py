@@ -96,7 +96,8 @@ THE RULE BOOKS of this review:
 THE RULES held for this paper:
 %(rules)s
 
-THE COVERAGE LIST: topics this paper should be checked for. Use it to find what the comments MISSED; never write one
+THE COVERAGE LIST: the checklist items this paper should be checked for (item id = rule id above). Use it to find what the
+comments MISSED; never write one
 comment per topic, and never a comment that a topic is met:
 %(coverage)s
 
@@ -118,9 +119,11 @@ pages above. Then do three things:
    {"id": "<comment id>", "action": "remove" | "fix basis" | "merge", "basis": <the right basis, for "fix basis">,
     "merge_with": "<the comment id it repeats, for "merge">", "reason": "<why, one sentence>"}.
 3. COVERAGE: for EVERY generic check id, {"check": "K1", "status": "covered" | "added" | "not applicable", "by": "<the
-   comment id that covers it, or the id of your addition (E + number in the order of ADD), or empty>"}.
+   comment id that covers it, or the id of your addition (E + number in the order of ADD), or empty>"}. AND for EVERY item id
+   of THE COVERAGE LIST, one row in "items" (this is how the review proves each item was judged; an item you leave out is shown
+   to the engineer as not judged): %(item_row)s
 
-Reply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...]}
+Reply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...], "items": [<item row>, ...]}
 where each comment is
 %(shape)s
 """
@@ -140,6 +143,37 @@ THE CHALLENGES (numbered):
 Reply with ONE JSON object only: {"decisions": [{"n": <challenge number>, "decision": "accept" | "reject",
 "reason": "...", "comment": "<only for an accepted merge, optional>", "basis": <only for an accepted re-base: the new basis>}, ...]}
 """
+
+#: One row of the item account (`focused_items`): the checking engineer's and the item sweep's answer for ONE checklist item.
+ITEM_ROW = """{"item": "<item id>", "status": "raised" | "no defect found" | "not applicable" | "cannot judge",
+   "by": "<for raised: the comment id that raises it (W..., or E + number of your addition)>",
+   "why": "<for cannot judge: why, one short sentence (a page not read, a value on no page ...)>"}"""
+
+#: The item sweep (`focused_items.sweep`): asked ONCE per part, only for the checklist items no answer accounted for.
+SWEEP_TASK = """TASK - YOU ARE THE CHECKING ENGINEER. THE ITEMS below are checklist items of this review that no one has yet judged
+against the paper above. %(part)s
+THE PAPER: %(identity)s
+
+THE RULE BOOKS of this review:
+%(books)s
+
+THE ITEMS NOT YET JUDGED (rule id, book alias, clause, page of the book, the rule's own words, when it applies):
+%(rules)s
+
+%(basis_rule)s
+%(bar)s
+THE COMMENTS ALREADY WRITTEN (do not write them again):
+%(comments)s
+
+Judge EVERY item above against the whole of the pages above, one by one. Then:
+1. ADD: a comment for each real problem an item shows that the comments lack (same rules as the writer: no compliance comments;
+   all blank entries of one kind in ONE comment; a short verbatim quote copied from the page you name).
+2. ITEMS: for EVERY item above one row %(item_row)s
+
+Reply with ONE JSON object only: {"add": [<comment>, ...], "items": [<item row>, ...]} where each comment is
+%(shape)s
+"""
+
 
 #: Added to the resolution when code found comments whose ONLY basis is a reference-practice book (`focused_basis`).
 REBASE = """
@@ -253,10 +287,10 @@ BAR_CHECK = """4. BAR: check the "bar" the writer gave EVERY writer's comment ab
    List only disagreements. The writer's class is kept; the engineer sees yours beside it.
 """
 _THREE, _FOUR = "Then do three things:", "Then do four things:"
-_CHECK_REPLY_ANCHOR = '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...]}\n'
+_CHECK_REPLY_ANCHOR = '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...], "items": [<item row>, ...]}\n'
 _CHECK_REPLY_BAR = (
     '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...], '
-    '"bar_check": [<bar check>, ...]}\n'
+    '"items": [<item row>, ...], "bar_check": [<bar check>, ...]}\n'
 )
 
 
