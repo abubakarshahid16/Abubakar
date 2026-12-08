@@ -309,13 +309,12 @@ def test_raised_by_a_comment_that_is_not_there_is_not_accounted_for(aim_db):
     assert _account(r)["raised"] == "0" and _account(r)["not_judged"] == str(len(every))
 
 
-def test_raised_by_a_real_comment_about_another_item_is_not_accounted_for(aim_db):
-    """Sneaky variant: "by" names a real comment, but that comment's basis is a DIFFERENT item's rule."""
-    holder = {}
+def test_one_comment_raises_every_item_the_checker_names_it_for(aim_db):
+    """The writer groups points: one standing comment, whose basis names ONE item, rightly raises every item the checker names it
+    for (live run of 8 Dec 2026: 29 of 34 "not judged" items were raised by an issued comment)."""
 
     def writer(_step, _cached, prompt):
         rule = re.findall(r'\{"rule": "([^"]+)"', prompt)[0]
-        holder["rule"] = rule
         return {
             "comments": [
                 _c(
@@ -334,12 +333,9 @@ def test_raised_by_a_real_comment_about_another_item_is_not_accounted_for(aim_db
     model = E.FakeModel(kind="datasheet", subject_key="test_item",
                         answers={FOC.STEP_WRITE: writer, FOC.STEP_CHECK: check, FI.STEP_SWEEP: {"add": [], "items": []}})  # fmt: skip
     r, model = _run(aim_db, model)
-    (sw,) = _calls(model, FI.STEP_SWEEP)
-    assert holder["rule"] not in _sweep_ids(sw["prompt"]) and _sweep_ids(
-        sw["prompt"]
-    )  # only its own item stands raised
-    assert _account(r)["raised"] == "1"
-    assert {ln["item_id"] for ln in _not_judged(r)} == set(_sweep_ids(sw["prompt"]))
+    (chk,) = _calls(model, FOC.STEP_CHECK)
+    assert not _calls(model, FI.STEP_SWEEP) and not _not_judged(r)
+    assert _account(r)["raised"] == str(len(_coverage_ids(chk["prompt"])))
 
 
 def test_cannot_judge_in_one_part_survives_no_defect_in_another():
@@ -432,58 +428,49 @@ def test_a_grouped_row_is_one_point_for_completeness_and_the_contractor_counts()
     assert AC.outward(got) == got and sum(got.values()) == 2  # M + K = N kept
 
 
-def _cmt(cid, rule=""):
-    return {"id": cid, "basis": {"rule": rule}, "off": "", "absorbed": []}
+def _cmt(cid, rule="", off=""):
+    return {"id": cid, "basis": {"rule": rule}, "off": off, "absorbed": []}
 
 
-def test_a_basis_citing_several_ids_covers_exactly_those():
+def test_a_basis_citing_several_ids_raises_each_and_a_standing_comment_may_raise_more():
     m = _m(4)
     seen: dict = {}
     FI.by_basis([_cmt("W001", "C001, C002")], m, seen)
     FI.items_of(
         {"items": [{"item": "C003", "status": "raised", "by": "W001"}]}, m, seen
-    )  # planted: claims an item it does not cite
+    )  # an item outside its basis list
     live = FI.live_of([_cmt("W001", "C001, C002")])
-    assert [FI.status_of(i, seen, live, m)[0] for i in ("C001", "C002", "C003")] == [
-        FI.RAISED,
-        FI.RAISED,
-        None,
-    ]
+    assert [
+        FI.status_of(i, seen, live, m)[0] for i in ("C001", "C002", "C003", "C004")
+    ] == [FI.RAISED] * 3 + [None]
     assert FI.cited(_cmt("W", "C001;C004 / C009"), m) == {"C001", "C004"}
 
 
-def test_a_comment_citing_no_item_covers_at_most_one_item_it_does_not_cite():
+def test_one_knowledge_comment_raises_three_items_and_by_may_name_several():
     m = _m(4)
     seen: dict = {}
-    # planted: one knowledge comment (no rule) claimed to raise every item
+    FI.items_of({"items": [{"item": i, "status": "raised", "by": "W001"} for i in ("C001", "C002", "C003")]}, m, seen)  # fmt: skip
     FI.items_of(
-        {"items": [{"item": i, "status": "raised", "by": "W001"} for i in m["items"]]},
-        m,
-        seen,
+        {"items": [{"item": "C004", "status": "raised", "by": "W003, W016"}]}, m, seen
     )
-    live = FI.live_of([_cmt("W001")])
-    assert all(FI.status_of(i, seen, live, m)[0] is None for i in m["items"])
-    # sneaky: a rule string naming no id of this review ("B1 4.2") is no exact citation either
-    seen2: dict = {}
-    FI.items_of(
-        {
-            "items": [
-                {"item": i, "status": "raised", "by": "W002"} for i in ("C001", "C002")
-            ]
-        },
-        m,
-        seen2,
-    )
+    live = FI.live_of([_cmt("W001"), _cmt("W016", "C001")])
     assert all(
-        FI.status_of(i, seen2, FI.live_of([_cmt("W002", "B1 4.2")]), m)[0] is None
-        for i in ("C001", "C002")
+        FI.status_of(i, seen, live, m)[0] == FI.RAISED for i in m["items"]
+    )  # C004: W016 stands (W003 does not)
+    assert seen["C004"]["by"] == ["W003", "W016"]
+
+
+def test_a_removed_comment_raises_nothing():
+    """Safety kept: a claim on a comment taken off (removed after the challenge) or never written does not count."""
+    m = _m(2)
+    seen: dict = {}
+    FI.items_of({"items": [{"item": "C001", "status": "raised", "by": "W001"},
+                           {"item": "C002", "status": "raised", "by": "W009"}]}, m, seen)  # fmt: skip
+    live = FI.live_of(
+        [_cmt("W001", off="removed after the checking engineer's challenge")]
     )
-    # the honest case: the one comment for that one item
-    seen3: dict = {}
-    FI.items_of(
-        {"items": [{"item": "C003", "status": "raised", "by": "W003"}]}, m, seen3
-    )
-    assert FI.status_of("C003", seen3, FI.live_of([_cmt("W003")]), m)[0] == FI.RAISED
+    assert FI.status_of("C001", seen, live, m) == (None, FI.NO_COMMENT)
+    assert FI.status_of("C002", seen, live, m) == (None, FI.NO_COMMENT)
 
 
 def test_completeness_agrees_with_a_grouped_row(aim_db, monkeypatch):

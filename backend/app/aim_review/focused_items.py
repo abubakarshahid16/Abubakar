@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
 
 RAISED, NO_DEFECT, NOT_APPLICABLE, CANNOT = (
     "raised",
@@ -41,7 +40,7 @@ NOT_REPORTED = "Nobody judged this item"
 STOPPED = "the review stopped before this item was judged"
 SWEEP_FAILED = "the ask for the items not yet judged failed"
 CANNOT_WHY = "the checking engineer could not judge it"
-NO_COMMENT = "it was reported raised, but no comment of this review raises it"
+NO_COMMENT = "it was reported raised by a comment that is not on the sheet (removed, or never written)"
 _WHY_MAX = 160
 #: More than this many items not judged for the same why are one grouped line (`_group_line`, id GROUP_ID + number).
 GROUP_OVER = 5
@@ -89,32 +88,23 @@ def cited(c: dict, m: dict) -> set[str]:
     return {t for t in re.split(r"[\s,;/&+]+", rule) if t in m["items"]}
 
 
-def _claimants(seen: dict) -> Counter:
-    """{comment id: how many items name it as the comment that raises them}."""
-    return Counter(b for e in seen.values() for b in set(e["by"]))
+def _raises(c: dict | None) -> bool:
+    """The named comment still stands (`live`: not taken off, or merged into one that stands). Whatever its basis: the writer groups
+    points, so one comment may rightly raise several items (live run of 8 Dec 2026: 29 of 34 "not judged" items were raised by an
+    issued comment whose basis named another item). A comment that is not there, or was removed, raises nothing."""
+    return c is not None
 
 
-def _raises(c: dict | None, item: str, m: dict, claims: Counter) -> bool:
-    """The comment is there and may raise the item: its basis cites this item; or it cites no item of this review at all (engineering
-    knowledge, a book and clause) and no other item names it (one such comment covers at most one item it does not cite). Never a
-    comment whose basis cites only OTHER items."""
-    if c is None:
-        return False
-    ids = cited(c, m)
-    if ids:
-        return item in ids
-    return claims[c["id"]] <= 1
-
-
-def status_of(item: str, seen: dict, live: dict, m: dict) -> tuple[str | None, str]:
+def status_of(
+    item: str, seen: dict, live: dict, _m: dict | None = None
+) -> tuple[str | None, str]:
     """(the item's status, its why) against the comments standing: raised only by a comment that is there and may raise it; then
     "cannot judge" from ANY part (an unread page is never the author's omission); then no defect, then not applicable; else None
     (not accounted for)."""
     e = seen.get(item)
     if e is None:
         return None, ""
-    claims = _claimants(seen)
-    if any(_raises(live.get(b), item, m, claims) for b in e["by"]):
+    if any(_raises(live.get(b)) for b in e["by"]):
         return RAISED, ""
     if e["cannot"] is not None:
         return CANNOT, e["cannot"]
@@ -151,8 +141,15 @@ def items_of(out, m: dict, seen: dict) -> int:
             bad += 1
             continue
         why = " ".join(str(row.get("why") or "").split())[:_WHY_MAX]
-        _put(seen, item, status, str(row.get("by") or "").strip()[:8], why)
+        ids = _ids_of(row.get("by")) if status == RAISED else [""]
+        for by in ids or [""]:
+            _put(seen, item, status, by, why)
     return bad
+
+
+def _ids_of(by) -> list[str]:
+    """The comment ids a "by" names: one ("W003") or several ("W003, W016"); each id at most 8 characters."""
+    return [t[:8] for t in re.split(r"[\s,;/&+]+", str(by or "")[:200]) if t]
 
 
 def missing(m: dict, seen: dict, live: dict) -> list[str]:
