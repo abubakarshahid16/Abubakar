@@ -217,6 +217,63 @@ FALSE_QUOTE = (
     "press Write the reply again (under Redo), or write the reply yourself"
 )
 FALSE_QUOTE_MARK = "A quote in this reply is not in its source."
+#: The faults a draft is kept with, labelled, once its one retry did no better (owner, 6 Dec 2026, goals first: a rule labels a
+#: result, never hides it). The first person stays a hold at approval (`technical_query_reply_checks.stored_first_person`); a source
+#: number it was not given is taken out of the text and said; a bare "Yes" / "No" is said beside the reply. The engineer decides.
+LABELLED_FAULTS = (FALSE_QUOTE, RC.FIRST_PERSON_NOTE, RC.UNKNOWN_SOURCE_NOTE, RC.BARE_NOTE)
+#: Put in place of a source number the AI was not given, so the claim it marked can be found (as QUOTE_LABEL marks a false quote).
+SOURCE_LABEL = "(source not given to the AI - to be checked)"
+UNKNOWN_SOURCE_MARK = (
+    "The AI named source number(s) it was not given ({tags}): each is replaced in the reply by \u201c"
+    + SOURCE_LABEL
+    + "\u201d. Give each such sentence its real source, or take it out, and remove the label: the reply cannot be approved "
+    "while one stands."
+)
+BARE_MARK = (
+    "A request is answered with only \u201cYes\u201d or \u201cNo\u201d. Add its basis (the clause or document): the reply cannot "
+    "be approved while one stands."
+)
+#: Said when approval is refused (`approval_hold`), in plain words.
+SOURCE_HOLD = (
+    "This reply still holds a sentence whose source the AI was not given (labelled \u201c" + SOURCE_LABEL + "\u201d). Give it its "
+    "real source or take it out, and remove the label, before approval."
+)
+BARE_HOLD = (
+    "This reply answers a request with only \u201cYes\u201d or \u201cNo\u201d, with no basis. Add the clause or document it rests "
+    "on before approval."
+)
+_TAG = re.compile(r"\[S(\d{1,4})[^\]\n]{0,80}\]")
+#: SOURCE_LABEL as a person may retype it when pasting the reply back: any case, any spacing, any dash.
+_SOURCE_LABEL_LOOSE = re.compile(r"\(\s*source\s+not\s+given\s+to\s+the\s+AI\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)", re.I)
+
+
+def label_tags(answer: str, numbers: list[int]) -> str:
+    """The reply with each source mark of `numbers` (each "[Sn...]" whole) replaced by SOURCE_LABEL; nothing else changes."""
+    drop = set(numbers)
+    return _TAG.sub(lambda m: SOURCE_LABEL if int(m.group(1)) in drop else m.group(0), answer or "")
+
+
+def approval_hold(draft: dict[str, Any] | None) -> str | None:
+    """Why a draft may not be approved yet, in plain words, or None: it still holds SOURCE_LABEL (whoever is named as its writer), an
+    AI draft still carries the mark of a source number it was not given, or an AI draft answers a request with a bare "Yes" / "No" (an engineer's own reply is only marked)."""
+    if not draft:
+        return None
+    answer = draft.get("answer") or ""
+    if _SOURCE_LABEL_LOOSE.search(answer) or (draft.get("model") and _stored_has(draft, UNKNOWN_SOURCE_MARK.split("{tags}")[0])):
+        return SOURCE_HOLD
+    if draft.get("model") and RC.bare_answer(answer):  # an engineer's own (or edited) reply is a human decision: marked, never held
+        return BARE_HOLD
+    return None
+
+
+def _stored_has(draft: dict[str, Any], start: str) -> bool:
+    try:
+        stored = json.loads(draft.get("unresolved_json") or "[]")
+    except (TypeError, ValueError):
+        return False
+    return any(isinstance(m, str) and m.startswith(start) for m in stored or [])
+
+
 #: How many more times the automatic draft is written when its fault is one a reply is never shown with: a false quote, the first
 #: person, a source it was not given (the model varies from run to run).
 FALSE_QUOTE_RETRIES = 1
@@ -426,22 +483,46 @@ def checked_reply(
         # kept, labelled point by point (owner, 6 Dec 2026, goals first; scorer, 8 Dec 2026: a whole draft was refused for it)
         reply, counts = label_false_quotes(reply, seen_sources(result), question)
         result = {**result, "answer": reply, "quote_check": counts}
+    labels: list[str] = []
     if RC.first_person(reply):
-        return result, citations, advice, RC.FIRST_PERSON_NOTE
-    if RC.unknown_sources(result):
-        return result, citations, advice, RC.UNKNOWN_SOURCE_NOTE
+        if not label_quotes:  # the caller writes it again once; then it is kept, and held at approval while it speaks as "I"
+            return result, citations, advice, RC.FIRST_PERSON_NOTE
+        labels.append(RC.FIRST_PERSON_MARK)
+    unknown = RC.unknown_sources(result)
+    if unknown:
+        if not label_quotes:
+            return result, citations, advice, RC.UNKNOWN_SOURCE_NOTE
+        reply = label_tags(reply, unknown)
+        result = {**result, "answer": reply}
+        labels.append(UNKNOWN_SOURCE_MARK.format(tags=", ".join(f"S{n}" for n in unknown)))
     if RC.bare_answer(reply):
-        return result, citations, advice, RC.BARE_NOTE
+        if not label_quotes:
+            return result, citations, advice, RC.BARE_NOTE
+        labels.append(BARE_MARK)
+    if labels:
+        result = {**result, "fault_marks": labels}
     return result, citations, advice, None
 
 
 def labelled_reply(
     result: dict[str, Any], passages: list[dict[str, Any]], question: str
 ) -> tuple[dict[str, Any], list[dict[str, Any]], str | None, None] | None:
-    """`checked_reply` of a reply whose only fault is a false quote, kept with each such point labelled; None when it has another fault
-    (first person, a source it was not given, a bare answer) or cites outside `passages`: those are not changed here."""
+    """`checked_reply` of a reply kept with its faults labelled (`LABELLED_FAULTS`: a false quote point by point; the first person, a
+    source number it was not given and a bare answer said beside it); None when it cites outside `passages` or is empty."""
     checked = checked_reply(result, passages, question, label_quotes=True)
     return checked if checked[1] is not None and checked[3] is None else None  # type: ignore[return-value]
+
+
+_Attempt = tuple[dict[str, Any], list[dict[str, Any]], "str | None", None]
+
+
+def kept_attempt(new: _Attempt | None, old: _Attempt | None) -> _Attempt | None:
+    """Of two labelled attempts (`labelled_reply`), the one to keep: the one with fewer whole-reply labels (the first person, a source
+    it was not given, a bare answer), so an attempt whose only fault is a false quote (labelled point by point) comes first; on a tie
+    the newer one."""
+    if new is None or old is None:
+        return new or old
+    return old if len(new[0].get("fault_marks") or []) > len(old[0].get("fault_marks") or []) else new
 
 
 def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> list[str]:
@@ -452,6 +533,7 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
     from . import evidence_authority
 
     out = [RC.ADVICE_MARK + advice] if advice else []
+    out += [m for m in result.get("fault_marks") or [] if isinstance(m, str)]  # kept and labelled, never hidden (`checked_reply`)
     if (result.get("quote_check") or {}).get("not_found"):  # points whose quote was not found: labelled in the reply, counted here
         out.append(quote_check_mark(result["quote_check"]))
     if result.get("cut_off"):  # the reply stopped before its end: shown, and said
@@ -570,10 +652,10 @@ def write_draft(
             return OUTSIDE
         if fault is None:
             break
-        if fault == FALSE_QUOTE:
-            labelled = labelled_reply(raw, passages, question) or labelled
+        if fault in LABELLED_FAULTS:
+            labelled = kept_attempt(labelled_reply(raw, passages, question), labelled)
         if attempt == FALSE_QUOTE_RETRIES:
-            if labelled is None:  # another fault (the first person, a source it was not given, a bare answer)
+            if labelled is None:  # nothing could be kept (an empty reply): the reason is said
                 _note(query_id, fault)
                 return fault
             result, citations, advice, fault = labelled
@@ -734,7 +816,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
 
-    starts = (RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
+    starts = (UNKNOWN_SOURCE_MARK.split("{tags}")[0], BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
@@ -767,6 +849,11 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         latest
     ):  # an older AI draft that speaks as "I" says so, and is not approved
         found_marks.append(RC.FIRST_PERSON_MARK)
+    hold = approval_hold(latest)  # worked out fresh too: a pasted-back label in an engineer's own reply
+    if latest and RC.bare_answer(latest.get("answer") or ""):  # shown on any reply; held only on an AI draft (`approval_hold`)
+        found_marks.append(BARE_MARK)
+    if hold == SOURCE_HOLD and not _stored_has(latest, UNKNOWN_SOURCE_MARK.split("{tags}")[0]):
+        found_marks.append(SOURCE_HOLD)
     gap = (
         unanswered_mark(latest.get("answer") or "", latest.get("question") or question)
         if latest and latest.get("model")

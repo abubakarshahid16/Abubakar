@@ -275,10 +275,14 @@ def test_a_retry_that_fails_for_the_first_person_keeps_the_labelled_first_attemp
             assert auto.write_draft(item["id"], frozenset({"d1"}), "u1", False, False) is None
         kept = _stored(item["id"])["answer"]
         assert answers == [] and kept.startswith(GOOD) and "I would" not in kept, write
-    # neither attempt is a false quote alone: still stopped with the last fault
+    # neither attempt is a false quote alone: kept and labelled as speaking as "I" (owner, 6 Dec 2026), held at approval
     answers[:] = [_result(first_person), _result(first_person)]
     with db.connect() as conn:
         conn.execute("UPDATE technical_queries SET status='drafting' WHERE id=?", (item["id"],))
-    with pytest.raises(HTTPException) as refused:
-        api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
-    assert "COMPANY" in str(refused.value.detail)
+    out = api.generate_query_draft(item["id"], scope, api.GenerateDraftIn(engine="local"))
+    assert answers == [] and "I would" in out["drafts"][-1]["answer"]
+    import json
+
+    from app.technical_query_reply_checks import FIRST_PERSON_MARK, stored_first_person
+
+    assert FIRST_PERSON_MARK in json.loads(out["drafts"][-1]["unresolved_json"]) and stored_first_person(out["drafts"][-1])

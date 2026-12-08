@@ -295,10 +295,15 @@ _BARE_THEN_NOT_FOUND = re.compile(
 )
 
 
+_BARE_LINE_MAX = 300
+
+
 def bare_answer(answer: str) -> bool:
     """A line of the reply that is only "Yes.", "No." or "Partly." (numbered or not), or opens "No." and then says nothing was found."""
-    return any(_BARE.match(line) or (_BARE_THEN_NOT_FOUND.match(line) and not _LABEL.search(line))  # a sourced "No. ..." is an answer
-               for line in (answer or "").splitlines())
+    # a bare answer is a short line: a long one is never read by these patterns (their spaces repeat: bounded, never slow)
+    lines = (line.strip() for line in (answer or "").splitlines())
+    return any(len(line) <= _BARE_LINE_MAX and (_BARE.match(line) or (_BARE_THEN_NOT_FOUND.match(line) and not _LABEL.search(line)))
+               for line in lines)  # a sourced "No. ..." is an answer
 
 
 def split_unsourced_cost(answer: str) -> tuple[str, str | None]:
