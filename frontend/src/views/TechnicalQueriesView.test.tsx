@@ -683,7 +683,7 @@ describe("Technical Queries screen", () => {
     render(<TechnicalQueriesView queryId="q1" />);
     const box = await screen.findByTestId("approve-once");
     expect((within(box).getByRole("button", { name: "Approve the reply" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(within(box).getByTestId("approve-held").textContent).toContain("a quote is not in its source");
+    expect(within(box).getByTestId("approve-held").textContent).toContain("A quote is not in its source");
     expect(api.classifyEvidence).not.toHaveBeenCalled();
   });
 

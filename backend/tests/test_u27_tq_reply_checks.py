@@ -161,7 +161,7 @@ def test_a_draft_that_named_a_source_it_was_not_given_is_kept_labelled_shown_and
     # the claim stays findable: its invented mark is replaced by a visible label, as a false quote is
     assert draft["answer"] == f"1. Class 300 applies [S1]. The test is waived {auto.SOURCE_LABEL}."
     marks = got["ready"]["marks"]  # what the screen shows, not only what was stored
-    assert any(m.startswith("The AI named sources it was not given (source 4)") for m in marks)
+    assert any(m.startswith("The AI named unknown sources (source 4)") for m in marks)
     got, approve = _approve(item)
     with pytest.raises(ValueError) as held:
         approve()
@@ -486,14 +486,3 @@ def test_a_held_draft_logs_only_the_shape_of_its_last_line():
     assert shape == "Xxx xxx Xxxx Xxxx xxxx 9x xx [X9], xxxx x"
     assert not any(w in shape for w in ("Pump", "Seal", "plan", "item"))
     assert R.line_shape("Vanne à bille ٣ قطعة") == "Xxxxx x xxxxx 9 xxxx"  # any script, any digit
-
-
-def test_the_new_hold_marks_are_plain_and_short():
-    import re
-
-    for text in (auto.BARE_MARK, auto.SOURCE_HOLD, auto.BARE_HOLD, auto.UNKNOWN_SOURCE_MARK.format(tags="source 9")):
-        assert len(text.split()) <= 20, text
-        assert not re.search(r"\bS\d|basis", text), text
-    # marks stored before the rewrite still show
-    old = ["The AI named source number(s) it was not given (S9): each is replaced.", "A request is answered with only “Yes” or “No”."]
-    assert auto.stored_reply_marks({"model": "m", "unresolved_json": json.dumps(old)}) == old

@@ -381,8 +381,8 @@ export function decisionFor(q: { status: string; can_review?: boolean; drafts?: 
 export function approvalHold(ready: { marks?: readonly string[] | null; approval_hold?: string | null } | null | undefined): string | null {
   if (ready?.approval_hold) return ready.approval_hold;
   for (const mark of ready?.marks ?? []) {
-    if (mark.startsWith("A quote in this reply is not in its source") || /^Quote check: .*?(?<!\d)[1-9]\d* not found\b/.test(mark)) return "Approval is held: a quote is not in its source. Write the reply again, or write it yourself, first.";
-    if (mark.startsWith("This reply speaks as")) return "Approval is held: the reply speaks as \u201cI\u201d, not as COMPANY. Write the reply again, or write it yourself, first.";
+    if (mark.startsWith("A quote in this reply is not in its source") || /^Quote check: .*?(?<!\d)[1-9]\d* not found\b/.test(mark)) return "A quote is not in its source. Write the reply again, or write it yourself.";
+    if (mark.startsWith("This reply speaks as")) return "The reply says \u201cI\u201d, not COMPANY. Write it again, or write it yourself.";
   }
   return null;
 }

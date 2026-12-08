@@ -224,17 +224,28 @@ LABELLED_FAULTS = (FALSE_QUOTE, RC.FIRST_PERSON_NOTE, RC.UNKNOWN_SOURCE_NOTE, RC
 #: Put in place of a source number the AI was not given, so the claim it marked can be found (as QUOTE_LABEL marks a false quote).
 SOURCE_LABEL = "(source not given to the AI - to be checked)"
 UNKNOWN_SOURCE_MARK = (
-    "The AI named sources it was not given ({tags}). Add the real source, then delete the label."
+    "The AI named unknown sources ({tags}). Add the real source, then delete the label."
 )
 BARE_MARK = (
-    "A question is answered with only \u201cYes\u201d or \u201cNo\u201d. Add the clause or document, then approve."
+    "A question has only \u201cYes\u201d or \u201cNo\u201d. Add the clause or document, then approve."
 )
 #: Said when approval is refused (`approval_hold`), in plain words.
 SOURCE_HOLD = (
-    "A sentence still carries the \u201csource not given\u201d label. Add its real source and delete the label, then approve."
+    "A sentence has the \u201csource not given\u201d label. Add its source, delete the label."
 )
 BARE_HOLD = (
-    "A question is answered with only \u201cYes\u201d or \u201cNo\u201d. Add the clause or document it rests on, then approve."
+    "A question has only \u201cYes\u201d or \u201cNo\u201d. Add the clause or document."
+)
+#: The starts of marks written before 8 Dec 2026 (WORDS.md rewrite): replies drafted then keep these in the database, so they still show.
+_OLD_MARK_STARTS = (
+    "The AI also gave advice.", "The AI also wrote about cost or schedule", "A COMPANY position in this reply cites no source.",
+    "Sentences of the AI's reply were removed", "A conclusion in this reply cites no source", "The AI ran out of room",
+    "The reply's last line ends mid-sentence", "The AI could not show where", "The AI named source number(s) it was not given",
+    "A request is answered with only", "A question is answered with only", "The AI named sources it was not given",
+)  # fmt: skip
+#: Every start a stored 'source not given' mark has had (the one the holds read): old wording first.
+_UNKNOWN_SOURCE_STARTS = (
+    "The AI named source number(s) it was not given", "The AI named sources it was not given", UNKNOWN_SOURCE_MARK.split("{tags}")[0],
 )
 _TAG = re.compile(r"\[S(\d{1,4})[^\]\n]{0,80}\]")
 #: SOURCE_LABEL as a person may retype it when pasting the reply back: any case, any spacing, any dash.
@@ -253,14 +264,14 @@ def approval_hold(draft: dict[str, Any] | None) -> str | None:
     if not draft:
         return None
     answer = draft.get("answer") or ""
-    if _SOURCE_LABEL_LOOSE.search(answer) or (draft.get("model") and _stored_has(draft, UNKNOWN_SOURCE_MARK.split("{tags}")[0])):
+    if _SOURCE_LABEL_LOOSE.search(answer) or (draft.get("model") and _stored_has(draft, _UNKNOWN_SOURCE_STARTS)):
         return SOURCE_HOLD
     if draft.get("model") and RC.bare_answer(answer):  # an engineer's own (or edited) reply is a human decision: marked, never held
         return BARE_HOLD
     return None
 
 
-def _stored_has(draft: dict[str, Any], start: str) -> bool:
+def _stored_has(draft: dict[str, Any], start: str | tuple[str, ...]) -> bool:
     try:
         stored = json.loads(draft.get("unresolved_json") or "[]")
     except (TypeError, ValueError):
@@ -343,9 +354,8 @@ def quote_check_mark(counts: dict[str, int]) -> str:
     """The plain mark beside a kept draft with quotes not in their source: the counts, what the label means, and that it is not approved
     until an engineer fixes it (the approval refuses it: `technical_queries.decide`)."""
     return (
-        f"{QUOTE_CHECK_MARK_HEAD}{_n(counts['points'], 'point')} in this reply, {_n(counts['quotes'], 'quote')}: "
-        f"{_n(counts['found'], 'quote')} found in its source, {counts['not_found']} not found. Each point with a quote that was not found "
-        f"ends with {QUOTE_LABEL}. Write the reply again (under Redo) or write it yourself, then approve."
+        f"{QUOTE_CHECK_MARK_HEAD}{_n(counts['quotes'], 'quote')}, {counts['found']} found, {counts['not_found']} not found. "
+        "Fix each labelled point, then approve."
     )
 
 
@@ -793,15 +803,6 @@ def _match_terms(question: str) -> list[str]:
     return key_terms(question or "")
 
 
-#: The starts of marks written before 8 Dec 2026 (WORDS.md rewrite): replies drafted then keep these in the database, so they still show.
-_OLD_MARK_STARTS = (
-    "The AI also gave advice.", "The AI also wrote about cost or schedule", "A COMPANY position in this reply cites no source.",
-    "Sentences of the AI's reply were removed", "A conclusion in this reply cites no source", "The AI ran out of room",
-    "The reply's last line ends mid-sentence", "The AI could not show where", "The AI named source number(s) it was not given",
-    "A request is answered with only",
-)  # fmt: skip
-
-
 def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     """The marks an AI draft was written WITH, kept in its unresolved list: the advice and the cost words taken out of it, a COMPANY
     position with no source (`reply_marks`), and a source that may not say its sentence (technical_query_source_fit). They are about
@@ -818,7 +819,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
 
-    starts = (*_OLD_MARK_STARTS, UNKNOWN_SOURCE_MARK.split("{tags}")[0], BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
+    starts = (*_OLD_MARK_STARTS, *_UNKNOWN_SOURCE_STARTS, BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
@@ -854,7 +855,7 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     hold = approval_hold(latest)  # worked out fresh too: a pasted-back label in an engineer's own reply
     if latest and RC.bare_answer(latest.get("answer") or ""):  # shown on any reply; held only on an AI draft (`approval_hold`)
         found_marks.append(BARE_MARK)
-    if hold == SOURCE_HOLD and not _stored_has(latest, UNKNOWN_SOURCE_MARK.split("{tags}")[0]):
+    if hold == SOURCE_HOLD and not _stored_has(latest, _UNKNOWN_SOURCE_STARTS):
         found_marks.append(SOURCE_HOLD)
     gap = (
         unanswered_mark(latest.get("answer") or "", latest.get("question") or question)

@@ -59,7 +59,7 @@ NOT_CHECKED = (
 )
 #: The label stored by drafts written before 7 Dec 2026, still read back.
 OLDER_NOT_CHECKED = "The check that each source says what its sentence claims did not run"
-PAST_LIMIT = NOT_RUN + " on {n} more sentence(s), after the first {limit}. Check their sources yourself."
+PAST_LIMIT = NOT_RUN + " after the first {limit}: {n} more. Check them yourself."
 _APP_SYSTEM = (
     "You check sentences of a reply against the SOURCE each one cites. For each numbered item, copy, word for word, the shortest "
     "passage of its SOURCE that states what its SENTENCE claims, or write NONE. Answer one line per item, as <number>: <copied words "
