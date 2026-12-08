@@ -834,6 +834,12 @@ SHAPE_LINES = """- A markdown table of document values: every row ends with its 
 """
 
 
+#: The several-visuals sentence, built from VISUALS_MAX so the prompt and the code state one limit.
+def several_visuals_line() -> str:
+    return (f"- One fenced block per visual: when the question asks for several (for example a chart and a timeline), write one "
+            f"block for each, up to {VISUALS_MAX}. An answer may hold several visuals.\n")
+
+
 def visual_instructions(legacy: str | None = None) -> str:
     """THE ONE VISUAL INSTRUCTION of every chat route that writes an answer (W19 P9-2): the grammar (`visual_spec.PROMPT`) told
     once, with chat's few lines beside it. Off (`grammar_on` false): `legacy` (each route's text before P9-2, default the chart
@@ -845,7 +851,7 @@ def visual_instructions(legacy: str | None = None) -> str:
         return prompt_for_now(INSTRUCTIONS if legacy is None else legacy)
     schedule = SCHEDULE_LINES if bool(getattr(settings, "chat_gantt_enabled", True)) else ""
     drawing = DRAWING_LINE.replace("```diagram block", "graph") if bool(getattr(settings, "chat_original_pages_enabled", True)) else ""
-    return "\n\n" + visual_spec.PROMPT + "\n" + schedule + SHAPE_LINES + drawing
+    return "\n\n" + visual_spec.PROMPT + "\n" + several_visuals_line() + schedule + SHAPE_LINES + drawing
 
 
 #: How a visual travels when the answer itself is a JSON value (the investigation's `finish`, the connected app's reply): as an
