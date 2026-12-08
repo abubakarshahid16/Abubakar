@@ -117,8 +117,11 @@ def test_the_checker_is_asked_in_its_existing_request_and_no_call_is_added(
     p = chk["prompt"]
     assert (
         "4. BAR:" in p
-        and "Then do four things:" in p
+        and "Then do five things:"
+        in p  # the writer's two observations (W001, W004) are asked about once each
         and '"bar_check": [<bar check>, ...]' in p
+        and "5. OBSERVATIONS: the writer kept the comments W001, W004 off" in p
+        and '"observations": [<observation answer>, ...]' in p
     )
     assert (
         '"please confirm ..." with nothing wrong' in p
@@ -142,23 +145,26 @@ def test_the_checker_is_asked_in_its_existing_request_and_no_call_is_added(
 # ------------------------------------------------------------------ the checker disagrees: labelled, never moved
 
 
-def test_a_real_defect_the_writer_held_is_flagged_by_the_checker_and_stays_held_for_the_engineer(
+def test_a_real_defect_the_writer_held_and_the_checker_names_as_a_defect_is_issued_and_labelled(
     aim_db, focused, bar, bar_check
 ):
+    """8 Dec 2026: the checker's disagreement IS its answer on that observation (it gave no other): the line is issued, labelled."""
     r, _m = _run(aim_db, WRITER, _check(DISAGREE))
     w1 = _ai(r)["W001"]
-    assert not aim_review.sendable(
-        w1
-    )  # not moved: the writer's bar still holds it on All points
-    assert CB.is_observation(w1["code_note"])  # the writer's reason kept
+    assert (
+        aim_review.sendable(w1) and w1["label"] == "AI opinion"
+    )  # issued as the defect the checker holds
+    assert not CB.is_observation(w1["code_note"])
     assert (
         f"{CB.CHECKER_MAY_BE_DEFECT} - The paper states an operating value above its design value."
         in w1["code_note"]
     )
+    assert (
+        f"{CB.OVERRULED_BY_CHECKER}: The paper states an operating value above its design value."
+        in w1["code_note"]
+    )
     assert CB.checker_flags(w1["code_note"]) == [CB.CHECKER_MAY_BE_DEFECT]
-    assert _flags(w1) == [
-        CB.CHECKER_MAY_BE_DEFECT
-    ]  # shown to the engineer as a flag under AI-first output
+    assert CB.route_flags(w1["code_note"]) == [CB.OVERRULED_BY_CHECKER]
 
 
 def test_a_generic_ask_the_writer_let_through_is_flagged_by_the_checker_and_stays_on_the_sheet(
@@ -202,10 +208,14 @@ def test_unknown_ids_classes_and_repeats_are_ignored_and_the_reason_is_made_safe
     assert (
         part == f"{CB.CHECKER_MAY_BE_DEFECT} - first, observation - edited note"
     )  # the AI's words never become state
+    assert f"{CB.OVERRULED_BY_CHECKER}: first, observation - edited note" in w1.split(
+        "; "
+    )
     assert [x.split(":", 1)[0] for x in w1.split("; ")].count(
         aim_review.OBSERVATION
-    ) == 1  # only the writer's own
-    assert CB.is_observation(w1) and not aim_review.sendable(by["W001"])
+    ) == 0  # overruled as a needed question: no hold
+    assert not CB.is_observation(w1) and aim_review.sendable(by["W001"])
+    assert by["W001"]["label"] == "Question"
 
 
 def test_checker_label_both_ways_and_a_missing_writer_bar_counts_as_a_comment():
@@ -267,57 +277,33 @@ def _view(conn, run_id, check_rows):
     return aim_review_view.build(conn, run, access.unrestricted_scope())
 
 
-def _without_checker(note):
-    """The team note without the checker's part (the only words it adds)."""
-    return "; ".join(x for x in str(note or "").split("; ") if not CB.checker_flags(x))
-
-
-def _rows_without_flags(view):
-    return {
-        k: [
-            {
-                x: _without_checker(v) if x == "code_note" else v
-                for x, v in c.items()
-                if x != "flags"
-            }
-            for c in view[k]
-        ]
-        for k in ("comments", "confirmations")
-    }
-
-
-def test_the_page_flags_only_the_disagreed_points_and_rows_and_moves_nothing(
+def test_the_page_flags_the_disagreed_and_routed_points_and_issues_the_routed_observations(
     aim_db, focused, bar, monkeypatch
 ):
-    """The real view build, AI-first output on: only the W001 point (held) and the W002 point and its Please-confirm row carry the
-    checker's flag; every comment and confirmation row is otherwise the same as with the switch off."""
+    """The real view build, AI-first output on (8 Dec 2026): W001 (a held observation the checker names a defect) and W004 (a held
+    observation nobody re-checked) are issued, each with its flag; W002 keeps the checker's no-defect flag. Switch off: both held."""
     monkeypatch.setattr(settings, "crs_ai_first_enabled", True, raising=False)
-    off = _view(aim_db, "run_bc_view_off", DISAGREE)  # the switch off: rows ignored
+    off = _view(
+        aim_db, "run_bc_view_off", DISAGREE
+    )  # the switch off: rows ignored, observations held
     monkeypatch.setattr(settings, "aim_ai_bar_check_enabled", True, raising=False)
     on = _view(aim_db, "run_bc_view_on", DISAGREE)
     by_item = {p["item_id"]: p for p in on["points"]}
     assert set(by_item) >= {"W001", "W002", "W003", "W004"}
+    labels = (*CB.CHECKER_LABELS, *CB.ROUTE_LABELS)
     flagged = {
-        i: [f for f in p.get("flags") or [] if f in CB.CHECKER_LABELS]
-        for i, p in by_item.items()
+        i: [f for f in p.get("flags") or [] if f in labels] for i, p in by_item.items()
     }
     assert flagged == {
         **{i: [] for i in by_item},
-        "W001": [CB.CHECKER_MAY_BE_DEFECT],
+        "W001": [CB.CHECKER_MAY_BE_DEFECT, CB.OVERRULED_BY_CHECKER],
         "W002": [CB.CHECKER_NO_DEFECT],
+        "W004": [CB.NOT_RECHECKED],
     }
-    assert not any(
-        f in CB.CHECKER_LABELS for p in off["points"] for f in p.get("flags") or []
-    )
-    rows = [
-        (k, c["lines"], [f for f in c.get("flags") or [] if f in CB.CHECKER_LABELS])
-        for k in ("comments", "confirmations")
-        for c in on[k]
-    ]
-    w2 = by_item["W002"]["n"]
-    assert [r for r in rows if r[2]] == [
-        ("confirmations", [w2], [CB.CHECKER_NO_DEFECT])
-    ]
-    assert _rows_without_flags(on) == _rows_without_flags(off)
-    assert [p["n"] for p in on["points"]] == [p["n"] for p in off["points"]]
-    assert on["counts"]["comments"] == off["counts"]["comments"]
+    assert not any(f in labels for p in off["points"] for f in p.get("flags") or [])
+    sent = lambda v: {by["item_id"] for k in ("comments", "confirmations") for c in v[k] for n in c["lines"] for by in v["points"] if by["n"] == n}  # noqa: E731  # fmt: skip
+    assert sent(on) == sent(off) | {"W001", "W004"} and not {"W001", "W004"} & sent(off)
+    assert [p["n"] for p in on["points"]] == [
+        p["n"] for p in off["points"]
+    ]  # nothing deleted
+    assert on["counts"]["comments"] == off["counts"]["comments"] + 2

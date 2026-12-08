@@ -73,6 +73,66 @@ def checker_label(writer_bar, checker_bar) -> str:
     return ""
 
 
+#: THE CHECKER ANSWERS EACH OBSERVATION (8 Dec 2026; two live reviews lost 7 reference points the writer had classed as
+#: observations, and the disagreement list above fired 0 times on them). The other engineer answers EACH observation once, in its
+#: existing request: the checking engineer for the writer's (`focused_prompts.OBS_CHECK`), the writer in the resolution for the
+#: checking engineer's own (`focused_prompts.OBS_RESOLVE`). Code only routes (`route`): "keep" leaves the observation as it is; a
+#: "needed question" or "defect" answer replaces the observation note with the overrule note (the line is sent, as that class); no
+#: answer (the step failed, stopped, or skipped it) sends the line labelled `NOT_RECHECKED`: disclosed, never more confident. The
+#: contractor copy still needs the engineer's sign-off. Needs `check_on`; off: nothing is asked and nothing routes.
+OVERRULED_BY_CHECKER = "observation overruled by checking engineer"
+OVERRULED_BY_WRITER = "observation overruled by the writing engineer"
+NOT_RECHECKED = "AI observation, not re-checked"
+ROUTE_LABELS = (OVERRULED_BY_CHECKER, OVERRULED_BY_WRITER, NOT_RECHECKED)
+KEEP = "keep"
+
+
+def answer_of(raw) -> str:
+    """The other engineer's answer about one observation: `KEEP`, "needed question" or "defect"; "" when unreadable."""
+    text = " ".join(str(raw or "").split()).strip().lower()
+    return text if text in (KEEP, FP.BAR_NEEDED, FP.BAR_DEFECT) else ""
+
+
+def is_held(comment: dict) -> bool:
+    """A live comment whose own bar holds it off the sheet as an observation."""
+    return not comment.get("off") and bar_of(comment.get("bar")) in REASONS
+
+
+def route(comment: dict) -> str:
+    """Route one comment by the answer recorded on it (`obs_answer`: {"answer", "reason", "by"}), in place, before its line is
+    decided. Returns what happened: "kept", "sent", "unchecked" or "" (not a held observation)."""
+    if not is_held(comment):
+        return ""
+    got = comment.get("obs_answer") or {}
+    answer = got.get("answer") or ""
+    if answer == KEEP:
+        return "kept"
+    if answer in (FP.BAR_NEEDED, FP.BAR_DEFECT):
+        comment["bar"] = answer
+        if answer == FP.BAR_NEEDED:
+            comment["severity"] = "clarification"
+        elif comment.get("severity") == "clarification":
+            comment["severity"] = "should fix"
+        by = OVERRULED_BY_WRITER if got.get("by") == "writer" else OVERRULED_BY_CHECKER
+        comment["notes"].append(f"{by}: {got.get('reason') or 'no reason given'}")
+        return "sent"
+    held = bar_of(comment.get("bar"))
+    # not held: issued, labelled; the class the AI gave is kept in the label
+    comment["bar"] = ""
+    comment["notes"].append(f"{NOT_RECHECKED} - {held}")
+    return "unchecked"
+
+
+def route_flags(code_note) -> list[str]:
+    """The routing labels a point's code note carries (`ROUTE_LABELS`), in their fixed words."""
+    parts = [p.strip() for p in str(code_note or "").split(";")]
+    return [
+        w
+        for w in ROUTE_LABELS
+        if any(p == w or p.startswith((w + ":", w + " - ")) for p in parts)
+    ]
+
+
 def checker_flags(code_note) -> list[str]:
     """The checker's bar labels a point's code note carries (each part led by one of `CHECKER_LABELS`), in their fixed words."""
     parts = [p.strip() for p in str(code_note or "").split(";")]

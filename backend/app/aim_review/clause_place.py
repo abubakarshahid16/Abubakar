@@ -12,6 +12,12 @@ loose), in exactly the rows of ONE stored clause, and the cited clause must be t
 holds "5.10"); a cited sub-clause of the stored clause is not proven (the store often holds the parent section). Anything else (no rule words, a book-only basis, no stored row, a row with no clause, rows of two clauses,
 another branch) hides the clause and notes `NOT_CONFIRMED`; the finding stays. A correct clause hidden is WEAK; a wrong clause
 shown is WRONG. Read only, no model, no page text.
+
+A STORED CLAUSE THAT CANNOT BE A CLAUSE IS NOT TRUSTED (8 Dec 2026, two live reviews): some books were stored with a
+value stored as the clause ("0.2930711") or with one clause number on the rule rows of dozens of pages. Such a clause is never
+confirmed (`untrusted`): it looks like a value (it starts "0." or has a part of 4 or more digits), or the book's current rule rows
+under it span more than `MAX_PAGES` distinct pages. The line shows no clause and gets the `NOT_CONFIRMED` note; the finding stays.
+Stored data is not changed (the ingest is a separate task).
 """
 
 from __future__ import annotations
@@ -24,6 +30,8 @@ _LEAD = re.compile(
     r"^\s*(?:(?i:clause|section|sec\.?|paragraph|para\.?|annex|appendix|§)\s*)?"
 )
 _NUMBER = re.compile(r"^(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)(?![A-Za-z])")
+#: A stored clause whose current rule rows span more than this many distinct pages of one book is not trusted.
+MAX_PAGES = 10
 
 
 def base(clause: str) -> str:
@@ -64,14 +72,42 @@ def stored_clauses(conn, book: str, rule_quote: str) -> set[str]:
     }
 
 
-def confirmed(clause: str, stored: set[str]) -> bool:
+def confirmed(clause: str, stored: set[str], pages: int | None = None) -> bool:
     """Proven only by ONE stored clause that IS the cited clause or a sub-clause of it ("5.3" or "Annex A" over a stored "5.3.2"
     or "A.3"). A cited sub-clause of the stored one is not proven: the store often holds the parent section, and the words may
-    stand in a sibling."""
+    stand in a sibling. Never by a clause that looks like a value, or whose stored rule rows span more than `MAX_PAGES` distinct
+    pages (`pages`: that count, when known)."""
     if len(stored) != 1:
         return False
     got = next(iter(stored))
+    if untrusted(got, pages) or untrusted(clause):
+        return False
     return bool(clause and got) and (got == clause or got.startswith(clause + "."))
+
+
+def untrusted(clause: str, pages: int | None = None) -> bool:
+    """A clause number that cannot be a clause: it starts "0.", has a part of 4 or more digits ("0.2930711", "5.1234"), or its
+    stored rule rows span more than `MAX_PAGES` distinct pages of the book."""
+    c = str(clause or "").strip()
+    if c.startswith("0.") or any(len(p) >= 4 and p.isdigit() for p in c.split(".")):
+        return True
+    return pages is not None and pages > MAX_PAGES
+
+
+def clause_pages(conn, book: str, clause: str) -> int:
+    """How many distinct pages the book's current rule rows stored under this clause number span (0 when none or no store)."""
+    if not (conn and book and clause):
+        return 0
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(standard_requirements)")}
+    if "page" not in cols:
+        return 0
+    live = " AND superseded_at IS NULL" if "superseded_at" in cols else ""
+    rows = conn.execute(
+        "SELECT clause, page FROM standard_requirements WHERE standard_document_id = ?"
+        + live,
+        (str(book),),
+    )
+    return len({r[1] for r in rows if r[1] is not None and base(r[0] or "") == clause})
 
 
 def _whole_words(quote: str, text: str) -> bool:
@@ -96,7 +132,9 @@ def check(line: dict, rule_quote: str, conn) -> bool:
         return False
     clause = base(line.get("clause") or "")
     book = str(line.get("book_document_id") or "")
-    if clause and confirmed(clause, stored_clauses(conn, book, rule_quote)):
+    stored = stored_clauses(conn, book, rule_quote)
+    pages = clause_pages(conn, book, next(iter(stored))) if len(stored) == 1 else None
+    if clause and confirmed(clause, stored, pages):
         return True
     line["clause"] = ""
     line["code"] = "; ".join(x for x in (line.get("code"), NOT_CONFIRMED) if x)
