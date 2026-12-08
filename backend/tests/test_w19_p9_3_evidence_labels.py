@@ -137,8 +137,21 @@ def check(text, passages=P, **kw):
     return clean, verification, claims, removed, dropped, unconfirmed
 
 
-def chips(clean):
-    return [line for line in clean.splitlines() if line.startswith("⟦evidence:")]
+def labelled(result):
+    """[(label, why, the line it is drawn above)] from the stored record: the ONLY place a label lives."""
+    clean, verification = result[0], result[1]
+    lines = clean.split("\n")
+    out = []
+    for row in verification["evidence_labels"]["sections"]:
+        assert row["anchor"] == answer_sections.line_hash(
+            lines[row["line"]]
+        )  # the record names a line of the shown text
+        out.append((row["label"], row["why"], lines[row["line"]]))
+    return out
+
+
+def no_label_text(clean):
+    assert "evidence:" not in clean.lower() and "\u27e6" not in clean
 
 
 @pytest.fixture
@@ -188,178 +201,252 @@ def test_e0_switch_off_prompts_and_correction_are_mains(labels):
 
 # ------------------------------------------------------------------------------------------------------------ E1, E2
 
+GENERAL, UNVERIFIED = answer_sections.GENERAL, answer_sections.UNVERIFIED
+GOOD_S1 = 'The plan is due within 30 days [S1 "within 30 days of the Effective Date"].'
 
-def test_e1_general_knowledge_with_a_figure_is_kept_under_its_label():
-    clean, verification, _c, removed, dropped, _u = check(A["A3"])
-    assert "API 610 pumps typically use 3 mm corrosion allowance." in clean
-    assert chips(clean) == [
-        "⟦evidence: general engineering knowledge⟧",
-        "⟦evidence: verified contract fact⟧",
+
+def test_e1_plain_reasoning_is_kept_under_its_label_and_the_label_is_not_in_the_text():
+    text = "[Evidence: general engineering knowledge]\nA larger impeller usually raises the head of a centrifugal pump."
+    result = check(text)
+    assert labelled(result) == [
+        (
+            GENERAL,
+            None,
+            "A larger impeller usually raises the head of a centrifugal pump.",
+        )
     ]
-    assert removed == 0 and dropped == []
-    assert (
-        verification["verified"] == 1 and verification["total"] == 1
-    )  # the count is of quoted points only
-    assert verification["evidence_labels"]["not_checked"] == 1
+    no_label_text(result[0])
+    assert result[3] == 0 and result[4] == []
 
 
-def test_e1_an_ai_recommendation_is_kept():
-    text = "[Evidence: AI recommendation/opinion]\nAsk the vendor for a 10 % flow margin before the HAZOP."
-    clean, _v, _c, removed, dropped, _u = check(text)
-    assert (
-        chips(clean) == ["⟦evidence: AI recommendation/opinion⟧"]
-        and "10 % flow margin" in clean
+def test_e1_an_uncited_figure_code_obligation_or_quote_is_evidence_bound_even_under_general_knowledge():
+    for body in (
+        "API 610 pumps typically use 3 mm corrosion allowance.",
+        "The vendor shall provide spare seals.",
+        "Typical practice is Clause 6 of the vendor terms.",
+    ):
+        result = check("[Evidence: general engineering knowledge]\n" + body)
+        assert body in result[0] and result[3] == 0  # kept, never deleted
+        label, why, _line = labelled(result)[0]
+        assert label == UNVERIFIED and answer_sections.WHY_UNCITED in why
+    quoted = check(
+        '[Evidence: general engineering knowledge]\nThe contract says "the vendor shall pay retention money".'
     )
-    assert removed == 0 and dropped == []
+    assert (
+        '"' not in quoted[0] and "the vendor shall pay retention money" in quoted[0]
+    )  # the marks go, the words stay
+    assert (
+        labelled(quoted)[0][0] == UNVERIFIED
+        and answer_sections.WHY_UNQUOTED in labelled(quoted)[0][1]
+    )
+
+
+def test_e1_an_ai_recommendation_without_figures_keeps_its_label():
+    result = check(
+        "[Evidence: AI recommendation/opinion]\nAsk the vendor to confirm the seal plan before the design review."
+    )
+    assert labelled(result)[0][0] == answer_sections.OPINION
 
 
 def test_e2_a_verified_section_with_an_uncited_figure_is_relabelled_not_deleted():
-    text = (
-        '[Evidence: verified contract fact]\nThe plan is due within 30 days [S1 "within 30 days of the Effective Date"].\n'
-        "It must also include 12 hold points."
+    result = check(
+        "[Evidence: verified contract fact]\n"
+        + GOOD_S1
+        + "\nIt must also include 12 hold points."
     )
-    clean, verification, _c, removed, _d, _u = check(text)
-    assert "It must also include 12 hold points." in clean and removed == 0
-    assert chips(clean) == [
-        "⟦evidence: unverified, needs confirmation; the AI labelled it verified contract fact; "
-        + answer_sections.WHY_UNCITED
-        + "⟧"
-    ]
-    assert verification["evidence_labels"]["relabelled"] == 1
+    assert "It must also include 12 hold points." in result[0] and result[3] == 0
+    assert labelled(result)[0][:2] == (
+        UNVERIFIED,
+        "the AI labelled it verified contract fact; " + answer_sections.WHY_UNCITED,
+    )
+    assert result[1]["evidence_labels"]["relabelled"] == 1
 
 
-def test_e2_clause_numbers_are_checked_against_the_cited_source():
+def test_e2_clause_numbers_are_checked_in_a_clause_context_and_marked_in_place():
     found = '[Evidence: verified contract fact]\nUnder Clause 7.4 the plan is due in 30 days [S1 "within 30 days of the Effective Date"].'
-    missing = found.replace("Clause 7.4", "Clause 7.9")
-    assert chips(check(found)[0]) == ["⟦evidence: verified contract fact⟧"]
-    clean = check(missing)[0]
+    assert labelled(check(found))[0][:2] == (answer_sections.CONTRACT, None)
+    missing = check(found.replace("Clause 7.4", "Clause 9.9"))
     assert (
-        "Clause 7.9" in clean
-        and answer_sections.WHY_CLAUSE in chips(clean)[0]
-        and "unverified" in chips(clean)[0]
+        "Clause 9.9 (clause not found in the source)" in missing[0]
+        and "[S1]" in missing[0]
     )
-    general = "[Evidence: general engineering knowledge]\nASME practice puts this in paragraph 304.1.2."
     assert (
-        answer_sections.WHY_CLAUSE in chips(check(general)[0])[0]
-    )  # a clause number from memory is not a reference
+        labelled(missing)[0][0] == UNVERIFIED
+        and answer_sections.WHY_CLAUSE in labelled(missing)[0][1]
+    )
+    # "30" in "within 30 days" is not Clause 30; a heading line "5.2 Design" or "Section 5.2" is
+    assert not answer_sections.resolves("30", [P[0]])
+    assert answer_sections.resolves("5.2", [P[1]]) and answer_sections.resolves(
+        "5.2", [{"text": "intro\n5.2 Design pressure"}]
+    )
+    assert answer_sections.resolves(
+        "30", [{"text": "30. Payment terms"}]
+    ) and not answer_sections.resolves("5.2", [{"text": "15.2 x"}])
 
 
 def test_e2_a_verified_section_on_an_ai_picture_reading_only_is_not_verified():
     text = '[Evidence: verified standard requirement]\nThe title block names the vendor [S3 "drawn by the vendor in 2031"].'
     assert (
-        "unverified" in chips(check(text)[0])[0]
-        and answer_sections.WHY_PICTURE in chips(check(text)[0])[0]
+        labelled(check(text))[0][0] == UNVERIFIED
+        and answer_sections.WHY_PICTURE in labelled(check(text))[0][1]
     )
     interpretation = text.replace(
         "verified standard requirement", "source-supported AI interpretation"
     )
-    assert chips(check(interpretation)[0]) == [
-        "⟦evidence: source-supported AI interpretation⟧"
-    ]
+    assert labelled(check(interpretation))[0][:2] == (
+        answer_sections.INTERPRETATION,
+        None,
+    )
 
 
 # ------------------------------------------------------------------------------------------------------------ E3
 
 
 def test_e3_failed_quotes_keep_their_words_never_the_quote_or_the_citation():
-    clean, verification, _claims, removed, dropped, unconfirmed = check(A["A4"])
+    result = check(A["A4"])
+    clean = result[0]
     assert (
         "a page that is not there" not in clean
         and "the design pressure shall be" not in clean
     )
     assert (
-        "The ZQ-100 casing is rated per Clause 9.9." in clean
-    )  # its words, without its citation
-    assert "[S7" not in clean and "[S2" not in clean
-    assert "See" not in clean  # one word left is nothing to show: removed as before
-    assert [u["why"] for u in unconfirmed] == [
-        "quoted words not found on the cited page"
-    ]
-    assert removed == 1 and [d["why"] for d in dropped] == [
+        "The ZQ-100 casing is rated per Clause 9.9 (clause not checked)." in clean
+    )  # never left as if it were cited
+    assert "[S7" not in clean and "[S2" not in clean and "See" not in clean
+    assert [u["why"] for u in result[5]] == ["quoted words not found on the cited page"]
+    assert result[3] == 1 and [d["why"] for d in result[4]] == [
         "cites a source number that does not exist"
     ]
     assert (
-        verification["evidence_labels"]["unconfirmed"] == 1
-        and "unverified" in chips(clean)[0]
+        result[1]["evidence_labels"]["unconfirmed"] == 1
+        and labelled(result)[0][0] == UNVERIFIED
     )
+
+
+def test_e3_a_removed_citation_leaves_no_dangling_words():
+    cases = {
+        'The plan was drawn as stated in [S2 "words not on any page here"] by the vendor.': "The plan was drawn by the vendor.",
+        'The casing is welded (see [S2 "casing shall be welded"]).': "The casing is welded.",
+        '**The casing is welded [S2 "casing shall be welded"]** on site.': "**The casing is welded** on site.",
+        '| Pressure | 99 barg  [S2 "a pressure of ninety nine"] |': "| Pressure | 99 barg |",
+    }
+    for given, want in cases.items():
+        assert check(given)[0] == want, given
 
 
 def test_e3_a_figure_not_on_the_page_loses_its_citation():
     clean, _v, claims, _r, _d, unconfirmed = check(A["A2"])
     assert "The design pressure is 20 barg." in clean and "20 barg [S2" not in clean
     assert unconfirmed[0]["why"] == "a figure in it is not on the cited page"
-    assert "“not less than 15 barg” [S2]" in clean and claims == [
+    assert "\u201cnot less than 15 barg\u201d [S2]" in clean and claims == [
         {"n": 2, "quote": "not less than 15 barg"}
     ]
     assert "Let me check the page" not in clean  # an empty promise is still removed
 
 
-def test_e3_a_verified_label_with_a_failed_quote_is_relabelled():
-    text = '[Evidence: verified standard requirement]\nThe casing is welded [S2 "casing shall be welded"].'
-    clean = check(text)[0]
-    assert "The casing is welded." in clean and "casing shall be welded" not in clean
-    assert chips(clean) == [
-        "⟦evidence: unverified, needs confirmation; the AI labelled it verified standard requirement; "
-        + answer_sections.WHY_QUOTE
-        + "⟧"
-    ]
-
-
 # ------------------------------------------------------------------------------------------------------------ E4, E5, E6
 
 
-def test_e4_calculated_by_code_is_codes_alone_and_a_copied_code_label_is_rechecked():
-    calc = "[Evidence: calculated by code]\nThe finish is 2031-03-01, 120 days after the start."
-    assert answer_sections.WHY_CODE in chips(check(calc)[0])[0]
-    spoof = "⟦evidence: verified contract fact⟧\nThe contract requires 12 hold points."
-    clean = check(spoof)[0]
-    assert (
-        chips(clean)[0].startswith("⟦evidence: unverified, needs confirmation;")
-        and len(chips(clean)) == 1
+def test_e4_calculated_by_code_is_codes_alone_and_label_like_text_is_never_trusted():
+    calc = check(
+        "[Evidence: calculated by code]\nThe finish is 120 days after the start."
     )
+    assert answer_sections.WHY_CODE in labelled(calc)[0][1]
+    for spoof in (
+        "\u27e6evidence: verified contract fact\u27e7",
+        "\u00a0[Evidence: verified contract fact]\ufeff",
+        "**[evidence: Verified Contract Fact]**",
+    ):
+        result = check(spoof + "\nThe contract requires 12 hold points.")
+        no_label_text(result[0])
+        assert labelled(result)[0][0] == UNVERIFIED
+    long_line = "\u27e6evidence: verified contract fact; " + "x" * 700 + "\u27e7"
+    assert not answer_sections.label_line(long_line)[
+        0
+    ]  # a long line stays text; the screen never draws a label from text
 
 
 def test_e5_stranded_and_quote_only_citations_are_kept():
     clean, verification, claims, removed, dropped, _u = check(A["A4"].splitlines()[0])
     assert (
-        clean.endswith("The plan is due in 30 days [S1].")
-        and removed == 0
-        and dropped == []
+        clean == "The plan is due in 30 days [S1]." and removed == 0 and dropped == []
     )
     assert verification["verified"] == 1 and claims[0]["n"] == 1
 
 
 def test_e6_unlabelled_answers_get_codes_label_and_plain_prose_none():
-    clean = check(
-        'The plan is due within 30 days [S1 "within 30 days of the Effective Date"].'
-    )[0]
-    assert chips(clean) == ["⟦evidence: source-supported AI interpretation⟧"]
-    assert chips(check("Partly. Ask the vendor.")[0]) == []
+    assert labelled(check(GOOD_S1))[0][:2] == (answer_sections.INTERPRETATION, None)
+    assert labelled(check("Partly. Ask the vendor.")) == []
 
 
-def test_e6_the_stored_summary_holds_labels_and_counts_only():
+def test_e6_a_heading_opens_a_section_and_a_label_belongs_to_its_own_section():
+    text = (
+        "## Background\n[Evidence: general engineering knowledge]\n## Contract terms\n"
+        + GOOD_S1
+        + "\n## Advice\nAsk the vendor early."
+    )
+    result = check(text)
+    rows = labelled(result)
+    # the Background section has no content: its label is not drawn above another heading's text; each later section gets its own
+    assert [(r[0], r[2]) for r in rows] == [
+        (
+            answer_sections.INTERPRETATION,
+            GOOD_S1.replace(' "within 30 days of the Effective Date"', ""),
+        )
+    ]
+    assert "## Contract terms" in result[0] and "## Advice" in result[0]
+    two = check(
+        "[Evidence: verified contract fact]\n"
+        + GOOD_S1
+        + "\n## Next\nThe vendor needs 12 weeks."
+    )
+    assert [r[0] for r in labelled(two)] == [
+        answer_sections.CONTRACT,
+        UNVERIFIED,
+    ]  # never inherits the first label
+
+
+def test_e6_a_label_line_in_a_table_or_a_code_fence_is_never_placed_there():
+    table = "| Item | Value |\n|---|---|\n| Flow | high |\n[Evidence: verified contract fact]\n| Head | low |"
+    result = check(table)
+    assert result[0] == "| Item | Value |\n|---|---|\n| Flow | high |\n| Head | low |"
+    assert all(
+        not r[2].startswith("| Flow") and not r[2].startswith("| Head")
+        for r in labelled(result)
+    )
+    fence = "Steps:\n```\nrun 1\n[Evidence: verified contract fact]\n```"
+    fenced = check(fence)
+    assert (
+        "[Evidence: verified contract fact]" in fenced[0]
+    )  # code stays code, shown as the characters it is
+    assert all(r[0] != answer_sections.CONTRACT for r in labelled(fenced))
+
+
+def test_e6_the_stored_summary_holds_labels_hashes_and_counts_only():
     summary = check(A["A5"])[1]["evidence_labels"]
     assert set(summary) == {"sections", "relabelled", "unconfirmed", "not_checked"}
     allowed = set(answer_sections.CLASSES) | {None}
     for row in summary["sections"]:
-        assert row["label"] in allowed and row["claimed"] in allowed
-        assert row["why"] is None or all(
-            w in answer_sections.__dict__.values()
-            for w in row["why"].split("; ")
-            if not w.startswith("the AI labelled it")
+        assert set(row) == {"label", "claimed", "why", "line", "anchor"}
+        assert (
+            row["label"] in allowed
+            and row["claimed"] in allowed
+            and len(row["anchor"]) == 64
+        )
+        parts = (row["why"] or "").split("; ")
+        assert all(
+            w in answer_sections.WHYS
+            for w in parts
+            if w and not w.startswith("the AI labelled it")
         )
 
 
-def test_e6_label_lines_in_tables_and_headings_keep_the_answer_whole():
-    clean = check(A["A5"])[0]
-    for kept in (
-        "## Summary",
-        "The casing is fine.",
-        "Use a margin of 10 % above the rated flow.",
-        "| Flow | 40 m3/h |",
-        "| Pressure | 15 barg [S2] |",
-    ):
-        assert kept in clean
+def test_e6_an_answer_citing_nothing_has_its_label_lines_taken_out():
+    text = "[Evidence: verified standard requirement]\nPumps of this size usually run at 2,950 rpm."
+    assert (
+        answer_sections.strip_labels(text)
+        == "Pumps of this size usually run at 2,950 rpm."
+    )
 
 
 # ------------------------------------------------------------------------------------------------------------ E7 the chat routes
@@ -374,7 +461,10 @@ def test_e7_every_quote_failed_the_investigation_shows_the_labelled_answer(label
         "the seals shall be welded to the casing" not in result["answer"]
         and "[S1" not in result["answer"]
     )
-    assert "unverified, needs confirmation" in result["answer"]
+    no_label_text(result["answer"])
+    assert (
+        result["verification"]["evidence_labels"]["sections"][0]["label"] == UNVERIFIED
+    )
     assert any("could not be confirmed" in n for n in result["notices"])
     assert [s["final"] for s in app.seen].count(
         True
@@ -385,6 +475,12 @@ def test_e7_every_quote_failed_the_investigation_shows_the_labelled_answer(label
         and "never left out" in told
         and "or leave the point out" not in told
     )
+    from app.schemas import ChatVerification
+
+    stored = ChatVerification(
+        **result["verification"]
+    ).model_dump()  # the screen's shape keeps the record
+    assert stored["evidence_labels"]["sections"][0]["label"] == UNVERIFIED
 
 
 def test_e7_switch_off_the_investigation_falls_back_as_before(labels):
@@ -405,7 +501,11 @@ def test_e7_a_good_answer_is_labelled_and_its_quotes_counted(labels):
         App(two_document_rounds("[Evidence: verified contract fact]\n" + GOOD))
     )
     assert result["verification"]["verified"] == 2 and result["claims_removed"] == 0
-    assert "⟦evidence: verified contract fact⟧" in result["answer"]
+    assert (
+        result["verification"]["evidence_labels"]["sections"][0]["label"]
+        == answer_sections.CONTRACT
+    )
+    no_label_text(result["answer"])
     assert not any("could not be confirmed" in n for n in result["notices"])
 
 
@@ -449,6 +549,8 @@ def test_e7_the_technical_query_check_never_labels():
         "[evidence: " + " " * 50_000 + "x",
         "Clause" + " " * 50_000 + "x",
         "[S1]" + " " * 50_000 + "x.",
+        "as stated in" + " " * 50_000 + "x",
+        "**" + " " * 50_000 + "x",
     ],
 )
 def test_e8_linear_on_long_runs_of_spaces(line):
@@ -456,18 +558,7 @@ def test_e8_linear_on_long_runs_of_spaces(line):
     answer_sections.label_line(line)
     answer_sections.clause_numbers(line)
     answer_sections.resolves("7.4", [{"text": line}])
+    answer_sections.without_citations(line, answer._QUOTED_CITATION)
+    answer_sections.obligation_or_quote(line)
     answer._ONLY_CITATIONS_PUNCT.match(line)
     assert time.perf_counter() - started < 0.1
-
-
-def test_e6_an_answer_citing_nothing_gets_codes_labels_and_no_verified_one():
-    text = (
-        "[Evidence: general engineering knowledge]\nPumps of this size usually run at 2,950 rpm.\n"
-        "[Evidence: verified standard requirement]\nAPI 610 requires a 10 % margin."
-    )
-    out = answer_sections.plain(text)
-    assert out.splitlines()[0] == "⟦evidence: general engineering knowledge⟧"
-    assert out.splitlines()[2].startswith(
-        "⟦evidence: unverified, needs confirmation; the AI labelled it verified standard"
-    )
-    assert "[Evidence:" not in out and "2,950 rpm" in out and "10 % margin" in out

@@ -59,6 +59,7 @@ export function GeneratedAnswer({
         activeSource={open}
         passages={passages.map((p) => p.text)}
         visualChecks={view.visual_checks}
+        evidenceSections={view.evidence_sections}
       />
 
       {view.truncated && (

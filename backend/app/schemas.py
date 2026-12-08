@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from .paging import ListPage
 from .review_progress import ReviewProgressDetail
@@ -3770,10 +3770,37 @@ class ChatSource(BaseModel):
     authority_words: str | None = Field(None, description="the same in plain words, shown beside the source")
 
 
+class ChatEvidenceSection(BaseModel):
+    """W19 P9-3: the evidence label of one section of a chat answer, decided by code (`answer_sections`). The screen draws a label
+    ONLY from here, never from the answer's text."""
+    label: str
+    claimed: str | None = None
+    why: str | None = None
+    line: int = Field(description="the line of the answer the label is drawn above")
+    anchor: str = Field(description="SHA-256 of that line, normalised as the screen reads it")
+
+
+class ChatEvidenceLabels(BaseModel):
+    sections: list[ChatEvidenceSection] = []
+    relabelled: int = 0
+    unconfirmed: int = 0
+    not_checked: int = 0
+
+
 class ChatVerification(BaseModel):
     verified: int
     total: int
     method: str | None = None
+    evidence_labels: ChatEvidenceLabels | None = Field(
+        None, description="W19 P9-3: the answer's section labels, stored apart from its text (`answer_sections`)")
+
+    @model_serializer(mode="wrap")
+    def _no_empty_labels(self, handler):
+        # absent when there are none, so an answer checked without labels (the switch off) is serialised exactly as before
+        out = handler(self)
+        if isinstance(out, dict) and out.get("evidence_labels") is None:
+            out.pop("evidence_labels", None)
+        return out
 
 
 class ChatStep(BaseModel):

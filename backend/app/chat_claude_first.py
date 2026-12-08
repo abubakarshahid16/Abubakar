@@ -636,8 +636,8 @@ def _finish(response, sources: list[dict], steps: list[dict], started: float,
         text = answer_mod.drop_citations(text)
         from . import answer_sections
 
-        if answer_sections.enabled():  # W19 P9-3: the AI's label lines become code's (nothing cited, so nothing "verified")
-            text = answer_sections.plain(text)
+        if answer_sections.enabled():  # W19 P9-3: the AI's label lines taken out; nothing cited, so no label is drawn
+            text = answer_sections.strip_labels(text)
     if used_tools and not text:
         raise _NothingVerified(dropped_points)
     cited = sorted({c["n"] for c in (claims or [])})

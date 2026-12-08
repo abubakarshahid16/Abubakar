@@ -1068,14 +1068,15 @@ def verify_claims(text: str, passages: list[dict], *,
     words are on the page; they do not answer the question.
 
     EVIDENCE LABELS (W19 P9-3, chat only, `evidence_labels=True` behind CHAT_EVIDENCE_LABELS_ENABLED; owner decision of 8 Dec
-    2026, #1584): nothing is removed for being unchecked. The answer is read in sections (a label line of the AI's,
-    `answer_sections.label_line`, starts one); an uncited sentence with a figure or an abbreviation is KEPT; a cited sentence that
-    fails (quote not on the page, a source number that does not exist, a figure not on the cited page, the opposite meaning) is
-    KEPT WITHOUT its citations and quotes, so no failed quote or reference is ever shown, and is listed in `unconfirmed`; a clause
-    number is checked against the cited source. Each section gets code's label line (`answer_sections.chip`): the AI's class when
-    its evidence passed, else "unverified, needs confirmation" with the reason. The count returned is of points really removed (a
-    promise with nothing after it, citation markers with no words, a heading or lead-in left empty). `verification` adds
-    `evidence_labels` (labels and counts, no text). Off (the default): exactly as before.
+    2026, #1584): nothing is removed for being unchecked. The answer is read in sections (a heading opens one; a label line of the
+    AI's, `answer_sections.label_line`, belongs to the section it is in; neither counts inside a table or a code fence). An uncited
+    sentence is KEPT (quotation marks taken off words it quotes with no source); a cited sentence that fails (quote not on the page,
+    a source number that does not exist, a figure not on the cited page, the opposite meaning) is KEPT WITHOUT its citations and
+    quotes, tidied, so no failed quote or reference is ever shown, and is listed in `unconfirmed`; a clause number is checked
+    against the cited source and marked in place when it is not there. Every label line is taken out of the text: the labels are
+    stored apart, in `verification["evidence_labels"]` (class, reason, the line drawn above and its SHA-256), and the screen draws a
+    label only from there. The count returned is of points really removed (a promise with nothing after it, citation markers with
+    no words, a heading or lead-in left empty). Off (the default): exactly as before.
     """
     from . import chat_visual_blocks
     from .model_evidence import claim_quote_verified
@@ -1100,7 +1101,7 @@ def verify_claims(text: str, passages: list[dict], *,
     def unconfirm(segment: str, why: str) -> str | None:
         # a failed cited sentence, labelled: its words without any citation or quote (None: no words left, removed as before)
         nonlocal kept_failed
-        words = re.sub(r"[ \t]+([.,;:!?])", r"\1", _QUOTED_CITATION.sub("", segment)).rstrip()
+        words = answer_sections.without_citations(segment, _QUOTED_CITATION)
         if len(re.findall(r"\w+", _LIST_PREFIX.sub("", words))) < 2:
             return None  # a word or none left ("See."): nothing to show, removed as before
         kept_failed += 1
@@ -1120,14 +1121,41 @@ def verify_claims(text: str, passages: list[dict], *,
         if dropped is not None and segment.strip():
             dropped.append({"text": segment.strip()[:2000], "why": why})
 
-    for line_index, line in enumerate(text.splitlines()):
+    raw_lines = text.splitlines()
+    in_fence = False
+
+    def in_table(at: int) -> bool:
+        # the line sits between two rows of a pipe table (blank lines aside)
+        def row(step: int) -> bool:
+            k = at + step
+            while 0 <= k < len(raw_lines) and not raw_lines[k].strip():
+                k += step
+            return 0 <= k < len(raw_lines) and raw_lines[k].lstrip().startswith("|")
+
+        return row(-1) and row(1)
+
+    for line_index, line in enumerate(raw_lines):
         if labelled:
-            is_label, named = answer_sections.label_line(line)
-            if is_label:  # a label line of the AI's starts a section; code writes the label shown
-                sections.append(answer_sections.Section(claimed=named, explicit=True))
-                lines.append({"segments": [], "lost_tail": False, "blank": True, "drop": False, "heading": False,
-                              "label": len(sections) - 1, "section": len(sections) - 1})
+            # SECTIONS (W19 P9-3): a heading opens one; a label line belongs to the section it is in; inside a code fence or a
+            # table neither counts. A label line is never kept in the text: the label is stored apart (`answer_sections`).
+            fence_line = bool(answer_sections.FENCE.match(line))
+            is_label, named = (False, None) if in_fence else answer_sections.label_line(line)
+            if is_label:
+                if not in_table(line_index):
+                    if sections[-1].seen:
+                        sections.append(answer_sections.Section())
+                    sections[-1].claimed, sections[-1].explicit = named, True
+                    lines.append({"segments": [], "lost_tail": False, "blank": True, "drop": False, "heading": False,
+                                  "section": len(sections) - 1})
                 continue
+            if not in_fence and not fence_line and _HEADING_LINE.match(line) and not line.lstrip().startswith("|"):
+                if sections[-1].seen or sections[-1].heading:
+                    sections.append(answer_sections.Section(heading=True))
+                sections[-1].heading = True
+            elif line.strip():
+                sections[-1].seen = True
+            if fence_line:
+                in_fence = not in_fence
         kept_segments: list[list] = []
         opening = _OPENING_BOLD.match(line)
         lost_tail = False
@@ -1136,10 +1164,21 @@ def verify_claims(text: str, passages: list[dict], *,
             cites = list(_QUOTED_CITATION.finditer(segment))
             if not cites:
                 bare = re.sub(r"^[\s>*#\-\d.)]+", "", segment)
-                if labelled and checkable(bare, question) and not bare.rstrip().endswith(":"):
-                    # kept: AI reasoning, knowledge or advice, labelled with its section (never shown as verified)
-                    section().unchecked += 1
-                    section().uncited_clauses.extend(answer_sections.clause_numbers(bare))
+                if labelled:
+                    # kept: AI reasoning, knowledge or advice, labelled with its section (never shown as verified). An uncited
+                    # figure, code, clause number, obligation or quotation is evidence-bound: its section becomes "unverified"
+                    obliges, quotes = (False, False) if in_fence else answer_sections.obligation_or_quote(bare)
+                    if quotes:
+                        section().unquoted += 1
+                        segment = answer_sections.unquote(segment)
+                    if (checkable(bare, question) and not bare.rstrip().endswith(":")) or obliges:
+                        section().unchecked += 1
+                    elif quotes:
+                        pass
+                    elif narration_on and _is_filler_narration(segment):
+                        lost_tail = True
+                        note(segment, "promises an action instead of answering")
+                        continue
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
@@ -1231,8 +1270,11 @@ def verify_claims(text: str, passages: list[dict], *,
                 cited_passages = [passages[int(m.group(1)) - 1] for m in cites]
                 sec = section()
                 sec.cited.extend(cited_passages)
-                sec.unresolved += sum(1 for number in answer_sections.clause_numbers(plain)
-                                      if not answer_sections.resolves(number, cited_passages))
+                unresolved = {number for number in answer_sections.clause_numbers(plain)
+                              if not answer_sections.resolves(number, cited_passages)}
+                if unresolved:  # never left beside a real citation as if the source held it
+                    sec.unresolved += len(unresolved)
+                    shown = answer_sections.mark_clauses(shown, unresolved, answer_sections.CLAUSE_NOT_FOUND)
                 if all(p.get("ai_reading") for p in cited_passages):
                     sec.picture += 1
                 else:
@@ -1304,27 +1346,42 @@ def verify_claims(text: str, passages: list[dict], *,
                 entry["drop"] = True
     kept_lines = []
     labels: list = []
+    marker = ""
     if labelled:
-        for entry in lines:  # which section shows anything
-            if "label" not in entry and not entry["drop"] and entry["segments"]:
+        import uuid
+
+        for entry in lines:  # which section shows anything (a heading alone is not content)
+            if not entry["drop"] and entry["segments"] and not entry["heading"]:
                 sections[entry["section"]].content = True
         labels = [s.label() for s in sections]
-    shown_label: set[int] = set()
+        marker = f"\x00evidence-{uuid.uuid4().hex}-"
+    placed: set[int] = set()
     for entry in lines:
-        if labelled:
-            at = entry["section"]
-            if at not in shown_label and ("label" in entry or (not entry["drop"] and entry["segments"])):
-                shown_label.add(at)
-                if labels[at][0]:
-                    kept_lines.append(answer_sections.chip(*labels[at]))
-            if "label" in entry:
-                continue
         if entry["drop"] or (not entry["segments"] and not entry["blank"]):
             continue
+        if labelled and entry["segments"] and not entry["heading"]:
+            at = entry["section"]
+            if at not in placed:  # the label is drawn above the section's first line of content (stored apart, never in the text)
+                placed.add(at)
+                if labels[at][0]:
+                    kept_lines.append(f"{marker}{at}")
         for seg in entry["segments"]:
             claims.extend(seg[2])
         kept_lines.append(" ".join(seg[0] for seg in entry["segments"]))
     clean = chat_visual_blocks.restore(re.sub(r"\n{3,}", "\n\n", "\n".join(kept_lines)).strip(), stashed)
+    anchors: dict[int, tuple[int, str]] = {}
+    if labelled:
+        out_lines: list[str] = []
+        pending: list[int] = []
+        for line in clean.split("\n"):
+            if line.startswith(marker):
+                pending.append(int(line[len(marker):]))
+                continue
+            for at in pending:
+                anchors[at] = (len(out_lines), answer_sections.line_hash(line))
+            pending = []
+            out_lines.append(line)
+        clean = "\n".join(out_lines)
     verification = {"verified": verified, "total": total, "method": "quote found on the page"}
     if stashed:
         verification["visual_blocks"] = dict(stashed.counts)
@@ -1333,7 +1390,7 @@ def verify_claims(text: str, passages: list[dict], *,
     if front:
         verification["front_matter"] = front
     if labelled:
-        verification["evidence_labels"] = answer_sections.summary(sections, labels)
+        verification["evidence_labels"] = answer_sections.summary(sections, labels, anchors)
     return clean, verification, claims, total - verified - front - kept_failed
 
 
