@@ -480,9 +480,9 @@ def test_when_the_local_ai_is_away_the_connected_app_judges_and_code_checks_its_
     # a copy that is NOT in the source is not taken: marked, as the local AI's
     assert F.marks(
         HYDRO, OFF_TOPIC, app=lambda *_a: "1: the hydrotest pressure is 1.5 times"
-    ) == [F.MARK.format(tags="[S2]")]
+    ) == [F.MARK.format(tags="source 2")]
     assert F.marks(HYDRO, OFF_TOPIC, app=lambda *_a: "1: NONE") == [
-        F.MARK.format(tags="[S2]")
+        F.MARK.format(tags="source 2")
     ]
 
 

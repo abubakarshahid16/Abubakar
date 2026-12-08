@@ -13,6 +13,14 @@ const LANE = 44;
 const HEAD = 30;
 const PAD = 24;
 
+const CHAR_PX = 5.6;   // about one 10px character
+
+/** A label cut to fit `room` pixels, with an ellipsis; the whole text stays in the event's tooltip. */
+export function fitLabel(label: string, room: number): string {
+  const max = Math.max(4, Math.floor(room / CHAR_PX));
+  return label.length <= max ? label : `${label.slice(0, Math.max(1, max - 1)).trimEnd()}\u2026`;
+}
+
 export function TimelineBlock({ spec, schedule }: { spec: TimelineSpec; schedule: ScheduleCheck | null }) {
   const dated = spec.events.filter((e) => e.date);
   const undated = spec.events.filter((e) => !e.date);
@@ -34,13 +42,13 @@ export function TimelineBlock({ spec, schedule }: { spec: TimelineSpec; schedule
     <div data-testid="timeline" className="text-slateish-300">
       <div role="group" aria-label="Zoom" className="mb-2 inline-flex gap-1 text-xs">
         {ZOOMS.map((z) => (
-          <button key={z} type="button" aria-pressed={zoom === z} onClick={() => setZoom(z)}
+          <button key={z} type="button" title={`Zoom: ${z}`} aria-pressed={zoom === z} onClick={() => setZoom(z)}
             className={`rounded-[var(--radius-xs)] border border-ink-600 px-1.5 ${zoom === z ? "font-semibold text-slateish-100 underline" : ""}`}>{z}</button>
         ))}
       </div>
       <div className="flex">
         <ul className="w-36 shrink-0 text-xs" aria-label="Rows of events" style={{ paddingTop: HEAD }}>
-          {lanes.map((l) => <li key={l.id || "other"} style={{ height: lane_h }} className="flex items-center truncate font-semibold">{l.label}</li>)}
+          {lanes.map((l) => <li key={l.id || "other"} style={{ height: lane_h }} title={l.label} className="flex items-center truncate font-semibold">{l.label}</li>)}
         </ul>
         <div className="min-w-0 flex-1 overflow-x-auto">
           <svg role="img" aria-label={summary} width={width} height={height} viewBox={`0 0 ${width} ${height}`} data-testid="timeline-svg">
@@ -63,7 +71,7 @@ export function TimelineBlock({ spec, schedule }: { spec: TimelineSpec; schedule
                   <title>{words}</title>
                   <polygon points={`${cx},${cy - 7} ${cx + 7},${cy} ${cx},${cy + 7} ${cx - 7},${cy}`} fill="var(--color-signal-500)"
                     stroke={w.warn ? "var(--color-warn-500)" : "none"} strokeWidth="2" strokeDasharray={w.warn ? "3 2" : undefined} />
-                  <text x={cx + 10} y={cy + 4} fontSize="10" fill="currentColor">{e.label}</text>
+                  <text x={cx + 10} y={cy + 4} fontSize="10" fill="currentColor">{fitLabel(e.label, width - cx - 14)}</text>
                 </g>
               );
             })}

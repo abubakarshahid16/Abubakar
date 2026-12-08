@@ -51,15 +51,15 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _TAG = re.compile(r"\[S(\d+)[^\]]*\]")
 _NOT_FOUND = re.compile(r"not found in the documents|do(?:es)? not (?:contain|state|specify|mention)", re.IGNORECASE)
 
-MARK = "The AI could not show where {tags} says this. Check it before you approve."
+MARK = "The AI found no support in {tags}. Check that source, then approve."
 #: Every label of a check that did not run starts so (the screen and `stored_reply_marks` read it back by this start).
 NOT_RUN = "Source check not run"
 NOT_CHECKED = (
-    NOT_RUN + ": no AI answered the check that each source says what its sentence claims. Check the sources before you approve."
+    NOT_RUN + ": no AI answered. Check the sources yourself, then approve."
 )
 #: The label stored by drafts written before 7 Dec 2026, still read back.
 OLDER_NOT_CHECKED = "The check that each source says what its sentence claims did not run"
-PAST_LIMIT = NOT_RUN + " on {n} more sentence(s): only the first {limit} are checked. Check their sources before you approve."
+PAST_LIMIT = NOT_RUN + " after the first {limit}: {n} more. Check them yourself."
 _APP_SYSTEM = (
     "You check sentences of a reply against the SOURCE each one cites. For each numbered item, copy, word for word, the shortest "
     "passage of its SOURCE that states what its SENTENCE claims, or write NONE. Answer one line per item, as <number>: <copied words "
@@ -167,7 +167,7 @@ def marks(answer: str, sources: dict[int, str], app=None) -> list[str]:
             weak += [n for n in tags if n not in weak]
     out = []
     if weak:
-        out.append(MARK.format(tags=" and ".join(f"[S{n}]" for n in weak)))
+        out.append(MARK.format(tags=" and ".join(f"source {n}" for n in weak)))
     if any(r is None for r in results):
         out.append(NOT_CHECKED)
     if past:

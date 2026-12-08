@@ -67,7 +67,7 @@ def test_a_mix_keeps_the_found_quote_as_written_and_labels_only_the_point_whose_
     assert bad_line.startswith(BAD) and bad_line.endswith(auto.QUOTE_LABEL)
     assert counts == {"points": 2, "quotes": 2, "found": 1, "not_found": 1}
     mark = auto.quote_check_mark(counts)
-    assert "2 points" in mark and "1 quote found" in mark and "1 not found" in mark
+    assert "2 quotes" in mark and "1 found" in mark and "1 not found" in mark
     # the label never reads as "nothing found" to the conclusion check, nor holds a quote of its own
     assert '"' not in auto.QUOTE_LABEL and "not found" not in auto.QUOTE_LABEL
 
@@ -118,7 +118,7 @@ def test_the_system_draft_also_keeps_a_labelled_draft_instead_of_stopping(query,
     kept = _stored(item["id"])
     good_line, bad_line = kept["answer"].split("\n")
     assert good_line == GOOD and bad_line.endswith(auto.QUOTE_LABEL)
-    assert any("1 quote found" in m and "1 not found" in m for m in kept["marks"])
+    assert any("1 found" in m and "1 not found" in m for m in kept["marks"])
 
 
 def test_a_clean_retry_still_wins_over_a_labelled_first_attempt(query, monkeypatch):
