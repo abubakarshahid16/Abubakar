@@ -1,7 +1,7 @@
-"""P&ID build list item 4 (8 Dec 2026): a datasheet or specification under review checked against the held drawings that share its
-equipment tags (`tag_cross.drawing_lines`): the stored structured P&ID readings (`pid_index`) and the drawing's text-layer tags
-("text layer only"). Every finding is a Question, never Pass or Fail; an unread drawing page is disclosed, never "missing"; a drawing the
-starter may not open is counted, never named. Invented tags, lines and papers only."""
+"""P&ID item 4: code gives FACTS of a datasheet or specification against the held drawings that share its equipment tags
+(`tag_cross.drawing_facts`: stored structured P&ID readings and typed-text tags); the AI judges them (`test_pid_tag_cross_ai.py`);
+facts it did not judge are one disclosed line (`tag_cross.drawing_lines`), never Pass or Fail. An unread drawing page is disclosed,
+never "missing"; a drawing the starter may not open is counted, never named. Invented tags, lines and papers only."""
 
 from __future__ import annotations
 
@@ -124,63 +124,49 @@ def _pump_sheet(conn, doc_id: str = "ds_1", cls: str = "DATASHEET") -> None:
     )
 
 
-def _all(conn, paper: str, readable: set[str]) -> list[dict]:
-    return tag_cross.drawing_lines(conn, paper, frozenset(readable), 0)
+def _facts(conn, paper: str, readable: set[str]) -> tag_cross.DrawingFacts:
+    return tag_cross.drawing_facts(conn, paper, frozenset(readable))
 
 
-def _never_pass_or_fail(found: list[dict]) -> None:
-    assert found and all(x["label"] == "Question" for x in found)
-    assert all(
-        "Pass" not in x["comment"].split() and "Fail" not in x["comment"].split()
-        for x in found
+def _kinds(got: tag_cross.DrawingFacts) -> list[tuple[str, str]]:
+    return [(f["kind"], f["tag"]) for f in got.facts]
+
+
+def _line(conn, paper: str, readable: set[str], calls=None) -> list[dict]:
+    return tag_cross.drawing_lines(
+        conn, paper, frozenset(readable), 0, calls if calls is not None else []
     )
-    assert all(
-        x["code_note"].startswith(tag_cross.NOTE) for x in found
-    )  # the view hides it from a viewer who may not open the drawing
 
 
-# ------------------------------------------------------------------ acceptance 1: a missing tag both ways
+def _rev(conn, doc_id: str, number: str, revision: str, date: str = "") -> None:
+    with conn:
+        conn.execute(
+            "UPDATE document_classification SET document_number = ?, revision = ?, document_date = ? WHERE document_id = ?",
+            (number, revision, date or None, doc_id),
+        )
 
 
-def test_a_tag_missing_from_the_drawing_and_a_drawing_tag_missing_from_the_paper(lib):
+# ------------------------------------------------------------------ code gives FACTS only
+
+
+def test_facts_a_tag_missing_both_ways_with_both_pages(lib):
     _pump_sheet(lib)
     sha = _doc(lib, "pid_1", {1: ""}, cls="P&ID", title="Invented P&ID one")
     _structured(lib, "pid_1", sha, 1, equipment=["ZQ-P-9001A", "ZQ-P-9001C"])
-    found = _all(lib, "ds_1", {"ds_1", "pid_1"})
-    _never_pass_or_fail(found)
-    missing = [
-        x
-        for x in found
-        if json.loads(x["code_compare_json"])["result"] == tag_cross.MISSING_ON_DRAWING
+    got = _facts(lib, "ds_1", {"ds_1", "pid_1"})
+    assert _kinds(got) == [
+        (tag_cross.MISSING_ON_DRAWING, "ZQ-P-9001B"),
+        (tag_cross.MISSING_ON_PAPER, "ZQ-P-9001C"),
     ]
-    extra = [
-        x
-        for x in found
-        if json.loads(x["code_compare_json"])["result"] == tag_cross.MISSING_ON_PAPER
-    ]
+    assert [f["id"] for f in got.facts] == ["F1", "F2"]
     assert (
-        len(missing) == 1
-        and "ZQ-P-9001B" in missing[0]["comment"]
-        and "Invented P&ID one" in missing[0]["comment"]
+        "page 1 of this document" in got.facts[0]["words"]
+        and "Invented P&ID one (page 1 read)" in got.facts[0]["words"]
     )
-    assert len(extra) == 1 and "ZQ-P-9001C" in extra[0]["comment"]
-    for x in (missing[0], extra[0]):
-        cmp_ = json.loads(x["code_compare_json"])
-        assert (
-            cmp_["basis"] == tag_cross.LABEL_AI and tag_cross.LABEL_AI in x["comment"]
-        )
-        assert (
-            x["page"] == 1 and "page 1" in x["comment"] and cmp_["drawing_pages"] == [1]
-        )  # both pages named
-        assert json.loads(x["named_books_json"]) == [
-            {"id": "pid_1", "name": "Invented P&ID one"}
-        ]
-    assert "ZQ-P-9001A" not in " ".join(
-        x["comment"] for x in found if "ZQ-P-9001A " in x["comment"]
-    )  # the shared tag raises nothing
+    assert got.facts[1]["drawing_pages"] == [1] and got.facts[1]["paper_page"] == 1
 
 
-def test_a_tag_on_the_drawing_text_layer_only_counts_as_found_and_is_labelled(lib):
+def test_facts_a_typed_text_tag_is_said_plainly(lib):
     _pump_sheet(lib)
     sha = _doc(
         lib,
@@ -190,22 +176,16 @@ def test_a_tag_on_the_drawing_text_layer_only_counts_as_found_and_is_labelled(li
         title="Invented P&ID two",
     )
     _text_tags(lib, "pid_2", sha, 1, ["ZQ-P-9001A", "ZQ-P-9001B", "ZQ-P-9001D"])
-    found = _all(lib, "ds_1", {"ds_1", "pid_2"})
-    assert [json.loads(x["code_compare_json"])["result"] for x in found] == [
-        tag_cross.MISSING_ON_PAPER
-    ]
+    got = _facts(lib, "ds_1", {"ds_1", "pid_2"})
+    assert _kinds(got) == [(tag_cross.MISSING_ON_PAPER, "ZQ-P-9001D")]
+    assert "read from typed text only" in got.facts[0]["words"]
     assert (
-        "ZQ-P-9001D" in found[0]["comment"] and "typed text only" in found[0]["comment"]
+        "page 1 was read from typed text only; a tag drawn as a picture is not seen there"
+        in got.drawings["pid_2"]["words"]
     )
-    assert json.loads(found[0]["code_compare_json"])["text_layer_only"] is True
 
 
-# ------------------------------------------------------------------ acceptance 2: a size (or line number) that differs
-
-
-def test_a_size_that_differs_is_a_code_compared_question_and_an_agreeing_line_raises_nothing(
-    lib,
-):
+def test_facts_a_size_that_differs_and_a_line_that_agrees(lib):
     _doc(
         lib,
         "ds_v",
@@ -226,25 +206,23 @@ def test_a_size_that_differs_is_a_code_compared_question_and_an_agreeing_line_ra
         ],
     )
     _structured(lib, "pid_v", sha, 1, lines=[{"tag": '6"-ZQ-1001-A1', "size": '6"'}])
-    found = _all(lib, "ds_v", {"ds_v", "pid_v"})
-    _never_pass_or_fail(found)
-    assert len(found) == 1, [x["comment"] for x in found]
-    x = found[0]
-    cmp_ = json.loads(x["code_compare_json"])
+    got = _facts(lib, "ds_v", {"ds_v", "pid_v"})
+    assert len(got.facts) == 1, got.facts
+    f = got.facts[0]
     assert (
-        cmp_["result"] == tag_cross.DIFFERS
-        and cmp_["basis"] == tag_cross.LABEL_CODE
-        and x["field"] == "size"
-    )
+        f["kind"],
+        f["field"],
+        f["paper_value"],
+        f["drawing_values"],
+        f["drawing_pages"],
+    ) == (tag_cross.DIFFERS, "size", "4 in", ['6"'], [2])
     assert (
-        "4 in" in x["comment"]
-        and '6"' in x["comment"]
-        and "page 1" in x["comment"]
-        and "page 2" in x["comment"]
+        "page 1 of this document" in f["words"]
+        and "page 2 of Invented P&ID valve" in f["words"]
     )
 
 
-def test_a_line_number_that_differs_is_a_question(lib):
+def test_facts_a_line_number_that_differs_and_a_unit_family_not_compared(lib):
     _doc(
         lib,
         "ds_l",
@@ -252,7 +230,7 @@ def test_a_line_number_that_differs_is_a_question(lib):
         role="SPECIFICATION",
     )
     _fact(lib, "ds_l", "line number", '6"-ZQ-1001-A1', "", 1, 'Line No 6"-ZQ-1001-A1')
-    sha = _doc(lib, "pid_l", {1: ""}, cls="P&ID", title="Invented P&ID line")
+    sha = _doc(lib, "pid_l", {1: ""}, cls="P&ID")
     _structured(
         lib,
         "pid_l",
@@ -260,15 +238,9 @@ def test_a_line_number_that_differs_is_a_question(lib):
         1,
         valves=[{"tag": "ZQ-XV-9002", "kind": "gate", "line": '6"-ZQ-1002-A1'}],
     )
-    found = _all(lib, "ds_l", {"ds_l", "pid_l"})
-    assert [x["field"] for x in found] == ["line number"]
-    assert (
-        "ZQ-1002" in found[0]["comment"]
-        and json.loads(found[0]["code_compare_json"])["result"] == tag_cross.DIFFERS
-    )
-
-
-def test_a_size_in_another_unit_family_is_not_compared(lib):
+    assert [f.get("field") for f in _facts(lib, "ds_l", {"ds_l", "pid_l"}).facts] == [
+        "line number"
+    ]
     _doc(
         lib,
         "ds_m",
@@ -285,13 +257,10 @@ def test_a_size_in_another_unit_family_is_not_compared(lib):
         1,
         valves=[{"tag": "ZQ-XV-9003", "kind": "ball", "size": '6"'}],
     )
-    assert _all(lib, "ds_m", {"ds_m", "pid_m"}) == []
+    assert _facts(lib, "ds_m", {"ds_m", "pid_m"}).facts == []
 
 
-# ------------------------------------------------------------------ acceptance 3: an unread drawing page is disclosed, never "missing"
-
-
-def test_an_unread_drawing_page_is_disclosed_and_the_tag_is_not_called_missing(lib):
+def test_facts_an_unread_drawing_page_is_disclosed_never_missing(lib):
     _pump_sheet(lib)
     sha = _doc(
         lib,
@@ -302,33 +271,20 @@ def test_an_unread_drawing_page_is_disclosed_and_the_tag_is_not_called_missing(l
     )
     _structured(lib, "pid_u", sha, 1, equipment=["ZQ-P-9001A"])
     _text_tags(lib, "pid_u", sha, 2, ["ZQ-P-9001A"])
-    found = _all(lib, "ds_1", {"ds_1", "pid_u"})
-    assert len(found) == 1
-    x = found[0]
-    cmp_ = json.loads(x["code_compare_json"])
-    assert cmp_["result"] == tag_cross.MISSING_ON_DRAWING and cmp_[
-        "unread_drawing_pages"
-    ] == {"pid_u": [3]}
+    got = _facts(lib, "ds_1", {"ds_1", "pid_u"})
+    assert got.drawings["pid_u"]["unread"] == [3]
     assert (
-        "page 3" in x["comment"]
-        and "not read" in x["comment"]
-        and "not the contractor's omission" in x["comment"]
+        "page 3 is not read yet" in got.drawings["pid_u"]["words"]
+        and "not the contractor's omission" in got.drawings["pid_u"]["words"]
     )
-    assert " is missing" not in x["comment"]
+    line = _line(lib, "ds_1", {"ds_1", "pid_u"})[0]
+    assert (
+        "page 3 is not read yet" in line["comment"]
+        and " is missing" not in line["comment"]
+    )
 
 
-def test_a_drawing_with_no_tag_reading_at_all_raises_no_missing_tag(lib):
-    _pump_sheet(lib)
-    _doc(
-        lib, "pid_n", {1: "", 2: ""}, cls="P&ID"
-    )  # named a P&ID, nothing read: it shares no tag, so nothing is said of it
-    assert _all(lib, "ds_1", {"ds_1", "pid_n"}) == []
-
-
-# ------------------------------------------------------------------ acceptance 4: a drawing the starter may not open is counted, never named
-
-
-def test_a_drawing_the_user_may_not_open_is_counted_never_named(lib):
+def test_facts_a_drawing_the_user_may_not_open_is_counted_never_named(lib):
     _pump_sheet(lib)
     sha = _doc(lib, "pid_ok", {1: ""}, cls="P&ID", title="Invented P&ID open")
     _structured(lib, "pid_ok", sha, 1, equipment=["ZQ-P-9001A"])
@@ -342,51 +298,177 @@ def test_a_drawing_the_user_may_not_open_is_counted_never_named(lib):
     _structured(
         lib, "pid_secret", sha2, 1, equipment=["ZQ-P-9001A", "ZQ-P-9001B", "ZQ-P-9001E"]
     )
-    found = _all(lib, "ds_1", {"ds_1", "pid_ok"})
-    blob = json.dumps(found)
+    got = _facts(lib, "ds_1", {"ds_1", "pid_ok"})
+    lines = _line(lib, "ds_1", {"ds_1", "pid_ok"})
+    blob = json.dumps([got.facts, got.drawings, lines])
     assert (
-        "pid_secret" not in blob
+        got.not_compared == 1
+        and "pid_secret" not in blob
         and "ZQ-DWG-7777" not in blob
         and "ZQ-P-9001E" not in blob
     )
-    assert found and all(
-        "1 more drawing with these tags is closed to you" in x["comment"] for x in found
+    assert "1 more drawing with these tags is closed to you" in lines[0]["comment"]
+    only = _line(
+        lib, "ds_1", {"ds_1"}
+    )  # only the closed drawing shares the tags: counted, nothing named
+    assert (
+        len(only) == 1
+        and "closed to you" in only[0]["comment"]
+        and "ZQ-DWG-7777" not in json.dumps(only)
     )
 
 
-def test_only_closed_drawings_share_the_tags_one_count_line_names_nothing(lib):
-    _pump_sheet(lib)
-    sha2 = _doc(
+def test_facts_a_per_train_sheet_gives_nothing_for_the_other_trains(lib):
+    _doc(
         lib,
-        "pid_secret",
-        {1: ""},
-        cls="P&ID",
-        title="Invented closed drawing ZQ-DWG-7777",
+        "ds_t",
+        {1: "Tag No.: ZQ-P-9002A\n"},
+        role="CONTRACTOR_SUBMITTAL",
+        cls="DATASHEET",
     )
-    _structured(lib, "pid_secret", sha2, 1, equipment=["ZQ-P-9001A", "ZQ-P-9001E"])
-    found = _all(lib, "ds_1", {"ds_1"})
+    sha = _doc(lib, "pid_t", {1: ""}, cls="P&ID")
+    _structured(lib, "pid_t", sha, 1, equipment=["ZQ-P-9002A", "ZQ-P-9002B"])
     assert (
-        len(found) == 1
-        and found[0]["label"] == "Question"
-        and "1 held drawing shows" in found[0]["comment"]
+        _facts(lib, "ds_t", {"ds_t", "pid_t"}).facts == []
+        and _line(lib, "ds_t", {"ds_t", "pid_t"}) == []
     )
-    blob = json.dumps(found)
+
+
+def test_facts_a_superseded_drawing_is_a_fact_and_never_compared(lib):
+    _doc(
+        lib,
+        "ds_r",
+        {1: "Tag No.: ZQ-XV-9301\nSize 4 in\n"},
+        role="CONTRACTOR_SUBMITTAL",
+        cls="DATASHEET",
+    )
+    _fact(lib, "ds_r", "size", "4", "in", 1, "Size 4 in")
+    sha_old = _doc(lib, "pid_r0", {1: ""}, cls="P&ID")
+    _rev(lib, "pid_r0", "ZQ-PID-100", "A")
+    _structured(
+        lib,
+        "pid_r0",
+        sha_old,
+        1,
+        valves=[{"tag": "ZQ-XV-9301", "kind": "ball", "size": '6"'}],
+    )
+    sha_new = _doc(lib, "pid_r1", {1: ""}, cls="P&ID")
+    _rev(lib, "pid_r1", "ZQ-PID-100", "B")
+    _structured(
+        lib,
+        "pid_r1",
+        sha_new,
+        1,
+        valves=[{"tag": "ZQ-XV-9301", "kind": "ball", "size": '4"'}],
+    )
+    readable = {"ds_r", "pid_r0", "pid_r1"}
+    assert [f["kind"] for f in _facts(lib, "ds_r", readable).facts] == [
+        tag_cross.DIFFERS
+    ]  # no link yet: rev A is compared
+    with lib:
+        lib.execute(
+            "UPDATE document_classification SET superseded_by = 'pid_r1' WHERE document_id = 'pid_r0'"
+        )
+    got = _facts(lib, "ds_r", readable)
+    assert [f["kind"] for f in got.facts] == [tag_cross.SUPERSEDED]
+    assert "ZQ-PID-100 rev A is superseded by ZQ-PID-100 rev B" in got.facts[0]["words"]
+
+
+def test_facts_two_revisions_without_a_link_both_name_their_revision_and_each_other(
+    lib,
+):
+    _doc(
+        lib,
+        "ds_r",
+        {1: "Tag No.: ZQ-XV-9301\nSize 4 in\n"},
+        role="CONTRACTOR_SUBMITTAL",
+        cls="DATASHEET",
+    )
+    _fact(lib, "ds_r", "size", "4", "in", 1, "Size 4 in")
+    for d, rev, size in (("pid_r0", "A", '6"'), ("pid_r1", "B", '4"')):
+        sha = _doc(lib, d, {1: ""}, cls="P&ID")
+        _rev(lib, d, "ZQ-PID-100", rev, "2031-0%s-01" % ("1" if rev == "A" else "2"))
+        _structured(
+            lib, d, sha, 1, valves=[{"tag": "ZQ-XV-9301", "kind": "ball", "size": size}]
+        )
+    got = _facts(lib, "ds_r", {"ds_r", "pid_r0", "pid_r1"})
+    assert got.drawings["pid_r0"][
+        "label"
+    ] == "ZQ-PID-100 rev A (2031-01-01)" and got.drawings["pid_r0"]["also_held"] == [
+        "rev B"
+    ]
+    assert got.drawings["pid_r1"]["also_held"] == ["rev A"]
+    assert "ZQ-PID-100 rev A (2031-01-01)" in got.facts[0]["words"]
+    line = _line(lib, "ds_r", {"ds_r", "pid_r0", "pid_r1"})[0]
     assert (
-        "pid_secret" not in blob
-        and "ZQ-DWG-7777" not in blob
-        and "ZQ-P-9001E" not in blob
+        "ZQ-PID-100 rev A (2031-01-01): Also held of the same number: rev B."
+        in line["comment"]
     )
-    assert json.loads(found[0]["named_books_json"]) == []
+    block = tag_cross.facts_block(got, {"pid_r0": "O1", "pid_r1": "O2"})
+    assert (
+        "O1 = ZQ-PID-100 rev A (2031-01-01). Also held of the same number: rev B."
+        in block
+        and "which revision" in block
+    )
 
 
-# ------------------------------------------------------------------ the paper's kind, and the way-back switch
-
-
-def test_a_paper_that_is_not_a_datasheet_or_specification_is_not_checked(lib):
+def test_facts_a_paper_that_is_not_a_datasheet_or_specification_gives_none(lib):
     _doc(lib, "ct_1", {1: "Tag No.: ZQ-P-9001 A/B\n"}, role="CONTRACT_DOCUMENT")
     sha = _doc(lib, "pid_1", {1: ""}, cls="P&ID")
     _structured(lib, "pid_1", sha, 1, equipment=["ZQ-P-9001A", "ZQ-P-9001C"])
-    assert _all(lib, "ct_1", {"ct_1", "pid_1"}) == []
+    assert (
+        _facts(lib, "ct_1", {"ct_1", "pid_1"}).facts == []
+        and _line(lib, "ct_1", {"ct_1", "pid_1"}) == []
+    )
+
+
+# ------------------------------------------------------------------ the disclosed line when the AI did not judge them
+
+
+def test_not_judged_one_disclosed_line_grouped_never_pass_or_fail_every_tag_named(lib):
+    tags = [f"ZQ-P-91{n:02d}" for n in range(1, 31)]
+    _doc(
+        lib,
+        "ds_30",
+        {1: "\n".join(f"Tag No.: {t}" for t in tags) + "\n"},
+        role="SPECIFICATION",
+    )
+    sha = _doc(lib, "pid_30", {1: ""}, cls="P&ID", title="Invented P&ID thirty")
+    _structured(lib, "pid_30", sha, 1, equipment=tags[:2])
+    found = _line(lib, "ds_30", {"ds_30", "pid_30"})
+    assert len(found) == 1
+    x = found[0]
+    assert (
+        x["label"] == "Question"
+        and x["item_id"] == tag_cross.ITEM_ID_DRAWING != tag_cross.ITEM_ID
+    )
+    assert x["comment"].startswith(
+        "Drawing check: 28 differences found by code, not judged by the AI."
+    )
+    assert all(t in x["comment"] for t in tags[2:]) and "…" not in x["comment"]
+    assert "Pass" not in x["comment"].split() and "Fail" not in x["comment"].split()
+    assert x["code_note"].startswith(tag_cross.NOTE) and json.loads(
+        x["named_books_json"]
+    ) == [{"id": "pid_30", "name": "Invented P&ID thirty"}]
+
+
+def test_facts_the_ai_judged_are_never_repeated_by_code(lib):
+    _pump_sheet(lib)
+    sha = _doc(lib, "pid_1", {1: ""}, cls="P&ID")
+    _structured(lib, "pid_1", sha, 1, equipment=["ZQ-P-9001A", "ZQ-P-9001C"])
+    judged = [{"step": tag_cross.FACTS_STEP, "ok": True, "note": "pid_1"}]
+    assert _line(lib, "ds_1", {"ds_1", "pid_1"}, judged) == []
+    assert (
+        len(
+            _line(
+                lib,
+                "ds_1",
+                {"ds_1", "pid_1"},
+                [{"step": tag_cross.FACTS_STEP, "ok": True, "note": "pid_other"}],
+            )
+        )
+        == 1
+    )
 
 
 def test_with_the_switch_off_the_review_output_is_identical(lib, monkeypatch):
@@ -396,23 +478,13 @@ def test_with_the_switch_off_the_review_output_is_identical(lib, monkeypatch):
     scope = frozenset({"ds_1", "pid_1"})
     on = aim_review_jobs._cross_document(lib, "ds_1", scope, 0, [])
     monkeypatch.setattr(settings, "pid_tag_cross_enabled", False)
-    assert tag_cross.drawing_lines(lib, "ds_1", scope, 0) == []
+    assert (
+        tag_cross.drawing_lines(lib, "ds_1", scope, 0) == []
+        and _facts(lib, "ds_1", set(scope)).facts == []
+    )
     off = aim_review_jobs._cross_document(lib, "ds_1", scope, 0, [])
-    assert off == tag_cross.lines(
-        lib, "ds_1", scope, 0
-    )  # exactly the check by tag of before
-    assert len(on) == len(off) + 2  # on: the two drawing Questions join the lines
-
-
-def test_document_text_patterns_stay_linear():
-    """The patterns this check runs on stored strings (a tag token, a field name, a size) on 50,000 spaces and an 'x'."""
-    junk = " " * 50_000 + "x"
-    t0 = time.perf_counter()
-    tag_cross._expand(junk)
-    tag_cross._category(junk)
-    tag_cross._inches(junk, "")
-    tag_cross._inches("6", junk)
-    assert time.perf_counter() - t0 < 0.1
+    assert off == tag_cross.lines(lib, "ds_1", scope, 0)
+    assert len(on) == len(off) + 1
 
 
 def test_a_fault_of_the_drawing_check_keeps_the_tag_lines_and_is_recorded(
@@ -436,127 +508,45 @@ def test_a_fault_of_the_drawing_check_keeps_the_tag_lines_and_is_recorded(
     )
 
 
-# ------------------------------------------------------------------ review of 29360ea9: revisions, repeats, trains, own item
+# ------------------------------------------------------------------ code checks what the AI wrote, and only flags
 
 
-def test_an_older_revision_of_a_drawing_is_never_compared(lib):
-    _doc(
-        lib,
-        "ds_r",
-        {1: "Tag No.: ZQ-XV-9301\nSize 4 in\n"},
-        role="CONTRACTOR_SUBMITTAL",
-        cls="DATASHEET",
+def test_check_fact_flags_a_value_that_is_not_codes_and_a_missing_revision():
+    fact = {"id": "F1", "kind": tag_cross.DIFFERS, "drawings": ["pid_v"], "tag": "ZQ-XV-9001", "paper_value": "4 in",
+            "drawing_values": ['6"'], "drawing_pages": [2]}  # fmt: skip
+    ok = tag_cross.check_fact(
+        fact, "pid_v", 2, 'ZQ-XV-9001 is 4 in here but 6" on ZQ-PID-100 rev B.'
     )
-    _fact(lib, "ds_r", "size", "4", "in", 1, "Size 4 in")
-    sha_old = _doc(lib, "pid_r0", {1: ""}, cls="P&ID", title="ZQ-PID-100 rev A")
-    _structured(
-        lib,
-        "pid_r0",
-        sha_old,
-        1,
-        valves=[{"tag": "ZQ-XV-9301", "kind": "ball", "size": '6"'}],
+    assert ok == [
+        f"{tag_cross.NOTE_DRAWING} F1 values checked by code against its fact"
+    ]
+    bad = tag_cross.check_fact(
+        fact, "pid_v", 3, 'ZQ-XV-9001 is 4 in here but 8" on the drawing.'
     )
-    sha_new = _doc(lib, "pid_r1", {1: ""}, cls="P&ID", title="ZQ-PID-100 rev B")
-    _structured(
-        lib,
-        "pid_r1",
-        sha_new,
-        1,
-        valves=[{"tag": "ZQ-XV-9301", "kind": "ball", "size": '4"'}],
+    assert any("drawing value stated is not code's fact" in n for n in bad) and any(
+        "page cited" in n for n in bad
     )
-    readable = {"ds_r", "pid_r0", "pid_r1"}
-    assert [
-        json.loads(x["code_compare_json"])["result"]
-        for x in _all(lib, "ds_r", readable)
-    ] == [tag_cross.DIFFERS]
-    with lib:
-        lib.execute(
-            "UPDATE document_classification SET superseded_by = 'pid_r1' WHERE document_id = 'pid_r0'"
+    assert tag_cross.check_fact(None, "pid_v", 2, "x")[0].endswith(
+        "fact named that is not one this review was given, to be checked"
+    )
+    assert (
+        tag_cross.revision_note(
+            {"revision": "B"}, "On ZQ-PID-100 rev B the size is 6 in."
         )
-    assert _all(lib, "ds_r", readable) == []  # rev A is replaced by rev B, which agrees
-
-
-def test_many_tags_missing_from_the_drawing_make_one_question_naming_every_tag(lib):
-    tags = [f"ZQ-P-91{n:02d}" for n in range(1, 31)]
-    _doc(
-        lib,
-        "ds_30",
-        {1: "\n".join(f"Tag No.: {t}" for t in tags) + "\n"},
-        role="SPECIFICATION",
+        == ""
     )
-    sha = _doc(lib, "pid_30", {1: ""}, cls="P&ID", title="Invented P&ID thirty")
-    _structured(lib, "pid_30", sha, 1, equipment=tags[:2])
-    found = _all(lib, "ds_30", {"ds_30", "pid_30"})
-    assert (
-        len(found) == 1
-        and json.loads(found[0]["code_compare_json"])["tags"] == tags[2:]
-    )
-    assert (
-        all(t in found[0]["comment"] for t in tags[2:])
-        and "…" not in found[0]["comment"]
+    assert "does not name the drawing's revision" in tag_cross.revision_note(
+        {"revision": "B"}, "On ZQ-PID-100 the size is 6 in."
     )
 
 
-def test_value_differences_are_capped_per_drawing_and_the_rest_listed_in_one_line(lib):
-    tags = [f"ZQ-XV-94{n:02d}" for n in range(1, 8)]
-    _doc(
-        lib,
-        "ds_7",
-        {1: "\n".join(f"Tag No.: {t}\nSize 4 in" for t in tags) + "\n"},
-        role="CONTRACTOR_SUBMITTAL",
-        cls="DATASHEET",
-    )
-    for t in tags:
-        _fact(lib, "ds_7", "size", "4", "in", 1, "Size 4 in", tag=t)
-    sha = _doc(lib, "pid_7", {1: ""}, cls="P&ID")
-    _structured(
-        lib,
-        "pid_7",
-        sha,
-        1,
-        valves=[{"tag": t, "kind": "ball", "size": '6"'} for t in tags],
-    )
-    found = _all(lib, "ds_7", {"ds_7", "pid_7"})
-    assert len(found) == tag_cross.MOST_DIFFERENCES + 1
-    last = found[-1]
-    assert (
-        json.loads(last["code_compare_json"])["tags"]
-        == tags[tag_cross.MOST_DIFFERENCES :]
-    )
-    assert (
-        all(t in last["comment"] for t in tags[tag_cross.MOST_DIFFERENCES :])
-        and "2 more values" in last["comment"]
-    )
-
-
-def test_a_per_train_sheet_raises_nothing_for_the_other_trains(lib):
-    _doc(
-        lib,
-        "ds_t",
-        {1: "Tag No.: ZQ-P-9002A\n"},
-        role="CONTRACTOR_SUBMITTAL",
-        cls="DATASHEET",
-    )
-    sha = _doc(lib, "pid_t", {1: ""}, cls="P&ID")
-    _structured(lib, "pid_t", sha, 1, equipment=["ZQ-P-9002A", "ZQ-P-9002B"])
-    assert _all(lib, "ds_t", {"ds_t", "pid_t"}) == []
-
-
-def test_drawing_lines_have_their_own_item_and_plain_words(lib):
-    _pump_sheet(lib)
-    sha = _doc(
-        lib, "pid_w", {1: "", 2: "ZQ-P-9001A"}, cls="P&ID", title="Invented P&ID words"
-    )
-    _structured(lib, "pid_w", sha, 1, equipment=["ZQ-P-9001C"])
-    _text_tags(lib, "pid_w", sha, 2, ["ZQ-P-9001A"])
-    found = _all(lib, "ds_1", {"ds_1", "pid_w"})
-    assert found and all(
-        x["item_id"] == tag_cross.ITEM_ID_DRAWING != tag_cross.ITEM_ID for x in found
-    )
-    blob = " ".join(x["comment"] for x in found)
-    assert (
-        "page 2 was read from typed text only; a tag drawn as a picture is not seen there"
-        in blob
-    )
-    for gone in ("text layer only (text layer only)", "checksum", "two stored values"):
-        assert gone not in blob
+def test_document_text_patterns_stay_linear():
+    """The patterns this check runs on stored strings (a tag token, a field name, a size, a comment) on 50,000 spaces and an 'x'."""
+    junk = " " * 50_000 + "x"
+    t0 = time.perf_counter()
+    tag_cross._expand(junk)
+    tag_cross._category(junk)
+    tag_cross._inches(junk, "")
+    tag_cross._inches("6", junk)
+    tag_cross.revision_note({"revision": "B"}, junk)
+    assert time.perf_counter() - t0 < 0.1

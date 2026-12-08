@@ -726,7 +726,7 @@ def review(
     no-ask mark and the contract's code lines."""
     from . import asks, contract_code
     from . import support as SUP
-    from .listed_papers import gather
+    from .listed_papers import facts_judged, gather
 
     # the other papers on the list shown (not rule books): read, gate-checked, given to the writer and checking engineer (switch off: None)
     state.listed = gather(conn, state.paper_id, state.identity, allowed_books, text)
@@ -738,6 +738,9 @@ def review(
     parts = parts_of(paper, (state.identity or {}).get("kind"))
     say(30, "write the comments")
     comments = write(state, mdl, paper, m, parts, lead, cancelled)
+    facts_judged(
+        state, mdl
+    )  # the drawings whose facts the AI judged: the review's code line does not repeat them
     adds, challenges, decisions, seen, items_seen = [], [], {}, {}, {}
     if state.stop_reason:
         _not_checked(comments, "the review stopped before the check")
