@@ -404,7 +404,7 @@ class PidLineOut(BaseModel):
     valves: int
     instruments: int
     text_layer_only_pages: PidTextOnlyOut | None = None
-    p_and_id_pages_not_read: list[int]
+    p_and_id_pages_not_read: list[int] | None = None  # None = unknown (no file checksum), never "none unread"
     words: str
 
 
@@ -413,7 +413,7 @@ class PidSummaryOut(BaseModel):
     label: str
     pages: dict[str, dict]
     totals: dict[str, int]
-    p_and_id_pages_not_read: list[int]
+    p_and_id_pages_not_read: list[int] | None = None  # None = unknown (no file checksum), never "none unread"
     words: str
 
 
@@ -449,6 +449,38 @@ def document_pid_summary(document_id: str, scope: access.AccessScope = Depends(a
             errors.NOT_FOUND, "the structured drawing reading is switched off on this server", document_id=document_id))
     with connect() as conn:
         return {"document_id": document_id, **pid_index.document_summary(conn, document_id)}
+
+
+class PidCompareOut(BaseModel):
+    label: str
+    only_in_first: list[dict]
+    only_in_second: list[dict]
+    in_both: list[dict]
+    changed: list[dict]
+    first: dict
+    second: dict
+    words: str
+
+
+@router.get("/api/documents/pid/compare", response_model=PidCompareOut, responses={**schemas.ERRORS_404, **schemas.ERRORS_422})
+def document_pid_compare(
+    request: Request,
+    a: str = Query(..., min_length=1, max_length=80),
+    b: str = Query(..., min_length=1, max_length=80),
+    scope: access.AccessScope = Depends(access.current_scope),
+) -> dict:
+    """Two P&IDs compared by code over their stored structured readings: items in one only, in both, and changed attributes. Pages with no
+    reading are listed, never "no difference". Read-only. A document the caller may not read (either one) is the same 404."""
+    from .. import pid_index, pid_reading
+
+    reject_unknown_params(request, {"a", "b"})
+    require_document(a, scope)  # both are checked before anything is read or said
+    require_document(b, scope)
+    if not pid_reading.on():
+        raise HTTPException(status_code=404, detail=errors.safe_error(
+            errors.NOT_FOUND, "the structured drawing reading is switched off on this server"))
+    with connect() as conn:
+        return pid_index.compare(conn, a, b)
 
 
 class PidReadNowOut(BaseModel):

@@ -365,6 +365,7 @@ def drawing_pages(conn, document_id: str, path=None) -> dict[int, str]:
 
 _KEPT: dict[tuple[str, str, str], dict[int, str]] = {}
 _KEPT_MOST = 3000
+_KEPT_LOCK = threading.Lock()  # page reads run on several threads: an insert while another thread evicts must not raise
 
 
 def drawing_pages_kept(conn, document_id: str, sha: str, path) -> dict[int, str]:
@@ -372,12 +373,14 @@ def drawing_pages_kept(conn, document_id: str, sha: str, path) -> dict[int, str]
     if not sha:  # no checksum, no way to know the file is the same one: never kept
         return drawing_pages(conn, document_id, path)
     key = (document_id, sha, str(path))  # the file (its place) and its checksum, not the document alone
-    got = _KEPT.get(key)
+    with _KEPT_LOCK:
+        got = _KEPT.get(key)
     if got is None:
-        got = drawing_pages(conn, document_id, path)
-        while len(_KEPT) >= _KEPT_MOST:
-            _KEPT.pop(next(iter(_KEPT)), None)
-        _KEPT[key] = got
+        got = drawing_pages(conn, document_id, path)  # the slow part runs outside the lock
+        with _KEPT_LOCK:
+            while len(_KEPT) >= _KEPT_MOST:
+                _KEPT.pop(next(iter(_KEPT), None), None)
+            _KEPT[key] = got
     return got
 
 
