@@ -242,6 +242,7 @@ EGRESS_SAFE: dict[str, object] = {
     # a drawing page's structured reading: code's part local; its picture part needs the library picture lane and the host switch
     # (off here), so nothing is sent; its own tests turn the lane on with a thread playing the app
     "pid_vision_reading_enabled": True,
+    "pid_tag_cross_enabled": True,  # local code only, no AI step: a datasheet or specification against the held drawings by tag
     "picture_readings_in_search_enabled": True,  # local only: stored picture readings beside the search's passages; sends nothing
     "search_holdout_policy": "normal",  # local only: which documents a benchmark keeps out of retrieval; sends nothing out
     "claude_host_task_timeout_seconds": 300,
