@@ -425,7 +425,7 @@ def check(
     challenges: list[dict] = []
     bad = 0
     # the writer's observations: answered once each (none: the request as before)
-    held = _held_observations(comments, "W")
+    held = CB.held_of(comments, "W")
     for k in range(len(parts)):
         if _stopped(state, cancelled):
             _not_checked(comments + adds, "the review was stopped")
@@ -457,7 +457,7 @@ def check(
         adds += new
         got, n2 = _challenges(out, {c["id"] for c in comments + adds})
         if CB.check_on():  # the checker's bar challenge, in this same request: labels only; its answer on each observation routes it
-            n2 += _obs_answers(out, held, "checker")
+            n2 += CB.record_answers(*_rows(out, "observations"), held, "checker", safe)
             n2 += _bar_checks(out, comments)
         FB.coverage_of(out, seen if seen is not None else {})
         n2 += FI.items_of(
@@ -491,38 +491,6 @@ def _bar_checks(out, comments: list[dict]) -> int:
                 # the checker holds a writer's observation to be a defect or a needed question: that is its answer, unless it
                 # answered the observation itself
                 c.setdefault("obs_answer", {"answer": CB.bar_of(raw.get("bar")), "reason": safe(raw.get("reason") or "no reason given"), "by": "checker"})  # fmt: skip
-    return bad
-
-
-def _held_observations(comments: list[dict], prefix: str) -> list[dict]:
-    """The live comments of one author (W the writer, E the checking engineer) its own bar holds as observations, when the checker's
-    bar challenge is on (`comment_bar.check_on`); otherwise none (nothing is asked, nothing routes)."""
-    if not CB.check_on():
-        return []
-    return [c for c in comments if str(c["id"]).startswith(prefix) and CB.is_held(c)]
-
-
-def _obs_answers(out, held: list[dict], by: str) -> int:
-    """The other engineer's answer on each observation (`comment_bar.route` routes it later): the first readable answer per comment
-    is kept, its reason made safe. Returns the unreadable rows."""
-    rows, bad = _rows(out, "observations")
-    by_id = {c["id"]: c for c in held}
-    for raw in rows:
-        if not isinstance(raw, dict) or not raw.get("id"):
-            bad += 1
-            continue
-        c = by_id.get(str(raw["id"]))
-        answer = CB.answer_of(raw.get("answer"))
-        if c is None or "obs_answer" in c:
-            continue
-        if not answer:
-            bad += 1
-            continue
-        c["obs_answer"] = {
-            "answer": answer,
-            "reason": safe(raw.get("reason") or "no reason given"),
-            "by": by,
-        }
     return bad
 
 
@@ -563,7 +531,7 @@ def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[d
     """{challenge number: decision}. No challenge, a Stop or a failed call: no decision (every challenge stays unresolved). The
     paper is given only by the pages the challenged comments (and their merge targets) name."""
     # the checking engineer's own observations: the writer answers each once
-    held = _held_observations(comments, "E")
+    held = CB.held_of(comments, "E")
     if not (challenges or held) or _stopped(state, cancelled):
         return {}
     from .steps import paper_block
@@ -588,7 +556,7 @@ def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[d
         return {}
     got: dict[int, dict] = {}
     rows, bad = _rows(out, "decisions")
-    bad += _obs_answers(out, held, "writer")
+    bad += CB.record_answers(*_rows(out, "observations"), held, "writer", safe)
     for d in rows:
         n = _page(d.get("n")) if isinstance(d, dict) else None
         if n is None or str(d.get("decision")).lower() not in ("accept", "reject"):
@@ -798,9 +766,9 @@ def review(
         say(70, "checklist items not yet judged")
         adds += FI.sweep(state, mdl, paper, m, parts, comments + adds, lead, len(adds), cancelled, items_seen)  # fmt: skip
     challenges += FB.rebase_requests(comments + adds, m)
-    if challenges or _held_observations(
+    if challenges or CB.held_of(
         comments + adds, "E"
-    ):  # the checker's own observations are answered here too
+    ):  # the checker's own observations too
         say(80, "resolve the challenges")
         decisions = resolve(
             state, mdl, paper, m, comments + adds, challenges, lead, cancelled

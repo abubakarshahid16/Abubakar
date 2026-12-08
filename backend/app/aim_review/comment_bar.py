@@ -98,6 +98,34 @@ def is_held(comment: dict) -> bool:
     return not comment.get("off") and bar_of(comment.get("bar")) in REASONS
 
 
+def held_of(comments: list[dict], prefix: str) -> list[dict]:
+    """The live comments of one author (W the writer, E the checking engineer) its own bar holds as observations, when the checker's
+    bar challenge is on (`check_on`); otherwise none (nothing is asked, nothing routes)."""
+    if not check_on():
+        return []
+    return [c for c in comments if str(c["id"]).startswith(prefix) and is_held(c)]
+
+
+def record_answers(rows: list, bad: int, held: list[dict], by: str, safe) -> int:
+    """The other engineer's answer on each observation, kept on the comment for `route`: the first readable answer per comment, its
+    reason made safe (`safe`: `focused.safe`). `rows`, `bad`: the answer's "observations" rows and those already unreadable.
+    Returns the unreadable rows."""
+    by_id = {c["id"]: c for c in held}
+    for raw in rows:
+        if not isinstance(raw, dict) or not raw.get("id"):
+            bad += 1
+            continue
+        c = by_id.get(str(raw["id"]))
+        answer = answer_of(raw.get("answer"))
+        if c is None or "obs_answer" in c:
+            continue
+        if not answer:
+            bad += 1
+            continue
+        c["obs_answer"] = {"answer": answer, "reason": safe(raw.get("reason") or "no reason given"), "by": by}  # fmt: skip
+    return bad
+
+
 def route(comment: dict) -> str:
     """Route one comment by the answer recorded on it (`obs_answer`: {"answer", "reason", "by"}), in place, before its line is
     decided. Returns what happened: "kept", "sent", "unchecked" or "" (not a held observation)."""
