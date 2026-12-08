@@ -367,6 +367,7 @@ def _stopped(state, cancelled) -> bool:
 def _not_checked(comments: list[dict], why: str) -> None:
     for c in comments:
         c["notes"].append(f"{NOT_CHECKED} ({why})")
+        c["obs_failed"] = True  # listed in the one group row (`comment_bar.route_all`)
 
 
 # ------------------------------------------------------------------ 1 the writer
@@ -424,11 +425,13 @@ def check(
     adds: list[dict] = []
     challenges: list[dict] = []
     bad = 0
+    # the writer's observations: answered once each (none: the request as before)
+    held = CB.held_of(comments, "W")
     for k in range(len(parts)):
         if _stopped(state, cancelled):
             _not_checked(comments + adds, "the review was stopped")
             break
-        prompt = FP.check_task() % {
+        prompt = FP.with_observations(FP.check_task(), [c["id"] for c in held]) % {
             "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m), "rules": _rules_text(m),
             "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": FP.shape(), "basis_rule": FP.BASIS_RULE,
             "item_row": FP.ITEM_ROW,
@@ -454,9 +457,8 @@ def check(
             c["notes"].append(ADDED)
         adds += new
         got, n2 = _challenges(out, {c["id"] for c in comments + adds})
-        if (
-            CB.check_on()
-        ):  # the checker's bar challenge, in this same request: labels only
+        if CB.check_on():  # the checker's bar challenge, in this same request: labels only; its answer on each observation routes it
+            n2 += CB.record_answers(*_rows(out, "observations"), held, "checker", safe)
             n2 += _bar_checks(out, comments)
         FB.coverage_of(out, seen if seen is not None else {})
         n2 += FI.items_of(
@@ -486,6 +488,10 @@ def _bar_checks(out, comments: list[dict]) -> int:
             c["notes"].append(
                 f"{label} - {safe(raw.get('reason') or 'no reason given')}"
             )
+            if label == CB.CHECKER_MAY_BE_DEFECT and CB.is_held(c):
+                # the checker holds a writer's observation to be a defect or a needed question: that is its answer, unless it
+                # answered the observation itself
+                c.setdefault("obs_answer", {"answer": CB.bar_of(raw.get("bar")), "reason": safe(raw.get("reason") or "no reason given"), "by": "checker", "fallback": True})  # fmt: skip
     return bad
 
 
@@ -525,18 +531,22 @@ def _challenge(raw) -> dict | None:
 def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[dict], lead: str, cancelled=None) -> dict[int, dict]:  # fmt: skip
     """{challenge number: decision}. No challenge, a Stop or a failed call: no decision (every challenge stays unresolved). The
     paper is given only by the pages the challenged comments (and their merge targets) name."""
-    if not challenges or _stopped(state, cancelled):
-        return {}
+    # the checking engineer's own observations: the writer answers each once
+    held = CB.held_of(comments, "E")
+    if not (challenges or held) or _stopped(state, cancelled):
+        return CB.failed(held)
     from .steps import paper_block
 
-    named_ids = {x for ch in challenges for x in (ch["id"], ch["merge_with"]) if x}
+    named_ids = {x for ch in challenges for x in (ch["id"], ch["merge_with"]) if x} | {
+        c["id"] for c in held
+    }
     shown = [c for c in comments if c["id"] in named_ids]
     pages = sorted({c["page"] for c in shown if c["page"] in paper.pages})
-    prompt = FP.RESOLVE_TASK % {
+    prompt = FP.resolve_task([c["id"] for c in held]) % {
         "identity": _identity(state),
         "comments": "\n".join(_dumps(_shown_comment(c)) for c in shown),
         "challenges": "\n".join(_dumps({"n": n, **{k: ch[k] for k in ("id", "action", "basis", "merge_with", "reason")}})
-                                for n, ch in enumerate(challenges, 1)),
+                                for n, ch in enumerate(challenges, 1)) or "(none)",
         "rebase": FB.rebase_block(challenges, m, _rules_text),
     }  # fmt: skip
     try:
@@ -544,9 +554,10 @@ def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[d
     except StepFailed as exc:
         if exc.stops_run:
             state.stop(str(exc))
-        return {}
+        return CB.failed(held)
     got: dict[int, dict] = {}
     rows, bad = _rows(out, "decisions")
+    bad += CB.record_answers(*_rows(out, "observations"), held, "writer", safe)
     for d in rows:
         n = _page(d.get("n")) if isinstance(d, dict) else None
         if n is None or str(d.get("decision")).lower() not in ("accept", "reject"):
@@ -756,12 +767,15 @@ def review(
         say(70, "checklist items not yet judged")
         adds += FI.sweep(state, mdl, paper, m, parts, comments + adds, lead, len(adds), cancelled, items_seen)  # fmt: skip
     challenges += FB.rebase_requests(comments + adds, m)
-    if challenges:
+    if challenges or CB.held_of(
+        comments + adds, "E"
+    ):  # the checker's own observations too
         say(80, "resolve the challenges")
         decisions = resolve(
             state, mdl, paper, m, comments + adds, challenges, lead, cancelled
         )
     every = apply(comments + adds, challenges, decisions, m)
+    every += CB.route_all(every)  # observations routed before any line is decided
     FI.by_basis(
         every, m, items_seen
     )  # again after the resolution: a re-based comment accounts for its new rule

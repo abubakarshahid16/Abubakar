@@ -551,7 +551,9 @@ class Settings(SettingsExt, BaseSettings):
     #: focused review's checking engineer, in its existing request (no new call), names each comment whose bar it disagrees with (a
     #: real defect the writer held off the sheet, or a generic ask with no defect the writer let through). Code only labels: the point
     #: stays where the writer's bar put it and carries "Checker disagrees: may be a real defect" or "Checker: no defect stated" for
-    #: the engineer (a flag under AI-first output). Needs the comment bar. ON; this is the way back (off: the checking engineer's
+    #: the engineer (a flag under AI-first output). 8 Dec 2026: it also answers each writer's observation once (and the writer, in
+    #: the resolution, each of its own); code routes it (`comment_bar.route`): kept, sent with the overrule note, or sent labelled
+    #: "AI observation, not re-checked" when no answer came. Needs the comment bar. ON; this is the way back (off: the checking engineer's
     #: prompt and every line exactly as with the comment bar alone). Env: AIM_AI_BAR_CHECK_ENABLED.
     aim_ai_bar_check_enabled: bool = True
     #: THE FIGURES A PAPER DERIVES, RECOMPUTED BY CODE (independent benchmark, 7 Dec 2026: 15 of 21 misses were stated totals,

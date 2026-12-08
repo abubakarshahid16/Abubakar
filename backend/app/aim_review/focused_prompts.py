@@ -221,7 +221,7 @@ THE COMMENT BAR (what a senior client engineer would keep and sign). Give EVERY 
   a different area or unit code; one value given in gauge and in absolute units (the two agree: no conflict); asking again for a
   package, document or deliverable the paper already provides; a check that passes (a value within its limit) written as a row.
 A value that breaks an applicable rule is always a "defect", whatever else it is (even if the owner set it, even if it looks
-editorial). Only "defect" and "needed question" go to the author. Every other bar is kept for the engineer as an observation, never lost:
+editorial). A value left blank, "by vendor" or "to be confirmed" is always a "needed question", never an observation. Only "defect" and "needed question" go to the author. Every other bar is kept for the engineer as an observation, never lost:
 write it all the same, with its quote, when you have one.
 """
 
@@ -287,6 +287,55 @@ BAR_CHECK = """4. BAR: check the "bar" the writer gave EVERY writer's comment ab
    List only disagreements. The writer's class is kept; the engineer sees yours beside it.
 """
 _THREE, _FOUR = "Then do three things:", "Then do four things:"
+_FIVE = "Then do five things:"
+
+#: THE CHECKER ANSWERS EACH OBSERVATION (8 Dec 2026; `comment_bar.route`): added to the checking engineer's EXISTING request only when
+#: the writer classed comments as observations (none: the request exactly as before). Code only routes what it answers.
+OBS_CHECK = """5. OBSERVATIONS: the writer kept the comments %(ids)s off the author's sheet as observations. Answer EACH of them once:
+   {"id": "<the writer's comment id, W...>", "answer": "keep" | "needed question" | "defect", "reason": "<why, one sentence>",
+    "severity": "<for a defect: must fix | should fix>"}.
+   "keep": truly no defect and not needed at this stage (e.g. a checklist item with no defect found, an editorial wording
+   point); it stays an observation for the engineer. "needed question" or
+   "defect": it goes to the author as that class (a value left blank, "by vendor" or "to be confirmed" is a "needed question").
+"""
+#: The same single question, asked of the writer in the EXISTING resolution about the checking engineer's own observations (E ids).
+OBS_RESOLVE = """
+THE CHECKING ENGINEER'S OBSERVATIONS: the checking engineer added the comments %(ids)s (shown above) and kept them off the
+author's sheet as observations. Answer EACH of them once: {"id": "<its id, E...>", "answer": "keep" | "needed question" |
+"defect", "reason": "<why, one sentence>", "severity": "<for a defect: must fix | should fix>"}. "keep": truly no defect and not
+needed at this stage (e.g. a checklist item with no defect found, an editorial wording point); it stays an observation for the
+engineer. "needed question" or "defect": it goes to the author as that class (a value left blank, "by vendor" or "to be
+confirmed" is a "needed question").
+"""
+_RESOLVE_REPLY = '"basis": <only for an accepted re-base: the new basis>}, ...]}'
+_RESOLVE_REPLY_OBS = '"basis": <only for an accepted re-base: the new basis>}, ...], "observations": [<observation answer>, ...]}'
+
+
+def with_observations(task: str, ids: list[str]) -> str:
+    """The checking engineer's task (already with `BAR_CHECK`) with the fifth task about the writer's observations; no id: as given."""
+    if not ids or _FOUR not in task:
+        return task
+    block = OBS_CHECK % {"ids": ", ".join(ids)}
+    return task.replace(_FOUR, _FIVE, 1).replace(
+        _CHECK_REPLY_BAR,
+        block.replace("%", "%%")
+        + _CHECK_REPLY_BAR.replace(
+            "]}\n", '], "observations": [<observation answer>, ...]}\n'
+        ),
+        1,
+    )
+
+
+def resolve_task(ids: list[str]) -> str:
+    """RESOLVE_TASK, with the question about the checking engineer's own observations when it made any (none: exactly as before)."""
+    if not ids:
+        return RESOLVE_TASK
+    block = OBS_RESOLVE % {"ids": ", ".join(ids)}
+    return RESOLVE_TASK.replace(
+        "%(rebase)s\n", "%(rebase)s" + block.replace("%", "%%"), 1
+    ).replace(_RESOLVE_REPLY, _RESOLVE_REPLY_OBS, 1)
+
+
 _CHECK_REPLY_ANCHOR = '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...], "items": [<item row>, ...]}\n'
 _CHECK_REPLY_BAR = (
     '\nReply with ONE JSON object only: {"add": [<comment>, ...], "challenge": [<challenge>, ...], "coverage": [<coverage>, ...], '
@@ -300,4 +349,6 @@ assert (
     and _SHAPE_ANCHOR in COMMENT_SHAPE
     and _CHECK_REPLY_ANCHOR in CHECK_TASK
     and _THREE in CHECK_TASK
+    and _RESOLVE_REPLY in RESOLVE_TASK
+    and "%(rebase)s\n" in RESOLVE_TASK
 )
