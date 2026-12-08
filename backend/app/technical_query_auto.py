@@ -255,13 +255,13 @@ def label_tags(answer: str, numbers: list[int]) -> str:
 
 def approval_hold(draft: dict[str, Any] | None) -> str | None:
     """Why a draft may not be approved yet, in plain words, or None: it still holds SOURCE_LABEL (whoever is named as its writer), an
-    AI draft still carries the mark of a source number it was not given, or a request is answered with a bare "Yes" / "No"."""
+    AI draft still carries the mark of a source number it was not given, or an AI draft answers a request with a bare "Yes" / "No" (an engineer's own reply is only marked)."""
     if not draft:
         return None
     answer = draft.get("answer") or ""
     if _SOURCE_LABEL_LOOSE.search(answer) or (draft.get("model") and _stored_has(draft, UNKNOWN_SOURCE_MARK.split("{tags}")[0])):
         return SOURCE_HOLD
-    if RC.bare_answer(answer):
+    if draft.get("model") and RC.bare_answer(answer):  # an engineer's own (or edited) reply is a human decision: marked, never held
         return BARE_HOLD
     return None
 
@@ -849,10 +849,10 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         latest
     ):  # an older AI draft that speaks as "I" says so, and is not approved
         found_marks.append(RC.FIRST_PERSON_MARK)
-    hold = approval_hold(latest)  # worked out fresh too: a pasted-back label or a bare answer in an engineer's own reply
-    if hold == BARE_HOLD:
+    hold = approval_hold(latest)  # worked out fresh too: a pasted-back label in an engineer's own reply
+    if latest and RC.bare_answer(latest.get("answer") or ""):  # shown on any reply; held only on an AI draft (`approval_hold`)
         found_marks.append(BARE_MARK)
-    elif hold == SOURCE_HOLD and not _stored_has(latest, UNKNOWN_SOURCE_MARK.split("{tags}")[0]):
+    if hold == SOURCE_HOLD and not _stored_has(latest, UNKNOWN_SOURCE_MARK.split("{tags}")[0]):
         found_marks.append(SOURCE_HOLD)
     gap = (
         unanswered_mark(latest.get("answer") or "", latest.get("question") or question)

@@ -187,6 +187,19 @@ def test_a_bare_yes_is_kept_shown_and_never_approved(query, monkeypatch):
     assert str(held.value) == auto.BARE_HOLD
 
 
+def test_an_engineers_own_bare_reply_is_approved_and_still_marked(query, monkeypatch):
+    """A bare "Yes" the engineer writes (or keeps by editing) is a human decision: marked, never held (label, never block)."""
+    item, scope, _asked = query
+    _answers(monkeypatch, {"answer": "1. Yes.\n2. Class 300 applies [S1]."})
+    J.enqueue(item["id"], scope.readable_with_attachments, "u1", False, False)
+    _run(item["id"])
+    tq.add_draft(item["id"], "1. Yes.\n2. Class 300 applies [S1].", [], [], "u1", "u1", False, False)  # the engineer's own
+    got, approve = _approve(item)
+    assert not got["drafts"][-1]["model"] and auto.BARE_MARK in got["ready"]["marks"]
+    approve()
+    assert tq.get(item["id"], "u1", False, False)["status"] == "approved"
+
+
 def test_the_stored_marks_of_the_labelled_faults_are_read_back():
     stored = [auto.UNKNOWN_SOURCE_MARK.format(tags="S9"), auto.BARE_MARK, RC.FIRST_PERSON_MARK]
     got = auto.stored_reply_marks({"model": "local", "unresolved_json": json.dumps(stored)})
@@ -195,7 +208,8 @@ def test_the_stored_marks_of_the_labelled_faults_are_read_back():
 
 def test_the_approval_hold_reads_the_label_whoever_wrote_it_and_clears_when_it_is_gone():
     assert auto.approval_hold({"model": None, "answer": "Rating is class 300 (Source not given to the AI \u2013 to be checked)."}) == auto.SOURCE_HOLD
-    assert auto.approval_hold({"model": None, "answer": "1. No.\n2. Rating is class 300 [S1]."}) == auto.BARE_HOLD
+    assert auto.approval_hold({"model": "local", "answer": "1. No.\n2. Rating is class 300 [S1]."}) == auto.BARE_HOLD
+    assert auto.approval_hold({"model": None, "answer": "1. No.\n2. Rating is class 300 [S1]."}) is None  # the engineer's own
     assert auto.approval_hold({"model": None, "answer": "1. No: the clause asks for class 300 [S1]."}) is None
     marked = json.dumps([auto.UNKNOWN_SOURCE_MARK.format(tags="S9")])
     assert auto.approval_hold({"model": "local", "answer": "Rating is class 300.", "unresolved_json": marked}) == auto.SOURCE_HOLD
