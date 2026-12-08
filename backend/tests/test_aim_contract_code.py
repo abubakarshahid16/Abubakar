@@ -278,6 +278,8 @@ def test_own_parts_reads_the_papers_own_heading_and_a_list_is_none():
         "Schedule C is the invented price list and applies to all orders.",
         "Schedule C and the Agreement form the whole contract between the parties.",
         "Schedule C.",
+        "Schedule C governs all pricing",
+        "Schedule C supersedes the earlier price list",
     ],
 )
 def test_a_sentence_that_starts_with_a_label_is_not_the_papers_own_heading(line):

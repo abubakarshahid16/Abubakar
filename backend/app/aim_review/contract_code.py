@@ -247,7 +247,7 @@ SELF_NOTE = "the paper under review is this document"
 
 #: words that make a line a sentence, not a heading: a heading is the label and, at most, a short title
 _SENTENCE_WORDS = re.compile(
-    r"\b(?:shall|will|must|may|is|are|be|has|have|of|to|in|prevails?|applies|apply|means|includes?|forms?)\b",
+    r"\b(?:shall|will|must|may|is|are|be|has|have|of|to|in|governs?|prevails?|applies|apply|supersedes|means|includes?|forms?)\b",
     re.I,
 )
 HEADING_TITLE_WORDS = 8
