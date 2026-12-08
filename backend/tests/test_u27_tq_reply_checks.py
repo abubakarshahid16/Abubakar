@@ -374,12 +374,12 @@ def test_a_source_about_something_else_is_marked_when_the_ai_cannot_show_the_wor
     sentence = "1. The pump casing hydrotest pressure is one and a half times the design pressure [S2]."
     invoices = {2: "Invented clause 9.2: invoices are paid within thirty days of receipt by the paying office."}
     calls = _local_ai(monkeypatch, "NONE")
-    assert F.marks(sentence, invoices) == [F.MARK.format(tags="[S2]")]
+    assert F.marks(sentence, invoices) == [F.MARK.format(tags="source 2")]
     assert calls == ["local"]  # the AI on this computer only, never Claude
     _local_ai(monkeypatch, "invoices are paid within thirty days")  # words that are in the source, but say nothing of the claim
     assert F.marks(sentence, invoices) == []  # shown words in the source: no mark (the measured rule)
     _local_ai(monkeypatch, "the hydrotest pressure is 1.5 times")  # words NOT in the source: not shown
-    assert F.marks(sentence, invoices) == [F.MARK.format(tags="[S2]")]
+    assert F.marks(sentence, invoices) == [F.MARK.format(tags="source 2")]
 
 
 def test_a_judge_that_did_not_answer_is_said_never_taken_as_a_pass(monkeypatch):
@@ -401,7 +401,7 @@ def test_the_mark_reaches_a_system_draft(query, monkeypatch):
     _run(item["id"])
     draft = tq.get(item["id"], "u1", False, False)["drafts"][-1]
     assert draft["answer"].startswith("1. The pump casing")  # never changed or stopped
-    assert F.MARK.format(tags="[S1]") in json.loads(draft["unresolved_json"])
+    assert F.MARK.format(tags="source 1") in json.loads(draft["unresolved_json"])
 
 
 def test_a_coating_schedule_in_the_question_is_not_money_or_time():

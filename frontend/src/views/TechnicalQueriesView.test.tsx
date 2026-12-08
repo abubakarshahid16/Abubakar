@@ -673,6 +673,30 @@ describe("Technical Queries screen", () => {
     await waitFor(() => expect(api.decide).toHaveBeenCalledWith("q1", "approve", "d1"));
     expect(api.classifyEvidence.mock.calls.map((c) => [c[1], c[2]])).toEqual([["e1", "verified"], ["e2", "rejected"]]); // never e9 (an earlier wording)
   });
+
+  it("a reply held for a false quote: Approve is off, the reason is beside it, and nothing is saved", async () => {
+    const ev = { id: "e1", document_id: "c1", page_start: 2, exact_quote: "Invented quote e1.", evidence_state: "proposed", supersession_state: "current", for_current_question: true };
+    const held = { ...query, status: "awaiting_review", can_review: true, evidence: [ev], ready: { marks: ["A quote in this reply is not in its source."] },
+      drafts: [{ id: "d1", version: 1, answer: "Invented answer.", assumptions_json: "[]", unresolved_json: "[]", citations_json: JSON.stringify([{ label: "1", evidence_id: "e1", document_id: "c1", page: 2, exact_quote: "x" }]), model: "invented-small:9b", system: true }] };
+    api.get.mockResolvedValue({ ok: true, data: held });
+    api.classifyEvidence.mockClear();
+    render(<TechnicalQueriesView queryId="q1" />);
+    const box = await screen.findByTestId("approve-once");
+    expect((within(box).getByRole("button", { name: "Approve the reply" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(box).getByTestId("approve-held").textContent).toContain("a quote is not in its source");
+    expect(api.classifyEvidence).not.toHaveBeenCalled();
+  });
+
+  it("a refused approval says why right beside the button", async () => {
+    const drafted = { ...query, status: "awaiting_review", can_review: true, evidence: [],
+      drafts: [{ id: "d1", version: 1, answer: "Invented answer.", assumptions_json: "[]", unresolved_json: "[]", citations_json: "[]", model: "invented-small:9b", system: true }] };
+    api.get.mockResolvedValue({ ok: true, data: drafted });
+    api.decide.mockResolvedValue({ ok: false, error: { message: "Invented reason: the reply cites no source." } });
+    render(<TechnicalQueriesView queryId="q1" />);
+    const box = await screen.findByTestId("approve-once");
+    fireEvent.click(within(box).getByRole("button", { name: "Approve the reply" }));
+    expect((await within(box).findByTestId("approve-refused")).textContent).toBe("Invented reason: the reply cites no source.");
+  });
 });
 
 describe("the queue's contractor chip (lead-4, 26 Nov 2026)", () => {

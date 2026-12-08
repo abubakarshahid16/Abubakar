@@ -211,3 +211,15 @@ describe("the fence rule shared with the server (fenceCases.json, the same input
     expect(screen.getByTestId("numbers-found")).toHaveTextContent("Checked by code: 2 numbers");
   });
 });
+
+describe("a long timeline label (8 Dec 2026)", () => {
+  it("is cut with an ellipsis to fit its room", async () => {
+    const { fitLabel } = await import("./TimelineBlock");
+    const long = "Invented event ".repeat(10).trim();
+    const cut = fitLabel(long, 100);
+    expect(cut.endsWith("…")).toBe(true);
+    expect(cut.length).toBeLessThan(long.length);
+    expect(cut.length * 5.6).toBeLessThanOrEqual(110);
+    expect(fitLabel("Short", 200)).toBe("Short");
+  });
+});

@@ -351,8 +351,7 @@ def quote_check_mark(counts: dict[str, int]) -> str:
     return (
         f"{QUOTE_CHECK_MARK_HEAD}{_n(counts['points'], 'point')} in this reply, {_n(counts['quotes'], 'quote')}: "
         f"{_n(counts['found'], 'quote')} found in its source, {counts['not_found']} not found. Each point with a quote that was not found "
-        f"ends with {QUOTE_LABEL}: it is an AI reading, not confirmed, and the reply cannot be approved until it is fixed. Press Write the "
-        "reply again (under Redo), or write the reply yourself."
+        f"ends with {QUOTE_LABEL}. Write the reply again (under Redo) or write it yourself, then approve."
     )
 
 
@@ -542,7 +541,7 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
         out.append(RC.COST_MARK + result["cost_words"])
     removed = int(result.get("claims_removed") or 0)
     if removed:  # each removed whole by the quote check (`answer.verify_claims`); said, never silent (2 Dec 2026)
-        out.append(f"{RC.REMOVED_MARK}{removed} removed; the reply does not say them.")
+        out.append(f"{RC.REMOVED_MARK}{removed}.")
     if RC.unsourced_positions(result.get("answer") or ""):
         out.append(RC.UNSOURCED_MARK)
     conclusions = RC.conclusions_mark(RC.unsourced_conclusions(result.get("answer") or ""))
@@ -800,6 +799,14 @@ def _match_terms(question: str) -> list[str]:
     return key_terms(question or "")
 
 
+#: The starts of marks written before 8 Dec 2026 (WORDS.md rewrite): replies drafted then keep these in the database, so they still show.
+_OLD_MARK_STARTS = (
+    "The AI also gave advice.", "The AI also wrote about cost or schedule", "A COMPANY position in this reply cites no source.",
+    "Sentences of the AI's reply were removed", "A conclusion in this reply cites no source", "The AI ran out of room",
+    "The reply's last line ends mid-sentence", "The AI could not show where",
+)  # fmt: skip
+
+
 def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     """The marks an AI draft was written WITH, kept in its unresolved list: the advice and the cost words taken out of it, a COMPANY
     position with no source (`reply_marks`), and a source that may not say its sentence (technical_query_source_fit). They are about
@@ -816,7 +823,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
 
-    starts = (UNKNOWN_SOURCE_MARK.split("{tags}")[0], BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
+    starts = (*_OLD_MARK_STARTS, UNKNOWN_SOURCE_MARK.split("{tags}")[0], BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 

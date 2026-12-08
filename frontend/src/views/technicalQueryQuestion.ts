@@ -376,6 +376,16 @@ export function decisionFor(q: { status: string; can_review?: boolean; drafts?: 
   return { kind: "decide", hint: "Approve means the reply is ready to send. The app does not send it. Download it as a Word file and send it yourself." };
 }
 
+/** Why approval is held now, in one line, or null. The server refuses to approve a reply with a quote not in its source, a quote check
+ *  with points not found, or one that speaks as "I"; these marks are in `ready.marks`, so the page knows before the press. */
+export function approvalHold(marks: readonly string[] | null | undefined): string | null {
+  for (const mark of marks ?? []) {
+    if (mark.startsWith("A quote in this reply is not in its source") || /^Quote check: .*?(?<!\d)[1-9]\d* not found\b/.test(mark)) return "Approval is held: a quote is not in its source. Write the reply again, or write it yourself, first.";
+    if (mark.startsWith("This reply speaks as")) return "Approval is held: the reply speaks as \u201cI\u201d, not as COMPANY. Write the reply again, or write it yourself, first.";
+  }
+  return null;
+}
+
 /** Why the Word reply cannot be downloaded yet, or null when it can (the server serves it once a reply is approved). */
 export function wordReplyWhyNot(q: { status: string; drafts?: unknown[] | null }): string | null {
   if (!q.drafts?.length) return "There is no reply yet.";

@@ -1,6 +1,6 @@
 import { InfoFold } from "../components/look/LookParts";
 import { draftAuthor, draftEngine, querySteps } from "./technicalQueryEngine";
-import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
+import { LIST_FOUND, itemSourcesLine, splitDrafts, statusNote, groupByItem, leadParagraphs, matchWords, pageHeaderSplit, replyBeingRewritten, mailboxChip, problemChips, quickMatch, approvalHold, type QuickView, askWords, boldSplit, decisionFor, fromSubjectHint, historyWords, markedPieces, shortQuote, wordReplyWhyNot, plainMark, citedSplit, currentSources, honestMarks, plainStatus, queryHeadline, sharedSource, notInText, readableLines, readyLine, staleSources, startingText, withRequest } from "./technicalQueryQuestion";
 import { classification } from "../api/client";
 import { confirmBody } from "../components/classification/metadataBody";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -245,7 +245,11 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   };
   /** APPROVE ONCE (owner, 26 Nov 2026 22:41; lead-4's keep-cited decision): the cited sources kept and the others for this question
    *  rejected (the same calls as their own buttons, said on the page before the press), then the reply approved. */
+  const [approveRefused, setApproveRefused] = useState<{ queryId: string; message: string } | null>(null);
   const approveOnce = () => {
+    // held for a fault the engineer must fix: nothing is saved and nothing is asked of the server (`approvalHold` reads the server's own marks)
+    if (approvalHold(selected?.ready?.marks)) return;
+    setApproveRefused(null);
     const split = citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json);
     const id = selected!.id;
     const draftId = selected?.drafts?.at(-1)?.id;
@@ -254,7 +258,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
       for (const e of split.reject) { const r = await technicalQueriesApi.classifyEvidence(id, e.id, "rejected", e.supersession_state); if (!r.ok) return r; }
       if (split.keep.length + split.reject.length) setBulkNote({ queryId: id, kept: split.keep.length, rejected: split.reject.length });
       return technicalQueriesApi.decide(id, "approve", draftId);
-    });
+    }, (message) => setApproveRefused({ queryId: id, message }));
   };
   /** Save the wording without confirming it: the sources and a draft follow by themselves (builder A's POST /question). */
   const saveQuestion = () => act(() => technicalQueriesApi.saveQuestion(selected!.id, questionDraft.trim()));
@@ -319,13 +323,13 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   // the ask as shown differs from what the sources were found for (the confirmed wording, else the proposal)
   const questionEdited = Boolean(selected) && questionDraft.trim() !== (selected ? startingText(selected) : "").trim();
 
-  const act = (action: () => Promise<Result<TechnicalQuery>>) => {
+  const act = (action: () => Promise<Result<TechnicalQuery>>, onRefused?: (message: string) => void) => {
     if (!selected) return;
     setBusy(true);
     setError(null);
     void action().then((result) => {
       setBusy(false);
-      if (!result.ok) { setError(result.error?.message || "That did not work. Please try again."); return; }
+      if (!result.ok) { const message = result.error?.message || "That did not work. Please try again."; if (onRefused) onRefused(message); else setError(message); return; }
       if (result.data) { setSelected(result.data); setEditedAnswer(result.data.drafts?.at(-1)?.answer || ""); setItems((current) => current.map((item) => item.id === result.data?.id ? result.data : item)); }
     });
   };
@@ -699,11 +703,14 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             if (decision.kind === "no_role") return <p data-testid="decision-no-role" className="mt-4 text-sm text-slateish-300">{decision.hint}</p>;
             if (decision.kind !== "decide") return null;
             const split = citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json);
+            const hold = approvalHold(selected.ready?.marks);
             return <div className="kit-action-area mt-4" data-testid="approve-once">
               <div className="flex flex-wrap items-center gap-2">
-                <Button variant="primary" disabled={busy} onClick={approveOnce}>Approve the reply</Button>
+                <Button variant="primary" disabled={busy || Boolean(hold)} onClick={approveOnce} title={hold ?? undefined}>Approve the reply</Button>
                 <Button variant="secondary" disabled={busy} onClick={() => setSendingBack(true)}>Send back with a note</Button>
               </div>
+              {hold && <p data-testid="approve-held" className="mt-1 text-xs text-warn-500">{hold}</p>}
+              {!hold && approveRefused && approveRefused.queryId === selected.id && <p role="alert" data-testid="approve-refused" className="mt-1 text-xs text-warn-500">{approveRefused.message}</p>}
               <p data-testid="decision-hint" className="mt-1 text-xs text-slateish-400">{decision.hint}</p>
               {split.citesNone && currentSources(selected.evidence).length > 0 && <p data-testid="cites-none" className="mt-1 text-xs text-slateish-400">The reply cites none of the sources found, so approving keeps or rejects none of them.</p>}
               {split.keep.length + split.reject.length > 0 && <p className="mt-1 text-xs text-slateish-400">Approving keeps the {split.keep.length} source{split.keep.length === 1 ? "" : "s"} the reply cites. It rejects the other {split.reject.length}. Change any of them first under &ldquo;All sources found&rdquo;.</p>}
