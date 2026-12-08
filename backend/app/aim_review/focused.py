@@ -367,6 +367,7 @@ def _stopped(state, cancelled) -> bool:
 def _not_checked(comments: list[dict], why: str) -> None:
     for c in comments:
         c["notes"].append(f"{NOT_CHECKED} ({why})")
+        c["obs_failed"] = True  # listed in the one group row (`comment_bar.route_all`)
 
 
 # ------------------------------------------------------------------ 1 the writer
@@ -490,7 +491,7 @@ def _bar_checks(out, comments: list[dict]) -> int:
             if label == CB.CHECKER_MAY_BE_DEFECT and CB.is_held(c):
                 # the checker holds a writer's observation to be a defect or a needed question: that is its answer, unless it
                 # answered the observation itself
-                c.setdefault("obs_answer", {"answer": CB.bar_of(raw.get("bar")), "reason": safe(raw.get("reason") or "no reason given"), "by": "checker"})  # fmt: skip
+                c.setdefault("obs_answer", {"answer": CB.bar_of(raw.get("bar")), "reason": safe(raw.get("reason") or "no reason given"), "by": "checker", "fallback": True})  # fmt: skip
     return bad
 
 
@@ -533,7 +534,7 @@ def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[d
     # the checking engineer's own observations: the writer answers each once
     held = CB.held_of(comments, "E")
     if not (challenges or held) or _stopped(state, cancelled):
-        return {}
+        return CB.failed(held)
     from .steps import paper_block
 
     named_ids = {x for ch in challenges for x in (ch["id"], ch["merge_with"]) if x} | {
@@ -553,7 +554,7 @@ def resolve(state, mdl, paper, m: dict, comments: list[dict], challenges: list[d
     except StepFailed as exc:
         if exc.stops_run:
             state.stop(str(exc))
-        return {}
+        return CB.failed(held)
     got: dict[int, dict] = {}
     rows, bad = _rows(out, "decisions")
     bad += CB.record_answers(*_rows(out, "observations"), held, "writer", safe)
@@ -774,9 +775,7 @@ def review(
             state, mdl, paper, m, comments + adds, challenges, lead, cancelled
         )
     every = apply(comments + adds, challenges, decisions, m)
-    if CB.check_on():  # each observation routed by the other engineer's answer, before any line is decided (`comment_bar.route`)
-        for c in every:
-            CB.route(c)
+    every += CB.route_all(every)  # observations routed before any line is decided
     FI.by_basis(
         every, m, items_seen
     )  # again after the resolution: a re-based comment accounts for its new rule

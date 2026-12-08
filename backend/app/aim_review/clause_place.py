@@ -15,8 +15,9 @@ shown is WRONG. Read only, no model, no page text.
 
 A STORED CLAUSE THAT CANNOT BE A CLAUSE IS NOT TRUSTED (8 Dec 2026, two live reviews): some books were stored with a
 value stored as the clause ("0.2930711") or with one clause number on the rule rows of dozens of pages. Such a clause is never
-confirmed (`untrusted`): it looks like a value (it starts "0." or has a part of 4 or more digits), or the book's current rule rows
-under it span more than `MAX_PAGES` distinct pages. The line shows no clause and gets the `NOT_CONFIRMED` note; the finding stays.
+confirmed (`untrusted`): it looks like a value (a part after the first of 4 or more digits, or a lone "0." number in a book with
+no other "0.N" clause), or the book's current rule rows under it span more than `MAX_PAGES` distinct pages (a top-level clause
+with no other clause inside its page range excepted). The line shows no clause and gets the `NOT_CONFIRMED` note; the finding stays.
 Stored data is not changed (the ingest is a separate task).
 """
 
@@ -72,42 +73,60 @@ def stored_clauses(conn, book: str, rule_quote: str) -> set[str]:
     }
 
 
-def confirmed(clause: str, stored: set[str], pages: int | None = None) -> bool:
+def confirmed(
+    clause: str, stored: set[str], book: dict[str, set[int]] | None = None
+) -> bool:
     """Proven only by ONE stored clause that IS the cited clause or a sub-clause of it ("5.3" or "Annex A" over a stored "5.3.2"
     or "A.3"). A cited sub-clause of the stored one is not proven: the store often holds the parent section, and the words may
-    stand in a sibling. Never by a clause that looks like a value, or whose stored rule rows span more than `MAX_PAGES` distinct
-    pages (`pages`: that count, when known)."""
+    stand in a sibling. Never by a clause that cannot be a clause (`untrusted`; `book`: the book's clauses and their pages)."""
     if len(stored) != 1:
         return False
     got = next(iter(stored))
-    if untrusted(got, pages) or untrusted(clause):
+    if untrusted(got, book) or untrusted(clause, book):
         return False
     return bool(clause and got) and (got == clause or got.startswith(clause + "."))
 
 
-def untrusted(clause: str, pages: int | None = None) -> bool:
-    """A clause number that cannot be a clause: it starts "0.", has a part of 4 or more digits ("0.2930711", "5.1234"), or its
-    stored rule rows span more than `MAX_PAGES` distinct pages of the book."""
+def untrusted(clause: str, book: dict[str, set[int]] | None = None) -> bool:
+    """A clause number that cannot be a clause (`book`: {clause: its pages} of the book's current rule rows, when known):
+    - a part AFTER the first of 4 or more digits ("5.1234", "0.2930711"; "1107.9" stays);
+    - it starts "0." and the book holds no other "0.N" clause (an introduction "0.1" beside "0.2" stays);
+    - its rows span more than `MAX_PAGES` distinct pages, unless it is a top-level clause (no dot) and no other clause number
+      has a row inside its page range (one long chapter stored under its own number)."""
     c = str(clause or "").strip()
-    if c.startswith("0.") or any(len(p) >= 4 and p.isdigit() for p in c.split(".")):
+    book = book or {}
+    if any(len(p) >= 4 and p.isdigit() for p in c.split(".")[1:]):
         return True
-    return pages is not None and pages > MAX_PAGES
+    if c.startswith("0.") and not any(k != c and k.startswith("0.") for k in book):
+        return True
+    pages = book.get(c) or set()
+    if len(pages) <= MAX_PAGES:
+        return False
+    if "." in c:
+        return True
+    low, high = min(pages), max(pages)
+    return any(k != c and any(low <= p <= high for p in ps) for k, ps in book.items())
 
 
-def clause_pages(conn, book: str, clause: str) -> int:
-    """How many distinct pages the book's current rule rows stored under this clause number span (0 when none or no store)."""
-    if not (conn and book and clause):
-        return 0
+def book_clauses(conn, book: str) -> dict[str, set[int]]:
+    """{clause number: the distinct pages of its rows} of the book's current rule rows ({} when none or no store)."""
+    if not (conn and book):
+        return {}
     cols = {r[1] for r in conn.execute("PRAGMA table_info(standard_requirements)")}
     if "page" not in cols:
-        return 0
+        return {}
     live = " AND superseded_at IS NULL" if "superseded_at" in cols else ""
     rows = conn.execute(
         "SELECT clause, page FROM standard_requirements WHERE standard_document_id = ?"
         + live,
         (str(book),),
     )
-    return len({r[1] for r in rows if r[1] is not None and base(r[0] or "") == clause})
+    out: dict[str, set[int]] = {}
+    for clause, page in rows:
+        key = base(clause or "")
+        if key:
+            out.setdefault(key, set()).update([page] if page is not None else [])
+    return out
 
 
 def _whole_words(quote: str, text: str) -> bool:
@@ -133,8 +152,9 @@ def check(line: dict, rule_quote: str, conn) -> bool:
     clause = base(line.get("clause") or "")
     book = str(line.get("book_document_id") or "")
     stored = stored_clauses(conn, book, rule_quote)
-    pages = clause_pages(conn, book, next(iter(stored))) if len(stored) == 1 else None
-    if clause and confirmed(clause, stored, pages):
+    if clause and confirmed(
+        clause, stored, book_clauses(conn, book) if stored else None
+    ):
         return True
     line["clause"] = ""
     line["code"] = "; ".join(x for x in (line.get("code"), NOT_CONFIRMED) if x)

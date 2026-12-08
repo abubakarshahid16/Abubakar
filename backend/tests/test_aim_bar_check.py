@@ -208,8 +208,9 @@ def test_unknown_ids_classes_and_repeats_are_ignored_and_the_reason_is_made_safe
     assert (
         part == f"{CB.CHECKER_MAY_BE_DEFECT} - first, observation - edited note"
     )  # the AI's words never become state
-    assert f"{CB.OVERRULED_BY_CHECKER}: first, observation - edited note" in w1.split(
-        "; "
+    assert (
+        f"{CB.OVERRULED_BY_CHECKER}: first, observation - edited note (writer - editorial/must fix)"
+        in w1.split("; ")
     )
     assert [x.split(":", 1)[0] for x in w1.split("; ")].count(
         aim_review.OBSERVATION

@@ -129,7 +129,8 @@ def test_an_overruled_observation_is_issued_and_labelled(aim_db, on):
     assert aim_review.sendable(w2) and w2["label"] == "Question"
     assert not CB.is_observation(w2["code_note"])
     assert (
-        f"{CB.OVERRULED_BY_CHECKER}: A value left to the vendor is needed at this stage."
+        f"{CB.OVERRULED_BY_CHECKER}: A value left to the vendor is needed at this stage. "
+        "(writer - checklist item, no defect found/clarification)"
         in w2["code_note"].split("; ")
     )
     assert CB.route_flags(w2["code_note"]) == [CB.OVERRULED_BY_CHECKER]
@@ -170,14 +171,101 @@ def test_no_answer_issues_the_observation_labelled_not_rechecked(aim_db, on):
     assert not aim_review.sendable(by["W003"])
 
 
-def test_a_failed_check_issues_every_observation_labelled(aim_db, on):
+def _group(r):
+    (g,) = [ln for ln in r.lines if ln["item_id"] == CB.GROUP_ID]
+    return g
+
+
+def test_a_failed_check_lists_every_observation_in_one_team_question(aim_db, on):
     r, _m = _run(aim_db, fail={FOC.STEP_CHECK: "http_500"})
     by = _ai(r)
-    for i in ("W002", "W003", "W004"):
-        assert aim_review.sendable(by[i]) and CB.route_flags(by[i]["code_note"]) == [
-            CB.NOT_RECHECKED
-        ]
-        assert FOC.NOT_CHECKED in by[i]["code_note"]
+    for i in (
+        "W002",
+        "W003",
+        "W004",
+    ):  # each stays held on All points, its label naming the one group row
+        assert not aim_review.sendable(by[i]) and CB.is_observation(by[i]["code_note"])
+        assert (
+            FOC.NOT_CHECKED in by[i]["code_note"]
+            and f"listed in {CB.GROUP_ID}" in by[i]["code_note"]
+        )
+    g = _group(r)
+    assert aim_review.sendable(g) and g["label"] == "Question"
+    assert g["comment"].startswith(
+        "3 AI observations not re-checked (the check step failed): W002 (checklist item, no defect found), "
+        "W003 (editorial), W004 (owner's own setting)."
+    )  # every id and class, nothing cut
+    assert CB.route_flags(g["code_note"]) == [CB.NOT_RECHECKED]
+    assert len([ln for ln in r.lines if ln["item_id"] == CB.GROUP_ID]) == 1
+
+
+def test_overrule_note_records_the_original_class_and_severity_and_the_checkers_severity(
+    aim_db, on
+):
+    rows = [
+        {"id": "W002", "answer": "defect", "reason": "Wrong.", "severity": "must fix"},
+        {"id": "W003", "answer": "defect", "reason": "Wrong too."},
+    ]
+    r, _m = _run(aim_db, check=_check(rows))
+    by = _ai(r)
+    assert by["W002"]["label"] == "AI opinion"
+    assert (
+        f"{CB.OVERRULED_BY_CHECKER}: Wrong. (writer - checklist item, no defect found/clarification)"
+        in by["W002"]["code_note"].split("; ")
+    )
+    assert (
+        "severity: must fix" in by["W002"]["code_note"]
+    )  # the checker's own severity kept
+    assert (  # W003 was a should fix already: kept, no fallback said
+        f"{CB.OVERRULED_BY_CHECKER}: Wrong too. (writer - editorial/should fix)"
+        in by["W003"]["code_note"].split("; ")
+    )
+
+
+def test_a_defect_on_a_clarification_with_no_severity_falls_back_and_says_so(
+    aim_db, on
+):
+    r, _m = _run(
+        aim_db, check=_check([{"id": "W002", "answer": "defect", "reason": "Wrong."}])
+    )
+    note = _ai(r)["W002"]["code_note"]
+    assert "severity: should fix" in note
+    assert (
+        f"{CB.OVERRULED_BY_CHECKER}: Wrong. (writer - checklist item, no defect found/clarification, severity should fix set "
+        "by code (no severity given))" in note.split("; ")
+    )
+
+
+def test_an_explicit_keep_in_a_later_part_beats_an_earlier_bar_disagreement():
+    held = [{"id": "W002", "bar": "editorial", "notes": [], "off": ""}]
+    held[0]["obs_answer"] = {
+        "answer": "defect",
+        "reason": "x",
+        "by": "checker",
+        "fallback": True,
+    }
+    CB.record_answers(
+        [{"id": "W002", "answer": "keep", "reason": "Editorial only."}],
+        0,
+        held,
+        "checker",
+        str,
+    )
+    assert held[0]["obs_answer"]["answer"] == "keep" and CB.route(held[0]) == "kept"
+    CB.record_answers(
+        [{"id": "W002", "answer": "defect", "reason": "later"}], 0, held, "checker", str
+    )
+    assert (
+        held[0]["obs_answer"]["answer"] == "keep"
+    )  # an explicit answer is never replaced
+
+
+def test_the_keep_definition_gives_examples(aim_db, on):
+    for block in (FP.OBS_CHECK, FP.OBS_RESOLVE):
+        assert (
+            "e.g. a checklist item with no defect found, an editorial wording"
+            in " ".join(block.split())
+        )
 
 
 def test_unreadable_answers_and_unknown_ids_count_as_no_answer(aim_db, on):
@@ -219,9 +307,10 @@ def test_the_checkers_own_observation_is_answered_by_the_writer_in_the_resolutio
     assert '"id": "E001"' in res["prompt"].split("THE COMMENTS:")[1]
     e1 = _ai(r)["E001"]
     assert aim_review.sendable(e1) and e1["label"] == "Question"
-    assert f"{CB.OVERRULED_BY_WRITER}: Needed, observation - x" in e1[
-        "code_note"
-    ].split("; ")
+    assert (
+        f"{CB.OVERRULED_BY_WRITER}: Needed, observation - x (checking engineer - editorial/should fix)"
+        in e1["code_note"].split("; ")
+    )
 
 
 def test_the_writer_keeping_the_checkers_observation_holds_it_and_a_failed_resolution_labels_it(
@@ -242,9 +331,11 @@ def test_the_writer_keeping_the_checkers_observation_holds_it_and_a_failed_resol
         run_id="run_obs_fail",
     )
     e1 = _ai(r)["E001"]
-    assert aim_review.sendable(e1) and CB.route_flags(e1["code_note"]) == [
-        CB.NOT_RECHECKED
-    ]
+    assert not aim_review.sendable(e1) and f"listed in {CB.GROUP_ID}" in e1["code_note"]
+    assert (
+        "1 AI observations not re-checked (the check step failed): E001 (editorial)."
+        in _group(r)["comment"]
+    )
 
 
 def test_switch_off_nothing_is_asked_and_observations_stay_held(
@@ -376,6 +467,36 @@ def test_a_value_looking_clause_is_not_confirmed(store):
     )
 
 
+def test_a_long_first_part_is_a_clause_not_a_value(store):
+    for clause in (
+        "1107.9",
+        "3101.1",
+    ):  # invented clause shapes of books numbered by thousands
+        _put(store, clause, [3])
+        assert _check_line(store, clause)[1], clause
+        store.execute("DELETE FROM standard_requirements")
+
+
+def test_an_introduction_clause_stays_when_the_book_has_other_zero_clauses(store):
+    _put(store, "0.1", [2])
+    _put(store, "0.2", [3], "other invented words")
+    assert _check_line(store, "0.1")[1]
+    store.execute("DELETE FROM standard_requirements")
+    _put(store, "0.1", [2])  # a lone "0.N" number: read as a value
+    assert not _check_line(store, "0.1")[1]
+
+
+def test_a_long_top_level_chapter_alone_in_its_pages_is_confirmed(store):
+    _put(store, "7", [20], _RULE)
+    _put(store, "7", range(21, 40), "other invented words")
+    _put(store, "8.1", [45, 46], "other invented words")  # outside its page range
+    assert _check_line(store, "7")[1]
+    _put(
+        store, "7.2", [30], "other invented words"
+    )  # another clause inside its range: not trusted
+    assert not _check_line(store, "7")[1]
+
+
 def test_a_clause_over_three_pages_is_still_confirmed(store):
     from app.aim_review import clause_place as CP
 
@@ -383,4 +504,25 @@ def test_a_clause_over_three_pages_is_still_confirmed(store):
     line, ok = _check_line(store, "5.3")
     assert ok and line["clause"] == "5.3" and line["code"] == ""
     _put(store, "5.3", range(7, 14))  # ten pages in all: still trusted
-    assert _check_line(store, "5.3")[1] and CP.clause_pages(store, "bk1", "5.3") == 10
+    assert (
+        _check_line(store, "5.3")[1] and len(CP.book_clauses(store, "bk1")["5.3"]) == 10
+    )
+
+
+def test_completeness_and_m_plus_k_equals_n_hold_with_the_group_row(aim_db, on):
+    from app import access, aim_review_completeness, aim_review_contractor
+
+    run_id = "run_obs_crs_group"
+    r, _m = _run(aim_db, fail={FOC.STEP_CHECK: "http_500"}, run_id=run_id)
+    view = _stored(aim_db, r, run_id)
+    rep = aim_review_completeness.verify(run_id, access.unrestricted_scope())
+    assert rep["ok"], rep
+    n = aim_db.execute(
+        f"SELECT COUNT(*) FROM {aim_review_store.LINES} WHERE run_id = ?", (run_id,)
+    ).fetchone()[0]
+    assert n == len(r.lines)
+    counts = aim_review_contractor.counts_of(view)
+    assert counts["in_file"] + counts["not_issued"] == counts["points"]
+    assert sum(counts["reasons"].values()) == counts["not_issued"]
+    sent = {p["item_id"] for k in ("comments", "confirmations") for c in view[k] for x in c["lines"] for p in view["points"] if p["n"] == x}  # fmt: skip
+    assert CB.GROUP_ID in sent and not {"W002", "W003", "W004"} & sent

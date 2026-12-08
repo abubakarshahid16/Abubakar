@@ -107,8 +107,9 @@ def held_of(comments: list[dict], prefix: str) -> list[dict]:
 
 
 def record_answers(rows: list, bad: int, held: list[dict], by: str, safe) -> int:
-    """The other engineer's answer on each observation, kept on the comment for `route`: the first readable answer per comment, its
-    reason made safe (`safe`: `focused.safe`). `rows`, `bad`: the answer's "observations" rows and those already unreadable.
+    """The other engineer's answer on each observation, kept on the comment for `route`: the first readable answer per comment (an
+    explicit answer always wins over the checker's earlier bar disagreement, `fallback`), its reason made safe (`safe`:
+    `focused.safe`) and the severity it gave, if any. `rows`, `bad`: the answer's "observations" rows and those already unreadable.
     Returns the unreadable rows."""
     by_id = {c["id"]: c for c in held}
     for raw in rows:
@@ -117,18 +118,56 @@ def record_answers(rows: list, bad: int, held: list[dict], by: str, safe) -> int
             continue
         c = by_id.get(str(raw["id"]))
         answer = answer_of(raw.get("answer"))
-        if c is None or "obs_answer" in c:
+        if c is None or ("obs_answer" in c and not c["obs_answer"].get("fallback")):
             continue
         if not answer:
             bad += 1
             continue
-        c["obs_answer"] = {"answer": answer, "reason": safe(raw.get("reason") or "no reason given"), "by": by}  # fmt: skip
+        sev = " ".join(str(raw.get("severity") or "").split()).lower()
+        c["obs_answer"] = {"answer": answer, "reason": safe(raw.get("reason") or "no reason given"), "by": by,
+                           "severity": sev if sev in SEVERITIES else ""}  # fmt: skip
     return bad
 
 
+#: The severities an answer may give (`focused.SEVERITIES`), and the one code uses for a defect when none was given.
+SEVERITIES = ("must fix", "should fix", "clarification")
+DEFECT_FALLBACK = "should fix"
+#: The item id of the ONE team-copy row that lists the observations nobody re-checked because the step failed (`route_all`).
+GROUP_ID = "X001"
+
+
+def failed(held: list[dict]) -> dict:
+    """The step that answers these observations failed or did not run: each is marked (`route_all` groups them). Returns {}."""
+    for c in held:
+        c["obs_failed"] = True
+    return {}
+
+
+def _sent(comment: dict, got: dict) -> None:
+    """Route an observation the other engineer sends: its class, its severity, and the overrule note with the original class."""
+    answer, was = (
+        got["answer"],
+        f"{bar_of(comment.get('bar'))}/{comment.get('severity')}",
+    )
+    author = "checking engineer" if str(comment.get("id")).startswith("E") else "writer"
+    comment["bar"], tail = answer, ""
+    if answer == FP.BAR_NEEDED:
+        comment["severity"] = "clarification"
+    elif got.get("severity") in ("must fix", "should fix"):
+        comment["severity"] = got["severity"]
+    elif comment.get("severity") == "clarification":
+        comment["severity"] = DEFECT_FALLBACK
+        tail = f", severity {DEFECT_FALLBACK} set by code (no severity given)"
+    by = OVERRULED_BY_WRITER if got.get("by") == "writer" else OVERRULED_BY_CHECKER
+    comment["notes"].append(
+        f"{by}: {got.get('reason') or 'no reason given'} ({author} - {was}{tail})"
+    )
+
+
 def route(comment: dict) -> str:
-    """Route one comment by the answer recorded on it (`obs_answer`: {"answer", "reason", "by"}), in place, before its line is
-    decided. Returns what happened: "kept", "sent", "unchecked" or "" (not a held observation)."""
+    """Route one comment by the answer recorded on it (`obs_answer`: {"answer", "reason", "by", "severity"}), in place, before its
+    line is decided. Returns what happened: "kept", "sent", "failed" (no answer: its step failed; it stays held and is listed in the
+    one group row), "unchecked" or "" (not a held observation)."""
     if not is_held(comment):
         return ""
     got = comment.get("obs_answer") or {}
@@ -136,19 +175,35 @@ def route(comment: dict) -> str:
     if answer == KEEP:
         return "kept"
     if answer in (FP.BAR_NEEDED, FP.BAR_DEFECT):
-        comment["bar"] = answer
-        if answer == FP.BAR_NEEDED:
-            comment["severity"] = "clarification"
-        elif comment.get("severity") == "clarification":
-            comment["severity"] = "should fix"
-        by = OVERRULED_BY_WRITER if got.get("by") == "writer" else OVERRULED_BY_CHECKER
-        comment["notes"].append(f"{by}: {got.get('reason') or 'no reason given'}")
+        _sent(comment, got)
         return "sent"
     held = bar_of(comment.get("bar"))
-    # not held: issued, labelled; the class the AI gave is kept in the label
+    if comment.get("obs_failed"):
+        comment["notes"].append(f"{NOT_RECHECKED} - {held}, listed in {GROUP_ID}")
+        return "failed"
+    # the step answered but skipped it: issued, labelled; the class the AI gave is kept in the label
     comment["bar"] = ""
     comment["notes"].append(f"{NOT_RECHECKED} - {held}")
     return "unchecked"
+
+
+def route_all(every: list[dict]) -> list[dict]:
+    """Route every comment (`route`, needs `check_on`). The observations whose step failed stay held and are listed, every id and
+    class, nothing cut, in ONE team-copy Question (returned, to be added as a comment of its own; [] when none)."""
+    if not check_on():
+        return []
+    left = [c for c in every if route(c) == "failed"]
+    if not left:
+        return []
+    names = ", ".join(f"{c['id']} ({bar_of(c.get('bar'))})" for c in left)
+    pages = sorted({c["page"] for c in left if c.get("page") is not None})
+    return [{
+        "id": GROUP_ID, "severity": "clarification", "bar": FP.BAR_NEEDED, "field": "AI observations",
+        "finding": f"{len(left)} AI observations not re-checked (the check step failed): {names}.",
+        "action": "The engineer checks each listed observation.", "page": pages[0] if pages else None, "quote": "",
+        "basis": {"type": "engineering knowledge", "rule": "", "book": "", "clause": "", "see_also": ""},
+        "numbers": None, "notes": [f"{NOT_RECHECKED} - {len(left)} listed"], "absorbed": [], "off": "",
+    }]  # fmt: skip
 
 
 def route_flags(code_note) -> list[str]:

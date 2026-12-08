@@ -292,15 +292,18 @@ _FIVE = "Then do five things:"
 #: THE CHECKER ANSWERS EACH OBSERVATION (8 Dec 2026; `comment_bar.route`): added to the checking engineer's EXISTING request only when
 #: the writer classed comments as observations (none: the request exactly as before). Code only routes what it answers.
 OBS_CHECK = """5. OBSERVATIONS: the writer kept the comments %(ids)s off the author's sheet as observations. Answer EACH of them once:
-   {"id": "<the writer's comment id, W...>", "answer": "keep" | "needed question" | "defect", "reason": "<why, one sentence>"}.
-   "keep": truly no defect and not needed at this stage; it stays an observation for the engineer. "needed question" or
+   {"id": "<the writer's comment id, W...>", "answer": "keep" | "needed question" | "defect", "reason": "<why, one sentence>",
+    "severity": "<for a defect: must fix | should fix>"}.
+   "keep": truly no defect and not needed at this stage (e.g. a checklist item with no defect found, an editorial wording
+   point); it stays an observation for the engineer. "needed question" or
    "defect": it goes to the author as that class (a value left blank, "by vendor" or "to be confirmed" is a "needed question").
 """
 #: The same single question, asked of the writer in the EXISTING resolution about the checking engineer's own observations (E ids).
 OBS_RESOLVE = """
 THE CHECKING ENGINEER'S OBSERVATIONS: the checking engineer added the comments %(ids)s (shown above) and kept them off the
 author's sheet as observations. Answer EACH of them once: {"id": "<its id, E...>", "answer": "keep" | "needed question" |
-"defect", "reason": "<why, one sentence>"}. "keep": truly no defect and not needed at this stage; it stays an observation for the
+"defect", "reason": "<why, one sentence>", "severity": "<for a defect: must fix | should fix>"}. "keep": truly no defect and not
+needed at this stage (e.g. a checklist item with no defect found, an editorial wording point); it stays an observation for the
 engineer. "needed question" or "defect": it goes to the author as that class (a value left blank, "by vendor" or "to be
 confirmed" is a "needed question").
 """
