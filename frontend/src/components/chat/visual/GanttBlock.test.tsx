@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { VisualCheck } from "../../../types/api";
 import { Markdown } from "../Markdown";
 import CASE from "./ganttServerCase.json";
-import { parseGantt, parseTimeline, ticks, dayOf } from "./ganttSpec";
+import { parseGantt, parseTimeline, ticks, dayOf, NAME_MAX, NOTE_MAX, TITLE_MAX } from "./ganttSpec";
 import { VisualBlock } from "./VisualBlock";
 
 const { passages, computed, missing_duration: missing, assumption } = CASE;
@@ -27,9 +27,20 @@ describe("parsing mirrors the server", () => {
     ["a finish before its start", (o: ReturnType<typeof base>) => ({ ...o, tasks: [{ ...o.tasks[0], start: "2031-03-10", finish: "2031-03-01" }] })],
     ["a dependency on an unknown id", (o: ReturnType<typeof base>) => ({ ...o, tasks: [{ ...o.tasks[0], depends: ["ZQ-9"] }] })],
     ["a cycle", (o: ReturnType<typeof base>) => ({ ...o, tasks: [{ ...o.tasks[0], depends: ["ZQ-4"] }, ...o.tasks.slice(1)] })],
-    ["a long sentence as a label", (o: ReturnType<typeof base>) => ({ ...o, tasks: [{ ...o.tasks[0], label: "this is a very long label that is a sentence" }] })],
+    ["a name longer than the server's limit", (o: ReturnType<typeof base>) => ({ ...o, tasks: [{ ...o.tasks[0], label: "x".repeat(NAME_MAX + 1) }] })],
+    ["an id that is a sentence", (o: ReturnType<typeof base>) => ({ ...o, tasks: [{ ...o.tasks[0], id: "this id is a whole long sentence of words" }] })],
   ])("rejects %s", (_name, change) => {
     expect(parseGantt(JSON.stringify(change(base())))).toBeNull();
+  });
+  it("keeps a long activity name, a long title and sentence notes, as the server does (8 Dec 2026 live)", () => {
+    const o = base();
+    const nm = "Commencement of Site preparation & Office Construction under the main works";
+    const note = "The phase bars come from one sheet that lists only critical-path activities, so they show that span, not the whole phase.";
+    const spec = parseGantt(JSON.stringify({ ...o, title: "Invented onshore package of an invented contract: level 3 schedule, critical path only",
+      notes: [note, "x".repeat(NOTE_MAX + 1), note], tasks: [{ ...o.tasks[0], label: nm }, ...o.tasks.slice(1)] }));
+    expect(spec?.tasks[0].label).toBe(nm);
+    expect(spec?.notes).toEqual([note, note]);
+    expect(spec?.title.length).toBeLessThanOrEqual(TITLE_MAX);
   });
   it("dedupes dependencies after trimming, as the server does", () => {
     const o = base();
