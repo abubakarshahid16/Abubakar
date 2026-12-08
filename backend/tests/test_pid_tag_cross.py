@@ -54,13 +54,32 @@ def _doc(
 
 
 def _fact(
-    conn, doc_id: str, name: str, value: str, unit: str, page: int, quote: str
+    conn,
+    doc_id: str,
+    name: str,
+    value: str,
+    unit: str,
+    page: int,
+    quote: str,
+    tag: str = "",
 ) -> None:
     with conn:
         conn.execute(
             "INSERT INTO submittal_facts (id, submittal_document_id, field_name, field_value, raw_value, raw_unit, unit, page, source_text,"
-            " extraction_method, is_blank, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'extracted', 0, 'x', 'x')",
-            (uuid.uuid4().hex, doc_id, name, value, value, unit, unit, page, quote),
+            " extraction_method, is_blank, created_at, updated_at, equipment_tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'extracted', 0, 'x',"
+            " 'x', ?)",
+            (
+                uuid.uuid4().hex,
+                doc_id,
+                name,
+                value,
+                value,
+                unit,
+                unit,
+                page,
+                quote,
+                tag,
+            ),
         )
 
 
@@ -176,8 +195,7 @@ def test_a_tag_on_the_drawing_text_layer_only_counts_as_found_and_is_labelled(li
         tag_cross.MISSING_ON_PAPER
     ]
     assert (
-        "ZQ-P-9001D" in found[0]["comment"]
-        and tag_cross.TEXT_LAYER_ONLY in found[0]["comment"]
+        "ZQ-P-9001D" in found[0]["comment"] and "typed text only" in found[0]["comment"]
     )
     assert json.loads(found[0]["code_compare_json"])["text_layer_only"] is True
 
@@ -331,7 +349,9 @@ def test_a_drawing_the_user_may_not_open_is_counted_never_named(lib):
         and "ZQ-DWG-7777" not in blob
         and "ZQ-P-9001E" not in blob
     )
-    assert found and all("1 more held drawing" in x["comment"] for x in found)
+    assert found and all(
+        "1 more drawing with these tags is closed to you" in x["comment"] for x in found
+    )
 
 
 def test_only_closed_drawings_share_the_tags_one_count_line_names_nothing(lib):
@@ -348,7 +368,7 @@ def test_only_closed_drawings_share_the_tags_one_count_line_names_nothing(lib):
     assert (
         len(found) == 1
         and found[0]["label"] == "Question"
-        and "1 held drawing" in found[0]["comment"]
+        and "1 held drawing shows" in found[0]["comment"]
     )
     blob = json.dumps(found)
     assert (
@@ -414,3 +434,129 @@ def test_a_fault_of_the_drawing_check_keeps_the_tag_lines_and_is_recorded(
         and not calls[0].ok
         and "held drawings not applied: RuntimeError" in calls[0].code
     )
+
+
+# ------------------------------------------------------------------ review of 29360ea9: revisions, repeats, trains, own item
+
+
+def test_an_older_revision_of_a_drawing_is_never_compared(lib):
+    _doc(
+        lib,
+        "ds_r",
+        {1: "Tag No.: ZQ-XV-9301\nSize 4 in\n"},
+        role="CONTRACTOR_SUBMITTAL",
+        cls="DATASHEET",
+    )
+    _fact(lib, "ds_r", "size", "4", "in", 1, "Size 4 in")
+    sha_old = _doc(lib, "pid_r0", {1: ""}, cls="P&ID", title="ZQ-PID-100 rev A")
+    _structured(
+        lib,
+        "pid_r0",
+        sha_old,
+        1,
+        valves=[{"tag": "ZQ-XV-9301", "kind": "ball", "size": '6"'}],
+    )
+    sha_new = _doc(lib, "pid_r1", {1: ""}, cls="P&ID", title="ZQ-PID-100 rev B")
+    _structured(
+        lib,
+        "pid_r1",
+        sha_new,
+        1,
+        valves=[{"tag": "ZQ-XV-9301", "kind": "ball", "size": '4"'}],
+    )
+    readable = {"ds_r", "pid_r0", "pid_r1"}
+    assert [
+        json.loads(x["code_compare_json"])["result"]
+        for x in _all(lib, "ds_r", readable)
+    ] == [tag_cross.DIFFERS]
+    with lib:
+        lib.execute(
+            "UPDATE document_classification SET superseded_by = 'pid_r1' WHERE document_id = 'pid_r0'"
+        )
+    assert _all(lib, "ds_r", readable) == []  # rev A is replaced by rev B, which agrees
+
+
+def test_many_tags_missing_from_the_drawing_make_one_question_naming_every_tag(lib):
+    tags = [f"ZQ-P-91{n:02d}" for n in range(1, 31)]
+    _doc(
+        lib,
+        "ds_30",
+        {1: "\n".join(f"Tag No.: {t}" for t in tags) + "\n"},
+        role="SPECIFICATION",
+    )
+    sha = _doc(lib, "pid_30", {1: ""}, cls="P&ID", title="Invented P&ID thirty")
+    _structured(lib, "pid_30", sha, 1, equipment=tags[:2])
+    found = _all(lib, "ds_30", {"ds_30", "pid_30"})
+    assert (
+        len(found) == 1
+        and json.loads(found[0]["code_compare_json"])["tags"] == tags[2:]
+    )
+    assert (
+        all(t in found[0]["comment"] for t in tags[2:])
+        and "…" not in found[0]["comment"]
+    )
+
+
+def test_value_differences_are_capped_per_drawing_and_the_rest_listed_in_one_line(lib):
+    tags = [f"ZQ-XV-94{n:02d}" for n in range(1, 8)]
+    _doc(
+        lib,
+        "ds_7",
+        {1: "\n".join(f"Tag No.: {t}\nSize 4 in" for t in tags) + "\n"},
+        role="CONTRACTOR_SUBMITTAL",
+        cls="DATASHEET",
+    )
+    for t in tags:
+        _fact(lib, "ds_7", "size", "4", "in", 1, "Size 4 in", tag=t)
+    sha = _doc(lib, "pid_7", {1: ""}, cls="P&ID")
+    _structured(
+        lib,
+        "pid_7",
+        sha,
+        1,
+        valves=[{"tag": t, "kind": "ball", "size": '6"'} for t in tags],
+    )
+    found = _all(lib, "ds_7", {"ds_7", "pid_7"})
+    assert len(found) == tag_cross.MOST_DIFFERENCES + 1
+    last = found[-1]
+    assert (
+        json.loads(last["code_compare_json"])["tags"]
+        == tags[tag_cross.MOST_DIFFERENCES :]
+    )
+    assert (
+        all(t in last["comment"] for t in tags[tag_cross.MOST_DIFFERENCES :])
+        and "2 more values" in last["comment"]
+    )
+
+
+def test_a_per_train_sheet_raises_nothing_for_the_other_trains(lib):
+    _doc(
+        lib,
+        "ds_t",
+        {1: "Tag No.: ZQ-P-9002A\n"},
+        role="CONTRACTOR_SUBMITTAL",
+        cls="DATASHEET",
+    )
+    sha = _doc(lib, "pid_t", {1: ""}, cls="P&ID")
+    _structured(lib, "pid_t", sha, 1, equipment=["ZQ-P-9002A", "ZQ-P-9002B"])
+    assert _all(lib, "ds_t", {"ds_t", "pid_t"}) == []
+
+
+def test_drawing_lines_have_their_own_item_and_plain_words(lib):
+    _pump_sheet(lib)
+    sha = _doc(
+        lib, "pid_w", {1: "", 2: "ZQ-P-9001A"}, cls="P&ID", title="Invented P&ID words"
+    )
+    _structured(lib, "pid_w", sha, 1, equipment=["ZQ-P-9001C"])
+    _text_tags(lib, "pid_w", sha, 2, ["ZQ-P-9001A"])
+    found = _all(lib, "ds_1", {"ds_1", "pid_w"})
+    assert found and all(
+        x["item_id"] == tag_cross.ITEM_ID_DRAWING != tag_cross.ITEM_ID for x in found
+    )
+    blob = " ".join(x["comment"] for x in found)
+    assert (
+        "page 2 was read from typed text only; a tag drawn as a picture is not seen there"
+        in blob
+    )
+    for gone in ("text layer only (text layer only)", "checksum", "two stored values"):
+        assert gone not in blob
