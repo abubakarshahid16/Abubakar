@@ -19,6 +19,8 @@ record. AI words in a why go through `focused.safe`. No model of its own, no net
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 
 RAISED, NO_DEFECT, NOT_APPLICABLE, CANNOT = (
     "raised",
@@ -35,12 +37,15 @@ COVERAGE_STEP = (
 )
 SWEEP_MAX_TOKENS = 16000
 #: The why of a not-judged line (fixed code words; an AI why is added after `CANNOT_WHY`, through `focused.safe`).
-NOT_REPORTED = "no AI step reported this checklist item"
+NOT_REPORTED = "Nobody judged this item"
 STOPPED = "the review stopped before this item was judged"
 SWEEP_FAILED = "the ask for the items not yet judged failed"
 CANNOT_WHY = "the checking engineer could not judge it"
 NO_COMMENT = "it was reported raised, but no comment of this review raises it"
 _WHY_MAX = 160
+#: More than this many items not judged for the same why are one grouped line (`_group_line`, id GROUP_ID + number).
+GROUP_OVER = 5
+GROUP_ID = "NJ"
 
 
 def _dumps(o) -> str:
@@ -78,13 +83,27 @@ def live_of(comments: list[dict]) -> dict[str, dict]:
     return live
 
 
-def _raises(c: dict | None, item: str, m: dict) -> bool:
-    """The comment is there and may raise the item: its basis names this item's rule, or no rule of this review (engineering
-    knowledge, a book and clause); never a comment whose basis is ANOTHER item's rule."""
+def cited(c: dict, m: dict) -> set[str]:
+    """The item ids a comment's basis cites: its rule, read as one id or several ("C001, C002"); only ids of this review."""
+    rule = str((c.get("basis") or {}).get("rule") or "")[:400]
+    return {t for t in re.split(r"[\s,;/&+]+", rule) if t in m["items"]}
+
+
+def _claimants(seen: dict) -> Counter:
+    """{comment id: how many items name it as the comment that raises them}."""
+    return Counter(b for e in seen.values() for b in set(e["by"]))
+
+
+def _raises(c: dict | None, item: str, m: dict, claims: Counter) -> bool:
+    """The comment is there and may raise the item: its basis cites this item; or it cites no item of this review at all (engineering
+    knowledge, a book and clause) and no other item names it (one such comment covers at most one item it does not cite). Never a
+    comment whose basis cites only OTHER items."""
     if c is None:
         return False
-    rule = str((c.get("basis") or {}).get("rule") or "")
-    return rule == item or rule not in m["items"]
+    ids = cited(c, m)
+    if ids:
+        return item in ids
+    return claims[c["id"]] <= 1
 
 
 def status_of(item: str, seen: dict, live: dict, m: dict) -> tuple[str | None, str]:
@@ -94,7 +113,8 @@ def status_of(item: str, seen: dict, live: dict, m: dict) -> tuple[str | None, s
     e = seen.get(item)
     if e is None:
         return None, ""
-    if any(_raises(live.get(b), item, m) for b in e["by"]):
+    claims = _claimants(seen)
+    if any(_raises(live.get(b), item, m, claims) for b in e["by"]):
         return RAISED, ""
     if e["cannot"] is not None:
         return CANNOT, e["cannot"]
@@ -108,9 +128,8 @@ def status_of(item: str, seen: dict, live: dict, m: dict) -> tuple[str | None, s
 def by_basis(comments: list[dict], m: dict, seen: dict) -> None:
     """Each comment whose basis names a rule id of this review accounts for that item as raised (checked again at the end)."""
     for c in comments:
-        rule = str((c.get("basis") or {}).get("rule") or "")
-        if rule in m["items"]:
-            _put(seen, rule, RAISED, c["id"])
+        for i in sorted(cited(c, m)):
+            _put(seen, i, RAISED, c["id"])
 
 
 def items_of(out, m: dict, seen: dict) -> int:
@@ -190,13 +209,14 @@ def sweep(state, mdl, paper, m: dict, parts, known: list[dict], lead: str, start
 def not_judged_lines(
     m: dict, seen: dict, paper, stopped: bool, live: dict
 ) -> list[dict]:
-    """One All-points line per item not accounted for or not judged: Question "not judged (<why>)", code note `NOT_JUDGED`
-    (never sent), with the item's own id, book and clause, as the judge writes one (`steps._decide`)."""
+    """The All-points lines of the items not accounted for or not judged: Question "not judged (<why>)", code note `NOT_JUDGED` (never
+    sent), with the item's own id, book and clause, as the judge writes one (`steps._decide`). More than `GROUP_OVER` items with the
+    same why are ONE Question "N checklist items not judged (<why>)" that names each item (id and topic, none cut): one point on the
+    page, one line in the database, one row in each file (review B of #2241: a lazy answer left up to 160 like rows)."""
     from . import focused as F
-    from . import steps as S
 
-    lines = []
-    for i, it in m["items"].items():
+    by_why: dict[str, list[str]] = {}
+    for i in m["items"]:
         status, got = status_of(i, seen, live, m)
         if status not in (None, CANNOT):
             continue
@@ -206,12 +226,42 @@ def not_judged_lines(
             why = got
         else:
             why = CANNOT_WHY + (" - " + F.safe(got) if got else "")
-        base = {"clause": "", "source": S.KNOWLEDGE, "topic": "", "named_books": []}
-        line = S._decide({**base, **it, "id": i}, None, paper, m["books"], why)
-        line["book_document_id"] = S.item_book(it, m["books"])
-        line["finding_no"] = 1
-        lines.append(line)
+        by_why.setdefault(why, []).append(i)
+    lines, groups = [], 0
+    for why, ids in by_why.items():
+        if len(ids) > GROUP_OVER:
+            groups += 1
+            lines.append(_group_line(m, ids, why, paper, groups))
+        else:
+            lines += [_item_line(m, i, why, paper) for i in ids]
     return lines
+
+
+def _item_line(m: dict, i: str, why: str, paper) -> dict:
+    from . import steps as S
+
+    it = m["items"][i]
+    base = {"clause": "", "source": S.KNOWLEDGE, "topic": "", "named_books": []}
+    line = S._decide({**base, **it, "id": i}, None, paper, m["books"], why)
+    line["book_document_id"] = S.item_book(it, m["books"])
+    line["finding_no"] = 1
+    return line
+
+
+def _group_line(m: dict, ids: list[str], why: str, paper, k: int) -> dict:
+    """ONE line for `ids`, all not judged for `why`: its own id (NJ001, ...), no book or clause of its own, every item named."""
+    from . import steps as S
+
+    names = "; ".join(
+        f"{i} {str(m['items'][i].get('topic') or '').strip()}".strip() for i in ids
+    )
+    item = {"id": f"{GROUP_ID}{k:03d}", "clause": "", "source": S.KNOWLEDGE, "topic": f"{len(ids)} checklist items not judged",
+            "named_books": []}  # fmt: skip
+    line = S._decide(item, None, paper, m["books"], why)
+    line["comment"] = f"{len(ids)} checklist items not judged ({why}): {names}"
+    line["book_document_id"] = None
+    line["finding_no"] = 1
+    return line
 
 
 def counts(m: dict, seen: dict, live: dict) -> dict[str, int]:

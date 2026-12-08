@@ -381,3 +381,128 @@ def test_a_comment_taken_off_after_the_challenge_no_longer_accounts_for_its_item
     assert (
         FI.status_of("C002", seen, live, m)[0] == FI.RAISED
     )  # merged into a standing comment: still raised
+
+
+# ------------------------------------------------------------------ review of #2241, round 2
+
+
+def _m(n, extra=None):
+    items = {f"C{k:03d}": {"id": f"C{k:03d}", "topic": f"invented topic {k}", "clause": "", "source": "knowledge"} for k in range(1, n + 1)}  # fmt: skip
+    return {"items": items, "books": {}, **(extra or {})}
+
+
+def test_more_than_five_items_not_judged_for_one_why_are_one_question_naming_each():
+    m = _m(9)
+    seen: dict = {}
+    FI.items_of({"items": [{"item": "C001", "status": "no defect found"},
+                           {"item": "C002", "status": "cannot judge", "why": "page 7 not read"}]}, m, seen)  # fmt: skip
+    lines = FI.not_judged_lines(m, seen, None, False, {})
+    # 7 items nobody judged: one grouped row; the one cannot-judge stays its own row
+    assert len(lines) == 2
+    group = next(ln for ln in lines if ln["item_id"].startswith(FI.GROUP_ID))
+    assert group["comment"].startswith(
+        f"7 checklist items not judged ({FI.NOT_REPORTED}): C003 invented topic 3; "
+    )
+    assert all(
+        f"C{k:03d} invented topic {k}" in group["comment"] for k in range(3, 10)
+    )  # every item named, none cut
+    assert group["item_id"] == "NJ001" and group["label"] == "Question"
+    assert not aim_review.sendable({**group, "code_note": group["code"]})
+    assert aim_review.NOT_JUDGED in group["code"]
+    # five or fewer: one row each, with the item's own id
+    small = FI.not_judged_lines(_m(5), {}, None, False, {})
+    assert [ln["item_id"] for ln in small] == ["C001", "C002", "C003", "C004", "C005"]
+    assert FI.NOT_REPORTED == "Nobody judged this item"
+
+
+def test_a_grouped_row_is_one_point_for_completeness_and_the_contractor_counts():
+    from app import aim_review_contractor as AC
+
+    lines = FI.not_judged_lines(_m(8), {}, None, False, {})
+    assert (
+        len(lines) == 1
+    )  # one line in the database: one point on the page, one row in each file
+    view = {"points": [{"n": 1, "code_note": aim_review.NOT_JUDGED}, {"n": 2, "code_note": ""}, {"n": 3, "code_note": ""}],
+            "comments": [{"n": 3, "lines": [3]}]}  # fmt: skip
+    got = AC._no_comment_reasons(view, 2)
+    assert got == {
+        AC.REASON_NOT_JUDGED: 1,
+        AC.REASON_NO_COMMENT_RAISED: 1,
+    }  # never "no comment raised"
+    assert AC.outward(got) == got and sum(got.values()) == 2  # M + K = N kept
+
+
+def _cmt(cid, rule=""):
+    return {"id": cid, "basis": {"rule": rule}, "off": "", "absorbed": []}
+
+
+def test_a_basis_citing_several_ids_covers_exactly_those():
+    m = _m(4)
+    seen: dict = {}
+    FI.by_basis([_cmt("W001", "C001, C002")], m, seen)
+    FI.items_of(
+        {"items": [{"item": "C003", "status": "raised", "by": "W001"}]}, m, seen
+    )  # planted: claims an item it does not cite
+    live = FI.live_of([_cmt("W001", "C001, C002")])
+    assert [FI.status_of(i, seen, live, m)[0] for i in ("C001", "C002", "C003")] == [
+        FI.RAISED,
+        FI.RAISED,
+        None,
+    ]
+    assert FI.cited(_cmt("W", "C001;C004 / C009"), m) == {"C001", "C004"}
+
+
+def test_a_comment_citing_no_item_covers_at_most_one_item_it_does_not_cite():
+    m = _m(4)
+    seen: dict = {}
+    # planted: one knowledge comment (no rule) claimed to raise every item
+    FI.items_of(
+        {"items": [{"item": i, "status": "raised", "by": "W001"} for i in m["items"]]},
+        m,
+        seen,
+    )
+    live = FI.live_of([_cmt("W001")])
+    assert all(FI.status_of(i, seen, live, m)[0] is None for i in m["items"])
+    # sneaky: a rule string naming no id of this review ("B1 4.2") is no exact citation either
+    seen2: dict = {}
+    FI.items_of(
+        {
+            "items": [
+                {"item": i, "status": "raised", "by": "W002"} for i in ("C001", "C002")
+            ]
+        },
+        m,
+        seen2,
+    )
+    assert all(
+        FI.status_of(i, seen2, FI.live_of([_cmt("W002", "B1 4.2")]), m)[0] is None
+        for i in ("C001", "C002")
+    )
+    # the honest case: the one comment for that one item
+    seen3: dict = {}
+    FI.items_of(
+        {"items": [{"item": "C003", "status": "raised", "by": "W003"}]}, m, seen3
+    )
+    assert FI.status_of("C003", seen3, FI.live_of([_cmt("W003")]), m)[0] == FI.RAISED
+
+
+def test_completeness_agrees_with_a_grouped_row(aim_db, monkeypatch):
+    from app import access, aim_review_completeness
+
+    monkeypatch.setattr(
+        FI, "GROUP_OVER", 1
+    )  # the invented checklist is small: group from two items
+    r, _m = _run(
+        aim_db,
+        _model(check={"add": [], "challenge": []}, sweep={"add": [], "items": []}),
+        run_id="run_items_grp",
+    )
+    groups = [ln for ln in r.lines if ln["item_id"].startswith(FI.GROUP_ID)]
+    assert len(groups) == 1 and len(_not_judged(r)) == 1
+    now = "2031-01-07T10:00:00Z"
+    aim_db.execute("INSERT INTO review_runs (id, submittal_document_id, status, created_at, updated_at, started_at) VALUES (?,?,?,?,?,?)",
+                   ("run_items_grp", PAPER, "completed", now, now, now))  # fmt: skip
+    aim_review_store.start_run(aim_db, "run_items_grp", PAPER, now)
+    aim_review_store.finish_run(aim_db, "run_items_grp", dataclasses.asdict(r), now)
+    rep = aim_review_completeness.verify("run_items_grp", access.unrestricted_scope())
+    assert rep["ok"], rep
