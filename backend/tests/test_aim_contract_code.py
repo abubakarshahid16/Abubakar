@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from app.aim_review import contract_code as K
 from app.aim_review.fail_words import PROVEN_FAIL
 from app.aim_review.steps import KNOWLEDGE
@@ -228,7 +230,11 @@ def test_a_request_for_the_paper_itself_is_noted_not_raised():
     got = K.check_schedules(pages, held={"A", "B"}, own=own)
     assert not [g for g in got if g["label"] == "Question"]
     note = [g for g in got if g["label"] == "Does not apply"]
-    assert len(note) == 1 and K.SELF_NOTE in note[0]["comment"] and "provide" not in note[0]["comment"]
+    assert (
+        len(note) == 1
+        and K.SELF_NOTE in note[0]["comment"]
+        and "provide" not in note[0]["comment"]
+    )
     assert note[0]["item_id"] == "C6" and note[0]["ask"] == ""
     _quotes_verify(note, pages)
 
@@ -237,21 +243,54 @@ def test_a_request_for_a_different_schedule_is_still_raised():
     pages = _deal(["A", "B", "Z"], ["A", "B", "Z"])
     got = K.check_schedules(pages, held={"A"}, own=[(("schedule", "Z"), None)])
     asked = [g for g in got if g["label"] == "Question"]
-    assert len(asked) == 1 and "Schedules B are named" in asked[0]["comment"] and "Z" not in asked[0]["comment"].split("named")[0]
+    assert (
+        len(asked) == 1
+        and "Schedules B are named" in asked[0]["comment"]
+        and "Z" not in asked[0]["comment"].split("named")[0]
+    )
     assert len(got) == 2  # the question and the team note: nothing dropped
 
 
 def test_an_attachment_of_a_requested_schedule_keeps_the_line_and_names_the_relation():
     pages = _deal(["A", "B", "Z"], ["A", "B", "Z"])
-    got = K.check_schedules(pages, held={"A", "B"}, own=[(("attachment", "1"), ("schedule", "Z"))])
+    got = K.check_schedules(
+        pages, held={"A", "B"}, own=[(("attachment", "1"), ("schedule", "Z"))]
+    )
     assert len(got) == 1 and got[0]["label"] == "Question"
-    assert "attachment of Schedule Z" in got[0]["comment"] and "provide them" in got[0]["comment"]
+    assert (
+        "attachment of Schedule Z" in got[0]["comment"]
+        and "provide them" in got[0]["comment"]
+    )
 
 
 def test_own_parts_reads_the_papers_own_heading_and_a_list_is_none():
-    assert K.own_parts({1: "SCHEDULE Z\nINVENTED SPECIFICATION\nBody words."}) == [(("schedule", "Z"), None)]
+    assert K.own_parts({1: "SCHEDULE Z\nINVENTED SPECIFICATION\nBody words."}) == [
+        (("schedule", "Z"), None)
+    ]
     assert K.own_parts(_deal(["A", "B", "C"], ["A", "B", "C"])) == []
     assert K.own_parts({}) == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Schedule C shall prevail over this Agreement in the event of conflict.",
+        "Schedule C is the invented price list and applies to all orders.",
+        "Schedule C and the Agreement form the whole contract between the parties.",
+        "Schedule C.",
+    ],
+)
+def test_a_sentence_that_starts_with_a_label_is_not_the_papers_own_heading(line):
+    assert K.own_parts({1: f"{line}\nBody words follow here."}) == []
+
+
+def test_a_label_with_a_short_title_is_the_papers_own_heading():
+    assert K.own_parts({1: "SCHEDULE C\nINVENTED JOB SPECIFICATION\nBody."}) == [
+        (("schedule", "C"), None)
+    ]
+    assert K.own_parts({1: "Schedule C - Invented Job Specification\nBody."}) == [
+        (("schedule", "C"), None)
+    ]
 
 
 # ------------------------------------------------------------------ defined terms

@@ -245,9 +245,35 @@ def _rank_line(pages: dict[int, str], page: int, label: str) -> str:
 SELF_NOTE = "the paper under review is this document"
 
 
+#: words that make a line a sentence, not a heading: a heading is the label and, at most, a short title
+_SENTENCE_WORDS = re.compile(
+    r"\b(?:shall|will|must|may|is|are|be|has|have|of|to|in|prevails?|applies|apply|means|includes?|forms?)\b",
+    re.I,
+)
+HEADING_TITLE_WORDS = 8
+
+
+def _is_heading_line(ln: str) -> bool:
+    """The whole line is a label and an optional short title: no full stop, no sentence word, a few words."""
+    ln = ln.strip()
+    if not ln or len(ln) > 120 or ln.endswith((".", ";", ":")):
+        return False
+    return len(ln.split()) <= HEADING_TITLE_WORDS + 3 and not _SENTENCE_WORDS.search(ln)
+
+
 def own_parts(pages: dict[int, str]) -> list:
-    """What the paper under review IS, read from its own first heading lines (`CC.package_part`): [((kind, label), parent)]."""
-    return CC.package_part(sorted(pages.items())[:1])
+    """What the paper under review IS, read from its own first heading lines (`CC.package_part`): [((kind, label), parent)]. A part
+    counts only when a first line that holds its label is a heading (`_is_heading_line`): 'Schedule C shall prevail over this
+    Agreement.' is a sentence, and the paper is not that Schedule."""
+    first = sorted(pages.items())[:1]
+    heads = [
+        ln for _p, ln in CC.lines_of(first)[: CC.HEADING_LINES] if _is_heading_line(ln)
+    ]
+    return [
+        (k, par)
+        for k, par in CC.package_part(first)
+        if any((k[0], k[1]) in {(w, lab) for w, lab, _i in CC.labels(h)} for h in heads)
+    ]
 
 
 def _package_gap(pages, listed, held, own, n0: int) -> list[dict]:
