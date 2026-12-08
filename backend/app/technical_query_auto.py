@@ -224,23 +224,17 @@ LABELLED_FAULTS = (FALSE_QUOTE, RC.FIRST_PERSON_NOTE, RC.UNKNOWN_SOURCE_NOTE, RC
 #: Put in place of a source number the AI was not given, so the claim it marked can be found (as QUOTE_LABEL marks a false quote).
 SOURCE_LABEL = "(source not given to the AI - to be checked)"
 UNKNOWN_SOURCE_MARK = (
-    "The AI named source number(s) it was not given ({tags}): each is replaced in the reply by \u201c"
-    + SOURCE_LABEL
-    + "\u201d. Give each such sentence its real source, or take it out, and remove the label: the reply cannot be approved "
-    "while one stands."
+    "The AI named sources it was not given ({tags}). Add the real source, then delete the label."
 )
 BARE_MARK = (
-    "A request is answered with only \u201cYes\u201d or \u201cNo\u201d. Add its basis (the clause or document): the reply cannot "
-    "be approved while one stands."
+    "A question is answered with only \u201cYes\u201d or \u201cNo\u201d. Add the clause or document, then approve."
 )
 #: Said when approval is refused (`approval_hold`), in plain words.
 SOURCE_HOLD = (
-    "This reply still holds a sentence whose source the AI was not given (labelled \u201c" + SOURCE_LABEL + "\u201d). Give it its "
-    "real source or take it out, and remove the label, before approval."
+    "A sentence still carries the \u201csource not given\u201d label. Add its real source and delete the label, then approve."
 )
 BARE_HOLD = (
-    "This reply answers a request with only \u201cYes\u201d or \u201cNo\u201d, with no basis. Add the clause or document it rests "
-    "on before approval."
+    "A question is answered with only \u201cYes\u201d or \u201cNo\u201d. Add the clause or document it rests on, then approve."
 )
 _TAG = re.compile(r"\[S(\d{1,4})[^\]\n]{0,80}\]")
 #: SOURCE_LABEL as a person may retype it when pasting the reply back: any case, any spacing, any dash.
@@ -493,7 +487,7 @@ def checked_reply(
             return result, citations, advice, RC.UNKNOWN_SOURCE_NOTE
         reply = label_tags(reply, unknown)
         result = {**result, "answer": reply}
-        labels.append(UNKNOWN_SOURCE_MARK.format(tags=", ".join(f"S{n}" for n in unknown)))
+        labels.append(UNKNOWN_SOURCE_MARK.format(tags=", ".join(f"source {n}" for n in unknown)))
     if RC.bare_answer(reply):
         if not label_quotes:
             return result, citations, advice, RC.BARE_NOTE
@@ -803,7 +797,8 @@ def _match_terms(question: str) -> list[str]:
 _OLD_MARK_STARTS = (
     "The AI also gave advice.", "The AI also wrote about cost or schedule", "A COMPANY position in this reply cites no source.",
     "Sentences of the AI's reply were removed", "A conclusion in this reply cites no source", "The AI ran out of room",
-    "The reply's last line ends mid-sentence", "The AI could not show where",
+    "The reply's last line ends mid-sentence", "The AI could not show where", "The AI named source number(s) it was not given",
+    "A request is answered with only",
 )  # fmt: skip
 
 
@@ -924,6 +919,8 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         and latest.get("prompt_version") != SYSTEM_DRAFT,
         "draft_note": None if busy else item.get("draft_note"),
         "marks": found_marks,
+        # why approval would be refused right now, or None (the screen disables Approve and says why before anything is saved)
+        "approval_hold": hold,
         # the reply was written before its search had finished: said ABOVE the reply, never only among the marks (owner, 2 Dec 2026)
         "unfinished": unfinished(latest),
         # a search runs, but the reply shown is not replaced by it: the job writes a draft only for a query still being drafted

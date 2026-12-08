@@ -248,7 +248,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
   const [approveRefused, setApproveRefused] = useState<{ queryId: string; message: string } | null>(null);
   const approveOnce = () => {
     // held for a fault the engineer must fix: nothing is saved and nothing is asked of the server (`approvalHold` reads the server's own marks)
-    if (approvalHold(selected?.ready?.marks)) return;
+    if (approvalHold(selected?.ready)) return;
     setApproveRefused(null);
     const split = citedSplit(selected?.evidence, selected?.drafts?.at(-1)?.citations_json);
     const id = selected!.id;
@@ -703,7 +703,7 @@ export function TechnicalQueriesView({ queryId, isAdmin = false }: { queryId?: s
             if (decision.kind === "no_role") return <p data-testid="decision-no-role" className="mt-4 text-sm text-slateish-300">{decision.hint}</p>;
             if (decision.kind !== "decide") return null;
             const split = citedSplit(selected.evidence, selected.drafts?.at(-1)?.citations_json);
-            const hold = approvalHold(selected.ready?.marks);
+            const hold = approvalHold(selected.ready);
             return <div className="kit-action-area mt-4" data-testid="approve-once">
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" disabled={busy || Boolean(hold)} onClick={approveOnce} title={hold ?? undefined}>Approve the reply</Button>

@@ -109,7 +109,7 @@ def test_one_job_proposes_finds_and_drafts_with_no_click_and_the_local_model_onl
     )
     assert ready["ready"] == {
         "question": "1. What flange rating applies?", "question_source": "proposed", "evidence": "ready", "evidence_fresh": True, "evidence_outdated": False,
-        "draft": "ready", "draft_fresh": True, "draft_note": None,
+        "draft": "ready", "draft_fresh": True, "draft_note": None, "approval_hold": None,
         "marks": ["The AI suggested this question. Nobody has confirmed it yet.", auto.FOUND_NOT_KEPT,
                   "The revision of contract is not confirmed yet. Confirm it under Documents, Details."],
         "cited": [],  # what the contractor's form cites, held or not (none here)
