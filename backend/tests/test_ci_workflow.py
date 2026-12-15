@@ -153,7 +153,7 @@ def test_the_aggregate_fails_on_a_failed_cancelled_or_skipped_shard(jobs, bad):
 
 @pytest.mark.parametrize("bad", ["failure", "cancelled", "skipped"])
 def test_the_aggregate_in_fast_mode_needs_both_fast_jobs_and_the_checks(jobs, bad):
-    ok = dict(full="false", shard="skipped", starts="skipped", fast="success", fast_fe="success")
+    ok = {"full": "false", "shard": "skipped", "starts": "skipped", "fast": "success", "fast_fe": "success"}
     assert _aggregate(jobs, **ok) == 0
     assert _aggregate(jobs, **{**ok, "fast": bad}) != 0
     assert _aggregate(jobs, **{**ok, "fast_fe": bad}) != 0
@@ -289,3 +289,28 @@ def test_the_committed_durations_file_is_real_and_well_formed():
     assert isinstance(data, dict) and len(data) > 1000, "durations for the real suite, not a stub"
     assert all(k.startswith("tests/") and "::" in k for k in data)
     assert all(isinstance(v, (int, float)) and v >= 0 for v in data.values())
+
+
+# ---- required check names stay FIXED ---------------------------------------
+
+#: The checks the `main` ruleset requires that this workflow produces (ruleset
+#: 22308410 also requires `gitleaks` and `no-client-data guard`, from
+#: secret-scan.yml). GitHub records a SKIPPED job under its raw name text, so a
+#: required name built with `${{ }}` would never appear and block every merge.
+RULESET_NAMES_HERE = {"backend (pytest)", "frontend (vitest + tsc)"}
+
+
+def test_every_required_check_is_a_fixed_job_name(jobs):
+    names = [job["name"] for job in jobs.values()]
+    for required in RULESET_NAMES_HERE:
+        assert names.count(required) == 1, required
+    for name in names:
+        if "${{" in name:
+            assert not any(r in name for r in RULESET_NAMES_HERE), name
+
+
+def test_the_secret_scan_required_names_are_fixed_too():
+    scan = yaml.safe_load((ROOT / ".github" / "workflows" / "secret-scan.yml").read_text(encoding="utf-8"))
+    names = [job.get("name", key) for key, job in scan["jobs"].items()]
+    for required in ("gitleaks", "no-client-data guard"):
+        assert names.count(required) == 1, (required, names)

@@ -43,7 +43,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     _m(4411, "P1 does not take the lock", REPO / "eval" / "p1" / "run_p1.py",
        'raise SystemExit(heavy_lock.run_locked("p1", main))', "raise SystemExit(main())", "each_heavy_script"),
     _m(4412, "the changed-test run does not take the lock", REPO / "scripts" / "test_changed.py",
-       'return heavy_lock.run_locked("tests", run_all)', "return run_all()", "each_heavy_script"),
+       'rc = heavy_lock.run_locked("tests", run_all)', "rc = run_all()", "each_heavy_script"),
     _m(4413, "the mutation run does not take the lock", REPO / "scripts" / "mutation_check.py",
        'return heavy_lock.run_locked("mutation", lambda: _run_selected(selected))',
        "return _run_selected(selected)", "each_heavy_script"),

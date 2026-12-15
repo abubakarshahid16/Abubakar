@@ -94,6 +94,13 @@ jobs:
           echo "event: $EVENT, labels: $LABELS, full: $full"
           echo "full=$full" >> "$GITHUB_OUTPUT"
 
+  # A shard that never starts (fast mode skips it; a run cancelled while `mode`
+  # runs never expands it) is recorded under the raw name
+  # "backend shard ${{ matrix.group }}/3": GitHub expands a matrix only for a job
+  # it starts. That record is not a shard; scripts/auto_label.py ignores it.
+  # Every job that a ruleset requires keeps a FIXED name (no `${{ }}`): a skipped
+  # job is recorded under its raw name text, so a templated required name would
+  # never appear (tests/test_ci_workflow.py pins this).
   backend-shard:
     name: backend shard ${{ matrix.group }}/3
     needs: mode
@@ -505,16 +512,18 @@ jobs:
         env:
           HEAVY_JOB_LOCK: "off"
           BASE: origin/${{ github.base_ref }}
+        # One pass: the mapped tests (a reverse import graph, so a module's
+        # importers' tests run too), or the WHOLE suite when any changed file
+        # cannot be traced (a workflow, a config or reference file, a module the
+        # conftest loads, a file no test maps to). Frontend files: fast-frontend.
         run: |
           set -o pipefail
-          python scripts/test_changed.py --base "$BASE" | tee changed.txt
+          python scripts/test_changed.py --base "$BASE" --dry-run --backend-only | tee changed.txt
           if grep -q "run the whole suite" changed.txt; then
-            echo "a changed file can affect any test: running the whole suite"
+            echo "a changed file can affect tests the map cannot trace: running the whole suite"
             (cd backend && python -m pytest -q -n auto --durations=10)
-          fi
-          if git diff --name-only "$BASE"...HEAD | grep -q '^\.github/workflows/'; then
-            echo "a workflow file changed: running the workflow tests"
-            (cd backend && python -m pytest -q tests/test_ci_workflow.py tests/test_windows_ci_workflow.py tests/test_w7_661_dead_code_guard.py tests/test_lint_baseline.py)
+          else
+            python scripts/test_changed.py --base "$BASE" --backend-only --workers auto
           fi
 
   # FAST SET, frontend: typecheck, lint, and vitest for the changed files only

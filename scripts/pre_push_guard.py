@@ -32,6 +32,10 @@ a message saying so - it never passes, or blocks, silently.
 
     python scripts/pre_push_guard.py            # what .githooks/pre-push runs
     python scripts/pre_push_guard.py --base origin/main
+    python scripts/pre_push_guard.py --check-hook  # exit 1 unless the hook text calls this
+                                                   # (a text check, not proof it runs)
+
+A missing or unresolvable comparison base REFUSES the push (nothing could be checked).
 """
 
 from __future__ import annotations
@@ -99,9 +103,65 @@ def find_python(root: Path = REPO) -> str | None:
 
 def changed_files(base: str, root: Path = REPO) -> list[str] | None:
     code, out = _run(
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"], root, 60
+        [
+            "git",
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "--diff-filter=ACMR",
+            f"{base}...HEAD",
+        ],
+        root,
+        60,
     )
     return None if code else [line for line in out.splitlines() if line.strip()]
+
+
+def hook_problem(root: Path = REPO) -> str | None:
+    """None when `git push` in `root` runs this guard: the hooks folder git uses
+    (core.hooksPath, else .git/hooks) holds an executable `pre-push` that names
+    scripts/pre_push_guard.py. Otherwise a plain sentence saying what is wrong."""
+    code, out = _run(["git", "rev-parse", "--git-path", "hooks"], root, 30)
+    if code:
+        return f"not a git checkout ({root})"
+    hooks = Path(out.strip())
+    if not hooks.is_absolute():
+        hooks = root / hooks
+    hook = hooks / "pre-push"
+    fix = f'git -C "{root}" config core.hooksPath .githooks'
+    if not hook.is_file():
+        return f"NOT WIRED: no {hook}. Fix: {fix}"
+    if not os.access(hook, os.X_OK):
+        return f"NOT WIRED: {hook} is not executable. Fix: chmod +x {hook}"
+    if not runs_guard(hook.read_text(encoding="utf-8", errors="replace")):
+        return f"NOT WIRED: {hook} does not run scripts/pre_push_guard.py. Fix: {fix}"
+    return None
+
+
+def runs_guard(script: str) -> bool:
+    """Does this hook script call the guard? A TEXT check, not proof that the hook
+    runs it: the guard must sit on a command line (not a comment, an echo or
+    printf), outside any `if` or `case`, with no `|| true` / `|| :` swallowing
+    its result, and with no `exit` on any line before it, conditional or not."""
+    depth = 0
+    for line in script.splitlines():
+        code = line.split(" #", 1)[0].strip()
+        if not code or code.startswith("#"):
+            continue
+        words = re.findall(r"[A-Za-z_]+", code)
+        if "exit" in words:
+            return False
+        if "pre_push_guard.py" in code:
+            return (
+                depth == 0
+                and not re.match(r"(echo|printf|:)\b", code)
+                and not re.search(r"\|\|\s*(true|:)(\s|;|$)", code)
+                and not ({"if", "case", "then"} & set(words))
+            )
+        depth += sum(w in ("if", "case") for w in words) - sum(
+            w in ("fi", "esac") for w in words
+        )
+    return False
 
 
 def is_behind(base: str, root: Path = REPO) -> bool:
@@ -124,7 +184,7 @@ def _touches_models(files: list[str], root: Path) -> bool:
 
 
 def plan(
-    files: list[str], python: str | None, root: Path = REPO
+    files: list[str], python: str | None, root: Path = REPO, base: str = "origin/main"
 ) -> list[tuple[str, list[str], Path, str]]:
     """(label, command, cwd, the fix to print on failure) for each check that applies."""
     steps: list[tuple[str, list[str], Path, str]] = []
@@ -138,7 +198,7 @@ def plan(
                     str(scripts / "quality_ratchet.py"),
                     "format-check",
                     "--base",
-                    "origin/main",
+                    base,
                 ],
                 root,
                 "format ONLY the lines you changed (or a new file whole): "
@@ -244,7 +304,7 @@ def plan(
                 sys.executable,
                 str(scripts / "check_client_identifiers.py"),
                 "--base",
-                "origin/main",
+                base,
                 "--commits",
             ],
             root,
@@ -260,16 +320,35 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--root", default=str(REPO))
+    ap.add_argument(
+        "--check-hook",
+        action="store_true",
+        help="only check that git runs this guard on push; exit 1 when it does not",
+    )
     args = ap.parse_args(argv)
     root = Path(args.root)
     started = time.monotonic()
 
+    if os.environ.get("PRE_PUSH_NOTHING_TO_CHECK") == "1":
+        print("pre-push: only branch deletes, nothing to check")
+        return 0
+    if args.check_hook:
+        problem = hook_problem(root)
+        print(
+            f"pre-push hook: {problem}"
+            if problem
+            else "pre-push hook: wired (a text check of the hook file, not proof that it runs)"
+        )
+        return 1 if problem else 0
     files = changed_files(args.base, root)
     if files is None:
+        # Fail safe: with no base nothing can be compared, so nothing was checked;
+        # a push that was never checked must not pass as if it had been.
         print(
-            f"pre-push: {args.base} not found, nothing checked. Run: git fetch origin main"
+            f"pre-push: REFUSED. The comparison base {args.base} was not found, so nothing could be checked.\n"
+            "  Fix: git fetch origin main   (then push again)"
         )
-        return 0
+        return 1
     if is_behind(args.base, root):
         print(
             f"WARNING (R2): this branch is behind {args.base}. Merge main first: git merge {args.base}"
@@ -285,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     failed = []
     warnings: list[str] = []
-    for label, cmd, cwd, fix in plan(files, python, root):
+    for label, cmd, cwd, fix in plan(files, python, root, args.base):
         t0 = time.monotonic()
         code, out = _run(cmd, cwd)
         took = time.monotonic() - t0
