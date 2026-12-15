@@ -438,6 +438,10 @@ RECOMMENDATION_REASON = (
     "An AI recommendation in this reply is still open (\u201cAI recommendation, to be checked\u201d): accept it by deleting those "
     "words, or change it."
 )
+MARKED_REASON = "A point is still marked to be checked."
+#: Any "to be checked" left in the reply, in any case and with any punctuation round it: it holds approval (the label strings above are
+#: only the commonest forms).
+_TO_BE_CHECKED = re.compile(r"\bto\s++be\s++checked\b", re.IGNORECASE)
 #: The team's mark beside a reply that holds an AI recommendation (read back with the draft: `stored_reply_marks`).
 RECOMMENDATION_MARK = "AI recommendation to check: "
 
@@ -460,6 +464,9 @@ def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None =
         out.append(UNCONFIRMED_REASON)
     if _AI_RECOMMENDATION_LOOSE.search(answer):
         out.append(RECOMMENDATION_REASON)
+    # any "to be checked" left, in any form: a hold, said plainly (the source-not-given label has its own hold: `approval_hold`)
+    if _TO_BE_CHECKED.search(_SOURCE_LABEL_LOOSE.sub(" ", answer)):
+        out.append(MARKED_REASON)
     return out
 
 

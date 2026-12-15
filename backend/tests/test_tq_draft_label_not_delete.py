@@ -106,9 +106,24 @@ def test_b2_a_one_word_decision_is_kept_with_its_heading(text, want):
 
 def test_a4_an_unsourced_position_is_labelled_and_the_ai_recommendation_is_kept_as_written():
     assert _check("COMPANY accepts the proposal.", label_failed=True)[0] == f"COMPANY accepts the proposal {NS}."
-    rec = "AI recommendation, to be checked: COMPANY accepts the ZQ-17 body."
-    assert _check(rec, label_failed=True)[0] == rec
+    # an AI recommendation is checked like any position: deleting its opening words never leaves an unlabelled figure
+    rec = "AI recommendation, to be checked: COMPANY accepts 16 barg."
+    assert _check(rec, label_failed=True)[0] == f"AI recommendation, to be checked: COMPANY accepts 16 barg {NS}."
+    bare = "AI recommendation, to be checked: COMPANY accepts the proposal."
+    assert _check(bare, label_failed=True)[0] == f"AI recommendation, to be checked: COMPANY accepts the proposal {NS}."
     assert _check("COMPANY accepts the proposal.")[0] == "COMPANY accepts the proposal."  # chat: unchanged
+
+
+@pytest.mark.parametrize("text, want", [
+    ("**Not accepted**", f"**Not accepted** {NS}"),
+    ("The request is rejected.", f"The request is rejected {NS}."),
+    ("Accepted.", f"Accepted {NS}."),
+    ("Not accepted; the contractor shall resubmit the ZQ sheet.", f"Not accepted; the contractor shall resubmit the ZQ sheet {NS}."),
+    ("The contractor accepted the terms in the email.", "The contractor accepted the terms in the email."),  # not a position
+])  # fmt: skip
+def test_a_bare_position_without_company_is_a_position(text, want):
+    assert _check(text, label_failed=True)[0] == want
+    assert "ZQ" in text or _check(text)[0] == text  # chat: unchanged (a code with no source is removed there, as before)
 
 
 def test_the_label_is_never_doubled_and_bold_closes_after_it():
@@ -119,7 +134,11 @@ def test_the_label_is_never_doubled_and_bold_closes_after_it():
 
 def test_a5_each_hold_has_its_own_reason_in_the_refusal_and_on_the_item():
     def reasons(answer: str) -> list[str]:
-        return auto.approval_reasons({"answer": answer})
+        out = auto.approval_reasons({"answer": answer})
+        if "to be checked" in answer.lower():  # any "to be checked" also says so plainly, last
+            assert out[-1] == auto.MARKED_REASON
+            out = out[:-1]
+        return out
 
     assert reasons(f"Text {Q}.") == [auto.QUOTE_REASON] and auto.QUOTE_REASON == auto.FALSE_QUOTE_MARK
     assert reasons(f"Text {NS}.") == [auto.NO_SOURCE_REASON]
@@ -128,6 +147,9 @@ def test_a5_each_hold_has_its_own_reason_in_the_refusal_and_on_the_item():
     assert reasons("Text (No Source  given for this – to be checked).") == [auto.NO_SOURCE_REASON]  # retyped by a person
     assert reasons("Text (quote not in the source - to be checked).") == [auto.QUOTE_REASON]  # the older label still holds
     assert reasons("COMPANY accepts it [S1].") == []
+    # any other "to be checked", in any case and punctuation, holds too
+    for left in ("Text [To Be Checked].", "Text - to  be checked", "TO BE CHECKED: the rating."):
+        assert auto.approval_reasons({"answer": left}) == [auto.MARKED_REASON]
     assert len({auto.QUOTE_REASON, auto.NO_SOURCE_REASON, auto.UNCONFIRMED_REASON, auto.RECOMMENDATION_REASON}) == 4
 
 
@@ -142,6 +164,7 @@ def test_a5_the_approval_refusal_names_the_real_reasons(monkeypatch):
         tq.decide("q1", "approve", "u1", None, "d1", "u1", False, False, reviewer=True)
     said = str(err.value)
     assert auto.NO_SOURCE_REASON in said and auto.RECOMMENDATION_REASON in said and auto.QUOTE_REASON not in said
+    assert "A point is still marked to be checked." in said
 
 
 def test_the_team_marks_list_every_kept_sentence_and_the_open_recommendation():
@@ -213,7 +236,8 @@ def test_code_keeps_the_ai_recommended_position_and_never_writes_one_itself():
 @pytest.mark.parametrize("text", [
     " " * 50_000 + "x", "(" + " " * 50_000 + "x", "as per" + " " * 50_000 + 'x [S1 "a b c"]',
     "AI recommendation" + " " * 50_000 + "x", "AI recommendation," + " ," * 25_000 + "x", "(no source given for this" + " " * 50_000 + "x",
-    "COMPANY" + " " * 50_000 + "x",
+    "COMPANY" + " " * 50_000 + "x", "- " + " " * 50_000 + "x", "The request is" + " " * 50_000 + "x", "not" + " " * 50_000 + "x",
+    "to be" + " " * 50_000 + "x", "AI recommendation, to be checked:" + " " * 50_000 + "x",
 ])  # fmt: skip
 def test_new_patterns_are_linear_on_long_runs_of_spaces(text):
     t0 = time.perf_counter()

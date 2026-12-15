@@ -1036,6 +1036,25 @@ AI_RECOMMENDATION = "AI recommendation, to be checked:"
 _AI_RECOMMENDATION_LOOSE = re.compile(r"\bAI\s++recommendation[\s,]*+to\s++be\s++checked", re.IGNORECASE)
 
 
+#: A position stated without "COMPANY" at the start of a sentence ("**Not accepted**", "The request is rejected.", "Accepted.",
+#: "Not accepted; the contractor shall resubmit ..."). Anchored, possessive runs: read once on any run of spaces (REVIEW.md, 8 Dec).
+_BARE_POSITION = re.compile(
+    r"^[ \t>#\-\u2022*]*+(?:\d{1,3}[.)][ \t*]*+)?(?:(?:AI[ \t]++recommendation[ \t,]*+to[ \t]++be[ \t]++checked[ \t]*+:[ \t*]*+)?)"
+    r"(?:(?:the|this)[ \t]++(?:request|proposal|deviation|clarification|submission|item|query)[ \t]++is[ \t]++)?"
+    r"(?:not[ \t]++)?(?:accepted|rejected|approved|agreed|acceptable|confirmed)\b",
+    re.IGNORECASE,
+)
+
+
+def _states_position(segment: str) -> bool:
+    """The sentence states a position: "COMPANY <verb>" anywhere (`technical_query_reply_checks._POSITION`), or a bare decision at
+    its start (`_BARE_POSITION`), the AI-recommendation opening allowed before it."""
+    from .technical_query_reply_checks import _POSITION
+
+    plain = segment.replace("*", "")
+    return bool(_POSITION.search(plain) or _BARE_POSITION.match(segment))
+
+
 def query_label_for(why: str) -> str:
     """The one label a kept sentence of a query reply carries for the reason it failed."""
     if why in _QUOTE_REASONS:
@@ -1275,21 +1294,15 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
-                if query_labels and not _AI_RECOMMENDATION_LOOSE.search(segment):
-                    from .technical_query_reply_checks import _POSITION
-
-                    if _POSITION.search(segment.replace("*", "")):  # COMPANY's position with no source: kept, labelled
-                        total += 1
-                        kept = query_keep(segment, "states COMPANY's position with no source")
-                        if kept is not None:
-                            kept_segments.append([kept, "plain", []])
-                            lost_tail = False
-                            continue
-                if query_labels and _AI_RECOMMENDATION_LOOSE.search(segment):
-                    # the AI's recommended position, in its own labelled words: kept as written (it holds approval itself)
-                    kept_segments.append([segment, "plain", []])
-                    lost_tail = False
-                    continue
+                if query_labels and _states_position(segment):
+                    # a position with no source ("COMPANY accepts ...", "Not accepted.", an AI recommendation too: deleting its
+                    # opening words must never leave an unlabelled position or figure): kept, labelled
+                    total += 1
+                    kept = query_keep(segment, "states COMPANY's position with no source")
+                    if kept is not None:
+                        kept_segments.append([kept, "plain", []])
+                        lost_tail = False
+                        continue
                 if checkable(bare, question) and not bare.rstrip().endswith(":"):  # answer_structure: headings, role words
                     total += 1
                     kept = query_keep(segment, "states a figure, code or abbreviation with no quoted source")
