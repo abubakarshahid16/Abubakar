@@ -24,6 +24,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import sqlite3
 import threading
 import time
 from datetime import UTC, datetime
@@ -184,7 +185,9 @@ def _read(
             own = sorted(
                 d for d in allowed if not technical_query_material._blocked(conn, d)
             )
-            counts: dict = {**held}  # a benchmark says what it held out, and why (counts and words only)
+            counts: dict = {
+                **held
+            }  # a benchmark says what it held out, and why (counts and words only)
             if len(allowed) > len(own):
                 counts["blocked attachments"] = len(allowed) - len(own)
             if not own:
@@ -246,7 +249,10 @@ def enqueue(
     nothing will be asked (switched off, or the app is not connected)."""
     global _thread
     if not on():
-        note(query_id, {"skipped": "reading a query's attachment pictures is switched off"})
+        note(
+            query_id,
+            {"skipped": "reading a query's attachment pictures is switched off"},
+        )
         return False
     ready, why = claude_host.ready(claude_host.TECHNICAL_QUERY)
     if not ready:
@@ -323,32 +329,59 @@ def note(query_id: str, result: dict) -> None:
             conn.execute(_SCHEMA_SQL)
             key = _attachments_of(conn, query_id)
             last = conn.execute(
-                f"SELECT state, reason, counts_json, attachments FROM {TABLE} WHERE query_id = ?", (query_id,)
+                f"SELECT state, reason, counts_json, attachments FROM {TABLE} WHERE query_id = ?",
+                (query_id,),
             ).fetchone()
             body = json.dumps(counts, sort_keys=True)
-            if last is not None and state == SKIPPED and tuple(last) == (state, reason, body, key):
+            if (
+                last is not None
+                and state == SKIPPED
+                and tuple(last) == (state, reason, body, key)
+            ):
                 return
             with conn:
                 conn.execute(
                     f"INSERT OR REPLACE INTO {TABLE}(query_id, state, reason, counts_json, attachments, at) VALUES (?,?,?,?,?,?)",
-                    (query_id, state, reason[:300], body, key, datetime.now(UTC).isoformat(timespec="seconds")),
+                    (
+                        query_id,
+                        state,
+                        reason[:300],
+                        body,
+                        key,
+                        datetime.now(UTC).isoformat(timespec="seconds"),
+                    ),
                 )
     except Exception as exc:  # noqa: BLE001 - the record never breaks a query
-        log.warning("technical query pictures: pass record not stored (%s)", type(exc).__name__)
-    log.info("technical query pictures: query %s %s%s %s", query_id, state, f" ({reason})" if reason else "", body if counts else "")
+        log.warning(
+            "technical query pictures: pass record not stored (%s)", type(exc).__name__
+        )
+    log.info(
+        "technical query pictures: query %s %s%s %s",
+        query_id,
+        state,
+        f" ({reason})" if reason else "",
+        body if counts else "",
+    )
 
 
 def last_pass(conn, query_id: str) -> dict | None:
     """The query's pass record ({state, reason, counts, at}), or None when no pass was ever asked for."""
     try:
         row = conn.execute(
-            f"SELECT state, reason, counts_json, attachments, at FROM {TABLE} WHERE query_id = ?", (query_id,)
+            f"SELECT state, reason, counts_json, attachments, at FROM {TABLE} WHERE query_id = ?",
+            (query_id,),
         ).fetchone()
-    except Exception:  # noqa: BLE001 - no table yet: no pass yet
+    except sqlite3.OperationalError:  # no table yet: no pass yet
         return None
     if row is None:
         return None
-    return {"state": row[0], "reason": row[1], "counts": json.loads(row[2] or "{}"), "attachments": row[3], "at": row[4]}
+    return {
+        "state": row[0],
+        "reason": row[1],
+        "counts": json.loads(row[2] or "{}"),
+        "attachments": row[3],
+        "at": row[4],
+    }
 
 
 def catch_up(query_id: str, allowed_document_ids, user_id: str | None) -> bool:
@@ -372,5 +405,7 @@ def catch_up(query_id: str, allowed_document_ids, user_id: str | None) -> bool:
                 return False
         return enqueue(query_id, allowed_document_ids, user_id)
     except Exception as exc:  # noqa: BLE001 - opening a query never fails for this
-        log.warning("technical query pictures: catch-up not queued (%s)", type(exc).__name__)
+        log.warning(
+            "technical query pictures: catch-up not queued (%s)", type(exc).__name__
+        )
         return False
