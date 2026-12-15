@@ -1750,6 +1750,8 @@ def _document_answer(conversation_id: str, resolved: str, understood: dict | Non
         # Carried with the understanding, so an Explain of this answer
         # (which reuses the stored understanding) keeps them soft too.
         soft_identifiers=tuple((understood or {}).get("soft_identifiers") or ()),
+        # goals first (owner, 6 Dec 2026): a weak fit is read by the model and labelled, never refused unread (way back: the switch)
+        label_weak_matches=bool(getattr(settings, "chat_weak_match_answer_enabled", True)),
     )
     if understood is not None:
         result["understanding"] = understood

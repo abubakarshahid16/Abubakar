@@ -214,6 +214,12 @@ NOT_REACHED = (
 BUSY = "The Claude app is busy with other questions now, so this answer comes from the normal search."
 REVIEW_WAITING = "The Claude app is answering a review step now, so this answer comes from the normal search."
 NOT_READ = "The documents could not be read for the Claude app's search, so this answer comes from the normal search."
+#: Said when a question that would be investigated finds the Claude app not connected (the lane is switched on, the app is away):
+#: the skip is shown, never silent (live fault of 8 Dec 2026: three standards questions answered by the normal search unsaid).
+NOT_CONNECTED = ("The Claude app is not connected to this computer now, so the Claude app's investigation did not run and this "
+                 "answer comes from the normal search.")
+#: At most this many passages of the held standards join one search of the investigation (`ChatInvestigation._search`).
+STANDARD_HITS = 4
 #: Said when the answer takes points from a page picture the app looked at in this turn (rule 4: never the document's own words).
 VISUAL_NOTICE = ("{n} point(s) of this answer come from the Claude app's own look at a page picture: " + page_pictures.VISUAL_WORDS
                  + ". Check them on the page.")
@@ -381,6 +387,34 @@ class ChatInvestigation(agentic_rag.Loop):
         from . import chat_stream
 
         self.turn = chat_stream.current()  # the chat turn this answer is written for: its progress steps
+
+    def _search(self, query: str, within: frozenset[str]) -> list[dict]:
+        """The loop's one ranked search, plus the best passages of the HELD STANDARDS among `within`, searched on their own by the
+        same words (live fault of 8 Dec 2026: contract rows crowded every standard out of one ranking). `within` is already inside
+        the readable set; the standards are an intersection with it (CLAUDE.md rule 5), never a widening."""
+        hits = super()._search(query, within)
+        if not bool(getattr(_settings(), "chat_standards_by_subject_enabled", True)) or not query.strip() or not within:
+            return hits
+        books = self._standards() & within
+        if not books or books == within:  # no standard here, or the first search was over the standards alone
+            return hits
+        if sum(1 for h in hits if h.get("document_id") in books) >= STANDARD_HITS:
+            return hits
+        seen = {h.get("chunk_id") for h in hits}
+        extra = [h for h in super()._search(query, books) if h.get("chunk_id") not in seen]
+        return hits + extra[:STANDARD_HITS]
+
+    def _standards(self) -> frozenset[str]:
+        """The held standards among the readable set (`technical_query_contracts.standard_ids`), read once per investigation."""
+        if getattr(self, "_held_standards", None) is None:
+            from . import technical_query_contracts as C
+
+            try:
+                self._held_standards = C.standard_ids(self.readable)
+            except Exception as exc:  # noqa: BLE001 - a fault reading the library leaves the one search as it was
+                log.info("chat investigation: standards not listed (%s)", type(exc).__name__)
+                self._held_standards = frozenset()
+        return self._held_standards
 
     def on_step(self, words: str) -> None:
         """What the investigation is doing now, shown as the chat turn's step (numbers only, never a document's text or name)."""
@@ -665,7 +699,11 @@ def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: f
     never the paid API); before, it was searched on the local model only."""
     turn = Turn()
     asked_of_documents = document_question or library_question(question)
-    if not enabled() or not (wants(question, len(selected)) or (asked_of_documents and not selected)):
+    if not (wants(question, len(selected)) or (asked_of_documents and not selected)):
+        return turn
+    if not enabled():
+        if _app_away():
+            turn.notices.append(NOT_CONNECTED)
         return turn
     if _names_standards(question, retrieval_allowed):
         return turn
@@ -678,6 +716,16 @@ def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: f
                          earlier=earlier, on_unverified=lambda _dropped: turn.notices.append(DROPPED_NOTICE), on_fallback=fallback,
                          history_ids=history_ids)  # fmt: skip
     return turn
+
+
+def _app_away() -> bool:
+    """The investigation's switch and chat's app lane are on, but the Claude app is not connected (a switched-off lane says nothing)."""
+    from . import claude_host
+    from .config import settings
+
+    if not bool(getattr(settings, "chat_agentic_enabled", True)) or not claude_host.lane_on(claude_host.CHAT):
+        return False
+    return claude_host.ready(claude_host.CHAT)[1] == claude_host.WHY["not_connected"]
 
 
 def _names_standards(question: str, retrieval_allowed: frozenset[str]) -> bool:
@@ -855,3 +903,9 @@ def _steps(run: ChatInvestigation) -> list[dict]:
         for name, n in run.result.tools.items()
         if name in _TOOL_WORDS
     ]
+
+
+def _settings():
+    from .config import settings
+
+    return settings
