@@ -15,7 +15,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         phase=7401,
         description="a failed quote is shown with its words and citation (an invented quote on screen)",
         path=_A,
-        anchor="        words = answer_sections.without_citations(segment, _QUOTED_CITATION)\n",
+        anchor="        words = answer_sections.without_citations(segment, _QUOTED_CITATION, found=quote_found)\n",
         replacement="        words = segment.rstrip()\n",
         target=_T,
         keyword="failed_quotes_keep_their_words or dangling_words",
