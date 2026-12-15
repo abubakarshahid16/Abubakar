@@ -533,10 +533,9 @@ def test_e7_the_technical_query_check_never_labels():
 
     assert "evidence_labels" not in inspect.getsource(answer_correction)
     source = inspect.getsource(answer._answer_from_documents)
-    assert (
-        "verify_claims(text, passages, question=question, dropped=dropped_points)"
-        in source
-    )
+    # it labels its own way (`label_failed`, the query reply only; 15 Dec 2026), never with the chat's evidence labels
+    assert "verify_claims(text, passages, question=question, dropped=dropped_points,\n" in source
+    assert "evidence_labels" not in source.split("verify_claims(text, passages, question=question, dropped=dropped_points,")[1][:200]
 
 
 # ------------------------------------------------------------------------------------------------------------ E8

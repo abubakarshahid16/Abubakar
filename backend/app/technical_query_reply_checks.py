@@ -136,9 +136,31 @@ ADVICE_MARK = "Advice for you, not the contractor, was removed from the reply: "
 FIRST_PERSON_MARK = "This reply speaks as \u201cI\u201d, not as COMPANY."
 #: The mark on a COMPANY position that cites no source.
 UNSOURCED_MARK = "A COMPANY position has no source. Add the clause or document, then approve."
-#: The mark on an engineering conclusion that cites no source, with its own words (for the engineer only).
 #: Said beside a reply when the quote check removed sentences from it (each removed whole, never leaving a bare citation mark).
 REMOVED_MARK = "Sentences were removed: their quote is not on the cited page. Number removed: "
+#: Said beside a reply whose sentences the quote check could not confirm and KEPT, each labelled in place (`answer.QUERY_LABELS`;
+#: TQ benchmark round 8, 15 Dec 2026: the check used to remove them whole). The team's list of what failed follows it.
+UNCONFIRMED_MARK = "Kept, to be checked: "
+
+
+def unconfirmed_mark(points: list[dict]) -> str | None:
+    """The team-only mark for the sentences kept with a label (`answer.QUERY_LABELS`): how many, what the label means, that the reply is not
+    approved while one stands, and each one as the AI wrote it (with its unconfirmed quote) and why it failed. None when there are none.
+    Never cut (each sentence is at most what the check stored, 2,000 characters)."""
+    rows = [p for p in points or [] if isinstance(p, dict) and str(p.get("text") or "").strip()]
+    if not rows:
+        return None
+    n = len(rows)
+    listed = " ".join(f"{i}) {p.get('why') or 'not confirmed'}: {' '.join(str(p['text']).split())}" for i, p in enumerate(rows, 1))
+    return (
+        f"{UNCONFIRMED_MARK}{n} sentence{'' if n == 1 else 's'} of the AI's reply could not be confirmed in the cited source and "
+        f"{'is' if n == 1 else 'are'} kept, each with one label saying why, ending in \u201cto be checked\u201d; the quotation marks of a "
+        "quote that was not confirmed are taken off. Each is an AI reading, to be checked: check it against its source, then correct "
+        f"or delete it and remove its label; the reply cannot be approved while one stands. What failed, as the AI wrote it: {listed}"
+    )
+
+
+#: The mark on an engineering conclusion that cites no source, with its own words (for the engineer only).
 CONCLUSION_MARK = "No source for this conclusion. Add a source or remove it, then approve: "
 
 

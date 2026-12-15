@@ -132,8 +132,11 @@ def test_verify_claims_default_checks_every_line():
 
 def test_tq_reply_path_and_correction_retry_do_not_pass_the_chat_switch():
     src = inspect.getsource(answer)
-    tq_call = [line for line in src.splitlines() if "verify_claims(text, passages, question=question, dropped=dropped_points)" in line]
-    assert tq_call and all("visual_blocks" not in line for line in tq_call)
+    lines = src.splitlines()
+    # the query reply's call runs over two lines (it labels instead of deleting: `label_failed`, 15 Dec 2026)
+    tq_call = [line + lines[i + 1] for i, line in enumerate(lines)
+               if "verify_claims(text, passages, question=question, dropped=dropped_points," in line]
+    assert tq_call and all("visual_blocks" not in line and "label_failed=query" in line for line in tq_call)
     assert "visual_blocks" not in inspect.getsource(answer_correction)
 
 

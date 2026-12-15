@@ -788,8 +788,14 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
 - Open each request with COMPANY's position on what the contractor asks or
   proposes, in one sentence: accepted, not accepted, accepted on a condition,
   or clarified, with the reason from its cited source and the values as the
-  source states them. Where no source decides the request, write that
-  COMPANY's position is to be confirmed, and never guess one.
+  source states them. Where the sources bear on the request but do not decide
+  it outright, still give the position you recommend from them, with their
+  citations, beginning with the words AI recommendation, to be checked: and
+  never leave the request without one. For any point that stays open, say who
+  resolves it and how (the contractor, by submitting or confirming what is
+  missing; COMPANY's engineer of the discipline concerned; or another party a
+  source names). Only where no source bears on the request at all, say so,
+  never guess a position, and say who decides it.
 - Where a source is an earlier approved COMPANY reply on the same matter, say
   that the earlier reply applies, naming its number, with its citation, unless
   another source shows that it no longer holds.
@@ -1012,6 +1018,80 @@ def _ends_in_lead_in(plain: str) -> bool:
     return bool(_LEAD_IN_END.search(_MARKERS.sub("", plain).rstrip()))
 
 
+#: Written in a TECHNICAL-QUERY reply after a sentence the check could not confirm: the sentence is KEPT with ONE of these labels
+#: instead of being removed (TQ benchmark round 8, 15 Dec 2026: 12 to 16 sentences cut per draft, headings left without titles, one
+#: item without its answer). Which one says why: its quoted words are not on the page it cites; it states a figure, code or COMPANY
+#: position with no source; or another check failed (a figure not on the cited page, a source number that does not exist, the
+#: opposite meaning). No quotation mark and no "not found" in any (see technical_query_auto.QUOTE_LABEL); each holds approval
+#: with its own reason (`technical_query_auto.approval_reasons`).
+QUERY_QUOTE_LABEL = "(quote not confirmed in its source - to be checked)"
+QUERY_NO_SOURCE_LABEL = "(no source given for this - to be checked)"
+QUERY_UNCONFIRMED = "(not confirmed in the sources - to be checked)"
+QUERY_LABELS = (QUERY_QUOTE_LABEL, QUERY_NO_SOURCE_LABEL, QUERY_UNCONFIRMED)
+#: The reasons whose label is QUERY_QUOTE_LABEL / QUERY_NO_SOURCE_LABEL (every other reason: QUERY_UNCONFIRMED).
+_QUOTE_REASONS = frozenset({"quoted words not found on the cited page", "quote from a page image not found"})
+_NO_SOURCE_REASONS = frozenset({"states a figure, code or abbreviation with no quoted source", "states COMPANY's position with no source"})
+#: The opening the reply prompt asks Claude to give a recommended position with (`_QUERY_REPLY_LEAD`); it is its own label.
+AI_RECOMMENDATION = "AI recommendation, to be checked:"
+_AI_RECOMMENDATION_LOOSE = re.compile(r"\bAI\s++recommendation[\s,]*+to\s++be\s++checked", re.IGNORECASE)
+
+
+#: A position stated without "COMPANY" at the start of a sentence ("**Not accepted**", "The request is rejected.", "Accepted.",
+#: "Not accepted; the contractor shall resubmit ..."). Anchored, possessive runs: read once on any run of spaces (REVIEW.md, 8 Dec).
+_BARE_POSITION = re.compile(
+    r"^[ \t>#\-\u2022*]*+(?:\d{1,3}[.)][ \t*]*+)?(?:(?:AI[ \t]++recommendation[ \t,]*+to[ \t]++be[ \t]++checked[ \t]*+:[ \t*]*+)?)"
+    r"(?:(?:the|this)[ \t]++(?:request|proposal|deviation|clarification|submission|item|query)[ \t]++is[ \t]++)?"
+    r"(?:not[ \t]++)?(?:accepted|rejected|approved|agreed|acceptable|confirmed)\b",
+    re.IGNORECASE,
+)
+
+
+def _states_position(segment: str) -> bool:
+    """The sentence states a position: "COMPANY <verb>" anywhere (`technical_query_reply_checks._POSITION`), or a bare decision at
+    its start (`_BARE_POSITION`), the AI-recommendation opening allowed before it."""
+    from .technical_query_reply_checks import _POSITION
+
+    plain = segment.replace("*", "")
+    return bool(_POSITION.search(plain) or _BARE_POSITION.match(segment))
+
+
+def query_label_for(why: str) -> str:
+    """The one label a kept sentence of a query reply carries for the reason it failed."""
+    if why in _QUOTE_REASONS:
+        return QUERY_QUOTE_LABEL
+    return QUERY_NO_SOURCE_LABEL if why in _NO_SOURCE_REASONS else QUERY_UNCONFIRMED
+
+
+def _with_query_label(text: str, label: str = QUERY_UNCONFIRMED) -> str:
+    """`text` with `label` before its closing full stop (and any closing bold), else at its end; never a second label. Plain
+    string work."""
+    body = text.rstrip()
+    if any(known in body for known in QUERY_LABELS):
+        return body
+    plain = body.rstrip("*")
+    stars = body[len(plain):]
+    if plain and plain[-1] in ".!?:;":
+        return f"{plain[:-1].rstrip()} {label}{plain[-1]}{stars}"
+    return f"{body} {label}"
+
+
+def _query_kept(segment: str, why: str) -> str | None:
+    """A failed sentence of a technical-query reply, KEPT with ONE label (`query_label_for`): `answer_sections.without_citations`
+    (#2258) keeps a quote that is part of the sentence as plain words (no quotation marks, so they never read as the document's)
+    and takes out every other citation with its lead-in; its own in-place quote mark is not used here, so a sentence never carries
+    two labels and a quote that is in its source is never called not found. A sentence that was only a quote becomes a sentence of
+    its own (closing full stop), never a loose fragment. Even one word is kept ("Accepted"); None only when no word is left. Code
+    never rewrites the AI's words: it only takes out citations and labels."""
+    from . import answer_sections
+
+    words = answer_sections.without_citations(segment, _QUOTED_CITATION, found=lambda _m: True)
+    if not re.search(r"\w", _LIST_PREFIX.sub("", words)):
+        return None
+    if _hollow_markers(segment) and words.rstrip("* ")[-1:] not in (".", "!", "?"):
+        words = words.rstrip() + "."
+    return _with_query_label(words, query_label_for(why))
+
+
 def verify_claims(text: str, passages: list[dict], *,
                   final: bool = True,
                   narration_from_line: int | None = 0,
@@ -1019,7 +1099,8 @@ def verify_claims(text: str, passages: list[dict], *,
                   question: str | None = None,
                   visual_blocks: bool = False,
                   evidence_labels: bool = False,
-                  unconfirmed: list[dict] | None = None) -> tuple[str, dict, list[dict], int]:
+                  unconfirmed: list[dict] | None = None,
+                  label_failed: bool = False) -> tuple[str, dict, list[dict], int]:
     """Keep only the claims whose quote AND figures are on the page they cite.
 
     Returns (clean text with [S#] markers only, {verified, total, method},
@@ -1083,6 +1164,12 @@ def verify_claims(text: str, passages: list[dict], *,
     stored apart, in `verification["evidence_labels"]` (class, reason, the line drawn above and its SHA-256), and the screen draws a
     label only from there. The count returned is of points really removed (a promise with nothing after it, citation markers with
     no words, a heading or lead-in left empty). Off (the default): exactly as before.
+
+    LABEL, NEVER DELETE, IN A TECHNICAL-QUERY REPLY (`label_failed=True`, set only inside `query_reply()`; TQ benchmark round 8,
+    15 Dec 2026): a sentence that fails (any reason above, or a figure or code with no source) is KEPT as `_query_kept` makes it,
+    ending in QUERY_UNCONFIRMED; it is noted in `dropped` with "kept": True (the team's list of what failed, with the original
+    sentence and the reason), counted in `total` but never in `verified`, and not in the count of points removed. Chat
+    (`evidence_labels`) is unchanged and wins when both are set.
     """
     from . import chat_visual_blocks
     from .model_evidence import claim_quote_verified
@@ -1094,6 +1181,7 @@ def verify_claims(text: str, passages: list[dict], *,
     if visual_blocks:
         text, stashed = chat_visual_blocks.stash(text, passages)
     labelled = bool(evidence_labels)
+    query_labels = bool(label_failed) and not labelled
     if labelled:
         from . import answer_sections
     sections: list = [answer_sections.Section()] if labelled else []  # one per section (the first: before any label line)
@@ -1128,11 +1216,22 @@ def verify_claims(text: str, passages: list[dict], *,
     lines: list[dict] = []
     total = verified = image_only = front = 0
 
-    def note(segment: str, why: str) -> None:
+    def note(segment: str, why: str, kept: bool = False) -> None:
         # What was removed and why, kept for the reader's own audit of a
         # refusal (stored with the answer, never shown as an answer).
         if dropped is not None and segment.strip():
-            dropped.append({"text": segment.strip()[:2000], "why": why})
+            dropped.append({"text": segment.strip()[:2000], "why": why, **({"kept": True} if kept else {})})
+
+    def query_keep(segment: str, why: str) -> str | None:
+        # a query reply: the failed sentence kept and labelled (`_query_kept`), noted as kept; None: nothing left, removed as before
+        nonlocal kept_failed
+        if not query_labels:
+            return None
+        kept = _query_kept(segment, why)
+        if kept is not None:
+            kept_failed += 1
+            note(segment, why, kept=True)
+        return kept
 
     raw_lines = text.splitlines()
     in_fence = False
@@ -1173,7 +1272,7 @@ def verify_claims(text: str, passages: list[dict], *,
         opening = _OPENING_BOLD.match(line)
         lost_tail = False
         narration_on = narration_from_line is not None and line_index >= narration_from_line
-        for segment in _join_stranded_citations(_segments(line), punctuation=labelled):
+        for segment in _join_stranded_citations(_segments(line), punctuation=labelled or query_labels):
             cites = list(_QUOTED_CITATION.finditer(segment))
             if not cites:
                 bare = re.sub(r"^[\s>*#\-\d.)]+", "", segment)
@@ -1195,8 +1294,22 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
+                if query_labels and _states_position(segment):
+                    # a position with no source ("COMPANY accepts ...", "Not accepted.", an AI recommendation too: deleting its
+                    # opening words must never leave an unlabelled position or figure): kept, labelled
+                    total += 1
+                    kept = query_keep(segment, "states COMPANY's position with no source")
+                    if kept is not None:
+                        kept_segments.append([kept, "plain", []])
+                        lost_tail = False
+                        continue
                 if checkable(bare, question) and not bare.rstrip().endswith(":"):  # answer_structure: headings, role words
                     total += 1
+                    kept = query_keep(segment, "states a figure, code or abbreviation with no quoted source")
+                    if kept is not None:
+                        kept_segments.append([kept, "plain", []])
+                        lost_tail = False
+                        continue
                     lost_tail = True
                     note(segment, "states a figure, code or abbreviation with no quoted source")
                     continue
@@ -1207,7 +1320,7 @@ def verify_claims(text: str, passages: list[dict], *,
                 kept_segments.append([segment, "plain", []])
                 lost_tail = False
                 continue
-            if _hollow_markers(segment) and not (labelled and all(m.group(2) for m in cites)):
+            if _hollow_markers(segment) and not ((labelled or query_labels) and all(m.group(2) for m in cites)):
                 # labelled: a segment that is only quoted citations is checked as the quote it is (shown as the quote when found)
                 lost_tail = True
                 note(segment, "citation numbers with no words")
@@ -1218,7 +1331,8 @@ def verify_claims(text: str, passages: list[dict], *,
             plain = _QUOTED_CITATION.sub(lambda m: f"[S{m.group(1)}]", segment)
             if not all(1 <= int(m.group(1)) <= len(passages) for m in cites):
                 total += 1
-                kept = unconfirm(segment, "cites a source number that does not exist") if labelled else None
+                kept = (unconfirm(segment, "cites a source number that does not exist") if labelled
+                        else query_keep(segment, "cites a source number that does not exist"))
                 if kept is not None:
                     kept_segments.append([kept, "plain", []])
                     lost_tail = False
@@ -1239,10 +1353,12 @@ def verify_claims(text: str, passages: list[dict], *,
                 lambda m, seg=segment, img=image_cites: f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg),
                 segment,
             )
+            if query_labels and _hollow_markers(segment) and shown.rstrip("* ")[-1:] not in (".", "!", "?"):
+                shown = shown.rstrip() + "."  # a query reply's quote standing alone is a sentence, never a loose fragment
             def failed(why: str, segment: str = segment, kept_segments: list = kept_segments) -> bool:
                 # labelled: kept without its citations (True); else removed as before (False, noted)
                 nonlocal lost_tail
-                kept = unconfirm(segment, why) if labelled else None
+                kept = unconfirm(segment, why) if labelled else query_keep(segment, why)
                 if kept is not None:
                     kept_segments.append([kept, "plain", []])
                     lost_tail = False
@@ -2614,16 +2730,21 @@ def _answer_from_documents(
     # sees the text (owner order 2026-09-26, section 4).
     verification = claims = None
     claims_removed = 0
+    dropped_points: list[dict] = []
     if claude_lane():
-        dropped_points: list[dict] = []
-        text, verification, claims, claims_removed = verify_claims(text, passages, question=question, dropped=dropped_points)
-        if verification["total"] and not verification["verified"] and _QUERY_REPLY.get():
+        # a query reply KEEPS a failed sentence, labelled (`label_failed`), and lists it for the team (`unconfirmed_points`)
+        query = bool(_QUERY_REPLY.get())
+        text, verification, claims, claims_removed = verify_claims(text, passages, question=question, dropped=dropped_points,
+                                                                   label_failed=query)
+        if verification["total"] and not verification["verified"] and query:
             # ONE bounded correction of a query reply by the connected Claude app (USD 0), told which quotes failed; the same unchanged
             # check decides, and any failure of the second call keeps the first, honest refusal (answer_correction)
             from .answer_correction import corrected
 
-            second = corrected(prompt, dropped_points, passages, question)
+            second_points: list[dict] = []
+            second = corrected(prompt, dropped_points, passages, question, dropped_out=second_points)
             if second is not None:
+                dropped_points = second_points
                 raw, (text, verification, claims, claims_removed), extra_ms = second
                 generation_ms = round(generation_ms + extra_ms, 2)
                 truncated = raw.get("done_reason") == "length"
@@ -2642,6 +2763,7 @@ def _answer_from_documents(
                 "seconds": timer.seconds(),
                 "timings": {**base["timings"], "generation_ms": generation_ms},
             }
+    unconfirmed_points = [{"text": d["text"], "why": d["why"]} for d in dropped_points if d.get("kept")]
     valid, invented = validate_citations(text, len(passages))
 
     if not text or INSUFFICIENT in text.upper():
@@ -2773,6 +2895,8 @@ def _answer_from_documents(
         "verification": verification,
         "claims": claims,
         "claims_removed": claims_removed,
+        # Claude lane, query reply: the sentences kept with QUERY_UNCONFIRMED, as the model wrote them, and why (team only)
+        "unconfirmed_points": unconfirmed_points,
         # Local lane: the figures whose sentences were removed because the
         # cited passage does not contain them (values only, never sentences).
         "numbers_unsupported": [r["value"] for r in numbers_removed],
