@@ -296,3 +296,27 @@ def is_observation(code_note) -> bool:
 
     heads = {p.split(":", 1)[0].strip() for p in str(code_note or "").split(";")}
     return OBSERVATION in heads
+
+
+def state_phrases() -> list[str]:
+    """(`focused._state_phrases`.) Every phrase a reader of code notes looks for (whole note, part, prefix or substring), longest first."""
+    from app import aim_review as A
+
+    from . import calc_flags, quote_checks
+    from .references import NOTE_CHECKED
+
+    words = {v for k, v in vars(A).items() if k.isupper() and isinstance(v, str)}
+    words |= {
+        *A.NOT_SENT_NOTES,
+        *A.HELD_MARKS,
+        *calc_flags.STATE_WORDS,
+        quote_checks.CONTRADICTS,
+        NOTE_CHECKED,
+    }
+    words |= {"same point as line", "readers differ", "two readers agree", "not judged", "edited"}  # fmt: skip
+    found = {
+        " ".join(w.replace("_", " ").split()).lower()
+        for w in words
+        if isinstance(w, str)
+    }
+    return sorted((w for w in found if len(w) >= 4), key=len, reverse=True)
