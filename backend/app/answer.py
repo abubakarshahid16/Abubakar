@@ -1098,10 +1098,17 @@ def verify_claims(text: str, passages: list[dict], *,
             sections.append(answer_sections.Section())
         return sections[-1]
 
+    def quote_found(m: re.Match) -> bool:
+        # the quote of one citation stands on the text of the source it names (a page image's quote is never checked: not found)
+        n = int(m.group(1))
+        if not m.group(2) or not 1 <= n <= len(passages) or _image_only(passages[n - 1]):
+            return False
+        return bool(claim_quote_verified(m.group(2), passages[n - 1].get("text")))
+
     def unconfirm(segment: str, why: str) -> str | None:
         # a failed cited sentence, labelled: its words without any citation or quote (None: no words left, removed as before)
         nonlocal kept_failed
-        words = answer_sections.without_citations(segment, _QUOTED_CITATION)
+        words = answer_sections.without_citations(segment, _QUOTED_CITATION, found=quote_found)
         if len(re.findall(r"\w+", _LIST_PREFIX.sub("", words))) < 2:
             return None  # a word or none left ("See."): nothing to show, removed as before
         kept_failed += 1

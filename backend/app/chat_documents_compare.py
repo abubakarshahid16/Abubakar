@@ -48,7 +48,7 @@ MAX_VALUE_ROWS = 60
 MAX_POINTS = 12
 #: Two normalised values this close (relative) are the same value.
 SAME_TOLERANCE = 0.005
-PROMPT_VERSION = "chat-documents-compare-v1"
+PROMPT_VERSION = "chat-documents-compare-v2"
 
 #: A comparison VERB only (review B1 of 3ae52368): never a bare "different" ("is a different seal used?") or "agree" ("do they agree
 #: with the standard?"), which ask something else of the papers.
@@ -278,6 +278,31 @@ def datasheet_values(document_id: str, allowed: frozenset[str]) -> list[dict]:
     return out
 
 
+#: Words of a label that names an IDENTIFIER, not a measured property: a document or drawing number, a tag, an item, a revision, a
+#: sheet, a date. A value printed after such a label is never counted as a value compared by code unless the question itself names
+#: that word (found on live, 15 Dec 2026: "7 values compared by code" were document numbers and ratings the question did not ask
+#: about, while the design pressures it did ask about were missed).
+IDENTIFIER_WORDS = frozenset(
+    "no nos nr number numbers doc docs document documents drawing drawings dwg tag tags item items rev revision revisions sheet "
+    "sheets page pages project job po order ref reference serial model code id file issue version date dated figure fig table "
+    "clause section note notes contract spec specification standard".split()
+)
+#: Units that count things or name an identifier, never a measurement: a plain number after one is not compared.
+_COUNT_UNITS = frozenset({"no", "no.", "nos", "nos.", "nr", "nr.", "number", "rev", "rev.", "#no"})
+
+
+def is_identifier(key: str, topic: set[str]) -> bool:
+    """The label names an identifier (a document number, tag, revision, ...) and the question does not ask about that word."""
+    words = set(str(key or "").split())
+    return bool(words & IDENTIFIER_WORDS) and not (words & IDENTIFIER_WORDS & set(topic or ()))
+
+
+def _measured_unit(unit: str) -> bool:
+    """A printed unit that can stand for a measurement: it holds a letter or a percent sign and is not a counting word."""
+    folded = " ".join(str(unit or "").lower().split())
+    return bool(re.search(r"[a-z%°µ]", folded)) and folded not in _COUNT_UNITS
+
+
 def _plain_number(raw: str) -> float | None:
     value = claims.parse_value(str(raw or ""))  # None when it is not one plain number: then it is not compared
     return float(value) if isinstance(value, (int, float)) else None
@@ -313,7 +338,8 @@ def compare_values(rows_by_paper: dict[str, list[dict]]) -> list[dict]:
         elif any(c["normalized_value"] is None for c in flat):
             # a unit the converter does not hold is still compared when every paper prints the SAME unit and a plain number
             plain = [_plain_number(c["value"]) for c in flat]
-            if len({c["unit"] for c in flat}) == 1 and all(v is not None for v in plain) and len({c["limit"] for c in flat}) == 1:
+            if (len({c["unit"] for c in flat}) == 1 and all(v is not None for v in plain) and len({c["limit"] for c in flat}) == 1
+                    and _measured_unit(flat[0]["unit"])):
                 status = "same" if all(v == plain[0] for v in plain) else "different"
             else:
                 status, why = "cannot_compare", "a unit the code cannot convert"
@@ -425,7 +451,12 @@ from that page (5 to 30 words). A quote that is not word for word on its page is
 Never say a document "does not mention" something: compare only what you can quote.
 Text under a label like "[picture 2, read from its picture ..., AI, to be checked]" is an AI's reading of a picture, not the
 author's words: read it to understand a drawing, but NEVER quote it; quote only the documents' own text.
-At most 12 points in each list. Plain words; name a document by its label (D1)."""
+At most 12 points in each list. Plain words; name a document by its label (D1).
+- "values": the SAME quantity (the same property of the same item, such as the design pressure of the vessel) printed in two or more
+  documents, whatever words label it in each. "quantity" names it; for each document give the label, the page, a short EXACT quote
+  from that page holding the value (3 to 30 words) and "value": the number and its unit exactly as printed ("16 barg"). Only
+  measured values with a unit; never a document number, tag, revision, date or other identifier unless the question asks about it.
+  You only say which values are the same quantity: code finds each quote and compares the values. At most 20."""
 
 _POINTS = {
     "type": "array",
@@ -445,7 +476,26 @@ _POINTS = {
         },
     },
 }
-SCHEMA = {"type": "object", "required": ["agree", "differ"], "properties": {"agree": _POINTS, "differ": _POINTS}}
+_PAIRS = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "required": ["quantity", "sources"],
+        "properties": {
+            "quantity": {"type": "string"},
+            "sources": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["doc", "page", "quote", "value"],
+                    "properties": {"doc": {"type": "string"}, "page": {"type": "integer"}, "quote": {"type": "string"},
+                                   "value": {"type": "string"}},
+                },
+            },
+        },
+    },
+}  # fmt: skip
+SCHEMA = {"type": "object", "required": ["agree", "differ"], "properties": {"agree": _POINTS, "differ": _POINTS, "values": _PAIRS}}
 #: W19 P9-2 (CHAT_ANSWER_SHAPE_ENABLED on, the visual grammar on, Claude through the connected app): the comparison may carry
 #: visuals AS DATA, objects of the one grammar; code links each to the quotes it kept (its "sources") and the server's number
 #: check looks for every stated number in those quotes. The local engine is never told the grammar (its small window).
@@ -524,6 +574,88 @@ def check_points(raw: list, papers_by_label: dict[str, dict], texts: dict[str, d
             continue
         kept.append({"point": point, "sources": good})
     return kept, dropped
+
+
+# ------------------------------------------------------------------ values the AI paired, compared by code
+
+#: The most value pairs of the AI's that code checks; the shortest quote that holds a value.
+MAX_PAIRS = 20
+MIN_VALUE_QUOTE_WORDS = 3
+#: Said on every row the AI paired: the pairing is the AI's reading, the comparison is code's (REVIEW.md, 7 Dec 2026: page text
+#: cannot prove which printed value belongs to a field, so code never pairs by guess; the AI pairs, code calculates).
+PAIRED_BY_AI = "paired by the AI as one quantity, to be checked"
+
+
+def check_pairs(raw: list, papers_by_label: dict[str, dict], texts: dict[str, dict[int, str]],
+                topic: set[str]) -> tuple[list[dict], int]:  # fmt: skip
+    """The AI's value pairs that stand: each value printed in its quote, each quote on its page (or the one other page that holds
+    it), one measured value with a unit, two or more papers, never an identifier the question does not ask about. Each pair is
+    compared by code (`compare_values`) and returned as a value row marked "paired": "ai"; with the count of pairs dropped."""
+    out, dropped = [], 0
+    for item in (raw or [])[:MAX_PAIRS]:
+        if not isinstance(item, dict) or not isinstance(item.get("quantity"), str) or not isinstance(item.get("sources"), list):
+            dropped += 1
+            continue
+        quantity = " ".join(item["quantity"].split())[:80]
+        key = label_key(quantity)
+        if not key or is_identifier(key, topic):
+            dropped += 1
+            continue
+        by_paper: dict[str, list[dict]] = {}
+        for s in item["sources"]:
+            if not isinstance(s, dict):
+                continue
+            paper = papers_by_label.get(str(s.get("doc") or "").strip().upper())
+            quote = str(s.get("quote") or "").strip().strip('"')
+            value = " ".join(str(s.get("value") or "").split())
+            if paper is None or not value or len(quote.split()) < MIN_VALUE_QUOTE_WORDS:
+                continue
+            try:
+                page = int(s.get("page"))
+            except (TypeError, ValueError):
+                page = None
+            found = _locate(quote, texts.get(paper["id"], {}), page)
+            if found is None or paper["id"] in by_paper:
+                continue
+            rows = values_on_page(found, f"{quantity}: {value}")
+            if len(rows) != 1 or not _measured_unit(rows[0]["unit"]):
+                continue
+            row = rows[0]
+            if not _printed_in(row, quote):
+                continue
+            at = _squash(quote).find(_squash(row["value"]))
+            limit = _LIMIT_WORDS.search(_squash(quote)[:at]) if at > 0 else None
+            if limit and not row["limit"]:
+                row["limit"] = _limit_word(limit.group(0))
+            row.update({"key": f"ai{len(out)}:{key}", "label": quantity, "quote": _quote(quote), "source": "paired by the AI"})
+            by_paper[paper["id"]] = [row]
+        if len(by_paper) < 2:
+            dropped += 1
+            continue
+        compared = compare_values(by_paper)
+        if len(compared) != 1:
+            dropped += 1
+            continue
+        row = compared[0]
+        row["why"] = PAIRED_BY_AI + (f"; {row['why']}" if row["why"] else "")
+        row["paired"] = "ai"
+        row["key"] = key
+        out.append(row)
+    return out, dropped
+
+
+def _printed_in(row: dict, quote: str) -> bool:
+    """The value's number stands in the quote as a number of its own, and its unit (without a gauge or absolute mark code added) is
+    printed in the quote too: "2100" and "kPa" in "Design pressure (kPa g) 2100"."""
+    text = " ".join(str(quote or "")[:400].split())
+    unit = re.sub(r"\([ga]\)$", "", str(row["unit"] or ""))
+    number = re.search(rf"(?<![\w.]){re.escape(str(row['value']))}(?![\w]|\.\d)", text)
+    printed = re.search(rf"(?<![A-Za-z]){re.escape(unit)}(?![A-Za-z])", text, re.IGNORECASE) if unit else None
+    return number is not None and printed is not None
+
+
+def _cells_signature(row: dict) -> frozenset:
+    return frozenset((pid, c["page"], c["value"], c["unit"]) for pid, cs in row["cells"].items() for c in cs)
 
 
 # ------------------------------------------------------------------ the model
@@ -664,12 +796,9 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
         for page, text in texts[p["id"]].items():
             rows_p += values_on_page(page, text)
         values_by_paper[p["id"]] = rows_p
-    value_rows = compare_values(values_by_paper)
     topic = _topic_words(question)
-    if topic:
-        value_rows.sort(key=lambda r: not (set(r["key"].split()) & topic))
-    hidden = max(0, len(value_rows) - MAX_VALUE_ROWS)
-    value_rows = value_rows[:MAX_VALUE_ROWS]
+    # an identifier (a document number, tag, revision) is never a value compared by code unless the question asks about it
+    value_rows = [r for r in compare_values(values_by_paper) if not is_identifier(r["key"], topic)]
 
     # revisions and repeated files
     by_number: dict[str, list[dict]] = {}
@@ -743,6 +872,22 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
         dropped = {k: d1[k] + d2[k] for k in dropped}
     removed = sum(dropped.values())
 
+    # the values the AI paired as one quantity (whatever words label them), each compared by code; a pair code already holds is not
+    # repeated. Pairing by the AI, calculation by code (REVIEW.md, 7 Dec 2026).
+    pairs_removed = 0
+    if parsed is not None and isinstance(parsed.get("values"), list):
+        paired, pairs_removed = check_pairs(parsed["values"], by_label, texts, topic)
+        held = {_cells_signature(r) for r in value_rows}
+        value_rows += [r for r in paired if _cells_signature(r) not in held]
+    # the rows on the subject the question names count first; with no subject named (or none of the rows on it), every row does
+    on_subject = [r for r in value_rows if topic and set(r["key"].split()) & topic]
+    counted = on_subject or value_rows
+    order = {"different": 0, "cannot_compare": 1, "same": 2}
+    subject_ids = {id(r) for r in on_subject}
+    value_rows.sort(key=lambda r: (id(r) not in subject_ids, order[r["status"]], -len(r["cells"]), r["key"]))
+    hidden = max(0, len(value_rows) - MAX_VALUE_ROWS)
+    value_rows = value_rows[:MAX_VALUE_ROWS]
+
     # passages: one per distinct quote, numbered in the order the points use them
     passages, number = [], {}
 
@@ -789,9 +934,9 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
                           "status": "still being read" if p in waiting else "not readable"})  # fmt: skip
     documents.sort(key=lambda d: int(d["label"][1:]))
 
-    counts = {s: sum(1 for r in value_rows if r["status"] == s) for s in ("same", "different", "cannot_compare")}
+    counts = {s: sum(1 for r in counted if r["status"] == s) for s in ("same", "different", "cannot_compare")}
     shown_rows = [
-        {"label": r["label"], "status": r["status"], "why": r["why"],
+        {"label": r["label"], "status": r["status"], "why": r["why"], "paired": r.get("paired", "same words"),
          "cells": [{"label": by_id[pid]["label"], "document_id": pid, "value": c["value"], "unit": c["unit"], "page": c["page"],
                     "quote": c["quote"], "source": c["source"]}
                    for pid, cs in r["cells"].items() for c in cs]}
@@ -799,17 +944,30 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
     ]  # fmt: skip
     compared = counts["same"] + counts["different"]
     where = "both documents" if len(papers) == 2 else "two or more of the documents"
-    sentence = (  # only the rows code really compared are counted as compared (review A7); the boundary is said
+    named = [r for r in counted if r["status"] in ("same", "different")]
+    named.sort(key=lambda r: (order[r["status"]], r["label"].lower()))
+    listed = ", ".join(f"{r['label']} ({'different' if r['status'] == 'different' else 'the same'})" for r in named[:6])
+    listed += f" and {len(named) - 6} more" if len(named) > 6 else ""
+    outside = len(value_rows) + hidden - len(counted) if on_subject else 0
+    by_ai = sum(1 for r in counted if r.get("paired") == "ai")
+    sentence = (  # only the rows code really compared, of the same quantity, are counted as compared (review A7); the boundary is said
         f"Compared {len(papers)} documents. {compared} value{'' if compared == 1 else 's'} printed in {where} "
         f"{'was' if compared == 1 else 'were'} compared by code ({counts['different']} different, {counts['same']} the same)"
+        + (f": {listed}" if listed else "")
         + (f"; {counts['cannot_compare']} could not be compared by code" if counts["cannot_compare"] else "")
-        + (f"; {hidden} more are not shown" if hidden else "") + ". Only values printed after the same words are compared. "
+        + (f"; {outside} other shared value{'' if outside == 1 else 's'} not on the subject of the question {'is' if outside == 1 else 'are'} "
+           "listed but not counted" if outside else "")
+        + (f"; {hidden} more are not shown" if hidden else "")
+        + ". Values are compared only when both are the same quantity: printed after the same words"
+        + (f", or paired by the AI ({by_ai}, to be checked)" if by_ai else "")
+        + "; document numbers, tags and revisions are not compared. "
         + (f"The AI's points: {len(agree)} agree, {len(differ)} differ." if parsed is not None else
            f"No points were written: {failure}.")
     )  # fmt: skip
     comparison = {
         "documents": documents, "values": shown_rows, "values_hidden": hidden, "revisions": revisions, "same_file": same_file,
         "points": {"agree": len(agree), "differ": len(differ), "removed": removed, "removed_why": dropped},
+        "pairs_removed": pairs_removed,
         "engine": provider, "sentence": sentence, "values_compared": compared,
     }  # fmt: skip
 
@@ -831,6 +989,9 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
             f"{names[d['label']]} (revision {d['revision'] or 'not stated'})" for d in r["documents"]) + ".")
     for labels in same_file:
         notices.append("The same file was picked more than once: " + ", ".join(names[x] for x in labels) + ".")
+    if pairs_removed:
+        notices.append(f"{pairs_removed} value pair(s) named by the AI were not compared: a quote or value was not found on its page, "
+                       "it was not one measured value with a unit, it named fewer than two documents, or it was an identifier.")
     if removed:
         notices.append(f"{removed} point(s) written by the AI were removed: their quotes were not found on the pages, they quoted "
                        "fewer than two documents, or they held a number none of their quotes holds.")
