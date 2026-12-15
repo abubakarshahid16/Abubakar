@@ -61,7 +61,8 @@ MAIN = {
     "correction": "dedce8bbdf3e96a609c5c8f1b545dd1f8e3717dfc115465a69edefe17ede48bf",
     "synthesis": "de23021cc4ffeead11594eb5f2af67854320a9c9d6454a8b6678f163cb348f81",
     "rewrite_rules": "f05463e0825eabf2b1da2bc59b4734946e3b08897d74be6c9c9d570baccc4224",
-    "compare": "f93748a2cddf1aefa5304d71061d444c56ec3bb297f47c2ee711f93db53054c3",
+    # chat-documents-compare-v2 (15 Dec 2026): the comparison prompt now asks the AI to pair values of one quantity ("values")
+    "compare": "8b2952882cb776e944fdd877c72638bb3e55d121f94fa75c85b02c90252513d0",
     "host_free": "16def58e3cbe1577edd06e3c365443d23a1ab5712e1a57fa3a6eb1c6fa054b11",
     "turn": "7012bec17cdb61a0eda9b035dd08dc74a9624288760676e442c946d9add1b775",
 }
