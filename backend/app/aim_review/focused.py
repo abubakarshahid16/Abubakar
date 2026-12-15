@@ -38,7 +38,9 @@ import re
 
 from . import EDITED
 from . import comment_bar as CB
+from . import focused_answer as FA
 from . import focused_basis as FB
+from . import focused_groups as FG
 from . import focused_items as FI
 from . import focused_prompts as FP
 from .engine import StepFailed
@@ -366,28 +368,24 @@ def write(state, mdl, paper, m: dict, parts, lead: str, cancelled=None) -> list[
     found: list[dict] = []
     bad = 0
     for k in range(len(parts)):
-        if _stopped(state, cancelled):
+        gs = FG.groups(m, FG.fixed_chars(paper, parts, k, m))  # app lane: the items in groups (off: one)  # fmt: skip
+        for g, items in enumerate(gs):
+            if _stopped(state, cancelled):
+                break
+            earlier = FP.EARLIER % {"found": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in found)} if found else ""  # fmt: skip
+            prompt = FP.write_task() % {
+                "part": _part_line(paper, parts, k) + FG.line(g, len(gs)), "identity": _identity(state), "books": _books_text(m),
+                "rules": _rules_text(FG.view(m, items)), "earlier": earlier, "shape": _shape(m), "basis_rule": FP.BASIS_RULE,
+            }  # fmt: skip
+            try:
+                out = _ask(mdl, STEP_WRITE, lead, _cached(paper, parts, k) + _listed_in(m), prompt, m["carries"], WRITE_MAX_TOKENS)  # fmt: skip
+            except StepFailed as exc:
+                state.stop(str(exc))
+                break
+            new, n = _comments(out, "W", len(found), "comments")
+            found, bad = found + new, bad + n
+        if state.stop_reason:
             break
-        earlier = FP.EARLIER % {"found": "\n".join(_dumps({"id": c["id"], "page": c["page"], "finding": c["finding"]}) for c in found)} if found else ""  # fmt: skip
-        prompt = FP.write_task() % {
-            "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m),
-            "rules": _rules_text(m), "earlier": earlier, "shape": _shape(m), "basis_rule": FP.BASIS_RULE,
-        }  # fmt: skip
-        try:
-            out = _ask(
-                mdl,
-                STEP_WRITE,
-                lead,
-                _cached(paper, parts, k) + _listed_in(m),
-                prompt,
-                m["carries"],
-                WRITE_MAX_TOKENS,
-            )
-        except StepFailed as exc:
-            state.stop(str(exc))
-            break
-        new, n = _comments(out, "W", len(found), "comments")
-        found, bad = found + new, bad + n
     _unread(STEP_WRITE, "writer", bad)
     return found
 
@@ -414,72 +412,55 @@ def check(
     bad = 0
     # the writer's observations: answered once each (none: the request as before)
     held = CB.held_of(comments, "W")
+    done = False
     for k in range(len(parts)):
-        if _stopped(state, cancelled):
-            _not_checked(comments + adds, "the review was stopped")
-            break
-        prompt = FP.with_observations(FP.check_task(), [c["id"] for c in held]) % {
-            "part": _part_line(paper, parts, k), "identity": _identity(state), "books": _books_text(m), "rules": _rules_text(m),
-            "coverage": _coverage_text(m), "generic": FB.generic_text(), "shape": _shape(m), "basis_rule": FP.BASIS_RULE,
-            "item_row": FP.ITEM_ROW,
-            "comments": "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)",
-        }  # fmt: skip
-        try:
-            out = _ask(
-                mdl,
-                STEP_CHECK,
-                lead,
-                _cached(paper, parts, k) + _listed_in(m),
-                prompt,
-                m["carries"],
-                CHECK_MAX_TOKENS,
+        shown = (
+            "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)"
+        )
+        gs = FG.groups(m, FG.fixed_chars(paper, parts, k, m, shown))  # app lane: the items in groups (off: one)  # fmt: skip
+        for g, items in enumerate(gs):
+            if _stopped(state, cancelled):
+                _not_checked(comments + adds, "the review was stopped")
+                done = True
+                break
+            mg, first = (
+                FG.view(m, items),
+                g == 0,
+            )  # the generic checks and the observations: the first group only
+            prompt = FP.with_observations(FP.check_task(), [c["id"] for c in held] if first else []) % {
+                "part": _part_line(paper, parts, k) + FG.line(g, len(gs)), "identity": _identity(state), "books": _books_text(m),
+                "rules": _rules_text(mg), "coverage": _coverage_text(mg), "generic": FB.generic_text() if first else FG.GENERIC_ELSEWHERE,
+                "shape": _shape(m), "basis_rule": FP.BASIS_RULE, "item_row": FP.ITEM_ROW,
+                "comments": "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)",
+            }  # fmt: skip
+            try:
+                out = _ask(mdl, STEP_CHECK, lead, _cached(paper, parts, k) + _listed_in(m), prompt, m["carries"], CHECK_MAX_TOKENS)  # fmt: skip
+            except StepFailed as exc:
+                if exc.stops_run:
+                    state.stop(str(exc))
+                if (
+                    len(gs) > 1 and not exc.stops_run
+                ):  # one group of several: said, its items left for the sweep
+                    FG.failed(g, len(gs), items, _code(exc))
+                    continue
+                _not_checked(comments + adds, _code(exc))
+                done = True
+                break
+            n2 = FA.answer(
+                out,
+                comments,
+                adds,
+                challenges,
+                held if first else [],
+                m,
+                seen,
+                items_seen,
             )
-        except StepFailed as exc:
-            if exc.stops_run:
-                state.stop(str(exc))
-            _not_checked(comments + adds, _code(exc))
+            bad += n2
+        if done:
             break
-        new, n = _comments(out, "E", len(adds), "add")
-        for c in new:
-            c["notes"].append(ADDED)
-        adds += new
-        got, n2 = _challenges(out, {c["id"] for c in comments + adds})
-        if CB.check_on():  # the checker's bar challenge, in this same request: labels only; its answer on each observation routes it
-            n2 += CB.record_answers(*_rows(out, "observations"), held, "checker", safe)
-            n2 += _bar_checks(out, comments)
-        FB.coverage_of(out, seen if seen is not None else {})
-        n2 += FI.items_of(
-            out, m, items_seen if items_seen is not None else {}
-        )  # every checklist item accounted for
-        challenges, bad = challenges + got, bad + n + n2
     _unread(STEP_CHECK, "checking engineer", bad)
     return adds, challenges
-
-
-def _bar_checks(out, comments: list[dict]) -> int:
-    """The checking engineer's disagreements with the writer's bar (`comment_bar.check_on`): each named writer's comment whose class
-    it holds otherwise gets the label (`comment_bar.checker_label`) and its reason in the team note, once (the first part that names
-    it). Nothing is moved, removed or relabelled: the writer's bar still decides where the point stands. Returns the unreadable rows."""
-    rows, bad = _rows(out, "bar_check")
-    by_id = {c["id"]: c for c in comments}
-    for raw in rows:
-        if not isinstance(raw, dict) or not raw.get("id"):
-            bad += 1
-            continue
-        c = by_id.get(str(raw["id"]))
-        if c is None or c.get("bar_checked"):
-            continue
-        label = CB.checker_label(c.get("bar"), raw.get("bar"))
-        if label:
-            c["bar_checked"] = True
-            c["notes"].append(
-                f"{label} - {safe(raw.get('reason') or 'no reason given')}"
-            )
-            if label == CB.CHECKER_MAY_BE_DEFECT and CB.is_held(c):
-                # the checker holds a writer's observation to be a defect or a needed question: that is its answer, unless it
-                # answered the observation itself
-                c.setdefault("obs_answer", {"answer": CB.bar_of(raw.get("bar")), "reason": safe(raw.get("reason") or "no reason given"), "by": "checker", "fallback": True})  # fmt: skip
-    return bad
 
 
 def _code(exc: StepFailed) -> str:
