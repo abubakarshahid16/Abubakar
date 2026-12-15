@@ -7,7 +7,9 @@ not ask about, and the design pressures it did ask about, labelled in different 
   Q3 an AI pair is dropped when a quote is not on its page, the value is not printed in its quote, it has no unit, it names
      fewer than two documents or it names an identifier; the drop is counted;
   Q4 the sentence names the pairs compared and the boundary: values outside the question's subject are listed, never counted;
-  Q5 a plain number after a counting unit ("4 nos") is not a measurement.
+  Q5 a plain number after a counting unit ("4 nos") is not a measurement;
+  Q6 an AI pair's value, unit, gauge or absolute mark and limit are read from its QUOTE, never from the AI's value; a limit word
+     after the value counts; only a label that is mainly an identifier is left out, and those left out are counted.
 """
 
 from __future__ import annotations
@@ -53,14 +55,14 @@ def two_papers() -> frozenset:
     put(
         "zb",
         {
-            1: "Doc number ZQ 5520 mm\nRated voltage: 33 kV\nShell design pressure (kPa g) 2100\nCorrosion allowance: 3 mm"
+            1: "Doc number ZQ 5520 mm\nRated voltage: 33 kV\nShell design pressure 2100 kPa g\nCorrosion allowance: 3 mm"
         },
     )
     return frozenset({"za", "zb"})
 
 
 DESIGN = pair("design pressure", (1, "Design pressure: 1600 kPag", "1600 kPag"),
-              (1, "Shell design pressure (kPa g) 2100", "2100 kPa g"))  # fmt: skip
+              (1, "Shell design pressure 2100 kPa g", "2100 kPa g"))  # fmt: skip
 
 
 def rows(result: dict) -> dict[str, dict]:
@@ -104,10 +106,10 @@ def test_q2_the_ai_pairs_one_quantity_code_compares_it():
 def test_q3_an_ai_pair_that_does_not_stand_is_dropped_and_counted():
     ids = two_papers()
     bad = [
-        pair("design pressure", (1, "Design pressure: 1900 kPag here", "1900 kPag"), (1, "Shell design pressure (kPa g) 2100", "2100 kPa g")),
-        pair("design pressure", (1, "Design pressure: 1600 kPag", "1700 kPag"), (1, "Shell design pressure (kPa g) 2100", "2100 kPa g")),
+        pair("design pressure", (1, "Design pressure: 1900 kPag here", "1900 kPag"), (1, "Shell design pressure 2100 kPa g", "2100 kPa g")),
+        pair("design pressure", (1, "Design pressure: 1600 kPag", "1700 kPag"), (1, "Shell design pressure 2100 kPa g", "2100 kPa g")),
         pair("doc number", (1, "Doc number ZQ 4410 mm", "4410 mm"), (1, "Doc number ZQ 5520 mm", "5520 mm")),
-        pair("design pressure", (1, "Design pressure: 1600 kPag", "1600"), (1, "Shell design pressure (kPa g) 2100", "2100")),
+        pair("design pressure", (1, "Design pressure: 1600 kPag", "1600"), (1, "Corrosion allowance: 3 mm", "2100")),
         {"quantity": "design pressure", "sources": [{"doc": "D1", "page": 1, "quote": "Design pressure: 1600 kPag", "value": "1600 kPag"}]},
         "not a pair",
     ]  # fmt: skip
@@ -174,10 +176,16 @@ def test_q5_a_counting_unit_is_not_a_measurement_and_the_unit_check_is_linear():
         and not cdc._measured_unit("-")
     )
     assert cdc._measured_unit("kPag") and cdc._measured_unit("%")
-    for text in (" " * 50_000 + "x", "," * 50_000):
+    for text in (
+        " " * 50_000 + "x",
+        "," * 50_000,
+        "16 bar" + " " * 50_000 + "x",
+        "16 bar (" + " " * 50_000 + "x",
+    ):
         started = time.perf_counter()
-        cdc._printed_in({"value": "2100", "unit": "kPa(g)"}, text)
+        cdc._measure(text)
         cdc._measured_unit(text)
+        cdc.is_identifier("doc " + "zq " * 20_000, set())
         assert time.perf_counter() - started < 0.1
 
 
@@ -194,3 +202,97 @@ def test_q5_a_plain_number_after_a_counting_unit_is_never_compared():
     assert (
         measured[0]["status"] == "different"
     )  # an unknown unit printed alike in both is still compared
+
+
+_RUN = iter(range(1000))
+
+
+def three(quote_a: str, value_a: str, quote_b: str, value_b: str) -> dict:
+    n = next(_RUN)
+    a, b = f"qa{n}", f"qb{n}"
+    put(a, {1: f"Inlet data. {quote_a} for the ZQ unit."})
+    put(b, {1: f"Inlet data. {quote_b} for the ZQ unit."})
+    ids = frozenset({a, b})
+    result = cdc.compare(
+        QUESTION,
+        ids,
+        allowed_document_ids=ids,
+        generate=model(
+            [pair("design pressure", (1, quote_a, value_a), (1, quote_b, value_b))]
+        ),
+    )
+    return result["document_comparison"]
+
+
+def ai_row(shown: dict) -> dict:
+    return next(r for r in shown["values"] if r.get("paired") == "ai")
+
+
+def test_q6_the_value_is_read_from_the_quote_never_from_the_ai():
+    # different labels, so only the AI's pairing can join them; the AI's own "16 bar g" / "16 bar(g)" is never believed
+    row = ai_row(
+        three(
+            "Shell pressure 16 bar abs at inlet",
+            "16 bar g",
+            "Design pressure 16 barg",
+            "16 barg",
+        )
+    )
+    assert row["status"] == "cannot_compare" and "gauge and absolute" in row["why"]
+    row = ai_row(
+        three(
+            "Shell pressure 16 bar", "16 bar(g)", "Design pressure 16 barg", "16 barg"
+        )
+    )
+    assert (
+        row["status"] == "cannot_compare" and "not stated in every paper" in row["why"]
+    )
+    for quote_a, value_a in (
+        ("Shell pressure 16 barg at 38 degC", "38 barg"),
+        ("Shell pressure 16 barg and 232 psig", "16 psig"),
+        ("Shell pressure 16 barg", "17 barg"),
+    ):
+        shown = three(quote_a, value_a, "Design pressure 18 barg", "18 barg")
+        assert not any(r.get("paired") == "ai" for r in shown["values"]), quote_a
+        assert shown["pairs_removed"] == 1, quote_a
+
+
+def test_q6_a_limit_word_after_the_value_counts_for_both_kinds_of_row():
+    put("za", {1: "Design pressure 16 barg max"})
+    put("zb", {1: "Design pressure 16 barg min"})
+    ids = frozenset({"za", "zb"})
+    row = rows(cdc.compare(QUESTION, ids, allowed_document_ids=ids, generate=model()))[
+        "design pressure"
+    ]
+    assert row["status"] == "cannot_compare" and "limit" in row["why"]
+    paired = three(
+        "Shell pressure 16 barg max",
+        "16 barg",
+        "Design pressure 16 barg min",
+        "16 barg",
+    )["values"]
+    assert [r["status"] for r in paired if r.get("paired") == "ai"] == [
+        "cannot_compare"
+    ]
+
+
+def test_q6_only_a_mainly_identifier_label_is_left_out_and_counted():
+    for key in (
+        "standard flow rate",
+        "sheet thickness",
+        "no load current",
+        "design code pressure",
+        "note 2 maximum temperature",
+    ):
+        assert not cdc.is_identifier(key, set()), key
+    for key in ("doc number zq", "tag", "drawing no", "revision", "item 3"):
+        assert cdc.is_identifier(key, set()), key
+    ids = two_papers()
+    shown = cdc.compare(QUESTION, ids, allowed_document_ids=ids, generate=model())[
+        "document_comparison"
+    ]
+    assert shown["identifiers_not_compared"] == 1
+    assert (
+        "1 shared value after a document number, tag or revision label was not compared"
+        in shown["sentence"]
+    )

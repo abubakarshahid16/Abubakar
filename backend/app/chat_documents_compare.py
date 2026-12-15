@@ -219,7 +219,37 @@ def _quote(text: str, limit: int = 300) -> str:
 
 
 #: A gauge or absolute mark printed after the unit ("10 bar(g)", "10 bar a"), which the unit reader does not keep (review A3).
-_MARK_AFTER = re.compile(r"\s*(?:\(\s*([gGaA])\s*\)|\s([gGaA])\b(?!\s*[A-Za-z]))")
+_MARK_AFTER = re.compile(
+    r"(?:[ \t]{0,3}\([ \t]{0,3}(g|a|abs|absolute|gauge)[ \t]{0,3}\)|[ \t](abs|absolute|gauge)\b\.?|[ \t]([ga])\b(?![ \t]*+[A-Za-z]))",
+    re.IGNORECASE,
+)
+#: A limit word printed AFTER the value ("16 barg max", "80 degC (minimum)"), read as the word before it would be (review of #2258).
+_LIMIT_AFTER = re.compile(r"[ \t]*+[(\[]?[ \t]*+(max(?:imum)?|min(?:imum)?)\b\.?", re.IGNORECASE)
+
+
+def _measure(line: str) -> tuple[claims.Measurement, str, str | None] | None:
+    """The ONE measured value printed in `line`, as the page prints it: (the measurement with any gauge or absolute mark printed
+    after its unit, the text before it, its limit word read before or just after it). None when the line holds none or several."""
+    found = claims.extract_measurements(line)
+    if len(found) != 1:
+        return None
+    m = found[0]
+    # where THIS measurement stands: its value followed by its own unit (never the first copy of the number elsewhere in the line)
+    place = list(re.finditer(rf"(?<![\w.]){re.escape(m.raw_value)}\s*{re.escape(m.raw_unit)}", line))
+    if len(place) != 1:
+        return None
+    before, end = line[: place[0].start()], place[0].end()
+    mark = _MARK_AFTER.match(line, end) if m.dimension == "pressure" else None  # "6 in a" is no absolute mark
+    if mark:
+        end = mark.end()
+        if m.reference is None:
+            letter = next(g for g in mark.groups() if g).lower()[0]
+            m = claims.Measurement(m.raw_value, m.raw_unit + f"({letter})", m.normalized_value, m.normalized_unit, m.comparator,
+                                   "gauge" if letter == "g" else "absolute")  # fmt: skip
+    limit = _LIMIT_WORDS.search(before)
+    after = _LIMIT_AFTER.match(line[end : end + 40]) if limit is None else None
+    word = limit.group(0) if limit else after.group(1) if after else None
+    return m, before, (_limit_word(word) if word else (m.comparator or None))
 
 
 def values_on_page(page: int, text: str) -> list[dict]:
@@ -229,22 +259,11 @@ def values_on_page(page: int, text: str) -> list[dict]:
         line = line.strip()
         if not line or len(line) > 200 or line.startswith("["):
             continue
-        found = claims.extract_measurements(line)
-        if len(found) != 1:
+        measured = _measure(line)
+        if measured is None or not measured[1].strip():
             continue
-        m = found[0]
-        # where THIS measurement stands: its value followed by its own unit (never the first copy of the number elsewhere in the line)
-        place = list(re.finditer(rf"(?<![\w.]){re.escape(m.raw_value)}\s*{re.escape(m.raw_unit)}", line))
-        if len(place) != 1 or place[0].start() <= 0:
-            continue
-        before = line[: place[0].start()]
-        mark = _MARK_AFTER.match(line, place[0].end()) if m.dimension == "pressure" else None  # "6 in a" is no absolute mark
-        if mark and m.reference is None:
-            m = claims.Measurement(m.raw_value, m.raw_unit + f"({(mark.group(1) or mark.group(2)).lower()})", m.normalized_value,
-                                   m.normalized_unit, m.comparator,
-                                   "gauge" if (mark.group(1) or mark.group(2)).lower() == "g" else "absolute")  # fmt: skip
-        limit = _LIMIT_WORDS.search(before)
-        row = _value_row(before, m, page, line, "page text", _limit_word(limit.group(0)) if limit else (m.comparator or None))
+        m, before, limit = measured
+        row = _value_row(before, m, page, line, "page text", limit)
         if row is not None and 1 <= len(row["key"].split()) <= 6:
             out.append(row)
     return out
@@ -291,10 +310,18 @@ IDENTIFIER_WORDS = frozenset(
 _COUNT_UNITS = frozenset({"no", "no.", "nos", "nos.", "nr", "nr.", "number", "rev", "rev.", "#no"})
 
 
+_CODE_TOKEN = re.compile(r"^(?=[a-z0-9/]{1,12}$)(?:[a-z/]{1,3}|[a-z/]*\d[a-z0-9/]*)$")
+
+
 def is_identifier(key: str, topic: set[str]) -> bool:
-    """The label names an identifier (a document number, tag, revision, ...) and the question does not ask about that word."""
-    words = set(str(key or "").split())
-    return bool(words & IDENTIFIER_WORDS) and not (words & IDENTIFIER_WORDS & set(topic or ()))
+    """The label is MAINLY an identifier (a document number, tag, revision, ...): its last word is an identifier word, or only codes
+    follow the last one ("doc number zq"); and the question does not ask about that word. "Standard flow rate", "sheet thickness",
+    "no load current" or "note 2 maximum temperature" name a measured property and are compared (review of #2258)."""
+    words = str(key or "").split()
+    at = [i for i, w in enumerate(words) if w in IDENTIFIER_WORDS]
+    if not at or (set(words) & IDENTIFIER_WORDS & set(topic or ())):
+        return False
+    return all(_CODE_TOKEN.match(w) for w in words[at[-1] + 1 :])
 
 
 def _measured_unit(unit: str) -> bool:
@@ -617,16 +644,15 @@ def check_pairs(raw: list, papers_by_label: dict[str, dict], texts: dict[str, di
             found = _locate(quote, texts.get(paper["id"], {}), page)
             if found is None or paper["id"] in by_paper:
                 continue
-            rows = values_on_page(found, f"{quantity}: {value}")
-            if len(rows) != 1 or not _measured_unit(rows[0]["unit"]):
+            # the value, its unit, its gauge or absolute mark and its limit word are read from the QUOTE as the page prints it,
+            # never from the AI's `value`; the AI's number only has to be the one value the quote holds (review of #2258)
+            measured = _measure(" ".join(quote.split())[:400])
+            number = _AI_NUMBER.search(value)
+            if measured is None or number is None or _plain_number(measured[0].raw_value) != _plain_number(number.group(0)):
                 continue
-            row = rows[0]
-            if not _printed_in(row, quote):
+            row = _value_row(quantity, measured[0], found, quote, "paired by the AI", measured[2])
+            if row is None or not _measured_unit(row["unit"]):
                 continue
-            at = _squash(quote).find(_squash(row["value"]))
-            limit = _LIMIT_WORDS.search(_squash(quote)[:at]) if at > 0 else None
-            if limit and not row["limit"]:
-                row["limit"] = _limit_word(limit.group(0))
             row.update({"key": f"ai{len(out)}:{key}", "label": quantity, "quote": _quote(quote), "source": "paired by the AI"})
             by_paper[paper["id"]] = [row]
         if len(by_paper) < 2:
@@ -644,14 +670,8 @@ def check_pairs(raw: list, papers_by_label: dict[str, dict], texts: dict[str, di
     return out, dropped
 
 
-def _printed_in(row: dict, quote: str) -> bool:
-    """The value's number stands in the quote as a number of its own, and its unit (without a gauge or absolute mark code added) is
-    printed in the quote too: "2100" and "kPa" in "Design pressure (kPa g) 2100"."""
-    text = " ".join(str(quote or "")[:400].split())
-    unit = re.sub(r"\([ga]\)$", "", str(row["unit"] or ""))
-    number = re.search(rf"(?<![\w.]){re.escape(str(row['value']))}(?![\w]|\.\d)", text)
-    printed = re.search(rf"(?<![A-Za-z]){re.escape(unit)}(?![A-Za-z])", text, re.IGNORECASE) if unit else None
-    return number is not None and printed is not None
+#: The number the AI gives as the value ("16 barg" -> "16"): it must be the one value its quote prints.
+_AI_NUMBER = re.compile(r"(?<![\w.])\d{1,12}+(?:[.,]\d{1,12}+)?+")
 
 
 def _cells_signature(row: dict) -> frozenset:
@@ -798,7 +818,9 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
         values_by_paper[p["id"]] = rows_p
     topic = _topic_words(question)
     # an identifier (a document number, tag, revision) is never a value compared by code unless the question asks about it
-    value_rows = [r for r in compare_values(values_by_paper) if not is_identifier(r["key"], topic)]
+    value_rows = compare_values(values_by_paper)
+    identifiers = sum(1 for r in value_rows if is_identifier(r["key"], topic))
+    value_rows = [r for r in value_rows if not is_identifier(r["key"], topic)]
 
     # revisions and repeated files
     by_number: dict[str, list[dict]] = {}
@@ -960,14 +982,15 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
         + (f"; {hidden} more are not shown" if hidden else "")
         + ". Values are compared only when both are the same quantity: printed after the same words"
         + (f", or paired by the AI ({by_ai}, to be checked)" if by_ai else "")
-        + "; document numbers, tags and revisions are not compared. "
+        + (f"; {identifiers} shared value{'' if identifiers == 1 else 's'} after a document number, tag or revision label "
+           f"{'was' if identifiers == 1 else 'were'} not compared" if identifiers else "") + ". "
         + (f"The AI's points: {len(agree)} agree, {len(differ)} differ." if parsed is not None else
            f"No points were written: {failure}.")
     )  # fmt: skip
     comparison = {
         "documents": documents, "values": shown_rows, "values_hidden": hidden, "revisions": revisions, "same_file": same_file,
         "points": {"agree": len(agree), "differ": len(differ), "removed": removed, "removed_why": dropped},
-        "pairs_removed": pairs_removed,
+        "pairs_removed": pairs_removed, "identifiers_not_compared": identifiers,
         "engine": provider, "sentence": sentence, "values_compared": compared,
     }  # fmt: skip
 
