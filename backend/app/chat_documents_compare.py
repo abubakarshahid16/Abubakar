@@ -999,8 +999,8 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
         notices.append(f"Some pages carry readings of pictures. Those are an AI's words, marked '{AI_MARK}', not the author's.")
     if parsed is not None:
         notices.append("What agrees and what differs is the AI's view; code only found its quotes on the pages.")
-    notices.append("AI, to be checked: an engineer confirms every point before it is used. A shared label does not prove two "
-                   "documents speak of the same item.")
+    notices.append("AI, to be checked: an engineer confirms every point before it is used. A shared label, or the AI's pairing of two "
+                   "values as one quantity, does not prove two documents speak of the same item.")
 
     base = {
         "question": question, "passages": passages, "cited": list(range(1, len(passages) + 1)), "provider": provider,
