@@ -112,6 +112,10 @@ class App:
         self.seen.append({"carried": claude_approved.carried(), "transcript": json.dumps(packet.messages), "gate_app": gate_app,
                           "gate_api": claude_approved.refusal(), "final": packet.tool_choice == {"type": "none"},
                           "step": packet.step})  # fmt: skip
+        if gate_app is not None:
+            # the real app lane refuses what its send gate refuses (review A of #2259): a fake that answered anyway let a test pass
+            # while the real loop would stop
+            raise claude_host.HostRefused(f"refused by the send gate: {gate_app[0]}")
         if packet.tool_choice == {"type": "none"}:
             return type(
                 "R",

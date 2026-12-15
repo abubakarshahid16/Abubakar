@@ -80,6 +80,8 @@ WHYS = (
 #: Written in place beside a clause number (fixed words).
 CLAUSE_NOT_FOUND = "(clause not found in the source)"
 CLAUSE_NOT_CHECKED = "(clause not checked)"
+#: Written in place after the words of a quote that was not found in its source, kept because the sentence needs them (fixed words).
+QUOTE_NOT_FOUND = "(quote not found in the source \u2014 to be checked)"
 
 #: How the AI is told (chat prompts, the switch on). Short; one place.
 PROMPT = """
@@ -246,11 +248,57 @@ def unquote(segment: str) -> str:
     )
 
 
-def without_citations(segment: str, citation: re.Pattern) -> str:
+#: A citation whose quote is PART OF THE SENTENCE ("It names [S1 "pump A"], [S2 "pump B"] and [S3 "pump C"]."): what stands just
+#: before it is the segment's start, a separator, an opening bracket or one of these words. Removing such a quote left "It names,,
+#: and." (found on live, 15 Dec 2026: 5 of 20 answers); its words are kept instead, unquoted, labelled when not found.
+_GRAMMAR_WORDS = frozenset(
+    "and or nor of the a an to by with from between versus vs as is are was were be been being named names name include includes "
+    "including called lists list listing reads read says say states state shows show gives give such both either neither namely "
+    "into for on at than".split()
+)
+_GRAMMAR_MARKS = ",;:(\u2013\u2014"
+#: A lead-in that points at a citation as its source ("as stated in", "see", "per"): the citation is the sentence's evidence, not
+#: part of what it says, and goes with its lead-in as before.
+_LEAD_IN_TAIL = re.compile(
+    r"\b(?:as (?:stated|given|shown|set out|required|specified|defined) (?:in|by)|according to|in accordance with|as per|refer to"
+    r"|per|see|cf\.?)[ \t]*+$",
+    re.IGNORECASE,
+)
+_LIST_START = re.compile(r"^[ \t>*#\-\u2022\d.)]*+$")
+_LAST_WORD = re.compile(r"([A-Za-z]++)\W*+$")
+#: After a removal: a conjunction left before the end ("names and."), separators doubled (",,"), a separator before the end, a
+#: separator at the start. Possessive runs with a look-behind, so a long run of spaces or commas is read once (REVIEW.md, 8 Dec).
+_DANGLING_CONJ = re.compile(r"(?<![ \t])[ \t]++(?:and|or|nor)[ \t]*+(?=[.!?;:)]|$)", re.IGNORECASE)
+_REPEAT_SEP = re.compile(r"(?<![,;])([,;])(?:[ \t]*+[,;])++")
+_SEP_BEFORE_END = re.compile(r"(?<![,;])[,;]++(?=[ \t]*+(?:[.!?)]|$))")
+_SEP_AT_START = re.compile(r"^([ \t]*+(?:[-*\u2022>]|\d{1,3}[.)])?)[ \t]*+[,;][ \t]*+")
+
+
+def _in_grammar(before: str) -> bool:
+    """The citation that follows `before` is part of the sentence (see `_GRAMMAR_WORDS`), not evidence after a finished clause."""
+    tail = before[-80:].replace(_GONE, "").rstrip(" \t*")
+    if _LEAD_IN_TAIL.search(tail):
+        return False
+    if not tail or _LIST_START.match(tail) or tail[-1] in _GRAMMAR_MARKS:
+        return True
+    word = _LAST_WORD.search(tail[-30:])
+    return bool(word) and tail[-1].isalpha() and word.group(1).lower() in _GRAMMAR_WORDS
+
+
+def without_citations(segment: str, citation: re.Pattern, found=None) -> str:
     """A failed sentence without its citations and quotes, tidied: a lead-in that pointed at a citation ("as stated in", "see",
     "per") goes with it, then empty brackets, an emptied bold, double spaces and a space before punctuation; a clause number left
-    in it is marked `CLAUSE_NOT_CHECKED`."""
-    text = citation.sub(_GONE, segment)
+    in it is marked `CLAUSE_NOT_CHECKED`. A quote that is part of the sentence keeps its words, without quotation marks so they
+    never read as the document's, followed by `QUOTE_NOT_FOUND` unless `found(match)` says the quote stands on its source; then
+    separators and a conjunction left dangling are cleaned. Code never rewrites the AI's words: it only takes out or labels."""
+
+    def drop(m: re.Match) -> str:
+        quote = " ".join((m.group(2) or "").split()) if m.lastindex and m.lastindex >= 2 else ""
+        if not quote or not _in_grammar(segment[: m.start()]):
+            return _GONE
+        return quote if found is not None and found(m) else f"{quote} {QUOTE_NOT_FOUND}"
+
+    text = citation.sub(drop, segment)
     text = _ORPHAN_LEAD_IN.sub(_GONE, text)
     text = text.replace(_GONE, "")
     text = _EMPTY_BRACKETS.sub("", text)
@@ -258,6 +306,11 @@ def without_citations(segment: str, citation: re.Pattern) -> str:
     text = _BOLD_TAIL.sub("**", text)
     text = _DOUBLE_SPACE.sub(" ", text)
     text = _SPACE_PUNCT.sub(r"\1", text).rstrip()
+    text = _DANGLING_CONJ.sub("", text)
+    text = _REPEAT_SEP.sub(r"\1", text)
+    text = _SEP_BEFORE_END.sub("", text)
+    text = _SEP_AT_START.sub(lambda m: m.group(1) + (" " if m.group(1).strip() else ""), text)
+    text = _SPACE_PUNCT.sub(r"\1", _DOUBLE_SPACE.sub(" ", text)).rstrip()
     return mark_clauses(text, set(clause_numbers(text)), CLAUSE_NOT_CHECKED)
 
 

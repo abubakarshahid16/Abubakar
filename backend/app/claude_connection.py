@@ -111,12 +111,21 @@ def state_of(data_dir=None, now: float | None = None) -> dict:
     }
 
 
-def connect(data_dir=None) -> dict:
-    """Ask the supervisor to start the host now: the disconnect file goes, a connect request is written."""
+def connect(data_dir=None, *, keep_disconnect: bool = False) -> dict:
+    """Ask the supervisor to start the host now: the disconnect file goes, a connect request is written.
+
+    `keep_disconnect` (chat's own reconnection, owner 15 Dec 2026): a person's Disconnect is never undone. Nothing is written while
+    the disconnect file is there, and it is asked again after the request is written: a Disconnect pressed meanwhile takes the
+    request back (the supervisor also reads the disconnect file first)."""
     folder = root(data_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "disconnect").unlink(missing_ok=True)
+    if not keep_disconnect:
+        (folder / "disconnect").unlink(missing_ok=True)
+    elif (folder / "disconnect").exists():
+        return state_of(data_dir)
     (folder / "connect_requested").write_text("connect", encoding="utf-8")
+    if keep_disconnect and (folder / "disconnect").exists():
+        (folder / "connect_requested").unlink(missing_ok=True)
     return state_of(data_dir)
 
 

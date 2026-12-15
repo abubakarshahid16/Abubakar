@@ -17,8 +17,10 @@ THE GATES, in code (CLAUDE.md rules 1 and 5):
     limit. Chat's Local choice and the local chat engine never reach this module (`chat.ask` calls it only for model == Claude).
   * `scope`: only documents the person may read (`allowed_document_ids`, the caller's grants); when they picked documents, ONLY those
     (an intersection, never a union); a picked one they may not read is counted, never named. Files the owner marked in the block
-    file, the client's register (its built-in name block is kept for chat: CLAUDE.md, "chat's document lists still leave the register
-    out") and technical-query attachments nobody filed are left out before anything is searched. Every search, clause, page and
+    file and technical-query attachments nobody filed are left out before anything is searched; through the connected app the
+    client's register joins (owner, #1584, 1 Dec 2026 21:45 PKT; way back CLAUDE_APP_REGISTER_ALLOWED). Unfiled query attachments
+    stay out on every lane for now: the send gate refuses them outside a query's own lane (`claude_approved.refusal`), so one carried
+    would stop every later request of the loop; they return with that gate's change in a later PR. Every search, clause, page and
     document opened stays inside that scope (`agentic_rag.Loop`); an id outside it is answered "not found" and counted.
   * every request declares exactly what it carries (`claude_approved.carrying`) and, for the app alone, consents to exactly those
     documents (`claude_app_lane.chat_documents`); the send gate (`claude_approved.refusal`) still asks the block list first.
@@ -214,6 +216,12 @@ NOT_REACHED = (
 BUSY = "The Claude app is busy with other questions now, so this answer comes from the normal search."
 REVIEW_WAITING = "The Claude app is answering a review step now, so this answer comes from the normal search."
 NOT_READ = "The documents could not be read for the Claude app's search, so this answer comes from the normal search."
+#: Said when a question that would be investigated finds the Claude app not connected (the lane is switched on, the app is away):
+#: the skip is shown, never silent (live fault of 8 Dec 2026: three standards questions answered by the normal search unsaid).
+NOT_CONNECTED = ("The Claude app is not connected to this computer now, so the Claude app's investigation did not run and this "
+                 "answer comes from the normal search.")
+#: At most this many passages of the held standards join one search of the investigation (`ChatInvestigation._search`).
+STANDARD_HITS = 4
 #: Said when the answer takes points from a page picture the app looked at in this turn (rule 4: never the document's own words).
 VISUAL_NOTICE = ("{n} point(s) of this answer come from the Claude app's own look at a page picture: " + page_pictures.VISUAL_WORDS
                  + ". Check them on the page.")
@@ -304,12 +312,27 @@ def wants(question: str, picked: int) -> bool:
 
 
 def scope(
-    conn, allowed: frozenset[str], selected: frozenset[str] | None
+    conn, allowed: frozenset[str], selected: frozenset[str] | None, *, app: bool = False,
 ) -> tuple[frozenset[str], int, int]:
     """(readable, not readable, left out): what the loop may read. Only the person's grants; when they picked documents, only those
     (an intersection, never a union): a picked one they may not read is counted in `not readable`, never named. A file the owner
-    marked, the client's register (chat keeps its name block) and an unfiled query attachment are left out and counted."""
-    from . import claude_approved, technical_queries
+    marked, the client's register (chat keeps its name block) and an unfiled query attachment are left out and counted.
+
+    `app` (the turn goes to the connected Claude app only): the filter runs as for a request to the app (`claude_app_lane.app_request`),
+    so the client's register joins when its way-back switch is on (owner, #1584, 1 Dec 2026 21:45 PKT; `register_allowed`), its
+    AUTOMATIC block rows lifted exactly as the send gate lifts them (`claude_approved._blocked_ids`); a hash or a name the owner wrote
+    in the block file stays blocked. An unfiled query attachment stays out on every lane (the send gate refuses it outside a
+    query's own lane; a later PR changes both together)."""
+    from . import claude_app_lane
+
+    if not app:
+        return _scope(conn, allowed, selected)
+    with claude_app_lane.app_request():  # a filter only: nothing is sent here
+        return _scope(conn, allowed, selected)
+
+
+def _scope(conn, allowed, selected) -> tuple[frozenset[str], int, int]:
+    from . import claude_app_lane, claude_approved, technical_queries
 
     allowed = frozenset(str(d) for d in allowed)
     asked = frozenset(str(d) for d in selected) if selected else allowed
@@ -321,14 +344,23 @@ def scope(
     ):  # an unreadable block list blocks everything
         return frozenset(), len(asked - allowed), len(readable)
     unfiled = technical_queries.unfiled_attachment_ids(conn)
+    rows = {doc: conn.execute("SELECT id, filename, sha256 FROM documents WHERE id = ?", (doc,)).fetchone()
+            for doc in sorted(readable)}  # fmt: skip
+    if claude_app_lane.register_allowed() and blocked:
+        # the register's AUTOMATIC block rows are lifted for the app, as the send gate lifts them (never an owner-written hash)
+        try:
+            found = [r for r in rows.values() if r is not None]
+            hashes = {r[0]: str(r[2] or "").strip().lower() or None for r in found}
+            blocked = blocked - claude_app_lane.auto_register_hashes(
+                [{"id": r[0], "filename": r[1]} for r in found], hashes, claude_approved.marked_name_keys())
+        except claude_approved.BlockListUnreadable:
+            return frozenset(), len(asked - allowed), len(readable)
     kept = set()
     for doc in sorted(readable):
-        row = conn.execute(
-            "SELECT filename, sha256 FROM documents WHERE id = ?", (doc,)
-        ).fetchone()
-        if row is None or doc in unfiled or claude_approved.blocked_by_name(row[0]):
+        row = rows[doc]
+        if row is None or doc in unfiled or claude_approved.blocked_by_name(row[1]):
             continue
-        if str(row[1] or "").strip().lower() in blocked:
+        if str(row[2] or "").strip().lower() in blocked:
             continue
         kept.add(doc)
     return frozenset(kept), len(asked - allowed), len(readable) - len(kept)
@@ -381,6 +413,34 @@ class ChatInvestigation(agentic_rag.Loop):
         from . import chat_stream
 
         self.turn = chat_stream.current()  # the chat turn this answer is written for: its progress steps
+
+    def _search(self, query: str, within: frozenset[str]) -> list[dict]:
+        """The loop's one ranked search, plus the best passages of the HELD STANDARDS among `within`, searched on their own by the
+        same words (live fault of 8 Dec 2026: contract rows crowded every standard out of one ranking). `within` is already inside
+        the readable set; the standards are an intersection with it (CLAUDE.md rule 5), never a widening."""
+        hits = super()._search(query, within)
+        if not bool(getattr(_settings(), "chat_standards_by_subject_enabled", True)) or not query.strip() or not within:
+            return hits
+        books = self._standards() & within
+        if not books or books == within:  # no standard here, or the first search was over the standards alone
+            return hits
+        if sum(1 for h in hits if h.get("document_id") in books) >= STANDARD_HITS:
+            return hits
+        seen = {h.get("chunk_id") for h in hits}
+        extra = [h for h in super()._search(query, books) if h.get("chunk_id") not in seen]
+        return hits + extra[:STANDARD_HITS]
+
+    def _standards(self) -> frozenset[str]:
+        """The held standards among the readable set (`technical_query_contracts.standard_ids`), read once per investigation."""
+        if getattr(self, "_held_standards", None) is None:
+            from . import technical_query_contracts as C
+
+            try:
+                self._held_standards = C.standard_ids(self.readable)
+            except Exception as exc:  # noqa: BLE001 - a fault reading the library leaves the one search as it was
+                log.info("chat investigation: standards not listed (%s)", type(exc).__name__)
+                self._held_standards = frozenset()
+        return self._held_standards
 
     def on_step(self, words: str) -> None:
         """What the investigation is doing now, shown as the chat turn's step (numbers only, never a document's text or name)."""
@@ -665,7 +725,11 @@ def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: f
     never the paid API); before, it was searched on the local model only."""
     turn = Turn()
     asked_of_documents = document_question or library_question(question)
-    if not enabled() or not (wants(question, len(selected)) or (asked_of_documents and not selected)):
+    if not (wants(question, len(selected)) or (asked_of_documents and not selected)):
+        return turn
+    if not enabled():
+        if _app_away():
+            turn.notices.append(not_connected_words())
         return turn
     if _names_standards(question, retrieval_allowed):
         return turn
@@ -678,6 +742,52 @@ def for_turn(question: str, *, allowed_document_ids: frozenset[str], selected: f
                          earlier=earlier, on_unverified=lambda _dropped: turn.notices.append(DROPPED_NOTICE), on_fallback=fallback,
                          history_ids=history_ids)  # fmt: skip
     return turn
+
+
+#: Said beside NOT_CONNECTED when chat asked the helper to connect the Claude app again (it sends nothing), or when the person
+#: disconnected it themselves (respected: never reconnected by chat).
+RECONNECT_ASKED = "A reconnection was asked for; it can take a few minutes, then ask again."
+HELPER_AWAY = "The helper that keeps the Claude app connected is not running on this computer, so no reconnection could be asked."
+USER_DISCONNECTED = "Claude was disconnected on this computer; press Connect Claude to use it again."
+#: The least time between two reconnection requests from chat (the helper resets its failure count on each).
+RECONNECT_SECONDS = 300.0
+_LAST_RECONNECT: list[float] = [0.0]
+
+
+def not_connected_words(now: float | None = None) -> str:
+    """NOT_CONNECTED and what was done about it (owner, 15 Dec 2026: "If the app is unavailable: disclose plainly and try authorized
+    reconnection where supported"). The person's own Disconnect is respected (the disconnect file: nothing is asked); otherwise the
+    helper is asked to start the app (`claude_connection.connect`: writes one request file, sends nothing), at most once per
+    RECONNECT_SECONDS. A state a reconnection cannot mend (a sign-in, a usage limit, not set up) is said in the helper's own words."""
+    from . import claude_connection
+
+    try:
+        folder = claude_connection.root()
+        if (folder / "disconnect").exists():
+            return f"{NOT_CONNECTED} {USER_DISCONNECTED}"
+        state = claude_connection.state_of().get("state")
+        if state in ("sign_in_needed", "limit_reached", "claude_not_found"):  # a reconnection cannot mend these: the helper's words
+            return f"{NOT_CONNECTED} {claude_connection.WORDS[state]}"
+        if state in (claude_connection.NOT_INSTALLED, "stopped"):  # nobody reads a request: none is written
+            return f"{NOT_CONNECTED} {HELPER_AWAY}"
+        moment = time.monotonic() if now is None else now
+        if moment - _LAST_RECONNECT[0] >= RECONNECT_SECONDS or _LAST_RECONNECT[0] == 0.0:
+            claude_connection.connect(keep_disconnect=True)  # never removes a person's Disconnect (re-checked at write time)
+            _LAST_RECONNECT[0] = moment
+        return f"{NOT_CONNECTED} {RECONNECT_ASKED}"
+    except Exception as exc:  # noqa: BLE001 - the notice is said whatever the helper's files hold
+        log.info("chat investigation: reconnection not asked (%s)", type(exc).__name__)
+        return NOT_CONNECTED
+
+
+def _app_away() -> bool:
+    """The investigation's switch and chat's app lane are on, but the Claude app is not connected (a switched-off lane says nothing)."""
+    from . import claude_host
+    from .config import settings
+
+    if not bool(getattr(settings, "chat_agentic_enabled", True)) or not claude_host.lane_on(claude_host.CHAT):
+        return False
+    return claude_host.ready(claude_host.CHAT)[1] == claude_host.WHY["not_connected"]
 
 
 def _names_standards(question: str, retrieval_allowed: frozenset[str]) -> bool:
@@ -707,9 +817,11 @@ def _investigate(
     from . import claude_host
 
     try:
+        # the loop goes to the connected app (no provider given, or the app's own): the register joins as for the app
+        on_app = provider is None or agentic_rag.app_lane(provider)
         with connect() as conn:
             readable, not_readable, left_out = scope(
-                conn, allowed_document_ids, selected
+                conn, allowed_document_ids, selected, app=on_app
             )
         if not readable:
             return None
@@ -855,3 +967,9 @@ def _steps(run: ChatInvestigation) -> list[dict]:
         for name, n in run.result.tools.items()
         if name in _TOOL_WORDS
     ]
+
+
+def _settings():
+    from .config import settings
+
+    return settings

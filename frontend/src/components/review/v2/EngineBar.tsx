@@ -83,7 +83,7 @@ export function EngineBar({ documentId, isAdmin, onStarted }: {
           </Button>
         ) : <span className="text-xs text-slateish-400">Only an administrator can start a review.</span>}
       </div>
-      {claudeAnswers && <div className="flex justify-end"><ClaudeConnection /></div>}
+      {claudeAnswers && <div className="flex justify-end"><ClaudeConnection isAdmin={isAdmin} /></div>}
       {plan.state === "loading" && documentId && <p className="text-right text-xs text-slateish-400">Checking what this would do…</p>}
       {/* Automatic held this paper back for a reason the explicit choice of Claude lifts (not scored for Automatic, a contract, not approved):
           the way forward is ONE click, never a greyed-out button with no way out (first-time user, 19 Nov: the HAZOP plan) */}
