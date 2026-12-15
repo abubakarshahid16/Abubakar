@@ -147,6 +147,9 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
         KEPT, "id only; a person-confirmed project fact keeps its basis id, never "
               "deleted (W19); the basis is shown only to a reader who may open it"),
     ("stage_runs", "document_id"): (KEPT, "id and timing only; a speed log"),
+    ("query_picture_passes", "attachment_document_ids"): (
+        KEPT, "ids only (a JSON list); which query attachments the last picture pass read to the end, "
+              "no text; a deleted id is simply read again if it ever comes back"),
     ("standard_acquisitions", "obtained_document_id"): (
         KEPT, "id only; the record that a standard was obtained"),
     ("vector_generation", "document_id"): (
