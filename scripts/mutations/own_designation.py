@@ -38,7 +38,7 @@ MUTATIONS = MUTATIONS + (
     Mutation(id="M1953", phase=1953,
              description="a citation after the full stop is no longer joined to its sentence",
              path=APP / "answer.py",
-             anchor="        for segment in _join_stranded_citations(_segments(line), punctuation=labelled):",
+             anchor="        for segment in _join_stranded_citations(_segments(line), punctuation=labelled or query_labels):",
              replacement="        for segment in _segments(line):",
              target=_V, keyword="after_the_full_stop_is_kept", tags=("stranded_citation",)),
     Mutation(id="M1954", phase=1954,

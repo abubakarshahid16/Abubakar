@@ -1,11 +1,13 @@
 """A technical-query reply's quote check LABELS a sentence it cannot confirm, never deletes it (independent TQ benchmark, round 8,
 15 Dec 2026: 12 to 16 sentences cut per draft, headings left without their titles, stray fragments, one item without its answer), and
 the reply prompt asks Claude for its recommended position per item and who resolves an open point, which code never strips or
-replaces (REVIEW.md: code never asserts COMPANY's position). Invented values only (TQ-90012, ZQ codes); no model.
+replaces (REVIEW.md: code never asserts COMPANY's position). Every label and every open AI recommendation holds approval, each with its
+own reason. Invented values only (TQ-90012, ZQ codes); no model.
 """
 
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -19,16 +21,17 @@ from tests.test_tq_g_feature_off import (
 )
 
 P = [
-    {"text": "The ZQ-17 valve body shall be rated Class 300 and hydrotested at 51 barg.", "document_id": "d1"},
+    {"text": "The ZQ-17 valve body shall be rated Class 300 and hydrotested at 51 barg. Set pressure 15.5 barg. "
+             "The ZQ-17 body shall not be made from grey cast iron.", "document_id": "d1"},
     {"text": "Coating shall follow system ZQ-C4 for all buried items.", "document_id": "d2"},
-]
+]  # fmt: skip
 REPLY = (
-    '**1. Valve rating (TQ-90012 item 1).** COMPANY accepts the rating [S1 "rated Class 300"]. '
+    "**1. Valve rating.** COMPANY accepts the rating [S1 \"rated Class 300\"]. "
     'The test pressure is [S1 "hydrotested at 75 barg"].\n'
     '**2. Coating.** It names [S2 "system ZQ-C9"], as stated in [S2 "buried coating rules"].\n'
     "The contractor shall submit the ZQ ITP within 14 days."
 )
-L = A.QUERY_UNCONFIRMED
+Q, NS, U = A.QUERY_QUOTE_LABEL, A.QUERY_NO_SOURCE_LABEL, A.QUERY_UNCONFIRMED
 
 
 def _check(text: str, **kw):
@@ -37,68 +40,128 @@ def _check(text: str, **kw):
     return clean, verification, removed, dropped
 
 
+def _labels(text: str) -> int:
+    return sum(text.count(label) for label in A.QUERY_LABELS) + text.count("quote not found in the source")
+
+
 def test_a_failed_sentence_is_kept_labelled_with_its_heading_and_listed_for_the_team():
     clean, verification, removed, dropped = _check(REPLY, label_failed=True)
     lines = clean.splitlines()
-    # headings keep their titles, as written, with no label
-    assert lines[0].startswith("**1. Valve rating (TQ-90012 item 1).** COMPANY accepts the rating")
+    assert lines[0].startswith("**1. Valve rating.** COMPANY accepts the rating")  # a heading with nothing checkable: as written
     assert lines[1].startswith("**2. Coating.** ")
-    # the failed sentence keeps its words; the unconfirmed quote is plain words, no quotation marks, no [Sn]; the label in place
-    assert f"The test pressure is hydrotested at 75 barg {L}." in clean
-    assert f"It names system ZQ-C9 {L}." in clean and "as stated in" not in clean  # the lead-in goes with its evidence citation
-    assert f"The contractor shall submit the ZQ ITP within 14 days {L}." in clean
+    assert f"The test pressure is hydrotested at 75 barg {Q}." in clean  # the quote's words kept, unquoted, no [Sn], one label
+    assert f"It names system ZQ-C9 {Q}." in clean and "as stated in" not in clean  # the evidence citation goes with its lead-in
+    assert f"The contractor shall submit the ZQ ITP within 14 days {NS}." in clean
     assert '"hydrotested at 75 barg"' not in clean and "“hydrotested" not in clean
-    # the verified sentence is unchanged
-    assert "COMPANY accepts the rating “rated Class 300” [S1]." in clean
-    # counted: never verified, never "removed"
+    assert "COMPANY accepts the rating “rated Class 300” [S1]." in clean  # verified: unchanged
     assert verification["verified"] == 1 and verification["total"] == 4 and removed == 0
-    # the team's list: each failed sentence as the AI wrote it, with its reason
     kept = [d for d in dropped if d.get("kept")]
-    assert len(kept) == 3 and any('[S1 "hydrotested at 75 barg"]' in d["text"] for d in kept)
-    assert all(d["why"] for d in kept)
+    assert len(kept) == 3 and any('[S1 "hydrotested at 75 barg"]' in d["text"] for d in kept) and all(d["why"] for d in kept)
 
 
 def test_plant_without_the_switch_the_old_deletion_shows_so_the_test_can_fail():
-    """Plant: the same reply checked the old way (chat callers, `label_failed` off) loses those sentences and a heading."""
+    """Plant: the same reply checked the old way (chat callers, `label_failed` off) loses those sentences."""
     clean, _v, removed, dropped = _check(REPLY)
-    assert L not in clean and "hydrotested" not in clean and "Valve rating" not in clean and removed >= 3
+    assert _labels(clean) == 0 and "hydrotested" not in clean and removed >= 3
     assert not any(d.get("kept") for d in dropped)
 
 
-def test_a_quote_that_is_part_of_the_sentence_keeps_its_words_and_no_stray_punctuation():
-    text = 'It lists [S1 "pump ZQ-A"], [S1 "pump ZQ-B"] and [S2 "pump ZQ-C"].'
+def test_a1_a_heading_with_a_figure_is_checked_and_labelled_not_passed_through():
+    clean, verification, removed, dropped = _check("**3. Set pressure 16 barg is accepted by COMPANY**", label_failed=True)
+    assert clean == f"**3. Set pressure 16 barg is accepted by COMPANY** {NS}" and removed == 0
+    assert verification["total"] == 1 and not verification["verified"] and [d for d in dropped if d.get("kept")]
+
+
+@pytest.mark.parametrize("text, want", [
+    ('It lists [S1 "pump ZQ-A"], [S1 "pump ZQ-B"] and [S2 "pump ZQ-C"].', f"It lists pump ZQ-A, pump ZQ-B and pump ZQ-C {Q}."),
+    # "made from" is part of the sentence (#2258), never a lead-in: the words stay
+    ('The ZQ-17 body shall not be made from [S1 "grey cast iron"] and is rated 400 [S1 "rated Class 300"].',
+     f"The ZQ-17 body shall not be made from grey cast iron and is rated 400 {U}."),
+    ('The coating is system ZQ-C4 for buried items [S9 "system ZQ-C4"].', f"The coating is system ZQ-C4 for buried items {U}."),
+])  # fmt: skip
+def test_a2_a3_one_label_no_stray_punctuation_no_duplicated_words(text, want):
     clean, *_ = _check(text, label_failed=True)
-    assert clean == f"It lists pump ZQ-A, pump ZQ-B and pump ZQ-C {L}."
-    assert ",," not in clean and "and." not in clean
+    assert clean == want and _labels(clean) == 1 and ",," not in clean and "and." not in clean
+    assert "grey cast iron grey" not in clean and "not found" not in clean
 
 
-def test_a_source_number_that_does_not_exist_is_labelled_not_deleted():
-    clean, verification, removed, _d = _check('The coating is system ZQ-C4 for buried items [S9 "system ZQ-C4"].', label_failed=True)
-    assert clean == f"The coating is system ZQ-C4 for buried items {L}." and removed == 0 and not verification["verified"]
+def test_a3_a_quote_that_is_in_its_source_is_never_called_not_found():
+    # its quote stands on the page; the sentence fails for its figure: labelled for that, never for the quote
+    clean, *_ = _check('The ZQ-17 body is hydrotested at 87 barg [S1 "rated Class 300"].', label_failed=True)
+    assert Q not in clean and U in clean and _labels(clean) == 1
+
+
+def test_b1_a_quote_standing_alone_is_a_sentence_never_a_loose_fragment():
+    assert _check('- [S1 "rated Class 900 only"]', label_failed=True)[0] == f"- rated Class 900 only {Q}."
+    assert _check('[S1 "rated Class 300"]', label_failed=True)[0] == "“rated Class 300” [S1]."
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Accepted [S9]", f"Accepted {U}"),
+    ("- **Decision:** accepted [S9].", f"- **Decision:** accepted {U}."),
+])  # fmt: skip
+def test_b2_a_one_word_decision_is_kept_with_its_heading(text, want):
+    assert _check(text, label_failed=True)[0] == want
+
+
+def test_a4_an_unsourced_position_is_labelled_and_the_ai_recommendation_is_kept_as_written():
+    assert _check("COMPANY accepts the proposal.", label_failed=True)[0] == f"COMPANY accepts the proposal {NS}."
+    rec = "AI recommendation, to be checked: COMPANY accepts the ZQ-17 body."
+    assert _check(rec, label_failed=True)[0] == rec
+    assert _check("COMPANY accepts the proposal.")[0] == "COMPANY accepts the proposal."  # chat: unchanged
 
 
 def test_the_label_is_never_doubled_and_bold_closes_after_it():
-    assert A._with_query_label(f"Text {L}.") == f"Text {L}."
-    assert A._with_query_label("**Bold text.**") == f"**Bold text {L}.**"
-    assert A._with_query_label("No stop") == f"No stop {L}"
+    assert A._with_query_label(f"Text {U}.") == f"Text {U}."
+    assert A._with_query_label("**Bold text.**", Q) == f"**Bold text {Q}.**"
+    assert A._with_query_label("No stop") == f"No stop {U}"
 
 
-def test_the_team_mark_lists_every_kept_sentence_and_the_label_holds_approval():
+def test_a5_each_hold_has_its_own_reason_in_the_refusal_and_on_the_item():
+    def reasons(answer: str) -> list[str]:
+        return auto.approval_reasons({"answer": answer})
+
+    assert reasons(f"Text {Q}.") == [auto.QUOTE_REASON] and auto.QUOTE_REASON == auto.FALSE_QUOTE_MARK
+    assert reasons(f"Text {NS}.") == [auto.NO_SOURCE_REASON]
+    assert reasons(f"Text {U}.") == [auto.UNCONFIRMED_REASON]
+    assert reasons("AI recommendation, to be checked: COMPANY accepts it.") == [auto.RECOMMENDATION_REASON]
+    assert reasons("Text (No Source  given for this – to be checked).") == [auto.NO_SOURCE_REASON]  # retyped by a person
+    assert reasons("Text (quote not in the source - to be checked).") == [auto.QUOTE_REASON]  # the older label still holds
+    assert reasons("COMPANY accepts it [S1].") == []
+    assert len({auto.QUOTE_REASON, auto.NO_SOURCE_REASON, auto.UNCONFIRMED_REASON, auto.RECOMMENDATION_REASON}) == 4
+
+
+def test_a5_the_approval_refusal_names_the_real_reasons(monkeypatch):
+    from app import technical_queries as tq
+
+    draft = {"id": "d1", "answer": f"AI recommendation, to be checked: COMPANY accepts it {NS}.", "model": "m"}
+    current = {"status": "awaiting_review", "drafts": [draft], "evidence": []}
+    monkeypatch.setattr(tq, "_require_cited", lambda _c: None)
+    monkeypatch.setattr(tq, "get", lambda *a, **k: current)
+    with pytest.raises(ValueError) as err:
+        tq.decide("q1", "approve", "u1", None, "d1", "u1", False, False, reviewer=True)
+    said = str(err.value)
+    assert auto.NO_SOURCE_REASON in said and auto.RECOMMENDATION_REASON in said and auto.QUOTE_REASON not in said
+
+
+def test_the_team_marks_list_every_kept_sentence_and_the_open_recommendation():
     points = [{"text": 'The test pressure is [S1 "hydrotested at 75 barg"].', "why": "quoted words not found on the cited page"}]
-    marks = auto.reply_marks({"answer": f"The test pressure is hydrotested at 75 barg {L}.", "unconfirmed_points": points}, None)
-    mark = next(m for m in marks if m.startswith(RC.UNCONFIRMED_MARK))
-    assert "1 sentence of the AI's reply" in mark and points[0]["text"] in mark and "cannot be approved" in mark
+    answer = f"AI recommendation, to be checked: COMPANY accepts it.\nThe test pressure is hydrotested at 75 barg {Q}."
+    marks = auto.reply_marks({"answer": answer, "unconfirmed_points": points}, None)
+    kept = next(m for m in marks if m.startswith(RC.UNCONFIRMED_MARK))
+    assert "1 sentence of the AI's reply" in kept and points[0]["text"] in kept and "cannot be approved" in kept
+    rec = next(m for m in marks if m.startswith(auto.RECOMMENDATION_MARK))
+    assert "1 point of this reply" in rec and auto.RECOMMENDATION_REASON in rec
     assert RC.unconfirmed_mark([]) is None
-    # the mark is read back with the draft; the label in the reply holds approval (rule 4: never final without a person)
-    draft = {"model": "m", "answer": f"The test pressure is hydrotested at 75 barg {L}.", "unresolved_json": __import__("json").dumps(marks)}
-    assert any(m.startswith(RC.UNCONFIRMED_MARK) for m in auto.stored_reply_marks(draft))
-    assert auto.labelled_quotes_open(draft)
-    assert auto.labelled_quotes_open({"answer": "Text (Not Confirmed in the  Sources \u2013 to be checked)."})  # retyped by a person
-    assert not auto.labelled_quotes_open({"answer": "Text with no label."})
-    assert L.count('"') == 0 and "not found" not in L
+    draft = {"model": "m", "answer": answer, "unresolved_json": json.dumps(marks)}
+    stored = auto.stored_reply_marks(draft)
+    assert any(m.startswith(RC.UNCONFIRMED_MARK) for m in stored) and any(m.startswith(auto.RECOMMENDATION_MARK) for m in stored)
+    assert all(label.count('"') == 0 and "not found" not in label for label in A.QUERY_LABELS)
 
 
 def test_the_whole_answer_lane_keeps_and_lists_inside_a_query_reply_only(storage, monkeypatch):  # noqa: F811
+    import contextlib
+
     from app import verified_passages
 
     hits = [{"chunk_id": f"evidence:{n}", "document_id": p["document_id"], "filename": p["document_id"], "section": "",
@@ -109,16 +172,15 @@ def test_the_whole_answer_lane_keeps_and_lists_inside_a_query_reply_only(storage
     monkeypatch.setattr("app.answer_correction.corrected", lambda *a, **k: None)
 
     def run(query: bool) -> dict:
-        with verified_passages.given(hits), (A.query_reply() if query else __import__("contextlib").nullcontext()):
-            return A.answer("TQ-90012 valve rating and coating", tier="generated",
-                            allowed_document_ids=frozenset({"d1", "d2"}))
+        with verified_passages.given(hits), (A.query_reply() if query else contextlib.nullcontext()):
+            return A.answer("TQ-90012 valve rating and coating", tier="generated", allowed_document_ids=frozenset({"d1", "d2"}))
 
     got = run(True)
     assert got.get("answer_type") == "generated", got.get("reason")
-    assert L in got["answer"] and "Valve rating" in got["answer"] and got["claims_removed"] == 0
+    assert Q in got["answer"] and "Valve rating" in got["answer"] and got["claims_removed"] == 0
     assert len(got["unconfirmed_points"]) == 3
     chat = run(False)
-    assert L not in (chat.get("answer") or "") and not chat.get("unconfirmed_points")
+    assert _labels(chat.get("answer") or "") == 0 and not chat.get("unconfirmed_points")
 
 
 # ---- 2. the position: asked of Claude, never stripped, never inserted by code
@@ -127,7 +189,7 @@ def test_the_whole_answer_lane_keeps_and_lists_inside_a_query_reply_only(storage
 def test_the_reply_prompt_asks_for_a_recommended_position_and_who_resolves_it():
     with A.query_reply():
         fitted = " ".join(A._fit(A.SYSTEM_PROMPT).split())
-    assert "AI recommendation, to be checked:" in fitted and "never leave the request without one" in fitted
+    assert A.AI_RECOMMENDATION in fitted and "never leave the request without one" in fitted
     assert "say who resolves it" in fitted and "say who decides it" in fitted
     assert "COMPANY's position is to be confirmed" not in fitted  # the stand-in that left positions open
     assert A._fit(A.SYSTEM_PROMPT) == A.SYSTEM_PROMPT  # chat unchanged
@@ -148,11 +210,15 @@ def test_code_keeps_the_ai_recommended_position_and_never_writes_one_itself():
 # ---- timing (REVIEW.md, 8 Dec 2026): every new pattern on 50,000 spaces + "x"
 
 
-@pytest.mark.parametrize("text", [" " * 50_000 + "x", "(" + " " * 50_000 + "x", "as per" + " " * 50_000 + 'x [S1 "a b c"]'])
+@pytest.mark.parametrize("text", [
+    " " * 50_000 + "x", "(" + " " * 50_000 + "x", "as per" + " " * 50_000 + 'x [S1 "a b c"]',
+    "AI recommendation" + " " * 50_000 + "x", "AI recommendation," + " ," * 25_000 + "x", "(no source given for this" + " " * 50_000 + "x",
+    "COMPANY" + " " * 50_000 + "x",
+])  # fmt: skip
 def test_new_patterns_are_linear_on_long_runs_of_spaces(text):
     t0 = time.perf_counter()
-    auto.labelled_quotes_open({"answer": text})
+    auto.approval_reasons({"answer": text})
     A._with_query_label(text)
-    A._query_kept(text)
+    A._query_kept(text, "x")
     A.verify_claims(text, P, question="TQ-90012", label_failed=True)
     assert time.perf_counter() - t0 < 2.0

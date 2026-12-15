@@ -1018,47 +1018,59 @@ def _ends_in_lead_in(plain: str) -> bool:
     return bool(_LEAD_IN_END.search(_MARKERS.sub("", plain).rstrip()))
 
 
-#: Written in a TECHNICAL-QUERY reply after a sentence the check could not confirm (its quote is not on the page it cites, a figure
-#: is not there, the source number does not exist, the opposite meaning, or a figure or code with no source): the sentence is KEPT
-#: with this label instead of being removed (TQ benchmark round 8, 15 Dec 2026: 12 to 16 sentences cut per draft, headings left
-#: without titles, one item without its answer). No quotation mark and no "not found" in it (see technical_query_auto.QUOTE_LABEL);
-#: the approval refuses a reply while it stands (`technical_query_auto.labelled_quotes_open`).
+#: Written in a TECHNICAL-QUERY reply after a sentence the check could not confirm: the sentence is KEPT with ONE of these labels
+#: instead of being removed (TQ benchmark round 8, 15 Dec 2026: 12 to 16 sentences cut per draft, headings left without titles, one
+#: item without its answer). Which one says why: its quoted words are not on the page it cites; it states a figure, code or COMPANY
+#: position with no source; or another check failed (a figure not on the cited page, a source number that does not exist, the
+#: opposite meaning). No quotation mark and no "not found" in any (see technical_query_auto.QUOTE_LABEL); each holds approval
+#: with its own reason (`technical_query_auto.approval_reasons`).
+QUERY_QUOTE_LABEL = "(quote not confirmed in its source - to be checked)"
+QUERY_NO_SOURCE_LABEL = "(no source given for this - to be checked)"
 QUERY_UNCONFIRMED = "(not confirmed in the sources - to be checked)"
+QUERY_LABELS = (QUERY_QUOTE_LABEL, QUERY_NO_SOURCE_LABEL, QUERY_UNCONFIRMED)
+#: The reasons whose label is QUERY_QUOTE_LABEL / QUERY_NO_SOURCE_LABEL (every other reason: QUERY_UNCONFIRMED).
+_QUOTE_REASONS = frozenset({"quoted words not found on the cited page", "quote from a page image not found"})
+_NO_SOURCE_REASONS = frozenset({"states a figure, code or abbreviation with no quoted source", "states COMPANY's position with no source"})
+#: The opening the reply prompt asks Claude to give a recommended position with (`_QUERY_REPLY_LEAD`); it is its own label.
+AI_RECOMMENDATION = "AI recommendation, to be checked:"
+_AI_RECOMMENDATION_LOOSE = re.compile(r"\bAI\s++recommendation[\s,]*+to\s++be\s++checked", re.IGNORECASE)
 
 
-def _with_query_label(text: str) -> str:
-    """`text` with QUERY_UNCONFIRMED before its closing full stop (and any closing bold), else at its end. Plain string work."""
+def query_label_for(why: str) -> str:
+    """The one label a kept sentence of a query reply carries for the reason it failed."""
+    if why in _QUOTE_REASONS:
+        return QUERY_QUOTE_LABEL
+    return QUERY_NO_SOURCE_LABEL if why in _NO_SOURCE_REASONS else QUERY_UNCONFIRMED
+
+
+def _with_query_label(text: str, label: str = QUERY_UNCONFIRMED) -> str:
+    """`text` with `label` before its closing full stop (and any closing bold), else at its end; never a second label. Plain
+    string work."""
     body = text.rstrip()
-    if QUERY_UNCONFIRMED in body[-len(QUERY_UNCONFIRMED) - 6:]:
+    if any(known in body for known in QUERY_LABELS):
         return body
     plain = body.rstrip("*")
     stars = body[len(plain):]
     if plain and plain[-1] in ".!?:;":
-        return f"{plain[:-1].rstrip()} {QUERY_UNCONFIRMED}{plain[-1]}{stars}"
-    return f"{body} {QUERY_UNCONFIRMED}"
+        return f"{plain[:-1].rstrip()} {label}{plain[-1]}{stars}"
+    return f"{body} {label}"
 
 
-def _query_kept(segment: str) -> str | None:
-    """A failed sentence of a technical-query reply, KEPT: a quote the sentence needs (its figures or most of its words are not
-    elsewhere in the sentence, `_shown_citation`) stays as plain words WITHOUT quotation marks, so it never reads as the document's;
-    every citation and every other quote is taken out and the sentence tidied (`answer_sections.without_citations`: a lead-in that
-    pointed at it, empty brackets, a clause number marked "clause not checked"); then QUERY_UNCONFIRMED. None when fewer than two
-    words are left (nothing to show). Code never rewrites the AI's words: it only takes out citations and labels."""
+def _query_kept(segment: str, why: str) -> str | None:
+    """A failed sentence of a technical-query reply, KEPT with ONE label (`query_label_for`): `answer_sections.without_citations`
+    (#2258) keeps a quote that is part of the sentence as plain words (no quotation marks, so they never read as the document's)
+    and takes out every other citation with its lead-in; its own in-place quote mark is not used here, so a sentence never carries
+    two labels and a quote that is in its source is never called not found. A sentence that was only a quote becomes a sentence of
+    its own (closing full stop), never a loose fragment. Even one word is kept ("Accepted"); None only when no word is left. Code
+    never rewrites the AI's words: it only takes out citations and labels."""
     from . import answer_sections
 
-    def keep(m: re.Match) -> str:
-        quote = " ".join((m.group(2) or "").split())
-        if not quote or _shown_citation(m, segment) == f"[S{m.group(1)}]":
-            return m.group(0)  # the sentence says it already: the citation goes
-        if answer_sections._ORPHAN_LEAD_IN.search(segment[max(0, m.start() - 80) : m.start()].replace(answer_sections._GONE, "")
-                                                  + answer_sections._GONE):
-            return m.group(0)  # pointed at as evidence ("as stated in", "see"): goes with its lead-in
-        return quote
-
-    words = answer_sections.without_citations(_QUOTED_CITATION.sub(keep, segment), _QUOTED_CITATION)
-    if len(re.findall(r"\w+", _LIST_PREFIX.sub("", words))) < 2:
+    words = answer_sections.without_citations(segment, _QUOTED_CITATION, found=lambda _m: True)
+    if not re.search(r"\w", _LIST_PREFIX.sub("", words)):
         return None
-    return _with_query_label(words)
+    if _hollow_markers(segment) and words.rstrip("* ")[-1:] not in (".", "!", "?"):
+        words = words.rstrip() + "."
+    return _with_query_label(words, query_label_for(why))
 
 
 def verify_claims(text: str, passages: list[dict], *,
@@ -1196,7 +1208,7 @@ def verify_claims(text: str, passages: list[dict], *,
         nonlocal kept_failed
         if not query_labels:
             return None
-        kept = _query_kept(segment)
+        kept = _query_kept(segment, why)
         if kept is not None:
             kept_failed += 1
             note(segment, why, kept=True)
@@ -1241,7 +1253,7 @@ def verify_claims(text: str, passages: list[dict], *,
         opening = _OPENING_BOLD.match(line)
         lost_tail = False
         narration_on = narration_from_line is not None and line_index >= narration_from_line
-        for segment in _join_stranded_citations(_segments(line), punctuation=labelled):
+        for segment in _join_stranded_citations(_segments(line), punctuation=labelled or query_labels):
             cites = list(_QUOTED_CITATION.finditer(segment))
             if not cites:
                 bare = re.sub(r"^[\s>*#\-\d.)]+", "", segment)
@@ -1263,9 +1275,18 @@ def verify_claims(text: str, passages: list[dict], *,
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
-                if query_labels and ((opening and segment == opening.group(1)) or _HEADING_LINE.match(line)):
-                    # a query reply's heading is its title, not a claim: kept as written ("headings lost their titles", TQ
-                    # benchmark round 8); it is never a verified point either
+                if query_labels and not _AI_RECOMMENDATION_LOOSE.search(segment):
+                    from .technical_query_reply_checks import _POSITION
+
+                    if _POSITION.search(segment.replace("*", "")):  # COMPANY's position with no source: kept, labelled
+                        total += 1
+                        kept = query_keep(segment, "states COMPANY's position with no source")
+                        if kept is not None:
+                            kept_segments.append([kept, "plain", []])
+                            lost_tail = False
+                            continue
+                if query_labels and _AI_RECOMMENDATION_LOOSE.search(segment):
+                    # the AI's recommended position, in its own labelled words: kept as written (it holds approval itself)
                     kept_segments.append([segment, "plain", []])
                     lost_tail = False
                     continue
@@ -1286,7 +1307,7 @@ def verify_claims(text: str, passages: list[dict], *,
                 kept_segments.append([segment, "plain", []])
                 lost_tail = False
                 continue
-            if _hollow_markers(segment) and not (labelled and all(m.group(2) for m in cites)):
+            if _hollow_markers(segment) and not ((labelled or query_labels) and all(m.group(2) for m in cites)):
                 # labelled: a segment that is only quoted citations is checked as the quote it is (shown as the quote when found)
                 lost_tail = True
                 note(segment, "citation numbers with no words")
@@ -1319,6 +1340,8 @@ def verify_claims(text: str, passages: list[dict], *,
                 lambda m, seg=segment, img=image_cites: f"[S{m.group(1)}]" if m.start() in img else _shown_citation(m, seg),
                 segment,
             )
+            if query_labels and _hollow_markers(segment) and shown.rstrip("* ")[-1:] not in (".", "!", "?"):
+                shown = shown.rstrip() + "."  # a query reply's quote standing alone is a sentence, never a loose fragment
             def failed(why: str, segment: str = segment, kept_segments: list = kept_segments) -> bool:
                 # labelled: kept without its citations (True); else removed as before (False, noted)
                 nonlocal lost_tail

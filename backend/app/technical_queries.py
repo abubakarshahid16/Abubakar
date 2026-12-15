@@ -1922,11 +1922,14 @@ def decide(
             raise ValueError("the decision must name the latest draft")
         if decision == "approve":
             _require_cited(current)
-            from .technical_query_auto import FALSE_QUOTE_MARK, labelled_quotes_open, stored_unsupported
+            from .technical_query_auto import approval_reasons
 
-            # also a labelled point or an open quote-check count, whoever is named as the draft's writer (review A of #2231)
-            if stored_unsupported(latest, current) or labelled_quotes_open(latest):  # never approve a reply that credits a source with words it does not contain
-                raise ValueError(f"{FALSE_QUOTE_MARK} Press Write the reply again (under Redo), or write the reply yourself, before approval.")
+            # also a labelled point or an open quote-check count, whoever is named as the draft's writer (review A of #2231); each
+            # reason named in its own sentence (a false quote, no source, kept unconfirmed, an AI recommendation still open)
+            reasons = approval_reasons(latest, current)
+            if reasons:
+                raise ValueError(" ".join(reasons) + " Correct each and remove its label, press Write the reply again (under Redo), "
+                                 "or write the reply yourself, before approval.")
             from .technical_query_reply_checks import FIRST_PERSON_MARK, stored_first_person
 
             if stored_first_person(latest):  # never approve an AI reply that speaks as "I" instead of as COMPANY

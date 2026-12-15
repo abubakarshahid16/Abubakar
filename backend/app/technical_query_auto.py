@@ -419,9 +419,48 @@ def stored_unsupported(
 
 _QUOTE_CHECK_OPEN = re.compile(re.escape(QUOTE_CHECK_MARK_HEAD) + r".*?(?<!\d)([1-9]\d*) not found\b")
 #: QUOTE_LABEL as a person may retype it when pasting the reply back: any case, any spacing, any dash (review A of #2231).
+#: Also `answer.QUERY_QUOTE_LABEL` (a sentence the quote check kept, 15 Dec 2026).
 _QUOTE_LABEL_LOOSE = re.compile(
-    r"\(\s*(?:quote\s+not\s+in\s+the\s+source|not\s+confirmed\s+in\s+the\s+sources)\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)", re.I
-)  # also `answer.QUERY_UNCONFIRMED`: a sentence the quote check kept and labelled (15 Dec 2026)
+    r"\(\s*(?:quote\s+not\s+in\s+the\s+source|quote\s+not\s+confirmed\s+in\s+its\s+source)\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)",
+    re.I,
+)
+#: `answer.QUERY_NO_SOURCE_LABEL` and `answer.QUERY_UNCONFIRMED`, as a person may retype them (any case, spacing, dash).
+_NO_SOURCE_LABEL_LOOSE = re.compile(r"\(\s*no\s+source\s+given\s+for\s+this\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)", re.I)
+_UNCONFIRMED_LABEL_LOOSE = re.compile(
+    r"\(\s*not\s+confirmed\s+in\s+the\s+sources\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)", re.I
+)
+#: Why a reply may not be approved, one plain sentence per reason (owner rule 4: nothing to be checked reaches the contractor; the
+#: engineer clears each by correcting the sentence and removing its label). The decision and the item's marks use these words.
+QUOTE_REASON = FALSE_QUOTE_MARK
+NO_SOURCE_REASON = "A figure, code or COMPANY position in this reply has no source (labelled \u201cno source given for this\u201d)."
+UNCONFIRMED_REASON = "A sentence of this reply is kept unconfirmed (labelled \u201cnot confirmed in the sources - to be checked\u201d)."
+RECOMMENDATION_REASON = (
+    "An AI recommendation in this reply is still open (\u201cAI recommendation, to be checked\u201d): accept it by deleting those "
+    "words, or change it."
+)
+#: The team's mark beside a reply that holds an AI recommendation (read back with the draft: `stored_reply_marks`).
+RECOMMENDATION_MARK = "AI recommendation to check: "
+
+
+def approval_reasons(draft: dict[str, Any] | None, item: dict[str, Any] | None = None) -> list[str]:
+    """Every reason, in its own sentence, why `draft` may not be approved yet for its labels: a quote not in its source (recounted on
+    an AI draft, labelled, or an open quote-check count), a figure / code / position with no source, a sentence kept unconfirmed, an
+    AI recommendation still open. Whoever is named as the writer: a pasted-back label holds too. Empty: none of these."""
+    from .answer import _AI_RECOMMENDATION_LOOSE
+
+    if not draft:
+        return []
+    answer = draft.get("answer") or ""
+    out = []
+    if stored_unsupported(draft, item) or labelled_quotes_open(draft):
+        out.append(QUOTE_REASON)
+    if _NO_SOURCE_LABEL_LOOSE.search(answer):
+        out.append(NO_SOURCE_REASON)
+    if _UNCONFIRMED_LABEL_LOOSE.search(answer):
+        out.append(UNCONFIRMED_REASON)
+    if _AI_RECOMMENDATION_LOOSE.search(answer):
+        out.append(RECOMMENDATION_REASON)
+    return out
 
 
 def labelled_quotes_open(draft: dict[str, Any] | None) -> bool:
@@ -542,6 +581,13 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
         out.append(RC.cut_off_mark(result.get("cut_line") or "") if result["cut_off"] == "truncated" else RC.MID_SENTENCE_MARK)
     if result.get("cost_words"):
         out.append(RC.COST_MARK + result["cost_words"])
+    from .answer import _AI_RECOMMENDATION_LOOSE
+
+    recommended = len(_AI_RECOMMENDATION_LOOSE.findall(result.get("answer") or ""))
+    if recommended:  # the AI's recommended position: the engineer accepts it by deleting the opening words, or changes it
+        out.append(f"{RECOMMENDATION_MARK}{recommended} point{'' if recommended == 1 else 's'} of this reply "
+                   f"{'is' if recommended == 1 else 'are'} the AI's recommended position. {RECOMMENDATION_REASON} "
+                   "The reply cannot be approved while one stands.")
     kept = RC.unconfirmed_mark(result.get("unconfirmed_points") or [])
     if kept:  # kept and labelled in the reply by the quote check (`answer.verify_claims`, label_failed); listed for the team only
         out.append(kept)
@@ -821,7 +867,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
 
-    starts = (UNKNOWN_SOURCE_MARK.split("{tags}")[0], BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
+    starts = (UNKNOWN_SOURCE_MARK.split("{tags}")[0], BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RECOMMENDATION_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 
@@ -848,8 +894,8 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         cited = set()
     found_marks = marks(item, cited if latest else None)
-    if latest and (stored_unsupported(latest, item) or labelled_quotes_open(latest)):  # an older draft (written before this check) with a false quote says so
-        found_marks.append(FALSE_QUOTE_MARK)
+    # each reason a draft is held for its labels, in the same words as the approval refusal (a false quote: FALSE_QUOTE_MARK)
+    found_marks += approval_reasons(latest, item)
     if RC.stored_first_person(
         latest
     ):  # an older AI draft that speaks as "I" says so, and is not approved
