@@ -386,7 +386,13 @@ def test_chat_reads_the_project_facts_through_the_one_module():
                                   "within 30 days after the Effective Date, being the date of termination.",
                                   "within 30 days after the Effective Date) 2 of Phase 2.",
                                   "within 30 days after the Effective Date, 2nd Amendment.",
-                                  "within 30 days after the Effective Date, 2 Phase 2."])
+                                  "within 30 days after the Effective Date, 2 Phase 2.",
+                                  # LOWs of #2236: a joining word that only starts a further qualifier
+                                  "within 30 days after the Effective Date is for Phase 9.",
+                                  "within 30 days after the Effective Date are for Phase 9.",
+                                  "within 30 days after the Effective Date is of the ZQ Annex.",
+                                  # more than 200 commas then more words: the cut never reads as the end of the text
+                                  "within 30 days after the Effective Date" + "," * 230 + " Phase 9."])
 def test_a_date_of_something_else_is_refused(library, text):
     with db.connect() as conn:
         pf.add_fact(conn, scope_id="zqc", kind="effective_date", value="2031-09-01", basis=pf.BASIS_PROVISIONAL,
@@ -403,7 +409,9 @@ def test_a_date_of_something_else_is_refused(library, text):
                                   "within 30 days from the Work Commencement Date",
                                   "within 30 days from the Work Commencement Date. Phase 2 follows.",
                                   "within 30 days from the Work Commencement Date, and",
-                                  "within 30 days from the Work Commencement Date of the Contract), or"])
+                                  "within 30 days from the Work Commencement Date of the Contract), or",
+                                  "within 30 days from the Work Commencement Date until the ZQ-9 handover",
+                                  "within 30 days from the Work Commencement Date, until 2031"])
 def test_the_contract_s_own_date_is_computed(library, text):
     computed, refused = chat_project_facts.calculate([_passage("zq1", text)], _facts())
     assert refused == [] and [c["date"] for c in computed] == ["2031-12-01"]
@@ -411,7 +419,10 @@ def test_the_contract_s_own_date_is_computed(library, text):
 
 @pytest.mark.parametrize("text", ["within 30-45 days from the Work Commencement Date.",
                                   "within 30 to 45 days from the Work Commencement Date.",
-                                  "within 30 \u2013 45 calendar days from the Work Commencement Date."])
+                                  "within 30 \u2013 45 calendar days from the Work Commencement Date.",
+                                  "within 10 -- 30 days from the Work Commencement Date.",
+                                  "within 10 --- 30 days from the Work Commencement Date.",
+                                  "within 10 - - 30 days from the Work Commencement Date."])
 def test_a_range_computes_nothing_and_says_so(library, text):
     computed, refused = chat_project_facts.calculate([_passage("zq1", text)], _facts())
     assert computed == [] and len(refused) == 1 and chat_project_facts.RANGE_REFUSED in refused[0]["reason"]
@@ -520,3 +531,22 @@ def test_long_layout_gaps_never_stall_the_calculation(library, text):
     started = time.perf_counter()
     chat_project_facts.calculate([_passage("zq1", text)], _facts())
     assert time.perf_counter() - started < 0.5
+
+
+def test_the_rest_after_a_match_is_a_capped_slice_not_a_copy_of_the_text():
+    src = inspect.getsource(chat_project_facts.calculate)
+    assert "text[m.end():]" not in src and "text[m.end():m.end() + _REST_LOOK]" in src
+
+
+def test_new_patterns_are_fast_on_spaces_and_commas():
+    import time
+    for body in (" " * 50000 + "x", "," * 50000):
+        for text in ("10 -- " + body, "30 days from the Effective Date is" + body, "30 days from the Effective Date" + body,
+                     "30 days from the Effective Date until" + body):
+            started = time.perf_counter()
+            chat_project_facts.calculate([_passage("zq1", text)], _facts())
+            assert time.perf_counter() - started < 0.1
+        started = time.perf_counter()
+        assert chat_project_facts._RANGE_BEFORE.search(("10 " + body)[:chat_project_facts._RANGE_LOOK]) is None
+        chat_project_facts._ENDS.match(("is" + body)[:chat_project_facts._ENDS_LOOK])
+        assert time.perf_counter() - started < 0.1
