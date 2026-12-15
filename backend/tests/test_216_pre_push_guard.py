@@ -146,13 +146,64 @@ def test_a_branch_behind_main_gets_a_warning_not_a_block(repo, monkeypatch, caps
     assert "behind origin/main" in capsys.readouterr().out
 
 
-def test_without_origin_main_it_says_so_and_does_not_pretend(tmp_path, capsys):
+def test_without_origin_main_the_push_is_refused_with_the_fetch_to_run(
+    tmp_path, capsys
+):
+    # Fail safe: a push nothing could be compared against was never checked.
     _git(tmp_path, "init", "-q", "-b", "main")
     (tmp_path / "a.txt").write_text("a\n")
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "commit", "-q", "-m", "base")
-    assert guard.main(["--root", str(tmp_path)]) == 0
-    assert "not found, nothing checked" in capsys.readouterr().out
+    assert guard.main(["--root", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "REFUSED" in out and "git fetch origin main" in out
+    # an unresolvable base named by hand is refused the same way
+    assert guard.main(["--root", str(tmp_path), "--base", "no-such-ref"]) == 1
+
+
+def _hook(root: Path, folder: str, text: str, mode: int = 0o755) -> None:
+    hook = root / folder / "pre-push"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text(text)
+    hook.chmod(mode)
+
+
+GUARD_HOOK = '#!/bin/sh\nexec python3 "$(git rev-parse --show-toplevel)/scripts/pre_push_guard.py"\n'
+
+
+def test_the_hook_check_fails_unless_git_runs_the_guard_on_push(tmp_path, capsys):
+    _git(tmp_path, "init", "-q", "-b", "main")
+    # nothing configured: git's own hooks folder holds no pre-push
+    assert "NOT WIRED" in guard.hook_problem(tmp_path)
+    assert guard.main(["--root", str(tmp_path), "--check-hook"]) == 1
+    # the folder is configured but its hook cannot run
+    _git(tmp_path, "config", "core.hooksPath", ".githooks")
+    _hook(tmp_path, ".githooks", GUARD_HOOK, mode=0o644)
+    assert "not executable" in guard.hook_problem(tmp_path)
+    # an executable hook that runs something else
+    _hook(tmp_path, ".githooks", "#!/bin/sh\nexit 0\n")
+    assert "does not run" in guard.hook_problem(tmp_path)
+    # wired: relative and absolute paths both count
+    _hook(tmp_path, ".githooks", GUARD_HOOK)
+    assert guard.hook_problem(tmp_path) is None
+    _git(tmp_path, "config", "core.hooksPath", str(tmp_path / ".githooks"))
+    assert guard.hook_problem(tmp_path) is None
+    assert guard.main(["--root", str(tmp_path), "--check-hook"]) == 0
+    assert "wired" in capsys.readouterr().out
+
+
+def test_the_committed_pre_push_hook_is_executable_and_runs_the_guard():
+    staged = subprocess.run(
+        ["git", "ls-files", "-s", ".githooks/pre-push"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    if not staged:
+        pytest.skip("not a git checkout")
+    assert staged[0] == "100755", "the pre-push hook lost its executable bit"
+    text = (REPO / ".githooks" / "pre-push").read_text(encoding="utf-8")
+    assert "scripts/pre_push_guard.py" in text and "exec " in text
 
 
 def test_each_kind_of_change_selects_its_checks(tmp_path):

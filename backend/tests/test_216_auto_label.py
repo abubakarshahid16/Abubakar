@@ -163,6 +163,7 @@ def test_which_pull_requests_an_event_names():
         al.pr_numbers("issue_comment", {"issue": {"number": 5}}) == []
     )  # a plain issue
     assert al.pr_numbers("pull_request_target", {"pull_request": {"number": 7}}) == [7]
+    assert al.pr_numbers("pull_request", {"pull_request": {"number": 8}}) == [8]
     assert al.pr_numbers(
         "workflow_run", {"workflow_run": {"pull_requests": [{"number": 9}, {}]}}
     ) == [9]
@@ -219,5 +220,77 @@ def test_the_workflow_can_only_write_labels():
         if line.startswith("  ") and ": " in line
     ][:8]
     assert "contents: read" in permissions and "contents: write" not in permissions
-    assert "pull_request_target" in text
+    # pull_request_target ends startup_failure on a public repository; the new-head
+    # trigger is pull_request, and its checkout is the base commit
+    assert "\n  pull_request_target:" not in text and "\n  pull_request:" in text
+    assert "github.event.pull_request.base.sha" in text
     assert "github.event.comment.body" not in text  # comment text never reaches a shell
+
+
+# --- the set of checks depends on the mode that ran (fast or full) ---------------
+
+FAST = [run(name) for name in al.FAST_REQUIRED_CHECKS]
+PLACEHOLDER = "backend shard ${{ matrix.group }}/3"
+
+
+def test_a_green_fast_run_is_green_when_the_full_set_is_not_asked_for():
+    skipped_full = [run(name, "skipped") for name in al.FULL_ONLY_CHECKS]
+    runs = [*FAST, *skipped_full, run(PLACEHOLDER, "skipped")]
+    assert al.checks_state(runs, full_required=False) == "green"
+    assert decide([comment("approved at 42baceb9")], runs=runs) == "keep"  # default: full
+    assert (
+        al.decide(
+            event="issue_comment",
+            head_sha=HEAD,
+            comments=[comment("approved at 42baceb9")],
+            check_runs=runs,
+            labelled=False,
+            full_required=False,
+        )
+        == "add"
+    )
+
+
+def test_a_release_label_still_needs_the_full_set():
+    assert al.checks_state(FAST, full_required=True) == "pending"
+    assert al.checks_state([*FAST, *ALL], full_required=True) == "green"
+
+
+def test_a_full_job_on_the_head_means_the_full_set_is_needed():
+    one_shard = [*FAST, run("backend shard 1/3")]
+    assert al.checks_state(one_shard, full_required=False) == "pending"
+    failed = [*FAST, run("backend shard 2/3", "failure")]
+    assert al.checks_state(failed, full_required=False) == "red"
+
+
+def test_a_fast_run_with_a_missing_or_failed_fast_job_is_not_green():
+    assert al.checks_state(FAST[:-1], full_required=False) == "pending"
+    assert al.checks_state([*FAST[:-1], run(FAST[-1]["name"], "failure")], full_required=False) == "red"
+
+
+def test_a_never_started_matrix_placeholder_is_not_a_failure():
+    # a run cancelled before its shards began records the unexpanded name
+    runs = [*ALL, run(PLACEHOLDER, "cancelled")]
+    assert al.checks_state(runs) == "green"
+    # nor one left queued or marked stale: it never becomes a real job
+    assert al.checks_state([*ALL, run(PLACEHOLDER, None, "queued")]) == "green"
+    assert al.checks_state([*ALL, run(PLACEHOLDER, "stale")]) == "green"
+
+
+def test_the_newest_record_of_a_name_counts():
+    old = {**run("backend shard 1/3", "cancelled"), "id": 10}
+    new = {**run("backend shard 1/3"), "id": 20}
+    rest = [r for r in ALL if r["name"] != "backend shard 1/3"]
+    assert al.checks_state([*rest, new, old]) == "green"
+    assert al.checks_state([*rest, {**old, "id": 30}, new]) == "red"
+
+
+def test_a_cancelled_fast_job_of_a_superseded_run_does_not_block_a_full_run():
+    # PR opened (fast run) and labelled live-update a second later (full run)
+    runs = [*ALL, run("fast backend (changed tests and cheap checks)", "cancelled")]
+    assert al.checks_state(runs, full_required=True) == "green"
+
+
+def test_the_label_comes_off_when_the_approval_no_longer_names_the_head():
+    assert decide([comment(f"approved at {OLD[:8]}")], labelled=True) == "remove"
+    assert decide([comment("approved at 42baceb9")], labelled=True) == "keep"

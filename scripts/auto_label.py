@@ -2,9 +2,12 @@
 so an approved-and-green PR no longer waits for a person to click.
 
 The label goes ON when BOTH hold for the PR's CURRENT head:
-  (a) every one of REQUIRED_CHECKS is present on the head and green (a check not
-      yet created counts as pending, so a PR cannot be labelled before its tests
-      have started; skipped and neutral runs are ignored), and
+  (a) every check of the set that applies is present on the head and green (a
+      check not yet created counts as pending, so a PR cannot be labelled before
+      its tests have started; skipped and neutral runs are ignored; the newest
+      record of a name counts). The set: REQUIRED_CHECKS (the full set) when the
+      PR carries `live-update` or `full-checks`, or a full-only job ran on the
+      head; otherwise FAST_REQUIRED_CHECKS, the set a fast run really shows, and
   (b) the NEWEST comment from the owner, a member or a collaborator that
       approves or withdraws this head approves it, in the one form
       "approved at <first 8 or more characters of the head sha>". A hedge or
@@ -12,11 +15,13 @@ The label goes ON when BOTH hold for the PR's CURRENT head:
       ... earlier", "unapproved", "changes requested") means it is not an
       approval, and a later comment that names the head and refuses or hedges
       cancels an earlier approval. A comment on an older head names an older sha.
-It comes OFF the moment a new head is pushed, or a check on the head fails.
+It comes OFF the moment a new head is pushed, a check on the head fails, or the
+approval no longer names the head.
 
 LABELS ONLY. This never merges, never pushes, never edits a comment, and the
 workflow that runs it has no `contents: write`. It never checks out or runs
-code from the pull request (`pull_request_target` runs the base branch), and
+code from the pull request (on `pull_request` the workflow checks out the BASE
+commit, so this script is the base branch's), and
 it reads comment text only through a regular expression: nothing from a
 comment reaches a shell.
 
@@ -52,10 +57,12 @@ BAD_CONCLUSIONS = {
     "stale",
 }
 IGNORED_CONCLUSIONS = {"skipped", "neutral"}
-#: The checks every pull request here always shows. "Green" needs EVERY one present
-#: and successful, because a small workflow (gitleaks) finishes in seconds while the
-#: tests have not even created their jobs. A renamed check stops the label until this
-#: list is updated: that is the safe direction.
+#: The checks a FULL run shows (a push to main, the nightly, a manual start, and a
+#: pull request labelled `live-update` or `full-checks`: .github/workflows/tests.yml,
+#: job `mode`). "Green" needs EVERY one present and successful, because a small
+#: workflow (gitleaks) finishes in seconds while the tests have not even created
+#: their jobs. A renamed check stops the label until this list is updated: that is
+#: the safe direction.
 REQUIRED_CHECKS = (
     "backend (pytest)",
     "backend lint, anchors and benchmarks",
@@ -70,6 +77,17 @@ REQUIRED_CHECKS = (
     "dependency audit (python)",
     "dependency audit (frontend)",
 )
+#: Jobs that run ONLY in a full run: one of them on the head means the full set ran.
+FULL_ONLY_CHECKS = frozenset(REQUIRED_CHECKS[2:8])
+#: The checks a FAST run shows (a routine pull request): the full-only jobs are
+#: skipped there, so requiring them would leave a fast pull request pending forever.
+FAST_REQUIRED_CHECKS = (
+    *(name for name in REQUIRED_CHECKS if name not in FULL_ONLY_CHECKS),
+    "fast backend (changed tests and cheap checks)",
+    "fast frontend (tsc, lint, related tests)",
+)
+#: A pull request with one of these labels must pass the FULL set, whatever ran.
+FULL_LABELS = frozenset({"live-update", "full-checks"})
 #: The ONLY form that approves: "approved at <sha>" (or "on"), the sha being the head's.
 _APPROVAL = re.compile(
     rf"\bapproved\s+(?:at|on)\s+`?([0-9a-f]{{{MIN_SHA},40}})\b", re.IGNORECASE
@@ -116,21 +134,60 @@ def withdraws(body: str, head_sha: str) -> bool:
     )
 
 
-def checks_state(check_runs: list[dict]) -> str:
-    """'green', 'red' or 'pending' for the runs on one head."""
-    real = [
-        run for run in check_runs if run.get("conclusion") not in IGNORED_CONCLUSIONS
+def _latest_by_name(check_runs: list[dict]) -> dict[str, dict]:
+    """The newest record of each check name on this head, skipped and neutral ones
+    left out (a later run that skipped a job does not undo the run that ran it).
+    A name still holding `${{` is the placeholder GitHub records for a matrix job
+    that never started (skipped, or its run cancelled before it began); the real
+    jobs carry the expanded names, so the placeholder is not a check of its own."""
+    latest: dict[str, tuple[tuple[int, int], dict]] = {}
+    for position, run in enumerate(check_runs):
+        name = run.get("name") or ""
+        if "${{" in name or run.get("conclusion") in IGNORED_CONCLUSIONS:
+            continue
+        order = (run.get("id") or 0, position)  # a newer run has a higher id
+        if name not in latest or order > latest[name][0]:
+            latest[name] = (order, run)
+    return {name: run for name, (_, run) in latest.items()}
+
+
+def required_for(latest: dict[str, dict], full_required: bool) -> tuple[str, ...]:
+    """The full set when the pull request asks for it or a full run is on the
+    head; otherwise the fast set."""
+    if full_required or FULL_ONLY_CHECKS & latest.keys():
+        return REQUIRED_CHECKS
+    return FAST_REQUIRED_CHECKS
+
+
+def checks_state(check_runs: list[dict], full_required: bool = True) -> str:
+    """'green', 'red' or 'pending' for the runs on one head. `full_required`
+    (default) demands the full set; False accepts the set of the mode that ran."""
+    latest = _latest_by_name(check_runs)
+    required = required_for(latest, full_required)
+    # A cancelled job outside the set this head needs (the fast job of a run that
+    # a `live-update` label superseded) is not a failure; a cancelled required one is.
+    bad = [
+        run
+        for name, run in latest.items()
+        if run.get("conclusion") in BAD_CONCLUSIONS
+        and (run.get("conclusion") != "cancelled" or name in required)
     ]
-    if any(run.get("conclusion") in BAD_CONCLUSIONS for run in real):
+    if bad:
         return "red"
-    by_name = {run.get("name"): run for run in real}
-    for name in REQUIRED_CHECKS:
-        run = by_name.get(name)
+    for name in required:
+        run = latest.get(name)
         if run is None or run.get("status") != "completed":
             return "pending"
-    if any(run.get("status") != "completed" for run in real):
+    if any(run.get("status") != "completed" for run in latest.values()):
         return "pending"
-    return "green" if all(run.get("conclusion") == "success" for run in real) else "red"
+    counted = [
+        run
+        for name, run in latest.items()
+        if not (run.get("conclusion") == "cancelled" and name not in required)
+    ]
+    return (
+        "green" if all(run.get("conclusion") == "success" for run in counted) else "red"
+    )
 
 
 def approved_now(comments: list[dict], head_sha: str) -> bool:
@@ -156,18 +213,27 @@ def decide(
     comments: list[dict],
     check_runs: list[dict],
     labelled: bool,
+    full_required: bool = True,
 ) -> str:
-    """'add', 'remove' or 'keep'."""
-    if (
-        event == "pull_request_target"
-    ):  # a new head was pushed: the old approval is void
+    """'add', 'remove' or 'keep'. `full_required`: the pull request carries a label
+    in FULL_LABELS (the full set must pass); otherwise the set of the mode that ran."""
+    if event in NEW_HEAD_EVENTS:  # a new head was pushed: the old approval is void
         return "remove" if labelled else "keep"
-    state = checks_state(check_runs)
-    if state == "green" and approved_now(comments, head_sha):
+    state = checks_state(check_runs, full_required)
+    approved = approved_now(comments, head_sha)
+    if state == "green" and approved:
         return "keep" if labelled else "add"
-    if labelled and state == "red":
+    if labelled and (state == "red" or not approved):
+        # red, or the approval does not name this head (a push whose own event
+        # was missed): the label never outlives the head it was given for
         return "remove"
     return "keep"
+
+
+#: The events that mean "a new head was pushed". `pull_request_target` is kept for
+#: the record; GitHub now refuses it by default on a public repository (every run
+#: of it ended `startup_failure`), so the workflow listens to `pull_request`.
+NEW_HEAD_EVENTS = frozenset({"pull_request", "pull_request_target"})
 
 
 def pr_numbers(event: str, payload: dict) -> list[int]:
@@ -176,7 +242,7 @@ def pr_numbers(event: str, payload: dict) -> list[int]:
         return (
             [issue["number"]] if "pull_request" in issue and issue.get("number") else []
         )
-    if event == "pull_request_target":
+    if event in NEW_HEAD_EVENTS:
         number = (payload.get("pull_request") or {}).get("number")
         return [number] if number else []
     if event == "workflow_run":
@@ -234,13 +300,14 @@ def run(api, event: str, payload: dict) -> list[str]:
         if pr.get("state") != "open":
             continue
         head = pr["head"]["sha"]
-        labelled = any(label["name"] == LABEL for label in pr.get("labels", []))
+        names = {label["name"] for label in pr.get("labels", [])}
         action = decide(
             event=event,
             head_sha=head,
             comments=api.pages(f"/issues/{number}/comments"),
             check_runs=api.pages(f"/commits/{head}/check-runs", key="check_runs"),
-            labelled=labelled,
+            labelled=LABEL in names,
+            full_required=bool(names & FULL_LABELS),
         )
         if action == "add":
             api.call("POST", f"/issues/{number}/labels", {"labels": [LABEL]})

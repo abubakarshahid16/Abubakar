@@ -32,6 +32,9 @@ a message saying so - it never passes, or blocks, silently.
 
     python scripts/pre_push_guard.py            # what .githooks/pre-push runs
     python scripts/pre_push_guard.py --base origin/main
+    python scripts/pre_push_guard.py --check-hook  # exit 1 unless git runs this on push
+
+A missing or unresolvable comparison base REFUSES the push (nothing could be checked).
 """
 
 from __future__ import annotations
@@ -102,6 +105,27 @@ def changed_files(base: str, root: Path = REPO) -> list[str] | None:
         ["git", "diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"], root, 60
     )
     return None if code else [line for line in out.splitlines() if line.strip()]
+
+
+def hook_problem(root: Path = REPO) -> str | None:
+    """None when `git push` in `root` runs this guard: the hooks folder git uses
+    (core.hooksPath, else .git/hooks) holds an executable `pre-push` that names
+    scripts/pre_push_guard.py. Otherwise a plain sentence saying what is wrong."""
+    code, out = _run(["git", "rev-parse", "--git-path", "hooks"], root, 30)
+    if code:
+        return f"not a git checkout ({root})"
+    hooks = Path(out.strip())
+    if not hooks.is_absolute():
+        hooks = root / hooks
+    hook = hooks / "pre-push"
+    fix = f'git -C "{root}" config core.hooksPath .githooks'
+    if not hook.is_file():
+        return f"NOT WIRED: no {hook}. Fix: {fix}"
+    if not os.access(hook, os.X_OK):
+        return f"NOT WIRED: {hook} is not executable. Fix: chmod +x {hook}"
+    if "pre_push_guard.py" not in hook.read_text(encoding="utf-8", errors="replace"):
+        return f"NOT WIRED: {hook} does not run scripts/pre_push_guard.py. Fix: {fix}"
+    return None
 
 
 def is_behind(base: str, root: Path = REPO) -> bool:
@@ -260,16 +284,28 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--root", default=str(REPO))
+    ap.add_argument(
+        "--check-hook",
+        action="store_true",
+        help="only check that git runs this guard on push; exit 1 when it does not",
+    )
     args = ap.parse_args(argv)
     root = Path(args.root)
     started = time.monotonic()
 
+    if args.check_hook:
+        problem = hook_problem(root)
+        print(f"pre-push hook: {problem}" if problem else "pre-push hook: wired")
+        return 1 if problem else 0
     files = changed_files(args.base, root)
     if files is None:
+        # Fail safe: with no base nothing can be compared, so nothing was checked;
+        # a push that was never checked must not pass as if it had been.
         print(
-            f"pre-push: {args.base} not found, nothing checked. Run: git fetch origin main"
+            f"pre-push: REFUSED. The comparison base {args.base} was not found, so nothing could be checked.\n"
+            "  Fix: git fetch origin main   (then push again)"
         )
-        return 0
+        return 1
     if is_behind(args.base, root):
         print(
             f"WARNING (R2): this branch is behind {args.base}. Merge main first: git merge {args.base}"

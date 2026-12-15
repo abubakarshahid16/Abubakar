@@ -24,6 +24,28 @@ def jobs() -> dict:
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
 
 
+def _ignorable(jobs: dict) -> str:
+    """The one expression for "a label that does not change the mode", as `mode` skips on it."""
+    cond = jobs["mode"]["if"]
+    assert cond.startswith("${{ !(") and cond.endswith(") }}"), cond
+    return cond[len("${{ !("):-len(") }}")]
+
+
+def _evaluate(expr: str, github: dict) -> bool | str:
+    """Evaluate a GitHub expression made of ==, !=, &&, ||, !, strings and github.* only."""
+    import re
+
+    def look(m):
+        value = github
+        for part in m.group(0).split(".")[1:]:
+            value = (value or {}).get(part)
+        return repr(value)
+
+    py = re.sub(r"github(?:\.[a-z_]+)+", look, expr)
+    py = py.replace("&&", " and ").replace("||", " or ").replace("!(", " not (")
+    return eval(py, {"__builtins__": {}}, {})  # our own workflow text only
+
+
 def _runs(job: dict) -> list[str]:
     return [s.get("run", "") for s in job["steps"]]
 
@@ -34,14 +56,14 @@ def _step(job: dict, uses_prefix: str, path: str) -> dict:
 
 
 def test_the_required_check_is_an_aggregate_that_needs_every_shard(jobs):
-    carriers = [j for j in jobs.values() if j["name"] == "backend (pytest)"]
+    carriers = [j for j in jobs.values() if "'backend (pytest)'" in j["name"]]
     assert len(carriers) == 1, "exactly one job carries the required name"
     agg = carriers[0]
     assert set(agg["needs"]) == {"mode", "backend-shard", "backend-checks", "app-starts",
                                  "fast-backend", "fast-frontend"}
     # Without always() a failed shard SKIPS the aggregate, and a skipped
     # required check does not report failure.
-    assert agg.get("if") == "always()"
+    assert agg.get("if") == f"${{{{ always() && !({_ignorable(jobs)}) }}}}"
     script = "\n".join(_runs(agg))
     assert 'test "${{ needs.mode.result }}" = "success"' in script
     assert 'test "${{ needs.backend-shard.result }}" = "success"' in script
@@ -153,7 +175,7 @@ def test_the_aggregate_fails_on_a_failed_cancelled_or_skipped_shard(jobs, bad):
 
 @pytest.mark.parametrize("bad", ["failure", "cancelled", "skipped"])
 def test_the_aggregate_in_fast_mode_needs_both_fast_jobs_and_the_checks(jobs, bad):
-    ok = dict(full="false", shard="skipped", starts="skipped", fast="success", fast_fe="success")
+    ok = {"full": "false", "shard": "skipped", "starts": "skipped", "fast": "success", "fast_fe": "success"}
     assert _aggregate(jobs, **ok) == 0
     assert _aggregate(jobs, **{**ok, "fast": bad}) != 0
     assert _aggregate(jobs, **{**ok, "fast_fe": bad}) != 0
@@ -289,3 +311,40 @@ def test_the_committed_durations_file_is_real_and_well_formed():
     assert isinstance(data, dict) and len(data) > 1000, "durations for the real suite, not a stub"
     assert all(k.startswith("tests/") and "::" in k for k in data)
     assert all(isinstance(v, (int, float)) and v >= 0 for v in data.values())
+
+
+# ---- a label that does not change the mode re-runs nothing -------------------
+
+def _event(name, action=None, label=None):
+    event = {"action": action}
+    if label:
+        event["label"] = {"name": label}
+    return {"event_name": name, "event": event, "ref": "refs/pull/1/merge", "run_id": "99"}
+
+
+@pytest.mark.parametrize("github, ignored", [
+    (_event("pull_request", "labeled", "dependencies"), True),
+    (_event("pull_request", "unlabeled", "backend"), True),
+    (_event("pull_request", "labeled", "live-update"), False),   # fast -> full: run
+    (_event("pull_request", "unlabeled", "full-checks"), False),  # full -> fast: run
+    (_event("pull_request", "synchronize"), False),
+    (_event("pull_request", "opened"), False),
+    (_event("push"), False),
+    (_event("schedule"), False),
+])
+def test_only_a_label_that_changes_the_mode_runs_the_tests(jobs, github, ignored):
+    expr = _ignorable(jobs)
+    assert _evaluate(expr, github) is ignored
+    # the same expression everywhere it is used
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    group = workflow["concurrency"]["group"]
+    assert workflow["concurrency"]["cancel-in-progress"] is True
+    assert group == f"tests-${{{{ github.ref }}}}${{{{ ({expr}) && format('-label-{{0}}', github.run_id) || '' }}}}"
+    assert jobs["backend"]["name"] == f"${{{{ ({expr}) && 'label only, tests not re-run' || 'backend (pytest)' }}}}"
+    name = "label only, tests not re-run" if ignored else "backend (pytest)"
+    assert _evaluate(jobs["backend"]["name"][len("${{ "):-len(" }}")], github) == name
+    # every job but the nightly one hangs off `mode`, so skipping `mode` skips them
+    for key, job in jobs.items():
+        if key not in ("mode", "backend-slow"):
+            needs = job["needs"] if isinstance(job["needs"], list) else [job["needs"]]
+            assert "mode" in needs, key
