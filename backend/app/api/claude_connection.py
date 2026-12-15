@@ -4,12 +4,13 @@
     POST /api/reviews/claude-connection/connect       the supervisor starts the host now (the disconnect file goes)
     POST /api/reviews/claude-connection/disconnect    the supervisor stops the host and keeps it stopped
 
-Signed-in users only. No document is involved: being connected sends nothing (`claude_connection`'s docstring).
+Signed-in users only; Disconnect is for an administrator (15 Dec 2026: chat shows the status to everyone, and one person must not
+stop the Claude app for all). No document is involved: being connected sends nothing (`claude_connection`'s docstring).
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from .. import access, schemas
@@ -58,12 +59,14 @@ def claude_connect(
 @router.post(
     "/api/reviews/claude-connection/disconnect",
     response_model=ClaudeConnectionOut,
-    responses={**schemas.ERRORS_401},
+    responses={**schemas.ERRORS_401, 403: {"model": schemas.ErrorEnvelope, "description": "Not an administrator"}},
 )
 def claude_disconnect(
     request: Request, scope: access.AccessScope = Depends(access.current_scope)
 ):
-    """Stop Claude on this computer and keep it stopped until Connect Claude."""
+    """Stop Claude on this computer and keep it stopped until Connect Claude (an administrator only)."""
     _require_identity_to_write(scope)
+    if not scope.is_admin:
+        raise HTTPException(status_code=403, detail="only an administrator can disconnect Claude")
     reject_unknown_params(request, set())
     return connection.disconnect()

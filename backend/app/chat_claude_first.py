@@ -229,7 +229,7 @@ class _NothingVerified(Exception):
 def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
           web_enabled: bool, preference: str | None,
           on_fallback_cost=None, on_fallback_reason=None,
-          on_unverified=None, database_scope: frozenset[str] | None = None) -> dict | None:
+          on_unverified=None, database_scope: frozenset[str] | None = None, library: bool = False) -> dict | None:
     """One Claude-first turn, or None to fall back to the existing pipeline.
 
     `on_fallback_cost(usd)`: called once, before returning None, with what
@@ -250,6 +250,9 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
     never in the system prompt. `allowed_document_ids` is already narrowed by
     the caller (`chat.claude_scope`) to the conversation's or selected
     document when there is one.
+
+    `library` (owner, 15 Dec 2026): nothing was picked and the turn is bound to the connected Claude app, so the scope is the person's
+    readable library, not a selection: no paper is listed in the first message and no "N selected papers" coverage line is written.
     """
     from . import chat_stream
 
@@ -268,11 +271,13 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
 
     on_app = agentic_rag.app_lane(engine)  # the connected Claude app (never the Claude API): only it may see parts of a page
     tools = _available_tools(web_enabled=web_enabled, database=database, parts=on_app)
-    # several selected papers: the first message names each, the tool budget covers one read each (`chat_coverage`)
-    papers = chat_coverage.selected_block(allowed_document_ids) or chat_coverage.one_paper_block(allowed_document_ids)
+    # several selected papers: the first message names each, the tool budget covers one read each (`chat_coverage`); the readable
+    # library of an app turn with nothing picked is no selection (one paper in scope is still named by its id)
+    picked_scope = frozenset() if library and len(allowed_document_ids) != 1 else allowed_document_ids
+    papers = chat_coverage.selected_block(picked_scope) or chat_coverage.one_paper_block(picked_scope)
     first = _first_message(question, history)
     messages: list[dict] = [{"role": "user", "content": f"{papers}\n\n{first}" if papers else first}]
-    tool_cap = chat_coverage.lane_tool_cap(engine, allowed_document_ids)
+    tool_cap = chat_coverage.lane_tool_cap(engine, picked_scope)
     sources: list[dict] = []
     told = [False]  # the authority rule said once per turn (`_source_blocks`)
     steps: list[dict] = []
@@ -385,7 +390,7 @@ def answer(question: str, *, history: str, allowed_document_ids: frozenset[str],
                 done = _finish(response, sources, steps, started, thinking_seconds,
                                turn_cost, text="\n\n".join(round_texts), question=question)
                 done = _with_context(done, context_ids)
-                return _told(chat_coverage.attach(done, question, allowed_document_ids, sources), left_out)
+                return _told(chat_coverage.attach(done, question, picked_scope, sources), left_out)
 
             tool_results = []
             for block in tool_uses:

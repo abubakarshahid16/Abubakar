@@ -22,7 +22,8 @@ Two causes, found on the live chat (7 Dec 2026), are closed here:
    original drawing shows the pages the previous answer cites. When the step fails the older word-matching routes answer, and the
    turn says so (`FALLBACK_NOTICE`).
 
-The way back: CHAT_CONTINUATION_ENABLED=false (chat exactly as before). Nothing here logs document text: one log line names an
+The way back: CHAT_CONTINUATION_ENABLED=false (the intent step and the history follow-ups as before). The binding of a turn to the
+connected app does not depend on it (owner, 15 Dec 2026: selection is never a prerequisite for the app's reading of the library). Nothing here logs document text: one log line names an
 exception's type.
 """
 
@@ -122,19 +123,22 @@ def app_lane(model: str | None) -> bool:
     """Claude chosen and chat's lane to the connected Claude app ready (switches on, app connected): the app answers this turn."""
     from . import chat_model
 
-    return model == chat_model.CLAUDE and enabled() and chat_model._host_ready()
+    # the binding does not depend on CHAT_CONTINUATION_ENABLED (owner, 15 Dec 2026: nothing picked is never a reason for the app
+    # not to read the library); that switch is the way back of the intent step and the history follow-ups only (`chat.ask`)
+    return model == chat_model.CLAUDE and chat_model._host_ready()
 
 
 def app_readable(allowed_document_ids: frozenset[str]) -> frozenset[str]:
     """The documents the person may open NOW that the connected app may read in chat: their grants, less the files the owner marked
-    in the block file, the client's register (chat keeps its name block) and unfiled query attachments (`chat_agentic.scope`, the
-    same set chat's investigation reads). An unreadable block file or library gives none (fail closed)."""
+    in the block file and unfiled query attachments (`chat_agentic.scope` on the app lane, the same set chat's investigation reads);
+    the client's register joins as the owner decided for the app (#1584, 1 Dec 2026 21:45 PKT; way back CLAUDE_APP_REGISTER_ALLOWED).
+    An unreadable block file or library gives none (fail closed)."""
     from . import chat_agentic
     from .db import connect
 
     try:
         with connect() as conn:
-            return chat_agentic.scope(conn, frozenset(allowed_document_ids), None)[0]
+            return chat_agentic.scope(conn, frozenset(allowed_document_ids), None, app=True)[0]
     except Exception as exc:  # noqa: BLE001 - a fault reading the library hides the history; it never widens it
         log.info("chat continuation: readable set not read (%s)", type(exc).__name__)
         return frozenset()
@@ -170,6 +174,8 @@ class AppTurn:
     def __init__(self, readable: frozenset[str], hidden: int, stack: contextlib.ExitStack) -> None:
         self.readable, self.hidden, self._stack = frozenset(readable), int(hidden), stack
         self.ids: frozenset[str] = frozenset()
+        #: the readable documents a document answer of this turn may give the app (`open_library`); none until it is opened
+        self.library: frozenset[str] = frozenset()
         self.transcript: str | None = None
         self.turns = 0
 
@@ -178,8 +184,18 @@ class AppTurn:
 
         ids = self.ids | frozenset(str(d) for d in ids if d)  # a later declaration ADDS (the previous answer of a rework)
         self._stack.enter_context(claude_approved.carrying(ids))
-        self._stack.enter_context(claude_app_lane.chat_documents(ids))
+        self._stack.enter_context(claude_app_lane.chat_documents(ids | self.library))
         self.ids = ids
+
+    def open_library(self, ids) -> None:
+        """Owner, 15 Dec 2026: with nothing picked the app itself finds and reads what the person may open. For a document answer of
+        this turn (Claude-first with tools, a document search, a comparison, Explain) the readable documents it may be given are
+        consented for the app only (`claude_app_lane.chat_consented`: inside an app request, never the Claude API); only ever inside
+        `readable`. What a request carries is still declared by the code that builds it, and the block list is asked first."""
+        from . import claude_app_lane
+
+        self.library = frozenset(str(d) for d in ids if d) & self.readable
+        self._stack.enter_context(claude_app_lane.chat_documents(self.ids | self.library))
 
 
 _APP_TURN: ContextVar[AppTurn | None] = ContextVar("chat_continuation_app_turn", default=None)

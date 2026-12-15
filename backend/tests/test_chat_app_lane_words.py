@@ -157,7 +157,10 @@ def test_w2_nothing_picked_a_document_question_is_read_by_the_app(
         "answer": "a local answer", "reason": None, "passages": [], "provider": "ollama"}, resolved))  # fmt: skip
     before = chat.ask(chat.create_conversation()["id"], "what does the contract say about the flush plan?", allowed_document_ids=ALL,
                       model="claude")  # fmt: skip
-    assert before["retrieval_mode"] != "agentic" and searched == ["local"]
+    # owner, 15 Dec 2026: nothing picked is no reason for a local answer while the app is connected: with the investigation's
+    # switch off, Claude-first answers through the app over the readable library; never the Claude API
+    assert before["retrieval_mode"] != "agentic" and (searched == ["local"] or before["retrieval_mode"] == "claude_tools")
+    assert _api == []
     # a request to list documents is the records' question, never an investigation
     assert not chat_agentic.about_documents("list all documents about pumps")
     assert chat_agentic.about_documents(

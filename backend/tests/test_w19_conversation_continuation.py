@@ -568,12 +568,16 @@ def test_m_a_failed_step_after_a_document_answer_never_asks_for_documents(librar
     convo = chat.create_conversation()["id"]
     _document_turn(convo)
     out = chat.ask(convo, message, allowed_document_ids=ALL, model="claude")
-    assert chat_continuation.FALLBACK_NOTICE in out["notices"] and not seen["claude_first"]
+    assert chat_continuation.FALLBACK_NOTICE in out["notices"]
     if agentic_on:
-        assert got and got[0]["document_question"] is True and A1[:40] in got[0]["history_text"]
+        assert got and got[0]["document_question"] is True and A1[:40] in got[0]["history_text"] and not seen["claude_first"]
+        _no_ask_for_documents(out)
     else:
-        assert local and A1[:40] in local[0]["history"]  # searched with the history (the previous answer in it)
-    _no_ask_for_documents(out)
+        # owner, 15 Dec 2026: with the investigation off, the app's Claude-first lane answers with the history over the readable
+        # library (never the empty-scope lane that asked for @)
+        (first,) = seen["claude_first"]
+        assert A1[:40] in first["history"] and first["allowed"] == ALL and not local
+        assert "@" not in " ".join(out.get("notices") or []) and "@" not in (out.get("answer") or "")
 
 
 def test_m_with_documents_picked_the_step_runs_only_for_another_form(library, seen, monkeypatch):
