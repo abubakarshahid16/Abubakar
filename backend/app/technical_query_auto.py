@@ -419,7 +419,9 @@ def stored_unsupported(
 
 _QUOTE_CHECK_OPEN = re.compile(re.escape(QUOTE_CHECK_MARK_HEAD) + r".*?(?<!\d)([1-9]\d*) not found\b")
 #: QUOTE_LABEL as a person may retype it when pasting the reply back: any case, any spacing, any dash (review A of #2231).
-_QUOTE_LABEL_LOOSE = re.compile(r"\(\s*quote\s+not\s+in\s+the\s+source\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)", re.I)
+_QUOTE_LABEL_LOOSE = re.compile(
+    r"\(\s*(?:quote\s+not\s+in\s+the\s+source|not\s+confirmed\s+in\s+the\s+sources)\s*[-\u2010-\u2015\u2212]+\s*to\s+be\s+checked\s*\)", re.I
+)  # also `answer.QUERY_UNCONFIRMED`: a sentence the quote check kept and labelled (15 Dec 2026)
 
 
 def labelled_quotes_open(draft: dict[str, Any] | None) -> bool:
@@ -540,6 +542,9 @@ def reply_marks(result: dict[str, Any], advice: str | None, allowed=None) -> lis
         out.append(RC.cut_off_mark(result.get("cut_line") or "") if result["cut_off"] == "truncated" else RC.MID_SENTENCE_MARK)
     if result.get("cost_words"):
         out.append(RC.COST_MARK + result["cost_words"])
+    kept = RC.unconfirmed_mark(result.get("unconfirmed_points") or [])
+    if kept:  # kept and labelled in the reply by the quote check (`answer.verify_claims`, label_failed); listed for the team only
+        out.append(kept)
     removed = int(result.get("claims_removed") or 0)
     if removed:  # each removed whole by the quote check (`answer.verify_claims`); said, never silent (2 Dec 2026)
         out.append(f"{RC.REMOVED_MARK}{removed} removed; the reply does not say them.")
@@ -816,7 +821,7 @@ def stored_reply_marks(draft: dict[str, Any] | None) -> list[str]:
     fit_start = MARK.split("{tags}")[0]
     from .evidence_authority import MARK_STARTS
 
-    starts = (UNKNOWN_SOURCE_MARK.split("{tags}")[0], BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
+    starts = (UNKNOWN_SOURCE_MARK.split("{tags}")[0], BARE_MARK, RC.ADVICE_MARK, RC.COST_MARK, RC.REMOVED_MARK, RC.UNCONFIRMED_MARK, RC.UNSOURCED_MARK, RC.CONCLUSION_MARK, RC.CUT_OFF_MARK,
               RC.MID_SENTENCE_MARK, fit_start, NOT_RUN, OLDER_NOT_CHECKED, *MARK_STARTS)  # fmt: skip
     return [m for m in stored if isinstance(m, str) and m.startswith(starts)]
 

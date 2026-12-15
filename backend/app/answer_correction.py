@@ -2,7 +2,7 @@
 2026, item 6: "a bounded evidence-based correction attempt when an answer fails verification. Do not weaken the quote check or
 fabricate evidence").
 
-When EVERY point of a Claude-lane query reply was removed by `answer.verify_claims` (its quoted words were not on the page it cited),
+When NO point of a Claude-lane query reply was confirmed by `answer.verify_claims` (its quoted words were not on the page it cited),
 the model is asked once more, with the same sources, told exactly which quotes were not found and why, and reminded of the rule. The new
 reply goes through the SAME unchanged check; it is used only if at least one of its points is verified, else the first refusal stands.
 Nothing is copied into the reply by code, no quote is relaxed, and the sources are the same ones the engineer kept.
@@ -41,7 +41,7 @@ def correction_prompt(prompt: str, dropped: list[dict]) -> str | None:
     return prompt + CORRECTION.format(failed=listed + more)
 
 
-def corrected(prompt: str, dropped: list[dict], passages: list[dict], question: str):
+def corrected(prompt: str, dropped: list[dict], passages: list[dict], question: str, *, dropped_out: list[dict] | None = None):
     """(the second raw reply, its verify_claims result, its milliseconds), or None: when the engine is not the connected Claude app,
     when nothing was dropped for a quote, when the second call fails in any way (the first refusal stands; a refused model HOST, a
     misconfigured privacy boundary, still propagates), or when the second reply verifies no point either. Its cut-off is checked as
@@ -68,7 +68,8 @@ def corrected(prompt: str, dropped: list[dict], passages: list[dict], question: 
     text = (second.get("response") or "").strip()
     if second.get("done_reason") == "length":
         text = answer.strip_half_citation(text)
-    checked = answer.verify_claims(text, passages, question=question)
+    # a query reply (the only caller): its failed sentences are kept and labelled, as the first reply's are; listed in `dropped_out`
+    checked = answer.verify_claims(text, passages, question=question, label_failed=True, dropped=dropped_out)
     if not checked[1]["verified"]:
         return None
     return second, checked, (time.perf_counter() - t0) * 1000
