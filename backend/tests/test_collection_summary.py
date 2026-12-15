@@ -307,22 +307,35 @@ def test_final_and_final_retry_use_a_summary_sized_output_budget(monkeypatch):
     assert bodies[4]["options"]["num_predict"] == 384
 
 
-def test_known_unread_page_refuses_before_generation():
-    put_document("one", ["Inspection is scheduled."])
+def test_known_unread_page_is_labelled_and_summary_goes_on():
+    put_document("one", ["ZQ7 inspection is scheduled."])
+    put_document("two", ["ZQ8 hydrotest is required."])
     conn = db.connect()
     with conn:
         conn.execute("UPDATE documents SET page_count = 2 WHERE id = 'one'")
+        conn.execute("UPDATE documents SET page_count = 1 WHERE id = 'two'")
         conn.execute("""INSERT INTO page_ledger
                         (document_id, page_no, native_status, ocr_status, index_status, updated_at)
                         VALUES ('one', 1, 'text', 'not_required', 'retrievable', '2026-10-16'),
-                               ('one', 2, 'needs_ocr', 'failed', 'no_chunk', '2026-10-16')""")
+                               ('one', 2, 'needs_ocr', 'failed', 'no_chunk', '2026-10-16'),
+                               ('two', 1, 'text', 'not_required', 'retrievable', '2026-10-16')""")
     reader = Reader()
     result = analysis.collection_summary(
-        "Summarize this document", frozenset({"one"}),
-        allowed_document_ids=frozenset({"one"}), generate=reader)
-    assert result["answer"] is None
-    assert result["summary_coverage"]["documents"][0]["pages_unread"] == [2]
-    assert reader.prompts == []
+        "Summarize these documents", frozenset({"one", "two"}),
+        allowed_document_ids=frozenset({"one", "two"}), generate=reader)
+    assert result["answer_type"] == "generated" and result["answer"]
+    docs = {d["document_id"]: d for d in result["summary_coverage"]["documents"]}
+    assert docs["one"]["pages_unread"] == [2] and docs["two"]["pages_unread"] == []
+    notice = " ".join(result["notices"])
+    assert "1 of 2 pages read" in notice and "page 2 not read" in notice
+    assert "not a complete summary" in notice
+
+
+def test_unread_notice_ranges_and_none_when_all_read():
+    assert analysis.unread_pages_notice([{"filename": "a", "pages_unread": [], "chunks_used": 3}]) is None
+    text = analysis.unread_pages_notice([{"filename": "ZQ9", "pages_unread": [3, 4, 5, 9],
+                                          "pages_total": 12, "chunks_used": 2}])
+    assert "8 of 12 pages read" in text and "pages 3-5, 9 not read" in text
 
 
 def test_intentionally_excluded_page_is_reported_but_not_called_unread():
