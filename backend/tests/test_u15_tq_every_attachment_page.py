@@ -65,7 +65,7 @@ def _doc(doc_id: str, filename: str, text: str) -> None:
         )
 
 
-def test_a_paper_sent_with_a_later_mail_of_the_thread_is_read_and_our_own_reply_s_is_not(monkeypatch):
+def _thread(monkeypatch):
     for n, (doc_id, name) in enumerate([("aaa-first", "first.pdf"), ("bbb-later", "later.pdf"), ("ccc-ours", "ours.pdf")], 1):
         _doc(doc_id, name, f"Please confirm invented point {n}?")
         payload = envelope(f"thread-mail-{n}")
@@ -82,6 +82,24 @@ def test_a_paper_sent_with_a_later_mail_of_the_thread_is_read_and_our_own_reply_
     hold_contract("contract-1")
     monkeypatch.setattr("app.technical_query_questions._ask", lambda page_text: [page_text])
     monkeypatch.setattr("app.search.search", lambda question, **kwargs: {"hits": []})
-    result = prepare_evidence(item["id"], frozenset({"aaa-first", "bbb-later", "ccc-ours", "contract-1"}), "u1", True, False, "u1")
+    return prepare_evidence(item["id"], frozenset({"aaa-first", "bbb-later", "ccc-ours", "contract-1"}), "u1", True, False, "u1")
+
+
+def test_a_paper_sent_with_a_later_mail_of_the_thread_is_read_and_our_own_reply_s_is_not(monkeypatch):
+    result = _thread(monkeypatch)
     assert sorted(p["filename"] for p in result["attachment_context"]) == ["first.pdf", "later.pdf"]
     assert sorted(r["filename"] for r in result["attachment_reading"]) == ["first.pdf", "later.pdf"]
+
+
+def test_in_a_benchmark_a_later_mail_s_paper_is_held_out_of_the_context_and_the_proposals_and_counted(monkeypatch):
+    """16 Dec 2026: a later e-mail can carry the reply under test, so a benchmark never reads its attachments for the question."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "search_holdout_policy", "operational")
+    result = _thread(monkeypatch)
+    assert [p["filename"] for p in result["attachment_context"]] == ["first.pdf"]
+    assert [q["filename"] for q in result["proposed_questions"]] == ["first.pdf"]
+    assert [r["filename"] for r in result["attachment_reading"]] == ["first.pdf", ""]
+    assert result["attachment_reading"][1]["line"].startswith(
+        "1 attachment(s) of later e-mails were not read: the benchmark holds out"
+    )

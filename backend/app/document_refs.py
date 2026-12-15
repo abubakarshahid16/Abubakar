@@ -462,5 +462,14 @@ def remove_citing_report_files(standard_document_id: str) -> int:
     """#1053: delete the review PDFs of every submittal that cites this
     standard; returns how many went. The findings stay (the record survives,
     its citation nulled by the cascade) and can be exported again."""
+    paths = citing_report_files(standard_document_id)
+    for path in paths:
+        path.unlink(missing_ok=True)
+    return len(paths)
+
+
+def citing_report_files(standard_document_id: str) -> list:
+    """#1053: the review PDFs of every submittal that cites this standard (read only, BEFORE the cascade nulls the citation);
+    the delete route removes them only after its transaction commits."""
     from . import review
-    return sum(review.remove_report_files(s) for s in submittals_citing(standard_document_id))
+    return [path for s in submittals_citing(standard_document_id) for path in review.report_files_for(s)]
