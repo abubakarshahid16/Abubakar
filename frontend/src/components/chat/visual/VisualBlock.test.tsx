@@ -175,6 +175,12 @@ describe("in an answer", () => {
     expect(screen.getByText("x = <b>1</b>")).toBeInTheDocument();
     expect(document.querySelector("b")).toBeNull();
   });
+  it("draws two visuals written in one answer, each in its own block", () => {
+    const two = ["First.", "", "```chart", chart({ title: "ZQ pressure" }), "```", "", "Then.", "", "```chart", chart({ title: "ZQ 2031 totals", type: "line" }), "```"].join("\n");
+    render(<Markdown text={two} onCite={() => {}} passages={PASSAGES} />);
+    expect(screen.getAllByTestId("visual-block")).toHaveLength(2);
+    expect(screen.queryByTestId("visual-fallback")).toBeNull();
+  });
   it("does not draw a block that is still being written", () => {
     render(<Markdown text={'Intro.\n```chart\n{"type": "bar", "ser'} passages={PASSAGES} />);
     expect(screen.queryByTestId("visual-block")).toBeNull();
