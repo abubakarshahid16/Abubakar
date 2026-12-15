@@ -16,6 +16,7 @@ WHAT CHANGES on the lane, and why each stays under the app's own step time (`aim
   * every picture page of the paper is read (`figure_pages`, at most `PICTURE_PAGES` as a guard), with a time note;
   * every place an item fails is listed in its one comment (`places`), and the judge is asked for every place;
   * more knowledge items where a book is not held (`checklist.s3_knowledge`).
+  * every chosen rule book offers every subject to the checklist, not S2's short subject list (`checklist.all_subjects`).
 Every cut that remains is stated in the run ("N of M read", `say_read_in_part`).
 """
 

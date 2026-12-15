@@ -349,6 +349,18 @@ def _catalog(
     return cat, pool, required, refused
 
 
+def all_subjects() -> bool:
+    """True on the connected Claude app's lane (`mcp_sizes.on`, USD 0): every chosen book offers EVERY subject to S3, as on the
+    local model. S2's subject list was a cut of paid characters; the catalog shows a book's six most common subjects only, and
+    the library's subjects are nearly one per rule (233 subjects for 297 rules of one governing book), so a list of five subjects
+    offered five rules of a book the paper must meet. The Claude API keeps S2's list (its prompts are main's, byte for byte).
+    The checklist METHOD is unchanged: a saved checklist is reused as before (the datasheet reviews stay as they are); every
+    checklist built from now on, on the lane, reads every subject (a contract's is built for each paper's scope)."""
+    from .mcp_sizes import on
+
+    return on()
+
+
 def _chosen(out: dict, cat: list[dict], required: dict[str, str]) -> list[dict]:
     """The books S2 chose (by alias; unknown aliases dropped), the required ones always kept, at most SELECT_MAX_BOOKS + required."""
     alias = {c["alias"]: c for c in cat}
@@ -361,10 +373,16 @@ def _chosen(out: dict, cat: list[dict], required: dict[str, str]) -> list[dict]:
             continue
         subj = row.get("subjects")
         # on the local model every subject of a chosen book (26 Nov 2026: the 14B's narrow subject lists offered 40k of the
-        # material's characters against Claude's 150k, on the same 20 books); its smaller calls read it all (`_batches`)
+        # material's characters against Claude's 150k, on the same 20 books); its smaller calls read it all (`_batches`).
+        # On the connected Claude app's lane too (`all_subjects`): the subject cut only saved paid characters, and it starved
+        # the checklist of the GOVERNING books (16 Dec 2026, release f030e9b9: the governing books S2 narrowed offered 29 of
+        # their 4,325 rules).
         subj = (
             "all"
-            if subj == "all" or not isinstance(subj, list) or is_local()
+            if subj == "all"
+            or not isinstance(subj, list)
+            or is_local()
+            or all_subjects()
             else [s for s in subj if s in c["subjects"]] or "all"
         )
         chosen[c["book"]] = {

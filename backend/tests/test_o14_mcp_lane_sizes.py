@@ -856,3 +856,58 @@ def test_the_role_record_finds_a_whole_clause_over_two_pages_in_its_books_pages(
         and rows[0]["pages"] == [3, 4]
         and rows[0]["chars"] == len(a) + len(b)
     )
+
+
+# ------------------------------------------------------------------ every subject of a chosen book on the lane (16 Dec 2026)
+
+
+def _one_subject_a_rule(n: int, book: str) -> list[dict]:
+    """An invented governing book whose library subjects are nearly one per rule (as held books are: 233 for 297 rules)."""
+    pool = _pool(n, book=book)
+    for k, r in enumerate(pool):
+        r["subject"] = f"invented subject {k}"
+    return pool
+
+
+def test_on_the_lane_a_chosen_book_offers_every_subject_and_the_api_keeps_s2s_list():
+    """The root cause of "not asked" measured on the six papers of release f030e9b9: S2's subject list (from a catalog of six
+    subjects a book) offered 29 of 4,325 rules of the GOVERNING books. On the lane every rule is offered; off it, as before."""
+    gov, other = _one_subject_a_rule(297, "gov"), _one_subject_a_rule(40, "other")
+    cat = [
+        {"alias": "B01", "book": "gov", "identifier": "Invented Governing Code", "committee": "", "rules": 297, "tagged": 0,
+         "subjects": [r["subject"] for r in gov[:6]], "required": True},
+        {"alias": "B02", "book": "other", "identifier": "Invented Other Code", "committee": "", "rules": 40, "tagged": 0,
+         "subjects": [r["subject"] for r in other[:6]], "required": False},
+    ]  # fmt: skip
+    out = {"books": [{"alias": "B01", "subjects": [r["subject"] for r in gov[:5]]},
+                     {"alias": "B02", "subjects": [r["subject"] for r in other[:2]]}]}  # fmt: skip
+
+    def offered(host: bool) -> dict[str, tuple[int, int]]:
+        with host_model.host_run() if host else nullcontext():
+            books = CL._chosen(out, cat, {"gov": "governs"})
+            _rows, stats = MT.material({"_pool": gov + other, "books": books}, None)
+        return {s["identifier"]: (s["rules_offered"], s["rules_total"]) for s in stats}
+
+    assert offered(False) == {
+        "Invented Governing Code": (5, 5),
+        "Invented Other Code": (2, 2),
+    }
+    assert offered(True) == {
+        "Invented Governing Code": (297, 297),
+        "Invented Other Code": (40, 40),
+    }
+
+
+def test_a_saved_lane_checklist_is_still_reused_the_method_is_unchanged(big_db):
+    """No saved checklist is built again by this change (the datasheet reviews keep theirs); only a new build reads every subject."""
+    from app.aim_review import updates
+
+    plain = updates.checklist_method()
+    with host_model.host_run():
+        assert updates.checklist_method() == plain
+    _r, _m, store = _run(big_db, host=True)
+    model = E.FakeModel(kind="datasheet", subject_key="test_item")
+    with host_model.host_run():
+        aim_review.run(big_db, run_id="run_mcp_sizes_2", paper_id=PAPER, allowed_books=LISTED, store=store, max_usd=5.0,
+                       model=model)  # fmt: skip
+    assert sum(a["step"] == "aim_checklist" for a in model.asked) == 0
