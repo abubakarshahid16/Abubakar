@@ -361,7 +361,7 @@ DEPTH = {
 _LABEL = re.compile(
     r"(?i:\b(?P<word>"
     + "|".join(LABEL_WORDS)
-    + r")\b)\s*[\"'\u201c\u201d\u2018\u2019]?\s*"
+    + r")\b)\s*+[\"'\u201c\u201d\u2018\u2019]?\s*+"
     r"(?P<label>[IVXL]{1,6}|[A-Z]|\d{1,3})(?![A-Za-z0-9])"
 )
 #: the words between a part and the higher part it belongs to: "Attachment III, to Schedule W", "Exhibit I of this Annex 2"
@@ -763,7 +763,7 @@ def _kind(m: re.Match) -> str:
 
 _CLAUSE_NO = re.compile(r"^\s*(?:\d+(?:\.\d+)*\.?|\([a-z0-9]{1,3}\)|[a-z]\))\s*", re.I)
 _GIVES = re.compile(
-    r"\s+(?:shall|will|must|hereby|agrees\s+to|undertakes\s+to)?\s*(?:also\s+)?"
+    r"\s++(?:(?:shall|will|must|hereby|agrees\s+to|undertakes\s+to)\s*+)?(?:also\s++)?"
     r"(?:provides?|furnish(?:es)?|gives?|issues?|warrants?|guarantees?|submits?|delivers?|posts?|procures?|maintains?|extends?)\b",
     re.I,
 )
