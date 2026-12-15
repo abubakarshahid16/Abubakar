@@ -26,7 +26,7 @@ import logging
 import sqlite3
 from datetime import UTC, datetime
 
-from . import correspondence
+from . import correspondence, correspondence_signature
 from .config import settings
 from .db import connect
 
@@ -67,6 +67,16 @@ def ensure(conn: sqlite3.Connection) -> None:
     ):  # ISO dates for the benchmark's "dated before" rule (`not_dated_before_ids`)
         if column not in columns:
             conn.execute(f"ALTER TABLE correspondence_items ADD COLUMN {column} TEXT")
+    if "signed_by" not in columns:  # "ai_reading" when the signed state rests on the AI reading of the signature table; else NULL
+        conn.execute("ALTER TABLE correspondence_items ADD COLUMN signed_by TEXT")
+
+
+def approved_clause() -> str:
+    """SQL for a signed COMPANY reply: state 'approved', and, with the AI signature reading switched off, never one that rests on it
+    (the way back is corr-5 alone)."""
+    from . import correspondence_signature
+
+    return "state = 'approved'" + ("" if correspondence_signature.on() else " AND signed_by IS NULL")
 
 
 def enabled() -> bool:
@@ -274,6 +284,16 @@ def _upsert(conn, document_id: str, item: correspondence.Item, read_from: str) -
             item.form_date_latest,
         ),
     )
+    conn.execute("UPDATE correspondence_items SET signed_by = NULL WHERE document_id = ?", (document_id,))
+    correspondence_signature.apply(conn, document_id)  # the stored AI reading of the signature table, when it is current
+
+
+def _stored_state(conn, document_id: str, item: correspondence.Item) -> correspondence.Item:
+    """The item with the state and reply date the store now holds (an engineer-confirmed AI reading of the signature table may have signed it)."""
+    row = conn.execute("SELECT state, reply_date FROM correspondence_items WHERE document_id = ?", (document_id,)).fetchone()
+    if row is None or row["state"] == item.state:
+        return item
+    return correspondence.Item(**{**item.__dict__, "state": row["state"], "reply_date": row["reply_date"]})
 
 
 def on_upload(document_id: str, filename: str) -> None:
@@ -334,7 +354,11 @@ def on_indexed(document_id: str) -> None:
             _upsert(conn, document_id, item, "pages")
         from . import correspondence_queue
 
+        with connect() as conn:
+            item = _stored_state(conn, document_id, item)
         correspondence_queue.register(document_id, item, pages)
+        if item.state == "reply_unsigned":
+            correspondence_signature.enqueue(document_id)
     except Exception as exc:  # noqa: BLE001 - logged by type only; a fault here never fails the ingestion worker, the document stays ready
         log.warning(
             "correspondence: not recognised after indexing (%s)", type(exc).__name__
@@ -417,6 +441,8 @@ def refresh_states() -> dict:
                         row["document_id"],
                     ),
                 )
+                conn.execute("UPDATE correspondence_items SET signed_by = NULL WHERE document_id = ?", (row["document_id"],))
+                correspondence_signature.apply(conn, row["document_id"])
             read += 1
             changed += item.state != row["state"]
         except Exception as exc:  # noqa: BLE001 - one item that cannot be read again keeps its stored state; logged by type only
@@ -441,6 +467,9 @@ def refresh_states_in_background() -> None:
     def run() -> None:
         try:
             refresh_states()
+            with connect() as conn:
+                correspondence_signature.demote_all(conn)  # the way back: a confirmed form is corr-5 again while the switch is off
+            correspondence_signature.enqueue_pending()  # forms with a written reply and no current signature reading
         except Exception as exc:  # noqa: BLE001 - the stored states stay as they were; logged by type only
             log.warning(
                 "correspondence: stored items not read again (%s)", type(exc).__name__

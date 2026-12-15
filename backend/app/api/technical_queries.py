@@ -719,6 +719,59 @@ def reopen_for_review(item_id: str, scope: access.AccessScope = Depends(access.c
         raise _refuse(403, "this document is not readable by you") from exc
 
 
+class SignatureReadingOut(BaseModel):
+    document_id: str
+    decision: str
+    reason: str
+    label: str
+    reply_date: str | None = None
+    read_at: str | None = None
+    confirmed: bool = False
+    rows: list[dict] = []
+    decided_row: dict = {}
+    supersedes: str | None = None
+
+
+def _signature_out(got: dict) -> dict:
+    """What an engineer sees before confirming: every row the AI read and the one it decided on, with the label."""
+    return {**{k: got[k] for k in ("document_id", "decision", "reason", "label", "reply_date", "rows", "decided_row", "supersedes")},
+            "read_at": got["read_at"], "confirmed": bool(got["confirmed_by"])}
+
+
+@router.get("/api/technical-queries/signature-reading/{document_id}", response_model=SignatureReadingOut, responses={404: {"description": "No reading of this form is stored"}})
+def signature_reading(document_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """The AI's reading of one form's signature table, labelled (documents the caller may read only)."""
+    from .. import correspondence_signature
+    from ..db import connect
+
+    if not scope.unrestricted and document_id not in scope.readable_with_attachments:
+        raise _refuse(403, "this document is not readable by you")
+    with connect() as conn:
+        got = correspondence_signature.reading(conn, document_id) if correspondence_signature.on() else None
+    if got is None:
+        raise _refuse(404, "no reading of this form's signature table is stored")
+    return _signature_out(got)
+
+
+@router.post("/api/technical-queries/signature-reading/{document_id}/confirm", response_model=SignatureReadingOut, responses={404: {"description": "No current signed reading of this form to confirm"}})
+def confirm_signature_reading(document_id: str, scope: access.AccessScope = Depends(access.current_scope)):
+    """An engineer confirms ONE form's AI reading of its signature table (the per-form mark)."""
+    _require_identity_to_write(scope)
+    if not _reviewer(scope):
+        raise _refuse(403, "a qualified technical-query reviewer is required")
+    if not scope.unrestricted and document_id not in scope.readable_with_attachments:
+        raise _refuse(403, "this document is not readable by you")
+    from .. import correspondence_signature
+    from ..db import connect
+
+    with connect() as conn:
+        if not correspondence_signature.confirm(conn, document_id, scope.user_id):
+            raise _refuse(404, "there is no current signed reading of this form to confirm")
+        got = correspondence_signature.reading(conn, document_id)
+    correspondence_signature.requeue_after_confirmation(document_id)  # the engineer's decision: the normal queue path now runs
+    return _signature_out(got)
+
+
 @router.get("/api/technical-queries/prepare-all", response_model=PrepareAllOut)
 def prepare_all_plan(scope: access.AccessScope = Depends(access.current_scope)):
     """What "Prepare evidence for all unprepared queries" would do (counts only), and how far a started round has got."""
