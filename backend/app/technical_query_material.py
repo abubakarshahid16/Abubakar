@@ -166,7 +166,9 @@ def _cut(text: str, limit: int, what: str) -> str:
     )
 
 
-def _messages(conn, query_id: str, held: frozenset[str] = frozenset()) -> tuple[list[str], int]:
+def _messages(
+    conn, query_id: str, held: frozenset[str] = frozenset()
+) -> tuple[list[str], int]:
     """(the inbound e-mails given, how many a benchmark held out: `held_out_message_ids`; neither subject nor body of one goes)."""
     rows = conn.execute(
         "SELECT id, subject, body FROM query_messages WHERE query_id = ? AND is_inbound = 1 ORDER BY received_at, rowid",

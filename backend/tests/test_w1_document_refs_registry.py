@@ -94,7 +94,9 @@ def test_declared_foreign_key_actions_match_the_database(world):
         elif disposition == document_refs.FK_SET_NULL:
             assert actual == "SET NULL", f"{table}.{column} is declared set-null but is {actual}"
         elif disposition == document_refs.FK_RESTRICT:
-            assert actual == "RESTRICT", f"{table}.{column} is declared restrict but is {actual}"
+            assert actual == "RESTRICT", (
+                f"{table}.{column} is declared restrict but is {actual}"
+            )
         else:
             assert actual is None, (
                 f"{table}.{column} has a foreign key to documents ({actual}) but is "
@@ -112,15 +114,19 @@ def test_a_restrict_reference_refuses_the_delete_and_the_document_stays(world):
     with conn:
         conn.execute(
             "INSERT INTO technical_queries(id,subject,status,received_at,created_at,updated_at)"
-            " VALUES ('tq-1','Invented TQ-90012','received','x','x','x')")
+            " VALUES ('tq-1','Invented TQ-90012','received','x','x','x')"
+        )
         conn.execute(
             "INSERT INTO query_evidence(id,query_id,document_id,exact_quote,quote_hash,created_at)"
-            " VALUES ('e-1','tq-1','doc_sub','invented ZQ passage','h','x')")
+            " VALUES ('e-1','tq-1','doc_sub','invented ZQ passage','h','x')"
+        )
     with pytest.raises(sqlite3.IntegrityError), conn:
         conn.execute("DELETE FROM documents WHERE id = 'doc_sub'")
-    assert conn.execute("SELECT COUNT(*) FROM documents WHERE id = 'doc_sub'").fetchone()[0] == 1
-    assert conn.execute("SELECT COUNT(*) FROM query_evidence WHERE id = 'e-1'").fetchone()[0] == 1
-    restrict = [k for k, (d, _) in document_refs.REGISTRY.items() if d == document_refs.FK_RESTRICT]
+    count = "SELECT COUNT(*) FROM {} WHERE id = ?"
+    assert conn.execute(count.format("documents"), ("doc_sub",)).fetchone()[0] == 1
+    assert conn.execute(count.format("query_evidence"), ("e-1",)).fetchone()[0] == 1
+    registry = document_refs.REGISTRY.items()
+    restrict = [k for k, (d, _) in registry if d == document_refs.FK_RESTRICT]
     assert ("query_evidence", "document_id") in restrict
 
 
