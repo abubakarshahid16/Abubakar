@@ -246,3 +246,18 @@ def test_new_patterns_are_linear_on_long_runs_of_spaces(text):
     A._query_kept(text, "x")
     A.verify_claims(text, P, question="TQ-90012", label_failed=True)
     assert time.perf_counter() - t0 < 2.0
+
+
+def test_a5_the_screen_hold_and_the_refusal_say_the_same_words(monkeypatch):
+    """Parity: `ready()['approval_hold']` (the screen shows it before the press) is the decision's own refusal."""
+    from app import technical_queries as tq
+
+    draft = {"id": "d1", "answer": f"Accepted {NS}.", "model": "m", "unresolved_json": "[]", "citations_json": "[]"}
+    item = {"id": "q1", "status": "awaiting_review", "drafts": [draft], "evidence": [], "question": "TQ-90012 invented question"}
+    shown = auto.ready(item)["approval_hold"]
+    monkeypatch.setattr(tq, "_require_cited", lambda _c: None)
+    monkeypatch.setattr(tq, "get", lambda *a, **k: item)
+    with pytest.raises(ValueError) as err:
+        tq.decide("q1", "approve", "u1", None, "d1", "u1", False, False, reviewer=True)
+    assert shown == str(err.value) == auto.approval_refusal(draft, item)
+    assert auto.NO_SOURCE_REASON in shown and auto.MARKED_REASON in shown

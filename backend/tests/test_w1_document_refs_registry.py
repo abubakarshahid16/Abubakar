@@ -26,6 +26,8 @@ from app import (
     field_naming,
     reading_state,
     standards_acquisition,
+    technical_queries,
+    technical_query_pictures,
     word_pictures,
 )
 from app.db import connect
@@ -42,6 +44,8 @@ def _full_schema() -> None:
         conn.execute(field_naming._TABLE)
     word_pictures._ensure_table(connect())
     reading_state._ensure_table(connect())
+    technical_query_pictures.ensure_table(connect())
+    technical_queries._ensure_schema()  # the technical-query tables (attachments, evidence, jobs, Gmail import)
 
 
 def _tables(conn) -> list[str]:
@@ -89,10 +93,41 @@ def test_declared_foreign_key_actions_match_the_database(world):
             assert actual == "CASCADE", f"{table}.{column} is declared cascade but is {actual}"
         elif disposition == document_refs.FK_SET_NULL:
             assert actual == "SET NULL", f"{table}.{column} is declared set-null but is {actual}"
+        elif disposition == document_refs.FK_RESTRICT:
+            assert actual == "RESTRICT", (
+                f"{table}.{column} is declared restrict but is {actual}"
+            )
         else:
             assert actual is None, (
                 f"{table}.{column} has a foreign key to documents ({actual}) but is "
                 f"registered as {disposition}; register the real behaviour")
+
+
+def test_a_restrict_reference_refuses_the_delete_and_the_document_stays(world):
+    """fk_restrict says what a delete does: refused while a row names the document, and nothing removed (invented values)."""
+    import sqlite3
+
+    import pytest
+
+    _full_schema()
+    conn = connect()
+    with conn:
+        conn.execute(
+            "INSERT INTO technical_queries(id,subject,status,received_at,created_at,updated_at)"
+            " VALUES ('tq-1','Invented TQ-90012','received','x','x','x')"
+        )
+        conn.execute(
+            "INSERT INTO query_evidence(id,query_id,document_id,exact_quote,quote_hash,created_at)"
+            " VALUES ('e-1','tq-1','doc_sub','invented ZQ passage','h','x')"
+        )
+    with pytest.raises(sqlite3.IntegrityError), conn:
+        conn.execute("DELETE FROM documents WHERE id = 'doc_sub'")
+    count = "SELECT COUNT(*) FROM {} WHERE id = ?"
+    assert conn.execute(count.format("documents"), ("doc_sub",)).fetchone()[0] == 1
+    assert conn.execute(count.format("query_evidence"), ("e-1",)).fetchone()[0] == 1
+    registry = document_refs.REGISTRY.items()
+    restrict = [k for k, (d, _) in registry if d == document_refs.FK_RESTRICT]
+    assert ("query_evidence", "document_id") in restrict
 
 
 def test_a_delete_writes_one_audit_row_without_the_filename(world):

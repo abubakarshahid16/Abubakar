@@ -29,6 +29,12 @@ Dispositions:
   holds_document_text  The row stays and still holds text taken from the
                        document. Listed so it is not forgotten; each one names
                        the issue that decides it.
+  fk_restrict          The foreign key REFUSES the delete while such a row
+                       exists: `DELETE FROM documents` raises, the delete's
+                       transaction rolls back and the document and its rows
+                       stay. (The route answers with an error, not a 409; files
+                       it removes BEFORE that transaction, the report files,
+                       are already gone.)
 
 Nothing here deletes a row. `erase_document_text` rewrites text in place.
 """
@@ -40,13 +46,23 @@ from datetime import UTC, datetime
 
 FK_CASCADE = "fk_cascade"
 FK_SET_NULL = "fk_set_null"
+FK_RESTRICT = "fk_restrict"
 DELETED_BY_ROUTE = "deleted_by_route"
 KEPT = "kept_by_design"
 HOLDS_TEXT = "holds_document_text"
 ERASED_ON_DELETE = "erased_on_delete"
 
-DISPOSITIONS = frozenset({FK_CASCADE, FK_SET_NULL, DELETED_BY_ROUTE, KEPT, HOLDS_TEXT,
-                          ERASED_ON_DELETE})
+DISPOSITIONS = frozenset(
+    {
+        FK_CASCADE,
+        FK_SET_NULL,
+        FK_RESTRICT,
+        DELETED_BY_ROUTE,
+        KEPT,
+        HOLDS_TEXT,
+        ERASED_ON_DELETE,
+    }
+)
 
 #: What erased text reads as. Says what happened, names nothing.
 ERASED = "[removed: the document was deleted]"
@@ -147,6 +163,9 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
         KEPT, "id only; a person-confirmed project fact keeps its basis id, never "
               "deleted (W19); the basis is shown only to a reader who may open it"),
     ("stage_runs", "document_id"): (KEPT, "id and timing only; a speed log"),
+    ("query_picture_passes", "attachment_document_ids"): (
+        KEPT, "ids only (a JSON list); which query attachments the last picture pass read to the end, "
+              "no text; a deleted id is simply read again if it ever comes back"),
     ("standard_acquisitions", "obtained_document_id"): (
         KEPT, "id only; the record that a standard was obtained"),
     ("vector_generation", "document_id"): (
@@ -156,6 +175,19 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("crs_document_scope", "document_id"): (
         KEPT, "id and a scope key; numbering scopes must not be reused. "
               "NOT CHECKED: whether its `label` can carry a document name"),
+
+    # ---- technical queries (technical_queries._ensure_schema) -----------
+    ("query_attachments", "document_id"): (
+        FK_SET_NULL,
+        "the e-mail's record of an attachment stays (its file name is the e-mail's own); its link to the "
+        "document read from it becomes NULL and the material counts it as not read",
+    ),
+    # ---- the foreign key refuses the delete -------------------------------
+    ("query_evidence", "document_id"): (
+        FK_RESTRICT,
+        "a passage quoted as evidence for a technical query (exact_quote); ON DELETE RESTRICT, so the "
+        "document cannot be deleted while a query's evidence quotes it, and the quote never outlives it",
+    ),
 
     # ---- text taken from a document, erased by the delete (#436) ---------
     ("messages", "text"): (
@@ -430,5 +462,14 @@ def remove_citing_report_files(standard_document_id: str) -> int:
     """#1053: delete the review PDFs of every submittal that cites this
     standard; returns how many went. The findings stay (the record survives,
     its citation nulled by the cascade) and can be exported again."""
+    paths = citing_report_files(standard_document_id)
+    for path in paths:
+        path.unlink(missing_ok=True)
+    return len(paths)
+
+
+def citing_report_files(standard_document_id: str) -> list:
+    """#1053: the review PDFs of every submittal that cites this standard (read only, BEFORE the cascade nulls the citation);
+    the delete route removes them only after its transaction commits."""
     from . import review
-    return sum(review.remove_report_files(s) for s in submittals_citing(standard_document_id))
+    return [path for s in submittals_citing(standard_document_id) for path in review.report_files_for(s)]

@@ -405,13 +405,18 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
         acknowledge=acknowledge_orphaned_findings,
         actor={"id": scope.user_id} if scope.user_id else None)
 
-    # Reports quote this document: their FILES go, their ROWS stay (the record survives).
-    reports_mod.on_document_deleted(document_id)
-
+    # Reports quote this document: their FILES go, their ROWS stay (the record survives). Every file is only LISTED here and
+    # removed after the transaction commits: a refused delete (a foreign key that restricts it) leaves every file in place.
     conn = connect()
-    removed = {"review_pdfs_of_citing_submittals": document_refs.remove_citing_report_files(document_id)}  # #1053: before the cascade
+    report_paths = reports_mod.report_paths_citing(conn, document_id)
+    citing_pdfs = document_refs.citing_report_files(document_id)  # #1053: read before the cascade nulls the citation
+    removed = {"review_pdfs_of_citing_submittals": len(citing_pdfs)}
     actor = {"id": scope.user_id, "email": (_admin or {}).get("email")} if scope.user_id else None
+    # The keyword tables' schema step runs a script, and a script COMMITS whatever the transaction already holds: it runs
+    # before the transaction, so a refused delete rolls back everything (the erased text included).
+    keyword_mod.ensure_schema(conn)
     with conn:
+        reports_mod.suppress_reports_citing(conn, document_id)
         removed.update(document_refs.erase_document_text(  # #436: its copied text goes too
             conn, document_id, doc["filename"], actor=actor))
         removed["canonical_field_names"] = document_refs.forget_quotes(conn, document_id)  # #437, before the chunk cascade
@@ -425,6 +430,8 @@ def delete_document(document_id: str, request: Request, confirm: bool = Query(Fa
         # The record of the delete commits with the delete (ids and counts only).
         document_refs.record_document_deleted(conn, document_id, removed, actor=actor)
 
+    for path in [*report_paths, *citing_pdfs]:  # only now: the delete has committed
+        path.unlink(missing_ok=True)
     files_removed = 0
     for stored in upload_mod.stored_files(Path(stored_paths.local(doc["stored_path"]))):
         if stored.exists():

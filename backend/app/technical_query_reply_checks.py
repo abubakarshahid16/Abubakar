@@ -113,8 +113,7 @@ CUT_OFF_NOTE = (
 #: The marks beside a reply that stopped before its end (owner's permanent directive of 6 Dec 2026, goals first: a rule labels a result,
 #: never hides it). It was refused whole before, losing every answered request with the one unfinished line.
 CUT_OFF_MARK = (
-    "The AI ran out of room before the end of its reply: its unfinished last line was taken out. Check that every request is "
-    "answered before you approve."
+    "The AI stopped early; its last line was removed. Check every question is answered."
 )
 
 
@@ -123,23 +122,22 @@ def cut_off_mark(dropped: str) -> str:
     return CUT_OFF_MARK + (f" The line taken out: \u201c{dropped}\u201d" if dropped.strip() else "")
 
 
-MID_SENTENCE_MARK = "The reply's last line ends mid-sentence: the AI may have stopped early. Check the end of the reply before you approve."
+MID_SENTENCE_MARK = "The reply ends mid-sentence. Finish it yourself, then approve."
 #: The note when a request is answered with a bare "Yes." or "No." (N3).
 BARE_NOTE = (
     "the draft answered a request with a bare \u201cYes\u201d or \u201cNo\u201d, so it is not shown: press Write the reply again "
     "(under Redo), or write the reply yourself"
 )
 #: The mark on a cost or schedule sentence with no source, taken out of the reply (for the engineer only).
-COST_MARK = "The AI also wrote about cost or schedule with no source. It is not part of the reply: "
+COST_MARK = "Cost or schedule words with no source were removed. Add a source if needed: "
 #: The mark beside the reply on the advice that was taken out of it (for the engineer only).
-ADVICE_MARK = "The AI also gave advice. It is not part of the reply to the contractor: "
+ADVICE_MARK = "Advice for you, not the contractor, was removed from the reply: "
 #: The mark on an older AI draft (written before these checks) that speaks as "I"; such a draft is not approved.
 FIRST_PERSON_MARK = "This reply speaks as \u201cI\u201d, not as COMPANY."
 #: The mark on a COMPANY position that cites no source.
-UNSOURCED_MARK = "A COMPANY position in this reply cites no source. Check it before you approve."
-#: The mark on an engineering conclusion that cites no source, with its own words (for the engineer only).
+UNSOURCED_MARK = "A COMPANY position has no source. Add the clause or document, then approve."
 #: Said beside a reply when the quote check removed sentences from it (each removed whole, never leaving a bare citation mark).
-REMOVED_MARK = "Sentences of the AI's reply were removed because their quoted words were not found on the cited page: "
+REMOVED_MARK = "Sentences were removed: their quote is not on the cited page. Number removed: "
 #: Said beside a reply whose sentences the quote check could not confirm and KEPT, each labelled in place (`answer.QUERY_LABELS`;
 #: TQ benchmark round 8, 15 Dec 2026: the check used to remove them whole). The team's list of what failed follows it.
 UNCONFIRMED_MARK = "Kept, to be checked: "
@@ -160,7 +158,10 @@ def unconfirmed_mark(points: list[dict]) -> str | None:
         "quote that was not confirmed are taken off. Each is an AI reading, to be checked: check it against its source, then correct "
         f"or delete it and remove its label; the reply cannot be approved while one stands. What failed, as the AI wrote it: {listed}"
     )
-CONCLUSION_MARK = "A conclusion in this reply cites no source, so it is not a finding until an engineer checks it: "
+
+
+#: The mark on an engineering conclusion that cites no source, with its own words (for the engineer only).
+CONCLUSION_MARK = "No source for this conclusion. Add a source or remove it, then approve: "
 
 
 def split_advice(answer: str) -> tuple[str, str | None]:

@@ -190,7 +190,7 @@ export function GanttBlock({ spec, schedule, onCite }: { spec: GanttSpec; schedu
         <ul className="w-48 shrink-0 text-xs" aria-label="Tasks and groups" style={{ paddingTop: HEAD }}>
           {rows.map((r) => r.kind === "group" ? (
             <li key={`g-${r.id}`} style={{ height: row, paddingLeft: r.depth * 12 }} className="flex items-center">
-              <button type="button" aria-expanded={r.open} onClick={() => toggle(r.id)} className="truncate text-left font-semibold text-slateish-200">
+              <button type="button" title={`${r.label} (${r.count})`} aria-expanded={r.open} onClick={() => toggle(r.id)} className="truncate text-left font-semibold text-slateish-200">
                 <span aria-hidden="true">{r.open ? "▾" : "▸"} </span>{r.label} <span className="font-normal text-slateish-400">({r.count})</span>
               </button>
             </li>

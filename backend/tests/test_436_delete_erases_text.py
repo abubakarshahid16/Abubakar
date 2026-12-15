@@ -132,3 +132,43 @@ def test_scrub_keeps_ids_and_numbers_and_cuts_the_filename_elsewhere():
     assert item["text"] == item["nested"]["quote"] == document_refs.ERASED
     assert out["note"] == f"see {document_refs.ERASED} p.3"
     assert out["keep"] == "nothing to do"
+
+
+def test_a_refused_delete_leaves_every_report_file_and_a_later_one_removes_them(world, monkeypatch):
+    """16 Dec 2026: report files were removed BEFORE the delete's transaction, so a delete the database refused (a foreign key
+    that restricts it: technical-query evidence) still lost them. Files are now removed only after the commit."""
+    from app import review, technical_queries
+    from app.config import settings
+
+    _seed()
+    report_file = settings.data_dir / "reports" / "invented-report.pdf"
+    report_file.parent.mkdir(parents=True, exist_ok=True)
+    report_file.write_bytes(b"%PDF invented")
+    citing_dir = settings.data_dir / "review_reports"
+    citing_dir.mkdir(parents=True, exist_ok=True)
+    citing_pdf = citing_dir / f"engineering-review-{review._file_tag('doc_citing')}-1.pdf"
+    citing_pdf.write_bytes(b"%PDF invented")
+    monkeypatch.setattr(document_refs, "submittals_citing", lambda _doc: ["doc_citing"])
+    technical_queries._ensure_schema()
+    with connect() as conn:
+        conn.execute("UPDATE reports SET stored_path = ? WHERE id = 'rpt1'", (str(report_file),))
+        conn.execute("INSERT INTO technical_queries(id,subject,status,received_at,created_at,updated_at)"
+                     " VALUES ('tq-1','Invented TQ-90012','received','x','x','x')")
+        conn.execute("INSERT INTO query_evidence(id,query_id,document_id,exact_quote,quote_hash,created_at)"
+                     " VALUES ('e-1','tq-1','doc_sub','invented ZQ passage','h','x')")
+
+    refused = world.delete("/api/documents/doc_sub?confirm=true", headers=h("u_admin"))
+    assert refused.status_code >= 500
+    assert report_file.exists() and citing_pdf.exists(), "a refused delete removed a file"
+    report = connect().execute("SELECT stored_path, suppressed_reason FROM reports WHERE id='rpt1'").fetchone()
+    assert report["stored_path"] == str(report_file) and report["suppressed_reason"] is None
+    assert connect().execute("SELECT COUNT(*) FROM documents WHERE id='doc_sub'").fetchone()[0] == 1
+    assert QUOTE in _every_text_cell(), "a refused delete committed the erasure of the document's text"
+
+    with connect() as conn:
+        conn.execute("DELETE FROM query_evidence WHERE id='e-1'")
+    done = world.delete("/api/documents/doc_sub?confirm=true", headers=h("u_admin"))
+    assert done.status_code == 200, done.text
+    assert not report_file.exists() and not citing_pdf.exists()
+    report = connect().execute("SELECT stored_path, suppressed_reason FROM reports WHERE id='rpt1'").fetchone()
+    assert report["stored_path"] is None and report["suppressed_reason"] == "a cited document was deleted"
