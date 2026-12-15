@@ -19,8 +19,12 @@ name: auto-label
 on:
   issue_comment:
     types: [created]
+  # synchronize = a new head (the label comes off). labeled/unlabeled only for
+  # `live-update` / `full-checks` (job `if` below): they change which set of checks
+  # must be green, so a label given under the fast set comes off until the full
+  # set is green.
   pull_request:
-    types: [synchronize]
+    types: [synchronize, labeled, unlabeled]
   workflow_run:
     workflows: [tests, tests-windows]
     types: [completed]
@@ -43,7 +47,9 @@ jobs:
     # request from this repository (a fork's token cannot write a label).
     if: >-
       (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event_name != 'pull_request' || github.event.action == 'synchronize' ||
+       github.event.label.name == 'live-update' || github.event.label.name == 'full-checks')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

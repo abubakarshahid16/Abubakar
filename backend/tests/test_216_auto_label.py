@@ -237,7 +237,9 @@ def test_a_green_fast_run_is_green_when_the_full_set_is_not_asked_for():
     skipped_full = [run(name, "skipped") for name in al.FULL_ONLY_CHECKS]
     runs = [*FAST, *skipped_full, run(PLACEHOLDER, "skipped")]
     assert al.checks_state(runs, full_required=False) == "green"
-    assert decide([comment("approved at 42baceb9")], runs=runs) == "keep"  # default: full
+    assert (
+        decide([comment("approved at 42baceb9")], runs=runs) == "keep"
+    )  # default: full
     assert (
         al.decide(
             event="issue_comment",
@@ -265,7 +267,12 @@ def test_a_full_job_on_the_head_means_the_full_set_is_needed():
 
 def test_a_fast_run_with_a_missing_or_failed_fast_job_is_not_green():
     assert al.checks_state(FAST[:-1], full_required=False) == "pending"
-    assert al.checks_state([*FAST[:-1], run(FAST[-1]["name"], "failure")], full_required=False) == "red"
+    assert (
+        al.checks_state(
+            [*FAST[:-1], run(FAST[-1]["name"], "failure")], full_required=False
+        )
+        == "red"
+    )
 
 
 def test_a_never_started_matrix_placeholder_is_not_a_failure():
@@ -294,3 +301,63 @@ def test_a_cancelled_fast_job_of_a_superseded_run_does_not_block_a_full_run():
 def test_the_label_comes_off_when_the_approval_no_longer_names_the_head():
     assert decide([comment(f"approved at {OLD[:8]}")], labelled=True) == "remove"
     assert decide([comment("approved at 42baceb9")], labelled=True) == "keep"
+
+
+def test_a_full_label_takes_off_a_label_given_under_the_fast_set():
+    approved = [comment("approved at 42baceb9")]
+
+    def on_label(runs, labelled=True, action="labeled"):
+        return al.decide(
+            event="pull_request",
+            head_sha=HEAD,
+            comments=approved,
+            check_runs=runs,
+            labelled=labelled,
+            full_required=True,
+            action=action,
+        )
+
+    assert on_label(FAST) == "remove"  # full set not green yet
+    assert on_label([*FAST, *ALL]) == "keep"  # full set already green
+    assert on_label(FAST, action="unlabeled") == "remove"
+    # a label event is not a new head: with the full set green and approved it may add
+    assert on_label([*FAST, *ALL], labelled=False) == "add"
+    # a push still voids the approval
+    assert (
+        al.decide(
+            event="pull_request",
+            head_sha=HEAD,
+            comments=approved,
+            check_runs=ALL,
+            labelled=True,
+            action="synchronize",
+        )
+        == "remove"
+    )
+
+
+def test_run_reads_the_action_and_the_full_labels():
+    api = FakeApi(labelled=True)
+    api.pr["labels"].append({"name": "live-update"})
+    api.pages = lambda path, key=None: (
+        [comment("approved at 42baceb9")] if path.endswith("/comments") else FAST
+    )
+    out = al.run(
+        api, "pull_request", {"action": "labeled", "pull_request": {"number": 3}}
+    )
+    assert out == ["#3: remove"]
+
+
+def test_the_workflow_listens_to_the_full_labels_only():
+    import yaml
+
+    wf = yaml.safe_load((REPO / ".github" / "workflows" / "auto-label.yml").read_text())
+    assert set(wf[True]["pull_request"]["types"]) == {
+        "synchronize",
+        "labeled",
+        "unlabeled",
+    }
+    cond = wf["jobs"]["label"]["if"]
+    assert "github.event.action == 'synchronize'" in cond
+    assert "github.event.label.name == 'live-update'" in cond
+    assert "github.event.label.name == 'full-checks'" in cond

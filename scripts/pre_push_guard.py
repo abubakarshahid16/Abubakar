@@ -102,7 +102,16 @@ def find_python(root: Path = REPO) -> str | None:
 
 def changed_files(base: str, root: Path = REPO) -> list[str] | None:
     code, out = _run(
-        ["git", "diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"], root, 60
+        [
+            "git",
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "--diff-filter=ACMR",
+            f"{base}...HEAD",
+        ],
+        root,
+        60,
     )
     return None if code else [line for line in out.splitlines() if line.strip()]
 
@@ -123,9 +132,23 @@ def hook_problem(root: Path = REPO) -> str | None:
         return f"NOT WIRED: no {hook}. Fix: {fix}"
     if not os.access(hook, os.X_OK):
         return f"NOT WIRED: {hook} is not executable. Fix: chmod +x {hook}"
-    if "pre_push_guard.py" not in hook.read_text(encoding="utf-8", errors="replace"):
+    if not runs_guard(hook.read_text(encoding="utf-8", errors="replace")):
         return f"NOT WIRED: {hook} does not run scripts/pre_push_guard.py. Fix: {fix}"
     return None
+
+
+def runs_guard(script: str) -> bool:
+    """Does this hook script call the guard? Only a command line counts: not a
+    comment, not an echo, and not a line after the first unconditional `exit`."""
+    for line in script.splitlines():
+        code = line.split(" #", 1)[0].strip()
+        if not code or code.startswith("#"):
+            continue
+        if re.match(r"exit\b", code):
+            return False
+        if "pre_push_guard.py" in code and not re.match(r"(echo|printf|:)\b", code):
+            return True
+    return False
 
 
 def is_behind(base: str, root: Path = REPO) -> bool:
@@ -148,7 +171,7 @@ def _touches_models(files: list[str], root: Path) -> bool:
 
 
 def plan(
-    files: list[str], python: str | None, root: Path = REPO
+    files: list[str], python: str | None, root: Path = REPO, base: str = "origin/main"
 ) -> list[tuple[str, list[str], Path, str]]:
     """(label, command, cwd, the fix to print on failure) for each check that applies."""
     steps: list[tuple[str, list[str], Path, str]] = []
@@ -162,7 +185,7 @@ def plan(
                     str(scripts / "quality_ratchet.py"),
                     "format-check",
                     "--base",
-                    "origin/main",
+                    base,
                 ],
                 root,
                 "format ONLY the lines you changed (or a new file whole): "
@@ -268,7 +291,7 @@ def plan(
                 sys.executable,
                 str(scripts / "check_client_identifiers.py"),
                 "--base",
-                "origin/main",
+                base,
                 "--commits",
             ],
             root,
@@ -321,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     failed = []
     warnings: list[str] = []
-    for label, cmd, cwd, fix in plan(files, python, root):
+    for label, cmd, cwd, fix in plan(files, python, root, args.base):
         t0 = time.monotonic()
         code, out = _run(cmd, cwd)
         took = time.monotonic() - t0

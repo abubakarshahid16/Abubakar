@@ -131,7 +131,7 @@ def test_the_windows_job_is_not_a_required_check():
     linux = yaml.safe_load(LINUX.read_text(encoding="utf-8"))
     # the required name, under which every run but a mode-neutral label's runs it
     assert linux["jobs"]["backend"]["name"].endswith("|| 'backend (pytest)' }}")
-    assert linux["jobs"]["frontend"]["name"] == "frontend (vitest + tsc)"
+    assert linux["jobs"]["frontend"]["name"].endswith("|| 'frontend (vitest + tsc)' }}")
     win_names = {
         j["name"]
         for j in yaml.safe_load(WINDOWS.read_text(encoding="utf-8"))["jobs"].values()

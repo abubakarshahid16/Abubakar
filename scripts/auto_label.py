@@ -214,15 +214,22 @@ def decide(
     check_runs: list[dict],
     labelled: bool,
     full_required: bool = True,
+    action: str = "",
 ) -> str:
     """'add', 'remove' or 'keep'. `full_required`: the pull request carries a label
-    in FULL_LABELS (the full set must pass); otherwise the set of the mode that ran."""
-    if event in NEW_HEAD_EVENTS:  # a new head was pushed: the old approval is void
-        return "remove" if labelled else "keep"
+    in FULL_LABELS (the full set must pass); otherwise the set of the mode that ran.
+    `action`: the pull_request event's action; only `synchronize` (or the old
+    pull_request_target) is a new head. A `labeled`/`unlabeled` event changes which
+    set applies: the label stays only while that set is already green."""
+    if event in NEW_HEAD_EVENTS and action not in LABEL_ACTIONS:
+        return "remove" if labelled else "keep"  # a new head: the old approval is void
     state = checks_state(check_runs, full_required)
     approved = approved_now(comments, head_sha)
     if state == "green" and approved:
         return "keep" if labelled else "add"
+    if labelled and action in LABEL_ACTIONS:
+        # given under the fast set; a full label arrived: off until the full set is green
+        return "remove"
     if labelled and (state == "red" or not approved):
         # red, or the approval does not name this head (a push whose own event
         # was missed): the label never outlives the head it was given for
@@ -234,6 +241,8 @@ def decide(
 #: the record; GitHub now refuses it by default on a public repository (every run
 #: of it ended `startup_failure`), so the workflow listens to `pull_request`.
 NEW_HEAD_EVENTS = frozenset({"pull_request", "pull_request_target"})
+#: pull_request actions that change the labels, not the head.
+LABEL_ACTIONS = frozenset({"labeled", "unlabeled"})
 
 
 def pr_numbers(event: str, payload: dict) -> list[int]:
@@ -308,6 +317,7 @@ def run(api, event: str, payload: dict) -> list[str]:
             check_runs=api.pages(f"/commits/{head}/check-runs", key="check_runs"),
             labelled=LABEL in names,
             full_required=bool(names & FULL_LABELS),
+            action=str(payload.get("action") or ""),
         )
         if action == "add":
             api.call("POST", f"/issues/{number}/labels", {"labels": [LABEL]})

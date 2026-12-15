@@ -315,6 +315,33 @@ def test_the_committed_durations_file_is_real_and_well_formed():
 
 # ---- a label that does not change the mode re-runs nothing -------------------
 
+#: Names a merge depends on: the ruleset's required checks (`backend (pytest)`,
+#: `frontend (vitest + tsc)`, `gitleaks`, `no-client-data guard`) and the full set
+#: scripts/auto_label.py requires. A label-only run must not record any of them.
+REQUIRED_NAMES = {
+    "backend (pytest)", "frontend (vitest + tsc)", "gitleaks", "no-client-data guard",
+    "backend lint, anchors and benchmarks", "backend shard 1/3", "backend shard 2/3",
+    "backend shard 3/3", "does the app start?", "accessibility (axe serious/critical gate)",
+    "fast backend (changed tests and cheap checks)", "fast frontend (tsc, lint, related tests)",
+    "which checks run", "backend slow tests (nightly)",
+}
+PLAIN_NAMES = {
+    "which checks run", "backend lint, anchors and benchmarks", "backend (pytest)",
+    "does the app start?", "fast backend (changed tests and cheap checks)",
+    "fast frontend (tsc, lint, related tests)", "backend slow tests (nightly)",
+    "frontend (vitest + tsc)", "accessibility (axe serious/critical gate)",
+}
+SHARD_NAME = "backend shard ${{ matrix.group }}/3"
+
+
+def _job_name(job: dict, github: dict) -> str:
+    """The job's name as GitHub shows it: a whole-name expression is evaluated; a
+    matrix name stays raw when the job never starts (as in a label-only run)."""
+    name = job["name"]
+    if name.startswith("${{ ") and name.endswith(" }}") and name.count("${{") == 1:
+        return _evaluate(name[len("${{ "):-len(" }}")], github)
+    return name
+
 def _event(name, action=None, label=None):
     event = {"action": action}
     if label:
@@ -340,9 +367,14 @@ def test_only_a_label_that_changes_the_mode_runs_the_tests(jobs, github, ignored
     group = workflow["concurrency"]["group"]
     assert workflow["concurrency"]["cancel-in-progress"] is True
     assert group == f"tests-${{{{ github.ref }}}}${{{{ ({expr}) && format('-label-{{0}}', github.run_id) || '' }}}}"
-    assert jobs["backend"]["name"] == f"${{{{ ({expr}) && 'label only, tests not re-run' || 'backend (pytest)' }}}}"
-    name = "label only, tests not re-run" if ignored else "backend (pytest)"
-    assert _evaluate(jobs["backend"]["name"][len("${{ "):-len(" }}")], github) == name
+    # every job's name, as GitHub evaluates it for this event
+    names = {key: _job_name(job, github) for key, job in jobs.items()}
+    if ignored:
+        for key, name in names.items():
+            assert name.startswith("label only, not run: ") or "${{ matrix" in name, (key, name)
+            assert name not in REQUIRED_NAMES, (key, name)
+    else:
+        assert set(names.values()) - {SHARD_NAME} == PLAIN_NAMES
     # every job but the nightly one hangs off `mode`, so skipping `mode` skips them
     for key, job in jobs.items():
         if key not in ("mode", "backend-slow"):

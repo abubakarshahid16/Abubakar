@@ -75,7 +75,9 @@ def _format_step_only(monkeypatch):
     monkeypatch.setattr(
         guard,
         "plan",
-        lambda files, python, root=guard.REPO: real(files, python, root)[:1],
+        lambda files, python, root=guard.REPO, base="origin/main": real(
+            files, python, root, base
+        )[:1],
     )
     monkeypatch.setattr(guard, "find_python", lambda root=guard.REPO: sys.executable)
 
@@ -183,6 +185,15 @@ def test_the_hook_check_fails_unless_git_runs_the_guard_on_push(tmp_path, capsys
     # an executable hook that runs something else
     _hook(tmp_path, ".githooks", "#!/bin/sh\nexit 0\n")
     assert "does not run" in guard.hook_problem(tmp_path)
+    # the guard named only in a comment, an echo, or after an exit does not run
+    for fake in (
+        "#!/bin/sh\n# runs scripts/pre_push_guard.py\nexit 0\n",
+        "#!/bin/sh\necho scripts/pre_push_guard.py\n",
+        "#!/bin/sh\nexit 0\npython3 scripts/pre_push_guard.py\n",
+        "#!/bin/sh\ntrue  # python3 scripts/pre_push_guard.py\n",
+    ):
+        _hook(tmp_path, ".githooks", fake)
+        assert "does not run" in guard.hook_problem(tmp_path), fake
     # wired: relative and absolute paths both count
     _hook(tmp_path, ".githooks", GUARD_HOOK)
     assert guard.hook_problem(tmp_path) is None
@@ -230,3 +241,18 @@ def test_a_longer_version_number_is_not_the_pinned_one(monkeypatch):
         guard, "_run", lambda cmd, cwd, timeout=300: (0, f"ruff {guard.RUFF_VERSION}\n")
     )
     assert guard.has_ruff("py")
+
+
+def test_every_base_using_step_follows_the_base_asked_for(tmp_path):
+    steps = guard.plan(["backend/app/x.py"], "py", tmp_path, "upstream/release")
+    with_base = [cmd for _, cmd, _, _ in steps if "--base" in cmd]
+    assert len(with_base) == 2  # format-check and the client-data check
+    for cmd in with_base:
+        assert cmd[cmd.index("--base") + 1] == "upstream/release"
+    assert not any("origin/main" in part for _, cmd, _, _ in steps for part in cmd)
+
+
+def test_the_real_hook_passes_the_stricter_reading():
+    assert guard.runs_guard(
+        (REPO / ".githooks" / "pre-push").read_text(encoding="utf-8")
+    )

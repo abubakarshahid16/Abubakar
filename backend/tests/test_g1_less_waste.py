@@ -318,7 +318,7 @@ def test_the_pre_push_hook_prints_the_warnings_of_a_step_that_passed(
     monkeypatch.setattr(
         guard,
         "plan",
-        lambda files, python, root=guard.REPO: [("size", ["x"], guard.REPO, "fix")],
+        lambda files, python, root=guard.REPO, base="origin/main": [("size", ["x"], guard.REPO, "fix")],
     )
     monkeypatch.setattr(
         guard, "_run", lambda cmd, cwd, timeout=300: (0, line + "\nOK\n")
@@ -339,7 +339,7 @@ def test_a_failing_step_still_refuses_the_push(monkeypatch, capsys):
     monkeypatch.setattr(
         guard,
         "plan",
-        lambda files, python, root=guard.REPO: [
+        lambda files, python, root=guard.REPO, base="origin/main": [
             ("system map", ["x"], guard.REPO, "list it")
         ],
     )
