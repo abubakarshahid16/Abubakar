@@ -38,6 +38,20 @@ def own_attachment_ids(
     """The documents made from THIS query's attachments (never another query's) that the caller may send: one still held apart
     as an attachment goes with the query the caller may see; one an engineer FILED into the library is governed by the library's
     grants like any document (`allowed_document_ids`; None = no filter, for a caller that checked already)."""
+    return own_attachment_scope(conn, query_id, allowed_document_ids)[0]
+
+
+def own_attachment_scope(
+    conn, query_id: str, allowed_document_ids=None
+) -> tuple[frozenset[str], dict]:
+    """(`own_attachment_ids`, a record of what a benchmark held out of them: counts and plain words, never a name or text).
+
+    A benchmark (`correspondence_store.policy` operational or strict) holds out of the query's OWN inbound attachments only what is
+    explicitly marked: the tested query's own answer (`own_answer_ids`: every document carrying its number) and, under the strict
+    policy, a held-out reference (`held_out_ids`). The "dated before the query" rule is a rule for the REST of the correspondence (what
+    the evidence search and the draft may see, `benchmark_out_ids`); it never applies to the attachments the contractor sent WITH this
+    query, which are part of the question, not later knowledge. So a query whose own date is not known no longer loses every one of
+    its own attachments (fix of 15 Dec 2026: the picture pass and the material read nothing on a benchmark run)."""
     from .technical_queries import unfiled_attachment_ids
 
     ids = frozenset(
@@ -48,26 +62,41 @@ def own_attachment_ids(
             (query_id,),
         )
     )
-    ids -= _own_answer(
-        conn, query_id
-    )  # a benchmark: never the tested query's own answer, even as its own attachment
+    out, record = _held_out(conn, query_id)
+    kept = ids - out
+    if ids - kept:
+        record = {**record, "held out of its own attachments": len(ids - kept)}
     if allowed_document_ids is None:
-        return ids
-    return ids & (
+        return kept, record
+    return kept & (
         frozenset(str(d) for d in allowed_document_ids) | unfiled_attachment_ids(conn)
-    )
+    ), record
 
 
-def _own_answer(conn, query_id: str) -> frozenset[str]:
-    from . import correspondence_store
+#: Said in the pass record when a benchmark cannot date the tested query (counts and words only).
+NO_DATE = "the query's own date is not known: only its own answer and explicitly held-out items were held out of its own attachments"
 
+
+def _held_out(conn, query_id: str) -> tuple[frozenset[str], dict]:
+    """What a benchmark holds out of THIS query's own attachments: its own answer and (strict policy) the held-out references.
+    Normal use: nothing, and an empty record."""
+    from . import correspondence_store as cs
+
+    if cs.policy() == "normal":
+        return frozenset(), {}
     row = conn.execute(
         "SELECT ref_key, ref_type, ref_number FROM technical_queries WHERE id = ?",
         (query_id,),
     ).fetchone()
-    if row is None:
-        return frozenset()
-    return correspondence_store.benchmark_out_ids(conn, row[0], row[1], row[2])
+    own = (
+        cs.own_answer_ids(conn, row[0], row[1], row[2])
+        if row is not None
+        else frozenset()
+    )
+    record: dict = {"benchmark policy": cs.policy()}
+    if cs.query_date(conn, own) is None:
+        record["query date"] = NO_DATE
+    return own | cs.held_out_ids(conn), record
 
 
 def _cut(text: str, limit: int, what: str) -> str:
@@ -125,9 +154,13 @@ def _attachment(conn, doc: str, n: int, media_type: str) -> str:
         for p in pages
         if str(p[1] or "").strip()
     )
-    readings = part_search.as_context(part_search.readings_of(conn, doc, {doc}, full=True))
+    readings = part_search.as_context(
+        part_search.readings_of(conn, doc, {doc}, full=True)
+    )
     kind = _KIND.get(str(media_type or ""), "file")
-    status = conn.execute("SELECT status FROM documents WHERE id = ?", (doc,)).fetchone()
+    status = conn.execute(
+        "SELECT status FROM documents WHERE id = ?", (doc,)
+    ).fetchone()
     # A person stopped its reading (states.STOPPED): what was read is given, and said to be part of it only.
     stopped = (
         "; this attachment was stopped before it was fully read"
@@ -149,6 +182,11 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
     An attachment the caller may not send, a blocked one and one not read yet are left out and counted, never named; one cut out
     entirely by the size limit is not declared as carried."""
     may = own_attachment_ids(conn, query_id, allowed_document_ids)
+    out = _held_out(
+        conn, query_id
+    )[
+        0
+    ]  # a benchmark's explicitly marked items: counted apart, never as "you may not read them"
     emails = _cut(
         "\n\n".join(_messages(conn, query_id)), MAX_EMAIL_CHARS, "the e-mails"
     )
@@ -161,7 +199,7 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
     given: list[str] = []
     carried: set[str] = set()
     seen: set[str] = set()
-    not_read = not_allowed = blocked = cut_out = 0
+    not_read = not_allowed = held = blocked = cut_out = 0
     for row in rows:
         if row[0] is None:
             not_read += (
@@ -172,6 +210,9 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
         if doc in seen:
             continue
         seen.add(doc)
+        if doc in out:
+            held += 1
+            continue
         if doc not in may:
             not_allowed += 1
             continue
@@ -191,6 +232,10 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
         f"({k} attachment(s) of this query {why}.)"
         for k, why in (
             (not_allowed, "are not given: you may not read them"),
+            (
+                held,
+                "are not given: the benchmark holds them out (the tested query's own answer or a held-out number)",
+            ),
             (blocked, "are not given: they are blocked"),
             (not_read, "have not been read yet and are not given"),
             (cut_out, "are not given: the size limit was reached"),

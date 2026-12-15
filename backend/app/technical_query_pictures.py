@@ -6,8 +6,9 @@ stored in a Word attachment and the pages of a PDF attachment that hold a drawin
 scan are handed to the app as images, one at a time, and what it reads is stored in the common store (`document_parts`, method
 claude_mcp, shown with how it was read, `document_parts.METHOD_WORDS`), exactly as a review reads its paper (`aim_review.parts.read`
 is reused as it is). From there the readings reach the query's Claude-app draft as labelled context (`technical_query_material`),
-never as a source, never as the author's words. A pass is queued after each preparation of the query and when a Claude-app reply
-is asked for; what is already read is never asked again.
+never as a source, never as the author's words. A pass is queued after each preparation of the query, when a Claude-app reply
+is asked for, and when a person opens a query whose attachments were never read (`catch_up`); what is already read is never asked
+again. Every outcome, a skip included, is stored in the query's pass record (`query_picture_passes`) and logged (ids and counts).
 
 What may go: only THIS query's own attachments the caller may send (`technical_query_material.own_attachment_ids`), never a
 blocked one (the client's register by name or checksum), declared with `claude_approved.technical_query_lane(...,
@@ -145,7 +146,17 @@ def read(
     query_id: str, allowed_document_ids, user_id: str | None, *, stop=None
 ) -> dict:
     """Read the pictures of this query's own attachments through the app; counts of what this pass asked and stored, or
-    {"skipped": why}. Never raises: a break leaves the parts "not read" with their reason, and the query goes on as before."""
+    {"skipped": why}. Never raises: a break leaves the parts "not read" with their reason, and the query goes on as before.
+    Every outcome, a skip included, is stored in the query's pass record (`query_picture_passes`) and logged: counts and ids
+    only, never a name or text (fix of 15 Dec 2026: a skip was silent, so a pass that never read anything looked like no pass)."""
+    result = _read(query_id, allowed_document_ids, user_id, stop=stop)
+    note(query_id, result)
+    return result
+
+
+def _read(
+    query_id: str, allowed_document_ids, user_id: str | None, *, stop=None
+) -> dict:
     global _paused_until
     from . import claude_approved, technical_query_claude, technical_query_material
     from . import document_parts as DP
@@ -167,17 +178,15 @@ def read(
         return {"skipped": "a review is using the Claude app"}
     try:
         with connect() as conn:
-            allowed = technical_query_material.own_attachment_ids(
+            allowed, held = technical_query_material.own_attachment_scope(
                 conn, query_id, allowed_document_ids
             )
             own = sorted(
                 d for d in allowed if not technical_query_material._blocked(conn, d)
             )
-            counts: dict = (
-                {"blocked attachments": len(allowed) - len(own)}
-                if len(allowed) > len(own)
-                else {}
-            )
+            counts: dict = {**held}  # a benchmark says what it held out, and why (counts and words only)
+            if len(allowed) > len(own):
+                counts["blocked attachments"] = len(allowed) - len(own)
             if not own:
                 return {**counts, "skipped": "no attachment to read"}
             technical_query_claude.record(
@@ -236,7 +245,12 @@ def enqueue(
     """Queue a pass for this query on the background line (a newer request for the same query replaces a waiting one). False when
     nothing will be asked (switched off, or the app is not connected)."""
     global _thread
-    if not on() or not claude_host.ready(claude_host.TECHNICAL_QUERY)[0]:
+    if not on():
+        note(query_id, {"skipped": "reading a query's attachment pictures is switched off"})
+        return False
+    ready, why = claude_host.ready(claude_host.TECHNICAL_QUERY)
+    if not ready:
+        note(query_id, {"skipped": why})
         return False
     with _lock:
         _pending[str(query_id)] = (frozenset(allowed_document_ids or ()), user_id, stop)
@@ -268,3 +282,95 @@ def _loop() -> None:
             log.warning(
                 "technical query pictures: pass failed (%s)", type(exc).__name__
             )
+
+
+# ------------------------------------------------------------------ the pass record: every outcome stored and logged, a skip included
+
+TABLE = "query_picture_passes"
+DONE, UNFINISHED, SKIPPED = "done", "unfinished", "skipped"
+_SCHEMA_SQL = (
+    f"CREATE TABLE IF NOT EXISTS {TABLE} (query_id TEXT PRIMARY KEY, state TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', "
+    "counts_json TEXT NOT NULL DEFAULT '{}', attachments TEXT NOT NULL DEFAULT '', at TEXT NOT NULL)"
+)
+
+
+def _state(result: dict) -> tuple[str, str]:
+    if "skipped" in result:
+        return SKIPPED, str(result["skipped"])
+    if "paused" in result:
+        return UNFINISHED, str(result["paused"])
+    if any(str(k).endswith(" refused") for k in result):
+        return UNFINISHED, WHY_LATER
+    return DONE, ""
+
+
+def _attachments_of(conn, query_id: str) -> str:
+    """The query's own inbound attachment documents, as one key (ids only): a new attachment makes the last pass out of date."""
+    return ",".join(sorted(str(r[0]) for r in conn.execute(
+        "SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
+        "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.document_id IS NOT NULL", (query_id,))))  # fmt: skip
+
+
+def note(query_id: str, result: dict) -> None:
+    """Store this pass's outcome as the query's pass record and log it (ids, counts and fixed words only). An unchanged skip is
+    not written again (a query opened often while the app is not connected writes once). Never raises."""
+    from .db import connect
+
+    state, reason = _state(result)
+    counts = {k: v for k, v in result.items() if k not in ("skipped", "paused")}
+    try:
+        with connect() as conn:
+            conn.execute(_SCHEMA_SQL)
+            key = _attachments_of(conn, query_id)
+            last = conn.execute(
+                f"SELECT state, reason, counts_json, attachments FROM {TABLE} WHERE query_id = ?", (query_id,)
+            ).fetchone()
+            body = json.dumps(counts, sort_keys=True)
+            if last is not None and state == SKIPPED and tuple(last) == (state, reason, body, key):
+                return
+            with conn:
+                conn.execute(
+                    f"INSERT OR REPLACE INTO {TABLE}(query_id, state, reason, counts_json, attachments, at) VALUES (?,?,?,?,?,?)",
+                    (query_id, state, reason[:300], body, key, datetime.now(UTC).isoformat(timespec="seconds")),
+                )
+    except Exception as exc:  # noqa: BLE001 - the record never breaks a query
+        log.warning("technical query pictures: pass record not stored (%s)", type(exc).__name__)
+    log.info("technical query pictures: query %s %s%s %s", query_id, state, f" ({reason})" if reason else "", body if counts else "")
+
+
+def last_pass(conn, query_id: str) -> dict | None:
+    """The query's pass record ({state, reason, counts, at}), or None when no pass was ever asked for."""
+    try:
+        row = conn.execute(
+            f"SELECT state, reason, counts_json, attachments, at FROM {TABLE} WHERE query_id = ?", (query_id,)
+        ).fetchone()
+    except Exception:  # noqa: BLE001 - no table yet: no pass yet
+        return None
+    if row is None:
+        return None
+    return {"state": row[0], "reason": row[1], "counts": json.loads(row[2] or "{}"), "attachments": row[3], "at": row[4]}
+
+
+def catch_up(query_id: str, allowed_document_ids, user_id: str | None) -> bool:
+    """When a person opens a query: queue a pass if its own attachments were never read, have changed since the last pass, or the
+    last pass was skipped or unfinished more than `PAUSE_SECONDS` ago. The pass runs with THAT person's access (`read`). Before this
+    (fix of 15 Dec 2026) a pass was asked for only after a new preparation or a Claude-app reply, so the queries prepared before the
+    feature was installed were never read. True when a pass was queued. Never raises."""
+    from .db import connect
+
+    try:
+        with connect() as conn:
+            key = _attachments_of(conn, query_id)
+            if not key:
+                return False  # no attachment: nothing to read, nothing to record
+            last = last_pass(conn, query_id)
+        if last is not None and last["attachments"] == key:
+            if last["state"] == DONE:
+                return False
+            at = datetime.fromisoformat(str(last["at"]))
+            if (datetime.now(UTC) - at).total_seconds() < PAUSE_SECONDS:
+                return False
+        return enqueue(query_id, allowed_document_ids, user_id)
+    except Exception as exc:  # noqa: BLE001 - opening a query never fails for this
+        log.warning("technical query pictures: catch-up not queued (%s)", type(exc).__name__)
+        return False

@@ -854,6 +854,10 @@ def get_technical_query(
     item = technical_queries.get(query_id, *_visible(scope))
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")
+    # attachments never read (e.g. a query prepared before the feature) are read now, in the background, with this person's access
+    from .. import technical_query_pictures
+
+    technical_query_pictures.catch_up(query_id, scope.allowed_document_ids, scope.user_id)
     return _safe_item(item, scope)
 
 
