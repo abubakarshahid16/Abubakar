@@ -123,7 +123,7 @@ describe("the query list page", () => {
     render(<TechnicalQueriesView />);
     const problems = await screen.findAllByTestId("query-problem");
     expect(problems.map((p) => p.textContent)).toEqual([
-      "No query number. Check which query this is. The subject has no full TQ or CFC number.",
+      "No query number. Check which query this is. The subject has no full TQ, CFC or IQ number.",
       "No contractor. Under More, \u201cRules for who it goes to\u201d, add this contractor's code once. Every query with this code then gets it.",
     ]);
   });
@@ -134,7 +134,7 @@ describe("the query list page", () => {
     render(<TechnicalQueriesView isAdmin />);
     const problems = await screen.findAllByTestId("query-problem");
     expect(problems.map((p) => p.textContent)).toEqual([
-      "No query number. Check which query this is. The subject has no full TQ or CFC number.",
+      "No query number. Check which query this is. The subject has no full TQ, CFC or IQ number.",
     ]);
     expect(screen.getByTestId("no-contractor-note")).toBeTruthy(); // said once, by the list
   });

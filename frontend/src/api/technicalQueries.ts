@@ -5,7 +5,7 @@ export interface TechnicalQuery {
   subject: string;
   contractor_name: string | null;
   department: string | null;
-  /** Read from the subject by code: TQ (technical query) or CFC (conflict finding clarification), the running number, the discipline code, the short title. */
+  /** Read from the subject by code: TQ (technical query), CFC (conflict finding clarification) or IQ, the running number, the discipline code, the short title. */
   ref_type?: string | null;
   ref_number?: string | null;
   discipline_code?: string | null;
@@ -16,7 +16,7 @@ export interface TechnicalQuery {
   /** `look_minutes`: with nothing ticked, the Claude app first looks through the documents, up to this many minutes. */
   draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null; look_minutes?: number | null } } | null;
   title_short?: string | null;
-  /** 1 when the subject carried no TQ/CFC number: kept, and flagged for a person. */
+  /** 1 when the subject carried no TQ, CFC or IQ number: kept, and flagged for a person. */
   needs_person?: number | null;
   /** Worked out by the server at read time: the stored status says "drafting", nothing is queued or running, and a person is next. */
   waiting_on_person?: boolean | null;

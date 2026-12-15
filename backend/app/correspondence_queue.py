@@ -23,7 +23,14 @@ LIBRARY_SENDER = "library upload"
 _OPEN_STATES = (
     "unanswered",
 )  # a written but undated reply is a draft or proposal: "needs a person", never opened on a guess
-_UNTOUCHED = ("received", "triage")
+#: The states of a query nobody has worked on. "drafting" and "awaiting review" count only when the SYSTEM alone got it there (its
+#: automatic preparation and a model's draft): a person's typed draft, decision, edit, assignment or any other event is work.
+_UNTOUCHED = ("received", "triage", "drafting", "awaiting_review")
+#: The history lines the system writes by itself on a query; any other line is a person's work.
+_SYSTEM_EVENTS = ("received", "evidence_prepared", "draft_created", "auto_prepare_skipped")
+_PERSON_EVENT = "e.query_id={q}.id AND e.event NOT IN (" + ",".join(f"'{e}'" for e in _SYSTEM_EVENTS) + ")"
+_TYPED_DRAFT = "SELECT 1 FROM query_drafts d WHERE d.query_id={q}.id AND COALESCE(d.model,'')=''"
+_JOB_RUNNING = "SELECT 1 FROM query_evidence_jobs j WHERE j.query_id={q}.id AND j.state='running'"
 
 
 def _now() -> str:
@@ -49,8 +56,8 @@ def _held_out(conn, reference: str) -> bool:
 
 def _existing(conn, reference: str):
     return conn.execute(
-        "SELECT q.id, q.status, q.assignee_user_id, EXISTS (SELECT 1 FROM query_drafts d WHERE d.query_id=q.id) AS worked,"
-        " EXISTS (SELECT 1 FROM query_events e WHERE e.query_id=q.id AND e.event<>'received') AS acted,"
+        f"SELECT q.id, q.status, q.assignee_user_id, EXISTS ({_TYPED_DRAFT.format(q='q')}) AS worked,"
+        f" EXISTS (SELECT 1 FROM query_events e WHERE {_PERSON_EVENT.format(q='q')}) AS acted,"
         " EXISTS (SELECT 1 FROM query_messages m WHERE m.query_id=q.id AND m.provider=?) AS from_library"
         " FROM technical_queries q WHERE q.ref_key=? ORDER BY q.created_at LIMIT 1",
         ("library", reference),
@@ -64,10 +71,14 @@ def _close_answered(conn, query) -> str:
     )
     if not (untouched and query["status"] in _UNTOUCHED):
         return "linked"
-    done = conn.execute(  # the status is checked again in the same statement: a person acting at this moment is never overwritten
-        "UPDATE technical_queries SET status='resolved', resolved_at=?, resolution_reason=?, updated_at=? WHERE id=? AND status IN (?,?)"
-        " AND assignee_user_id IS NULL AND NOT EXISTS (SELECT 1 FROM query_events e WHERE e.query_id=technical_queries.id"
-        " AND e.event<>'received')",
+    t = "technical_queries"
+    done = conn.execute(  # the status is checked again in the same statement: a person acting at this moment is never overwritten,
+        # and a preparation running at this moment is left to finish (its draft would set the status again)
+        "UPDATE technical_queries SET status='resolved', resolved_at=?, resolution_reason=?, updated_at=? WHERE id=?"
+        f" AND status IN ({','.join('?' * len(_UNTOUCHED))}) AND assignee_user_id IS NULL"
+        f" AND NOT EXISTS (SELECT 1 FROM query_events e WHERE {_PERSON_EVENT.format(q=t)})"
+        f" AND NOT EXISTS ({_TYPED_DRAFT.format(q=t)}) AND NOT EXISTS (SELECT 1 FROM query_decisions x WHERE x.query_id={t}.id)"
+        f" AND NOT EXISTS ({_JOB_RUNNING.format(q=t)})",
         (
             _now(),
             "an approved COMPANY reply to this number is held in the library",
@@ -158,7 +169,22 @@ def _open(document_id: str, item: correspondence.Item, pages: list[str]) -> str 
             " (SELECT id FROM query_messages WHERE query_id=?)",
             (document_id, _now(), doc["sha256"], query["id"]),
         )
+    _prepare(query["id"])
     return query["id"]
+
+
+def _prepare(query_id: str) -> None:
+    """A query the library opened has no owner, so nothing else prepares it: it is queued at once with the admin button's own read scope
+    (`technical_query_jobs.prepare_unowned`), as a mailed query is with its mailbox owner's. A fault here never stops the import."""
+    from . import technical_query_jobs
+
+    try:
+        with connect() as conn:
+            if technical_query_jobs.latest(conn, query_id) is not None:
+                return
+        technical_query_jobs.prepare_unowned(query_id)
+    except Exception as exc:  # noqa: BLE001 - logged by class; the start-up backlog and the admin button still prepare it
+        log.info("correspondence: query not queued for preparation (%s)", type(exc).__name__)
 
 
 def register(document_id: str, item: correspondence.Item, pages: list[str]) -> str:

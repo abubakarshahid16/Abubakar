@@ -170,9 +170,16 @@ describe("A's own walk of the Queries page (27 Nov 2026)", () => {
   it("never says 'No query number' under a number the subject shows", () => {
     const shown = problemChips({ needs_person: 1, ref_type: null, contractor_name: "X", subject: "CFC-00012 - Invented pump clarification" });
     expect(shown.map((c) => c.words)).toEqual(["Query number not confirmed"]);
-    expect(shown[0].why).toBe("The subject has a number, but not a full TQ or CFC number. Check which query this is.");
+    expect(shown[0].why).toBe("The subject has a number, but not a full TQ, CFC or IQ number. Check which query this is.");
     expect(problemChips({ needs_person: 1, ref_type: null, contractor_name: "X", subject: "Invented pump clarification" }).map((c) => c.words))
       .toEqual(["No query number"]);
+  });
+
+  it("knows an IQ number as a query number too (IQ is the third kind)", () => {
+    for (const subject of ["IQ-00031 - Invented clarification", "IQ-A-7 Invented clarification"]) {
+      expect(problemChips({ needs_person: 1, ref_type: null, contractor_name: "X", subject }).map((c) => c.words))
+        .toEqual(["Query number not confirmed"]);
+    }
   });
 
   it("shows a source's page header apart, keeping every word in order", () => {

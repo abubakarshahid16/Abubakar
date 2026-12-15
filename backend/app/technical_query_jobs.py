@@ -503,3 +503,73 @@ def queue_all(
         enqueue(query_id, allowed_document_ids, user_id, is_admin, unrestricted)
     with connect() as conn:
         return {**all_plan(conn), "queued_now": len(ids)}
+
+
+#: The history line of a query nobody owns that could not be prepared by itself (no administrator account to prepare it with).
+AUTO_SKIP_EVENT = "auto_prepare_skipped"
+NO_ADMIN_SKIP = (
+    "Not prepared by itself: nobody owns this query and there is no administrator account to find its sources with. An administrator "
+    "can press Find the sources for every query not prepared yet."
+)
+
+
+def admin_scope():
+    """The read scope the "Find the sources for every query not prepared yet" button (`queue_all`) is pressed with: an active
+    administrator's own scope from the grant tables (`access.scope_for_user`, what `access.current_scope` gives that administrator), never
+    a wider one. The oldest active administrator, so every automatic preparation uses the same scope. None when there is none."""
+    from . import access
+
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id "
+            "WHERE r.name=? AND r.kind='capability' AND u.is_active=1 ORDER BY u.created_at, u.id LIMIT 1",
+            (access.ADMIN_CAPABILITY,),
+        ).fetchone()
+    if row is None:
+        return None
+    scope = access.scope_for_user(row[0])
+    return scope if scope.is_admin and scope.user_id else None
+
+
+def prepare_unowned(query_id: str) -> str:
+    """A query nobody owns (one the library opened from an open form) is prepared by itself, as the admin button would prepare it: queued
+    with `admin_scope()` on the one evidence thread. Never a query awaiting review, closed, or with an engineer's decision (an approved
+    reply is never drafted again); a query with a queued or running job keeps that job. What is SHOWN later stays filtered by each
+    viewer's own access (the query routes' `_safe_item`). Returns "queued", "has_job", "not_preparable" or "skipped" (no administrator:
+    the query's history says so once, in plain words)."""
+    with connect() as conn:
+        create_table(conn)
+        row = conn.execute(
+            "SELECT status FROM technical_queries WHERE id=?", (query_id,)
+        ).fetchone()
+        if row is None or row["status"] not in PREPARABLE:
+            return "not_preparable"
+        if conn.execute(
+            "SELECT 1 FROM query_decisions WHERE query_id=? LIMIT 1", (query_id,)
+        ).fetchone():
+            return "not_preparable"
+        if conn.execute(
+            f"SELECT 1 FROM {TABLE} WHERE query_id=? AND state IN ('queued','running') LIMIT 1",
+            (query_id,),
+        ).fetchone():
+            return "has_job"
+    scope = admin_scope()
+    if scope is None:
+        with connect() as conn:
+            last = conn.execute(
+                "SELECT event FROM query_events WHERE query_id=? ORDER BY id DESC LIMIT 1",
+                (query_id,),
+            ).fetchone()
+            if last is None or last["event"] != AUTO_SKIP_EVENT:
+                technical_queries._event(conn, query_id, AUTO_SKIP_EVENT, None, NO_ADMIN_SKIP)
+        log.info("technical query: not prepared by itself (no administrator)")
+        return "skipped"
+    enqueue(
+        query_id,
+        scope.readable_with_attachments,
+        scope.user_id,
+        scope.is_admin,
+        scope.unrestricted,
+        start_thread=False,
+    )
+    return "queued"

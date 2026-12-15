@@ -446,8 +446,8 @@ export function statusChip(status: string, waitingOnPerson?: boolean | null): { 
   return { words: "In progress", tone: "neutral" };
 }
 
-/** A TQ or CFC number in a subject, in any form ("CFC-00007", "TQ 12"). */
-const SHORT_NUMBER = /\b(?:TQ|CFC)\s*[-\u2013]?\s*\d+/i;
+/** A TQ, CFC or IQ number in a subject, in any form ("CFC-00007", "TQ 12", "IQ-A-3"). */
+const SHORT_NUMBER = /\b(?:TQ|CFC|IQ(?:-[A-Za-z])?)\s*[-\u2013]?\s*\d+/i;
 
 /** A source passage that starts with its page's header (a document number, "Page 7 of 84 Rev 06"): the header and the rest, so the page can
  *  show the header apart from the quote. Every word is kept, in order; null when the passage has no such header. */
@@ -462,8 +462,8 @@ export function problemChips(q: { needs_person?: number | null; ref_type?: strin
   const out: Array<{ words: string; why: string }> = [];
   // a number IS in the subject but not in the full form: say that, never "no number" under a number the page shows (A's walk, 27 Nov 2026)
   if (q.needs_person || !q.ref_type) out.push(SHORT_NUMBER.test(q.subject ?? "")
-    ? { words: "Query number not confirmed", why: "The subject has a number, but not a full TQ or CFC number. Check which query this is." }
-    : { words: "No query number", why: "Check which query this is. The subject has no full TQ or CFC number." });
+    ? { words: "Query number not confirmed", why: "The subject has a number, but not a full TQ, CFC or IQ number. Check which query this is." }
+    : { words: "No query number", why: "Check which query this is. The subject has no full TQ, CFC or IQ number." });
   // the code printed in the reference number, when there is one, is named (never a guessed contractor; lead-4, 26 Nov 2026)
   if (!q.contractor_name) out.push({ words: "No contractor", why: q.contractor_code
     ? `Under More, “Rules for who it goes to”, say which contractor the code ${q.contractor_code} is. Every query with this code then gets it.`
@@ -541,7 +541,7 @@ export function countLine(items: Array<{ status: string; needs_person?: number |
   ];
   const person = n("person");
   return { total: items.length, parts: parts.filter((p) => p.n > 0), ofThem: person ? { view: "person", n: person, words: person === 1 ? "needs a query number" : "need a query number" } : null };
-  // the owner's words (written order, 27 Nov 2026 10:59): these are the queries whose subject has no full TQ or CFC number; the line
+  // the owner's words (written order, 27 Nov 2026 10:59): these are the queries whose subject has no full TQ, CFC or IQ number; the line
   // is the one place it is said, and clicking it lists exactly them (the rows no longer carry a "No query number" chip)
 }
 
