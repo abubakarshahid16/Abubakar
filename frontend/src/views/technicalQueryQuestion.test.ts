@@ -233,3 +233,17 @@ describe("the reply step and who wrote the reply (owner's second reviewer, 1 Dec
     expect(draftAuthor({ system: true, model: "claude (through MCP) invented-model" })).toMatch(/no API cost/);
   });
 });
+
+describe("approvalHold (8 Dec 2026)", () => {
+  it("reads the server's hold first, then the marks that always hold; nothing else holds", async () => {
+    const { approvalHold } = await import("./technicalQueryQuestion");
+    expect(approvalHold({ approval_hold: "Invented hold.", marks: [] })).toBe("Invented hold.");
+    expect(approvalHold({ marks: ["A quote in this reply is not in its source."] })).toContain("A quote is not in its source");
+    expect(approvalHold({ marks: ["Quote check: 2 points in this reply, 3 quotes: 1 found in its source, 2 not found."] })).toContain("A quote");
+    expect(approvalHold({ marks: ["This reply speaks as “I”, not as COMPANY."] })).toContain("not COMPANY");
+    expect(approvalHold({ marks: ["Quote check: 1 point, 1 quote: 1 found, 0 not found."] })).toBeNull();
+    expect(approvalHold({ marks: ["The reply ends mid-sentence. Finish it yourself, then approve."] })).toBeNull();
+    expect(approvalHold(null)).toBeNull();
+    for (const text of [approvalHold({ marks: ["A quote in this reply is not in its source."] }), approvalHold({ marks: ["This reply speaks as \u201cI\u201d, not as COMPANY."] })]) expect((text ?? "").split(/\s+/).length).toBeLessThanOrEqual(15);
+  });
+});
