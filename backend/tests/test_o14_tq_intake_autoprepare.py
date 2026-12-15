@@ -206,6 +206,12 @@ def test_the_start_up_backlog_prepares_unowned_queries_but_never_one_awaiting_re
     queued = auto.queue_backlog()
     assert [j["state"] for j in _jobs(empty)] == ["queued"]
     assert _jobs(reviewed) == [] and _jobs(decided) == [] and queued == 1
+    # asked directly too (the backlog may list an older system draft awaiting review): never queued, never sent back to drafting
+    assert (
+        J.prepare_unowned(reviewed) == "not_preparable"
+        and J.prepare_unowned(decided) == "not_preparable"
+    )
+    assert _jobs(reviewed) == [] and _jobs(decided) == []
     with db.connect() as conn:  # never sent back to drafting
         assert (
             conn.execute(
