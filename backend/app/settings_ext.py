@@ -782,6 +782,15 @@ class SettingsExt(BaseModel):
     #: Only documents the person may read (the picked ones when they picked), never the Claude API. The way-back switch: off, chat
     #: is exactly as before. Env: CHAT_AGENTIC_ENABLED.
     chat_agentic_enabled: bool = True
+    #: GOALS FIRST (owner, 6 Dec 2026: rules label a result, never block it): a chat question whose closest passages are a weak fit
+    #: is no longer refused before any model reads them; on the generated tier the passages go to the model and the answer is
+    #: labelled "AI reading, to be checked" with what was not found in the held documents (`answer.WEAK_MATCH_NOTICE`). The
+    #: way-back switch: off, a weak fit is refused as before. Env: CHAT_WEAK_MATCH_ANSWER_ENABLED.
+    chat_weak_match_answer_enabled: bool = True
+    #: The chat investigation's search also searches the held standards the person may read, by subject (a contract table can
+    #: crowd every standard out of one ranked search). Only an intersection with the investigation's readable set; the send gate
+    #: is unchanged. The way-back switch: off, one search as before. Env: CHAT_STANDARDS_BY_SUBJECT_ENABLED.
+    chat_standards_by_subject_enabled: bool = True
     #: W18 (e): a request to SEE a drawing, P&ID or figure is answered with the original page picture (the existing access-checked page
     #: image route) and the document and page named, never an AI sketch of it (`chat_original_pages`). Local only, nothing leaves the
     #: machine. The way-back switch: off, the answer is written as before. Env: CHAT_ORIGINAL_PAGES_ENABLED.

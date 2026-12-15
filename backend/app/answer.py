@@ -277,6 +277,12 @@ FRONT_MATTER_REASON = ("the only passages that matched are front matter of {file
                        "document rather than state its requirements")
 
 
+#: GOALS FIRST (owner, 6 Dec 2026): a weak fit is labelled, never refused before a model has read it. Said beside a generated
+#: answer whose closest passages scored below the credibility floor (`label_weak_matches`); rule 4: an AI reading, to be checked.
+WEAK_MATCH_NOTICE = ("The closest passages found are only a weak fit for this question, so this answer is an AI reading, to be "
+                     "checked: what these passages do not state was not found in the held documents searched.")
+
+
 #: The Claude lane's refusal when every point it made quoted front matter.
 FRONT_MATTER_POINTS_REASON = ("every point of the answer quoted the document's front matter "
                               "(its foreword, history or contents), which describes the "
@@ -2074,6 +2080,7 @@ def answer(
     history: str = "",
     model: str | None = None,
     soft_identifiers: tuple[str, ...] | list[str] = (),
+    label_weak_matches: bool = False,
 ) -> dict:
     """Answer a question, then judge whether the evidence answers it (B8).
 
@@ -2087,6 +2094,8 @@ def answer(
     `limit` defaults to `settings.answer_top_k`, the one top-k (see
     gate_candidates). `soft_identifiers` are follow-up identifiers carried from
     earlier turns: they steer retrieval and are never required (search.search).
+    `label_weak_matches` (chat, generated tier): passages that pass the lexical gate but score below the credibility floor go to
+    the model with `WEAK_MATCH_NOTICE` instead of being refused unread. Every other refusal is unchanged.
     """
     from . import answerability
     if limit is None:
@@ -2099,7 +2108,8 @@ def answer(
     try:
         result = _answer(question, tier, document_id, limit,
                          allowed_document_ids=allowed_document_ids, progress_id=progress_id,
-                         history=history, soft_identifiers=tuple(soft_identifiers))
+                         history=history, soft_identifiers=tuple(soft_identifiers),
+                         label_weak_matches=label_weak_matches)
     finally:
         _PREFERENCE.reset(token)
     verdict = answerability.assess(question, result, allowed_document_ids=allowed_document_ids)
@@ -2118,6 +2128,7 @@ def _answer(
     progress_id: str | None = None,
     history: str = "",
     soft_identifiers: tuple[str, ...] = (),
+    label_weak_matches: bool = False,
 ) -> dict:
     """Answer a question. `tier` is "extract" (default) or "generated".
 
@@ -2171,7 +2182,8 @@ def _answer(
     result = _answer_from_documents(
         question, tier, document_id, limit,
         allowed_document_ids=allowed_document_ids, progress_id=progress_id,
-        timer=timer, history=history, soft_identifiers=soft_identifiers)
+        timer=timer, history=history, soft_identifiers=soft_identifiers,
+        label_weak_matches=label_weak_matches)
     # ONE EXIT, so the database's half of a qualified question reaches every
     # outcome of the retrieval half - extract, generated, a refusal, a model
     # that is down - without a dozen return statements each remembering it.
@@ -2199,6 +2211,7 @@ def _answer_from_documents(
     timer: Timer,
     history: str = "",
     soft_identifiers: tuple[str, ...] = (),
+    label_weak_matches: bool = False,
 ) -> dict:
     """Everything `answer` does that reads DOCUMENTS rather than the library."""
     # Classified BEFORE retrieval. A greeting is not a failed question, and
@@ -2347,8 +2360,12 @@ def _answer_from_documents(
     only_front_matter = bool(lead) and lexical_verdict["ok"] and front_matter.demoted(lead, question)
     credible = bool(lead) and (_is_semantically_credible(lead, question)
                                or _front_matter_vouches(lead, hits, question))
+    # GOALS FIRST (owner, 6 Dec 2026): a weak fit on the generated tier is read by the model and labelled, not refused unread.
+    # Only the credibility floor is relaxed: no hit, no lexical match and front matter alone still refuse as before.
+    weak_fit = (label_weak_matches and tier == "generated" and bool(lead) and lexical_verdict["ok"]
+                and not only_front_matter and not credible and not review_fallback)
     if (not hits or not lexical_verdict["ok"] or only_front_matter
-            or (not credible and not review_fallback)):
+            or (not credible and not review_fallback and not weak_fit)):
         if not hits:
             if document_id:
                 # A question scoped to one named document searched that
@@ -2375,6 +2392,9 @@ def _answer_from_documents(
             "passages": [_passage_payload(h, question) for h in hits[:limit]],
             "seconds": timer.seconds(),
         }
+    if weak_fit:
+        base["weak_match"] = True
+        base.setdefault("notices", []).append(WEAK_MATCH_NOTICE)
 
     if tier == "extract":
         # Which clause applies, when near-equal clauses set different values for different
