@@ -141,3 +141,59 @@ def test_no_new_regex_here_is_slow():
     chat_agentic.wants(q, 0)
     chat_agentic.library_question(q)
     assert time.perf_counter() - t < 1.0
+
+
+# ------------------------------------------------------------------ R1: rule 1, no library text to the Claude API without a pick
+
+
+@pytest.fixture
+def either(monkeypatch):
+    """An EITHER-route question; the Claude-first path declines; every document answer records the engine it was given."""
+    from app import chat_claude_first, chat_model
+    from app import intent as intent_mod
+
+    models: list = []
+
+    def route(message, **_kw):
+        return {"kind": intent_mod.EITHER, "styles": [], "small_talk": None, "compliance": False, "command": None, "text": message}
+
+    def answer(question, **kw):
+        models.append(kw.get("model"))
+        return {"question": question, "retrieval_mode": "hybrid", "reranked": False, "timings": {}, "candidates_considered": 1,
+                "answer_type": "generated", "answer": "an answer [S1]", "reason": None, "passages": []}
+
+    monkeypatch.setattr(chat.intent_mod, "route", route)
+    monkeypatch.setattr(chat_claude_first, "answer", lambda *a, **k: None)
+    monkeypatch.setattr(chat.answer_mod, "answer", answer)
+    monkeypatch.setattr(chat_agentic, "library_question", lambda q: False)
+    return models, chat_model
+
+
+QUESTION = "what is the zq limit"
+
+
+@pytest.mark.parametrize("spec_shaped", [True, False])  # the spec-shaped branch, and the EITHER fallback branch
+@pytest.mark.parametrize("weak_on", [True, False])
+def test_r1_api_lane_nothing_picked_writes_every_document_answer_on_the_local_model(either, spec_shaped, weak_on, monkeypatch):
+    models, chat_model = either
+    monkeypatch.setattr(chat.intent_mod, "is_spec_shaped", lambda q: spec_shaped)
+    monkeypatch.setattr(settings, "chat_weak_match_answer_enabled", weak_on)
+    monkeypatch.setattr(chat.chat_continuation, "app_lane", lambda model: False)  # the Claude API lane: no app bound
+    chat.ask(chat.create_conversation()["id"], QUESTION, allowed_document_ids=ALL, model="claude")
+    assert models and all(m == chat_model.LOCAL for m in models)
+
+
+def test_r1_the_app_lane_and_picked_documents_are_unchanged(either, monkeypatch):
+    models, chat_model = either
+    monkeypatch.setattr(chat.intent_mod, "is_spec_shaped", lambda q: True)
+    monkeypatch.setattr(chat.chat_continuation, "app_lane", lambda model: True)  # the connected Claude app bound to the turn
+    chat.ask(chat.create_conversation()["id"], QUESTION, allowed_document_ids=ALL, model="claude")
+    assert models and all(m == chat_model.CLAUDE for m in models)
+    models.clear()
+    monkeypatch.setattr(chat.chat_continuation, "app_lane", lambda model: False)
+    chat.ask(chat.create_conversation()["id"], QUESTION, allowed_document_ids=ALL, document_ids=frozenset({"ctr"}), model="claude")
+    assert models and all(m == chat_model.CLAUDE for m in models)  # picked: per-request consent for those files, as before
+
+
+def test_r1_weak_match_label_survives_a_reload(monkeypatch):
+    assert "weak_match" in chat._PAYLOAD_KEYS and "weak_match" in chat._LIFTED

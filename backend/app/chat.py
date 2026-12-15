@@ -735,6 +735,8 @@ _PAYLOAD_KEYS = (
     "contract_job",
     # W19 F2: the project facts the turn used (fact ids, the dates code calculated, counts; never a note or a passage's words)
     "project_facts",
+    # a weak fit read by the model and labelled (`answer.WEAK_MATCH_NOTICE`): the label survives a reload
+    "weak_match",
 )
 
 #: Payload keys lifted to the top of a message, so the Chat screen reads one
@@ -742,7 +744,8 @@ _PAYLOAD_KEYS = (
 _LIFTED = ("answer_kind", "used_line", "sources", "verification", "steps",
            "suggestions", "draft", "notices", "model", "provider", "seconds", "cost_usd",
            "requested_provider", "provider_note", "paper_coverage", "review_offer", "document_comparison", "picked") + (
-    "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job")  # the server's number check of each chart/diagram block (chat_visual_blocks)
+    "visual_checks", "unverified_points", "unverified_more", "page_pictures", "reference", "contract_coverage", "contract_job",
+    "weak_match")  # the server's number check of each chart/diagram block (chat_visual_blocks)
 
 
 def picked_papers(conn, document_ids, allowed_document_ids: frozenset[str]) -> list[dict]:
@@ -1308,9 +1311,12 @@ def ask(
     # existing local retrieval pipeline below still handles the ambiguity.
     # A clearly document-scoped question, however, stays local unless the
     # reader explicitly chose the files for Claude.
+    # RULE 1 (review of #2256): with nothing picked, library text reaches Claude ONLY through the connected Claude app (owner,
+    # 1 Dec 2026 21:43 / 21:45 PKT; `app_turn` bound). On the Claude API lane every document answer of this turn (spec-shaped,
+    # comparison, family, the EITHER fallback, strong or weak match) is written by the local model.
     document_model = (chat_model.LOCAL if model == chat_model.CLAUDE
                       and not claude_document_selection
-                      and route_kind == intent_mod.DOCUMENT else model)
+                      and (route_kind == intent_mod.DOCUMENT or app_turn is None) else model)
     claude_preference = model
     if (model == chat_model.CLAUDE and not claude_document_selection
             and route_kind == intent_mod.DOCUMENT
