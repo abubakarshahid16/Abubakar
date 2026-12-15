@@ -495,6 +495,7 @@ export default function App({ initialView = "documents" }: { initialView?: ViewI
           <Suspense fallback={<Spinner />}>
           <ChatView
             connection={connection}
+            isAdmin={canAdmin}
             onRetryConnection={recheck}
             onNavigate={onNavigate}
             conversationId={chatId}

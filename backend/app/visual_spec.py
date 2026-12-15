@@ -812,7 +812,8 @@ def legacy_view(record: dict) -> dict | None:
 
 
 #: The grammar as Claude is told it (P9-2 wires it into the prompts; P9-1 only defines it so both sides agree on one text).
-PROMPT = """VISUALS: when a chart, graph, table or schedule answers better than words, write ONE fenced block ```visual of JSON:
+PROMPT = """VISUALS: when a chart, graph, table or schedule answers better than words, write one fenced block ```visual of JSON per visual. When the question asks for several (for example a chart and a
+timeline), write one block for each, up to 8; never fold a second visual into a table or text because "one answer holds one visual":
 {"v": 1, "kind": "chart" | "graph" | "table" | "gantt" | "timeline", "title": "...", "sources": [1], "notes": ["..."], ...}
 - chart: "data": {"fields": [{"name", "type": "nominal|ordinal|quantitative|temporal", "unit", "basis": "stated|calculated|assumed",
   "formula": {"op": "sum|difference|ratio|percent_of", "of": [field names]}}], "rows": [[...], ...]} and "layers": [{"mark":

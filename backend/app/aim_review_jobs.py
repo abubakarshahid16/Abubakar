@@ -592,6 +592,9 @@ def _cross_document(
         out = (cross_doc if cross_doc.lane_on() else tag_cross).lines(
             conn, paper_id, frozenset(scope), start
         )
+        out += tag_cross.drawing_lines(
+            conn, paper_id, frozenset(scope), start + len(out), calls
+        )  # P&ID item 4; [] switched off
         from .aim_review import calc_flags
 
         if calc_flags.on():  # AI-first: values code read from two papers: a flag for the checking engineer, never sent

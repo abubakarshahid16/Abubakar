@@ -121,6 +121,9 @@ TEST_PINS: dict[str, object] = {
     # 2 Dec 2026: agentic chat (ON in production, behind chat's app lane) would be rounds of app requests before a chat answer a
     # test plays; its own tests (`test_agentic_rag_chat.py`) turn it on.
     "chat_agentic_enabled": False,
+    # 15 Dec 2026: a weak fit in chat is read by the model and labelled (ON in production); the suite keeps the older refusal
+    # its tests were written for; its own tests (`test_chat_weak_match_investigate.py`) turn it on.
+    "chat_weak_match_answer_enabled": False,
     # 8 Dec 2026 (W19 P4): the section reader (ON in production, behind chat's app lane) would be reading requests before every
     # whole-contract sweep a test plays; its own tests (`test_w19_section_reader.py`) turn it on.
     "contract_section_reader_enabled": False,
@@ -227,6 +230,8 @@ EGRESS_SAFE: dict[str, object] = {
     "technical_query_agent_minutes": 15,
     # agentic chat (ON in code) needs chat's app lane, so the host switch above; off here too, its own tests turn it on
     "chat_agentic_enabled": False,
+    "chat_weak_match_answer_enabled": False,  # a weak fit labelled (ON in code); its own tests turn it on
+    "chat_standards_by_subject_enabled": True,  # the investigation also searches held standards: local search, nothing sent by it
     "chat_contract_sweep_tidy_enabled": True,  # local code only: repeats shortened, batch documents opened first
     "chat_contract_sweep_enabled": True,  # W18 PR 3: through the connected app only; off, the old single investigation
     # W19 P4 (ON in code): the section reader reads through chat's app lane before the sweep's batches; off here so the sweep's own
@@ -246,6 +251,7 @@ EGRESS_SAFE: dict[str, object] = {
     # a drawing page's structured reading: code's part local; its picture part needs the library picture lane and the host switch
     # (off here), so nothing is sent; its own tests turn the lane on with a thread playing the app
     "pid_vision_reading_enabled": True,
+    "pid_tag_cross_enabled": True,  # code's drawing facts; they reach the AI only inside the review's own gated requests (none here)
     "picture_readings_in_search_enabled": True,  # local only: stored picture readings beside the search's passages; sends nothing
     "search_holdout_policy": "normal",  # local only: which documents a benchmark keeps out of retrieval; sends nothing out
     "claude_host_task_timeout_seconds": 300,

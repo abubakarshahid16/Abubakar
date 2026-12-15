@@ -88,7 +88,9 @@ _OF_OURS = re.compile(r"\s+of\s+the\s+(?:contract|agreement|works)\b", re.IGNORE
 #: Punctuation proves nothing by itself ("Effective Date) of Phase 2", "Effective Date, being the date of termination"): after a
 #: comma, colon, semicolon or bracket only the end of the text, a joining word or the next count ("; 30 working days") may
 #: follow; a full stop must end the sentence.
-_JOINING = r"(?:and|or|shall|will|is|are|whichever|unless|but|subject|provided|plus|at\s+the\s+latest)\b"
+#: "is" / "are" join only when no further qualifier follows ("is for Phase 2", "is of the Annex" is a different date).
+_JOINING = (r"(?:and|or|shall|will|(?:is|are)\b(?!\s++(?:for|of|in|on|at|to|from|the|a|an)\b)|whichever|unless|until|but|subject|provided|plus"
+            r"|at\s+the\s+latest)\b")
 _ENDS = re.compile(
     # possessive runs: no alternative re-reads the spaces another one gave up (review A of #2236: the earlier form was quadratic)
     r"\s*+(?:$|\.(?:\s|$)|[,;:)\]]++\s*+$|(?<=\s)" + _JOINING + r"|[,;:)\]]++\s++" + _JOINING
@@ -97,9 +99,11 @@ _ENDS = re.compile(
 )
 #: Only the next words decide where the clause ends; a long run of layout spaces is cut, never scanned.
 _ENDS_LOOK = 200
+#: How much text after a match is copied for the clause-end look (the look itself reads _ENDS_LOOK of it).
+_REST_LOOK = 250
 _SPACES = re.compile(r"\s{2,}")
 #: A number just before "N days" that makes it the end of a range: "30-45 days", "30 to 45 days", "30 or 45 days".
-_RANGE_BEFORE = re.compile(r"\d\s*+\)?\s*+(?:-|\u2013|\u2014|to|and|or)\s*+\(?$", re.IGNORECASE)
+_RANGE_BEFORE = re.compile(r"\d\s*+\)?\s*+(?:[-\u2013\u2014](?:\s*+[-\u2013\u2014])*+|to|and|or)\s*+\(?$", re.IGNORECASE)
 #: Only the words just before a count can make it a range end; the rest of the passage is never scanned.
 _RANGE_LOOK = 40
 
@@ -263,9 +267,15 @@ def calculate(passages: list[dict], facts: list[project_facts.Fact], *, weekend:
                 continue
             seen.add(key)
             words = project_facts.KIND_WORDS[kind]
-            rest = text[m.end():]
+            rest = text[m.end():m.end() + _REST_LOOK]
             ours = _OF_OURS.match(rest)
-            if not _ENDS.match((rest[ours.end():] if ours else rest)[:_ENDS_LOOK]):
+            after = rest[ours.end():] if ours else rest
+            look = after[:_ENDS_LOOK]
+            ended = _ENDS.match(look)
+            # a look cut short of the text never reads its own cut as the end of the clause (more than 200 commas)
+            if ended is not None and len(after) > _ENDS_LOOK and ended.end() == len(look):
+                ended = None
+            if ended is None:
                 refused.append({"source": n, "days": days, "kind": kind,
                                 "reason": f"{source_words} {n}: {days} days from a {words}: {OTHER_DATE_REFUSED}"})
                 continue

@@ -685,6 +685,12 @@ NO_DOCUMENTS_NOTE = (
     "Do not say the documents hold nothing. Tell the reader that no documents were given to search for this question, and "
     "that they can choose documents with @ or ask about their documents directly."
 )
+#: The same on the connected Claude app (owner, 15 Dec 2026: selection is never a prerequisite there): the app is given every document
+#: the person may open, so an empty scope means there is none it may read; never "choose documents with @".
+NO_DOCUMENTS_NOTE_APP = (
+    "No documents were given to search: none of the documents this person may open could be read for this question, so nothing "
+    "was searched. Do not say the documents hold nothing. Tell the reader that no documents could be searched for this question."
+)
 
 
 #: What a document tool says when the paper it was given may not be sent on this turn's lane (it is not read), and its step.
@@ -762,7 +768,8 @@ def _dispatch(name: str, input: dict, *, allowed_document_ids: frozenset[str],
         return ToolRun(str(name), {}, "Used a tool", False,
                        note="invalid input: the tool input must be an object"), None
     if name in DOCUMENT_TOOLS and not allowed_document_ids:
-        return ToolRun(str(name), input, NO_DOCUMENTS_LABEL, False, note=NO_DOCUMENTS_NOTE), None
+        return ToolRun(str(name), input, NO_DOCUMENTS_LABEL, False,
+                       note=NO_DOCUMENTS_NOTE_APP if parts_allowed else NO_DOCUMENTS_NOTE), None
     if name == "search_documents":
         return run_search_documents(input, allowed_document_ids=allowed_document_ids), None
     if name == "read_document":

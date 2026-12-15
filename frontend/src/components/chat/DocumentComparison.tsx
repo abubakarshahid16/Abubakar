@@ -63,8 +63,9 @@ export function DocumentComparison({ comparison }: { comparison: Comparison }) {
           <ShowMore shown={Math.min(shown, comparison.values.length)} total={comparison.values.length} step={STEP}
             onMore={() => setShown((n) => n + STEP)} testId="documents-compare-more" />
           <Small>
-            Values printed after the same words in two or more documents, compared by code (units converted; the same unit compared
-            exactly). The same words do not prove both documents speak of the same item: an engineer checks. What agrees and what
+            Each row is one quantity in two or more documents. Its values are printed after the same words, or paired by the AI as one
+            quantity (marked on the row, to be checked). Code compares the values (units converted; the same unit compared exactly). The same words or
+            the AI's pairing do not prove both documents speak of the same item: an engineer checks. What agrees and what
             differs above is the AI's view; code only found its quotes on the pages.
             {comparison.values_hidden > 0 ? ` ${comparison.values_hidden} more shared values are not shown.` : ""}
           </Small>

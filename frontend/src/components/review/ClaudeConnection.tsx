@@ -2,7 +2,10 @@
  *  "Connect Claude" button when it is not connected and a "Disconnect" link when it is. Asked again every 15 seconds while shown.
  *
  *  Nothing is drawn while the first answer is not in, when the answer cannot be read (never an error wall), or when Claude through
- *  this computer is switched off (the review then uses Claude the usual way). Being connected sends nothing. */
+ *  this computer is switched off (the review then uses Claude the usual way). Being connected sends nothing.
+ *
+ *  `isAdmin` false (15 Dec 2026, review A of #2259): the status is shown, the Connect / Disconnect buttons are not (the server refuses
+ *  Disconnect to anyone but an administrator; chat shows the status to everyone). Undefined: shown, as the review screens decide. */
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { claudeConnection, type ClaudeConnection as Connection } from "../../api/claudeConnection";
@@ -10,7 +13,8 @@ import { Button, LinkButton, Row, Small, StatusChip } from "../kit/Kit";
 
 export const POLL_MS = 15_000;
 
-export function ClaudeConnection() {
+export function ClaudeConnection({ isAdmin }: { isAdmin?: boolean } = {}) {
+  const controls = isAdmin !== false;
   const [seen, setSeen] = useState<Connection | null>(null);
   const [busy, setBusy] = useState(false);
   const live = useRef(true);
@@ -45,7 +49,7 @@ export function ClaudeConnection() {
       <Row gap={2} label="Claude on this computer">
         <StatusChip word={seen.connected ? "Claude connected" : "Claude not connected"} />
         <Small>{seen.words}</Small>
-        {seen.connected ? (
+        {!controls ? null : seen.connected ? (
           <LinkButton tone="action" size="sm" disabled={busy} onClick={() => void press("disconnect")}>Disconnect</LinkButton>
         ) : (
           <Button variant="secondary" size="sm" disabled={busy} onClick={() => void press("connect")}>Connect Claude</Button>
