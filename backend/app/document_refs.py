@@ -29,6 +29,12 @@ Dispositions:
   holds_document_text  The row stays and still holds text taken from the
                        document. Listed so it is not forgotten; each one names
                        the issue that decides it.
+  fk_restrict          The foreign key REFUSES the delete while such a row
+                       exists: `DELETE FROM documents` raises, the delete's
+                       transaction rolls back and the document and its rows
+                       stay. (The route answers with an error, not a 409; files
+                       it removes BEFORE that transaction, the report files,
+                       are already gone.)
 
 Nothing here deletes a row. `erase_document_text` rewrites text in place.
 """
@@ -40,12 +46,13 @@ from datetime import UTC, datetime
 
 FK_CASCADE = "fk_cascade"
 FK_SET_NULL = "fk_set_null"
+FK_RESTRICT = "fk_restrict"
 DELETED_BY_ROUTE = "deleted_by_route"
 KEPT = "kept_by_design"
 HOLDS_TEXT = "holds_document_text"
 ERASED_ON_DELETE = "erased_on_delete"
 
-DISPOSITIONS = frozenset({FK_CASCADE, FK_SET_NULL, DELETED_BY_ROUTE, KEPT, HOLDS_TEXT,
+DISPOSITIONS = frozenset({FK_CASCADE, FK_SET_NULL, FK_RESTRICT, DELETED_BY_ROUTE, KEPT, HOLDS_TEXT,
                           ERASED_ON_DELETE})
 
 #: What erased text reads as. Says what happened, names nothing.
@@ -159,6 +166,15 @@ REGISTRY: dict[tuple[str, str], tuple[str, str]] = {
     ("crs_document_scope", "document_id"): (
         KEPT, "id and a scope key; numbering scopes must not be reused. "
               "NOT CHECKED: whether its `label` can carry a document name"),
+
+    # ---- technical queries (technical_queries._ensure_schema) -----------
+    ("query_attachments", "document_id"): (
+        FK_SET_NULL, "the e-mail's record of an attachment stays (its file name is the e-mail's own); its link to the "
+                     "document read from it becomes NULL and the material counts it as not read"),
+    # ---- the foreign key refuses the delete -------------------------------
+    ("query_evidence", "document_id"): (
+        FK_RESTRICT, "a passage quoted as evidence for a technical query (exact_quote); ON DELETE RESTRICT, so the "
+                     "document cannot be deleted while a query's evidence quotes it, and the quote never outlives it"),
 
     # ---- text taken from a document, erased by the delete (#436) ---------
     ("messages", "text"): (

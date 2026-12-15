@@ -50,9 +50,11 @@ def own_attachment_scope(
     query's own answer (`own_answer_ids`: every document carrying its number), under the strict policy a held-out reference
     (`held_out_ids`), and, from an inbound message received AFTER the query's first one (a later e-mail in the thread can carry a
     later reply under another number), every correspondence item not proven dated before the query (`not_dated_before_ids`, the
-    evidence search's own rule). The attachments of the ORIGINATING message (received no later than the query's first inbound
+    evidence search's own rule). The attachments of the ORIGINATING message (the query's first inbound
     message) are the question itself: the dated rule never takes them, so a query whose own date is not known keeps them (fix of
-    15 Dec 2026: the picture pass and the material read nothing on a benchmark run)."""
+    15 Dec 2026: the picture pass and the material read nothing on a benchmark run). The first message is ONE message, found by its
+    id (`_first_message_id`): another received at the very same time counts as later (16 Dec 2026), and so do the BODIES of the
+    later messages in the material (`held_out_message_ids`)."""
     from .technical_queries import unfiled_attachment_ids
 
     ids = frozenset(
@@ -101,23 +103,20 @@ def _held_out(conn, query_id: str) -> tuple[frozenset[str], dict]:
     day = cs.query_date(conn, own)
     if day is None:
         record["query date"] = NO_DATE
-    first = conn.execute(
-        "SELECT MIN(received_at) FROM query_messages WHERE query_id = ? AND is_inbound = 1",
-        (query_id,),
-    ).fetchone()[0]
+    first = _first_message_id(conn, query_id)
     later = frozenset(
         str(r[0])
         for r in conn.execute(
             "SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
-            "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.document_id IS NOT NULL AND (m.received_at IS NULL OR m.received_at > ?)",
+            "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.document_id IS NOT NULL AND m.id IS NOT ?",
             (query_id, first),
         )
-    )  # a message with no time is not proven to be the first one: it fails closed (treated as later)
+    )  # every inbound message but the first one, by its id: one received at the very same time counts as later
     originating = frozenset(
         str(r[0])
         for r in conn.execute(
             "SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
-            "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.document_id IS NOT NULL AND m.received_at <= ?",
+            "WHERE m.query_id = ? AND m.is_inbound = 1 AND a.document_id IS NOT NULL AND m.id IS ?",
             (query_id, first),
         )
     )
@@ -129,6 +128,35 @@ def _held_out(conn, query_id: str) -> tuple[frozenset[str], dict]:
     return own | cs.held_out_ids(conn) | dated_out, record
 
 
+def _first_message_id(conn, query_id: str) -> str | None:
+    """The id of the query's FIRST inbound message (the question itself): the earliest received, and of two received at the very
+    same time, the one stored first (its row order), so a later e-mail never shares the first one's place by its time alone. None
+    when the query has no inbound message."""
+    row = conn.execute(
+        "SELECT id FROM query_messages WHERE query_id = ? AND is_inbound = 1 ORDER BY received_at IS NULL, received_at, rowid LIMIT 1",
+        (query_id,),
+    ).fetchone()
+    return None if row is None else str(row[0])
+
+
+def held_out_message_ids(conn, query_id: str) -> frozenset[str]:
+    """The inbound messages whose BODY a benchmark holds out of the drafting model's material (fix of 16 Dec 2026): every inbound
+    message of the query but its first one (`_first_message_id`), as a later e-mail in the thread can quote or carry the reply under
+    test, the same way `_held_out` treats their attachments. Normal use: none."""
+    from . import correspondence_store as cs
+
+    if cs.policy() == "normal":
+        return frozenset()
+    first = _first_message_id(conn, query_id)
+    return frozenset(
+        str(r[0])
+        for r in conn.execute(
+            "SELECT id FROM query_messages WHERE query_id = ? AND is_inbound = 1 AND id IS NOT ?",
+            (query_id, first),
+        )
+    )
+
+
 def _cut(text: str, limit: int, what: str) -> str:
     if len(text) <= limit:
         return text
@@ -138,15 +166,17 @@ def _cut(text: str, limit: int, what: str) -> str:
     )
 
 
-def _messages(conn, query_id: str) -> list[str]:
+def _messages(conn, query_id: str, held: frozenset[str] = frozenset()) -> tuple[list[str], int]:
+    """(the inbound e-mails given, how many a benchmark held out: `held_out_message_ids`; neither subject nor body of one goes)."""
     rows = conn.execute(
-        "SELECT subject, body FROM query_messages WHERE query_id = ? AND is_inbound = 1 ORDER BY received_at, id",
+        "SELECT id, subject, body FROM query_messages WHERE query_id = ? AND is_inbound = 1 ORDER BY received_at, rowid",
         (query_id,),
     ).fetchall()
+    kept = [r for r in rows if str(r[0]) not in held]
     return [
-        f"E-mail {i}: {str(r[0] or '').strip()}\n{str(r[1] or '').strip()}"
-        for i, r in enumerate(rows, start=1)
-    ]
+        f"E-mail {i}: {str(r[1] or '').strip()}\n{str(r[2] or '').strip()}"
+        for i, r in enumerate(kept, start=1)
+    ], len(rows) - len(kept)
 
 
 def _blocked(conn, doc: str) -> bool:
@@ -217,9 +247,10 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
     )[
         0
     ]  # a benchmark's explicitly marked items: counted apart, never as "you may not read them"
-    emails = _cut(
-        "\n\n".join(_messages(conn, query_id)), MAX_EMAIL_CHARS, "the e-mails"
+    given_mail, held_mail = _messages(
+        conn, query_id, held_out_message_ids(conn, query_id)
     )
+    emails = _cut("\n\n".join(given_mail), MAX_EMAIL_CHARS, "the e-mails")
     rows = conn.execute(
         "SELECT a.document_id, a.media_type FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
         "WHERE m.query_id = ? AND m.is_inbound = 1 ORDER BY a.created_at, a.id",
@@ -272,6 +303,12 @@ def material(conn, query_id: str, allowed_document_ids) -> tuple[str, frozenset[
         )
         if k
     ]
+    if held_mail:  # counted apart, never as "you may not read them"
+        notes.insert(
+            0,
+            f"({held_mail} later e-mail(s) of this query are not given: the benchmark holds out every e-mail received after "
+            "the query's first one.)",
+        )
     parts = [p for p in [emails, *given, *notes] if p]
     if not parts:
         return "", frozenset()

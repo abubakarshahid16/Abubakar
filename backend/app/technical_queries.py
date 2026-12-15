@@ -928,7 +928,7 @@ def get(
         result["messages"] = [
             dict(r)
             for r in conn.execute(
-                "SELECT * FROM query_messages WHERE query_id=? ORDER BY received_at",
+                "SELECT * FROM query_messages WHERE query_id=? ORDER BY received_at, rowid",
                 (query_id,),
             )
         ]
