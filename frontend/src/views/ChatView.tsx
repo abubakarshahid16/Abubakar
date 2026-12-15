@@ -99,6 +99,7 @@ export function ChatView({
   conversationId = null,
   onConversationChange,
   onListChanged,
+  isAdmin,
 }: {
   connection: Connection;
   onRetryConnection: () => void;
@@ -108,6 +109,8 @@ export function ChatView({
   onConversationChange?: (id: string | null) => void;
   /** the recent-chats list may have changed */
   onListChanged?: () => void;
+  /** an administrator: only they get the Connect / Disconnect buttons of the Claude app (everyone sees its status) */
+  isAdmin?: boolean;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
@@ -700,7 +703,7 @@ export function ChatView({
           Claude through this computer is switched off) */}
       {claude && (
         <div className="mt-2">
-          <ClaudeConnection />
+          <ClaudeConnection isAdmin={isAdmin} />
         </div>
       )}
       {footer}

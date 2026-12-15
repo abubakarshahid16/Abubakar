@@ -1257,23 +1257,6 @@ def unfiled_attachment_ids(conn) -> frozenset[str]:
     )
 
 
-def readable_unfiled(conn, candidates: frozenset[str], *, user_id: str | None, is_admin: bool, unrestricted: bool) -> frozenset[str]:
-    """Of `candidates` (a person's grants among the unfiled attachments, `AccessScope.query_attachment_ids`), the unfiled attachments
-    of a query this person may read (`_visible_where`: their own or assigned query; an admin or the development mode every query).
-    Chat's investigation on the connected Claude app reads them, labelled "not filed" (owner, 15 Dec 2026). Reads only."""
-    wanted = frozenset(str(d) for d in candidates or ()) & unfiled_attachment_ids(conn)
-    if not wanted:
-        return frozenset()
-    where, args = _visible_where(user_id, is_admin, unrestricted)
-    marks = ",".join("?" for _ in wanted)
-    rows = conn.execute(
-        "SELECT DISTINCT a.document_id FROM query_attachments a JOIN query_messages m ON m.id = a.message_id "
-        f"WHERE a.document_id IN ({marks}) AND m.query_id IN (SELECT id FROM technical_queries{where})",
-        [*sorted(wanted), *args],
-    ).fetchall()
-    return frozenset(str(r[0]) for r in rows)
-
-
 def mark_filed(conn, document_id: str, user_id: str | None) -> None:
     conn.execute(
         "UPDATE query_attachments SET filed_at=?, filed_by=? WHERE document_id=? AND filed_at IS NULL", (now(), user_id, document_id)

@@ -13,7 +13,7 @@ Acceptance points, written before the change (invented documents and values only
      keeps them local; the binding to the app does not depend on CHAT_CONTINUATION_ENABLED;
   N4 a "check against my documents" follow-up whose app search failed says so, never "no documents were chosen";
   N5 the register joins the readable set only inside an app request; an owner-marked checksum stays blocked;
-  N6 an unfiled query attachment joins the app's investigation only when the person may read its query, marked "not filed";
+  N6 (not in this PR) unfiled query attachments stay out on every lane until the send gate changes with them;
   N7 the app away: the notice says so and a reconnection is asked (a request file, nothing sent), at most once in a while; the
      person's own Disconnect is respected.
 """
@@ -43,7 +43,6 @@ from app import (
 from app.config import settings
 from tests.test_agentic_rag_chat import (  # noqa: F401 - autouse: an invented library
     ALL,
-    App,
     library,
 )
 
@@ -129,6 +128,32 @@ def test_n1_api_lane_nothing_picked_summary_stays_local_and_never_investigates(a
     result = _ask(SUMMARY)
     assert result["answer"] == "a local summary" and not spies["agentic"]
     assert spies["summary"][0]["explicit_document_selection"] is False
+
+
+def test_n1_app_away_summary_says_so_asks_a_reconnection_and_never_asks_for_a_pick(spies, monkeypatch):
+    monkeypatch.setattr(settings, "aim_mcp_host_enabled", True)
+    monkeypatch.setattr(settings, "chat_mcp_enabled", True)
+    monkeypatch.setattr(claude_host, "lane_on", lambda feature: True)
+    monkeypatch.setattr(claude_host, "ready", lambda feature, root=None: (False, claude_host.WHY["not_connected"]))
+    monkeypatch.setattr(chat_agentic, "not_connected_words", lambda now=None: "AWAY-WORDS")
+    result = _ask(SUMMARY)
+    assert not spies["agentic"] and spies["summary"][0]["app_away"] is True
+    assert "AWAY-WORDS" in result["notices"]
+    for words in (analysis.APP_AWAY_NOTE, analysis.APP_AWAY_TOO_LARGE):
+        assert "@" not in words and "picker" not in words and "Select" not in words
+
+
+def test_n1_app_away_local_summary_wording_never_asks_for_a_pick():
+    many = frozenset(f"zq-{n}" for n in range(analysis.COLLECTION_MAX_DOCUMENTS + 1))
+    refused = analysis.collection_summary(SUMMARY, many, allowed_document_ids=many, model="claude", app_away=True)
+    assert refused["reason"] == analysis.APP_AWAY_TOO_LARGE.format(most=analysis.COLLECTION_MAX_DOCUMENTS)
+
+
+def test_n1_the_local_note_never_asks_for_a_pick_on_the_app_lane_or_with_the_app_away():
+    assert analysis.claude_local_note(app_ready=True, app_away=False) == analysis.APP_PICK_NOTE
+    assert analysis.claude_local_note(app_ready=False, app_away=True) == analysis.APP_AWAY_NOTE
+    api = analysis.claude_local_note(app_ready=False, app_away=False)
+    assert "picker" in api  # the paid API lane keeps its honest privacy wording
 
 
 def test_n1_over_twenty_documents_on_the_app_lane_never_demands_a_selection(monkeypatch):
@@ -255,46 +280,15 @@ def test_n5_the_register_joins_only_inside_an_app_request_and_an_owner_hash_stay
     assert "reg" not in chat_continuation.app_readable(readable)  # a checksum the owner wrote stays blocked
 
 
-# ------------------------------------------------------------------ N6 unfiled query attachments
+# ------------------------------------------------------------------ N6 unfiled query attachments: NOT in this PR (review A of #2259)
 
 
-def _attachment(doc, owner):
-    technical_queries.ensure_schema()
-    _add(doc, f"{doc}.pdf", doc.encode().hex().ljust(64, "0")[:64])
+def test_n6_unfiled_attachments_stay_out_of_the_app_lane_until_the_gate_changes(monkeypatch):
+    """The send gate refuses an unfiled attachment outside a query's own lane, so the investigation keeps leaving them out."""
+    monkeypatch.setattr(technical_queries, "unfiled_attachment_ids", lambda conn: frozenset({"ctr"}))
     with db.connect() as conn:
-        conn.execute("INSERT INTO users(id, email, display_name, password_hash, created_at) VALUES (?,?,?,'x','2026-12-01')",
-                     (owner, f"{owner}@example.invalid", owner))  # fmt: skip
-        conn.execute("INSERT INTO technical_queries(id, subject, status, received_at, owner_user_id, created_at, updated_at) "
-                     "VALUES (?,?,?,?,?,?,?)", (f"q-{doc}", "TQ-90012 ZQ", "received", "2026-12-01", owner, "2026-12-01",
-                                                "2026-12-01"))  # fmt: skip
-        conn.execute("INSERT INTO query_messages(id, query_id, provider, provider_message_id, from_address, to_addresses, "
-                     "cc_addresses, subject, body, received_at, created_at) VALUES (?,?,'synthetic',?,'a@example.invalid','[]','[]',"
-                     "'TQ-90012','ZQ','2026-12-01','2026-12-01')", (f"m-{doc}", f"q-{doc}", f"p-{doc}"))  # fmt: skip
-        conn.execute("INSERT INTO query_attachments(id, message_id, filename, media_type, size_bytes, document_id, created_at) "
-                     "VALUES (?,?,?,'application/pdf',1,?,'2026-12-01')", (f"a-{doc}", f"m-{doc}", f"{doc}.pdf", doc))  # fmt: skip
-
-
-def test_n6_an_unfiled_attachment_joins_only_when_its_query_is_readable_and_is_marked_not_filed(monkeypatch):
-    try:
-        _attachment("att-mine", "u-me")
-        _attachment("att-other", "u-other")
-    except Exception as exc:  # noqa: BLE001 - the schema of an older library: say which, never pass silently
-        pytest.fail(f"invented query rows not written ({type(exc).__name__}: {exc})")
-    candidates = frozenset({"att-mine", "att-other"})
-    with db.connect() as conn:
-        mine = technical_queries.readable_unfiled(conn, candidates, user_id="u-me", is_admin=False, unrestricted=False)
-        assert mine == frozenset({"att-mine"})
-        assert technical_queries.readable_unfiled(conn, candidates, user_id=None, is_admin=False, unrestricted=False) == frozenset()
-        # not the app lane: still left out, as before
-        assert "att-mine" not in chat_agentic.scope(conn, ALL | mine, None)[0]
-        assert "att-mine" in chat_agentic.scope(conn, ALL | mine, None, app=True, unfiled_ok=mine)[0]
-        assert "att-other" not in chat_agentic.scope(conn, ALL | candidates, None, app=True, unfiled_ok=mine)[0]
-    assert chat_continuation.app_unfiled(candidates, user_id="u-me", is_admin=False, unrestricted=False) == frozenset({"att-mine"})
-    run = chat_agentic.ChatInvestigation("k", "ZQ", readable=ALL | mine, selected=None, provider=App([]))
-    run.unfiled = mine
-    with db.connect() as conn:
-        assert run.label(conn, "att-mine").endswith(f"({chat_agentic.NOT_FILED})")
-        assert chat_agentic.NOT_FILED not in run.label(conn, "ctr")
+        assert "ctr" not in chat_agentic.scope(conn, ALL, None, app=True)[0]
+        assert "ctr" not in chat_agentic.scope(conn, ALL, None)[0]
 
 
 # ------------------------------------------------------------------ N7 the app away: disclosed, reconnection asked
@@ -323,6 +317,37 @@ def test_n7_the_app_away_is_said_and_a_reconnection_is_asked_once_in_a_while(mon
     (folder / "connect_requested").unlink()
     _turn()  # at once again: not asked twice within RECONNECT_SECONDS
     assert not (folder / "connect_requested").exists()
+
+
+def test_n7_a_disconnect_pressed_while_the_request_is_written_wins(monkeypatch):
+    import pathlib
+
+    folder = claude_connection.root()
+    real = pathlib.Path.write_text
+
+    def racing(self, data, *a, **k):
+        out = real(self, data, *a, **k)
+        if self.name == "connect_requested":  # the person presses Disconnect at this very moment
+            real(self.parent / "disconnect", "disconnect", encoding="utf-8")
+        return out
+
+    monkeypatch.setattr(pathlib.Path, "write_text", racing)
+    claude_connection.connect(keep_disconnect=True)
+    assert (folder / "disconnect").exists() and not (folder / "connect_requested").exists()
+
+
+def test_n7_a_disconnect_pressed_after_chat_looked_is_never_removed(monkeypatch):
+    _away(monkeypatch)
+    folder = claude_connection.root()
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def pressed_now(data_dir=None, now=None):
+        (folder / "disconnect").write_text("disconnect", encoding="utf-8")  # the person presses Disconnect between look and ask
+        return {"state": "stopped_after_failures", "words": "x"}
+
+    monkeypatch.setattr(claude_connection, "state_of", pressed_now)
+    _turn()
+    assert (folder / "disconnect").exists() and not (folder / "connect_requested").exists()
 
 
 def test_n7_a_person_s_disconnect_is_respected(monkeypatch):

@@ -806,12 +806,8 @@ def _declaring_the_conversation(fn):
             # ONCE here and the turn is bound to it: `ask` declares the documents of exactly the turns it gives the model (consented
             # for the app only), and while bound no request of this turn goes to the Claude API (`chat_model.provider`, the gate)
             readable = chat_continuation.app_readable(frozenset(kwargs.get("allowed_document_ids") or ()))
-            # owner, 15 Dec 2026: unfiled attachments of queries the person may read join the app's investigation, labelled
-            unfiled = chat_continuation.app_unfiled(
-                frozenset(kwargs.get("query_attachment_ids") or ()), user_id=kwargs.get("asker_user_id"),
-                is_admin=bool(kwargs.get("include_unowned_records")), unrestricted=bool(kwargs.get("asker_unrestricted")))
             with claude_approved.carrying(()), chat_continuation.app_turn(
-                    readable, chat_continuation.hidden_turns(conversation_id, readable), unfiled):  # fmt: skip
+                    readable, chat_continuation.hidden_turns(conversation_id, readable)):  # fmt: skip
                 return fn(conversation_id, question, *args, **kwargs)
         if kwargs.get("model") == "claude":
             # Claude may still answer a general question, but a selected model
@@ -1194,6 +1190,7 @@ def ask(
     collection_result = continuation_result if continuation_result is not None else counted
     # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
     agentic = chat_agentic.Turn()
+    summary_app_away = False  # a whole-library summary asked of Claude while the app (chat's Claude route) is away
     if continuation_result is not None:
         pass  # W19: the original pages the previous answer cites (decided above)
     elif collection_result is not None:
@@ -1206,9 +1203,12 @@ def ask(
             agentic = chat_agentic.for_turn(
                 original, allowed_document_ids=allowed_document_ids & app_turn.readable, selected=frozenset(),
                 retrieval_allowed=retrieval_allowed & app_turn.readable, history=lambda: memory(always=True),
-                key=user_message["id"], document_question=True, earlier=earlier_questions, history_ids=app_turn.ids,
-                unfiled_ok=app_turn.unfiled)  # fmt: skip
+                key=user_message["id"], document_question=True, earlier=earlier_questions, history_ids=app_turn.ids)  # fmt: skip
             collection_result = agentic.result
+        elif model == chat_model.CLAUDE and not document_ids and not selected_document and chat_agentic._app_away():
+            # the app is chat's Claude route but is away (B of #2259): said, a reconnection asked; the local summary below says how
+            # much it can cover, never asking for a pick
+            agentic, summary_app_away = chat_agentic.Turn(notices=[chat_agentic.not_connected_words()]), True
     if collection_result is None and continuation_result is None and counted is None and continuation is None and (
             explain_of is None and intent_mod.is_collection_summary(original, selected_document_count=len(document_ids or ()))):
         # Pass the reader's actual selection to the collection gate. Passing
@@ -1220,7 +1220,8 @@ def ask(
         collection_result = analysis_mod.collection_summary(
             original, summary_ids, allowed_document_ids=retrieval_allowed,
             model=model,
-            explicit_document_selection=bool(document_ids or selected_document))
+            explicit_document_selection=bool(document_ids or selected_document),
+            **({"app_away": True} if summary_app_away else {}))  # said only when it is so (older callers' fakes unchanged)
     no_comparison = None
     if (collection_result is None and explain_of is None and document_ids
             and chat_documents_compare.asks(original, len(document_ids))
@@ -1292,8 +1293,6 @@ def ask(
             earlier=earlier_questions,
             # the documents the history carries (W19, the app lane): declared and consented with every request of the loop
             history_ids=app_turn.ids if app_turn is not None else frozenset(),
-            # unfiled attachments of queries the person may read, on the app lane with nothing picked (labelled "not filed")
-            unfiled_ok=app_turn.unfiled if app_turn is not None else frozenset(),
         )
         collection_result = agentic.result
         route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind

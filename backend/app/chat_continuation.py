@@ -144,25 +144,6 @@ def app_readable(allowed_document_ids: frozenset[str]) -> frozenset[str]:
         return frozenset()
 
 
-def app_unfiled(candidates: frozenset[str], *, user_id: str | None, is_admin: bool, unrestricted: bool) -> frozenset[str]:
-    """Of the person's unfiled query attachments (`AccessScope.query_attachment_ids`), those of a query they may read, less blocked
-    files: what chat's investigation on the app lane may read beside the library, labelled "not filed" (owner, 15 Dec 2026). A fault
-    gives none."""
-    from . import chat_agentic, technical_queries
-    from .db import connect
-
-    if not candidates:
-        return frozenset()
-    try:
-        with connect() as conn:
-            visible = technical_queries.readable_unfiled(conn, frozenset(candidates), user_id=user_id, is_admin=is_admin,
-                                                         unrestricted=unrestricted)  # fmt: skip
-            return chat_agentic.scope(conn, visible, None, app=True, unfiled_ok=visible)[0] if visible else frozenset()
-    except Exception as exc:  # noqa: BLE001 - a fault leaves them out; it never widens what is read
-        log.info("chat continuation: unfiled attachments not read (%s)", type(exc).__name__)
-        return frozenset()
-
-
 def hidden_turns(conversation_id: str, readable: frozenset[str]) -> int:
     """How many assistant turns of this chat refer to a document outside `readable`: `chat.get_messages` withholds each whole, so no
     model sees them (counted, never named)."""
@@ -190,11 +171,8 @@ class AppTurn:
     declared to the send gate and consented for the app, until the turn ends). While a turn is bound, chat's Claude requests go to
     the app or to the local model, never to the Claude API (`chat_model.provider`, `claude_approved.refusal`)."""
 
-    def __init__(self, readable: frozenset[str], hidden: int, stack: contextlib.ExitStack,
-                 unfiled: frozenset[str] = frozenset()) -> None:
+    def __init__(self, readable: frozenset[str], hidden: int, stack: contextlib.ExitStack) -> None:
         self.readable, self.hidden, self._stack = frozenset(readable), int(hidden), stack
-        #: unfiled query attachments of queries the person may read: the investigation's only (labelled "not filed")
-        self.unfiled = frozenset(unfiled)
         self.ids: frozenset[str] = frozenset()
         #: the readable documents a document answer of this turn may give the app (`open_library`); none until it is opened
         self.library: frozenset[str] = frozenset()
@@ -224,10 +202,10 @@ _APP_TURN: ContextVar[AppTurn | None] = ContextVar("chat_continuation_app_turn",
 
 
 @contextlib.contextmanager
-def app_turn(readable: frozenset[str], hidden: int, unfiled: frozenset[str] = frozenset()):
+def app_turn(readable: frozenset[str], hidden: int):
     """Bind this chat turn to the connected app; what `AppTurn.declare` adds is undone when the turn ends."""
     with contextlib.ExitStack() as stack:
-        turn = AppTurn(readable, hidden, stack, unfiled)
+        turn = AppTurn(readable, hidden, stack)
         token = _APP_TURN.set(turn)
         try:
             yield turn

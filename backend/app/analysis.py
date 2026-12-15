@@ -856,6 +856,20 @@ APP_PICK_NOTE = ("The Claude app on this computer did not write this summary (th
 LIBRARY_TOO_LARGE = ("The Claude app on this computer could not summarise your library now, and one summary on this computer covers "
                      "at most {most} documents, so this one was not written. Ask again when the Claude app answers, or name the "
                      "documents with @ to summarise up to {most} of them here.")
+#: The same two when the Claude app is chat's Claude route but is away (its notice beside it says so and what was done): no pick asked.
+APP_AWAY_NOTE = "The Claude app on this computer is not connected now, so this summary was written on this computer; nothing was sent."
+APP_AWAY_TOO_LARGE = ("The Claude app on this computer is not connected now, and one summary on this computer covers at most {most} "
+                      "documents, so this one was not written. Ask again when the Claude app is connected.")
+
+
+def claude_local_note(*, app_ready: bool, app_away: bool) -> str:
+    """Why a summary asked of Claude with nothing picked was written on this computer: the app's fallback, the app away (never a
+    pick asked), or the Claude API lane's own rule (nothing picked: nothing is sent)."""
+    if app_ready:
+        return APP_PICK_NOTE
+    if app_away:
+        return APP_AWAY_NOTE
+    return "Choose one or more documents in the chat document picker to send them to Claude. This request stayed local."
 
 
 def _page_ranges(pages: list[int]) -> str:
@@ -901,7 +915,7 @@ def unread_pages_notice(documents: list[dict]) -> str | None:
 def collection_summary(question: str, document_ids: frozenset[str], *,
                        allowed_document_ids: frozenset[str], generate=None,
                        model: str | None = None,
-                       explicit_document_selection: bool = False) -> dict:
+                       explicit_document_selection: bool = False, app_away: bool = False) -> dict:
     """Summarise the selected local documents with an explicit coverage boundary.
 
     The caller can only narrow permissions. Every retrievable chunk in every
@@ -939,6 +953,8 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
         if not explicit_document_selection and model == "claude" and chat_continuation.current_app_turn() is not None:
             # nothing picked on Claude: the app's investigation was the way (chat.ask); this local run is only its fallback
             return refused(LIBRARY_TOO_LARGE.format(most=COLLECTION_MAX_DOCUMENTS))
+        if not explicit_document_selection and model == "claude" and app_away:
+            return refused(APP_AWAY_TOO_LARGE.format(most=COLLECTION_MAX_DOCUMENTS))
         return refused(f"Select at most {COLLECTION_MAX_DOCUMENTS} documents for one summary.")
     target_words = requested_summary_words(question)
     boundary["target_words"] = target_words
@@ -1041,9 +1057,7 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
         if not explicit_document_selection:
             # Model=Claude is not consent to guess which files the user meant.
             # Do not forward an implicit conversation/library scope.
-            local_note = (APP_PICK_NOTE if chat_model._host_ready() else
-                          "Choose one or more documents in the chat document picker "
-                          "to send them to Claude. This request stayed local.")
+            local_note = claude_local_note(app_ready=chat_model._host_ready(), app_away=app_away)
         else:
             # Per-request user choice is limited to this selected set. It
             # replaces the broader conversation history declaration only for
