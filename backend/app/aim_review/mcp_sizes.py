@@ -69,6 +69,21 @@ def size(value: int, name: str, lane: bool | None = None) -> int:
     return _SIZES[name] if (on() if lane is None else lane) else value
 
 
+def all_subjects() -> bool:
+    """True on the lane: every chosen book offers EVERY subject to the checklist (`checklist._chosen`), as on the local model. S2's
+    subject list was a cut of paid characters; the catalog shows a book's six most common subjects only, and the library's
+    subjects are nearly one per rule (233 subjects for 297 rules of one governing book), so a list of five subjects offered five
+    rules of a book the paper must meet. The Claude API keeps S2's list (its prompts are main's, byte for byte)."""
+    return on()
+
+
+def narrowed(saved) -> bool:
+    """True on the lane for a saved checklist one of whose books was read by S2's subject list: not reused there, so the next lane
+    review builds it once with every subject (`engine._saved_current`). One read whole is reused. Off the lane: False."""
+    books = saved.get("books") if isinstance(saved, dict) else None
+    return all_subjects() and any(isinstance(b, dict) and b.get("chosen_subjects", "all") != "all" for b in books or [])  # fmt: skip
+
+
 def knowledge(most: int, per_book: int) -> tuple[int, int]:
     """(the most knowledge items, items per standard not held): the lane's on it, the method's off it."""
     return (KNOWLEDGE_MOST, KNOWLEDGE_PER_BOOK) if on() else (most, per_book)

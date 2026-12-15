@@ -898,16 +898,41 @@ def test_on_the_lane_a_chosen_book_offers_every_subject_and_the_api_keeps_s2s_li
     }
 
 
-def test_a_saved_lane_checklist_is_still_reused_the_method_is_unchanged(big_db):
-    """No saved checklist is built again by this change (the datasheet reviews keep theirs); only a new build reads every subject."""
-    from app.aim_review import updates
-
-    plain = updates.checklist_method()
-    with host_model.host_run():
-        assert updates.checklist_method() == plain
-    _r, _m, store = _run(big_db, host=True)
+def _lane_checklist_steps(conn, store, run_id: str, host: bool = True) -> int:
     model = E.FakeModel(kind="datasheet", subject_key="test_item")
-    with host_model.host_run():
-        aim_review.run(big_db, run_id="run_mcp_sizes_2", paper_id=PAPER, allowed_books=LISTED, store=store, max_usd=5.0,
-                       model=model)  # fmt: skip
-    assert sum(a["step"] == "aim_checklist" for a in model.asked) == 0
+    with host_model.host_run() if host else nullcontext():
+        aim_review.run(conn, run_id=run_id, paper_id=PAPER, allowed_books=LISTED, store=store, max_usd=5.0, model=model)  # fmt: skip
+    return sum(a["step"] == "aim_checklist" for a in model.asked)
+
+
+def _narrow_saved(store, key: str) -> None:
+    """The saved checklist as one built from S2's subject list: its first book read two subjects only."""
+    (sha, saved), *_ = store.saved[key][-1:]
+    books = [dict(b) for b in saved["books"]]
+    books[0]["chosen_subjects"] = ["subject 1", "subject 2"]
+    store.saved[key].append((sha + "n", {**saved, "books": books}))
+
+
+def test_on_the_lane_a_narrowed_saved_checklist_is_built_again_once_and_one_read_whole_is_reused(
+    big_db,
+):
+    r, _m, store = _run(big_db, host=True)
+    assert all(
+        b["chosen_subjects"] == "all" for b in store.get(r.checklist_key)["books"]
+    )
+    assert _lane_checklist_steps(big_db, store, "run_lane_2") == 0  # read whole: reused
+    _narrow_saved(store, r.checklist_key)
+    assert (
+        _lane_checklist_steps(big_db, store, "run_lane_3") > 0
+    )  # narrowed: built again
+    assert all(
+        b["chosen_subjects"] == "all" for b in store.get(r.checklist_key)["books"]
+    )
+    assert _lane_checklist_steps(big_db, store, "run_lane_4") == 0  # then reused
+
+
+def test_off_the_lane_a_narrowed_saved_checklist_is_reused_as_before(big_db):
+    r, _m, store = _run(big_db)
+    _narrow_saved(store, r.checklist_key)
+    assert _lane_checklist_steps(big_db, store, "run_api_2", host=False) == 0
+    assert not MS.narrowed(store.get(r.checklist_key))
