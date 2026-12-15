@@ -142,7 +142,7 @@ def test_the_pass_reads_a_benchmark_querys_own_attachment_and_records_the_pass(
         last["state"] == technical_query_pictures.DONE
         and last["counts"]["picture read"] == 1
     )
-    assert last["attachments"] == "att-own"
+    assert last["read"] == frozenset({"att-own"})
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert (
         item["id"] in logged and "Invented" not in logged
@@ -217,6 +217,63 @@ def test_another_querys_attachment_an_unreadable_filed_one_and_a_blocked_one_are
         )
 
 
+def _inbound(
+    query_id: str, message: str, received_at: str, doc: str, reference: str | None
+) -> None:
+    """A later e-mail in the same thread, with one attachment (invented)."""
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO query_messages(id,query_id,provider,provider_message_id,from_address,to_addresses,cc_addresses,subject,body,"
+            "received_at,is_inbound,created_at) VALUES (?,?,'manual',?,'contractor@example.test','[]','[]','Re: invented',"
+            "'Invented later e-mail.',?,1,'x')",
+            (message, query_id, message, received_at),
+        )
+        conn.execute("INSERT INTO documents(id,filename,sha256,size_bytes,stored_path,status,uploaded_at) "
+                     "VALUES (?,'invented-later.pdf',?,1,'invented-later.pdf','ready','x')", (doc, "77" * 32))  # fmt: skip
+        conn.execute("INSERT INTO query_attachments(id,message_id,filename,media_type,size_bytes,document_id,created_at) "
+                     "VALUES (?,?,'invented-later.pdf','application/pdf',1,?,'x')", (f"a-{doc}", message, doc))  # fmt: skip
+    _correspondence(doc, reference, state="approved")
+
+
+def test_a_later_inbound_reply_under_another_number_stays_held_out_in_a_benchmark(
+    app_lane, monkeypatch
+):
+    item = _benchmark_query(monkeypatch)  # no date of its own
+    _attach(item["id"], "att-own")
+    _correspondence("att-own", None)
+    _inbound(
+        item["id"], "m-later", "2999-01-01T00:00:00Z", "att-later", "PRJ-ZQ-TQ-90077"
+    )
+    with db.connect() as conn:
+        ids, _record = technical_query_material.own_attachment_scope(
+            conn, item["id"], ALLOWED
+        )
+        text, carried = technical_query_material.material(conn, item["id"], ALLOWED)
+    assert ids == frozenset({"att-own"}) and carried == frozenset({"att-own"})
+    assert "att-later" not in text and "Attachment 2" not in text
+    monkeypatch.setattr(parts, "read", _fake_parts_read)
+    seen: list = []
+    stop = _app(app_lane, seen, READING)
+    try:
+        counts = technical_query_pictures.read(item["id"], ALLOWED, "u1")
+    finally:
+        stop.set()
+    assert (
+        counts["picture read"] == 1 and len(seen) == 1
+    )  # the originating attachment only
+    with db.connect() as conn:
+        assert technical_query_pictures.last_pass(conn, item["id"])[
+            "read"
+        ] == frozenset({"att-own"})
+    monkeypatch.setattr(
+        settings, "search_holdout_policy", "normal"
+    )  # everyday use: the later attachment is the query's too
+    with db.connect() as conn:
+        assert technical_query_material.own_attachment_ids(
+            conn, item["id"], ALLOWED
+        ) == frozenset({"att-own", "att-later"})
+
+
 def test_opening_a_query_catches_up_once_and_again_when_an_attachment_is_added(
     app_lane, monkeypatch
 ):
@@ -234,7 +291,7 @@ def test_opening_a_query_catches_up_once_and_again_when_an_attachment_is_added(
     assert queued == [
         item["id"]
     ]  # never read before: queued with the person's own access
-    technical_query_pictures.note(item["id"], {"picture read": 1})
+    technical_query_pictures.note(item["id"], {"picture read": 1}, {"att1"})
     with db.connect() as conn:  # long ago: a finished pass is still never asked again
         conn.execute("UPDATE query_picture_passes SET at='2026-01-01T00:00:00+00:00'")
     api.get_technical_query(item["id"], scope)
@@ -252,3 +309,126 @@ def test_opening_a_query_catches_up_once_and_again_when_an_attachment_is_added(
     assert (
         len(queued) == 2
     )  # a recent skip waits PAUSE_SECONDS before it is tried again
+
+
+def test_a_waiting_or_running_pass_is_not_queued_again_and_an_unchanged_skip_refreshes_its_time(
+    app_lane, monkeypatch
+):
+    from app.api import technical_queries as api
+
+    item, scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att1")
+    monkeypatch.setattr(
+        technical_query_pictures, "_pending", {}
+    )  # this test's queue only
+    monkeypatch.setattr(
+        technical_query_pictures, "_loop", lambda: None
+    )  # the line never starts: the pass stays waiting
+    assert technical_query_pictures.enqueue(item["id"], ALLOWED, "u1") is True
+    queued: list = []
+    monkeypatch.setattr(
+        technical_query_pictures, "enqueue", lambda q, *a, **k: queued.append(q) or True
+    )
+    for _ in range(3):
+        api.get_technical_query(item["id"], scope)
+    assert queued == []  # waiting: three opens queue nothing more
+    technical_query_pictures.note(item["id"], {"running": "reading now"})
+    api.get_technical_query(item["id"], scope)
+    assert queued == []
+    technical_query_pictures.note(
+        item["id"], {"skipped": "the Claude app is not connected"}
+    )
+    with db.connect() as conn:
+        conn.execute("UPDATE query_picture_passes SET at='2026-01-01T00:00:00+00:00'")
+    technical_query_pictures.note(
+        item["id"], {"skipped": "the Claude app is not connected"}
+    )  # the same skip again
+    with db.connect() as conn:
+        assert (
+            technical_query_pictures.last_pass(conn, item["id"])["at"]
+            > "2026-01-01T00:00:00+00:00"
+        )
+
+
+def test_a_pass_under_narrower_access_does_not_stop_a_wider_one(app_lane, monkeypatch):
+    from app.access import AccessScope
+    from app.api import technical_queries as api
+
+    item, scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att1")
+    _attach(item["id"], "att-filed", filename="invented-filed.pdf", sha="ee" * 32)
+    with (
+        db.connect() as conn
+    ):  # filed into the library: only a person with a grant on it may send it
+        conn.execute(
+            "UPDATE query_attachments SET filed_at='x', filed_by='u1' WHERE document_id='att-filed'"
+        )
+    technical_query_pictures.note(
+        item["id"], {"picture read": 1}, {"att1"}
+    )  # read under u1's narrower access
+    queued: list = []
+    monkeypatch.setattr(
+        technical_query_pictures,
+        "enqueue",
+        lambda q, allowed, *a, **k: queued.append(set(allowed)) or True,
+    )
+    api.get_technical_query(item["id"], scope)
+    assert queued == []  # u1 may send only att1, and it was read
+    wide = AccessScope(
+        "u1", frozenset({"d1", "att-filed"}), capabilities=scope.capabilities
+    )
+    api.get_technical_query(item["id"], wide)
+    assert queued == [
+        {"d1", "att-filed"}
+    ]  # the newly readable attachment is read, with the wider person's access
+
+
+def test_an_attachment_not_reached_is_not_counted_as_read(app_lane, monkeypatch):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att-a")
+    _attach(item["id"], "att-b", filename="invented-b.pdf", sha="34" * 32)
+    calls: list = []
+
+    def one_then_stop(conn, doc, paper, model, cancelled=None):
+        paper = _fake_parts_read(conn, doc, paper, model, cancelled)
+        calls.append(doc)  # the first attachment is read to the end, then Stop
+        return paper
+
+    monkeypatch.setattr(parts, "read", one_then_stop)
+    seen: list = []
+    stop = _app(app_lane, seen, READING)
+    try:
+        counts = technical_query_pictures.read(
+            item["id"], ALLOWED, "u1", stop=lambda: len(calls) >= 1
+        )
+    finally:
+        stop.set()
+    assert calls == ["att-a"] and counts[technical_query_pictures.NOT_REACHED] == 1
+    with db.connect() as conn:
+        last = technical_query_pictures.last_pass(conn, item["id"])
+    assert last["state"] == technical_query_pictures.UNFINISHED and last[
+        "read"
+    ] == frozenset({"att-a"})
+
+
+def test_an_attachment_stopped_half_way_is_not_counted_as_read(app_lane, monkeypatch):
+    item, _scope = draft_ready(monkeypatch, docs=("d1",))
+    _attach(item["id"], "att-a")
+    calls: list = []
+
+    def stopped_inside(conn, doc, paper, model, cancelled=None):
+        calls.append(
+            doc
+        )  # Stop comes while this attachment is being read: its part is stored as stopped
+        return _fake_parts_read(conn, doc, paper, model, cancelled)
+
+    monkeypatch.setattr(parts, "read", stopped_inside)
+    technical_query_pictures.read(
+        item["id"], ALLOWED, "u1", stop=lambda: len(calls) >= 1
+    )
+    with db.connect() as conn:
+        last = technical_query_pictures.last_pass(conn, item["id"])
+    assert (
+        last["state"] == technical_query_pictures.UNFINISHED
+        and last["read"] == frozenset()
+    )

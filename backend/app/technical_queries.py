@@ -206,6 +206,9 @@ def _ensure_schema() -> None:
 
         technical_query_jobs.create_table(conn)
         gmail_import_jobs.create_tables(conn)
+        from . import technical_query_pictures
+
+        technical_query_pictures.ensure_table(conn)  # the attachment-picture pass record (ids and counts only)
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(technical_queries)")
         }
