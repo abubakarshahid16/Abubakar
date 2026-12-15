@@ -148,9 +148,9 @@ def points(conn, run: dict, rows: list[dict], points: list[dict], rules):
         _first_reader(p, row)
         _uncut(p, row)
         _reflag(p)
-        for words in CB.checker_flags(
-            p.get("code_note")
-        ):  # the checker challenged the writer's bar: a flag, nothing moves
+        for words in (
+            CB.checker_flags(p.get("code_note")) + CB.route_flags(p.get("code_note"))
+        ):  # the checker challenged the writer's bar, or an observation was routed: a flag
             _flag(p, words)
     _table_clauses(conn, rows, points)
     decided = HQ.decide(conn, run, rows)
