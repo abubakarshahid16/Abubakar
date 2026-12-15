@@ -74,6 +74,7 @@ export interface TechnicalQuery {
     draft_note?: string | null;
     /** The reply shown is an AI draft from before today's checks, and today's rewrite of it was stopped. */
     draft_old?: boolean | null;
+    approval_hold?: string | null;
     marks?: string[];
     /** The reply was written before its search had finished (the evidence search, or the Claude app's look-through): said above it. */
     unfinished?: string[];
