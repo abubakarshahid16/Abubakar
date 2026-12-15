@@ -58,6 +58,9 @@ REASON_NOT_COMMENT = "points that need no comment (met, not applicable, not judg
 #: the review alone read as met, or set aside, is "no comment raised", never a statement to the contractor that the paper complies.
 REASON_MET_BY_CODE = "checked by calculation and within the limit"
 REASON_NO_COMMENT_RAISED = "with no comment raised by the review"
+#: A point the review did not judge (`aim_review.NOT_JUDGED`: no step judged it, the run stopped, an AI step failed or could not
+#: judge it): never counted as "no comment raised", which reads as reviewed with nothing to say (review B of #2241).
+REASON_NOT_JUDGED = "not judged, left for the engineer"
 #: The comment bar (`aim_review.comment_bar`): points kept on All points as observations (no defect found, an editorial point, a
 #: value the paper's owner sets, a pattern not raised, no verified quote), never a comment. Said only in the team file: outward
 #: they are "no comment raised" (`outward`).
@@ -332,9 +335,22 @@ def _no_comment_reasons(view: dict, total: int) -> dict:
                 if comment_bar.is_observation(p.get("code_note"))
                 else REASON_MET_BY_CODE
                 if p.get("shown_label") == PASS_BY_CODE
+                else REASON_NOT_JUDGED
+                if _not_judged(p)
                 else REASON_NO_COMMENT_RAISED
             ] += 1
     return dict(out) if sum(out.values()) == total else {REASON_NOT_COMMENT: total}
+
+
+def _not_judged(point: dict) -> bool:
+    """The point's code note holds the not-judged code as one of its parts ("; "-joined; a part may carry ": <why>")."""
+    from .aim_review import NOT_JUDGED
+
+    parts = {
+        p.strip().split(":", 1)[0].strip()
+        for p in str(point.get("code_note") or "").split(";")
+    }
+    return NOT_JUDGED in parts
 
 
 def outward(reasons: dict) -> dict:
