@@ -912,46 +912,6 @@ def unread_pages_notice(documents: list[dict]) -> str | None:
             "Pages not read (no searchable text): " + "; ".join(parts) + ".")
 
 
-def _page_ranges(pages: list[int]) -> str:
-    out, run = [], []
-    for n in sorted(pages):
-        if run and n == run[-1] + 1:
-            run.append(n)
-            continue
-        if run:
-            out.append(run)
-        run = [n]
-    if run:
-        out.append(run)
-    return ", ".join(str(r[0]) if len(r) == 1 else f"{r[0]}-{r[-1]}" for r in out)
-
-
-def unread_pages_notice(documents: list[dict]) -> str | None:
-    """One plain sentence naming the pages a summary did not read, per document ("N of M pages read").
-
-    Only documents the caller may read are in `documents` (collection_summary narrows to the allowed set first).
-    None when every page was read; never a claim of full coverage."""
-    parts = []
-    for d in documents:
-        unread = d.get("pages_unread") or []
-        whole = d.get("chunks_used") == 0
-        if not unread and not whole:
-            continue
-        total = d.get("pages_total")
-        name = d.get("filename") or d.get("document_id")
-        if whole:
-            parts.append(f"{name}: no page could be read, so nothing from it is summarized")
-        elif total:
-            parts.append(f"{name}: {max(total - len(unread), 0)} of {total} pages read, "
-                         f"page{'s' if len(unread) != 1 else ''} {_page_ranges(unread)} not read")
-        else:
-            parts.append(f"{name}: page{'s' if len(unread) != 1 else ''} {_page_ranges(unread)} not read")
-    if not parts:
-        return None
-    return ("Not every page was read, so this summary does not cover them and is not a complete summary. "
-            "Pages not read (no searchable text): " + "; ".join(parts) + ".")
-
-
 def collection_summary(question: str, document_ids: frozenset[str], *,
                        allowed_document_ids: frozenset[str], generate=None,
                        model: str | None = None,
