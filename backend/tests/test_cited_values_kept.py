@@ -118,6 +118,7 @@ def test_v6_a_bold_heading_keeps_its_title_when_the_sentence_after_it_is_removed
 
 def test_v7_a_removed_quote_takes_its_whole_sentence_and_the_query_draft_says_so():
     from app import technical_query_auto
+    from app import technical_query_reply_checks as RC
 
     clean, _verification, _claims, removed = answer.verify_claims(
         'COMPANY confirms the valve rating [S1 "Flange rating: Class 300 RF"]. The design pressure is [S3 "15.5 barg"].',
@@ -134,16 +135,14 @@ def test_v7_a_removed_quote_takes_its_whole_sentence_and_the_query_draft_says_so
         {"answer": clean, "claims_removed": removed, "passages": []}, None
     )
     assert any(
-        m.startswith(
-            "Sentences of the AI's reply were removed because their quoted words were not found"
-        )
+        m.startswith(RC.REMOVED_MARK)  # mark reworded to 15 words or fewer (#2250)
         for m in marks
     )
     stored = technical_query_auto.stored_reply_marks(
         {"model": "m", "unresolved_json": json.dumps(marks)}
     )
     assert any(
-        "1 removed" in m for m in stored
+        m.startswith(RC.REMOVED_MARK) and m.endswith("1.") for m in stored
     )  # kept with the draft and shown again on the query page
 
 
