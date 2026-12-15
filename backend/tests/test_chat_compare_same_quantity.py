@@ -296,3 +296,58 @@ def test_q6_only_a_mainly_identifier_label_is_left_out_and_counted():
         "1 shared value after a document number, tag or revision label was not compared"
         in shown["sentence"]
     )
+
+
+def test_q7_a_range_or_list_is_never_one_value():
+    put("za", {1: "Design pressure 10 to 16 barg\nTest pressure 20 / 16 barg"})
+    put("zb", {1: "Design pressure 16 barg\nTest pressure 16 barg"})
+    ids = frozenset({"za", "zb"})
+    shown = cdc.compare(QUESTION, ids, allowed_document_ids=ids, generate=model())
+    assert not any(
+        r["status"] == "same" for r in shown["document_comparison"]["values"]
+    )
+    assert shown["document_comparison"]["ranges_not_compared"] == 2
+    assert any(
+        n.startswith("2 value(s) printed as a range or a list")
+        for n in shown["notices"]
+    )
+    paired = three(
+        "Shell pressure 10 to 16 barg", "16 barg", "Design pressure 16 barg", "16 barg"
+    )
+    assert (
+        not any(r.get("paired") == "ai" for r in paired["values"])
+        and paired["pairs_removed"] == 1
+    )
+
+
+def test_q7_the_mark_and_limit_are_read_from_the_whole_page_line_of_the_quote():
+    n = next(_RUN)
+    put(f"la{n}", {1: "Inlet data. Shell pressure 16 bar abs max at inlet, see note."})
+    put(f"lb{n}", {1: "Inlet data. Design pressure 16 bar for the ZQ unit."})
+    ids = frozenset({f"la{n}", f"lb{n}"})
+    values = [
+        pair(
+            "design pressure",
+            (1, "Shell pressure 16 bar", "16 bar"),
+            (1, "Design pressure 16 bar", "16 bar"),
+        )
+    ]
+    row = ai_row(
+        cdc.compare(QUESTION, ids, allowed_document_ids=ids, generate=model(values))[
+            "document_comparison"
+        ]
+    )
+    assert (
+        row["status"] == "cannot_compare"
+    )  # absolute, maximum on the page line: never "same" as a plain 16 bar
+
+
+def test_q7_the_range_and_line_reads_are_linear():
+    for text in (" " * 50_000 + "x", "1" + " " * 50_000 + "x", "," * 50_000):
+        started = time.perf_counter()
+        cdc._measure(
+            "Design pressure 16 barg", context=text + " Design pressure 16 barg"
+        )
+        cdc._line_of("Design pressure 16 barg", text)
+        cdc.values_on_page(1, text, [])
+        assert time.perf_counter() - started < 0.2

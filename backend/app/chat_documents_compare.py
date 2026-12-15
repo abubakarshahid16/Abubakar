@@ -227,18 +227,30 @@ _MARK_AFTER = re.compile(
 _LIMIT_AFTER = re.compile(r"[ \t]*+[(\[]?[ \t]*+(max(?:imum)?|min(?:imum)?)\b\.?", re.IGNORECASE)
 
 
-def _measure(line: str) -> tuple[claims.Measurement, str, str | None] | None:
+#: A bare number joined to the value before its unit ("10 to 16 barg", "20 / 16 barg", "10-16 barg", "10 ~ 16 barg"): the unit
+#: reader sees only the last number, so the value is a range or a list and is never compared (review of #2258).
+_RANGE_BEFORE = re.compile(r"(?<![\w.])\d{1,12}+(?:[.,]\d{1,12}+)?+[ \t]{0,3}(?:to|/|-|~|\u2013|\u2014)[ \t]{0,3}$", re.IGNORECASE)
+
+
+def _measure(line: str, context: str | None = None, ranges: list | None = None) -> tuple[claims.Measurement, str, str | None] | None:
     """The ONE measured value printed in `line`, as the page prints it: (the measurement with any gauge or absolute mark printed
-    after its unit, the text before it, its limit word read before or just after it). None when the line holds none or several."""
+    after its unit, the text before it, its limit word read before or just after it). None when the line holds none or several,
+    or when the value is a range or a list (`ranges` is told). With `context` (the page line a quote sits on), the value is found
+    in it and its mark, limit word and range are read there, not only inside the quote."""
     found = claims.extract_measurements(line)
     if len(found) != 1:
         return None
     m = found[0]
+    line = context if context is not None else line
     # where THIS measurement stands: its value followed by its own unit (never the first copy of the number elsewhere in the line)
     place = list(re.finditer(rf"(?<![\w.]){re.escape(m.raw_value)}\s*{re.escape(m.raw_unit)}", line))
     if len(place) != 1:
         return None
     before, end = line[: place[0].start()], place[0].end()
+    if _RANGE_BEFORE.search(before[-40:]):
+        if ranges is not None:
+            ranges.append(m.raw_value)
+        return None
     mark = _MARK_AFTER.match(line, end) if m.dimension == "pressure" else None  # "6 in a" is no absolute mark
     if mark:
         end = mark.end()
@@ -252,14 +264,14 @@ def _measure(line: str) -> tuple[claims.Measurement, str, str | None] | None:
     return m, before, (_limit_word(word) if word else (m.comparator or None))
 
 
-def values_on_page(page: int, text: str) -> list[dict]:
+def values_on_page(page: int, text: str, ranges: list | None = None) -> list[dict]:
     """Every line of the page that prints ONE value with a unit after a short label: {key, label, value, unit, normalised ...}."""
     out = []
     for line in re.split(r"\n|\s\|\s|\t", text or ""):
         line = line.strip()
         if not line or len(line) > 200 or line.startswith("["):
             continue
-        measured = _measure(line)
+        measured = _measure(line, ranges=ranges)
         if measured is None or not measured[1].strip():
             continue
         m, before, limit = measured
@@ -646,7 +658,8 @@ def check_pairs(raw: list, papers_by_label: dict[str, dict], texts: dict[str, di
                 continue
             # the value, its unit, its gauge or absolute mark and its limit word are read from the QUOTE as the page prints it,
             # never from the AI's `value`; the AI's number only has to be the one value the quote holds (review of #2258)
-            measured = _measure(" ".join(quote.split())[:400])
+            flat = " ".join(quote.split())[:400]
+            measured = _measure(flat, context=_line_of(flat, texts.get(paper["id"], {}).get(found, "")))
             number = _AI_NUMBER.search(value)
             if measured is None or number is None or _plain_number(measured[0].raw_value) != _plain_number(number.group(0)):
                 continue
@@ -668,6 +681,17 @@ def check_pairs(raw: list, papers_by_label: dict[str, dict], texts: dict[str, di
         row["key"] = key
         out.append(row)
     return out, dropped
+
+
+def _line_of(quote: str, page_text: str) -> str:
+    """The page line the quote sits on, at most 200 characters either side of it (the quote itself when it spans lines)."""
+    want = quote.casefold()
+    for line in re.split(r"\n|\s\|\s|\t", page_text or ""):
+        flat = " ".join(line.split())
+        at = flat.casefold().find(want)
+        if at >= 0:
+            return flat[max(0, at - 200) : at + len(quote) + 200]
+    return quote
 
 
 #: The number the AI gives as the value ("16 barg" -> "16"): it must be the one value its quote prints.
@@ -810,11 +834,11 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
         return {**_refused(question, reason, started), "notices": [*notices, reason]}
 
     # values, by code, from every page of the AUTHOR's text (not only the pages the model is given; never a picture reading)
-    values_by_paper = {}
+    values_by_paper, range_values = {}, []
     for p in papers:
         rows_p = datasheet_values(p["id"], allowed)
         for page, text in texts[p["id"]].items():
-            rows_p += values_on_page(page, text)
+            rows_p += values_on_page(page, text, range_values)
         values_by_paper[p["id"]] = rows_p
     topic = _topic_words(question)
     # an identifier (a document number, tag, revision) is never a value compared by code unless the question asks about it
@@ -990,7 +1014,7 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
     comparison = {
         "documents": documents, "values": shown_rows, "values_hidden": hidden, "revisions": revisions, "same_file": same_file,
         "points": {"agree": len(agree), "differ": len(differ), "removed": removed, "removed_why": dropped},
-        "pairs_removed": pairs_removed, "identifiers_not_compared": identifiers,
+        "pairs_removed": pairs_removed, "identifiers_not_compared": identifiers, "ranges_not_compared": len(range_values),
         "engine": provider, "sentence": sentence, "values_compared": compared,
     }  # fmt: skip
 
@@ -1012,6 +1036,8 @@ def _compare(question: str, document_ids, *, allowed_document_ids: frozenset[str
             f"{names[d['label']]} (revision {d['revision'] or 'not stated'})" for d in r["documents"]) + ".")
     for labels in same_file:
         notices.append("The same file was picked more than once: " + ", ".join(names[x] for x in labels) + ".")
+    if range_values:
+        notices.append(f"{len(range_values)} value(s) printed as a range or a list (such as 10 to 16) were not compared by code.")
     if pairs_removed:
         notices.append(f"{pairs_removed} value pair(s) named by the AI were not compared: a quote or value was not found on its page, "
                        "it was not one measured value with a unit, it named fewer than two documents, or it was an identifier.")
