@@ -865,6 +865,12 @@ class SettingsExt(BaseModel):
     #: whose ends are not read items as "unsure". Served read-only to the page API, chat and the review. The way-back switch.
     #: Env: PID_VISION_READING_ENABLED.
     pid_vision_reading_enabled: bool = True
+    #: P&ID build list item 4 (8 Dec 2026; `tag_cross.drawing_facts`): code compares a datasheet or specification with the held
+    #: drawings that share its equipment tags and gives the FACTS to the focused review's writer and checking engineer with the
+    #: listed papers (only drawings on the list shown, past the send gate); the AI decides relevance and revision and writes any
+    #: comment, code checks and only flags. Facts the AI did not judge: one disclosed line. The way-back switch.
+    #: Env: PID_TAG_CROSS_ENABLED.
+    pid_tag_cross_enabled: bool = True
     #: The main search (`/api/search`) also returns the stored readings of pictures that hold its words, labelled with the AI mark
     #: and kept apart from the passages (never ranked among the author's text, never extracted text). Local only. The way-back
     #: switch. Env: PICTURE_READINGS_IN_SEARCH_ENABLED.

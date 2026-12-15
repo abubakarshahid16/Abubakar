@@ -26,6 +26,8 @@ import re
 import sqlite3
 from dataclasses import dataclass, field
 
+from .aim_review_gate import AI_MARK
+
 ITEM_ID = "X1"
 TOPIC = "cross-document check by tag"
 SOURCE = "the held papers against each other (by tag)"
@@ -479,3 +481,814 @@ def lines(conn, paper_id: str, readable: frozenset[str], start: int = 0) -> list
             }
         )
     return out
+
+
+# ------------------------------------------------------------------ the paper against the held drawings (P&ID build list item 4)
+#
+# THE PAPER AGAINST THE HELD DRAWINGS (P&ID build list item 4; owner's direction for the next release: "code should provide factual
+# differences, while Claude decides engineering relevance, revision applicability and whether a comment is justified").
+#
+# CODE GIVES FACTS ONLY (`drawing_facts`), read from what is STORED (nothing is read here): the structured P&ID readings
+# (`pid_index._collect`) and the drawing's typed-text tags (`drawing_tags.tags_of`). A fact is one of:
+#   * a tag this document names that the drawings sharing its tags do not show (pages read and not read said);
+#   * a drawing tag in a train GROUP the document names (two or more trains) that the document leaves out (a one-train sheet: none);
+#   * a line number, line size, size or piping class that differs (this document's value and page, the drawing's value and page);
+#   * a drawing that another document supersedes (never compared: its values are out of date).
+# Each drawing carries its number, revision and date where known, and the other revisions of the same number that are held.
+#
+# THE AI DECIDES. The facts go to the review's writer and checking engineer with the other papers on the list shown before the start
+# (`aim_review.listed_papers`: only a drawing on that list, past the send gate, is described; any other is counted "not sent").
+# The AI judges each fact (a train or a spare, which revision applies, a tag outside this document's scope) and writes a comment
+# only for one that matters, citing the drawing page; code then checks its quote and page and that a value it states is the fact's
+# (`check_fact`), and only flags; it never adds, drops or relabels the AI's conclusion.
+#
+# WHEN THE AI DID NOT JUDGE THEM (`drawing_lines`: the AI step failed, was not run, Local only, or the drawing was not on the list):
+# ONE disclosed line, "Drawing check: N differences found by code, not judged by the AI", grouped by drawing; never Pass or Fail.
+# A drawing outside the starter's read set is counted, never named (rule 5). The way-back switch: PID_TAG_CROSS_ENABLED.
+
+SOURCE_DRAWING = "the paper against the held drawings (by tag)"
+TOPIC_DRAWING = "datasheet or specification against the drawings (by tag)"
+NOTE_DRAWING = f"{NOTE}: drawing"
+LABEL_AI = AI_MARK  # the AI mark; its one home is `aim_review_gate`
+ITEM_ID_DRAWING = "X4"  # its own item: the drawing lines never group with the paper-to-paper lines (X1)
+#: The run record's step that says which drawings' facts the AI was given and judged (ids only, in its note).
+FACTS_STEP = "aim_drawing_facts"
+MISSING_ON_DRAWING = "not on the drawings"
+MISSING_ON_PAPER = "not named in this document"
+DIFFERS = "differs"
+SUPERSEDED = "superseded"
+NOT_JUDGED = "Drawing check: {n} difference{s} found by code, not judged by the AI."
+_PAPER_KINDS = frozenset({"datasheet", "specification"})
+_PAPER_CLASSES = frozenset({"DATASHEET", "SPECIFICATION"})
+_NOT_A_SHEET_KINDS = frozenset(
+    {"drawing", "contract", "standard", "procedure", "letter", "transmittal", "study"}
+)
+_MOST_PAGES = 12  # page numbers listed in one sentence; the rest are counted
+
+
+def drawings_on() -> bool:
+    from .config import settings
+
+    return bool(getattr(settings, "pid_tag_cross_enabled", True))
+
+
+def _datasheet_or_spec(conn, doc_id: str) -> bool:
+    """The paper is a datasheet or a specification: by the kind router's stored kind, its recorded class or its role; a paper of no
+    kind yet that holds field readings (the datasheet reader's) counts too. A drawing, a contract or a standard never."""
+    from .drawing_tags import _DRAWING_CLASSES
+
+    row = conn.execute(
+        "SELECT c.document_role, c.doc_class FROM documents d LEFT JOIN document_classification c ON c.document_id = d.id"
+        " WHERE d.id = ?", (doc_id,),
+    ).fetchone()  # fmt: skip
+    if row is None:
+        return False
+    role, cls = str(row[0] or "").upper(), str(row[1] or "").upper()
+    try:
+        got = conn.execute(
+            "SELECT kind FROM document_kinds WHERE document_id = ?", (doc_id,)
+        ).fetchone()
+    except sqlite3.Error:  # no kind table (a fresh library): the class and role decide
+        got = None
+    kind = str(got[0] or "").lower() if got else ""
+    if (
+        kind in _NOT_A_SHEET_KINDS
+        or cls in _DRAWING_CLASSES
+        or role in ("CONTRACT_DOCUMENT", _STANDARD_ROLE)
+    ):
+        return False
+    if kind in _PAPER_KINDS or cls in _PAPER_CLASSES or role == "SPECIFICATION":
+        return True
+    try:
+        return conn.execute(
+            "SELECT 1 FROM submittal_facts WHERE submittal_document_id = ? AND superseded_at IS NULL LIMIT 1", (doc_id,)
+        ).fetchone() is not None  # fmt: skip
+    except sqlite3.Error:
+        return False
+
+
+def _drawing_ids(conn, held: list[str], paper_id: str) -> list[str]:
+    """The held papers that are drawings: a stored structured P&ID reading of the current file, a typed-text read that found a
+    drawing, a drawing class recorded, or the kind router's "drawing". Never the paper itself, a standard or a withheld file."""
+    from .drawing_tags import _DRAWING_CLASSES
+
+    classes = sorted(_DRAWING_CLASSES)
+    asks = (
+        ("SELECT DISTINCT r.document_id FROM pid_drawing_readings r JOIN documents d ON d.id = r.document_id"
+         " WHERE r.file_sha256 = d.sha256 AND COALESCE(d.sha256, '') != ''", ()),
+        ("SELECT r.document_id FROM drawing_tag_reads r JOIN documents d ON d.id = r.document_id"
+         " WHERE r.drawing = 1 AND r.file_sha256 = d.sha256", ()),
+        (f"SELECT document_id FROM document_classification WHERE UPPER(COALESCE(doc_class, '')) IN ({','.join('?' * len(classes))})",
+         tuple(classes)),
+        ("SELECT document_id FROM document_kinds WHERE kind = 'drawing'", ()),
+    )  # fmt: skip
+    ids: set[str] = set()
+    for sql, args in asks:
+        try:
+            ids |= {str(r[0]) for r in conn.execute(sql, args)}
+        except sqlite3.Error:  # a table not made yet (no reading of that kind was ever stored): nothing from it
+            continue
+    return sorted(ids & (set(held) - {paper_id}))
+
+
+def _meta(conn, doc_id: str) -> dict:
+    """{number, revision, date, superseded_by} of a document, as recorded ("" when not)."""
+    try:
+        row = conn.execute(
+            "SELECT document_number, revision, COALESCE(NULLIF(document_date, ''), effective_date), superseded_by"
+            " FROM document_classification WHERE document_id = ?", (doc_id,),
+        ).fetchone()  # fmt: skip
+    except sqlite3.Error:
+        row = None
+    keys = ("number", "revision", "date", "superseded_by")
+    return {k: str((row[i] if row else "") or "").strip() for i, k in enumerate(keys)}
+
+
+def _fold(number: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", str(number or "").upper())
+
+
+@dataclass
+class _Drawing:
+    doc_id: str
+    tags: dict  # normalised tag -> {"tag", "pages": set, "text_only": bool}
+    items: dict  # `pid_index._collect`'s items (list, normalised tag) -> attributes
+    structured: set
+    read: set
+    unread: list
+    unknown: (
+        bool  # the app cannot tell which P&ID pages still lack a structured reading
+    )
+    text: str  # the stored page text, normalised as tags are, page by page
+
+
+def _load_drawing(conn, doc_id: str, page_text: dict[int, str]) -> _Drawing:
+    from . import drawing_tags, pid_index
+
+    items, structured = pid_index._collect(conn, doc_id)
+    tags: dict[str, dict] = {}
+    for (_list, key), it in items.items():
+        t = tags.setdefault(key, {"tag": it["tag"], "pages": set(), "text_only": False})
+        t["pages"] |= set(it["pages"])
+    text_pages: set[int] = set()
+    try:
+        hits = drawing_tags.tags_of(conn, doc_id)
+    except sqlite3.Error:  # the text-layer tables are a help; they may not exist
+        hits = []
+    for h in hits:
+        key, n = drawing_tags.norm(h["tag"]), int(h["page_no"])
+        text_pages.add(n)
+        t = tags.setdefault(
+            key, {"tag": str(h["tag"]), "pages": set(), "text_only": True}
+        )
+        t["pages"].add(n)
+    try:
+        owed = pid_index._pid_pages_without_reading(conn, doc_id, set(structured))
+    except sqlite3.Error:
+        owed = None
+    texted = {n for n, t in page_text.items() if t.strip()}
+    read = set(structured) | text_pages | texted
+    unread = sorted((set(page_text) | set(owed or [])) - read)
+    text = "|".join(drawing_tags.norm(t) for _, t in sorted(page_text.items()))
+    return _Drawing(
+        doc_id, tags, items, set(structured), read, unread, owed is None, text
+    )
+
+
+#: A tag token with a spaced or joined train suffix ("ZQ-P-9001 A/B", "ZQ-P-9001A/B"): read as its members FOR MATCHING against a
+#: drawing only (the paper's token is quoted as printed). Its input is one tag token, capped.
+_TRAIN = re.compile(
+    r"^(?P<base>[A-Za-z0-9][A-Za-z0-9-]{0,40}?\d)[ \t]?(?P<letters>[A-Z](?:[ \t]?/[ \t]?[A-Z]){1,8})$"
+)
+
+
+def _expand(tag: str) -> list[str]:
+    t = " ".join(str(tag or "").split())[:80]
+    m = _TRAIN.match(t)
+    if not m:
+        return [t] if t else []
+    return [m.group("base") + c for c in re.findall(r"[A-Z]", m.group("letters"))]
+
+
+def _fam(key: str) -> str:
+    """The item a normalised tag belongs to: its last train letter dropped ("ZQP9001A" -> "ZQP9001")."""
+    return key[:-1] if len(key) > 2 and key[-1].isalpha() and key[-2].isdigit() else key
+
+
+#: The paper's field names that a drawing reading can answer (the field name as read, folded; capped).
+_CATEGORY = (
+    ("line size", re.compile(r"^(?:process |pipe )?line (?:size|nps|diameter)$")),
+    (
+        "line number",
+        re.compile(r"^(?:process |pipe )?line (?:no\.?|number|num\.?|tag)$"),
+    ),
+    (
+        "piping class",
+        re.compile(
+            r"^(?:piping|pipe|line) (?:class|spec|specification|material class)$"
+        ),
+    ),
+    ("size", re.compile(r"^(?:valve |nominal |body |nominal pipe )?size$|^nps$")),
+)
+
+
+def _category(field_name: str) -> str:
+    f = " ".join(str(field_name or "").lower().split())[:60]
+    return next((c for c, rx in _CATEGORY if rx.match(f)), "")
+
+
+_INCH_UNITS = frozenset({"", "in", "in.", "inch", "inches", '"', "”", "″", "nps"})
+_SIZE = re.compile(
+    r'^(?:NPS ?)?(\d{1,3}(?:\.\d{1,3})?)(?:[ -](\d{1,2})/(\d{1,2}))?(?: ?(?:"|”|″|in\.?|inch(?:es)?))?$',
+    re.I,
+)
+_FRACTION = re.compile(r'^(\d{1,2})/(\d{1,2})(?: ?(?:"|”|″|in\.?|inch(?:es)?))?$', re.I)
+
+
+def _inches(value: str, unit: str) -> float | None:
+    """A nominal size in inches, or None (another unit family such as DN or mm, a figure that is no size, or a bare number over 48
+    that may be a DN): never converted between families."""
+    u = " ".join(str(unit or "").split()).lower()[:20]
+    if u not in _INCH_UNITS:
+        return None
+    v = " ".join(str(value or "").split())[:30]
+    m = _SIZE.match(v)
+    if m:
+        n = float(m.group(1)) + (
+            int(m.group(2)) / int(m.group(3)) if m.group(2) and int(m.group(3)) else 0.0
+        )
+    else:
+        f = _FRACTION.match(v)
+        if not f or not int(f.group(2)):
+            return None
+        n = int(f.group(1)) / int(f.group(2))
+    marked = bool(u) or bool(re.search(r'["”″]|in', v, re.I))
+    return n if marked or n <= 48 else None
+
+
+def _drawing_values(dr: _Drawing, key: str, cat: str) -> dict[str, set[int]]:
+    """{value as read: pages} the drawing's structured reading holds for the tag and the paper's field category."""
+    from . import pid_reading
+
+    out: dict[str, set[int]] = {}
+    for name in pid_reading.LISTS:
+        attrs = (dr.items.get((name, key)) or {}).get("attrs", {})
+        if cat in ("size", "line number"):
+            for v in (attrs.get("size" if cat == "size" else "line") or {}).values():
+                out.setdefault(v["as_read"], set()).update(v["pages"])
+        elif cat in ("line size", "piping class"):
+            for v in (attrs.get("line") or {}).values():
+                if cat == "line size":
+                    size = pid_reading.line_size(v["as_read"])
+                    if size:
+                        out.setdefault(size, set()).update(v["pages"])
+                    continue
+                line = dr.items.get(("lines", pid_reading.norm(v["as_read"]))) or {}
+                for s in (line.get("attrs", {}).get("spec") or {}).values():
+                    out.setdefault(s["as_read"], set()).update(s["pages"])
+    return out
+
+
+def _agrees(cat: str, value: str, unit: str, theirs: str) -> bool | None:
+    """True / False by code, None when the two cannot be compared."""
+    from .drawing_tags import norm
+
+    if cat in ("size", "line size"):
+        a, b = _inches(value, unit), _inches(theirs, "")
+        return (
+            None
+            if a is None or b is None
+            else abs(a - b) <= ROUND_OFF * max(a, b, 1e-12)
+        )
+    a, b = norm(value), norm(theirs)
+    if not (a and b and re.search(r"\d", a + b)):
+        return None
+    if cat == "line number":
+        return (
+            None
+            if not (re.search(r"\d", a) and re.search(r"\d", b))
+            else (a in b or b in a)
+        )
+    return a == b
+
+
+def _page_words(pages) -> str:
+    ns = sorted(set(pages))
+    if not ns:
+        return "no page"
+    if len(ns) == 1:
+        return f"page {ns[0]}"
+    shown = ", ".join(str(n) for n in ns[:_MOST_PAGES])
+    return f"pages {shown}" + (
+        f" and {len(ns) - _MOST_PAGES} more" if len(ns) > _MOST_PAGES else ""
+    )
+
+
+def _listed(words: list[str]) -> str:
+    """Every item named, none cut: "a", "a and b", "a, b and c"."""
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _text_only_pages(dr: _Drawing) -> list[int]:
+    return sorted(dr.read - dr.structured)
+
+
+def _unread_words(dr: _Drawing, name: str) -> str:
+    if dr.unknown and not dr.unread:
+        return f" The app cannot tell which pages of {name} are still unread."
+    if not dr.unread:
+        return ""
+    verb = "is" if len(dr.unread) == 1 else "are"
+    return f" On {name}, {_page_words(dr.unread)} {verb} not read yet. A tag there is not seen, and that is not the contractor's omission."
+
+
+def _typed_words(dr: _Drawing, name: str) -> str:
+    ns = _text_only_pages(dr)
+    if not ns:
+        return ""
+    return f" On {name}, {_page_words(ns)} {'was' if len(ns) == 1 else 'were'} read from typed text only; a tag drawn as a picture is not seen there."
+
+
+@dataclass
+class DrawingFacts:
+    """What code found for one paper against the drawings sharing its tags. `drawings`: {id: {name, label, number, revision, date,
+    also_held, also_not_named, superseded_by, read, unread, unknown, typed, words}} for the drawings compared; `facts`: [{id, kind,
+    drawings, tag, ...}]; `not_compared`: drawings sharing the paper's tags that were outside the set asked for (counted, never named)."""
+
+    paper_id: str
+    drawings: dict = field(default_factory=dict)
+    facts: list = field(default_factory=list)
+    not_compared: int = 0
+
+    def by_id(self, fid) -> dict | None:
+        f = str(fid or "").strip().upper()
+        return next((x for x in self.facts if x["id"] == f), None)
+
+
+def _label(conn, doc_id: str, meta: dict) -> str:
+    """The drawing as a person names it: its number (else its title) with its revision and date where known."""
+    base = meta["number"] or _title(conn, doc_id)
+    rev = f" rev {meta['revision']}" if meta["revision"] else ""
+    date = f" ({meta['date']})" if meta["date"] else ""
+    return f"{base}{rev}{date}"
+
+
+def drawing_facts(conn, paper_id: str, readable: frozenset[str]) -> DrawingFacts:
+    """The facts of `paper_id` against the held drawings in `readable` that share its tags (see the note above). Empty with the
+    switch off or for a paper that is not a datasheet or specification."""
+    from . import drawing_tags
+
+    out = DrawingFacts(paper_id)
+    if not drawings_on() or not _datasheet_or_spec(conn, paper_id):
+        return out
+    readable = frozenset(str(d) for d in readable)
+    pages_p = _pages(conn, [paper_id]).get(paper_id, {})
+    idx = index(conn, {paper_id: pages_p})
+    mine: dict[
+        str, tuple[str, str, int, str]
+    ] = {}  # normalised member -> (member, token as printed, page, quote)
+    for token in _own_tags(idx, paper_id):
+        m = next(x for x in idx.tags[token] if x.doc_id == paper_id and x.labelled)
+        for one in _expand(token):
+            mine.setdefault(drawing_tags.norm(one), (one, token, m.page, m.line))
+    mine.pop("", None)
+    if not mine:
+        return out
+    fams = {_fam(k) for k in mine}
+    held = _papers(conn)
+    shown: list[_Drawing] = []
+    for d in _drawing_ids(conn, held, paper_id):
+        dr = _load_drawing(conn, d, _pages(conn, [d]).get(d, {}))
+        if not fams & {_fam(k) for k in dr.tags}:
+            continue
+        if d in readable:
+            shown.append(dr)
+        else:
+            out.not_compared += 1  # counted, never named (rule 5)
+    if not shown:
+        return out
+    numbers: dict[
+        str, list[tuple[str, str]]
+    ] = {}  # folded number -> [(doc id, revision)] of every held document
+    for d in held:
+        num = _fold(_meta(conn, d)["number"]) if d != paper_id else ""
+        if num:
+            numbers.setdefault(num, []).append((d, _meta(conn, d)["revision"]))
+    current: list[_Drawing] = []
+    for dr in shown:
+        meta = _meta(conn, dr.doc_id)
+        label = _label(conn, dr.doc_id, meta)
+        others = (
+            [x for x in numbers.get(_fold(meta["number"]), []) if x[0] != dr.doc_id]
+            if meta["number"]
+            else []
+        )
+        named = [
+            f"rev {r}" if r else "an undated copy" for d, r in others if d in readable
+        ]
+        out.drawings[dr.doc_id] = {
+            "name": _title(conn, dr.doc_id), "label": label, **meta, "also_held": named,
+            "also_not_named": sum(1 for d, _r in others if d not in readable),
+            "read": sorted(dr.read), "unread": dr.unread, "unknown": dr.unknown, "typed": _text_only_pages(dr),
+            "words": (_unread_words(dr, label) + _typed_words(dr, label)).strip(),
+        }  # fmt: skip
+        if meta["superseded_by"]:
+            by = meta["superseded_by"]
+            by_words = (
+                _label(conn, by, _meta(conn, by))
+                if by in readable
+                else "another document"
+            )
+            out.facts.append({"kind": SUPERSEDED, "drawings": [dr.doc_id], "tag": "", "by": by if by in readable else "",
+                              "words": f"{label} is superseded by {by_words}; code did not compare it."})  # fmt: skip
+        else:
+            current.append(dr)
+    # 1. a tag this document names that the current drawings sharing its tags do not show
+    for key, (member, _token, page, quote) in mine.items():
+        if not current or any(key in dr.tags or key in dr.text or (key == _fam(key) and any(_fam(k) == key for k in dr.tags))
+                              for dr in current):  # fmt: skip
+            continue
+        where = "; ".join(
+            f"{out.drawings[dr.doc_id]['label']} ({_page_words(dr.read)} read)"
+            for dr in current
+        )
+        out.facts.append({"kind": MISSING_ON_DRAWING, "drawings": [dr.doc_id for dr in current], "tag": member,
+                          "paper_page": page, "paper_quote": quote,
+                          "words": f"{member} is named on page {page} of this document but is not found on {where}."})  # fmt: skip
+    # 2. a drawing tag in a train group this document names (two or more trains) that it leaves out
+    groups = {f for f in fams if sum(1 for k in mine if _fam(k) == f) >= 2}
+    paper_text = "|".join(drawing_tags.norm(t) for _, t in sorted(pages_p.items()))
+    for dr in current:
+        for key in sorted(dr.tags):
+            if (
+                _fam(key) not in groups
+                or key in mine
+                or _fam(key) in mine
+                or key in paper_text
+            ):
+                continue
+            info, sib = (
+                dr.tags[key],
+                next(v for k, v in mine.items() if _fam(k) == _fam(key)),
+            )
+            typed = " (read from typed text only)" if info["text_only"] else ""
+            out.facts.append({"kind": MISSING_ON_PAPER, "drawings": [dr.doc_id], "tag": str(info["tag"]),
+                              "drawing_pages": sorted(info["pages"]), "paper_page": sib[2], "paper_quote": sib[3],
+                              "words": f"{out.drawings[dr.doc_id]['label']} shows {info['tag']} on {_page_words(info['pages'])}"
+                                       f"{typed}, in the group {sib[1]} that this document names on page {sib[2]}; this "
+                                       f"document does not name {info['tag']}."})  # fmt: skip
+    # 3. a line number, line size, size or piping class that differs, compared by code
+    readings = values(conn, idx, paper_id, pages_p)
+    for dr in current:
+        done: set[tuple[str, str]] = set()
+        for r in readings:
+            cat = _category(r.field)
+            for key in (
+                dict.fromkeys(drawing_tags.norm(x) for x in _expand(r.tag))
+                if cat
+                else ()
+            ):
+                if key not in mine or (key, cat) in done:
+                    continue
+                theirs = _drawing_values(dr, key, cat)
+                said = {v: _agrees(cat, r.value, r.unit, v) for v in theirs}
+                if not theirs or None in said.values() or any(said.values()):
+                    continue  # not stated, not comparable, or one of the drawing's values agrees: no fact
+                done.add((key, cat))
+                pages = sorted(set().union(*theirs.values()))
+                value = f"{r.value} {r.unit}".strip()
+                out.facts.append({"kind": DIFFERS, "drawings": [dr.doc_id], "tag": mine[key][0], "field": cat,
+                                  "paper_value": value, "paper_page": r.page, "paper_quote": r.quote,
+                                  "drawing_values": sorted(theirs), "drawing_pages": pages,
+                                  "words": f"For {mine[key][0]}, {cat} is {value} on page {r.page} of this document but "
+                                           f"{' / '.join(sorted(theirs))} on {_page_words(pages)} of "
+                                           f"{out.drawings[dr.doc_id]['label']}."})  # fmt: skip
+    for n, f in enumerate(out.facts, 1):
+        f["id"] = f"F{n}"
+        f["key"] = _key(f)
+    return out
+
+
+def _key(f: dict) -> str:
+    """A fact's stable key (the same fact gets the same key in the AI's request and in code's later line): a hash, never its words."""
+    import hashlib
+
+    raw = "|".join(
+        (
+            f["kind"],
+            f.get("tag") or "",
+            f.get("field") or "",
+            ",".join(f["drawings"]),
+            f.get("by") or "",
+        )
+    )
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]
+
+
+# ------------------------------------------------------------------ the AI's material, and code's check of what it wrote
+
+FACTS_BLOCK = """
+DRAWING FACTS FOUND BY CODE (this document against the drawings that share its equipment tags). Code compared stored readings of
+the drawings only; it did not judge them, and a drawing reading can miss or misread a tag. Tags ending A, B, ... are usually
+parallel trains of one item, and a spare may rightly be absent from a drawing. A different or superseded revision of a drawing may
+explain a difference. For EACH fact decide yourself whether it matters: a train or a spare, which revision of the drawing applies,
+a tag outside this document's scope. Write a comment only for a fact that matters, in your own words, naming the drawing's number
+and revision, and add to that comment "other": {"paper": "<the drawing's alias>", "page": <the drawing page>, "quote": "<a SHORT
+verbatim quote from that drawing page>", "fact": "<the fact id>"}. A fact you judge not to matter gets no comment. Never call a
+fact Pass or Fail.
+%(drawings)s
+%(facts)s
+"""
+#: The extra line of the writer's and checking engineer's answer shape when drawing facts are given (`shape`).
+SHAPE_FACT = (
+    '\nA comment resting on another paper also has "other": {"paper": "<alias>", "page": <page>, "quote": "<SHORT verbatim '
+    'quote>", "fact": "<the drawing fact id it rests on, when one>"}.'
+)
+#: The bounds of the facts given to the AI: per drawing, and the whole block (the rest is counted, and code's line lists them).
+MOST_FACTS_PER_DRAWING = 25
+MOST_BLOCK_CHARS = 12_000
+#: The order facts are given in: a superseded drawing, a value that differs, a drawing tag the document leaves out, a missing tag.
+_RANK = {SUPERSEDED: 0, DIFFERS: 1, MISSING_ON_PAPER: 2, MISSING_ON_DRAWING: 3}
+
+
+def _given(facts: DrawingFacts | None, alias_of: dict[str, str]) -> list[dict]:
+    """The facts on drawings the AI was given (every drawing of the fact among them)."""
+    if facts is None:
+        return []
+    return [f for f in facts.facts if all(d in alias_of for d in f["drawings"])]
+
+
+def facts_shown(facts: DrawingFacts | None, alias_of: dict[str, str]) -> list[dict]:
+    """The facts put in front of the AI, ranked (`_RANK`), at most MOST_FACTS_PER_DRAWING per drawing and MOST_BLOCK_CHARS in all.
+    A fact not shown is not judged by the AI: code's disclosed line keeps it (`drawing_lines`)."""
+    per: dict[str, int] = {}
+    out, size = [], 0
+    for f in sorted(
+        _given(facts, alias_of),
+        key=lambda x: (_RANK.get(x["kind"], 9), int(x["id"][1:])),
+    ):
+        d = f["drawings"][0]
+        row = len(f["words"]) + 8
+        if per.get(d, 0) >= MOST_FACTS_PER_DRAWING or size + row > MOST_BLOCK_CHARS:
+            continue
+        per[d] = per.get(d, 0) + 1
+        size += row
+        out.append(f)
+    return out
+
+
+def facts_block(facts: DrawingFacts | None, alias_of: dict[str, str]) -> str:
+    """The AI's block of the facts on the drawings it was given (`alias_of`: drawing id -> its alias among the listed papers); ""
+    when there is none (the request is then byte for byte as before)."""
+    shown = facts_shown(facts, alias_of)
+    if not shown:
+        return ""
+    rows = []
+    for d, info in facts.drawings.items():
+        if d not in alias_of:
+            continue
+        also = (
+            f" Also held of the same number: {_listed(info['also_held'])}."
+            if info["also_held"]
+            else ""
+        )
+        if info["also_not_named"]:
+            also += f" {info['also_not_named']} more revision(s) of the same number were not sent."
+        rows.append(f"{alias_of[d]} = {info['label']}.{also} {info['words']}".strip())
+    skipped = sum(1 for d in facts.drawings if d not in alias_of) + facts.not_compared
+    if skipped:
+        rows.append(
+            f"{skipped} more drawing(s) share these tags but were not on the list or are closed to the person; not sent."
+        )
+    lines = [f"{f['id']}: {f['words']}" for f in shown]
+    left = len(_given(facts, alias_of)) - len(shown)
+    if left:
+        lines.append(
+            f"{left} more fact(s) not shown here; code lists them on the review for the engineer."
+        )
+    return FACTS_BLOCK % {"drawings": "\n".join(rows), "facts": "\n".join(lines)}
+
+
+def shape(base: str, facts: DrawingFacts | None, alias_of: dict[str, str]) -> str:
+    """The answer shape with its "fact" line when facts are given; `base` itself otherwise (byte for byte)."""
+    return base + SHAPE_FACT if facts_shown(facts, alias_of) else base
+
+
+def given_ids(facts: DrawingFacts | None, alias_of: dict[str, str]) -> list[str]:
+    """The drawings whose facts went to the AI (ids only)."""
+    return sorted({d for f in _given(facts, alias_of) for d in f["drawings"]})
+
+
+def check_fact(
+    fact: dict | None, drawing_id: str, cited_page, comment: str
+) -> list[str]:
+    """Code's flags on a comment the AI rests on a drawing fact (team notes only; the comment and its label are never changed):
+    the fact is one of this review's and is about that drawing; the drawing page cited is one the fact names (or read); the values
+    the comment states are the fact's; the comment names the drawing's revision."""
+    from .drawing_tags import norm
+
+    if fact is None:
+        return [
+            f"{NOTE_DRAWING} fact named that is not one this review was given, to be checked"
+        ]
+    notes = []
+    if drawing_id not in fact["drawings"]:
+        notes.append(
+            f"{NOTE_DRAWING} {fact['id']} is about another drawing, to be checked"
+        )
+    pages = fact.get("drawing_pages")
+    if pages and cited_page is not None and cited_page not in pages:
+        notes.append(
+            f"{NOTE_DRAWING} {fact['id']} page cited is not a page code found the value on, to be checked"
+        )
+    said = norm(comment)
+    wanted = [fact["tag"]] if fact.get("tag") else []
+    if fact["kind"] == DIFFERS:
+        wanted += [fact["paper_value"].split()[0]]
+        if not any(norm(v) in said for v in fact["drawing_values"]):
+            notes.append(
+                f"{NOTE_DRAWING} {fact['id']} the drawing value stated is not code's fact, to be checked"
+            )
+    if any(w and norm(w) not in said for w in wanted):
+        notes.append(
+            f"{NOTE_DRAWING} {fact['id']} a value or tag stated is not code's fact, to be checked"
+        )
+    if not notes:
+        notes.append(
+            f"{NOTE_DRAWING} {fact['id']} values checked by code against its fact"
+        )
+    return notes
+
+
+def revision_note(info: dict | None, comment: str) -> str:
+    """A flag when the comment does not name the drawing's revision (when one is recorded)."""
+    rev = str((info or {}).get("revision") or "")
+    if not rev or re.search(
+        rf"(?i)\brev(?:ision)?\.?\s{{0,2}}{re.escape(rev)}\b", comment[:4000]
+    ):
+        return ""
+    return f"{NOTE_DRAWING} the comment does not name the drawing's revision, to be checked"
+
+
+# ------------------------------------------------------------------ the disclosed line when the AI did not judge the facts
+
+
+def _judged(calls) -> set[str]:
+    """The keys of the facts the AI was shown and judged (the run record's FACTS_STEP note)."""
+    out: set[str] = set()
+    for c in calls or ():
+        get = c.get if isinstance(c, dict) else (lambda k, _c=c: getattr(_c, k, None))
+        if get("step") == FACTS_STEP and get("ok") is not False:
+            out |= {x for x in str(get("note") or "").split(",") if x}
+    return out
+
+
+def _drawing_line(
+    n: int,
+    start: int,
+    *,
+    page: int,
+    quote: str,
+    comment: str,
+    tag: str,
+    books: list[dict],
+    compare: dict,
+) -> dict:
+    return {
+        "line_no": start + n,
+        "item_id": ITEM_ID_DRAWING,
+        "finding_no": n,
+        "label": "Question",
+        "field": "drawing check",
+        "page": page,
+        "quote": quote,
+        "quote_unverified": "",
+        "comment": " ".join(comment.split()),
+        "standard": "",
+        "book_document_id": "",
+        "clause": "",
+        "source": SOURCE_DRAWING,
+        "topic": TOPIC_DRAWING,
+        "code_note": f"{NOTE_DRAWING} {tag}",
+        "numbers_json": None,
+        "named_books_json": json.dumps(books, ensure_ascii=False),
+        "code_compare_json": json.dumps(compare, ensure_ascii=False),
+        "deferred": False,
+        "ask": "concern",
+    }
+
+
+def drawing_lines(
+    conn,
+    paper_id: str,
+    readable: frozenset[str],
+    start: int = 0,
+    calls: list | None = None,
+) -> list[dict]:
+    """The review's one disclosed line for the drawing facts the AI did NOT judge (`calls`: the run's record; a fact on drawings
+    the AI was given and judged is the AI's, never repeated here). [] with the switch off, for any other paper, or when nothing
+    is left. A fault adds no line, never takes away the check by tag's lines and never stops the review: the run records it (D2)."""
+    if not drawings_on():
+        return []
+    try:
+        return _drawing_lines(
+            conn, paper_id, frozenset(readable), start, _judged(calls)
+        )
+    except Exception as exc:  # noqa: BLE001 - an addition: the review stands without it, and its run says so
+        from .aim_review import faults
+
+        with faults.recording(calls if calls is not None else []):
+            faults.record(
+                "aim_cross_document",
+                "the check of the paper against the held drawings",
+                exc,
+            )
+        return []
+
+
+_KIND_WORDS = {
+    SUPERSEDED: "Superseded drawings, not compared",
+    DIFFERS: "Values that differ",
+    MISSING_ON_PAPER: "Drawing tags this document does not name",
+    MISSING_ON_DRAWING: "Tags not found on the drawings",
+}
+#: Items listed per kind, and drawings described, in code's line; the rest are counted ("and N more"), every one kept in the line's
+#: stored comparison data.
+MOST_LISTED = 10
+#: The line's comment stays well under a spreadsheet cell (32,767 characters); past it, the visible cut mark (the full list is kept).
+LINE_CHARS = 30_000
+
+
+def _item(f: dict, drawings: dict) -> str:
+    label = drawings[f["drawings"][0]]["label"]
+    if f["kind"] == SUPERSEDED:
+        return label
+    if f["kind"] == DIFFERS:
+        return (f"{f['tag']} {f['field']}: {f['paper_value']} here (page {f['paper_page']}), {' / '.join(f['drawing_values'])} on "
+                f"{label} ({_page_words(f['drawing_pages'])})")  # fmt: skip
+    if f["kind"] == MISSING_ON_PAPER:
+        return f"{f['tag']} on {label} ({_page_words(f['drawing_pages'])})"
+    return f"{f['tag']} (page {f['paper_page']})"
+
+
+def _first_n(items: list[str]) -> str:
+    more = len(items) - MOST_LISTED
+    return _listed(items[:MOST_LISTED] + ([f"{more} more"] if more > 0 else []))
+
+
+def _drawing_lines(
+    conn, paper_id: str, readable: frozenset[str], start: int, judged: set[str]
+) -> list[dict]:
+    from .aim_review_sheet import cut
+
+    got = drawing_facts(conn, paper_id, readable)
+    left = [f for f in got.facts if f["key"] not in judged]
+    closed = got.not_compared
+    if not left and not closed:
+        return []
+    n = len(left)
+    parts = []
+    if n:
+        parts.append(f"Please check {'it' if n == 1 else 'them'} against the drawings. "
+                     + NOT_JUDGED.format(n=n, s="" if n == 1 else "s"))  # fmt: skip
+        for kind in sorted({f["kind"] for f in left}, key=lambda k: _RANK.get(k, 9)):
+            items = [_item(f, got.drawings) for f in left if f["kind"] == kind]
+            parts.append(f"{_KIND_WORDS[kind]}: {_first_n(items)}.")
+        ids = list(dict.fromkeys(d for f in left for d in f["drawings"]))
+        about = []
+        for d in ids[:MOST_LISTED]:
+            info = got.drawings[d]
+            also = (
+                f" Also held of the same number: {_listed(info['also_held'])}."
+                if info["also_held"]
+                else ""
+            )
+            about.append(f"{info['label']}.{also} {info['words']}".strip())
+        if len(ids) > MOST_LISTED:
+            about.append(f"{len(ids) - MOST_LISTED} more drawing(s).")
+        parts.append("Drawings: " + " ".join(about))
+    else:
+        ids = []
+        parts.append("Drawing check:")
+    if closed:
+        one = closed == 1
+        parts.append(f"{closed} more drawing{'' if one else 's'} with these tags {'is' if one else 'are'} closed to you, so "
+                     f"{'it was' if one else 'they were'} not checked.")  # fmt: skip
+    parts.append(f"({LABEL_AI}.)")
+    comment, _was_cut = cut(" ".join(" ".join(parts).split()), LINE_CHARS)
+    first = next((f for f in left if f.get("paper_page") is not None), None)
+    page = (
+        first["paper_page"]
+        if first
+        else next(iter(_pages(conn, [paper_id]).get(paper_id, {1: ""})), 1)
+    )
+    by_kind: dict[str, list[str]] = {}
+    for f in left:
+        by_kind.setdefault(f["kind"], []).append(
+            " ".join(x for x in (f.get("tag"), f.get("field")) if x) or f["drawings"][0]
+        )
+    return [_drawing_line(1, start, page=page, quote=first["paper_quote"] if first else "", comment=comment,
+                          tag=(first or {}).get("tag") or "drawings",
+                          books=[{"id": d, "name": got.drawings[d]["name"]} for d in ids],
+                          compare={"read_from": "drawing readings", "result": "not judged by the AI", "basis": LABEL_AI,
+                                   "facts_by_kind": by_kind, "drawings": ids, "drawings_closed": closed})]  # fmt: skip
