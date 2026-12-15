@@ -129,9 +129,8 @@ def test_it_runs_by_hand_only_and_says_the_owner_switched_it_off(win):
 def test_the_windows_job_is_not_a_required_check():
     """main requires exactly these four; the Windows names must stay out of them."""
     linux = yaml.safe_load(LINUX.read_text(encoding="utf-8"))
-    # the required name, under which every run but a mode-neutral label's runs it
-    assert linux["jobs"]["backend"]["name"].endswith("|| 'backend (pytest)' }}")
-    assert linux["jobs"]["frontend"]["name"].endswith("|| 'frontend (vitest + tsc)' }}")
+    assert linux["jobs"]["backend"]["name"] == "backend (pytest)"
+    assert linux["jobs"]["frontend"]["name"] == "frontend (vitest + tsc)"
     win_names = {
         j["name"]
         for j in yaml.safe_load(WINDOWS.read_text(encoding="utf-8"))["jobs"].values()

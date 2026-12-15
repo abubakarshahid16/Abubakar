@@ -13,8 +13,8 @@ _T = "tests/test_ci_workflow.py"
 
 MUTATIONS: tuple[Mutation, ...] = (
     Mutation(id="M2047", phase=2047, description="the required aggregate is skipped when a shard fails",
-             path=_W, anchor="    if: ${{ always() && !(",
-             replacement="    if: ${{ !(",
+             path=_W, anchor="    needs: [mode, backend-shard, backend-checks, app-starts, fast-backend, fast-frontend]\n    if: always()\n",
+             replacement="    needs: [mode, backend-shard, backend-checks, app-starts, fast-backend, fast-frontend]\n",
              target=_T, keyword="aggregate_that_needs_every_shard", tags=("ci",)),
     Mutation(id="M2048", phase=2048, description="every shard runs the whole suite",
              path=_W, anchor="--splits 3 --group ${{ matrix.group }} ",
@@ -26,8 +26,8 @@ MUTATIONS: tuple[Mutation, ...] = (
              target=_T, keyword="node_modules_is_cached", tags=("ci",)),
     Mutation(id="M2050", phase=2050, description="the slow tests run on every pull request",
              path=_W,
-             anchor="    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'\n    runs-on",
-             replacement="    runs-on",
+             anchor="    name: backend slow tests (nightly)\n    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'\n",
+             replacement="    name: backend slow tests (nightly)\n",
              target=_T, keyword="slow_tests_run_nightly", tags=("ci",)),
     Mutation(id="M2051", phase=2051, description="tests run on every push to every branch again",
              path=_W, anchor="  push:\n    branches: [main]\n",

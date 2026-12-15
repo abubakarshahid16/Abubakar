@@ -32,7 +32,8 @@ a message saying so - it never passes, or blocks, silently.
 
     python scripts/pre_push_guard.py            # what .githooks/pre-push runs
     python scripts/pre_push_guard.py --base origin/main
-    python scripts/pre_push_guard.py --check-hook  # exit 1 unless git runs this on push
+    python scripts/pre_push_guard.py --check-hook  # exit 1 unless the hook text calls this
+                                                   # (a text check, not proof it runs)
 
 A missing or unresolvable comparison base REFUSES the push (nothing could be checked).
 """
@@ -138,16 +139,28 @@ def hook_problem(root: Path = REPO) -> str | None:
 
 
 def runs_guard(script: str) -> bool:
-    """Does this hook script call the guard? Only a command line counts: not a
-    comment, not an echo, and not a line after the first unconditional `exit`."""
+    """Does this hook script call the guard? A TEXT check, not proof that the hook
+    runs it: the guard must sit on a command line (not a comment, an echo or
+    printf), outside any `if` or `case`, with no `|| true` / `|| :` swallowing
+    its result, and with no `exit` on any line before it, conditional or not."""
+    depth = 0
     for line in script.splitlines():
         code = line.split(" #", 1)[0].strip()
         if not code or code.startswith("#"):
             continue
-        if re.match(r"exit\b", code):
+        words = re.findall(r"[A-Za-z_]+", code)
+        if "exit" in words:
             return False
-        if "pre_push_guard.py" in code and not re.match(r"(echo|printf|:)\b", code):
-            return True
+        if "pre_push_guard.py" in code:
+            return (
+                depth == 0
+                and not re.match(r"(echo|printf|:)\b", code)
+                and not re.search(r"\|\|\s*(true|:)(\s|;|$)", code)
+                and not ({"if", "case", "then"} & set(words))
+            )
+        depth += sum(w in ("if", "case") for w in words) - sum(
+            w in ("fi", "esac") for w in words
+        )
     return False
 
 
@@ -316,9 +329,16 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.root)
     started = time.monotonic()
 
+    if os.environ.get("PRE_PUSH_NOTHING_TO_CHECK") == "1":
+        print("pre-push: only branch deletes, nothing to check")
+        return 0
     if args.check_hook:
         problem = hook_problem(root)
-        print(f"pre-push hook: {problem}" if problem else "pre-push hook: wired")
+        print(
+            f"pre-push hook: {problem}"
+            if problem
+            else "pre-push hook: wired (a text check of the hook file, not proof that it runs)"
+        )
         return 1 if problem else 0
     files = changed_files(args.base, root)
     if files is None:

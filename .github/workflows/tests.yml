@@ -63,17 +63,8 @@ on:
 permissions:
   contents: read
 
-# A label that does not change the mode (anything but `live-update` and
-# `full-checks`, e.g. the topic labels a bot adds at creation) starts a run that
-# runs NOTHING: `mode` is skipped, so every job is, and its own concurrency group
-# (the run id) means it never cancels the real run of the same head. Every job
-# of such a run is named "label only, not run: <name>", so no required check
-# name (ruleset: `backend (pytest)`, `frontend (vitest + tsc)`, ...) ever gets a
-# skipped record from it; the shards keep their never-expanded matrix name. Before
-# this, each such label restarted the whole set and cancelled the running one
-# (4 of the 17 cancelled pull-request runs of 12-15 Dec 2026).
 concurrency:
-  group: tests-${{ github.ref }}${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && format('-label-{0}', github.run_id) || '' }}
+  group: tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -82,9 +73,7 @@ jobs:
   # `full-checks` or `live-update`. Everything else is fast. No checkout: it
   # reads only the event.
   mode:
-    name: "${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && 'label only, not run: which checks run' || 'which checks run' }}"
-    # a label that does not change the mode re-runs nothing (see concurrency)
-    if: ${{ !(github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') }}
+    name: which checks run
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -106,10 +95,12 @@ jobs:
           echo "full=$full" >> "$GITHUB_OUTPUT"
 
   # A shard that never starts (fast mode skips it; a run cancelled while `mode`
-  # runs never expands it) is recorded ONCE under the raw name
+  # runs never expands it) is recorded under the raw name
   # "backend shard ${{ matrix.group }}/3": GitHub expands a matrix only for a job
-  # it starts. That record is not a shard; scripts/auto_label.py ignores it, and
-  # so must any merge helper (require "backend shard N/3" = success instead).
+  # it starts. That record is not a shard; scripts/auto_label.py ignores it.
+  # Every job that a ruleset requires keeps a FIXED name (no `${{ }}`): a skipped
+  # job is recorded under its raw name text, so a templated required name would
+  # never appear (tests/test_ci_workflow.py pins this).
   backend-shard:
     name: backend shard ${{ matrix.group }}/3
     needs: mode
@@ -221,7 +212,7 @@ jobs:
           retention-days: 7
 
   backend-checks:
-    name: "${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && 'label only, not run: backend lint, anchors and benchmarks' || 'backend lint, anchors and benchmarks' }}"
+    name: backend lint, anchors and benchmarks
     # Runs in fast AND full mode; the model staging and the benchmarks only in
     # full mode.
     needs: mode
@@ -351,14 +342,10 @@ jobs:
   #                       benchmarks), the app start and the test-id audit passed
   #   fast mode        -> the checks job, the fast backend job and the fast
   #                       frontend job passed
-  #   a label that does not change the mode -> skipped, under ANOTHER name, as
-  #                       every job of such a run is: a skipped check counts as
-  #                       passed, and a newer skipped record under a required
-  #                       name would hide the real run's result
   backend:
-    name: "${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && 'label only, not run: backend (pytest)' || 'backend (pytest)' }}"
+    name: backend (pytest)
     needs: [mode, backend-shard, backend-checks, app-starts, fast-backend, fast-frontend]
-    if: ${{ always() && !(github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') }}
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -429,7 +416,7 @@ jobs:
   # folder with no backup folder and no models (once empty, once holding a
   # path from another machine) and fails unless /api/health answers ok.
   app-starts:
-    name: "${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && 'label only, not run: does the app start?' || 'does the app start?' }}"
+    name: does the app start?
     needs: mode
     if: needs.mode.outputs.full == 'true'
     runs-on: ubuntu-latest
@@ -467,13 +454,13 @@ jobs:
         run: python scripts/check_app_starts.py --timeout 120
 
   # FAST SET, backend (routine pull requests). The tests mapped to the changed
-  # files (scripts/test_changed.py, transitively through the importers); the
-  # WHOLE suite when a changed file cannot be traced (conftest, pytest.ini,
-  # requirements, package files, workflows, reference files, unmapped files). The cheap checks (lint, anchors,
+  # files (scripts/test_changed.py); the WHOLE suite when a file that can affect
+  # any test changed (conftest, pytest.ini, requirements, package files); the
+  # workflow tests when a workflow file changed. The cheap checks (lint, anchors,
   # system map and the rest) are the job `backend-checks`, which runs in both
   # modes. No shards, no benchmarks, no app start: those are full mode.
   fast-backend:
-    name: "${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && 'label only, not run: fast backend (changed tests and cheap checks)' || 'fast backend (changed tests and cheap checks)' }}"
+    name: fast backend (changed tests and cheap checks)
     needs: mode
     if: needs.mode.outputs.full == 'false'
     runs-on: ubuntu-latest
@@ -543,7 +530,7 @@ jobs:
   # (the whole suite when a package or config file changed). The suite, the
   # production build and the bundle budget are full mode.
   fast-frontend:
-    name: "${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && 'label only, not run: fast frontend (tsc, lint, related tests)' || 'fast frontend (tsc, lint, related tests)' }}"
+    name: fast frontend (tsc, lint, related tests)
     needs: mode
     if: needs.mode.outputs.full == 'false'
     runs-on: ubuntu-latest
@@ -598,7 +585,7 @@ jobs:
           fi
 
   backend-slow:
-    name: "${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && 'label only, not run: backend slow tests (nightly)' || 'backend slow tests (nightly)' }}"
+    name: backend slow tests (nightly)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -662,7 +649,7 @@ jobs:
           python ../scripts/ci_test_ids.py compare --full ../slow-full.txt ../slow-ran.txt
 
   frontend:
-    name: "${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && 'label only, not run: frontend (vitest + tsc)' || 'frontend (vitest + tsc)' }}"
+    name: frontend (vitest + tsc)
     needs: mode
     if: needs.mode.outputs.full == 'true'
     runs-on: ubuntu-latest
@@ -713,7 +700,7 @@ jobs:
         run: npm run check:budget
 
   accessibility:
-    name: "${{ (github.event_name == 'pull_request' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'live-update' && github.event.label.name != 'full-checks') && 'label only, not run: accessibility (axe serious/critical gate)' || 'accessibility (axe serious/critical gate)' }}"
+    name: accessibility (axe serious/critical gate)
     needs: mode
     if: needs.mode.outputs.full == 'true'
     runs-on: ubuntu-latest

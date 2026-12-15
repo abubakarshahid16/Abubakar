@@ -191,6 +191,13 @@ def test_the_hook_check_fails_unless_git_runs_the_guard_on_push(tmp_path, capsys
         "#!/bin/sh\necho scripts/pre_push_guard.py\n",
         "#!/bin/sh\nexit 0\npython3 scripts/pre_push_guard.py\n",
         "#!/bin/sh\ntrue  # python3 scripts/pre_push_guard.py\n",
+        # reviewer B's three, and their near relatives
+        "#!/bin/sh\npython3 scripts/pre_push_guard.py || true\n",
+        "#!/bin/sh\npython3 scripts/pre_push_guard.py || :\n",
+        '#!/bin/sh\n[ "$x" = 1 ] || exit 0\npython3 scripts/pre_push_guard.py\n',
+        "#!/bin/sh\nif false; then python3 scripts/pre_push_guard.py; fi\n",
+        "#!/bin/sh\nif false; then\n  python3 scripts/pre_push_guard.py\nfi\n",
+        '#!/bin/sh\ncase "$x" in\n  y) python3 scripts/pre_push_guard.py ;;\nesac\n',
     ):
         _hook(tmp_path, ".githooks", fake)
         assert "does not run" in guard.hook_problem(tmp_path), fake
@@ -256,3 +263,9 @@ def test_the_real_hook_passes_the_stricter_reading():
     assert guard.runs_guard(
         (REPO / ".githooks" / "pre-push").read_text(encoding="utf-8")
     )
+
+
+def test_a_delete_only_push_passes_without_checking(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PRE_PUSH_NOTHING_TO_CHECK", "1")
+    assert guard.main(["--root", str(tmp_path)]) == 0
+    assert "nothing to check" in capsys.readouterr().out

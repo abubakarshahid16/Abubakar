@@ -24,28 +24,6 @@ def jobs() -> dict:
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
 
 
-def _ignorable(jobs: dict) -> str:
-    """The one expression for "a label that does not change the mode", as `mode` skips on it."""
-    cond = jobs["mode"]["if"]
-    assert cond.startswith("${{ !(") and cond.endswith(") }}"), cond
-    return cond[len("${{ !("):-len(") }}")]
-
-
-def _evaluate(expr: str, github: dict) -> bool | str:
-    """Evaluate a GitHub expression made of ==, !=, &&, ||, !, strings and github.* only."""
-    import re
-
-    def look(m):
-        value = github
-        for part in m.group(0).split(".")[1:]:
-            value = (value or {}).get(part)
-        return repr(value)
-
-    py = re.sub(r"github(?:\.[a-z_]+)+", look, expr)
-    py = py.replace("&&", " and ").replace("||", " or ").replace("!(", " not (")
-    return eval(py, {"__builtins__": {}}, {})  # our own workflow text only
-
-
 def _runs(job: dict) -> list[str]:
     return [s.get("run", "") for s in job["steps"]]
 
@@ -56,14 +34,14 @@ def _step(job: dict, uses_prefix: str, path: str) -> dict:
 
 
 def test_the_required_check_is_an_aggregate_that_needs_every_shard(jobs):
-    carriers = [j for j in jobs.values() if "'backend (pytest)'" in j["name"]]
+    carriers = [j for j in jobs.values() if j["name"] == "backend (pytest)"]
     assert len(carriers) == 1, "exactly one job carries the required name"
     agg = carriers[0]
     assert set(agg["needs"]) == {"mode", "backend-shard", "backend-checks", "app-starts",
                                  "fast-backend", "fast-frontend"}
     # Without always() a failed shard SKIPS the aggregate, and a skipped
     # required check does not report failure.
-    assert agg.get("if") == f"${{{{ always() && !({_ignorable(jobs)}) }}}}"
+    assert agg.get("if") == "always()"
     script = "\n".join(_runs(agg))
     assert 'test "${{ needs.mode.result }}" = "success"' in script
     assert 'test "${{ needs.backend-shard.result }}" = "success"' in script
@@ -313,70 +291,26 @@ def test_the_committed_durations_file_is_real_and_well_formed():
     assert all(isinstance(v, (int, float)) and v >= 0 for v in data.values())
 
 
-# ---- a label that does not change the mode re-runs nothing -------------------
+# ---- required check names stay FIXED ---------------------------------------
 
-#: Names a merge depends on: the ruleset's required checks (`backend (pytest)`,
-#: `frontend (vitest + tsc)`, `gitleaks`, `no-client-data guard`) and the full set
-#: scripts/auto_label.py requires. A label-only run must not record any of them.
-REQUIRED_NAMES = {
-    "backend (pytest)", "frontend (vitest + tsc)", "gitleaks", "no-client-data guard",
-    "backend lint, anchors and benchmarks", "backend shard 1/3", "backend shard 2/3",
-    "backend shard 3/3", "does the app start?", "accessibility (axe serious/critical gate)",
-    "fast backend (changed tests and cheap checks)", "fast frontend (tsc, lint, related tests)",
-    "which checks run", "backend slow tests (nightly)",
-}
-PLAIN_NAMES = {
-    "which checks run", "backend lint, anchors and benchmarks", "backend (pytest)",
-    "does the app start?", "fast backend (changed tests and cheap checks)",
-    "fast frontend (tsc, lint, related tests)", "backend slow tests (nightly)",
-    "frontend (vitest + tsc)", "accessibility (axe serious/critical gate)",
-}
-SHARD_NAME = "backend shard ${{ matrix.group }}/3"
+#: The checks the `main` ruleset requires that this workflow produces (ruleset
+#: 22308410 also requires `gitleaks` and `no-client-data guard`, from
+#: secret-scan.yml). GitHub records a SKIPPED job under its raw name text, so a
+#: required name built with `${{ }}` would never appear and block every merge.
+RULESET_NAMES_HERE = {"backend (pytest)", "frontend (vitest + tsc)"}
 
 
-def _job_name(job: dict, github: dict) -> str:
-    """The job's name as GitHub shows it: a whole-name expression is evaluated; a
-    matrix name stays raw when the job never starts (as in a label-only run)."""
-    name = job["name"]
-    if name.startswith("${{ ") and name.endswith(" }}") and name.count("${{") == 1:
-        return _evaluate(name[len("${{ "):-len(" }}")], github)
-    return name
-
-def _event(name, action=None, label=None):
-    event = {"action": action}
-    if label:
-        event["label"] = {"name": label}
-    return {"event_name": name, "event": event, "ref": "refs/pull/1/merge", "run_id": "99"}
+def test_every_required_check_is_a_fixed_job_name(jobs):
+    names = [job["name"] for job in jobs.values()]
+    for required in RULESET_NAMES_HERE:
+        assert names.count(required) == 1, required
+    for name in names:
+        if "${{" in name:
+            assert not any(r in name for r in RULESET_NAMES_HERE), name
 
 
-@pytest.mark.parametrize("github, ignored", [
-    (_event("pull_request", "labeled", "dependencies"), True),
-    (_event("pull_request", "unlabeled", "backend"), True),
-    (_event("pull_request", "labeled", "live-update"), False),   # fast -> full: run
-    (_event("pull_request", "unlabeled", "full-checks"), False),  # full -> fast: run
-    (_event("pull_request", "synchronize"), False),
-    (_event("pull_request", "opened"), False),
-    (_event("push"), False),
-    (_event("schedule"), False),
-])
-def test_only_a_label_that_changes_the_mode_runs_the_tests(jobs, github, ignored):
-    expr = _ignorable(jobs)
-    assert _evaluate(expr, github) is ignored
-    # the same expression everywhere it is used
-    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    group = workflow["concurrency"]["group"]
-    assert workflow["concurrency"]["cancel-in-progress"] is True
-    assert group == f"tests-${{{{ github.ref }}}}${{{{ ({expr}) && format('-label-{{0}}', github.run_id) || '' }}}}"
-    # every job's name, as GitHub evaluates it for this event
-    names = {key: _job_name(job, github) for key, job in jobs.items()}
-    if ignored:
-        for key, name in names.items():
-            assert name.startswith("label only, not run: ") or "${{ matrix" in name, (key, name)
-            assert name not in REQUIRED_NAMES, (key, name)
-    else:
-        assert set(names.values()) - {SHARD_NAME} == PLAIN_NAMES
-    # every job but the nightly one hangs off `mode`, so skipping `mode` skips them
-    for key, job in jobs.items():
-        if key not in ("mode", "backend-slow"):
-            needs = job["needs"] if isinstance(job["needs"], list) else [job["needs"]]
-            assert "mode" in needs, key
+def test_the_secret_scan_required_names_are_fixed_too():
+    scan = yaml.safe_load((ROOT / ".github" / "workflows" / "secret-scan.yml").read_text(encoding="utf-8"))
+    names = [job.get("name", key) for key, job in scan["jobs"].items()]
+    for required in ("gitleaks", "no-client-data guard"):
+        assert names.count(required) == 1, (required, names)

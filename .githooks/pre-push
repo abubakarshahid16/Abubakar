@@ -13,11 +13,14 @@ while read -r _local_ref local_sha _remote_ref _remote_sha; do
     *) check=1 ;;
   esac
 done
-[ "$check" = 1 ] || exit 0
+# Nothing to check (only deletes): the guard is told so and passes at once. No
+# `exit` comes before the guard line (scripts/pre_push_guard.py --check-hook).
+[ "$check" = 1 ] || export PRE_PUSH_NOTHING_TO_CHECK=1
 
 root=$(git rev-parse --show-toplevel)
 for py in "${PRE_PUSH_PYTHON:-}" python3 python; do
   [ -n "$py" ] && command -v "$py" >/dev/null 2>&1 && exec "$py" "$root/scripts/pre_push_guard.py"
 done
+[ "${PRE_PUSH_NOTHING_TO_CHECK:-}" = 1 ] && exit 0
 echo "pre-push: REFUSED. No python3 on PATH, so the checks cannot run (set PRE_PUSH_PYTHON)."
 exit 1
