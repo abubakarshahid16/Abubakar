@@ -31,6 +31,18 @@ describe("ClaudeConnection: is Claude connected to this computer", () => {
     expect(screen.queryByRole("button", { name: "Connect Claude" })).toBeNull();
   });
 
+  it("not an administrator: the status is shown, no Connect or Disconnect button (review A of #2259)", async () => {
+    get.mockResolvedValue(answer({ connected: true, state: "running", words: "Claude is connected." }));
+    const { unmount } = render(<ClaudeConnection isAdmin={false} />);
+    expect(await screen.findByText("Claude connected")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+    unmount();
+    get.mockResolvedValue(answer({ connected: false, state: "disconnected", words: "Claude is disconnected. Press Connect Claude." }));
+    render(<ClaudeConnection isAdmin={false} />);
+    expect(await screen.findByText("Claude not connected")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect Claude" })).toBeNull();
+  });
+
   it.each([
     ["disconnected", "Claude is disconnected. Press Connect Claude."],
     ["sign_in_needed", "Claude's sign-in has expired. Open Terminal, run claude, and sign in; then press Connect Claude."],

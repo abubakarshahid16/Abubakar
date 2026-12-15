@@ -61,7 +61,8 @@ MAIN = {
     "correction": "dedce8bbdf3e96a609c5c8f1b545dd1f8e3717dfc115465a69edefe17ede48bf",
     "synthesis": "de23021cc4ffeead11594eb5f2af67854320a9c9d6454a8b6678f163cb348f81",
     "rewrite_rules": "f05463e0825eabf2b1da2bc59b4734946e3b08897d74be6c9c9d570baccc4224",
-    "compare": "f93748a2cddf1aefa5304d71061d444c56ec3bb297f47c2ee711f93db53054c3",
+    # chat-documents-compare-v2 (15 Dec 2026): the comparison prompt now asks the AI to pair values of one quantity ("values")
+    "compare": "8b2952882cb776e944fdd877c72638bb3e55d121f94fa75c85b02c90252513d0",
     "host_free": "16def58e3cbe1577edd06e3c365443d23a1ab5712e1a57fa3a6eb1c6fa054b11",
     "turn": "7012bec17cdb61a0eda9b035dd08dc74a9624288760676e442c946d9add1b775",
 }
@@ -134,9 +135,9 @@ def test_p1_switch_on_pins(shape, monkeypatch):
     """The switch-on texts, pinned: a change to the one instruction shows here (and only here)."""
     shape(True)
     one = chat_visual_blocks.visual_instructions()
-    assert sha(one) == "6e12e3eab2a0eb6ce12c98da44fecdfc2010db80536bde0afa27aba6411d70a0", sha(one)
+    assert sha(one) == "b708ae94f83d9824aa39ab9efa57cbd2d13affbbff123fd76d21528c217c6ca6", sha(one)
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
-    assert sha(run.system_prompt()) == "e29a561bb9f316be8293fbb2278dc06c9910b76394c78670fa1df221e0072cf9", sha(run.system_prompt())
+    assert sha(run.system_prompt()) == "3fd4d6407d2cd747607a1275776a7e5ded0ac2e060924a5fa87adaf97fa34ca2", sha(run.system_prompt())
     assert sha(chat_contracts.synthesis_prompt("q", "f", chat_contracts.ONCE_TEXT)) == "a785b49d65276b3eb0db503290bfe0035028bb08d1e9bf04e2895700f283e7b8"
 
 

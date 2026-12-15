@@ -50,7 +50,8 @@ describe("DocumentComparison", () => {
     expect(table).toHaveTextContent("“Design pressure: 10 barg”"); // the quote is shown, not on hover only
     expect(within(table).getByText("not comparable")).toBeInTheDocument();
     expect(within(table).getByText("gauge and absolute values are not compared")).toBeInTheDocument(); // the reason is shown, not hidden
-    expect(box).toHaveTextContent("The same words do not prove both documents speak of the same item");
+    expect(box).toHaveTextContent("The same words or the AI's pairing do not prove both documents speak of the same item");
+    expect(box).toHaveTextContent("or paired by the AI as one quantity (marked on the row, to be checked)");
   });
 
   it("says what was read of each paper: pages given, pages not read, pictures, and a paper still being read", () => {

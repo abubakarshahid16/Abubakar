@@ -132,7 +132,8 @@ def test_the_module_touches_only_its_two_files():
         for line in src.splitlines()
         if ".write_text(" in line or ".unlink(" in line
     ]
-    assert len(writes) == 4 and all(
+    # 5: chat's reconnection takes its request back when a Disconnect was pressed meanwhile (15 Dec 2026); still only the two files
+    assert len(writes) == 5 and all(
         '"disconnect"' in w or '"connect_requested"' in w for w in writes
     ), writes
     for banned in ("import socket", "httpx", "sqlite", "connect()", "document_id"):
@@ -238,3 +239,15 @@ def test_the_alive_mark_is_never_read_half_written(tmp_path):
         t.join(timeout=5)
     assert not misses
     assert not list(root.glob(".alive.*"))
+
+
+def test_a_signed_in_user_who_is_not_an_administrator_may_not_disconnect(data, monkeypatch):
+    """15 Dec 2026 (review A of #2259): chat shows the status to everyone; one person must not stop the Claude app for all."""
+    monkeypatch.setattr(settings, "auth_mode", access.AUTH_REQUIRED)
+    access.set_user_resolver(lambda _req: "invented-user")
+    try:
+        r = TestClient(app).post(f"{URL}/disconnect", headers={"X-Requested-With": "rag-ui"})
+    finally:
+        access.set_user_resolver(None)
+    assert r.status_code == 403
+    assert not (data / "mcp_host" / "disconnect").exists()

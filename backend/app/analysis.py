@@ -850,14 +850,112 @@ def collection_claude_generate(
 
 
 #: A whole-library summary with nothing picked, the Claude app connected: written on this computer, and how to have the app write it.
-APP_PICK_NOTE = ("Choose the documents to summarise with @ and the Claude app on this computer writes the summary through your "
-                 "subscription, with no paid API. This summary was written on this computer.")
+APP_PICK_NOTE = ("The Claude app on this computer did not write this summary (the reason is beside it), so it was written on "
+                 "this computer; nothing was sent.")
+#: A whole-library summary with nothing picked that is larger than one local run covers (the Claude app did not take it).
+LIBRARY_TOO_LARGE = ("The Claude app on this computer could not summarise your library now, and one summary on this computer covers "
+                     "at most {most} documents, so this one was not written. Ask again when the Claude app answers, or name the "
+                     "documents with @ to summarise up to {most} of them here.")
+#: The same two when the Claude app is chat's Claude route but is away (its notice beside it says so and what was done): no pick asked.
+APP_AWAY_NOTE = "The Claude app on this computer is not connected now, so this summary was written on this computer; nothing was sent."
+APP_AWAY_TOO_LARGE = ("The Claude app on this computer is not connected now, and one summary on this computer covers at most {most} "
+                      "documents, so this one was not written. Ask again when the Claude app is connected.")
+
+
+def claude_local_note(*, app_ready: bool, app_away: bool) -> str:
+    """Why a summary asked of Claude with nothing picked was written on this computer: the app's fallback, the app away (never a
+    pick asked), or the Claude API lane's own rule (nothing picked: nothing is sent)."""
+    if app_ready:
+        return APP_PICK_NOTE
+    if app_away:
+        return APP_AWAY_NOTE
+    return "Choose one or more documents in the chat document picker to send them to Claude. This request stayed local."
+
+
+def _page_ranges(pages: list[int]) -> str:
+    out, run = [], []
+    for n in sorted(pages):
+        if run and n == run[-1] + 1:
+            run.append(n)
+            continue
+        if run:
+            out.append(run)
+        run = [n]
+    if run:
+        out.append(run)
+    return ", ".join(str(r[0]) if len(r) == 1 else f"{r[0]}-{r[-1]}" for r in out)
+
+
+def unread_pages_notice(documents: list[dict]) -> str | None:
+    """One plain sentence naming the pages a summary did not read, per document ("N of M pages read").
+
+    Only documents the caller may read are in `documents` (collection_summary narrows to the allowed set first).
+    None when every page was read; never a claim of full coverage."""
+    parts = []
+    for d in documents:
+        unread = d.get("pages_unread") or []
+        whole = d.get("chunks_used") == 0
+        if not unread and not whole:
+            continue
+        total = d.get("pages_total")
+        name = d.get("filename") or d.get("document_id")
+        if whole:
+            parts.append(f"{name}: no page could be read, so nothing from it is summarized")
+        elif total:
+            parts.append(f"{name}: {max(total - len(unread), 0)} of {total} pages read, "
+                         f"page{'s' if len(unread) != 1 else ''} {_page_ranges(unread)} not read")
+        else:
+            parts.append(f"{name}: page{'s' if len(unread) != 1 else ''} {_page_ranges(unread)} not read")
+    if not parts:
+        return None
+    return ("Not every page was read, so this summary does not cover them and is not a complete summary. "
+            "Pages not read (no searchable text): " + "; ".join(parts) + ".")
+
+
+def _page_ranges(pages: list[int]) -> str:
+    out, run = [], []
+    for n in sorted(pages):
+        if run and n == run[-1] + 1:
+            run.append(n)
+            continue
+        if run:
+            out.append(run)
+        run = [n]
+    if run:
+        out.append(run)
+    return ", ".join(str(r[0]) if len(r) == 1 else f"{r[0]}-{r[-1]}" for r in out)
+
+
+def unread_pages_notice(documents: list[dict]) -> str | None:
+    """One plain sentence naming the pages a summary did not read, per document ("N of M pages read").
+
+    Only documents the caller may read are in `documents` (collection_summary narrows to the allowed set first).
+    None when every page was read; never a claim of full coverage."""
+    parts = []
+    for d in documents:
+        unread = d.get("pages_unread") or []
+        whole = d.get("chunks_used") == 0
+        if not unread and not whole:
+            continue
+        total = d.get("pages_total")
+        name = d.get("filename") or d.get("document_id")
+        if whole:
+            parts.append(f"{name}: no page could be read, so nothing from it is summarized")
+        elif total:
+            parts.append(f"{name}: {max(total - len(unread), 0)} of {total} pages read, "
+                         f"page{'s' if len(unread) != 1 else ''} {_page_ranges(unread)} not read")
+        else:
+            parts.append(f"{name}: page{'s' if len(unread) != 1 else ''} {_page_ranges(unread)} not read")
+    if not parts:
+        return None
+    return ("Not every page was read, so this summary does not cover them and is not a complete summary. "
+            "Pages not read (no searchable text): " + "; ".join(parts) + ".")
 
 
 def collection_summary(question: str, document_ids: frozenset[str], *,
                        allowed_document_ids: frozenset[str], generate=None,
                        model: str | None = None,
-                       explicit_document_selection: bool = False) -> dict:
+                       explicit_document_selection: bool = False, app_away: bool = False) -> dict:
     """Summarise the selected local documents with an explicit coverage boundary.
 
     The caller can only narrow permissions. Every retrievable chunk in every
@@ -890,6 +988,13 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             return refused(f"You asked for {named_count} documents, but {len(selected)} are "
                            "selected. Select the intended documents and ask again.")
     if len(selected) > COLLECTION_MAX_DOCUMENTS:
+        from . import chat_continuation
+
+        if not explicit_document_selection and model == "claude" and chat_continuation.current_app_turn() is not None:
+            # nothing picked on Claude: the app's investigation was the way (chat.ask); this local run is only its fallback
+            return refused(LIBRARY_TOO_LARGE.format(most=COLLECTION_MAX_DOCUMENTS))
+        if not explicit_document_selection and model == "claude" and app_away:
+            return refused(APP_AWAY_TOO_LARGE.format(most=COLLECTION_MAX_DOCUMENTS))
         return refused(f"Select at most {COLLECTION_MAX_DOCUMENTS} documents for one summary.")
     target_words = requested_summary_words(question)
     boundary["target_words"] = target_words
@@ -947,9 +1052,9 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
                                if p["index_status"] not in ("retrievable", "excluded")
                                and not (p["native_status"] == "empty"
                                         and p["ocr_status"] == "not_required")]
-    if any(doc["pages_unread"] for doc in boundary["documents"]):
-        return refused("Some selected documents have pages without searchable text. "
-                       "Check their page coverage before requesting a full summary.")
+    # Owner rule (6 Dec 2026): a rule labels a result, it does not block it. Pages without
+    # searchable text are never treated as content; the summary goes on with the pages that
+    # were read and the notice below names what was not (counted, never claimed as covered).
     if len(selected) < 2:
         return refused("Select at least two documents for a collection summary.")
 
@@ -970,8 +1075,10 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
         evidence.append(to_evidence(item))
     for doc in boundary["documents"]:
         doc["chunks_used"] = used[doc["document_id"]]
-    if any(n == 0 for n in used.values()):
+    nothing_read = [d for d in boundary["documents"] if used[d["document_id"]] == 0]
+    if len(nothing_read) == len(selected):
         return refused("A selected document has no readable source passages to summarize.")
+    boundary["documents_not_read"] = len(nothing_read)
 
     turn = chat_stream.current()
 
@@ -990,9 +1097,7 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
         if not explicit_document_selection:
             # Model=Claude is not consent to guess which files the user meant.
             # Do not forward an implicit conversation/library scope.
-            local_note = (APP_PICK_NOTE if chat_model._host_ready() else
-                          "Choose one or more documents in the chat document picker "
-                          "to send them to Claude. This request stayed local.")
+            local_note = claude_local_note(app_ready=chat_model._host_ready(), app_away=app_away)
         else:
             # Per-request user choice is limited to this selected set. It
             # replaces the broader conversation history declaration only for
@@ -1058,7 +1163,7 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
         return {**refused(why, provider=actual_provider), "answer_type": "insufficient_evidence"}
     # Completion of all map/reduce stages means all selected documents entered
     # the run; it does not imply they survived into the final cited prose.
-    boundary["processed"] = len(selected)
+    boundary["processed"] = len(selected) - len(nothing_read)
     ledger = {str(item["evidence_id"]): {**item, "text": item["exact_span"]}
               for item in evidence}
     summary, originals = synthesis.original_citations(summary, ledger)
@@ -1086,7 +1191,7 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             "ocr_min_conf": source.get("ocr_min_conf"),
         })
     boundary["cited_documents"] = len({p["document_id"] for p in passages})
-    if boundary["cited_documents"] != len(selected):
+    if boundary["cited_documents"] != len(selected) - len(nothing_read):
         return refused("The draft omitted citations to some selected documents. "
                        "It was not shown as a complete collection summary.",
                        provider=actual_provider)
@@ -1099,6 +1204,7 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
     length_notice = (f" The model wrote {actual_words} words, shorter than the "
                      f"requested {target_words}-word target."
                      if actual_words < target_words * 0.6 else "")
+    unread_notice = unread_pages_notice(boundary["documents"])
     citation_notice = (" Unsupported draft sentences were removed by the source checks."
                        if summary.dropped_sentences else "")
     return {"question": question, "answer_type": "generated",
@@ -1113,7 +1219,8 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
                         f"documents and {len(evidence)} readable chunks. "
                         f"{excluded_pages} intentionally excluded {excluded_label} "
                         f"{excluded_verb} not used."
-                        f"{coverage_notice}{length_notice}{citation_notice}"],
+                        f"{coverage_notice}{length_notice}{citation_notice}"]
+                       + ([unread_notice] if unread_notice else []),
             "seconds": time.monotonic() - started,
             **({"provider_note": local_note} if local_note else {})}
 
