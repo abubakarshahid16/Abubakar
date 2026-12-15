@@ -850,8 +850,12 @@ def collection_claude_generate(
 
 
 #: A whole-library summary with nothing picked, the Claude app connected: written on this computer, and how to have the app write it.
-APP_PICK_NOTE = ("Choose the documents to summarise with @ and the Claude app on this computer writes the summary through your "
-                 "subscription, with no paid API. This summary was written on this computer.")
+APP_PICK_NOTE = ("The Claude app on this computer did not write this summary (the reason is beside it), so it was written on "
+                 "this computer; nothing was sent.")
+#: A whole-library summary with nothing picked that is larger than one local run covers (the Claude app did not take it).
+LIBRARY_TOO_LARGE = ("The Claude app on this computer could not summarise your library now, and one summary on this computer covers "
+                     "at most {most} documents, so this one was not written. Ask again when the Claude app answers, or name the "
+                     "documents with @ to summarise up to {most} of them here.")
 
 
 def _page_ranges(pages: list[int]) -> str:
@@ -930,6 +934,11 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
             return refused(f"You asked for {named_count} documents, but {len(selected)} are "
                            "selected. Select the intended documents and ask again.")
     if len(selected) > COLLECTION_MAX_DOCUMENTS:
+        from . import chat_continuation
+
+        if not explicit_document_selection and model == "claude" and chat_continuation.current_app_turn() is not None:
+            # nothing picked on Claude: the app's investigation was the way (chat.ask); this local run is only its fallback
+            return refused(LIBRARY_TOO_LARGE.format(most=COLLECTION_MAX_DOCUMENTS))
         return refused(f"Select at most {COLLECTION_MAX_DOCUMENTS} documents for one summary.")
     target_words = requested_summary_words(question)
     boundary["target_words"] = target_words

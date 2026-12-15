@@ -806,8 +806,12 @@ def _declaring_the_conversation(fn):
             # ONCE here and the turn is bound to it: `ask` declares the documents of exactly the turns it gives the model (consented
             # for the app only), and while bound no request of this turn goes to the Claude API (`chat_model.provider`, the gate)
             readable = chat_continuation.app_readable(frozenset(kwargs.get("allowed_document_ids") or ()))
+            # owner, 15 Dec 2026: unfiled attachments of queries the person may read join the app's investigation, labelled
+            unfiled = chat_continuation.app_unfiled(
+                frozenset(kwargs.get("query_attachment_ids") or ()), user_id=kwargs.get("asker_user_id"),
+                is_admin=bool(kwargs.get("include_unowned_records")), unrestricted=bool(kwargs.get("asker_unrestricted")))
             with claude_approved.carrying(()), chat_continuation.app_turn(
-                    readable, chat_continuation.hidden_turns(conversation_id, readable)):  # fmt: skip
+                    readable, chat_continuation.hidden_turns(conversation_id, readable), unfiled):  # fmt: skip
                 return fn(conversation_id, question, *args, **kwargs)
         if kwargs.get("model") == "claude":
             # Claude may still answer a general question, but a selected model
@@ -835,13 +839,19 @@ NO_DOCUMENTS_NOTICE = (
 #: The same notice when the Claude app is connected (owner's corrective action 1, 2 Dec 2026): a question about the documents is
 #: read by the app over the documents the person may open, so the local model is not the only way to search them.
 NO_DOCUMENTS_NOTICE_APP = (
-    "No documents were searched for this answer. Ask about your documents, or choose documents with @, and the Claude app on "
-    "this computer reads the documents you may open."
+    "No documents were searched for this answer: none of the documents you may open could be read by the Claude app for it "
+    "(a blocked file is not named)."
 )
 #: The notice of a "check in my documents" follow-up asked in Claude mode with no document chosen: searched locally.
 LOCAL_LIBRARY_NOTICE = (
     "No documents were chosen for Claude, so your whole library was searched on the local model on this computer; "
     "nothing was sent."
+)
+#: The same follow-up when the Claude app was asked to search the library and did not give the answer (owner, 15 Dec 2026: say what
+#: really happened; the reason is the notice beside it): never "no documents were chosen".
+LOCAL_LIBRARY_NOTICE_APP = (
+    "The Claude app's search of your library did not give this answer (the reason is below), so your whole library was searched "
+    "on the local model on this computer; nothing was sent."
 )
 
 
@@ -892,8 +902,10 @@ def ask(
     # (`chat_continuation.app_readable`, set by `_declaring_the_conversation` with the documents declared); else the old rule
     app_turn = chat_continuation.current_app_turn() if model == "claude" and not claude_document_selection else None
     if model == "claude":
+        # the history of the app lane follows CHAT_CONTINUATION_ENABLED (its way back); the binding itself does not (15 Dec 2026)
         history_allowed = (allowed_document_ids & claude_document_selection if claude_document_selection else
-                           allowed_document_ids & app_turn.readable if app_turn is not None else frozenset())  # fmt: skip
+                           allowed_document_ids & app_turn.readable if app_turn is not None and chat_continuation.enabled()
+                           else frozenset())  # fmt: skip
     continuation: chat_continuation.Decision | None = None
     continuation_result: dict | None = None
     continuation_notices: list[str] = []
@@ -901,7 +913,7 @@ def ask(
     intent_decision: chat_continuation.Decision | None = None
     intent_step_ran = False
     facts_passages: list[dict] = []
-    if app_turn is not None:
+    if app_turn is not None and chat_continuation.enabled():
         # the history the model is given this turn, built ONCE (the budget `memory` uses on Claude); the documents of exactly those
         # turns are declared and consented for the app, and nothing else of the chat is
         sent_ids: set[str] = set()
@@ -1180,12 +1192,25 @@ def ask(
         else None
     )
     collection_result = continuation_result if continuation_result is not None else counted
+    # the investigation's turn (decided below for a document question; for a whole-library summary here): its notices go with the answer
+    agentic = chat_agentic.Turn()
     if continuation_result is not None:
         pass  # W19: the original pages the previous answer cites (decided above)
     elif collection_result is not None:
         route_kind = intent_mod.GENERAL
     elif continuation is None and explain_of is None and intent_mod.is_collection_summary(
             original, selected_document_count=len(document_ids or ())):
+        if app_turn is not None and not document_ids and not selected_document:
+            # owner, 15 Dec 2026: with nothing picked the connected Claude app itself finds, reads and compares the documents the
+            # person may open (USD 0); the local summary below runs only when the app did not give the answer, and says why
+            agentic = chat_agentic.for_turn(
+                original, allowed_document_ids=allowed_document_ids & app_turn.readable, selected=frozenset(),
+                retrieval_allowed=retrieval_allowed & app_turn.readable, history=lambda: memory(always=True),
+                key=user_message["id"], document_question=True, earlier=earlier_questions, history_ids=app_turn.ids,
+                unfiled_ok=app_turn.unfiled)  # fmt: skip
+            collection_result = agentic.result
+    if collection_result is None and continuation_result is None and counted is None and continuation is None and (
+            explain_of is None and intent_mod.is_collection_summary(original, selected_document_count=len(document_ids or ()))):
         # Pass the reader's actual selection to the collection gate. Passing
         # only the permission intersection would silently drop a revoked
         # document and present the remaining subset as a complete summary.
@@ -1246,7 +1271,6 @@ def ask(
     # AGENTIC CHAT (owner priorities 1 and 7, 2 Dec 2026): Claude chosen, the Claude app connected and a question that needs
     # several documents: the shared loop of the technical queries investigates it (`chat_agentic`), only through the app, only in
     # the caller's grants (the picked documents when picked), every quote checked by code. None: everything below, as before.
-    agentic = chat_agentic.Turn()
     if (
         collection_result is None
         and inventory_result is None
@@ -1268,6 +1292,8 @@ def ask(
             earlier=earlier_questions,
             # the documents the history carries (W19, the app lane): declared and consented with every request of the loop
             history_ids=app_turn.ids if app_turn is not None else frozenset(),
+            # unfiled attachments of queries the person may read, on the app lane with nothing picked (labelled "not filed")
+            unfiled_ok=app_turn.unfiled if app_turn is not None else frozenset(),
         )
         collection_result = agentic.result
         route_kind = intent_mod.DOCUMENT if collection_result is not None else route_kind
@@ -1314,11 +1340,12 @@ def ask(
     # RULE 1 (review of #2256): with nothing picked, library text reaches Claude ONLY through the connected Claude app (owner,
     # 1 Dec 2026 21:43 / 21:45 PKT; `app_turn` bound). On the Claude API lane every document answer of this turn (spec-shaped,
     # comparison, family, the EITHER fallback, strong or weak match) is written by the local model.
+    # Owner, 15 Dec 2026: on the connected Claude app (`app_turn` bound) nothing picked is never a reason to answer locally: named
+    # standards, families, spec-shaped questions, Explain and document answers go to the app over the person's readable library.
     document_model = (chat_model.LOCAL if model == chat_model.CLAUDE
-                      and not claude_document_selection
-                      and (route_kind == intent_mod.DOCUMENT or app_turn is None) else model)
+                      and not claude_document_selection and app_turn is None else model)
     claude_preference = model
-    if (model == chat_model.CLAUDE and not claude_document_selection
+    if (model == chat_model.CLAUDE and not claude_document_selection and app_turn is None
             and route_kind == intent_mod.DOCUMENT
             and not chat_db_tools.asks_the_records(original)):
         # A document question with no explicit file selection stays on the
@@ -1329,6 +1356,11 @@ def ask(
     # the app did not answer (or is busy): this turn never waits on it again
     if agentic.skip_app:
         document_model = claude_preference = chat_model.LOCAL
+    if app_turn is not None and document_model == chat_model.CLAUDE:
+        # what the app may be given this turn: the readable set (an intersection: a file the owner blocked is never retrieved for it)
+        retrieval_allowed = retrieval_allowed & app_turn.readable
+        if explain_of is not None or route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER, intent_mod.GENERAL):
+            app_turn.open_library(retrieval_allowed)  # consented for the app only, for this turn's document answer
     if (collection_result is None and inventory_result is None and explain_of is None
             and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
             and chat_comparison.is_comparison_question(resolved)):
@@ -1384,7 +1416,12 @@ def ask(
                 claude_scope(retrieval_allowed, document_id=document_id,
                              picked=bool(document_ids), understood=understood)
                 if model != chat_model.CLAUDE or claude_document_selection
+                # owner, 15 Dec 2026: on the connected app with nothing picked, the app decides itself what to search among the
+                # documents the person may open (the readable set: grants, block file); the Claude API lane still gets none
+                else claude_scope(retrieval_allowed & app_turn.readable, document_id=document_id, picked=False,
+                                  understood=understood) if app_turn is not None
                 else frozenset()),
+            library=app_turn is not None and not claude_document_selection,
             web_enabled=web, preference=claude_preference, on_fallback_cost=fallback_spent.append,
             on_fallback_reason=fallback_why.append, on_unverified=claude_unverified.append,
             # the owner's database lane (#1584, 25 Nov 2026): the caller's OWN read set, never wider; off: not offered
@@ -1470,7 +1507,9 @@ def ask(
             allowed_document_ids=retrieval_allowed, progress_id=progress_id,
             model=chat_model.LOCAL if local_only else document_model, history=memory(always=True))
         if local_only and checked.result is None:
-            result["notices"] = [*(result.get("notices") or []), LOCAL_LIBRARY_NOTICE, *checked.notices]
+            asked_app = app_turn is not None or bool(checked.notices)  # the app's search was asked (or found away): say so
+            result["notices"] = [*(result.get("notices") or []), LOCAL_LIBRARY_NOTICE_APP if asked_app else LOCAL_LIBRARY_NOTICE,
+                                 *checked.notices]  # fmt: skip
     elif route_kind == intent_mod.REWRITE:
         result = chat_answers.rewrite(previous, styles=routed["styles"], history=memory(always=True),
                                       preference=model, question=original,

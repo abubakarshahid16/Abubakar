@@ -31,6 +31,7 @@ import type { PickedDocument } from "../components/chat/DocumentPicker";
 import { lastPicked } from "../components/chat/pickedScope";
 import { EvidencePanel } from "../components/chat/EvidencePanel";
 import { LocalWork } from "../components/chat/LocalWork";
+import { ClaudeConnection } from "../components/review/ClaudeConnection";
 import { UserMessage } from "../components/chat/UserMessage";
 import type { Connection } from "../components/Shell";
 import { ErrorState, ZeroResultsState } from "../components/states";
@@ -695,6 +696,13 @@ export function ChatView({
         </p>
       )}
       {recordsPanel}
+      {/* owner, 15 Dec 2026: with Claude chosen, whether the Claude app is connected, with Connect / Disconnect (nothing drawn when
+          Claude through this computer is switched off) */}
+      {claude && (
+        <div className="mt-2">
+          <ClaudeConnection />
+        </div>
+      )}
       {footer}
     </>
   );

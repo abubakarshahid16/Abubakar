@@ -66,7 +66,8 @@ def _turn(question="What testing do the standards we hold require for relief val
 def test_w4_the_app_not_connected_is_said_beside_the_normal_search(monkeypatch):
     _lane(monkeypatch, on=True, why=claude_host.WHY["not_connected"])
     turn = _turn()
-    assert turn.result is None and turn.notices == [chat_agentic.NOT_CONNECTED]
+    # 15 Dec 2026: the notice also says what was done about it (a reconnection asked, or why none could be)
+    assert turn.result is None and len(turn.notices) == 1 and turn.notices[0].startswith(chat_agentic.NOT_CONNECTED)
 
 
 def test_w4_a_lane_switched_off_or_a_general_question_says_nothing(monkeypatch):
