@@ -765,14 +765,25 @@ def on_document_deleted(document_id: str) -> None:
     document, does not.
     """
     conn = connect()
-    ids = [r["report_id"] for r in conn.execute(
-        "SELECT report_id FROM report_documents WHERE document_id = ?",
-        (document_id,)).fetchall()]
-    for rid in ids:
-        row = conn.execute("SELECT stored_path FROM reports WHERE id = ?", (rid,)).fetchone()
-        if row and row["stored_path"]:
-            Path(stored_paths.local(row["stored_path"])).unlink(missing_ok=True)
-        with conn:
-            conn.execute(
-                "UPDATE reports SET stored_path = NULL, suppressed_reason = ? WHERE id = ?",
-                ("a cited document was deleted", rid))
+    paths = report_paths_citing(conn, document_id)
+    with conn:
+        suppress_reports_citing(conn, document_id)
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
+def report_paths_citing(conn, document_id: str) -> list[Path]:
+    """The stored files of every report that cites the document (read only). The document delete reads them BEFORE its
+    transaction and removes them only AFTER it commits, so a refused delete leaves every file in place (16 Dec 2026)."""
+    rows = conn.execute(
+        "SELECT r.stored_path FROM reports r JOIN report_documents d ON d.report_id = r.id"
+        " WHERE d.document_id = ? AND r.stored_path IS NOT NULL", (document_id,)).fetchall()
+    return [Path(stored_paths.local(row["stored_path"])) for row in rows if row["stored_path"]]
+
+
+def suppress_reports_citing(conn, document_id: str) -> None:
+    """Inside the caller's transaction: every report citing the document loses its file link and says why (the row stays)."""
+    conn.execute(
+        "UPDATE reports SET stored_path = NULL, suppressed_reason = ?"
+        " WHERE id IN (SELECT report_id FROM report_documents WHERE document_id = ?)",
+        ("a cited document was deleted", document_id))

@@ -928,7 +928,7 @@ def get(
         result["messages"] = [
             dict(r)
             for r in conn.execute(
-                "SELECT * FROM query_messages WHERE query_id=? ORDER BY received_at",
+                "SELECT * FROM query_messages WHERE query_id=? ORDER BY received_at, rowid",
                 (query_id,),
             )
         ]
@@ -1485,8 +1485,27 @@ def prepare_evidence(
     # the attachments of EVERY mail the contractor sent, oldest first, each paper once (lead-4, 26 Nov 2026: a paper sent with a later
     # mail of the thread was never read); our own replies' attachments are not the contractor's query
     attachments_in: list[dict[str, Any]] = []
+    from . import technical_query_material
+
+    with connect() as conn:  # a benchmark: the attachments of every inbound mail after the first are held out (none in normal use)
+        held_messages = technical_query_material.held_out_message_ids(conn, query_id)
+    first_docs = {
+        attachment.get("document_id")
+        for message_row in current.get("messages") or []
+        if message_row.get("is_inbound", 1) not in (0, False) and str(message_row.get("id")) not in held_messages
+        for attachment in message_row.get("attachments", [])
+        if attachment.get("document_id")
+    }
+    held_attachments: set[str] = set()
     for message_row in current.get("messages") or []:
         if message_row.get("is_inbound", 1) in (0, False):
+            continue
+        if str(message_row.get("id")) in held_messages:
+            held_attachments |= {
+                str(attachment.get("document_id") or attachment.get("id"))
+                for attachment in message_row.get("attachments", [])
+                if attachment.get("document_id") not in first_docs or not attachment.get("document_id")
+            }
             continue
         for attachment in message_row.get("attachments", []):
             if not any(seen.get("document_id") and seen.get("document_id") == attachment.get("document_id") for seen in attachments_in):
@@ -1540,6 +1559,16 @@ def prepare_evidence(
                             "text": text,
                         }
                     )
+    if held_attachments:  # counted as held out by the benchmark, never as unreadable
+        reading.append(
+            {
+                "filename": "",
+                "pages_read": 0,
+                "page_count": None,
+                "line": f"{len(held_attachments)} attachment(s) of later e-mails were not read: the benchmark holds out "
+                "every e-mail received after the query's first one.",
+            }
+        )
     from . import technical_query_questions
 
     proposals, proposal_note = technical_query_questions.from_pages(context, progress)
