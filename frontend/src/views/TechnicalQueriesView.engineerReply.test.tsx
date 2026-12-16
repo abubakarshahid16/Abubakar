@@ -90,7 +90,7 @@ describe("the reply a company engineer would sign", () => {
     // the earlier reply names the model ITS run recorded, not the current engine
     const earlier = screen.getByTestId("earlier-replies");
     expect(within(earlier).getByTestId("earlier-engine").textContent).toBe(
-      "Written by Claude (invented-app-model, as the Claude app reported it), through the Claude app connected to this computer (no API cost).");
+      "Written by Claude (invented-app-model) through the Claude app connected to this computer (no API cost).");
   });
 
   it("the label follows the run record, not the configured engine: a local reply under a connected app still says local", async () => {
@@ -104,7 +104,7 @@ describe("the reply a company engineer would sign", () => {
     const reply = screen.getByRole("heading", { name: /^Proposed reply/ });
     const question = screen.getByRole("heading", { name: "What the contractor is asking" });
     expect(reply.compareDocumentPosition(question) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const readable = screen.getByTestId("question-readable");
+    const readable = await screen.findByTestId("question-readable");
     expect(readable.getAttribute("data-folded")).toBe("true");
     expect(within(readable).getByText(/Invented request number 12/)).toBeTruthy(); // folded, never removed
     fireEvent.click(screen.getByTestId("question-toggle"));

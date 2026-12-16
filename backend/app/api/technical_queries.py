@@ -326,9 +326,13 @@ def _draft_engines() -> dict:
     from .. import claude_host, reasoning_provider
 
     via_app, app_why = claude_host.ready(claude_host.TECHNICAL_QUERY)
-    if via_app:  # the Claude app connected to this computer writes it (USD 0)
+    if claude_host.lane_on(claude_host.TECHNICAL_QUERY):
+        # CLAUDE ONLY (owner, 16 Dec 2026): the Claude app writes every reply; when it is away a press waits for it (`connected` False,
+        # `why` says why) and the AI on this computer is not offered (`local`); the way back is the lane's own switch
         minutes = settings.technical_query_agent_minutes if technical_query_agent.enabled() else None
-        return {"claude": {"available": True, "why": None, "via": "mcp", "note": CLAUDE_APP_NOTE, "look_minutes": minutes}}
+        return {"claude": {"available": True, "why": None if via_app else app_why, "via": "mcp", "note": CLAUDE_APP_NOTE,
+                           "look_minutes": minutes, "connected": bool(via_app)},
+                "local": {"available": False}, "claude_only": True}  # fmt: skip
     if claude_host.lane_on(claude_host.TECHNICAL_QUERY) and settings.technical_query_draft_engine.strip().lower() != "claude":
         return {"claude": {"available": False, "why": app_why}}
     if settings.technical_query_draft_engine.strip().lower() != "claude":
@@ -1229,9 +1233,23 @@ def generate_query_draft(
     engine = (body.engine if body else "local").strip().lower()
     if engine not in {"local", "claude"}:
         raise _refuse(409, f"The engine {engine!r} is not approved by the owner: only the local model and Claude can write a draft.")
+    from .. import claude_host, technical_query_app_draft
+
+    # CLAUDE ONLY (owner, 16 Dec 2026: "Claude-only reasoning is now an explicit owner requirement across the entire application"):
+    # while the Claude app lane is switched on, a reply is written by the Claude app only; the AI on this computer writes one only with
+    # that lane switched off (TECHNICAL_QUERY_MCP_ENABLED=false, the way back)
+    if engine == "local" and claude_host.lane_on(claude_host.TECHNICAL_QUERY):
+        raise _refuse(409, technical_query_app_draft.CLAUDE_ONLY_WORDS)
+    if engine == "claude" and claude_host.lane_on(claude_host.TECHNICAL_QUERY) and not technical_query_app_draft.on_line():
+        # the app is away or answering a review step: the reply waits on the app's line and is written when the app can take it
+        if claude_host.state(claude_host.TECHNICAL_QUERY) != "ready":
+            current = technical_queries.get(query_id, *_visible(scope))
+            if current is None:
+                raise HTTPException(status_code=404, detail="technical query not found")
+            technical_query_app_draft.enqueue(query_id, technical_query_app_draft.caller_of(scope))
+            return _safe_item(technical_queries.get(query_id, *_visible(scope)) or current, scope)
     if engine == "claude" and not claude_draft_possible():
         raise _refuse(409, technical_queries.CLAUDE_DRAFT_OFF_WORDS)
-    from .. import claude_host
 
     via_app = engine == "claude" and claude_host.ready(claude_host.TECHNICAL_QUERY)[0]
     if via_app and claude_host.busy_with_review():  # the draft would wait minutes behind a review step: say so now
@@ -1439,6 +1457,8 @@ def generate_query_draft(
         raise _refuse(409, f"{exc}. The reply that was written is not saved; it was written after the query moved on, so ask for it again if it is still needed.") from exc
     if item is None:
         raise HTTPException(status_code=404, detail="technical query not found")
+    if technical_query_app_draft.written(query_id):  # a reply waiting on the app's line is no longer waited for: this one stands
+        item = technical_queries.get(query_id, *_visible(scope)) or item
     return _safe_item(item, scope)
 
 

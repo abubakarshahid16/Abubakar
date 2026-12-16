@@ -1,0 +1,197 @@
+"""The owner's live CFC of 16 Dec 2026, round 2 of #2294 (invented text only; no model, no network):
+
+  * headings, the subject line, an address heading and the proposed-position markers are the reply's structure, never labelled "no
+    source given"; a heading that states a figure is still checked; a marker never stays in the reply;
+  * CLAUDE ONLY (owner, 16 Dec 2026): while the Claude app lane is on, the AI on this computer never writes a reply; a new query's first
+    reply waits on the app's line (said on the query, worded "not connected" while the app is away) and is written when the app can
+    take it; an existing query is never re-drafted in bulk; a person's press while the app is away waits too; a saved reply ends the wait.
+"""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+from fastapi import HTTPException
+
+from app import answer as A
+from app import claude_host, db
+from app import technical_query_app_draft as app_draft
+from app import technical_query_auto as auto
+from app import technical_query_jobs as jobs
+from app.api import technical_queries as api
+from app.technical_query_position import split_proposed
+
+from .test_technical_queries import envelope, temp_storage  # noqa: F401 - the fixture is used by name
+
+NS = A.QUERY_NO_SOURCE_LABEL
+P = [{"text": "The invented room shall have a free height of 4.5 m.", "document_id": "d1"}]
+
+
+def _check(text: str) -> str:
+    clean, _v, _c, _r = A.verify_claims(text, P, question="TQ-90012", dropped=[], label_failed=True)
+    return clean
+
+
+# ------------------------------------------------------------------ structure is not a claim
+
+
+@pytest.mark.parametrize("line", [
+    "**Company evaluation**",
+    "**Resolution / instruction**",
+    "**Basis**",
+    "**2. Room height**",
+    "**Reference to sub-clause 4.2.1**",
+    "**Subject:** CFC-90012 invented room height 4.2 m",
+    "Re: invented plant room ZQ-17",
+    "[[PROPOSED POSITION]]",
+    "[[END PROPOSED POSITION]]",
+])
+def test_a_structure_line_carries_no_label(line):
+    assert NS not in _check(line) and A.QUERY_UNCONFIRMED not in _check(line)
+    assert _check(line).strip() == line
+
+
+def test_a_heading_that_states_a_figure_or_a_position_is_still_checked():
+    assert NS in _check("**3. Set pressure 16 barg is used**")
+    assert NS in _check("**Not accepted**")  # a bare decision is a position, never structure
+
+
+def test_the_markers_are_split_out_after_the_check_so_none_stays_in_the_reply():
+    reply = ("**Company evaluation**\nThe invented room is ZQ-17.\n[[PROPOSED POSITION]]\nCOMPANY does not accept extra cost.\n"
+             "[[END PROPOSED POSITION]]\n**Basis**")
+    kept, proposed = split_proposed(_check(reply))
+    assert "[[" not in kept and proposed and "extra cost" in proposed
+
+
+def test_the_structure_patterns_read_once_on_a_long_run_of_spaces():
+    started = time.perf_counter()
+    for text in (" " * 50_000 + "x", "**" + " " * 50_000 + "x", "[[" + " " * 50_000):
+        A.structure_line(text)
+        A._segments(text)
+    assert time.perf_counter() - started < 1.0
+
+
+# ------------------------------------------------------------------ Claude only
+
+
+def _lane(monkeypatch, *, on: bool, state: str = "ready"):
+    monkeypatch.setattr(claude_host, "lane_on", lambda _f: on)
+    monkeypatch.setattr(claude_host, "state", lambda _f, root=None: state if on else "switched_off")
+    monkeypatch.setattr(claude_host, "ready", lambda _f, root=None: (on and state == "ready", None if on and state == "ready" else "away"))
+
+
+def _query(created_at: str | None = None) -> str:
+    from app.technical_queries import import_message
+
+    item, _ = import_message({**envelope(f"co-{time.time_ns()}"), "subject": "CFC-90012 invented room height",
+                              "question": "Please confirm the invented room height."}, "u1", False, False)  # fmt: skip
+    if created_at:
+        with db.connect() as conn:
+            conn.execute("UPDATE technical_queries SET created_at=? WHERE id=?", (created_at, item["id"]))
+    return item["id"]
+
+
+CALLER = {"allowed": [], "user_id": "u1", "is_admin": False, "unrestricted": True}
+
+
+def test_a_new_query_waits_for_the_app_and_the_local_ai_never_writes_it(monkeypatch, temp_storage):  # noqa: F811
+    _lane(monkeypatch, on=True, state="not_connected")
+    queued: list = []
+    monkeypatch.setattr(app_draft, "enqueue", lambda qid, caller: (queued.append(qid), app_draft._note(qid, app_draft.WAITING_NOTE)))
+    monkeypatch.setattr(auto, "write_draft", lambda *a, **k: pytest.fail("the local AI must not write a reply while the lane is on"))
+    qid = _query()
+    assert app_draft.after_preparation(qid, CALLER) is True and queued == [qid]
+    with db.connect() as conn:
+        note = conn.execute("SELECT draft_note FROM technical_queries WHERE id=?", (qid,)).fetchone()[0]
+    assert note == app_draft.WAITING_NOTE
+    assert auto._waiting_words(note) == "Waiting for the Claude app: it is not connected. The reply will be written when it reconnects."
+
+
+def test_an_existing_query_is_never_redrafted_in_bulk(monkeypatch, temp_storage):  # noqa: F811
+    _lane(monkeypatch, on=True)
+    monkeypatch.setattr(app_draft, "enqueue", lambda *_a: pytest.fail("an existing query is never queued by itself"))
+    qid = _query(created_at="2026-01-01T00:00:00Z")
+    assert app_draft.after_preparation(qid, CALLER) is True
+    with db.connect() as conn:
+        assert conn.execute("SELECT draft_note FROM technical_queries WHERE id=?", (qid,)).fetchone()[0] == app_draft.NOT_AUTOMATIC
+
+
+def test_with_the_lane_off_the_local_ai_writes_as_before_the_way_back(monkeypatch, temp_storage):  # noqa: F811
+    _lane(monkeypatch, on=False)
+    assert app_draft.after_preparation(_query(), CALLER) is False
+
+
+def test_the_line_waits_while_the_app_is_away_and_writes_when_it_is_back(monkeypatch, temp_storage):  # noqa: F811
+    qid = _query()
+    asked: list = []
+
+    def fake_generate(query_id, scope, body):
+        asked.append((query_id, body.engine, app_draft.on_line()))
+        with db.connect() as conn:
+            conn.execute("INSERT INTO query_drafts(id,query_id,version,answer,created_at) VALUES ('dz',?,1,'Invented reply.','2026-12-16')",
+                         (query_id,))  # fmt: skip
+
+    monkeypatch.setattr(api, "generate_query_draft", fake_generate)
+    _lane(monkeypatch, on=True, state="not_connected")
+    assert app_draft.write(qid, CALLER) == "wait" and asked == []
+    _lane(monkeypatch, on=True, state="busy")
+    assert app_draft.write(qid, CALLER) == "wait" and asked == []  # never in front of a review step
+    _lane(monkeypatch, on=True, state="ready")
+    app_draft._note(qid, app_draft.WAITING_NOTE)
+    assert app_draft.write(qid, CALLER) == "claude" and asked == [(qid, "claude", True)]
+    with db.connect() as conn:
+        assert conn.execute("SELECT draft_note FROM technical_queries WHERE id=?", (qid,)).fetchone()[0] is None
+
+
+def test_a_refusal_by_the_app_is_said_and_no_local_reply_is_written(monkeypatch, temp_storage):  # noqa: F811
+    qid = _query()
+    _lane(monkeypatch, on=True)
+
+    def refuse(*_a):
+        raise HTTPException(status_code=409, detail="no usable sources")
+
+    monkeypatch.setattr(api, "generate_query_draft", refuse)
+    monkeypatch.setattr(auto, "write_draft", lambda *a, **k: pytest.fail("never the local AI"))
+    assert app_draft.write(qid, CALLER) == "not_written"
+    with db.connect() as conn:
+        note = conn.execute("SELECT draft_note FROM technical_queries WHERE id=?", (qid,)).fetchone()[0]
+    assert note.startswith(app_draft.NOT_WRITTEN) and "no usable sources" in note
+
+
+def test_the_route_refuses_the_local_ai_and_queues_a_press_while_the_app_is_away(monkeypatch, temp_storage):  # noqa: F811
+    from app import access
+
+    qid = _query()
+    scope = access.AccessScope(user_id="u1", allowed_document_ids=frozenset(), unrestricted=True)
+    _lane(monkeypatch, on=True, state="not_connected")
+    with pytest.raises(HTTPException) as refused:
+        api.generate_query_draft(qid, scope, api.GenerateDraftIn(engine="local"))
+    assert refused.value.status_code == 409
+    queued: list = []
+    monkeypatch.setattr(app_draft, "enqueue", lambda q, caller: (queued.append(q), app_draft._note(q, app_draft.WAITING_NOTE)))
+    item = api.generate_query_draft(qid, scope, api.GenerateDraftIn(engine="claude"))
+    assert queued == [qid] and item["ready"]["draft"] == "waiting_app"
+    engines = api._draft_engines()
+    assert engines["claude_only"] is True and engines["local"]["available"] is False and engines["claude"]["connected"] is False
+
+
+def test_a_saved_reply_ends_the_wait(monkeypatch, temp_storage):  # noqa: F811
+    qid = _query()
+    app_draft._pending[qid] = CALLER
+    app_draft._note(qid, app_draft.WAITING_NOTE)
+    assert app_draft.written(qid) is True and qid not in app_draft.waiting()
+    with db.connect() as conn:
+        assert conn.execute("SELECT draft_note FROM technical_queries WHERE id=?", (qid,)).fetchone()[0] is None
+
+
+def test_a_restart_queues_the_waiting_replies_again(monkeypatch, temp_storage):  # noqa: F811
+    from app import access
+
+    qid = _query()
+    app_draft._note(qid, app_draft.WAITING_NOTE)
+    _lane(monkeypatch, on=True, state="not_connected")
+    monkeypatch.setattr(jobs, "admin_scope", lambda: access.AccessScope(user_id="u1", allowed_document_ids=frozenset(), unrestricted=True))
+    queued: list = []
+    monkeypatch.setattr(app_draft, "enqueue", lambda q, caller: queued.append((q, caller["user_id"])))
+    assert app_draft.recover() == 1 and queued == [(qid, "u1")]

@@ -204,7 +204,7 @@ export function honestMarks(q: MarksSource, text: string): { question: string[];
 export interface ReadyState {
   evidence: "ready" | "refreshing" | "none" | "failed";
   evidence_fresh: boolean;
-  draft: "ready" | "refreshing" | "none" | "not_written";
+  draft: "ready" | "refreshing" | "none" | "not_written" | "waiting_app";
   draft_fresh: boolean;
   draft_note?: string | null;
   /** The reply shown is an AI draft from before today's checks; today's rewrite of it was stopped (draft_note says why). */
@@ -221,6 +221,7 @@ export function readyLine(r: ReadyState | null | undefined): string | null {
   if (r.evidence === "refreshing") return "Finding the sources for this question. The reply follows.";
   if (r.draft === "refreshing") return "Writing the reply from the sources found.";
   if (r.evidence === "failed") return "The sources could not be found. Try Find the sources again.";
+  if (r.draft === "waiting_app") return r.draft_note ?? "Waiting for the Claude app to write the reply.";
   if (r.draft === "not_written") return r.draft_note ? `No reply was written: ${r.draft_note}.` : "No reply was written.";
   if (r.draft === "ready" && r.draft_old) return `A new reply was not written: ${r.draft_note ?? "see the note below"}. The reply below is an older one.`;
   if (r.draft === "ready" && !r.draft_fresh) return "The reply answers an earlier wording of the question.";

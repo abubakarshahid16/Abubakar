@@ -1152,6 +1152,8 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         "question_terms": len(_match_terms(question)),
         "draft": "refreshing"
         if busy
+        else "waiting_app"
+        if item.get("draft_note") == _APP_WAITING
         else "ready"
         if latest
         else "not_written"
@@ -1166,7 +1168,7 @@ def ready(item: dict[str, Any]) -> dict[str, Any]:
         and bool(latest.get("model"))
         and (latest.get("prompt_version") or "").startswith("system-draft-")
         and latest.get("prompt_version") != SYSTEM_DRAFT,
-        "draft_note": None if busy else item.get("draft_note"),
+        "draft_note": None if busy else _waiting_words(item.get("draft_note")),
         "marks": found_marks,
         # why approval would be refused right now, or None (the screen disables Approve and says why before anything is saved)
         "approval_hold": approval_refusal(latest, item) or hold,
@@ -1252,6 +1254,23 @@ def cited_by_contractor(item: dict[str, Any]) -> list[dict[str, Any]]:
         for line in lines
         if str(line).strip()
     ]
+
+
+#: The draft note of a NEW query whose first reply waits for the connected Claude app (`technical_query_app_draft.WAITING_NOTE`).
+_APP_WAITING = "Waiting for the Claude app to write the reply. It writes one reply at a time, after any question a person is waiting on."
+
+
+#: The same wait while the app is not connected (owner, 16 Dec 2026: Claude only; the reply is written when the app reconnects).
+_APP_AWAY_WAITING = "Waiting for the Claude app: it is not connected. The reply will be written when it reconnects."
+
+
+def _waiting_words(note: str | None) -> str | None:
+    """The stored note as shown: a reply waiting for the app says whether the app is connected now."""
+    if note != _APP_WAITING:
+        return note
+    from . import claude_host
+
+    return note if claude_host.state(claude_host.TECHNICAL_QUERY) != "not_connected" else _APP_AWAY_WAITING
 
 
 def backlog(conn) -> list[str]:

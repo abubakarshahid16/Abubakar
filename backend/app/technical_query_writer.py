@@ -12,6 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 NOT_RECORDED = "its name was not recorded"
+#: The Claude app gave no name for itself with its answer (owner's wording, 16 Dec 2026; the screen's `APP_NOT_RECORDED`).
+APP_NOT_RECORDED = "model not recorded by the Claude app"
 
 
 def _mcp_model(model: str) -> str | None:
@@ -37,8 +39,7 @@ def written_by(draft: dict[str, Any] | None) -> str | None:
         return f"Written by an AI ({NOT_RECORDED})."
     if "through mcp" in model.lower():
         name = _mcp_model(model)
-        return ("Written by Claude" + (f" ({name}, as the Claude app reported it)" if name else " (version not recorded)")
-                + ", through the Claude app connected to this computer (no API cost).")  # fmt: skip
+        return f"Written by Claude ({name or APP_NOT_RECORDED}) through the Claude app connected to this computer (no API cost)."
     if "claude" in model.lower():
         return f"Written by Claude ({model}), through the Claude API (paid credit)."
     return f"Written by the AI on this computer, {model} (nothing was sent)."

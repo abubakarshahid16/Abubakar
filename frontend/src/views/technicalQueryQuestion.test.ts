@@ -233,8 +233,8 @@ describe("the reply step and who wrote the reply (owner's second reviewer, 1 Dec
 
   it("says plainly whether Claude (through the app or the API), the local model or an engineer wrote it, with the model the run recorded", () => {
     // owner, 16 Dec 2026: every answer shows WHICH MODEL generated it, from the run record (the draft's stored model), never a setting
-    expect(draftEngine({ system: true, model: "claude (through MCP) invented-model" })).toBe("Written by Claude (invented-model, as the Claude app reported it), through the Claude app connected to this computer (no API cost).");
-    expect(draftEngine({ system: true, model: "claude (through MCP)" })).toBe("Written by Claude (version not recorded), through the Claude app connected to this computer (no API cost).");
+    expect(draftEngine({ system: true, model: "claude (through MCP) invented-model" })).toBe("Written by Claude (invented-model) through the Claude app connected to this computer (no API cost).");
+    expect(draftEngine({ system: true, model: "claude (through MCP)" })).toBe("Written by Claude (model not recorded by the Claude app) through the Claude app connected to this computer (no API cost).");
     expect(draftEngine({ system: true, model: "claude-invented-5" })).toBe("Written by Claude (claude-invented-5), through the Claude API (paid credit).");
     expect(draftEngine({ system: true, model: "invented-small:9b" })).toBe("Written by the AI on this computer, invented-small:9b (nothing was sent).");
     expect(draftEngine({ system: false, model: null })).toBe("Written by an engineer.");

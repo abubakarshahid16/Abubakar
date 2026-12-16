@@ -40,6 +40,8 @@ const KEYS_NOT_SHOWN = new Set([
 /** Text inside another owner's panel in a file that is otherwise judged: C's evidence and draft-answer part (E5) of Technical Queries. */
 const OWNED_TEXT: { file: RegExp; text: RegExp; owner: string }[] = [
   { file: /^views\/TechnicalQueriesView\.tsx$/, text: /Found by the system/, owner: "C, E5" },
+  // the owner's own words (16 Dec 2026): every reply names the exact model that wrote it, or says the Claude app did not report one
+  { file: /^views\/technicalQueryEngine\.ts$/, text: /^model not recorded by the Claude app$/, owner: "owner, 16 Dec 2026" },
 ];
 /** A setting's code name (AI_..., ..._ENABLED): never shown; the screen says what the setting does. */
 const CODE = /\b(?:AI_[A-Z0-9_]+|[A-Z][A-Z0-9_]+_ENABLED)\b/g;

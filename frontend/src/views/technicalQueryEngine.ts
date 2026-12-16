@@ -6,6 +6,8 @@ import { currentSources } from "./technicalQueryQuestion";
 /** The model name the connected Claude app reported, after the server's `claude_host.MODEL_PREFIX` ("claude (through MCP) <name>"). */
 const MCP_PREFIX = /^claude \(through mcp\)\s*/i;
 export const NOT_RECORDED = "its name was not recorded";
+/** The Claude app gave no name for itself with its answer (owner's wording, 16 Dec 2026). */
+export const APP_NOT_RECORDED = "model not recorded by the Claude app";
 
 /** WHICH MODEL WROTE IT, from the draft's own run record (`model`, what the step actually ran), never from a setting (owner, 16 Dec
  *  2026: "every answer must show which model generated it"). The same words as the server's `technical_query_writer.written_by`,
@@ -17,8 +19,9 @@ export function draftEngine(d: { system?: boolean | null; model?: string | null 
   const model = (d.model ?? "").trim();
   if (!model) return `Written by an AI (${NOT_RECORDED}).`;
   if (/through mcp/i.test(model)) {
-    const name = model.replace(MCP_PREFIX, "").trim();
-    return `Written by Claude (${name ? `${name}, as the Claude app reported it` : "version not recorded"}), through the Claude app connected to this computer (no API cost).`;
+    // the exact name the app reported (lead's wording, 16 Dec 2026); a tag that is not the plain prefix + name has none
+    const name = MCP_PREFIX.test(model) && !/^claude \(through mcp\)\S/i.test(model) ? model.replace(MCP_PREFIX, "").trim() : "";
+    return `Written by Claude (${name || APP_NOT_RECORDED}) through the Claude app connected to this computer (no API cost).`;
   }
   if (/claude/i.test(model)) return `Written by Claude (${model}), through the Claude API (paid credit).`;
   return `Written by the AI on this computer, ${model} (nothing was sent).`;
@@ -57,6 +60,25 @@ export function sourceWhy(e: { named_number?: string | null; item_no?: number | 
 
 /** Said in plain words when the Claude app is not there to write the reply (never a silent fall back to the local model). */
 export const APP_AWAY = "The Claude app is not connected: reconnect it, or write this reply with the AI on this computer.";
+/** CLAUDE ONLY (owner, 16 Dec 2026): the reply waits for the Claude app while it is away; it is written when the app reconnects. */
+export const APP_WAITING_AWAY = "Waiting for the Claude app: it is not connected. The reply will be written when it reconnects.";
+
+type Engines = { claude?: { available?: boolean | null; via?: string | null; connected?: boolean | null } | null; local?: { available?: boolean | null } | null; claude_only?: boolean | null } | null | undefined;
+
+/** Replies are written by the Claude app only (its lane is on): the AI on this computer is not offered. */
+export function claudeOnly(engines: Engines): boolean {
+  return Boolean(engines?.claude_only);
+}
+
+/** The AI on this computer may be offered: only with the Claude app lane switched off (the way back). */
+export function localOffered(engines: Engines): boolean {
+  return !claudeOnly(engines) && engines?.local?.available !== false;
+}
+
+/** The Claude app lane is on but the app is not connected now: a press waits for it. */
+export function appAway(engines: Engines): boolean {
+  return claudeOnly(engines) && engines?.claude?.connected === false;
+}
 
 export type StepState = "done" | "working" | "todo" | "stale" | "warn";
 export interface Step { label: string; state: StepState }
@@ -73,7 +95,7 @@ export function querySteps(q: {
   return [
     { label: "Question found", state: askText.trim() ? "done" : "todo" },
     { label: "Sources found", state: q.ready?.evidence === "refreshing" ? "working" : sources ? "done" : "todo" },
-    q.ready?.draft === "refreshing" ? { label: "Reply written", state: "working" }
+    q.ready?.draft === "refreshing" || q.ready?.draft === "waiting_app" ? { label: "Reply written", state: "working" }
       : !q.drafts?.length ? { label: "Reply written", state: "todo" }
       // the only reply is an old one whose rewrite was stopped (the server's draft_old): there is no valid current reply, never a tick
       : q.ready?.draft_old ? { label: "Reply written: only an old reply, not the one to send", state: "stale" }

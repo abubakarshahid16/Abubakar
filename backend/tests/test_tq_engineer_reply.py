@@ -35,8 +35,8 @@ def test_the_writer_label_follows_the_run_record_never_the_setting(monkeypatch):
     monkeypatch.setattr(settings, "technical_query_draft_engine", "claude", raising=False)
     assert written_by({"system": True, "model": "invented-small:9b"}) == "Written by the AI on this computer, invented-small:9b (nothing was sent)."
     assert written_by({"system": True, "model": "claude (through MCP) invented-app-model"}) == (
-        "Written by Claude (invented-app-model, as the Claude app reported it), through the Claude app connected to this computer (no API cost).")
-    assert written_by({"system": True, "model": "claude (through MCP)"}).startswith("Written by Claude (version not recorded)")
+        "Written by Claude (invented-app-model) through the Claude app connected to this computer (no API cost).")
+    assert written_by({"system": True, "model": "claude (through MCP)"}).startswith("Written by Claude (model not recorded by the Claude app)")
     assert written_by({"system": True, "model": "claude-invented-5"}) == "Written by Claude (claude-invented-5), through the Claude API (paid credit)."
     assert written_by({"system": True, "model": None}) == "Written by an AI (its name was not recorded)."
     assert written_by({"system": False, "model": None}) == "Written by an engineer."
@@ -55,7 +55,7 @@ def test_the_word_team_copy_names_the_model_and_the_contractor_letter_does_not(t
              "unresolved_json": "[]", "model": "claude (through MCP) invented-app-model"}  # fmt: skip
     query = {"id": "q1", "subject": "CFC-0042 Invented", "status": "awaiting_review", "drafts": [draft], "evidence": []}
     team = _docx_text(technical_query_docx.render(query, tmp_path / "team.docx"))
-    assert "Team note: Written by Claude (invented-app-model, as the Claude app reported it)" in team
+    assert "Team note: Written by Claude (invented-app-model) through the Claude app" in team
     letter = _docx_text(technical_query_docx.render({**query, "status": "approved"}, tmp_path / "letter.docx"))
     assert "Team note" not in letter and "invented-app-model" not in letter
 

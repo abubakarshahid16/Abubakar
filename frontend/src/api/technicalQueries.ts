@@ -16,7 +16,7 @@ export interface TechnicalQuery {
   /** Which engines may write a draft now; Claude with the plain reason when it cannot (no credit, switched off). */
   /** `via` "mcp": the Claude app connected to this computer writes the reply (no Claude API cost); `note` says so in words. */
   /** `look_minutes`: with nothing ticked, the Claude app first looks through the documents, up to this many minutes. */
-  draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null; look_minutes?: number | null } } | null;
+  draft_engines?: { claude?: { available: boolean; why?: string | null; via?: string | null; note?: string | null; look_minutes?: number | null; connected?: boolean | null }; local?: { available: boolean } | null; claude_only?: boolean | null } | null;
   title_short?: string | null;
   /** 1 when the subject carried no TQ, CFC or IQ number: kept, and flagged for a person. */
   needs_person?: number | null;
@@ -71,7 +71,7 @@ export interface TechnicalQuery {
     question_source: "confirmed" | "edited" | "proposed" | "none";
     evidence: "ready" | "refreshing" | "none" | "failed";
     evidence_fresh: boolean;
-    draft: "ready" | "refreshing" | "none" | "not_written";
+    draft: "ready" | "refreshing" | "none" | "not_written" | "waiting_app";
     draft_fresh: boolean;
     draft_note?: string | null;
     /** The reply shown is an AI draft from before today's checks, and today's rewrite of it was stopped. */

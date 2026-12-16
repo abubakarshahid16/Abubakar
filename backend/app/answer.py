@@ -781,7 +781,9 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
   headings, in this order, never numbered: **Company evaluation**, then
   **Resolution / instruction**, then **Basis**. Short sentences; no legal
   wording copied at length; no clause text repeated in the evaluation.
-  * **Company evaluation**: the technical point in plain words. Say what the
+  * **Company evaluation**: OPEN it with the answer in two or three short
+    sentences: what COMPANY decides on the point and what the contractor shall
+    do. Then the technical point in plain words. Say what the
     document or design the query is about states (with its citation) and what
     the contractor states or proposes, and compare them. When both sides give a
     value, write the two values with their units and what each is, and put the
@@ -795,9 +797,11 @@ _QUERY_REPLY_LEAD = """- This is the draft of COMPANY's reply to a contractor's 
     four short lines (for example: submit the vendor's data or drawing, revise
     the layout or the calculation, confirm a value, proceed as proposed). Never
     state COMPANY's acceptance of extra cost, time or entitlement here.
-  * **Basis**: one line per source relied on: the contract clause, standard,
-    FEED or design document, with its citation and, where it helps, a short
-    exact quote.
+  * **Basis**: one bullet per source relied on, most important first: the
+    contract clause, standard, FEED or design document, with its citation and,
+    where it helps, a short exact quote. The page shows three; the rest fold.
+  Keep the whole reply short: no heading of its own for a subject line, a
+  reference or a sub-clause.
   Where the contractor's numbered requests are several, number them inside the
   evaluation and the resolution as the contractor numbered them.
 - A single question that is genuinely yes or no (for example, whether a standard
@@ -1072,9 +1076,41 @@ _OPENING_BOLD = re.compile(r"^(\s*(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}?\*\*:?)\s+
 _HEADING_LINE = re.compile(r"^\s*(?:#{1,6}\s+|(?:[-*\u2022]\s+)?\*\*[^*\n]{1,160}\*\*:?\s*$)")
 
 
+#: A reply's own structure, never a claim (owner's live CFC, 16 Dec 2026: every heading, the subject line and the proposed-position
+#: markers carried "no source given for this - to be checked"): a line that is only a heading, a marker line "[[...]]", or a line that
+#: opens with a letter-head label ("**Subject:** ...", "Re: ...", "Our reference: ..."). A heading that states a position
+#: ("**Not accepted**") is still a position and still labelled (`_states_position` is asked first).
+_MARKER_LINE = re.compile(r"^[ \t]*+\[\[[A-Z][A-Z ]{2,40}\]\][ \t]*+(?:\([^()\n]{1,80}\))?[ \t]*+$")
+# possessive runs only: read once on any run of spaces (REVIEW.md, 8 Dec 2026)
+_LETTERHEAD = re.compile(
+    r"^[ \t]*+(?:[-*•][ \t]++)?(?:\*\*)?[ \t]*+(?:subject|re|ref\.?|reference|our[ \t]++ref(?:erence)?|your[ \t]++ref(?:erence)?|"
+    r"query(?:[ \t]++no\.?)?|title|to|from|date|project)[ \t]*+(?:\*\*)?[ \t]*+:", re.IGNORECASE)
+
+
+#: A heading that only points to where a point sits ("Reference to sub-clause 4.2", "Clause 7.1", "Request 3"): structure, its number is
+#: an address, not a figure stated.
+_ADDRESS_HEADING = re.compile(
+    r"^(?:reference(?:\s+to)?|ref\.?|re|sub-?clause|clause|section|item|request|query|point|paragraph|para\.?)\b", re.IGNORECASE)
+
+
+def structure_line(segment: str) -> bool:
+    """True for a segment that is the reply's structure, not a claim to source: a marker line, a letter-head line, or a heading on its
+    own that states no figure ("**Company evaluation**", "**2. Flange rating**") or only points to a place ("**Reference to sub-clause
+    4.2**"). A heading that states a figure ("**3. Set pressure 16 barg ...**") is still checked."""
+    if _MARKER_LINE.match(segment) or _LETTERHEAD.match(segment):
+        return True
+    if not _HEADING_LINE.match(segment):
+        return False
+    plain = re.sub(r"^[\s>#\-•*]*+(?:\d{1,3}[.)]\s*+)?", "", segment).replace("*", "").strip().rstrip(":").strip()
+    return not re.search(r"\d", plain) or bool(_ADDRESS_HEADING.match(plain))
+
+
 def _segments(line: str) -> list[str]:
     """The sentences of one line; a bold heading that opens it is one segment of its own (found 2 Dec 2026 in Claude-app query drafts:
-    "several headings lost their titles" when the sentence after them was removed)."""
+    "several headings lost their titles" when the sentence after them was removed). A letter-head line ("**Subject:** ...") stays ONE
+    segment: it is structure, never split into a title and a claim."""
+    if _LETTERHEAD.match(line):
+        return [line]
     m = _OPENING_BOLD.match(line)
     if m:
         return [m.group(1), *_SEGMENT.split(m.group(2))]
@@ -1367,6 +1403,10 @@ def verify_claims(text: str, passages: list[dict], *,
                         note(segment, "promises an action instead of answering")
                         continue
                     kept_segments.append([segment, "plain", []])
+                    lost_tail = False
+                    continue
+                if query_labels and not _states_position(segment) and structure_line(segment):
+                    kept_segments.append([segment, "plain", []])  # a heading, a marker or a letter-head line: structure, no label
                     lost_tail = False
                     continue
                 if query_labels and _states_position(segment):
