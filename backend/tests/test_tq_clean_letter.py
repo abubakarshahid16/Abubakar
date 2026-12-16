@@ -316,7 +316,8 @@ def test_an_app_style_answer_becomes_a_clean_letter_with_the_position_in_it():
 # ------------------------------------------------------------------ #2294 review B: numbers lines and the approved letter
 
 
-COMBINED = "(difference worked out by code; the figures themselves have no source given - to be checked)"
+# as #2294 leaves it: the line's own claim label stays, code appends only its arithmetic part
+COMBINED = "(no source given for this - to be checked) (difference worked out by code)"
 
 
 def test_a_numbers_line_whose_figures_have_no_source_is_flagged_in_the_evidence_and_still_holds_approval():
@@ -325,12 +326,14 @@ def test_a_numbers_line_whose_figures_have_no_source_is_flagged_in_the_evidence_
     stored = f"The free height is short [S1].\nNumbers compared: 3200 mm (a) against 3650 mm (b); difference 450 mm. {COMBINED}"
     out = L.split(_draft(stored), EVIDENCE)
     line = next(e for e in out["evidence"] if e["sentence"].startswith("Numbers compared"))
-    assert line["flag"] and line["class"] == "unverified" and COMBINED in line["checks"] and not line["in_letter"]
+    assert line["flag"] and line["class"] == "unverified" and not line["in_letter"]
+    assert line["checks"] == ["(no source given for this - to be checked)", "(difference worked out by code)"]
     assert "worked out by code" not in out["text"] and "Numbers compared" not in out["text"]
-    # figures confirmed in their sources: the label leaves the letter, the line is code's and not flagged
+    # only code's arithmetic label: it leaves the letter, the line is code's and not flagged
     ok = L.split(_draft("Numbers compared: 3200 mm (a) against 3650 mm (b); difference 450 mm. "
-                        "(difference worked out by code; figures confirmed in the sources)"), EVIDENCE)
+                        "(difference worked out by code)"), EVIDENCE)
     assert ok["evidence"][0]["class"] == "code" and not ok["evidence"][0]["flag"] and "worked out" not in ok["text"]
+    assert not any("confirmed" in c for c in ok["evidence"][0]["checks"])  # code claims only its arithmetic
     assert auto.approval_reasons({"answer": stored, "model": "invented"})  # the stored label still holds approval
 
 

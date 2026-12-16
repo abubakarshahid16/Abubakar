@@ -40,7 +40,7 @@ CLASS_WORDS = {
     "interpretation": "AI interpretation of the cited source",
     "knowledge": "Engineering knowledge (no source)",
     "recommendation": "AI recommendation (engineer to confirm)",
-    "code": "Calculated by code",
+    "code": "Difference worked out by code (its figures are as the AI wrote them)",
     "unverified": "Unverified, needs confirmation",
 }
 
