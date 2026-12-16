@@ -1339,6 +1339,59 @@ def _collection_batches(
     return batches
 
 
+#: The most pieces one oversized source is read in (each piece is one more model call's worth of text).
+MAX_SOURCE_PIECES = 32
+
+
+def _split_source(item: dict, room_tokens: int) -> list[dict]:
+    """A source too large for one prompt, as consecutive pieces of its own text (each at most `room_tokens`), in order, every
+    piece carrying the source's own id, file and pages: nothing is dropped, so a quote from a piece is a quote from the source.
+    [item] unchanged when it cannot be split usefully (no room, or more than MAX_SOURCE_PIECES pieces would be needed)."""
+    text = str(item.get("text") or "")
+    if room_tokens < context_budget.estimate_tokens("x " * (context_budget.MIN_USEFUL_CHARS // 2)):
+        return [item]
+    pieces: list[dict] = []
+    rest = text
+    while rest:
+        cut = context_budget._cut_to_tokens(rest, room_tokens)
+        if not cut or len(pieces) >= MAX_SOURCE_PIECES:
+            return [item]
+        pieces.append({**item, "text": cut})
+        rest = rest[len(cut):].lstrip()
+    return pieces if len(pieces) > 1 else [item]
+
+
+def _fitting_batches(items: Sequence[dict], *, batch_size: int, question: str, systems: Sequence[str],
+                     token_cap: int | None) -> list[list[dict]]:
+    """`_collection_batches`, then every batch that would not fit its prompt (the window of the model that reads it, under
+    `token_cap`, with the longest of the stage's `systems`) halved until it does, BEFORE any call: a batch of long passages, or one
+    passage longer than a prompt, used to stop the whole collection summary ("a source did not fit the model context window",
+    0 documents read; live fault of 16 Dec 2026). One source still too large alone is read in pieces of its own text
+    (`_split_source`). Batches that fit are returned exactly as `_collection_batches` gives them."""
+    system = max(systems, key=len)
+
+    def fits(batch: list[dict]) -> bool:
+        return not _fit(question, batch, system, token_cap)[1]
+
+    def halve(batch: list[dict]) -> list[list[dict]]:
+        if fits(batch):
+            return [batch]
+        if len(batch) > 1:
+            mid = len(batch) // 2
+            return halve(batch[:mid]) + halve(batch[mid:])
+        budget = _WINDOW.get() or context_budget.evidence_budget()
+        if token_cap is not None:
+            budget = min(budget, token_cap)
+        overhead = context_budget.estimate_tokens(
+            system + build_prompt(question, [{**batch[0], "text": ""}] * 2))
+        pieces = _split_source(batch[0], (budget - overhead) // 2)
+        if len(pieces) < 2:
+            return [batch]  # cannot be split: the call says what was removed, as before
+        return [b for pair in _collection_batches(pieces, batch_size=2) for b in halve(pair)]
+
+    return [b for batch in _collection_batches(items, batch_size=batch_size) for b in halve(batch)]
+
+
 def _collection_lines(
     summary: Summary,
     ledger: Mapping[str, dict],
@@ -1356,6 +1409,12 @@ def _collection_lines(
         line["collection_documents"] = tuple(labels)
         line["filename"] = ", ".join(labels) or str(line.get("filename") or "document")
     return lines
+
+
+#: The question of the collection's map and reduce calls, and of a map call's retry (the batches are sized against the longer).
+_KEEP_POINTS = "Preserve the important points and any disagreement."
+_READ_AS_IS = "State what these passages say, without adding context."
+_BATCH_QUESTION = max((_KEEP_POINTS, _READ_AS_IS), key=len)
 
 
 def _exhaustive_map_reduce(
@@ -1377,7 +1436,9 @@ def _exhaustive_map_reduce(
     more at once (Claude: `analysis.CLAUDE_COLLECTION_BATCH`); every other rule is the same for both.
 
     This is map_reduce's exhaustive mode. No supplied item is silently skipped: a failed map,
-    trimmed source, or failed reduction refuses the whole collection result.
+    trimmed source, or failed reduction refuses the whole collection result. A batch too large for its prompt is halved, and a
+    source too large for any prompt read in pieces of its own text, BEFORE any call (`_fitting_batches`), so a long source no
+    longer stops the collection.
     Each reduce line retains the original evidence ids through every level.
     """
     # Filenames are display labels, not identities: two uploads can share one.
@@ -1407,7 +1468,7 @@ def _exhaustive_map_reduce(
         if on_progress is not None:
             on_progress(stage, document)
         result = _summarise_sources(
-            question if final else "Preserve the important points and any disagreement.",
+            question if final else _KEEP_POINTS,
             items, generate,
             system=(final_system if final else system_override or
                     (COLLECTION_REDUCE_SYSTEM_PROMPT if stage == "collection_reduce"
@@ -1437,7 +1498,7 @@ def _exhaustive_map_reduce(
                 retry_system = COLLECTION_FINAL_RETRY_SYSTEM_PROMPT.format(
                     target_words=target_words)
             else:
-                retry_question = "State what these passages say, without adding context."
+                retry_question = _READ_AS_IS
                 retry_system = (COLLECTION_REDUCE_RETRY_SYSTEM_PROMPT
                                 if stage == "collection_reduce"
                                 else COLLECTION_RETRY_SYSTEM_PROMPT)
@@ -1456,7 +1517,9 @@ def _exhaustive_map_reduce(
     def reduce_tree(items: list[dict], *, document: str | None) -> list[dict] | Summary:
         while len(items) > batch_size:
             next_level: list[dict] = []
-            for batch in _collection_batches(items, batch_size=batch_size):
+            for batch in _fitting_batches(items, batch_size=batch_size, question=_BATCH_QUESTION,
+                                          systems=(COLLECTION_REDUCE_SYSTEM_PROMPT, COLLECTION_REDUCE_RETRY_SYSTEM_PROMPT),
+                                          token_cap=prompt_token_cap):
                 if len(batch) == 1:
                     next_level.extend(batch)
                     continue
@@ -1499,7 +1562,9 @@ def _exhaustive_map_reduce(
     for items in groups.values():
         filename = str(items[0].get("filename") or "(unnamed document)")
         lines: list[dict] = []
-        for batch in _collection_batches(items, batch_size=batch_size):
+        for batch in _fitting_batches(items, batch_size=batch_size, question=_BATCH_QUESTION,
+                                      systems=(COLLECTION_INTERMEDIATE_SYSTEM_PROMPT, COLLECTION_RETRY_SYSTEM_PROMPT),
+                                      token_cap=prompt_token_cap):
             if len(batch) == 1:
                 lines.extend(batch)
                 continue

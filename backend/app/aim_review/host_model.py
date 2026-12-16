@@ -40,11 +40,13 @@ from .engine import CallRecord, Meter, StepFailed
 from .host_queue import (  # noqa: F401 - the queue's two sides share one home; re-exported for the callers of this module
     ALIVE_SECONDS,
     _write_atomic,
+    handed_at,
     host_alive,
     next_request,
     pending,
     submit_answer,
     touch_alive,
+    working,
     write_images,
 )
 from .prompts import ANSWER_KEYS, parse_json
@@ -210,7 +212,7 @@ class HostModel:
             with (
                 aim_review_child.waiting_on_app()
             ):  # the step's time limit does not count this wait (it has its own)
-                body = self._wait(answer, t0)
+                body = self._wait(answer, t0, rid)
         finally:  # the step's material and its pictures never stay on disk after the call
             for f in (request, answer, *pictures):
                 f.unlink(missing_ok=True)
@@ -255,15 +257,29 @@ class HostModel:
             log.debug("the Stop could not be read (%s)", type(exc).__name__)
             return False
 
-    def _wait(self, answer: Path, t0: float) -> dict | None:
-        while time.time() - t0 < self.timeout and not self._stopped():
-            if answer.exists():
+    def _wait(self, answer: Path, t0: float, rid: str = "") -> dict | None:
+        """The answer, or None at the time limit. The limit counts from the moment the app was handed the step: a person's chat
+        question goes ahead of a waiting step (`host_queue.PRIORITY_INTERACTIVE`) and that wait is not the step's. A step not yet
+        handed over while the app works on another request waits its turn; never longer than twice the limit from when it was
+        written. A step the app is not handed while it works on nothing has the limit from when it was written, as before."""
+        while not self._stopped():
+            now = time.time()
+            handed = handed_at(self.root, rid) if rid else None
+            if handed:
+                limit = handed + self.timeout
+            elif working(self.root, now) is not None:
+                limit = t0 + 2 * self.timeout
+            else:
+                limit = t0 + self.timeout
+            if answer.exists():  # an answer that came is taken, even at the limit
                 try:
                     body = json.loads(answer.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
-                    time.sleep(POLL_SECONDS)  # being written
-                    continue
-                return body if isinstance(body, dict) else {"text": body}
+                    body = None  # being written
+                if body is not None:
+                    return body if isinstance(body, dict) else {"text": body}
+            if now >= min(limit, t0 + 2 * self.timeout):
+                break
             time.sleep(POLL_SECONDS)
         return None
 

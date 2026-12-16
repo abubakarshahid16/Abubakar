@@ -10,7 +10,7 @@ through files in the data folder (`app/aim_review/host_queue.py`), the Claude ap
 quote, clause, number and unit and writes the comment sheet. Nothing here decides a verdict.
 
 THE TOOLS
-  review_next_step        the oldest step waiting for an answer (its instructions, its material, its question), or "nothing waiting"
+  review_next_step        the next step waiting for an answer (a person's chat request first, then the oldest) (its instructions, its material, its question), or "nothing waiting"
   review_submit_answer    the answer to one step, as the JSON object its instructions ask for
   review_status           a run's state, counts and where to open it in the app (counts and ids only)
   review_documents        the documents on the stored list of a review that is running now (ids, kind, pages; no file names)

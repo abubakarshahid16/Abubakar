@@ -85,7 +85,10 @@ def lane_on(feature: str) -> bool:
 WHY = {
     "switched_off": "the Claude connection is switched off for this on this computer",
     "not_connected": "the Claude app is not connected to this computer (Settings, Connect Claude)",
+    "busy": "the Claude app is connected and busy answering another request (a review step); a new request waits its turn",
 }
+#: Shown while an interactive request (a chat answer) waits for the app to finish what it is doing (`HostProvider._wait`).
+WAITING_WORDS = "Waiting for the Claude app: it is finishing a review step; your question goes next"
 
 
 def ready(feature: str, root: Path | None = None) -> tuple[bool, str | None]:
@@ -101,6 +104,19 @@ DID_NOT_ANSWER = ("the Claude app connected to this computer did not answer (it 
                   "spent. Try again, or write it with the local model")  # fmt: skip
 BUSY_WORDS = ("the Claude app connected to this computer is answering a review step now, so this request would wait behind it; "
               "nothing was sent. Try again when the review has finished, or write it with the local model")  # fmt: skip
+
+
+def state(feature: str, root: Path | None = None) -> str:
+    """"switched_off", "not_connected", "busy" (connected, working on a request or with a review step waiting) or "ready". Busy
+    is never reported as not connected: the app asks for no work while it answers a long step (`host_queue.host_alive`)."""
+    root = Path(root) if root is not None else queue_dir()
+    if not lane_on(feature):
+        return "switched_off"
+    if not host_queue.host_alive(root):
+        return "not_connected"
+    if host_queue.working(root) is not None or busy_with_review(root):
+        return "busy"
+    return "ready"
 
 
 def busy_with_review(root: Path | None = None) -> bool:
@@ -160,9 +176,14 @@ class HostProvider(rp.ClaudeProvider):
 
     name = rp.CLAUDE
 
-    def __init__(self, feature: str, *, step: str | None = None, root: Path | None = None, timeout: float | None = None) -> None:  # fmt: skip
+    def __init__(self, feature: str, *, step: str | None = None, root: Path | None = None, timeout: float | None = None,
+                 interactive: bool | None = None) -> None:  # fmt: skip
         super().__init__(MODEL_PREFIX, step=step)
         self.feature = feature
+        #: A person waits on the screen for this answer (chat, the Analysis Hub): its requests are handed to the app before every
+        #: waiting review step (`host_queue.PRIORITY_INTERACTIVE`; the review waits one step), and the wait is shown. A background
+        #: job (the contract sweep) passes False and queues in turn, as every other feature.
+        self.interactive = (feature == CHAT) if interactive is None else bool(interactive)
         self.root = Path(root) if root is not None else queue_dir()
         wanted = float(
             timeout or getattr(settings, "claude_host_task_timeout_seconds", 300) or 300
@@ -262,8 +283,9 @@ class HostProvider(rp.ClaudeProvider):
                 "id": rid, "run_id": "", "lane": LANE, "feature": self.feature, "deadline": deadline, "step": step,
                 "instructions": system, "material": material, "question": ASK, "max_tokens": int(packet.num_predict),
                 "answer_keys": keys, "images": [p.name for p in pictures],
+                **({"priority": host_queue.PRIORITY_INTERACTIVE} if self.interactive else {}),
             })  # fmt: skip
-            body, cancelled = self._wait(answer, deadline, cancel)
+            body, cancelled = self._wait(answer, deadline, cancel, rid)
         finally:  # the request, its answer and its pictures never stay on disk after the call
             for f in (request, answer, *pictures):
                 f.unlink(missing_ok=True)
@@ -346,13 +368,33 @@ class HostProvider(rp.ClaudeProvider):
             content_blocks=blocks,
         )  # fmt: skip
 
-    def _wait(self, answer: Path, deadline: float, cancel) -> tuple[dict | None, bool]:
+    def _waiting_shown(self, rid: str) -> bool:
+        """An interactive request not yet handed over while the app works on another one (or a review step is waiting): the person
+        is told the chat waits for the app (a step on the chat screen), instead of a silent wait. True when it was said."""
+        if not self.interactive or not rid:
+            return False
+        if (self.root / "handed" / f"{rid}.json").exists():
+            return False
+        doing = host_queue.working(self.root)
+        if not ((doing is not None and doing["id"] != rid) or busy_with_review(self.root)):
+            return False
+        from . import chat_stream
+
+        turn = chat_stream.current()
+        if turn is not None:
+            turn.emit("step", {"label": WAITING_WORDS, "count": None, "done": False})
+        return True
+
+    def _wait(self, answer: Path, deadline: float, cancel, rid: str = "") -> tuple[dict | None, bool]:
         from . import worker_review
 
+        told = False
         with (
             worker_review.keep_beating()
         ):  # a long wait beats the worker's heartbeat (it is working, not hung)
             while time.time() < deadline:
+                if not told:
+                    told = self._waiting_shown(rid)
                 if cancel is not None and cancel.is_set():
                     return None, True
                 if answer.exists():
@@ -366,6 +408,30 @@ class HostProvider(rp.ClaudeProvider):
         return None, False
 
 
+#: The keys of a chat or free-text answer object.
+_ANSWER_OBJECT_KEYS = frozenset({TEXT_KEY, "tool_calls"})
+
+
+def _decoded(raw):
+    """The app's answer as an object: the whole string when it is JSON; else, when the app wrapped its object in words (a sentence,
+    a ```json fence, a closing line: how the Claude app often answers), the FIRST object inside the json fence that holds "text"
+    or "tool_calls" (`aim_review.prompts.parse_json`, the review lane's first-match reader; never a guess among several objects).
+    The string itself when neither (an answer in plain words, taken as it is)."""
+    if not isinstance(raw, str):
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        pass
+    if "```json" in raw:
+        from .aim_review.prompts import parse_json
+
+        found = parse_json(raw, _ANSWER_OBJECT_KEYS)
+        if isinstance(found, dict) and (isinstance(found.get(TEXT_KEY), str) or isinstance(found.get("tool_calls"), list)):
+            return found
+    return raw
+
+
 def _answer_text(raw, structured: bool) -> str:
     """The answer's text. A structured request keeps the JSON object as text (the caller's schema check reads it); a free-text
     request unwraps {"text": ...} (an answer sent as a bare string is taken as it is)."""
@@ -373,12 +439,9 @@ def _answer_text(raw, structured: bool) -> str:
         return ""
     if structured:
         return raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
-    value = raw
-    if isinstance(raw, str):
-        try:
-            value = json.loads(raw)
-        except ValueError:
-            return raw.strip()
+    value = _decoded(raw)
+    if isinstance(value, str):
+        return value.strip()
     if isinstance(value, dict):
         got = value.get(TEXT_KEY)
         return got.strip() if isinstance(got, str) else ""
@@ -469,12 +532,9 @@ def tools_format(tools, tool_choice) -> str:
 def tool_answer(raw, tools) -> tuple[str, list[dict]]:
     """(text, tool calls) from the app's answer to a conversation round. A call of a tool that was not offered, or whose input
     is not an object, is dropped (the round then ends with the text alone)."""
-    value = raw
-    if isinstance(raw, str):
-        try:
-            value = json.loads(raw)
-        except ValueError:
-            return raw.strip(), []
+    value = _decoded(raw)
+    if isinstance(value, str) and value is raw:
+        return raw.strip(), []
     if not isinstance(value, dict):
         return "", []
     text = value.get(TEXT_KEY)
@@ -496,12 +556,7 @@ def tool_answer(raw, tools) -> tuple[str, list[dict]]:
 def _with_visuals(raw, text: str, calls: list[dict]) -> tuple[str, list[dict]]:
     """W19 P9-2: the reply's "visuals" (objects, beside "text"): written into the text as ```visual blocks when the reply ends the turn;
     given to a `finish` call that carries none of its own when it calls tools. Nothing else of the reply changes."""
-    value = raw
-    if isinstance(raw, str):
-        try:
-            value = json.loads(raw)
-        except ValueError:
-            return text, calls
+    value = _decoded(raw)
     visuals = value.get("visuals") if isinstance(value, dict) else None
     if not isinstance(visuals, list) or not visuals:
         return text, calls

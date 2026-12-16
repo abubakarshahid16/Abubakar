@@ -94,10 +94,18 @@ def test_chat_names_the_app_when_it_fell_back_to_the_local_model():
         )
     )
     assert (
-        "connected to this computer did not answer" in words
+        "was busy and did not answer in time" in words
         and "answered locally"
         not in words  # the notice around it says where the answer was made, once
     )
+    away = chat_model.fallback_words(
+        claude_host.HostRefused(
+            "claude_mcp: the Claude app is not connected to this computer"
+        )
+    )
+    assert (
+        away == "the Claude app is not connected to this computer"
+    )  # busy and away told apart (16 Dec 2026)
     assert chat_model.fallback_words(RuntimeError("x")) == "the Claude call failed"
 
 

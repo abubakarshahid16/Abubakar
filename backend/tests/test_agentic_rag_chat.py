@@ -657,7 +657,12 @@ def test_b3_two_named_standards_keep_their_own_comparison(lane, monkeypatch):
     assert lane["agentic"] == 1
 
 
-def test_b5_at_most_two_at_once_and_never_while_a_review_step_waits(monkeypatch):
+def test_b5_at_most_two_at_once_and_a_waiting_review_step_no_longer_sends_chat_to_the_normal_search(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        chat_agentic, "SLOT_WAIT_SECONDS", 0.05
+    )  # the bounded wait for a slot, short in the test
     told, tell = fallbacks()
     taken = [
         chat_agentic.SLOTS.acquire(blocking=False)
@@ -673,9 +678,14 @@ def test_b5_at_most_two_at_once_and_never_while_a_review_step_waits(monkeypatch)
     told.clear()
     app = App(two_document_rounds())
     app.root = "a queue"
+    app.interactive = True  # a chat's own provider (`claude_host.HostProvider(CHAT)`): its rounds go ahead of a review step
     monkeypatch.setattr(claude_host, "busy_with_review", lambda root: True)
-    assert ask(app, on_fallback=tell) is None and app.seen == []
-    assert told == [(chat_agentic.REVIEW_WAITING, True)]
+    # a review step waits: the chat is asked of the app all the same (its requests go ahead of the review's), never refused
+    assert (
+        ask(app, on_fallback=tell)["answer_type"] == "generated"
+        and app.seen
+        and told == []
+    )
     monkeypatch.setattr(claude_host, "busy_with_review", lambda root: False)
     assert (
         ask(App(two_document_rounds()))["answer_type"] == "generated"
