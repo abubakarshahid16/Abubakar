@@ -107,10 +107,10 @@ export function CoverageLedger({
               </tr>
             </thead>
             <tbody>
-              {rows.map((d) => {
+              {rows.map((d, di) => {
                 const st = STATUS_TEXT[d.status];
                 return (
-                  <tr key={d.document_id} className="border-t border-ink-700/60">
+                  <tr key={`${d.document_id}-${di}`} className="border-t border-ink-700/60">
                     <td className="py-1.5 pe-3 text-slateish-200">{d.filename}</td>
                     <td className={`py-1.5 pe-3 ${statusTone(d.status)}`}>
                       <span aria-hidden="true" className="me-1.5 font-mono">{st.icon}</span>

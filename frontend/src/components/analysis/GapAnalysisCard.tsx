@@ -444,7 +444,7 @@ function ItemRow({
           <span className="text-slateish-500">none cited</span>
         ) : (
           item.project_citation_ids.map((id, i) => (
-            <EvidenceChip key={id} n={i + 1} evidenceId={id} onCite={onCite} />
+            <EvidenceChip key={`${id}-${i}`} n={i + 1} evidenceId={id} onCite={onCite} />
           ))
         )}
       </div>

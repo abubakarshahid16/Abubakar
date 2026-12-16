@@ -173,9 +173,9 @@ export function ClaimTable({
                 <LabelMark label={c.label} />
               </div>
               <ul className="mt-2">
-                {c.rows.map((r) => (
+                {c.rows.map((r, j) => (
                   <Row
-                    key={r.evidence_id}
+                    key={`${r.evidence_id}-${j}`}
                     row={r}
                     onCite={onCite}
                     selected={r.evidence_id === selectedEvidenceId}
