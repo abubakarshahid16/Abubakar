@@ -222,6 +222,7 @@ def _engine(result: dict) -> str:
 #: model the server called; `provider`), never from the choice box: an answer no model wrote (a count, a quotation, nothing found)
 #: says so.
 ENGINE_CODE, ENGINE_LOCAL, ENGINE_CLAUDE_APP, ENGINE_CLAUDE_API = "code", "local", "claude_app", "claude_api"
+ENGINE_CLAUDE = "claude"  # Claude, its route not in the record (an older record): no lane is claimed
 ENGINE_CODE_WORDS = "code, from your library's records (no AI)"
 _APP_MARK = "(through MCP"  # `claude_host.MODEL_PREFIX`: the Claude app connected to this computer, USD 0
 
@@ -234,7 +235,13 @@ def engine(result: dict) -> dict:
     if not model:
         # a record that holds no model: a generated answer says "model not recorded"; a count or quotation no model wrote says code
         if result.get("provider") == "claude":
-            return {"kind": ENGINE_CLAUDE_API, "model": None, "words": f"Claude ({model_words.NOT_RECORDED})"}
+            # the lane the answer's record names; never the paid API's wording for a record that does not say the API ran (MR23,
+            # 16 Dec 2026: a summary asked of the Claude app, no model recorded, read as the API)
+            if result.get("lane") == model_words.APP:
+                return {"kind": ENGINE_CLAUDE_APP, "model": None, "words": model_words.words(model_words.APP, None)}
+            if result.get("lane") == model_words.API or (result.get("cost_usd") or 0) > 0:
+                return {"kind": ENGINE_CLAUDE_API, "model": None, "words": model_words.words(model_words.API, None)}
+            return {"kind": ENGINE_CLAUDE, "model": None, "words": f"Claude ({model_words.NOT_RECORDED}; route not recorded)"}
         if result.get("answer_type") == "generated":
             return {"kind": ENGINE_LOCAL, "model": None, "words": model_words.words(model_words.LOCAL, None)}
         return {"kind": ENGINE_CODE, "model": None, "words": ENGINE_CODE_WORDS}
@@ -288,7 +295,8 @@ def used_line(result: dict) -> str:
         requested = coverage.get("requested", 0)
         cited = coverage.get("cited_documents", 0)
         if kind == "generated":
-            return f"Processed {processed} of {requested} selected documents · {cited} cited" + tail
+            lead = "Partial summary · " if coverage.get("complete") is False else ""
+            return f"{lead}Processed {processed} of {requested} selected documents · {cited} cited" + tail
         return f"Collection summary incomplete · {processed} of {requested} documents processed" + tail
     if kind == "guidance":
         return ""   # small talk needs no header

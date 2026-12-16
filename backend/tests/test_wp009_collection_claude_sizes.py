@@ -127,4 +127,5 @@ def test_s4_the_work_limit_on_claude_names_the_claude_app(monkeypatch):
     monkeypatch.setattr(analysis, "collection_claude_generate", lambda system, prompt, *, target_words: cite_all(system, prompt))
     result = analysis.collection_summary("Summarize these two documents in one page", ids, allowed_document_ids=ids,
                                          model="claude", explicit_document_selection=True)  # fmt: skip
-    assert "local" not in result["reason"] and "Claude app" in result["reason"]
+    said = " ".join(result["notices"])  # what was read is kept (MR23); the limit is said in the Claude app's terms
+    assert "local work limit" not in said and "requests to the Claude app" in said

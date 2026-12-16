@@ -739,6 +739,8 @@ _PAYLOAD_KEYS = (
     "weak_match",
     # which engine wrote the answer (`chat_presentation.engine`): a reopened turn says it too
     "engine",
+    # the lane that answered ("claude_app" / "claude_api") when no model name is recorded: the wording never claims another lane
+    "lane",
     # goal 8: the answer used the library's counts (`chat_library_counts`): never sent to a model as history (`chat_model.history`)
     "library_counted",
 )
@@ -1242,14 +1244,32 @@ def ask(
             explicit_document_selection=bool(document_ids or selected_document),
             **({"app_away": True} if summary_app_away else {}))  # said only when it is so (older callers' fakes unchanged)
     no_comparison = None
+    investigated = False  # the investigation already ran for this turn (a comparison of picked papers): never asked twice
     if (collection_result is None and explain_of is None and document_ids
             and chat_documents_compare.asks(original, len(document_ids))
             and len(chat_comparison.resolve_sides(original, understanding_mod.document_names(retrieval_allowed))[0]) < 2):
         # two to twenty PICKED papers and a comparison verb: one structured comparison (values by code, quoted points checked on
         # their pages; package 009). Standards NAMED in the question keep their own per-side comparison (chat_comparison) below.
         # The caller's whole permission is passed, so a picked paper they may not read stops it (rule 5).
-        compared = chat_documents_compare.compare(
-            original, frozenset(document_ids), allowed_document_ids=allowed_document_ids, model=model)
+        # On Claude with the app connected, the INVESTIGATION reads the picked papers first (MR01/MR03, scoring of ce58353c: the
+        # quick route gave the AI only 13 to 20 of 177 to 419 pages of a long paper and missed a held value; every comparison the
+        # investigation answered scored KEEP). The quick route below answers only when the investigation gave no answer.
+        compared = None
+        if model == chat_model.CLAUDE and chat_agentic.enabled():
+            investigated = True
+            agentic = chat_agentic.for_turn(
+                original, allowed_document_ids=allowed_document_ids, selected=frozenset(document_ids),
+                retrieval_allowed=retrieval_allowed, history=lambda: memory(always=True), key=user_message["id"],
+                document_question=True, earlier=earlier_questions, history_ids=frozenset(), counts_scope=allowed_document_ids)  # fmt: skip
+            if agentic.result is not None:
+                compared = agentic.result
+                compared.setdefault("notices", [])
+                compared["notices"] = [*compared["notices"], *chat_agentic.pages_read_notice(compared, frozenset(document_ids))]
+        if compared is None and not agentic.skip_app:
+            compared = chat_documents_compare.compare(
+                original, frozenset(document_ids), allowed_document_ids=allowed_document_ids, model=model)
+        elif compared is None:  # the app was asked and did not answer: the quick route would wait on it again
+            compared = {"comparison_why": "the Claude app did not answer in time."}
         if (compared.get("answer_type") in ("generated", "cancelled")
                 or compared.get("app_not_connected")):
             # the comparison itself; stopped by the reader (never another answer after a Stop); or Claude asked with the app not
@@ -1297,6 +1317,7 @@ def ask(
         and explain_of is None
         and model == chat_model.CLAUDE
         and route_kind in (intent_mod.DOCUMENT, intent_mod.EITHER)
+        and not investigated
     ):
         agentic = chat_agentic.for_turn(
             original,
