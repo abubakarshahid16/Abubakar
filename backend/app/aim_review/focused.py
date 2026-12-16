@@ -420,25 +420,30 @@ def check(
     bad = 0
     # the writer's observations: answered once each (none: the request as before)
     held = CB.held_of(comments, "W")
-    done = False
+    done, checked, failed = (
+        False,
+        set(),
+        {},
+    )  # lane: comment ids a group checked; a failed group's, noted once at the end
     for k in range(len(parts)):
+        asked: set[str] = (
+            set()
+        )  # lane: each observation asked once a part, by the group that shows its comment
 
         def said() -> str:
-            return (
-                "\n".join(_dumps(_shown_comment(c)) for c in comments + adds)
-                or "(none)"
-            )
+            return "\n".join(_dumps(_shown_comment(c)) for c in comments + adds) or "(none)"  # fmt: skip
 
         for g, items, line in FG.requests(m, lambda: FG.fixed_chars(paper, parts, k, m, said())):  # noqa: B023 - late binding wanted: what earlier requests added  # fmt: skip
             if _stopped(state, cancelled):
                 _not_checked(comments + adds, "the review was stopped")
                 done = True
                 break
-            # the generic checks and the observations in the first group only; a group's checker sees (and may challenge) only
-            # the comments on its own items (`focused_groups.comments_for`; off the lane: all, as before)
+            # the generic checks in the first group only; a group's checker sees (and may challenge) only the comments on its own
+            # items, and answers only their observations (`focused_groups`; off the lane: all, as before)
             mg, first = FG.view(m, items), g == 0
             shown = FG.comments_for(comments + adds, m, items, first)
-            prompt = FP.with_observations(FP.check_task(), [c["id"] for c in held] if first else []) % {
+            obs = FG.held_for(held, shown, asked)
+            prompt = FP.with_observations(FP.check_task(), [c["id"] for c in obs]) % {
                 "part": _part_line(paper, parts, k) + line, "identity": _identity(state), "books": _books_text(m),
                 "rules": _rules_text(mg), "coverage": _coverage_text(mg), "generic": FB.generic_text() if first else FG.GENERIC_ELSEWHERE,
                 "shape": _shape(m), "basis_rule": FP.BASIS_RULE, "item_row": FP.ITEM_ROW,
@@ -451,14 +456,28 @@ def check(
                     state.stop(str(exc))
                 elif line:  # one group of several on the app's lane: said, its items left for the sweep, its comments noted
                     FG.failed(g, items, _code(exc), STEP_CHECK)
-                    _not_checked(shown, _code(exc))
+                    failed.update(
+                        {
+                            c["id"]: (c, _code(exc))
+                            for c in shown
+                            if c["id"] not in failed
+                        }
+                    )
                     continue
                 _not_checked(comments + adds, _code(exc))
                 done = True
                 break
-            bad += FA.answer(out, shown, adds, challenges, held if first else [], m, seen, items_seen)  # fmt: skip
+            bad += FA.answer(out, shown, adds, challenges, obs, m, seen, items_seen)  # fmt: skip
+            checked |= {c["id"] for c in shown}
         if done:
             break
+        FG.all_asked(held, asked)
+    for (
+        cid,
+        (c, code),
+    ) in failed.items():  # a comment no group checked: once, after every group (another may have checked it)
+        if cid not in checked:
+            _not_checked([c], code)
     _unread(STEP_CHECK, "checking engineer", bad)
     return adds, challenges
 

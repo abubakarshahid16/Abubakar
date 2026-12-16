@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from contextlib import nullcontext
 
+import pytest
+
 from app.aim_review import faults, host_model
 from app.aim_review import focused as FOC
 from app.aim_review import focused_groups as FG
@@ -82,8 +84,12 @@ class _Model:
             if self.challenge_all
             else []
         )
+        obs = _obs_ids(prompt)
         return {
             "add": [],
+            "observations": [
+                {"id": c, "answer": "keep", "reason": "invented"} for c in obs
+            ],
             "challenge": challenge,
             "items": [{"item": i, "status": "no defect found"} for i in ids],
         }
@@ -96,6 +102,13 @@ def _comment_ids(prompt: str) -> list[str]:
         else ""
     )
     return re.findall(r'"id": "(W\d{3})"', shown)
+
+
+def _obs_ids(prompt: str) -> list[str]:
+    got = re.search(
+        r"OBSERVATIONS: the writer kept the comments ([W0-9, ]+) off", prompt
+    )
+    return [x.strip() for x in got.group(1).split(",")] if got else []
 
 
 def _shown_ids(prompt: str) -> list[str]:
@@ -354,3 +367,107 @@ def test_the_comments_of_a_failed_checker_group_say_they_were_not_checked():
         not any(FOC.NOT_CHECKED in n for n in comments[1]["notes"])
         and not state.stop_reason
     )  # checked by its own group
+
+
+@pytest.fixture
+def bar_on(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "aim_comment_bar_enabled", True, raising=False)
+    monkeypatch.setattr(settings, "aim_ai_bar_check_enabled", True, raising=False)
+
+
+def _observations(n: int) -> list[dict]:
+    """`n` writer observations spread over the checklist (every fifth cites no item)."""
+    got = []
+    for k in range(1, n + 1):
+        rule = "" if k % 5 == 0 else f"C{(k * 37) % 600 + 1:03d}"
+        got.append(FOC.comment_of(_cmt(k, rule) | {"bar": "editorial"}, f"W{k:03d}"))
+    return got
+
+
+def test_with_the_bar_on_each_observation_is_asked_once_by_a_group_that_shows_it(
+    bar_on,
+):
+    from app.aim_review import comment_bar as CB
+
+    m, comments = _m(600), _observations(70)
+    assert CB.check_on() and len(CB.held_of(comments, "W")) == 70
+    model, state = _Model(), _State()
+    with host_model.host_run():
+        FOC.check(
+            state,
+            model,
+            PAPER,
+            m,
+            [sorted(PAPER.pages)],
+            comments,
+            "lead",
+            None,
+            {},
+            {},
+        )
+    checks = _requests(model, FOC.STEP_CHECK)
+    assert len(checks) >= 4
+    asked = []
+    for a in checks:
+        obs = _obs_ids(a["prompt"])
+        assert set(obs) <= set(
+            _comment_ids(a["prompt"])
+        )  # every observation asked is shown in that request
+        asked += obs
+    assert sorted(asked) == sorted(c["id"] for c in comments)  # each once
+    assert all(
+        c.get("obs_answer", {}).get("answer") == "keep" for c in comments
+    )  # every one answered by one that saw it
+
+
+def test_with_the_bar_on_a_comment_checked_by_another_group_is_not_noted_and_a_lost_one_is_noted_once(
+    bar_on,
+):
+    m = _m(600)
+    both = FOC.comment_of(
+        _cmt(1, "C001, C560"), "W001"
+    )  # shown to the first group and the last
+    only = FOC.comment_of(_cmt(2, "C002"), "W002")  # shown to the first group only
+    model, state = _Model(fail={FOC.STEP_CHECK: {1}}), _State()
+    with host_model.host_run():
+        FOC.check(
+            state,
+            model,
+            PAPER,
+            m,
+            [sorted(PAPER.pages)],
+            [both, only],
+            "lead",
+            None,
+            {},
+            {},
+        )
+    assert not any(FOC.NOT_CHECKED in n for n in both["notes"])
+    assert sum(FOC.NOT_CHECKED in n for n in only["notes"]) == 1
+
+
+def test_a_batch_decision_numbered_past_its_batch_is_dropped_and_the_basis_keeps_challenges_apart():
+    chs = [
+        {
+            "id": f"W{n:03d}",
+            "action": "fix basis",
+            "merge_with": "",
+            "basis": {"rule": "C001"},
+        }
+        for n in range(1, 41)
+    ]
+
+    def resolve_one(
+        state, mdl, paper, m, comments, part, lead, cancelled, observe=True
+    ):
+        return {
+            n: {"decision": "accept"} for n in range(1, len(part) + 5)
+        }  # four numbers past the batch
+
+    with host_model.host_run():
+        got = FG.resolve(resolve_one, None, None, None, None, [], chs, "lead", None)
+        two = FG.dedupe([chs[0], {**chs[0], "basis": {"rule": "C002"}}, chs[0]])
+    assert sorted(got) == list(range(1, 41))
+    assert [c["basis"]["rule"] for c in two] == ["C001", "C002"]

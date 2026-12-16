@@ -118,6 +118,24 @@ def comments_for(comments: list[dict], m: dict, items: dict, first: bool) -> lis
     ]
 
 
+def held_for(held: list[dict], shown: list[dict], asked: set[str]) -> list[dict]:
+    """The writer's observations a request answers: off the lane every one (as before); on the lane those among the comments it
+    shows that no earlier group of this part asked (each once; `asked` is updated)."""
+    if not on():
+        return held
+    ids = {c["id"] for c in shown}
+    got = [c for c in held if c["id"] in ids and c["id"] not in asked]
+    asked |= {c["id"] for c in got}
+    return got
+
+
+def all_asked(held: list[dict], asked: set[str]) -> None:
+    """On the lane, after every group of a part: each observation was asked (raises otherwise: never one left unseen)."""
+    left = [c["id"] for c in held if c["id"] not in asked]
+    if on() and left:
+        raise ValueError(f"{len(left)} observations not asked by any group")
+
+
 def dedupe(challenges: list[dict]) -> list[dict]:
     """On the lane: one challenge per (comment, action, merge target), the first kept (several groups or parts may name the same
     comment); code's re-base requests are all kept. Off the lane: the list itself (as before)."""
@@ -125,7 +143,8 @@ def dedupe(challenges: list[dict]) -> list[dict]:
         return challenges
     seen, out = set(), []
     for ch in challenges:
-        key = (ch.get("id"), ch.get("action"), ch.get("merge_with"))
+        basis = tuple(sorted((ch.get("basis") or {}).items()))
+        key = (ch.get("id"), ch.get("action"), ch.get("merge_with"), basis)
         if ch.get("by_code") or key not in seen:
             seen.add(key)
             out.append(ch)
@@ -150,7 +169,10 @@ def resolve(resolve_one, state, mdl, paper, m, comments, challenges, lead, cance
             cancelled,
             observe=o == 0,
         )
-        got.update({n + o: d for n, d in part.items()})
+        size = len(challenges[o : o + RESOLVE_MOST])
+        got.update(
+            {n + o: d for n, d in part.items() if isinstance(n, int) and 1 <= n <= size}
+        )  # never onto another batch
     return got
 
 
