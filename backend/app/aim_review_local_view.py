@@ -36,6 +36,8 @@ STEP_WORDS = {
     "aim_write": "writer",
     "aim_check": "checking engineer",
     "aim_check_items": "checking engineer, items not yet judged",
+    "aim_check_observations": "checking engineer, the writer's observations",
+    "aim_check_pages": "checking engineer, pages no comment reached",
     "aim_resolve": "resolution",
     "aim_checklist_missed": "checklist, asked again after the judge",
     "aim_reference": "judge",

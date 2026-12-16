@@ -427,6 +427,8 @@ def test_each_step_may_name_its_own_local_model_and_one_model_is_in_memory_at_a_
             "aim_write": "invented-small:9b",
             "aim_check": "invented-small:9b",
             "aim_check_items": "invented-small:9b",  # its sweep of the items not yet judged (`focused_items`)
+            "aim_check_observations": "invented-small:9b",  # its answers to the writer's observations (`focused_groups`)
+            "aim_check_pages": "invented-small:9b",  # its page pass (`page_pass`)
             "aim_resolve": "invented-small:9b",
         }
     )

@@ -66,6 +66,8 @@ STEP_GROUPS = {
         "aim_write",
         "aim_check",
         "aim_check_items",
+        "aim_check_observations",
+        "aim_check_pages",
         "aim_resolve",
     ),
     "second reader": ("aim_second_read",),

@@ -36,9 +36,7 @@ def _focused(step: str, prompt: str, pages) -> dict | None:
         rule = (re.findall(r'"rule": "([A-Z]+\d+)"', prompt) or [""])[0]
         return {"comments": [{"severity": "should fix", "finding": "fake finding", "field": "fake field", "page": int(n),
                               "quote": q, "basis": {"type": "held rule", "rule": rule}, "action": "Revise it."}]}  # fmt: skip
-    if (
-        step == "aim_check" and "Then report EVERY page above once" in prompt
-    ):  # the page pass (`page_pass`): nothing to raise
+    if step == "aim_check_pages":  # the page pass (`page_pass`): nothing to raise
         return {
             "comments": [],
             "pages": [
@@ -63,6 +61,9 @@ def _focused(step: str, prompt: str, pages) -> dict | None:
             ],
             "items": _no_defect(re.findall(r'\{"item": "([^"]+)"', listed)),
         },
+        "aim_check_observations": {
+            "observations": []
+        },  # none answered: each stays as the bar routes an unanswered one
         "aim_resolve": {"decisions": []},
     }.get(step)
 
@@ -75,7 +76,14 @@ def _no_defect(ids: list[str]) -> list[dict]:
 def _fixed_answer(step: str, prompt: str = "", pages=()) -> dict | None:
     """The fixed answer of a step that reads no material (the knowledge step, the attack), else None; the local attack keeps
     every item its prompt shows. The focused review's steps: `_focused`."""
-    if step in ("aim_write", "aim_check", "aim_check_items", "aim_resolve"):
+    if step in (
+        "aim_write",
+        "aim_check",
+        "aim_check_items",
+        "aim_check_observations",
+        "aim_check_pages",
+        "aim_resolve",
+    ):
         return _focused(step, prompt, pages)
     if step == "aim_attack_items":
         shown = prompt.split("THE ITEMS:")[-1].split("Books:")[0]
