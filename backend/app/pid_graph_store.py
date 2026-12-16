@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS pid_graph_reads (
     next_page INTEGER NOT NULL DEFAULT 1, read_at TEXT NOT NULL, relaxed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pid_graph_pages (
     document_id TEXT NOT NULL, page_no INTEGER NOT NULL, state TEXT NOT NULL, loose_tags INTEGER NOT NULL DEFAULT 0,
-    dense_tiles INTEGER NOT NULL DEFAULT 0,
+    dense_tiles INTEGER NOT NULL DEFAULT 0, words_from TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (document_id, page_no));
 CREATE TABLE IF NOT EXISTS pid_graph_nodes (
     document_id TEXT NOT NULL, page_no INTEGER NOT NULL, node_no INTEGER NOT NULL, tag TEXT NOT NULL, kind TEXT NOT NULL,
@@ -71,6 +71,9 @@ def ensure(conn) -> None:
         conn.execute(
             "ALTER TABLE pid_graph_pages ADD COLUMN dense_tiles INTEGER NOT NULL DEFAULT 0"
         )
+    if "words_from" not in {r[1] for r in conn.execute("PRAGMA table_info(pid_graph_pages)")}:
+        # where a page's words came from (its text layer, or recognised text): rows made before are of an older version
+        conn.execute("ALTER TABLE pid_graph_pages ADD COLUMN words_from TEXT NOT NULL DEFAULT ''")
     if (
         "relaxed" not in have
     ):  # read as a single-line or loop diagram (`plain_diagram`) when it was read
@@ -109,9 +112,13 @@ def read_file(
     max_seconds=None,
     relaxed: bool = False,
     only=None,
+    ocr_words=None,
+    paused=None,
 ) -> tuple[str, dict, int, int]:
     """(state, {page: its graph}, next page, page count) of a PDF file from page `start`, one page under the PDF lock at a time;
-    nothing is stored. `only`: read just these pages (`drawing_tags.pages_to_read`), the others are passed over unread. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
+    nothing is stored. `ocr_words(page)`: the recognised words of a page that holds lines but no text layer (its text drawn as
+    lines), asked outside the PDF lock; None (a review) asks nothing. `paused()` (a review job runs or waits) is asked BEFORE each
+    page is loaded: yes stops the read there (INTERRUPTED, that page next), nothing of it parsed. `only`: read just these pages (`drawing_tags.pages_to_read`), the others are passed over unread. Stopped between pages (never before the first) by `should_stop()`, `max_pages` or `max_seconds`:
     INTERRUPTED with the pages read so far and the next page. A file that cannot be opened or breaks part-way: ("failed: <class>",
     {}, start, 0), never "no connection"."""
     from . import pdf_guard
@@ -125,6 +132,8 @@ def read_file(
             for n in range(start, total + 1):
                 if only is not None and n not in only:
                     continue
+                if paused is not None and paused():  # before the page is loaded: nothing parsed under the lock
+                    return INTERRUPTED, pages, n, total
                 if pages and (
                     (should_stop is not None and should_stop())
                     or (max_pages is not None and len(pages) >= max_pages)
@@ -136,11 +145,53 @@ def read_file(
                     return INTERRUPTED, pages, n, total
                 with pdf_guard.held():
                     raw = G.raw_page(pdf.load_page(n - 1))
+                if ocr_words is not None and _text_drawn_as_lines(raw):
+                    words = ocr_words(n)
+                    if words:
+                        raw["words"], raw["words_from"] = words, G.OCR
                 pages[n] = G.graph_of(raw, relaxed)
     except Exception as exc:  # noqa: BLE001 - said truthfully; nothing of a broken read is kept as current
         log.info("pid graph: a document could not be read (%s)", type(exc).__name__)
         return f"failed: {type(exc).__name__}", {}, start, 0
     return G.READ, pages, total + 1, total
+
+
+def _text_drawn_as_lines(raw: dict) -> bool:
+    """A page with lines enough to follow and no text layer: its words, if any, are drawn as lines."""
+    return (G.MIN_VECTOR_ITEMS <= int(raw.get("items", 0)) <= G.MAX_ITEMS and int(raw.get("chars", 0)) < G.MIN_PAGE_CHARS
+            and not raw.get("words"))  # fmt: skip
+
+
+def ocr_enabled() -> bool:
+    from .config import settings
+
+    return bool(getattr(settings, "pid_ocr_words_enabled", True))
+
+
+def review_waiting(conn) -> bool:
+    """A review job is queued, running or retrying (the review-job check `rule_second_import.review_running` uses)."""
+    from .rule_second_import import review_running
+
+    try:
+        return review_running(conn)
+    except sqlite3.Error:
+        return False
+
+
+def recognised_words(stored_path: str, sha256: str):
+    """`ocr_words` for `read_file`: one page's recognised lines (`ocr.page_lines`: the local recogniser in a child process, one
+    page, nothing sent) cut into word boxes (`drawing_sheet.line_words`); None when the recogniser could not run (said as the
+    page's own state: no tag read, never a tag absent)."""
+    from . import drawing_sheet, ocr
+
+    def words(page_no: int):
+        try:
+            return drawing_sheet.line_words(ocr.page_lines(stored_path, sha256, page_no))
+        except ocr.PageLinesUnavailable as exc:
+            log.info("pid graph: page not recognised (%s)", type(exc).__name__)
+            return None
+
+    return words
 
 
 def _record(
@@ -170,8 +221,8 @@ def _write(
                     f"DELETE FROM {table} WHERE document_id = ?", (document_id,)
                 )
         for n, g in pages.items():
-            conn.execute("INSERT OR REPLACE INTO pid_graph_pages(document_id,page_no,state,loose_tags,dense_tiles) VALUES (?,?,?,?,?)",
-                         (document_id, n, g.state, g.loose_tags, g.dense_tiles))  # fmt: skip
+            conn.execute("INSERT OR REPLACE INTO pid_graph_pages(document_id,page_no,state,loose_tags,dense_tiles,words_from) "
+                         "VALUES (?,?,?,?,?,?)", (document_id, n, g.state, g.loose_tags, g.dense_tiles, g.words_from))  # fmt: skip
             conn.executemany(
                 "INSERT OR REPLACE INTO pid_graph_nodes(document_id,page_no,node_no,tag,kind,shape,x0,y0,x1,y1) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 [(document_id, n, x.no, x.tag, x.kind, x.shape, *x.rect) for x in g.nodes],
@@ -198,7 +249,7 @@ def _state(conn, document_id: str):
 
 
 def read_document(
-    conn, document_id: str, *, should_stop=None, max_seconds=None, drawing: bool | None = None
+    conn, document_id: str, *, should_stop=None, max_seconds=None, drawing: bool | None = None, paused=None
 ) -> dict:
     """Read one document's lines and keep them, going on from where an unfinished reading of the SAME file stopped. Stopped by
     `should_stop()` or `max_seconds`: what was read is kept and the record says "reading" with its next page. A file that cannot be
@@ -235,9 +286,11 @@ def read_document(
             from .aim_review.pid_pages import _drawing_paper
 
             drawing = _drawing_paper(conn, document_id)
+        ocr_words = recognised_words(doc["stored_path"], sha) if ocr_enabled() else None
         state, pages, next_page, _total = read_file(stored_paths.local(doc["stored_path"]), start=start, should_stop=should_stop,
                                                     max_seconds=max_seconds, relaxed=relaxed,
-                                                    only=None if drawing else drawing_tags.pages_to_read(conn, document_id))  # fmt: skip
+                                                    only=None if drawing else drawing_tags.pages_to_read(conn, document_id),
+                                                    ocr_words=ocr_words, paused=paused)  # fmt: skip
     kept = READING if state == INTERRUPTED else state
     try:
         _write(conn, document_id, sha, kept, next_page, {} if kept.startswith("failed") else pages, fresh=not resume or kept.startswith("failed"), relaxed=relaxed)  # fmt: skip
@@ -275,9 +328,9 @@ def current_pages(conn, document_id: str) -> dict[int, G.PageGraph] | None:
         or bool(row[5]) != plain_diagram(conn, document_id)
     ):
         return None
-    pages = {int(r[0]): G.PageGraph(r[1], loose_tags=int(r[2]), dense_tiles=int(r[3] or 0))
-             for r in conn.execute("SELECT page_no, state, loose_tags, dense_tiles FROM pid_graph_pages WHERE document_id = ?",
-                                   (document_id,))}  # fmt: skip
+    pages = {int(r[0]): G.PageGraph(r[1], loose_tags=int(r[2]), dense_tiles=int(r[3] or 0), words_from=str(r[4] or ""))
+             for r in conn.execute("SELECT page_no, state, loose_tags, dense_tiles, words_from FROM pid_graph_pages "
+                                   "WHERE document_id = ?", (document_id,))}  # fmt: skip
     for r in conn.execute("SELECT page_no,node_no,tag,kind,shape,x0,y0,x1,y1 FROM pid_graph_nodes WHERE document_id = ? "
                           "ORDER BY page_no, node_no", (document_id,)):  # fmt: skip
         if int(r[0]) in pages:
@@ -303,6 +356,10 @@ def backfill_one(conn=None) -> bool:
     from .db import connect
 
     conn = conn or connect()
+    if review_waiting(conn):
+        # a review job runs or waits: the line reader (and its recogniser) never competes with it; nothing is read or written and
+        # the worker goes to its idle wait (False), so it never loops; the reading goes on from where it stopped afterwards
+        return False
     ensure(conn)
     drawing_tags.ensure(conn)
     rows = conn.execute(
@@ -329,5 +386,6 @@ def backfill_one(conn=None) -> bool:
         pending[0],
         should_stop=lambda: drawing_tags.work_waiting(conn),
         max_seconds=BACKFILL_SECONDS,
+        paused=lambda: review_waiting(conn),
     )
     return True
