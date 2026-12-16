@@ -227,6 +227,10 @@ class RunSummary(BaseModel):
     review_run_id: str
     status: str
     boundary: str
+    #: rule 5: rule books of this run the caller may not open (counted, never named), and what was withheld for them
+    rule_books_not_readable: int = 0
+    items_not_shown: int = 0
+    items_not_shown_line: str | None = None
     counts: TierCounts
     rows: list[TierRow]
     how_reviewed: HowReviewed
@@ -408,6 +412,9 @@ def review_run_summary(
         "review_run_id": review_run_id,
         "status": run.get("status") or "pending",
         "boundary": BOUNDARY,
+        "rule_books_not_readable": outcome.get("rule_books_not_readable") or 0,
+        "items_not_shown": outcome.get("items_not_shown") or 0,
+        "items_not_shown_line": outcome.get("items_not_shown_line"),
         **tiers,
         "crs_grouping": grouping is not None,
         "sheet": sheet,

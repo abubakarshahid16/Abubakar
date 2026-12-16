@@ -433,10 +433,10 @@ def agent_lines(
     missing = review_points_service.missing_books(connect(), review_run_id)
     lines = [_read_line(dict(r), missing) for r in page]
     # rule 5: a line judged against a book the caller may not open keeps its verdict; the book, clause and reason go
-    books = readable_refs.run_books(review_run_id, scope.allowed_document_ids)
-    for line in lines if books is not None and books.active else ():
-        if not books.keep(None, line.rule_book) or books.names_hidden(line.reason):
-            line.rule_book, line.clause, line.reason = readable_refs.BOOK_HIDDEN, "", readable_refs.LINE_HIDDEN
+    books = readable_refs.agent_line_books(review_run_id, scope.allowed_document_ids, page)
+    for row, line in zip(page, lines, strict=True):
+        if readable_refs.line_withheld(books, row["line_json"], row["rule_book"]):
+            line.rule_book, line.clause, line.reason = readable_refs.BOOK_HIDDEN, "", readable_refs.TEXT_HIDDEN
     more = len(rows) > limit
     return contract.AgentLineList(
         lines=lines, next=str(page[-1]["rid"]) if more and page else None
@@ -648,13 +648,11 @@ def agent_trace(
     line = _line_now(row, review_points_service.missing_books(conn, review_run_id))
     if line is None:  # json that cannot be read: as before, the reader's error
         line = agent_review_wording.read_time(json.loads(row["line_json"]))
-    books = readable_refs.run_books(review_run_id, scope.allowed_document_ids)
-    if books is not None and books.active and not (  # rule 5: the book's words go; the line's place stays
-        books.keep(line.get("standard_document_id"), line.get("standard") or row["rule_book"], row["rule_book"])
-    ):
+    books = readable_refs.agent_line_books(review_run_id, scope.allowed_document_ids, [row])
+    if readable_refs.line_withheld(books, row["line_json"], row["rule_book"]):  # rule 5: the book's words go
         return contract.AgentTrace(
             item_id=item_id, paper_quote="", rule_quote="", rule_book=readable_refs.BOOK_HIDDEN, clause="", model="",
-            reason=readable_refs.LINE_HIDDEN)  # fmt: skip
+            reason=readable_refs.TEXT_HIDDEN)  # fmt: skip
     # read now (`_line_now`): the same words as the page and every CRS (LP1: a held line's reason)
     if line.get("general"):
         return _general_trace(item_id, line, str(row["reason"] or ""))
@@ -785,7 +783,7 @@ def rules_used(
     ).fetchall()
     # rule 5: a rule of a book the caller may not open is counted, never shown (book, clause and quote alike)
     books = readable_refs.run_books(review_run_id, scope.allowed_document_ids)
-    shown = [r for r in rules if books is None or books.keep(r["standard_document_id"], r["rule_book"])]
+    shown = [r for r in rules if books is None or books.keep_line(ids=[r["standard_document_id"]], names=[r["rule_book"]])]
     rules_not_shown, rules = len(rules) - len(shown), shown
     asked = [
         contract.AgentAskedRule(

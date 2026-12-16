@@ -209,6 +209,7 @@ def test_review_list_counts_never_names_an_unreadable_rule_book(world):
                 "asked": 5,
                 "books": 1,
                 "label": "1 rule book you cannot open",
+                "standard_withheld": True,
             }
         }
     summary = world.get(f"/api/reviews/runs/{run_id}/summary", headers=h("u_sub"))
@@ -291,7 +292,7 @@ def test_other_spellings_and_quotes_of_a_hidden_book_never_survive(world):
         _no_foreign(text, "another spelling")
     # a sentence that named the book is replaced WHOLE, never edited
     row = world.get("/api/reviews/runs", headers=h("u_sub")).json()["runs"][0]
-    assert row["requirement_split"]["clause_checks"]["note"] == readable_refs.LINE_HIDDEN
+    assert row["requirement_split"]["clause_checks"]["note"] == readable_refs.TEXT_HIDDEN
 
 
 def test_rules_used_counts_never_shows_a_hidden_books_rules(world, monkeypatch):
@@ -351,7 +352,8 @@ def test_a_save_never_points_at_or_clears_a_hidden_replacement(world):
 # ---------------------------------------------------------------- review round 2 of #2277: the run's CLOSED set of books
 
 
-def _agent_run(monkeypatch, run_id: str, *, rule_book: str, reason: str, line: dict) -> None:
+def _agent_run(monkeypatch, run_id: str, *, rule_book: str, reason: str, line: dict, book_rule: bool = True) -> None:
+    """An invented AI-reviewer run; `book_rule`: the run asked a rule of the hidden book STD-A-001 (doc_std)."""
     from app import agent_review_schema
     from app.config import settings
 
@@ -365,6 +367,10 @@ def _agent_run(monkeypatch, run_id: str, *, rule_book: str, reason: str, line: d
         conn.execute("INSERT INTO agent_review_line (run_id, item_id, verdict_class, word, clause, rule_book, reason,"
                      " rule_tier, line_json, decided_at) VALUES (?, 'i1', 'Proven by code', 'Fail', '6.2.2', ?, ?,"
                      " 'Owner', ?, ?)", (run_id, rule_book, reason, json.dumps(line), now()))
+        if book_rule:
+            conn.execute("INSERT INTO agent_review_rule (run_id, rule_key, asked, rule_book, clause, quote,"
+                         " standard_document_id) VALUES (?, 'k-book', 1, 'STD-A-001', '6.2.2', 'Q', 'doc_std')",
+                         (run_id,))
 
 
 def test_a_readable_book_is_never_hidden_for_an_unreadable_book_with_a_similar_name(world, tmp_path):
@@ -381,17 +387,26 @@ def test_a_readable_book_is_never_hidden_for_an_unreadable_book_with_a_similar_n
     assert row["table_values_not_compared"] == [line]
 
 
-def test_an_agent_line_of_a_short_code_or_unknown_book_is_hidden_for_a_narrow_reader_only(world, monkeypatch):
+def test_an_agent_line_with_no_book_name_but_a_hidden_id_shows_none_of_its_words(world, monkeypatch):
+    # rule_book empty, the reason names no book: the stored line's own id decides (never a word check)
     run_id = _run()
-    _agent_run(monkeypatch, run_id, rule_book="A1", reason="A1 clause 6.2.2 requires QUOTE-FROM-BOOK",
-               line={"standard": "A1", "clause": "6.2.2", "clause_quote": "QUOTE-FROM-BOOK", "paper_page": 1})
+    _agent_run(monkeypatch, run_id, rule_book="", reason="see clause 6.2.2 of the referenced standard: QUOTE-FROM-BOOK",
+               line={"standard_document_id": "doc_std", "clause": "6.2.2", "clause_quote": "QUOTE-FROM-BOOK"})
     for path in ("agent/lines", "agent/lines/i1/trace"):
         r = world.get(f"/api/reviews/runs/{run_id}/{path}", headers=h("u_sub"))
         assert r.status_code == 200, (path, r.text)
         _no_foreign(r.text, path)
-        assert readable_refs.LINE_HIDDEN in r.text
+        assert readable_refs.TEXT_HIDDEN in r.text
         admin = world.get(f"/api/reviews/runs/{run_id}/{path}", headers=h("u_admin"))
         assert "QUOTE-FROM-BOOK" in admin.text or "6.2.2" in admin.text, path
+
+
+def test_a_book_outside_the_runs_set_named_in_a_line_is_the_stated_boundary(world, monkeypatch):
+    # the reviewer reads only the run's books: a name outside them comes from the readable paper and stays shown
+    run_id = _run()
+    _agent_run(monkeypatch, run_id, rule_book="A1", reason="the paper cites A1", line={"standard": "A1"})
+    r = world.get(f"/api/reviews/runs/{run_id}/agent/lines", headers=h("u_sub"))
+    assert r.status_code == 200 and "the paper cites A1" in r.text
 
 
 def test_a_trace_of_a_hidden_books_line_shows_none_of_its_words(world, monkeypatch):
@@ -420,3 +435,40 @@ def test_the_written_agent_crs_file_is_refused_to_a_reader_of_part_of_its_books(
     (folder / "crs-internal.xlsx").write_bytes(b"PK invented")
     r = world.get(f"/api/reviews/runs/{run_id}/agent/crs?copy=internal", headers=h("u_sub"))
     assert r.status_code == 403 and "cannot open" in r.text and "doc_std" not in r.text
+
+
+# ---------------------------------------------------------------- review round 3 of #2277: free text is never searched
+
+SPELLINGS = ("STD-A-001Rev2", "STD-A-001R1", "XSTD-A-001", "STD-A-1", "STD-A-００１",
+             "the standard for design pressure of pressure relief valves")  # the last: a 7+ word title
+
+
+def test_free_text_of_a_run_with_a_hidden_book_is_withheld_whatever_its_spelling(world):
+    outcome = _outcome()
+    outcome["reason"] = "Manual review: " + "; ".join(SPELLINGS)
+    outcome["details"] = "see clause 6.2.2 of the referenced standard: QUOTE-FROM-BOOK"
+    outcome["requirement_split"]["note"] = "per " + SPELLINGS[0]
+    run_id = _run(outcome)
+    for path in ("/api/reviews/runs", f"/api/reviews/runs/{run_id}", f"/api/reviews/runs/{run_id}/summary",
+                 f"/api/reviews/runs/{run_id}/trace", f"/api/reviews/runs/{run_id}/crs/preview"):
+        r = world.get(path, headers=h("u_sub"))
+        assert r.status_code == 200, (path, r.text)
+        _no_foreign(r.text, path)
+        for spelling in SPELLINGS:
+            assert spelling not in r.text, (spelling, path)
+    row = world.get(f"/api/reviews/runs/{run_id}", headers=h("u_sub")).json()
+    assert row["rule_books_not_readable"] == 1 and row["items_not_shown"] > 0
+    assert row["items_not_shown_line"] == f"{row['items_not_shown']} item(s) not shown: they rest on rule books you cannot open"
+    summary = world.get(f"/api/reviews/runs/{run_id}/summary", headers=h("u_sub")).json()
+    assert summary["rule_books_not_readable"] == 1 and summary["items_not_shown"] == row["items_not_shown"]
+
+
+def test_the_admin_and_the_full_grant_see_the_stored_words(world):
+    outcome = _outcome()
+    outcome["reason"] = "Manual review: " + "; ".join(SPELLINGS)
+    run_id = _run(outcome)
+    for user in ("u_admin", "u_full"):
+        row = world.get(f"/api/reviews/runs/{run_id}", headers=h(user)).json()
+        assert row["items_not_shown"] == 0 and row["rule_books_not_readable"] == 0, user
+        assert row["table_values_not_compared"] == outcome["table_values_not_compared"], user
+        assert row["requirement_split"] == outcome["requirement_split"], user

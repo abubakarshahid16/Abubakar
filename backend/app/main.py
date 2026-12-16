@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from . import agent_review_open_points as agent_open_points_mod
 from . import aim_review_dashboard as aim_review_dashboard_mod
 from . import aim_review_store as aim_review_store_mod
+from . import readable_refs as readable_refs_mod
 from . import document_names as document_names_mod
 from . import review_model_setting as review_model_setting_mod
 from . import chat as chat_mod
@@ -1453,7 +1454,7 @@ def _run_summary(run: dict, scope: access.AccessScope) -> dict:
     document = connect().execute(
         f"SELECT {document_names_mod.shown_sql('')} AS filename FROM documents WHERE id = ?",
         (run["submittal_document_id"],)).fetchone()
-    return {
+    summary = {
         "review_run_id": run["id"],
         "submittal_document_id": run["submittal_document_id"],
         "submittal_filename": document["filename"] if document else None,
@@ -1499,6 +1500,8 @@ def _run_summary(run: dict, scope: access.AccessScope) -> dict:
         "applicability": outcome.get("applicability"),
         # rule 5: how many rule books this run used that the caller may not open (counted, never named; `readable_refs`)
         "rule_books_not_readable": outcome.get("rule_books_not_readable") or 0,
+        "items_not_shown": outcome.get("items_not_shown") or 0,
+        "items_not_shown_line": outcome.get("items_not_shown_line"),
         # P3: the background job running this review - progress and cancel.
         "job": job,
         # 2e: which standards came into or left scope since the previous run.
@@ -1518,6 +1521,10 @@ def _run_summary(run: dict, scope: access.AccessScope) -> dict:
         # #845: the AI numbers, each with its denominator - stored data, no model call.
         "ai_numbers": _ai_numbers(run, scope, outcome, ai_check=ai_check),
     }
+    if outcome.get("rule_books_not_readable"):  # rule 5: run-level words written while a hidden book was in the run
+        for key in ("recommended_reason", "recommended_details", "failure_reason", "ai_check_status", "web_check_status"):
+            summary[key] = readable_refs_mod.withhold_text(summary[key], key)
+    return summary
 
 
 _UNREAD = object()

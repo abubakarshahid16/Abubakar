@@ -3169,6 +3169,9 @@ class ReviewRunSummary(BaseModel):
     #: rule 5: rule books this run used that the caller may not open. Their ids and names are left out of every field
     #: above (each shows "a rule book you cannot open"); this counts them (0 when none; null only from an older server).
     rule_books_not_readable: int | None = None
+    #: rule 5: items and free-text values withheld for those books (0 when none), and the one line a screen shows
+    items_not_shown: int | None = None
+    items_not_shown_line: str | None = None
     #: P3: the job running this review: its state, named progress (step N of
     #: 3) and whether cancellation was requested. Null for a run made before
     #: reviews were queued.

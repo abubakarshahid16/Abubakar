@@ -94,6 +94,10 @@ export interface ReviewRunTierSummary {
   review_run_id: string;
   status: string;
   boundary: string;
+  /** rule 5: rule books of this run the caller may not open (counted, never named), and what was withheld for them */
+  rule_books_not_readable?: number;
+  items_not_shown?: number;
+  items_not_shown_line?: string | null;
   counts: RunSummaryTierCounts;
   rows: RunSummaryTierRow[];
   how_reviewed: RunSummaryHowReviewed;
