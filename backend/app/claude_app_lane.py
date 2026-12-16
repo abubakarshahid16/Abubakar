@@ -33,6 +33,20 @@ NOT_ALLOWED_WORDS = (
 )
 
 
+#: The same refusal under Claude-only reasoning (owner, 16 Dec 2026): the AI on this computer is not offered instead.
+NOT_ALLOWED_WORDS_CLAUDE_ONLY = (
+    "a document this answer needs may not be read by the Claude app on this computer (it is blocked, not filed into "
+    "the library, or outside what you may open), so nothing was handed to it"
+)
+
+
+def not_allowed_words() -> str:
+    """The refusal's words: the AI on this computer is suggested only while the way back LOCAL_REASONING_ENABLED is on."""
+    from . import claude_only
+
+    return NOT_ALLOWED_WORDS if claude_only.local_allowed() else NOT_ALLOWED_WORDS_CLAUDE_ONLY
+
+
 @contextlib.contextmanager
 def attachments(document_ids):
     token = _ATTACHMENTS.set(frozenset(str(d) for d in (document_ids or ()) if d))

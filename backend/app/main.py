@@ -2327,22 +2327,17 @@ def ask(conversation_id: str, body: schemas.AskRequest,
         # `finally`, so an answer that raises still closes its record rather
         # than leaving a client polling a stage that will never advance.
         try:
-            return chat_mod.ask(
-                conversation_id,
-                body.question,
-                tier=body.tier,
-                document_id=body.document_id,
-                limit=body.limit,
-                explain_of=body.explain_of,
-                allowed_document_ids=scope.allowed_document_ids,
-                progress_id=body.progress_id,
-                model=body.model,
-                include_unowned_records=scope.is_admin,
-                document_ids=_picked_documents(body, scope),
-                web=body.web,
-                query_attachment_ids=scope.query_attachment_ids,
-                asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted,
-            )
+            from . import claude_host  # the Claude app's queue takes each person's questions in turn (fair per person)
+
+            with claude_host.asking_person(scope.user_id):
+                return chat_mod.ask(
+                    conversation_id, body.question, tier=body.tier, document_id=body.document_id, limit=body.limit,
+                    explain_of=body.explain_of, allowed_document_ids=scope.allowed_document_ids,
+                    progress_id=body.progress_id, model=body.model, include_unowned_records=scope.is_admin,
+                    document_ids=_picked_documents(body, scope), web=body.web,
+                    query_attachment_ids=scope.query_attachment_ids,
+                    asker_user_id=scope.user_id, asker_unrestricted=scope.unrestricted,
+                )  # fmt: skip
         finally:
             progress_mod.finish(body.progress_id)
     except chat_mod.MessageNotFound:

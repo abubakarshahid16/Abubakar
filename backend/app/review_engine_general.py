@@ -163,7 +163,7 @@ def decide_general(choice: str, f: Facts) -> Plan:
             words = (
                 aim_review_gate.LOCAL_NOT_AVAILABLE
                 if not f.agent_enabled
-                else aim_review_gate.LOCAL_SWITCHED_OFF
+                else aim_review_gate.local_off_words()  # Claude-only reasoning (16 Dec 2026) says so, labelled the way back
             )
             plan.refused, plan.refused_code = words, GENERAL_NOT_ON_LOCAL
             plan.parts = [off, Part(AI_REVIEW, NOT_RUN, words)]

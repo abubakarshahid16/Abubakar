@@ -916,8 +916,12 @@ def claude_for_task(engine: str | None, role: str = "reasoning", *, step: str | 
     review whose standards are ALL approved - and stays local, as before, for
     any review where one is not. Nothing here opens the lane: the same check
     is made again where every call reserves its cost."""
-    from . import claude_approved
+    from . import claude_approved, claude_only
 
+    if claude_only.on():
+        # CLAUDE-ONLY REASONING (owner, 16 Dec 2026): every step's engine is the connected Claude app, whatever its own setting says;
+        # the app's send gate decides at send time what may go (a refusal is shown, never answered locally instead)
+        return claude_only.app_provider(step)
     if str(engine or "").strip().lower() != CLAUDE:
         return None
     if claude_unavailable_for_task(engine)[0] is not None:
@@ -939,6 +943,10 @@ def refused_words(exc: BaseException) -> str:
     status, the error TYPE and, for a closed list, one of OUR fixed sentences), else a generic line."""
     from . import reader_transport
 
+    if isinstance(exc, LocalReasoningOff):  # our own fixed sentence, never the exception's text
+        from . import claude_only
+
+        return claude_only.LOCAL_OFF_WORDS
     found = _REJECTED.search(str(exc))
     if not found:
         return "the answer model would not answer (the provider refused the request)"
@@ -990,7 +998,14 @@ def get_provider(role: str = "reasoning", *, step: str | None = None) -> Reasoni
     """The configured provider. `role` = "reasoning" (Sonnet class) or
     "labelling" (Haiku class). Claude only when `claude_available()`;
     otherwise the local engine, and the reason is logged - a fallback is never
-    silent."""
+    silent.
+
+    CLAUDE-ONLY REASONING (owner, 16 Dec 2026; `claude_only`): the connected Claude app answers every step (it waits for the app
+    when it is away); the local engine only while the way back `LOCAL_REASONING_ENABLED` is on."""
+    from . import claude_only
+
+    if claude_only.on():
+        return claude_only.app_provider(step)
     ok, why = claude_available()
     if ok:
         model = settings.claude_labelling_model if role == "labelling" else settings.claude_reasoning_model
@@ -1005,4 +1020,58 @@ def answer_model() -> str:
     from . import answer_model_choice
 
     return answer_model_choice.name()
+
+
+# ------------------------------------------------------------------- Claude-only reasoning (owner, 16 Dec 2026)
+
+
+class LocalReasoningOff(ProviderRefused):
+    """The local model was asked to REASON while Claude-only reasoning holds (`claude_only`): nothing was sent anywhere and nothing
+    was written. Its screen words are `claude_only.LOCAL_OFF_WORDS` (`refused_words`), never this exception's text."""
+
+
+class LocalOffProvider:
+    """The engine of a step whose caller asked for the LOCAL model by name (a person's "Local only" choice in chat) while
+    Claude-only reasoning holds: it refuses every call (`LocalReasoningOff`). A person's local choice is never turned into a Claude
+    request (it was not consent to send anything), and the local model does not reason."""
+
+    name = OLLAMA
+    requested_model = "not used (Claude-only reasoning)"
+
+    def __init__(self, *_a, **_kw) -> None:
+        self.timeout = 0.0
+
+    def reason(self, packet: Packet, cancel=None) -> Response:
+        del packet, cancel
+        raise LocalReasoningOff("local reasoning is switched off")
+
+    def stream(self, packet: Packet, on_text, cancel=None) -> Response:
+        del on_text
+        return self.reason(packet, cancel)
+
+    def reason_batch(self, packets, **_kw):
+        return [self.reason(p) for p in packets]
+
+
+def local_provider(model: str | None = None, *, step: str | None = None, timeout: float = 900.0,
+                   retry_timeouts: bool = False):  # fmt: skip
+    """THE ONE FACTORY of a reasoning step's local engine. Claude-only reasoning (the default): the connected Claude app answers the
+    step instead (`claude_only.app_provider`: same send gate; waits when the app is away). The way back `LOCAL_REASONING_ENABLED`
+    on: the local model, exactly as `OllamaProvider(...)` before."""
+    from . import claude_only
+
+    if claude_only.on():
+        return claude_only.app_provider(step)
+    kw: dict = {"timeout": timeout}  # as the old call sites built it: the model only when one is named
+    if retry_timeouts:
+        kw["retry_timeouts"] = True
+    return OllamaProvider(model, **kw) if model else OllamaProvider(**kw)
+
+
+def local_fallback_allowed() -> bool:
+    """May a step whose Claude call failed or was refused be answered by the LOCAL model instead (#838, #870)? Only with the way back
+    `LOCAL_REASONING_ENABLED` on. Under Claude-only reasoning the failure is shown as it is and the local model never stands in."""
+    from . import claude_only
+
+    return claude_only.local_allowed()
 

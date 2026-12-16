@@ -215,6 +215,10 @@ def ask_local_model(
 
     if post is None and local_engine_bar.refuses("rule_equipment_scope"):
         return None  # stays unknown, and the run says the step was skipped
+    from . import claude_only
+
+    if post is None and claude_only.on():
+        return None  # Claude-only reasoning (owner, 16 Dec 2026): the local model does not reason; the clause stays unknown
     vocab = vocab or subject_scope.vocabulary()
     text = str(requirement.get("requirement_text") or "")
     allowed = sorted(t for t, k in vocab.kind.items() if k == subject_scope.EQUIPMENT)

@@ -108,8 +108,18 @@ def answered_check_on() -> bool:
 
 
 def local_on() -> bool:
-    """True: Local only runs the general review on the local model (the way back, GENERAL_REVIEW_LOCAL_ENABLED, is on)."""
-    return bool(getattr(settings, "general_review_local_enabled", True))
+    """True: Local only runs the general review on the local model (the way back, GENERAL_REVIEW_LOCAL_ENABLED, is on, AND the
+    way back of Claude-only reasoning, LOCAL_REASONING_ENABLED, is on: owner, 16 Dec 2026, `claude_only`)."""
+    from . import claude_only
+
+    return bool(getattr(settings, "general_review_local_enabled", True)) and claude_only.local_allowed()
+
+
+def local_off_words() -> str:
+    """Why Local only does not run, in plain words: Claude-only reasoning (the default), or its own way-back switch."""
+    from . import claude_only
+
+    return LOCAL_SWITCHED_OFF if claude_only.local_allowed() else claude_only.LOCAL_CHOICE_OFF_WORDS
 
 
 def mcp_host_on() -> bool:

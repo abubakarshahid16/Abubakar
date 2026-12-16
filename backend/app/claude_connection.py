@@ -85,7 +85,8 @@ def _words(enabled: bool, connected: bool, state: str) -> str:
 
 
 def state_of(data_dir=None, now: float | None = None) -> dict:
-    """{enabled, connected, state, words, since}. Reads two files; writes nothing."""
+    """{enabled, connected, state, words, since, waiting, waiting_words}. Reads files; writes nothing (a waiting notice left by an
+    ended process is removed)."""
     folder = root(data_dir)
     enabled = aim_review_gate.mcp_host_on()
     # a host that asked for work in the last minutes is not "connected" once Disconnect was pressed (its last ask stays fresh
@@ -102,12 +103,19 @@ def state_of(data_dir=None, now: float | None = None) -> dict:
     elif state in ("starting", "running") and (folder / "disconnect").exists():
         state = "disconnected"
     since = (body or {}).get("since") if body is not None else None
+    from . import claude_only
+
+    # CLAUDE-ONLY REASONING (owner, 16 Dec 2026): work waiting for the app is said here, in one sentence with its count (step names
+    # and counts only are held for it, never a document)
+    waiting = claude_only.waiting_now(folder)
     return {
         "enabled": enabled,
         "connected": connected,
         "state": state,
         "words": _words(enabled, connected, state),
         "since": since if isinstance(since, str) else None,
+        "waiting": len(waiting),
+        "waiting_words": claude_only.waiting_words(folder) if waiting else None,
     }
 
 

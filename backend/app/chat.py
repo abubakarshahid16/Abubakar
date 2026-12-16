@@ -790,7 +790,11 @@ def _declaring_the_conversation(fn):
 
     @functools.wraps(fn)
     def declared(conversation_id: str, question: str, *args, **kwargs):
-        from . import claude_approved
+        from . import claude_approved, claude_only
+        if claude_only.on() and kwargs.get("model") in (None, "", "auto"):
+            # CLAUDE-ONLY REASONING (owner, 16 Dec 2026): a turn with no engine named is a Claude turn (the connected app, with its
+            # own binding and consent below); an explicit Local choice stays Local and is refused in plain words (`chat_model`)
+            kwargs["model"] = chat_model.CLAUDE
         # An explicit Claude+document choice is per-request consent for exactly
         # those files. It replaces old conversation scope, while tool reads
         # remain bounded by `allowed_document_ids` inside `ask`.

@@ -287,6 +287,10 @@ def _provider(model: str | None):
         if chat_model._host_ready():
             return claude_host.HostProvider(claude_host.CHAT, step=chat_model.CHAT_STEP, timeout=APP_TIMEOUT)
         return chat_model.provider(chat_model.CLAUDE)
+    from . import claude_only
+
+    if claude_only.on():  # Claude-only reasoning (owner, 16 Dec 2026): the local model does not take the intent step
+        return rp.LocalOffProvider()
     return rp.OllamaProvider()
 
 

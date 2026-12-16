@@ -195,7 +195,7 @@ class HostModel:
             gate_refusal(carries) is not None
         ):  # nothing was written: nothing left this computer
             self._fail(rec, step, "gate_closed", t0)
-        if not host_alive(self.root):
+        if not host_alive(self.root) and not self._app_back(step):
             self._fail(rec, step, "stop host_not_connected", t0)
         with self._lock:
             self._seq += 1
@@ -247,6 +247,20 @@ class HostModel:
         self.meter.charge(rec)
         return out
 
+    def _app_back(self, step: str) -> bool:
+        """CLAUDE-ONLY REASONING (owner, 16 Dec 2026): the app is away when a step is due. The step WAITS for it (said on the screen
+        through `claude_only.waiting_words`; the run's Stop honoured; the step's own clock stopped) and the review goes on when the
+        app is back. True when it is back. With the way back LOCAL_REASONING_ENABLED on, the run stops at once, as before."""
+        from app import aim_review_child, claude_only
+
+        if not claude_only.on():
+            return False
+        def stop() -> bool:  # the caller's Stop, or Cancel pressed on this run's job (read only)
+            return self._stopped() or _run_cancelled(self.run_id)
+
+        with aim_review_child.waiting_on_app():  # the step's time limit does not count this wait (it has its own)
+            return claude_only.wait_for_app(self.root, step=step, feature="review", stop=stop)
+
     def _stopped(self) -> bool:
         try:
             return bool(self.stop is not None and self.stop())
@@ -292,6 +306,23 @@ class HostModel:
                     break
             time.sleep(POLL_SECONDS)
         return None
+
+
+def _run_cancelled(run_id: str) -> bool:
+    """Cancel was pressed on a job of this review run (read only; any fault reading it is not a Cancel)."""
+    if not run_id:
+        return False
+    try:
+        from app.db import connect
+
+        with connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM jobs WHERE review_run_id = ? AND cancel_requested = 1 LIMIT 1", (run_id,)
+            ).fetchone()
+        return row is not None
+    except (sqlite3.Error, OSError) as exc:
+        log.debug("the run's Cancel could not be read (%s)", type(exc).__name__)
+        return False
 
 
 def _ahead_of(root: Path, rid: str) -> bool:

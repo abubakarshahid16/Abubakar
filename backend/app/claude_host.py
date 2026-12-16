@@ -23,6 +23,9 @@ carried, never a title or text.
 from __future__ import annotations
 
 import base64
+import contextlib
+import contextvars
+import hashlib
 import json
 import logging
 import re
@@ -43,11 +46,19 @@ TECHNICAL_QUERY = "technical_query"
 CHAT = "chat"
 #: Library pages that are mainly a drawing or sketch, read as pictures at ingestion and in idle time (`drawing_pictures`).
 LIBRARY = "library_pictures"
+#: CLAUDE-ONLY REASONING (owner requirement, 16 Dec 2026; `claude_only`): every other AI reasoning step of the app. A background
+#: request: when the app is away it WAITS for it (`claude_only.wait_for_app`) instead of failing, and never falls back to the local
+#: model. Its way back is `LOCAL_REASONING_ENABLED` (read by `claude_only`, which then does not build this provider), so its lane
+#: switch is the MCP lane itself.
+REASONING = "reasoning"
 _SWITCH = {
     TECHNICAL_QUERY: "technical_query_mcp_enabled",
     CHAT: "chat_mcp_enabled",
     LIBRARY: "library_pictures_enabled",
+    REASONING: "aim_mcp_host_enabled",
 }
+#: How many times a REASONING request is written again after the app went away before it was handed the request.
+MAX_RESENDS = 3
 MODEL_PREFIX = "claude (through MCP)"
 POLL_SECONDS = 0.5
 #: The longest a feature's request may wait for the connected app, whatever the setting says (seconds).
@@ -90,6 +101,40 @@ WHY = {
 }
 #: Shown while an interactive request (a chat answer) waits for the app to finish what it is doing (`HostProvider._wait`).
 WAITING_WORDS = "Waiting for the Claude app: it is finishing a review step; your question goes next"
+
+
+def place_words(ahead: int) -> str:
+    """A waiting question's place in the app's queue, in plain words."""
+    return f"Waiting for the Claude app: {ahead} question{'s' if ahead != 1 else ''} ahead of yours"
+
+
+#: Who asks (an interactive request): written with the request so the queue is fair per person (`host_queue.pending`). A short
+#: hash of the user id only; never a name.
+_PERSON: contextvars.ContextVar[str] = contextvars.ContextVar("claude_host_person", default="")
+
+
+def _tag(user_id) -> str:
+    return hashlib.sha256(str(user_id).encode("utf-8")).hexdigest()[:12] if user_id else ""
+
+
+def _person() -> str:
+    """Who asks now: `asking_person`, else the owner of the chat turn being written (the streaming route); "" when unknown."""
+    if _PERSON.get():
+        return _PERSON.get()
+    from . import chat_stream
+
+    turn = chat_stream.current()
+    return _tag(getattr(turn, "owner", None)) if turn is not None else ""
+
+
+@contextlib.contextmanager
+def asking_person(user_id):
+    """Around one person's chat turn: their requests to the app take turns fairly with everyone else's."""
+    token = _PERSON.set(_tag(user_id))
+    try:
+        yield
+    finally:
+        _PERSON.reset(token)
 
 
 def ready(feature: str, root: Path | None = None) -> tuple[bool, str | None]:
@@ -185,6 +230,9 @@ class HostProvider(rp.ClaudeProvider):
         #: waiting review step (`host_queue.PRIORITY_INTERACTIVE`; the review waits one step), and the wait is shown. A background
         #: job (the contract sweep) passes False and queues in turn, as every other feature.
         self.interactive = (feature == CHAT) if interactive is None else bool(interactive)
+        #: A reasoning step WAITS for the app when it is away and goes on when it is back (`claude_only.wait_for_app`); every other
+        #: feature is refused at once, as before.
+        self.waits = feature == REASONING
         self.root = Path(root) if root is not None else queue_dir()
         wanted = float(
             timeout or getattr(settings, "claude_host_task_timeout_seconds", 300) or 300
@@ -231,7 +279,7 @@ class HostProvider(rp.ClaudeProvider):
                 )
             except claude_spend.DocumentNotApproved as refused:
                 # the app's refusal in its own words: never "not approved for the cloud model" (corrective action 1, 2 Dec 2026)
-                refused.app_words = claude_app_lane.NOT_ALLOWED_WORDS
+                refused.app_words = claude_app_lane.not_allowed_words()
                 raise
 
         # the audit line names what this request carries: document ids and file hashes, never a title (as the API lane's ledger)
@@ -239,9 +287,7 @@ class HostProvider(rp.ClaudeProvider):
         sweep_stale(
             self.root
         )  # a request left by a stopped app process is removed, never handed over later
-        if not host_queue.host_alive(self.root):
-            _usage({**row, "code": "not_connected"})
-            raise HostRefused(f"claude_mcp: {WHY['not_connected']}")
+        self._app_here(row, step, cancel)
         talk = packet.messages is not None
         visuals_on = self._visuals_channel(packet)
         if talk:  # a tool-use conversation (chat): the transcript is the material, the pictures its tool results gave
@@ -264,32 +310,13 @@ class HostProvider(rp.ClaudeProvider):
         # the pictures this request REALLY hands over (a conversation's come from its tool results, never `packet.images`, which a
         # chat turn fills for its budget estimate only): the usage line counts these
         row["images"] = len(pictures_png)
-        with self._lock:
-            self._seq += 1
-            rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
-        request = self.root / "requests" / f"{rid}.json"
-        answer = self.root / "answers" / f"{rid}.json"
-        deadline = t0 + self.timeout
-        try:
-            pictures = host_queue.write_images(self.root, rid, pictures_png)
-        except (
-            ValueError
-        ) as exc:  # too many pictures or one too large: refused, nothing written
-            raise HostRefused(
-                "claude_mcp: a picture of this request is too large to hand over"
-            ) from exc
-        try:
-            _usage({**row, "code": "sent"})  # the record is written before the material is handed over
-            host_queue._write_atomic(request, {
-                "id": rid, "run_id": "", "lane": LANE, "feature": self.feature, "deadline": deadline, "step": step,
-                "instructions": system, "material": material, "question": ASK, "max_tokens": int(packet.num_predict),
-                "answer_keys": keys, "images": [p.name for p in pictures],
-                **({"priority": host_queue.PRIORITY_INTERACTIVE} if self.interactive else {}),
-            })  # fmt: skip
-            body, cancelled = self._wait(answer, deadline, cancel, rid)
-        finally:  # the request, its answer, its pictures and its handed-over marker never stay on disk after the call
-            for f in (request, answer, *pictures, self.root / "handed" / f"{rid}.json"):
-                f.unlink(missing_ok=True)
+        for attempt in range(MAX_RESENDS + 1):
+            body, cancelled, handed, rid = self._hand_over(row, step, system, material, keys, pictures_png, packet, cancel)
+            if body is not None or cancelled or handed or not self.waits or attempt == MAX_RESENDS:
+                break
+            if host_queue.host_alive(self.root):
+                break  # the app is here and did not take it in time: a timeout, as before
+            self._app_here(row, step, cancel)  # the app went away before it took the request: wait for it, then write it again
         seconds = round(time.time() - t0, 2)
         if cancelled:
             _usage({**row, "seconds": seconds, "code": "cancelled"})
@@ -336,6 +363,8 @@ class HostProvider(rp.ClaudeProvider):
         text = _answer_text(body.get("text"), bool(packet.json_schema),
                             TEXT_KEYS | ({"visuals"} if visuals_on and not packet.json_schema else set()),
                             fence=self.feature != TECHNICAL_QUERY)  # fmt: skip
+        if self.feature == REASONING and packet.json_schema:
+            text = _structured(text, keys)
         if visuals_on and not packet.json_schema:
             text, _calls = _with_visuals(body.get("text"), text, [])
         _usage(
@@ -352,6 +381,59 @@ class HostProvider(rp.ClaudeProvider):
                 "claude_mcp: the connected Claude app gave an empty answer"
             )
         return self._response(text, packet, "stop", model_tag, seconds)
+
+    def _app_here(self, row: dict, step: str | None, cancel) -> None:
+        """Returns when the connected app is here. A reasoning step WAITS for it (said on the screen, a Stop honoured); any other
+        feature, or a wait that ended without the app (switched off, stopped, the limit), is refused with plain words."""
+        if host_queue.host_alive(self.root):
+            return
+        if self.waits:
+            from . import claude_only
+
+            stop = cancel.is_set if cancel is not None else None
+            if claude_only.wait_for_app(self.root, step=step, feature=self.feature, stop=stop):
+                return
+            if not lane_on(self.feature):
+                _usage({**row, "code": "switched_off"})
+                raise HostRefused(f"claude_mcp: {WHY['switched_off']}")
+        _usage({**row, "code": "not_connected"})
+        raise HostRefused(f"claude_mcp: {WHY['not_connected']}")
+
+    def _hand_over(self, row: dict, step, system: str, material: str, keys: list[str], pictures_png: list[bytes],
+                   packet: rp.Packet, cancel) -> tuple[dict | None, bool, bool, str]:  # fmt: skip
+        """Write the request, wait for its answer, remove every file of it. (answer body or None, cancelled, handed over, its id)."""
+        t0 = time.time()
+        with self._lock:
+            self._seq += 1
+            rid = f"{int(t0 * 1000):013d}-{self._seq:04d}-{uuid.uuid4().hex[:8]}"
+        request = self.root / "requests" / f"{rid}.json"
+        answer = self.root / "answers" / f"{rid}.json"
+        handed_marker = self.root / "handed" / f"{rid}.json"
+        deadline = t0 + self.timeout
+        try:
+            pictures = host_queue.write_images(self.root, rid, pictures_png)
+        except (
+            ValueError
+        ) as exc:  # too many pictures or one too large: refused, nothing written
+            raise HostRefused(
+                "claude_mcp: a picture of this request is too large to hand over"
+            ) from exc
+        handed = False
+        try:
+            _usage({**row, "code": "sent"})  # the record is written before the material is handed over
+            host_queue._write_atomic(request, {
+                "id": rid, "run_id": "", "lane": LANE, "feature": self.feature, "deadline": deadline, "step": step,
+                "instructions": system, "material": material, "question": ASK, "max_tokens": int(packet.num_predict),
+                "answer_keys": keys, "images": [p.name for p in pictures],
+                **({"priority": host_queue.PRIORITY_INTERACTIVE} if self.interactive else {}),
+                **({"person": person} if self.interactive and (person := _person()) else {}),
+            })  # fmt: skip
+            body, cancelled = self._wait(answer, deadline, cancel, rid)
+            handed = handed_marker.exists()
+        finally:  # the request, its answer, its pictures and its handed-over marker never stay on disk after the call
+            for f in (request, answer, *pictures, handed_marker):
+                f.unlink(missing_ok=True)
+        return body, cancelled, handed, rid
 
     def _visuals_channel(self, packet: rp.Packet) -> bool:
         """W19 P9-2: a chat request that was TOLD the visual grammar (its system prompt carries `visual_spec.PROMPT`) may carry its
@@ -390,16 +472,32 @@ class HostProvider(rp.ClaudeProvider):
             turn.emit("step", {"label": WAITING_WORDS, "count": None, "done": False})
         return True
 
+    def _place_shown(self, rid: str, last: int | None) -> int | None:
+        """A person's waiting question is told its place, "N questions ahead of yours", each time the number changes (the queue is fair
+        per person: `host_queue.pending`). Returns the place now (None once it was handed over)."""
+        now = host_queue.ahead_of(self.root, rid)
+        if now is None or now == last:
+            return now if now is not None else last
+        from . import chat_stream
+
+        turn = chat_stream.current()
+        if turn is not None and now > 0:
+            turn.emit("step", {"label": place_words(now), "count": None, "done": False})
+        return now
+
     def _wait(self, answer: Path, deadline: float, cancel, rid: str = "") -> tuple[dict | None, bool]:
         from . import worker_review
 
         told = False
+        place: int | None = None
         with (
             worker_review.keep_beating()
         ):  # a long wait beats the worker's heartbeat (it is working, not hung)
             while time.time() < deadline:
                 if not told:
                     told = self._waiting_shown(rid)
+                if told:
+                    place = self._place_shown(rid, place)
                 if cancel is not None and cancel.is_set():
                     return None, True
                 if answer.exists():
@@ -443,6 +541,22 @@ def _decoded(raw, allowed: frozenset[str], fence: bool = True):
             and (isinstance(obj.get(TEXT_KEY), str) or isinstance(obj.get("tool_calls"), list))):  # fmt: skip
         return obj
     return raw
+
+
+def _structured(text: str, keys) -> str:
+    """CLAUDE-ONLY REASONING: a step that asked for a JSON object gets that object, whatever words the app wrote around it (a
+    sentence, a fenced block, a closing line): `aim_review.prompts.parse_json` finds the first object holding one of the step's
+    answer keys, as for every review step. No such object: the text as written (the caller's schema check then says malformed)."""
+    from .aim_review.prompts import parse_json
+
+    try:
+        json.loads(text)
+        return text  # already one JSON value: as it is
+    except ValueError:
+        pass
+    wanted = frozenset(k for k in keys or () if k != TEXT_KEY) or None
+    found = parse_json(text, wanted)
+    return json.dumps(found, ensure_ascii=False) if found is not None else text
 
 
 def _answer_text(raw, structured: bool, allowed: frozenset[str] = TEXT_KEYS, fence: bool = True) -> str:

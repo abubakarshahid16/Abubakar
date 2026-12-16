@@ -411,7 +411,7 @@ def local_ready(model) -> str | None:
 
     # the way back was turned on after this run was queued: no model is loaded
     if not aim_review_gate.local_on():
-        return aim_review_gate.LOCAL_SWITCHED_OFF
+        return aim_review_gate.local_off_words()
     return local_model.readiness(model.names(), model.budget.num_ctx)
 
 

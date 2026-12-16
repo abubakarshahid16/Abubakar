@@ -55,6 +55,7 @@ export function ClaudeConnection({ isAdmin }: { isAdmin?: boolean } = {}) {
           <Button variant="secondary" size="sm" disabled={busy} onClick={() => void press("connect")}>Connect Claude</Button>
         )}
       </Row>
+      {typeof seen.waiting_words === "string" && seen.waiting_words ? <Small>{seen.waiting_words}</Small> : null}
     </div>
   );
 }

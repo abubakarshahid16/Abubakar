@@ -56,7 +56,7 @@ from . import (absence, claims, closing_noun, conditions, datasheets, errors, fi
                 page_ledger, recommendations, requirements_3b, required_values, review, schemas, standard_labels as standard_labels_mod, stated_value, submittal_review)
 from . import equipment_scope as eqs, intake, kind_rules, page_not_read, procedure_text
 from .claude_auto_approve import notes_after
-from .match_claude import ask_claude_for_a_pair as _ask_claude_for_a_pair
+from .match_claude import ask_claude_for_a_pair as _ask_claude_for_a_pair, on_claude as _match_on_claude
 from . import job_progress, presence_check
 from .config import settings
 from .deferred_value import framing as _framing, reason as _deferred_reason
@@ -3827,7 +3827,7 @@ def _ask_model_once(
     answers is the pair the model really gave."""
     from . import ai_task_runner, local_engine_bar, model_transport
 
-    if (str(settings.match_engine or "ollama").strip().lower()) == "claude":
+    if _match_on_claude():  # MATCH_ENGINE=claude, or Claude-only reasoning (owner, 16 Dec 2026: the connected Claude app)
         prompt = build_prompt(requirement, candidates)
         answer, why = _ask_claude_for_a_pair(prompt, nth, candidates)
         if why is not None:

@@ -709,17 +709,24 @@ APP_NOT_CONNECTED = (
     "The Claude app is not connected, so Claude did not compare these documents. To compare them here, choose The AI on this "
     "computer under Answered by: nothing is sent then."
 )
+#: The same, under Claude-only reasoning (owner, 16 Dec 2026): the AI on this computer is not offered instead.
+APP_NOT_CONNECTED_CLAUDE_ONLY = (
+    "The Claude app is not connected, so Claude did not compare these documents. Connect Claude and ask again: the AI on this "
+    "computer does not answer instead."
+)
 
 
 def _engine(model: str | None):
     """The engine the reader chose: Claude ONLY through the connected Claude app (USD 0); never the paid API, which is not authorized
     for a comparison (review A6 of 3ae52368): with the app not connected, (None, "claude", APP_NOT_CONNECTED). Else the local model."""
-    from . import chat_model, claude_host, reasoning_provider as rp
+    from . import chat_model, claude_host, claude_only, reasoning_provider as rp
 
     if model == chat_model.CLAUDE:
         if claude_host.ready(claude_host.CHAT)[0]:
             return claude_host.HostProvider(claude_host.CHAT, step=chat_model.CHAT_STEP), "claude", None
-        return None, "claude", APP_NOT_CONNECTED
+        return None, "claude", (APP_NOT_CONNECTED_CLAUDE_ONLY if claude_only.on() else APP_NOT_CONNECTED)
+    if claude_only.on():  # Claude-only reasoning (owner, 16 Dec 2026): the local model does not compare
+        return None, "ollama", claude_only.LOCAL_OFF_WORDS
     return rp.OllamaProvider(), "ollama", None
 
 

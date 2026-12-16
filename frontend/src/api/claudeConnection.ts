@@ -13,6 +13,9 @@ export interface ClaudeConnection {
   /** One plain sentence from the server. */
   words: string;
   since: string | null;
+  /** Claude-only reasoning (owner, 16 Dec 2026): AI steps waiting for the Claude app now, and the server's one sentence about it. */
+  waiting?: number;
+  waiting_words?: string | null;
 }
 
 const isConnection = (b: unknown): boolean => {

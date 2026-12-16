@@ -26,6 +26,9 @@ class ClaudeConnectionOut(BaseModel):
     state: str
     words: str
     since: str | None = None
+    #: Claude-only reasoning (owner, 16 Dec 2026): how many AI steps wait for the Claude app now, and the sentence the screen shows
+    waiting: int = 0
+    waiting_words: str | None = None
 
 
 @router.get(
