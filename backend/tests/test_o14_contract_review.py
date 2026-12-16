@@ -328,22 +328,17 @@ def test_every_pattern_of_the_matcher_is_linear_on_long_texts():
 
 
 def test_a_family_without_a_number_and_a_form_are_no_missing_rule_book():
-    assert (
-        book_names.reference_kind("XYZ\u2019s") == book_names.FAMILY_ONLY
-        or book_names.reference_kind("API's") == book_names.FAMILY_ONLY
-    )
-    assert book_names.reference_kind("API's") == book_names.FAMILY_ONLY
-    assert (
-        book_names.reference_kind("the applicable ASME standards")
-        == book_names.FAMILY_ONLY
-    )
+    # a bare family word stays a standard name for the first sheet's "named without a number" line (W37); its point says so
+    assert book_names.reference_kind("API's") == book_names.STANDARD
+    assert book_names.family_only("API's")
+    assert book_names.family_only("the applicable ASME standards")
     assert book_names.reference_kind("Form QZ-12") == book_names.FORM
     assert book_names.reference_kind("QZ-700 Series forms") == book_names.FORM
     assert book_names.reference_kind("API 600") == book_names.STANDARD
-    books, apart = book_names.split_not_held(
-        [{"name": "API's", "why": book_names.WHY_CITED_NOT_HELD}]
+    fam = book_names.cited_points(
+        [{"name": "API's", "why": book_names.WHY_CITED_NOT_HELD, "page": 1}]
     )
-    assert books == [] and apart[0]["kind"] == book_names.FAMILY_ONLY
+    assert "no rule book is missing" in fam[0]["comment"]
     pts = book_names.cited_points(
         [{"name": "Form QZ-12", "why": book_names.WHY_CITED_NOT_HELD, "page": 2}]
     )

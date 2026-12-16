@@ -296,7 +296,8 @@ def cited_points(not_held: list[dict]) -> list[dict]:
     ):
         page = nh.get("page")
         where = f" (page {page})" if page else ""
-        kind = reference_kind(nh["name"])
+        # a bare family word stays a standard name (the first sheet's "named without a number" line, W37); its point says so
+        kind = FAMILY_ONLY if family_only(nh["name"]) else reference_kind(nh["name"])
         said = (
             f"Cited by the paper{where}; {KIND_WORDS[kind]}: no rule book is missing, nothing was checked against it."
             if kind in (FAMILY_ONLY, FORM)
@@ -468,8 +469,6 @@ def reference_kind(name) -> str:
         return STANDARD
     if _FORM.search(text):
         return FORM
-    if family_only(text):
-        return FAMILY_ONLY
     if _reads_a_standard(text):
         return STANDARD
     if _DANGLING.search(text):
