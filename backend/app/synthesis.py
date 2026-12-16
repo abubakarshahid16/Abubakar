@@ -1602,6 +1602,15 @@ def _exhaustive_map_reduce(
         if isinstance(reduced, Summary):
             return replace(reduced, documents_summarised=tuple(completed),
                            documents_refused=((filename, reduced.refusal or "reduce failed"),))
+        if len(groups) == 1:
+            # ONE document (live walk of release d17e373a, 16 Dec 2026: "what is this document about" with one paper picked): its
+            # own notes are the final step's sources, never a summary of a summary; a paper read in one call (one note) gives the
+            # final step its own passages when they fit. The final step and its coverage check are the same as for several.
+            if len(reduced) < MIN_BATCH and len(items) >= MIN_BATCH and not _fit(question, list(items), final_system, final_token_cap)[1]:
+                reduced = list(items)
+            document_lines.extend(reduced)
+            completed.append(filename)
+            continue
         if len(reduced) > 1:
             document_summary = run(reduced, stage="collection_document", document=filename)
             if not document_summary.findings:

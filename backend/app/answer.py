@@ -2314,8 +2314,14 @@ def _answer(
     corpus_q = corpus_mod.classify(question) if document_id is None else None
     corpus_fact = None
     if corpus_q is not None:
-        corpus_fact = corpus_mod.statement(
+        # A CONTENT question naming SEVERAL kinds gets no library count beside it (live walk of release d17e373a: "how many standards
+        # and contract documents do we hold? Answer in one sentence." was answered with the standards' count alone, the first kind
+        # named). Code does not guess which kind such a question means: the documents answer it, as any content question
+        # (builder decision on #2287). A pure count, or a content question about one kind, is unchanged.
+        several = corpus_q.qualified and len(corpus_mod.named_roles(question)) > 1
+        corpus_fact = None if several else corpus_mod.statement(
             corpus_q, allowed_document_ids=allowed_document_ids)
+    if corpus_fact is not None:
         if not corpus_q.qualified:
             return {
                 "question": question,

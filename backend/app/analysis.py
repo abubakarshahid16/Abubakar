@@ -1015,8 +1015,10 @@ def collection_summary(question: str, document_ids: frozenset[str], *,
     # Owner rule (6 Dec 2026): a rule labels a result, it does not block it. Pages without
     # searchable text are never treated as content; the summary goes on with the pages that
     # were read and the notice below names what was not (counted, never claimed as covered).
-    if len(selected) < 2:
-        return refused("Select at least two documents for a collection summary.")
+    # ONE document is a summary too (live walk of release d17e373a, 16 Dec 2026: "what is this document about" with one paper picked
+    # was refused here, then searched as passages and said "nothing found"); the same reading, the same coverage line
+    if not selected:
+        return refused("No readable documents were selected for this summary.")
 
     chunks = connect().execute(
         f"""SELECT id, document_id, filename, ordinal, page_start, page_end,

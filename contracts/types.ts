@@ -1490,6 +1490,8 @@ export interface ChatPresentation {
   unverified_points?: { text: string; reason: string; cut?: boolean }[];
   /** How many unverified statements are not listed (past the first 20). */
   unverified_more?: number;
+  /** Which engine wrote the answer, from the server's record of the call (`chat_presentation.engine`); absent on an older turn. */
+  engine?: { kind: "code" | "local" | "claude_app" | "claude_api"; model: string | null; words: string } | null;
   /** The ORIGINAL pages an answer to "show me the drawing" shows (`chat_original_pages`): the document, the page, why it was chosen. */
   page_pictures?: { document_id: string; page: number; name: string; why?: string }[];
   /** A whole-contract investigation running in the background (`chat_contract_jobs`): the screen follows it by `job_id`. */

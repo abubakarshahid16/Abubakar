@@ -490,6 +490,51 @@ def test_collection_intent_is_explicit_and_does_not_capture_ordinary_questions()
     assert not intent.is_collection_summary("What does the summary section say?")
 
 
+@pytest.mark.parametrize("question", [
+    "What is this document about?", "what is it about", "What does this document cover?", "what's in this file?",
+    "Tell me about this document", "Summarize this document", "give me a summary of it", "describe the paper",
+])  # fmt: skip
+def test_one_picked_document_and_a_whole_document_question_reads_the_whole_document(question):
+    """Live walk of release d17e373a: one picked paper and 'what is this document about' searched passages for those words and said
+    'nothing found'. With ONE paper picked, a question about the whole of it is a summary of it."""
+    assert intent.is_collection_summary(question, selected_document_count=1)
+    assert not intent.is_collection_summary(question)  # nothing picked: unchanged
+
+
+@pytest.mark.parametrize("question", [
+    "What does this document say about the design pressure?", "what is the flange rating in this document",
+    "What does the summary section say?", "explain it",
+    # review of #2287: a summary of a PART of the paper stays the normal answer
+    "summarise clause 5.2", "summarize the hydrotest requirements", "summary of the pressure ratings",
+    "give me a summary of section 4 requirements", "summarize these documents", "summarize all the requirements",
+])  # fmt: skip
+def test_one_picked_document_and_a_question_with_its_own_subject_stays_a_passage_question(question):
+    assert not intent.is_collection_summary(question, selected_document_count=1)
+
+
+def test_local_chat_with_one_picked_document_answers_what_it_is_about(monkeypatch):
+    """The same code path as the live walk (chat.ask, Local, one picked document, invented text): the answer is the document's
+    summary written by the local model, and it says which engine wrote it."""
+    from app import chat_claude_first
+
+    put_document("one", ["Inspection is scheduled.", "Inspection is scheduled for the next visit."])
+    reader = Reader()
+    monkeypatch.setattr(analysis, "collection_generate", lambda system, prompt, *, target_words:
+                        synthesis.Generation(reader(system, prompt).text, False, "local-test-model"))
+    monkeypatch.setattr(analysis, "collection_claude_generate", lambda *a, **k: pytest.fail("Local reached Claude"))
+    monkeypatch.setattr(chat_claude_first, "answer", lambda *a, **k: pytest.fail("Local reached Claude-first"))
+    convo = chat.create_conversation()
+    result = chat.ask(convo["id"], "What is this document about?", allowed_document_ids=frozenset({"one"}),
+                      document_ids=frozenset({"one"}), model="local")
+    assert result["answer_type"] == "generated", result.get("reason")
+    assert result["summary_coverage"]["processed"] == 1 and result["summary_coverage"]["requested"] == 1
+    assert "nothing found" not in (result.get("used_line") or "")
+    assert result["engine"] == {"kind": "local", "model": "local-test-model",
+                                "words": "the AI on this computer (local-test-model)"}
+    stored = chat.get_conversation(convo["id"])
+    assert reader.prompts and stored
+
+
 @pytest.mark.parametrize("first_draft", [
     "INSUFFICIENT EVIDENCE",
     "The schedule is ready.",
