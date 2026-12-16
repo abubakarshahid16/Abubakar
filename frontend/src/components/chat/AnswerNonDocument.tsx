@@ -1,4 +1,5 @@
 import type { AnswerView } from "./AnswerCardContent";
+import { Markdown } from "./Markdown";
 import type { CorpusFact } from "../../types/api";
 
 export function GuidanceAnswer({ view }: { view: AnswerView }) {
@@ -15,7 +16,9 @@ export function GuidanceAnswer({ view }: { view: AnswerView }) {
 }
 
 export function MetadataAnswer({ view }: { view: AnswerView }) {
-  return <div className="surface-card rounded-[var(--radius-md)] border border-signal-500/40 bg-signal-500/10 p-4"><p className="text-xs uppercase tracking-wide text-signal-400">Application statistic</p><p className="mt-1 text-sm text-slateish-200">{view.answer}</p><p className="mt-2 text-xs text-slateish-500">This count comes from the app's own records, not from document text.</p></div>;
+  // a count with its chart (`chat_library_counts`): the chart is drawn from the server's record and marked from it, never from the text
+  const charted = (view.answer ?? "").includes("```");
+  return <div className="surface-card rounded-[var(--radius-md)] border border-signal-500/40 bg-signal-500/10 p-4"><p className="text-xs uppercase tracking-wide text-signal-400">Application statistic</p>{charted ? <Markdown className="mt-1 text-sm text-slateish-200" text={view.answer ?? ""} visualChecks={view.visual_checks ?? []} /> : <p className="mt-1 text-sm text-slateish-200">{view.answer}</p>}<p className="mt-2 text-xs text-slateish-500">This count comes from the app's own records, not from document text.</p></div>;
 }
 
 /** The LIBRARY's half of a two-part answer: counted, not searched. Styled as

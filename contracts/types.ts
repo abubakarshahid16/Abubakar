@@ -1420,11 +1420,14 @@ export interface DocumentComparison {
 /** ADDITIVE: every field optional, so a turn stored before them still renders. */
 export interface VisualCheck {
   hash: string;
-  state: "found" | "missing" | "no_source" | "small_only" | "no_numbers";
+  /** "counted": every value of the chart equals the library's counts code gave this turn (`chat_library_counts.counted_check`) */
+  state: "found" | "missing" | "no_source" | "small_only" | "no_numbers" | "counted";
   checked: number[];
   missing: number[];
   ignored: number;
   sources?: number[];
+  /** "counted" only: what the counts cover, in the server's fixed words ("documents you can open: N") */
+  boundary?: string;
   /** Chart against a table of the same answer, or a table's total row, compared by code (`chat_visual_blocks.reconcile`). A
    *  difference is only ever labelled ("figures do not agree"), never hidden. */
   agreement?: { state: "agree" | "differ" | "not_compared"; differences: string[]; more?: number; chart_rows: number; table_rows: number; compared: number; against?: string };

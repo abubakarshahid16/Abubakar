@@ -53,10 +53,11 @@ def shape(monkeypatch):
 
 # ------------------------------------------------------------------------------------------------------------ P0 the switch off
 
-#: sha256 of main's prompts (origin/main 5a9a6d2b + #2229 at d5554d11, production defaults): the switch off sends exactly these
+#: sha256 of main's prompts (origin/main 5a9a6d2b + #2229 at d5554d11, production defaults): the switch off sends exactly these.
+#: 16 Dec 2026 (goal 8): agentic re-pinned for its one library_counts line (the tool itself is offered only on the connected app).
 MAIN = {
     "claude_first": "0993504f0eec7f6fdcbfbc8f9bf5ca65995368bd7edd118174e4eff252d47dad",
-    "agentic": "05a63aaccd369fb5cab3282bacd3ca967c7f618ecf3d62d113c8972d0aa4c7ba",
+    "agentic": "b2c3ec1d51a87874edd48dfffb5a28431ca00652d04a25854914b7b110506744",
     "agentic_tools": "17b509acb5698eb33922256e87eb4caad2ad7ef8006557a7689e8f848d6d8ea0",
     "correction": "dedce8bbdf3e96a609c5c8f1b545dd1f8e3717dfc115465a69edefe17ede48bf",
     "synthesis": "de23021cc4ffeead11594eb5f2af67854320a9c9d6454a8b6678f163cb348f81",
@@ -137,7 +138,7 @@ def test_p1_switch_on_pins(shape, monkeypatch):
     one = chat_visual_blocks.visual_instructions()
     assert sha(one) == "b708ae94f83d9824aa39ab9efa57cbd2d13affbbff123fd76d21528c217c6ca6", sha(one)
     run = chat_agentic.ChatInvestigation("k", "q", readable=frozenset(), selected=None, provider=object())
-    assert sha(run.system_prompt()) == "3fd4d6407d2cd747607a1275776a7e5ded0ac2e060924a5fa87adaf97fa34ca2", sha(run.system_prompt())
+    assert sha(run.system_prompt()) == "92e42a7b3ac600d124a7bfc0bf44a9f922d49f21622ba8ff04cb716d99bfad63", sha(run.system_prompt())
     assert sha(chat_contracts.synthesis_prompt("q", "f", chat_contracts.ONCE_TEXT)) == "a785b49d65276b3eb0db503290bfe0035028bb08d1e9bf04e2895700f283e7b8"
 
 
