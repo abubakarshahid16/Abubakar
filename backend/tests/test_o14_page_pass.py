@@ -304,3 +304,25 @@ def test_every_step_the_focused_review_asks_names_the_keys_its_answer_is_read_by
     assert len(set(asked)) == len(asked)
     for step, key in asked.items():
         assert key in ANSWER_KEYS[step] and step in roles.ROLE_OF_STEP, step
+
+
+def test_the_fake_model_answers_both_new_steps_in_shape_through_the_lane_reader():
+    from app.aim_review import focused_groups as FG
+    from app.aim_review.engine import FakeModel
+    from app.aim_review.prompts import ANSWER_KEYS, parse_json
+
+    fake = FakeModel(kind="procedure", subject_key="invented")
+    cached = (
+        "=== PAGE 3 ===\nInvented page three.\n=== PAGE 7 ===\nInvented page seven.\n"
+    )
+    pages = fake.fake_answer(PP.STEP, cached, "invented page pass prompt")
+    obs = fake.fake_answer(FG.STEP_OBSERVE, cached, "invented observation prompt")
+    assert [r["page"] for r in pages["pages"]] == [3, 7] and pages["comments"] == []
+    assert obs == {"observations": []}
+    for step, out in ((PP.STEP, pages), (FG.STEP_OBSERVE, obs)):
+        assert (
+            parse_json(
+                f"My answer:\n```json\n{json.dumps(out)}\n```\nDone.", ANSWER_KEYS[step]
+            )
+            == out
+        )

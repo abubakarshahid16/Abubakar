@@ -25,9 +25,9 @@ from __future__ import annotations
 
 from .mcp_sizes import on
 
-#: The most characters of one request (the paper part, the rules of the group, the books, the comments and the task).
 #: The observation step's own step name: its answer is {"observations": [...]}, not the checker's (`prompts.ANSWER_KEYS`).
 STEP_OBSERVE = "aim_check_observations"
+#: The most characters of one request (the paper part, the rules of the group, the books, the comments and the task).
 REQUEST_CHARS = 200_000
 #: The most checklist items in one request: the checking engineer writes a status row for each (about 25 tokens a row) inside
 #: its 16,000-token answer, with its comments.
